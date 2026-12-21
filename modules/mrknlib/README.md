@@ -40,14 +40,19 @@ of the same snapshot until you poll again or close the window.
 
 See [Key and Mouse_Button](input.jai) for the supported names. Check
 `key_state(.ESCAPE).pressed` to exit on a press. Escape alone leaves the
-window open. A click can change a color on `mouse_button_state(.LEFT).pressed`.
+window open.
 
-- `pressed` records a transition from up to down during this poll.
+- `pressed` is true if the key or button went down at least once during this poll.
+- `press_count` is the number of transitions from up to down during this poll.
+  This `u32` count resets to zero at the start of each poll.
 - `held` is true if the key or button is down at the end of the poll.
 - `released` records a transition from down to up during this poll.
 
-A tap within one poll sets both `pressed` and `released`. Repeated key events
-leave the state unchanged. Losing focus releases every held key and button.
+Two taps within one poll set both `pressed` and `released` and give a
+`press_count` of 2. The [pointer example](../../examples/pointer.jai)
+switches colors when `mouse_button_state(.LEFT).press_count` is odd.
+Key repeats and extra down events while held add no presses. Losing focus
+releases every held key and button.
 
 The last motion or mouse button event sets the pointer position. The origin
 is the top left of the client area. X increases to the right and Y increases

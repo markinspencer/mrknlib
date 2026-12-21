@@ -22,6 +22,7 @@ Button_State :: struct {
     pressed: bool;
     held: bool;
     released: bool;
+    press_count: u32;
 }
 
 #scope_file
