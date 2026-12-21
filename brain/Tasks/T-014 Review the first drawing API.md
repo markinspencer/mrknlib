@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-013]
-owner:
+owner: Milestone one review
 question:
 reviewer:
 ---
@@ -30,9 +30,18 @@ Review the complete first milestone using Vulkan on Windows. Record any gaps in 
 
 ## Checkpoint
 
-Review on hold at ac11e09. T-013 is open for queued presses. Keep the
-remaining milestones pending. Rebuild and repeat the complete review
-after the correction passes independent verification.
+The documentation worker in mrkn-r1-c on codex/t014-status owns
+the stale introductions in Architecture.md and Specification.md.
+The Windows reviewer owns the clean sample build, interactive captures,
+exit paths and batching trace. The architecture reviewer checks API
+usability, ordering, resource ownership, performance evidence and debt.
+A third reviewer audits the decision record and previous verification.
+Start from e88cb1e and the review assignment. Reviewers are read-only.
+Check the combined revision including the planning page corrections.
+Use separate local proof folders under verification/runs/T-014. No
+dependent work starts until the combined review passes.
+
+Include the failed grouped click case from ac11e09 in the new review.
 
 ## Progress and verification
 
