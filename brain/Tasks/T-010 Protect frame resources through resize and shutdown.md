@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-008]
-owner:
+owner: Frame lifetime worker
 question:
 reviewer:
 ---
@@ -28,5 +28,14 @@ Track in-flight work, acquire and present outcomes, safe resource reuse, zero-si
 ## Human input
 
 ## Checkpoint
+
+The frame worker owns Vulkan resource lifetime, resize handling and
+library documentation on work/t010-frames in mrkn-r1-c. The fixture
+worker owns the Windows cycle test and verification guide on
+work/t010-checks in mrkn-r1-a. Both start from 312c1e8.
+Verify repeated presentations, zero-area suspension, actual images
+after size changes, immediate shutdown and restart with synchronization
+and lifetime validation active. Serialize desktop tests. The coordinator
+integrates both branches for fresh review.
 
 ## Progress and verification
