@@ -4,7 +4,7 @@ The Windows module supports one resizable, Vulkan-capable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. While open, mrknlib owns SDL video
 and consumes the SDL event queue. [2D transforms](#2d-transforms)
-work without an open window.
+and the [2D camera](#2d-camera) work without an open window.
 
 ## Opening the window
 
@@ -254,3 +254,46 @@ For the points in this example, allow an absolute error of `0.0001`
 logical unit per coordinate. A successful inverse cannot recover
 information lost to rounding. Large offsets, nearly parallel axes
 and repeated composition can increase the error.
+
+## 2D camera
+
+`Camera2` holds a world-space `center: Vec2` and a `zoom: float32` in
+logical units per world unit. The defaults are `(0, 0)` and `1`. The
+camera center maps to the middle of the viewport. In both coordinate
+systems, X increases to the right and Y increases down.
+
+| Call | Result |
+| --- | --- |
+| `world_to_screen(camera: Camera2, world: Vec2, size: Vec2) -> Vec2, bool` | Maps a world point to a drawing position in logical units. |
+| `screen_to_world(camera: Camera2, screen: Vec2, size: Vec2) -> Vec2, bool` | Maps a logical position such as the pointer to a world point. |
+
+Both calls work without a window. The viewport starts at `(0, 0)` in
+the top left. For a window, pass the width and height from `window_size()`
+as `size`. Read them again after polling events so the drawing and pointer
+use the same viewport after a resize. The renderer converts logical units
+to drawable pixels. Neither camera call clips points outside the viewport.
+
+For each axis, the screen coordinate is
+`size / 2 + (world - center) * zoom`. The inverse gives
+`center + (screen - size / 2) / zoom`. The
+[camera example](../../examples/camera.jai) also multiplies the marker
+width and height by `zoom` when drawing.
+
+With `center = (20, 20)` and `zoom = 2`, the marker at `(100, 60)` lies
+160 logical units right and 80 down from the viewport center. Its screen
+position is `(480, 260)` at 640 by 360 and `(560, 320)` at 800 by 480.
+Each position maps back to `(100, 60)` with its corresponding size.
+
+### Camera errors and precision
+
+Check the returned flag before using the point. A valid conversion
+returns `true`. Both calls return `(0, 0)` and `false` for any nonfinite
+input, a zoom or viewport dimension at or below zero, or a nonfinite
+result after rounding to `float32`.
+
+For the example above, allow an absolute error of `0.0001` per coordinate
+in the output units. The calculations use `float64` intermediates and
+combine the two largest terms by magnitude first to preserve small offsets
+when large terms cancel. Very large positions or small zooms can still
+map distinct world points to the same `float32` screen position. A
+successful round trip cannot recover that lost precision.

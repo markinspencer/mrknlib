@@ -26,6 +26,26 @@ The example loads the shaders from `build\shaders` in the current directory.
 See the [pointer checks](verification/scenarios/pointer.md) to verify input,
 resizing, and recovery from a missing shader.
 
+## Run the camera example
+
+After the [pointer setup](#run-the-pointer-example), run the
+[camera example](examples/camera.jai) from the same folder.
+
+```powershell
+jaic examples/camera.jai -import_dir modules -exe build/camera.exe
+if ($LASTEXITCODE) { throw 'Camera build failed' }
+.\build\camera.exe
+```
+
+Move the pointer over a blue square to turn it orange. Tap an arrow key
+to pan the camera by 20 world units. Press **I** to double the zoom or
+**O** to halve it, within the range 0.5 to 4. Resize the window and
+check that the square under the pointer still turns orange. Press **R**
+to reset the view or **Escape** to quit.
+
+The example handles the controls. The [2D camera](modules/mrknlib/README.md#2d-camera)
+converts points between world and screen coordinates.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
