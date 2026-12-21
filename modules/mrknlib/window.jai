@@ -46,6 +46,7 @@ clear_edges :: (states: [] Button_State) {
     for *state: states {
         state.pressed = false;
         state.released = false;
+        state.press_count = 0;
     }
 }
 
@@ -72,8 +73,12 @@ record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
 set_held :: (state: *Button_State, down: bool) {
     if state.held == down return;
     state.held = down;
-    if down state.pressed = true;
-    else state.released = true;
+    if down {
+        state.pressed = true;
+        state.press_count += 1;
+    } else {
+        state.released = true;
+    }
 }
 
 #scope_export

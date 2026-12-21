@@ -12,7 +12,7 @@ main :: () {
         reset_temporary_storage();
         mrknlib.poll_events();
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
-        if mrknlib.mouse_button_state(.LEFT).pressed swap(*fill, *alternate);
+        if mrknlib.mouse_button_state(.LEFT).press_count % 2 == 1 swap(*fill, *alternate);
 
         ok, error = mrknlib.begin_frame(.{red = 17, green = 24, blue = 39});
         if ok {
