@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M3 Textures, sprites and shapes
 depends_on: [T-020]
-owner:
+owner: Milestone three review
 question:
 reviewer:
 ---
@@ -29,5 +29,15 @@ Check ordering, batching boundaries, texture lifetime and regressions from the f
 ## Human input
 
 ## Checkpoint
+
+Start from verified main 299faeb. Review the combined changes since
+the M2 review at 8bccf20. Three fresh reviewers use separate clean
+exports under verification/runs/T-021 on the local Windows checkout.
+m3_scene owns the mixed public caller and native regressions in scene.
+m3_lifetime owns repeated creation, retirement and failure checks in
+lifetime. m3_audit checks the API, architecture, cost and debt, prior
+review records and independent image calculations in audit. The scene
+reviewer has first use of the desktop. Record all verdicts against the
+same revision before opening M4.
 
 ## Progress and verification
