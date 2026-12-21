@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-007, T-012]
-owner:
+owner: Pointer example worker
 question:
 reviewer:
 ---
@@ -29,5 +29,12 @@ Build the pointer example as a separate mrknlib consumer. Keep interaction in th
 ## Human input
 
 ## Checkpoint
+
+The example worker owns examples/pointer.jai and the root README in
+mrkn-r1-c on codex/t013-pointer. The scenario worker owns the verification
+guide and pointer scenario in mrkn-r1-a on codex/t013-scenario. The test
+worker in mrkn-r1-b on codex/t013-interaction exercises the actual sample
+and saves local evidence. Use the assignment above ce3ed91. Serialize tests
+on the desktop and independently verify the merged sample before pushing.
 
 ## Progress and verification
