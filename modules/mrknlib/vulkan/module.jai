@@ -1,4 +1,9 @@
-present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8) -> bool, string {
+Vertex :: struct {
+    position: [2] float32;
+    color: [4] u8;
+}
+
+present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8, vertices: [] Vertex = .{}) -> bool, string {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason;
@@ -9,7 +14,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8) -> b
     for 0..1 {
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
-        presented, error = draw(rgba);
+        presented, error = draw(rgba, vertices);
         if presented || error break;
     }
     if error {
@@ -43,6 +48,7 @@ shutdown :: () -> string {
         vkDestroyFence(device, presented, null);
         vkDestroySemaphore(device, acquired, null);
         vkDestroySemaphore(device, ready, null);
+        destroy_vertex_buffer();
         destroy_swapchain();
         vkDestroyDevice(device, null);
     }
@@ -58,6 +64,13 @@ shutdown :: () -> string {
 #import "Vulkan";
 SDL :: #import "Extensions/SDL3";
 
+Vertex_Buffer :: struct {
+    buffer: VkBuffer;
+    memory: VkDeviceMemory;
+    mapped: *void;
+    capacity: s64;
+}
+
 Image :: struct {
     view: VkImageView;
     framebuffer: VkFramebuffer;
@@ -68,6 +81,8 @@ Swapchain :: struct {
     format: VkFormat;
     extent: VkExtent2D;
     pass: VkRenderPass;
+    layout: VkPipelineLayout;
+    pipeline: VkPipeline;
     images: [..] Image;
     refresh: bool;
 }
@@ -79,6 +94,7 @@ Renderer :: struct {
     device: VkDevice;
     queue: VkQueue;
     target: Swapchain;
+    upload: Vertex_Buffer;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
     acquired, ready: VkSemaphore;
@@ -113,6 +129,8 @@ destroy_swapchain :: () {
         vkDestroyImageView(device, image.view, null);
     }
     array_free(target.images);
+    vkDestroyPipeline(device, target.pipeline, null);
+    vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyRenderPass(device, target.pass, null);
     vkDestroySwapchainKHR(device, target.swapchain, null);
     target = .{};
@@ -425,6 +443,139 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     return "";
 }
 
+prepare_rectangles :: (vertices: [] Vertex) -> string {
+    using renderer;
+    if vertices.count > 0xffffffff return "Too many rectangle vertices for one Vulkan frame.";
+    if target.pipeline == null {
+        error := create_rectangle_pipeline();
+        if error return error;
+    }
+
+    bytes := vertices.count * size_of(Vertex);
+    if bytes > upload.capacity {
+        error := grow_vertex_buffer(max(bytes, 2 * upload.capacity));
+        if error return error;
+    }
+    memcpy(upload.mapped, vertices.data, bytes);
+    return "";
+}
+
+destroy_vertex_buffer :: () {
+    using renderer;
+    vkDestroyBuffer(device, upload.buffer, null);
+    vkFreeMemory(device, upload.memory, null);
+    upload = .{};
+}
+
+grow_vertex_buffer :: (capacity: s64) -> string {
+    using renderer;
+    destroy_vertex_buffer();
+    info: VkBufferCreateInfo = .{
+        sType = .BUFFER_CREATE_INFO, size = xx capacity, usage = .VERTEX_BUFFER_BIT, sharingMode = .EXCLUSIVE
+    };
+    result := vkCreateBuffer(device, *info, null, *upload.buffer);
+    if result != .SUCCESS return creation_failure("vertex buffer creation", result, *upload.buffer);
+
+    requirements: VkMemoryRequirements;
+    vkGetBufferMemoryRequirements(device, upload.buffer, *requirements);
+    properties: VkPhysicalDeviceMemoryProperties;
+    vkGetPhysicalDeviceMemoryProperties(physical, *properties);
+    required: VkMemoryPropertyFlags = .HOST_VISIBLE_BIT | .HOST_COHERENT_BIT;
+    for i: 0..cast(s64) properties.memoryTypeCount - 1 {
+        if !(requirements.memoryTypeBits & (cast(u32) 1 << i)) continue;
+        if (properties.memoryTypes[i].propertyFlags & required) != required continue;
+
+        allocation: VkMemoryAllocateInfo = .{
+            sType = .MEMORY_ALLOCATE_INFO, allocationSize = requirements.size, memoryTypeIndex = xx i
+        };
+        result = vkAllocateMemory(device, *allocation, null, *upload.memory);
+        if result != .SUCCESS return creation_failure("vertex memory allocation", result, *upload.memory);
+        result = vkBindBufferMemory(device, upload.buffer, upload.memory, 0);
+        if result != .SUCCESS return failure("vertex memory binding", result);
+        result = vkMapMemory(device, upload.memory, 0, VK_WHOLE_SIZE, 0, *upload.mapped);
+        if result != .SUCCESS return failure("vertex memory mapping", result);
+        upload.capacity = capacity;
+        return "";
+    }
+    return "Vulkan needs host-visible coherent memory for rectangle vertices.";
+}
+
+load_shader :: (path: string) -> VkShaderModule, string {
+    size: u64;
+    code := cast(*u32) SDL.SDL_LoadFile(temp_c_string(path), *size);
+    if !code return null, tprint("Could not load % (%). Run tools/build-shaders.ps1 from the project root.", path, to_string(SDL.SDL_GetError()));
+    defer SDL.SDL_free(code);
+    if size < 20 || size % 4 != 0 || code[0] != 0x07230203 return null, tprint("Invalid SPIR-V file %.", path);
+
+    info: VkShaderModuleCreateInfo = .{sType = .SHADER_MODULE_CREATE_INFO, codeSize = size, pCode = code};
+    shader: VkShaderModule;
+    result := vkCreateShaderModule(renderer.device, *info, null, *shader);
+    if result != .SUCCESS return null, failure(tprint("shader creation for %", path), result);
+    return shader, "";
+}
+
+create_rectangle_pipeline :: () -> string {
+    using renderer;
+    using target;
+    vertex, error := load_shader("build/shaders/rectangle.vert.spv");
+    if error return error;
+    defer vkDestroyShaderModule(device, vertex, null);
+    fragment, reason := load_shader("build/shaders/rectangle.frag.spv");
+    if reason return reason;
+    defer vkDestroyShaderModule(device, fragment, null);
+
+    entry := temp_c_string("main");
+    stages: [2] VkPipelineShaderStageCreateInfo = .[
+        .{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = .VERTEX_BIT, module = vertex, pName = entry},
+        .{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = .FRAGMENT_BIT, module = fragment, pName = entry}
+    ];
+    binding: VkVertexInputBindingDescription = .{stride = size_of(Vertex), inputRate = .VERTEX};
+    attributes: [2] VkVertexInputAttributeDescription = .[
+        .{location = 0, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "position")},
+        .{location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex, "color")}
+    ];
+    input: VkPipelineVertexInputStateCreateInfo = .{
+        sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        vertexBindingDescriptionCount = 1, pVertexBindingDescriptions = *binding,
+        vertexAttributeDescriptionCount = 2, pVertexAttributeDescriptions = attributes.data
+    };
+    assembly: VkPipelineInputAssemblyStateCreateInfo = .{
+        sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST
+    };
+    viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
+    scissor: VkRect2D = .{extent = extent};
+    view: VkPipelineViewportStateCreateInfo = .{
+        sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, pViewports = *viewport,
+        scissorCount = 1, pScissors = *scissor
+    };
+    raster: VkPipelineRasterizationStateCreateInfo = .{
+        sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO, polygonMode = .FILL, frontFace = .CLOCKWISE, lineWidth = 1
+    };
+    sampling: VkPipelineMultisampleStateCreateInfo = .{
+        sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = ._1_BIT
+    };
+    source_over: VkPipelineColorBlendAttachmentState = .{
+        blendEnable = VK_TRUE, srcColorBlendFactor = .SRC_ALPHA, dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA,
+        colorBlendOp = .ADD, srcAlphaBlendFactor = .ONE, dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA,
+        alphaBlendOp = .ADD, colorWriteMask = .R_BIT | .G_BIT | .B_BIT | .A_BIT
+    };
+    blend: VkPipelineColorBlendStateCreateInfo = .{
+        sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *source_over
+    };
+    layout_info: VkPipelineLayoutCreateInfo = .{sType = .PIPELINE_LAYOUT_CREATE_INFO};
+    result := vkCreatePipelineLayout(device, *layout_info, null, *layout);
+    if result != .SUCCESS return creation_failure("rectangle pipeline layout creation", result, *layout);
+    info: VkGraphicsPipelineCreateInfo = .{
+        sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = stages.data,
+        pVertexInputState = *input, pInputAssemblyState = *assembly, pViewportState = *view,
+        pRasterizationState = *raster, pMultisampleState = *sampling, pColorBlendState = *blend,
+        layout = layout, renderPass = pass
+    };
+    result = vkCreateGraphicsPipelines(device, null, 1, *info, null, *pipeline);
+    if result != .SUCCESS return creation_failure("rectangle pipeline creation", result, *pipeline);
+    return "";
+}
+
 swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     if result == .SUCCESS return true, "";
     if result != .SUBOPTIMAL_KHR && result != .ERROR_OUT_OF_DATE_KHR {
@@ -434,9 +585,13 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     return result == .SUBOPTIMAL_KHR, "";
 }
 
-draw :: (rgba: [4] u8) -> bool, string {
+draw :: (rgba: [4] u8, vertices: [] Vertex) -> bool, string {
     using renderer;
     using target;
+    if vertices.count {
+        reason := prepare_rectangles(vertices);
+        if reason return false, reason;
+    }
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
     track_fence(acquisition, result);
@@ -457,6 +612,12 @@ draw :: (rgba: [4] u8) -> bool, string {
         renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = *clear
     };
     vkCmdBeginRenderPass(commands, *render, .INLINE);
+    if vertices.count {
+        offset: VkDeviceSize;
+        vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
+        vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
+        for i: 0..vertices.count / 6 - 1 vkCmdDraw(commands, 6, 1, xx (i * 6), 0);
+    }
     vkCmdEndRenderPass(commands);
     result = vkEndCommandBuffer(commands);
     if result != .SUCCESS return false, failure("end recording", result);
