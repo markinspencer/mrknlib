@@ -5,6 +5,9 @@ Run checks from the project root. The [workspace scenario](scenarios/workspace.m
 covers task tracking, review and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
+Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
+rectangle shaders or their build command.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to

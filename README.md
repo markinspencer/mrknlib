@@ -93,6 +93,16 @@ $env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
 Run `vulkaninfo --summary` to list available devices. Use `Get-Command dxc -All`
 to locate each shader compiler.
 
+Build the [Vulkan rectangle shaders](shaders/README.md) from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+```
+
+Expect exit code `0` and two validated modules in `build\shaders`. The
+[shader checks](verification/scenarios/shaders.md) cover compiler selection,
+the SPIR-V interface, and a failed rebuild.
+
 ### Run the workspace checks
 
 Install [Python 3.12 or newer](https://www.python.org/downloads/) with `venv` and
