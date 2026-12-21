@@ -157,8 +157,8 @@ for clipping, draw order, blending, and empty frames.
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after `poll_events()`. The first drawable
-frame creates the Vulkan renderer. Programs that only use window functions
-can build without the Vulkan import library.
+frame or texture upload creates the Vulkan renderer. Programs that only use
+window functions can build without the Vulkan import library.
 
 | Result | Meaning |
 | --- | --- |
@@ -196,6 +196,69 @@ allocator for the lifetime of each swapchain.
 
 See the [Vulkan clear checks](../../verification/scenarios/clear.md) for
 setup, pixel checks and surface failure recovery.
+
+## Textures
+
+With a window open, call `create_texture` or `load_texture` on the main
+thread. You can upload before the first frame. Both calls return a
+`Texture` and an empty string on success. On failure they return a
+zeroed `Texture` and a diagnostic valid until you reset temporary storage.
+You can change or free the input as soon as the call returns.
+
+The texture origin is the top left. X increases to the right and Y
+increases downward. Storage is linear RGBA8 UNORM. Uploads preserve
+the channel bytes without gamma conversion or alpha premultiplication.
+The sampling policy for sprites is nearest neighbor. This API covers
+upload and release only.
+
+### Upload RGBA pixels
+
+`create_texture(width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture, string`
+takes positive dimensions in pixels. Supply four bytes per pixel in red,
+green, blue, alpha order, starting with the top row.
+
+The stride counts bytes between row starts. Zero selects tightly packed
+rows. A nonzero stride must be at least `4 * width`. The last row needs
+only its pixel bytes. For example, a 3 by 2 image with a stride of 15
+needs 27 bytes. The renderer skips the three padding bytes after row one.
+
+### Load a BMP file
+
+`load_texture(path: string) -> Texture, string` takes a nonempty UTF-8
+path without null bytes. Relative paths start at the working directory.
+The loader accepts uncompressed Windows BMP files with a 40-byte
+`BITMAPINFOHEADER`, one plane, and `BI_RGB` compression.
+
+| File pixels | Alpha in the texture |
+| --- | --- |
+| 24-bit BGR | Always 255. |
+| 32-bit BGRA | The fourth byte of each pixel, even if every alpha byte is zero. |
+
+Rows include padding to a multiple of four bytes. Positive heights store
+the bottom row first. Negative heights store the top row first. Both
+produce the same texture orientation. The declared file size must match
+the file length. The image size field can be zero or the exact length
+of the padded rows. The loader rejects incomplete headers and pixel data.
+
+### Release a texture
+
+`Texture` holds an opaque `id: u64` and the pixel dimensions `width` and
+`height` as `s32` values. Zero is an invalid ID. Copies refer to the
+same resource. Changing the dimensions in a copy has no effect on it.
+
+Call `release_texture(texture: Texture) -> bool` once per texture. It
+returns `true` and invalidates every copy immediately. The renderer waits
+for pending GPU work before it frees the native memory. Invalid or
+previously released IDs return `false`.
+
+Textures survive a resize, a rejected pixel layout, or a file error.
+Closing the window or shutting down the renderer invalidates every
+texture. A rendering failure such as a missing shader, a failed fence
+wait, or device loss can shut down the renderer while the window remains
+open. Recreate textures after a renderer restart.
+
+See the [upload example](../../examples/texture.jai) and the
+[texture checks](../../verification/scenarios/textures.md).
 
 ## 2D transforms
 

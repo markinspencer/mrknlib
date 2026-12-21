@@ -46,6 +46,31 @@ to reset the view or **Escape** to quit.
 The example handles the controls. The [2D camera](modules/mrknlib/README.md#2d-camera)
 converts points between world and screen coordinates.
 
+## Upload textures
+
+Set up [Jacket and MSVC](#build-the-standalone-consumer) and
+[SDL3 and Vulkan](#set-up-window-and-graphics-tools). The
+[texture example](examples/texture.jai) needs no shaders. Run it from
+the repository root so it can find the [sample BMP](verification/fixtures/texture.bmp).
+
+```powershell
+jaic examples/texture.jai -import_dir modules -exe build/texture.exe
+if ($LASTEXITCODE) { throw 'Texture build failed' }
+.\build\texture.exe
+```
+
+The example briefly opens a window, uploads two textures, and releases
+both before closing. It draws no frames. Expect these lines and exit code 0.
+
+```text
+Released 2x1 RGBA texture.
+Released 3x2 BMP texture.
+```
+
+See [textures](modules/mrknlib/README.md#textures) for row layout, supported
+BMP files, and ownership. The [texture checks](verification/scenarios/textures.md)
+compare every uploaded channel with the original pixels.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
