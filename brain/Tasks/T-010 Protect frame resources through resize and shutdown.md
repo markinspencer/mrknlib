@@ -50,3 +50,12 @@ The RTX 2060 supports both KHR and EXT swapchain maintenance1. Use
 presentation fences to tell when it is safe to retire the old images
 and semaphores. Report missing support during setup. A zero drawable
 area skips the frame without an error. A closed window remains an error.
+
+Reviewers review_frames and review_fences held candidate af39e05.
+The frame checks passed, but a failure after acquiring an image could
+reach shutdown before the acquisition signal completed. Device idle
+does not cover that signal. No driver failure occurred. See the
+[Khronos WSI discussion](https://github.com/KhronosGroup/Vulkan-Docs/issues/1059)
+and `verification/runs/T-010/review/verdict.txt`. The Vulkan worker
+retained the correction on work/t010-frames. Require a failure after
+a real acquisition, safe cleanup, same-window retry and fresh review.
