@@ -21,6 +21,12 @@ Run the [window scenario](scenarios/window.md) on Windows after changes to windo
 creation, event handling, size queries, or shutdown. It requires a connected
 desktop and checks recovery from failed startup in the same process.
 
+## Check keyboard and pointer input
+
+Run the [input scenario](scenarios/input.md) on Windows after changes to
+event handling, input queries, or pointer coordinates. It checks key and
+button transitions, focus loss, and clicks before and after resizing.
+
 ## Check the task board
 
 The checker uses Python 3.12 or newer and PyYAML. If the active environment lacks
