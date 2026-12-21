@@ -5,6 +5,10 @@ Run checks from the project root. The [workspace scenario](scenarios/workspace.m
 covers task tracking, review and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
+Run the [pointer checks](scenarios/pointer.md) on Windows after changes to
+the example, its build instructions, or how input maps to drawing. Verify
+the rectangle's position and color before and after resizing.
+
 Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
 rectangle shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
@@ -19,9 +23,9 @@ grouping, capacity limits or frame statistics.
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
-the public module, the example, or the build instructions. It checks the import
-from a separate program, a clean build in a path with spaces, and the diagnostic
-when the module is missing.
+the public module, `examples/consumer.jai`, or its build instructions. It checks
+the import from a separate program, a clean build in a path with spaces, and
+the diagnostic when the module is missing.
 
 ## Check the window lifecycle
 
