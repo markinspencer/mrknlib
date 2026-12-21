@@ -56,6 +56,13 @@ The frame checks passed, but a failure after acquiring an image could
 reach shutdown before the acquisition signal completed. Device idle
 does not cover that signal. No driver failure occurred. See the
 [Khronos WSI discussion](https://github.com/KhronosGroup/Vulkan-Docs/issues/1059)
-and `verification/runs/T-010/review/verdict.txt`. The Vulkan worker
-retained the correction on work/t010-frames. Require a failure after
-a real acquisition, safe cleanup, same-window retry and fresh review.
+and `verification/runs/T-010/review/verdict.txt`.
+
+Correction 196b23a restored the missing acquisition wait. Fresh reviewer
+review_frame_final then held ddff1ce for the same ownership risk during
+device loss. The reviewer simulated VK_ERROR_DEVICE_LOST immediately
+after real submissions. In all three runs the graphics fence was still
+pending when cleanup began. A diagnostic wait protected the resources.
+A failed group wait followed by one lost status left two fences pending.
+The driver stayed connected throughout. See the [lost device rules](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device)
+and `verification/runs/T-010/review-final/loss/frames.log`.
