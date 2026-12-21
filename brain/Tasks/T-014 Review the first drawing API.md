@@ -1,9 +1,9 @@
 ---
-status: In progress
+status: Ready
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-013]
-owner: Milestone one review
+owner:
 question:
 reviewer:
 ---
@@ -30,12 +30,16 @@ Review the complete first milestone using Vulkan on Windows. Record any gaps in 
 
 ## Checkpoint
 
-The Windows reviewer owns the clean sample build, interactive captures,
-exit paths and batching trace. The architecture reviewer checks API
-usability, ordering, resource ownership, performance evidence and debt.
-A third reviewer audits the decision record and previous verification.
-All reviews are read-only against the review assignment above 54440c0.
-Use separate local proof folders under verification/runs/T-014. No
-dependent work starts until the combined review passes.
+Review on hold at ac11e09. T-013 is open for queued presses. Keep the
+remaining milestones pending. Rebuild and repeat the complete review
+after the correction passes independent verification.
 
 ## Progress and verification
+
+Reviewers found that two complete left clicks between polls toggle the
+sample only once. The SDL event replay started blue for each case.
+Zero, one, two and three clicks produced blue, orange, orange and orange.
+Two clicks should return to blue. See the local evidence in
+`verification/runs/T-014/design/events.log` and
+`verification/runs/T-014/windows/queued.log`. The real Vulkan capture
+showed orange at (423, 208) after two clicks. The expected color was blue.

@@ -1,9 +1,9 @@
 ---
-status: Complete
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-007, T-012]
-owner:
+owner: Pointer input worker
 question:
 reviewer:
 ---
@@ -18,9 +18,9 @@ Build the pointer example as a separate mrknlib consumer. Keep interaction in th
 
 ## Acceptance checks
 
-- [x] Build from a clean checkout with the documented command. Move the pointer and click. Inspect the centered rectangle and verify one color change per click.
-- [x] Repeat after resizing and restoring, including a non-default display scale where available. Escape and window close must each terminate cleanly.
-- [x] Inspect the sample imports for backend leakage. Add the commands, controls, failure case and proof location to the verification guide.
+- [ ] Build from a clean checkout with the documented command. Move the pointer and click. Inspect the centered rectangle and verify one color change per click.
+- [ ] Repeat after resizing and restoring, including a non-default display scale where available. Escape and window close must each terminate cleanly.
+- [ ] Inspect the sample imports for backend leakage. Add the commands, controls, failure case and proof location to the verification guide.
 
 ## Context
 
@@ -30,9 +30,20 @@ Build the pointer example as a separate mrknlib consumer. Keep interaction in th
 
 ## Checkpoint
 
-The clean pointer example passed review at 4cab841. Both displays were at 100% scale.
+Reopened during the T-014 review of ac11e09. Two clicks between polls
+produced one color change. Preserve each press in the snapshot and keep
+the example short. Check one, two and three clicks in the same poll.
+Recheck clipping, drag, resize, restore and both exits before closing.
+
+From ac11e09 and the assignment above it, the library and sample worker
+owns codex/t013-presses in mrkn-r1-c. The input fixture and instructions
+worker owns codex/t013-press-checks in mrkn-r1-a. The independent rendered
+probe uses codex/t013-press-replay in mrkn-r1-b. Keep device use serial.
+Review the combined correction before advancing main and repeating T-014.
 
 ## Progress and verification
+
+### Original single-press checks
 
 The coordinator combined codex/t013-pointer at 521d59f and codex/t013-scenario
 at 15b5efe. [The example](../../examples/pointer.jai) imports Basic and
