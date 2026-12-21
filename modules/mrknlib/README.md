@@ -59,6 +59,8 @@ drawable size while drawing.
 pixel dimensions after the first successful presentation. It returns an
 empty string while the renderer is inactive. Diagnostics and renderer
 information remain valid until the caller resets temporary storage.
+You can reset that storage between frames. The renderer keeps its
+swapchain image records in the default allocator until shutdown.
 
 See the [Vulkan clear checks](../../verification/scenarios/clear.md) for
 setup, pixel checks and surface failure recovery.

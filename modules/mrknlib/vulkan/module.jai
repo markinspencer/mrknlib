@@ -260,6 +260,7 @@ create_swapchain :: (caps: VkSurfaceCapabilitiesKHR) -> string {
     handles := NewArray(count, VkImage, allocator = temp);
     result = vkGetSwapchainImagesKHR(device, swapchain, *count, handles.data);
     if result != .SUCCESS return failure("swapchain image enumeration", result);
+    images.allocator = context.default_allocator;
     array_resize(*images, count);
     for *image, i: images {
         view_info: VkImageViewCreateInfo = .{

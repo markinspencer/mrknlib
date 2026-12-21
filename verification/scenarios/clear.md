@@ -29,7 +29,7 @@ try {
 } finally {
     Pop-Location
 }
-Select-String -Path "$run\*.log" -Pattern 'Validation|Synchronization|Object lifetime|vk(Create|Destroy)Instance|Vulkan|pixels RGB|PASS Vulkan|FAIL|VUID|SYNC-HAZARD'
+Select-String -Path "$run\*.log" -Pattern 'Validation|Synchronization|Object lifetime|vk(Create|Destroy)Instance|Vulkan|pixels RGB|Reused|PASS Vulkan|FAIL|VUID|SYNC-HAZARD'
 ```
 
 Keep both windows visible and at their original size until they close.
@@ -39,7 +39,12 @@ fixture. Close the PowerShell session when finished to remove layer overrides.
 ## Check the pixels
 
 The [clear fixture](../fixtures/clear.jai) presents two frames in the same
-window. The [capture helper](../fixtures/capture/module.jai) checks that the
+window with `push_allocator(temp)` active during both draws. Between them
+it resets temporary storage and overwrites the first page. Check for
+`Reused` and a positive byte count in the log. The second frame and clean
+shutdown check that renderer resources survive reuse of caller storage.
+
+The [capture helper](../fixtures/capture/module.jai) checks that the
 visible window belongs to the fixture's process and thread. It uses
 `PrintWindow` on the client area and waits up to five seconds for every
 pixel to match. Inspect both BMPs in `$run` and check the log. Expect a
