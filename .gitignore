@@ -1,6 +1,7 @@
 /global-brain.local
 /brain/.obsidian/
 /brain/.trash/
+/build/
 /.codex/pstack-runs/
 /verification/.venv/
 /verification/__pycache__/

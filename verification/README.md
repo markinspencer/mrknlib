@@ -5,6 +5,13 @@ Run checks from the project root. The [workspace scenario](scenarios/workspace.m
 covers task tracking, review and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
+## Check the standalone consumer
+
+Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
+the public module, the example, or the build instructions. It checks the import
+from a separate program, a clean build in a path with spaces, and the diagnostic
+when the module is missing.
+
 ## Check the task board
 
 The checker uses Python 3.12 or newer and PyYAML. If the active environment lacks

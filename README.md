@@ -1,16 +1,97 @@
 # mrknlib
 
-mrknlib is a planned Jai library for drawing, input and audio. Its first release
-targets **Windows only**, with Vulkan and Direct3D 12. The goal is a small
-public API with enough rendering capacity for large scenes.
+mrknlib is a Jai library in development for Windows. The goal is a small API
+for drawing, input, and audio.
 
-**Planning only.** There is no library to build yet. An explicit instruction
-from the user is required before development begins.
+The [standalone consumer](examples/consumer.jai) imports the
+[public module](modules/mrknlib/module.jai) with `mrknlib :: #import "mrknlib";`.
+It prints a color in the terminal without opening a window.
 
 ## Dependencies and downloads
 
-You can read the plans and edit tasks as plain Markdown. For a visual task board,
-[download Obsidian](https://obsidian.md/download) and open `brain/` as a vault.
+### Build the standalone consumer
+
+The tested configuration uses Windows x64 build 26200, MSVC 14.44.35207,
+and Windows SDK 10.0.26100.0. Keep the tools outside the checkout.
+
+1. Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+   with the x64 MSVC tools and the [Windows SDK](https://learn.microsoft.com/en-us/windows/apps/windows-sdk/downloads).
+2. Extract `jacket-windows-x64.zip` from [Jacket 0.47.0](https://github.com/matteopolak/jacket/releases/tag/v0.47.0).
+   Keep the standard library and DLLs with `jaic.exe`.
+3. Open the [x64 Native Tools Command Prompt](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line?view=msvc-170).
+   For a portable MSVC installation, run its `setup_x64.bat` in Command Prompt instead.
+4. Start `powershell -NoProfile` in that prompt. Change to the repository root.
+
+Set up this PowerShell session. Enter the full folder path without quotes, even
+if the path contains spaces.
+
+```powershell
+$jacket = Read-Host 'Folder containing jaic.exe'
+$env:Path = "$jacket;$env:Path"
+$env:JAIC_LINKER = (Get-Command link.exe).Source
+jaic --version
+```
+
+Check that `jaic` reports `0.47.0`. Build the consumer with one command.
+
+```powershell
+jaic examples/consumer.jai -import_dir modules -exe build/consumer.exe
+```
+
+If the build succeeds, run the executable and check its exit code.
+
+```powershell
+.\build\consumer.exe
+$LASTEXITCODE
+```
+
+Expect `RGBA 17 83 211 255` and exit code `0`. Each channel in `mrknlib.Color`
+is an unsigned byte. Omitting `alpha` gives a fully opaque color (`255`).
+See the [consumer checks](verification/scenarios/consumer.md) to verify a clean
+build, paths with spaces, and a missing module.
+
+### Set up window and graphics tools
+
+The standalone consumer needs no graphics tools. For window and renderer
+development, use the following packages with the same x64 toolchain.
+
+| Package | Setup |
+| --- | --- |
+| [SDL 3.4.22](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) | Extract `SDL3-devel-3.4.22-VC.zip`. Use `SDL3.lib` and `SDL3.dll` from `lib\x64` together. |
+| [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) | Install the Windows x64 SDK 1.4.370.0. |
+| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler/releases) | Use `$env:VULKAN_SDK\Bin\dxc.exe` (1.10.0.5607). [Check both DXIL and SPIR-V](brain/Shader%20compiler.md) before using another copy. |
+
+Jacket supplies [Jai bindings](https://github.com/matteopolak/jacket/blob/v0.47.0/tools/bindings/sources.json)
+for `Extensions/SDL3` (SDL 3.4.22), `Vulkan` (headers 1.4.371), and `d3d12`.
+The Windows SDK supplies the Direct3D 12 headers and libraries for milestone 9.
+
+For SDL, use the same PowerShell session. Set `JAIC_NATIVE_LIBS` so Jacket
+copies the matching VC runtime next to the executable.
+
+```powershell
+$env:SDL3_DIR = Read-Host 'Folder containing SDL lib and include'
+$env:JAIC_NATIVE_LIBS = "$env:SDL3_DIR\lib\x64"
+$env:Path = "$env:JAIC_NATIVE_LIBS;$env:Path"
+$env:LIB = "$env:JAIC_NATIVE_LIBS;$env:LIB"
+$env:INCLUDE = "$env:SDL3_DIR\include;$env:INCLUDE"
+```
+
+For Vulkan, Jacket looks for `vulkan.lib`. Copy the SDK import library under
+that name in a private folder. Leave the SDK files in place.
+
+```powershell
+$env:VULKAN_SDK = Read-Host 'Folder containing Vulkan SDK Bin'
+$libDir = "$env:LOCALAPPDATA\Programs\mrknlib\lib\x64"
+New-Item -ItemType Directory -Path $libDir -Force | Out-Null
+Copy-Item -LiteralPath "$env:VULKAN_SDK\Lib\vulkan-1.lib" -Destination "$libDir\vulkan.lib"
+$env:Path = "$env:VULKAN_SDK\Bin;$env:Path"
+$env:LIB = "$libDir;$env:VULKAN_SDK\Lib;$env:LIB"
+$env:INCLUDE = "$env:VULKAN_SDK\Include;$env:INCLUDE"
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
+```
+
+Run `vulkaninfo --summary` to list available devices. Use `Get-Command dxc -All`
+to locate each shader compiler.
 
 ### Run the workspace checks
 
@@ -33,19 +114,6 @@ A successful run prints `Task board valid` and ends with `OK`. For subsequent
 checks, rerun the last two commands. The [verification guide](verification/README.md#optional-workspace-checks)
 also covers running these Markdown checks on other systems.
 
-### Planned Windows development tools
-
-These downloads follow the [Release 1 architecture](brain/Plans/Architecture.md).
-The first build milestone will establish supported versions and build commands.
-
-| Tool | Purpose | How to get it |
-| --- | --- | --- |
-| [Jacket](https://github.com/matteopolak/jacket/releases) | Independent Jai toolchain used in the [initial Windows check](brain/Jai%20toolchain.md) | Extract the Windows archive for your CPU. Add the directory containing `jaic` to `PATH` and run `jaic --version`. |
-| [SDL3](https://github.com/libsdl-org/SDL/releases) | Window creation and input | Choose the `SDL3-devel` package for your Windows toolchain. |
-| [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) | Vulkan development and validation | Select Windows and follow the SDK setup guide. Run `vulkaninfo --summary` to check which devices are available. |
-| [DirectX Shader Compiler (DXC)](https://github.com/microsoft/DirectXShaderCompiler/releases) | Compile HLSL to SPIR-V for Vulkan and DXIL for Direct3D 12 | Check the Vulkan SDK for `dxc` or download the Windows binary. Verify [SPIR-V support](brain/Shader%20compiler.md) before using it. |
-| [Windows SDK](https://learn.microsoft.com/en-us/windows/apps/windows-sdk/downloads) | Direct3D 12 headers and libraries for milestone 9 | On Windows, run the stable SDK installer. |
-
 ## Release 1
 
 | If you want to | Read |
@@ -57,8 +125,8 @@ The first build milestone will establish supported versions and build commands.
 
 ## Workspace
 
-Open [the project index](brain/Index.md) or open the `brain` folder as an
-Obsidian vault and select [Dashboard](brain/Dashboard.base). The task notes
+Open [the project index](brain/Index.md) or [download Obsidian](https://obsidian.md/download)
+and open `brain/` as a vault. Select [Dashboard](brain/Dashboard.base). The task notes
 hold live status and evidence. The backlog defines the release scope.
 
-See the [verification guide](verification/README.md) for workspace checks.
+See the [verification guide](verification/README.md) for consumer and workspace checks.
