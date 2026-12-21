@@ -10,7 +10,7 @@ the example, its build instructions, or how input maps to drawing. Verify
 the rectangle's position and color before and after resizing.
 
 Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
-rectangle or sprite shaders or their build command. Run the
+solid or sprite shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
 presentation or renderer shutdown. Run the
 [Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
@@ -37,6 +37,11 @@ Run the [sprite checks](scenarios/sprites.md) on Windows after changing
 atlas sampling, sprite transforms, tint, blending, texture lifetime, or
 batching. Compare the captures and native draw counts for ordered single
 draws and batched draws.
+
+Run the [shape checks](scenarios/shapes.md) on Windows after changing
+lines, circles, the solid shaders, or batching with sprites. Check the
+grid at both camera scales and compare the overlapping colors and draw
+counts with the unbatched reference.
 
 ## Check the standalone consumer
 
