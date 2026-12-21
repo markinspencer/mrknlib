@@ -42,32 +42,33 @@ button_event :: (id: u32, button: u8, down: bool, x: float32, y: float32) {
     queue_scripted_event(*event);
 }
 
-expect :: (label: string, state: mrknlib.Button_State, pressed: bool, held: bool, released: bool) {
-    print("% pressed % held % released %\n", label, state.pressed, state.held, state.released);
-    check(state.pressed == pressed && state.held == held && state.released == released, label);
+expect :: (label: string, state: mrknlib.Button_State, presses: u32, held: bool, released: bool) {
+    print("% pressed % held % released % press_count %\n", label, state.pressed, state.held, state.released, state.press_count);
+    check(state.press_count == presses, tprint("% expected % presses", label, presses));
+    check(state.pressed == (presses > 0) && state.held == held && state.released == released, label);
 }
 
 check_keyboard :: (id: u32) {
     key_event(id, .ESCAPE, true);
-    expect("before poll", mrknlib.key_state(.ESCAPE), false, false, false);
+    expect("before poll", mrknlib.key_state(.ESCAPE), 0, false, false);
     mrknlib.poll_events();
-    expect("Escape down", mrknlib.key_state(.ESCAPE), true, true, false);
-    expect("same snapshot", mrknlib.key_state(.ESCAPE), true, true, false);
-    expect("other key", mrknlib.key_state(.SPACE), false, false, false);
+    expect("Escape down", mrknlib.key_state(.ESCAPE), 1, true, false);
+    expect("same snapshot", mrknlib.key_state(.ESCAPE), 1, true, false);
+    expect("other key", mrknlib.key_state(.SPACE), 0, false, false);
     key_event(id, .ESCAPE, true, repeat = true);
     mrknlib.poll_events();
-    expect("Escape repeat", mrknlib.key_state(.ESCAPE), false, true, false);
+    expect("Escape repeat", mrknlib.key_state(.ESCAPE), 0, true, false);
     mrknlib.poll_events();
-    expect("Escape held", mrknlib.key_state(.ESCAPE), false, true, false);
+    expect("Escape held", mrknlib.key_state(.ESCAPE), 0, true, false);
     key_event(id, .ESCAPE, false);
     mrknlib.poll_events();
-    expect("Escape up", mrknlib.key_state(.ESCAPE), false, false, true);
+    expect("Escape up", mrknlib.key_state(.ESCAPE), 0, false, true);
     mrknlib.poll_events();
-    expect("Escape idle", mrknlib.key_state(.ESCAPE), false, false, false);
+    expect("Escape idle", mrknlib.key_state(.ESCAPE), 0, false, false);
     key_event(id, .ESCAPE, true);
     key_event(id, .ESCAPE, false);
     mrknlib.poll_events();
-    expect("Escape tap", mrknlib.key_state(.ESCAPE), true, false, true);
+    expect("Escape tap", mrknlib.key_state(.ESCAPE), 1, false, true);
     check(!mrknlib.window_should_close(), "Escape leaves exit policy to the caller");
 }
 
@@ -81,11 +82,11 @@ corner :: (id: u32, x: float32, y: float32) {
     button_event(id, SDL.SDL_BUTTON_LEFT, true, x, y);
     button_event(id, SDL.SDL_BUTTON_LEFT, false, x, y);
     mrknlib.poll_events();
-    expect("left click", mrknlib.mouse_button_state(.LEFT), true, false, true);
-    expect("other button", mrknlib.mouse_button_state(.RIGHT), false, false, false);
+    expect("left click", mrknlib.mouse_button_state(.LEFT), 1, false, true);
+    expect("other button", mrknlib.mouse_button_state(.RIGHT), 0, false, false);
     expect_position(x, y);
     mrknlib.poll_events();
-    expect("left idle", mrknlib.mouse_button_state(.LEFT), false, false, false);
+    expect("left idle", mrknlib.mouse_button_state(.LEFT), 0, false, false);
 }
 
 check_corners :: (id: u32, width: s32, height: s32) {
@@ -101,13 +102,43 @@ check_corners :: (id: u32, width: s32, height: s32) {
     corner(id, right, bottom);
 }
 
-check_focus :: (id: u32) {
-    button_event(id, SDL.SDL_BUTTON_LEFT, true, 10, 20);
-    key_event(id, .ESCAPE, true);
+check_queued_taps :: (id: u32) {
+    for taps: 2..3 {
+        for 1..taps {
+            key_event(id, .ESCAPE, true);
+            key_event(id, .ESCAPE, false);
+            button_event(id, SDL.SDL_BUTTON_LEFT, true, 120, 90);
+            button_event(id, SDL.SDL_BUTTON_LEFT, false, 120, 90);
+        }
+        mrknlib.poll_events();
+        expect("Escape taps", mrknlib.key_state(.ESCAPE), cast(u32) taps, false, true);
+        expect("left taps", mrknlib.mouse_button_state(.LEFT), cast(u32) taps, false, true);
+        expect("same left snapshot", mrknlib.mouse_button_state(.LEFT), cast(u32) taps, false, true);
+    }
+
+    key_event(id + 1, .ESCAPE, true);
+    button_event(id + 1, SDL.SDL_BUTTON_LEFT, true, 10, 20);
     mrknlib.poll_events();
-    expect("left down", mrknlib.mouse_button_state(.LEFT), true, true, false);
-    expect("Escape down", mrknlib.key_state(.ESCAPE), true, true, false);
+    expect("other window Escape", mrknlib.key_state(.ESCAPE), 0, false, false);
+    expect("other window left", mrknlib.mouse_button_state(.LEFT), 0, false, false);
+    expect_position(120, 90);
+}
+
+check_focus :: (id: u32) {
+    for 1..2 {
+        button_event(id, SDL.SDL_BUTTON_LEFT, true, 10, 20);
+        key_event(id, .ESCAPE, true);
+    }
+    mrknlib.poll_events();
+    expect("left down", mrknlib.mouse_button_state(.LEFT), 1, true, false);
+    expect("Escape down", mrknlib.key_state(.ESCAPE), 1, true, false);
     expect_position(10, 20);
+
+    key_event(id, .ESCAPE, true);
+    button_event(id, SDL.SDL_BUTTON_LEFT, true, 10, 20);
+    mrknlib.poll_events();
+    expect("duplicate Escape down", mrknlib.key_state(.ESCAPE), 0, true, false);
+    expect("duplicate left down", mrknlib.mouse_button_state(.LEFT), 0, true, false);
 
     motion: SDL.SDL_Event;
     motion.type = SDL.SDL_EVENT_MOUSE_MOTION;
@@ -117,21 +148,25 @@ check_focus :: (id: u32) {
     queue_scripted_event(*motion);
     mrknlib.poll_events();
     expect_position(42.5, 83.25);
-    expect("left held", mrknlib.mouse_button_state(.LEFT), false, true, false);
+    expect("left held", mrknlib.mouse_button_state(.LEFT), 0, true, false);
 
+    key_event(id, .A, true);
+    button_event(id, SDL.SDL_BUTTON_RIGHT, true, 42.5, 83.25);
     loss: SDL.SDL_Event;
     loss.type = SDL.SDL_EVENT_WINDOW_FOCUS_LOST;
     loss.window.windowID = id;
     queue_scripted_event(*loss);
     mrknlib.poll_events();
-    expect("focus lost left", mrknlib.mouse_button_state(.LEFT), false, false, true);
-    expect("focus lost Escape", mrknlib.key_state(.ESCAPE), false, false, true);
+    expect("focus lost left", mrknlib.mouse_button_state(.LEFT), 0, false, true);
+    expect("focus lost Escape", mrknlib.key_state(.ESCAPE), 0, false, true);
+    expect("A before focus loss", mrknlib.key_state(.A), 1, false, true);
+    expect("right before focus loss", mrknlib.mouse_button_state(.RIGHT), 1, false, true);
 
     key_event(id, .ESCAPE, true, repeat = true);
     button_event(id, SDL.SDL_BUTTON_LEFT, false, 10, 20);
     mrknlib.poll_events();
-    expect("late repeat", mrknlib.key_state(.ESCAPE), false, false, false);
-    expect("late release", mrknlib.mouse_button_state(.LEFT), false, false, false);
+    expect("late repeat", mrknlib.key_state(.ESCAPE), 0, false, false);
+    expect("late release", mrknlib.mouse_button_state(.LEFT), 0, false, false);
 }
 
 main :: () {
@@ -156,6 +191,7 @@ main :: () {
     check_corners(id, 400, 240);
     check(SDL.SDL_SetWindowSize(window, 520, 320) && SDL.SDL_SyncWindow(window), "resize");
     check_corners(id, 520, 320);
+    check_queued_taps(id);
     check_focus(id);
 
     gain: SDL.SDL_Event;
@@ -165,12 +201,12 @@ main :: () {
     key_event(id, .A, true);
     button_event(id, SDL.SDL_BUTTON_RIGHT, true, 27, 38);
     mrknlib.poll_events();
-    expect("A after refocus", mrknlib.key_state(.A), true, true, false);
-    expect("right after refocus", mrknlib.mouse_button_state(.RIGHT), true, true, false);
+    expect("A after refocus", mrknlib.key_state(.A), 1, true, false);
+    expect("right after refocus", mrknlib.mouse_button_state(.RIGHT), 1, true, false);
     SDL.SDL_SetEventFilter(null, null);
     mrknlib.close_window();
-    expect("closed A", mrknlib.key_state(.A), false, false, false);
-    expect("closed right", mrknlib.mouse_button_state(.RIGHT), false, false, false);
+    expect("closed A", mrknlib.key_state(.A), 0, false, false);
+    expect("closed right", mrknlib.mouse_button_state(.RIGHT), 0, false, false);
     expect_position(0, 0);
     print("PASS input\n");
 }

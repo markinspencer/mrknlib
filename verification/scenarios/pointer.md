@@ -86,11 +86,64 @@ $LASTEXITCODE
 Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
 ```
 
-Check all three logs for active validation, synchronization and object
-lifetime checks. Investigate any warnings, validation errors or hazards.
-If the example hangs, stop only that process. Close the PowerShell session
-to clear the layer settings.
+## Check clicks between polls
 
-Keep the logs and captures of both colors, a drag, resize and restore
-in `$run`. Record the revision, commands, exit codes, Windows build,
-GPU, driver, input positions and observed pixels.
+Run the [input fixture](input.md) to check exact press counts. Then check
+the rendered colors with a disposable copy of [pointer.jai](../../examples/pointer.jai).
+Two complete clicks in one poll must restore the starting color. A manual
+double-click can span two polls and miss this regression.
+
+1. Name the copy `verification/fixtures/replay.jai`.
+   Keep the example's input queries, color selection and drawing intact.
+   Follow the [input fixture](../fixtures/input.jai) to filter live events
+   and queue events for the copy's window ID with `SDL_PeepEvents`.
+   Keep the client at 640 by 360.
+2. Run the rows below in order without resetting the color. Before each
+   `poll_events()`, queue the entire row. For zero clicks, queue only
+   a motion to the final position. For each click, queue a left button
+   down and up at the same position. Place the last click at the listed
+   position. Use (140, 88), (160, 96) and (180, 104) in order for any
+   earlier clicks in that row.
+3. After each successful `end_frame()`, use
+   [`capture.check_image`](../fixtures/capture/module.jai) to save the client
+   image. Compare every pixel against the listed center and fill, the
+   64 by 40 rectangle and the background. Advance only after a match.
+4. Queue Escape for that window after the last row.
+
+Build and run the instrumented copy from the project root. Expect all
+ten images to match and the process to exit with code `0`.
+
+```powershell
+jaic verification/fixtures/replay.jai -import_dir modules -exe build/replay.exe
+if ($LASTEXITCODE) { throw 'Replay build failed' }
+.\build\replay.exe > "$run\replay.log" 2>&1
+$LASTEXITCODE
+```
+
+| Clicks before one poll | Final position | Expected fill |
+| --- | --- | --- |
+| 0 | (120, 90) | Blue |
+| 1 | (340, 160) | Orange |
+| 1 | (280, 170) | Blue |
+| 2 | (455, 228) | Blue |
+| 4 | (8, 7) | Blue |
+| 3 | (366, 147) | Orange |
+| 0 | (197, 258) | Orange |
+| 2 | (506, 119) | Orange |
+| 4 | (632, 353) | Orange |
+| 3 | (141, 275) | Blue |
+
+At one pixel per unit, the first two-click row must show blue across
+columns 423 through 486 and rows 208 through 247. Orange there indicates
+a missed color change even if the pointer position is correct.
+
+## Keep the evidence
+
+Check all three example logs and the replay log for active validation,
+synchronization and object lifetime checks. Investigate any warnings,
+validation errors or hazards. If the example hangs, stop only that process.
+Close the PowerShell session to clear the layer settings.
+
+Keep the logs and captures of both colors, a drag, resize, restore and
+queued clicks in `$run`. Record the revision, commands, exit codes,
+Windows build, GPU, driver, input positions and observed pixels.
