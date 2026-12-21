@@ -1,16 +1,28 @@
 Vertex :: struct {
     position: [2] float32;
     color: [4] u8;
+    texel: [2] float32;
+    bounds: [4] float32;
 }
 
 VERTICES_PER_RECTANGLE :: 6;
 Rectangle :: [VERTICES_PER_RECTANGLE] Vertex;
 
+Batch :: struct {
+    texture_id: u64;
+    count: u32;
+}
+
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
-            rectangles: [] Rectangle = .{}, batch_limit: u32 = 0) -> bool, string, s64 {
+            rectangles: [] Rectangle = .{}, batches: [] Batch = .{}) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason, 0;
+    }
+    for batch: batches {
+        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
+            return false, "Renderer reset before presentation. Recreate the sprite textures.", 0;
+        }
     }
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
     error: string;
@@ -19,7 +31,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     for 0..1 {
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
-        presented, error = draw(rgba, rectangles, batch_limit, *native_draws);
+        presented, error = draw(rgba, rectangles, batches, *native_draws);
         if presented || error break;
     }
     if error error = shutdown_after_error(error);
@@ -64,15 +76,30 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
     return texture.id, "";
 }
 
+texture_size :: (id: u64) -> s32, s32 {
+    texture := find_texture(id);
+    if !texture return 0, 0;
+    return xx texture.extent.width, xx texture.extent.height;
+}
+
+queue_texture :: (id: u64) {
+    texture := find_texture(id);
+    if texture texture.queued_id = id;
+}
+
+discard_sprites :: () {
+    for *texture: renderer.textures {
+        if !texture.queued_id continue;
+        texture.queued_id = 0;
+        if !texture.id retire_texture(texture);
+    }
+}
+
 release_texture :: (id: u64) -> bool {
     texture := find_texture(id);
     if !texture return false;
-    if renderer.pending_count {
-        texture.id = 0;
-        renderer.pending_releases = true;
-    } else {
-        destroy_texture(texture);
-    }
+    texture.id = 0;
+    if !texture.queued_id retire_texture(texture);
     return true;
 }
 
@@ -121,6 +148,7 @@ shutdown :: () -> string {
         for *texture: textures destroy_texture(texture);
         array_free(textures);
         destroy_swapchain();
+        vkDestroyDescriptorSetLayout(device, texture_layout, null);
         vkDestroyDevice(device, null);
     }
     if surface != null SDL.SDL_Vulkan_DestroySurface(xx instance, xx surface, null);
@@ -136,10 +164,13 @@ shutdown :: () -> string {
 SDL :: #import "Extensions/SDL3";
 
 Texture_Image :: struct {
-    id: u64;
+    id, queued_id: u64;
     extent: VkExtent3D;
     image: VkImage;
     memory: VkDeviceMemory;
+    view: VkImageView;
+    descriptors: VkDescriptorPool;
+    binding: VkDescriptorSet;
 }
 
 Host_Buffer :: struct {
@@ -160,7 +191,7 @@ Swapchain :: struct {
     extent: VkExtent2D;
     pass: VkRenderPass;
     layout: VkPipelineLayout;
-    pipeline: VkPipeline;
+    solid, sprite: VkPipeline;
     images: [..] Image;
     refresh: bool;
 }
@@ -173,6 +204,7 @@ Renderer :: struct {
     queue: VkQueue;
     target: Swapchain;
     upload, staging: Host_Buffer;
+    texture_layout: VkDescriptorSetLayout;
     textures: [..] Texture_Image;
     pending_releases: bool;
     pool: VkCommandPool;
@@ -216,7 +248,8 @@ destroy_swapchain :: () {
         vkDestroyImageView(device, image.view, null);
     }
     array_free(target.images);
-    vkDestroyPipeline(device, target.pipeline, null);
+    vkDestroyPipeline(device, target.solid, null);
+    vkDestroyPipeline(device, target.sprite, null);
     vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyRenderPass(device, target.pass, null);
     vkDestroySwapchainKHR(device, target.swapchain, null);
@@ -250,7 +283,7 @@ recycle_commands :: (readback: [] u8 = .{}) -> string {
         destroy_host_buffer(*staging);
     }
     if pending_releases {
-        for *texture: textures if !texture.id destroy_texture(texture);
+        for *texture: textures if !texture.id && !texture.queued_id destroy_texture(texture);
         pending_releases = false;
     }
     return "";
@@ -473,6 +506,14 @@ create_device :: (family: u32, maintenance: string) -> string {
     if result != .SUCCESS return creation_failure("acquire semaphore creation", result, *acquired);
     result = vkCreateSemaphore(device, *semaphore_info, null, *ready);
     if result != .SUCCESS return creation_failure("present semaphore creation", result, *ready);
+    binding: VkDescriptorSetLayoutBinding = .{
+        descriptorType = .SAMPLED_IMAGE, descriptorCount = 1, stageFlags = .FRAGMENT_BIT
+    };
+    layout_info: VkDescriptorSetLayoutCreateInfo = .{
+        sType = .DESCRIPTOR_SET_LAYOUT_CREATE_INFO, bindingCount = 1, pBindings = *binding
+    };
+    result = vkCreateDescriptorSetLayout(device, *layout_info, null, *texture_layout);
+    if result != .SUCCESS return creation_failure("texture descriptor layout creation", result, *texture_layout);
     return "";
 }
 
@@ -545,12 +586,15 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     return "";
 }
 
-prepare_rectangles :: (rectangles: [] Rectangle) -> string {
+prepare_rectangles :: (rectangles: [] Rectangle, batches: [] Batch) -> string {
     using renderer;
     if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return "Too many rectangle vertices for one Vulkan frame.";
-    if target.pipeline == null {
-        error := create_rectangle_pipeline();
-        if error return error;
+    for batch: batches {
+        pipeline := ifx batch.texture_id then *target.sprite else *target.solid;
+        if !pipeline.* {
+            error := create_pipeline(pipeline, batch.texture_id != 0);
+            if error return error;
+        }
     }
 
     bytes := rectangles.count * size_of(Rectangle);
@@ -621,13 +665,14 @@ load_shader :: (path: string) -> VkShaderModule, string {
     return shader, "";
 }
 
-create_rectangle_pipeline :: () -> string {
+create_pipeline :: (pipeline: *VkPipeline, textured: bool) -> string {
     using renderer;
     using target;
-    vertex, error := load_shader("build/shaders/rectangle.vert.spv");
+    name := ifx textured then "sprite" else "rectangle";
+    vertex, error := load_shader(tprint("build/shaders/%.vert.spv", name));
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
-    fragment, reason := load_shader("build/shaders/rectangle.frag.spv");
+    fragment, reason := load_shader(tprint("build/shaders/%.frag.spv", name));
     if reason return reason;
     defer vkDestroyShaderModule(device, fragment, null);
 
@@ -637,15 +682,18 @@ create_rectangle_pipeline :: () -> string {
         .{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = .FRAGMENT_BIT, module = fragment, pName = entry}
     ];
     binding: VkVertexInputBindingDescription = .{stride = size_of(Vertex), inputRate = .VERTEX};
-    attributes: [2] VkVertexInputAttributeDescription = .[
+    attributes: [4] VkVertexInputAttributeDescription = .[
         .{location = 0, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "position")},
-        .{location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex, "color")}
+        .{location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex, "color")},
+        .{location = 2, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "texel")},
+        .{location = 3, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex, "bounds")}
     ];
     input: VkPipelineVertexInputStateCreateInfo = .{
         sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         vertexBindingDescriptionCount = 1, pVertexBindingDescriptions = *binding,
         vertexAttributeDescriptionCount = 2, pVertexAttributeDescriptions = attributes.data
     };
+    if textured input.vertexAttributeDescriptionCount = 4;
     assembly: VkPipelineInputAssemblyStateCreateInfo = .{
         sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST
     };
@@ -669,17 +717,21 @@ create_rectangle_pipeline :: () -> string {
     blend: VkPipelineColorBlendStateCreateInfo = .{
         sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *source_over
     };
-    layout_info: VkPipelineLayoutCreateInfo = .{sType = .PIPELINE_LAYOUT_CREATE_INFO};
-    result := vkCreatePipelineLayout(device, *layout_info, null, *layout);
-    if result != .SUCCESS return creation_failure("rectangle pipeline layout creation", result, *layout);
+    if !layout {
+        layout_info: VkPipelineLayoutCreateInfo = .{
+            sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 1, pSetLayouts = *texture_layout
+        };
+        result := vkCreatePipelineLayout(device, *layout_info, null, *layout);
+        if result != .SUCCESS return creation_failure("pipeline layout creation", result, *layout);
+    }
     info: VkGraphicsPipelineCreateInfo = .{
         sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = stages.data,
         pVertexInputState = *input, pInputAssemblyState = *assembly, pViewportState = *view,
         pRasterizationState = *raster, pMultisampleState = *sampling, pColorBlendState = *blend,
         layout = layout, renderPass = pass
     };
-    result = vkCreateGraphicsPipelines(device, null, 1, *info, null, *pipeline);
-    if result != .SUCCESS return creation_failure("rectangle pipeline creation", result, *pipeline);
+    result := vkCreateGraphicsPipelines(device, null, 1, *info, null, pipeline);
+    if result != .SUCCESS return creation_failure(tprint("% pipeline creation", name), result, pipeline);
     return "";
 }
 
@@ -712,11 +764,11 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     return result == .SUBOPTIMAL_KHR, "";
 }
 
-draw :: (rgba: [4] u8, rectangles: [] Rectangle, batch_limit: u32, native_draws: *s64) -> bool, string {
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws: *s64) -> bool, string {
     using renderer;
     using target;
     if rectangles.count {
-        reason := prepare_rectangles(rectangles);
+        reason := prepare_rectangles(rectangles, batches);
         if reason return false, reason;
     }
     index: u32;
@@ -738,14 +790,21 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batch_limit: u32, native_draws:
     vkCmdBeginRenderPass(commands, *render, .INLINE);
     if rectangles.count {
         offset: VkDeviceSize;
-        vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
         vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
-        limit := rectangles.count;
-        if batch_limit > 0 limit = batch_limit;
-        first: s64;
-        while first < rectangles.count {
-            count := min(limit, rectangles.count - first);
-            vkCmdDraw(commands, xx (count * VERTICES_PER_RECTANGLE), 1, xx (first * VERTICES_PER_RECTANGLE), 0);
+        first: u32;
+        bound: VkPipeline;
+        for batch: batches {
+            pipeline := ifx batch.texture_id then sprite else solid;
+            if pipeline != bound {
+                vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
+                bound = pipeline;
+            }
+            if batch.texture_id {
+                texture := find_texture(batch.texture_id, queued = true);
+                vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
+            }
+            count := batch.count * VERTICES_PER_RECTANGLE;
+            vkCmdDraw(commands, count, 1, first, 0);
             native_draws.* += 1;
             first += count;
         }
@@ -772,15 +831,18 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batch_limit: u32, native_draws:
     return swapchain_result("presentation", result);
 }
 
-find_texture :: (id: u64) -> *Texture_Image {
+find_texture :: (id: u64, queued := false) -> *Texture_Image {
     if !id || renderer.retiring return null;
-    for *texture: renderer.textures if texture.id == id return texture;
+    for *texture: renderer.textures {
+        key := ifx queued then texture.queued_id else texture.id;
+        if key == id return texture;
+    }
     return null;
 }
 
 texture_slot :: () -> *Texture_Image {
     using renderer;
-    for *texture: textures if !texture.id return texture;
+    for *texture: textures if !texture.image return texture;
     properties: VkPhysicalDeviceProperties;
     vkGetPhysicalDeviceProperties(physical, *properties);
     VERTEX_AND_STAGING_ALLOCATIONS :: 2;
@@ -793,7 +855,14 @@ texture_bytes :: (texture: *Texture_Image) -> s64 {
     return cast(s64) texture.extent.width * texture.extent.height * 4;
 }
 
+retire_texture :: (texture: *Texture_Image) {
+    if renderer.pending_count renderer.pending_releases = true;
+    else destroy_texture(texture);
+}
+
 destroy_texture :: (texture: *Texture_Image) {
+    vkDestroyDescriptorPool(renderer.device, texture.descriptors, null);
+    vkDestroyImageView(renderer.device, texture.view, null);
     vkDestroyImage(renderer.device, texture.image, null);
     vkFreeMemory(renderer.device, texture.memory, null);
     texture.* = .{};
@@ -820,6 +889,31 @@ create_texture_image :: (texture: *Texture_Image) -> string {
     if error return error;
     result = vkBindImageMemory(device, texture.image, texture.memory, 0);
     if result != .SUCCESS return failure("texture image memory binding", result);
+    view_info: VkImageViewCreateInfo = .{
+        sType = .IMAGE_VIEW_CREATE_INFO, image = texture.image, viewType = ._2D, format = info.format,
+        subresourceRange = .{aspectMask = .COLOR_BIT, levelCount = 1, layerCount = 1}
+    };
+    result = vkCreateImageView(device, *view_info, null, *texture.view);
+    if result != .SUCCESS return creation_failure("texture view creation", result, *texture.view);
+
+    size: VkDescriptorPoolSize = .{type = .SAMPLED_IMAGE, descriptorCount = 1};
+    pool_info: VkDescriptorPoolCreateInfo = .{
+        sType = .DESCRIPTOR_POOL_CREATE_INFO, maxSets = 1, poolSizeCount = 1, pPoolSizes = *size
+    };
+    result = vkCreateDescriptorPool(device, *pool_info, null, *texture.descriptors);
+    if result != .SUCCESS return creation_failure("texture descriptor pool creation", result, *texture.descriptors);
+    allocation: VkDescriptorSetAllocateInfo = .{
+        sType = .DESCRIPTOR_SET_ALLOCATE_INFO, descriptorPool = texture.descriptors,
+        descriptorSetCount = 1, pSetLayouts = *texture_layout
+    };
+    result = vkAllocateDescriptorSets(device, *allocation, *texture.binding);
+    if result != .SUCCESS return failure("texture descriptor allocation", result);
+    image: VkDescriptorImageInfo = .{imageView = texture.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL};
+    descriptor: VkWriteDescriptorSet = .{
+        sType = .WRITE_DESCRIPTOR_SET, dstSet = texture.binding, descriptorCount = 1,
+        descriptorType = .SAMPLED_IMAGE, pImageInfo = *image
+    };
+    vkUpdateDescriptorSets(device, 1, *descriptor, 0, null);
     return "";
 }
 
