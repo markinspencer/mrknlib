@@ -1,0 +1,138 @@
+# Verify the 2D camera on Windows
+
+Use a connected Windows x64 desktop with one drawable pixel per logical
+unit for the fixture. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
+and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).
+Start in a clean checkout. Run these commands from the project root in
+one fresh PowerShell session.
+
+Allow an absolute error of 0.0001 per coordinate for the conversions
+below. Compare rendered RGB values and pixel bounds exactly. Count
+coordinates from the top left of the client area, with Y increasing down.
+
+## Build the shaders and both programs
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/camera.jai -import_dir modules -exe build/camera.exe
+if ($LASTEXITCODE) { throw 'Camera example build failed' }
+jaic verification/fixtures/camera.jai -import_dir modules -exe build/camera-check.exe
+if ($LASTEXITCODE) { throw 'Camera fixture build failed' }
+
+$run = New-Item -ItemType Directory -Path "verification/runs/T-016/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$exe = (Resolve-Path build/camera.exe).Path
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+```
+
+## Check startup without shaders
+
+Start the [example](../../examples/camera.jai) in the empty run folder.
+Leave the shaders in place for the next checks.
+
+```powershell
+Push-Location $run
+try {
+    & $exe > missing.log 2>&1
+    if ($LASTEXITCODE -ne 1) { throw 'Expected a missing shader error' }
+} finally {
+    Pop-Location
+}
+Select-String -LiteralPath "$run\missing.log" -Pattern 'Could not load'
+```
+
+Expect the window to close and the message to name
+`build/shaders/rectangle.vert.spv` and `tools/build-shaders.ps1`.
+
+## Check markers and pointer coordinates
+
+Leave the [fixture](../fixtures/camera.jai) window visible. It handles
+the resize and closes on its own.
+
+```powershell
+.\build\camera-check.exe $run.FullName > "$run\camera-check.log" 2>&1
+if ($LASTEXITCODE) { throw 'Check camera-check.log' }
+Get-Content -LiteralPath "$run\camera-check.log"
+```
+
+Expect `ready SDL`, the display scale, the Vulkan device, four matching
+images, and `PASS Vulkan camera`. Inspect the four BMPs in `$run`.
+The fixture draws three squares, each 20 world units across, on RGB
+(17, 24, 39). Blue (56, 189, 248) marks (-80, -40), orange (251, 146, 60)
+marks (0, 0), and green (74, 222, 128) marks (100, 60).
+
+| Image | Viewport | Camera center | Zoom | Blue center | Orange center | Green center |
+| --- | --- | --- | --- | --- | --- | --- |
+| `initial.bmp` | 400 × 240 | (0, 0) | 1 | (120, 80) | (200, 120) | (300, 180) |
+| `panned.bmp` | 400 × 240 | (18, 4) | 1 | (102, 76) | (182, 116) | (282, 176) |
+| `zoomed.bmp` | 400 × 240 | (18, 4) | 2 | (4, 32) | (164, 112) | (364, 232) |
+| `resized.bmp` | 520 × 320 | (18, 4) | 2 | (64, 72) | (224, 152) | (424, 272) |
+
+At zoom 2, expect 40 pixels per side. Before the resize, only columns
+0 through 23 of the client contain blue. Green spans rows 212 through
+239. After the resize all three squares fit. The [capture helper](../fixtures/capture/module.jai)
+checks every pixel of the fixture's client area.
+
+For each row the fixture sends motion events to its own window ID at
+the listed centers. It reads `pointer_position()` and checks each
+`screen_to_world` result against the marker's world position.
+`world_to_screen` must restore the original pointer coordinates.
+
+Check the same round trips at the viewport center and four corners.
+Use the outer edges, including the full width and height. For the last
+row, (0, 0) maps to (-112, -76), (520, 320) maps to (148, 84), and
+(260, 160) maps to (18, 4).
+
+Before opening the window, the fixture checks that both conversions
+return (0, 0) and `false` for zero, negative, or nonfinite zoom or
+viewport dimensions. It also checks a nonfinite center, a nonfinite
+point, and overflow in each direction. A valid point outside the
+viewport must stay outside. At zoom 0.5 with center (18, 4) and size
+401 × 241, screen (-9, 250) maps to world (-401, 263) and back.
+
+## Try the camera controls
+
+Run the same example executable from the project root. Keep its
+640 × 360 client area at the original size for the first three steps.
+
+```powershell
+& $exe > "$run\example.log" 2>&1
+$LASTEXITCODE
+```
+
+1. Move the pointer off the markers. Expect three blue squares centered
+   at (240, 140), (320, 180), and (420, 240). Move over each one.
+   Only the square under the pointer turns orange.
+2. Press Right, then Down. The centers move 20 units left and up to
+   (220, 120), (300, 160), and (400, 220).
+3. Press I once. Expect centers (120, 60), (280, 140), and (480, 260).
+   Check the first square at (100, 40) for orange. At (140, 60) or
+   (120, 80), expect blue. The right and bottom edges lie outside.
+4. Resize the client area. The centers move by half the change in width
+   and height. At 800 × 480, check for orange at (200, 120), (360, 200),
+   and (560, 320) in turn.
+5. Press O to halve the zoom. Repeat O and I to check the limits of
+   0.5 and 4. Press R to center the origin and restore zoom 1.
+6. Press Escape. Expect the window to close with exit code 0. Run the
+   example again and use the title bar's **Close** button.
+
+```powershell
+& $exe > "$run\close.log" 2>&1
+$LASTEXITCODE
+Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
+```
+
+## Keep the evidence
+
+Expect exit code 0 on both normal exits. Check all four logs for
+active validation, synchronization, and object lifetime checks.
+Investigate warnings, errors, or hazards. A timeout, missing layer,
+or missing capture leaves verification incomplete. Stop only the
+process you started if it hangs.
+
+Keep the logs, fixture images, and lossless client captures of the
+example before and after pan, zoom, and resize. Record the revision,
+Windows build, device, driver, display scale, inputs, and exit codes
+in `$run`. Close this PowerShell session to clear the layer overrides.
