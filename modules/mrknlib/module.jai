@@ -6,4 +6,5 @@ Color :: struct {
 }
 
 #load "transforms.jai";
+#load "camera.jai";
 #load "window.jai";
