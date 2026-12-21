@@ -3,13 +3,36 @@
 mrknlib is a Jai library in development for Windows. The goal is a small API
 for drawing, input, and audio.
 
-The [standalone consumer](examples/consumer.jai) imports the
-[public module](modules/mrknlib/module.jai) with `mrknlib :: #import "mrknlib";`.
-It prints a color in the terminal without opening a window.
+## Run the pointer example
+
+The [pointer example](examples/pointer.jai) draws a blue rectangle centered
+on the pointer in a resizable window. Left-click to switch between blue and
+orange. Holding the button keeps the color steady. Press Escape or close
+the window to quit.
+
+On Windows x64, set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
+from the repository root in the same PowerShell session.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/pointer.jai -import_dir modules -exe build/pointer.exe
+if ($LASTEXITCODE) { throw 'Pointer build failed' }
+.\build\pointer.exe
+```
+
+The example loads the shaders from `build\shaders` in the current directory.
+See the [pointer checks](verification/scenarios/pointer.md) to verify input,
+resizing, and recovery from a missing shader.
 
 ## Dependencies and downloads
 
 ### Build the standalone consumer
+
+The [standalone consumer](examples/consumer.jai) imports the
+[public module](modules/mrknlib/module.jai) with `mrknlib :: #import "mrknlib";`.
+It prints a color in the terminal without opening a window.
 
 The tested configuration uses Windows x64 build 26200, MSVC 14.44.35207,
 and Windows SDK 10.0.26100.0. Keep the tools outside the checkout.
