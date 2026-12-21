@@ -92,6 +92,82 @@ and `Object lifetime`. Inspect the full log for validation errors, warnings
 and synchronization hazards. Record any unavailable diagnostics. Missing
 layer evidence, a missing image or a timeout leaves verification incomplete.
 
+## Check an interrupted frame
+
+After synchronization or teardown changes, check for work still pending
+after [acquisition](https://docs.vulkan.org/spec/latest/chapters/VK_KHR_surface/wsi.html#vkAcquireNextImageKHR)
+or [device loss](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device).
+Keep the layer settings above. Use a fresh disposable copy of `modules/`
+and `verification/fixtures/` per row. Never reset the driver.
+
+| Real call | Substitute result | Fences to protect |
+| --- | --- | ---: |
+| `vkResetCommandBuffer` after acquisition | `.ERROR_OUT_OF_DEVICE_MEMORY` | 1 |
+| `vkAcquireNextImageKHR` | `.ERROR_DEVICE_LOST` | 1 |
+| `vkQueueSubmit` | `.ERROR_DEVICE_LOST` | 2 |
+| `vkQueuePresentKHR` | `.ERROR_DEVICE_LOST` | 3 |
+
+In the [Vulkan module](../../modules/mrknlib/vulkan/module.jai), declare
+`probe_fired: bool;` and `safety_count: u32;` beside `renderer`. Insert this
+block immediately after the selected call, before handling its result.
+Replace the submission example's count and result with the row's values.
+
+```jai
+if !probe_fired && result == .SUCCESS {
+    probe_fired = true;
+    safety_count = 2;
+    result = .ERROR_DEVICE_LOST;
+}
+```
+
+Before running, protect the real work with an independent wait in
+`shutdown` just before the first resource destruction.
+
+```jai
+if safety_count > 0 {
+    actual: [3] VkFence = .[acquisition, finished, presented];
+    print("Safety wait\n");
+    result_guard := vkWaitForFences(device, safety_count, actual.data, VK_TRUE, 5000000000);
+    if result_guard != .SUCCESS exit(1);
+    safety_count = 0;
+}
+```
+
+In the [clear fixture](../fixtures/clear.jai), insert this before the
+first `present`. Keep both existing draws to check recovery in the same window.
+
+```jai
+ok, error = mrknlib.present_clear(.{red = 255, blue = 255});
+print("Probe %\n", error);
+check(!ok && error.count > 0 && !mrknlib.window_should_close(), "recoverable draw failure");
+mrknlib.poll_events();
+```
+
+Run in each copy's root.
+
+```powershell
+$env:VK_APIDUMP_DETAILED = 'true'
+$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
+jaic verification/fixtures/clear.jai -import_dir modules -exe build/probe.exe
+if ($LASTEXITCODE) { throw 'Diagnostic build failed' }
+.\build\probe.exe > probe.log 2>&1
+if ($LASTEXITCODE) { throw 'Check probe.log' }
+```
+
+In `probe.log`, find `fence` for acquisition and submission and `pFences`
+for presentation. Before `Safety wait`, each accepted handle needs a
+[successful wait](https://docs.vulkan.org/refpages/latest/refpages/source/vkWaitForFences.html)
+with `waitAll` set to 1 or equivalent completion evidence. Fail if only
+the diagnostic wait covers a handle. That wait must also succeed. If a
+wait fails without proving completion, the renderer must retain the
+window and resources until a safe retry.
+
+Check the selected error on the `Probe` line, both [clear images](clear.md#check-the-pixels),
+clean validation and exit code zero. Save each log and image pair before
+discarding the copies.
+
+## Keep evidence and clean up
+
 If the fixture hangs, stop only that process. Keep the log, images, revision,
 Windows build and driver version in the [local run folder](../README.md#add-a-product-scenario).
 Close the PowerShell session to clear the layer overrides.
