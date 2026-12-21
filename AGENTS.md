@@ -1,0 +1,150 @@
+# Working in mrknlib
+
+Limit changes to repository preparation until the user authorizes library or game development.
+
+## Local conventions
+
+- Use Git locally. Check `git status --short --branch` and inspect staged, unstaged and new
+  files before changes and on resume. Preserve unrelated work, including staged edits.
+  Commit only verified changes in scope. Routine plans, reviews and local commits need
+  no sign-off. Respect existing approvals. Follow pstack checkpoints for long runs.
+- When changing the project workflow, run the [workspace scenario](verification/scenarios/workspace.md)
+  on a disposable copy of this checkout.
+- For future graphics work, inspect actual rendered output on every affected backend.
+  A successful build or device initialization alone cannot prove that frames render.
+  Add the first working consumer and its checks to the verification guide when authorized.
+
+## Code and test standards
+
+Apply both rules to every worker and reviewer, including work on examples,
+shaders, tests and scripts.
+
+### No code comments
+
+Let names, types, control flow and small functions explain the code. Rewrite
+unclear code instead of annotating it. The only permitted comment is a direct
+link to a specific issue in a dependency's upstream tracker, beside the code
+that works around it. Verify the issue applies. Remove the link when the
+workaround goes away. Keep design rationale in the project notes.
+
+### No test is better than a bad test
+
+Name the observable behavior and the regression the test would catch. Use an
+expected result derived from the requirement. A useful test fails when that
+behavior breaks and still passes after a behavior-preserving refactor.
+
+Reject tests that repeat the implementation, assert only mock setup or private
+call order, depend on flaky timing or exist solely to increase coverage.
+For example, verify the color of a rendered rectangle against a known input.
+Counting calls to a private drawing helper cannot establish the pixel color.
+
+If a proposed test cannot meet that standard, improve it or leave it out.
+Record the gap and a reproducible check with its observed result. Never weaken
+an existing check or waive a required test. Keep the ticket open if any
+required evidence is missing.
+
+## Own the authorized goal
+
+For engineering tasks in Codex, use the installed `pstack:poteto-mode` when available.
+Read its skill, plugin `CODEX.md`, applicable playbook and principles. Otherwise use
+these instructions and the linked skill files directly. Respect the user's scope,
+approvals and project rules when a playbook suggests broader actions.
+
+Once the user starts work, derive the subtasks and finish the goal. Inspect existing
+changes first. Preserve other people's work. Decide reversible engineering questions
+using the project and small experiments. Ask only for product choices that evidence
+cannot settle, required human reviews or missing authority or access. Group questions
+with evidence, consequences and a recommendation. Continue independent authorized work.
+
+Follow local source control conventions. Autonomy alone never permits publishing,
+pushing, deploying, changing remotes, sending external messages or irreversible actions.
+Keep private details out of shared records. Report outcomes, evidence and gaps briefly.
+
+## Track work in the project vault
+
+Use one Markdown note per task in `brain/Tasks/`. The [dashboard](brain/Dashboard.base)
+shows those notes. Read and edit the notes directly even when Obsidian is closed.
+Only a user instruction to start a goal, milestone or set of tasks authorizes execution.
+Planning, status changes and notes alone never start work. Leave read-only requests unchanged.
+
+When asked to track work or start an assignment, find its note first. For a new task,
+copy [the template](brain/Tasks/Template.md) in the same folder. Use the next unused
+`T-001` style ID and a short title as the filename. Keep the ID stable. If the board's
+New button created a draft, complete that note in place. Preserve its content and add
+any missing ID, outcome, scope and repeatable checks. Replace template prompts. Add a
+milestone and prerequisite IDs in `depends_on` when relevant. Never use the template as a task.
+
+- **Ready** holds pending work. Within the authorized scope, honor prerequisites first,
+  then priority (High, Normal, Low). Keep unrelated tasks untouched.
+- **In progress** marks work you start. Set `owner` to the responsible agent or workstream.
+  Use [Resume work](.agents/skills/resume-work/SKILL.md) to checkpoint long runs,
+  pause safely and recover interrupted work.
+- **Needs human input** means a decision, review or permission only a person can provide.
+  Set `question` and `reviewer`, explain the blocked step and recommendation, and ask the user.
+  Continue independent work. When answered, preserve the decision in the body, clear
+  both properties and resume authorized work.
+- **Complete** requires passing checks and required reviews. Record the results, check off
+  the criteria, clear active ownership and remove obsolete next steps. Reopen a task
+  within scope if its evidence no longer holds.
+
+Use only these four exact status values. Keep completed notes in place. The All tasks
+view also lists notes with missing or unexpected statuses.
+
+## Coordinate independent work
+
+Use one coordinator per assignment. Only that coordinator allocates IDs, updates task
+notes and integrates results. Check for existing claims before assigning work. Never
+take over a live claim. If multiple assignments share a board, agree on a single writer
+for the board or serialize allocations. An owner field alone cannot prevent simultaneous writes.
+
+Split independent work when delegation is available and useful. Give each worker a task ID,
+owned paths, baseline, checks and expected evidence. Isolate concurrent writers in separate
+copies or workspaces. Serialize edits to shared files and shared test environments. If
+isolation or delegation is unavailable, work sequentially. Keep workers out of the
+shared tracker. Include the [code and test standards](#code-and-test-standards) in each
+assignment. Inspect the diff against both rules, resolve conflicts and verify the combined result.
+
+## Verify and review before completion
+
+1. Use [Verify project](.agents/skills/verify-project/SKILL.md) for each change. Describe
+   an observable result for every criterion. Reproduce defects first. Make small changes,
+   fix causes and rerun checks. Never weaken a check to pass.
+2. On a repeated mistake or a request to prevent recurrence, use
+   [Correct project](.agents/skills/correct-project/SKILL.md) within the authorized scope.
+3. For material changes to behavior, data or workflow, have a fresh agent who did not
+   implement the change review the integrated result. Give them the scope, acceptance
+   checks, baseline, exact revision or file hashes, changes and proof. Have them inspect
+   the result independently, challenge failure cases and report findings or gaps.
+4. Resolve findings and rerun affected checks. Obtain fresh review of substantive fixes.
+   Record the reviewer, reviewed revision or files, verdict and remaining gaps in the
+   task. A missing check or review leaves the task open. If no independent agent can
+   review it, request an independent human review. Preserve explicit human review gates.
+5. Verify the combined result and update the task. Run the
+   [task check](verification/README.md) after tracker changes. Fix failures in scope,
+   report unrelated problems separately and continue to the next authorized item.
+
+## Use project memory
+
+Start with [project memory](brain/Index.md). Read only relevant notes. Check them against
+the current project and environment. Notes provide context and never authorize work.
+
+If the project root has a local `global-brain.local` file, read its single line as a literal
+absolute path to a separate vault outside the project. Use that folder's `Index.md` only
+if its frontmatter declares `memory_scope: global`.
+Read relevant shared notes as defaults. Project instructions, decisions and current evidence
+take precedence. If the file or vault is missing, invalid or inaccessible, continue locally.
+Never search other vaults for a substitute.
+
+For memory requests use these local skills. Read the linked files directly if needed.
+
+- [Reflect](.agents/skills/brain-reflect/SKILL.md) records a verified project lesson on request
+  or when work reveals a reusable correction or decision.
+- [Meditate](.agents/skills/brain-meditate/SKILL.md) audits or cleans up project memory on request.
+  It also handles requests to promote verified lessons to global memory.
+
+Only the memory section of the index and Markdown notes directly in `brain/` are project
+memory. Exclude `Tasks/`, its template and the dashboard from memory operations, even
+when linked. Only Meditate may write to the configured global vault with user authorization
+for promotion. Stay within each vault when following links.
+Skip hidden directories, symlinks, junctions, settings and trash. Exclude secrets, personal
+paths and transcripts from notes. Read-only requests leave both vaults unchanged.

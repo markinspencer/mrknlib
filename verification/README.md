@@ -1,0 +1,69 @@
+# Verify this project
+
+Start with the [verification skill](../.agents/skills/verify-project/SKILL.md).
+Run checks from the project root. The [workspace scenario](scenarios/workspace.md)
+covers task tracking, review and recovery. A workspace check proves only those
+properties it examines. Each runnable product feature needs its own evidence.
+
+## Check the task board
+
+The checker uses Python 3.12 or newer and PyYAML. If the active environment lacks
+PyYAML, create an isolated environment once from the project root.
+
+```sh
+python -m venv verification/.venv
+```
+
+For the commands below, use `verification\.venv\Scripts\python.exe` on Windows
+or `verification/.venv/bin/python` on macOS and Linux in place of `python` when
+using this environment. Install the dependency only into the isolated environment.
+
+```sh
+python -m pip install -r verification/requirements.txt
+python verification/check_tasks.py
+python -m unittest discover -s verification -p "test_*.py"
+```
+
+Run the checker after changing task records. Run the regression suite when changing
+the checker or task format. Pass a project folder as the checker's optional argument
+to inspect a disposable copy. It reads local task files without modifying them.
+An empty board and unnumbered Ready drafts are valid. Keep `brain/Tasks/Template.md`
+in place so the checker can distinguish prompts from results. Exit code 1 flags invalid
+notes. Exit code 2 indicates a missing or inaccessible workspace or form. Fix problems
+in scope, then rerun.
+
+Use stable IDs such as `T-003` at the start of filenames and prerequisite lists such
+as `depends_on: [T-001, T-002]`. Complete tasks need named `- [x]` items under
+`## Acceptance checks` and actual results under `## Progress and verification`.
+Keep evidence summaries outside fenced code. The checker flags inconsistent IDs,
+statuses, prerequisites, human questions and completion records. It cannot judge
+the truth of a result or approve a change.
+Independent review is a separate step. If Python or its dependency is unavailable,
+report the missing check and continue any independent work.
+
+## Optional workspace checks
+
+The Markdown checks can also run on macOS and Linux. These commands only
+verify the workspace. Release 1 requires Windows for library testing.
+
+On Ubuntu, if Python reports that `ensurepip` is missing, install the matching
+`venv` package (for example, `sudo apt install python3-venv` for the default
+Python) and rerun the first command.
+
+```sh
+python3 -m venv verification/.venv
+verification/.venv/bin/python -m pip install -r verification/requirements.txt
+verification/.venv/bin/python verification/check_tasks.py
+verification/.venv/bin/python -m unittest discover -s verification
+```
+
+## Add a product scenario
+
+When a feature becomes runnable, add a focused Markdown file under `scenarios/` and
+link it here. Record exact setup and launch commands, the readiness signal, representative
+input, a failure case, user actions, observable results, evidence and safe cleanup.
+Keep small reproducible inputs with the scenario or in `fixtures/`. Prefer a verified
+project command over a sequence copied into every task.
+
+Keep private outputs under `verification/runs/<task-id>/` locally. Use separate folders
+for workers. Share the command, observed result and a durable reference in the task.

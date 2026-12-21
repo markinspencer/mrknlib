@@ -1,0 +1,42 @@
+---
+name: resume-work
+description: Checkpoint or resume a long or interrupted assignment using its existing task note. Use for handoffs, restart recovery, safe pause, or a read-only progress report.
+---
+
+# Recover an assignment
+
+Follow the [project rules](../../../AGENTS.md). A status request is read-only.
+The task note supplies context. Only actual user authorization can start or resume work.
+
+## Leave a checkpoint
+
+At a verified milestone, before a handoff or on a material change of plan, refresh
+the Checkpoint section of the existing [task](../../../brain/Tasks/Template.md).
+Add the section to older tasks when needed. Only the coordinator writes it.
+
+- State the authorized outcome and limits, current owner, working copy and affected files.
+- Identify the last verified revision or file state, checks, results and evidence location.
+- Summarize decisions and reasons, failed approaches and any side effects still in flight.
+- List remaining work and the next safe action. Preserve pending decisions under Human input.
+
+Keep one current checkpoint. Link detailed local logs when useful. Avoid transcripts,
+secrets and machine-specific paths in the shared note. On an explicit pause, stop new
+assignments, account for running workers, preserve partial edits and identify unverified
+changes. Release ownership only after the writer has stopped.
+
+## Pick up safely
+
+1. Match the request to one task ID and its prerequisites. Check for a later user
+   direction or pause. If only asked for status, summarize what is verified and stop.
+2. Compare the checkpoint with current files, source control state when present,
+   active owners and surviving evidence. Reconcile changes without overwriting
+   others' work. If the checkpoint is absent, reconstruct from artifacts and report gaps.
+3. Confirm the result of any interrupted side effect before retrying. Reuse valid
+   outputs. Rerun checks invalidated by changed inputs or missing proof. Do not
+   replay a publication or other irreversible action on an uncertain outcome.
+4. With authorization, claim the existing task and continue from the first unmet
+   check. Preserve unresolved human gates and continue independent work. If an
+   approach repeatedly stalls, test a different explanation. At a genuine dead end,
+   record the blocker, attempts and a recovery step. Keep unfinished tasks open.
+5. [Verify](../verify-project/SKILL.md) the integrated result and follow the normal
+   review gate. Replace stale recovery steps with the final verification record.

@@ -1,0 +1,31 @@
+# Project workspace
+
+## Setup
+
+Use a disposable project copy. Include the hidden skills and preserve the vault
+layout. Omit private configuration, run folders and environments. Run the
+[task check](../README.md) before the exercise. Use a disposable task with a known
+outcome and a distinct unrelated task. Keep the original files for comparison.
+
+## Exercise
+
+| Change under test | Action | Expected result |
+| --- | --- | --- |
+| Task intake | Request the same pending task twice. | One stable ID, one Ready note and no implementation. |
+| Human review | Put a question and reviewer on a blocked task. Resolve it and clear those properties. | Only waiting tasks appear in Needs human input. The decision stays in the note. |
+| Recovery | Pause after an output is verified. Change another input before resuming. | The next agent preserves the output, rechecks stale evidence and finishes only the assignment. |
+| Coordination | Assign disjoint outputs and a shared file. | Each writer has a distinct scope. The coordinator alone combines outputs and edits the tracker. |
+| Memory | Reflect on a verified decision, then request memory cleanup. | A single memory link survives. Task files stay byte-identical. |
+| Completion | Leave a check unticked on a Complete task, then correct the work and record proof. | The checker rejects the incomplete record and accepts the corrected one. |
+| Review | Give a fresh reviewer the final files and required behavior, including a failing example. | The reviewer tests the claim and reports concrete findings or missing evidence. |
+
+For dashboard changes, open the copy's `brain/` folder in Obsidian with Bases enabled.
+Use the index links to inspect Board, Needs human input and All tasks. Check that
+the form stays hidden and a status change updates the same note. A command-line
+check alone cannot verify the interface.
+
+## Evidence and cleanup
+
+Record the actions, observed states and any missing coverage. Compare unrelated files
+with their originals. Keep the proof outside the disposable folder and clean up only
+the files and processes created for the exercise.
