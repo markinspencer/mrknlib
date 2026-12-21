@@ -19,6 +19,14 @@ outcome and a distinct unrelated task. Keep the original files for comparison.
 | Completion | Leave a check unticked on a Complete task, then correct the work and record proof. | The checker rejects the incomplete record and accepts the corrected one. |
 | Review | Give a fresh reviewer the final files and required behavior, including a failing example. | The reviewer tests the claim and reports concrete findings or missing evidence. |
 
+For [Git workflow](../../AGENTS.md#git-workflow) changes, use a disposable bare repository
+as `origin` in the copy. Give two workers separate branches and worktrees. Accept one
+tested commit and fail a check on the other. Advance remote `main` from another copy
+before the coordinator pushes. Confirm the stale push fails, then reconcile and recheck.
+Compare the verified SHA with `git ls-remote origin refs/heads/main`. The remote history
+must include both the accepted commit and the competing update. The failed work and
+worker branches stay local. Resume after the push and check that no duplicate merge occurs.
+
 For dashboard changes, open the copy's `brain/` folder in Obsidian with Bases enabled.
 Use the index links to inspect Board, Needs human input and All tasks. Check that
 the form stays hidden and a status change updates the same note. A command-line

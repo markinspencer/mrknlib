@@ -4,8 +4,8 @@ Limit changes to repository preparation until the user authorizes library or gam
 
 ## Local conventions
 
-- Use Git locally. Check `git status --short --branch` and inspect staged, unstaged and new
-  files before changes and on resume. Preserve unrelated work, including staged edits.
+- Check `git status --short --branch` and inspect staged, unstaged and new files before
+  changes and on resume. Preserve unrelated work, including staged edits and local commits.
   Commit only verified changes in scope. Routine plans, reviews and local commits need
   no sign-off. Respect existing approvals. Follow pstack checkpoints for long runs.
 - When changing the project workflow, run the [workspace scenario](verification/scenarios/workspace.md)
@@ -56,8 +56,9 @@ using the project and small experiments. Ask only for product choices that evide
 cannot settle, required human reviews or missing authority or access. Group questions
 with evidence, consequences and a recommendation. Continue independent authorized work.
 
-Follow local source control conventions. Autonomy alone never permits publishing,
-pushing, deploying, changing remotes, sending external messages or irreversible actions.
+Follow the [Git workflow](#git-workflow) within the user's authorization. Honor narrower
+instructions. Publishing releases, deploying, changing remotes, sending external messages
+and other irreversible actions require separate permission.
 Keep private details out of shared records. Report outcomes, evidence and gaps briefly.
 
 ## Track work in the project vault
@@ -92,17 +93,41 @@ view also lists notes with missing or unexpected statuses.
 
 ## Coordinate independent work
 
-Use one coordinator per assignment. Only that coordinator allocates IDs, updates task
-notes and integrates results. Check for existing claims before assigning work. Never
-take over a live claim. If multiple assignments share a board, agree on a single writer
-for the board or serialize allocations. An owner field alone cannot prevent simultaneous writes.
+Use one coordinator per assignment. Even with a single worker, only the coordinator
+edits the board, allocates IDs, updates task notes and integrates results.
+Check for existing claims before assigning work. Never take over a live claim.
+If multiple assignments share a board, agree on a single writer or serialize allocations.
+An owner field alone cannot prevent simultaneous writes.
 
 Split independent work when delegation is available and useful. Give each worker a task ID,
-owned paths, baseline, checks and expected evidence. Isolate concurrent writers in separate
-copies or workspaces. Serialize edits to shared files and shared test environments. If
-isolation or delegation is unavailable, work sequentially. Keep workers out of the
-shared tracker. Include the [code and test standards](#code-and-test-standards) in each
-assignment. Inspect the diff against both rules, resolve conflicts and verify the combined result.
+owned paths, baseline, checks and expected evidence. Include the
+[code and test standards](#code-and-test-standards) in each assignment. Serialize edits
+to shared files and use of shared test environments. Work sequentially when necessary.
+
+## Git workflow
+
+Each worker edits files in a separate worktree on an assigned local branch. Workers
+confirm the checkout, branch and baseline before editing. They commit only their own
+tested changes on that branch and return the branch, SHA, commands, results and gaps.
+Workers never write to `main` or any remote. Reviewers are read-only.
+
+Only the coordinator merges and pushes. Handle one result at a time.
+
+1. Review the exact commit range against the current task, both standards and the evidence.
+   Fetch `origin/main`. Combine the worker's reported SHA with current `main` and the
+   remote tip on a local candidate branch. Resolve conflicts without losing others' work.
+2. [Verify and review](#verify-and-review-before-completion) the combined result.
+   Keep failed, stale or pending work off `main`. Fast-forward `main` to the verified
+   candidate only if the inputs still match.
+3. For an authorized push, inspect every outgoing commit, including earlier local work.
+   Push `main` to the existing `origin/main` only if all outgoing work is complete, verified
+   and in scope. Never force a push or send other branches or tags. Compare the verified
+   SHA with `git ls-remote origin refs/heads/main` and report the observed tip.
+
+After an interruption, inspect `git status`, merge state and history. Resume only missing
+steps. Check the remote before retrying a push. Skip the retry if the remote contains
+the verified SHA. If the remote advanced or rejected a non-fast-forward push, fetch and
+reconcile on the candidate. Repeat affected checks and reviews before retrying.
 
 ## Verify and review before completion
 
