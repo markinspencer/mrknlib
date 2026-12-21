@@ -150,6 +150,10 @@ release_texture :: (texture: Texture) -> bool {
     return window.handle != null && backend.release_texture(texture.id);
 }
 
+Sprite_Source :: struct {
+    x, y, width, height: s32;
+}
+
 Frame_Stats :: struct {
     rectangle_calls: s64;
     native_draws: s64;
@@ -172,10 +176,12 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
     frame.background = background;
     frame.width = cast(float32) width;
     frame.height = cast(float32) height;
-    frame.batch_limit = cast(u32) rectangle_batch_limit;
+    frame.batch_limit = ifx rectangle_batch_limit then cast(u32) rectangle_batch_limit else 0xffffffff;
     frame.rectangle_calls = 0;
     frame.rectangles.count = 0;
+    frame.batches.count = 0;
     if !frame.rectangles.data frame.rectangles.allocator = context.default_allocator;
+    if !frame.batches.data frame.batches.allocator = context.default_allocator;
     return true, "";
 }
 
@@ -196,24 +202,70 @@ draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, colo
     top = 2 * top / frame.height - 1;
     bottom = 2 * bottom / frame.height - 1;
     rgba := color_bytes(color);
-    top_left: backend.Vertex = .{.[left, top], rgba};
-    top_right: backend.Vertex = .{.[right, top], rgba};
-    bottom_right: backend.Vertex = .{.[right, bottom], rgba};
-    bottom_left: backend.Vertex = .{.[left, bottom], rgba};
-    rectangle: backend.Rectangle = .[top_left, top_right, bottom_right, top_left, bottom_right, bottom_left];
-    array_add(*frame.rectangles, rectangle);
+    append_quad(0, .[
+        .{position = .[left, top], color = rgba},
+        .{position = .[right, top], color = rgba},
+        .{position = .[right, bottom], color = rgba},
+        .{position = .[left, bottom], color = rgba}
+    ]);
+}
+
+draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
+                scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool {
+    if !frame.active return false;
+    if !finite_point(position) || !finite_point(origin) || !finite_point(scale) || !Math.is_finite(rotation) return false;
+    if scale.x <= 0 || scale.y <= 0 return false;
+
+    width, height := backend.texture_size(texture.id);
+    if width == 0 return false;
+    region := source;
+    if source.x == 0 && source.y == 0 && source.width == 0 && source.height == 0 {
+        region = .{0, 0, width, height};
+    }
+    if region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 return false;
+    if region.x > width - region.width || region.y > height - region.height return false;
+
+    transform := sprite_transform(position, scale, rotation);
+    left := cast(float32) region.x;
+    top := cast(float32) region.y;
+    right := cast(float32) (region.x + region.width);
+    bottom := cast(float32) (region.y + region.height);
+    corners: [4] backend.Vertex = .[
+        .{texel = .[left, top]}, .{texel = .[right, top]},
+        .{texel = .[right, bottom]}, .{texel = .[left, bottom]}
+    ];
+    minimum := Vec2.{frame.width, frame.height};
+    maximum := Vec2.{};
+    for *corner: corners {
+        local := Vec2.{corner.texel[0] - left - origin.x, corner.texel[1] - top - origin.y};
+        point := transform_point(transform, local);
+        if !finite_point(point) return false;
+        minimum.x = min(minimum.x, point.x);
+        minimum.y = min(minimum.y, point.y);
+        maximum.x = max(maximum.x, point.x);
+        maximum.y = max(maximum.y, point.y);
+        corner.position = .[point.x / frame.width * 2 - 1, point.y / frame.height * 2 - 1];
+        if !Math.is_finite(corner.position[0]) || !Math.is_finite(corner.position[1]) return false;
+        corner.color = color_bytes(tint);
+        corner.bounds = .[left, top, right - 1, bottom - 1];
+    }
+    if maximum.x <= 0 || maximum.y <= 0 || minimum.x >= frame.width || minimum.y >= frame.height return true;
+    backend.queue_texture(texture.id);
+    append_quad(texture.id, corners);
+    return true;
 }
 
 end_frame :: () -> bool, string {
     if !frame.active return false, "Call begin_frame() before end_frame().";
     frame.active = false;
+    defer backend.discard_sprites();
     frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
     width, height := drawable_size();
     if width <= 0 || height <= 0 return false, "";
 
     window.stop_renderer = backend.shutdown;
     presented, error, draws := backend.present(window.handle, width, height, color_bytes(frame.background),
-                                              frame.rectangles, frame.batch_limit);
+                                              frame.rectangles, frame.batches);
     frame.last_stats.native_draws = draws;
     return presented, error;
 }
@@ -232,6 +284,7 @@ close_window :: () {
     if window.handle == null return;
 
     array_free(frame.rectangles);
+    array_free(frame.batches);
     frame = .{};
     if window.stop_renderer != null {
         error := window.stop_renderer();
@@ -268,12 +321,36 @@ Frame :: struct {
     background: Color;
     width, height: float32;
     rectangles: [..] backend.Rectangle;
+    batches: [..] backend.Batch;
     batch_limit: u32;
     rectangle_calls: s64;
     last_stats: Frame_Stats;
 }
 
 frame: Frame;
+
+finite_point :: (point: Vec2) -> bool {
+    return Math.is_finite(point.x) && Math.is_finite(point.y);
+}
+
+sprite_transform :: (position: Vec2, scale: Vec2, radians: float32) -> Transform2 {
+    transform := compose(rotation(radians), scaling(scale));
+    transform.offset = position;
+    return transform;
+}
+
+append_quad :: (texture_id: u64, corners: [4] backend.Vertex) {
+    rectangle: backend.Rectangle = .[corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
+    array_add(*frame.rectangles, rectangle);
+    if frame.batches.count {
+        last := *frame.batches[frame.batches.count - 1];
+        if last.texture_id == texture_id && last.count < frame.batch_limit {
+            last.count += 1;
+            return;
+        }
+    }
+    array_add(*frame.batches, backend.Batch.{texture_id, 1});
+}
 
 color_bytes :: (color: Color) -> [4] u8 {
     return .[color.red, color.green, color.blue, color.alpha];

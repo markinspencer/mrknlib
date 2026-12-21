@@ -71,6 +71,28 @@ See [textures](modules/mrknlib/README.md#textures) for row layout, supported
 BMP files, and ownership. The [texture checks](verification/scenarios/textures.md)
 compare every uploaded channel with the original pixels.
 
+## Draw sprites
+
+After the [pointer setup](#run-the-pointer-example), run the
+[sprite example](examples/sprites.jai) from the repository root.
+It loads the [3 by 2 BMP](verification/fixtures/texture.bmp).
+
+```powershell
+jaic examples/sprites.jai -import_dir modules -exe build/sprites.exe
+if ($LASTEXITCODE) { throw 'Sprite build failed' }
+.\build\sprites.exe
+```
+
+The left sprite shows the whole image at 64 times its original size.
+The right sprite uses the first two columns. It rotates them 90 degrees
+clockwise around their center and reduces the red channel. The bright
+red square at the top left appears dark red at the top right.
+Press **Escape** or close the window to quit.
+
+See [drawing sprites](modules/mrknlib/README.md#drawing-sprites) for
+the source rectangle, pivot, and tint. The [sprite checks](verification/scenarios/sprites.md)
+compare overlapping sprites with an unbatched reference.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
@@ -161,13 +183,13 @@ $env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
 Run `vulkaninfo --summary` to list available devices. Use `Get-Command dxc -All`
 to locate each shader compiler.
 
-Build the [Vulkan rectangle shaders](shaders/README.md) from the repository root.
+Build the [Vulkan shaders](shaders/README.md) from the repository root.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0` and two validated modules in `build\shaders`. The
+Expect exit code `0` and four validated modules in `build\shaders`. The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,
 the SPIR-V interface, and a failed rebuild.
 
@@ -176,6 +198,7 @@ the SPIR-V interface, and a failed rebuild.
 After building the shaders, run your program from the repository root.
 The renderer looks for `build/shaders/rectangle.vert.spv` and
 `build/shaders/rectangle.frag.spv` when it first draws a rectangle.
+Sprites use `sprite.vert.spv` and `sprite.frag.spv` in the same folder.
 Clear-only frames need no shaders.
 
 See the [drawing calls](modules/mrknlib/README.md#drawing-rectangles) for
