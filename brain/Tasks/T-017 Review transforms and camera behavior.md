@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M2 Math and cameras
 depends_on: [T-016]
-owner:
+owner: Milestone two review
 question:
 reviewer:
 ---
@@ -29,5 +29,12 @@ Verify the conventions against actual screen output and the M1 example.
 ## Human input
 
 ## Checkpoint
+
+The M2 reviewers use separate clean exports of this main assignment
+above 47c5210. The Windows reviewer owns Vulkan, camera markers and the
+original pointer example. The API reviewer checks conventions and an
+external consumer. The third reviewer compares M1 behavior and audits
+the combined evidence. Keep all three read-only. Local results belong
+in verification/runs/T-017. Resolve findings before opening M3.
 
 ## Progress and verification
