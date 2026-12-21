@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M2 Math and cameras
 depends_on: [T-015]
-owner:
+owner: 2D camera worker
 question:
 reviewer:
 ---
@@ -28,5 +28,14 @@ Provide forward and inverse conversion for a viewport. Keep controls out of the 
 ## Human input
 
 ## Checkpoint
+
+In mrkn-r1-c the camera worker owns the module, guide, example and
+root README on codex/t016-module. In mrkn-r1-a the marker worker owns
+the fixture and instructions on codex/t016-markers. In mrkn-r1-b the
+interaction worker verifies the example on codex/t016-interaction.
+Start above 6f15979. Keep the original ticket order and parallelize
+within this ticket. Use one desktop slot at a time.
+Check both coordinate directions and pixel positions before and after a
+resize, then independently review the merged Windows result.
 
 ## Progress and verification
