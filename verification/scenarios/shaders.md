@@ -1,8 +1,11 @@
-# Verify the Vulkan rectangle and sprite shader build
+# Verify the Vulkan shape and sprite shader build
 
 Use Windows x64 with the [Vulkan SDK setup](../../README.md#set-up-window-and-graphics-tools).
-Only the SDK tools are needed. Start in a disposable copy without a `build`
-folder. Repeat the check in a second copy whose path contains a space.
+The build checks need only the SDK tools. Start in a disposable copy
+without a `build` folder. Repeat in a second copy whose path contains
+a space. The final pixel check also requires the
+[Windows build tools](../../README.md#build-the-standalone-consumer)
+and a connected desktop.
 
 ## Check the compiler and modules
 
@@ -34,11 +37,15 @@ Each validation must exit `0`. Compare the module hashes across copies
 built with the same compiler and options. Check each disassembly for
 `main` in the correct stage.
 
-- Both vertex shaders take a pair of floats at location 0 and four floats
-  at location 1. Trace the color through location 0 between stages to the
-  fragment output at location 0.
-- The sprite vertex shader also takes two floats at location 2 and four
-  at location 3. Check for texel coordinates at location 1 between stages
+- Both vertex shaders take two floats at locations 0 and 2 and four
+  floats at locations 1 and 3. Trace the color through location 0
+  between stages to the fragment output at location 0.
+- Check the `rectangle` vertex shader for unsigned specialization
+  constants 0 and 1. These supply the drawable dimensions. Verify that
+  locations 1 and 2 between stages carry flat values. In the fragment
+  shader, trace `FragCoord` through the distance check. Expect a discard
+  path for samples inside the hole or outside the circle.
+- Check the sprite shaders for texel coordinates at location 1 between stages
   and flat bounds at location 2. The sprite fragment shader must read
   set 0, binding 0, fetch a single texel inside the bounds at mip level
   0, and multiply its RGBA channels by the vertex tint.
@@ -81,5 +88,21 @@ retry must restore all four hashes.
 
 Keep the revision, tool versions, commands, output, exit codes, hashes,
 and diagnostics in the [local run folder](../README.md#add-a-product-scenario).
-Remove only the disposable copies. Check rendered pixels with the
-[rectangle](rectangles.md) and [sprite](sprites.md) scenarios.
+Check rendered pixels with the
+[rectangle](rectangles.md), [shape](shapes.md), and [sprite](sprites.md) scenarios.
+
+## Check exact circle edges
+
+Use a Windows desktop with one pixel per logical unit and the
+[shape example](../../examples/shapes.jai). In a disposable copy,
+change its initial window size to 397 by 245. Use the [shape checks](shapes.md)
+to build and run the example. Keep the default zoom.
+
+The middle stop is at (198.5, 154.5). Its outer radius is 16 and its
+inner radius is 12. Inspect the client pixels on row 154, counting from
+zero. Columns 182 and 214 lie on the outer edge and must show the
+background (17, 24, 39). Columns 186 and 210 lie on the inner edge
+and must show the route color (45, 212, 191). The odd width exposes
+rounding if the shader multiplies by a rounded reciprocal when mapping
+pixel centers to logical units. Close the example and retain the capture.
+Remove only the disposable copies.

@@ -681,6 +681,15 @@ create_pipeline :: (pipeline: *VkPipeline, textured: bool) -> string {
         .{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = .VERTEX_BIT, module = vertex, pName = entry},
         .{sType = .PIPELINE_SHADER_STAGE_CREATE_INFO, stage = .FRAGMENT_BIT, module = fragment, pName = entry}
     ];
+    dimensions: [2] VkSpecializationMapEntry = .[
+        .{constantID = 0, offset = offset_of(VkExtent2D, "width"), size = size_of(u32)},
+        .{constantID = 1, offset = offset_of(VkExtent2D, "height"), size = size_of(u32)}
+    ];
+    drawable: VkSpecializationInfo = .{
+        mapEntryCount = dimensions.count, pMapEntries = dimensions.data, dataSize = size_of(VkExtent2D), pData = *extent
+    };
+    if !textured stages[0].pSpecializationInfo = *drawable;
+
     binding: VkVertexInputBindingDescription = .{stride = size_of(Vertex), inputRate = .VERTEX};
     attributes: [4] VkVertexInputAttributeDescription = .[
         .{location = 0, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "position")},
@@ -691,9 +700,8 @@ create_pipeline :: (pipeline: *VkPipeline, textured: bool) -> string {
     input: VkPipelineVertexInputStateCreateInfo = .{
         sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         vertexBindingDescriptionCount = 1, pVertexBindingDescriptions = *binding,
-        vertexAttributeDescriptionCount = 2, pVertexAttributeDescriptions = attributes.data
+        vertexAttributeDescriptionCount = attributes.count, pVertexAttributeDescriptions = attributes.data
     };
-    if textured input.vertexAttributeDescriptionCount = 4;
     assembly: VkPipelineInputAssemblyStateCreateInfo = .{
         sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST
     };
