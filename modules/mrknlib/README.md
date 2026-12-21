@@ -105,14 +105,15 @@ A closed window returns `false` with a diagnostic. During a frame,
 `begin_frame()` and `present_clear()` return an error and leave the frame
 intact.
 
-With the default limit of `0`, the renderer groups consecutive rectangles
-in one draw. It also groups consecutive [sprites](#drawing-sprites)
-that use the same texture. A texture change or a switch between sprites
-and rectangles starts a new batch. Rejected and culled calls leave the
-batch unchanged. The renderer preserves submission order across batches
-and keeps the whole frame in memory.
+With the default limit of `0`, the renderer groups consecutive rectangles,
+[lines and circles](#drawing-lines-and-circles) in one draw. It also
+groups consecutive [sprites](#drawing-sprites) that use the same texture.
+A texture change or a switch between sprites and shapes starts a new
+batch. Rejected and culled calls leave the batch unchanged. The renderer
+preserves submission order across batches and keeps the whole frame in
+memory.
 
-A positive `rectangle_batch_limit` caps the number of rectangles or sprites
+A positive `rectangle_batch_limit` caps the number of shapes or sprites
 per draw for this frame. Use `1` for an unbatched reference. A negative
 limit returns an error without starting a frame.
 
@@ -145,7 +146,7 @@ the most recently ended frame.
 | Field | What it counts |
 | --- | --- |
 | `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
-| `native_draws` | Draw commands for both rectangles and sprites, including any recorded again on a retry. |
+| `native_draws` | Draw commands for all shapes and sprites, including any recorded again on a retry. |
 
 If `end_frame()` skips or fails, the counts still include the work done
 up to that point. A failure before recording any draws gives zero native
@@ -157,6 +158,47 @@ Both counts are zero before the first frame ends and after `close_window()`.
 
 See the [rectangle checks](../../verification/scenarios/rectangles.md)
 for clipping, draw order, blending, and empty frames.
+
+## Drawing lines and circles
+
+Call these procedures between `begin_frame()` and `end_frame()`.
+They take positions and distances in logical window units. The renderer
+clips at the window edges, even when the center or both endpoints lie
+outside. Shapes and [sprites](#drawing-sprites) blend in call order
+using straight RGBA colors.
+
+```jai
+draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color)
+draw_circle :: (center: Vec2, radius: float32, color: Color)
+draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color)
+```
+
+- A line extends half its thickness to either side of the segment.
+  The ends are flat and perpendicular to the segment at `start` and
+  `end`. At one pixel per unit, a line from `(20, 40)` to `(80, 40)`
+  with thickness 6 covers columns 20 through 79 and rows 37 through 42.
+- A filled circle covers pixel centers closer than `radius` to `center`.
+  The outer boundary is excluded.
+- An outline extends inward from the same outer radius. It includes
+  the inner boundary at `radius - thickness`. A thickness equal to or
+  greater than the radius fills the circle.
+
+These calls return no value and have no effect outside a frame.
+The renderer skips zero-length lines, nonpositive radii or thicknesses,
+and calls with any nonfinite coordinate or distance.
+
+Edges use one sample per pixel without antialiasing. A thin stroke can
+miss every sample. Rounding near edges can change which pixels appear.
+At large magnitudes, `float32` rounding can erase small differences.
+For example, the inner and outer radii of a large circle can round to
+the same value, leaving no visible outline.
+
+For a [2D camera](#2d-camera), convert each endpoint and center with
+`world_to_screen()` using the current `window_size()`. Multiply world
+radii and stroke widths by `camera.zoom` to scale them with the scene.
+Leave the thickness in logical units to keep it constant on screen.
+See the [shapes example](../../examples/shapes.jai) and the
+[shape checks](../../verification/scenarios/shapes.md).
 
 ## Clearing and presenting a frame
 
@@ -294,7 +336,7 @@ rotates the image around its center.
 
 The renderer multiplies each straight RGBA channel by the matching
 `tint` byte divided by 255. White with alpha 255 keeps the original
-colors and opacity. Sprites and rectangles blend over earlier draws
+colors and opacity. Sprites and shapes blend over earlier draws
 in call order.
 
 `true` means the call was valid, even if the sprite falls outside the

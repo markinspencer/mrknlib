@@ -197,17 +197,59 @@ draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, colo
     bottom := min(y + height, frame.height);
     if right <= left || bottom <= top return;
 
-    left = 2 * left / frame.width - 1;
-    right = 2 * right / frame.width - 1;
-    top = 2 * top / frame.height - 1;
-    bottom = 2 * bottom / frame.height - 1;
+    append_box(left, top, right, bottom, .{color = color_bytes(color)});
+}
+
+draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) {
+    if !frame.active || thickness <= 0 || !Math.is_finite(thickness) return;
+    if !finite_point(start) || !finite_point(end) return;
+
+    dx := cast(float64) end.x - start.x;
+    dy := cast(float64) end.y - start.y;
+    length := Math.sqrt(dx * dx + dy * dy);
+    if length == 0 return;
+    x := dx / length;
+    y := dy / length;
+    half := cast(float64) thickness * 0.5;
+    reach_x := Math.abs(y) * half;
+    reach_y := Math.abs(x) * half;
+    if max(start.x, end.x) <= -reach_x || min(start.x, end.x) >= frame.width + reach_x return;
+    if max(start.y, end.y) <= -reach_y || min(start.y, end.y) >= frame.height + reach_y return;
+
+    offset := (cast(float64) start.y * end.x - cast(float64) start.x * end.y) / length;
+    first, last := clip_line_axis(x, y, x * start.x + y * start.y, x * end.x + y * end.y);
+    near, far := clip_line_axis(-y, x, offset - half, offset + half);
+    if first >= last || near >= far return;
+
     rgba := color_bytes(color);
     append_quad(0, .[
-        .{position = .[left, top], color = rgba},
-        .{position = .[right, top], color = rgba},
-        .{position = .[right, bottom], color = rgba},
-        .{position = .[left, bottom], color = rgba}
+        line_vertex(x, y, first, near, rgba),
+        line_vertex(x, y, last, near, rgba),
+        line_vertex(x, y, last, far, rgba),
+        line_vertex(x, y, first, far, rgba)
     ]);
+}
+
+draw_circle :: (center: Vec2, radius: float32, color: Color) {
+    draw_circle_outline(center, radius, radius, color);
+}
+
+draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color) {
+    if !frame.active || radius <= 0 || thickness <= 0 return;
+    if !finite_point(center) || !Math.is_finite(radius) || !Math.is_finite(thickness) return;
+
+    left := max(center.x - radius, 0.0);
+    top := max(center.y - radius, 0.0);
+    right := min(center.x + radius, frame.width);
+    bottom := min(center.y + radius, frame.height);
+    if right <= 0 || bottom <= 0 || left >= frame.width || top >= frame.height return;
+
+    circle := backend.Vertex.{
+        color = color_bytes(color),
+        texel = .[frame.width, frame.height],
+        bounds = .[center.x, center.y, radius, max(radius - thickness, 0.0)]
+    };
+    append_box(left - 0.5, top - 0.5, right + 0.5, bottom + 0.5, circle);
 }
 
 draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
@@ -331,6 +373,33 @@ frame: Frame;
 
 finite_point :: (point: Vec2) -> bool {
     return Math.is_finite(point.x) && Math.is_finite(point.y);
+}
+
+clip_line_axis :: (x: float64, y: float64, low: float64, high: float64) -> float64, float64 {
+    width := x * frame.width;
+    height := y * frame.height;
+    first := min(width, 0.0) + min(height, 0.0);
+    last := max(width, 0.0) + max(height, 0.0);
+    return max(low, first), min(high, last);
+}
+
+line_vertex :: (x: float64, y: float64, along: float64, across: float64, color: [4] u8) -> backend.Vertex {
+    px := cast(float32) ((x * along - y * across) * 2 / frame.width - 1);
+    py := cast(float32) ((y * along + x * across) * 2 / frame.height - 1);
+    return .{position = .[px, py], color = color};
+}
+
+append_box :: (left: float32, top: float32, right: float32, bottom: float32, vertex: backend.Vertex) {
+    x0 := 2 * left / frame.width - 1;
+    x1 := 2 * right / frame.width - 1;
+    y0 := 2 * top / frame.height - 1;
+    y1 := 2 * bottom / frame.height - 1;
+    corners := backend.Vertex.[vertex, vertex, vertex, vertex];
+    corners[0].position = .[x0, y0];
+    corners[1].position = .[x1, y0];
+    corners[2].position = .[x1, y1];
+    corners[3].position = .[x0, y1];
+    append_quad(0, corners);
 }
 
 sprite_transform :: (position: Vec2, scale: Vec2, radians: float32) -> Transform2 {

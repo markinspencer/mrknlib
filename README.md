@@ -46,6 +46,31 @@ to reset the view or **Escape** to quit.
 The example handles the controls. The [2D camera](modules/mrknlib/README.md#2d-camera)
 converts points between world and screen coordinates.
 
+## Draw lines and circles
+
+The [shapes example](examples/shapes.jai) connects four teal rings to
+an orange destination. Set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these
+commands from the repository root. Rebuild both rectangle shaders
+when upgrading. Older versions can draw squares in place of circles.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/shapes.jai -import_dir modules -exe build/shapes.exe
+if ($LASTEXITCODE) { throw 'Shapes build failed' }
+.\build\shapes.exe
+```
+
+Press **I** to set the zoom to 2. The lines and rings grow twice as
+thick, and the window edges clip the route. Press **O** to restore
+the original scale. Resize the window to see the view stay centered.
+Press **Escape** or close the window to quit.
+
+See [drawing lines and circles](modules/mrknlib/README.md#drawing-lines-and-circles)
+for stroke widths and fills. The [shape checks](verification/scenarios/shapes.md)
+also cover drawing over and under translucent sprites.
+
 ## Upload textures
 
 Set up [Jacket and MSVC](#build-the-standalone-consumer) and
@@ -197,7 +222,8 @@ the SPIR-V interface, and a failed rebuild.
 
 After building the shaders, run your program from the repository root.
 The renderer looks for `build/shaders/rectangle.vert.spv` and
-`build/shaders/rectangle.frag.spv` when it first draws a rectangle.
+`build/shaders/rectangle.frag.spv` when it first draws a rectangle,
+line, or circle.
 Sprites use `sprite.vert.spv` and `sprite.frag.spv` in the same folder.
 Clear-only frames need no shaders.
 
