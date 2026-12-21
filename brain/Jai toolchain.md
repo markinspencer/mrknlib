@@ -19,3 +19,18 @@ program that prints `mrknlib.renderer_info()` with the [graphics setup](../READM
 Then replace the expression with each private lookup in turn. Expect the
 public build to succeed and both private lookups to fail by name.
 An unused alias can compile without checking the member.
+
+## Check callers before adding a public field
+
+On 2026-12-21, Jacket 0.47.0 rejected a two-value positional literal
+after a third field was added to `Frame_Stats`. The failure also occurred
+with an explicit default on the new field. Keep the two-field layout
+for existing callers. Check positional uses when changing any public
+struct, including the [batching fixture](../verification/fixtures/batching.jai).
+
+To recheck, compile a small program with two `s64` fields named
+`rectangle_calls` and `native_draws`. Print both values from
+`Frame_Stats.{1, 1}`. It printed 1 and 1. Adding `sprite_calls: s64 = 0;`
+to the type caused `positional-literal-defaults`. Changing the initializer
+to `Frame_Stats.{rectangle_calls = 1, native_draws = 1}` restored both
+values while leaving the third field at its default.
