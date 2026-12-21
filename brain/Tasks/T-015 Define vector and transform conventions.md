@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M2 Math and cameras
 depends_on: [T-014]
-owner:
+owner: 2D transforms worker
 question:
 reviewer:
 ---
@@ -28,5 +28,12 @@ Define minimal vector and matrix operations, units, handedness and multiplicatio
 ## Human input
 
 ## Checkpoint
+
+The library worker owns modules/mrknlib and its README in mrkn-r1-c
+on codex/t015-transform. The fixture worker owns the numerical scenario
+and checks in mrkn-r1-a on codex/t015-fixture. An independent checker
+challenges numerical boundaries and public imports in mrkn-r1-b
+on codex/t015-boundaries. Start above 3b6b912. Verify the complete
+consumer and failure paths before advancing main.
 
 ## Progress and verification
