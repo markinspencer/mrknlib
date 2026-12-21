@@ -33,5 +33,8 @@ The Vulkan worker owns the first private Vulkan renderer and its clear
 fixture on work/t008-vulkan in mrkn-r1-c. Start from 0d7c88a. Coordinate
 the desktop with T-007 and serialize any edits to the window module.
 Verify two actual presented colors and a failed initialization.
+A separate worker owns the client-area capture and pixel comparison
+fixture on work/t008-capture in mrkn-r1-b from the same baseline.
+The coordinator combines both branches before independent review.
 
 ## Progress and verification
