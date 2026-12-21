@@ -116,7 +116,7 @@ drawable_size :: () -> s32, s32 {
 present_clear :: (color: Color) -> bool, string {
     if window.handle == null return false, "Open a window before drawing.";
     width, height := drawable_size();
-    if width <= 0 || height <= 0 return false, "The window has no drawable pixels.";
+    if width <= 0 || height <= 0 return false, "";
     window.stop_renderer = backend.shutdown;
     return backend.present(window.handle, width, height, .[color.red, color.green, color.blue, color.alpha]);
 }
@@ -128,7 +128,13 @@ renderer_info :: () -> string {
 close_window :: () {
     if window.handle == null return;
 
-    if window.stop_renderer != null window.stop_renderer();
+    if window.stop_renderer != null {
+        error := window.stop_renderer();
+        if error {
+            log_error("%", error);
+            return;
+        }
+    }
     SDL_DestroyWindow(window.handle);
     window = .{};
     input = .{};
@@ -145,7 +151,7 @@ backend :: #import "mrknlib/vulkan";
 Window_State :: struct {
     handle: *SDL_Window;
     close_requested: bool;
-    stop_renderer: #type ();
+    stop_renderer: #type () -> string;
 }
 
 window: Window_State;

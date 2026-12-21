@@ -63,33 +63,58 @@ After a close request, the window remains open. The caller uses
 window and release SDL video. Calling it again has no effect. Other
 active SDL subsystems stay initialized.
 
+If a driver error prevents the renderer from confirming that work has
+finished, `close_window()` logs a diagnostic and keeps the window alive.
+In that case `renderer_info()` still reports the active swapchain.
+Call `close_window()` again to retry. Drawing a new frame also retries
+cleanup before restarting the renderer.
+
+If Vulkan reports device loss while drawing, `present_clear()` returns
+a diagnostic. If the shutdown wait reports device loss, `close_window()`
+logs the error and releases the lost device and the window.
+
 The [window checks](../../verification/scenarios/window.md) cover startup,
 resize, minimize, restore, close, and reopen.
 
 ## Clearing and presenting a frame
 
-`present_clear(color: Color) -> bool, string` draws one frame in an open,
-visible window. Call it on the main thread after `poll_events()`. The first
+`present_clear(color: Color) -> bool, string` draws one frame in an open
+window. Call it on the main thread after `poll_events()`. The first drawable
 frame creates the Vulkan renderer. Programs that only use window functions
-can still build without the Vulkan import library.
+can build without the Vulkan import library.
+
+| Result | Meaning |
+| --- | --- |
+| `true, ""` | Vulkan accepted the frame for presentation. |
+| `false, ""` | The renderer skipped the frame. Keep polling and try again on the next frame. |
+| `false` with a diagnostic | The window is closed or rendering failed. You can retry a rendering failure on the same window. |
+
+A minimized window or a drawable with either dimension zero skips drawing.
+On resize, the renderer waits for the previous frame and replaces the
+swapchain at the current pixel size. If the swapchain becomes out of date
+during a frame, the renderer retries once. A second invalidation skips the
+frame. A suboptimal swapchain can present the current frame. The renderer
+replaces it before the next draw.
 
 Each channel is a byte. The renderer stores the RGBA values in an 8-bit
 UNORM attachment. The window is opaque, so alpha does not affect the
 displayed RGB. The renderer needs a graphics queue that can present to the
 window and a surface that supports BGRA or RGBA UNORM in the sRGB color space.
 
-A successful presentation request returns `true, ""`. On failure the call
-returns `false` and a diagnostic. A closed window or zero drawable size
-prevents submission. A failed Vulkan operation releases the renderer so the
-caller can retry on the same window. This first version assumes a fixed
-drawable size while drawing.
+The renderer waits for the fences of each pending image acquisition,
+submission, and presentation before it reuses or releases frame resources.
+Presentation fences require Vulkan 1.1 or later,
+`VK_KHR_swapchain`, `VK_KHR_get_surface_capabilities2`, and the
+`swapchainMaintenance1` feature. The driver must provide either
+`VK_KHR_surface_maintenance1` with `VK_KHR_swapchain_maintenance1` or
+`VK_EXT_surface_maintenance1` with `VK_EXT_swapchain_maintenance1`.
 
 `renderer_info() -> string` returns the backend, device name, format and
-pixel dimensions after the first successful presentation. It returns an
-empty string while the renderer is inactive. Diagnostics and renderer
-information remain valid until the caller resets temporary storage.
-You can reset that storage between frames. The renderer keeps its
-swapchain image records in the default allocator until shutdown.
+pixel dimensions of the active swapchain. It returns an empty string when
+there is no swapchain. Diagnostics and renderer information remain valid
+until the caller resets temporary storage. You can reset that storage
+between frames. The renderer keeps its image records in the default
+allocator for the lifetime of each swapchain.
 
 See the [Vulkan clear checks](../../verification/scenarios/clear.md) for
 setup, pixel checks and surface failure recovery.
