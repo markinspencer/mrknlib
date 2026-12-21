@@ -20,6 +20,10 @@ API, shaders, clipping, blending or window capture. Run the
 [batching checks](scenarios/batching.md) after changes to rectangle
 grouping, capacity limits or frame statistics.
 
+Run the [2D transform checks](scenarios/transforms.md) after changes to
+point mapping, composition order, or inversion. These checks run in the
+terminal without opening a window.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
