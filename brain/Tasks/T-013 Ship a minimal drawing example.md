@@ -1,9 +1,9 @@
 ---
-status: In progress
+status: Complete
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-007, T-012]
-owner: Pointer input worker
+owner:
 question:
 reviewer:
 ---
@@ -18,9 +18,9 @@ Build the pointer example as a separate mrknlib consumer. Keep interaction in th
 
 ## Acceptance checks
 
-- [ ] Build from a clean checkout with the documented command. Move the pointer and click. Inspect the centered rectangle and verify one color change per click.
-- [ ] Repeat after resizing and restoring, including a non-default display scale where available. Escape and window close must each terminate cleanly.
-- [ ] Inspect the sample imports for backend leakage. Add the commands, controls, failure case and proof location to the verification guide.
+- [x] Build from a clean checkout with the documented command. Move the pointer and click. Inspect the centered rectangle and verify one color change per click.
+- [x] Repeat after resizing and restoring, including a non-default display scale where available. Escape and window close must each terminate cleanly.
+- [x] Inspect the sample imports for backend leakage. Add the commands, controls, failure case and proof location to the verification guide.
 
 ## Context
 
@@ -30,16 +30,7 @@ Build the pointer example as a separate mrknlib consumer. Keep interaction in th
 
 ## Checkpoint
 
-Reopened during the T-014 review of ac11e09. Two clicks between polls
-produced one color change. Preserve each press in the snapshot and keep
-the example short. Check one, two and three clicks in the same poll.
-Recheck clipping, drag, resize, restore and both exits before closing.
-
-From ac11e09 and the assignment above it, the library and sample worker
-owns codex/t013-presses in mrkn-r1-c. The input fixture and instructions
-worker owns codex/t013-press-checks in mrkn-r1-a. The independent rendered
-probe uses codex/t013-press-replay in mrkn-r1-b. Keep device use serial.
-Review the combined correction before advancing main and repeating T-014.
+Reopened after the milestone review and corrected at b511619. Both grouped and separate clicks now pass.
 
 ## Progress and verification
 
@@ -80,3 +71,30 @@ Vulkan synchronization and lifetime validation reported no issues.
 The consumer checks, board and 15 workspace tests passed. Local evidence
 is under `verification/runs/T-013/` in `example/`, `scenario/`,
 `interaction/` and `review/verdict.txt`.
+
+### Correction for presses in the same poll
+
+The original review at 4cab841 covered separate clicks. The T-014 replay
+at ac11e09 queued two complete clicks before one poll and found 2,560
+orange pixels where blue was required. The earlier snapshot collapsed
+both presses into a single Boolean.
+
+The coordinator combined codex/t013-presses at f6c6b7b and
+codex/t013-press-checks at 78ff4c5. Button_State now includes
+`press_count`. Duplicate downs and key repeats do not add presses.
+The prior Boolean queries still work. The example swaps colors for an
+odd number of presses. The [input fixture](../../verification/fixtures/input.jai)
+checks the count, idle polls, repeated reads, focus loss, unrelated events
+and state reset. It rejected four deliberate errors in the count.
+
+Fresh reviewer review_presses passed
+`b511619687482f2e623ad7fe4d0918a89d777a97`.
+The [grouped click replay](../../verification/scenarios/pointer.md#check-clicks-between-polls)
+covered zero through four clicks from both starting colors. All ten
+press counts and 2,304,000 RGB pixels matched on Windows Vulkan. The
+two-click frame returned to blue at (423, 208). The original 36
+interaction checks, normal close and window-addressed Escape passed.
+Both displays were at 96 DPI. Physical key input remains untested.
+The standalone consumer, board checker and all 15 workspace tests passed.
+Local evidence is under `verification/runs/T-013/` in `press-code/`,
+`press-fixture/`, `presses/` and `review-presses/verdict.txt`.
