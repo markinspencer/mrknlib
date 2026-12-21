@@ -3,25 +3,30 @@ Vertex :: struct {
     color: [4] u8;
 }
 
-present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8, vertices: [] Vertex = .{}) -> bool, string {
+VERTICES_PER_RECTANGLE :: 6;
+Rectangle :: [VERTICES_PER_RECTANGLE] Vertex;
+
+present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
+            rectangles: [] Rectangle = .{}, batch_limit: u32 = 0) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
-        if reason return false, reason;
+        if reason return false, reason, 0;
     }
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
     error: string;
     presented: bool;
+    native_draws: s64;
     for 0..1 {
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
-        presented, error = draw(rgba, vertices);
+        presented, error = draw(rgba, rectangles, batch_limit, *native_draws);
         if presented || error break;
     }
     if error {
         reason := shutdown();
         if reason error = tprint("% %", error, reason);
     }
-    return presented, error;
+    return presented, error, native_draws;
 }
 
 description :: () -> string {
@@ -443,20 +448,20 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     return "";
 }
 
-prepare_rectangles :: (vertices: [] Vertex) -> string {
+prepare_rectangles :: (rectangles: [] Rectangle) -> string {
     using renderer;
-    if vertices.count > 0xffffffff return "Too many rectangle vertices for one Vulkan frame.";
+    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return "Too many rectangle vertices for one Vulkan frame.";
     if target.pipeline == null {
         error := create_rectangle_pipeline();
         if error return error;
     }
 
-    bytes := vertices.count * size_of(Vertex);
+    bytes := rectangles.count * size_of(Rectangle);
     if bytes > upload.capacity {
         error := grow_vertex_buffer(max(bytes, 2 * upload.capacity));
         if error return error;
     }
-    memcpy(upload.mapped, vertices.data, bytes);
+    memcpy(upload.mapped, rectangles.data, bytes);
     return "";
 }
 
@@ -585,11 +590,11 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     return result == .SUBOPTIMAL_KHR, "";
 }
 
-draw :: (rgba: [4] u8, vertices: [] Vertex) -> bool, string {
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, batch_limit: u32, native_draws: *s64) -> bool, string {
     using renderer;
     using target;
-    if vertices.count {
-        reason := prepare_rectangles(vertices);
+    if rectangles.count {
+        reason := prepare_rectangles(rectangles);
         if reason return false, reason;
     }
     index: u32;
@@ -612,11 +617,19 @@ draw :: (rgba: [4] u8, vertices: [] Vertex) -> bool, string {
         renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = *clear
     };
     vkCmdBeginRenderPass(commands, *render, .INLINE);
-    if vertices.count {
+    if rectangles.count {
         offset: VkDeviceSize;
         vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
         vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
-        for i: 0..vertices.count / 6 - 1 vkCmdDraw(commands, 6, 1, xx (i * 6), 0);
+        limit := rectangles.count;
+        if batch_limit > 0 limit = batch_limit;
+        first: s64;
+        while first < rectangles.count {
+            count := min(limit, rectangles.count - first);
+            vkCmdDraw(commands, xx (count * VERTICES_PER_RECTANGLE), 1, xx (first * VERTICES_PER_RECTANGLE), 0);
+            native_draws.* += 1;
+            first += count;
+        }
     }
     vkCmdEndRenderPass(commands);
     result = vkEndCommandBuffer(commands);
