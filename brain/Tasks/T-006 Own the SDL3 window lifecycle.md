@@ -1,11 +1,11 @@
 ---
-status: Needs human input
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-005]
-owner: Release coordinator
-question: Can you reconnect to and unlock the Windows desktop running Codex for the display checks?
-reviewer: User
+owner: SDL window
+question:
+reviewer:
 ---
 
 ## Outcome
@@ -27,25 +27,17 @@ Isolate SDL3 startup, window creation, close requests, logical size and drawable
 
 ## Human input
 
-The Codex session is disconnected. Windows reports WinDisc at zero bits per
-pixel. Native SDL startup returns "No displays available." Reconnect the
-same desktop and leave it active for the window and graphics runs. T-009
-passed independently. The remaining ready tickets depend on T-006.
+The user reconnected Windows and authorized worker commits on local branches,
+followed by coordinator merges and pushes of verified work to origin/main.
+Two 32-bit displays are available. The previous WinDisc failure remains below.
 
 ## Checkpoint
 
-Release 1, Windows. The coordinator holds a single combined, uncommitted
-candidate in the attached mrkn-r1-b worktree. The index on a2399e6 has tree
-`6ae94481262c029f505a150f9c5b6ed36d20034f`. Both writers and the reviewer
-finished. The original parts in mrkn-r1-a and mrkn-r1-c are already included.
-The ignored recovery patch is `verification/runs/T-006/combined.patch` in
-the main checkout. Do not reapply it to the combined tree.
-
-After reconnection, confirm the session has a display, reconcile the
-worktree and tracker and run `verification/scenarios/window.md` in mrkn-r1-b.
-Use the T-005 setup script in the main checkout for this host. Obtain an
-independent verdict on the native run and verify the integrated files
-against current main before committing. Then dispatch T-007 and T-008.
+The window worker owns the restored six-file candidate in mrkn-r1-b on
+work/t006-window at f5df688. The original parts in mrkn-r1-a and mrkn-r1-c
+are already included. Run the native scenario, correct failures and obtain
+fresh review. Merge only after the physical display checks pass.
+The coordinator retains the board and push duties.
 
 ## Progress and verification
 
