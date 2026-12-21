@@ -1,6 +1,8 @@
 # mrknlib architecture
 
-This document describes the intended design. No runtime exists yet. The [product specification](Specification.md) defines the release contract and the [backlog](Backlog.md) defines when each capability is needed.
+This document describes the intended design for Release 1. The [product specification](Specification.md) defines the release contract and the [backlog](Backlog.md) defines when each capability is needed.
+
+The [module guide](../../modules/mrknlib/README.md) documents the window, input, and drawing calls available on Windows.
 
 ## Boundaries
 
