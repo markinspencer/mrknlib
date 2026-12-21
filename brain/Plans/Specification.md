@@ -1,6 +1,8 @@
 # mrknlib product specification
 
-**Release 1 targets Windows only and is still in planning.** A user must explicitly start development. The [backlog](Backlog.md) defines its scope, the [architecture](Architecture.md) records the technical approach, and the [launch prompt](Start.md) is for a future run.
+**Release 1 targets Windows only.** The [pointer example](../../README.md#run-the-pointer-example) shows how to open a window, read input, and draw a rectangle with the current API.
+
+The [backlog](Backlog.md) defines the release scope and the [architecture](Architecture.md) describes the design. Development requires explicit user authorization. The [launch prompt](Start.md) covers starting or resuming work.
 
 ## Who this is for
 
