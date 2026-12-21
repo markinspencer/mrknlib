@@ -24,6 +24,10 @@ Run the [2D transform checks](scenarios/transforms.md) after changes to
 point mapping, composition order, or inversion. These checks run in the
 terminal without opening a window.
 
+Run the [2D camera checks](scenarios/camera.md) on Windows after changes
+to camera conversion, pointer coordinates, viewport sizing, or the camera
+example. Compare marker positions and colors before and after resizing.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
