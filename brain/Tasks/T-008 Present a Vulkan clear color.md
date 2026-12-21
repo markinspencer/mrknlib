@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-006]
-owner:
+owner: Vulkan worker
 question:
 reviewer:
 ---
@@ -28,5 +28,10 @@ Create a Vulkan surface for the SDL3 window on Windows and select a device, queu
 ## Human input
 
 ## Checkpoint
+
+The Vulkan worker owns the first private Vulkan renderer and its clear
+fixture on work/t008-vulkan in mrkn-r1-c. Start from 0d7c88a. Coordinate
+the desktop with T-007 and serialize any edits to the window module.
+Verify two actual presented colors and a failed initialization.
 
 ## Progress and verification

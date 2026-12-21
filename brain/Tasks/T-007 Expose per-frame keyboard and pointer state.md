@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-006]
-owner:
+owner: Input worker
 question:
 reviewer:
 ---
@@ -28,5 +28,10 @@ Pump events in one place. Define pressed, held and released states, focus loss a
 ## Human input
 
 ## Checkpoint
+
+The input worker owns keyboard and pointer state, event handling and the
+input fixture on work/t007-input in mrkn-r1-a. Start from 0d7c88a.
+Test logical coordinates, edges, repeats, focus loss and resize on Windows.
+The coordinator owns integration, board updates and remote pushes.
 
 ## Progress and verification
