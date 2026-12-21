@@ -8,7 +8,9 @@ properties it examines. Each runnable product feature needs its own evidence.
 Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
 rectangle shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
-presentation or renderer shutdown.
+presentation or renderer shutdown. Run the
+[Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
+resizing, presentation or renderer shutdown.
 
 ## Check the standalone consumer
 
