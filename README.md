@@ -103,6 +103,18 @@ Expect exit code `0` and two validated modules in `build\shaders`. The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,
 the SPIR-V interface, and a failed rebuild.
 
+### Draw rectangles
+
+After building the shaders, run your program from the repository root.
+The renderer looks for `build/shaders/rectangle.vert.spv` and
+`build/shaders/rectangle.frag.spv` when it first draws a rectangle.
+Clear-only frames need no shaders.
+
+See the [drawing calls](modules/mrknlib/README.md#drawing-rectangles) for
+coordinates, color, and frame handling. Run the
+[rectangle checks](verification/scenarios/rectangles.md) to compare the
+rendered pixels with the expected images.
+
 ### Run the workspace checks
 
 Install [Python 3.12 or newer](https://www.python.org/downloads/) with `venv` and
