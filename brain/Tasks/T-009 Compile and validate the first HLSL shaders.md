@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-005]
-owner:
+owner: Shader build
 question:
 reviewer:
 ---
@@ -28,5 +28,10 @@ Select DXC by its actual capabilities. Compile vertex and fragment entry points 
 ## Human input
 
 ## Checkpoint
+
+Release 1, Windows. The shader worker in mrkn-r1-b owns the rectangle
+HLSL, compilation command and shader scenario based on eceee5f. Exercise
+real DXC selection, fresh SPIR-V, validation and a broken stage. Review
+the integrated build before T-011. No drawing or DXIL build in this ticket.
 
 ## Progress and verification
