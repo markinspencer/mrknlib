@@ -105,11 +105,16 @@ A closed window returns `false` with a diagnostic. During a frame,
 `begin_frame()` and `present_clear()` return an error and leave the frame
 intact.
 
-With the default limit of `0`, the renderer draws all rectangles that survive
-clipping in one batch. A positive limit caps the number of rectangles
+With the default limit of `0`, the renderer groups consecutive rectangles
+in one draw. It also groups consecutive [sprites](#drawing-sprites)
+that use the same texture. A texture change or a switch between sprites
+and rectangles starts a new batch. Rejected and culled calls leave the
+batch unchanged. The renderer preserves submission order across batches
+and keeps the whole frame in memory.
+
+A positive `rectangle_batch_limit` caps the number of rectangles or sprites
 per draw for this frame. Use `1` for an unbatched reference. A negative
-limit returns an error without starting a frame. The renderer keeps the
-whole frame in memory and preserves submission order across batches.
+limit returns an error without starting a frame.
 
 `draw_rectangle(x: float32, y: float32, width: float32, height: float32, color: Color)`
 places the rectangle's top left at `(x, y)`. Use the same logical units
@@ -140,7 +145,7 @@ the most recently ended frame.
 | Field | What it counts |
 | --- | --- |
 | `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
-| `native_draws` | Draw commands the renderer recorded, including any recorded again on a retry. |
+| `native_draws` | Draw commands for both rectangles and sprites, including any recorded again on a retry. |
 
 If `end_frame()` skips or fails, the counts still include the work done
 up to that point. A failure before recording any draws gives zero native
@@ -208,8 +213,7 @@ You can change or free the input as soon as the call returns.
 The texture origin is the top left. X increases to the right and Y
 increases downward. Storage is linear RGBA8 UNORM. Uploads preserve
 the channel bytes without gamma conversion or alpha premultiplication.
-The sampling policy for sprites is nearest neighbor. This API covers
-upload and release only.
+[Sprites](#drawing-sprites) use nearest-neighbor sampling.
 
 ### Upload RGBA pixels
 
@@ -247,18 +251,65 @@ of the padded rows. The loader rejects incomplete headers and pixel data.
 same resource. Changing the dimensions in a copy has no effect on it.
 
 Call `release_texture(texture: Texture) -> bool` once per texture. It
-returns `true` and invalidates every copy immediately. The renderer waits
-for pending GPU work before it frees the native memory. Invalid or
-previously released IDs return `false`.
+returns `true` and invalidates every copy immediately. Sprites you already
+submitted with `draw_sprite()` keep their image even if you release the
+texture and upload another before `end_frame()`. The renderer frees the
+native memory after queued draws and pending GPU work finish. Invalid
+or previously released IDs return `false`.
 
 Textures survive a resize, a rejected pixel layout, or a file error.
 Closing the window or shutting down the renderer invalidates every
 texture. A rendering failure such as a missing shader, a failed fence
 wait, or device loss can shut down the renderer while the window remains
-open. Recreate textures after a renderer restart.
+open. Recreate textures after a renderer restart. If the restart invalidates
+a queued sprite, attempting to present that frame returns an error.
+Textures created after the restart remain valid.
 
 See the [upload example](../../examples/texture.jai) and the
 [texture checks](../../verification/scenarios/textures.md).
+
+## Drawing sprites
+
+Between `begin_frame()` and `end_frame()`, call
+`mrknlib.draw_sprite(texture, .{80, 116})` to draw the whole image with
+its top left at (80, 116). One texel covers one logical window unit at
+the default scale.
+
+```jai
+draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
+                scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool
+```
+
+`Sprite_Source` holds `x`, `y`, `width`, and `height` as `s32` texel counts.
+Four zeros select the whole texture. Otherwise, the region starts at
+the top left of texel `(x, y)` and extends right and down. Both dimensions
+must be positive and the entire region must fit inside the uploaded image.
+Nearest-neighbor sampling stays within that region, even at rotated edges.
+
+The `origin` is a pivot in unscaled texels relative to the region's top
+left. It can lie outside the region. The renderer scales each axis,
+rotates clockwise by `rotation` radians, and places the pivot at
+`position` in logical window units. For a 2 by 2 region, `origin = .{1, 1}`
+rotates the image around its center.
+
+The renderer multiplies each straight RGBA channel by the matching
+`tint` byte divided by 255. White with alpha 255 keeps the original
+colors and opacity. Sprites and rectangles blend over earlier draws
+in call order.
+
+`true` means the call was valid, even if the sprite falls outside the
+window. If all four corners lie beyond the same window edge, the renderer
+skips the draw. It clips partially visible sprites at the window edges.
+Check `end_frame()` for the presentation result.
+
+`false` leaves the drawing unchanged. The call needs an active frame,
+a live texture, a valid region, and positive scale on both axes. All
+coordinates, scale factors, and angles must be finite. Transformed
+coordinates must fit in a finite `float32`. You can correct an invalid
+call and draw again in the same frame.
+
+See the [sprite example](../../examples/sprites.jai) and the
+[sprite checks](../../verification/scenarios/sprites.md).
 
 ## 2D transforms
 
