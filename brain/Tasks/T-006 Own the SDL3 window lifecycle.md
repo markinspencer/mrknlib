@@ -1,9 +1,9 @@
 ---
-status: In progress
+status: Complete
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-005]
-owner: SDL window
+owner:
 question:
 reviewer:
 ---
@@ -18,8 +18,8 @@ Isolate SDL3 startup, window creation, close requests, logical size and drawable
 
 ## Acceptance checks
 
-- [ ] Open a resizable window, change its size, minimize and restore it. Observe the reported sizes and responsiveness on each transition.
-- [ ] Request close, shut down and open another window in the same process. Exercise an initialization failure and check cleanup.
+- [x] Open a resizable window, change its size, minimize and restore it. Observe the reported sizes and responsiveness on each transition.
+- [x] Request close, shut down and open another window in the same process. Exercise an initialization failure and check cleanup.
 
 ## Context
 
@@ -33,11 +33,7 @@ Two 32-bit displays are available. The previous WinDisc failure remains below.
 
 ## Checkpoint
 
-The window worker owns the restored six-file candidate in mrkn-r1-b on
-work/t006-window at f5df688. The original parts in mrkn-r1-a and mrkn-r1-c
-are already included. Run the native scenario, correct failures and obtain
-fresh review. Merge only after the physical display checks pass.
-The coordinator retains the board and push duties.
+Merged work/t006-window at f2a60fd. Native desktop verification passed on Windows build 26200. The earlier display blocker is resolved.
 
 ## Progress and verification
 
@@ -58,3 +54,15 @@ The coordinator retains the board and push duties.
   blocked. See `verification/runs/T-006/review/verdict.txt`. The coordinator
   rebuilt the combined fixture and shaders and ran the standalone consumer.
   See `verification/runs/T-006/combined-build.txt`.
+
+After reconnection, the window worker ran the [window scenario](../../verification/scenarios/window.md)
+three times, including a clean optimized build, at 7e989e7. The invalid driver
+failed by name. Retry opened at 400 by 240. Resize and restore reported 520 by
+320. Both minimizes returned zero drawable area. The close request latched
+until shutdown. The next window opened at 360 by 200 and closed while minimized.
+
+Independent reviewer review_native passed merge f2a60fdd86ceccac040b1005c2171ae5f345e3a7
+from a clean export. Native client sizes matched, the standalone consumer and
+failure path passed, and 50 notes and 15 tests passed. Both displays were at
+100% scale. No mixed-DPI or rendering claim. See the local logs in
+`verification/runs/T-006/review-native/` and `verification/runs/T-006/native/`.
