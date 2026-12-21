@@ -113,9 +113,19 @@ drawable_size :: () -> s32, s32 {
     return width, height;
 }
 
-begin_frame :: (background: Color) -> bool, string {
+Frame_Stats :: struct {
+    rectangle_calls: s64;
+    native_draws: s64;
+}
+
+frame_stats :: () -> Frame_Stats {
+    return frame.last_stats;
+}
+
+begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {
     if window.handle == null return false, "Open a window before drawing.";
     if frame.active return false, "Call end_frame() before starting another frame.";
+    if rectangle_batch_limit < 0 return false, "Rectangle batch limit must be zero or positive.";
     pixels_x, pixels_y := drawable_size();
     if pixels_x <= 0 || pixels_y <= 0 return false, "";
     width, height := window_size();
@@ -125,13 +135,17 @@ begin_frame :: (background: Color) -> bool, string {
     frame.background = background;
     frame.width = cast(float32) width;
     frame.height = cast(float32) height;
-    frame.vertices.count = 0;
-    if !frame.vertices.data frame.vertices.allocator = context.default_allocator;
+    frame.batch_limit = cast(u32) rectangle_batch_limit;
+    frame.rectangle_calls = 0;
+    frame.rectangles.count = 0;
+    if !frame.rectangles.data frame.rectangles.allocator = context.default_allocator;
     return true, "";
 }
 
 draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, color: Color) {
-    if !frame.active || width <= 0 || height <= 0 return;
+    if !frame.active return;
+    frame.rectangle_calls += 1;
+    if width <= 0 || height <= 0 return;
     if !Math.is_finite(x) || !Math.is_finite(y) || !Math.is_finite(width) || !Math.is_finite(height) return;
 
     left := max(x, 0.0);
@@ -149,17 +163,22 @@ draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, colo
     top_right: backend.Vertex = .{.[right, top], rgba};
     bottom_right: backend.Vertex = .{.[right, bottom], rgba};
     bottom_left: backend.Vertex = .{.[left, bottom], rgba};
-    array_add(*frame.vertices, top_left, top_right, bottom_right, top_left, bottom_right, bottom_left);
+    rectangle: backend.Rectangle = .[top_left, top_right, bottom_right, top_left, bottom_right, bottom_left];
+    array_add(*frame.rectangles, rectangle);
 }
 
 end_frame :: () -> bool, string {
     if !frame.active return false, "Call begin_frame() before end_frame().";
     frame.active = false;
+    frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
     width, height := drawable_size();
     if width <= 0 || height <= 0 return false, "";
 
     window.stop_renderer = backend.shutdown;
-    return backend.present(window.handle, width, height, color_bytes(frame.background), frame.vertices);
+    presented, error, draws := backend.present(window.handle, width, height, color_bytes(frame.background),
+                                              frame.rectangles, frame.batch_limit);
+    frame.last_stats.native_draws = draws;
+    return presented, error;
 }
 
 present_clear :: (color: Color) -> bool, string {
@@ -175,7 +194,7 @@ renderer_info :: () -> string {
 close_window :: () {
     if window.handle == null return;
 
-    array_free(frame.vertices);
+    array_free(frame.rectangles);
     frame = .{};
     if window.stop_renderer != null {
         error := window.stop_renderer();
@@ -210,7 +229,10 @@ Frame :: struct {
     active: bool;
     background: Color;
     width, height: float32;
-    vertices: [..] backend.Vertex;
+    rectangles: [..] backend.Rectangle;
+    batch_limit: u32;
+    rectangle_calls: s64;
+    last_stats: Frame_Stats;
 }
 
 frame: Frame;

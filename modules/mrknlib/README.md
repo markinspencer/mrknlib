@@ -91,12 +91,19 @@ draw_scene :: () -> bool, string {
 }
 ```
 
-`begin_frame(background: Color) -> bool, string` records the background and
-the logical window size. Only `true, ""` starts a frame. A minimized or
-zero-sized window returns `false, ""`. Keep polling and try again later.
+`begin_frame(background: Color, rectangle_batch_limit: s32 = 0) -> bool, string`
+records the background and the logical window size. Only `true, ""` starts
+a frame. A minimized or zero-sized window returns `false, ""`. Keep polling
+and try again later.
 A closed window returns `false` with a diagnostic. During a frame,
 `begin_frame()` and `present_clear()` return an error and leave the frame
 intact.
+
+With the default limit of `0`, the renderer draws all rectangles that survive
+clipping in one batch. A positive limit caps the number of rectangles
+per draw for this frame. Use `1` for an unbatched reference. A negative
+limit returns an error without starting a frame. The renderer keeps the
+whole frame in memory and preserves submission order across batches.
 
 `draw_rectangle(x: float32, y: float32, width: float32, height: float32, color: Color)`
 places the rectangle's top left at `(x, y)`. Use the same logical units
@@ -120,6 +127,22 @@ fails or the window becomes minimized. Calling it without an active frame
 returns an error. If a shader is missing, build it and start a new frame
 on the same window. Closing the window discards any unfinished frame and
 releases the vertex storage.
+
+`frame_stats() -> Frame_Stats` returns a copy of two `s64` counts for
+the most recently ended frame.
+
+| Field | What it counts |
+| --- | --- |
+| `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
+| `native_draws` | Draw commands the renderer recorded, including any recorded again on a retry. |
+
+If `end_frame()` skips or fails, the counts still include the work done
+up to that point. A failure before recording any draws gives zero native
+draws. A clear-only frame gives zero for both counts.
+
+The counts stay unchanged through the next `begin_frame()` and until
+that frame ends. Calling `end_frame()` outside a frame leaves them unchanged.
+Both counts are zero before the first frame ends and after `close_window()`.
 
 See the [rectangle checks](../../verification/scenarios/rectangles.md)
 for clipping, draw order, blending, and empty frames.
