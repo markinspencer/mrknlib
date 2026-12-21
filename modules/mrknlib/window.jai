@@ -116,7 +116,7 @@ drawable_size :: () -> s32, s32 {
 present_clear :: (color: Color) -> bool, string {
     if window.handle == null return false, "Open a window before drawing.";
     width, height := drawable_size();
-    if width <= 0 || height <= 0 return false, "The window has no drawable pixels.";
+    if width <= 0 || height <= 0 return false, "";
     window.stop_renderer = backend.shutdown;
     return backend.present(window.handle, width, height, .[color.red, color.green, color.blue, color.alpha]);
 }
