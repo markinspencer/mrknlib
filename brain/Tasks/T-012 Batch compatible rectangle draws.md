@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-011]
-owner:
+owner: Rectangle batching worker
 question:
 reviewer:
 ---
@@ -28,5 +28,14 @@ Group adjacent compatible draws in submission order. Instrument native draw coun
 ## Human input
 
 ## Checkpoint
+
+The batching worker owns frame statistics, capacity, Vulkan commands
+and API documentation in mrkn-r1-c on codex/t012-batching. The fixture
+worker owns the reference and batched grids, split checks and verification
+guide in mrkn-r1-a on codex/t012-grids. A separate verifier in mrkn-r1-b
+on codex/t012-counts checks independent native counts and image equality.
+Start from product baseline 68d2e28 and the assignment commit above it.
+Use the desktop one worker at a time. Compare against the unbatched
+reference and inspect the integrated build before advancing main.
 
 ## Progress and verification
