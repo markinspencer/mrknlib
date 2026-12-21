@@ -28,6 +28,11 @@ Run the [2D camera checks](scenarios/camera.md) on Windows after changes
 to camera conversion, pointer coordinates, viewport sizing, or the camera
 example. Compare marker positions and colors before and after resizing.
 
+Run the [texture checks](scenarios/textures.md) on Windows after changing
+RGBA uploads, BMP decoding, texture release, or Vulkan transfer handling.
+Check the bytes read back from the GPU and inspect the frames after upload,
+resize, and restart.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
