@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M1 Window, input and drawing
 depends_on: [T-013]
-owner:
+owner: Milestone one review
 question:
 reviewer:
 ---
@@ -29,5 +29,13 @@ Review the complete first milestone using Vulkan on Windows. Record any gaps in 
 ## Human input
 
 ## Checkpoint
+
+The Windows reviewer owns the clean sample build, interactive captures,
+exit paths and batching trace. The architecture reviewer checks API
+usability, ordering, resource ownership, performance evidence and debt.
+A third reviewer audits the decision record and previous verification.
+All reviews are read-only against the review assignment above 54440c0.
+Use separate local proof folders under verification/runs/T-014. No
+dependent work starts until the combined review passes.
 
 ## Progress and verification
