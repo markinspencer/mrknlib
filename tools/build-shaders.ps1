@@ -35,6 +35,8 @@ $output = "$root\build\shaders"
 $stages = @(
     @{ Name = 'vertex'; File = 'rectangle.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; File = 'rectangle.frag'; Profile = 'ps_6_0' }
+    @{ Name = 'vertex'; File = 'sprite.vert'; Profile = 'vs_6_0' }
+    @{ Name = 'fragment'; File = 'sprite.frag'; Profile = 'ps_6_0' }
 )
 
 [IO.Directory]::CreateDirectory($output) | Out-Null
@@ -76,6 +78,12 @@ try {
         [IO.File]::Move("$module.tmp", $module)
         Write-Output "Validated $module"
     }
+}
+catch {
+    foreach ($stage in $stages) {
+        [IO.File]::Delete("$output\$($stage.File).spv")
+    }
+    throw
 }
 finally {
     foreach ($stage in $stages) {
