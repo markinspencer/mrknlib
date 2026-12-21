@@ -5,4 +5,5 @@ Color :: struct {
     alpha: u8 = 255;
 }
 
+#load "transforms.jai";
 #load "window.jai";

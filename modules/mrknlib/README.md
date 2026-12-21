@@ -1,9 +1,10 @@
-# Window lifecycle
+# mrknlib for Windows
 
 The Windows module supports one resizable, Vulkan-capable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. While open, mrknlib owns SDL video
-and consumes the SDL event queue.
+and consumes the SDL event queue. [2D transforms](#2d-transforms)
+work without an open window.
 
 ## Opening the window
 
@@ -195,3 +196,61 @@ allocator for the lifetime of each swapchain.
 
 See the [Vulkan clear checks](../../verification/scenarios/clear.md) for
 setup, pixel checks and surface failure recovery.
+
+## 2D transforms
+
+`Vec2` holds `float32` coordinates `x` and `y`. For screen positions, use
+logical window units with the origin at the top left, X right and Y down.
+In this left-handed 2D system, positive angles turn clockwise from +X
+toward +Y.
+
+`Transform2` defaults to the identity. Its three `Vec2` columns are
+`x_axis`, `y_axis` and `offset`. Points are column vectors. The image of
+`(x, y)` is `x * x_axis + y * y_axis + offset`.
+
+| Call | Result |
+| --- | --- |
+| `translation(offset: Vec2) -> Transform2` | Adds the offset in the same units as the point. |
+| `rotation(radians: float32) -> Transform2` | Rotates about the origin. A positive quarter turn maps `(1, 0)` to `(0, 1)`. |
+| `scaling(factors: Vec2) -> Transform2` | Multiplies each coordinate by its unitless factor. Negative factors reverse direction. A zero factor collapses an axis. |
+| `compose(outer: Transform2, inner: Transform2) -> Transform2` | Applies `inner` first, then `outer`. |
+| `transform_point(transform: Transform2, point: Vec2) -> Vec2` | Maps the point, including translation. |
+| `inverse(transform: Transform2) -> Transform2, bool` | Returns the reverse mapping and `true` on success. Check the flag before using the result. |
+
+This program scales `(3, 4)` to `(6, 12)`, rotates it to `(-12, 6)`, then
+moves it to `(8, 11)`. The inverse maps it back to `(3, 4)`. The printed
+coordinates can differ slightly due to rounding.
+
+```jai
+#import "Basic";
+mrknlib :: #import "mrknlib";
+
+main :: () {
+    stretch := mrknlib.scaling(.{2, 3});
+    turn := mrknlib.rotation(1.5707964);
+    move := mrknlib.translation(.{20, 5});
+    forward := mrknlib.compose(move, mrknlib.compose(turn, stretch));
+    point := mrknlib.transform_point(forward, .{3, 4});
+    back, ok := mrknlib.inverse(forward);
+    assert(ok);
+    original := mrknlib.transform_point(back, point);
+    print("% % -> % %\n", point.x, point.y, original.x, original.y);
+}
+```
+
+### Precision and failure
+
+Use finite inputs and keep results within the finite `float32` range.
+Only `inverse` checks for invalid values. In the other calls, nonfinite
+inputs and overflow can produce NaN or infinity. Very small components
+can round to zero.
+
+`inverse` returns the identity and `false` for nonfinite inputs, a zero
+determinant, or an inverse that becomes nonfinite or singular after
+rounding to `float32`. It computes the determinant in `float64` and
+uses no minimum scale cutoff.
+
+For the points in this example, allow an absolute error of `0.0001`
+logical unit per coordinate. A successful inverse cannot recover
+information lost to rounding. Large offsets, nearly parallel axes
+and repeated composition can increase the error.
