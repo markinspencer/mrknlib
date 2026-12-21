@@ -4,3 +4,5 @@ Color :: struct {
     blue:  u8;
     alpha: u8 = 255;
 }
+
+#load "window.jai";
