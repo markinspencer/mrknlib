@@ -1,0 +1,109 @@
+# Verify Vulkan rectangles on Windows
+
+Use a connected Windows x64 desktop. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
+and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).
+Run these commands from the project root in a fresh PowerShell session.
+Keep the fixture window visible at its original size until it closes.
+
+## Build the consumer and shaders
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic verification/fixtures/rectangles.jai -import_dir modules -exe build/rectangles.exe
+if ($LASTEXITCODE) { throw 'Rectangle fixture build failed' }
+
+$run = New-Item -ItemType Directory -Path "verification/runs/T-011/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$exe = (Resolve-Path build/rectangles.exe).Path
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_APIDUMP_DETAILED = 'false'
+$env:VK_APIDUMP_FLUSH = 'true'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+```
+
+## Check a missing shader and retry
+
+Give the first process only the vertex shader in its working directory.
+Keep the complete build in the project root for the second process.
+
+```powershell
+New-Item -ItemType Directory -Path "$run\build\shaders" | Out-Null
+Copy-Item -LiteralPath build\shaders\rectangle.vert.spv -Destination "$run\build\shaders"
+Push-Location $run
+try {
+    & $exe . > missing.log 2>&1
+    if ($LASTEXITCODE -ne 1) { throw 'Expected a missing shader error' }
+} finally {
+    Pop-Location
+}
+& $exe $run.FullName > "$run\rectangles.log" 2>&1
+if ($LASTEXITCODE) { throw 'Check rectangles.log' }
+Select-String -Path "$run\*.log" -Pattern '^FAIL|^PASS|^Vulkan|pixels|Validation|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
+```
+
+In `missing.log`, find the `end_frame` diagnostic naming
+`build/shaders/rectangle.frag.spv`. Check that the window closes and
+Vulkan destroys the instance. In `rectangles.log`, expect a Vulkan device
+name, a UNORM format, `400x240`, three matching images, and
+`PASS Vulkan rectangles`.
+
+## Check every pixel
+
+Inspect all three 400 by 240 BMPs in `$run`. The [fixture](../fixtures/rectangles.jai)
+uses 400 by 240 logical units. The [capture helper](../fixtures/capture/module.jai)
+reads only this process's client area. It waits up to five seconds for every
+pixel to match. The ranges below include both endpoints. Count from zero
+at the top left.
+
+- In `off-center.bmp`, expect RGB (232, 64, 31) at x 37 through 137 and
+  y 29 through 81. All other pixels must be (17, 83, 211). A nested
+  `begin_frame` and a `present_clear` during this frame must each return
+  an error and leave the drawing intact.
+- In `overlap.bmp`, check the regions below. The last draw wins where
+  opaque rectangles overlap. The translucent draw uses [source-over blending](../../shaders/README.md#color-and-bindings)
+  with alpha 85. One third of (243, 36, 201) plus two thirds of
+  (21, 180, 102) gives (95, 132, 135) exactly. Expect (41, 28, 73)
+  everywhere else. The magenta rectangles have zero or negative dimensions
+  or lie outside the window. Check that no magenta pixels appear.
+- In `empty.bmp`, expect (66, 38, 108) everywhere. Any leftover geometry
+  from the previous frame fails this check.
+
+| Region in draw order | Visible x | Visible y | RGB |
+| --- | --- | --- | --- |
+| Clipped top left | 0 to 57 | 0 to 39 | 245, 190, 41 |
+| Clipped bottom right | 377 to 399 | 203 to 239 | 39, 161, 242 |
+| First opaque rectangle | 144 to 266 | 76 to 157 | 232, 64, 31 |
+| Second opaque rectangle | 217 to 342 | 118 to 179 | 21, 180, 102 |
+| Translucent overlay | 225 to 272 | 136 to 164 | 95, 132, 135 |
+
+## Check that native details stay private
+
+Compile three consumers outside the public module. Each uses one member
+so a failure in one lookup cannot hide another.
+
+```powershell
+foreach ($member in 'renderer_info()', 'window.handle', 'backend.description()') {
+    $name = $member.Split('(')[0].Split('.')[0]
+    $source = 'mrknlib :: #import "mrknlib"; #import "Basic"; main :: () { print("%\n", mrknlib.' + $member + '); }'
+    Set-Content -LiteralPath "$run\$name.jai" -Value $source -Encoding ASCII
+    jaic "$run\$name.jai" -import_dir modules -exe "$run\$name.exe" > "$run\$name.log" 2>&1
+    "$member exited $LASTEXITCODE"
+    Get-Content -LiteralPath "$run\$name.log"
+}
+```
+
+Expect exit code 0 for `mrknlib.renderer_info()`. The other two must
+exit 1 with `unknown-module-member` for `window` and `backend`, respectively.
+If either private lookup compiles, the public import exposes the native
+window or renderer. An unrelated compile failure leaves this check incomplete.
+
+## Keep the evidence
+
+In both Vulkan logs, check for `Current Validation Enabled`,
+`Synchronization` and `Object lifetime`. Inspect both logs for warnings,
+errors and synchronization hazards. Missing layer evidence, a timeout
+or a missing image leaves verification incomplete. If the fixture hangs,
+stop only that process. Keep the logs, images, revision, Windows build
+and driver version in the [run folder](../README.md#add-a-product-scenario).
+Close the PowerShell session to clear the layer overrides.

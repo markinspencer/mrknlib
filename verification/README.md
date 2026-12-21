@@ -10,7 +10,9 @@ rectangle shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
 presentation or renderer shutdown. Run the
 [Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
-resizing, presentation or renderer shutdown.
+resizing, presentation or renderer shutdown. Run the
+[rectangle checks](scenarios/rectangles.md) after changes to the drawing
+API, shaders, clipping, blending or window capture.
 
 ## Check the standalone consumer
 

@@ -1,10 +1,18 @@
 check_clear :: (title: string, file: string, expected: [3] u8) -> bool {
+    return check_image(title, file, 0, 0, null, expected);
+}
+
+check_image :: (title: string, file: string, width: s32, height: s32,
+                rgb_at: (x: s64, y: s64) -> [3] u8, solid: [3] u8 = .[0, 0, 0]) -> bool {
     hwnd := fixture_window(title);
     if !hwnd return failure("find visible fixture window");
 
     client: Win.RECT;
     if !Win.GetClientRect(hwnd, *client) || client.right <= 0 || client.bottom <= 0 {
         return failure("read client dimensions");
+    }
+    if rgb_at && (client.right != width || client.bottom != height) {
+        return failure(tprint("% expected %x%, got %x%", file, width, height, client.right, client.bottom));
     }
     count := cast(s64) client.right * client.bottom;
     if count > (0xffffffff - BMP_OFFSET) / size_of(Win.RGBQUAD) return failure("client too large for BMP");
@@ -32,11 +40,19 @@ check_clear :: (title: string, file: string, expected: [3] u8) -> bool {
     flags := cast(Win.PRINT_WINDOW_FLAGS) (Win.PW_CLIENTONLY | Win.PW_RENDERFULLCONTENT);
     deadline := Win.GetTickCount64() + 5000;
     mismatch: s64;
+    expected := solid;
     while true {
-        memset(bits, expected[0] ^ 0xff, info.bmiHeader.biSizeImage);
+        memset(bits, solid[0] ^ 0xff, info.bmiHeader.biSizeImage);
         if !Win.PrintWindow(hwnd, dc, flags) || !Win.GdiFlush() return failure("print client area");
 
-        mismatch = first_mismatch(pixels, expected);
+        mismatch = count;
+        for pixels {
+            if rgb_at expected = rgb_at(it_index % width, it_index / width);
+            if it.rgbRed != expected[0] || it.rgbGreen != expected[1] || it.rgbBlue != expected[2] {
+                mismatch = it_index;
+                break;
+            }
+        }
         if mismatch == count || Win.GetTickCount64() >= deadline break;
         sleep_milliseconds(16);
     }
@@ -48,7 +64,8 @@ check_clear :: (title: string, file: string, expected: [3] u8) -> bool {
             mismatch / client.right, pixel.rgbRed, pixel.rgbGreen, pixel.rgbBlue, expected);
         return false;
     }
-    print("% %x% all pixels RGB %\n", file, client.right, client.bottom, expected);
+    if rgb_at print("% %x% all % pixels matched\n", file, width, height, count);
+    else print("% %x% all pixels RGB %\n", file, client.right, client.bottom, expected);
     return true;
 }
 
@@ -73,13 +90,6 @@ fixture_window :: (title: string) -> Win.HWND {
     defer free(actual);
     if Win.GetWindowTextW(hwnd, actual, bytes / 2 + 2) != bytes / 2 || memcmp(actual, name, bytes) != 0 return null;
     return hwnd;
-}
-
-first_mismatch :: (pixels: [] Win.RGBQUAD, expected: [3] u8) -> s64 {
-    for pixels {
-        if it.rgbRed != expected[0] || it.rgbGreen != expected[1] || it.rgbBlue != expected[2] return it_index;
-    }
-    return pixels.count;
 }
 
 BMP_OFFSET :: size_of(Win.BITMAPFILEHEADER) + size_of(Win.BITMAPINFOHEADER);
