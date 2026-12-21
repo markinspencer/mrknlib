@@ -32,10 +32,21 @@ Track in-flight work, acquire and present outcomes, safe resource reuse, zero-si
 The frame worker owns Vulkan resource lifetime, resize handling and
 library documentation on work/t010-frames in mrkn-r1-c. The fixture
 worker owns the Windows cycle test and verification guide on
-work/t010-checks in mrkn-r1-a. Both start from 312c1e8.
+work/t010-checks in mrkn-r1-a. Both branches start at bfae9f0, the assignment
+commit on product baseline 312c1e8.
 Verify repeated presentations, zero-area suspension, actual images
 after size changes, immediate shutdown and restart with synchronization
 and lifetime validation active. Serialize desktop tests. The coordinator
 integrates both branches for fresh review.
 
 ## Progress and verification
+
+At bfae9f0, eight frames presented at 400 by 240. The first presentation
+at 520 by 320 failed with VK_ERROR_OUT_OF_DATE_KHR. The minimized
+window reported a drawing error at zero size. See the local traces in
+`verification/runs/T-010/baseline/`.
+
+The RTX 2060 supports both KHR and EXT swapchain maintenance1. Use
+presentation fences to tell when it is safe to retire the old images
+and semaphores. Report missing support during setup. A zero drawable
+area skips the frame without an error. A closed window remains an error.
