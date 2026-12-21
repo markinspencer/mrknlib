@@ -113,12 +113,59 @@ drawable_size :: () -> s32, s32 {
     return width, height;
 }
 
-present_clear :: (color: Color) -> bool, string {
+begin_frame :: (background: Color) -> bool, string {
     if window.handle == null return false, "Open a window before drawing.";
+    if frame.active return false, "Call end_frame() before starting another frame.";
+    pixels_x, pixels_y := drawable_size();
+    if pixels_x <= 0 || pixels_y <= 0 return false, "";
+    width, height := window_size();
+    if width <= 0 || height <= 0 return false, "";
+
+    frame.active = true;
+    frame.background = background;
+    frame.width = cast(float32) width;
+    frame.height = cast(float32) height;
+    frame.vertices.count = 0;
+    if !frame.vertices.data frame.vertices.allocator = context.default_allocator;
+    return true, "";
+}
+
+draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, color: Color) {
+    if !frame.active || width <= 0 || height <= 0 return;
+    if !Math.is_finite(x) || !Math.is_finite(y) || !Math.is_finite(width) || !Math.is_finite(height) return;
+
+    left := max(x, 0.0);
+    top := max(y, 0.0);
+    right := min(x + width, frame.width);
+    bottom := min(y + height, frame.height);
+    if right <= left || bottom <= top return;
+
+    left = 2 * left / frame.width - 1;
+    right = 2 * right / frame.width - 1;
+    top = 2 * top / frame.height - 1;
+    bottom = 2 * bottom / frame.height - 1;
+    rgba := color_bytes(color);
+    top_left: backend.Vertex = .{.[left, top], rgba};
+    top_right: backend.Vertex = .{.[right, top], rgba};
+    bottom_right: backend.Vertex = .{.[right, bottom], rgba};
+    bottom_left: backend.Vertex = .{.[left, bottom], rgba};
+    array_add(*frame.vertices, top_left, top_right, bottom_right, top_left, bottom_right, bottom_left);
+}
+
+end_frame :: () -> bool, string {
+    if !frame.active return false, "Call begin_frame() before end_frame().";
+    frame.active = false;
     width, height := drawable_size();
     if width <= 0 || height <= 0 return false, "";
+
     window.stop_renderer = backend.shutdown;
-    return backend.present(window.handle, width, height, .[color.red, color.green, color.blue, color.alpha]);
+    return backend.present(window.handle, width, height, color_bytes(frame.background), frame.vertices);
+}
+
+present_clear :: (color: Color) -> bool, string {
+    ok, error := begin_frame(color);
+    if !ok return false, error;
+    return end_frame();
 }
 
 renderer_info :: () -> string {
@@ -128,6 +175,8 @@ renderer_info :: () -> string {
 close_window :: () {
     if window.handle == null return;
 
+    array_free(frame.vertices);
+    frame = .{};
     if window.stop_renderer != null {
         error := window.stop_renderer();
         if error {
@@ -146,6 +195,7 @@ close_window :: () {
 #import "Basic";
 #import "Extensions/SDL3";
 
+Math :: #import "Math";
 backend :: #import "mrknlib/vulkan";
 
 Window_State :: struct {
@@ -155,6 +205,19 @@ Window_State :: struct {
 }
 
 window: Window_State;
+
+Frame :: struct {
+    active: bool;
+    background: Color;
+    width, height: float32;
+    vertices: [..] backend.Vertex;
+}
+
+frame: Frame;
+
+color_bytes :: (color: Color) -> [4] u8 {
+    return .[color.red, color.green, color.blue, color.alpha];
+}
 
 startup_error :: (operation: string) -> bool, string {
     message := tprint("% (%).", operation, to_string(SDL_GetError()));

@@ -69,12 +69,60 @@ In that case `renderer_info()` still reports the active swapchain.
 Call `close_window()` again to retry. Drawing a new frame also retries
 cleanup before restarting the renderer.
 
-If Vulkan reports device loss while drawing, `present_clear()` returns
-a diagnostic. If the shutdown wait reports device loss, `close_window()`
+If Vulkan reports device loss while drawing, `end_frame()` or `present_clear()`
+returns a diagnostic. If the shutdown wait reports device loss, `close_window()`
 logs the error and releases the lost device and the window.
 
 The [window checks](../../verification/scenarios/window.md) cover startup,
 resize, minimize, restore, close, and reopen.
+
+## Drawing rectangles
+
+[Build the shaders](../../README.md#set-up-window-and-graphics-tools) and
+run your program from the repository root. With a window open, call this
+function on the main thread after `poll_events()`.
+
+```jai
+draw_scene :: () -> bool, string {
+    started, error := mrknlib.begin_frame(.{red = 17, green = 83, blue = 211});
+    if !started return false, error;
+    mrknlib.draw_rectangle(37, 29, 101, 53, .{red = 232, green = 64, blue = 31});
+    return mrknlib.end_frame();
+}
+```
+
+`begin_frame(background: Color) -> bool, string` records the background and
+the logical window size. Only `true, ""` starts a frame. A minimized or
+zero-sized window returns `false, ""`. Keep polling and try again later.
+A closed window returns `false` with a diagnostic. During a frame,
+`begin_frame()` and `present_clear()` return an error and leave the frame
+intact.
+
+`draw_rectangle(x: float32, y: float32, width: float32, height: float32, color: Color)`
+places the rectangle's top left at `(x, y)`. Use the same logical units
+as `pointer_position()`. The window's top left is `(0, 0)`. X increases
+to the right and Y increases downward. The renderer maps the logical
+window to the drawable pixels.
+At one pixel per unit, the example covers columns 37 through 137 and rows
+29 through 81.
+
+Each call copies the color and clips the rectangle to the window. Calls
+outside a frame draw nothing. The renderer skips rectangles with nonfinite
+inputs, zero or negative width, or zero or negative height.
+
+Pass straight RGBA bytes with no premultiplication.
+Later rectangles blend over earlier ones in submission order. Alpha 255
+replaces the underlying color and alpha 0 leaves it unchanged.
+
+`end_frame() -> bool, string` presents the frame and has the same result
+codes as `present_clear()` below. It ends the frame even if presentation
+fails or the window becomes minimized. Calling it without an active frame
+returns an error. If a shader is missing, build it and start a new frame
+on the same window. Closing the window discards any unfinished frame and
+releases the vertex storage.
+
+See the [rectangle checks](../../verification/scenarios/rectangles.md)
+for clipping, draw order, blending, and empty frames.
 
 ## Clearing and presenting a frame
 
@@ -87,7 +135,7 @@ can build without the Vulkan import library.
 | --- | --- |
 | `true, ""` | Vulkan accepted the frame for presentation. |
 | `false, ""` | The renderer skipped the frame. Keep polling and try again on the next frame. |
-| `false` with a diagnostic | The window is closed or rendering failed. You can retry a rendering failure on the same window. |
+| `false` with a diagnostic | The window is closed, the frame calls are out of order, or rendering failed. You can retry a rendering failure on the same window. |
 
 A minimized window or a drawable with either dimension zero skips drawing.
 On resize, the renderer waits for the previous frame and replaces the
@@ -97,9 +145,10 @@ frame. A suboptimal swapchain can present the current frame. The renderer
 replaces it before the next draw.
 
 Each channel is a byte. The renderer stores the RGBA values in an 8-bit
-UNORM attachment. The window is opaque, so alpha does not affect the
-displayed RGB. The renderer needs a graphics queue that can present to the
-window and a surface that supports BGRA or RGBA UNORM in the sRGB color space.
+UNORM attachment. The window is opaque, so the background alpha does not
+affect the displayed RGB. The renderer needs a graphics queue that can
+present to the window and a surface that supports BGRA or RGBA UNORM
+in the sRGB color space.
 
 The renderer waits for the fences of each pending image acquisition,
 submission, and presentation before it reuses or releases frame resources.
