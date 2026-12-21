@@ -12,7 +12,9 @@ presentation or renderer shutdown. Run the
 [Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
 resizing, presentation or renderer shutdown. Run the
 [rectangle checks](scenarios/rectangles.md) after changes to the drawing
-API, shaders, clipping, blending or window capture.
+API, shaders, clipping, blending or window capture. Run the
+[batching checks](scenarios/batching.md) after changes to rectangle
+grouping, capacity limits or frame statistics.
 
 ## Check the standalone consumer
 
