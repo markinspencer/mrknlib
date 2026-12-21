@@ -128,7 +128,13 @@ renderer_info :: () -> string {
 close_window :: () {
     if window.handle == null return;
 
-    if window.stop_renderer != null window.stop_renderer();
+    if window.stop_renderer != null {
+        error := window.stop_renderer();
+        if error {
+            log_error("%", error);
+            return;
+        }
+    }
     SDL_DestroyWindow(window.handle);
     window = .{};
     input = .{};
@@ -145,7 +151,7 @@ backend :: #import "mrknlib/vulkan";
 Window_State :: struct {
     handle: *SDL_Window;
     close_requested: bool;
-    stop_renderer: #type ();
+    stop_renderer: #type () -> string;
 }
 
 window: Window_State;

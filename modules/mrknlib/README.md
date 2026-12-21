@@ -63,6 +63,12 @@ After a close request, the window remains open. The caller uses
 window and release SDL video. Calling it again has no effect. Other
 active SDL subsystems stay initialized.
 
+If a driver error prevents the renderer from confirming that work has
+finished, `close_window()` logs a diagnostic and keeps the window alive.
+In that case `renderer_info()` still reports the active swapchain.
+Call `close_window()` again to retry. Drawing a new frame also retries
+cleanup before restarting the renderer.
+
 The [window checks](../../verification/scenarios/window.md) cover startup,
 resize, minimize, restore, close, and reopen.
 
@@ -77,7 +83,7 @@ can build without the Vulkan import library.
 | --- | --- |
 | `true, ""` | Vulkan accepted the frame for presentation. |
 | `false, ""` | The renderer skipped the frame. Keep polling and try again on the next frame. |
-| `false` with a diagnostic | The window is closed or rendering failed. A Vulkan failure releases the renderer so you can retry on the same window. |
+| `false` with a diagnostic | The window is closed or rendering failed. You can retry a rendering failure on the same window. |
 
 A minimized window or a drawable with either dimension zero skips drawing.
 On resize, the renderer waits for the previous frame and replaces the
@@ -91,8 +97,9 @@ UNORM attachment. The window is opaque, so alpha does not affect the
 displayed RGB. The renderer needs a graphics queue that can present to the
 window and a surface that supports BGRA or RGBA UNORM in the sRGB color space.
 
-The renderer waits for both rendering and presentation fences before it
-reuses or releases frame resources. This requires Vulkan 1.1 or later,
+The renderer waits for the fences of each pending image acquisition,
+submission, and presentation before it reuses or releases frame resources.
+Presentation fences require Vulkan 1.1 or later,
 `VK_KHR_swapchain`, `VK_KHR_get_surface_capabilities2`, and the
 `swapchainMaintenance1` feature. The driver must provide either
 `VK_KHR_surface_maintenance1` with `VK_KHR_swapchain_maintenance1` or

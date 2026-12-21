@@ -1,4 +1,8 @@
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8) -> bool, string {
+    if renderer.retiring {
+        reason := shutdown();
+        if reason return false, reason;
+    }
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
     error: string;
     presented: bool;
@@ -8,7 +12,10 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8) -> b
         presented, error = draw(rgba);
         if presented || error break;
     }
-    if error shutdown();
+    if error {
+        reason := shutdown();
+        if reason error = tprint("% %", error, reason);
+    }
     return presented, error;
 }
 
@@ -20,12 +27,16 @@ description :: () -> string {
     return tprint("Vulkan % % %x%", to_string(properties.deviceName), format, extent.width, extent.height);
 }
 
-shutdown :: () {
+shutdown :: () -> string {
     using renderer;
     if device != null {
-        wait_for_frame();
-        vkDeviceWaitIdle(device);
+        result := wait_for_frame();
+        if result != .SUCCESS && result != .ERROR_DEVICE_LOST {
+            retiring = true;
+            return tprint("Vulkan shutdown deferred (%). Retry drawing or close_window().", result);
+        }
         vkDestroyCommandPool(device, pool, null);
+        vkDestroyFence(device, acquisition, null);
         vkDestroyFence(device, finished, null);
         vkDestroyFence(device, presented, null);
         vkDestroySemaphore(device, acquired, null);
@@ -36,6 +47,7 @@ shutdown :: () {
     if surface != null SDL.SDL_Vulkan_DestroySurface(xx instance, xx surface, null);
     if instance != null vkDestroyInstance(instance, null);
     renderer = .{};
+    return "";
 }
 
 #scope_file
@@ -68,19 +80,31 @@ Renderer :: struct {
     pool: VkCommandPool;
     commands: VkCommandBuffer;
     acquired, ready: VkSemaphore;
-    finished, presented: VkFence;
-    pending: bool;
+    acquisition, finished, presented: VkFence;
+    pending: [3] VkFence;
+    pending_count: u32;
+    retiring: bool;
 }
 
 renderer: Renderer;
 
+track_fence :: (fence: VkFence) {
+    using renderer;
+    pending[pending_count] = fence;
+    pending_count += 1;
+}
+
 wait_for_frame :: () -> VkResult {
     using renderer;
-    if !pending return .SUCCESS;
-    fences: [2] VkFence = .[finished, presented];
-    result := vkWaitForFences(device, 2, fences.data, VK_TRUE, 0xffffffffffffffff);
-    if result == .SUCCESS pending = false;
-    return result;
+    if pending_count == 0 return .SUCCESS;
+    result := vkWaitForFences(device, pending_count, pending.data, VK_TRUE, 0xffffffffffffffff);
+    if result == .SUCCESS || result == .ERROR_DEVICE_LOST return result;
+    for i: 0..pending_count-1 {
+        status := vkGetFenceStatus(device, pending[i]);
+        if status == .ERROR_DEVICE_LOST return status;
+        if status != .SUCCESS return result;
+    }
+    return .SUCCESS;
 }
 
 destroy_swapchain :: () {
@@ -98,8 +122,13 @@ destroy_swapchain :: () {
 prepare_frame :: (window: *SDL.SDL_Window, drawable: VkExtent2D) -> string {
     using renderer;
     if device == null return initialize(window, drawable);
-    result := wait_for_frame();
-    if result != .SUCCESS return failure("frame fence wait", result);
+    if pending_count {
+        result := wait_for_frame();
+        if result != .SUCCESS return failure("frame fence wait", result);
+        result = vkResetFences(device, pending_count, pending.data);
+        pending_count = 0;
+        if result != .SUCCESS return failure("frame fence reset", result);
+    }
     if target.swapchain != null && !target.refresh &&
         target.extent.width == drawable.width && target.extent.height == drawable.height return "";
 
@@ -314,6 +343,8 @@ create_device :: (family: u32, maintenance: string) -> string {
     result = vkAllocateCommandBuffers(device, *buffer_info, *commands);
     if result != .SUCCESS return failure("command buffer allocation", result);
     fence_info: VkFenceCreateInfo = .{sType = .FENCE_CREATE_INFO};
+    result = vkCreateFence(device, *fence_info, null, *acquisition);
+    if result != .SUCCESS return creation_failure("acquisition fence creation", result, *acquisition);
     result = vkCreateFence(device, *fence_info, null, *finished);
     if result != .SUCCESS return creation_failure("frame fence creation", result, *finished);
     result = vkCreateFence(device, *fence_info, null, *presented);
@@ -408,9 +439,10 @@ draw :: (rgba: [4] u8) -> bool, string {
     using renderer;
     using target;
     index: u32;
-    result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, null, *index);
+    result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
     usable, error := swapchain_result("image acquisition", result);
     if !usable return false, error;
+    track_fence(acquisition);
     image := *images[index];
 
     result = vkResetCommandBuffer(commands, 0);
@@ -435,11 +467,9 @@ draw :: (rgba: [4] u8) -> bool, string {
         sType = .SUBMIT_INFO, waitSemaphoreCount = 1, pWaitSemaphores = *acquired, pWaitDstStageMask = *wait_stage,
         commandBufferCount = 1, pCommandBuffers = *commands, signalSemaphoreCount = 1, pSignalSemaphores = *ready
     };
-    fences: [2] VkFence = .[finished, presented];
-    result = vkResetFences(device, 2, fences.data);
-    if result != .SUCCESS return false, failure("frame fence reset", result);
     result = vkQueueSubmit(queue, 1, *submit, finished);
     if result != .SUCCESS return false, failure("queue submission", result);
+    track_fence(finished);
 
     fence_info: VkSwapchainPresentFenceInfoKHR = .{
         sType = .SWAPCHAIN_PRESENT_FENCE_INFO_KHR, swapchainCount = 1, pFences = *presented
@@ -449,7 +479,9 @@ draw :: (rgba: [4] u8) -> bool, string {
         swapchainCount = 1, pSwapchains = *swapchain, pImageIndices = *index
     };
     result = vkQueuePresentKHR(queue, *presentation);
-    pending = result == .SUCCESS || result == .SUBOPTIMAL_KHR ||
-        result == .ERROR_OUT_OF_DATE_KHR || result == .ERROR_SURFACE_LOST_KHR;
+    if result == .SUCCESS || result == .SUBOPTIMAL_KHR ||
+        result == .ERROR_OUT_OF_DATE_KHR || result == .ERROR_SURFACE_LOST_KHR {
+        track_fence(presented);
+    }
     return swapchain_result("presentation", result);
 }
