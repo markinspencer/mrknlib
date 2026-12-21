@@ -31,7 +31,9 @@ shutdown :: () -> string {
     using renderer;
     if device != null {
         result := wait_for_frame();
-        if result != .SUCCESS && result != .ERROR_DEVICE_LOST {
+        if result == .ERROR_DEVICE_LOST {
+            log_error("%", failure("shutdown fence wait", result));
+        } else if result != .SUCCESS {
             retiring = true;
             return tprint("Vulkan shutdown deferred (%). Retry drawing or close_window().", result);
         }
@@ -88,8 +90,12 @@ Renderer :: struct {
 
 renderer: Renderer;
 
-track_fence :: (fence: VkFence) {
+track_fence :: (fence: VkFence, result: VkResult) {
     using renderer;
+    accepted := result == .SUCCESS || result == .SUBOPTIMAL_KHR || result == .ERROR_DEVICE_LOST;
+    rejected_present := fence == presented && (result == .ERROR_OUT_OF_DATE_KHR || result == .ERROR_SURFACE_LOST_KHR);
+    if !accepted && !rejected_present return;
+
     pending[pending_count] = fence;
     pending_count += 1;
 }
@@ -97,14 +103,7 @@ track_fence :: (fence: VkFence) {
 wait_for_frame :: () -> VkResult {
     using renderer;
     if pending_count == 0 return .SUCCESS;
-    result := vkWaitForFences(device, pending_count, pending.data, VK_TRUE, 0xffffffffffffffff);
-    if result == .SUCCESS || result == .ERROR_DEVICE_LOST return result;
-    for i: 0..pending_count-1 {
-        status := vkGetFenceStatus(device, pending[i]);
-        if status == .ERROR_DEVICE_LOST return status;
-        if status != .SUCCESS return result;
-    }
-    return .SUCCESS;
+    return vkWaitForFences(device, pending_count, pending.data, VK_TRUE, 0xffffffffffffffff);
 }
 
 destroy_swapchain :: () {
@@ -440,9 +439,9 @@ draw :: (rgba: [4] u8) -> bool, string {
     using target;
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
+    track_fence(acquisition, result);
     usable, error := swapchain_result("image acquisition", result);
     if !usable return false, error;
-    track_fence(acquisition);
     image := *images[index];
 
     result = vkResetCommandBuffer(commands, 0);
@@ -468,8 +467,8 @@ draw :: (rgba: [4] u8) -> bool, string {
         commandBufferCount = 1, pCommandBuffers = *commands, signalSemaphoreCount = 1, pSignalSemaphores = *ready
     };
     result = vkQueueSubmit(queue, 1, *submit, finished);
+    track_fence(finished, result);
     if result != .SUCCESS return false, failure("queue submission", result);
-    track_fence(finished);
 
     fence_info: VkSwapchainPresentFenceInfoKHR = .{
         sType = .SWAPCHAIN_PRESENT_FENCE_INFO_KHR, swapchainCount = 1, pFences = *presented
@@ -479,9 +478,6 @@ draw :: (rgba: [4] u8) -> bool, string {
         swapchainCount = 1, pSwapchains = *swapchain, pImageIndices = *index
     };
     result = vkQueuePresentKHR(queue, *presentation);
-    if result == .SUCCESS || result == .SUBOPTIMAL_KHR ||
-        result == .ERROR_OUT_OF_DATE_KHR || result == .ERROR_SURFACE_LOST_KHR {
-        track_fence(presented);
-    }
+    track_fence(presented, result);
     return swapchain_result("presentation", result);
 }

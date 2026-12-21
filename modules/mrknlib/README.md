@@ -69,6 +69,10 @@ In that case `renderer_info()` still reports the active swapchain.
 Call `close_window()` again to retry. Drawing a new frame also retries
 cleanup before restarting the renderer.
 
+If Vulkan reports device loss while drawing, `present_clear()` returns
+a diagnostic. If the shutdown wait reports device loss, `close_window()`
+logs the error and releases the lost device and the window.
+
 The [window checks](../../verification/scenarios/window.md) cover startup,
 resize, minimize, restore, close, and reopen.
 
