@@ -50,6 +50,11 @@ fallback :: (x: s64, y: s64) -> RGB {
     return scene(x, y);
 }
 
+clipped_cell :: (x: s64, y: s64) -> RGB {
+    if x < 5 && y < 11 return .[255, 255, 255];
+    return .[12, 18, 30];
+}
+
 check :: (ok: bool, action: string) {
     if ok return;
     print("FAIL %\n", action);
@@ -164,6 +169,13 @@ main :: () {
             }
         }
     }
+
+    begin();
+    ok, reason = mrknlib.draw_text(font, "A", .{-83_886_080, -184_549_376}, 16_777_217);
+    check(ok && !reason, reason);
+    present();
+    edge := tprint("%/edge.bmp", args[1]);
+    check(capture.check_image(title, edge, 320, 160, clipped_cell), edge);
     check(mrknlib.release_texture(sprite), "release sprite");
     mrknlib.close_window();
 

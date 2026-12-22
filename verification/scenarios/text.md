@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw "Check $log" }
 Select-String -LiteralPath $log -Pattern '^Vulkan |pixels matched|all pixels RGB|^Released|^PASS|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^vkDestroyInstance'
 ```
 
-Expect `PASS Vulkan text`, two Vulkan device reports, and eight BMPs.
+Expect `PASS Vulkan text`, two Vulkan device reports, and nine BMPs.
 The [capture helper](../fixtures/capture/module.jai) compares all 51,200
 client pixels in each frame it saves. The expected RGB values use literal
 bitmap rows from the BDF. Allow no difference in any channel.
@@ -76,6 +76,18 @@ produce one question mark. The following é must still render.
 Expect `Z??é` at scale 2 with two substitutions. Pixel (224, 44)
 shows the coral rectangle drawn over Z. Pixel (226, 44) stays white.
 
+Open `edge.bmp`. Expect only the top-left 5 by 11 pixels to be white.
+The last lit cell of A is in column 4, row 10. At scale 16,777,217
+and origin (-83886080, -184549376), its right and bottom edges land
+just inside the window.
+
+```text
+right  =  -83886080 +  5 × 16777217 =  5
+bottom = -184549376 + 11 × 16777217 = 11
+```
+
+Rounding the scale to 16,777,216 would erase all 55 visible pixels.
+
 ## Verify cache reuse and retirement
 
 The fixture measures both sizes on each sample frame. The first frame
@@ -87,6 +99,8 @@ The sample has six rectangles, sixteen visible glyphs, and one sprite.
 Expect 23 draws at limit 1 and three batches at the default limit.
 The fallback group adds four glyphs over the sprite and one rectangle
 over the text. Expect 28 draws at limit 1 and five at the default limit.
+The clipped cell takes one draw. The final frame repeats the five draws
+of the fallback group.
 
 ```powershell
 $draws = 0
@@ -105,11 +119,11 @@ $counts = foreach ($line in Get-Content -LiteralPath $log) {
         $frame++
     }
 }
-$expected = @(0,23) + (@(3) * 32) + 28 + (@(5) * 33)
+$expected = @(0,23) + (@(3) * 32) + 28 + (@(5) * 32) + @(1,5)
 if ($draws -or ($counts -join ',') -ne ($expected -join ',') -or
     ($reported -join ',') -ne ($counts -join ',')) { throw "Draws $counts reported $reported" }
-if (($created -join ',') -ne '1,2,68,68' -or ($uploaded -join ',') -ne '1,2,68,68' -or
-    ($retired -join ',') -ne '67,67,68,68') { throw "Created $created uploaded $uploaded retired $retired" }
+if (($created -join ',') -ne '1,2,69,69' -or ($uploaded -join ',') -ne '1,2,69,69' -or
+    ($retired -join ',') -ne '68,68,69,69') { throw "Created $created uploaded $uploaded retired $retired" }
 foreach ($name in 'sample','fallback') {
     $hashes = foreach ($i in 0,1,32) {
         (Get-FileHash -ErrorAction Stop -LiteralPath "$run\$name-$i.bmp").Hash
@@ -125,11 +139,11 @@ foreach ($name in 'sample','fallback') {
 In the log, identify the 1 by 1 sprite and the font atlas by extent
 and `pImage` in `vkCreateImage`. Match each upload by `dstImage`.
 Expect one sprite upload before the blank frame and one atlas upload
-before the first visible text. Frames 3 through 67 reuse those images,
+before the first visible text. Frames 3 through 68 reuse the atlas,
 including the first Z on frame 35. Check that no queue or device idle
 wait occurs in those frames.
 
-Frame 68 reopens the window and draws with the same font. Check for
+Frame 69 reopens the window and draws with the same font. Check for
 one new sprite and one new atlas. The fixture releases the font before
 `end_frame()` and checks that another draw and release fail. In
 `text.log`, find the `vkQueueSubmit` fence after `Released queued font`.
