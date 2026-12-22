@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M7 Instancing and culling
 depends_on: [T-034]
-owner:
+owner: M7 independent review
 question:
 reviewer:
 ---
@@ -29,5 +29,13 @@ Compare the reference and optimized paths with identical scenes, settings and vi
 ## Human input
 
 ## Checkpoint
+
+Review all M7 work on main 3f315dd and the assignment commit.
+m7_windows owns Windows Vulkan captures, traces and paired timings.
+m7_numbers owns independent pixels, counts, statistics and variance.
+m7_design owns architecture, API, regressions and a separate check of
+the cost tradeoffs. Use separate clean exports under the local
+T-035 run folder. Serialize device checks, investigate regressions
+and require independent verdicts on the same revision.
 
 ## Progress and verification
