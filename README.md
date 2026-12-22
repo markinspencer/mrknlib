@@ -319,17 +319,36 @@ the cost of culling. Check the native instance counts at 100, 1,000
 and 10,000 objects. Compare median and p95 times with all objects
 visible and with only a tenth visible.
 
-## Load a sound
+## Play a sound while drawing
 
-Call [`open_audio()`](modules/mrknlib/README.md#optional-audio) to open the
-default playback device. If it fails, report the error and keep drawing.
-With the device open, `load_sound()` loads a short 16-bit PCM WAV and
-returns its frame count, channel count, and sample rate. Use
-`release_sound()` to free a clip or `close_audio()` to free all clips
-and close the device.
+The [sound example](examples/sound.jai) loads one WAV file and lets you
+play two copies at once. Set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Choose a short
+[16-bit PCM WAV](modules/mrknlib/README.md#wav-files-and-sample-format)
+in mono or stereo. Run these commands from the repository root.
 
-The [audio checks](verification/scenarios/audio.md) generate original mono
-and stereo files. They exercise loading and recovery without playing sound.
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/sound.jai -import_dir modules -exe build/sound.exe
+if ($LASTEXITCODE) { throw 'Sound example build failed' }
+$clip = Read-Host 'Path to a WAV file without quotes'
+.\build\sound.exe $clip
+```
+
+Press **A** to play or stop the left pad and **D** for the right pad.
+Each pad turns orange while you hold its key and blue while its sound
+continues after release. Press **V** to switch both pads between quarter
+and eighth volume. Press **Escape** or close the window to quit.
+If the device or file is unavailable, the example prints the error
+and the pads still respond to your keys.
+
+Each [`play_sound()`](modules/mrknlib/README.md#playback-and-volume) call
+returns a separate voice. You can release the clip while its voices play.
+Closing audio stops the voices and frees any remaining clips.
+The [audio checks](verification/scenarios/audio.md) verify loading and
+device recovery. The [playback checks](verification/scenarios/playback.md)
+capture the mix to disk while a window responds to input.
 
 ## Dependencies and downloads
 
