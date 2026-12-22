@@ -1,0 +1,187 @@
+#import "Basic";
+#import "String";
+math :: #import "Math";
+Win :: #import "Windows";
+mrknlib :: #import "mrknlib";
+capture :: #import,dir "capture";
+
+peach :: mrknlib.Color.{240, 168, 96, 255};
+warm :: float32.[1, 0.5, 0.25, 1];
+cool :: float32.[0.25, 1, 1, 1];
+RGB :: [3] u8;
+Palette :: struct {
+    warm_solid, cool_solid, cool_sprite, blended: RGB;
+}
+expected: Palette;
+
+check :: (ok: bool, action: string) {
+    if ok return;
+    print("FAIL %\n", action);
+    mrknlib.close_window();
+    exit(1);
+}
+
+open :: (title: string) {
+    ok, error := mrknlib.open_window(title, 360, 144);
+    check(ok && !error, tprint("open_window %", error));
+}
+
+begin :: (limit: s32 = 0) {
+    mrknlib.poll_events();
+    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
+    check(ok && !error, tprint("begin_frame %", error));
+}
+
+effect :: (parameters: [4] float32) {
+    ok, error := mrknlib.begin_effect(parameters);
+    check(ok && !error, tprint("begin_effect %", error));
+}
+
+normal :: () {
+    ok, error := mrknlib.end_effect();
+    check(ok && !error, tprint("end_effect %", error));
+}
+
+present :: (title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x: s64, y: s64) -> RGB) {
+    ok, error := mrknlib.end_frame();
+    check(ok && !error, tprint("end_frame %", error));
+    stats := mrknlib.frame_stats();
+    print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
+    check(stats.rectangle_calls == rectangles && stats.native_draws == draws,
+          tprint("expected % rectangles and % draws", rectangles, draws));
+    info := mrknlib.renderer_info();
+    check(begins_with(info, "Vulkan "), info);
+    print("%\n", info);
+    check(capture.check_image(title, file, 360, 144, rgb_at), file);
+}
+
+three :: (parameters: [4] float32) {
+    begin();
+    mrknlib.draw_rectangle(0, 0, 120, 144, peach);
+    copy := parameters;
+    effect(copy);
+    copy = .[0, 0, 0, 0];
+    ok, error := mrknlib.begin_effect(copy);
+    check(!ok && contains(error, "end_effect"), "reject nesting and keep the original parameters");
+    mrknlib.draw_rectangle(120, 0, 120, 144, peach);
+    normal();
+    mrknlib.draw_rectangle(240, 0, 120, 144, peach);
+}
+
+first :: (x: s64, y: s64) -> RGB {
+    if 120 <= x && x < 240 return expected.warm_solid;
+    return .[240, 168, 96];
+}
+
+second :: (x: s64, y: s64) -> RGB {
+    if 120 <= x && x < 240 return expected.cool_solid;
+    return .[240, 168, 96];
+}
+
+sprite :: (texture: mrknlib.Texture, x: float32) {
+    check(mrknlib.draw_sprite(texture, .{x, 24}, .{1, 0, 1, 1}, scale = .{60, 96},
+                               tint = .{85, 255, 255, 255}), "draw atlas region");
+}
+
+layers :: (texture: mrknlib.Texture) {
+    effect(warm);
+    mrknlib.draw_rectangle(0, 0, 120, 144, peach);
+    normal();
+    effect(cool);
+    mrknlib.draw_rectangle(120, 0, 240, 144, peach);
+    mrknlib.draw_circle(.{60, 72}, 40, peach);
+    sprite(texture, 120);
+    normal();
+    effect(cool);
+    sprite(texture, 180);
+    normal();
+    effect(.[1, 1, 1, 1.0 / 3]);
+    sprite(texture, 240);
+    normal();
+    sprite(texture, 300);
+    mrknlib.draw_line(.{150, 72}, .{330, 72}, 8, .{17, 24, 39, 255});
+}
+
+layer_rgb :: (x: s64, y: s64) -> RGB {
+    if 150 <= x && x < 330 && 68 <= y && y < 76 return .[17, 24, 39];
+    if x < 120 {
+        dx := 2*x + 1 - 120;
+        dy := 2*y + 1 - 144;
+        if dx*dx + dy*dy < 80*80 return expected.cool_solid;
+        return expected.warm_solid;
+    }
+    if y < 24 || y >= 120 return expected.cool_solid;
+    if x < 240 return expected.cool_sprite;
+    if x < 300 return expected.blended;
+    return .[72, 144, 96];
+}
+
+plain :: (x: s64, y: s64) -> RGB {
+    if 150 <= x && x < 210 && 24 <= y && y < 120 return .[72, 144, 96];
+    return .[240, 168, 96];
+}
+
+main :: () {
+    args := get_command_line_arguments();
+    defer free(args.data);
+    missing := args.count == 3 && args[2] == "missing";
+    swizzle := args.count == 3 && args[2] == "swizzle";
+    check(args.count == 2 || missing || swizzle, "usage: effect-check.exe OUTPUT_DIRECTORY [swizzle|missing]");
+    expected = .{.[240, 84, 24], .[60, 168, 96], .[18, 144, 96], .[64, 160, 96]};
+    if swizzle expected = .{.[96, 84, 60], .[24, 168, 240], .[24, 144, 72], .[48, 160, 184]};
+
+    title := sprint("mrknlib effect checks %", Win.GetCurrentProcessId());
+    defer free(title);
+    check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
+    open(title);
+    ok, error := mrknlib.begin_effect(warm);
+    check(!ok && contains(error, "begin_frame"), "reject effect outside a frame");
+    begin();
+    ok, error = mrknlib.end_effect();
+    check(!ok && contains(error, "begin_effect"), "reject unmatched end");
+    for value: float32.[math.FLOAT32_NAN, math.FLOAT32_INFINITY, -math.FLOAT32_INFINITY] {
+        ok, error = mrknlib.begin_effect(.[1, 1, 1, value]);
+        check(!ok && contains(error, "finite"), "reject nonfinite parameter");
+    }
+    effect(warm);
+    mrknlib.close_window();
+    open(title);
+    texture, reason := mrknlib.create_texture(2, 1, u8.[255, 0, 255, 255, 216, 144, 96, 255]);
+    check(texture.id != 0 && !reason, reason);
+    begin();
+    effect(cool);
+    mrknlib.draw_rectangle(0, 0, 360, 144, peach);
+    sprite(texture, 150);
+    ok, error = mrknlib.end_frame();
+    stats := mrknlib.frame_stats();
+    check(!ok && contains(error, "end_effect") && stats.rectangle_calls == 1 && stats.native_draws == 0,
+          tprint("discard unfinished scope %", error));
+
+    if missing {
+        begin();
+        layers(texture);
+        ok, error = mrknlib.end_frame();
+        print("Rejected frame: %\n", error);
+        check(!ok && contains(error, "build-shaders.ps1") && mrknlib.frame_stats().native_draws == 0,
+              "reject missing effect before recording draws");
+    } else {
+        three(warm);
+        present(title, tprint("%/warm.bmp", args[1]), 3, 3, first);
+        three(cool);
+        present(title, tprint("%/cool.bmp", args[1]), 3, 3, second);
+        begin(1);
+        layers(texture);
+        present(title, tprint("%/layers-ref.bmp", args[1]), 2, 8, layer_rgb);
+        begin();
+        layers(texture);
+        present(title, tprint("%/layers.bmp", args[1]), 2, 6, layer_rgb);
+    }
+    begin();
+    mrknlib.draw_rectangle(0, 0, 360, 144, peach);
+    sprite(texture, 150);
+    check(mrknlib.release_texture(texture), "release texture before presenting");
+    present(title, tprint("%/plain.bmp", args[1]), 1, 2, plain);
+    mrknlib.close_window();
+    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close window and renderer");
+    print("PASS Vulkan effects\n");
+}

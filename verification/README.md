@@ -43,6 +43,12 @@ lines, circles, the solid shaders, or batching with sprites. Check the
 grid at both camera scales and compare the overlapping colors and draw
 counts with the unbatched reference.
 
+Run the [effect checks](scenarios/effects.md) on Windows after changing
+effect scopes, parameters, batching or shader selection. Compare the
+middle draw and overlapping sprites with both the standard tint and
+a custom HLSL function. Verify that ordinary drawing still works after
+an effect shader fails to load.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to

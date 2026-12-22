@@ -109,7 +109,8 @@ With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
 groups consecutive [sprites](#drawing-sprites) that use the same texture.
 A texture change or a switch between sprites and shapes starts a new
-batch. Rejected and culled calls leave the batch unchanged. The renderer
+batch. A change in [effect](#color-effects) or any parameter bit also
+starts a new batch. Rejected and culled calls leave the batch unchanged. The renderer
 preserves submission order across batches and keeps the whole frame in
 memory.
 
@@ -301,7 +302,7 @@ or previously released IDs return `false`.
 
 Textures survive a resize, a rejected pixel layout, or a file error.
 Closing the window or shutting down the renderer invalidates every
-texture. A rendering failure such as a missing shader, a failed fence
+texture. A rendering failure such as a missing default shader, a failed fence
 wait, or device loss can shut down the renderer while the window remains
 open. Recreate textures after a renderer restart. If the restart invalidates
 a queued sprite, attempting to present that frame returns an error.
@@ -352,6 +353,79 @@ call and draw again in the same frame.
 
 See the [sprite example](../../examples/sprites.jai) and the
 [sprite checks](../../verification/scenarios/sprites.md).
+
+## Color effects
+
+Between `begin_frame()` and `end_frame()`, wrap a group of shapes or
+sprites in `begin_effect` and `end_effect`. The [effects example](../../examples/effects.jai)
+applies the [built-in tint](../../shaders/tint.hlsl) to one disk.
+
+```jai
+draw_orange_disk :: () -> bool, string {
+    ok, error := mrknlib.begin_effect(.[1, 0.5, 0.25, 1]);
+    if !ok return false, error;
+    mrknlib.draw_circle(.{240, 100}, 60, .{240, 168, 96, 255});
+    return mrknlib.end_effect();
+}
+```
+
+`begin_effect(parameters: [4] float32) -> bool, string` copies the four
+values. Each value must be finite. The built-in tint multiplies straight
+red, green, blue and alpha by the corresponding values. In the example,
+the disk becomes RGB (240, 84, 24). The background clear stays unchanged.
+
+`end_effect() -> bool, string` restores ordinary drawing. To change
+parameters, end the effect and start another group. Adjacent compatible
+draws can share a batch across groups with identical parameter bytes.
+Changing the array you passed to `begin_effect` leaves earlier draws intact.
+
+Both calls return `true, ""` on success. A nested scope, invalid parameters,
+an unmatched end or a call outside a frame returns `false` with a diagnostic
+and leaves the current state intact. If you leave a scope open, `end_frame()`
+discards the entire frame and reports the missing `end_effect()`. Every
+new frame starts with ordinary drawing, even after a failure or a window
+restart.
+
+### Build a custom effect
+
+Each shader build selects one HLSL function shared by shapes and sprites.
+For example, save this function as `swap.hlsl` in the project root.
+
+```hlsl
+float4 effect(float4 color, float4 parameters) {
+    return color.bgra * parameters;
+}
+```
+
+`color` holds normalized straight RGBA. For a sprite, the renderer samples
+the selected texture region and multiplies by the sprite's tint first.
+For a shape, the renderer checks coverage before calling `effect`.
+The function receives the four parameters in order as 16 bytes of
+fragment constants. Return straight RGBA for source-over blending. Keep
+the function in one standalone file without preprocessor directives,
+extra bindings or global variables. The [shader guide](../../shaders/README.md)
+describes the input and texture bindings.
+
+Close the example before rebuilding. Run these commands after the
+[example setup](../../README.md#apply-a-color-effect).
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect .\swap.hlsl
+if ($LASTEXITCODE) { throw 'Custom effect build failed' }
+.\build\effects.exe
+```
+
+The middle disk now switches between brown and blue. Rebuild without
+`-Effect` to restore the tint. Use a trusted local build and keep its files
+together and unchanged while the renderer is open. Pipelines can stay
+cached until a resize or restart. Reopen the window after a rebuild.
+
+The renderer loads `rectangle.effect.frag.spv` for shapes and
+`sprite.effect.frag.spv` for sprites on demand. It checks each effect
+against `build/shaders/effects.sha256`. A missing effect file or digest
+mismatch makes `end_frame()` fail with a diagnostic. You can draw the
+next frame without an effect and keep using your textures. Ordinary
+drawing needs none of the three effect files.
 
 ## 2D transforms
 
