@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M4 Shaders and render targets
 depends_on: [T-023]
-owner:
+owner: Milestone four review
 question:
 reviewer:
 ---
@@ -29,5 +29,15 @@ Check a public consumer using an effect and a target. Keep backend-specific barr
 ## Human input
 
 ## Checkpoint
+
+Review verified main 9516aad against the M3 result b14a3fe. Three
+independent reviewers use clean exports in verification/runs/T-024.
+The scene reviewer checks a public custom shader consumer, target
+bytes, composed window, default frame and rejection diagnostics.
+The regression reviewer checks M3 after those failures and audits
+native lifetime and earlier coverage. Serialize desktop use in that
+order. The API reviewer checks the combined diff, clean build, prior
+evidence, captures, regressions, cost and technical debt. Keep M5
+closed pending review. No implementation changes in this assignment.
 
 ## Progress and verification
