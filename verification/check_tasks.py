@@ -47,6 +47,8 @@ class Task:
     reviewer: str
     checks: tuple[tuple[bool, str], ...]
     evidence: str
+    owner: str = ""
+    priority: str = "Normal"
 
 
 @dataclass(frozen=True, order=True)
@@ -113,7 +115,7 @@ def parse_task(path, relative):
     if not isinstance(deps, list) or any(not isinstance(d, str) or not ID.fullmatch(d) for d in deps):
         raise ValueError("depends_on must be a list of task IDs")
     fields = []
-    for name in ("question", "reviewer"):
+    for name in ("question", "reviewer", "owner", "priority"):
         value = meta.get(name)
         if value is not None and not isinstance(value, str):
             raise ValueError(f"{name} must be text")
@@ -125,8 +127,10 @@ def parse_task(path, relative):
         box = BOX.match(line)
         if box:
             checks.append((box[1].lower() == "x", box[2].strip()))
+    question, reviewer, owner, priority = fields
     return Task(relative, match[0] if match else None, status, tuple(deps),
-                *fields, tuple(checks), "\n".join(sec["Progress and verification"]).strip())
+                question, reviewer, tuple(checks), "\n".join(sec["Progress and verification"]).strip(),
+                owner, priority or "Normal")
 
 
 def read_board(directory: Path) -> tuple[list[Task], list[Issue]]:
