@@ -165,6 +165,36 @@ See [render targets](modules/mrknlib/README.md#render-targets) for scope,
 coordinates and ownership. The [target checks](verification/scenarios/targets.md)
 cover orientation, blending, resize and release.
 
+## Measure text
+
+The [measurement example](examples/measure.jai) loads the bundled
+[6x13 bitmap font](assets/fonts/README.md) and measures two lines of
+UTF-8 text without opening a window. It needs no system fonts, Vulkan
+SDK, or shaders.
+
+Set up [Jacket and MSVC](#build-the-standalone-consumer). Follow the
+[SDL3 setup](#set-up-window-and-graphics-tools) through the SDL
+PowerShell block so Jacket can copy `SDL3.dll` next to the executable.
+Run these commands from the repository root.
+
+```powershell
+jaic examples/measure.jai -import_dir modules -exe build/measure.exe
+if ($LASTEXITCODE) { throw 'Measurement example build failed' }
+.\build\measure.exe
+if ($LASTEXITCODE) { throw 'Measurement example failed' }
+```
+
+Expect these measurements for `"Café ?\nA B"`.
+
+```text
+1x scale gives 36 by 26 pixels with baselines at 11 and 24.
+2x scale gives 72 by 52 pixels with baselines at 22 and 48.
+```
+
+See [measuring text](modules/mrknlib/README.md#measuring-text) for layout
+and lifetime rules. The [measurement checks](verification/scenarios/measure.md)
+cover missing glyphs, malformed UTF-8, and font release.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer

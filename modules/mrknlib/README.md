@@ -3,8 +3,9 @@
 The Windows module supports one resizable, Vulkan-capable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. While open, mrknlib owns SDL video
-and consumes the SDL event queue. [2D transforms](#2d-transforms)
-and the [2D camera](#2d-camera) work without an open window.
+and consumes the SDL event queue. [Text measurement](#measuring-text),
+[2D transforms](#2d-transforms), and the [2D camera](#2d-camera) work without
+an open window.
 
 ## Opening the window
 
@@ -516,6 +517,66 @@ against `build/shaders/effects.sha256`. A missing effect file or digest
 mismatch makes `end_frame()` fail with a diagnostic. You can draw the
 next frame without an effect and keep using your textures. Ordinary
 drawing needs none of the three effect files.
+
+## Measuring text
+
+The [measurement example](../../README.md#measure-text) loads a font once
+and measures text at two sizes. Call the font procedures on the main
+thread. They work independently of the window and renderer.
+
+### Font lifetime
+
+`load_font(path: string) -> Font, string` reads a trusted local file in
+the [supported BDF 2.1 subset](../../assets/fonts/README.md). Use a
+nonempty UTF-8 path without null bytes. Relative paths resolve from the
+working directory. Once the call returns, the library no longer needs
+the file or the path string.
+
+Success returns a live `Font` and an empty string. Treat its `id` as
+opaque. A failed load returns a zero handle and a diagnostic. Read the
+diagnostic before resetting temporary storage.
+
+`release_font(font: Font) -> bool` frees the font and invalidates every
+copy of the handle. It returns `true` once and `false` for a zero or
+released handle. Release each successful load, even if you close the
+window or reset temporary storage.
+
+### Text metrics
+
+`measure_text(font: Font, text: string, scale: s32 = 1) -> Text_Metrics, string`
+uses a positive integer multiple of the native bitmap size. The text only
+needs to remain valid during the call. Success returns the metrics and
+an empty string. An invalid handle, a nonpositive scale, or a result
+outside the `s64` range returns zeroed metrics and a diagnostic.
+
+The fields of `Text_Metrics` are `s64` values. Distances are in scaled
+pixels, measured from the top left with Y increasing downward.
+
+| Field | Meaning |
+| --- | --- |
+| `width` | Largest line advance. Each line sums the scaled horizontal advances (`DWIDTH`), including leading and trailing spaces. |
+| `first_baseline` | Distance from the top of the first line to its baseline, equal to the scaled font ascent. |
+| `line_height` | Scaled sum of ascent and descent. The baseline of zero-based line `i` is `first_baseline + i * line_height`. |
+| `line_count` | Number of lines, including blank lines. |
+| `height` | `line_count * line_height`. |
+| `fallback_count` | Number of glyph substitutions. A literal `?` adds zero. |
+
+Width and height describe the layout box. Glyphs may leave blank
+space or extend horizontally beyond their advance. An empty string
+reserves one line with zero width. LF, CR, and CRLF each start one new
+line. A final break adds an empty line.
+
+The library reads the full UTF-8 byte count, including embedded nulls.
+Apart from line breaks, each Unicode scalar selects one glyph. A missing
+glyph uses `?` once. A malformed sequence consumes one invalid byte at a
+time, using `?` for each. For example, the truncated pair of bytes
+`E2 82` yields two substitutions. The next valid character keeps its
+own advance.
+
+Text runs left to right in input order. There is no kerning, shaping,
+normalization, bidirectional layout, tab expansion, or wrapping. See
+the [measurement checks](../../verification/scenarios/measure.md) for
+exact metrics and fallback examples.
 
 ## 2D transforms
 
