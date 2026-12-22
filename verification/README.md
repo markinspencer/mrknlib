@@ -124,6 +124,9 @@ tones and silence, and check that input changes the drawing during playback.
 
 ## Check the standalone consumer
 
+Run the [first-use guide](scenarios/first-use.md) after changes to the external
+pointer or indexed scene. Check sprite recovery, host input and the measured overlay.
+
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
 the public module, `examples/consumer.jai`, or its build instructions. It checks
 the import from a separate program, a clean build in a path with spaces, and
