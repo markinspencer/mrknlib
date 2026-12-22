@@ -8,6 +8,13 @@ Transform2 :: struct {
     offset: Vec2;
 }
 
+Transform3 :: struct {
+    x_axis: Vec3 = .{1, 0, 0};
+    y_axis: Vec3 = .{0, 1, 0};
+    z_axis: Vec3 = .{0, 0, 1};
+    offset: Vec3;
+}
+
 translation :: (offset: Vec2) -> Transform2 {
     return .{offset = offset};
 }

@@ -116,10 +116,12 @@ keeps enlarged pixels aligned. Consecutive sprites on the same atlas
 page can share a draw, even across text calls.
 Changing the texture, [render target](#render-targets), [effect](#color-effects)
 or any parameter bit starts a new batch. Switching between sprites and
-shapes also starts a new batch. Each nonempty [3D view](#3d-camera)
-forms its own batch. Rejected and culled 2D calls leave the batch
-unchanged. The renderer preserves submission order across batches and
-keeps the whole frame in memory.
+shapes also starts a new batch. Within a [3D view](#3d-camera),
+consecutive `draw_triangle_3d()` calls share one draw. Each
+[`draw_mesh()`](#indexed-meshes) uses a separate indexed draw.
+Rejected and culled 2D calls leave the batch unchanged. The renderer
+preserves submission order across batches and keeps the whole frame
+in memory.
 
 A positive `rectangle_batch_limit` caps the number of 2D shapes or sprites
 per draw for this frame. Use `1` for an unbatched reference. A negative
@@ -155,7 +157,7 @@ the most recently ended frame.
 | Field | What it counts |
 | --- | --- |
 | `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
-| `native_draws` | Draw commands for shapes, sprites, text, and 3D triangles, including any recorded again on a retry. |
+| `native_draws` | Draw commands for shapes, sprites, text, triangles, and meshes, including any recorded again on a retry. |
 
 The counts include drawing to both the window and render targets.
 If `end_frame()` skips or fails, the counts still include the work done
@@ -215,9 +217,9 @@ See the [shapes example](../../examples/shapes.jai) and the
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after `poll_events()`. The first drawable
-frame, texture upload or render target allocation creates the Vulkan renderer.
-Programs that only use window functions can build without the Vulkan
-import library.
+frame, mesh upload, texture upload, or render target allocation creates
+the Vulkan renderer. Programs that only use window functions can build
+without the Vulkan import library.
 
 | Result | Meaning |
 | --- | --- |
@@ -309,8 +311,8 @@ of the padded rows. The loader rejects incomplete headers and pixel data.
 same resource. Changing the dimensions in a copy has no effect on it.
 
 Call `release_texture(texture: Texture) -> bool` once per texture. It
-returns `true` and invalidates every copy immediately. Sprites you already
-submitted with `draw_sprite()` keep their image even if you release the
+returns `true` and invalidates every copy immediately. Queued sprites
+and [meshes](#indexed-meshes) keep their image even if you release the
 texture and upload another before `end_frame()`. The renderer frees the
 native memory after queued draws and pending GPU work finish. Invalid
 or previously released IDs return `false`. Trying to release an active
@@ -321,7 +323,7 @@ Closing the window or shutting down the renderer invalidates every
 texture. A rendering failure such as a missing default shader, a failed fence
 wait, or device loss can shut down the renderer while the window remains
 open. Recreate textures after a renderer restart. If the restart invalidates
-a queued sprite, attempting to present that frame returns an error.
+a queued draw, attempting to present that frame returns an error.
 Textures created after the restart remain valid.
 
 See the [upload example](../../examples/texture.jai) and the
@@ -361,7 +363,7 @@ for the zoom. Window size and pointer queries keep their usual units.
 `end_target()` restores the window viewport and the saved effect.
 Earlier window pixels stay intact. You can sample the target immediately
 in the window or another target. Multiple scopes are allowed in one
-frame. A sprite uses the image as it stood at that draw, even if a
+frame. A sprite or mesh uses the image as it stood at that draw, even if a
 later scope clears the same target.
 
 Pass straight RGBA for the clear and all draws. To leave the background
@@ -745,6 +747,7 @@ finished view.
 | `end_3d() -> bool, string` | Ends the view and restores 2D drawing in logical window units. |
 
 Each view starts with depth 1 and retains the existing window colors.
+Triangles and [indexed meshes](#indexed-meshes) share depth within the view.
 At each pixel, a smaller depth replaces both color and depth. Equal
 depth keeps the first color. A second view in the same frame starts
 with fresh depth, even if it uses the same camera. Empty views draw
@@ -807,3 +810,86 @@ A valid triangle can still be clipped, culled, or hidden by depth.
   `draw_sprite()` returns `false` with a message in `draw_sprite_error()`.
 - If the view is still open, `end_frame()` discards the frame and reports
   the missing `end_3d()`. The next frame starts in 2D.
+
+## Indexed meshes
+
+The [mesh example](../../examples/mesh.jai) draws one textured cube
+twice. The [cube data](../../examples/shared/cube.jai) uses four vertices
+per face so each face has its own texture coordinates. Two triangles
+on the same face share the vertices along their diagonal.
+
+```jai
+create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string
+draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
+              tint: Color = .{255, 255, 255, 255}) -> bool, string
+release_mesh :: (mesh: Mesh) -> bool
+```
+
+### Create the mesh
+
+Call `create_mesh()` with an open window. Each `Mesh_Vertex` holds
+`position: Vec3` in local coordinates and `uv: Vec2` in normalized
+texture coordinates. All components must be finite. Supply one or
+more triples of zero-based indices into the vertex array. Each triple
+defines one triangle. Degenerate triangles cover no pixels.
+
+The library accepts up to 16,777,216 vertices so every index fits in
+24 bits. The two arrays together can occupy up to 1 GiB at 20 bytes
+per vertex and 4 bytes per index. Textures and meshes share the device's
+memory and allocation limits, so smaller uploads can still fail.
+
+Success returns a `Mesh` and an empty string. Failure returns a zero
+handle and a diagnostic. The renderer copies the arrays into one
+immutable buffer. You can change or free both arrays as soon as
+`create_mesh()` returns.
+
+### Draw in a 3D view
+
+Between [`begin_3d()` and `end_3d()`](#3d-camera), pass a live mesh
+and [texture](#textures) to `draw_mesh()`. A [render target](#render-targets)
+must have contents from a completed target scope. Each call captures
+the transform and tint and reuses the uploaded geometry.
+
+`Transform3` holds four `Vec3` values. The first three are the columns
+of the linear transform. By default they are the unit X, Y, and Z axes
+and the offset is zero. A local position `(x, y, z)` maps to this world point.
+
+```text
+x * x_axis + y * y_axis + z * z_axis + offset
+```
+
+The camera projects and clips the transformed triangles. Counterclockwise
+faces point toward the viewer. A reflection reverses winding and swaps
+which faces survive back-face culling. To keep the same sides visible,
+swap two indices in every triangle before upload.
+
+The renderer interpolates UVs with perspective correction. The top left
+is `(0, 0)` and the bottom right is `(1, 1)`. Nearest sampling selects
+`floor(u * width)` and `floor(v * height)`, clamped to the outer texels.
+The shader multiplies each straight RGB channel by the corresponding
+tint byte divided by 255, without gamma conversion. Values close to
+halfway between two byte values can round to either one. Sampling a
+target first converts back to straight RGB. Uploaded texture alpha
+has no effect. Meshes write opaque color and depth. Tint alpha must be 255.
+
+Success returns `true, ""`, even for a fully clipped or hidden mesh.
+Failure returns `false` and a diagnostic without changing earlier draws.
+All transform components must be finite. The renderer stores the
+combined transform and projection as `float32`. It rejects a draw if
+any absolute clip coordinate could exceed `3.4e38` based on the largest
+absolute vertex coordinate along each axis. This conservative check can
+reject extreme transforms even when the actual vertices would fit.
+
+### Release the mesh
+
+`Mesh.id` is an opaque `u64`. Zero is invalid. `release_mesh()` returns
+`true` once and invalidates all copies immediately. An invalid or stale
+handle returns `false`. Queued draws keep the buffer until the frame is
+discarded or the GPU finishes the work. Release the texture separately.
+
+Meshes survive window resizes. Closing the window or restarting the
+renderer invalidates every mesh. Recreate meshes and textures after a
+restart. Copy diagnostics before resetting temporary storage.
+
+See the [mesh checks](../../verification/scenarios/mesh.md) for UV
+orientation, depth, rejected indices, and buffer reuse.
