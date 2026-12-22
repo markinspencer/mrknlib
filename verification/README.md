@@ -9,7 +9,11 @@ Run the [pointer checks](scenarios/pointer.md) on Windows after changes to
 the example, its build instructions, or how input maps to drawing. Verify
 the rectangle's position and color before and after resizing.
 
-Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
+Run the [renderer checks](scenarios/renderers.md) after changes to backend
+selection, presentation, resize, or shutdown. Check the same caller on
+Direct3D 12 and Vulkan and verify startup failure and recovery.
+
+Run the [SPIR-V and DXIL shader checks](scenarios/shaders.md) after changing the
 solid, sprite, triangle, or mesh shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
 presentation or renderer shutdown. Run the

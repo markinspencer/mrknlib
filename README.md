@@ -3,6 +3,39 @@
 mrknlib is a Jai library in development for Windows. The goal is a small API
 for drawing, input, and audio.
 
+## Select a Windows renderer
+
+Vulkan is the default for all examples. Direct3D 12 currently supports
+clearing and presenting the window, including resize and restore.
+Use Vulkan for 2D and 3D drawing, textures, and render targets.
+
+To try Direct3D 12, set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3](#set-up-window-and-graphics-tools) on Windows x64. Stop after
+the SDL PowerShell block. The [clear fixture](verification/fixtures/clear.jai)
+needs a Direct3D 12 device and the Windows SDK. You can skip the Vulkan
+SDK and shader build. Run these commands from the repository root.
+
+```powershell
+jaic verification/fixtures/clear.jai -import_dir modules -exe build/clear.exe - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Clear build failed' }
+Push-Location build
+try {
+    .\clear.exe d3d12
+    if ($LASTEXITCODE) { throw 'Clear check failed' }
+} finally {
+    Pop-Location
+}
+```
+
+Look for the adapter name, `PASS Direct3D 12 clears`, and blue and
+orange BMPs in `build`. The argument after the lone `-` selects the
+renderer at compile time. The argument to `clear.exe` checks which
+renderer ran. To try the same source with Vulkan, finish the Vulkan
+setup and replace `d3d12` with `vulkan` in both commands. An explicit
+selection never switches to another renderer on failure.
+See the [renderer checks](verification/scenarios/renderers.md) for
+diagnostics, startup failures, and repeated window cycles.
+
 ## Run the pointer example
 
 The [pointer example](examples/pointer.jai) draws a blue rectangle centered
@@ -410,7 +443,7 @@ development, use the following packages with the same x64 toolchain.
 
 Jacket supplies [Jai bindings](https://github.com/matteopolak/jacket/blob/v0.47.0/tools/bindings/sources.json)
 for `Extensions/SDL3` (SDL 3.4.22), `Vulkan` (headers 1.4.371), and `d3d12`.
-The Windows SDK supplies the Direct3D 12 headers and libraries for milestone 9.
+The Windows SDK supplies the Direct3D 12 and DXGI import libraries.
 
 For SDL, use the same PowerShell session. Set `JAIC_NATIVE_LIBS` so Jacket
 copies the matching VC runtime next to the executable.
@@ -455,7 +488,12 @@ same mesh fragment shader.
 The two effect modules and `effects.sha256`
 support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,
-the SPIR-V interface, and a failed rebuild.
+the shader interfaces, and failed rebuilds.
+
+To build DXIL from the same HLSL, run
+`powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12`.
+This writes eleven modules and the effect digests in `build\dxil`.
+Direct3D 12 clears work without these files.
 
 ### Draw rectangles
 
