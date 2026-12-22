@@ -21,6 +21,26 @@ bench_display :: () -> u32, int, int {
 }
 """
 
+
+WINDOW_CLOCKS = {
+    "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {": """    backend.bench.frame.api.open_enter = backend.bench_ticks();
+    defer backend.bench.frame.api.open_exit = backend.bench_ticks();""",
+    "begin_3d :: (camera: Camera3) -> bool, string {":
+        "    backend.bench.frame.api.view_enter = backend.bench_ticks();",
+    "end_3d :: () -> bool, string {":
+        "    defer backend.bench.frame.api.view_exit = backend.bench_ticks();",
+    "end_frame :: () -> bool, string {": """    backend.bench.frame.api.present_enter = backend.bench_ticks();
+    defer backend.bench.frame.api.present_exit = backend.bench_ticks();""",
+}
+
+PERSPECTIVE = "    view, error := perspective(camera, cast(float64) width / height);"
+CAMERA_SNAPSHOT = """    backend.bench.frame.camera = .[
+        camera.position.x, camera.position.y, camera.position.z,
+        camera.target.x, camera.target.y, camera.target.z,
+        camera.up.x, camera.up.y, camera.up.z, camera.fov_y, camera.near, camera.far
+    ];
+"""
+
 VULKAN = [
     ("    vkGetPhysicalDeviceProperties(candidate, *properties);", """    vkGetPhysicalDeviceProperties(candidate, *properties);
     if properties.deviceType == .CPU return .{}, "Missing a usable Vulkan hardware GPU.";"""),
@@ -58,8 +78,11 @@ VULKAN = [
         for mode: modes if mode == .IMMEDIATE_KHR swap_info.presentMode = mode;
         if swap_info.presentMode != .IMMEDIATE_KHR return "Missing Vulkan IMMEDIATE presentation.";
     }
+    if !bench.unpaced && swap_info.presentMode != .FIFO_KHR {
+        return tprint("Missing Vulkan FIFO presentation. Selected %.", swap_info.presentMode);
+    }
     result := vkCreateSwapchainKHR(device, *swap_info, null, *swapchain);
-    bench.presentation = ifx bench.unpaced then "immediate" else "fifo";"""),
+    bench.presentation = ifx swap_info.presentMode == .FIFO_KHR then "fifo" else "immediate";"""),
     ("    array_resize(*images, count);", "    bench.buffers = count;\n    array_resize(*images, count);"),
     ("    mesh.index_offset = xx vertex_bytes;", """    bench.uploads += 1;
     bench.upload_bytes += vertex_bytes + index_bytes;
@@ -67,6 +90,10 @@ VULKAN = [
 ]
 
 D3D12 = [
+    ('    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;',
+     """    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) {
+        return false, "Direct3D 12 comparison window is minimized, hidden or occluded.", 0;
+    }"""),
     ('    if hr < 0 return failure("GetDesc1", hr);', """    if hr < 0 return failure("GetDesc1", hr);
     if info.Flags & cast(u32) DXGI_ADAPTER_FLAG.SOFTWARE return "Missing a usable Direct3D 12 hardware GPU.";"""),
     ("    error := wait_for_frame();\n    if error return error;\n    if !renderer.swapchain", """    bench_start := bench_ticks();
@@ -94,8 +121,9 @@ D3D12 = [
                                 ifx bench.unpaced then DXGI_PRESENT_ALLOW_TEARING else 0);
     bench.frame.present = bench_ticks() - bench_start;"""),
     ('    if error return false, error;\n    return hr != DXGI_STATUS_OCCLUDED, "";', """    if error return false, error;
+    if hr == DXGI_STATUS_OCCLUDED return false, "Direct3D 12 comparison presentation is occluded.";
     bench.submitted += 1;
-    return hr != DXGI_STATUS_OCCLUDED, "";"""),
+    return true, "";"""),
     ("    chain: *IDXGISwapChain1;", """    if bench.unpaced {
         factory5: *IDXGIFactory5;
         feature_iid := #run guid_from_text(IDXGIFactory5_UUID);
@@ -140,7 +168,14 @@ def install(stage, support):
              ("window.jai", "vulkan/module.jai", "d3d12/module.jai")]
     window, vulkan, d3d12 = (stage / path for path in paths)
     before = {path.as_posix(): digest(stage / path) for path in paths}
-    patch(window, [("end_frame :: () -> bool, string {", WINDOW + "\nend_frame :: () -> bool, string {")])
+    changes = [(signature, f"{signature}\n{body}") for signature, body in WINDOW_CLOCKS.items()]
+    changes.extend([
+        (PERSPECTIVE, CAMERA_SNAPSHOT + PERSPECTIVE),
+        ('    if width <= 0 || height <= 0 return false, "";\n\n    window.stop_renderer',
+         '    if width <= 0 || height <= 0 return false, "Missing comparison drawable at presentation.";\n\n    window.stop_renderer'),
+        ("end_frame :: () -> bool, string {", WINDOW + "\nend_frame :: () -> bool, string {"),
+    ])
+    patch(window, changes)
     for path, anchors, drain in ((vulkan, VULKAN, "recycle_commands"),
                                  (d3d12, D3D12, "wait_for_frame")):
         patch(path, [('#load "../draw_data.jai";',

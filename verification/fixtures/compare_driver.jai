@@ -1,5 +1,7 @@
 #load "compare_identity.jai";
 
+Benchmark_Hash :: #import "Hash";
+
 Compare_Config :: struct {
     mode, nonce, output, selection: string;
     warmup, count: s64;
@@ -50,7 +52,7 @@ compare_config :: () -> Compare_Config {
     config.reverse = args[7] == "reverse";
     mrknlib.bench_state().unpaced = config.mode == "serialized" || config.mode == "throughput";
     mrknlib.bench_state().trace_draws = config.mode == "check";
-    print("RUN\t2\t%\t%\t%\t%\t%\t%\n", BENCH_IDENTITY, config.nonce, config.mode,
+    print("RUN\t3\t%\t%\t%\t%\t%\t%\n", BENCH_IDENTITY, config.nonce, config.mode,
           config.warmup, config.count, Win.GetCurrentProcessId());
     return config;
 }
@@ -140,6 +142,10 @@ write_case :: (start: s64, end: Block_End, samples: [] Compare_Frame) {
         clock := sample.clock;
         print("CLOCK\t%\t%\t%\t%\t%\t%\n", clock.start, clock.cpu_start, clock.cpu_end, clock.finish,
               sample.wait.start, sample.wait.finish);
+        api := frame.api;
+        camera := Benchmark_Hash.fnv1a_hash(frame.camera.data, size_of([12] float32));
+        print("API\t%\t%\t%\t%\t%\t%\t%\n",
+              api.open_enter, api.open_exit, api.view_enter, api.view_exit, api.present_enter, api.present_exit, camera);
     }
     probe := mrknlib.bench_state();
     drain := ifx end.wait.finish <= end.finish then end.wait.finish - end.wait.start else 0;

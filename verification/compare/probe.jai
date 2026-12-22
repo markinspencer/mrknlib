@@ -1,6 +1,12 @@
 Bench_Win :: #import "Windows";
 
+Bench_API_Clocks :: struct {
+    open_enter, open_exit, view_enter, view_exit, present_enter, present_exit: s64;
+}
+
 Bench_Frame :: struct {
+    api: Bench_API_Clocks;
+    camera: [12] float32;
     slot, blocked, acquire, submit, present: s64;
     draws, instances, indices: s64;
     signature: u64 = 14695981039346656037;

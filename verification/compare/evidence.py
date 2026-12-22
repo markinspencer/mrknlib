@@ -157,7 +157,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
             return row[1:]
         raise ValueError(f"missing {label} record")
 
-    header = ["2", build["identity"], receipt["nonce"], launch.mode, str(plan["warmup"]),
+    header = ["3", build["identity"], receipt["nonce"], launch.mode, str(plan["warmup"]),
               str(plan["samples"]), str(receipt["pid"])]
     require(record("RUN", 7) == header, "stale artifact or launch identity mismatch")
     device = tuple(record("DEVICE", 7))
@@ -189,8 +189,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         actual_name, fingerprint, image_count = record("CASE", 3)
         require(actual_name == name and int(image_count) == images, f"wrong workload or image count for {name}")
         require(re.fullmatch(r"\d+(?::\d+){3,5}", fingerprint), f"{name}: missing input fingerprint")
-        if work.fingerprint is None:
-            camera = fingerprint.split(":")[1]
+        camera = fingerprint.split(":")[1 if launch.selection == "quads" else 3]
+        if launch.selection == "quads":
             require(camera == QUAD_CAMERAS[name.split("-")[2]], f"{name}: changed quad camera")
         else:
             require(work.fingerprint == fingerprint, f"{name}: changed grid inputs or camera")
@@ -210,6 +210,12 @@ def read_launch(root, plan, launch, receipt, build, oracle):
             require(0 < first <= cpu_first <= cpu_last <= last < 2**63 and first >= frame_end
                     and frame["frame"] == last - first and frame["cpu"] == cpu_last - cpu_first,
                     f"{name} frame {number}: CPU submission or frame interval disagrees with clock boundaries")
+            *api_clocks, active_camera = record("API", 7)
+            open_enter, open_exit, view_enter, view_exit, present_enter, present_exit = map(int, api_clocks)
+            require(first <= open_enter <= open_exit <= cpu_first <= view_enter
+                    <= view_exit <= cpu_last <= present_enter <= present_exit <= last,
+                    f"{name} frame {number}: caller clocks disagree with public API clock bounds")
+            require(active_camera == camera, f"{name} frame {number}: changed active camera")
             waited = last <= wait_first <= wait_last < 2**63 and frame["drain"] == wait_last - wait_first
             require(waited if serial else (wait_first, wait_last) == (0, 0),
                     f"{name} frame {number}: explicit wait disagrees with clock boundaries")

@@ -25,7 +25,7 @@ RENDERER_PATHS = (
     "modules/mrknlib/vulkan", "modules/mrknlib/d3d12", "modules/mrknlib/window.jai",
     "modules/mrknlib/draw_data.jai", "modules/mrknlib/camera.jai", "modules/mrknlib/transforms.jai",
     "modules/mrknlib/module.jai", "shaders", "tools/build-shaders.ps1",
-    "verification/benchmark.py", "verification/compare", "verification/fixtures/benchmark*.jai",
+    "verification/benchmark.py", "verification/large_mesh.py", "verification/compare", "verification/fixtures/benchmark*.jai",
     "verification/fixtures/large_mesh*.jai", "verification/fixtures/compare_*.jai",
     "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
 )
@@ -319,6 +319,7 @@ def validate_plan(plan):
 
 def execute(root, plan, repo):
     validate_plan(plan)
+    require(sys.platform == "win32", "missing Windows desktop and GPU")
     root.mkdir(parents=True)
     dump(root / "plan.json", plan)
     (root / "rgb-hashes.json").write_bytes((SUPPORT / "verification/compare/rgb-hashes.json").read_bytes())
@@ -390,7 +391,6 @@ def main(argv):
             report = replay(root)
         else:
             require(fresh, "output directory already exists. Specify a fresh output directory.")
-            require(sys.platform == "win32", "missing Windows desktop and GPU")
             repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
             plan = {
                 "schema": 1,

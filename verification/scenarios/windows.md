@@ -26,7 +26,7 @@ check does not satisfy the release comparison above.
 
 ```powershell
 $run = "verification/runs/issue-54/renderer-$(Get-Date -Format yyyyMMdd-HHmmss)"
-python verification/benchmark.py compare $baseline $candidate $run --renderer-change
+python -B verification/benchmark.py compare $baseline $candidate $run --renderer-change
 if ($LASTEXITCODE) { throw "Renderer comparison failed. See $run/report.md" }
 ```
 

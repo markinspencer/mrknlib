@@ -32,7 +32,7 @@ Keep a separate output directory for each invocation.
 $baseline = '<reviewed baseline commit>'
 $candidate = (git rev-parse HEAD)
 $run = "verification/runs/issue-54/compare-$(Get-Date -Format yyyyMMdd-HHmmss)"
-python verification/benchmark.py compare $baseline $candidate $run
+python -B verification/benchmark.py compare $baseline $candidate $run
 if ($LASTEXITCODE) { throw "Benchmark comparison failed. See $run/report.md" }
 ```
 
@@ -74,6 +74,10 @@ window focused. The fixture checks focus on every measured frame.
 
 The CPU interval starts at `begin_3d` and ends after `end_3d`.
 The frame interval starts before `begin_frame` and ends after `end_frame`.
+Independent clocks at the frame and 3D API calls bound both caller intervals.
+Each revision takes the same six API readings and copies the actual camera's
+12 scalars before projection. The driver hashes this copy after timing and
+the report checks it against the workload camera for every frame.
 Slot reuse includes recycling work and has a separate blocking-call
 interval for the pre-submit slot wait. Explicit waits after submission
 have distinct clock boundaries. The native submit and present intervals
@@ -103,7 +107,7 @@ Retain the entire directory. Use the replay command to validate it and
 recompute the verdict without a GPU.
 
 ```powershell
-python verification/benchmark.py compare --replay $run
+python -B verification/benchmark.py compare --replay $run
 ```
 
 Exit 0 means the comparison passed. Exit 1 identifies a repeated regression,
@@ -140,12 +144,12 @@ boundaries match.
 ```powershell
 Push-Location -LiteralPath "$controls/source"
 $syntax = (git rev-parse HEAD)
-python $runner compare $candidate $syntax "$controls/syntax" --smoke --renderer-change
+python -B $runner compare $candidate $syntax "$controls/syntax" --smoke --renderer-change
 Pop-Location
 ```
 
 Add a new local commit in the disposable checkout inserting
-`Win.Sleep(12);` immediately before `submitted := ticks();` in that driver.
+`Win.Sleep(12);` immediately before `ok, error = mrknlib.end_3d();` in that driver.
 Run the command again with the new commit and `"$controls/slower"` as the
 output path. Expect exit 1 for the repeated grid CPU regression. A smoke
 run exercises the verdict path with fewer samples.
@@ -153,7 +157,12 @@ run exercises the verdict path with fewer samples.
 In separate disposable builds, change the quad camera near plane, drop one
 instance just before a timed sparse instanced draw, or omit the final
 throughput wait in `compare_driver.jai`. Expect exit 2 for the corresponding
-camera, native work, or completion error. Use a copy of a completed
+camera, native work, or completion error. Move the grid's submission
+clock before `begin_frame` or after `draw_mesh` and expect a clock bounds
+error. To test the per-frame camera check, set the grid camera's near plane
+to 400 only in the timed branch of `compare_grid.jai`. Expect an active
+camera error. Change Vulkan's default swapchain mode to MAILBOX and expect
+a missing FIFO presentation error. Use a copy of a completed
 evidence directory for replay controls. Truncate a sample set, change a
 recorded renderer, replace the candidate executable, or alter a captured
 RGB pixel. Replay each change separately. Expect exit 2 and a reason.

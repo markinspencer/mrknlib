@@ -8,14 +8,16 @@ from compare.evidence import Case, Launch, Measurement, distribution, read_launc
 from compare.report import calibrate, grade
 
 
-THROUGHPUT = """RUN\t2\tclean-build\ta9\tthroughput\t2\t2\t42
+THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
 DEVICE\tDirect3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM 1280x720\tsync-0-tearing\t2\t1\t1000000\t1\t60/1
 SETUP\t100\t20\t35\t140\t1\t1071036
 CASE\tsmall\t11447545346148435492:13672306412581278472:12706534349578957382:11512339679188433520\t0
 FRAME\t1\t100\t20\t1\t0\t-1\t5\t15\t0\t1\t1\t145164\t14695981039346656037\t3\t2\t1\tfalse
 CLOCK\t1010\t1020\t1040\t1110\t0\t0
+API\t1011\t1019\t1021\t1039\t1041\t1109\t11512339679188433520
 FRAME\t2\t200\t25\t2\t0\t-1\t4\t20\t0\t1\t1\t145164\t14695981039346656037\t4\t3\t1\tfalse
 CLOCK\t1110\t1120\t1145\t1310\t0\t0
+API\t1111\t1118\t1121\t1144\t1150\t1309\t11512339679188433520
 END\t350\t40\t4\t4\t2\t1000\t1350\t1310\t1350
 MEMORY\t200\t300
 PASS
@@ -26,10 +28,43 @@ class BenchmarkCommandTest(unittest.TestCase):
     def test_compare_accepts_both_revisions_and_an_output_operand(self):
         script = Path(__file__).with_name("benchmark.py")
         with TemporaryDirectory() as output:
-            result = subprocess.run([sys.executable, script, "compare", "HEAD", "HEAD", output],
+            result = subprocess.run([sys.executable, "-B", script, "compare", "HEAD", "HEAD", output],
                                     text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 2)
         self.assertIn("output directory already exists", result.stdout)
+
+
+    def test_grid_expectations_trigger_renderer_comparison(self):
+        script = Path(__file__).resolve().with_name("benchmark.py")
+        with TemporaryDirectory() as directory:
+            checkout = Path(directory)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                    text=True,
+                ).strip()
+
+            git("init", "-q")
+            fixture = checkout / "verification/large_mesh.py"
+            fixture.parent.mkdir()
+            for value in ("first", "changed"):
+                fixture.write_text(value, encoding="utf-8")
+                git("add", "verification/large_mesh.py")
+                git("commit", "-qm", value)
+            baseline = git("rev-parse", "HEAD^")
+            for candidate, wanted_code, message in (
+                (baseline, 0, "No renderer or benchmark input changed"),
+                ("HEAD", 2, "at least 100 samples"),
+            ):
+                with self.subTest(candidate=candidate):
+                    result = subprocess.run(
+                        [sys.executable, "-B", script, "compare", baseline, candidate, checkout / candidate,
+                         "--renderer-change", "--samples", "1"],
+                        cwd=checkout, text=True, capture_output=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, wanted_code)
+                    self.assertIn(message, result.stdout)
 
 
 class BenchmarkEvidenceTest(unittest.TestCase):
@@ -64,6 +99,7 @@ class BenchmarkEvidenceTest(unittest.TestCase):
         text = text.replace("\t4\t3\t1\tfalse", "\t4\t4\t4\tfalse")
         text = text.replace("1110\t0\t0", "1110\t1120\t1130")
         text = text.replace("1110\t1120\t1145\t1310\t0\t0", "1140\t1160\t1185\t1340\t1350\t1370")
+        text = text.replace("1111\t1118\t1121\t1144\t1150\t1309", "1141\t1148\t1161\t1184\t1190\t1339")
         text = text.replace("350\t40\t4\t4\t2\t1000\t1350\t1310\t1350", "370\t0\t4\t4\t4\t1000\t1370\t0\t0")
         run = self.parse(text, "serialized")
         measured = summarize(run, "serialized", run.cases["small"])
@@ -85,6 +121,19 @@ class BenchmarkEvidenceTest(unittest.TestCase):
     def test_rejects_a_reported_cpu_interval_shorter_than_its_clock_interval(self):
         with self.assertRaisesRegex(ValueError, "CPU submission or frame interval disagrees"):
             self.parse(THROUGHPUT.replace("FRAME\t1\t100\t20", "FRAME\t1\t100\t10"))
+
+    def test_caller_cpu_clock_must_enclose_the_actual_3d_scope_only(self):
+        for start, finish in ((1030, 1040), (1015, 1040), (1020, 1035), (1020, 1050)):
+            with self.subTest(start=start, finish=finish):
+                wrong = THROUGHPUT.replace("FRAME\t1\t100\t20", f"FRAME\t1\t100\t{finish - start}")
+                wrong = wrong.replace("CLOCK\t1010\t1020\t1040", f"CLOCK\t1010\t{start}\t{finish}")
+                with self.assertRaisesRegex(ValueError, "public API clock bounds"):
+                    self.parse(wrong)
+
+    def test_a_camera_change_only_in_a_rendered_frame_is_invalid(self):
+        wrong = THROUGHPUT.replace("1109\t11512339679188433520", "1109\t1", 1)
+        with self.assertRaisesRegex(ValueError, "changed active camera"):
+            self.parse(wrong)
 
     def test_rejects_a_draw_with_fewer_indices(self):
         with self.assertRaisesRegex(ValueError, "wrong native indexed work"):
