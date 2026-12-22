@@ -109,8 +109,11 @@ intact.
 With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
 groups consecutive [sprites](#drawing-sprites) that use the same texture.
-[Text](#drawing-text) uses one sprite per visible glyph. Consecutive
-glyphs on the same atlas page can share a draw, even across text calls.
+[Text](#drawing-text) uses one sprite per visible glyph at scales 1
+through 256. At larger scales, each visible bitmap cell uses one
+sprite, including transparent cells. Clipping each cell before drawing
+keeps enlarged pixels aligned. Consecutive sprites on the same atlas
+page can share a draw, even across text calls.
 Changing the texture, [render target](#render-targets), [effect](#color-effects)
 or any parameter bit starts a new batch. Switching between sprites and
 shapes also starts a new batch. Rejected and culled calls leave the batch

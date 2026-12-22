@@ -213,7 +213,6 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
     if !finite_point(position) return false, "Text position must be finite.";
 
     loaded := *fonts[index];
-    factor := cast(float32) scale;
     saved_error := frame.sprite_error;
     defer frame.sprite_error = saved_error;
     ready: [MAX_GLYPH_PAGES] bool;
@@ -227,8 +226,8 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
             baseline := cursor.metrics.height - loaded.face.descent * scale;
             x := glyph_coordinate(position.x, pen, glyph.x_offset * scale);
             y := glyph_coordinate(position.y, baseline, -(glyph.y_offset + glyph.height) * scale);
-            if x >= frame.width || y >= frame.height || x + cast(float32) glyph.width * factor <= 0 ||
-               y + cast(float32) glyph.height * factor <= 0 continue;
+            if x >= frame.width || y >= frame.height || x + cast(float64) (glyph.width * scale) <= 0 ||
+               y + cast(float64) (glyph.height * scale) <= 0 continue;
 
             slot := glyph - loaded.face.glyphs.data;
             number := slot / GLYPHS_PER_PAGE;
@@ -241,7 +240,12 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
             }
             page := *loaded.pages[number];
             region := glyph_region(page, slot % GLYPHS_PER_PAGE, glyph);
-            if !draw_sprite(page.texture, .{x, y}, region, scale = .{factor, factor}, tint = tint) {
+            if scale > MAX_SINGLE_SPRITE_SCALE {
+                draw_glyph_cells(page.texture, region, x, y, scale, tint);
+                continue;
+            }
+            factor := cast(float32) scale;
+            if !draw_sprite(page.texture, .{xx x, xx y}, region, scale = .{factor, factor}, tint = tint) {
                 return false, draw_sprite_error();
             }
         }
@@ -503,6 +507,7 @@ backend :: #import "mrknlib/vulkan";
 bitmap :: #import "mrknlib/bitmap_font";
 
 GLYPH_COLUMNS :: 16;
+MAX_SINGLE_SPRITE_SCALE :: 256;
 GLYPHS_PER_PAGE :: GLYPH_COLUMNS * 8;
 MAX_GLYPH_PAGES :: (bitmap.MAX_GLYPHS + GLYPHS_PER_PAGE - 1) / GLYPHS_PER_PAGE;
 
@@ -526,10 +531,34 @@ font_index :: (font: Font) -> s64 {
     return -1;
 }
 
-glyph_coordinate :: (origin: float32, distance: s64, bearing: s64) -> float32 {
+glyph_coordinate :: (origin: float32, distance: s64, bearing: s64) -> float64 {
     high := (distance >> 32) << 32;
     low := distance - high + bearing;
-    return cast(float32) (cast(float64) origin + cast(float64) high + cast(float64) low);
+    return cast(float64) origin + cast(float64) high + cast(float64) low;
+}
+
+draw_glyph_cells :: (texture: Texture, region: Sprite_Source, x: float64, y: float64, scale: s32, tint: Color) {
+    step := cast(float64) scale;
+    first_column := cast(s32) (max(-x, 0.0) / step);
+    first_row := cast(s32) (max(-y, 0.0) / step);
+    rgba := color_bytes(tint);
+    backend.queue_texture(texture.id);
+    for row: first_row..region.height-1 {
+        y0 := y + cast(float64) row * step;
+        if y0 >= frame.height break;
+        top := cast(float32) max(0.0, y0);
+        bottom := cast(float32) min(y0 + step, cast(float64) frame.height);
+        v := cast(float32) (region.y + row);
+        for column: first_column..region.width-1 {
+            x0 := x + cast(float64) column * step;
+            if x0 >= frame.width break;
+            left := cast(float32) max(0.0, x0);
+            right := cast(float32) min(x0 + step, cast(float64) frame.width);
+            u := cast(float32) (region.x + column);
+            cell := backend.Vertex.{color = rgba, texel = .[u, v], bounds = .[u, v, u, v]};
+            append_box(left, top, right, bottom, cell, texture.id);
+        }
+    }
 }
 
 glyph_region :: (page: *Glyph_Page, cell: s64, glyph: *bitmap.Glyph) -> Sprite_Source {
@@ -625,7 +654,8 @@ line_vertex :: (x: float64, y: float64, along: float64, across: float64, color: 
     return .{position = .[px, py], color = color};
 }
 
-append_box :: (left: float32, top: float32, right: float32, bottom: float32, vertex: backend.Vertex) {
+append_box :: (left: float32, top: float32, right: float32, bottom: float32, vertex: backend.Vertex,
+               texture_id: u64 = 0) {
     x0 := 2 * left / frame.width - 1;
     x1 := 2 * right / frame.width - 1;
     y0 := 2 * top / frame.height - 1;
@@ -635,7 +665,7 @@ append_box :: (left: float32, top: float32, right: float32, bottom: float32, ver
     corners[1].position = .[x1, y0];
     corners[2].position = .[x1, y1];
     corners[3].position = .[x0, y1];
-    append_quad(0, corners);
+    append_quad(texture_id, corners);
 }
 
 sprite_transform :: (position: Vec2, scale: Vec2, radians: float32) -> Transform2 {
