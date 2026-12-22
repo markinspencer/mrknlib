@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M8 Audio
 depends_on: [T-035]
-owner:
+owner: Optional audio team
 question:
 reviewer:
 ---
@@ -28,5 +28,14 @@ Define device ownership, sample format, conversion and cleanup. Begin with a kno
 ## Human input
 
 ## Checkpoint
+
+Begin from M7 approval on main 61d2aed. sound_device owns the
+public API, device and clip lifetime in mrkn-r1-a on codex/t036-audio.
+sound_wave owns bounded WAV decoding and checks in mrkn-r1-b on
+codex/t036-wave. sound_checks owns the fixtures and Windows guide in
+mrkn-r1-c on codex/t036-audio-check. Verify open, close, reopen and
+known sample data. Prove rendering and input during output failure.
+Serialize physical output and desktop work and obtain fresh review
+of the combined revision. Playback belongs to T-037.
 
 ## Progress and verification
