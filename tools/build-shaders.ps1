@@ -99,6 +99,8 @@ $defaults = @(
     @{ Name = 'fragment'; Module = 'sprite.frag'; Profile = 'ps_6_0' }
     @{ Name = 'vertex'; Module = 'triangle.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; Module = 'triangle.frag'; Profile = 'ps_6_0' }
+    @{ Name = 'vertex'; Module = 'mesh.vert'; Profile = 'vs_6_0' }
+    @{ Name = 'fragment'; Module = 'mesh.frag'; Profile = 'ps_6_0' }
 )
 $effects = @(
     @{ Name = 'fragment'; Module = 'rectangle.effect.frag'; Profile = 'ps_6_0'; Descriptors = 0 }
