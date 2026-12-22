@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M8 Audio
 depends_on: [T-037]
-owner:
+owner: M8 independent reviewers
 question:
 reviewer:
 ---
@@ -29,5 +29,13 @@ Use a known fixture and inspect playback evidence. Do not count device initializ
 ## Human input
 
 ## Checkpoint
+
+Review M8 on main after a6bb9fc against M7 approval 61d2aed.
+Use fresh isolated copies in verification/runs/T-038. m8_scene
+owns native rendering, responsive input and output failure in
+native. m8_mixer checks the received signal and active shutdown
+in output. m8_design checks public callers, ownership, measured
+costs and debt in design. No source edits. Resolve any blocking
+finding and repeat the affected reviews before starting M9.
 
 ## Progress and verification
