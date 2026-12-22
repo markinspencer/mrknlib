@@ -4,6 +4,7 @@
 Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
+#load "renderer_check.jai";
 
 open_disk :: (path: string) {
     check(SDL.SDL_SetHintWithPriority("SDL_AUDIO_DRIVER", "disk", .OVERRIDE), "select disk output");
@@ -78,9 +79,7 @@ check_overlap :: (directory: string, title: string, path: string) -> [3] mrknlib
         present(title, tprint("%/after.bmp", directory), after_space);
         print("mix.raw after-input frames=%\n", written_frames(path));
         check(mrknlib.is_sound_playing(a) && mrknlib.is_sound_playing(b), "both voices after input");
-        info := mrknlib.renderer_info();
-        check(begins_with(info, "Vulkan "), tprint("renderer %", info));
-        print("%\n", info);
+        check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
         capture_phase(path, "both after input");
     }
 

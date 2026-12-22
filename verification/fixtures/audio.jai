@@ -5,6 +5,7 @@ Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
 #import,dir "audio_input";
+#load "renderer_check.jai";
 
 reject :: (path: string) {
     sound, error := mrknlib.load_sound(path);
@@ -93,9 +94,7 @@ main :: () {
     missing_output();
     queue_space();
     present(title, tprint("%/after.bmp", directory), after_space);
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), tprint("renderer %", info));
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
 
     check(SDL.SDL_ResetHint("SDL_AUDIO_DRIVER"), "restore default driver");
     check_sounds(directory);
