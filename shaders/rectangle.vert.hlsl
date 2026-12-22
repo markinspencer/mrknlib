@@ -1,5 +1,5 @@
-[[vk::constant_id(0)]] const uint drawableWidth = 1;
-[[vk::constant_id(1)]] const uint drawableHeight = 1;
+[[vk::constant_id(0)]] const uint drawableWidth = 0;
+[[vk::constant_id(1)]] const uint drawableHeight = 0;
 
 struct VertexOutput {
     float4 position : SV_Position;
@@ -16,7 +16,10 @@ VertexOutput main([[vk::location(0)]] float2 position : POSITION,
     vertex.position = float4(position, 0, 1);
     vertex.color = color;
     float2 drawableSize = float2(drawableWidth, drawableHeight);
-    vertex.unitsPerPixel = select(logicalSize == drawableSize, 1.0, logicalSize / drawableSize);
+    vertex.unitsPerPixel = 1;
+    if (drawableWidth != 0) {
+        vertex.unitsPerPixel = select(logicalSize == drawableSize, 1.0, logicalSize / drawableSize);
+    }
     vertex.circle = circle;
     return vertex;
 }

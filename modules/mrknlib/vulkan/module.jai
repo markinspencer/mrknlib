@@ -17,6 +17,8 @@ Batch :: struct {
     texture_id: u64;
     count: u32;
     effect: Effect;
+    output_id: u64;
+    clear: [4] u8;
 }
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
@@ -26,6 +28,9 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         if reason return false, reason, 0;
     }
     for batch: batches {
+        if !batch.count && !find_texture(batch.output_id, queued = true) {
+            return false, "Renderer reset before presentation. Recreate the render targets.", 0;
+        }
         if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
             return false, "Renderer reset before presentation. Recreate the sprite textures.", 0;
         }
@@ -38,17 +43,20 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
         for batch: batches {
-            pipeline := pipeline_slot(batch);
+            if !batch.count continue;
+            texture := find_texture(batch.texture_id, queued = true);
+            pipeline := pipeline_slot(batch, texture);
             if pipeline.* continue;
-            error = create_pipeline(pipeline, batch.texture_id != 0, batch.effect.active);
+            error = create_pipeline(pipeline, batch, texture);
             if error {
                 if batch.effect.active && !renderer.retiring return false, error, native_draws;
                 break;
             }
         }
         if error break;
-        presented, error = draw(rgba, rectangles, batches, *native_draws);
-        if presented || error break;
+        wrote_target: bool;
+        presented, error, wrote_target = draw(rgba, rectangles, batches, *native_draws);
+        if presented || error || wrote_target break;
     }
     if error error = shutdown_after_error(error);
     return presented, error, native_draws;
@@ -63,39 +71,24 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
     if !pixels.data || pixels.count < row || (pixels.count - row) / pitch < height - 1 {
         return 0, "Texture data must contain every row of RGBA8 pixels.";
     }
-    if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
-
-    if renderer.retiring {
-        reason := shutdown();
-        if reason return 0, reason;
-    }
-    error: string;
-    if renderer.device == null {
-        error = initialize(window, .{xx drawable_width, xx drawable_height});
-    } else {
-        error = recycle_commands();
-    }
-    if error return 0, shutdown_after_error(error);
-
-    texture := texture_slot();
-    if !texture return 0, "Vulkan memory allocation limit reached. Release unused textures.";
-    texture.extent = .{xx width, xx height, 1};
-    error = create_texture_image(texture);
-    if !error error = transfer_texture(texture, .UPLOAD, pixels, pitch);
-    if error {
-        if renderer.retiring return 0, shutdown_after_error(error);
-        destroy_texture(texture);
-        return 0, error;
-    }
-    last_texture_id += 1;
-    texture.id = last_texture_id;
-    return texture.id, "";
+    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, pitch);
 }
 
-texture_size :: (id: u64) -> s32, s32 {
+create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                         width: s32, height: s32) -> u64, string {
+    if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
+    return allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0);
+}
+
+texture_size :: (id: u64) -> s32, s32, bool {
     texture := find_texture(id);
-    if !texture return 0, 0;
-    return xx texture.extent.width, xx texture.extent.height;
+    if !texture return 0, 0, false;
+    return xx texture.extent.width, xx texture.extent.height, texture.initialized || texture.queued_id != 0;
+}
+
+is_render_target :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && texture.framebuffer != null;
 }
 
 queue_texture :: (id: u64) {
@@ -122,6 +115,7 @@ release_texture :: (id: u64) -> bool {
 read_texture :: (id: u64, pixels: [] u8) -> bool, string {
     texture := find_texture(id);
     if !texture return false, "Invalid or released texture.";
+    if !texture.initialized return false, "The render target has no submitted contents.";
     if !pixels.data || pixels.count < texture_bytes(texture) return false, "Texture readback buffer is too short.";
     error := recycle_commands();
     if error return false, shutdown_after_error(error);
@@ -164,6 +158,7 @@ shutdown :: () -> string {
         for *texture: textures destroy_texture(texture);
         array_free(textures);
         destroy_swapchain();
+        vkDestroyRenderPass(device, texture_pass, null);
         vkDestroyDescriptorSetLayout(device, texture_layout, null);
         vkDestroyDevice(device, null);
     }
@@ -188,6 +183,8 @@ Texture_Image :: struct {
     view: VkImageView;
     descriptors: VkDescriptorPool;
     binding: VkDescriptorSet;
+    framebuffer: VkFramebuffer;
+    initialized: bool;
 }
 
 Host_Buffer :: struct {
@@ -203,16 +200,16 @@ Image :: struct {
 }
 
 Pipelines :: struct {
-    solid, sprite: VkPipeline;
+    solid, sprite, target_sprite: VkPipeline;
 }
 
 Swapchain :: struct {
     swapchain: VkSwapchainKHR;
     format: VkFormat;
     extent: VkExtent2D;
-    pass: VkRenderPass;
+    pass, resume_pass: VkRenderPass;
     layout: VkPipelineLayout;
-    pipelines: [2] Pipelines;
+    pipelines: [2] [2] Pipelines;
     images: [..] Image;
     refresh: bool;
 }
@@ -226,6 +223,7 @@ Renderer :: struct {
     target: Swapchain;
     upload, staging: Host_Buffer;
     texture_layout: VkDescriptorSetLayout;
+    texture_pass: VkRenderPass;
     textures: [..] Texture_Image;
     pending_releases: bool;
     pool: VkCommandPool;
@@ -269,12 +267,14 @@ destroy_swapchain :: () {
         vkDestroyImageView(device, image.view, null);
     }
     array_free(target.images);
-    for pair: target.pipelines {
-        vkDestroyPipeline(device, pair.solid, null);
-        vkDestroyPipeline(device, pair.sprite, null);
+    for output: target.pipelines for pipelines: output {
+        vkDestroyPipeline(device, pipelines.solid, null);
+        vkDestroyPipeline(device, pipelines.sprite, null);
+        vkDestroyPipeline(device, pipelines.target_sprite, null);
     }
     vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyRenderPass(device, target.pass, null);
+    vkDestroyRenderPass(device, target.resume_pass, null);
     vkDestroySwapchainKHR(device, target.swapchain, null);
     target = .{};
 }
@@ -540,6 +540,58 @@ create_device :: (family: u32, maintenance: string) -> string {
     return "";
 }
 
+Pass_Type :: enum { WINDOW; RESUME; TEXTURE; }
+
+create_pass :: (format: VkFormat, kind: Pass_Type, output: *VkRenderPass) -> string {
+    attachment: VkAttachmentDescription = .{
+        format = format, samples = ._1_BIT, loadOp = .CLEAR, storeOp = .STORE,
+        stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE,
+        initialLayout = .UNDEFINED, finalLayout = .PRESENT_SRC_KHR
+    };
+    if kind == .RESUME {
+        attachment.loadOp = .LOAD;
+        attachment.initialLayout = .PRESENT_SRC_KHR;
+    }
+    if kind == .TEXTURE attachment.finalLayout = .SHADER_READ_ONLY_OPTIMAL;
+
+    reference: VkAttachmentReference = .{attachment = 0, layout = .COLOR_ATTACHMENT_OPTIMAL};
+    subpass: VkSubpassDescription = .{
+        pipelineBindPoint = .GRAPHICS, colorAttachmentCount = 1, pColorAttachments = *reference
+    };
+    dependencies: [2] VkSubpassDependency = .[
+        .{
+            srcSubpass = VK_SUBPASS_EXTERNAL, dstSubpass = 0,
+            srcStageMask = .FRAGMENT_SHADER_BIT | .COLOR_ATTACHMENT_OUTPUT_BIT,
+            srcAccessMask = .SHADER_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT,
+            dstStageMask = .COLOR_ATTACHMENT_OUTPUT_BIT,
+            dstAccessMask = .COLOR_ATTACHMENT_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT
+        },
+        .{
+            srcSubpass = 0, dstSubpass = VK_SUBPASS_EXTERNAL,
+            srcStageMask = .COLOR_ATTACHMENT_OUTPUT_BIT, srcAccessMask = .COLOR_ATTACHMENT_WRITE_BIT,
+            dstStageMask = .FRAGMENT_SHADER_BIT | .COLOR_ATTACHMENT_OUTPUT_BIT | .TRANSFER_BIT,
+            dstAccessMask = .SHADER_READ_BIT | .COLOR_ATTACHMENT_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT | .TRANSFER_READ_BIT
+        }
+    ];
+    info: VkRenderPassCreateInfo = .{
+        sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment,
+        subpassCount = 1, pSubpasses = *subpass, dependencyCount = dependencies.count, pDependencies = dependencies.data
+    };
+    result := vkCreateRenderPass(renderer.device, *info, null, output);
+    if result != .SUCCESS return creation_failure("render pass creation", result, output);
+    return "";
+}
+
+create_framebuffer :: (pass: VkRenderPass, view: VkImageView, extent: VkExtent2D, output: *VkFramebuffer) -> string {
+    info: VkFramebufferCreateInfo = .{
+        sType = .FRAMEBUFFER_CREATE_INFO, renderPass = pass, attachmentCount = 1, pAttachments = *view,
+        width = extent.width, height = extent.height, layers = 1
+    };
+    result := vkCreateFramebuffer(renderer.device, *info, null, output);
+    if result != .SUCCESS return creation_failure("framebuffer creation", result, output);
+    return "";
+}
+
 create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     using renderer;
     using target;
@@ -563,25 +615,10 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     result := vkCreateSwapchainKHR(device, *swap_info, null, *swapchain);
     if result != .SUCCESS return creation_failure("swapchain creation", result, *swapchain);
 
-    attachment: VkAttachmentDescription = .{
-        format = format, samples = ._1_BIT, loadOp = .CLEAR, storeOp = .STORE,
-        stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE,
-        initialLayout = .UNDEFINED, finalLayout = .PRESENT_SRC_KHR
-    };
-    reference: VkAttachmentReference = .{attachment = 0, layout = .COLOR_ATTACHMENT_OPTIMAL};
-    subpass: VkSubpassDescription = .{
-        pipelineBindPoint = .GRAPHICS, colorAttachmentCount = 1, pColorAttachments = *reference
-    };
-    dependency: VkSubpassDependency = .{
-        srcSubpass = VK_SUBPASS_EXTERNAL, dstSubpass = 0, srcStageMask = .COLOR_ATTACHMENT_OUTPUT_BIT,
-        dstStageMask = .COLOR_ATTACHMENT_OUTPUT_BIT, dstAccessMask = .COLOR_ATTACHMENT_WRITE_BIT
-    };
-    pass_info: VkRenderPassCreateInfo = .{
-        sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment,
-        subpassCount = 1, pSubpasses = *subpass, dependencyCount = 1, pDependencies = *dependency
-    };
-    result = vkCreateRenderPass(device, *pass_info, null, *pass);
-    if result != .SUCCESS return creation_failure("render pass creation", result, *pass);
+    error := create_pass(format, .WINDOW, *pass);
+    if error return error;
+    error = create_pass(format, .RESUME, *resume_pass);
+    if error return error;
 
     count: u32;
     result = vkGetSwapchainImagesKHR(device, swapchain, *count, null);
@@ -599,19 +636,16 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
         result = vkCreateImageView(device, *view_info, null, *image.view);
         if result != .SUCCESS return creation_failure("image view creation", result, *image.view);
 
-        frame_info: VkFramebufferCreateInfo = .{
-            sType = .FRAMEBUFFER_CREATE_INFO, renderPass = pass, attachmentCount = 1, pAttachments = *image.view,
-            width = extent.width, height = extent.height, layers = 1
-        };
-        result = vkCreateFramebuffer(device, *frame_info, null, *image.framebuffer);
-        if result != .SUCCESS return creation_failure("framebuffer creation", result, *image.framebuffer);
+        error = create_framebuffer(pass, image.view, extent, *image.framebuffer);
+        if error return error;
     }
     return "";
 }
 
-pipeline_slot :: (batch: Batch) -> *VkPipeline {
-    pair := *renderer.target.pipelines[cast(int) batch.effect.active];
-    return ifx batch.texture_id then *pair.sprite else *pair.solid;
+pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
+    group := *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
+    if !texture return *group.solid;
+    return ifx texture.framebuffer then *group.target_sprite else *group.sprite;
 }
 
 prepare_rectangles :: (rectangles: [] Rectangle) -> string {
@@ -701,9 +735,11 @@ load_shader :: (path: string, effect := false, textured := false) -> VkShaderMod
     return shader, "";
 }
 
-create_pipeline :: (pipeline: *VkPipeline, textured: bool, effect: bool) -> string {
+create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image) -> string {
     using renderer;
     using target;
+    textured := texture != null;
+    effect := batch.effect.active;
     name := ifx textured then "sprite" else "rectangle";
     vertex, error := load_shader(tprint("build/shaders/%.vert.spv", name));
     if error return error;
@@ -725,7 +761,13 @@ create_pipeline :: (pipeline: *VkPipeline, textured: bool, effect: bool) -> stri
     drawable: VkSpecializationInfo = .{
         mapEntryCount = dimensions.count, pMapEntries = dimensions.data, dataSize = size_of(VkExtent2D), pData = *extent
     };
-    if !textured stages[0].pSpecializationInfo = *drawable;
+    if !textured && !batch.output_id stages[0].pSpecializationInfo = *drawable;
+    associated: u32 = 1;
+    alpha_mode: VkSpecializationMapEntry = .{constantID = 0, size = size_of(u32)};
+    sampled_target: VkSpecializationInfo = .{
+        mapEntryCount = 1, pMapEntries = *alpha_mode, dataSize = size_of(u32), pData = *associated
+    };
+    if texture && texture.framebuffer stages[1].pSpecializationInfo = *sampled_target;
 
     binding: VkVertexInputBindingDescription = .{stride = size_of(Vertex), inputRate = .VERTEX};
     attributes: [4] VkVertexInputAttributeDescription = .[
@@ -742,11 +784,12 @@ create_pipeline :: (pipeline: *VkPipeline, textured: bool, effect: bool) -> stri
     assembly: VkPipelineInputAssemblyStateCreateInfo = .{
         sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST
     };
-    viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
-    scissor: VkRect2D = .{extent = extent};
+    dynamic_states: [2] VkDynamicState = .[.VIEWPORT, .SCISSOR];
+    dynamic: VkPipelineDynamicStateCreateInfo = .{
+        sType = .PIPELINE_DYNAMIC_STATE_CREATE_INFO, dynamicStateCount = dynamic_states.count, pDynamicStates = dynamic_states.data
+    };
     view: VkPipelineViewportStateCreateInfo = .{
-        sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, pViewports = *viewport,
-        scissorCount = 1, pScissors = *scissor
+        sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1
     };
     raster: VkPipelineRasterizationStateCreateInfo = .{
         sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO, polygonMode = .FILL, frontFace = .CLOCKWISE, lineWidth = 1
@@ -775,7 +818,7 @@ create_pipeline :: (pipeline: *VkPipeline, textured: bool, effect: bool) -> stri
         sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = stages.data,
         pVertexInputState = *input, pInputAssemblyState = *assembly, pViewportState = *view,
         pRasterizationState = *raster, pMultisampleState = *sampling, pColorBlendState = *blend,
-        layout = layout, renderPass = pass
+        pDynamicState = *dynamic, layout = layout, renderPass = ifx batch.output_id then texture_pass else pass
     };
     result := vkCreateGraphicsPipelines(device, null, 1, *info, null, pipeline);
     if result != .SUCCESS return creation_failure(tprint("% pipeline creation", name), result, pipeline);
@@ -811,53 +854,80 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     return result == .SUBOPTIMAL_KHR, "";
 }
 
-draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws: *s64) -> bool, string {
+begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2D, rgba: [4] u8) {
+    clear: VkClearValue;
+    for channel, i: rgba clear.color._float32[i] = cast(float32) channel / 255.0;
+    if pass == renderer.texture_pass {
+        for i: 0..2 clear.color._float32[i] *= clear.color._float32[3];
+    }
+    render: VkRenderPassBeginInfo = .{
+        sType = .RENDER_PASS_BEGIN_INFO, renderPass = pass, framebuffer = framebuffer,
+        renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = *clear
+    };
+    vkCmdBeginRenderPass(renderer.commands, *render, .INLINE);
+    viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
+    scissor: VkRect2D = .{extent = extent};
+    vkCmdSetViewport(renderer.commands, 0, 1, *viewport);
+    vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
+}
+
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws: *s64) -> bool, string, bool {
     using renderer;
     using target;
     if rectangles.count {
         reason := prepare_rectangles(rectangles);
-        if reason return false, reason;
+        if reason return false, reason, false;
     }
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
     track_fence(acquisition, result);
     usable, error := swapchain_result("image acquisition", result);
-    if !usable return false, error;
+    if !usable return false, error, false;
     image := *images[index];
 
     error = begin_commands();
-    if error return false, error;
+    if error return false, error, false;
 
-    clear: VkClearValue;
-    for channel, i: rgba clear.color._float32[i] = cast(float32) channel / 255.0;
-    render: VkRenderPassBeginInfo = .{
-        sType = .RENDER_PASS_BEGIN_INFO, renderPass = pass, framebuffer = image.framebuffer,
-        renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = *clear
-    };
-    vkCmdBeginRenderPass(commands, *render, .INLINE);
+    begin_pass(pass, image.framebuffer, extent, rgba);
     if rectangles.count {
         offset: VkDeviceSize;
         vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
-        first: u32;
-        bound: VkPipeline;
-        for batch: batches {
-            pipeline := pipeline_slot(batch).*;
-            if pipeline != bound {
-                vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
-                bound = pipeline;
-            }
-            if batch.texture_id {
-                texture := find_texture(batch.texture_id, queued = true);
-                vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
-            }
-            if batch.effect.active {
-                vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
-            }
-            count := batch.count * VERTICES_PER_RECTANGLE;
-            vkCmdDraw(commands, count, 1, first, 0);
-            native_draws.* += 1;
-            first += count;
+    }
+    first: u32;
+    bound: VkPipeline;
+    offscreen: bool;
+    wrote_target: bool;
+    for batch: batches {
+        if !batch.count {
+            vkCmdEndRenderPass(commands);
+            output := find_texture(batch.output_id, queued = true);
+            begin_pass(texture_pass, output.framebuffer, .{output.extent.width, output.extent.height}, batch.clear);
+            output.initialized = true;
+            offscreen = true;
+            wrote_target = true;
+            continue;
         }
+        if offscreen && !batch.output_id {
+            vkCmdEndRenderPass(commands);
+            begin_pass(resume_pass, image.framebuffer, extent, rgba);
+            offscreen = false;
+        }
+        texture := find_texture(batch.texture_id, queued = true);
+        pipeline := pipeline_slot(batch, texture).*;
+        if pipeline != bound {
+            vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
+            bound = pipeline;
+        }
+        if texture {
+            vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
+        }
+        if batch.effect.active {
+            vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
+        }
+        count := batch.count * VERTICES_PER_RECTANGLE;
+        vkCmdDraw(commands, count, 1, first, 0);
+        native_draws.* += 1;
+        first += count;
     }
     vkCmdEndRenderPass(commands);
 
@@ -867,7 +937,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
         commandBufferCount = 1, pCommandBuffers = *commands, signalSemaphoreCount = 1, pSignalSemaphores = *ready
     };
     error = submit_commands(*submit);
-    if error return false, error;
+    if error return false, error, false;
 
     fence_info: VkSwapchainPresentFenceInfoKHR = .{
         sType = .SWAPCHAIN_PRESENT_FENCE_INFO_KHR, swapchainCount = 1, pFences = *presented
@@ -878,7 +948,8 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
     };
     result = vkQueuePresentKHR(queue, *presentation);
     track_fence(presented, result);
-    return swapchain_result("presentation", result);
+    accepted, reason := swapchain_result("presentation", result);
+    return accepted, reason, wrote_target;
 }
 
 find_texture :: (id: u64, queued := false) -> *Texture_Image {
@@ -888,6 +959,38 @@ find_texture :: (id: u64, queued := false) -> *Texture_Image {
         if key == id return texture;
     }
     return null;
+}
+
+allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                     width: s32, height: s32, pixels: [] u8, pitch: s64) -> u64, string {
+    if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
+
+    if renderer.retiring {
+        reason := shutdown();
+        if reason return 0, reason;
+    }
+    error: string;
+    if renderer.device == null {
+        error = initialize(window, .{xx drawable_width, xx drawable_height});
+    } else {
+        error = recycle_commands();
+    }
+    if error return 0, shutdown_after_error(error);
+
+    texture := texture_slot();
+    if !texture return 0, "Vulkan memory allocation limit reached. Release unused textures.";
+    texture.extent = .{xx width, xx height, 1};
+    error = create_texture_image(texture, renderable = !pixels.count);
+    if !error && pixels.count error = transfer_texture(texture, .UPLOAD, pixels, pitch);
+    if error {
+        if renderer.retiring return 0, shutdown_after_error(error);
+        destroy_texture(texture);
+        return 0, error;
+    }
+    last_texture_id += 1;
+    texture.id = last_texture_id;
+    texture.initialized = pixels.count != 0;
+    return texture.id, "";
 }
 
 texture_slot :: () -> *Texture_Image {
@@ -911,6 +1014,7 @@ retire_texture :: (texture: *Texture_Image) {
 }
 
 destroy_texture :: (texture: *Texture_Image) {
+    vkDestroyFramebuffer(renderer.device, texture.framebuffer, null);
     vkDestroyDescriptorPool(renderer.device, texture.descriptors, null);
     vkDestroyImageView(renderer.device, texture.view, null);
     vkDestroyImage(renderer.device, texture.image, null);
@@ -918,13 +1022,23 @@ destroy_texture :: (texture: *Texture_Image) {
     texture.* = .{};
 }
 
-create_texture_image :: (texture: *Texture_Image) -> string {
+create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     using renderer;
     info: VkImageCreateInfo = .{
         sType = .IMAGE_CREATE_INFO, imageType = ._2D, format = .R8G8B8A8_UNORM, extent = texture.extent,
         mipLevels = 1, arrayLayers = 1, samples = ._1_BIT, tiling = .OPTIMAL,
         usage = .TRANSFER_SRC_BIT | .TRANSFER_DST_BIT | .SAMPLED_BIT, sharingMode = .EXCLUSIVE
     };
+    if renderable {
+        info.usage = .COLOR_ATTACHMENT_BIT | .SAMPLED_BIT | .TRANSFER_SRC_BIT;
+        properties: VkPhysicalDeviceProperties;
+        vkGetPhysicalDeviceProperties(physical, *properties);
+        limits := *properties.limits;
+        if info.extent.width > min(limits.maxFramebufferWidth, limits.maxViewportDimensions[0]) ||
+            info.extent.height > min(limits.maxFramebufferHeight, limits.maxViewportDimensions[1]) {
+            return "Render target exceeds Vulkan framebuffer or viewport limits.";
+        }
+    }
     limits: VkImageFormatProperties;
     result := vkGetPhysicalDeviceImageFormatProperties(physical, info.format, info.imageType, info.tiling, info.usage, 0, *limits);
     if result != .SUCCESS return failure("RGBA8 texture support query", result);
@@ -945,6 +1059,15 @@ create_texture_image :: (texture: *Texture_Image) -> string {
     };
     result = vkCreateImageView(device, *view_info, null, *texture.view);
     if result != .SUCCESS return creation_failure("texture view creation", result, *texture.view);
+
+    if renderable {
+        if !texture_pass {
+            error = create_pass(info.format, .TEXTURE, *texture_pass);
+            if error return error;
+        }
+        error = create_framebuffer(texture_pass, texture.view, .{info.extent.width, info.extent.height}, *texture.framebuffer);
+        if error return error;
+    }
 
     size: VkDescriptorPoolSize = .{type = .SAMPLED_IMAGE, descriptorCount = 1};
     pool_info: VkDescriptorPoolCreateInfo = .{
@@ -1002,9 +1125,9 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
     } else {
         barrier.oldLayout = .SHADER_READ_ONLY_OPTIMAL;
         barrier.newLayout = .TRANSFER_SRC_OPTIMAL;
-        barrier.srcAccessMask = .SHADER_READ_BIT;
+        barrier.srcAccessMask = .SHADER_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT;
         barrier.dstAccessMask = .TRANSFER_READ_BIT;
-        vkCmdPipelineBarrier(commands, .FRAGMENT_SHADER_BIT, .TRANSFER_BIT, 0, 0, null, 0, null, 1, *barrier);
+        vkCmdPipelineBarrier(commands, .FRAGMENT_SHADER_BIT | .COLOR_ATTACHMENT_OUTPUT_BIT, .TRANSFER_BIT, 0, 0, null, 0, null, 1, *barrier);
         vkCmdCopyImageToBuffer(commands, texture.image, barrier.newLayout, staging.buffer, 1, *copy);
         host: VkMemoryBarrier = .{
             sType = .MEMORY_BARRIER, srcAccessMask = .TRANSFER_WRITE_BIT, dstAccessMask = .HOST_READ_BIT
