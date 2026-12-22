@@ -207,6 +207,7 @@ measure_text :: (font: Font, text: string, scale: s32 = 1) -> Text_Metrics, stri
 draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
               tint: Color = .{255, 255, 255, 255}) -> bool, string {
     if !frame.active return false, "Call begin_frame() before draw_text().";
+    if frame.view.active return false, "Call end_3d() before draw_text().";
     index := font_index(font);
     if index < 0 return false, "Provide a live font to draw text.";
     if scale <= 0 return false, "Text scale must be positive.";
@@ -282,14 +283,17 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
     frame.batch_limit = ifx rectangle_batch_limit then cast(u32) rectangle_batch_limit else 0xffffffff;
     frame.rectangle_calls = 0;
     frame.rectangles.count = 0;
+    frame.triangles.count = 0;
     frame.batches.count = 0;
     if !frame.rectangles.data frame.rectangles.allocator = context.default_allocator;
+    if !frame.triangles.data frame.triangles.allocator = context.default_allocator;
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
     return true, "";
 }
 
 begin_target :: (target: Texture, background: Color) -> bool, string {
     if !frame.active return false, "Call begin_frame() before begin_target().";
+    if frame.view.active return false, "Call end_3d() before begin_target().";
     if frame.output_id return false, "Call end_target() before starting another target.";
     if !backend.is_render_target(target.id) return false, "Provide a live render target to begin_target().";
 
@@ -310,6 +314,7 @@ end_target :: () -> bool, string {
 
 begin_effect :: (parameters: [4] float32) -> bool, string {
     if !frame.active return false, "Call begin_frame() before begin_effect().";
+    if frame.view.active return false, "Call end_3d() before begin_effect().";
     if frame.effect.active return false, "Call end_effect() before starting another effect.";
     for parameters if !Math.is_finite(it) return false, "Effect parameters must be finite.";
     frame.effect = .{active = true, parameters = parameters};
@@ -322,9 +327,51 @@ end_effect :: () -> bool, string {
     return true, "";
 }
 
+begin_3d :: (camera: Camera3) -> bool, string {
+    if !frame.active return false, "Call begin_frame() before begin_3d().";
+    if frame.view.active return false, "Call end_3d() before starting another 3D view.";
+    if frame.output_id return false, "Call end_target() before begin_3d().";
+    if frame.effect.active return false, "Call end_effect() before begin_3d().";
+    width, height := drawable_size();
+    if width <= 0 || height <= 0 return false, "A 3D view needs a drawable window.";
+    view, error := perspective(camera, cast(float64) width / height);
+    if error return false, error;
+    frame.view = view;
+    frame.first_triangle = frame.triangles.count;
+    return true, "";
+}
+
+draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
+    if !frame.view.active return false, "Call begin_3d() before draw_triangle_3d().";
+    if color.alpha != 255 return false, "A 3D triangle needs an opaque color.";
+    if !finite_vector(a) || !finite_vector(b) || !finite_vector(c) {
+        return false, "Triangle vertices must be finite.";
+    }
+    normal := cross_product(difference(b, a), difference(c, a));
+    if dot(normal, normal) == 0 return false, "A 3D triangle needs three noncollinear points.";
+
+    triangle: backend.Triangle;
+    for point, index: Vec3.[a, b, c] {
+        clip := project(*frame.view, point);
+        for clip if !Math.is_finite(it) return false, "Triangle exceeds the clip coordinate range.";
+        triangle[index] = .{position = clip, color = color_bytes(color)};
+    }
+    array_add(*frame.triangles, triangle);
+    return true, "";
+}
+
+end_3d :: () -> bool, string {
+    if !frame.view.active return false, "Call begin_3d() before end_3d().";
+    count := frame.triangles.count - frame.first_triangle;
+    if count array_add(*frame.batches, backend.Batch.{depth = true, count = xx count});
+    frame.view = .{};
+    return true, "";
+}
+
 draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, color: Color) {
     if !frame.active return;
     frame.rectangle_calls += 1;
+    if frame.view.active return;
     if width <= 0 || height <= 0 return;
     if !Math.is_finite(x) || !Math.is_finite(y) || !Math.is_finite(width) || !Math.is_finite(height) return;
 
@@ -338,7 +385,7 @@ draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, colo
 }
 
 draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) {
-    if !frame.active || thickness <= 0 || !Math.is_finite(thickness) return;
+    if !frame.active || frame.view.active || thickness <= 0 || !Math.is_finite(thickness) return;
     if !finite_point(start) || !finite_point(end) return;
 
     dx := cast(float64) end.x - start.x;
@@ -372,7 +419,7 @@ draw_circle :: (center: Vec2, radius: float32, color: Color) {
 }
 
 draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color) {
-    if !frame.active || radius <= 0 || thickness <= 0 return;
+    if !frame.active || frame.view.active || radius <= 0 || thickness <= 0 return;
     if !finite_point(center) || !Math.is_finite(radius) || !Math.is_finite(thickness) return;
 
     left := max(center.x - radius, 0.0);
@@ -397,6 +444,7 @@ draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, o
                 scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool {
     frame.sprite_error = "";
     if !frame.active return reject_sprite("Call begin_frame() before draw_sprite().");
+    if frame.view.active return reject_sprite("Call end_3d() before draw_sprite().");
     if frame.output_id && texture.id == frame.output_id {
         return reject_sprite("Cannot sample the active render target. Call end_target() first.");
     }
@@ -455,6 +503,7 @@ end_frame :: () -> bool, string {
     defer backend.discard_sprites();
     frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
     defer frame.drawing = .{};
+    if frame.view.active return false, "Frame discarded. Call end_3d() before end_frame().";
     if frame.output_id return false, "Frame discarded. Call end_target() before end_frame().";
     if frame.effect.active return false, "Frame discarded. Call end_effect() before end_frame().";
     width, height := drawable_size();
@@ -462,7 +511,7 @@ end_frame :: () -> bool, string {
 
     window.stop_renderer = backend.shutdown;
     presented, error, draws := backend.present(window.handle, width, height, color_bytes(frame.background),
-                                              frame.rectangles, frame.batches);
+                                              frame.rectangles, frame.batches, frame.triangles);
     frame.last_stats.native_draws = draws;
     return presented, error;
 }
@@ -481,6 +530,7 @@ close_window :: () {
     if window.handle == null return;
 
     array_free(frame.rectangles);
+    array_free(frame.triangles);
     array_free(frame.batches);
     frame = .{};
     if window.stop_renderer != null {
@@ -614,6 +664,7 @@ Drawing_State :: struct {
     output_id: u64;
     width, height: float32;
     effect: backend.Effect;
+    view: Perspective;
 }
 
 Frame :: struct {
@@ -623,6 +674,8 @@ Frame :: struct {
     background: Color;
     sprite_error: string;
     rectangles: [..] backend.Rectangle;
+    triangles: [..] backend.Triangle;
+    first_triangle: s64;
     batches: [..] backend.Batch;
     batch_limit: u32;
     rectangle_calls: s64;
@@ -630,6 +683,71 @@ Frame :: struct {
 }
 
 frame: Frame;
+
+Direction :: struct {
+    x, y, z: float64;
+}
+
+Perspective :: struct {
+    active: bool;
+    position: Vec3;
+    right, up, forward: Direction;
+    scale_x, scale_y, near, scale_z: float64;
+}
+
+finite_vector :: (v: Vec3) -> bool {
+    return Math.is_finite(v.x) && Math.is_finite(v.y) && Math.is_finite(v.z);
+}
+
+difference :: (a: Vec3, b: Vec3) -> Direction {
+    return .{cast(float64) a.x - b.x, cast(float64) a.y - b.y, cast(float64) a.z - b.z};
+}
+
+dot :: (a: Direction, b: Direction) -> float64 {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+cross_product :: (a: Direction, b: Direction) -> Direction {
+    return .{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+unit :: (v: Direction) -> Direction {
+    length := Math.sqrt(dot(v, v));
+    return .{v.x / length, v.y / length, v.z / length};
+}
+
+perspective :: (camera: Camera3, aspect: float64) -> Perspective, string {
+    if !finite_vector(camera.position) || !finite_vector(camera.target) || !finite_vector(camera.up) {
+        return .{}, "Camera position, target and up must be finite.";
+    }
+    if !Math.is_finite(camera.fov_y) || camera.fov_y <= 0 || camera.fov_y >= Math.PI {
+        return .{}, "Vertical field of view must be between zero and pi radians.";
+    }
+    if !Math.is_finite(camera.near) || !Math.is_finite(camera.far) || camera.near <= 0 || camera.near >= camera.far {
+        return .{}, "Camera distances must satisfy 0 < near < far and be finite.";
+    }
+    forward := difference(camera.target, camera.position);
+    if dot(forward, forward) == 0 return .{}, "Camera position and target must differ.";
+    right := cross_product(forward, .{camera.up.x, camera.up.y, camera.up.z});
+    if dot(right, right) == 0 return .{}, "Camera up must be nonzero and not parallel to the viewing direction.";
+
+    forward = unit(forward);
+    right = unit(right);
+    scale := 1.0 / Math.tan(cast(float64) camera.fov_y * 0.5);
+    far: float64 = camera.far;
+    return .{active = true, position = camera.position, right = right, up = cross_product(right, forward),
+             forward = forward, scale_x = scale / aspect, scale_y = -scale, near = camera.near,
+             scale_z = far / (far - camera.near)}, "";
+}
+
+project :: (view: *Perspective, point: Vec3) -> [4] float32 {
+    offset := difference(point, view.position);
+    distance := dot(offset, view.forward);
+    return .[cast(float32) (dot(offset, view.right) * view.scale_x),
+             cast(float32) (dot(offset, view.up) * view.scale_y),
+             cast(float32) ((distance - view.near) * view.scale_z),
+             cast(float32) distance];
+}
 
 reject_sprite :: (error: string) -> bool {
     frame.sprite_error = error;
@@ -684,7 +802,7 @@ append_quad :: (texture_id: u64, corners: [4] backend.Vertex) {
     array_add(*frame.rectangles, rectangle);
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
+        if !last.depth && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
            last.texture_id == texture_id && same_effect(*last.effect, *frame.effect) {
             last.count += 1;
             return;

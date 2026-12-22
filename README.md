@@ -219,6 +219,32 @@ See [drawing text](modules/mrknlib/README.md#drawing-text) for alignment,
 scale, and tint. The [text checks](verification/scenarios/text.md)
 compare the drawn glyphs with their measured positions.
 
+## Run the 3D camera example
+
+The [3D camera example](examples/camera3.jai) draws a coral triangle
+before a more distant teal triangle. Set up
+[Jacket and MSVC](#build-the-standalone-consumer) and
+[SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
+from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/camera3.jai -import_dir modules -exe build/camera3.exe
+if ($LASTEXITCODE) { throw '3D camera example build failed' }
+.\build\camera3.exe
+```
+
+The white cross starts over the coral triangle. Press **Space** to see
+the scene from the right. The cross now sits over teal. Holding **Space**
+keeps this view. Two quick taps return to the same view, even if both
+arrive between polls. Resize the window and watch the cross stay centered.
+Press **Escape** or close the window to quit.
+
+See the [3D camera](modules/mrknlib/README.md#3d-camera) for axes,
+projection, and depth. The [3D camera checks](verification/scenarios/camera3.md)
+compare both draw orders, clipping, and the 2D overlay.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
@@ -315,8 +341,10 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0` and six validated modules in `build\shaders`.
-Four support ordinary drawing. The two effect modules and `effects.sha256`
+Expect exit code `0` and eight validated modules in `build\shaders`.
+Four support ordinary 2D drawing. The [3D example](#run-the-3d-camera-example)
+uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
+The two effect modules and `effects.sha256`
 support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,
 the SPIR-V interface, and a failed rebuild.

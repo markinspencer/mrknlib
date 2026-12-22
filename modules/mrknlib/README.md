@@ -116,11 +116,12 @@ keeps enlarged pixels aligned. Consecutive sprites on the same atlas
 page can share a draw, even across text calls.
 Changing the texture, [render target](#render-targets), [effect](#color-effects)
 or any parameter bit starts a new batch. Switching between sprites and
-shapes also starts a new batch. Rejected and culled calls leave the batch
+shapes also starts a new batch. Each nonempty [3D view](#3d-camera)
+forms its own batch. Rejected and culled 2D calls leave the batch
 unchanged. The renderer preserves submission order across batches and
 keeps the whole frame in memory.
 
-A positive `rectangle_batch_limit` caps the number of shapes or sprites
+A positive `rectangle_batch_limit` caps the number of 2D shapes or sprites
 per draw for this frame. Use `1` for an unbatched reference. A negative
 limit returns an error without starting a frame.
 
@@ -154,7 +155,7 @@ the most recently ended frame.
 | Field | What it counts |
 | --- | --- |
 | `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
-| `native_draws` | Draw commands for all shapes and sprites, including any recorded again on a retry. |
+| `native_draws` | Draw commands for shapes, sprites, text, and 3D triangles, including any recorded again on a retry. |
 
 The counts include drawing to both the window and render targets.
 If `end_frame()` skips or fails, the counts still include the work done
@@ -730,3 +731,79 @@ combine the two largest terms by magnitude first to preserve small offsets
 when large terms cancel. Very large positions or small zooms can still
 map distinct world points to the same `float32` screen position. A
 successful round trip cannot recover that lost precision.
+
+## 3D camera
+
+The [3D example](../../examples/camera3.jai) uses a perspective camera
+to draw opaque triangles in the window. It draws a 2D cross over the
+finished view.
+
+| Call | Result |
+| --- | --- |
+| `begin_3d(camera: Camera3) -> bool, string` | Starts a view in the current frame. Captures the camera and the drawable aspect ratio. |
+| `draw_triangle_3d(a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string` | Copies one triangle in world coordinates. The color must have alpha 255. |
+| `end_3d() -> bool, string` | Ends the view and restores 2D drawing in logical window units. |
+
+Each view starts with depth 1 and retains the existing window colors.
+At each pixel, a smaller depth replaces both color and depth. Equal
+depth keeps the first color. A second view in the same frame starts
+with fresh depth, even if it uses the same camera. Empty views draw
+nothing. The 2D overlay ignores depth.
+
+### Axes and projection
+
+`Vec3` holds `x`, `y`, and `z` as `float32`. The world is right-handed.
+The default camera looks along negative Z, with positive X to the right
+and positive Y up. Front faces wind counterclockwise as seen by the
+camera. The renderer culls back faces.
+
+| `Camera3` field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `position` | `Vec3` | `(0, 0, 0)` | Eye position |
+| `target` | `Vec3` | `(0, 0, -1)` | World point on the center line |
+| `up` | `Vec3` | `(0, 1, 0)` | Reference direction for the top of the view |
+| `fov_y` | `float32` | π/3 | Vertical field of view in radians |
+| `near` | `float32` | 0.1 | Distance to the near plane |
+| `far` | `float32` | 1000 | Distance to the far plane |
+
+The forward axis points from `position` to `target`. The right axis is
+the normalized cross product of forward and `up`. The view's up axis is
+right crossed with forward. All three axes have unit length.
+
+For a world point, subtract `position` and take dot products with right,
+view up, and forward to get `x`, `y`, and forward distance `d`.
+With column vectors, the view coordinates are `(x, y, -d, 1)`.
+For drawable dimensions `W` and `H` in pixels, let `a = W / H` and
+`s = 1 / tan(fov_y / 2)`. Projection gives these clip coordinates.
+
+```text
+(s*x/a, -s*y, (d - near)*far/(far - near), d)
+```
+
+The renderer clips triangles before dividing by `d`. The near plane
+maps to depth 0 and the far plane to 1. A fragment at depth 1 fails
+the strict depth test. After division, normalized coordinates `(u, v)`
+map to `((1 + u)*W/2, (1 + v)*H/2)` from the top left. For example,
+at a vertical field of view of π/2, a point one unit right of center
+at distance two projects to `(500, 200)` in an 800 by 400 viewport.
+
+### Limits and recovery
+
+All three calls return `true, ""` on success. A rejected call returns
+`false` and a diagnostic. Earlier draws and the current view stay intact.
+A valid triangle can still be clipped, culled, or hidden by depth.
+
+- Start a view after `begin_frame()` succeeds. Finish any other view,
+  render target, or effect first. The window must have a positive drawable size.
+- All camera fields and triangle coordinates must be finite. The eye and
+  target must differ. The up direction must be nonzero and cannot point
+  along the forward axis in either direction. Use `0 < fov_y < π` and
+  `0 < near < far`.
+- Three collinear points or repeated vertices give an error. Projection
+  uses `float64` intermediates and rejects nonfinite `float32` clip
+  coordinates. Rounding can leave closely spaced surfaces at equal depth.
+- In a 3D view, rectangles, lines, and circles draw nothing.
+  `draw_text()`, `begin_target()`, and `begin_effect()` return errors.
+  `draw_sprite()` returns `false` with a message in `draw_sprite_error()`.
+- If the view is still open, `end_frame()` discards the frame and reports
+  the missing `end_3d()`. The next frame starts in 2D.
