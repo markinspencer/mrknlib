@@ -423,32 +423,18 @@ draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
     bounds, error := mesh_draw_bounds(mesh, texture, "draw_mesh");
     if error return false, error;
     draw := backend.Mesh_Draw.{mesh_id = mesh.id};
-    error = project_mesh(*draw.data, bounds, transform, tint);
+    _, error = project_mesh(*draw.data, bounds, transform, tint);
     if error return false, error;
     append_mesh(draw, texture);
     return true, "";
 }
 
 draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
-    bounds, error := mesh_draw_bounds(mesh, texture, "draw_mesh_instances");
-    if error return false, error;
-    if !instances.count return true, "";
-    if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
+    return capture_mesh_instances(mesh, texture, instances, cull = false);
+}
 
-    LIMIT :: 0x40000000 / size_of(backend.Mesh_Data);
-    if instances.count > LIMIT - frame.instances.count return false, "Mesh instance data cannot exceed 1 GiB per frame.";
-    total := frame.instances.count + instances.count;
-    if total > frame.instances.allocated {
-        array_reserve(*frame.instances, min(LIMIT, max(total, 2 * frame.instances.allocated)));
-    }
-    next := frame.instances.data + frame.instances.count;
-    for *instance, index: instances {
-        error = project_mesh(next + index, bounds, instance.transform, instance.tint);
-        if error return false, error;
-    }
-    frame.instances.count = total;
-    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) instances.count);
-    return true, "";
+draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
+    return capture_mesh_instances(mesh, texture, instances, cull = true);
 }
 
 end_3d :: () -> bool, string {
@@ -848,6 +834,34 @@ project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 
              cast(float32) distance];
 }
 
+capture_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance, cull: bool) -> bool, string {
+    call := ifx cull then "draw_mesh_instances_in_view" else "draw_mesh_instances";
+    bounds, error := mesh_draw_bounds(mesh, texture, call);
+    if error return false, error;
+    if !instances.count return true, "";
+    if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
+
+    LIMIT :: 0x40000000 / size_of(backend.Mesh_Data);
+    if instances.count > LIMIT - frame.instances.count return false, "Mesh instance data cannot exceed 1 GiB per frame.";
+    total := frame.instances.count + instances.count;
+    if total > frame.instances.allocated {
+        array_reserve(*frame.instances, min(LIMIT, max(total, 2 * frame.instances.allocated)));
+    }
+    next := frame.instances.data + frame.instances.count;
+    count: s64;
+    for *instance: instances {
+        draw := next + count;
+        maximum, projection_error := project_mesh(draw, bounds, instance.transform, instance.tint);
+        if projection_error return false, projection_error;
+        if cull && outside_view(draw.clip[3], maximum) continue;
+        count += 1;
+    }
+    if !count return true, "";
+    frame.instances.count += count;
+    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count);
+    return true, "";
+}
+
 mesh_draw_bounds :: (mesh: Mesh, texture: Texture, call: string) -> [3] float32, string {
     if !frame.view.active return .{}, tprint("Call begin_3d() before %().", call);
     bounds, live := backend.mesh_bounds(mesh.id);
@@ -858,21 +872,35 @@ mesh_draw_bounds :: (mesh: Mesh, texture: Texture, call: string) -> [3] float32,
     return bounds, "";
 }
 
-project_mesh :: (draw: *backend.Mesh_Data, bounds: [3] float32, transform: Transform3, tint: Color) -> string {
-    if tint.alpha != 255 return "A mesh needs an opaque tint.";
+project_mesh :: (draw: *backend.Mesh_Data, bounds: [3] float32, transform: Transform3, tint: Color) -> [4] float64, string {
+    if tint.alpha != 255 return .{}, "A mesh needs an opaque tint.";
     draw.tint = .[tint.red / 255.0, tint.green / 255.0, tint.blue / 255.0, 1];
     for axis, i: Vec3.[transform.x_axis, transform.y_axis, transform.z_axis] {
         draw.clip[i] = project(*frame.view, axis, direction = true);
     }
     draw.clip[3] = project(*frame.view, transform.offset);
-    for row: 0..3 {
-        maximum: float64 = Math.abs(draw.clip[3][row]);
-        for bound, i: bounds maximum += cast(float64) bound * Math.abs(draw.clip[i][row]);
-        if !Math.is_finite(maximum) || maximum > 3.4e38 {
-            return "Mesh transform exceeds the finite clip coordinate range.";
+    maximum: [4] float64;
+    for *value, row: maximum {
+        value.* = Math.abs(draw.clip[3][row]);
+        for bound, i: bounds value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
+        if !Math.is_finite(value.*) || value.* > 3.4e38 {
+            return .{}, "Mesh transform exceeds the finite clip coordinate range.";
         }
     }
-    return "";
+    return maximum, "";
+}
+
+outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
+    radius: [4] float64;
+    for value, row: maximum {
+        rounding := 2.0e-6 * value + 1.0e-36;
+        radius[row] = value - Math.abs(center[row]) + rounding;
+    }
+    max_w := center[3] + radius[3];
+    return max_w < 0 ||
+           Math.abs(center[0]) > max_w + radius[0] ||
+           Math.abs(center[1]) > max_w + radius[1] ||
+           center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
 append_mesh :: (draw: backend.Mesh_Draw, texture: Texture, instances: u32 = 0) {
