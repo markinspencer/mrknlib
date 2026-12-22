@@ -59,6 +59,21 @@ class CheckTasksCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("Cannot read GitHub task issues:", result.stderr)
 
+    def test_empty_issue_feed_reports_missing_task_access(self):
+        self.write_issues()
+        result = self.run_check()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Cannot read GitHub task issues: No GitHub issues labeled task", result.stderr)
+
+    def test_incomplete_dependencies_identify_the_issue_and_stop_validation(self):
+        task = issue(54)
+        task["blockedBy"]["pageInfo"]["hasNextPage"] = True
+        self.write_issues(task)
+        result = self.run_check()
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Incomplete blockedBy for issue #54", result.stderr)
+        self.assertEqual(result.stdout, "")
+
     def test_missing_template_does_not_certify_copied_prompts(self):
         template = self.root / TEMPLATE
         self.write_issues(issue(status=None, body=template.read_text(encoding="utf-8").replace("[ ]", "[x]")))

@@ -2,9 +2,8 @@
 
 The coordinator runs [workflow.ps1](workflow.ps1) from the primary checkout using
 the [verification environment](../verification/README.md#check-the-task-board).
-The launcher calls [workflow.py](workflow.py) with Python 3.12 or later and PyYAML.
-The local `lint` and `notes` commands also run in a worker checkout with
-just Python 3.12 or later and Git.
+The launcher calls [workflow.py](workflow.py) with Python 3.12 or later.
+Workers can run `lint` and `notes` from their checkout without GitHub access.
 Use Git with `merge-tree --write-tree`. Commands print JSON. Stop on a nonzero exit.
 
 [GitHub Issues](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) is the source of task status,
@@ -31,8 +30,7 @@ access fails or a page is incomplete.
 `status` reports local reservations. `show` reads a live issue. Refer to
 [issue #54](https://github.com/markinspencer/mrknlib/issues/54) as `54` on
 the command line and `"54"` in a JSON scope. Use decimal digits without a
-prefix or leading zeros. Imported issues retain searchable legacy IDs such
-as `T-056` in their bodies. Keep these references when editing evidence.
+prefix or leading zeros. Use `#54` in issue descriptions and commit subjects.
 When a worker branch is active, `owner` shows the branch and `assignees`
 lists any GitHub users who also hold a claim.
 Check the [milestones](https://github.com/markinspencer/mrknlib/milestones) and
@@ -69,8 +67,10 @@ overlap needs separate authorization.
 Search all issues first. Leave [incoming reports and questions](../CONTRIBUTING.md)
 in their original threads. Create a maintainer-owned task on GitHub for accepted
 work, linking back to the discussion. Follow the [task rules](../AGENTS.md#track-work-in-github-issues).
-Use headings from the [task outline](../verification/fixtures/task-template.md),
-without its frontmatter, prompts or examples. Keep one current checkpoint.
+Use the [issue outline](../verification/fixtures/issue-template.md). Replace
+its prompts with the actual scope and checks. Keep one current checkpoint.
+Link to the current plan or procedure on `main` for instructions. When
+recording results, pin the evidence to the revision that passed.
 Add dependencies with GitHub's **Blocked by** control. Set the labels and
 milestone as described above. A native assignee reserves the issue
 for that person. If a person is assigned during worker activity, pause the
@@ -320,11 +320,10 @@ rerun checks and request fresh independent review before promotion.
 Start with `status`, the [task checkpoint](../.agents/skills/resume-work/SKILL.md)
 and Git history. The local queue lives in the common Git directory under
 `mrknlib-workflow/`. A short exclusive lock protects changes across commands.
-If a pre-migration queue contains legacy IDs or old `codex/issue-…` names,
-preserve its files, branches and receipts. Finish or retire those jobs using
-the matching workflow revision before dispatching with the new one. The live
-checker can still read an existing numbered claim. Never reset a claim to
-free a slot.
+If the queue cannot be read, preserve the file, branches and receipts.
+Compare each assignment with its GitHub issue and the checkout before
+continuing. Never reset a claim to free a slot.
+
 Run `resume 901` to finish an interrupted checkout or detachment. Reconcile
 the owner with GitHub before restarting any agent. Preserve dirty, locked
 or unexpected checkouts and resolve the discrepancy first. Never reset them to

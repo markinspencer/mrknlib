@@ -100,15 +100,19 @@ assignee or an incomplete blocker prevents dispatch. Claim an eligible issue,
 start a second task during review and confirm the first candidate remains
 valid. Change a queued requirement and confirm the old review cannot pass.
 Retry an update with a stale revision. The newer body must survive. Disconnect
-the service and leave old task files present. No new task can start.
+the service. Confirm no new task starts and existing reservations survive.
 
-For a migration, match every issue number, legacy reference, original body,
-label, release, phase and native dependency against the source snapshot.
+For bulk updates, compare the saved issues with the starting snapshot.
+Verify each intended edit and confirm that issue numbers, scope, labels,
+milestones, dependencies, owners and unrelated records remain unchanged.
+Check that references in open tasks point to the right issue numbers and
+current instructions. Keep historical evidence tied to its original revision.
 Check the release totals and unassigned conditional tasks. Reject prefixed
 identifiers in commands and scope files. Confirm two issues with the same
 title still resolve independently and that a phase or type edit invalidates
-queued work. Preserve old queue files and branches on an incompatible read. Check the
-contributor forms and follow links from the plans. Never create live test issues.
+queued work. An invalid queue must block dispatch without changing the file
+or branches. Check the contributor forms and follow links from the plans.
+Never create live test issues.
 
 ## Evidence and cleanup
 

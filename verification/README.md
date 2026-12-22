@@ -147,8 +147,9 @@ button transitions, focus loss, and clicks before and after resizing.
 
 ## Check the task board
 
-The checker uses Python 3.12 or newer and PyYAML. If the active environment lacks
-PyYAML, create an isolated environment once from the project root.
+Use Python 3.12 or newer and the [GitHub sign-in](../tools/workflow.md#connect-and-read)
+to check the live issues. For the full workspace scenario, install PyYAML to
+read the contributor forms. Create an isolated environment from the project root.
 
 ```sh
 python -m venv verification/.venv
@@ -167,11 +168,10 @@ python -m unittest discover -s verification -p "test_*.py"
 Run the checker after changing task records. Run the regression suite when changing
 the checker, task format or Git workflow. The workflow tests need Git with
 `merge-tree --write-tree`. They use temporary checkouts and local file remotes.
-The default checker reads live [GitHub tasks](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) through
+The checker reads live [GitHub tasks](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) through
 the [workflow sign-in](../tools/workflow.md#connect-and-read). It never writes
 to GitHub. Exit code 1 indicates invalid issue records and 2 indicates unavailable
-input. Use `--offline path/to/Tasks` only for a historical export that includes
-`Template.md`. Live scheduling never falls back to those files.
+input. If GitHub is unavailable, restore access before dispatching work.
 
 Use GitHub issue numbers for identification and blocking relationships.
 Use a descriptive title, one release milestone for release work and the
@@ -186,7 +186,7 @@ report the missing check and continue any independent work.
 
 ## Optional workspace checks
 
-The Markdown checks can also run on macOS and Linux. These commands only
+The issue checks can also run on macOS and Linux. These commands only
 verify the workspace. Release 1 requires Windows for library testing.
 
 On Ubuntu, if Python reports that `ensurepip` is missing, install the matching
@@ -208,5 +208,6 @@ input, a failure case, user actions, observable results, evidence and safe clean
 Keep small reproducible inputs with the scenario or in `fixtures/`. Prefer a verified
 project command over a sequence copied into every task.
 
-Keep private outputs under `verification/runs/<task-id>/` locally. Use separate folders
-for workers. Share the command, observed result and a durable reference in the task.
+Keep private outputs in the `runs` directory returned by dispatch or under
+`verification/runs/issue-<number>/` for manual checks. Give each worker its own
+directory. Record the command, observed result and evidence in the GitHub issue.

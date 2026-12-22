@@ -74,12 +74,14 @@ Search open and closed issues before creating work. Triage bug reports, feature
 requests and design questions in their issue threads. Preserve original reports.
 For accepted work use a maintainer-owned issue, link the discussion and write
 a short title describing the outcome. GitHub assigns the issue number. Use it
-for assignments, branches, dependencies and reviews. Preserve migrated legacy
-IDs in the body for lookup. Never allocate new ones.
+for assignments, branches, dependencies and reviews. Refer to related issues
+as `#number` in task descriptions. Link working instructions to the current
+documents on `main`. Pin review evidence to the exact revision checked.
 
-Record the outcome, scope, acceptance checks and evidence in the body. Use
-**Blocked by** for prerequisites. Give release work one release milestone
-and one phase label. Keep phase reviews independent. Follow the
+Use the [issue outline](verification/fixtures/issue-template.md) for the outcome,
+scope, acceptance checks and evidence. Set prerequisites with **Blocked by**.
+Use one release milestone and one phase label for each release task.
+Keep phase reviews independent. Follow the
 [label guide](tools/workflow.md#issue-labels) and apply `task` last.
 Keep sensitive data and machine-specific details out of GitHub.
 

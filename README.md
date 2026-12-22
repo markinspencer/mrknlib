@@ -552,8 +552,8 @@ rendered pixels with the expected images.
 Install [Python 3.12 or newer](https://www.python.org/downloads/) with `venv` and
 `pip`. The commands below create an isolated environment and install
 [PyYAML](https://pypi.org/project/PyYAML/) from the
-[pinned requirements](verification/requirements.txt). Run them from the repository
-root. You can skip the graphics tools for these checks. The task checker needs
+[pinned requirements](verification/requirements.txt) for the contributor form
+checks. Run them from the repository root. You can skip the graphics tools for these checks. The task checker needs
 [GitHub access](tools/workflow.md#connect-and-read) from a checkout of this
 repository. The test suite runs offline.
 
@@ -568,7 +568,7 @@ py -3 -m venv verification\.venv
 
 A successful run prints `Task board valid` and ends with `OK`. For subsequent
 checks, rerun the last two commands. The [verification guide](verification/README.md#optional-workspace-checks)
-also covers running these Markdown checks on other systems.
+also covers running the GitHub issue checker and workflow tests on other systems.
 
 ## Release 2 planning
 
@@ -592,7 +592,7 @@ Implementation requires a separate start instruction.
 | Check a Windows candidate on both renderers | [Windows verification checklist](verification/scenarios/windows.md) |
 | Follow a frame and see what each backend owns | [Architecture](brain/Plans/Architecture.md) |
 | Inspect the nine Release 1 phases and their tickets | [Release backlog](brain/Plans/Backlog.md) |
-| Start or resume authorized development | [Agent prompt](brain/Plans/Start.md) |
+| Review the completed Release 1 workflow | [Release 1 coordinator prompt](brain/Plans/Start.md) |
 
 ## Workspace
 

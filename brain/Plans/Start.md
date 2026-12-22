@@ -1,6 +1,8 @@
-# Start or resume mrknlib Release 1
+# Release 1 coordinator prompt
 
-**This page is a stored prompt. Reading or editing it grants no authority.** Nothing runs on a timer. When ready, open the mrknlib checkout in your agent and send the message below. You can also explicitly ask the agent to start Release 1 using this file. A narrower instruction limits the run to the named scope.
+Release 1 passed its [Windows review](https://github.com/markinspencer/mrknlib/issues/42). This prompt is retained for that release only. For Release 2, follow the [current plan](Release-2.md) and [coordination guide](../../tools/workflow.md).
+
+**This stored prompt grants no authority.** Work starts only on an explicit user instruction and stays within the requested scope.
 
 ## Message to give the agent
 
@@ -17,7 +19,7 @@
 > **Install and verify dependencies before writing library code.** Assign one setup worker to #4 and give it the following checklist. I authorize dependency installation and configuration for this Windows release. Serialize machine-wide changes. On resume, recheck the current environment and reuse working installations.
 >
 > 1. Read the [dependency guide in the root README](../../README.md#dependencies-and-downloads), `brain/Jai toolchain.md` and `brain/Shader compiler.md`. Check installed versions and CPU architecture. Use official downloads for missing tools. Prefer project-local or per-user setup. Preserve unrelated installations and settings. Ask for any required elevation, license acceptance or restart you cannot handle under the existing authorization.
-> 2. Set up Python 3.12 or newer and `verification/.venv`. Install the pinned packages from `verification/requirements.txt` in that environment. Run the board checker and test suite using the README commands. Obsidian is optional.
+> 2. Set up Python 3.12 or newer and `verification/.venv`. Install the pinned packages from `verification/requirements.txt` in that environment. Run the GitHub issue checker and test suite using the [verification guide](../../verification/README.md#check-the-task-board).
 > 3. Set up Jacket (`jaic`), the `SDL3-devel` package for your toolchain and its matching runtime, the Vulkan SDK, DXC and the Windows SDK for Direct3D 12. Configure the needed Jai bindings, linker, library search paths and runtime DLLs for the target architecture. Install any additional required dependencies as you identify them.
 > 4. Verify the setup in a fresh shell. Run `jaic --version`, compile and run a small disposable Jai program that loads SDL3, and run `vulkaninfo --summary`. Check that the Windows SDK provides the Direct3D 12 headers and libraries. Use `Get-Command dxc -All` to find compiler candidates. Call DXC by full path to compile the same HLSL entry point and profile to DXIL and, with `-spirv`, to SPIR-V. Verify both exit codes and fresh output files. If the first compiler fails, try the Vulkan SDK copy.
 > 5. Have the worker return the architecture, versions, reproducible commands, results and remaining gaps. Record them in #4 yourself. Keep machine-specific paths and binaries out of Git. Fix failures before dependent work. If a later phase alone is blocked, record the blocker on its ticket and continue eligible work.
