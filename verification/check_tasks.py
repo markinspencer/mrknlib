@@ -13,13 +13,23 @@ try:
 except ModuleNotFoundError:
     sys.exit("Install PyYAML in the verification environment. See verification/README.md.")
 
-STATUSES = {"Ready", "In progress", "Needs human input", "Complete"}
+STATUS_LABELS = {
+    "Ready": "status: ready",
+    "In progress": "status: in progress",
+    "Needs human input": "status: needs input",
+}
+STATUSES = {*STATUS_LABELS, "Complete"}
 PRIORITIES = ("High", "Normal", "Low")
+PRIORITY_LABELS = {f"priority: {priority.lower()}": priority for priority in PRIORITIES}
+TYPE_LABELS = {"type: feature", "type: bug", "type: review", "type: infrastructure", "type: documentation"}
+RELEASE_PHASES = {"R1": range(1, 10), "R2": range(10, 14)}
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_FORM = Path(__file__).with_name("fixtures") / "task-template.md"
 REPOSITORY = "markinspencer/mrknlib"
 ID = re.compile(r"T-[0-9]{3,}(?=$|[ _-])")
-ISSUE_TITLE = re.compile(r"(T-[0-9]{3,}) [^\s].*")
+LEGACY_TITLE_ID = re.compile(r"T-[0-9]{3,}\b", re.IGNORECASE)
+RELEASE_TITLE = re.compile(r"(R[1-9][0-9]*) · \S.*")
+PHASE_LABEL = re.compile(r"phase: M([1-9][0-9]*)")
 ISSUE_FIELD = re.compile(r"^ {0,3}\*\*(Worker branch|Question|Reviewer)\*\*(.*)$")
 WORKER_BRANCH = re.compile(r"`(codex/[a-zA-Z0-9][a-zA-Z0-9._-]*)`")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -63,6 +73,7 @@ class Task:
     body_hash: str = ""
     title: str = ""
     assignees: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, order=True)
@@ -158,14 +169,6 @@ def issue_number(node):
     return number
 
 
-def issue_id(node):
-    title = node.get("title")
-    match = ISSUE_TITLE.fullmatch(title) if isinstance(title, str) else None
-    if not match:
-        raise ValueError("title must start with a task ID and a short title")
-    return match[1]
-
-
 def connection_nodes(node, name):
     connection = node.get(name)
     nodes = connection.get("nodes") if isinstance(connection, dict) else None
@@ -201,23 +204,58 @@ def issue_body_fields(body):
     return fields
 
 
-def parse_issue_task(node, task_ids):
-    labels = [named_value(label, "name", "label") for label in connection_nodes(node, "labels")]
+def issue_status(node, labels):
+    statuses = [label for label in labels if label.casefold().startswith("status:") or label in STATUSES]
+    state = node.get("state")
+    if state == "CLOSED":
+        if node.get("stateReason") != "COMPLETED":
+            raise ValueError("task issue must be closed as completed")
+        if statuses:
+            raise ValueError("Complete issue cannot have a status label")
+        return "Complete"
+    if state != "OPEN":
+        raise ValueError("invalid issue state")
+    if len(statuses) == 1:
+        for status, label in STATUS_LABELS.items():
+            if label == statuses[0]:
+                return status
+    raise ValueError("expected one task status label")
+
+
+def issue_milestone(node, labels):
+    if "milestone" not in node:
+        raise ValueError("missing milestone field")
+    value = node["milestone"]
+    milestone = named_value(value, "title", "milestone title") if value is not None else ""
+    phases = [label for label in labels if label.casefold().startswith("phase:")]
+    release = RELEASE_TITLE.fullmatch(milestone)
+    if release:
+        phase = PHASE_LABEL.fullmatch(phases[0]) if len(phases) == 1 else None
+        if not phase:
+            raise ValueError("release task requires one valid phase label")
+        allowed = RELEASE_PHASES.get(release[1])
+        if allowed is not None and int(phase[1]) not in allowed:
+            raise ValueError(f"phase label {phases[0]!r} is outside milestone {milestone!r}")
+    elif phases:
+        raise ValueError("phase labels require a release milestone")
+    return milestone
+
+
+def parse_issue_task(node, numbers):
+    title = named_value(node, "title", "issue title")
+    if LEGACY_TITLE_ID.match(title.strip()):
+        raise ValueError("issue title cannot start with a legacy task ID")
+    labels = sorted(named_value(label, "name", "label") for label in connection_nodes(node, "labels"))
     if labels.count("task") != 1:
         raise ValueError("expected one task label")
-    statuses = [label for label in labels if label in STATUSES]
-    if len(statuses) != 1:
-        raise ValueError("expected one task status label")
-    status, = statuses
-    priorities = [label.removeprefix("priority: ") for label in labels if label.startswith("priority:")]
-    if len(priorities) != 1 or priorities[0] not in PRIORITIES:
+    status = issue_status(node, labels)
+    priorities = [label for label in labels if label.casefold().startswith("priority:")]
+    if len(priorities) != 1 or priorities[0] not in PRIORITY_LABELS:
         raise ValueError("expected one valid priority label")
-    priority, = priorities
-    if status == "Complete":
-        if node.get("state") != "CLOSED" or node.get("stateReason") != "COMPLETED":
-            raise ValueError("Complete issue must be closed as completed")
-    elif node.get("state") != "OPEN":
-        raise ValueError(f"{status} issue must be open")
+    kinds = [label for label in labels if label.casefold().startswith("type:")]
+    if len(kinds) != 1 or kinds[0] not in TYPE_LABELS:
+        raise ValueError("expected one valid type label")
+    milestone = issue_milestone(node, labels)
 
     body = node.get("body")
     if not isinstance(body, str):
@@ -236,55 +274,46 @@ def parse_issue_task(node, task_ids):
     if status == "In progress" and not owner:
         raise ValueError("In progress issue requires an assignee or worker branch")
 
-    if "milestone" not in node:
-        raise ValueError("missing milestone field")
-    milestone = node["milestone"]
-    if milestone is not None:
-        milestone = named_value(milestone, "title", "milestone title")
     dependencies = []
     for blocker in connection_nodes(node, "blockedBy"):
         repository = named_value(blocker.get("repository"), "nameWithOwner", "blocker repository")
         number = issue_number(blocker)
         if repository.casefold() != REPOSITORY:
             raise ValueError(f"cross-repository blocker {repository}#{number}")
-        blocker_id = issue_id(blocker)
-        if task_ids.get(number) != blocker_id:
-            raise ValueError(f"missing or mismatched blocker {blocker_id} (#{number})")
-        dependencies.append(blocker_id)
+        if number not in numbers:
+            raise ValueError(f"missing blocker #{number}")
+        dependencies.append(str(number))
 
     number = issue_number(node)
-    task_id = task_ids[number]
     sec = sections(body)
     return Task(
-        path=Path(f"#{number} {task_id}"), id=task_id, number=number, status=status,
+        path=Path(f"#{number}"), id=str(number), number=number, status=status,
         dependencies=tuple(dependencies), question=fields.get("Question", ""),
         reviewer=fields.get("Reviewer", ""), checks=acceptance_checks(sec),
         evidence="\n".join(sec["Progress and verification"]).strip(), owner=owner,
-        priority=priority, milestone=milestone or "", body_hash=sha256(body.encode("utf-8")).hexdigest(),
-        title=node["title"], assignees=tuple(sorted(assignees)),
+        priority=PRIORITY_LABELS[priorities[0]], milestone=milestone,
+        body_hash=sha256(body.encode("utf-8")).hexdigest(), title=title,
+        assignees=tuple(sorted(assignees)), labels=tuple(labels),
     )
 
 
 def github_board(nodes: list[dict]) -> dict[str, Task]:
     if not isinstance(nodes, list) or any(not isinstance(node, dict) for node in nodes):
         raise ValueError("invalid GitHub task issues")
-    task_ids = {}
+    numbers = set()
     for node in nodes:
         number = issue_number(node)
-        if number in task_ids:
+        if number in numbers:
             raise ValueError(f"duplicate issue #{number}")
-        try:
-            task_ids[number] = issue_id(node)
-        except ValueError as exc:
-            raise ValueError(f"#{number}: {exc}") from exc
+        numbers.add(number)
     tasks = []
     issues = []
     for node in nodes:
         try:
-            tasks.append(parse_issue_task(node, task_ids))
+            tasks.append(parse_issue_task(node, numbers))
         except ValueError as exc:
             number = node["number"]
-            issues.append(Issue(Path(f"#{number} {task_ids[number]}"), str(exc)))
+            issues.append(Issue(Path(f"#{number}"), str(exc)))
     issues.extend(check_board(tasks, form_prompts(LEGACY_FORM)))
     if issues:
         raise ValueError("\n".join(f"{issue.path}: {issue.message}" for issue in sorted(issues)))

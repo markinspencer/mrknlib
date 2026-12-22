@@ -43,7 +43,13 @@ def ordered_ready(board: dict[str, Task], ids: list[str]) -> list[str]:
             board[dep].status == "Complete" for dep in task.dependencies
         ):
             ready.append(task_id)
-    return sorted(ready, key=lambda task_id: (PRIORITY[board[task_id].priority], int(task_id[2:]), task_id))
+
+    def order(task_id):
+        task = board[task_id]
+        number = task.number if task.number is not None else int(task_id[2:])
+        return PRIORITY[task.priority], number, task_id
+
+    return sorted(ready, key=order)
 
 
 def _within(path: str, scope: str) -> bool:
