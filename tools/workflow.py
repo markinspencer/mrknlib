@@ -15,6 +15,8 @@ from github_issues import claim, edit_task, issue_inputs, show_task
 
 
 ROOT = Path.cwd()
+ISSUE_NUMBER = re.compile(r"[1-9][0-9]*")
+ISSUE_NUMBER_MESSAGE = "Use a positive GitHub issue number without a prefix or leading zero"
 
 
 class MergeConflict(ValueError):
@@ -24,6 +26,21 @@ class MergeConflict(ValueError):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def parse_issue_number(value):
+    if not ISSUE_NUMBER.fullmatch(value):
+        raise argparse.ArgumentTypeError(ISSUE_NUMBER_MESSAGE)
+    return value
+
+
+def valid_assignments(jobs):
+    return isinstance(jobs, dict) and all(
+        ISSUE_NUMBER.fullmatch(issue) and isinstance(job, dict)
+        and job.get("task") == issue and type(job.get("issue")) is int and str(job["issue"]) == issue
+        and isinstance(job.get("branch"), str) and re.fullmatch(rf"codex/issue-{issue}-[0-9a-f]{{8}}", job["branch"])
+        for issue, job in jobs.items()
+    )
 
 
 def git(*args, cwd=ROOT):
@@ -70,6 +87,17 @@ class Workflow:
         self.state = {"jobs": {}, "parked": {}}
         if self.file.exists():
             self.state = json.loads(self.file.read_text(encoding="utf-8"))
+            message = ("Legacy or invalid workflow queue. Reconcile saved assignments and branch claims "
+                       f"in {self.file} before retrying.")
+            require(isinstance(self.state, dict) and valid_assignments(self.state.get("jobs"))
+                    and isinstance(self.state.get("parked"), dict), message)
+            for key in ("candidate", "conflict"):
+                if key in self.state:
+                    snapshot = self.state[key]
+                    require(isinstance(snapshot, dict) and valid_assignments(snapshot.get("queued")), message)
+                    if key == "candidate":
+                        require(isinstance(snapshot.get("checks"), dict)
+                                and snapshot["checks"].keys() == snapshot["queued"].keys(), message)
         self.jobs = self.state["jobs"]
         self.parked = self.state["parked"]
         self.common = directory.parent
@@ -86,10 +114,7 @@ class Workflow:
 
     def get(self, task):
         require(task in self.jobs, f"No assignment for {task}")
-        job = self.jobs[task]
-        require(re.fullmatch(r"codex/t-[0-9]{3,}-[0-9a-f]{8}", job["branch"])
-                and job["branch"].startswith(f"codex/{task.lower()}-"), "Unexpected managed branch")
-        return job
+        return self.jobs[task]
 
     def checkout(self, slot):
         identity = sha256(str(self.common).encode()).hexdigest()[:10]
@@ -166,7 +191,8 @@ class Workflow:
 
     def dispatch(self, args):
         scopes = json.loads(args.scopes.read_text(encoding="utf-8-sig"))
-        require(isinstance(scopes, dict) and scopes, "Supply an explicit task-to-paths object")
+        require(isinstance(scopes, dict) and scopes, "Supply an explicit issue-to-paths object")
+        require(all(ISSUE_NUMBER.fullmatch(issue) for issue in scopes), ISSUE_NUMBER_MESSAGE)
         board = load_board(ROOT)
         ready = ordered_ready(board, list(scopes))
         paths = {t: normalize_paths(ROOT, entries) for t, entries in scopes.items()}
@@ -177,7 +203,7 @@ class Workflow:
                 continue
             if len(assigned) == args.limit or not (slot := next(slots, None)):
                 break
-            job = {"base": tip("main"), "branch": f"codex/{task.lower()}-{uuid4().hex[:8]}",
+            job = {"base": tip("main"), "branch": f"codex/issue-{task}-{uuid4().hex[:8]}",
                    "paths": paths[task], "task": task, "issue": board[task].number,
                    "claiming": issue_inputs(board[task])}
             self.jobs[task] = job
@@ -366,25 +392,25 @@ def arguments():
     parser = argparse.ArgumentParser(description="Manage local mrknlib assignments and review candidates.")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")
-    commands.add_parser("show").add_argument("task")
+    commands.add_parser("show").add_argument("task", type=parse_issue_number, metavar="ISSUE")
     update = commands.add_parser("update")
-    update.add_argument("task")
+    update.add_argument("task", type=parse_issue_number, metavar="ISSUE")
     update.add_argument("--body", required=True, type=Path)
     update.add_argument("--expected", required=True)
     update.add_argument("--status", choices=("Ready", "In progress", "Needs human input", "Complete"))
     dispatch = commands.add_parser("dispatch")
-    dispatch.add_argument("scopes", type=Path)
+    dispatch.add_argument("scopes", type=Path, help="JSON file mapping GitHub issue numbers to paths")
     dispatch.add_argument("--limit", type=int, choices=(1, 2, 3), default=3)
     for command in ("resume", "rework", "retire"):
-        commands.add_parser(command).add_argument("task")
+        commands.add_parser(command).add_argument("task", type=parse_issue_number, metavar="ISSUE")
     queue = commands.add_parser("queue")
-    queue.add_argument("task")
+    queue.add_argument("task", type=parse_issue_number, metavar="ISSUE")
     queue.add_argument("sha")
     queue.add_argument("--passed", required=True)
     queue.add_argument("--inputs", nargs="+")
     queue.add_argument("--environment")
     prepare = commands.add_parser("prepare")
-    prepare.add_argument("tasks", nargs="+")
+    prepare.add_argument("tasks", nargs="+", type=parse_issue_number, metavar="ISSUE")
     prepare.add_argument("--environment")
     prepare.add_argument("--resolved")
     commands.add_parser("check").add_argument("sha")
