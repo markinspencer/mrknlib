@@ -1,0 +1,176 @@
+#import "Basic";
+#import "String";
+math :: #import "Math";
+Win :: #import "Windows";
+mrknlib :: #import "mrknlib";
+capture :: #import,dir "capture";
+
+Vec2 :: mrknlib.Vec2;
+Vec3 :: mrknlib.Vec3;
+Vertex :: mrknlib.Mesh_Vertex;
+RGB :: [3] u8;
+
+WALL   :: Vec2.{0.03125, 0.3125};
+SHADOW :: Vec2.{0.03125, 0.1875};
+ROOF   :: Vec2.{0.03125, 0.0625};
+BASE   :: Vec2.{0.03125, 0.9375};
+
+VERTICES :: Vertex.[
+    .{.{-1.5,  -1, 1}, .{0, 1}}, .{.{ 1.5,  -1, 1}, .{1, 1}},
+    .{.{ 1.5, 0.5, 1}, .{1, 0}}, .{.{-1.5, 0.5, 1}, .{0, 0}},
+
+    .{.{-1.5, 0.5, 1}, WALL}, .{.{1.5, 0.5, 1}, WALL}, .{.{-0.5, 1.5, 1}, WALL},
+
+    .{.{ 1.5,  -1, -1}, SHADOW}, .{.{-1.5,  -1, -1}, SHADOW},
+    .{.{-1.5, 0.5, -1}, SHADOW}, .{.{ 1.5, 0.5, -1}, SHADOW},
+    .{.{-0.5, 1.5, -1}, SHADOW},
+    .{.{ 1.5,  -1,  1}, SHADOW}, .{.{ 1.5, 0.5,  1}, SHADOW},
+    .{.{-1.5,  -1,  1}, SHADOW}, .{.{-1.5, 0.5,  1}, SHADOW},
+
+    .{.{ 1.5, 0.5,  1}, ROOF}, .{.{ 1.5, 0.5, -1}, ROOF},
+    .{.{-0.5, 1.5, -1}, ROOF}, .{.{-0.5, 1.5,  1}, ROOF},
+    .{.{-1.5, 0.5, -1}, ROOF}, .{.{-1.5, 0.5,  1}, ROOF},
+
+    .{.{-1.5, -1,  1}, BASE}, .{.{-1.5, -1, -1}, BASE},
+    .{.{ 1.5, -1, -1}, BASE}, .{.{ 1.5, -1,  1}, BASE}
+];
+
+INDICES :: u32.[
+     0,  1,  2,   0,  2,  3,   4,  5,  6,
+     7,  8,  9,   7,  9, 10,  10,  9, 11,
+    12,  7, 10,  12, 10, 13,   8, 14, 15,   8, 15,  9,
+    16, 17, 18,  16, 18, 19,  19, 18, 20,  19, 20, 21,
+    22, 23, 24,  22, 24, 25
+];
+
+check :: (ok: bool, action: string) {
+    if ok return;
+    print("FAIL %\n", action);
+    mrknlib.close_window();
+    exit(1);
+}
+
+same :: (a: Vec3, b: Vec3) -> bool {
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+empty :: (model: mrknlib.Model) -> bool {
+    return !model.vertices.count && !model.vertices.data && !model.indices.count && !model.indices.data &&
+           same(model.min, .{}) && same(model.max, .{});
+}
+
+reject :: (path: string, line: string, cause: string) {
+    model, error := mrknlib.load_obj(path);
+    check(empty(model) && contains(error, line) && contains(error, cause), tprint("reject % (%)", path, error));
+    print("Rejected %\n", error);
+}
+
+load_cabin :: () -> mrknlib.Mesh {
+    push_allocator(temp);
+    model, error := mrknlib.load_obj("assets/models/cabin.obj");
+    check(!error, error);
+    reset_temporary_storage();
+    bytes := context.temporary_storage.size;
+    memset(talloc(bytes), 0, bytes);
+    reset_temporary_storage();
+    print("Reused % temporary bytes after load\n", bytes);
+    check(same(model.min, .{-1.5, -1, -1}) && same(model.max, .{1.5, 1.5, 1}),
+          tprint("bounds % to %", model.min, model.max));
+    check(model.vertices.count == VERTICES.count && model.indices.count == INDICES.count,
+          tprint("got % vertices and % indices", model.vertices.count, model.indices.count));
+    for v, i: model.vertices {
+        ref := VERTICES[i];
+        check(same(v.position, ref.position) && v.uv.x == ref.uv.x && v.uv.y == ref.uv.y,
+              tprint("vertex % expected %, got %", i, ref, v));
+    }
+    for index, i: model.indices {
+        check(index == INDICES[i], tprint("index % expected %, got %", i, INDICES[i], index));
+    }
+    print("% vertices, % indices, bounds % to % matched\n",
+          model.vertices.count, model.indices.count, model.min, model.max);
+
+    mesh, upload_error := mrknlib.create_mesh(model.vertices, model.indices);
+    mrknlib.release_model(*model);
+    check(empty(model), "clear released model");
+    check(mesh.id && !upload_error, upload_error);
+    return mesh;
+}
+
+BACKGROUND :: u8.[17, 24, 39];
+
+inside_wall :: (x: s64, y: s64) -> bool {
+    return 160 <= x && x < 352 && 160 <= y && y < 256;
+}
+
+front :: (x: s64, y: s64) -> RGB {
+    if y < 160 && x + y >= 319 && x <= 2*y + 32 return .[252, 176, 64];
+    if !inside_wall(x, y) return BACKGROUND;
+    colors :: RGB.[
+        .[240, 48, 48],   .[48, 208, 112],
+        .[252, 176, 64],  .[24, 199, 211],
+        .[169, 96, 224],  .[252, 216, 72],
+        .[72, 128, 240],  .[224, 88, 160]
+    ];
+    return colors[2*((y - 160)/24) + (x - 160)/96];
+}
+
+back :: (x: s64, y: s64) -> RGB {
+    if inside_wall(x, y) || (y < 160 && x + 2*y >= 479 && x < y + 192) return .[240, 48, 48];
+    return BACKGROUND;
+}
+
+present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Texture,
+            z: float32, expected: (x: s64, y: s64) -> RGB) {
+    mrknlib.poll_events();
+    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(ok && !error, error);
+    ok, error = mrknlib.begin_3d(.{position = .{0, 0, z}, target = .{}, fov_y = math.PI/2});
+    check(ok && !error, error);
+    ok, error = mrknlib.draw_mesh(mesh, texture);
+    check(ok && !error, error);
+    ok, error = mrknlib.end_3d();
+    check(ok && !error, error);
+    check(mrknlib.release_mesh(mesh), "release queued mesh");
+    ok, error = mrknlib.end_frame();
+    check(ok && !error, error);
+    check(mrknlib.frame_stats().native_draws == 1, "one indexed draw");
+    check(capture.check_image(title, file, 512, 384, expected), file);
+}
+
+main :: () {
+    args := get_command_line_arguments();
+    defer free(args.data);
+    check(args.count == 2, "usage: model-check.exe OUTPUT_DIRECTORY");
+    title := sprint("mrknlib model checks %", Win.GetCurrentProcessId());
+    defer free(title);
+    check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
+    ok, error := mrknlib.open_window(title, 512, 384);
+    check(ok && !error, error);
+    print("ready %\n", title);
+
+    direct, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
+    check(direct.id && !mesh_error, mesh_error);
+    info := mrknlib.renderer_info();
+    check(begins_with(info, "Vulkan "), info);
+    print("%\n", info);
+
+    loaded := load_cabin();
+    reject("verification/fixtures/bad-index.obj", "line 7", "UV index");
+    reject("verification/fixtures/quad.obj", "line 6", "triangular");
+    reloaded := load_cabin();
+
+    texture, texture_error := mrknlib.create_texture(2, 4, u8.[
+        240, 48, 48, 255,   48, 208, 112, 255,
+        252, 176, 64, 255,  24, 199, 211, 255,
+        169, 96, 224, 255,  252, 216, 72, 255,
+        72, 128, 240, 255,  224, 88, 160, 255
+    ]);
+    check(texture.id && !texture_error, texture_error);
+    present(title, tprint("%/direct.bmp", args[1]), direct, texture, 4, front);
+    present(title, tprint("%/back.bmp", args[1]), loaded, texture, -4, back);
+    present(title, tprint("%/loaded.bmp", args[1]), reloaded, texture, 4, front);
+    check(mrknlib.release_texture(texture), "release texture");
+    mrknlib.close_window();
+    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS Vulkan OBJ model\n");
+}
