@@ -138,10 +138,8 @@ after each check. Swap `rectangle.vert.dxil` and `sprite.vert.dxil`.
 Run the rectangle fixture in a new process. Expect a diagnostic naming
 the mismatched file and `defaults.sha256`. Rebuild and repeat the check.
 
-Run the [3D camera fixture](camera3.md) with Vulkan. In a disposable
-Direct3D 12 client, try a triangle in a 3D view before the next 2D frame.
-Expect a diagnostic naming 3D and `mrkn_backend=vulkan`, no partial
-presentation and a successful clear afterward.
+Run the [3D comparison](geometry.md) on both renderers. Verify that the
+rectangle, sprite and text overlays still draw after a 3D view.
 
 Check both sets of logs for the adapter, format and enabled diagnostics.
 Follow the [diagnostic checks](renderers.md#inspect-diagnostics). Record

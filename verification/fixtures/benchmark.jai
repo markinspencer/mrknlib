@@ -3,6 +3,7 @@
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 #load "benchmark_scene.jai";
 
 ROUNDS :: 3;
@@ -209,6 +210,8 @@ main :: () {
     if timed {
         check(!Win.GetEnvironmentVariableA("VK_INSTANCE_LAYERS", null, 0),
               "clear VK_INSTANCE_LAYERS before timing");
+        check(!Win.GetEnvironmentVariableA("MRKN_D3D12_DEBUG", null, 0),
+              "clear MRKN_D3D12_DEBUG before timing");
     }
     frequency: s64;
     check(Win.QueryPerformanceFrequency(*frequency) != 0 && frequency > 0, "read performance counter frequency");
@@ -224,9 +227,10 @@ main :: () {
     check(texture.id && !texture_error, texture_error);
     backend := sprint("%", mrknlib.renderer_info());
     defer free(backend);
-    check(begins_with(backend, "Vulkan ") && ends_with(backend, tprint(" %x%", WIDTH, HEIGHT)),
+    check_renderer(DRAWING_RENDERER, backend, !timed);
+    check(ends_with(backend, tprint(" %x%", WIDTH, HEIGHT)),
           tprint("unexpected renderer %", backend));
-    if !timed print("% seed %\n", backend, SEED);
+    if !timed print("seed %\n", SEED);
 
     runs: [] Run;
     if timed {

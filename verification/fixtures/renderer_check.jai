@@ -16,11 +16,10 @@ expected_renderer :: () -> string {
     return "Direct3D 12";
 }
 
-check_renderer :: (expected: string, info: string) {
-    print("%\n", info);
+check_renderer :: (expected: string, info: string, log := true) {
     vulkan := Win.GetModuleHandleA("vulkan-1.dll") != null;
     direct3d := Win.GetModuleHandleA("d3d12.dll") != null;
-    print("Loaded vulkan-1.dll % d3d12.dll %\n", vulkan, direct3d);
+    if log print("%\nLoaded vulkan-1.dll % d3d12.dll %\n", info, vulkan, direct3d);
     check(begins_with(info, tprint("% ", expected)), tprint("expected % renderer, got %", expected, info));
     check(ifx expected == "Vulkan" then vulkan else direct3d, tprint("missing % runtime", expected));
 }

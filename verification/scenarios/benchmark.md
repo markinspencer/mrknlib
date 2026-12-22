@@ -4,7 +4,10 @@ Use a connected Windows x64 desktop at 100% display scale. Follow the
 [compiler setup](../../README.md#build-the-standalone-consumer) and
 [graphics setup](../../README.md#set-up-window-and-graphics-tools).
 Use Python 3.12 or newer for the [report](../benchmark.py).
-Run these steps from a clean checkout in one fresh PowerShell session.
+Run the [3D comparison](geometry.md) first. Use one fresh PowerShell
+session per renderer from the same clean checkout. Start with `vulkan`.
+Change `$backend` to `'d3d12'` in the second session. Complete the
+correctness checks on both before timing either one.
 
 ## Build the benchmark and record the host
 
@@ -13,7 +16,10 @@ Record the revision, tool versions and build commands. Keep the
 closes. Use the same display, refresh rate and power settings on repeats.
 
 ```powershell
-$run = New-Item -ItemType Directory -Path "verification/runs/T-034/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$backend = 'vulkan'
+$run = New-Item -ItemType Directory -Path "verification/runs/T-041/$(Get-Date -Format yyyyMMdd-HHmmss)-$backend"
+$exe = ".\build\benchmark-$backend.exe"
+$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,OSArchitecture
 $env:PROCESSOR_ARCHITECTURE
 Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
@@ -21,15 +27,15 @@ Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion,CurrentHo
 powercfg.exe /getactivescheme
 jaic --version
 python --version
-powershell.exe -NoProfile -File tools\build-shaders.ps1
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
 if ($LASTEXITCODE) { throw 'Shader build failed' }
-jaic verification/fixtures/benchmark.jai -import_dir modules -o -exe build/benchmark.exe
+jaic verification/fixtures/benchmark.jai -import_dir modules -o -exe $exe - "mrkn_backend=$backend"
 if ($LASTEXITCODE) { throw 'Benchmark build failed' }
-Get-FileHash build/benchmark.exe
+Get-FileHash $exe
 ```
 
 With Jacket 0.47.0, `-o` uses LLVM O2 without runtime checks or stack
-traces. Use this same executable for image checks, traces and timing.
+traces. Use the same executable per renderer for image checks and timing.
 Run the [shader checks](shaders.md) for the vertex input layout, the
 [instance checks](instances.md) for ordering and mixed draws, and the
 [frustum checks](frustum.md) for moving cameras and plane intersections.
@@ -38,26 +44,35 @@ Run the [shader checks](shaders.md) for the vertex input layout, the
 
 ```powershell
 $env:VK_LOADER_LAYERS_DISABLE = $null
-$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
-$env:VK_LAYER_VALIDATE_SYNC = '1'
-$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
-.\build\benchmark.exe check $run.FullName > "$run\check.log" 2>&1
+$env:VK_INSTANCE_LAYERS = $null
+$env:MRKN_D3D12_DEBUG = $null
+if ($backend -eq 'vulkan') {
+    $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+    $env:VK_LAYER_VALIDATE_SYNC = '1'
+    $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+} else {
+    $env:MRKN_D3D12_DEBUG = '1'
+}
+& $exe check $run.FullName > "$run\check.log" 2>&1
 if ($LASTEXITCODE) { throw "Check $run\check.log" }
 Get-Content "$run\check.log"
-.\build\benchmark.exe check $run.FullName instanced > "$run\instanced.log" 2>&1
+& $exe check $run.FullName instanced > "$run\instanced.log" 2>&1
 if ($LASTEXITCODE) { throw "Check $run\instanced.log" }
 Get-Content "$run\instanced.log"
-.\build\benchmark.exe check $run.FullName culled > "$run\culled.log" 2>&1
+& $exe check $run.FullName culled > "$run\culled.log" 2>&1
 if ($LASTEXITCODE) { throw "Check $run\culled.log" }
 Get-Content "$run\culled.log"
 ```
 
-Expect the same Vulkan device and format, seed 173 and `PASS benchmark check`
-in all three logs. The reference checks six images. Both instanced
-paths check those six and three split cases. Each image must match
-the expected RGB at all 480,000 pixels. Confirm active synchronization
-and object lifetime validation. Investigate any warning, error or
-hazard before timing.
+Expect the requested renderer, its loaded runtime, a consistent device
+and format, seed 173 and `PASS benchmark check` in all three logs. The
+reference checks six images. Both instanced paths check those six and
+three split cases. Require identical RGB on both renderers at all
+480,000 pixels in each image. The inputs use opaque, pixel-aligned
+quads and nearest sampling. Each fixture also checks the expected
+colors independently. Verify [diagnostics](renderers.md#inspect-diagnostics),
+including Vulkan synchronization and object lifetime validation.
+Investigate any warning, error or hazard before timing.
 
 Open `100-full.bmp`, `100-sparse.bmp` and both files for each larger
 size. Compare each with its `instanced-` and `culled-` counterparts. The
@@ -82,7 +97,7 @@ In sparse view the eye and target move right by 720 units. The last
 the sparse image. Expect background (17, 24, 39) everywhere else.
 The visible counts follow from this geometry. All three paths accept
 every object. The scalar reference and `instanced` send every object to
-Vulkan. The `culled` path calls `draw_mesh_instances_in_view()`.
+the GPU. The `culled` path calls `draw_mesh_instances_in_view()`.
 Each invisible square in this scene lies entirely outside the view.
 Expect culling to skip 90, 900 and 9,000 copies in the sparse views.
 In full view expect the same draws and instances on both bulk paths.
@@ -101,24 +116,36 @@ at (194, 61). Restore the original source and check again.
 
 ## Confirm presentation and draw counts
 
-Use only the bounded `trace` commands with the API dump layer.
-Keep the layers enabled for the failure check below.
+For Vulkan, use the API dump layer only on the bounded `trace` commands
+below. Keep the layers enabled for the failure check. For Direct3D 12
+use the same four `trace` commands under a graphics capture or log
+native calls in a second disposable build as in the
+[3D comparison](geometry.md#check-native-work-and-lifetimes).
+Check `Present(1, 0)`, successful presentation and one queue submission
+per frame after upload. Compare `DrawIndexedInstanced` counts and
+arguments with the expectations below. Require zero start index,
+base vertex and first instance. Check slot 1 for the 80-byte stride,
+the same offsets and the same instance totals.
 
 ```powershell
-$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
-$env:VK_APIDUMP_DETAILED = 'true'
-$env:VK_APIDUMP_FLUSH = 'true'
+if ($backend -eq 'vulkan') {
+    $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+    $env:VK_APIDUMP_DETAILED = 'true'
+    $env:VK_APIDUMP_FLUSH = 'true'
+}
 $trace = Join-Path $run.FullName 'trace.log'
-.\build\benchmark.exe trace > $trace 2>&1
+& $exe trace > $trace 2>&1
 if ($LASTEXITCODE) { throw "Check $trace" }
-Select-String -LiteralPath $trace -Pattern '^Vulkan |^100 full|^\s+presentMode:|^vkQueue|^vkDestroyInstance|^PASS|VUID|SYNC-HAZARD'
-(Select-String -LiteralPath $trace -Pattern '^vkCmdDrawIndexed\(').Count
-.\build\benchmark.exe trace 1000 > "$run\reference-1000.log" 2>&1
+Select-String -LiteralPath $trace -Pattern '^Vulkan |^Direct3D 12 |^100 full|^\s+presentMode:|^vkQueue|^vkDestroyInstance|^PASS|VUID|SYNC-HAZARD'
+if ($backend -eq 'vulkan') {
+    (Select-String -LiteralPath $trace -Pattern '^vkCmdDrawIndexed\(').Count
+}
+& $exe trace 1000 > "$run\reference-1000.log" 2>&1
 if ($LASTEXITCODE) { throw 'Reference trace failed' }
-.\build\benchmark.exe trace instanced > "$run\bulk.log" 2>&1
+& $exe trace instanced > "$run\bulk.log" 2>&1
 if ($LASTEXITCODE) { throw 'Instanced trace failed' }
 Select-String -Path "$run\bulk.log" -Pattern '^\d+ (full|sparse)|^\s+instanceCount:|^vkQueuePresentKHR|^PASS'
-.\build\benchmark.exe trace culled > "$run\culling.log" 2>&1
+& $exe trace culled > "$run\culling.log" 2>&1
 if ($LASTEXITCODE) { throw 'Culling trace failed' }
 Select-String -Path "$run\culling.log" -Pattern '^\d+ (full|sparse)|^\s+instanceCount:|^vkQueuePresentKHR|^PASS'
 ```
@@ -161,59 +188,62 @@ Return to the original binary before measuring.
 
 ## Measure without tracing
 
-The fixture rejects an explicit layer list during timing. Leave
-validation enabled for this check. Expect exit 1 and
-`clear VK_INSTANCE_LAYERS before timing`. Then disable all layers
-and inspect the loader output on a single frame.
+The fixture rejects timing with diagnostics enabled. Leave them on
+for the three failure checks. Expect exit 1 and either
+`clear VK_INSTANCE_LAYERS before timing` or
+`clear MRKN_D3D12_DEBUG before timing`. Then clear both variables
+and inspect a single frame from the original binary.
 
 ```powershell
-.\build\benchmark.exe time
+& $exe time
 if ($LASTEXITCODE -ne 1) { throw 'Expected rejection with layers enabled' }
-.\build\benchmark.exe pair reference
+& $exe pair reference
 if ($LASTEXITCODE -ne 1) { throw 'Expected paired timing to reject layers' }
-.\build\benchmark.exe visibility instanced
+& $exe visibility instanced
 if ($LASTEXITCODE -ne 1) { throw 'Expected visibility timing to reject layers' }
 $env:VK_INSTANCE_LAYERS = $null
+$env:MRKN_D3D12_DEBUG = $null
 $env:VK_APIDUMP_DETAILED = $null
 $env:VK_APIDUMP_FLUSH = $null
 $env:VK_LAYER_VALIDATE_SYNC = $null
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = $null
 $env:VK_LOADER_LAYERS_DISABLE = '~all~'
-$env:VK_LOADER_DEBUG = 'layer'
-.\build\benchmark.exe trace > "$run\loader.log" 2>&1
+if ($backend -eq 'vulkan') { $env:VK_LOADER_DEBUG = 'layer' }
+& $exe trace > "$run\loader.log" 2>&1
 $env:VK_LOADER_DEBUG = $null
 if ($LASTEXITCODE) { throw "Check $run\loader.log" }
 Get-Content "$run\loader.log" -Tail 20
 ```
 
-Expect the application, loader and driver in the instance and device
-call stacks with no intervening layers. The loader can warn about
-layers that it disabled. Confirm the same device and format as before.
+On Vulkan, expect only the application, loader and driver in the
+instance and device call stacks. The loader can warn about layers
+that it disabled. On Direct3D 12, expect no debug layer or fence
+logging. Confirm the same device and format as before.
 Pause other workloads, including compilations and captures. Turn off
 overlays. Run the timing commands without loader diagnostics.
 
-To compare the same objects with culling off and on, run both
-orders and keep the CSVs separate from the instancing comparison.
+Run one process at a time. For each comparison, start the first
+order on Vulkan, then Direct3D 12. Start the reverse order on
+Direct3D 12, then Vulkan. Keep the CSVs separate by renderer.
 
 ```powershell
-foreach ($first in 'instanced','culled') {
-    .\build\benchmark.exe visibility $first | Set-Content "$run\$first-first.csv" -Encoding UTF8
-    if ($LASTEXITCODE) { throw "Timing failed. Check $run\$first-first.csv" }
-}
-python verification/benchmark.py --visibility "$run\instanced-first.csv" "$run\culled-first.csv" | Tee-Object -FilePath "$run\visibility.txt"
-if ($LASTEXITCODE) { throw 'Invalid visibility run' }
+& $exe pair reference | Set-Content "$run\reference.csv" -Encoding UTF8
+if ($LASTEXITCODE) { throw 'Reference-first timing failed' }
+& $exe pair instanced | Set-Content "$run\instanced.csv" -Encoding UTF8
+if ($LASTEXITCODE) { throw 'Instanced-first timing failed' }
+& $exe visibility instanced | Set-Content "$run\instanced-first.csv" -Encoding UTF8
+if ($LASTEXITCODE) { throw 'Unculled-first timing failed' }
+& $exe visibility culled | Set-Content "$run\culled-first.csv" -Encoding UTF8
+if ($LASTEXITCODE) { throw 'Culled-first timing failed' }
 ```
 
-To compare individual draws with unculled instancing, run the
-original pair commands.
+After all eight processes finish, run both reports in each session.
 
 ```powershell
-foreach ($first in 'reference','instanced') {
-    .\build\benchmark.exe pair $first | Set-Content "$run\$first.csv" -Encoding UTF8
-    if ($LASTEXITCODE) { throw "Timing failed. Check $run\$first.csv" }
-}
 python verification/benchmark.py "$run\reference.csv" "$run\instanced.csv" | Tee-Object -FilePath "$run\summary.txt"
 if ($LASTEXITCODE) { throw 'Invalid paired run' }
+python verification/benchmark.py --visibility "$run\instanced-first.csv" "$run\culled-first.csv" | Tee-Object -FilePath "$run\visibility.txt"
+if ($LASTEXITCODE) { throw 'Invalid visibility run' }
 ```
 
 Each process writes both paths to one CSV after timing. Rounds 1 and 3
@@ -228,7 +258,7 @@ alone, run the original commands under the same settings.
 
 ```powershell
 $csv = Join-Path $run.FullName 'samples.csv'
-.\build\benchmark.exe time | Set-Content -LiteralPath $csv -Encoding UTF8
+& $exe time | Set-Content -LiteralPath $csv -Encoding UTF8
 if ($LASTEXITCODE) { throw "Timing failed. Check $csv" }
 python verification/benchmark.py $csv
 if ($LASTEXITCODE) { throw "Invalid run. Check $csv" }
@@ -244,8 +274,8 @@ Paired CSVs add `path` and `accepted` to the reference format.
 - `submissions` counts successful API calls, one `draw_mesh` per object
   or one bulk call for the entire array.
 - `accepted` counts the objects in those calls. It equals `objects`
-  even in sparse views. Use the trace to verify actual Vulkan instance
-  counts and queue submissions.
+  even in sparse views. Use the trace to verify actual instance counts
+  and queue submissions.
 - `native_draws` comes from `frame_stats()` after `end_frame()`.
 - `submission_ticks` measures elapsed CPU time to queue the scene in
   mrknlib from just before `begin_3d` through `end_3d`. It includes
@@ -275,6 +305,13 @@ Check whether the sign changes with run order. Investigate differences
 larger than the observed spread. Keep raw CSVs, summaries, settings,
 validation logs, traces and images together.
 A lower draw count alone cannot establish a frame-time gain.
+
+Keep the two renderer reports separate. Compare median and p95 CPU
+and frame times by object count, view and path. Record the presentation
+mode and run-to-run spread. Neither API measures
+GPU duration here. Treat a difference as a result for that host and
+workload. Pairing a Vulkan first CSV with a Direct3D 12 second CSV
+must fail with `renderer or timer frequency changed between processes`.
 
 Remove the last row from a copy of the second paired CSV. Repeat the
 report with that copy. Expect a nonzero exit with a missing frame and

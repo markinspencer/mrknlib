@@ -1,5 +1,8 @@
 # Verify frustum culling on Windows
 
+Use the [3D comparison](geometry.md) to run the same fixture on both
+renderers. The commands below show the Vulkan checks.
+
 Use a connected x64 desktop at 100% scale. Follow the
 [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).

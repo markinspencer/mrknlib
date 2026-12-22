@@ -44,8 +44,8 @@ def read_frame(rows, header, expected):
         if sample[name] != str(value):
             raise ValueError(f"line {line} expected {name}={value}, got {sample[name]!r}")
 
-    if not re.fullmatch(r"Vulkan .+ \S+ 800x600", sample["backend"]):
-        raise ValueError(f"line {line} expected a Vulkan renderer at 800x600")
+    if not re.fullmatch(r"(?:Vulkan|Direct3D 12) .+ \S+ 800x600", sample["backend"]):
+        raise ValueError(f"line {line} expected a Vulkan or Direct3D 12 renderer at 800x600")
     if not all(re.fullmatch(r"[0-9]+", sample[key]) for key in TIMING):
         raise ValueError(f"line {line} expected integer tick counts and frequency")
     elapsed, submit, frequency = (int(sample[key]) for key in TIMING)

@@ -73,6 +73,11 @@ to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
 release on both renderers.
 
+Run the [3D comparison](scenarios/geometry.md) after changes to either
+renderer’s 3D path. Compare the same client images and native draws on
+Vulkan and Direct3D 12. Run the [benchmark](scenarios/benchmark.md) on
+both with diagnostics off for timing.
+
 Run the [3D camera checks](scenarios/camera3.md) on Windows after changes
 to projection, triangle drawing, depth, or the 3D example. Compare both
 draw orders, clipped edges, face visibility, and the 2D overlay before
