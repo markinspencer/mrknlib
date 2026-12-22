@@ -4,6 +4,7 @@ math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 Vec2 :: mrknlib.Vec2;
 View :: struct {
@@ -142,9 +143,7 @@ present :: (title: string, file: string, rectangles: s64, draws: s64,
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
     check(stats.rectangle_calls == rectangles && stats.native_draws == draws,
           tprint("expected % rectangles and % draws", rectangles, draws));
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), info);
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, file, 400, 240, rgb_at), file);
 }
 
@@ -174,5 +173,5 @@ main :: () {
     check(mrknlib.release_texture(texture), "release texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close window and renderer");
-    print("PASS Vulkan shapes\n");
+    print("PASS % shapes\n", DRAWING_RENDERER);
 }

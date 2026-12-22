@@ -5,6 +5,7 @@ Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 Vec2 :: mrknlib.Vec2;
 Camera2 :: mrknlib.Camera2;
@@ -124,9 +125,7 @@ check_view :: (view: View, id: u32, title: string, directory: string) {
     }
     ok, error = mrknlib.end_frame();
     check(ok && !error, tprint("end_frame %", error));
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), tprint("expected Vulkan renderer, got %", info));
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     file := tprint("%/%.bmp", directory, view.name);
     check(capture.check_image(title, file, w, h, view.rgb_at), view.name);
 
@@ -177,5 +176,5 @@ main :: () {
     SDL.SDL_SetEventFilter(null, null);
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS Vulkan camera\n");
+    print("PASS % camera\n", DRAWING_RENDERER);
 }

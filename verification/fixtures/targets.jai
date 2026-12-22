@@ -3,8 +3,8 @@
 #import "String";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
-backend :: #import "mrknlib/vulkan";
 capture :: #import,dir "capture";
+#load "texture_readback.jai";
 
 Texture :: mrknlib.Texture;
 RGB :: [3] u8;
@@ -221,9 +221,7 @@ main :: () {
         if previous.id reject_stale(previous);
         draw_scene(first, second, yellow);
         present(4, ifx limit == 1 then 13 else 10);
-        info := mrknlib.renderer_info();
-        check(begins_with(info, "Vulkan "), info);
-        print("%\n", info);
+        check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
         readback(first, transparent, tprint("%/first%.rgba", args[1], suffix));
         readback(second, opaque, tprint("%/second%.rgba", args[1], suffix));
         file := tprint("%/scene%.bmp", args[1], suffix);
@@ -255,5 +253,5 @@ main :: () {
     check(capture.check_image(title, file, 320, 160, ordinary), file);
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close window and renderer");
-    print("PASS Vulkan targets\n");
+    print("PASS % targets\n", DRAWING_RENDERER);
 }

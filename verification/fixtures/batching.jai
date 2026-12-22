@@ -3,6 +3,7 @@
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 Frame_Check :: struct {
     name: string;
@@ -122,10 +123,8 @@ main :: () {
         file := tprint("%/%.bmp", args[1], frame.name);
         check(capture.check_image(title, file, 400, 240, frame.rgb_at), frame.name);
     }
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), tprint("expected Vulkan renderer, got %", info));
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     mrknlib.close_window();
     check_stats("closed", .{});
-    print("PASS Vulkan rectangle batching\n");
+    print("PASS % rectangle batching\n", DRAWING_RENDERER);
 }

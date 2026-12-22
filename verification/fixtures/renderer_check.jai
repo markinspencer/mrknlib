@@ -1,3 +1,13 @@
+DRAWING_RENDERER :: #run drawing_renderer();
+
+drawing_renderer :: () -> string {
+    Compiler :: #import "Compiler";
+    for arg: Compiler.get_build_options().compile_time_command_line {
+        if arg == "mrkn_backend=d3d12" return "Direct3D 12";
+    }
+    return "Vulkan";
+}
+
 expected_renderer :: () -> string {
     args := get_command_line_arguments();
     defer free(args.data);

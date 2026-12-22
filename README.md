@@ -5,9 +5,9 @@ for drawing, input, and audio.
 
 ## Select a Windows renderer
 
-Vulkan is the default for all examples. Direct3D 12 currently supports
-clearing and presenting the window, including resize and restore.
-Use Vulkan for 2D and 3D drawing, textures, and render targets.
+Vulkan is the default for all examples. The same 2D examples also run
+on Direct3D 12, including [text](#draw-text), [effects](#apply-a-color-effect)
+and [render targets](#draw-into-a-texture). Use Vulkan for 3D drawing.
 
 To try Direct3D 12, set up [Jacket and MSVC](#build-the-standalone-consumer)
 and [SDL3](#set-up-window-and-graphics-tools) on Windows x64. Stop after
@@ -55,7 +55,24 @@ if ($LASTEXITCODE) { throw 'Pointer build failed' }
 .\build\pointer.exe
 ```
 
-The example loads the shaders from `build\shaders` in the current directory.
+To use Direct3D 12, complete the SDL setup through the first PowerShell
+block. Put a [DXIL compiler](shaders/README.md) on `PATH`. Run the
+same source with these commands from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
+if ($LASTEXITCODE) { throw 'DXIL build failed' }
+jaic examples/pointer.jai -import_dir modules -exe build/pointer-d3d12.exe - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Pointer build failed' }
+.\build\pointer-d3d12.exe
+```
+
+For the other 2D examples, use the same `-Backend d3d12` shader option
+and append `- mrkn_backend=d3d12` to the `jaic` command. Vulkan loads
+SPIR-V from `build\shaders`. Direct3D 12 loads DXIL and its SHA-256
+files from `build\dxil`. Both paths start in the working directory.
+The [2D checks](verification/scenarios/drawing.md) compare the same
+frames on both renderers.
 See the [pointer checks](verification/scenarios/pointer.md) to verify input,
 resizing, and recovery from a missing shader.
 
@@ -492,17 +509,18 @@ the shader interfaces, and failed rebuilds.
 
 To build DXIL from the same HLSL, run
 `powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12`.
-This writes eleven modules and the effect digests in `build\dxil`.
+This writes eleven modules, `defaults.sha256` and `effects.sha256` in `build\dxil`.
 Direct3D 12 clears work without these files.
 
 ### Draw rectangles
 
 After building the shaders, run your program from the repository root.
-The renderer looks for `build/shaders/rectangle.vert.spv` and
+Vulkan looks for `build/shaders/rectangle.vert.spv` and
 `build/shaders/rectangle.frag.spv` when it first draws a rectangle,
 line, or circle.
 Sprites and text use `sprite.vert.spv` and `sprite.frag.spv` in the same folder.
-Clear-only frames need no shaders.
+On Direct3D 12, look for the corresponding `.dxil` files and their
+digests in `build/dxil`. Clear-only frames need no shaders.
 
 See the [drawing calls](modules/mrknlib/README.md#drawing-rectangles) for
 coordinates, color, and frame handling. Run the

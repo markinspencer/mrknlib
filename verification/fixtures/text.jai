@@ -3,6 +3,7 @@
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 SAMPLE :: "Café ?\nA B";
 LATE :: "Z☃\xffé";
@@ -68,9 +69,7 @@ open_fixture :: (title: string) -> mrknlib.Texture {
     mrknlib.poll_events();
     sprite, reason := mrknlib.create_texture(1, 1, u8.[42, 60, 102, 255]);
     check(sprite.id && !reason, reason);
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), info);
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     return sprite;
 }
 
@@ -191,5 +190,5 @@ main :: () {
     check(capture.check_image(title, file, 320, 160, fallback), file);
     check(mrknlib.release_texture(sprite), "release second sprite");
     mrknlib.close_window();
-    print("PASS Vulkan text\n");
+    print("PASS % text\n", DRAWING_RENDERER);
 }
