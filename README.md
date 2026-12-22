@@ -273,6 +273,36 @@ vertex layout, UV coordinates, and resource lifetime. The
 [mesh checks](verification/scenarios/mesh.md) compare visible faces,
 depth, and texture orientation and trace the shared allocation.
 
+## Load a static OBJ model
+
+The [model example](examples/model.jai) loads a [cabin](assets/models/cabin.obj)
+with `load_obj()`. It uploads the vertices and indices with `create_mesh()`,
+then releases the CPU copy with `release_model()`. The cabin and its
+16 by 8 pixel texture are original to this example.
+
+Set up [Jacket and MSVC](#build-the-standalone-consumer) and
+[SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
+from the repository root so the example can find the model, shaders,
+and [font](assets/fonts/README.md).
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/model.jai -import_dir modules -exe build/model.exe
+if ($LASTEXITCODE) { throw 'Model example build failed' }
+.\build\model.exe
+```
+
+Compare the front wall with the sprite beside `cabin.obj`. Both show a
+teal door on the left and a lit window on the right. The cabin hides
+the ground beneath it even though the example draws the ground last
+in the 3D view. Resize the window to see the sprite and filename stay
+in the upper left. Press **Escape** or close the window to quit.
+
+See [static OBJ models](modules/mrknlib/README.md#static-obj-models)
+for supported records and limits. The [model checks](verification/scenarios/model.md)
+compare the cabin with a mesh built directly from vertices and indices.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
