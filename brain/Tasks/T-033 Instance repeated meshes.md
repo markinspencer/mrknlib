@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M7 Instancing and culling
 depends_on: [T-032]
-owner:
+owner: Mesh instancing team
 question:
 reviewer:
 ---
@@ -28,5 +28,15 @@ Add an internal instanced path or simple bulk call justified by the benchmark. P
 ## Human input
 
 ## Checkpoint
+
+Start from the verified T-032 reference on main 603caaf.
+instance_api owns public calls, capture, the module guide and
+a mixed drawing scenario in mrkn-r1-a on codex/t033-instances.
+instance_vulkan owns GPU recording, shaders and shader checks in
+mrkn-r1-b on codex/t033-vulkan. instance_bench owns paired timing,
+image, count and split checks in mrkn-r1-c on codex/t033-benchmark.
+Compare full and sparse views at all sizes. Keep reference runs,
+serialize device checks and timed measurements, and obtain fresh
+independent review of the combined revision.
 
 ## Progress and verification
