@@ -22,7 +22,7 @@ executable. With `-import_dir` pointing to the exported `modules` directory,
 the dependency list named that copy and the exported `mrknlib/module.jai`.
 
 The installation supplied `vulkan-1.lib` as `vulkan.lib` on `LIB`. Jacket
-copied the x64 `SDL3.dll` beside the executable. The shader builder wrote 11
+placed a hard link to the x64 `SDL3.dll` beside the executable. The builder wrote 11
 SPIR-V files and `effects.sha256` under `build/shaders`. It wrote 11 DXIL
 files, `defaults.sha256`, and `effects.sha256` under `build/dxil`.
 The working directory supplied these folders, `verification/fixtures/texture.bmp`,
