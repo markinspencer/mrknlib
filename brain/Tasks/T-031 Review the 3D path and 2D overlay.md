@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M6 3D cameras, meshes and models
 depends_on: [T-030]
-owner:
+owner: Independent 3D review
 question:
 reviewer:
 ---
@@ -29,5 +29,13 @@ Check the public model example, coordinate conventions, depth and return to 2D d
 ## Human input
 
 ## Checkpoint
+
+Review the full M6 range from M5 main 96e8580 through c44d59a on
+the clean assignment commit. m6_scene owns the example, camera and
+depth checks. m6_lifetime owns repeated reloads, transitions, resource
+retirement and earlier regressions. m6_api owns independent data,
+shader, projection and API checks. Use separate clean exports under
+verification/runs/T-031. Serialize device work. Require all three
+reviews and repeat affected checks after any correction.
 
 ## Progress and verification
