@@ -5,9 +5,9 @@ for drawing, input, and audio.
 
 ## Select a Windows renderer
 
-Vulkan is the default for all examples. The same 2D examples also run
-on Direct3D 12, including [text](#draw-text), [effects](#apply-a-color-effect)
-and [render targets](#draw-into-a-texture). Use Vulkan for 3D drawing.
+Vulkan is the default. The same drawing examples run on Direct3D 12,
+including [text](#draw-text), [effects](#apply-a-color-effect),
+[render targets](#draw-into-a-texture) and [3D models](#load-a-static-obj-model).
 
 To try Direct3D 12, set up [Jacket and MSVC](#build-the-standalone-consumer)
 and [SDL3](#set-up-window-and-graphics-tools) on Windows x64. Stop after
@@ -67,7 +67,7 @@ if ($LASTEXITCODE) { throw 'Pointer build failed' }
 .\build\pointer-d3d12.exe
 ```
 
-For the other 2D examples, use the same `-Backend d3d12` shader option
+For the other drawing examples, use the same `-Backend d3d12` shader option
 and append `- mrkn_backend=d3d12` to the `jaic` command. Vulkan loads
 SPIR-V from `build\shaders`. Direct3D 12 loads DXIL and its SHA-256
 files from `build\dxil`. Both paths start in the working directory.
@@ -343,6 +343,17 @@ if ($LASTEXITCODE) { throw 'Model example build failed' }
 .\build\model.exe
 ```
 
+For Direct3D 12, follow the [Direct3D setup](#run-the-pointer-example)
+and build the same source from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
+if ($LASTEXITCODE) { throw 'DXIL build failed' }
+jaic examples/model.jai -import_dir modules -exe build/model-d3d12.exe - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Model example build failed' }
+.\build\model-d3d12.exe
+```
+
 Compare the front wall with the sprite beside `cabin.obj`. Both show a
 teal door on the left and a lit window on the right. The cabin hides
 the ground beneath it even though the example draws the ground last
@@ -352,6 +363,8 @@ in the upper left. Press **Escape** or close the window to quit.
 See [static OBJ models](modules/mrknlib/README.md#static-obj-models)
 for supported records and limits. The [model checks](verification/scenarios/model.md)
 compare the cabin with a mesh built directly from vertices and indices.
+The [3D comparison](verification/scenarios/geometry.md) checks the same
+camera, meshes, overlays and instance draws on both renderers.
 
 ## Measure mesh submission and frame time
 
@@ -364,10 +377,10 @@ See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.
 
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
-Windows x64 to compare individual draws with instancing and to measure
-the cost of culling. Check the native instance counts at 100, 1,000
-and 10,000 objects. Compare median and p95 times with all objects
-visible and with only a tenth visible.
+Windows x64 with Vulkan and Direct3D 12. Compare individual draws with
+instancing and measure the cost of culling on each renderer. Check the
+native instance counts at 100, 1,000 and 10,000 objects. Compare median
+and p95 times with all objects visible and with only a tenth visible.
 
 ## Play a sound while drawing
 

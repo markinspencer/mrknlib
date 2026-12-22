@@ -4,6 +4,7 @@ math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 #load "../../examples/shared/cube.jai";
 
 RGB :: [3] u8;
@@ -65,7 +66,7 @@ present :: (title: string, file: string, draws: s64, expected: (x: s64, y: s64) 
     ok, error = mrknlib.end_frame();
     check(ok && !error, error);
     info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), info);
+    check_renderer(DRAWING_RENDERER, info);
     print("% draws %\n", info, mrknlib.frame_stats().native_draws);
     check(mrknlib.frame_stats().native_draws == draws, tprint("expected % native draws", draws));
     check(capture.check_image(title, file, 512, 384, expected), file);
@@ -123,5 +124,5 @@ main :: () {
     present(title, tprint("%/replacement.bmp", args[1]), 1, replacement);
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS Vulkan indexed meshes\n");
+    print("PASS % indexed meshes\n", DRAWING_RENDERER);
 }

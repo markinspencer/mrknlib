@@ -4,6 +4,7 @@ math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 Vec2 :: mrknlib.Vec2;
 Vec3 :: mrknlib.Vec3;
@@ -150,9 +151,7 @@ main :: () {
 
     direct, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
     check(direct.id && !mesh_error, mesh_error);
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), info);
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
 
     loaded := load_cabin();
     reject("verification/fixtures/bad-index.obj", "line 7", "UV index");
@@ -172,5 +171,5 @@ main :: () {
     check(mrknlib.release_texture(texture), "release texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS Vulkan OBJ model\n");
+    print("PASS % OBJ model\n", DRAWING_RENDERER);
 }

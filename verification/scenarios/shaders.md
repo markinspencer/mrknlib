@@ -90,7 +90,7 @@ with `$env:VULKAN_SDK = $null` in that session. The Windows SDK DXC
 the Vulkan SDK DXC 1.10.0.5607, and validate all eleven modules. Close that session.
 
 Compile all five 3D stages to DXIL as a separate source check.
-Expect all five builds to succeed. Check 3D rendering with Vulkan.
+Expect all five builds to succeed.
 
 ```powershell
 foreach ($stage in 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mesh.frag') {
@@ -155,7 +155,8 @@ and the rectangle and sprite signatures against the [DXIL bindings](../../shader
 Expect drawable dimensions at vertex `b0` for rectangles, a texture at
 `t0` and parameters at pixel `b1` for sprites, and effect parameters
 at pixel `b0` for both effect variants. These checks cover the compiled
-shaders. Compare rendered pixels in the [2D checks](drawing.md).
+shaders. Compare rendered pixels on both backends in the
+[2D checks](drawing.md) and [3D checks](geometry.md).
 
 Repeat the next two failure checks for DXIL. Pass `-Backend d3d12` to
 each build, change the output folder to `build\dxil` and use `.dxil`

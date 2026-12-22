@@ -4,6 +4,7 @@ math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 Instance :: mrknlib.Mesh_Instance;
 Color :: mrknlib.Color;
@@ -142,7 +143,7 @@ main :: () {
             draws := mrknlib.frame_stats().native_draws;
             mode := ifx cull then "on" else "off";
             print("% % % draws %\n", info, mode, view.name, draws);
-            check(begins_with(info, "Vulkan "), info);
+            check_renderer(DRAWING_RENDERER, info);
             check(draws == (ifx cull then view.culled_draws else 7), "native draw count");
             file := tprint("%/%-%.bmp", args[1], mode, view.name);
             check(capture.check_image(title, file, 256, 256, view.pixel), file);
@@ -152,5 +153,5 @@ main :: () {
     check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(white), "release resources");
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS Vulkan frustum\n");
+    print("PASS % frustum\n", DRAWING_RENDERER);
 }

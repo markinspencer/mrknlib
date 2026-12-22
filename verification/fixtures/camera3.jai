@@ -5,6 +5,7 @@ Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 RGB :: [3] u8;
 Color :: mrknlib.Color;
@@ -126,9 +127,7 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     mrknlib.draw_rectangle(8, 8, 16, 8, ifx near_first then orange else blue);
     ok, error = mrknlib.end_frame();
     check(ok && !error, tprint("end_frame %", error));
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), info);
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, file, width, height, expected), file);
 }
 
@@ -155,5 +154,5 @@ main :: () {
     check_frame(title, tprint("%/resized-far-first.bmp", args[1]), 576, 384, false, resized_far_first);
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS Vulkan 3D camera\n");
+    print("PASS % 3D camera\n", DRAWING_RENDERER);
 }
