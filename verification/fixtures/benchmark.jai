@@ -25,10 +25,12 @@ Sample :: struct {
     frame_ticks, submission_ticks: s64;
 }
 
+Draw_Path :: enum { REFERENCE; INSTANCED; CULLED; }
+
 Run :: struct {
     round: s64;
     workload: Workload;
-    instanced: bool;
+    path: Draw_Path;
     visible: s64;
     samples: [SAMPLES] Sample;
 }
@@ -47,7 +49,7 @@ ticks :: () -> s64 {
 }
 
 render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-           objects: [] mrknlib.Mesh_Instance, backend: string, instanced: bool) -> Sample {
+           objects: [] mrknlib.Mesh_Instance, backend: string, path: Draw_Path, visible: s64) -> Sample {
     reset_temporary_storage();
     mrknlib.poll_events();
     check(!mrknlib.window_should_close(), "window closed during run");
@@ -64,8 +66,12 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     submit := ticks();
     ok, error = mrknlib.begin_3d(camera);
     check(ok && !error, error);
-    if instanced {
-        ok, error = mrknlib.draw_mesh_instances(mesh, texture, objects);
+    if path != .REFERENCE {
+        if path == .CULLED {
+            ok, error = mrknlib.draw_mesh_instances_in_view(mesh, texture, objects);
+        } else {
+            ok, error = mrknlib.draw_mesh_instances(mesh, texture, objects);
+        }
         check(ok && !error, error);
         sample.submissions = 1;
         sample.accepted = objects.count;
@@ -89,7 +95,8 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     sample.native_draws = mrknlib.frame_stats().native_draws;
     check(start <= submit && submit < submitted && submitted <= finish, "invalid frame timestamps");
     check(mrknlib.renderer_info() == backend, "renderer or swapchain size changed during run");
-    draws := ifx instanced then (objects.count + 1023) / 1024 else objects.count;
+    retained := ifx path == .CULLED then visible else objects.count;
+    draws := ifx path == .REFERENCE then objects.count else (retained + 1023) / 1024;
     if sample.accepted != objects.count || sample.native_draws != draws {
         check(false, tprint("expected % objects in % draws, got % accepted in % draws",
                             objects.count, draws, sample.accepted, sample.native_draws));
@@ -101,8 +108,10 @@ view_name :: (workload: Workload) -> string {
     return ifx workload.sparse then "sparse" else "full";
 }
 
-path_name :: (instanced: bool) -> string {
-    return ifx instanced then "instanced" else "reference";
+path_name :: (path: Draw_Path) -> string {
+    if path == .REFERENCE return "reference";
+    if path == .INSTANCED return "instanced";
+    return "culled";
 }
 
 write_csv :: (runs: [] Run, frequency: s64, backend: string, paired: bool) {
@@ -112,7 +121,7 @@ write_csv :: (runs: [] Run, frequency: s64, backend: string, paired: bool) {
     print("round,objects,view,visible,frame,submissions,native_draws,frame_ticks,submission_ticks,frequency,width,height,seed,warmup,backend\n");
     for *run: runs {
         for sample, i: run.samples {
-            if paired print("%,%,", path_name(run.instanced), sample.accepted);
+            if paired print("%,%,", path_name(run.path), sample.accepted);
             print("%,%,%,%,%,%,%,%,%,%,%,%,%,%,\"%\"\n",
                   run.round, run.workload.count, view_name(run.workload), run.visible, i + 1,
                   sample.submissions, sample.native_draws, sample.frame_ticks, sample.submission_ticks,
@@ -122,9 +131,8 @@ write_csv :: (runs: [] Run, frequency: s64, backend: string, paired: bool) {
 }
 
 measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: string,
-            paired: bool, instanced_first: bool) -> [] Run {
-    paths := ifx paired then 2 else 1;
-    runs := NewArray(ROUNDS * WORKLOADS.count * paths, Run);
+            paths: [] Draw_Path) -> [] Run {
+    runs := NewArray(ROUNDS * WORKLOADS.count * paths.count, Run);
     next := 0;
     for round: 1..ROUNDS {
         for i: 0..WORKLOADS.count-1 {
@@ -133,53 +141,71 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: string,
             objects := NewArray(workload.count, mrknlib.Mesh_Instance);
             defer free(objects.data);
             camera, visible := set_scene(objects, workload.sparse);
-            instanced := paired && instanced_first;
-            for 1..paths {
+            for j: 0..paths.count-1 {
+                path := paths[ifx round % 2 then j else paths.count - 1 - j];
                 run := *runs[next];
                 next += 1;
                 run.round = round;
                 run.workload = workload;
                 run.visible = visible;
-                run.instanced = instanced;
-                for 1..WARMUP render(mesh, texture, camera, objects, backend, instanced);
-                for *sample: run.samples sample.* = render(mesh, texture, camera, objects, backend, instanced);
-                instanced = !instanced;
+                run.path = path;
+                for 1..WARMUP render(mesh, texture, camera, objects, backend, path, visible);
+                for *sample: run.samples sample.* = render(mesh, texture, camera, objects, backend, path, visible);
             }
         }
-        instanced_first = !instanced_first;
     }
     return runs;
 }
 
 inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: string,
-            instanced: bool, title: string, directory: string) {
+            path: Draw_Path, title: string, directory: string) {
     objects := NewArray(workload.count, mrknlib.Mesh_Instance);
     defer free(objects.data);
     camera, visible := set_scene(objects, workload.sparse);
-    sample := render(mesh, texture, camera, objects, backend, instanced);
+    sample := render(mesh, texture, camera, objects, backend, path, visible);
     view := view_name(workload);
     print("% % % visible % submissions % accepted % native draws %\n", objects.count, view,
-          path_name(instanced), visible, sample.submissions, sample.accepted, sample.native_draws);
+          path_name(path), visible, sample.submissions, sample.accepted, sample.native_draws);
     if directory {
-        prefix := ifx instanced then "instanced-" else "";
+        prefix := ifx path == .REFERENCE then "" else tprint("%-", path_name(path));
         file := tprint("%/%%-%.bmp", directory, prefix, objects.count, view);
         check(capture.check_image(title, file, WIDTH, HEIGHT, expected_pixel), file);
     }
 }
 
+requested_paths :: (args: [] string) -> [] Draw_Path {
+    if args.count < 2 return .[];
+    command := args[1];
+    if command == "time" && args.count == 2 return Draw_Path.[.REFERENCE];
+    if command == "pair" && args.count == 3 {
+        if args[2] == "reference" return Draw_Path.[.REFERENCE, .INSTANCED];
+        if args[2] == "instanced" return Draw_Path.[.INSTANCED, .REFERENCE];
+    }
+    if command == "visibility" && args.count == 3 {
+        if args[2] == "instanced" return Draw_Path.[.INSTANCED, .CULLED];
+        if args[2] == "culled" return Draw_Path.[.CULLED, .INSTANCED];
+    }
+    if command == "trace" || (command == "check" && args.count >= 3 && args[2].count) {
+        option := ifx command == "trace" then 2 else 3;
+        if args.count == option return Draw_Path.[.REFERENCE];
+        if args.count == option + 1 {
+            if command == "trace" && args[option] == "1000" return Draw_Path.[.REFERENCE];
+            if args[option] == "instanced" return Draw_Path.[.INSTANCED];
+            if args[option] == "culled" return Draw_Path.[.CULLED];
+        }
+    }
+    return .[];
+}
+
 main :: () {
     args := get_command_line_arguments();
     defer free(args.data);
-    option := ifx args.count == 3 then args[2] else "";
-    paired := args.count == 3 && args[1] == "pair" && (option == "reference" || option == "instanced");
-    timed := paired || (args.count == 2 && args[1] == "time");
-    trace := args.count >= 2 && args[1] == "trace" &&
-             (args.count == 2 || option == "1000" || option == "instanced");
-    capture_images := (args.count == 3 || (args.count == 4 && args[3] == "instanced")) &&
-                      args[1] == "check" && args[2].count > 0;
-    check(timed || trace || capture_images,
-          "usage: benchmark.exe time | pair reference|instanced | trace [1000|instanced] | check OUTPUT_DIRECTORY [instanced]");
-    instanced := ifx capture_images then args.count == 4 else option == "instanced";
+    paths := requested_paths(args);
+    check(paths.count > 0,
+          "usage: benchmark.exe time | pair reference|instanced | visibility instanced|culled | trace [1000|instanced|culled] | check OUTPUT_DIRECTORY [instanced|culled]");
+    timed := args[1] == "time" || paths.count == 2;
+    trace := args[1] == "trace";
+    path := paths[0];
     if timed {
         check(!Win.GetEnvironmentVariableA("VK_INSTANCE_LAYERS", null, 0),
               "clear VK_INSTANCE_LAYERS before timing");
@@ -204,15 +230,15 @@ main :: () {
 
     runs: [] Run;
     if timed {
-        runs = measure(mesh, texture, backend, paired, instanced);
-    } else if trace && !instanced {
+        runs = measure(mesh, texture, backend, paths);
+    } else if trace && path == .REFERENCE {
         count := ifx args.count == 2 then 100 else 1000;
-        inspect(.{count, false}, mesh, texture, backend, false, title, "");
+        inspect(.{count, false}, mesh, texture, backend, path, title, "");
     } else {
         directory := ifx trace then "" else args[2];
-        for workload: WORKLOADS inspect(workload, mesh, texture, backend, instanced, title, directory);
-        if instanced {
-            for count: 1023..1025 inspect(.{count, false}, mesh, texture, backend, true, title, directory);
+        for workload: WORKLOADS inspect(workload, mesh, texture, backend, path, title, directory);
+        if path != .REFERENCE {
+            for count: 1023..1025 inspect(.{count, false}, mesh, texture, backend, path, title, directory);
         }
     }
 
@@ -220,7 +246,7 @@ main :: () {
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
     if timed {
-        write_csv(runs, frequency, backend, paired);
+        write_csv(runs, frequency, backend, paths.count == 2);
         free(runs.data);
     } else print("PASS benchmark %\n", args[1]);
 }
