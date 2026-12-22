@@ -18,12 +18,12 @@ $LASTEXITCODE
 ```
 
 Expect exit code `0`, the selected DXC path and version, `tint.hlsl`,
-and ten validated modules. Compare the printed inputs, entry points,
+and eleven validated modules. Compare the printed inputs, entry points,
 and profiles with the [shader interface](../../shaders/README.md).
 
 ```powershell
 $stages = 'rectangle.vert', 'rectangle.frag', 'sprite.vert', 'sprite.frag'
-$stages += 'triangle.vert', 'triangle.frag', 'mesh.vert', 'mesh.frag'
+$stages += 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mesh.frag'
 $effects = 'rectangle.effect.frag', 'sprite.effect.frag'
 foreach ($stage in $stages + $effects) {
     $module = "build\shaders\$stage.spv"
@@ -59,6 +59,11 @@ built with the same compiler and options. Check each disassembly for
   perspective interpolation. In the fragment shader, check set 0,
   binding 0 and specialization constant 0 as for sprites. Trace a
   clamped texel fetch at mip 0 and the tinted RGB with alpha one.
+- In `instances.vert`, expect the same XYZ and UV inputs and the same
+  outputs as in `mesh.vert`. Check for five additional four-float
+  inputs at locations 2 through 6 and no descriptors or push constants.
+  Trace locations 2 through 5 into the clip position in column order.
+  Check that location 6 supplies the flat tint.
 - Check the `rectangle` vertex shader for unsigned specialization
   constants 0 and 1. These supply the drawable dimensions. Verify that
   both default to zero and select one unit per pixel for a render
@@ -82,21 +87,18 @@ If both SDK compilers are available, open a separate PowerShell session.
 Keep both SDKs on `PATH` with the Windows SDK first. Run the build again
 with `$env:VULKAN_SDK = $null` in that session. The Windows SDK DXC
 1.8.2502.11 fails the SPIR-V probe. Expect the build to skip it, select
-the Vulkan SDK DXC 1.10.0.5607, and validate all ten modules. Close that session.
+the Vulkan SDK DXC 1.10.0.5607, and validate all eleven modules. Close that session.
 
-Compile the triangle and mesh pairs to DXIL as a separate source check.
-Expect all four builds to succeed. Only the Vulkan run below checks rendering.
+Compile all five 3D stages to DXIL as a separate source check.
+Expect all five builds to succeed. Only the Vulkan run below checks rendering.
 
 ```powershell
-foreach ($name in 'triangle', 'mesh') {
-    dxc.exe -WX -E main -T vs_6_0 "shaders\$name.vert.hlsl" -Fo "build\$name.vert.dxil"
-    if ($LASTEXITCODE) { throw "DXIL vertex build failed for $name" }
-    dxc.exe -WX -E main -T ps_6_0 "shaders\$name.frag.hlsl" -Fo "build\$name.frag.dxil"
-    if ($LASTEXITCODE) { throw "DXIL fragment build failed for $name" }
-    foreach ($stage in 'vert', 'frag') {
-        dxc.exe -dumpbin "build\$name.$stage.dxil"
-        if ($LASTEXITCODE) { throw "Cannot inspect $name.$stage" }
-    }
+foreach ($stage in 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mesh.frag') {
+    $profile = if ($stage.EndsWith('.vert')) { 'vs_6_0' } else { 'ps_6_0' }
+    dxc.exe -WX -E main -T $profile "shaders\$stage.hlsl" -Fo "build\$stage.dxil"
+    if ($LASTEXITCODE) { throw "DXIL build failed for $stage" }
+    dxc.exe -dumpbin "build\$stage.dxil"
+    if ($LASTEXITCODE) { throw "Cannot inspect $stage" }
 }
 ```
 
@@ -106,24 +108,30 @@ on both sides. Expect `SV_Position` at register 0. Check `COLOR` index 0
 for four channels and `nointerpolation` at register 1 for triangles
 and register 2 for meshes. The mesh pixel shader uses only RGB.
 Check mesh `TEXCOORD` index 0 at register 1 for two linear channels.
-Expect an 80-byte vertex constant buffer at `b0`, a pixel texture at
-`t0` and the premultiplied flag in a pixel constant buffer at `b1`.
+Expect an 80-byte vertex constant buffer at `b0` for `mesh.vert`.
+For `instances.vert`, expect no constant buffer. Check the four-float
+`INSTANCE` inputs with indices 0 to 3 in registers 2 to 5, then
+four-float `COLOR` index 0 in register 6. Both vertex shaders feed
+`mesh.frag`, which reads a texture at `t0` and a premultiplied flag
+in a pixel constant buffer at `b1`.
 
 To check that you can detect a mismatch, remove only the
 `SV_Position` parameter from `mesh.frag.hlsl` in the disposable copy.
 Repeat the DXIL commands. The pixel shader still compiles, but
-`TEXCOORD` and `COLOR` now use registers 0 and 1. Reject this pair.
+`TEXCOORD` and `COLOR` now use registers 0 and 1. Reject both mesh pairs.
 Restore the parameter and verify the signatures again.
 
 ## Reject a broken rebuild
 
 In a disposable copy that just passed, keep all outputs in place.
-Break each ordinary fragment shader in turn. The mesh failure
-checks that a late error leaves no partial build.
+Break each ordinary fragment shader and the instanced vertex shader
+in turn. The mesh fragment failure checks that a late error leaves
+no partial build.
 
 ```powershell
-$broken = 'float4 main() : SV_Target0 { return missing_color; }'
-foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag', 'mesh.frag') {
+foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag', 'instances.vert', 'mesh.frag') {
+    $semantic = if ($stage.EndsWith('.vert')) { 'SV_Position' } else { 'SV_Target0' }
+    $broken = "float4 main() : $semantic { return missing_color; }"
     $source = (Resolve-Path "shaders\$stage.hlsl").Path
     $original = [IO.File]::ReadAllBytes($source)
     try {
@@ -141,9 +149,9 @@ foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag', 'mesh.frag'
 ```
 
 Each failed build must exit nonzero. Check that the diagnostic names
-the fragment stage, the changed file and `missing_color` on line 1.
+the stage, the changed file and `missing_color` on line 1.
 Expect an empty shader output folder after each failure. Each successful
-retry must restore all eleven hashes.
+retry must restore all twelve hashes.
 
 ## Reject an incompatible effect
 
@@ -190,7 +198,7 @@ Keep the revision, tool versions, commands, output, exit codes, hashes,
 and diagnostics in the [local run folder](../README.md#add-a-product-scenario).
 Check the remaining rendered pixels with the
 [shape](shapes.md), [sprite](sprites.md), [3D camera](camera3.md),
-and [indexed mesh](mesh.md) scenarios.
+[indexed mesh](mesh.md) and [instancing](instances.md) scenarios.
 
 ## Check exact circle edges
 
