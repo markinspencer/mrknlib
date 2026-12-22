@@ -3,6 +3,19 @@ Camera2 :: struct {
     zoom: float32 = 1;
 }
 
+Vec3 :: struct {
+    x, y, z: float32;
+}
+
+Camera3 :: struct {
+    position: Vec3;
+    target: Vec3 = .{0, 0, -1};
+    up: Vec3 = .{0, 1, 0};
+    fov_y: float32 = Math.PI / 3;
+    near: float32 = 0.1;
+    far: float32 = 1000;
+}
+
 world_to_screen :: (camera: Camera2, world: Vec2, size: Vec2) -> Vec2, bool {
     if !valid_view(camera, size) return .{}, false;
 
