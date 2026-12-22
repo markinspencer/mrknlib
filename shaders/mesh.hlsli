@@ -7,6 +7,9 @@ struct VertexOutput {
 VertexOutput projectMesh(float3 position, float2 uv, float4 x, float4 y, float4 z, float4 offset, float4 tint) {
     VertexOutput vertex;
     vertex.position = x * position.x + y * position.y + z * position.z + offset;
+#ifndef __spirv__
+    vertex.position.y = -vertex.position.y;
+#endif
     vertex.uv = uv;
     vertex.tint = tint;
     return vertex;

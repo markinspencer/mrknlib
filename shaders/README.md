@@ -24,9 +24,8 @@ Rebuild after changing any source, include, effect or compiler.
   that `dxc -dumpbin` can read each module. It writes the same filenames
   with `.dxil` in place of `.spv` to `build\dxil`. DXC 1.8.2502.11 from
   the Windows SDK and DXC 1.10.0.5607 both passed. This build needs no
-  Vulkan tools. Direct3D 12 loads the 2D stages on demand. The 3D
-  stages have build checks only on Direct3D 12. Both renderers can
-  clear the window without loading shaders.
+  Vulkan tools. Both renderers load shaders on demand and can
+  clear the window without them.
 
 Both mesh vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
 and output signature. The shape and sprite fragments include
@@ -60,12 +59,13 @@ The sprite and mesh pixel shaders use `t0` for the texture and `b1`
 for the premultiplied flag. The [mesh vertex stages](#indexed-meshes)
 share their output signature.
 
-Direct3D 12 uses one root signature for solid shapes, sprites and
-their effects. Parameter 0 holds the two vertex constants. Parameter 1
-holds the four effect constants. The two stages have separate visibility
-at `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
+Direct3D 12 shares a root signature across all pipelines. Parameter 0
+holds up to twenty 32-bit vertex constants at `b0`. Solid shapes use the
+first two for the drawable size. Single meshes use all twenty for the
+transform and tint. Parameter 1 holds the four effect constants at
+pixel `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
 selects a single shader resource view at `t0`. The renderer binds the
-image before each sprite batch and uses `Texture2D.Load` without a sampler.
+image before each sprite or mesh batch and uses `Texture2D.Load` without a sampler.
 
 The Direct3D 12 build writes `build/dxil/defaults.sha256` with nine
 32-byte binary SHA-256 digests in the ordinary module order above.
@@ -132,46 +132,53 @@ while the renderer is open. A missing or mismatched effect file causes
 
 ## 3D triangles
 
-The triangle pipeline reads binding 1 with a 20-byte stride. Location 0
-holds a homogeneous clip position (`VK_FORMAT_R32G32B32A32_SFLOAT`) at
+Triangles use Vulkan binding 1 or Direct3D 12 input slot 0 with a
+20-byte stride. Vulkan location 0 holds a homogeneous clip position
+(`VK_FORMAT_R32G32B32A32_SFLOAT`) at
 offset 0. Location 1 holds opaque RGBA (`VK_FORMAT_R8G8B8A8_UNORM`) at
-offset 16. The vertex shader passes the position through unchanged.
+offset 16. Direct3D 12 uses `POSITION` and `COLOR0` at the same offsets.
 The fragment shader writes the flat color from location 0 to attachment
 0 with blending disabled. Its HLSL signature includes `SV_Position`
 before `COLOR0` so the DXIL stages agree on register 1 for the color.
 DXC omits the unused position from the SPIR-V fragment inputs.
 
-The camera has already inverted Y for a positive viewport height.
-Vulkan clips depth to `0 <= Z <= W` before the perspective divide.
+The camera already inverts Y for Vulkan's positive viewport height.
+The DXIL vertex shaders negate clip Y for triangles and meshes to keep
+the same window coordinates. Both renderers clip depth to
+`0 <= Z <= W` before the perspective divide.
 Counterclockwise triangles face the viewer. The pipeline culls back faces.
 
 Each nonempty 3D scope keeps the window color and clears depth to 1.
 Only a smaller depth passes and writes a new value. Equal depths keep
 the first color. A fragment at depth 1 fails even on a clear pixel.
-The renderer tries `D32_SFLOAT`, `X8_D24_UNORM_PACK32`, then `D16_UNORM`
-for the current window size. The next 2D batch draws without depth testing.
+Vulkan tries `D32_SFLOAT`, `X8_D24_UNORM_PACK32`, then `D16_UNORM`
+for the current window size. Direct3D 12 uses `DXGI_FORMAT_D32_FLOAT`
+and keeps the depth image in `DEPTH_WRITE` until the window buffers
+are released. The next 2D batch draws without depth testing.
 
 ## Indexed meshes
 
 Each mesh uses one buffer for vertices and 32-bit unsigned indices.
-Binding 2 reads a 20-byte stride. Location 0 holds XYZ at byte 0
+Vulkan binding 2 reads a 20-byte stride. Location 0 holds XYZ at byte 0
 (`VK_FORMAT_R32G32B32_SFLOAT`). Location 1 holds UV at byte 12
-(`VK_FORMAT_R32G32_SFLOAT`). The index list starts immediately after
+(`VK_FORMAT_R32G32_SFLOAT`). Direct3D 12 reads `POSITION` and `TEXCOORD0`
+from input slot 0 at the same offsets. The index list starts immediately after
 the last vertex. Each group of three indices forms one triangle.
 Meshes share the winding, depth test and depth buffer of the other
 triangles in the same 3D view.
 
-For `draw_mesh`, the vertex stage reads 80 bytes of push constants
+For `draw_mesh`, the Vulkan vertex stage reads 80 bytes of push constants
 starting at byte 16.
 The first four `float4` values are the columns of the transform from
 mesh space to clip space. The shader multiplies this matrix by
 `(x, y, z, 1)`. The fifth value is the normalized RGBA tint.
 This leaves bytes 0 through 15 available for 2D effects.
 
-For `draw_mesh_instances`, binding 3 supplies the same five vectors
-once per instance. Locations 2 through 6 each read one
+For `draw_mesh_instances`, Vulkan binding 3 or Direct3D 12 input slot 1
+supplies the same five vectors once per instance. Vulkan locations 2
+through 6 each read one
 `VK_FORMAT_R32G32B32A32_SFLOAT` at byte offsets 0, 16, 32, 48 and 64.
-The stride is 80 bytes. Binding 2 still supplies the mesh vertices.
+The stride is 80 bytes. Mesh vertices keep their original binding.
 Both vertex stages use the same mesh fragment shader.
 
 The frame's upload buffer holds the instance data after the 2D vertices
@@ -179,11 +186,11 @@ and 3D triangles. The renderer waits for the previous frame's fences
 before reusing or replacing this buffer. Each bulk call records one
 indexed draw per group of up to 1,024 instances in input order. This
 internal limit gives the [benchmark](../verification/scenarios/benchmark.md)
-a repeatable split. The renderer advances binding 3 by the number of
-bytes consumed and uses `firstInstance = 0` for every group. A split
+a repeatable split. Each renderer advances the instance buffer offset
+by the number of bytes consumed and starts each group at instance zero. A split
 keeps the current depth buffer.
 
-Location 0 between stages carries perspective-correct UV. Location 1
+In Vulkan, location 0 between stages carries perspective-correct UV. Location 1
 carries the flat tint. UV ranges from (0, 0) at the top left to (1, 1)
 at the bottom right. Multiply UV by the image dimensions, clamp to the
 first and last texels, then truncate to select one texel. The fragment
@@ -196,8 +203,9 @@ for `SV_Position`, `TEXCOORD0` and `COLOR0`, respectively. The same five
 vectors start at byte 0 of `b0` for a single draw. The instanced vertex
 shader takes `INSTANCE0` through `INSTANCE3` and `COLOR0` at input
 registers 2 through 6. The pixel shader reads `t0` and a
-32-bit unsigned premultiplied flag at `b1`. The DXIL check verifies
-compilation and stage signatures only.
+32-bit unsigned premultiplied flag at `b1`.
+The [instance checks](../verification/scenarios/instances.md) compare
+the rendered transforms, colors and draw order.
 
 ## Vertex input
 
