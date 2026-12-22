@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M6 3D cameras, meshes and models
 depends_on: [T-027]
-owner:
+owner: 3D camera and depth team
 question:
 reviewer:
 ---
@@ -28,5 +28,14 @@ Document world axes, winding, view and projection conventions, clip depth and vi
 ## Human input
 
 ## Checkpoint
+
+Start on verified M5 main 96e8580. depth_camera owns the camera,
+window API, guides and example in mrkn-r1-a on codex/t028-camera3.
+depth_vulkan owns the Vulkan backend, shader sources and compiler
+script in mrkn-r1-b on codex/t028-depth. depth_checks owns the
+verification fixture, instructions and related checks in mrkn-r1-c
+on codex/t028-checks. Check overlap in both orders, front faces,
+near-plane clipping, resize, aspect and a 2D overlay. Serialize
+Vulkan runs and require fresh review of the combined revision.
 
 ## Progress and verification
