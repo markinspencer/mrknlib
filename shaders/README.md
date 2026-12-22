@@ -7,8 +7,9 @@ Windows x64 setup uses DXC 1.10.0.5607 from Vulkan SDK 1.4.370.0.
 
 All stages use `-spirv -fspv-target-env=vulkan1.0 -E main`. Each vertex
 stage depends only on its source. The shape and sprite fragments include
-[effect.hlsli](effect.hlsli). The build runs `spirv-val --target-env vulkan1.0`
-on the six ordinary modules before publishing them in `build\shaders`.
+[effect.hlsli](effect.hlsli). The sprite and mesh fragments include
+[texture.hlsli](texture.hlsli). The build runs `spirv-val --target-env vulkan1.0`
+on the eight ordinary modules before publishing them in `build\shaders`.
 It then builds and validates two effect modules together. Rectangles,
 lines, and circles share the `rectangle` stages.
 
@@ -23,6 +24,8 @@ can distort circles or darken translucent sprites drawn from a target.
 | Fragment | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.frag.spv` |
 | Vertex | [triangle.vert.hlsl](triangle.vert.hlsl) | `-T vs_6_0` | `triangle.vert.spv` |
 | Fragment | [triangle.frag.hlsl](triangle.frag.hlsl) | `-T ps_6_0` | `triangle.frag.spv` |
+| Vertex | [mesh.vert.hlsl](mesh.vert.hlsl) | `-T vs_6_0` | `mesh.vert.spv` |
+| Fragment | [mesh.frag.hlsl](mesh.frag.hlsl) | `-T ps_6_0` | `mesh.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
 
@@ -70,7 +73,7 @@ and capabilities beyond `Shader`. DXC rejects duplicate push constants.
 The compiler and build diagnostics identify the source, signature,
 or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
-modules and keeps the six validated ordinary modules usable.
+modules and keeps the eight validated ordinary modules usable.
 
 The renderer loads each pipeline on first use. It checks each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in
@@ -99,6 +102,36 @@ Only a smaller depth passes and writes a new value. Equal depths keep
 the first color. A fragment at depth 1 fails even on a clear pixel.
 The renderer tries `D32_SFLOAT`, `X8_D24_UNORM_PACK32`, then `D16_UNORM`
 for the current window size. The next 2D batch draws without depth testing.
+
+## Indexed meshes
+
+Each mesh uses one buffer for vertices and 32-bit unsigned indices.
+Binding 2 reads a 20-byte stride. Location 0 holds XYZ at byte 0
+(`VK_FORMAT_R32G32B32_SFLOAT`). Location 1 holds UV at byte 12
+(`VK_FORMAT_R32G32_SFLOAT`). The index list starts immediately after
+the last vertex. Each group of three indices forms one triangle.
+Meshes share the winding, depth test and depth buffer of the other
+triangles in the same 3D view.
+
+The vertex stage reads 80 bytes of push constants starting at byte 16.
+The first four `float4` values are the columns of the transform from
+mesh space to clip space. The shader multiplies this matrix by
+`(x, y, z, 1)`. The fifth value is the normalized RGBA tint.
+This leaves bytes 0 through 15 available for 2D effects.
+
+Location 0 between stages carries perspective-correct UV. Location 1
+carries the flat tint. UV ranges from (0, 0) at the top left to (1, 1)
+at the bottom right. Multiply UV by the image dimensions, clamp to the
+first and last texels, then truncate to select one texel. The fragment
+stage reads mip 0 at set 0, binding 0. It converts render targets to
+straight RGB as for sprites. It multiplies RGB by the tint and writes
+alpha 1. The pipeline disables blending.
+
+In DXIL, the vertex output and pixel input use registers 0, 1 and 2
+for `SV_Position`, `TEXCOORD0` and `COLOR0`, respectively. The same five
+vectors start at byte 0 of `b0`. The pixel shader reads `t0` and a
+32-bit unsigned premultiplied flag at `b1`. The DXIL check verifies
+compilation and stage signatures only.
 
 ## Vertex input
 

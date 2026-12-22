@@ -16,6 +16,12 @@ Vertex_3D :: struct {
 VERTICES_PER_TRIANGLE :: 3;
 Triangle :: [VERTICES_PER_TRIANGLE] Vertex_3D;
 
+Mesh_Draw :: struct {
+    mesh_id: u64;
+    clip: [4] [4] float32;
+    tint: [4] float32;
+}
+
 Effect :: struct {
     active: bool;
     parameters: [4] float32;
@@ -27,21 +33,27 @@ Batch :: struct {
     effect: Effect;
     output_id: u64;
     clear: [4] u8;
-    depth: bool;
+    depth, clear_depth: bool;
 }
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
-            rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{}) -> bool, string, s64 {
+            rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
+            meshes: [] Mesh_Draw = .{}) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason, 0;
+    }
+    for mesh: meshes {
+        if !find_resource(renderer.meshes, mesh.mesh_id, queued = true) {
+            return false, "Renderer reset before presentation. Recreate the meshes.", 0;
+        }
     }
     for batch: batches {
         if !batch.count && !find_texture(batch.output_id, queued = true) {
             return false, "Renderer reset before presentation. Recreate the render targets.", 0;
         }
         if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the sprite textures.", 0;
+            return false, "Renderer reset before presentation. Recreate the textures.", 0;
         }
     }
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
@@ -51,7 +63,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     for 0..1 {
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
-        if triangles.count && !renderer.target.depth.pass {
+        if (triangles.count || meshes.count) && !renderer.target.depth.pass {
             error = create_depth_buffer();
             if error break;
         }
@@ -68,11 +80,53 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         }
         if error break;
         wrote_target: bool;
-        presented, error, wrote_target = draw(rgba, rectangles, triangles, batches, *native_draws);
+        presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, batches, *native_draws);
         if presented || error || wrote_target break;
     }
     if error error = shutdown_after_error(error);
     return presented, error, native_draws;
+}
+
+create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                vertices: [] [5] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
+    if last_mesh_id == 0xffffffffffffffff return 0, "No more mesh IDs are available.";
+    error := prepare_resource(window, drawable_width, drawable_height);
+    if error return 0, error;
+
+    mesh := resource_slot(*renderer.meshes);
+    vertex_bytes := vertices.count * size_of(vertices[0]);
+    index_bytes := indices.count * size_of(u32);
+    error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
+    if error {
+        if renderer.retiring return 0, shutdown_after_error(error);
+        destroy_resource(mesh);
+        return 0, error;
+    }
+    memcpy(mesh.storage.mapped, vertices.data, vertex_bytes);
+    memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);
+    vkUnmapMemory(renderer.device, mesh.storage.memory);
+    mesh.storage.mapped = null;
+    mesh.index_offset = xx vertex_bytes;
+    mesh.index_count = xx indices.count;
+    mesh.bounds = bounds;
+    last_mesh_id += 1;
+    mesh.id = last_mesh_id;
+    return mesh.id, "";
+}
+
+mesh_bounds :: (id: u64) -> [3] float32, bool {
+    mesh := find_resource(renderer.meshes, id);
+    if !mesh return .{}, false;
+    return mesh.bounds, true;
+}
+
+queue_mesh :: (id: u64) {
+    mesh := find_resource(renderer.meshes, id);
+    if mesh mesh.queued_id = id;
+}
+
+release_mesh :: (id: u64) -> bool {
+    return release_resource(find_resource(renderer.meshes, id));
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
@@ -109,20 +163,13 @@ queue_texture :: (id: u64) {
     if texture texture.queued_id = id;
 }
 
-discard_sprites :: () {
-    for *texture: renderer.textures {
-        if !texture.queued_id continue;
-        texture.queued_id = 0;
-        if !texture.id retire_texture(texture);
-    }
+discard_draws :: () {
+    discard_queue(renderer.textures);
+    discard_queue(renderer.meshes);
 }
 
 release_texture :: (id: u64) -> bool {
-    texture := find_texture(id);
-    if !texture return false;
-    texture.id = 0;
-    if !texture.queued_id retire_texture(texture);
-    return true;
+    return release_resource(find_texture(id));
 }
 
 read_texture :: (id: u64, pixels: [] u8) -> bool, string {
@@ -168,8 +215,10 @@ shutdown :: () -> string {
         vkDestroySemaphore(device, ready, null);
         destroy_host_buffer(*upload);
         destroy_host_buffer(*staging);
-        for *texture: textures destroy_texture(texture);
+        for *texture: textures destroy_resource(texture);
         array_free(textures);
+        for *mesh: meshes destroy_resource(mesh);
+        array_free(meshes);
         destroy_swapchain();
         vkDestroyRenderPass(device, texture_pass, null);
         vkDestroyDescriptorSetLayout(device, texture_layout, null);
@@ -187,6 +236,10 @@ shutdown :: () -> string {
 #import "Vulkan";
 Digest :: #import "Extensions/Digest";
 SDL :: #import "Extensions/SDL3";
+
+EFFECT_BYTES :: size_of([4] float32);
+MESH_BYTES :: size_of(Mesh_Draw) - offset_of(Mesh_Draw, "clip");
+#assert MESH_BYTES == 80;
 
 Device_Image :: struct {
     image: VkImage;
@@ -211,6 +264,14 @@ Host_Buffer :: struct {
     capacity: s64;
 }
 
+Mesh_Buffer :: struct {
+    id, queued_id: u64;
+    storage: Host_Buffer;
+    index_offset: VkDeviceSize;
+    index_count: u32;
+    bounds: [3] float32;
+}
+
 Image :: struct {
     view: VkImageView;
     framebuffer, depth_framebuffer: VkFramebuffer;
@@ -219,11 +280,11 @@ Image :: struct {
 Depth_Buffer :: struct {
     storage: Device_Image;
     pass: VkRenderPass;
-    pipeline: VkPipeline;
+    pipelines: Pipelines;
 }
 
 Pipelines :: struct {
-    solid, sprite, target_sprite: VkPipeline;
+    solid, textured, sampled_target: VkPipeline;
 }
 
 Swapchain :: struct {
@@ -249,6 +310,7 @@ Renderer :: struct {
     texture_layout: VkDescriptorSetLayout;
     texture_pass: VkRenderPass;
     textures: [..] Texture_Image;
+    meshes: [..] Mesh_Buffer;
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
@@ -261,6 +323,7 @@ Renderer :: struct {
 
 renderer: Renderer;
 last_texture_id: u64;
+last_mesh_id: u64;
 
 shutdown_after_error :: (error: string) -> string {
     reason := shutdown();
@@ -284,6 +347,12 @@ wait_for_frame :: () -> VkResult {
     return vkWaitForFences(device, pending_count, pending.data, VK_TRUE, 0xffffffffffffffff);
 }
 
+destroy_pipelines :: (pipelines: Pipelines) {
+    vkDestroyPipeline(renderer.device, pipelines.solid, null);
+    vkDestroyPipeline(renderer.device, pipelines.textured, null);
+    vkDestroyPipeline(renderer.device, pipelines.sampled_target, null);
+}
+
 destroy_swapchain :: () {
     using renderer;
     for image: target.images {
@@ -293,15 +362,11 @@ destroy_swapchain :: () {
     }
     array_free(target.images);
     if target.depth.storage.image {
-        vkDestroyPipeline(device, target.depth.pipeline, null);
+        destroy_pipelines(target.depth.pipelines);
         vkDestroyRenderPass(device, target.depth.pass, null);
         destroy_device_image(*target.depth.storage);
     }
-    for output: target.pipelines for pipelines: output {
-        vkDestroyPipeline(device, pipelines.solid, null);
-        vkDestroyPipeline(device, pipelines.sprite, null);
-        vkDestroyPipeline(device, pipelines.target_sprite, null);
-    }
+    for output: target.pipelines for pipelines: output destroy_pipelines(pipelines);
     vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyRenderPass(device, target.pass, null);
     vkDestroyRenderPass(device, target.resume_pass, null);
@@ -336,7 +401,8 @@ recycle_commands :: (readback: [] u8 = .{}) -> string {
         destroy_host_buffer(*staging);
     }
     if pending_releases {
-        for *texture: textures if !texture.id && !texture.queued_id destroy_texture(texture);
+        for *texture: textures if !texture.id && !texture.queued_id destroy_resource(texture);
+        for *mesh: meshes if !mesh.id && !mesh.queued_id destroy_resource(mesh);
         pending_releases = false;
     }
     return "";
@@ -720,10 +786,10 @@ create_depth_buffer :: () -> string {
 }
 
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
-    if batch.depth return *renderer.target.depth.pipeline;
-    group := *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
+    group := ifx batch.depth then *renderer.target.depth.pipelines else
+        *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
-    return ifx texture.framebuffer then *group.target_sprite else *group.sprite;
+    return ifx texture.framebuffer then *group.sampled_target else *group.textured;
 }
 
 prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle) -> string {
@@ -745,8 +811,8 @@ prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle) -> string
 }
 
 destroy_host_buffer :: (buffer: *Host_Buffer) {
-    vkDestroyBuffer(renderer.device, buffer.buffer, null);
-    vkFreeMemory(renderer.device, buffer.memory, null);
+    if buffer.buffer vkDestroyBuffer(renderer.device, buffer.buffer, null);
+    if buffer.memory vkFreeMemory(renderer.device, buffer.memory, null);
     buffer.* = .{};
 }
 
@@ -822,7 +888,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     textured := texture != null;
     effect := batch.effect.active;
     name := ifx textured then "sprite" else "rectangle";
-    if batch.depth name = "triangle";
+    if batch.depth name = ifx textured then "mesh" else "triangle";
     vertex, error := load_shader(tprint("build/shaders/%.vert.spv", name));
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
@@ -888,10 +954,13 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *source_over
     };
     if !layout {
-        constants: VkPushConstantRange = .{stageFlags = .FRAGMENT_BIT, size = size_of([4] float32)};
+        constants: [2] VkPushConstantRange = .[
+            .{stageFlags = .FRAGMENT_BIT, size = EFFECT_BYTES},
+            .{stageFlags = .VERTEX_BIT, offset = EFFECT_BYTES, size = MESH_BYTES}
+        ];
         layout_info: VkPipelineLayoutCreateInfo = .{
             sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 1, pSetLayouts = *texture_layout,
-            pushConstantRangeCount = 1, pPushConstantRanges = *constants
+            pushConstantRangeCount = constants.count, pPushConstantRanges = constants.data
         };
         result := vkCreatePipelineLayout(device, *layout_info, null, *layout);
         if result != .SUCCESS return creation_failure("pipeline layout creation", result, *layout);
@@ -907,9 +976,15 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         depthWriteEnable = VK_TRUE, depthCompareOp = .LESS
     };
     if batch.depth {
-        binding = .{binding = 1, stride = size_of(Vertex_3D), inputRate = .VERTEX};
-        attributes[0] = .{binding = 1, location = 0, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex_3D, "position")};
-        attributes[1] = .{binding = 1, location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex_3D, "color")};
+        if textured {
+            binding = .{binding = 2, stride = size_of([5] float32), inputRate = .VERTEX};
+            attributes[0] = .{binding = 2, location = 0, format = .R32G32B32_SFLOAT};
+            attributes[1] = .{binding = 2, location = 1, format = .R32G32_SFLOAT, offset = size_of([3] float32)};
+        } else {
+            binding = .{binding = 1, stride = size_of(Vertex_3D), inputRate = .VERTEX};
+            attributes[0] = .{binding = 1, location = 0, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex_3D, "position")};
+            attributes[1] = .{binding = 1, location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex_3D, "color")};
+        }
         input.vertexAttributeDescriptionCount = 2;
         raster.cullMode = .BACK_BIT;
         raster.frontFace = .COUNTER_CLOCKWISE;
@@ -972,7 +1047,7 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
     vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
 }
 
-draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, batches: [] Batch,
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw, batches: [] Batch,
          native_draws: *s64) -> bool, string, bool {
     using renderer;
     using target;
@@ -998,6 +1073,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, batches
         vkCmdBindVertexBuffers(commands, 1, 1, *upload.buffer, *offset);
     }
     first, first_3d: u32;
+    next_mesh: s64;
     bound: VkPipeline;
     resume_window: bool;
     wrote_target: bool;
@@ -1011,11 +1087,11 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, batches
             wrote_target = true;
             continue;
         }
-        if batch.depth {
+        if batch.clear_depth {
             vkCmdEndRenderPass(commands);
             begin_pass(depth.pass, image.depth_framebuffer, extent, rgba);
             resume_window = true;
-        } else if resume_window && !batch.output_id {
+        } else if resume_window && !batch.depth && !batch.output_id {
             vkCmdEndRenderPass(commands);
             begin_pass(resume_pass, image.framebuffer, extent, rgba);
             resume_window = false;
@@ -1032,7 +1108,16 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, batches
         if batch.effect.active {
             vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
         }
-        if batch.depth {
+        if batch.depth && texture {
+            call := *mesh_draws[next_mesh];
+            next_mesh += 1;
+            mesh := find_resource(meshes, call.mesh_id, queued = true);
+            offset: VkDeviceSize;
+            vkCmdBindVertexBuffers(commands, 2, 1, *mesh.storage.buffer, *offset);
+            vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
+            vkCmdPushConstants(commands, layout, .VERTEX_BIT, EFFECT_BYTES, MESH_BYTES, *call.clip);
+            vkCmdDrawIndexed(commands, mesh.index_count, 1, 0, 0, 0);
+        } else if batch.depth {
             count := batch.count * VERTICES_PER_TRIANGLE;
             vkCmdDraw(commands, count, 1, first_3d, 0);
             first_3d += count;
@@ -1066,22 +1151,23 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, batches
     return accepted, reason, wrote_target;
 }
 
-find_texture :: (id: u64, queued := false) -> *Texture_Image {
+find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resource {
     if !id || renderer.retiring return null;
-    for *texture: renderer.textures {
-        key := ifx queued then texture.queued_id else texture.id;
-        if key == id return texture;
+    for *resource: resources {
+        key := ifx queued then resource.queued_id else resource.id;
+        if key == id return resource;
     }
     return null;
 }
 
-allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                     width: s32, height: s32, pixels: [] u8, pitch: s64) -> u64, string {
-    if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
+find_texture :: (id: u64, queued := false) -> *Texture_Image {
+    return find_resource(renderer.textures, id, queued);
+}
 
+prepare_resource :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32) -> string {
     if renderer.retiring {
         reason := shutdown();
-        if reason return 0, reason;
+        if reason return reason;
     }
     error: string;
     if renderer.device == null {
@@ -1089,16 +1175,41 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     } else {
         error = recycle_commands();
     }
-    if error return 0, shutdown_after_error(error);
+    if error return shutdown_after_error(error);
 
-    texture := texture_slot();
-    if !texture return 0, "Vulkan memory allocation limit reached. Release unused textures.";
+    properties: VkPhysicalDeviceProperties;
+    vkGetPhysicalDeviceProperties(renderer.physical, *properties);
+    VERTEX_STAGING_AND_DEPTH_ALLOCATIONS :: 3;
+    limit := cast(s64) properties.limits.maxMemoryAllocationCount - VERTEX_STAGING_AND_DEPTH_ALLOCATIONS;
+    if renderer.textures.count + renderer.meshes.count < limit return "";
+    occupied: s64;
+    for *texture: renderer.textures if texture.image occupied += 1;
+    for *mesh: renderer.meshes if mesh.storage.buffer occupied += 1;
+    if occupied >= limit {
+        return "Vulkan memory allocation limit reached. Release unused textures or meshes.";
+    }
+    return "";
+}
+
+resource_slot :: (resources: *[..] $Resource) -> *Resource {
+    for *resource: resources.* if !resource.id && !resource.queued_id return resource;
+    if !resources.data resources.allocator = context.default_allocator;
+    return array_add(resources);
+}
+
+allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                     width: s32, height: s32, pixels: [] u8, pitch: s64) -> u64, string {
+    if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
+    error := prepare_resource(window, drawable_width, drawable_height);
+    if error return 0, error;
+
+    texture := resource_slot(*renderer.textures);
     texture.extent = .{xx width, xx height, 1};
     error = create_texture_image(texture, renderable = !pixels.count);
     if !error && pixels.count error = transfer_texture(texture, .UPLOAD, pixels, pitch);
     if error {
         if renderer.retiring return 0, shutdown_after_error(error);
-        destroy_texture(texture);
+        destroy_resource(texture);
         return 0, error;
     }
     last_texture_id += 1;
@@ -1107,27 +1218,37 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     return texture.id, "";
 }
 
-texture_slot :: () -> *Texture_Image {
-    using renderer;
-    for *texture: textures if !texture.image return texture;
-    properties: VkPhysicalDeviceProperties;
-    vkGetPhysicalDeviceProperties(physical, *properties);
-    VERTEX_STAGING_AND_DEPTH_ALLOCATIONS :: 3;
-    if textures.count + 1 + VERTEX_STAGING_AND_DEPTH_ALLOCATIONS > properties.limits.maxMemoryAllocationCount return null;
-    if !textures.data textures.allocator = context.default_allocator;
-    return array_add(*textures);
-}
-
 texture_bytes :: (texture: *Texture_Image) -> s64 {
     return cast(s64) texture.extent.width * texture.extent.height * 4;
 }
 
-retire_texture :: (texture: *Texture_Image) {
-    if renderer.pending_count renderer.pending_releases = true;
-    else destroy_texture(texture);
+release_resource :: (resource: *$Resource) -> bool {
+    if !resource return false;
+    resource.id = 0;
+    if !resource.queued_id retire_resource(resource);
+    return true;
 }
 
-destroy_texture :: (texture: *Texture_Image) {
+discard_queue :: (resources: [] $Resource) {
+    for *resource: resources {
+        if !resource.queued_id continue;
+        resource.queued_id = 0;
+        if !resource.id retire_resource(resource);
+    }
+}
+
+retire_resource :: (resource: *$Resource) {
+    if renderer.pending_count renderer.pending_releases = true;
+    else destroy_resource(resource);
+}
+
+destroy_resource :: (mesh: *Mesh_Buffer) {
+    destroy_host_buffer(*mesh.storage);
+    mesh.* = .{};
+}
+
+destroy_resource :: (texture: *Texture_Image) {
+    if !texture.image return;
     vkDestroyFramebuffer(renderer.device, texture.framebuffer, null);
     vkDestroyDescriptorPool(renderer.device, texture.descriptors, null);
     destroy_device_image(*texture.storage);
