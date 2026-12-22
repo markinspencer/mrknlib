@@ -1,0 +1,159 @@
+#import "Basic";
+#import "String";
+math :: #import "Math";
+Win :: #import "Windows";
+SDL :: #import "Extensions/SDL3";
+mrknlib :: #import "mrknlib";
+capture :: #import,dir "capture";
+
+RGB :: [3] u8;
+Color :: mrknlib.Color;
+Vec3 :: mrknlib.Vec3;
+Camera3 :: mrknlib.Camera3;
+SIDE_VIEW :: Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = math.PI/2, near = 1, far = 8};
+MAGENTA :: Color.{255, 0, 255, 255};
+
+check :: (ok: bool, action: string) {
+    if ok return;
+    print("FAIL %\n", action);
+    mrknlib.close_window();
+    exit(1);
+}
+
+inside :: (x: s64, y: s64, radius: s64) -> bool {
+    return -radius < y && y < radius - 2*max(x, -x);
+}
+
+reference :: (column: s64, row: s64, cx: s64, cy: s64, unit: s64, tag: RGB) -> RGB {
+    x := 2*(column - cx) + 1;
+    y := 2*(cy - row) - 1;
+    k := 2*unit;
+    if 8 <= column && column < 24 && 8 <= row && row < 16 return tag;
+    if -12 < x && x < 12 && -6 < y && y < 6 return .[255, 255, 255];
+    if inside(x, y, 2*k) return .[251, 146, 60];
+    if inside(x, y, 4*k) return .[56, 120, 248];
+    if y < -k && inside(x + 8*k, y, 3*k) return .[45, 212, 191];
+    if inside(x - 8*k, y - 4*k, k) return .[255, 216, 72];
+    if inside(x - 8*k, y - 4*k, 2*k) return .[74, 222, 128];
+    return .[17, 24, 39];
+}
+
+wide_near_first :: (x: s64, y: s64) -> RGB {
+    return reference(x, y, 256, 128, 16, .[251, 146, 60]);
+}
+
+wide_far_first :: (x: s64, y: s64) -> RGB {
+    return reference(x, y, 256, 128, 16, .[56, 120, 248]);
+}
+
+resized_near_first :: (x: s64, y: s64) -> RGB {
+    return reference(x, y, 288, 192, 24, .[251, 146, 60]);
+}
+
+resized_far_first :: (x: s64, y: s64) -> RGB {
+    return reference(x, y, 288, 192, 24, .[56, 120, 248]);
+}
+
+triangle :: (a: Vec3, b: Vec3, c: Vec3, color: Color) {
+    ok, error := mrknlib.draw_triangle_3d(a, b, c, color);
+    check(ok && !error, tprint("draw_triangle_3d %", error));
+}
+
+check_recovery :: () {
+    mrknlib.poll_events();
+    ok, error := mrknlib.begin_frame(MAGENTA);
+    check(ok && !error, error);
+    for invalid: Camera3.[.{target = .{}}, .{up = .{0, 0, 1}}, .{fov_y = math.FLOAT32_NAN},
+                         .{near = 0}, .{near = 2, far = 1}] {
+        ok, error = mrknlib.begin_3d(invalid);
+        check(!ok && error, tprint("reject camera %", invalid));
+        print("Rejected camera %\n", error);
+    }
+    ok, error = mrknlib.begin_3d(SIDE_VIEW);
+    check(ok && !error, error);
+    ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, 1, 1}, MAGENTA);
+    check(!ok && error, "reject collinear vertices");
+    ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, math.FLOAT32_INFINITY, 1}, MAGENTA);
+    check(!ok && error, "reject nonfinite vertex");
+    triangle(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, MAGENTA);
+    ok, error = mrknlib.end_frame();
+    check(!ok && contains(error, "end_3d") && mrknlib.frame_stats().native_draws == 0,
+          "discard unfinished 3D frame");
+    print("Rejected frame %\n", error);
+}
+
+check_frame :: (title: string, file: string, width: s32, height: s32, near_first: bool,
+                expected: (x: s64, y: s64) -> RGB) {
+    mrknlib.poll_events();
+    w, h := mrknlib.window_size();
+    dw, dh := mrknlib.drawable_size();
+    check(w == width && h == height && dw == w && dh == h, tprint("logical %x% drawable %x%", w, h, dw, dh));
+    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(ok && !error, error);
+    ok, error = mrknlib.begin_3d(SIDE_VIEW);
+    check(ok && !error, error);
+    ok, error = mrknlib.begin_3d(.{});
+    check(!ok && error, "reject nested 3D");
+    ok, error = mrknlib.begin_effect(.[1, 1, 1, 1]);
+    check(!ok && error, "reject effect during 3D");
+    mrknlib.draw_rectangle(0, 0, 64, 64, MAGENTA);
+    ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, .{255, 0, 255, 128});
+    check(!ok && error, "reject translucent triangle");
+
+    orange := Color.{251, 146, 60, 255};
+    blue := Color.{56, 120, 248, 255};
+    for near: bool.[near_first, !near_first] {
+        if near triangle(.{2, 1.5, 1.5}, .{2, 1.5, 0.5}, .{2, 2.5, 1}, orange);
+        else triangle(.{0, 0, 3}, .{0, 0, -1}, .{0, 4, 1}, blue);
+    }
+
+    triangle(.{2, 1.25, 3.75}, .{2, 1.25, 2.25}, .{3.5, 2.1875, 1.5}, .{45, 212, 191, 255});
+    triangle(.{3.5, 2.25, 1.5625}, .{3.5, 2.25, 1.4375}, .{3.5, 2.375, 1.5}, MAGENTA);
+    triangle(.{-12, -12, 19}, .{-12, -12, 15}, .{-12, -8, 17}, MAGENTA);
+
+    triangle(.{2, 2.5, -0.5}, .{2, 2.5, -1.5}, .{2, 3.5, -1}, .{74, 222, 128, 255});
+    triangle(.{2, 2.5, -0.5}, .{2, 2.5, -1.5}, .{2, 3.5, -1}, MAGENTA);
+    triangle(.{2, 0.5, -0.5}, .{2, 1.5, -1}, .{2, 0.5, -1.5}, MAGENTA);
+    ok, error = mrknlib.end_3d();
+    check(ok && !error, error);
+
+    ok, error = mrknlib.begin_3d(.{fov_y = math.PI/2, near = 1, far = 8});
+    check(ok && !error, error);
+    triangle(.{3.5, 1.5, -4}, .{4.5, 1.5, -4}, .{4, 2.5, -4}, .{255, 216, 72, 255});
+    ok, error = mrknlib.end_3d();
+    check(ok && !error, error);
+    mrknlib.draw_rectangle(cast(float32) w/2 - 6, cast(float32) h/2 - 3, 12, 6, .{255, 255, 255, 255});
+    mrknlib.draw_rectangle(8, 8, 16, 8, ifx near_first then orange else blue);
+    ok, error = mrknlib.end_frame();
+    check(ok && !error, tprint("end_frame %", error));
+    info := mrknlib.renderer_info();
+    check(begins_with(info, "Vulkan "), info);
+    print("%\n", info);
+    check(capture.check_image(title, file, width, height, expected), file);
+}
+
+main :: () {
+    args := get_command_line_arguments();
+    defer free(args.data);
+    check(args.count == 2, "usage: camera3-check.exe OUTPUT_DIRECTORY");
+    title := sprint("mrknlib 3D checks %", Win.GetCurrentProcessId());
+    defer free(title);
+    check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
+    ok, error := mrknlib.open_window(title, 512, 256);
+    check(ok && !error, error);
+    count: s32;
+    windows := SDL.SDL_GetWindows(*count);
+    check(windows != null && count == 1, "one fixture window");
+    window := windows[0];
+    SDL.SDL_free(windows);
+    print("ready SDL % scale %\n", SDL.SDL_GetVersion(), SDL.SDL_GetWindowDisplayScale(window));
+    check_recovery();
+    check_frame(title, tprint("%/near-first.bmp", args[1]), 512, 256, true, wide_near_first);
+    check_frame(title, tprint("%/far-first.bmp", args[1]), 512, 256, false, wide_far_first);
+    check(SDL.SDL_SetWindowSize(window, 576, 384) && SDL.SDL_SyncWindow(window), "resize");
+    check_frame(title, tprint("%/resized-near-first.bmp", args[1]), 576, 384, true, resized_near_first);
+    check_frame(title, tprint("%/resized-far-first.bmp", args[1]), 576, 384, false, resized_far_first);
+    mrknlib.close_window();
+    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS Vulkan 3D camera\n");
+}

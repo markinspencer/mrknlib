@@ -10,7 +10,7 @@ the example, its build instructions, or how input maps to drawing. Verify
 the rectangle's position and color before and after resizing.
 
 Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
-solid or sprite shaders or their build command. Run the
+solid, sprite, or triangle shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
 presentation or renderer shutdown. Run the
 [Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
@@ -63,6 +63,11 @@ Run the [text drawing checks](scenarios/text.md) on Windows after changes
 to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
 release in the Vulkan trace.
+
+Run the [3D camera checks](scenarios/camera3.md) on Windows after changes
+to projection, triangle drawing, depth, or the 3D example. Compare both
+draw orders, clipped edges, face visibility, and the 2D overlay before
+and after a resize.
 
 ## Check the standalone consumer
 

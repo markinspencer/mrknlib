@@ -1,4 +1,4 @@
-# Verify the Vulkan shape and sprite shader build
+# Verify the Vulkan shader build
 
 Use Windows x64 with the [Vulkan SDK setup](../../README.md#set-up-window-and-graphics-tools).
 The build checks need only the SDK tools. Start in a disposable copy
@@ -18,11 +18,12 @@ $LASTEXITCODE
 ```
 
 Expect exit code `0`, the selected DXC path and version, `tint.hlsl`,
-and six validated modules. Compare the printed inputs, entry points,
+and eight validated modules. Compare the printed inputs, entry points,
 and profiles with the [shader interface](../../shaders/README.md).
 
 ```powershell
 $stages = 'rectangle.vert', 'rectangle.frag', 'sprite.vert', 'sprite.frag'
+$stages += 'triangle.vert', 'triangle.frag'
 $effects = 'rectangle.effect.frag', 'sprite.effect.frag'
 foreach ($stage in $stages + $effects) {
     $module = "build\shaders\$stage.spv"
@@ -44,9 +45,13 @@ Each validation must exit `0`. Compare the module hashes across copies
 built with the same compiler and options. Check each disassembly for
 `main` in the correct stage.
 
-- Both vertex shaders take two floats at locations 0 and 2 and four
-  floats at locations 1 and 3. Trace the color through location 0
-  between stages to the fragment output at location 0.
+- The rectangle and sprite vertex shaders take two floats at locations
+  0 and 2 and four floats at locations 1 and 3. Trace the color through
+  location 0 between stages to the fragment output at location 0.
+- The triangle vertex shader takes four floats each at locations 0 and 1.
+  Check that it preserves the full clip position, including Z and W.
+  Trace the flat color through location 0 to fragment output 0.
+  Neither triangle stage uses a descriptor or push constant.
 - Check the `rectangle` vertex shader for unsigned specialization
   constants 0 and 1. These supply the drawable dimensions. Verify that
   both default to zero and select one unit per pixel for a render
@@ -70,17 +75,35 @@ If both SDK compilers are available, open a separate PowerShell session.
 Keep both SDKs on `PATH` with the Windows SDK first. Run the build again
 with `$env:VULKAN_SDK = $null` in that session. The Windows SDK DXC
 1.8.2502.11 fails the SPIR-V probe. Expect the build to skip it, select
-the Vulkan SDK DXC 1.10.0.5607, and validate all six modules. Close that session.
+the Vulkan SDK DXC 1.10.0.5607, and validate all eight modules. Close that session.
+
+Compile the triangle pair to DXIL as a separate source check. Expect
+both commands to succeed. Only the Vulkan run below checks rendering.
+
+```powershell
+dxc.exe -E main -T vs_6_0 shaders\triangle.vert.hlsl -Fo build\triangle.vert.dxil
+if ($LASTEXITCODE) { throw 'DXIL vertex build failed' }
+dxc.exe -E main -T ps_6_0 shaders\triangle.frag.hlsl -Fo build\triangle.frag.dxil
+if ($LASTEXITCODE) { throw 'DXIL fragment build failed' }
+foreach ($stage in 'triangle.vert', 'triangle.frag') {
+    dxc.exe -dumpbin "build\$stage.dxil"
+    if ($LASTEXITCODE) { throw "Cannot inspect $stage" }
+}
+```
+
+Compare the vertex output signature with the pixel input signature.
+Check that `COLOR` index 0 uses the same register, four float channels,
+and `nointerpolation` on both sides.
 
 ## Reject a broken rebuild
 
 In a disposable copy that just passed, keep all outputs in place.
-Break the rectangle fragment shader, then repeat with the sprite fragment
-shader. The second failure checks that a late error leaves no partial build.
+Break each ordinary fragment shader in turn. The triangle failure
+checks that a late error leaves no partial build.
 
 ```powershell
 $broken = 'float4 main() : SV_Target0 { return missing_color; }'
-foreach ($stage in 'rectangle.frag', 'sprite.frag') {
+foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag') {
     $source = (Resolve-Path "shaders\$stage.hlsl").Path
     $original = [IO.File]::ReadAllBytes($source)
     try {
@@ -99,8 +122,8 @@ foreach ($stage in 'rectangle.frag', 'sprite.frag') {
 
 Each failed build must exit nonzero. Check that the diagnostic names
 the fragment stage, the changed file and `missing_color` on line 1.
-Expect an empty output folder after either failure. Each successful
-retry must restore all seven hashes.
+Expect an empty shader output folder after each failure. Each successful
+retry must restore all nine hashes.
 
 ## Reject an incompatible effect
 
@@ -146,7 +169,8 @@ with each effect while ordinary draws keep their colors.
 Keep the revision, tool versions, commands, output, exit codes, hashes,
 and diagnostics in the [local run folder](../README.md#add-a-product-scenario).
 Check the remaining rendered pixels with the
-[shape](shapes.md) and [sprite](sprites.md) scenarios.
+[shape](shapes.md), [sprite](sprites.md), and [3D camera](camera3.md)
+scenarios.
 
 ## Check exact circle edges
 
