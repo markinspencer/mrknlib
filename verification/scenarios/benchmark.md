@@ -9,6 +9,10 @@ session per renderer from the same clean checkout. Start with `vulkan`.
 Change `$backend` to `'d3d12'` in the second session. Complete the
 correctness checks on both before timing either one.
 
+Run the [reusable grid benchmark](large-mesh.md) alongside these
+quad cases. It holds the image and draw count fixed while increasing
+the indexed geometry from 48,388 to 3,096,580 triangles.
+
 ## Build the benchmark and record the host
 
 Record the revision, tool versions and build commands. Keep the
