@@ -47,6 +47,8 @@ as signed 16-bit PCM with a peak of 8,192. Use a fresh folder each time.
 
 Keep the 400 by 240 window visible until it closes. The fixture sends
 a Space tap to its own window. If it hangs, stop only this fixture.
+Save standard error separately so Windows PowerShell 5.1 can show SDL
+diagnostics without stopping a successful run.
 
 ```powershell
 $env:MRKN_D3D12_DEBUG = '1'
@@ -56,8 +58,15 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_DETAILED = 'false'
 $env:VK_APIDUMP_FLUSH = 'true'
 $log = Join-Path $run.FullName 'playback.log'
-.\build\playback.exe $run.FullName > $log 2>&1
-if ($LASTEXITCODE) { throw "Check $log" }
+$diagnostics = Join-Path $run.FullName 'playback.err'
+$options = @{
+    ArgumentList = '"{0}"' -f $run.FullName
+    RedirectStandardOutput = $log
+    RedirectStandardError = $diagnostics
+}
+$player = Start-Process .\build\playback.exe @options -WindowStyle Hidden -Wait -PassThru
+Get-Content -LiteralPath $diagnostics
+if ($player.ExitCode -ne 0) { throw "Playback exited with $($player.ExitCode). Check $log" }
 Select-String -LiteralPath $log -Pattern '^unavailable|^ERROR|^output |^Space|pixels matched|^Vulkan |^Direct3D 12 |^Loaded |^mix.raw|^PASS|^vkQueuePresentKHR|^vkDestroyInstance|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
 Push-Location $run.FullName
 try {
@@ -113,8 +122,8 @@ even after calls with a stale voice. Both channels must match throughout.
 Allow two PCM units for rounding and resampling. In the first and last
 16 tone frames, allow filter transients up to a peak of 10,240.
 
-For an audio-only diagnosis, use a new run folder, append `--audio-only`
-to the executable command, and omit `playback.log` from the Python check.
+For an audio-only diagnosis, use a new run folder. Set `ArgumentList`
+to `'"{0}" --audio-only' -f $run.FullName` and omit `playback.log` from the Python check.
 Repeat the full run for input and drawing evidence.
 
 Keep the files in the [run folder](../README.md#add-a-product-scenario).
