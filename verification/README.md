@@ -78,6 +78,11 @@ to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
 release on both renderers.
 
+Run the [revision comparison](scenarios/benchmark.md#compare-revisions)
+after renderer changes in an authorized run and during the Windows release
+check. Compare against the reviewed baseline and keep the release check
+open on a regression, inconclusive run, or invalid evidence.
+
 Run the [3D comparison](scenarios/geometry.md) after changes to either
 renderer’s 3D path. Compare the same client images and native draws on
 Vulkan and Direct3D 12. Run the [benchmark](scenarios/benchmark.md) on

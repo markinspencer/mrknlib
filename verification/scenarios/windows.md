@@ -11,6 +11,25 @@ for Jacket, MSVC, SDL3, both renderers and Python. Run the
 scenario in a fresh PowerShell session with the same tool setup. Run commands
 from the checkout root unless the scenario changes folders.
 
+## Compare renderer performance
+
+Run the [revision comparison](benchmark.md#compare-revisions) with the
+reviewed baseline and this release candidate. Run the same command during
+authorized verification of renderer changes. It builds and checks both
+APIs. Keep the rendered images, native work records, calibration and
+comparison reports. Stop the release check on a nonzero exit.
+
+For an authorized verification run with a known baseline and candidate,
+use the same comparison with `--renderer-change`. It starts the comparison
+when the renderer, shaders or benchmark inputs differ. A skipped change
+check does not satisfy the release comparison above.
+
+```powershell
+$run = "verification/runs/issue-54/renderer-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python verification/benchmark.py compare $baseline $candidate $run --renderer-change
+if ($LASTEXITCODE) { throw "Renderer comparison failed. See $run/report.md" }
+```
+
 ## Run the examples
 
 Check the [standalone consumer](consumer.md) first. Then build the

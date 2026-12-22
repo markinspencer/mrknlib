@@ -4,6 +4,7 @@ from math import ceil
 from pathlib import Path
 import re
 from statistics import median
+import sys
 
 
 COUNTS = ["round", "objects", "view", "visible", "frame", "submissions", "native_draws"]
@@ -154,4 +155,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["compare"]:
+        from compare.runner import main as compare
+        sys.exit(compare(sys.argv[2:]))
     main()

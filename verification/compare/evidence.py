@@ -1,0 +1,291 @@
+from dataclasses import dataclass
+from hashlib import sha256
+from math import ceil
+from pathlib import Path
+import re
+from statistics import median
+import struct
+
+from large_mesh import BACKENDS, GRIDS
+
+
+MODES = ("normal", "serialized", "throughput")
+BLOCKS = ("calibration", "comparison", "repeat")
+SELECTIONS = ("quads", "small", "large", "upload")
+PATHS = ("reference", "instanced", "culled")
+QUAD_CAMERAS = {"full": "2187787880115451023", "sparse": "7316689863972460639"}
+FRAME_FIELDS = (
+    "number", "frame", "cpu", "slot", "blocked", "acquire", "submit", "present", "drain",
+    "draws", "instances", "indices", "signature", "submitted", "completed", "drains",
+)
+INTERVALS = ("frame", "cpu", "slot", "blocked", "acquire", "submit", "present", "drain")
+FNV_OFFSET = 14695981039346656037
+
+
+@dataclass(frozen=True)
+class Work:
+    indices: int
+    instance_batches: tuple[int, ...]
+    images: tuple[tuple[str, str], ...]
+    size: tuple[int, int]
+    fingerprint: str | None = None
+
+    @property
+    def signature(self):
+        result = FNV_OFFSET
+        for instances in self.instance_batches:
+            for value in (self.indices, instances):
+                result = ((result ^ value) * 1099511628211) % 2**64
+        return result
+
+
+def workloads(selection, reverse):
+    if selection != "quads":
+        grid = GRIDS["large" if selection == "large" else "small"]
+        fingerprint = f"{grid.vertex_hash}:{grid.index_hash}:12706534349578957382:11512339679188433520"
+        return {selection: Work(grid.indices, (1,), (
+            (f"{selection}-1.bmp", "small-1.bmp"), (f"{selection}-2.bmp", "small-9.bmp")),
+            (1280, 720), fingerprint)}
+
+    result = {}
+    views = [(n, view) for n in (100, 1000, 10000) for view in ("full", "sparse")]
+    order = lambda names: reversed(names) if reverse else names
+    entries = [(n, view, path) for n, view in order(views) for path in order(PATHS)]
+    entries += [(n, "full", path) for n in (1023, 1024, 1025) for path in ("instanced", "culled")]
+    for count, view, path in entries:
+        retained = count // 10 if path == "culled" and view == "sparse" else count
+        if path == "reference":
+            batches = (1,) * retained
+        else:
+            batches = (1024,) * (retained // 1024)
+            if retained % 1024:
+                batches += (retained % 1024,)
+        prefix = "" if path == "reference" else f"{path}-"
+        name = f"quad-{count}-{view}-{path}"
+        result[name] = Work(6, batches, ((f"{name}.bmp", f"{prefix}{count}-{view}.bmp"),), (800, 600))
+    return result
+
+
+@dataclass(frozen=True)
+class Launch:
+    block: str
+    backend: str
+    mode: str
+    pair: int
+    side: str
+    selection: str
+
+    @property
+    def reverse(self):
+        return self.pair % 2 == 0
+
+    @property
+    def log(self):
+        return f"logs/{self.block}/{self.backend}/{self.mode}/{self.pair}-{self.side}-{self.selection}.tsv"
+
+    @property
+    def images(self):
+        return f"images/{self.side}/{self.backend}"
+
+    @property
+    def driver(self):
+        return "quad" if self.selection == "quads" else "grid"
+
+
+def launches(plan):
+    backends = plan["backends"]
+    for side in ("baseline", "candidate"):
+        for backend in backends:
+            for selection in SELECTIONS:
+                yield Launch("checks", backend, "check", 1, side, selection)
+    for block in BLOCKS:
+        for backend in backends:
+            for mode in MODES:
+                for pair in range(1, plan["pairs"] + 1):
+                    baseline, candidate = (("baseline", "calibration") if block == "calibration"
+                                           else ("baseline", "candidate"))
+                    sides = (candidate, baseline) if (pair % 2 == 0) != (block == "repeat") else (baseline, candidate)
+                    for selection in reversed(SELECTIONS) if pair % 2 == 0 else SELECTIONS:
+                        for side in sides:
+                            yield Launch(block, backend, mode, pair, side, selection)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def rgb_digest(path, size):
+    data = path.read_bytes()
+    width, height = size
+    require(len(data) == 54 + width * height * 4 and data[:2] == b"BM", f"wrong BMP size or signature in {path.name}")
+    offset, header, w, h, planes, depth, compression = struct.unpack_from("<IIiiHHI", data, 10)
+    require((offset, header, w, h, planes, depth, compression) == (54, 40, width, -height, 1, 32, 0),
+            f"wrong BMP layout in {path.name}")
+    bgr = data[offset:]
+    rgb = bytearray(width * height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = bgr[2::4], bgr[1::4], bgr[0::4]
+    return sha256(rgb).hexdigest()
+
+
+@dataclass
+class Case:
+    fingerprint: str
+    rows: list[dict]
+    total: int
+    final_drain: int
+
+
+@dataclass
+class Measurement:
+    device: tuple[str, ...]
+    frequency: int
+    setup: tuple[int, ...]
+    memory: tuple[int, ...]
+    cases: dict[str, Case]
+
+
+def read_launch(root, plan, launch, receipt, build, oracle):
+    rows = iter(Path(root, launch.log).read_text(encoding="utf-8-sig").splitlines())
+
+    def record(label, fields):
+        for raw in rows:
+            if launch.mode == "check" and raw.endswith(" pixels matched"):
+                continue
+            row = raw.split("\t")
+            require(len(row) == fields + 1 and row[0] == label, f"expected {label}, got {raw!r}")
+            return row[1:]
+        raise ValueError(f"missing {label} record")
+
+    header = ["2", build["identity"], receipt["nonce"], launch.mode, str(plan["warmup"]),
+              str(plan["samples"]), str(receipt["pid"])]
+    require(record("RUN", 7) == header, "stale artifact or launch identity mismatch")
+    device = tuple(record("DEVICE", 7))
+    renderer, present, buffers, slots, ticks, display, refresh = device
+    family = workloads(launch.selection, launch.reverse)
+    width, height = next(iter(family.values())).size
+    require(re.fullmatch(rf"{BACKENDS[launch.backend]} .+ \S+ {width}x{height}", renderer), "wrong backend, GPU, format or extent")
+    expected_mode = {
+        "vulkan": ("fifo", "immediate"), "d3d12": ("sync-1", "sync-0-tearing"),
+    }[launch.backend][launch.mode in ("serialized", "throughput")]
+    require(present == expected_mode and slots == "1" and int(buffers) >= 2,
+            "wrong presentation mode or frame slot count")
+    frequency = int(ticks)
+    require(0 < frequency < 2**63 and int(display) > 0 and re.fullmatch(r"[1-9]\d*/[1-9]\d*", refresh),
+            "missing timer frequency or active display timing")
+    setup = tuple(map(int, record("SETUP", 6)))
+    mesh_bytes = {"quads": 104, "small": 1071036, "large": 68175780, "upload": 1071036}[launch.selection]
+    uploads = 8 if launch.selection == "upload" else 1
+    require(setup[4:] == (uploads, mesh_bytes * uploads) and all(0 <= value < 2**63 for value in setup[:4]),
+            "wrong setup or mesh upload count and bytes")
+    cases = {}
+    serial = launch.mode in ("check", "serialized")
+    inspecting = launch.mode == "check"
+    final = launch.mode == "throughput"
+    finish_wait = not serial
+    submitted = drains = 0
+    for name, work in family.items():
+        images = len(work.images) if inspecting else 0
+        actual_name, fingerprint, image_count = record("CASE", 3)
+        require(actual_name == name and int(image_count) == images, f"wrong workload or image count for {name}")
+        require(re.fullmatch(r"\d+(?::\d+){3,5}", fingerprint), f"{name}: missing input fingerprint")
+        if work.fingerprint is None:
+            camera = fingerprint.split(":")[1]
+            require(camera == QUAD_CAMERAS[name.split("-")[2]], f"{name}: changed quad camera")
+        else:
+            require(work.fingerprint == fingerprint, f"{name}: changed grid inputs or camera")
+        for file, expected in work.images if inspecting else ():
+            require(rgb_digest(Path(root, launch.images, file), work.size) == oracle[expected], f"{name}: wrong image {file}")
+
+        count = images if inspecting else plan["samples"]
+        if not inspecting:
+            submitted += plan["warmup"]
+            drains += plan["warmup"] if serial else 1
+        samples = []
+        frame_start = frame_end = 0
+        for number in range(1, count + 1):
+            *fields, focus = record("FRAME", len(FRAME_FIELDS) + 1)
+            frame = dict(zip(FRAME_FIELDS, map(int, fields)))
+            first, cpu_first, cpu_last, last, wait_first, wait_last = map(int, record("CLOCK", 6))
+            require(0 < first <= cpu_first <= cpu_last <= last < 2**63 and first >= frame_end
+                    and frame["frame"] == last - first and frame["cpu"] == cpu_last - cpu_first,
+                    f"{name} frame {number}: CPU submission or frame interval disagrees with clock boundaries")
+            waited = last <= wait_first <= wait_last < 2**63 and frame["drain"] == wait_last - wait_first
+            require(waited if serial else (wait_first, wait_last) == (0, 0),
+                    f"{name} frame {number}: explicit wait disagrees with clock boundaries")
+            if number == 1:
+                frame_start = first
+            frame_end = wait_last if serial else last
+            frame["completed_frame"] = frame_end - first if serial else None
+            submitted += 1
+            drains += serial
+            require(frame["number"] == number and frame["frame"] > 0, f"{name}: invalid frame {number}")
+            require(focus in ("true", "false") and (launch.mode != "normal" or focus == "true"),
+                    f"{name} frame {number}: missing foreground presentation")
+            frame["foreground"] = focus == "true"
+            ticks = [frame[key] for key in INTERVALS if key != "acquire"]
+            require(all(0 <= tick < 2**63 for tick in ticks)
+                    and frame["blocked"] <= frame["slot"]
+                    and sum(frame[key] for key in ("cpu", "slot", "submit", "present")) + max(0, frame["acquire"]) <= frame["frame"]
+                    and (frame["acquire"] == -1 if launch.backend == "d3d12" else frame["acquire"] >= 0)
+                    and (serial or frame["drain"] == 0),
+                    f"{name} frame {number}: invalid timing boundaries or absent interval")
+            require((frame["draws"], frame["instances"], frame["indices"], frame["signature"])
+                    == (len(work.instance_batches), sum(work.instance_batches),
+                        work.indices * sum(work.instance_batches), work.signature if inspecting else FNV_OFFSET),
+                    f"{name} frame {number}: wrong native indexed work")
+            require((frame["submitted"], frame["completed"], frame["drains"]) ==
+                    (submitted, submitted if serial else submitted - 1, drains),
+                    f"{name} frame {number}: missing or unexpected native submission or completion wait")
+            samples.append(frame)
+        total, drain, sent, completed, waits, first, last, wait_first, wait_last = map(int, record("END", 9))
+        drains += finish_wait
+        require((sent, completed, waits) == (submitted, submitted, drains),
+                f"{name}: missing or unexpected final completion wait")
+        require(0 < first <= frame_start <= frame_end <= last < 2**63 and total == last - first,
+                f"{name}: measured block disagrees with clock boundaries")
+        if final:
+            valid_wait = frame_end <= wait_first <= wait_last <= last and drain == wait_last - wait_first
+        elif launch.mode == "normal":
+            valid_wait = last <= wait_first <= wait_last < 2**63 and drain == 0
+        else:
+            valid_wait = (drain, wait_first, wait_last) == (0, 0, 0)
+        require(valid_wait, f"{name}: invalid final drain timing boundary")
+        require(inspecting or any(row["cpu"] for row in samples), f"{name}: collapsed CPU submission measurement")
+        cases[name] = Case(fingerprint, samples, total, drain)
+    memory = tuple(map(int, record("MEMORY", 2)))
+    require(0 < memory[0] <= memory[1] < 2**64, "invalid working set")
+    record("PASS", 0)
+    require(next(rows, None) is None, "unexpected evidence after PASS")
+    return Measurement(device, frequency, setup, memory, cases)
+
+
+def distribution(samples):
+    values = sorted(samples)
+    return {
+        "median": median(values),
+        "p95": values[ceil(95 * len(values) / 100) - 1],
+        "p99": values[ceil(99 * len(values) / 100) - 1],
+        "min": values[0],
+        "max": values[-1],
+        "spread": values[-1] - values[0],
+        "count": len(values),
+    }
+
+
+def summarize(measurement, mode, case):
+    scale = 1000 / measurement.frequency
+    metrics = {}
+    for name in INTERVALS:
+        if mode != "serialized" and name == "drain" or case.rows[0][name] == -1:
+            metrics[name] = None
+        else:
+            metrics[name] = distribution([row[name] * scale for row in case.rows])
+    if mode == "serialized":
+        metrics["completed_frame"] = distribution([row["completed_frame"] * scale for row in case.rows])
+    metrics["block_ticks"] = case.total
+    metrics["final_drain_ticks"] = case.final_drain
+    if mode == "throughput":
+        metrics["completed_ms_per_frame"] = case.total * scale / len(case.rows)
+    metrics["gpu_duration"] = None
+    return metrics
