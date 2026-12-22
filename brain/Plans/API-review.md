@@ -1,21 +1,21 @@
 # What Release 2 should simplify
 
-Keep the short, caller-owned loop in the [pointer example](../../examples/pointer.jai). A game that already has an input system and build scripts needs a way to use mrknlib without replacing them. Start with the tasks that remove work from that caller. The [Release 2 backlog](Release-2.md) has the checks and dependencies.
+Start with the [pointer example](../../examples/pointer.jai). Someone who can draw a rectangle should be able to add a sprite, read a useful error and recover without learning a second set of conventions. The [Release 2 backlog](Release-2.md) gives the developer workflow the first implementation milestone after measurement.
 
-These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. The API names below are sketches for comparison in T-057. They are not available in Release 1.
+These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. T-057 compares possible calls in working examples. Release 2 can replace Release 1 APIs outright. The examples below illustrate choices, and only the released module documents what works today.
 
 ## Remove work from the caller
 
-| Observed caller work | Proposed change | Keep working |
+| Observed caller work | Proposed change | Behavior to verify |
 | --- | --- | --- |
-| The build copies the shader builder and HLSL tree, runs the copy, then stages binaries under a hard-coded working directory. | T-064 lets the caller choose the output root once and locate the matching package at runtime. | Existing paths, manifests, custom effects, backend checks and missing-file diagnostics. |
-| The overlay checks whether `renderer_info()` starts with a known string. | T-065 returns typed active backend, format and extent with device information. Report absence before activation. | The log description, last-frame counters and build-time renderer choice. |
+| The build copies the shader builder and HLSL tree, runs the copy, then stages binaries under a hard-coded working directory. | T-064 lets the caller choose the output root once and locate the matching package at runtime. | Relocatable packages, manifests, custom effects, backend checks and missing-file diagnostics. |
+| The overlay checks whether `renderer_info()` starts with a known string. | T-065 returns typed active backend, format and extent with device information. Report absence before activation. | Readable logs derived from typed data, last-frame counters and backend selection. |
 | An error inside a view can return before `end_frame()`. The next begin rejects the still-open frame. | T-066 gives the caller a way to discard pending draws on an early return. | Explicit end and present, skipped frames and diagnostics for invalid nesting. |
-| The [sprite example](../../examples/sprites.jai) can lose the original reason for a failure. The [model example](../../examples/model.jai) needs a second call. | T-067 returns the reason with a checked draw, following `draw_mesh` and `draw_text`. | Boolean calls and the documented last-error lifetime. |
-| The host drains SDL for controllers, wheel and relative motion. Calling the library poller too would divide events between readers. | T-068 lets a host forward each event once and reset edges once per poll. | The no-argument loop, close behavior, keyboard and pointer snapshots. |
+| The [sprite example](../../examples/sprites.jai) can lose the original reason for a failure. The [model example](../../examples/model.jai) needs a second call. | T-067 returns the error directly from `draw_sprite`, following mesh and text draws. | A rejected draw queues nothing. The message identifies the bad argument or state. |
+| The host drains SDL for controllers, wheel and relative motion. Calling the library poller too would divide events between readers. | T-068 lets a host forward each event once and reset edges once per poll. | A simple library-managed loop, close behavior, keyboard and pointer snapshots. |
 | The renderer creates a white texture, gives it a synthetic ID and releases it just to draw solid geometry. | T-070 allows a mesh draw with no texture argument. | Explicit invalid textures still fail. Instancing, culling and tint still work. |
-| The uploader groups faces by normal, remaps indices and uploads several meshes. The caller computes brightness and draws each group. | T-071 accepts normals for optional directional lighting on one indexed mesh per material. | The five-float vertex layout, unlit path, depth, tint and existing OBJ subset. |
-| A receding texture can shimmer under the current nearest sampling. | T-072 lets a draw choose a filter and a static image opt into mip levels. | Existing nearest sampling, pixel art, atlas bounds and text. |
+| The uploader groups faces by normal, remaps indices and uploads several meshes. The caller computes brightness and draws each group. | T-071 accepts normals for optional directional lighting on one indexed mesh per material. | Unlit meshes without dummy normals, depth, tint and OBJ loading. |
+| A receding texture can shimmer under the current nearest sampling. | T-072 lets a draw choose a filter and a static image opt into mip levels. | Selectable nearest sampling, pixel art, atlas bounds and text. |
 
 The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `src/platform/input.jai` (`poll_input`), `src/renderer/renderer.jai` (`renderer_init`, `render`) and `src/renderer/model.jai` (`upload_primitive`, `draw_model`). Compare the [module contract](../../modules/mrknlib/README.md), [frame and mesh calls](../../modules/mrknlib/window.jai) and [shader builder](../../tools/build-shaders.ps1).
 
@@ -23,18 +23,18 @@ The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `sr
 
 | Caller intent | Release 1 | Candidate spelling to try |
 | --- | --- | --- |
-| Identify the active API | Inspect the prefix of `renderer_info()` | `info, active := renderer_details()` and read `info.backend` when active |
-| Propagate a sprite error | Call `draw_sprite_error()` after a failed draw | `ok, error := draw_sprite_checked(texture, position)` |
+| Identify the active API | Inspect the prefix of `renderer_info()` | `info, active := renderer_info()` and read `info.backend` when active |
+| Propagate a sprite error | Call `draw_sprite_error()` after a failed draw | `ok, error := draw_sprite(texture, position)` |
 | Leave a failed frame | Close the window or unwind the active scopes and handle the pending frame | `cancel_frame()` while this caller owns the unsubmitted frame |
 | Draw a solid model | `draw_mesh(mesh, white_texture, transform, tint)` | `draw_mesh(mesh, transform = pose, tint = color)` |
 
-Prefer a named argument or a distinct procedure when adding an overload would make an old Jai literal ambiguous. A successful begin needs exactly one end or discard. An unsuccessful begin owns no cleanup. Do not attach an unconditional deferred cancel to a scope that could begin another frame.
+Use one obvious call for a given job. Try basic calls with inferred values, then add named options for less common cases. Remove a separate last-error lookup when the draw itself can explain the failure. A successful begin needs exactly one end or discard. An unsuccessful begin owns no cleanup. Do not attach an unconditional deferred cancel to a scope that could begin another frame.
 
-A lit mesh and a mip chain change what the player sees. Keep both explicit. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. T-073 should show it directly.
+A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. T-073 should show it directly.
 
 ## What other libraries suggest
 
-- [raylib's public header](https://github.com/raysan5/raylib/blob/master/src/raylib.h) pairs short forms such as `DrawTexture` with explicit variants and exposes separate mesh and instanced calls. Keep the small Jai entry points. Use Jai defaults where they avoid a family of suffixes. Its [lighting shader](https://github.com/raysan5/raylib/blob/master/examples/shaders/resources/shaders/glsl330/lighting.vs) shows why a normal belongs with geometry.
+- [raylib's public header](https://github.com/raysan5/raylib/blob/master/src/raylib.h) pairs short forms such as `DrawTexture` with explicit variants and exposes separate mesh and instanced calls. Use short Jai entry points. Use Jai defaults where they avoid a family of suffixes. Its [lighting shader](https://github.com/raysan5/raylib/blob/master/examples/shaders/resources/shaders/glsl330/lighting.vs) shows why a normal belongs with geometry.
 - [Sokol's graphics interface](https://github.com/floooh/sokol/blob/master/sokol_gfx.h) offers separate backend queries and samplers. [bgfx](https://bkaradzic.github.io/bgfx/bgfx.html) separates renderer identity, statistics and texture binding options. Borrow that separation. A caller should be able to request linear sampling without creating a native sampler or changing later draws.
 - [Sokol's shader tool](https://github.com/floooh/sokol-tools/blob/master/docs/sokol-shdc.md) can emit generated output outside the source tree. Use that packaging idea with the existing DXC pipeline. [SDL_GetBasePath](https://wiki.libsdl.org/SDL3/SDL_GetBasePath) gives an application-relative option. An explicit package root must win over unrelated files in the working directory.
 - [SDL_PollEvent](https://wiki.libsdl.org/SDL3/SDL_PollEvent) removes an event when it returns it to a caller. [Dear ImGui's SDL3 example](https://github.com/ocornut/imgui/blob/master/examples/example_sdl3_vulkan/main.cpp) forwards events from the host loop. This supports a single reader and opt-in forwarding. Keep controller policy in the application.

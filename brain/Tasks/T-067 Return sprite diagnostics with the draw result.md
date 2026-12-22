@@ -1,8 +1,8 @@
 ---
 status: Ready
-priority: Normal
-milestone: M12 External applications
-depends_on: [T-063]
+priority: High
+milestone: M11 Developer experience
+depends_on: [T-058]
 owner:
 question:
 reviewer:
@@ -14,13 +14,13 @@ Retrieve the cause of a failed sprite draw at the call site, as callers already 
 
 ## Scope
 
-Offer a checked sprite form returning success and a diagnostic together. Keep the Boolean `draw_sprite` form and `draw_sprite_error()` behavior intact. Share validation and batching. Avoid introducing checked copies of unrelated functions.
+Return success and a diagnostic directly from `draw_sprite`, consistent with fallible mesh and text draws. Migrate all repository callers. Delete `draw_sprite_error()` and the shared last-error state it needs. Keep one sprite call.
 
 ## Acceptance checks
 
-- [ ] Compile existing inferred, named and positional sprite calls without edits. Draw a valid atlas region through both forms. Compare pixels, order and native batches on each backend.
-- [ ] Use a stale texture, an invalid region and an active render target. The checked call must return a useful cause immediately. No part of a rejected draw may appear or split adjacent compatible draws.
-- [ ] Show a caller that propagates the error without a second lookup. Verify message lifetime across another draw and temporary storage reset as documented. Preserve legacy clearing rules and the effect of text drawing on the previous sprite error.
+- [ ] Draw a sprite with only a texture and position. Add an atlas region, pivot, scale, rotation and tint using named arguments. Compare pixels, order and native batches with the matched reference on each backend.
+- [ ] Use a stale texture, an invalid region and an active render target. The draw must report the problem and how to correct it immediately. No part of a rejected draw may appear or split adjacent compatible draws.
+- [ ] Propagate a failure without a second lookup. Verify another sprite or text draw cannot overwrite its cause during the documented lifetime. Show how to retain the message across a temporary storage reset. Check current examples and tests use the same error convention.
 
 ## Context
 

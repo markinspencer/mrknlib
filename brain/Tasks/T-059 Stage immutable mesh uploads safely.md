@@ -1,8 +1,8 @@
 ---
 status: Ready
 priority: High
-milestone: M11 GPU memory and frame pacing
-depends_on: [T-058]
+milestone: M12 GPU memory and frame pacing
+depends_on: [T-069]
 owner:
 question:
 reviewer:
@@ -10,7 +10,7 @@ reviewer:
 
 ## Outcome
 
-Upload immutable vertex and index data on devices where the CPU cannot map the final buffer. A caller can still free both arrays as soon as `create_mesh` returns.
+Upload immutable vertex and index data on devices where the CPU cannot map the final buffer. A caller can still free both arrays when mesh creation returns. Keep staging and completion details out of the caller.
 
 ## Scope
 

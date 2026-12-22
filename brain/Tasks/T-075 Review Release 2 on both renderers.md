@@ -18,8 +18,8 @@ Have a fresh reviewer audit the exact combined Windows candidate, all indexed ta
 
 ## Acceptance checks
 
-- [ ] Independently reproduce the external build and a large-mesh comparison on each renderer. Inspect pixels, frame percentiles and memory placement. Confirm old sources and documented defaults still work.
-- [ ] Check the complete ticket graph and any in-scope fixes. Reject a missing backend, stale evidence, unexplained mismatch or unmeasured performance claim. Confirm an opt-in visual difference cannot conceal a default regression.
+- [ ] Independently reproduce the external build and a large-mesh comparison on each renderer. Inspect pixels, frame percentiles and memory placement. Extend the current example and recover from a bad draw using the guide alone. Check the defaults and confirm obsolete calls and compatibility wrappers are gone from the current API.
+- [ ] Check the complete ticket graph and any in-scope fixes. Reject a missing backend, stale evidence, unexplained mismatch or unmeasured performance claim. Confirm the same capabilities remain accessible. Reject missing behavior, confusing call sequences or default changes that conceal a regression.
 - [ ] Record the reviewer, exact revision, commands, evidence paths, accepted limits and verdict. Resolve findings and repeat affected checks with fresh review. Leave publication and any external game changes outside the release.
 
 ## Context

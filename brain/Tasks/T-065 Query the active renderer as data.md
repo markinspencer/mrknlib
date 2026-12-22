@@ -1,8 +1,8 @@
 ---
 status: Ready
 priority: High
-milestone: M12 External applications
-depends_on: [T-063]
+milestone: M11 Developer experience
+depends_on: [T-058]
 owner:
 question:
 reviewer:
@@ -14,13 +14,13 @@ Display the actual renderer and drawable extent in a debug overlay without parsi
 
 ## Scope
 
-Offer a small typed query for active backend and swapchain data. Distinguish the build choice from an active renderer. Retain `renderer_info()` as a readable description and `frame_stats()` for the last frame. Document value and string lifetimes.
+Make one typed query the source of renderer details. Distinguish the build choice from an active renderer. Derive a readable log from those values and keep last-frame statistics accessible. Document lifetimes.
 
 ## Acceptance checks
 
 - [ ] Build the same overlay with each backend. Before the first swapchain and after shutdown, report absence unambiguously. With a live swapchain, compare backend, format, device name and pixel extent to native diagnostics.
 - [ ] Resize, minimize, restore, fail initialization and retry. Verify values describe the actual swapchain and agree with the documented lifetime. Do not invent a device when none exists.
-- [ ] Replace string prefix checks in the external demonstration. Run the unchanged Release 1 caller, including its string checks. Confirm the query neither creates a device nor forces GPU completion.
+- [ ] Migrate overlays, logs and verification tools. Rename a display label in a disposable build. Backend selection and assertions must still use typed data. Confirm that querying the renderer neither creates a device nor forces GPU completion.
 
 ## Context
 

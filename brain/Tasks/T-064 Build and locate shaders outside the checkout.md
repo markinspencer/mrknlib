@@ -1,8 +1,8 @@
 ---
 status: Ready
 priority: High
-milestone: M12 External applications
-depends_on: [T-063]
+milestone: M11 Developer experience
+depends_on: [T-058]
 owner:
 question:
 reviewer:
@@ -14,14 +14,14 @@ Build shaders into a game's output folder and start the game from another workin
 
 ## Scope
 
-Add a supported output directory to `tools/build-shaders.ps1` and a matching runtime location for built-in and custom shaders. Define precedence and the lifetime of any override. Keep existing commands, default paths, HLSL and backend selection working.
+Make a single documented build command produce a runnable package for a standalone caller after toolchain setup. Give `tools/build-shaders.ps1` a sensible output location and let the caller override it. Derive the runtime path from the package. Specify precedence. Keep custom HLSL and both backends available.
 
 ## Acceptance checks
 
 - [ ] From a separate Jai project in a path with spaces, build both backends against a read-only library tree. Use the library builder in place. Verify that outputs, temporary files and manifests stay in the selected build area.
 - [ ] Move the output package. Start from an unrelated directory with decoy shader files. Check actual pixels for standard drawing and a custom effect. Confirm the intended backend and files were used.
 - [ ] Remove a required shader, change a source and force a compile failure. Reject missing, stale or wrong-format output with a diagnostic naming the relevant backend and file. Correct the package and rerun.
-- [ ] Run the original README commands and T-057 callers unchanged. Document a clean external build with fewer file copy steps and no process-wide directory change.
+- [ ] Update the README, examples and checks together. Follow the quickstart from an empty output directory. The first frame must require no hand-copied tools, manual shader placement, path override or change of working directory. Show the custom output option separately.
 
 ## Context
 

@@ -1,8 +1,8 @@
 ---
 status: Ready
 priority: High
-milestone: M12 External applications
-depends_on: [T-063]
+milestone: M11 Developer experience
+depends_on: [T-058]
 owner:
 question:
 reviewer:
@@ -14,11 +14,11 @@ Keep gamepad, wheel and relative motion events available to a host that also wan
 
 ## Scope
 
-Support a single event reader with an optional SDL integration path. Keep the no-argument `poll_events()` loop intact. Specify who drains the queue, when edges reset, event lifetime, window filtering and how to avoid mixing modes. Keep SDL-specific types out of the common drawing interface.
+Support a single event reader with an optional SDL integration path. Make ordinary polling one obvious call that needs no event callbacks or SDL imports. Specify who drains the queue, when edges reset, event lifetime, window filtering and how to avoid mixing modes. Keep SDL-specific types out of the common drawing interface.
 
 ## Acceptance checks
 
-- [ ] Replay the same ordered sequence through the existing loop and a separate host. Include two taps in one poll, repeat, focus loss, mouse buttons and movement. Verify counts and held state match and edges reset once per poll.
+- [ ] Replay the same ordered sequence through the minimal library-managed loop and a separate host. Include two taps in one poll, repeat, focus loss, mouse buttons and movement. Verify counts and held state match and edges reset once per poll.
 - [ ] Deliver wheel, relative motion and gamepad add, button and remove events. Show the host receives each event once in order while mrknlib updates its own state. Verify unrelated window events cannot close the active window.
 - [ ] Check resize, minimize, restore, quit and reopen with host audio and gamepad subsystems active. Confirm normal polling still works on both renderers. Distinguish injected events from physical-device checks.
 

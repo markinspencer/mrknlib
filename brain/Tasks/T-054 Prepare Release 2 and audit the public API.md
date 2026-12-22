@@ -63,3 +63,24 @@ The local graph check is `.codex/pstack-runs/release-2-planning/verify.py`.
 Pass the planning tree as its only argument from this checkout at the
 matching revision. The API sketches and performance work are unimplemented.
 No GPU comparison or application change was part of this planning task.
+
+### Developer experience takes priority
+
+The user removed the Release 1 compatibility requirement for Release 2.
+T-057 now compares first-use designs. M11 covers the developer workflow
+before M12 changes GPU storage and scheduling. A replacement API takes
+its callers and examples with it. Reference programs run on their own
+revisions so comparisons still cover the same behavior and workload.
+
+Reviewer r2_dx_audit passed planning tree
+`25d8cdf2a63719fec69ec0e9458b1bca14263e43` against `5e5ee04`.
+The reviewer found no remaining source compatibility requirements and
+confirmed the revised dependencies reject premature starts and cycles.
+Reviewer r2_dx_comments found no code or workaround issues.
+
+All 15 workspace tests passed. The board has 73 notes including 21 Ready
+Release 2 tasks with 73 acceptance checks. All 268 local links checked
+in the planning set resolved. Withholding any release task blocked its
+review and later milestones. The review order is T-058, T-069, T-063,
+then T-075. The previous graph script describes the original plan only.
+Usability and GPU checks still require an authorized implementation run.

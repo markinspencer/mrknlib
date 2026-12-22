@@ -14,14 +14,14 @@ Render an indexed model under a directional light without grouping triangles by 
 
 ## Scope
 
-Add an opt-in lit path with caller-supplied normals, tint, ambient contribution and one directional light. Specify coordinate space, normal transformation, color encoding and material defaults. Preserve the existing unlit vertex layout, upload limits and drawing paths. Leave general materials, asset import and scene management outside this task.
+Add an opt-in lit path with caller-supplied normals, tint, ambient contribution and one directional light. Specify coordinate space, normal transformation, color encoding and material defaults. Let unlit callers supply positions and UVs without dummy normals. Keep unlit capacity and scalar, instanced and culled drawing available. Choose the layout that makes both paths clear. Leave general materials, asset import and scene management outside this task.
 
 ## Acceptance checks
 
 - [ ] Use generated faces with known normals and a smooth surface. Check lit, unlit and back-facing samples against independent lighting calculations. Include camera motion, rotation, reflected winding and nonuniform scale. Define tolerances before comparing both backends.
 - [ ] Render one material without CPU normal bins. Confirm draw count follows material and instance groups, independent of the number of normal directions. Compare scalar, instanced and culled output, including depth and a 2D overlay.
 - [ ] Exercise malformed normal data, a degenerate transform and an invalid light. Define deterministic behavior with no partial upload or draw on rejection. Release while queued and after submission. Inspect validation and shutdown.
-- [ ] Rebuild unchanged five-float `Mesh_Vertex` callers. Match historical unlit images, layout, capacity and timings. Measure lit work separately. Document how to supply normals without changing the OBJ subset.
+- [ ] Build the migrated unlit examples and OBJ loader. Match reference images and supported mesh sizes. Check bandwidth and frame times under T-056. Measure lit work separately. Show how to add normals to the same scene without regrouping its faces.
 
 ## Context
 

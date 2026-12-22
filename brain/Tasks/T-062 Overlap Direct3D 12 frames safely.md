@@ -1,7 +1,7 @@
 ---
 status: Ready
 priority: High
-milestone: M11 GPU memory and frame pacing
+milestone: M12 GPU memory and frame pacing
 depends_on: [T-060]
 owner:
 question:
@@ -19,7 +19,7 @@ Compare one and two bounded frame slots. Use fence values to protect allocators,
 ## Acceptance checks
 
 - [ ] Trace more frames than the slot and swapchain counts. Demonstrate bounded overlap and allocator reuse only after completion. Grow the descriptor set under load. Inspect alternating texture, mesh, text, target and overlay pixels for cross-frame corruption.
-- [ ] Release and replace handles before and after submission. Check the correct frame's target bytes, depth and statistics. Exercise occlusion, resize, interrupted submit or fence wait, delayed shutdown and reopening with pending work.
+- [ ] Release and replace handles before and after submission. Discard a later frame during earlier GPU work. Check the correct frame's target bytes, depth and statistics. Exercise occlusion, resize, interrupted submit or fence wait, delayed shutdown and reopening with pending work.
 - [ ] Inspect HRESULTs, device references, fence progress and debug output when available. Report unavailable diagnostics. No hang, early reuse, lost draw or unexpected live resource may pass.
 - [ ] Use T-056 to compare both depths under matched settings. Record fence and presentation waits, p99 and queue depth. Choose the default by the release rule.
 

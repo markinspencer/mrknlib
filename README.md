@@ -570,8 +570,9 @@ also covers running these Markdown checks on other systems.
 
 The [Release 2 backlog](brain/Plans/Release-2.md) covers mesh uploads, frame pacing,
 automated benchmarks and a simpler public API for standalone Jai applications.
-The [API review](brain/Plans/API-review.md) explains the proposed changes and
-which Release 1 behavior must stay intact. Development needs a separate start instruction.
+Release 2 can change the public API to make common tasks easier. The
+[API review](brain/Plans/API-review.md) shows the proposed calls and the behavior
+to verify. Development needs a separate start instruction.
 
 ## Release 1
 

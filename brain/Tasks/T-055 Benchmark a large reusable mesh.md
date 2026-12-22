@@ -1,6 +1,6 @@
 ---
 status: Ready
-priority: High
+priority: Normal
 milestone: M10 Baselines
 depends_on: [T-054]
 owner:
