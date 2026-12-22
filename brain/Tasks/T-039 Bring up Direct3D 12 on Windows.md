@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M9 Direct3D 12 and release verification
 depends_on: [T-038]
-owner:
+owner: Windows backend team
 question:
 reviewer:
 ---
@@ -28,5 +28,15 @@ Add the native device, queues, swapchain, synchronization, lifetime management a
 ## Human input
 
 ## Checkpoint
+
+Start from M8 approval 4465797. dx_device owns the native
+Direct3D 12 module and synchronization in mrkn-r1-a on
+codex/t039-device. dx_select owns selection, shared draw data and
+the DXIL build in mrkn-r1-b on codex/t039-select. dx_checks owns
+the guide and caller in mrkn-r1-c on codex/t039-checks.
+Serialize hardware use, first dx_device then dx_checks. Verify
+both backends, explicit failures and recovery, actual clear colors,
+resize, minimize, restore and shutdown on the combined revision.
+Obtain independent review before porting geometry.
 
 ## Progress and verification
