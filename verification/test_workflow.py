@@ -145,6 +145,27 @@ class WorkflowTest(unittest.TestCase):
         self.workflow("check", candidate, succeeds=False)
         self.assertEqual(self.git("rev-parse", "HEAD"), new_head)
 
+    def test_another_worker_can_start_during_review_without_losing_the_claim(self):
+        first = self.dispatch("T-001")["T-001"]
+        self.queue(self.commit_output(Path(first["checkout"])))
+        candidate = self.workflow("prepare", "T-001")
+        self.git("switch", candidate["branch"])
+        self.workflow("check", candidate["sha"], succeeds=False)
+        self.git("switch", "main")
+        scope = self.home / "next.json"
+        scope.write_text(json.dumps({"T-002": ["b.txt"]}), encoding="utf-8")
+        second = self.workflow("dispatch", scope)["T-002"]
+        self.write_task("T-002", "In progress", second["branch"])
+        self.git("add", "brain/Tasks/T-002 Fixture.md")
+        self.workflow("check", candidate["sha"], succeeds=False)
+        self.git("restore", "--staged", "brain/Tasks/T-002 Fixture.md")
+        self.workflow("check", candidate["sha"])
+        self.git("merge", "--ff-only", candidate["sha"])
+        self.assertEqual(self.git("rev-parse", "main"), candidate["sha"])
+        note = self.repo / "brain/Tasks/T-002 Fixture.md"
+        self.assertIn(second["branch"], note.read_text(encoding="utf-8"))
+        self.assertEqual(self.git("branch", "--show-current", checkout=second["checkout"]), second["branch"])
+
     def test_batch_tracks_shared_inputs_and_rejects_an_advanced_worker(self):
         jobs = self.dispatch("T-001", "T-002")
         a, b = (Path(job["checkout"]) for job in jobs.values())
@@ -203,6 +224,13 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", jobs["T-002"]["branch"]), failed)
         self.workflow("retire", "T-001", succeeds=False)
         self.assertEqual(self.git("rev-parse", jobs["T-001"]["branch"]), accepted)
+        self.complete_first_task()
+        self.workflow("retire", "T-001")
+        self.assertEqual(self.git("branch", "--list", jobs["T-001"]["branch"]), "")
+        self.assertEqual(self.git("rev-parse", jobs["T-002"]["branch"]), failed)
+        self.assertEqual(self.git("show", "main:a.txt"), "observed output")
+
+    def complete_first_task(self):
         note = self.repo / "brain/Tasks/T-001 Fixture.md"
         note.write_text(
             "---\nstatus: Complete\n---\n## Acceptance checks\n- [x] Read back the output.\n"
@@ -210,9 +238,17 @@ class WorkflowTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.git("commit", "-am", "Record verification")
+
+    def test_resume_cleanup_after_branch_removal_preserves_integrated_work(self):
+        job = self.dispatch("T-001")["T-001"]
+        self.queue(self.commit_output(Path(job["checkout"])))
+        candidate = self.workflow("prepare", "T-001")
+        self.git("merge", "--ff-only", candidate["sha"])
+        self.complete_first_task()
+        self.git("branch", "-d", job["branch"])
         self.workflow("retire", "T-001")
-        self.assertEqual(self.git("branch", "--list", jobs["T-001"]["branch"]), "")
-        self.assertEqual(self.git("rev-parse", jobs["T-002"]["branch"]), failed)
+        self.assertEqual(self.git("branch", "--list", candidate["branch"]), "")
+        self.assertIn("T-004", self.dispatch("T-004"))
         self.assertEqual(self.git("show", "main:a.txt"), "observed output")
 
     def test_conflict_does_not_touch_coordinator_files_or_lose_the_worker_commit(self):
@@ -232,3 +268,19 @@ class WorkflowTest(unittest.TestCase):
         checkout = Path(resumed["checkout"])
         self.assertEqual(self.git("rev-parse", "HEAD", checkout=checkout), sha)
         self.assertEqual((checkout / "a.txt").read_text(encoding="utf-8"), "observed output\n")
+        self.queue(sha)
+        self.workflow("prepare", "T-001", succeeds=False)
+        self.workflow("prepare", "T-001", "--resolved", before, succeeds=False)
+        self.git("switch", "-c", "codex/resolution", before)
+        merge = self.run_command(("git", "merge", "--no-ff", "--no-commit", sha))
+        self.assertNotEqual(merge.returncode, 0)
+        destination.write_text("coordinator change\nobserved output\n", encoding="utf-8")
+        self.git("add", "a.txt")
+        self.git("commit", "-m", "Retain both contributions")
+        resolved = self.git("rev-parse", "HEAD")
+        self.git("switch", "main")
+        batch = self.workflow("prepare", "T-001", "--resolved", resolved)
+        self.workflow("check", batch["sha"])
+        self.git("merge", "--ff-only", batch["sha"])
+        self.assertEqual(self.git("show", "main:a.txt"), "coordinator change\nobserved output")
+        self.assertIn(sha, self.git("rev-list", "main").splitlines())

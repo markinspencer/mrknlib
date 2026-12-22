@@ -16,6 +16,10 @@ from workflow_policy import load_board, normalize_paths, ordered_ready, outside,
 ROOT = Path.cwd()
 
 
+class MergeConflict(ValueError):
+    pass
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -24,6 +28,8 @@ def require(condition, message):
 def git(*args, cwd=ROOT):
     result = subprocess.run(["git", *args], cwd=cwd, capture_output=True,
                             encoding="utf-8", errors="strict")
+    if args[0] == "merge-tree" and result.returncode == 1:
+        raise MergeConflict(result.stdout.strip())
     if result.returncode:
         raise ValueError((result.stderr or result.stdout).strip() or f"git {args[0]} failed")
     return result.stdout.rstrip("\r\n")
@@ -44,13 +50,16 @@ def common_dir(path):
 @contextmanager
 def exclusive(directory):
     with (directory / "lock").open("a+b") as lock:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError("Workflow queue busy. Check status and retry.") from error
         yield
 
 
@@ -65,8 +74,9 @@ class Workflow:
         self.common = directory.parent
 
     def invalidate(self, task):
-        if task in self.state.get("candidate", {}).get("queued", {}):
-            del self.state["candidate"]
+        for key in ("candidate", "conflict"):
+            if task in self.state.get(key, {}).get("queued", {}):
+                del self.state[key]
 
     def save(self):
         temp = self.file.with_suffix(".tmp")
@@ -216,10 +226,20 @@ class Workflow:
         self.invalidate(args.task)
         return self.start(job, slot, job["sha"])
 
-    def inputs(self, tasks):
+    def inputs(self, tasks, reviewing=None):
         require(len(set(tasks)) == len(tasks), "Duplicate task")
-        require(not git("status", "--porcelain"), "Commit coordinator changes before integration")
+        require(git("branch", "--show-current") == "main", "Return to main before preparing or checking")
         board = load_board(ROOT)
+        pending = set(git("status", "--porcelain", "-z").split("\0")[:-1])
+        if reviewing and pending:
+            touched = git("diff", "--no-renames", "--name-only", "-z", "HEAD", reviewing).split("\0")
+            for task in self.jobs.keys() - set(tasks):
+                note = board.get(task)
+                if note and note.status == "In progress" and note.owner == self.jobs[task]["branch"]:
+                    path = "brain/Tasks/" + note.path.as_posix()
+                    if path not in touched:
+                        pending.discard(" M " + path)
+        require(not pending, "Commit coordinator changes before integration")
         queued = {}
         for task in tasks:
             job = self.get(task)
@@ -231,27 +251,51 @@ class Workflow:
         return {"main": tip("main"), "origin": git("rev-parse", "refs/remotes/origin/main"),
                 "queued": queued}
 
+    def integrate(self, inputs, resolved):
+        head = inputs["main"]
+        pending = [inputs["origin"]]
+        for task, job in inputs["queued"].items():
+            require(contains(head, job["base"]), f"{task} has a stale base")
+            pending.append(job["sha"])
+        if resolved:
+            conflict = self.state.get("conflict")
+            require(conflict and all(conflict[k] == v for k, v in inputs.items()),
+                    "No matching conflict. Prepare again.")
+            require(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", resolved)
+                    and git("rev-list", "--parents", "-1", resolved).split() ==
+                    [resolved, conflict["left"], conflict["right"]], "Expected the exact two merge parents")
+            head, pending = resolved, conflict["remaining"]
+        for index, other in enumerate(pending):
+            try:
+                head = combine(head, other)
+            except MergeConflict as error:
+                self.state["conflict"] = dict(inputs, left=head, right=other, remaining=pending[index + 1:])
+                self.save()
+                raise ValueError(f"{error}\nResolve {head} with {other} on a separate branch. See tools/workflow.md.")
+        self.state.pop("conflict", None)
+        return head
+
     def prepare(self, args):
         inputs = self.inputs(args.tasks)
         prior = self.state.get("candidate")
-        if prior and all(prior[key] == value for key, value in inputs.items()) and (
+        if not args.resolved and prior and all(prior[key] == value for key, value in inputs.items()) and (
                 prior["environment"] == args.environment and tip(prior["branch"]) == prior["sha"]):
             return prior
-        head = combine(inputs["main"], inputs["origin"])
-        for task, job in inputs["queued"].items():
-            require(contains(inputs["main"], job["base"]), f"{task} has a stale base")
-            head = combine(head, job["sha"])
+        head = self.integrate(inputs, args.resolved)
         branch = f"codex/integrate-{head[:12]}"
-        if branch not in git("branch", "--list", "--format=%(refname:short)", branch).splitlines():
+        created = not git("branch", "--list", branch)
+        if created:
             git("branch", branch, head)
         require(tip(branch) == head, "Candidate branch moved")
         checks = {}
         for task, job in inputs["queued"].items():
             changes = git("diff", "--no-renames", "--name-only", "-z", job["sha"], head).split("\0")[:-1]
-            reusable = (job["inputs"] and args.environment and args.environment == job["environment"]
+            reusable = (not args.resolved and job["inputs"] and args.environment
+                        and args.environment == job["environment"]
                         and not overlaps(job["inputs"] + job["paths"], changes))
             checks[task] = "confirm unchanged evidence" if reusable else "rerun"
-        batch = dict(inputs, branch=branch, sha=head, checks=checks, environment=args.environment)
+        managed = created or bool(prior and prior["sha"] == head and prior["managed"])
+        batch = dict(inputs, branch=branch, sha=head, managed=managed, checks=checks, environment=args.environment)
         self.state["candidate"] = batch
         self.save()
         return batch
@@ -260,22 +304,30 @@ class Workflow:
         batch = self.state.get("candidate")
         require(batch and batch["sha"] == args.sha and tip(batch["branch"]) == args.sha,
                 "No matching candidate")
-        current = self.inputs(list(batch["queued"]))
+        current = self.inputs(list(batch["queued"]), reviewing=args.sha)
         require(all(batch[key] == value for key, value in current.items()),
                 "Candidate inputs changed. Prepare and review again.")
         return {"unchanged": args.sha}
 
     def retire(self, args):
         job = self.get(args.task)
+        require(git("branch", "--show-current") == "main", "Return to main before cleanup")
         board = load_board(ROOT)
         require(args.task in board and board[args.task].status == "Complete",
                 "Record completion and review first")
         require("slot" not in job and contains(tip("main"), job["sha"]), "Commit has not reached main")
         require(not git("status", "--porcelain"), "Commit the completed task record before cleanup")
         ref = "refs/heads/" + job["branch"]
-        require(f"branch {ref}" not in git("worktree", "list", "--porcelain", "-z").split("\0"),
-                "Branch is checked out")
-        git("update-ref", "-d", ref, job["sha"])
+        active = git("worktree", "list", "--porcelain", "-z").split("\0")
+        require(f"branch {ref}" not in active, "Branch is checked out")
+        if ref in git("for-each-ref", "--format=%(refname)", ref).splitlines():
+            git("update-ref", "--no-deref", "-d", ref, job["sha"])
+        batch = self.state.get("candidate")
+        if batch and args.task in batch["queued"] and batch["managed"] and contains(tip("main"), batch["sha"]):
+            candidate = "refs/heads/codex/integrate-" + batch["sha"][:12]
+            if (f"branch {candidate}" not in active
+                    and git("for-each-ref", "--format=%(objectname)", candidate) == batch["sha"]):
+                git("update-ref", "--no-deref", "-d", candidate, batch["sha"])
         self.invalidate(args.task)
         del self.jobs[args.task]
         self.save()
@@ -316,6 +368,7 @@ def arguments():
     prepare = commands.add_parser("prepare")
     prepare.add_argument("tasks", nargs="+")
     prepare.add_argument("--environment")
+    prepare.add_argument("--resolved")
     commands.add_parser("check").add_argument("sha")
     return parser.parse_args()
 

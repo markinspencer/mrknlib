@@ -36,7 +36,11 @@ Complete prerequisites by priority, then ID. A queued task still owns its paths.
 Directory claims include descendants. Keep shared files with one writer.
 
 For each returned task, record **In progress** and the exact `branch` as `owner`.
-Check the board and commit the claims. Link each new checkout to the chat. Send
+Check the board and commit the claims before preparing the next batch.
+During an active review, leave new, unrelated claims unstaged on `main` until
+the reviewed batch lands. Verify the candidate in an isolated copy in this case.
+The final check allows only unstaged edits to other assigned, in-progress notes
+that the candidate leaves untouched. Link each new checkout to the chat. Send
 the [role brief](../AGENTS.md#codex-roles) with the returned `checkout`, `base`,
 `paths`, `build` and `runs`. Use these output directories for that assignment.
 Coordinate access to the desktop and GPU separately. Workers must start clean
@@ -64,7 +68,7 @@ relevant hardware. Without both fields, plan to rerun the check.
 
 ## Review and integrate
 
-Commit pending board edits first. Select one task or a compatible set. Review
+Start on clean `main`. Select one task or a compatible set. Review
 each range and use one combined candidate at a time.
 
 ```powershell
@@ -72,9 +76,9 @@ each range and use one combined candidate at a time.
 ```
 
 Preparation fetches `origin/main` and combines its tip, local `main` and the
-tested commits in order on a new local branch. A conflict leaves the coordinator
-checkout untouched. Investigate the reported files. Use `rework T-901` to return
-a queued branch for corrections, then test and queue the new tip again.
+tested commits in order on a new local branch. If a reviewer requests a correction,
+use `rework T-901` to return the queued branch to a worker. Test and queue the
+new tip again. Keep worker history linear.
 
 Switch to the returned candidate branch and verify the exact SHA. For each
 `confirm unchanged evidence` result, verify that the recorded outputs still
@@ -95,8 +99,27 @@ git merge --ff-only $reviewedSha
 If anything changed, prepare again and repeat affected checks and review.
 After successful integration, record each verdict, complete the notes, run
 the task checker and commit the records. Run `retire T-901` for each completed
-task. It drops the reservation and deletes only the exact, merged, unchecked-out
-worker branch. Parked checkouts remain available.
+task from clean `main`. It drops the reservation and removes the merged worker
+branch. It also retires the current candidate branch if the tool created it.
+Cleanup preserves moved and checked-out branches. Parked checkouts remain available.
+
+## Resolve conflicts
+
+A conflict leaves the checkout untouched. Read `status` for the recorded
+`conflict.left` and `conflict.right` commits. The coordinator creates a fresh
+local branch at the left commit and merges the right commit into it.
+
+```powershell
+git switch -c codex/resolve-batch $left
+git merge --no-ff --no-commit $right
+```
+
+Resolve the conflicting files, stage only the intended changes, inspect and
+test the result, then commit the merge. Return to clean `main` and repeat the
+original `prepare` command with `--resolved` and that full merge SHA. The tool
+checks both parents and the original tips, then continues with the remaining
+commits. Repeat for any subsequent conflict. Inspect the resolution diff,
+rerun checks and request fresh independent review before promotion.
 
 ## Recover
 
