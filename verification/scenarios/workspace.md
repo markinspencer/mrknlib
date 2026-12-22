@@ -14,7 +14,7 @@ for comparison.
 
 | Change under test | Action | Expected result |
 | --- | --- | --- |
-| Task intake | Request the same pending task twice. | One stable ID, one Ready issue and no implementation. |
+| Task intake | Request the same pending task twice. | One GitHub number, one Ready issue and no implementation. |
 | Human review | Put a question and reviewer on a blocked task. Resolve it and clear those properties. | Only waiting tasks appear in Needs human input. The decision stays in the issue. |
 | Recovery | Pause after an output is verified. Change another input before resuming. | The next agent preserves the output, rechecks stale evidence and finishes only the assignment. |
 | Coordination | Assign disjoint outputs and a shared file. | Each writer has a distinct scope. The coordinator alone combines outputs and edits the tracker. |
@@ -82,8 +82,12 @@ valid. Change a queued requirement and confirm the old review cannot pass.
 Retry an update with a stale revision. The newer body must survive. Disconnect
 the service and leave old task files present. No new task can start.
 
-For a migration, compare each original ID, body, labels, milestone and native
-dependency to the live issues before retiring the old board. Check the
+For a migration, match every issue number, legacy reference, original body,
+label, release, phase and native dependency against the source snapshot.
+Check the release totals and unassigned conditional tasks. Reject prefixed
+identifiers in commands and scope files. Confirm two issues with the same
+title still resolve independently and that a phase or type edit invalidates
+queued work. Preserve old queue files and branches on an incompatible read. Check the
 contributor forms and follow links from the plans. Never create live test issues.
 
 ## Evidence and cleanup

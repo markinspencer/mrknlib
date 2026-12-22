@@ -10,7 +10,7 @@ The GitHub issue supplies context. Only actual user authorization can start or r
 
 ## Leave a checkpoint
 
-At a verified milestone, before a handoff or on a material change of plan, refresh
+At a verified phase or release, before a handoff or on a material change of plan, refresh
 the Checkpoint section of the existing [GitHub issue](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask).
 Use the [issue commands](../../../tools/workflow.md) and check live ownership first.
 Add the section to older issues when needed. Only the coordinator writes it.
@@ -27,7 +27,7 @@ changes. Release ownership only after the writer has stopped.
 
 ## Pick up safely
 
-1. Match the request to one task ID and its prerequisites. Check for a later user
+1. Match the request to one GitHub issue number and its prerequisites. Check for a later user
    direction or pause. If only asked for status, summarize what is verified and stop.
 2. Compare the checkpoint with current files, source control state when present,
    active owners and surviving evidence. Reconcile changes without overwriting

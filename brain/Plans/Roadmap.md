@@ -18,6 +18,23 @@
 | [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
 | R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
 
+## GitHub milestones and versions
+
+[GitHub milestones](https://github.com/markinspencer/mrknlib/milestones) track one release each. Open a milestone for the overall issue count and filter by phase for each independent review. The percentage counts tickets, so it cannot predict the time remaining.
+
+| Milestone | Phases | Planned version |
+| --- | --- | --- |
+| [R1 · Windows Foundation](https://github.com/markinspencer/mrknlib/milestone/3?closed=1) | M1 to M9 | v0.1.0 |
+| [R2 · First Project](https://github.com/markinspencer/mrknlib/milestone/12) | M10 to M13 | v0.2.0 |
+| [R3 · Core and Math](https://github.com/markinspencer/mrknlib/milestone/16) | To plan | v0.3.0 |
+| [R4 · Shapes and Images](https://github.com/markinspencer/mrknlib/milestone/17) | To plan | v0.4.0 |
+| [R5 · Text](https://github.com/markinspencer/mrknlib/milestone/18) | To plan | v0.5.0 |
+| [R6 · 3D](https://github.com/markinspencer/mrknlib/milestone/19) | To plan | v0.6.0 |
+| [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | To plan | v0.7.0 |
+| [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | To plan | v1.0.0 |
+
+These are version targets. A review or a closed milestone grants no permission to tag or publish a release. Reserve v1.0.0 for verified Windows parity and a stable public API. Keep setup and conditional frame overlap outside the release totals.
+
 ## How work moves between releases
 
 1. Start only the release the user authorizes. R2 has a [ticket graph](Release-2.md#scope-and-order). Later releases describe outcomes. Turn the next release into tickets before starting it.

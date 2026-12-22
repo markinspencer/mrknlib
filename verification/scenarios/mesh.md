@@ -19,7 +19,7 @@ if ($LASTEXITCODE) { throw 'Example build failed' }
 jaic verification/fixtures/mesh.jai -import_dir modules -exe build/mesh-check.exe
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-029/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-28/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $log = Join-Path $run.FullName 'mesh.log'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
 $env:VK_LAYER_VALIDATE_SYNC = '1'

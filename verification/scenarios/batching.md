@@ -13,7 +13,7 @@ if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic verification/fixtures/batching.jai -import_dir modules -exe build/batching.exe
 if ($LASTEXITCODE) { throw 'Batching fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-012/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-11/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $log = Join-Path $run.FullName 'batching.log'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
 $env:VK_LAYER_VALIDATE_SYNC = '1'

@@ -19,7 +19,7 @@ if ($LASTEXITCODE) { throw 'Example build failed' }
 jaic verification/fixtures/camera3.jai -import_dir modules -exe build/camera3-check.exe
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-028/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-27/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $exe = (Resolve-Path build/camera3-check.exe).Path
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'

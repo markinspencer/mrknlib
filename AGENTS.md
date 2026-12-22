@@ -72,32 +72,36 @@ authority. Read-only requests leave the tracker unchanged.
 
 Search open and closed issues before creating work. Triage bug reports, feature
 requests and design questions in their issue threads. Preserve original reports.
-For accepted work use a maintainer-owned issue, link the discussion and start
-the title with the next unused `T-001` style ID. Keep the ID stable. GitHub's
-issue number is independent. Record outcome, scope, acceptance checks and
-evidence in the body. Add a GitHub milestone when applicable and use the
-**Blocked by** relationship for prerequisites. Use one `priority: High`,
-`priority: Normal` or `priority: Low` label. Add the `task` label only once the
-record is valid. Keep sensitive data and machine-specific details out of GitHub.
+For accepted work use a maintainer-owned issue, link the discussion and write
+a short title describing the outcome. GitHub assigns the issue number. Use it
+for assignments, branches, dependencies and reviews. Preserve migrated legacy
+IDs in the body for lookup. Never allocate new ones.
 
-Use exactly one status label per tracked issue.
+Record the outcome, scope, acceptance checks and evidence in the body. Use
+**Blocked by** for prerequisites. Give release work one release milestone
+and one phase label. Keep phase reviews independent. Follow the
+[label guide](tools/workflow.md#issue-labels) and apply `task` last.
+Keep sensitive data and machine-specific details out of GitHub.
 
-- **Ready** is open and pending. Honor prerequisites before priority, then ID.
-  Respect existing GitHub assignees and branch claims. Leave unrelated work alone.
-- **In progress** is open with a native assignee or recorded worker branch.
-  Follow [Resume work](.agents/skills/resume-work/SKILL.md) for checkpoints.
-- **Needs human input** is open. Use separate lines beginning with `**Question**`
-  and `**Reviewer**`. Describe the blocked step, evidence and recommendation.
-  Ask the person directly and continue independent work. Retain the decision in
-  the issue and remove both active fields when resuming.
-- **Complete** is closed as completed after checks and required reviews pass.
-  Check the acceptance items, record results and remove active ownership and
-  obsolete next steps. Reopen affected work if its evidence no longer holds.
+Use one status label on each open task.
+
+- **Ready** uses `status: ready`. Honor prerequisites before priority, then
+  lower issue number. Respect GitHub assignees and branch claims.
+- **In progress** uses `status: in progress` with a native assignee or a
+  recorded worker branch. Follow [Resume work](.agents/skills/resume-work/SKILL.md).
+- **Needs human input** uses `status: needs input`. Set separate lines beginning
+  with `**Question**` and `**Reviewer**`. Describe the blocked step, evidence and
+  recommendation. Ask the person directly and continue independent work.
+  Preserve the decision and remove both active fields when resuming.
+- **Complete** means closed as completed with no status label. Require checked
+  acceptance items, recorded evidence and all required reviews. Clear active
+  ownership and obsolete next steps. Reopen affected work if its evidence
+  no longer holds.
 
 ## Coordinate independent work
 
 Use one coordinator per assignment. Even with a single worker, only the coordinator
-edits tracked issues, allocates task IDs and integrates results.
+edits tracked issues and integrates results.
 Check for existing claims before assigning work. Never take over a live claim.
 If multiple assignments share a board, agree on a single writer or serialize allocations.
 An owner field alone cannot prevent simultaneous writes.
@@ -114,7 +118,7 @@ These assignments take precedence over pstack's default to inherit the parent mo
 | Assignment | Role | Model | Reasoning |
 | --- | --- | --- | --- |
 | Coordination, architecture and integration | Primary session | `gpt-6.3-astra` | `xhigh` |
-| Independent reviews, including adversarial milestone and release reviews | `reviewer` | `gpt-6.3-astra` | `xhigh` |
+| Independent reviews, including adversarial phase and release reviews | `reviewer` | `gpt-6.3-astra` | `xhigh` |
 | Complex implementation, renderer lifetimes and failed checks | `complex_worker` | `gpt-6.2-sol` | `high` |
 | Routine implementation and behavioral tests | `worker` | `gpt-6.2-sol` | `medium` |
 | Documentation from settled decisions | `docs_worker` | `gpt-6-luna` | `low` |
@@ -123,9 +127,9 @@ These assignments take precedence over pstack's default to inherit the parent mo
 Select the named role when its model and effort match the table. If it is missing
 or mismatched, spawn with the listed model and effort explicitly and omit the role.
 Start each assignment with `fork_turns="none"`
-and a short brief covering the task ID, baseline, owned paths, relevant decisions,
+and a short brief covering the issue number, baseline, owned paths, relevant decisions,
 [code and test standards](#code-and-test-standards), checks and expected evidence.
-Use verified task checkpoints for fresh contexts at milestone boundaries.
+Use verified task checkpoints for fresh contexts at phase and release boundaries.
 
 Send complex work straight to Sol High. Escalate a failed check with its reproduction
 and observed result. Bring unresolved defects, difficult renderer decisions and
@@ -160,7 +164,7 @@ GPU timings one at a time.
 2. [Verify and review](#verify-and-review-before-completion) the combined result.
    Reuse a focused check only with unchanged inputs, environment and valid
    evidence. Rerun uncertain or affected checks. Always run required candidate,
-   milestone and release checks. Record the review verdict for each task.
+   phase and release checks. Record the review verdict for each task.
    Keep failed, stale or pending work off `main`. Fast-forward `main` to the verified
    candidate only if the inputs still match. After recording completion in GitHub, retire
    only the exact merged worker branches. Keep the clean checkouts for reuse.

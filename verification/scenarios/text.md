@@ -18,7 +18,7 @@ if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic verification/fixtures/text.jai -import_dir modules -exe build/text-check.exe
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-026/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-25/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $log = Join-Path $run.FullName 'text.log'
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'

@@ -55,7 +55,7 @@ Only an explicit decision can change this target. Later raylib releases have sep
 
 ## What ships in the first release
 
-| Milestone | What a library user can do | Evidence at review |
+| Phase | What a library user can do | Evidence at review |
 | --- | --- | --- |
 | M1 | Open a window, read keys and pointer input, draw rectangles and exit cleanly | Standalone example and a separate 1,000-rectangle batch test |
 | M2 | Transform points, pan and zoom a 2D camera | Screen and world coordinates agree after resize |
@@ -67,7 +67,7 @@ Only an explicit decision can change this target. Later raylib releases have sep
 | M8 | Load, play, adjust and stop short sound effects | Captured or heard output and a usable window when audio is unavailable |
 | M9 | Run the same Windows examples on Vulkan and Direct3D 12 | Verified output from both backends and a final independent assessment |
 
-Each milestone includes usable examples, instructions and regression checks. Keep diagnostic counters and stress fixtures out of the introductory program.
+Each phase includes usable examples, instructions and regression checks. Keep diagnostic counters and stress fixtures out of the introductory program.
 
 ## Public interface
 
@@ -78,7 +78,7 @@ Each milestone includes usable examples, instructions and regression checks. Kee
 
 ## Windows verification checklist
 
-Windows is the only release platform. T-042 requires both runs below on the same release candidate. T-045 independently reviews that evidence.
+Windows is the only release platform. #41 requires both runs below on the same release candidate. #42 independently reviews that evidence.
 
 | Windows renderer | Required evidence |
 | --- | --- |

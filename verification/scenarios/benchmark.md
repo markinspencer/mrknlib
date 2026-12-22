@@ -21,7 +21,7 @@ closes. Use the same display, refresh rate and power settings on repeats.
 
 ```powershell
 $backend = 'vulkan'
-$run = New-Item -ItemType Directory -Path "verification/runs/T-041/$(Get-Date -Format yyyyMMdd-HHmmss)-$backend"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-40/$(Get-Date -Format yyyyMMdd-HHmmss)-$backend"
 $exe = ".\build\benchmark-$backend.exe"
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,OSArchitecture
@@ -257,7 +257,7 @@ the case order and the path order. Each pair shares one array of
 transforms and tints and one camera. Each path gets 15 warm-up frames
 and 90 measured frames per view.
 
-To reproduce the [T-032 reference](https://github.com/markinspencer/mrknlib/issues/31)
+To reproduce the [#31 reference](https://github.com/markinspencer/mrknlib/issues/31)
 alone, run the original commands under the same settings.
 
 ```powershell

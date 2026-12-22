@@ -15,7 +15,7 @@ so the renderer finds the matching shaders. No game files are needed.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$run = (New-Item -ItemType Directory -Path "verification/runs/T-055/$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
+$run = (New-Item -ItemType Directory -Path "verification/runs/issue-53/$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
 $stage = (New-Item -ItemType Directory -Path "$run/clean copy").FullName
 $caller = (New-Item -ItemType Directory -Path "$run/outside caller").FullName
 git rev-parse HEAD | Set-Content "$run/revision.txt"

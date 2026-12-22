@@ -15,7 +15,7 @@ checks a known result so a shared rendering bug can fail both runs.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$run = New-Item -ItemType Directory -Path "verification/runs/T-041/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-40/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $env:MRKN_D3D12_DEBUG = '1'
 $env:VK_LOADER_LAYERS_DISABLE = $null

@@ -14,7 +14,7 @@ if ($LASTEXITCODE) { throw 'Texture example build failed' }
 jaic verification/fixtures/textures.jai -import_dir modules -exe build/textures.exe
 if ($LASTEXITCODE) { throw 'Texture fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-018/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-17/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $example = (Resolve-Path build/texture.exe).Path
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'

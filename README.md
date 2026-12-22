@@ -591,13 +591,13 @@ Implementation requires a separate start instruction.
 | Understand the library and release criteria | [Product specification](brain/Plans/Specification.md) |
 | Check a Windows candidate on both renderers | [Windows verification checklist](verification/scenarios/windows.md) |
 | Follow a frame and see what each backend owns | [Architecture](brain/Plans/Architecture.md) |
-| Inspect the nine milestones and their tickets | [Release backlog](brain/Plans/Backlog.md) |
+| Inspect the nine Release 1 phases and their tickets | [Release backlog](brain/Plans/Backlog.md) |
 | Start or resume authorized development | [Agent prompt](brain/Plans/Start.md) |
 
 ## Workspace
 
 Track [engineering tasks](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) and
-[milestone progress](https://github.com/markinspencer/mrknlib/milestones) on GitHub.
+[release progress](https://github.com/markinspencer/mrknlib/milestones) on GitHub. Use the [workflow guide](tools/workflow.md) for issue numbers, phase labels and review steps.
 [Report a bug, suggest a feature or start a discussion](https://github.com/markinspencer/mrknlib/issues/new/choose).
 See [Contributing](CONTRIBUTING.md) for guidance.
 

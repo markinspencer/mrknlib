@@ -1,6 +1,6 @@
 name: Contributor question or design discussion
 description: Ask a question or discuss a design in the issue thread.
-labels: ["question"]
+labels: ["type: question"]
 body:
   - type: textarea
     id: question

@@ -3,7 +3,7 @@
 ## Tasks
 
 [GitHub Issues](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) holds the task records.
-Open [human decisions](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22Needs%20human%20input%22),
+Open [human decisions](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22status%3A%20needs%20input%22),
 [milestones](https://github.com/markinspencer/mrknlib/milestones) or [new reports and requests](https://github.com/markinspencer/mrknlib/issues/new/choose).
 Only a user instruction starts work. The [coordination guide](../tools/workflow.md)
 covers assignment, review and recovery.

@@ -13,7 +13,7 @@ callers for each backend. The compiler option selects the backend. The
 argument to each fixture supplies the expected name independently.
 
 ```powershell
-$run = New-Item -ItemType Directory -Path "verification/runs/T-039/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-38/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $bin = (New-Item -ItemType Directory -Path build -Force).FullName
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $env:MRKN_D3D12_DEBUG = '1'

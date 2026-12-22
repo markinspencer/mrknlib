@@ -17,7 +17,7 @@ if ($LASTEXITCODE) { throw 'Sprite example build failed' }
 jaic verification/fixtures/sprites.jai -import_dir modules -exe build/sprite-check.exe
 if ($LASTEXITCODE) { throw 'Sprite fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-019/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-18/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $log = Join-Path $run.FullName 'sprites.log'
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'

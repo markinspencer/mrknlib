@@ -12,7 +12,7 @@ Use a connected Windows desktop at 100% scale.
 ```powershell
 $ErrorActionPreference = 'Stop'
 $revision = '761be0835c0f784cf1ea2663028c60ae75ad6a67'
-$run = (New-Item -ItemType Directory "verification\runs\T-057\replay-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
+$run = (New-Item -ItemType Directory "verification\runs\issue-55\replay-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
 $src = (New-Item -ItemType Directory "$run\Release 1").FullName
 git archive --format=tar -o "$run\r1.tar" $revision
 if ($LASTEXITCODE) { throw 'Release 1 export failed' }

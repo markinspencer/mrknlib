@@ -24,7 +24,7 @@ query($after: String) {
         labels(first: 100) { nodes { name } pageInfo { hasNextPage } }
         assignees(first: 100) { nodes { login } pageInfo { hasNextPage } }
         blockedBy(first: 100) {
-          nodes { number title repository { nameWithOwner } }
+          nodes { number repository { nameWithOwner } }
           pageInfo { hasNextPage }
         }
       }
@@ -102,12 +102,13 @@ def issue_nodes(root: Path):
 
 
 def change_issue(root, nodes, task, body, status):
-    from check_tasks import STATUSES, github_board
+    from check_tasks import STATUS_LABELS, github_board
 
     original = next(node for node in nodes if node["number"] == task.number)
-    labels = [label for label in original["labels"]["nodes"] if label["name"] not in STATUSES]
-    labels.append({"name": status})
+    labels = [label for label in original["labels"]["nodes"] if label["name"] not in STATUS_LABELS.values()]
     closing = status == "Complete"
+    if not closing:
+        labels.append({"name": STATUS_LABELS[status]})
     revised = dict(original, body=body, labels={"nodes": labels},
                    state="CLOSED" if closing else "OPEN", stateReason="COMPLETED" if closing else None)
     payload = {"body": body, "labels": [label["name"] for label in labels]}
@@ -126,7 +127,7 @@ def change_issue(root, nodes, task, body, status):
 
 
 def issue_inputs(task):
-    return [task.title, task.body_hash, task.milestone, task.priority,
+    return [task.title, task.body_hash, task.milestone, sorted(task.labels),
             sorted(task.dependencies), sorted(task.assignees)]
 
 
@@ -176,7 +177,8 @@ def show_task(root, task_id):
     task, node, revision = find_task(issue_nodes(root), task_id)
     return {"number": task.number, "title": node["title"], "body": node["body"], "revision": revision,
             "status": task.status, "owner": task.owner, "assignees": task.assignees,
-            "priority": task.priority, "milestone": task.milestone, "depends_on": task.dependencies}
+            "priority": task.priority, "milestone": task.milestone, "labels": task.labels,
+            "depends_on": task.dependencies}
 
 
 def edit_task(root, args):

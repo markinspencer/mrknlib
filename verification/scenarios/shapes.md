@@ -18,7 +18,7 @@ if ($LASTEXITCODE) { throw 'Shape example build failed' }
 jaic verification/fixtures/shapes.jai -import_dir modules -exe build/shape-check.exe
 if ($LASTEXITCODE) { throw 'Shape fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-020/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-19/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $log = Join-Path $run.FullName 'shapes.log'
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'

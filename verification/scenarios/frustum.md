@@ -21,7 +21,7 @@ if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic verification/fixtures/frustum.jai -import_dir modules -exe build/frustum.exe
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-034/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-33/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $log = Join-Path $run.FullName 'frustum.log'
 $env:VK_LOADER_LAYERS_DISABLE = $null
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'

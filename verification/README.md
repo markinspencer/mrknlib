@@ -173,9 +173,10 @@ to GitHub. Exit code 1 indicates invalid issue records and 2 indicates unavailab
 input. Use `--offline path/to/Tasks` only for a historical export that includes
 `Template.md`. Live scheduling never falls back to those files.
 
-Keep the stable ID at the start of the issue title. Use native GitHub milestones,
-blocking relationships and the [task labels](../AGENTS.md#track-work-in-github-issues).
-Complete tasks need named `- [x]` items under
+Use GitHub issue numbers for identification and blocking relationships.
+Use a descriptive title, one release milestone for release work and the
+[task labels](../tools/workflow.md#issue-labels). Each open task needs one
+status label. Closing as completed removes the status label and requires named `- [x]` items under
 `## Acceptance checks` and actual results under `## Progress and verification`.
 Keep evidence summaries outside fenced code. The checker flags inconsistent IDs,
 statuses, prerequisites, human questions and completion records. It cannot judge

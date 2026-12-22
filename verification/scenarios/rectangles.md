@@ -13,7 +13,7 @@ if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic verification/fixtures/rectangles.jai -import_dir modules -exe build/rectangles.exe
 if ($LASTEXITCODE) { throw 'Rectangle fixture build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-011/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-10/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $exe = (Resolve-Path build/rectangles.exe).Path
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
 $env:VK_LAYER_VALIDATE_SYNC = '1'

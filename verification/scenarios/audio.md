@@ -21,7 +21,7 @@ New-Item -ItemType Directory -Path build -Force | Out-Null
 jaic verification/fixtures/wave.jai -import_dir modules -exe build/wave.exe
 if ($LASTEXITCODE) { throw 'WAV check build failed' }
 $root = (Get-Location).Path
-$run = New-Item -ItemType Directory -Path "verification/runs/T-036/$backend-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-35/$backend-$(Get-Date -Format yyyyMMdd-HHmmss)"
 Push-Location $run.FullName
 try {
     python "$root\verification\fixtures\audio.py"

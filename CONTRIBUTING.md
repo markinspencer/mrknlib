@@ -6,7 +6,7 @@ Search [open and closed issues](https://github.com/markinspencer/mrknlib/issues?
 
 Use [New issue](https://github.com/markinspencer/mrknlib/issues/new/choose) for a bug report, feature request, or contributor question and design discussion. Keep discussion in the issue and its comments. Describe the problem, relevant context and the behavior you observed or propose.
 
-New issues are proposals or reports awaiting triage. Maintainers label [accepted work](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) with `task` and assign a stable `T-` ID. Only an explicit start instruction authorizes development.
+New issues are proposals or reports awaiting triage. Use a short title describing the problem or outcome. GitHub supplies the number. Refer to it as `#54` in discussions. Maintainers link [accepted work](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) to its original report and apply the `task` label after triage. Only an explicit start instruction authorizes development.
 
 ## Changes
 

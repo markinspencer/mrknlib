@@ -2,7 +2,7 @@
 
 Build a pointer that changes color when you click. Add a sprite, fix two errors,
 then run a small indexed scene. The two projects below use the current public
-module. The [design trial](#try-the-proposed-calls-for-t-058) needs a separate
+module. The [design trial](#try-the-proposed-calls) needs a separate
 experimental module.
 
 ## Start the pointer
@@ -144,11 +144,11 @@ exit codes and client captures for each renderer. Keep the
 [Release 1 reference](first-use-reference.md) separate. Return to
 `$lib` and remove only your disposable project folders after saving the evidence.
 
-## Try the proposed calls for T-058
+## Try the proposed calls
 
 These calls ran in disposable copies only. The checked-in library still
 uses the preceding API. A reviewer needs the trial module directory
-from T-057. It contains a `mrknlib` subdirectory. From the library root, repeat
+from #55. It contains a `mrknlib` subdirectory. From the library root, repeat
 the setup block with `$example = 'pointer'`. Wait to generate the tile
 until step 4.
 
@@ -359,13 +359,13 @@ in every scope or a production event API.
 
 | What the caller had to find or guess | Release check |
 | --- | --- |
-| Looked up the shader destination and guessed which folder to launch from. Both the shader tree and the relative BMP path depend on it. | T-064 must run a relocated shader package from another directory. T-073 must explain where application assets live. |
-| `renderer_info()` returns a description. The trial used separate builds and native diagnostics to confirm the renderer. | T-065 must identify an active renderer and pixel extent without parsing its label. |
-| Looked up the empty error on a skipped begin. Guessed whether cleanup after a return could affect the next frame. | T-066 must preserve the cause, reject stale cleanup and recover from unfinished views, effects and targets. |
-| Expected the mesh result pair for sprites. The current API needed an immediate second lookup. | T-067 must return the cause directly and preserve compatible draws around a rejection. |
-| Had to decide who consumes wheel and close events. | T-068 must give the host every event once and match ordinary input snapshots. |
-| Looked up tint alpha, UV origin, and texture placement before the instance list. Solid draws still needed a white pixel. | T-070 must allow omission, reject invalid explicit textures and preserve pixels, depth and batches. |
-| Looked up the measurement units before centering the overlay. This demo uses unlit geometry and nearest sampling. | T-071 and T-072 cover optional lighting and filtering. T-073 must show the complete external workflow with the same loop. |
+| Looked up the shader destination and guessed which folder to launch from. Both the shader tree and the relative BMP path depend on it. | #61 must run a relocated shader package from another directory. #68 must explain where application assets live. |
+| `renderer_info()` returns a description. The trial used separate builds and native diagnostics to confirm the renderer. | #62 must identify an active renderer and pixel extent without parsing its label. |
+| Looked up the empty error on a skipped begin. Guessed whether cleanup after a return could affect the next frame. | #63 must preserve the cause, reject stale cleanup and recover from unfinished views, effects and targets. |
+| Expected the mesh result pair for sprites. The current API needed an immediate second lookup. | #64 must return the cause directly and preserve compatible draws around a rejection. |
+| Had to decide who consumes wheel and close events. | #65 must give the host every event once and match ordinary input snapshots. |
+| Looked up tint alpha, UV origin, and texture placement before the instance list. Solid draws still needed a white pixel. | #81 must allow omission, reject invalid explicit textures and preserve pixels, depth and batches. |
+| Looked up the measurement units before centering the overlay. This demo uses unlit geometry and nearest sampling. | #67 and #82 cover optional lighting and filtering. #68 must show the complete external workflow with the same loop. |
 
-T-058 records the fresh reader's result and repeats the exercise after
-any correction. T-069 repeats it against the implemented public API.
+#56 records the fresh reader's result and repeats the exercise after
+any correction. #66 repeats it against the implemented public API.

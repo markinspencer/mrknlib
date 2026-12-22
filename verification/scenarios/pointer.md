@@ -19,7 +19,7 @@ if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic examples/pointer.jai -import_dir modules -exe build/pointer.exe
 if ($LASTEXITCODE) { throw 'Pointer build failed' }
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-013/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-12/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $exe = (Resolve-Path build/pointer.exe).Path
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'

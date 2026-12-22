@@ -24,7 +24,7 @@ if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic verification/fixtures/playback.jai -import_dir modules -exe build/playback.exe - "mrkn_backend=$backend"
 if ($LASTEXITCODE) { throw 'Playback build failed' }
 $root = (Get-Location).Path
-$run = New-Item -ItemType Directory -Path "verification/runs/T-037/$backend-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-36/$backend-$(Get-Date -Format yyyyMMdd-HHmmss)"
 Push-Location $run.FullName
 try {
     python "$root\verification\fixtures\playback.py" generate

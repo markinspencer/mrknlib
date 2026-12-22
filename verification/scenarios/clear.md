@@ -18,7 +18,7 @@ $env:VK_APIDUMP_DETAILED = 'false'
 $env:VK_APIDUMP_FLUSH = 'true'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 
-$run = New-Item -ItemType Directory -Path "verification/runs/T-008/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/issue-7/$(Get-Date -Format yyyyMMdd-HHmmss)"
 $bin = (Resolve-Path build).Path
 Push-Location $run
 try {
