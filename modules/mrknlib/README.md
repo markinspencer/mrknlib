@@ -10,8 +10,8 @@ work without an open window.
 
 ## Choose a renderer
 
-Both Windows renderers support 2D drawing, textures, render targets,
-effects and text. Vulkan is the default and also supports 3D drawing.
+Vulkan is the default. Both Windows renderers support 2D drawing,
+textures, render targets, effects, text and [3D drawing](#3d-camera).
 To select a renderer, put the choice after Jacket's single dash.
 
 ```powershell
@@ -26,16 +26,13 @@ leaves the choice unchanged. After a successful frame, `renderer_info()`
 starts with `Vulkan` or `Direct3D 12`.
 
 Both renderers can [clear a window](#clearing-and-presenting-a-frame)
-without shader files. For 2D drawing, [build the shaders](../../shaders/README.md)
+without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
 for the same backend. Use `-Backend d3d12` with the shader build script
 for Direct3D 12. Run the program from the repository root so it can find
 `build/dxil` or `build/shaders` for the selected renderer.
 
-On Direct3D 12, `create_mesh()` returns an error. If you queue 3D
-triangles, `end_frame()` reports the unsupported draw and discards the
-frame. The next frame can draw in 2D on the same window. See the
-[renderer checks](../../verification/scenarios/renderers.md) to compare
-both builds and inspect startup errors, pixels and shutdown.
+See the [renderer checks](../../verification/scenarios/renderers.md)
+to compare both builds and inspect startup errors, pixels and shutdown.
 
 ## Opening the window
 
@@ -250,8 +247,8 @@ See the [shapes example](../../examples/shapes.jai) and the
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after `poll_events()`. The first drawable
 frame creates the renderer. Both renderers can also start on the first
-texture upload or render target allocation. Vulkan can start on the
-first mesh upload. Programs that only use window functions can build
+texture upload, mesh upload or render target allocation.
+Programs that only use window functions can build
 without a renderer import library.
 
 | Result | Meaning |
@@ -280,7 +277,7 @@ skip presentation. The renderer waits on a queue fence before it reuses
 vertex storage, descriptors or the command allocator. It also waits
 before resizing the buffers or closing the window.
 
-2D drawing uses Shader Model 6.0. Keep `build/dxil/defaults.sha256`
+Drawing uses Shader Model 6.0. Keep `build/dxil/defaults.sha256`
 with the compiled shaders. The renderer checks each module when it
 first needs the corresponding pipeline. A missing or mismatched file
 causes `end_frame()` to report the path and the rebuild command.
@@ -980,7 +977,7 @@ ok, error := draw(mesh, texture, copies);
 
 Both forms preserve the pixels and order of individual `draw_mesh()`
 calls. Equal depth keeps the earlier color, including across calls.
-Vulkan splits the remaining copies into groups of up to 1,024.
+Both renderers split the remaining copies into groups of up to 1,024.
 For example, 1,025 submitted copies add two native draws to
 `frame_stats()` on a single recording.
 
