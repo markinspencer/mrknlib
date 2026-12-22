@@ -100,6 +100,10 @@ output startup, WAV loading, clip ownership, or SDL shutdown. Check the
 decoded samples and compare the two frames drawn without audio output.
 Verify that the default device opens again in the same process.
 
+Run the [playback checks](scenarios/playback.md) on Windows after changes
+to mixing, volume, voice lifetime, or audio shutdown. Compare the captured
+tones and silence, and check that input changes the drawing during playback.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
