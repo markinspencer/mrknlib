@@ -2,7 +2,7 @@
 
 Build a standalone Jai project with a timed sprite, a label and a 3D view. Move the package, fix a missing asset and recover from an invalid draw. Keep the same source on Windows x64 with Vulkan and Direct3D 12.
 
-[Roadmap](Roadmap.md) · [Parity tracker](Parity.md) · [API review](API-review.md) · [Task board](../Dashboard.base) · [Release 1 record](Backlog.md)
+[Roadmap](Roadmap.md) · [Parity tracker](Parity.md) · [API review](API-review.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) · [Release 1 record](Backlog.md)
 
 For package paths, timing, images and fonts, start with the [Jai reuse audit](Parity/Jai.md#first-decisions). Keep any temporary compiler dependencies private under the [product specification](Specification.md#official-jai-and-the-temporary-compiler).
 
@@ -18,47 +18,47 @@ Each milestone ends with a fresh review of the combined result. A missing or fai
 
 Use the existing external caller and reusable grid as references. Compare clean revisions under matching conditions. Separate the cost of many distinct handles from the cost of many instances of one object.
 
-- [T-057 Design the first drawing experience](../Tasks/T-057%20Design%20the%20first%20drawing%20experience.md)
-- [T-055 Benchmark a large reusable mesh](../Tasks/T-055%20Benchmark%20a%20large%20reusable%20mesh.md)
-- [T-056 Compare performance against a known revision](../Tasks/T-056%20Compare%20performance%20against%20a%20known%20revision.md)
-- [T-077 Measure scenes with many distinct meshes](../Tasks/T-077%20Measure%20scenes%20with%20many%20distinct%20meshes.md)
-- [T-058 Review the performance and API baselines](../Tasks/T-058%20Review%20the%20performance%20and%20API%20baselines.md) **Independent review**
+- [T-057 Design the first drawing experience](https://github.com/markinspencer/mrknlib/issues/55)
+- [T-055 Benchmark a large reusable mesh](https://github.com/markinspencer/mrknlib/issues/53)
+- [T-056 Compare performance against a known revision](https://github.com/markinspencer/mrknlib/issues/54)
+- [T-077 Measure scenes with many distinct meshes](https://github.com/markinspencer/mrknlib/issues/72)
+- [T-058 Review the performance and API baselines](https://github.com/markinspencer/mrknlib/issues/56) **Independent review**
 
 ### M11 Developer experience
 
 Preserve one public import during T-083. Then work on the package, renderer data, frame lifetime and events. Asset tasks build on the package. Timing and sprite diagnostics follow frame recovery. Include the mixed 3D scene in this review, before storage changes.
 
-- [T-083 Separate the public module from renderer internals](../Tasks/T-083%20Separate%20the%20public%20module%20from%20renderer%20internals.md)
-- [T-064 Build and locate shaders outside the checkout](../Tasks/T-064%20Build%20and%20locate%20shaders%20outside%20the%20checkout.md)
-- [T-065 Query the active renderer as data](../Tasks/T-065%20Query%20the%20active%20renderer%20as%20data.md)
-- [T-066 Recover from an unfinished frame](../Tasks/T-066%20Recover%20from%20an%20unfinished%20frame.md)
-- [T-067 Return sprite diagnostics with the draw result](../Tasks/T-067%20Return%20sprite%20diagnostics%20with%20the%20draw%20result.md)
-- [T-068 Share one SDL event stream with the host](../Tasks/T-068%20Share%20one%20SDL%20event%20stream%20with%20the%20host.md)
-- [T-078 Expose frame timing and a frame rate limit](../Tasks/T-078%20Expose%20frame%20timing%20and%20a%20frame%20rate%20limit.md)
-- [T-079 Load PNG and JPEG textures](../Tasks/T-079%20Load%20PNG%20and%20JPEG%20textures.md)
-- [T-080 Draw with named colors and a default font](../Tasks/T-080%20Draw%20with%20named%20colors%20and%20a%20default%20font.md)
-- [T-081 Load and measure TrueType fonts](../Tasks/T-081%20Load%20and%20measure%20TrueType%20fonts.md)
-- [T-082 Diagnose drawing in the wrong scope](../Tasks/T-082%20Diagnose%20drawing%20in%20the%20wrong%20scope.md)
-- [T-069 Review the external developer workflow](../Tasks/T-069%20Review%20the%20external%20developer%20workflow.md) **Independent review**
+- [T-083 Separate the public module from renderer internals](https://github.com/markinspencer/mrknlib/issues/78)
+- [T-064 Build and locate shaders outside the checkout](https://github.com/markinspencer/mrknlib/issues/61)
+- [T-065 Query the active renderer as data](https://github.com/markinspencer/mrknlib/issues/62)
+- [T-066 Recover from an unfinished frame](https://github.com/markinspencer/mrknlib/issues/63)
+- [T-067 Return sprite diagnostics with the draw result](https://github.com/markinspencer/mrknlib/issues/64)
+- [T-068 Share one SDL event stream with the host](https://github.com/markinspencer/mrknlib/issues/65)
+- [T-078 Expose frame timing and a frame rate limit](https://github.com/markinspencer/mrknlib/issues/73)
+- [T-079 Load PNG and JPEG textures](https://github.com/markinspencer/mrknlib/issues/74)
+- [T-080 Draw with named colors and a default font](https://github.com/markinspencer/mrknlib/issues/75)
+- [T-081 Load and measure TrueType fonts](https://github.com/markinspencer/mrknlib/issues/76)
+- [T-082 Diagnose drawing in the wrong scope](https://github.com/markinspencer/mrknlib/issues/77)
+- [T-069 Review the external developer workflow](https://github.com/markinspencer/mrknlib/issues/66) **Independent review**
 
 ### M12 GPU memory and frame pacing
 
 Measure a single frame slot before and after changing static mesh storage. Require safe uploads, unchanged images and a demonstrated gain on the bandwidth-limited workload. Record residual waits. A second slot is outside this milestone.
 
-- [T-059 Stage immutable mesh uploads safely](../Tasks/T-059%20Stage%20immutable%20mesh%20uploads%20safely.md)
-- [T-060 Keep static meshes in GPU-local memory](../Tasks/T-060%20Keep%20static%20meshes%20in%20GPU-local%20memory.md)
-- [T-063 Review memory and frame pacing](../Tasks/T-063%20Review%20memory%20and%20frame%20pacing.md) **Independent review**
+- [T-059 Stage immutable mesh uploads safely](https://github.com/markinspencer/mrknlib/issues/57)
+- [T-060 Keep static meshes in GPU-local memory](https://github.com/markinspencer/mrknlib/issues/58)
+- [T-063 Review memory and frame pacing](https://github.com/markinspencer/mrknlib/issues/80) **Independent review**
 
 ### M13 Mesh drawing and release verification
 
 Remove the placeholder texture first. Lighting and filtering can then proceed independently where files permit. Extend the M11 project with both, replay the complete checks and obtain the final verdict.
 
-- [T-070 Draw solid meshes without a placeholder texture](../Tasks/T-070%20Draw%20solid%20meshes%20without%20a%20placeholder%20texture.md)
-- [T-071 Light meshes from vertex normals](../Tasks/T-071%20Light%20meshes%20from%20vertex%20normals.md)
-- [T-072 Choose texture filtering per mesh draw](../Tasks/T-072%20Choose%20texture%20filtering%20per%20mesh%20draw.md)
-- [T-073 Show a complete external 3D caller](../Tasks/T-073%20Show%20a%20complete%20external%203D%20caller.md)
-- [T-074 Verify the Release 2 Windows candidate](../Tasks/T-074%20Verify%20the%20Release%202%20Windows%20candidate.md)
-- [T-075 Review Release 2 on both renderers](../Tasks/T-075%20Review%20Release%202%20on%20both%20renderers.md) **Independent review**
+- [T-070 Draw solid meshes without a placeholder texture](https://github.com/markinspencer/mrknlib/issues/81)
+- [T-071 Light meshes from vertex normals](https://github.com/markinspencer/mrknlib/issues/67)
+- [T-072 Choose texture filtering per mesh draw](https://github.com/markinspencer/mrknlib/issues/82)
+- [T-073 Show a complete external 3D caller](https://github.com/markinspencer/mrknlib/issues/68)
+- [T-074 Verify the Release 2 Windows candidate](https://github.com/markinspencer/mrknlib/issues/69)
+- [T-075 Review Release 2 on both renderers](https://github.com/markinspencer/mrknlib/issues/70) **Independent review**
 
 ## What counts toward parity
 
@@ -104,10 +104,10 @@ Run the [Windows checklist](../../verification/scenarios/windows.md) with the mi
 
 ## Conditional frame overlap
 
-These three cards are **outside R2**. Keep them Ready and unclaimed unless T-075 has passed, T-063 found a reproducible stall that persists on the current build, and the user starts this separate investigation. The later library releases do not depend on it.
+These three issues are **outside R2**. Keep them Ready and unclaimed unless T-075 has passed, T-063 found a reproducible stall that persists on the current build, and the user starts this separate investigation. The later library releases do not depend on it.
 
-- [T-061 Overlap Vulkan frames safely](../Tasks/T-061%20Overlap%20Vulkan%20frames%20safely.md)
-- [T-062 Overlap Direct3D 12 frames safely](../Tasks/T-062%20Overlap%20Direct3D%2012%20frames%20safely.md)
-- [T-084 Review bounded frame overlap](../Tasks/T-084%20Review%20bounded%20frame%20overlap.md) **Independent review**
+- [T-061 Overlap Vulkan frames safely](https://github.com/markinspencer/mrknlib/issues/59)
+- [T-062 Overlap Direct3D 12 frames safely](https://github.com/markinspencer/mrknlib/issues/60)
+- [T-084 Review bounded frame overlap](https://github.com/markinspencer/mrknlib/issues/79) **Independent review**
 
 T-084 retains the multi-frame lifetime, solid mesh and sampler checks. Compare the same work at one and two slots. A shorter wait at one stage can move the delay elsewhere. Reject any change that fails the [performance comparisons](#performance-comparisons).

@@ -1,18 +1,19 @@
 ---
 name: resume-work
-description: Checkpoint or resume a long or interrupted assignment using its existing task note. Use for handoffs, restart recovery, safe pause, or a read-only progress report.
+description: Checkpoint or resume a long or interrupted assignment using its existing GitHub issue. Use for handoffs, restart recovery, safe pause, or a read-only progress report.
 ---
 
 # Recover an assignment
 
 Follow the [project rules](../../../AGENTS.md). A status request is read-only.
-The task note supplies context. Only actual user authorization can start or resume work.
+The GitHub issue supplies context. Only actual user authorization can start or resume work.
 
 ## Leave a checkpoint
 
 At a verified milestone, before a handoff or on a material change of plan, refresh
-the Checkpoint section of the existing [task](../../../brain/Tasks/Template.md).
-Add the section to older tasks when needed. Only the coordinator writes it.
+the Checkpoint section of the existing [GitHub issue](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask).
+Use the [issue commands](../../../tools/workflow.md) and check live ownership first.
+Add the section to older issues when needed. Only the coordinator writes it.
 
 - State the authorized outcome and limits, current owner, working copy and affected files.
 - Identify the last verified revision or file state, checks, results and evidence location.
@@ -20,7 +21,7 @@ Add the section to older tasks when needed. Only the coordinator writes it.
 - List remaining work and the next safe action. Preserve pending decisions under Human input.
 
 Keep one current checkpoint. Link detailed local logs when useful. Avoid transcripts,
-secrets and machine-specific paths in the shared note. On an explicit pause, stop new
+secrets and machine-specific paths in the public issue. On an explicit pause, stop new
 assignments, account for running workers, preserve partial edits and identify unverified
 changes. Release ownership only after the writer has stopped.
 

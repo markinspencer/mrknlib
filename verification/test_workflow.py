@@ -30,7 +30,7 @@ class WorkflowTest(unittest.TestCase):
         self.git("config", "user.email", "workflow@example.invalid")
         for name in (
             ".gitignore", "tools/workflow.py", "tools/workflow_policy.py",
-            "verification/check_tasks.py", "brain/Tasks/Template.md",
+            "tools/github_issues.py", "verification/check_tasks.py", "verification/fixtures/task-template.md",
         ):
             target = self.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -42,8 +42,18 @@ class WorkflowTest(unittest.TestCase):
             "T-004": ["a.txt"],
             "T-005": ["d.txt"],
         }
-        for task in self.scopes:
-            self.write_task(task, "Ready")
+        self.issues = self.home / "issues.json"
+        def connection(items):
+            return {"nodes": items, "pageInfo": {"hasNextPage": False}}
+
+        nodes = [{
+            "number": i, "title": f"{task} Fixture",
+            "body": "## Acceptance checks\n\n- [ ] Read back the output.\n\n## Checkpoint\n\n## Progress and verification",
+            "labels": connection([{"name": name} for name in ("task", "Ready", "priority: Normal")]),
+            "state": "OPEN", "stateReason": None, "milestone": {"title": "Sample"},
+            "blockedBy": connection([]), "assignees": connection([]),
+        } for i, task in enumerate(self.scopes, 11)]
+        self.issues.write_text(json.dumps(nodes), encoding="utf-8")
         self.git("add", ".")
         self.git("commit", "-m", "Create fixture")
         origin = self.home / "origin.git"
@@ -63,20 +73,12 @@ class WorkflowTest(unittest.TestCase):
         return result.stdout.strip()
 
     def workflow(self, *args, succeeds=True):
-        result = self.run_command((sys.executable, "-B", "tools/workflow.py", *args))
+        result = self.run_command((sys.executable, "-B", ROOT / "verification/fixtures/workflow_cli.py", *args))
         if succeeds:
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         return result.stderr
-
-    def write_task(self, task, status, owner=""):
-        path = self.repo / "brain" / "Tasks" / f"{task} Fixture.md"
-        path.write_text(
-            f"---\nstatus: {status}\npriority: Normal\nowner: {owner}\n---\n"
-            "\n## Acceptance checks\n\n- [ ] Read back the output.\n",
-            encoding="utf-8",
-        )
 
     def dispatch(self, *tasks):
         path = self.home / "scopes.json"
@@ -85,10 +87,10 @@ class WorkflowTest(unittest.TestCase):
         for task, assignment in assignments.items():
             checkout = Path(assignment["checkout"])
             self.assertTrue(checkout.resolve().is_relative_to(self.home))
-            self.write_task(task, "In progress", assignment["branch"])
-        if assignments:
-            self.git("add", "brain/Tasks")
-            self.git("commit", "-m", "Claim work")
+            issues = json.loads(self.issues.read_text(encoding="utf-8"))
+            issue = next(n for n in issues if n["title"].startswith(task))
+            self.assertIn("In progress", [label["name"] for label in issue["labels"]["nodes"]])
+            self.assertIn(assignment["branch"], issue["body"])
         return assignments
 
     def commit_output(self, checkout, name="a.txt"):
@@ -155,15 +157,16 @@ class WorkflowTest(unittest.TestCase):
         scope = self.home / "next.json"
         scope.write_text(json.dumps({"T-002": ["b.txt"]}), encoding="utf-8")
         second = self.workflow("dispatch", scope)["T-002"]
-        self.write_task("T-002", "In progress", second["branch"])
-        self.git("add", "brain/Tasks/T-002 Fixture.md")
+        dirty = self.repo / "draft.txt"
+        dirty.write_text("unrelated edit", encoding="utf-8")
+        self.git("add", "draft.txt")
         self.workflow("check", candidate["sha"], succeeds=False)
-        self.git("restore", "--staged", "brain/Tasks/T-002 Fixture.md")
+        self.git("restore", "--staged", "draft.txt")
+        dirty.unlink()
         self.workflow("check", candidate["sha"])
         self.git("merge", "--ff-only", candidate["sha"])
         self.assertEqual(self.git("rev-parse", "main"), candidate["sha"])
-        note = self.repo / "brain/Tasks/T-002 Fixture.md"
-        self.assertIn(second["branch"], note.read_text(encoding="utf-8"))
+        self.assertEqual(self.workflow("show", "T-002")["owner"], second["branch"])
         self.assertEqual(self.git("branch", "--show-current", checkout=second["checkout"]), second["branch"])
 
     def test_batch_tracks_shared_inputs_and_rejects_an_advanced_worker(self):
@@ -231,13 +234,75 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.git("show", "main:a.txt"), "observed output")
 
     def complete_first_task(self):
-        note = self.repo / "brain/Tasks/T-001 Fixture.md"
-        note.write_text(
-            "---\nstatus: Complete\n---\n## Acceptance checks\n- [x] Read back the output.\n"
+        issue = self.workflow("show", "T-001")
+        body = self.home / "report.md"
+        body.write_text(
+            "## Acceptance checks\n- [x] Read back the output.\n"
             "## Progress and verification\nRead the expected output on the combined revision.",
             encoding="utf-8",
         )
-        self.git("commit", "-am", "Record verification")
+        self.workflow("update", "T-001", "--body", body, "--status", "Complete", "--expected", issue["revision"])
+        self.assertEqual(self.workflow("show", "T-001")["status"], "Complete")
+
+    def test_claim_preserves_examples_and_uses_the_existing_checkpoint(self):
+        nodes = json.loads(self.issues.read_bytes())
+        example = "~~~markdown\n## Checkpoint\n**Worker branch** `codex/example`\n~~~"
+        nodes[0]["body"] = example + "\n\n" + nodes[0]["body"]
+        nodes[1]["body"] = nodes[1]["body"].replace("\n", "\r\n")
+        self.issues.write_text(json.dumps(nodes), encoding="utf-8")
+        jobs = self.dispatch("T-001", "T-002")
+        first = self.workflow("show", "T-001")
+        self.assertIn(example, first["body"])
+        self.assertEqual(first["owner"], jobs["T-001"]["branch"])
+        second = self.workflow("show", "T-002")
+        self.assertEqual(second["body"].count("## Checkpoint"), 1)
+        self.assertEqual(second["owner"], jobs["T-002"]["branch"])
+
+    def test_example_branch_in_verified_report_is_not_an_active_claim(self):
+        task = self.workflow("show", "T-001")
+        report = self.home / "report.md"
+        report.write_text("## Acceptance checks\n- [x] Show branch usage\n"
+                          "## Progress and verification\nVerified the example.\n"
+                          "~~~markdown\n**Worker branch** `codex/example`\n~~~", encoding="utf-8")
+        self.workflow("update", "T-001", "--expected", task["revision"], "--body", report, "--status", "Complete")
+        saved = self.workflow("show", "T-001")
+        self.assertEqual(saved["status"], "Complete")
+        self.assertFalse(saved["owner"])
+        self.assertIn("codex/example", saved["body"])
+
+    def test_completed_human_assignment_releases_the_assignee(self):
+        nodes = json.loads(self.issues.read_bytes())
+        nodes[0]["labels"]["nodes"][1]["name"] = "In progress"
+        nodes[0]["assignees"]["nodes"] = [{"login": "octocat"}]
+        self.issues.write_text(json.dumps(nodes), encoding="utf-8")
+        self.assertEqual(self.workflow("show", "T-001")["owner"], "octocat")
+        self.complete_first_task()
+        self.assertFalse(self.workflow("show", "T-001")["owner"])
+        self.assertEqual(json.loads(self.issues.read_bytes())[0]["assignees"]["nodes"], [])
+
+    def test_interrupted_rework_requires_current_ownership_before_resuming(self):
+        job = self.dispatch("T-001")["T-001"]
+        checkout = Path(job["checkout"])
+        sha = self.commit_output(checkout)
+        self.queue(sha)
+        busy = self.home / "busy"
+        self.git("worktree", "add", busy, job["branch"])
+        self.workflow("rework", "T-001", succeeds=False)
+        self.git("worktree", "remove", busy)
+        original = self.issues.read_bytes()
+        nodes = json.loads(original)
+        nodes[0]["assignees"]["nodes"] = [{"login": "octocat"}]
+        self.issues.write_text(json.dumps(nodes), encoding="utf-8")
+        self.workflow("resume", "T-001", succeeds=False)
+        conflict = self.workflow("show", "T-001")
+        self.assertEqual(conflict["owner"], job["branch"])
+        self.assertEqual(conflict["assignees"], ["octocat"])
+        self.assertEqual(self.workflow("status")["jobs"]["T-001"]["sha"], sha)
+        self.assertEqual(self.git("branch", "--show-current", checkout=checkout), "")
+        self.issues.write_bytes(original)
+        resumed = self.workflow("resume", "T-001")
+        self.assertEqual(resumed["branch"], job["branch"])
+        self.assertEqual(self.git("rev-parse", "HEAD", checkout=checkout), sha)
 
     def test_resume_cleanup_after_branch_removal_preserves_integrated_work(self):
         job = self.dispatch("T-001")["T-001"]
@@ -284,3 +349,30 @@ class WorkflowTest(unittest.TestCase):
         self.git("merge", "--ff-only", batch["sha"])
         self.assertEqual(self.git("show", "main:a.txt"), "coordinator change\nobserved output")
         self.assertIn(sha, self.git("rev-list", "main").splitlines())
+
+    def test_issue_edit_invalidates_review_and_stale_update_cannot_overwrite_it(self):
+        job = self.dispatch("T-001")["T-001"]
+        self.queue(self.commit_output(Path(job["checkout"])))
+        candidate = self.workflow("prepare", "T-001")
+        task = self.workflow("show", "T-001")
+        self.assertEqual(task["number"], 11)
+        patch = self.home / "change.md"
+        patch.write_text(task["body"] + "\n\nCheck the resized window too.", encoding="utf-8")
+        self.workflow("update", "T-001", "--body", patch, "--expected", task["revision"])
+        patch.write_text(task["body"], encoding="utf-8")
+        self.workflow("update", "T-001", "--body", patch, "--expected", task["revision"], succeeds=False)
+        self.assertIn("resized window", self.workflow("show", "T-001")["body"])
+        self.workflow("check", candidate["sha"], succeeds=False)
+        self.assertFalse((self.repo / "a.txt").exists())
+
+    def test_missing_live_board_never_starts_a_worker_from_local_notes(self):
+        tasks = self.repo / "brain/Tasks"
+        tasks.mkdir(parents=True)
+        (tasks / "Template.md").write_bytes((ROOT / "verification/fixtures/task-template.md").read_bytes())
+        (tasks / "T-001 Sample.md").write_text("---\nstatus: Ready\n---\n", encoding="utf-8")
+        self.issues.unlink()
+        scope = self.home / "scopes.json"
+        scope.write_text('{"T-001": ["a.txt"]}', encoding="utf-8")
+        self.workflow("dispatch", scope, succeeds=False)
+        self.assertEqual(self.workflow("status")["jobs"], {})
+        self.assertEqual(self.git("branch", "--format=%(refname:short)"), "main")

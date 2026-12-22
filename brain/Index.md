@@ -2,18 +2,16 @@
 
 ## Tasks
 
-Open the [[Dashboard.base|task board]], [[Dashboard.base#Needs human input|decisions and reviews]]
-or [[Dashboard.base#All tasks|all tasks]]. Each card opens its Markdown note.
-
-Use **New** in the Ready column for a quick draft. For the full form, duplicate
-[[Tasks/Template|the task template]] inside `Tasks` and rename the copy with the next ID
-and a short title, such as `T-001 Export a report`. Fill in the outcome, scope and checks.
-Moving a card changes its status. Tell the agent which goal or tasks to start.
+[GitHub Issues](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) holds the task records.
+Open [human decisions](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22Needs%20human%20input%22),
+[milestones](https://github.com/markinspencer/mrknlib/milestones) or [new reports and requests](https://github.com/markinspencer/mrknlib/issues/new/choose).
+Only a user instruction starts work. The [coordination guide](../tools/workflow.md)
+covers assignment, review and recovery.
 
 ## Project memory
 
 Keep one linked note per topic. Record what changed a decision, the evidence and how to
-check it again. Keep task progress on the corresponding card.
+check it again. Keep task progress on the corresponding GitHub issue.
 
 ### mrknlib
 
@@ -24,7 +22,7 @@ Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability.
 Open the [[Plans/Release-2|Release 2 backlog]] and [[Plans/API-review|API review]].
 Planning does not start implementation.
 
-Release 1 passed its [[Tasks/T-045 Review the Windows release|Windows review]].
+Release 1 passed its [Windows review](https://github.com/markinspencer/mrknlib/issues/42).
 Open the [[Plans/Specification|product specification]], [[Plans/Architecture|architecture]],
 [[Plans/Backlog|Release 1 backlog]] or [[Plans/Start|Release 1 prompt]].
 

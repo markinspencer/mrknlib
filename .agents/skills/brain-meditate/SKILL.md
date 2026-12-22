@@ -12,7 +12,7 @@ findings without edits. A promotion request alone leaves the project notes uncha
 
 1. Start in the Project memory section of [the index](../../../brain/Index.md).
    Compare reachable notes with Markdown files directly in `brain/`. Resolve aliases.
-   Exclude the Tasks section, dashboard and `Tasks/` from every step, including link
+   Exclude the Tasks section, GitHub issues and historical task records from every step, including link
    repair and promotion. Find broken links, unlinked notes, duplicates and lessons
    that could help other projects.
 2. Check claims against current files, reproducible observations or user decisions.

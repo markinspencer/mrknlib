@@ -1,0 +1,192 @@
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import urllib.error
+import urllib.request
+
+
+REPOSITORY = "markinspencer/mrknlib"
+ORIGINS = {
+    f"https://github.com/{REPOSITORY}", f"https://github.com/{REPOSITORY}.git",
+    f"git@github.com:{REPOSITORY}.git", f"ssh://git@github.com/{REPOSITORY}.git",
+}
+QUERY = """
+query($after: String) {
+  repository(owner: "markinspencer", name: "mrknlib") {
+    issues(first: 100, after: $after, labels: ["task"], orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title body state stateReason
+        milestone { title }
+        labels(first: 100) { nodes { name } pageInfo { hasNextPage } }
+        assignees(first: 100) { nodes { login } pageInfo { hasNextPage } }
+        blockedBy(first: 100) {
+          nodes { number title repository { nameWithOwner } }
+          pageInfo { hasNextPage }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def authentication(root):
+    remote = subprocess.run(["git", "remote", "get-url", "origin"], cwd=root,
+                            text=True, capture_output=True)
+    if remote.returncode or remote.stdout.strip() not in ORIGINS:
+        raise ValueError(f"Expected GitHub origin {REPOSITORY}. Check the checkout.")
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        return token
+    result = subprocess.run(["git", "credential", "fill"], cwd=root, text=True, capture_output=True,
+                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+                            input=f"url=https://github.com/{REPOSITORY}.git\n\n", timeout=30)
+    for line in result.stdout.splitlines():
+        if not result.returncode and line.startswith("password=") and line[9:]:
+            return line[9:]
+    raise ValueError("Sign in to GitHub through Git or supply GH_TOKEN for this repository.")
+
+
+def request(token, path, payload, method="POST"):
+    req = urllib.request.Request("https://api.github.com" + path, method=method,
+                                 data=json.dumps(payload).encode(), headers={
+        "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json", "User-Agent": "mrknlib-workflow",
+        "X-GitHub-Api-Version": "2022-11-28",
+    })
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=45) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise ValueError(f"GitHub returned HTTP {error.code}. Check access and live state before retrying.") from None
+    except (OSError, ValueError):
+        raise ValueError("No reliable GitHub response. Check the issue before retrying.") from None
+    if result.get("errors"):
+        raise ValueError("GitHub returned incomplete issue data. Check access and rate limits.")
+    return result
+
+
+def issue_nodes(root: Path):
+    token = authentication(root)
+    nodes = []
+    cursor = None
+    while True:
+        page = request(token, "/graphql", {"query": QUERY, "variables": {"after": cursor}})
+        try:
+            issues = page["data"]["repository"]["issues"]
+            for issue in issues["nodes"]:
+                for field in ("labels", "assignees", "blockedBy"):
+                    if issue[field]["pageInfo"]["hasNextPage"]:
+                        raise ValueError(f"Incomplete {field} for issue #{issue['number']}")
+                nodes.append(issue)
+            if not issues["pageInfo"]["hasNextPage"]:
+                break
+            after = issues["pageInfo"]["endCursor"]
+            if not after or after == cursor:
+                raise ValueError("Incomplete GitHub issue page")
+            cursor = after
+        except (KeyError, TypeError):
+            raise ValueError("Incomplete GitHub response. No tasks can be dispatched.") from None
+    if not nodes:
+        raise ValueError("No GitHub issues labeled task. Check repository access.")
+    return nodes
+
+
+def change_issue(root, nodes, task, body, status):
+    from check_tasks import STATUSES, github_board
+
+    original = next(node for node in nodes if node["number"] == task.number)
+    labels = [label for label in original["labels"]["nodes"] if label["name"] not in STATUSES]
+    labels.append({"name": status})
+    closing = status == "Complete"
+    revised = dict(original, body=body, labels={"nodes": labels},
+                   state="CLOSED" if closing else "OPEN", stateReason="COMPLETED" if closing else None)
+    payload = {"body": body, "labels": [label["name"] for label in labels]}
+    if closing and task.assignees:
+        revised["assignees"] = {"nodes": []}
+        payload["assignees"] = []
+    proposal = [revised if node is original else node for node in nodes]
+    expected = github_board(proposal)[task.id]
+    if task.status != status and (closing or task.status == "Complete"):
+        payload.update(state="closed" if closing else "open", state_reason="completed" if closing else "reopened")
+    request(authentication(root), f"/repos/{REPOSITORY}/issues/{task.number}", payload, "PATCH")
+    actual = github_board(issue_nodes(root)).get(task.id)
+    if actual != expected:
+        raise ValueError(f"Check GitHub issue #{task.number}. The saved task differs from the proposal.")
+    return actual
+
+
+def issue_inputs(task):
+    return [task.title, task.body_hash, task.milestone, task.priority,
+            sorted(task.dependencies), sorted(task.assignees)]
+
+
+def claim(root, task_id, job):
+    from check_tasks import github_board, visible_lines
+
+    nodes = issue_nodes(root)
+    task = github_board(nodes).get(task_id)
+    if not task:
+        raise ValueError(f"Missing task {task_id}. Check the issue before resuming.")
+    if task.number != job["issue"]:
+        raise ValueError(f"GitHub issue changed for {task_id}")
+    if task.owner == job["branch"] and task.status == "In progress" and not task.assignees:
+        return
+    if task.owner or task.status != "Ready" or issue_inputs(task) != job["claiming"]:
+        raise ValueError(f"Claim changed for {task_id}. Reconcile on GitHub first.")
+    body = next(n["body"] for n in nodes if n["number"] == task.number)
+    marker = "## Checkpoint"
+    line = "**Worker branch** `" + job["branch"] + "`"
+    newline = "\r\n" if "\r\n" in body else "\n"
+    lines = body.splitlines()
+    for index, text in visible_lines(body):
+        if re.fullmatch(r" {0,3}##\s+Checkpoint\s*#*\s*", text):
+            lines[index + 1:index + 1] = ["", line]
+            break
+    else:
+        lines.extend(["", marker, "", line])
+    body = newline.join(lines)
+    updated = change_issue(root, nodes, task, body, "In progress")
+    if updated.owner != job["branch"]:
+        raise ValueError("Confirm the worker branch on GitHub before starting work.")
+
+
+def find_task(nodes, task_id):
+    from check_tasks import github_board
+
+    board = github_board(nodes)
+    if task_id not in board:
+        raise ValueError(f"No tracked issue for {task_id}")
+    task = board[task_id]
+    node = next(item for item in nodes if item["number"] == task.number)
+    revision = sha256(json.dumps(node, sort_keys=True).encode()).hexdigest()
+    return task, node, revision
+
+
+def show_task(root, task_id):
+    task, node, revision = find_task(issue_nodes(root), task_id)
+    return {"number": task.number, "title": node["title"], "body": node["body"], "revision": revision,
+            "status": task.status, "owner": task.owner, "assignees": task.assignees,
+            "priority": task.priority, "milestone": task.milestone, "depends_on": task.dependencies}
+
+
+def edit_task(root, args):
+    nodes = issue_nodes(root)
+    task, _, revision = find_task(nodes, args.task)
+    if args.expected != revision:
+        raise ValueError(f"Stale issue #{task.number}. Read the current issue and reconcile your edits.")
+    body = args.body.read_text(encoding="utf-8-sig").strip()
+    status = args.status or task.status
+    if not body:
+        raise ValueError("Supply the full issue body.")
+    saved = change_issue(root, nodes, task, body, status)
+    return {"number": saved.number, "status": saved.status}

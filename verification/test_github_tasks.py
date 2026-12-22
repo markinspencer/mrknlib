@@ -11,6 +11,7 @@ from check_tasks import github_board, main
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from workflow_policy import load_board, ordered_ready
+import github_issues
 
 
 COMPLETE_BODY = (
@@ -43,6 +44,33 @@ def github_source(read_issues):
     module = ModuleType("github_issues")
     module.issue_nodes = read_issues
     return patch.dict(sys.modules, {"github_issues": module})
+
+
+class GitHubPagesTest(unittest.TestCase):
+    def page(self, number, after=None, more_blockers=False):
+        node = issue(number=number, title=f"T-{number:03} Check a page")
+        for field in ("labels", "assignees", "blockedBy"):
+            node[field]["pageInfo"] = {"hasNextPage": field == "blockedBy" and more_blockers}
+        return {"data": {"repository": {"issues": {
+            "nodes": [node], "pageInfo": {"endCursor": after, "hasNextPage": bool(after)},
+        }}}}
+
+    def test_later_page_is_visible_to_selection(self):
+        pages = {None: self.page(20, "next"), "next": self.page(21)}
+
+        def read(token, path, payload):
+            return pages[payload["variables"]["after"]]
+
+        with patch.object(github_issues, "authentication", return_value=""), \
+                patch.object(github_issues, "request", side_effect=read):
+            board = load_board(Path.cwd())
+        self.assertEqual(ordered_ready(board, ["T-021", "T-020"]), ["T-020", "T-021"])
+
+    def test_partial_blocker_list_cannot_make_a_task_eligible(self):
+        with patch.object(github_issues, "authentication", return_value=""), \
+                patch.object(github_issues, "request", return_value=self.page(20, more_blockers=True)):
+            with self.assertRaisesRegex(ValueError, "blockedBy"):
+                load_board(Path.cwd())
 
 
 class GitHubTasksTests(unittest.TestCase):
@@ -98,6 +126,9 @@ class GitHubTasksTests(unittest.TestCase):
             ({**issue(status="Complete", body=COMPLETE_BODY), "stateReason": "NOT_PLANNED"},
              "closed as completed"),
             ({**issue(), "state": "CLOSED"}, "Ready issue must be open"),
+            (issue(body="**Worker branch** `codex/work`"), "Clear the worker branch"),
+            (issue(status="Complete", body=COMPLETE_BODY, assignees=["octocat"]), "active owner"),
+            (issue(status="Complete", body=COMPLETE_BODY + "\n**Worker branch** `codex/work`"), "active owner"),
         ]
         for node, error in cases:
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):

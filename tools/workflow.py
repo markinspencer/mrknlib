@@ -11,6 +11,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verification"))
 from workflow_policy import load_board, normalize_paths, ordered_ready, outside, overlaps
+from github_issues import claim, edit_task, issue_inputs, show_task
 
 
 ROOT = Path.cwd()
@@ -151,9 +152,16 @@ class Workflow:
         for name in ("build", "runs"):
             Path(job[name]).mkdir(parents=True, exist_ok=True)
         self.parked.pop(slot, None)
-        for key in ("starting", "sha", "passed", "inputs", "environment"):
+        for key in ("starting", "sha", "passed", "inputs", "environment", "reviewed_issue"):
             job.pop(key, None)
         self.save()
+        return self.publish_claim(job)
+
+    def publish_claim(self, job):
+        if "claiming" in job:
+            claim(ROOT, job["task"], job)
+            del job["claiming"]
+            self.save()
         return job
 
     def dispatch(self, args):
@@ -170,7 +178,8 @@ class Workflow:
             if len(assigned) == args.limit or not (slot := next(slots, None)):
                 break
             job = {"base": tip("main"), "branch": f"codex/{task.lower()}-{uuid4().hex[:8]}",
-                   "paths": paths[task]}
+                   "paths": paths[task], "task": task, "issue": board[task].number,
+                   "claiming": issue_inputs(board[task])}
             self.jobs[task] = job
             assigned[task] = self.start(job, slot, job["base"])
         return assigned
@@ -191,7 +200,7 @@ class Workflow:
     def queue(self, args):
         job = self.get(args.task)
         require("slot" in job and "starting" not in job and "sha" not in job, "Not an active assignment")
-        confirm_owner(load_board(ROOT), args.task, job)
+        task = confirm_owner(load_board(ROOT), args.task, job)
         require(args.passed.strip(), "Record the passed checks and observations")
         require(self.inspect_slot(Path(job["checkout"])) == (job["branch"], args.sha)
                 and tip(job["branch"]) == args.sha, "Report the exact clean worker HEAD")
@@ -204,14 +213,20 @@ class Workflow:
         require(not extra, f"Outside assignment: {extra}")
         require(git("diff", "--name-only", base, args.sha), "No changes to queue")
         inputs = normalize_paths(ROOT, args.inputs) if args.inputs else []
-        job.update(sha=args.sha, passed=args.passed, inputs=inputs, environment=args.environment)
+        job.update(sha=args.sha, passed=args.passed, inputs=inputs, environment=args.environment,
+                   reviewed_issue=issue_inputs(task))
         self.save()
         return self.release(job)
 
     def resume(self, args):
         job = self.get(args.task)
         if "starting" in job:
+            if "claiming" not in job:
+                confirm_owner(load_board(ROOT), args.task, job)
             return self.finish_start(job)
+        if "claiming" in job:
+            return self.publish_claim(job)
+        confirm_owner(load_board(ROOT), args.task, job)
         if "sha" in job and "slot" in job:
             return self.release(job)
         return job
@@ -226,26 +241,19 @@ class Workflow:
         self.invalidate(args.task)
         return self.start(job, slot, job["sha"])
 
-    def inputs(self, tasks, reviewing=None):
+    def inputs(self, tasks):
         require(len(set(tasks)) == len(tasks), "Duplicate task")
         require(git("branch", "--show-current") == "main", "Return to main before preparing or checking")
         board = load_board(ROOT)
-        pending = set(git("status", "--porcelain", "-z").split("\0")[:-1])
-        if reviewing and pending:
-            touched = git("diff", "--no-renames", "--name-only", "-z", "HEAD", reviewing).split("\0")
-            for task in self.jobs.keys() - set(tasks):
-                note = board.get(task)
-                if note and note.status == "In progress" and note.owner == self.jobs[task]["branch"]:
-                    path = "brain/Tasks/" + note.path.as_posix()
-                    if path not in touched:
-                        pending.discard(" M " + path)
-        require(not pending, "Commit coordinator changes before integration")
+        require(not git("status", "--porcelain"), "Return to clean main before integration")
         queued = {}
         for task in tasks:
             job = self.get(task)
-            confirm_owner(board, task, job)
+            current = confirm_owner(board, task, job)
             require("slot" not in job and tip(job["branch"]) == job["sha"],
                     f"{task} is not queued at its tested tip")
+            require(job["reviewed_issue"] == issue_inputs(current),
+                    f"GitHub issue for {task} changed. Rework and verify it before queueing again.")
             queued[task] = job
         git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
         return {"main": tip("main"), "origin": git("rev-parse", "refs/remotes/origin/main"),
@@ -304,7 +312,7 @@ class Workflow:
         batch = self.state.get("candidate")
         require(batch and batch["sha"] == args.sha and tip(batch["branch"]) == args.sha,
                 "No matching candidate")
-        current = self.inputs(list(batch["queued"]), reviewing=args.sha)
+        current = self.inputs(list(batch["queued"]))
         require(all(batch[key] == value for key, value in current.items()),
                 "Candidate inputs changed. Prepare and review again.")
         return {"unchanged": args.sha}
@@ -313,10 +321,11 @@ class Workflow:
         job = self.get(args.task)
         require(git("branch", "--show-current") == "main", "Return to main before cleanup")
         board = load_board(ROOT)
-        require(args.task in board and board[args.task].status == "Complete",
+        require(args.task in board and board[args.task].number == job["issue"]
+                and board[args.task].status == "Complete",
                 "Record completion and review first")
         require("slot" not in job and contains(tip("main"), job["sha"]), "Commit has not reached main")
-        require(not git("status", "--porcelain"), "Commit the completed task record before cleanup")
+        require(not git("status", "--porcelain"), "Return to clean main before cleanup")
         ref = "refs/heads/" + job["branch"]
         active = git("worktree", "list", "--porcelain", "-z").split("\0")
         require(f"branch {ref}" not in active, "Branch is checked out")
@@ -335,8 +344,11 @@ class Workflow:
 
 
 def confirm_owner(board, task, job):
-    require(task in board and board[task].status == "In progress" and board[task].owner == job["branch"],
+    require(task in board and board[task].number == job["issue"]
+            and board[task].status == "In progress" and board[task].owner == job["branch"]
+            and not board[task].assignees,
             f"Check the claim for {task} against {job['branch']}")
+    return board[task]
 
 
 def combine(left, right):
@@ -354,6 +366,12 @@ def arguments():
     parser = argparse.ArgumentParser(description="Manage local mrknlib assignments and review candidates.")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")
+    commands.add_parser("show").add_argument("task")
+    update = commands.add_parser("update")
+    update.add_argument("task")
+    update.add_argument("--body", required=True, type=Path)
+    update.add_argument("--expected", required=True)
+    update.add_argument("--status", choices=("Ready", "In progress", "Needs human input", "Complete"))
     dispatch = commands.add_parser("dispatch")
     dispatch.add_argument("scopes", type=Path)
     dispatch.add_argument("--limit", type=int, choices=(1, 2, 3), default=3)
@@ -378,12 +396,19 @@ def main():
     require(ROOT.resolve() == Path(git("rev-parse", "--show-toplevel")).resolve(),
             "Run at the repository root")
     directory = common_dir(ROOT) / "mrknlib-workflow"
-    require(directory.parent.parent == ROOT.resolve() or args.action == "status",
+    require(directory.parent.parent == ROOT.resolve() or args.action in ("show", "status"),
             "Run coordinator commands from the primary checkout")
     directory.mkdir(exist_ok=True)
     with exclusive(directory):
         workflow = Workflow(directory)
-        result = workflow.state if args.action == "status" else getattr(workflow, args.action)(args)
+        if args.action == "show":
+            result = show_task(ROOT, args.task)
+        elif args.action == "update":
+            result = edit_task(ROOT, args)
+        elif args.action == "status":
+            result = workflow.state
+        else:
+            result = getattr(workflow, args.action)(args)
         print(json.dumps(result, indent=2))
 
 

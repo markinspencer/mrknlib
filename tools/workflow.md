@@ -5,9 +5,72 @@ the [verification environment](../verification/README.md#check-the-task-board).
 The launcher calls [workflow.py](workflow.py) with Python 3.12 or later and PyYAML.
 Use Git with `merge-tree --write-tree`. Commands print JSON. Stop on a nonzero exit.
 
-The tool manages local branches and assignments. The coordinator still owns
-authorization, task notes, agent launches, evidence, review, promotion and any
-[separately authorized push](../AGENTS.md#git-workflow).
+[GitHub Issues](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) is the source of task status,
+ownership, dependencies, review history and milestones. The local queue only
+reserves paths and checkouts and pins commits for integration. One coordinator
+manages both. Keep shared assignments on one coordinator host. The local lock
+does not synchronize two machines. Only the user can authorize work or a
+[push](../AGENTS.md#git-workflow).
+
+## Connect and read
+
+Run from the `markinspencer/mrknlib` checkout. Use a GitHub sign-in through Git
+Credential Manager or set `GH_TOKEN` or `GITHUB_TOKEN` in your environment.
+The checker needs read access to repository issues. The coordinator needs
+write access for assignment and updates. Never put credentials in task bodies,
+commands or tracked files. GitHub reads are required for scheduling. Stop if
+access fails or a page is incomplete.
+
+```powershell
+.\tools\workflow.ps1 status
+.\tools\workflow.ps1 show T-056
+```
+
+`status` reports local reservations. `show` reads a live issue. GitHub numbers
+and `T-` IDs are different. Use the task ID for the workflow commands.
+When a worker branch is active, `owner` shows the branch and `assignees`
+lists any GitHub users who also hold a claim.
+Check the [milestones](https://github.com/markinspencer/mrknlib/milestones) and
+[release scope](../brain/Plans/Release-2.md) before assigning work.
+
+## Record a task or decision
+
+Search all issues first. Leave [incoming reports and questions](../CONTRIBUTING.md)
+in their original threads. Create a maintainer-owned task on GitHub for accepted
+work, linking back to the discussion. Follow the [task rules](../AGENTS.md#track-work-in-github-issues).
+Use headings from the [task outline](../verification/fixtures/task-template.md),
+without its frontmatter, prompts or examples. Keep one current checkpoint.
+Add dependencies with GitHub's **Blocked by** control. Set the milestone, a
+status and priority label, then add `task`. A native assignee reserves the issue
+for that person. If a person is assigned during worker activity, pause the
+worker and reconcile ownership before resuming. Do not assign a person on
+the user's behalf without permission.
+
+Use GitHub for discussion. Keep acceptance checks, decisions, checkpoints and
+review evidence in the issue body. For a coordinator update, first read the
+current record. The examples below use fictional task IDs.
+
+```powershell
+$issue = .\tools\workflow.ps1 show T-901 | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Read the current issue first" }
+$body = "verification/runs/T-901/updated.md"
+```
+
+Prepare the **full** revised Markdown body at `$body` in UTF-8. Keep unrelated
+content. To request human input, include separate lines for `**Question**` and
+`**Reviewer**` with their values. Remove them and preserve the decision once
+resolved. Only the coordinator updates the record.
+
+```powershell
+.\tools\workflow.ps1 update T-901 --expected $issue.revision --body $body --status "Needs human input"
+```
+
+Omit `--status` to leave it unchanged. The tool compares the latest revision,
+validates the proposed board and checks the saved record. If interrupted or
+stale, inspect the live issue before retrying. Do not edit the same issue in
+parallel. Use `--status Complete` only after checks and independent review.
+Clear the active worker line and any pending human fields first. Completing
+a task removes its GitHub assignees and closes it as completed. Reopening affected work requires reconciling dependents.
 
 ## Fill available slots
 
@@ -31,17 +94,15 @@ tasks could use this file.
 
 `--limit` caps new assignments in this call. Use the number of available agent
 slots, counting reviewers and other running agents. Repeat dispatch when a slot
-opens or a prerequisite completes. The tool selects unowned Ready notes with
+opens or a prerequisite completes. The tool selects unassigned Ready issues with
 Complete prerequisites by priority, then ID. A queued task still owns its paths.
 Directory claims include descendants. Keep shared files with one writer.
 
-For each returned task, record **In progress** and the exact `branch` as `owner`.
-Check the board and commit the claims before preparing the next batch.
-During an active review, leave new, unrelated claims unstaged on `main` until
-the reviewed batch lands. Verify the candidate in an isolated copy in this case.
-The final check allows only unstaged edits to other assigned, in-progress notes
-that the candidate leaves untouched. Link each new checkout to the chat. Send
-the [role brief](../AGENTS.md#codex-roles) with the returned `checkout`, `base`,
+Dispatch sets In progress and records the exact branch in the issue body.
+Wait for confirmation before launching the worker. If the write is interrupted,
+check `status` and `show`, then run `resume T-901` to finish the existing claim.
+A claim for unrelated work can proceed during review without changing Git.
+Link each new checkout to the chat. Send the [role brief](../AGENTS.md#codex-roles) with the returned `checkout`, `base`,
 `paths`, `build` and `runs`. Use these output directories for that assignment.
 Coordinate access to the desktop and GPU separately. Workers must start clean
 on the named branch, commit only tested changes and stop writing before handoff.
@@ -97,8 +158,10 @@ git merge --ff-only $reviewedSha
 
 `check` confirms only that the recorded inputs and branch tips still match.
 If anything changed, prepare again and repeat affected checks and review.
-After successful integration, record each verdict, complete the notes, run
-the task checker and commit the records. Run `retire T-901` for each completed
+Changes to a queued issue's body, title, priority, milestone, assignees or
+dependencies invalidate its receipt. Reconcile edits before rework. After
+integration, record the verdict in the issue, mark it Complete and run the task
+checker. Run `retire T-901` for each completed
 task from clean `main`. It drops the reservation and removes the merged worker
 branch. It also retires the current candidate branch if the tool created it.
 Cleanup preserves moved and checked-out branches. Parked checkouts remain available.
@@ -127,6 +190,6 @@ Start with `status`, the [task checkpoint](../.agents/skills/resume-work/SKILL.m
 and Git history. The local queue lives in the common Git directory under
 `mrknlib-workflow/`. A short exclusive lock protects changes across commands.
 Run `resume T-901` to finish an interrupted checkout or detachment. Reconcile
-the owner with the board before restarting any agent. Preserve dirty, locked
+the owner with GitHub before restarting any agent. Preserve dirty, locked
 or unexpected checkouts and resolve the discrepancy first. Never reset them to
 free capacity. After an interrupted push, compare the remote tip before retrying.

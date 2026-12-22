@@ -553,7 +553,9 @@ Install [Python 3.12 or newer](https://www.python.org/downloads/) with `venv` an
 `pip`. The commands below create an isolated environment and install
 [PyYAML](https://pypi.org/project/PyYAML/) from the
 [pinned requirements](verification/requirements.txt). Run them from the repository
-root. You can skip the graphics tools for these checks.
+root. You can skip the graphics tools for these checks. The task checker needs
+[GitHub access](tools/workflow.md#connect-and-read) from a checkout of this
+repository. The test suite runs offline.
 
 **Windows (PowerShell)**
 
@@ -594,8 +596,12 @@ Implementation requires a separate start instruction.
 
 ## Workspace
 
-Open [the project index](brain/Index.md) or [download Obsidian](https://obsidian.md/download)
-and open `brain/` as a vault. Select [Dashboard](brain/Dashboard.base). The task notes
-hold live status and evidence. The backlog defines the release scope.
+Track [engineering tasks](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) and
+[milestone progress](https://github.com/markinspencer/mrknlib/milestones) on GitHub.
+[Report a bug, suggest a feature or start a discussion](https://github.com/markinspencer/mrknlib/issues/new/choose).
+See [Contributing](CONTRIBUTING.md) for guidance.
+
+The [project index](brain/Index.md) links to the specification, design decisions,
+feature tracker and release plans. You can also open `brain/` in Obsidian.
 
 See the [verification guide](verification/README.md) for consumer and workspace checks.

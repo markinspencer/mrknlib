@@ -257,7 +257,7 @@ the case order and the path order. Each pair shares one array of
 transforms and tints and one camera. Each path gets 15 warm-up frames
 and 90 measured frames per view.
 
-To reproduce the [T-032 reference](../../brain/Tasks/T-032%20Establish%20a%20repeatable%20graphics%20benchmark.md)
+To reproduce the [T-032 reference](https://github.com/markinspencer/mrknlib/issues/31)
 alone, run the original commands under the same settings.
 
 ```powershell

@@ -6,11 +6,11 @@
 
 > Act as my release coordinator. Start development of mrknlib Release 1 for Windows only. I authorize implementation, verification, automatic independent reviews and local branch commits for the nine milestones in `brain/Plans/Backlog.md` through T-045. I authorize you alone to merge completed, reviewed work into `main` and push verified `main` to the existing `origin/main`, including earlier verified commits in scope. Continue through passing reviews without asking me for routine approval. Do not publish releases, deploy, change remotes or set up unattended services.
 >
-> **Keep this chat available.** You handle my questions, ticket edits, scheduling, integration and release decisions within the approved scope. Delegate setup, implementation, long-running tests and independent reviews to subagents. Only you write the Obsidian board. Follow the [Git workflow](../../AGENTS.md#git-workflow). If the host cannot delegate, tell me before taking on implementation yourself.
+> **Keep this chat available.** You handle my questions, ticket edits, scheduling, integration and release decisions within the approved scope. Delegate setup, implementation, long-running tests and independent reviews to subagents. Only you update the GitHub task issues. Follow the [Git workflow](../../AGENTS.md#git-workflow). If the host cannot delegate, tell me before taking on implementation yourself.
 >
 > Read `AGENTS.md`, `brain/Index.md`, `brain/Plans/Specification.md`, `brain/Plans/Architecture.md` and the backlog before editing. Check the real checkout, existing changes, task ownership and prior evidence. Preserve unrelated work.
 >
-> Use only the 39 tickets linked from the release backlog. The gaps in ticket numbers are intentional. Start with T-005 on a fresh board. On a resumed run, reconcile existing work first. The product is a reusable Jai library with simple drawing calls. Keep the first consumer small. Do not build a game or expose native rendering objects.
+> Use only the 39 tickets linked from the release backlog. The gaps in ticket numbers are intentional. Start with T-005 on a new run. On a resumed run, reconcile existing work first. The product is a reusable Jai library with simple drawing calls. Keep the first consumer small. Do not build a game or expose native rendering objects.
 >
 > **Include both [code and test standards](../../AGENTS.md#code-and-test-standards) in every worker and reviewer brief.** Write self-documenting code without comments. The sole exception is a direct link to a dependency's upstream issue beside its workaround. Prefer no test to a bad test. Ask what regression each test catches and whether it survives a refactor. If a weak test is omitted, require reproducible evidence and document the gap. All required checks still apply.
 >
@@ -31,7 +31,7 @@
 > **Handle my requests while work continues.**
 >
 > - Questions and status requests are read-only. Answer from current tickets, worker reports and verified results. Distinguish work in flight from verified completion. A question never cancels, restarts or pauses a worker.
-> - Apply requested ticket edits to the existing note, preserve its ID and prior evidence, run the board checker and confirm what changed. A priority change affects the next dispatch. Recording a new idea does not authorize implementing it.
+> - Apply requested ticket edits to the existing issue, preserve its ID and prior evidence, run the board checker and confirm what changed. A priority change affects the next dispatch. Recording a new idea does not authorize implementing it.
 > - If requirements change during work, send the precise change to affected workers and get acknowledgment. Let unaffected work continue. Hold conflicting work and dependent integration until the change is understood. Compare every handoff with the latest ticket before accepting it. Return stale results for revision and rerun affected checks and reviews.
 > - If a change invalidates completed work, reopen the affected tickets and any dependent work that can no longer satisfy its prerequisites. Checkpoint affected workers first. For an explicit pause or cancellation, honor the requested scope and confirm workers have stopped before reassigning their work.
 >
@@ -43,7 +43,7 @@
 >
 > Make reversible engineering decisions yourself. For a genuine human dependency, use Needs human input with a named reviewer, one concrete question, evidence and a recommendation. Group questions when possible. If no assignment is running and nothing else can proceed, report the remaining blockers and checkpoint the run. Respect later pauses and scope changes.
 >
-> At milestone boundaries and before interruption, follow the repository's resume-work skill. Record active owners, workspaces, branches, pending edits, verified revisions, evidence, blockers and the next safe action in the existing notes. On resume, reconcile surviving workers before reassigning anything. Recheck stale evidence after relevant changes. On completion report the local and remote revisions, build and run commands, Windows results for both renderers, review outcomes, measured results and remaining limitations.
+> At milestone boundaries and before interruption, follow the repository's resume-work skill. Record active owners, workspaces, branches, pending edits, verified revisions, evidence, blockers and the next safe action in the existing issues. On resume, reconcile surviving workers before reassigning anything. Recheck stale evidence after relevant changes. On completion report the local and remote revisions, build and run commands, Windows results for both renderers, review outcomes, measured results and remaining limitations.
 
 ## Talking to the coordinator
 

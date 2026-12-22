@@ -1,6 +1,6 @@
 # Roadmap to raylib parity
 
-[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 2 tickets](Release-2.md) · [Task board](../Dashboard.base)
+[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 2 tickets](Release-2.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask)
 
 **Finish the Windows library before starting a game.** Each release below has a public example that a fresh developer can extend. Examples exercise the library in isolation. They require no game repository or private assets.
 
@@ -8,7 +8,7 @@
 
 | Release | What a developer can do | What proves it |
 | --- | --- | --- |
-| [R1 · Windows foundation](Backlog.md) | Draw, handle input, play short sounds and switch renderers at build time. | [Windows review passed](../Tasks/T-045%20Review%20the%20Windows%20release.md) on `761be08`. This establishes a baseline for later work. |
+| [R1 · Windows foundation](Backlog.md) | Draw, handle input, play short sounds and switch renderers at build time. | [Windows review passed](https://github.com/markinspencer/mrknlib/issues/42) on `761be08`. This establishes a baseline for later work. |
 | [R2 · First project](Release-2.md) | Build a relocatable project, time a sprite, load PNG and JPEG, use a default font or TrueType, and draw lit meshes. | A fresh reader moves the package, repairs a bad draw and verifies the same output on both renderers. Compare GPU-local storage with the original workloads. |
 | [R3 · Core](Parity/Core.md) and [math](Parity/Math.md) | Control windows and monitors, process keyboard, mouse, gamepad, touch and gestures, use files and utilities, and work with vectors, matrices, cameras and quaternions. | Replay an input sequence across resize and focus changes. Round-trip a file, handle an invalid path and verify a projected point against a known camera. Check each math operation with independent inputs. |
 | [R4 · Shapes](Parity/Shapes.md) and [images](Parity/Textures.md) | Draw and collide 2D shapes, edit pixels, use atlases, blend, clip and apply shaders and render targets. | Compare CPU image pixels and rendered output with fixed references. Test rotated sprites, borders, touching shapes, texture updates, custom uniforms and restoration of drawing state. |

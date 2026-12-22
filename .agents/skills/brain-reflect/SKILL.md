@@ -10,7 +10,7 @@ For a read-only request, describe the proposed change without editing.
 
 1. Start in the Project memory section of [the index](../../../brain/Index.md).
    Check related Markdown notes directly in `brain/`, including unlinked ones.
-   Skip the dashboard and `Tasks/` even when linked. Keep shared advice in its own vault.
+   Skip GitHub issues and historical task records even when linked. Keep shared advice in its own vault.
 2. Ask what a future agent would do differently. Keep confirmed decisions, reproducible
    corrections and costly mistakes with a clear way to avoid them. Skip speculation,
    routine progress and facts already covered.

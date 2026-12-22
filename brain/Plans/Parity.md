@@ -1,6 +1,6 @@
 # Raylib feature parity tracker
 
-**765 reference functions.** The planning baseline has 31 plausible mrknlib calls or expressions, 85 partial matches and 649 gaps. No row has passed a parity review yet. The [Release 1 review](../Tasks/T-045%20Review%20the%20Windows%20release.md) verifies the existing library under its own requirements.
+**765 reference functions.** The planning baseline has 31 plausible mrknlib calls or expressions, 85 partial matches and 649 gaps. No row has passed a parity review yet. The [Release 1 review](https://github.com/markinspencer/mrknlib/issues/42) verifies the existing library under its own requirements.
 
 [Product goal](Specification.md) · [Roadmap](Roadmap.md) · [Release 2 work](Release-2.md) · [Recount the inventory](Parity/Audit.md)
 
@@ -37,7 +37,7 @@ The [supporting contracts](Parity/Support.md) track public types, callbacks, enu
 | Mapped | A credible public call or direct Jai expression exists. Equivalence still needs review. |
 | Verified | A reviewer reproduced the behavior from the documented Jai example on the supported targets. The row links to that evidence. |
 
-Coverage describes reference behavior. The [task board](../Dashboard.base) records work status. Several rows may share a Jai call. For example, `draw_rectangle` can accept dimensions supplied separately or taken from a vector. Each variant needs its own check. A row is a lookup unit, not an estimate of effort.
+Coverage describes reference behavior. The [task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) records work status. Several rows may share a Jai call. For example, `draw_rectangle` can accept dimensions supplied separately or taken from a vector. Each variant needs its own check. A row is a lookup unit, not an estimate of effort.
 
 ## Find the release responsible
 

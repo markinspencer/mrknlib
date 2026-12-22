@@ -61,6 +61,8 @@ class Task:
     number: int | None = None
     milestone: str = ""
     body_hash: str = ""
+    title: str = ""
+    assignees: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, order=True)
@@ -72,7 +74,7 @@ class Issue:
 def visible_lines(body):
     fence = None
     comment = False
-    for line in body.splitlines():
+    for index, line in enumerate(body.splitlines()):
         match = FENCE.fullmatch(line)
         if fence:
             if match and match[1].startswith(fence) and not match[2].strip():
@@ -84,13 +86,13 @@ def visible_lines(body):
         if match and (match[1][0] == "~" or "`" not in match[2]):
             fence = match[1]
             continue
-        yield line
+        yield index, line
 
 
 def sections(body):
     result = defaultdict(list)
     current = None
-    for line in visible_lines(body):
+    for _, line in visible_lines(body):
         heading = re.match(r"^##\s+(.+?)\s*#*\s*$", line)
         if heading:
             current = heading[1]
@@ -181,7 +183,7 @@ def named_value(node, key, field):
 
 def issue_body_fields(body):
     fields = {}
-    for line in visible_lines(body):
+    for _, line in visible_lines(body):
         match = ISSUE_FIELD.fullmatch(line)
         if not match:
             continue
@@ -227,6 +229,10 @@ def parse_issue_task(node, task_ids):
     assignees = [named_value(person, "login", "assignee")
                  for person in connection_nodes(node, "assignees")]
     owner = fields.get("Worker branch") or ", ".join(sorted(assignees))
+    if status == "Ready" and "Worker branch" in fields:
+        raise ValueError("Clear the worker branch before returning to Ready")
+    if status == "Complete" and owner:
+        raise ValueError("Complete issue cannot have an active owner")
     if status == "In progress" and not owner:
         raise ValueError("In progress issue requires an assignee or worker branch")
 
@@ -255,6 +261,7 @@ def parse_issue_task(node, task_ids):
         reviewer=fields.get("Reviewer", ""), checks=acceptance_checks(sec),
         evidence="\n".join(sec["Progress and verification"]).strip(), owner=owner,
         priority=priority, milestone=milestone or "", body_hash=sha256(body.encode("utf-8")).hexdigest(),
+        title=node["title"], assignees=tuple(sorted(assignees)),
     )
 
 

@@ -167,15 +167,15 @@ python -m unittest discover -s verification -p "test_*.py"
 Run the checker after changing task records. Run the regression suite when changing
 the checker, task format or Git workflow. The workflow tests need Git with
 `merge-tree --write-tree`. They use temporary checkouts and local file remotes.
-Pass a project folder as the checker's optional argument
-to inspect a disposable copy. It reads local task files without modifying them.
-An empty board and unnumbered Ready drafts are valid. Keep `brain/Tasks/Template.md`
-in place so the checker can distinguish prompts from results. Exit code 1 flags invalid
-notes. Exit code 2 indicates a missing or inaccessible workspace or form. Fix problems
-in scope, then rerun.
+The default checker reads live [GitHub tasks](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) through
+the [workflow sign-in](../tools/workflow.md#connect-and-read). It never writes
+to GitHub. Exit code 1 indicates invalid issue records and 2 indicates unavailable
+input. Use `--offline path/to/Tasks` only for a historical export that includes
+`Template.md`. Live scheduling never falls back to those files.
 
-Use stable IDs such as `T-003` at the start of filenames and prerequisite lists such
-as `depends_on: [T-001, T-002]`. Complete tasks need named `- [x]` items under
+Keep the stable ID at the start of the issue title. Use native GitHub milestones,
+blocking relationships and the [task labels](../AGENTS.md#track-work-in-github-issues).
+Complete tasks need named `- [x]` items under
 `## Acceptance checks` and actual results under `## Progress and verification`.
 Keep evidence summaries outside fenced code. The checker flags inconsistent IDs,
 statuses, prerequisites, human questions and completion records. It cannot judge

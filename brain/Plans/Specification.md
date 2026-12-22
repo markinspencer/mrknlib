@@ -51,7 +51,7 @@ Only an explicit decision can change this target. Later raylib releases have sep
 
 ## Release 1 baseline
 
-[Release 1 passed its Windows review](../Tasks/T-045%20Review%20the%20Windows%20release.md) at `761be08`. The following sections preserve its scope and checks. See the [original backlog](Backlog.md), [architecture](Architecture.md) and [Release 1 prompt](Start.md). The prompt applies only to that release.
+[Release 1 passed its Windows review](https://github.com/markinspencer/mrknlib/issues/42) at `761be08`. The following sections preserve its scope and checks. See the [original backlog](Backlog.md), [architecture](Architecture.md) and [Release 1 prompt](Start.md). The prompt applies only to that release.
 
 ## What ships in the first release
 
