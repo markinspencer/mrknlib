@@ -303,6 +303,13 @@ See [static OBJ models](modules/mrknlib/README.md#static-obj-models)
 for supported records and limits. The [model checks](verification/scenarios/model.md)
 compare the cabin with a mesh built directly from vertices and indices.
 
+## Measure mesh submission and frame time
+
+Run the [graphics benchmark](verification/scenarios/benchmark.md) on
+Windows x64 to check six fixed views of 100, 1,000 and 10,000 objects.
+Compare the reference images before timing. The report shows median
+and p95 times and how much they vary across three rounds.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer

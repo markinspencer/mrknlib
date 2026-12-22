@@ -79,6 +79,11 @@ to the loader, model ownership, or the cabin example. Compare the
 authored mesh with the loaded data and rendered pixels. Reject bad
 faces and reload the cabin in the same process.
 
+Run the [graphics benchmark](scenarios/benchmark.md) on Windows after
+changes to mesh submission, visibility or the benchmark itself. Check
+the six reference images and native draws before measuring CPU time
+to queue meshes and elapsed frame time.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
