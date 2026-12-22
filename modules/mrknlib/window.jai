@@ -185,6 +185,20 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
     return true, "";
 }
 
+begin_effect :: (parameters: [4] float32) -> bool, string {
+    if !frame.active return false, "Call begin_frame() before begin_effect().";
+    if frame.effect.active return false, "Call end_effect() before starting another effect.";
+    for parameters if !Math.is_finite(it) return false, "Effect parameters must be finite.";
+    frame.effect = .{active = true, parameters = parameters};
+    return true, "";
+}
+
+end_effect :: () -> bool, string {
+    if !frame.effect.active return false, "Call begin_effect() before end_effect().";
+    frame.effect = .{};
+    return true, "";
+}
+
 draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, color: Color) {
     if !frame.active return;
     frame.rectangle_calls += 1;
@@ -302,6 +316,10 @@ end_frame :: () -> bool, string {
     frame.active = false;
     defer backend.discard_sprites();
     frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
+    if frame.effect.active {
+        frame.effect = .{};
+        return false, "Frame discarded. Call end_effect() before end_frame().";
+    }
     width, height := drawable_size();
     if width <= 0 || height <= 0 return false, "";
 
@@ -360,6 +378,7 @@ window: Window_State;
 
 Frame :: struct {
     active: bool;
+    effect: backend.Effect;
     background: Color;
     width, height: float32;
     rectangles: [..] backend.Rectangle;
@@ -408,17 +427,22 @@ sprite_transform :: (position: Vec2, scale: Vec2, radians: float32) -> Transform
     return transform;
 }
 
+same_effect :: (a: *backend.Effect, b: *backend.Effect) -> bool {
+    if !a.active return !b.active;
+    return b.active && memcmp(*a.parameters, *b.parameters, size_of(a.parameters)) == 0;
+}
+
 append_quad :: (texture_id: u64, corners: [4] backend.Vertex) {
     rectangle: backend.Rectangle = .[corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
     array_add(*frame.rectangles, rectangle);
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if last.texture_id == texture_id && last.count < frame.batch_limit {
+        if last.texture_id == texture_id && last.count < frame.batch_limit && same_effect(*last.effect, *frame.effect) {
             last.count += 1;
             return;
         }
     }
-    array_add(*frame.batches, backend.Batch.{texture_id, 1});
+    array_add(*frame.batches, backend.Batch.{texture_id = texture_id, count = 1, effect = frame.effect});
 }
 
 color_bytes :: (color: Color) -> [4] u8 {

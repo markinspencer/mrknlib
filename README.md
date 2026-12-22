@@ -118,6 +118,29 @@ See [drawing sprites](modules/mrknlib/README.md#drawing-sprites) for
 the source rectangle, pivot, and tint. The [sprite checks](verification/scenarios/sprites.md)
 compare overlapping sprites with an unbatched reference.
 
+## Apply a color effect
+
+The [effects example](examples/effects.jai) draws three peach disks
+and tints the middle disk orange. Set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these
+commands from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/effects.jai -import_dir modules -exe build/effects.exe
+if ($LASTEXITCODE) { throw 'Effects build failed' }
+.\build\effects.exe
+```
+
+Press **Space** to switch the middle disk between orange and green.
+The outer disks stay peach. Press **Escape** or close the window to quit.
+
+To [use your own HLSL effect](modules/mrknlib/README.md#color-effects),
+pass `-Effect` and a file path to the shader build. Restart the example
+to see the change. The [effect checks](verification/scenarios/effects.md)
+compare both shapes and sprites with a shader that swaps red and blue.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
@@ -214,7 +237,9 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0` and four validated modules in `build\shaders`. The
+Expect exit code `0` and six validated modules in `build\shaders`.
+Four support ordinary drawing. The two effect modules and `effects.sha256`
+support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,
 the SPIR-V interface, and a failed rebuild.
 

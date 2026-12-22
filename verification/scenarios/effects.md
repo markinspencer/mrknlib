@@ -1,0 +1,182 @@
+# Verify scoped Vulkan effects on Windows
+
+Use a disposable Windows x64 checkout and a desktop with one drawable
+pixel per logical unit. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
+and the [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).
+Run the commands from the repository root in one fresh PowerShell session.
+
+## Capture the tint
+
+Keep the [fixture](../fixtures/effects.jai) visible at 360 by 144.
+It closes and reopens its own window to check that an unfinished effect
+does not survive a restart. It also rejects an unmatched end, a start
+outside a frame, nested effects and nonfinite parameters. Ending a frame
+with an open effect must discard its rectangle and sprite before either
+draw reaches the GPU. The next frame must start normally.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/effects.jai -import_dir modules -exe build/effects.exe
+if ($LASTEXITCODE) { throw 'Example build failed' }
+jaic verification/fixtures/effects.jai -import_dir modules -exe build/effect-check.exe
+if ($LASTEXITCODE) { throw 'Fixture build failed' }
+
+$run = New-Item -ItemType Directory -Path "verification/runs/T-022/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+$env:VK_APIDUMP_FLUSH = 'true'
+$env:VK_APIDUMP_DETAILED = 'true'
+
+function Test-EffectFrames([string]$name, [string]$mode) {
+    $folder = New-Item -ItemType Directory -Path (Join-Path $run.FullName $name)
+    $log = Join-Path $folder.FullName 'scene.log'
+    $options = @()
+    if ($mode) { $options += $mode }
+    .\build\effect-check.exe $folder.FullName @options > $log 2>&1
+    if ($LASTEXITCODE) { throw "Check $log" }
+    Select-String -LiteralPath $log -Pattern ' draws |pixels matched|^Vulkan |^PASS|Rejected frame|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^vkDestroyInstance'
+    $draws = 0
+    $counts = foreach ($line in Get-Content -LiteralPath $log) {
+        if ($line -match '^vkCmdDraw\w*\(') { $draws++ }
+        if ($line -match '^vkQueuePresentKHR\(') {
+            if ($line -notmatch 'VK_SUCCESS') { throw $line }
+            $draws
+            $draws = 0
+        }
+    }
+    $expected = if ($mode -eq 'missing') { '2' } else { '3,3,8,6,2' }
+    if ($draws -or ($counts -join ',') -ne $expected) { throw "Unexpected draws $counts" }
+    if ($mode -ne 'missing') {
+        $reference = Get-FileHash -ErrorAction Stop -LiteralPath "$folder\layers-ref.bmp"
+        $batched = Get-FileHash -ErrorAction Stop -LiteralPath "$folder\layers.bmp"
+        if ($reference.Hash -ne $batched.Hash) { throw "Image mismatch in $name" }
+    }
+}
+Test-EffectFrames tint
+```
+
+Expect `PASS Vulkan effects`, a Vulkan device name and a UNORM format.
+The [capture helper](../fixtures/capture/module.jai) compares every RGB
+channel of all 51,840 pixels with zero tolerance. Inspect the BMPs under
+`$run\tint`. Count rows and columns from zero at the top left.
+
+## Check the three draws
+
+In `warm.bmp` and `cool.bmp`, columns 0 through 119 and 240 through 359
+stay peach (240, 168, 96). Only the middle rectangle changes. Its scope
+must retain the original parameter values after the caller overwrites
+the array and tries to start a nested effect.
+
+| Image | Parameters | Middle RGB with tint | Middle RGB with red and blue swapped |
+| --- | --- | --- | --- |
+| warm.bmp | 1, 0.5, 0.25, 1 | 240, 84, 24 | 96, 84, 60 |
+| cool.bmp | 0.25, 1, 1, 1 | 60, 168, 96 | 24, 168, 240 |
+
+## Check order and parameter changes within one frame
+
+Compare `layers-ref.bmp` at batch limit 1 with `layers.bmp` at the
+default limit. Both frames draw two rectangles, a disk, four sprites
+and a line in that order. The cool rectangle and disk share a batch.
+The first two sprites use the same texture and the same parameters
+in separate scopes, so they share a batch too. The third sprite changes
+opacity. The last sprite and line use ordinary drawing.
+
+| Pixel | Visible layer | Tint RGB | Swapped RGB |
+| --- | --- | --- | --- |
+| 10, 10 | Warm rectangle | 240, 84, 24 | 96, 84, 60 |
+| 60, 72 | Cool disk | 60, 168, 96 | 24, 168, 240 |
+| 160, 10 | Cool rectangle | 60, 168, 96 | 24, 168, 240 |
+| 160, 40 and 210, 40 | Cool sprites | 18, 144, 96 | 24, 144, 72 |
+| 260, 40 | Translucent sprite | 64, 160, 96 | 48, 160, 184 |
+| 320, 40 | Ordinary sprite | 72, 144, 96 | 72, 144, 96 |
+| 260, 72 | Ordinary line | 17, 24, 39 | 17, 24, 39 |
+
+The sprite selects the second texel (216, 144, 96) and tints red by
+85/255. That gives (72, 144, 96) before the effect. For the translucent
+sprite, add one third of the effect RGB to two thirds of the cool
+rectangle RGB. The final frame, `plain.bmp`, shows the ordinary sprite
+centered on a peach background. No effect carries over.
+
+Compare the `frame_stats()` output with the native draw counts. In order,
+expect 3, 3, 8, 6 and 2 draws. Only `draw_rectangle` calls count toward
+`rectangle_calls`, so expect 3, 3, 2, 2 and 1.
+
+## Remove each effect shader
+
+Start each check in a new process to avoid cached pipelines.
+
+```powershell
+foreach ($kind in 'rectangle', 'sprite') {
+    $file = "$kind.effect.frag.spv"
+    Rename-Item -LiteralPath "build\shaders\$file" -NewName "$file.hold" -ErrorAction Stop
+    try {
+        Test-EffectFrames "missing-$kind" missing
+    } finally {
+        Rename-Item -LiteralPath "build\shaders\$file.hold" -NewName $file -ErrorAction Stop
+    }
+}
+```
+
+Check that `Rejected frame` names the missing file and `build-shaders.ps1`.
+Expect zero native draws for that frame. The next frame uses the same
+window and texture. Expect two draws and the same `plain.bmp` as before.
+For a rejected resource binding, run the [shader checks](shaders.md).
+
+## Replace the tint with custom HLSL
+
+Build an effect that swaps red and blue before multiplying. Run the
+same Jai executable with the swapped RGB expectations above.
+
+```powershell
+$custom = Join-Path $run.FullName 'channel swap.hlsl'
+@'
+float4 effect(float4 color, float4 parameters) {
+    return color.bgra * parameters;
+}
+'@ | Set-Content -LiteralPath $custom -Encoding ASCII
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect $custom
+if ($LASTEXITCODE) { throw 'Custom shader build failed' }
+Test-EffectFrames custom swizzle
+```
+
+Inspect the images under `$run\custom`. To confirm the fixture can
+distinguish this shader from the tint, run it with the original RGB
+expectations. Then restore the standard build.
+
+```powershell
+$control = New-Item -ItemType Directory -Path (Join-Path $run.FullName 'control')
+.\build\effect-check.exe $control.FullName > "$control\scene.log" 2>&1
+if ($LASTEXITCODE -ne 1) { throw 'Expected the incorrect tint check to fail' }
+Select-String -LiteralPath "$control\scene.log" -Pattern 'FAIL'
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Tint rebuild failed' }
+Test-EffectFrames restored
+```
+
+Expect the control to report (96, 84, 60) at (120, 0) in place of
+(240, 84, 24). All five restored captures must match the tint again.
+
+## Run the example
+
+Turn off the API dump before starting the [interactive example](../../examples/effects.jai).
+
+```powershell
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+.\build\effects.exe > "$run\example.log" 2>&1
+if ($LASTEXITCODE) { throw 'Check example.log' }
+```
+
+At 480 by 200, check the disk centers at (88, 100), (240, 100) and
+(392, 100). Expect the warm colors above. Press **Space** to change
+only the middle disk to the cool color. Enlarge the window, minimize,
+restore and press **Space** again. Expect the original warm colors.
+Press **Escape** to exit.
+
+Check the logs for active synchronization and object lifetime validation.
+Investigate any warning, error or hazard. A timeout, missing capture or
+inactive layer leaves the check open. Stop only a hung fixture you started.
+Keep the logs, captures, revision, driver version and Windows build with the
+run. Close the session to clear the environment overrides.
