@@ -54,6 +54,11 @@ changing offscreen drawing, texture sampling, viewport or effect
 restoration, or resource lifetime. Check the target bytes and window
 pixels before and after resizing and releasing queued targets.
 
+Run the [text measurement checks](scenarios/measure.md) on Windows
+after changing font loading, UTF-8 handling, text metrics, or font
+lifetime. Compare widths, baselines, and fallback counts in the terminal
+before drawing any text.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
