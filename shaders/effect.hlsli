@@ -6,7 +6,10 @@ struct EffectConstants {
     float4 parameters;
 };
 
-[[vk::push_constant]] ConstantBuffer<EffectConstants> constants;
+#ifdef __spirv__
+[[vk::push_constant]]
+#endif
+ConstantBuffer<EffectConstants> constants : register(b0);
 
 float4 shade(float4 color) {
     return effect(color, constants.parameters);

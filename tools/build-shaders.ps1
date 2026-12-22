@@ -1,4 +1,7 @@
-param([string]$Effect = "$PSScriptRoot\..\shaders\tint.hlsl")
+param(
+    [string]$Effect = "$PSScriptRoot\..\shaders\tint.hlsl",
+    [ValidateSet('vulkan', 'd3d12')][string]$Backend = 'vulkan'
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -11,7 +14,7 @@ function Find-ShaderTool($name) {
         Select-Object -ExpandProperty Source -Unique
 }
 
-function Find-SpirvCompiler($directory, $flags) {
+function Find-ShaderCompiler($directory, $flags) {
     $probe = "$directory\$([IO.Path]::GetRandomFileName())"
     $source = "$probe.hlsl"
     try {
@@ -22,9 +25,9 @@ function Find-SpirvCompiler($directory, $flags) {
             if ($LASTEXITCODE -eq 0 -and [IO.File]::Exists($probe)) {
                 return $dxc
             }
-            Write-Warning "Skipping $dxc. SPIR-V compilation failed."
+            Write-Warning "Skipping $dxc. $format compilation failed."
         }
-        throw 'No DXC compiled SPIR-V. Set VULKAN_SDK or add the Vulkan SDK Bin folder to PATH.'
+        throw "No DXC compiled $format. Add a compatible dxc.exe to PATH or set VULKAN_SDK."
     }
     finally {
         [IO.File]::Delete($source)
@@ -32,7 +35,7 @@ function Find-SpirvCompiler($directory, $flags) {
     }
 }
 
-function Assert-EffectInterface($listing, $descriptorCount) {
+function Assert-SpirvEffect($listing, $descriptorCount) {
     $assembly = Get-Content -LiteralPath $listing
     $bindings = @($assembly -match '^\s*OpDecorate\s+\S+\s+(Binding|DescriptorSet)\s+')
     if ($bindings.Count -ne 2 * $descriptorCount -or ($bindings -notmatch '\s0\s*$')) {
@@ -44,14 +47,33 @@ function Assert-EffectInterface($listing, $descriptorCount) {
     }
 }
 
+function Assert-DxilEffect($assembly, $sprite) {
+    $table = [Array]::IndexOf($assembly, '; Resource Bindings:')
+    if ($table -lt 0) { throw "Cannot inspect the DXIL resource bindings for $Effect" }
+    $rows = $false
+    for ($i = $table + 1; $i -lt $assembly.Count; $i++) {
+        $line = $assembly[$i]
+        if (!$rows) {
+            $rows = $line -match '^; -+ '
+            continue
+        }
+        if ($line -eq ';') { return }
+        if ($line -cmatch '^; constants\s+cbuffer\s+.*\s+cb0\s+1\s*$') { continue }
+        if ($sprite -and $line -cmatch '^; TextureParameters\s+cbuffer\s+.*\s+cb1\s+1\s*$') { continue }
+        if ($sprite -and $line -cmatch '^; image\s+texture\s+.*\s+t0\s+1\s*$') { continue }
+        throw "Incompatible binding in $Effect. Effects cannot declare resources. $line"
+    }
+    throw "Incomplete DXIL resource listing for $Effect"
+}
+
 function Build-ShaderSet($stages, $flags) {
     try {
         foreach ($stage in $stages) {
             $isEffect = $stage.ContainsKey('Descriptors')
             $source = "$root\shaders\$($stage.Module.Replace('.effect.', '.')).hlsl"
-            $temp = "$output\$($stage.Module).spv.tmp"
+            $temp = "$output\$($stage.Module).$extension.tmp"
             $arguments = $flags + @('-T', $stage.Profile, $source, '-Fo', $temp)
-            if ($isEffect) {
+            if ($isEffect -and $vulkan) {
                 $arguments += '-Fc', "$temp.txt"
             }
             Write-Output "$($stage.Name) dxc $arguments"
@@ -62,36 +84,50 @@ function Build-ShaderSet($stages, $flags) {
                 }
                 throw "DXC failed to compile the $($stage.Name) shader $source"
             }
-            & $validator --target-env $target $temp
-            if ($LASTEXITCODE -ne 0) {
-                throw "SPIR-V validation failed for the $($stage.Name) shader $source"
-            }
-            if ($isEffect) {
-                Assert-EffectInterface "$temp.txt" $stage.Descriptors
+            if ($vulkan) {
+                & $validator --target-env $target $temp
+                if ($LASTEXITCODE) { throw "SPIR-V validation failed for the $($stage.Name) shader $source" }
+                if ($isEffect) { Assert-SpirvEffect "$temp.txt" $stage.Descriptors }
+            } else {
+                $assembly = & $dxc -dumpbin $temp
+                if ($LASTEXITCODE -or !$assembly) { throw "Cannot read DXIL for the $($stage.Name) shader $source" }
+                if ($isEffect) { Assert-DxilEffect $assembly $stage.Descriptors }
             }
         }
         foreach ($stage in $stages) {
-            $module = "$output\$($stage.Module).spv"
+            $module = "$output\$($stage.Module).$extension"
             [IO.File]::Move("$module.tmp", $module)
             Write-Output "Validated $module"
         }
     }
     catch {
         foreach ($stage in $stages) {
-            [IO.File]::Delete("$output\$($stage.Module).spv")
+            [IO.File]::Delete("$output\$($stage.Module).$extension")
         }
         throw
     }
     finally {
         foreach ($stage in $stages) {
-            [IO.File]::Delete("$output\$($stage.Module).spv.tmp")
-            [IO.File]::Delete("$output\$($stage.Module).spv.tmp.txt")
+            [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
+            [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
         }
     }
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$output = "$root\build\shaders"
+$vulkan = $Backend -eq 'vulkan'
+if ($vulkan) {
+    $format = 'SPIR-V'
+    $extension = 'spv'
+    $output = "$root\build\shaders"
+    $target = 'vulkan1.0'
+    $options = '-spirv', "-fspv-target-env=$target", '-E', 'main', '-Vi'
+} else {
+    $format = 'DXIL'
+    $extension = 'dxil'
+    $output = "$root\build\dxil"
+    $options = '-E', 'main', '-Vi', '-WX'
+}
 $defaults = @(
     @{ Name = 'vertex'; Module = 'rectangle.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; Module = 'rectangle.frag'; Profile = 'ps_6_0' }
@@ -114,19 +150,19 @@ $manifest = "$output\effects.sha256"
 [IO.File]::Delete($manifest)
 [IO.File]::Delete($header)
 foreach ($stage in $effects + $defaults) {
-    [IO.File]::Delete("$output\$($stage.Module).spv")
-    [IO.File]::Delete("$output\$($stage.Module).spv.tmp")
-    [IO.File]::Delete("$output\$($stage.Module).spv.tmp.txt")
+    [IO.File]::Delete("$output\$($stage.Module).$extension")
+    [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
+    [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
 }
 
-$validator = Find-ShaderTool spirv-val.exe | Select-Object -First 1
-if (!$validator) {
-    throw 'Missing spirv-val.exe. Set VULKAN_SDK or add the Vulkan SDK Bin folder to PATH.'
+if ($vulkan) {
+    $validator = Find-ShaderTool spirv-val.exe | Select-Object -First 1
+    if (!$validator) {
+        throw 'Missing spirv-val.exe. Set VULKAN_SDK or add the Vulkan SDK Bin folder to PATH.'
+    }
 }
 
-$target = 'vulkan1.0'
-$options = '-spirv', "-fspv-target-env=$target", '-E', 'main'
-$dxc = Find-SpirvCompiler $output $options
+$dxc = Find-ShaderCompiler $output $options
 Write-Output "Selected $dxc"
 & $dxc --version
 if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
@@ -139,16 +175,18 @@ if ($content.Contains('#')) { throw "Use one effect source without preprocessor 
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
     [IO.File]::WriteAllText($header, "#line 1 `"$($Effect.Replace('\', '/'))`"`n$content")
-    Build-ShaderSet $effects ($options + @('-D', 'MRKN_EFFECT', '-I', $output, '-fspv-preserve-bindings', '-WX'))
+    $effectOptions = $options + @('-D', 'MRKN_EFFECT', '-I', $output)
+    if ($vulkan) { $effectOptions += '-fspv-preserve-bindings', '-WX' }
+    Build-ShaderSet $effects $effectOptions
     $hashes = foreach ($stage in $effects) {
-        $sha.ComputeHash([IO.File]::ReadAllBytes("$output\$($stage.Module).spv"))
+        $sha.ComputeHash([IO.File]::ReadAllBytes("$output\$($stage.Module).$extension"))
     }
     [IO.File]::WriteAllBytes($manifest, $hashes)
 }
 catch {
     [IO.File]::Delete($manifest)
     foreach ($stage in $effects) {
-        [IO.File]::Delete("$output\$($stage.Module).spv")
+        [IO.File]::Delete("$output\$($stage.Module).$extension")
     }
     throw
 }
