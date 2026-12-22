@@ -1,0 +1,15 @@
+name: Contributor question or design discussion
+description: Ask a question or discuss a design in the issue thread.
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question or design topic
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Link relevant code or issues and describe what you have considered.

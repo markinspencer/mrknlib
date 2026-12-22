@@ -1,0 +1,23 @@
+name: Bug report
+description: Report an unexpected behavior.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe the observed and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal example or commands when possible.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include revision, Windows version, GPU and Vulkan or Direct3D 12 backend when relevant. Remove secrets from logs.
