@@ -5,6 +5,10 @@ Run checks from the project root. The [workspace scenario](scenarios/workspace.m
 covers task tracking, review and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
+For a release candidate, follow the [Windows checklist](scenarios/windows.md).
+It pairs the Vulkan and Direct3D 12 runs on the same revision. For a
+change to one feature, choose the relevant checks below.
+
 Run the [pointer checks](scenarios/pointer.md) on Windows after changes to
 the example, its build instructions, or how input maps to drawing. Verify
 the rectangle's position and color before and after resizing.
