@@ -1,21 +1,39 @@
-# Vulkan shaders
+# Windows shaders
 
-The [shader build](../tools/build-shaders.ps1) tests DXC by compiling a small
-HLSL shader to SPIR-V. It checks the Vulkan SDK `Bin` folder first, then
-`PATH`. The build reports the selected compiler and version. The tested
-Windows x64 setup uses DXC 1.10.0.5607 from Vulkan SDK 1.4.370.0.
+Run the [shader build](../tools/build-shaders.ps1) from the project root.
+Omit `-Backend` to build for Vulkan. The two builds use the same HLSL
+sources and keep their outputs separate.
 
-All stages use `-spirv -fspv-target-env=vulkan1.0 -E main`. Both mesh
-vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend vulkan
+if ($LASTEXITCODE) { throw 'SPIR-V build failed' }
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
+if ($LASTEXITCODE) { throw 'DXIL build failed' }
+```
+
+The build tests DXC by compiling a small shader to the selected format.
+It searches `VULKAN_SDK\Bin` when set, then `PATH`. It reports the compiler
+path, version, arguments and included files. Both formats use `-E main -Vi`.
+Rebuild after changing any source, include, effect or compiler.
+
+- Vulkan adds `-spirv -fspv-target-env=vulkan1.0` and checks each module
+  with `spirv-val --target-env vulkan1.0`. It writes the files below to
+  `build\shaders`. The tested Windows x64 setup uses DXC 1.10.0.5607
+  from Vulkan SDK 1.4.370.0.
+- Direct3D 12 adds `-WX` and uses DXC's DXIL validation. The build checks
+  that `dxc -dumpbin` can read each module. It writes the same filenames
+  with `.dxil` in place of `.spv` to `build\dxil`. DXC 1.8.2502.11 from
+  the Windows SDK and DXC 1.10.0.5607 both passed. This build needs no
+  Vulkan tools. The current Direct3D 12 renderer clears the window
+  without loading shaders.
+
+Both mesh vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
 and output signature. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The sprite and mesh fragments include
-[texture.hlsli](texture.hlsli). The build runs `spirv-val --target-env vulkan1.0`
-on the nine ordinary modules before publishing them in `build\shaders`.
+[texture.hlsli](texture.hlsli). The build checks all nine ordinary
+modules before publishing them in the selected output folder.
 It then builds and validates two effect modules together. Rectangles,
 lines, and circles share the `rectangle` stages.
-
-Rebuild the shader set when you upgrade to render targets. Older stages
-can distort circles or darken translucent sprites drawn from a target.
 
 | Stage | Source | Profile | Module |
 | --- | --- | --- | --- |
@@ -30,6 +48,16 @@ can distort circles or darken translucent sprites drawn from a target.
 | Fragment | [mesh.frag.hlsl](mesh.frag.hlsl) | `-T ps_6_0` | `mesh.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
+
+## DXIL stage bindings
+
+The 2D vertex outputs and pixel inputs use registers 0 through 3 for
+`SV_Position`, `COLOR0`, `TEXCOORD0` and `TEXCOORD1`. The rectangle vertex
+shader reads the drawable width and height as two unsigned integers
+at `b0`. Both effect pixel shaders read the four parameters at `b0`.
+The sprite and mesh pixel shaders use `t0` for the texture and `b1`
+for the premultiplied flag. The [mesh vertex stages](#indexed-meshes)
+share their output signature.
 
 ## Custom color effect
 
@@ -60,7 +88,7 @@ working directory. The build prints the selected source path.
   covered pixel's color. For sprites it is the selected texel multiplied
   by the sprite tint.
 - `parameters` contains the four finite 32-bit floats from `begin_effect`,
-  in order. The renderer supplies 16 bytes of fragment push constants
+  in order. Vulkan supplies 16 bytes of fragment push constants
   at offset 0. The function returns straight RGBA for source-over
   blending. Keep each output channel in the range 0 to 1.
 - Use the signature above and 32-bit math. Leave global variables,
@@ -68,16 +96,19 @@ working directory. The build prints the selected source path.
   The file cannot contain `#`, including preprocessor directives.
   The effect shares the ordinary vertex stage and sprite binding.
 
-For both variants the build snapshots the selected file once in
-`build\shaders` and adds `-D MRKN_EFFECT -I <output> -fspv-preserve-bindings -WX`.
-It checks DXC's `-Fc` disassembly for extra descriptors, extensions,
-and capabilities beyond `Shader`. DXC rejects duplicate push constants.
+For both effects the build snapshots the selected file once in the output
+folder and uses `-D MRKN_EFFECT -I <output> -WX`. The Vulkan build adds
+`-fspv-preserve-bindings`. It checks DXC's `-Fc` disassembly for extra
+descriptors, extensions, and capabilities beyond `Shader`. DXC rejects
+duplicate push constants. The DXIL build checks the resource table in
+`dxc -dumpbin` for unexpected bindings. Unused bindings can disappear
+when the compiler optimizes the effect.
 The compiler and build diagnostics identify the source, signature,
 or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
 modules and keeps the nine validated ordinary modules usable.
 
-The renderer loads each pipeline on first use. It checks each effect
+The Vulkan renderer loads each pipeline on first use. It checks each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in
 solid then sprite order. This detects accidental changes or swapped
 files. Use only trusted output from one build and keep the files fixed

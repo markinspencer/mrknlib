@@ -7,9 +7,13 @@ open_window :: (title: string, width: s32, height: s32) -> bool, string {
     if SDL_WasInit(.VIDEO) return false, "Close the existing SDL video session before opening a window.";
     if !SDL_Init(.VIDEO) return startup_error("Could not initialize SDL video");
 
-    flags: SDL_WindowFlags = .RESIZABLE | .HIGH_PIXEL_DENSITY | .VULKAN;
+    flags: SDL_WindowFlags = .RESIZABLE | .HIGH_PIXEL_DENSITY;
+    #if !D3D12 flags |= .VULKAN;
     window.handle = SDL_CreateWindow(temp_c_string(title), width, height, flags);
-    if window.handle == null return startup_error("Could not create a Vulkan window");
+    if window.handle == null {
+        #if D3D12 return startup_error("Could not create a Direct3D 12 window");
+        else return startup_error("Could not create a Vulkan window");
+    }
 
     return true, "";
 }
@@ -631,8 +635,28 @@ close_window :: () {
 
 Math :: #import "Math";
 Win :: #import "Windows";
-backend :: #import "mrknlib/vulkan";
 bitmap :: #import "mrknlib/bitmap_font";
+
+use_d3d12 :: () -> bool {
+    Compiler :: #import "Compiler";
+    String :: #import "String";
+    choice: string;
+    for arg: Compiler.get_build_options().compile_time_command_line {
+        if !String.begins_with_nocase(arg, "mrkn_") continue;
+        if choice || (arg != "mrkn_backend=vulkan" && arg != "mrkn_backend=d3d12") {
+            Compiler.compiler_report(tprint("Invalid or repeated option %. Specify mrkn_backend=vulkan or mrkn_backend=d3d12 once.", arg));
+        }
+        choice = arg;
+    }
+    return choice == "mrkn_backend=d3d12";
+}
+
+D3D12 :: #run use_d3d12();
+#if D3D12 {
+    backend :: #import "mrknlib/d3d12";
+} else {
+    backend :: #import "mrknlib/vulkan";
+}
 
 GLYPH_COLUMNS :: 16;
 MAX_SINGLE_SPRITE_SCALE :: 256;

@@ -1,12 +1,36 @@
 # mrknlib for Windows
 
-The Windows module supports one resizable, Vulkan-capable window with high
+The Windows module supports one resizable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. While open, mrknlib owns SDL video
 and consumes the SDL event queue. [Text measurement](#measuring-text),
 [2D transforms](#2d-transforms), the [2D camera](#2d-camera),
 [static OBJ loading](#static-obj-models), and [optional audio](#optional-audio)
 work without an open window.
+
+## Choose a renderer
+
+Vulkan is the default and supports all the drawing calls below. Direct3D 12
+currently supports window clears and presentation. Build the same program
+with either renderer by putting the choice after Jacket's single dash.
+
+```powershell
+jaic verification/fixtures/clear.jai -import_dir modules -exe build/clear.exe - mrkn_backend=vulkan
+jaic verification/fixtures/clear.jai -import_dir modules -exe build/clear-d3d12.exe - mrkn_backend=d3d12
+```
+
+Use one lowercase `mrkn_backend` option. The module reserves build arguments
+starting with `mrkn_` and rejects unknown or repeated options. Your executable
+uses only the selected renderer. A failed startup returns a diagnostic and
+leaves the choice unchanged. After a successful frame, `renderer_info()`
+starts with `Vulkan` or `Direct3D 12`.
+
+Both renderers can [clear a window](#clearing-and-presenting-a-frame)
+without shader files. On Direct3D 12, creating textures, targets or meshes
+returns an error. If you queue geometry, `end_frame()` reports the unsupported
+draw and discards the frame. You can still present a clear on the same window.
+Use Vulkan for the drawing examples. See the [renderer checks](../../verification/scenarios/renderers.md)
+to run both builds and inspect startup errors, pixels and shutdown.
 
 ## Opening the window
 
@@ -77,7 +101,7 @@ In that case `renderer_info()` still reports the active swapchain.
 Call `close_window()` again to retry. Drawing a new frame also retries
 cleanup before restarting the renderer.
 
-If Vulkan reports device loss while drawing, `end_frame()` or `present_clear()`
+If the driver reports device loss while drawing, `end_frame()` or `present_clear()`
 returns a diagnostic. If the shutdown wait reports device loss, `close_window()`
 logs the error and releases the lost device and the window.
 
@@ -220,20 +244,43 @@ See the [shapes example](../../examples/shapes.jai) and the
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after `poll_events()`. The first drawable
-frame, mesh upload, texture upload, or render target allocation creates
-the Vulkan renderer. Programs that only use window functions can build
-without the Vulkan import library.
+frame creates the renderer. Vulkan also starts on the first mesh upload,
+texture upload, or render target allocation. Programs that only use window
+functions can build without a renderer import library.
 
 | Result | Meaning |
 | --- | --- |
-| `true, ""` | Vulkan accepted the frame for presentation. |
+| `true, ""` | The selected renderer accepted the frame for presentation. |
 | `false, ""` | The renderer skipped presentation. Keep polling and try again on the next frame. |
 | `false` with a diagnostic | The window is closed, the frame calls are out of order, or rendering failed. You can retry a rendering failure on the same window. |
 
 A minimized window or a drawable with either dimension zero skips drawing.
-On resize, the renderer waits for the previous frame and replaces the
-swapchain at the current pixel size. A suboptimal swapchain can present
-the current frame. The renderer replaces it before the next draw.
+On resize, the renderer waits for the previous frame and creates new
+buffers at the current pixel size. Each channel is a byte. Both renderers
+use an 8-bit UNORM attachment. The window is opaque, so the background
+alpha does not affect the displayed RGB.
+
+`renderer_info() -> string` returns the backend, device name, format and
+pixel dimensions of the active swapchain. It returns an empty string when
+there is no swapchain. Diagnostics and renderer information remain valid
+until the caller resets temporary storage. You can reset that storage
+between frames.
+
+### Direct3D 12
+
+Direct3D 12 uses the default adapter at feature level `11_0` or higher and
+two `DXGI_FORMAT_R8G8B8A8_UNORM` buffers. A hidden or occluded window can
+skip presentation. The renderer waits on a queue fence before reusing the
+command allocator, resizing the buffers, or closing the window.
+
+Set `$env:MRKN_D3D12_DEBUG = '1'` before launch to request the debug
+layer and print fence and device lifetime diagnostics. If the debug
+layer is missing, the renderer reports that and continues without it.
+
+### Vulkan
+
+A suboptimal swapchain can present the current frame. The renderer
+replaces it before the next draw.
 
 If the swapchain becomes out of date, the renderer retries once unless
 it has already submitted a [render target](#render-targets) write.
@@ -241,11 +288,8 @@ In that case it keeps the write and skips presentation without replaying
 the frame. A second invalidation also skips presentation. Both skips
 return `false, ""`.
 
-Each channel is a byte. The renderer stores the RGBA values in an 8-bit
-UNORM attachment. The window is opaque, so the background alpha does not
-affect the displayed RGB. The renderer needs a graphics queue that can
-present to the window and a surface that supports BGRA or RGBA UNORM
-in the sRGB color space.
+The renderer needs a graphics queue that can present to the window and
+a surface that supports BGRA or RGBA UNORM in the sRGB color space.
 
 The renderer waits for the fences of each pending image acquisition,
 submission, and presentation before it reuses or releases frame resources.
@@ -255,12 +299,8 @@ Presentation fences require Vulkan 1.1 or later,
 `VK_KHR_surface_maintenance1` with `VK_KHR_swapchain_maintenance1` or
 `VK_EXT_surface_maintenance1` with `VK_EXT_swapchain_maintenance1`.
 
-`renderer_info() -> string` returns the backend, device name, format and
-pixel dimensions of the active swapchain. It returns an empty string when
-there is no swapchain. Diagnostics and renderer information remain valid
-until the caller resets temporary storage. You can reset that storage
-between frames. The renderer keeps its image records in the default
-allocator for the lifetime of each swapchain.
+The renderer keeps its image records in the default allocator for the
+lifetime of each swapchain.
 
 See the [Vulkan clear checks](../../verification/scenarios/clear.md) for
 setup, pixel checks and surface failure recovery.
