@@ -3,25 +3,27 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 
-from check_tasks import Task, check_board, form_prompts, read_board
+from check_tasks import PRIORITIES, Task, github_board, read_github_issues, read_offline_board
 
 
-PRIORITY = {"High": 0, "Normal": 1, "Low": 2}
+PRIORITY = {priority: order for order, priority in enumerate(PRIORITIES)}
 TASK_DIRECTORY = "brain/Tasks"
 INVALID_PATH_CHARS = re.compile(r'[\x00-\x1f*?\[\]:"<>|]')
 is_windows_reserved = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
 
 
 def load_board(root: Path) -> dict[str, Task]:
-    directory = root / TASK_DIRECTORY
     try:
-        if any(path.is_symlink() or path.is_junction() for path in (directory.parent, directory)):
-            raise ValueError("Use a local brain/Tasks folder without links or junctions")
-        prompts = form_prompts(directory / "Template.md")
-        tasks, issues = read_board(directory)
+        return github_board(read_github_issues(root))
+    except OSError as exc:
+        raise ValueError(f"Cannot read GitHub task board: {exc}") from exc
+
+
+def load_offline_board(root: Path) -> dict[str, Task]:
+    try:
+        tasks, issues = read_offline_board(root / TASK_DIRECTORY)
     except (OSError, UnicodeError) as exc:
         raise ValueError(f"Cannot read task directory: {exc}") from exc
-    issues.extend(check_board(tasks, prompts))
     if issues:
         raise ValueError("\n".join(f"{issue.path}: {issue.message}" for issue in sorted(issues)))
     for task in tasks:

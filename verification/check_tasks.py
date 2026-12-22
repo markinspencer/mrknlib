@@ -2,6 +2,7 @@ import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
+from hashlib import sha256
 from pathlib import Path
 import re
 import stat
@@ -13,7 +14,15 @@ except ModuleNotFoundError:
     sys.exit("Install PyYAML in the verification environment. See verification/README.md.")
 
 STATUSES = {"Ready", "In progress", "Needs human input", "Complete"}
+PRIORITIES = ("High", "Normal", "Low")
+ROOT = Path(__file__).resolve().parents[1]
+LEGACY_FORM = Path(__file__).with_name("fixtures") / "task-template.md"
+REPOSITORY = "markinspencer/mrknlib"
 ID = re.compile(r"T-[0-9]{3,}(?=$|[ _-])")
+ISSUE_TITLE = re.compile(r"(T-[0-9]{3,}) [^\s].*")
+ISSUE_FIELD = re.compile(r"^ {0,3}\*\*(Worker branch|Question|Reviewer)\*\*(.*)$")
+WORKER_BRANCH = re.compile(r"`(codex/[a-zA-Z0-9][a-zA-Z0-9._-]*)`")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 BOX = re.compile(r"^\s*[-*+]\s+\[(.)\]\s*(.*)$")
 
 
@@ -49,6 +58,9 @@ class Task:
     evidence: str
     owner: str = ""
     priority: str = "Normal"
+    number: int | None = None
+    milestone: str = ""
+    body_hash: str = ""
 
 
 @dataclass(frozen=True, order=True)
@@ -59,13 +71,17 @@ class Issue:
 
 def visible_lines(body):
     fence = None
+    comment = False
     for line in body.splitlines():
-        match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        match = FENCE.fullmatch(line)
         if fence:
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence):
+            if match and match[1].startswith(fence) and not match[2].strip():
                 fence = None
             continue
-        if match:
+        if comment or re.match(r"^ {0,3}<!--", line):
+            comment = "-->" not in line
+            continue
+        if match and (match[1][0] == "~" or "`" not in match[2]):
             fence = match[1]
             continue
         yield line
@@ -85,7 +101,7 @@ def sections(body):
 
 def form_prompts(path):
     if path.is_symlink() or not path.is_file():
-        raise OSError("Restore brain/Tasks/Template.md to check for unfilled prompts")
+        raise OSError(f"Restore {path.name} to check for unfilled prompts")
     form = sections(path.read_text(encoding="utf-8-sig"))
     prompts = {line.strip() for line in form["Progress and verification"]}
     prompts.update(box[2].strip() for line in form["Acceptance checks"] if (box := BOX.match(line)))
@@ -122,15 +138,159 @@ def parse_task(path, relative):
         fields.append((value or "").strip())
     match = ID.match(path.stem)
     sec = sections("\n".join(parts[end + 1:]))
-    checks = []
-    for line in sec["Acceptance checks"]:
-        box = BOX.match(line)
-        if box:
-            checks.append((box[1].lower() == "x", box[2].strip()))
     question, reviewer, owner, priority = fields
     return Task(relative, match[0] if match else None, status, tuple(deps),
-                question, reviewer, tuple(checks), "\n".join(sec["Progress and verification"]).strip(),
+                question, reviewer, acceptance_checks(sec), "\n".join(sec["Progress and verification"]).strip(),
                 owner, priority or "Normal")
+
+
+def acceptance_checks(sec):
+    return tuple((box[1].lower() == "x", box[2].strip())
+                 for line in sec["Acceptance checks"] if (box := BOX.match(line)))
+
+
+def issue_number(node):
+    number = node.get("number")
+    if type(number) is not int or number < 1:
+        raise ValueError("issue number must be a positive integer")
+    return number
+
+
+def issue_id(node):
+    title = node.get("title")
+    match = ISSUE_TITLE.fullmatch(title) if isinstance(title, str) else None
+    if not match:
+        raise ValueError("title must start with a task ID and a short title")
+    return match[1]
+
+
+def connection_nodes(node, name):
+    connection = node.get(name)
+    nodes = connection.get("nodes") if isinstance(connection, dict) else None
+    if not isinstance(nodes, list) or any(not isinstance(entry, dict) for entry in nodes):
+        raise ValueError(f"invalid {name} connection")
+    return nodes
+
+
+def named_value(node, key, field):
+    value = node.get(key) if isinstance(node, dict) else None
+    if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
+        raise ValueError(f"{field} must be nonempty text on one line")
+    return value
+
+
+def issue_body_fields(body):
+    fields = {}
+    for line in visible_lines(body):
+        match = ISSUE_FIELD.fullmatch(line)
+        if not match:
+            continue
+        name, text = match.groups()
+        if name in fields:
+            raise ValueError(f"duplicate {name} field")
+        if not text or not text[0].isspace() or not text.strip():
+            raise ValueError(f"{name} requires a value")
+        fields[name] = text.strip()
+    if "Worker branch" in fields:
+        branch = WORKER_BRANCH.fullmatch(fields["Worker branch"])
+        if not branch or ".." in branch[1] or branch[1].endswith((".", ".lock")):
+            raise ValueError("Worker branch must be a codex/ branch in backticks")
+        fields["Worker branch"] = branch[1]
+    return fields
+
+
+def parse_issue_task(node, task_ids):
+    labels = [named_value(label, "name", "label") for label in connection_nodes(node, "labels")]
+    if labels.count("task") != 1:
+        raise ValueError("expected one task label")
+    statuses = [label for label in labels if label in STATUSES]
+    if len(statuses) != 1:
+        raise ValueError("expected one task status label")
+    status, = statuses
+    priorities = [label.removeprefix("priority: ") for label in labels if label.startswith("priority:")]
+    if len(priorities) != 1 or priorities[0] not in PRIORITIES:
+        raise ValueError("expected one valid priority label")
+    priority, = priorities
+    if status == "Complete":
+        if node.get("state") != "CLOSED" or node.get("stateReason") != "COMPLETED":
+            raise ValueError("Complete issue must be closed as completed")
+    elif node.get("state") != "OPEN":
+        raise ValueError(f"{status} issue must be open")
+
+    body = node.get("body")
+    if not isinstance(body, str):
+        raise ValueError("issue body must be Markdown text")
+    parts = body.splitlines()
+    if parts and parts[0].strip() == "---":
+        raise ValueError("issue body cannot start with YAML frontmatter")
+    fields = issue_body_fields(body)
+    assignees = [named_value(person, "login", "assignee")
+                 for person in connection_nodes(node, "assignees")]
+    owner = fields.get("Worker branch") or ", ".join(sorted(assignees))
+    if status == "In progress" and not owner:
+        raise ValueError("In progress issue requires an assignee or worker branch")
+
+    if "milestone" not in node:
+        raise ValueError("missing milestone field")
+    milestone = node["milestone"]
+    if milestone is not None:
+        milestone = named_value(milestone, "title", "milestone title")
+    dependencies = []
+    for blocker in connection_nodes(node, "blockedBy"):
+        repository = named_value(blocker.get("repository"), "nameWithOwner", "blocker repository")
+        number = issue_number(blocker)
+        if repository.casefold() != REPOSITORY:
+            raise ValueError(f"cross-repository blocker {repository}#{number}")
+        blocker_id = issue_id(blocker)
+        if task_ids.get(number) != blocker_id:
+            raise ValueError(f"missing or mismatched blocker {blocker_id} (#{number})")
+        dependencies.append(blocker_id)
+
+    number = issue_number(node)
+    task_id = task_ids[number]
+    sec = sections(body)
+    return Task(
+        path=Path(f"#{number} {task_id}"), id=task_id, number=number, status=status,
+        dependencies=tuple(dependencies), question=fields.get("Question", ""),
+        reviewer=fields.get("Reviewer", ""), checks=acceptance_checks(sec),
+        evidence="\n".join(sec["Progress and verification"]).strip(), owner=owner,
+        priority=priority, milestone=milestone or "", body_hash=sha256(body.encode("utf-8")).hexdigest(),
+    )
+
+
+def github_board(nodes: list[dict]) -> dict[str, Task]:
+    if not isinstance(nodes, list) or any(not isinstance(node, dict) for node in nodes):
+        raise ValueError("invalid GitHub task issues")
+    task_ids = {}
+    for node in nodes:
+        number = issue_number(node)
+        if number in task_ids:
+            raise ValueError(f"duplicate issue #{number}")
+        try:
+            task_ids[number] = issue_id(node)
+        except ValueError as exc:
+            raise ValueError(f"#{number}: {exc}") from exc
+    tasks = []
+    issues = []
+    for node in nodes:
+        try:
+            tasks.append(parse_issue_task(node, task_ids))
+        except ValueError as exc:
+            number = node["number"]
+            issues.append(Issue(Path(f"#{number} {task_ids[number]}"), str(exc)))
+    issues.extend(check_board(tasks, form_prompts(LEGACY_FORM)))
+    if issues:
+        raise ValueError("\n".join(f"{issue.path}: {issue.message}" for issue in sorted(issues)))
+    return {task.id: task for task in tasks}
+
+
+def read_github_issues(root: Path) -> list[dict]:
+    tools_dir = str(ROOT / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from github_issues import issue_nodes
+
+    return issue_nodes(root)
 
 
 def read_board(directory: Path) -> tuple[list[Task], list[Issue]]:
@@ -207,20 +367,42 @@ def check_board(tasks: list[Task], prompts: set[str]) -> list[Issue]:
     return issues
 
 
+def read_offline_board(directory: Path) -> tuple[list[Task], list[Issue]]:
+    if any(path.is_symlink() or path.is_junction() for path in (directory.parent, directory)):
+        raise OSError("Use a local task directory without links or junctions")
+    prompts = form_prompts(directory / "Template.md")
+    tasks, issues = read_board(directory)
+    issues.extend(check_board(tasks, prompts))
+    return tasks, issues
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Check the project task board without modifying it.")
-    parser.add_argument("project_root", nargs="?", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser = argparse.ArgumentParser(description="Check the project's GitHub task issues without modifying them.")
+    parser.add_argument("--offline", type=Path, metavar="TASK_DIRECTORY",
+                        help="validate a legacy directory containing task notes and Template.md")
     args = parser.parse_args()
-    directory = args.project_root / "brain" / "Tasks"
+    if args.offline is None:
+        try:
+            nodes = read_github_issues(ROOT)
+        except (OSError, ValueError) as exc:
+            print(f"Cannot read GitHub task issues: {exc}", file=sys.stderr)
+            return 2
+        try:
+            board = github_board(nodes)
+        except (OSError, UnicodeError) as exc:
+            print(f"Cannot read task validation fixture: {exc}", file=sys.stderr)
+            return 2
+        except ValueError as exc:
+            print(exc)
+            return 1
+        print(f"Task board valid ({len(board)} issues).")
+        return 0
+
     try:
-        if any(p.is_symlink() or p.is_junction() for p in (directory.parent, directory)):
-            raise OSError("Use a local brain/Tasks folder without links or junctions")
-        prompts = form_prompts(directory / "Template.md")
-        tasks, issues = read_board(directory)
+        tasks, issues = read_offline_board(args.offline)
     except (OSError, UnicodeError) as exc:
         print(f"Cannot read task directory: {exc}", file=sys.stderr)
         return 2
-    issues.extend(check_board(tasks, prompts))
     for issue in sorted(issues):
         print(f"{issue.path}: {issue.message}")
     if not issues:

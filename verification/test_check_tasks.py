@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name("check_tasks.py")
-TEMPLATE = SCRIPT.parent.parent / "brain/Tasks/Template.md"
+TEMPLATE = SCRIPT.parent / "fixtures/task-template.md"
 
 
 class BoardTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class BoardTests(unittest.TestCase):
         )
 
     def run_check(self):
-        return subprocess.run([sys.executable, str(SCRIPT), str(self.root)],
+        return subprocess.run([sys.executable, str(SCRIPT), "--offline", str(self.tasks)],
                               text=True, capture_output=True)
 
     def test_empty_and_ready_draft(self):
