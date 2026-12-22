@@ -57,6 +57,19 @@ Look for a gap between A and B on the second line. Check the white A
 at (-2, -5) and its double-size copy at (314, 148). The window clips
 the left and top of the first and the right and bottom of the second.
 
+Compare the upper-left A in `sample-0.bmp` with the one in `sample-1.bmp`.
+The first draw starts at (-33554444, -16777246) and skips 1,290,557
+newlines followed by 5,592,407 spaces. With a 6-pixel advance and
+13-pixel line height, the A lands at exactly (-2, -5).
+
+```text
+x = -33554444 + 5592407 × 6  = -2
+y = -16777246 + 1290557 × 13 = -5
+```
+
+The later batched frames draw A directly at (-2, -5). All pixels must
+match. Rounding either large offset too early shifts the clipped glyph.
+
 In `fallback-0.bmp`, the blue sprite starts at (224, 40). The new
 text starts with Z. The missing snowman and malformed byte `FF` each
 produce one question mark. The following é must still render.

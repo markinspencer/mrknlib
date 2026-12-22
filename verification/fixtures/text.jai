@@ -94,14 +94,25 @@ guides :: (font: mrknlib.Font, x: float32, scale: s32) {
     }
 }
 
-draw_scene :: (font: mrknlib.Font, sprite: mrknlib.Texture, late: bool) {
+draw_scene :: (font: mrknlib.Font, sprite: mrknlib.Texture, late: bool, scrolled := false) {
     guides(font, 48, 1);
     guides(font, 116, 2);
     ok, error := mrknlib.draw_text(font, SAMPLE, .{48, 40}, 1, .{24, 210, 180, 255});
     check(ok && !error, error);
     ok, error = mrknlib.draw_text(font, SAMPLE, .{116, 40}, 2, .{246, 198, 30, 170});
     check(ok && !error, error);
-    ok, error = mrknlib.draw_text(font, "A", .{-2, -5});
+    if scrolled {
+        lines :: 1_290_557;
+        spaces :: 5_592_407;
+        bytes := cast(*u8) alloc(lines + spaces + 1);
+        defer free(bytes);
+        memset(bytes, #char "\n", lines);
+        memset(bytes + lines, #char " ", spaces);
+        bytes[lines + spaces] = #char "A";
+        ok, error = mrknlib.draw_text(font, .{lines + spaces + 1, bytes}, .{-33_554_444, -16_777_246});
+    } else {
+        ok, error = mrknlib.draw_text(font, "A", .{-2, -5});
+    }
     check(ok && !error, error);
     ok, error = mrknlib.draw_text(font, "A", .{314, 148}, 2);
     check(ok && !error, error);
@@ -145,7 +156,7 @@ main :: () {
         for frame: 0..32 {
             reset_temporary_storage();
             begin(cast(s32) (frame == 0));
-            draw_scene(font, sprite, late);
+            draw_scene(font, sprite, late, scrolled = !late && frame == 0);
             present();
             if frame == 0 || frame == 1 || frame == 32 {
                 file := tprint("%/%-%.bmp", args[1], name, frame);
