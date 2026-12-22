@@ -9,3 +9,4 @@ Color :: struct {
 #load "camera.jai";
 #load "window.jai";
 #load "font.jai";
+#load "model.jai";

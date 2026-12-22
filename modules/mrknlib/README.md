@@ -4,8 +4,8 @@ The Windows module supports one resizable, Vulkan-capable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. While open, mrknlib owns SDL video
 and consumes the SDL event queue. [Text measurement](#measuring-text),
-[2D transforms](#2d-transforms), and the [2D camera](#2d-camera) work without
-an open window.
+[2D transforms](#2d-transforms), the [2D camera](#2d-camera), and
+[static OBJ loading](#static-obj-models) work without an open window.
 
 ## Opening the window
 
@@ -893,3 +893,66 @@ restart. Copy diagnostics before resetting temporary storage.
 
 See the [mesh checks](../../verification/scenarios/mesh.md) for UV
 orientation, depth, rejected indices, and buffer reuse.
+
+## Static OBJ models
+
+The [model example](../../examples/model.jai) loads the
+[cabin](../../assets/models/cabin.obj) into CPU memory, then uploads
+the geometry with [`create_mesh()`](#indexed-meshes). Supply the texture
+separately when calling `draw_mesh()`.
+
+```jai
+load_obj :: (path: string) -> Model, string
+release_model :: (model: *Model)
+```
+
+### Accepted OBJ records
+
+Use a nonempty file up to 1 MiB. Each line holds one record, with
+spaces or tabs between fields. Use LF or CRLF line endings. The last
+line can omit its newline. Blank lines and text after `#` are ignored.
+The file can contain up to 65,536 records of each kind.
+
+| Record | Meaning |
+| --- | --- |
+| `v x y z` | Position in local coordinates. |
+| `vt u v` | Texture coordinates with the origin at the bottom left. The loader stores `(u, 1 - v)` for the top-left origin used by meshes. |
+| `f 1/1 2/2 3/3` | One triangle. Each corner gives a position index and a texture coordinate index, separated by `/`. |
+
+Coordinates are decimal numbers with an optional sign and optional
+`e` or `E` exponent. Each number must fit in 64 bytes and round to a
+finite `float32`. Each index uses only decimal digits, starts at one
+and refers to an earlier record of its kind. Include at least one face.
+
+Triangulate polygons before export. The loader rejects relative indices,
+missing UVs, normals, materials, groups and all other record types.
+It preserves positions, face order and winding.
+
+### Model data and ownership
+
+`load_obj()` works without a window. Pass a nonempty UTF-8 path without
+null bytes. Success returns a `Model` and an empty string.
+
+- `vertices: [] Mesh_Vertex` contains one vertex per distinct pair of
+  indices, in order of first use. Two UVs at one position give separate
+  vertices along a texture seam.
+- `indices: [] u32` contains three zero-based vertex indices per triangle.
+- `min: Vec3` and `max: Vec3` bound the referenced positions along each axis.
+  Unused positions do not affect the bounds.
+
+The caller owns both arrays. They use `context.default_allocator` and
+survive temporary storage resets, even under `push_allocator(temp)`.
+Copies of the model or its slices borrow the same arrays. Keep the
+original slices intact and call `release_model(*model)` once on the owner.
+This frees both arrays and clears the owner. All borrowed slices expire
+at that point. Releasing the cleared owner again has no effect.
+
+With a window open, pass both arrays to `create_mesh()`. Release the CPU
+model as soon as that call returns, even if the upload failed. The mesh
+has its own lifetime.
+
+On failure, `load_obj()` frees partial data and returns a zero model and
+a diagnostic. Invalid records include the line number and cause.
+Copy diagnostics before resetting temporary storage. The
+[model checks](../../verification/scenarios/model.md) compare loaded
+and directly supplied geometry and verify recovery after bad faces.
