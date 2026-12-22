@@ -119,8 +119,8 @@ or any parameter bit starts a new batch. Switching between sprites and
 shapes also starts a new batch. Within a [3D view](#3d-camera),
 consecutive `draw_triangle_3d()` calls share one draw. Each
 [`draw_mesh()`](#indexed-meshes) uses a separate indexed draw.
-[`draw_mesh_instances()`](#draw-several-copies) groups copies of one
-mesh and texture within a call.
+[`draw_mesh_instances()` and `draw_mesh_instances_in_view()`](#draw-several-copies)
+group copies of one mesh and texture within a call.
 Rejected and culled 2D calls leave the batch unchanged. The renderer
 preserves submission order across batches and keeps the whole frame
 in memory.
@@ -825,6 +825,7 @@ create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string
 draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string
 draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string
+draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string
 release_mesh :: (mesh: Mesh) -> bool
 ```
 
@@ -898,26 +899,54 @@ copies := mrknlib.Mesh_Instance.[
 ok, error := mrknlib.draw_mesh_instances(mesh, texture, copies);
 ```
 
-The result matches `draw_mesh()` in array order. Equal depth keeps
-the earlier color, including across calls. Vulkan currently splits a
-call into groups of up to 1,024 instances. For example, 1,025 copies
-add two native draws to `frame_stats()` on a single recording.
-The renderer submits even the copies outside the view.
+`draw_mesh_instances()` submits every copy, even outside the view.
+For scenes with many offscreen objects, use `draw_mesh_instances_in_view()`
+to skip copies the renderer can prove are outside the current view.
 
-The call captures the array before returning. You can change or free
-it immediately. As with `draw_mesh()`, the mesh and texture must be live
+```jai
+ok, error := mrknlib.draw_mesh_instances_in_view(mesh, texture, copies);
+```
+
+The renderer tests a box centered at the mesh origin. Each half-size
+is the largest absolute vertex coordinate on that axis. The renderer
+projects the box with the same transform as the vertices and allows
+for rounding. It keeps any box that might touch or intersect the view.
+The box and the separate ranges for clip coordinates can keep some
+invisible copies.
+
+The two procedures have the same signature. To switch culling on
+and off for comparison, select the procedure before drawing.
+
+```jai
+draw := mrknlib.draw_mesh_instances;
+if cull draw = mrknlib.draw_mesh_instances_in_view;
+ok, error := draw(mesh, texture, copies);
+```
+
+Both forms preserve the pixels and order of individual `draw_mesh()`
+calls. Equal depth keeps the earlier color, including across calls.
+Vulkan splits the remaining copies into groups of up to 1,024.
+For example, 1,025 submitted copies add two native draws to
+`frame_stats()` on a single recording.
+
+The call captures the copies it needs before returning. You can change or
+free the array immediately. As with `draw_mesh()`, the mesh and texture must be live
 and any render target must have contents. With these conditions met,
-an empty array succeeds without queuing a draw.
+an empty array or a fully culled call succeeds without queuing a draw
+or clearing depth.
 
 Success returns `true, ""`. A bad array, invalid transform or translucent
-tint rejects the whole call with `false` and a diagnostic. Earlier draws
-and the active view stay intact. The frame can hold up to 1 GiB of
-captured instance data across all calls, currently 80 bytes per copy.
-Exceeding that limit rejects the call. Available memory can be lower.
+tint rejects the whole call with `false` and a diagnostic, even for a
+copy outside the view. Earlier draws and the active view stay intact.
+The frame can hold up to 1 GiB of instance data across all calls,
+currently 80 bytes per copy. The input array must fit the remaining
+capacity before culling. Only retained copies count against later
+calls. Available memory can be lower.
 
 See the [mixed drawing checks](../../verification/scenarios/instances.md)
-for overlap and ordering, and the [benchmark](../../verification/scenarios/benchmark.md)
-for matched single and instanced draws.
+for overlap and ordering, the [frustum checks](../../verification/scenarios/frustum.md)
+for boundary cases, and the [benchmark](../../verification/scenarios/benchmark.md)
+for submission counts and timings.
 
 ### Release the mesh
 
