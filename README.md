@@ -305,10 +305,15 @@ compare the cabin with a mesh built directly from vertices and indices.
 
 ## Measure mesh submission and frame time
 
+For repeated geometry, pass one mesh, one texture and an array of
+transforms and tints to [`draw_mesh_instances()`](modules/mrknlib/README.md#draw-several-copies).
+See the [instance checks](verification/scenarios/instances.md)
+for ordering and depth across calls.
+
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
-Windows x64 to check six fixed views of 100, 1,000 and 10,000 objects.
-Compare the reference images before timing. The report shows median
-and p95 times and how much they vary across three rounds.
+Windows x64 to compare that call with individual `draw_mesh()` calls.
+Check pixels and native draws at 100, 1,000 and 10,000 objects, then
+compare median and p95 times across two runs in opposite order.
 
 ## Dependencies and downloads
 
@@ -406,11 +411,12 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0` and ten validated modules in `build\shaders`.
+Expect exit code `0` and eleven validated modules in `build\shaders`.
 Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
 uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
 The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and
-`mesh.frag.spv`.
+`mesh.frag.spv`. Instanced draws use `instances.vert.spv` with the
+same mesh fragment shader.
 The two effect modules and `effects.sha256`
 support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,

@@ -79,10 +79,16 @@ to the loader, model ownership, or the cabin example. Compare the
 authored mesh with the loaded data and rendered pixels. Reject bad
 faces and reload the cabin in the same process.
 
+Run the [instance checks](scenarios/instances.md) on Windows after
+changes to bulk mesh drawing, command order or instance storage.
+Compare overlapping meshes and overlays. Check that invalid inputs
+queue no partial draw. Repeat the [shader checks](scenarios/shaders.md)
+when the vertex layout or shaders change.
+
 Run the [graphics benchmark](scenarios/benchmark.md) on Windows after
-changes to mesh submission, visibility or the benchmark itself. Check
-the six reference images and native draws before measuring CPU time
-to queue meshes and elapsed frame time.
+changes to mesh submission, visibility or the benchmark itself. Compare
+both paths against the six reference images. Verify native draw counts
+and capacity splits before measuring CPU submission and frame times.
 
 ## Check the standalone consumer
 

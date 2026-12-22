@@ -6,14 +6,14 @@ Use a connected Windows x64 desktop at 100% display scale. Follow the
 Use Python 3.12 or newer for the [report](../benchmark.py).
 Run these steps from a clean checkout in one fresh PowerShell session.
 
-## Build the reference and record the host
+## Build both paths and record the host
 
 Record the revision, tool versions and build commands. Keep the
 [fixture](../fixtures/benchmark.jai) visible at 800 by 600 until it
 closes. Use the same display, refresh rate and power settings on repeats.
 
 ```powershell
-$run = New-Item -ItemType Directory -Path "verification/runs/T-032/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/T-033/$(Get-Date -Format yyyyMMdd-HHmmss)"
 Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,OSArchitecture
 $env:PROCESSOR_ARCHITECTURE
 Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
@@ -25,10 +25,13 @@ powershell.exe -NoProfile -File tools\build-shaders.ps1
 if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic verification/fixtures/benchmark.jai -import_dir modules -o -exe build/benchmark.exe
 if ($LASTEXITCODE) { throw 'Benchmark build failed' }
+Get-FileHash build/benchmark.exe
 ```
 
 With Jacket 0.47.0, `-o` uses LLVM O2 without runtime checks or stack
 traces. Use this same executable for image checks, traces and timing.
+Run the [shader checks](shaders.md) for the vertex input layout and the
+[instance checks](instances.md) for ordering and mixed draws.
 
 ## Check the six views
 
@@ -40,23 +43,29 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 .\build\benchmark.exe check $run.FullName > "$run\check.log" 2>&1
 if ($LASTEXITCODE) { throw "Check $run\check.log" }
 Get-Content "$run\check.log"
+.\build\benchmark.exe check $run.FullName instanced > "$run\instanced.log" 2>&1
+if ($LASTEXITCODE) { throw "Check $run\instanced.log" }
+Get-Content "$run\instanced.log"
 ```
 
-Expect the Vulkan device and format, seed 173, six exact RGB matches
-of 480,000 pixels each and `PASS benchmark check`. Confirm active
-synchronization and object lifetime validation. Investigate any
+Expect the same Vulkan device and format, seed 173 and `PASS benchmark check`
+in both logs. The reference checks six images. The instanced path checks
+those six and three split cases. Each image must match the expected RGB
+at all 480,000 pixels. Confirm active synchronization and object
+lifetime validation. Investigate any
 warning, error or hazard before timing.
 
 Open `100-full.bmp`, `100-sparse.bmp` and both files for each larger
-size. The [scene](../fixtures/benchmark_scene.jai) uses one indexed
+size. Compare each with its `instanced-` counterpart. The
+[scene](../fixtures/benchmark_scene.jai) uses one indexed
 quad and one 2 by 2 texture. Each object has a fixed transform and
 opaque tint. Count pixels from zero at the top left.
 
-| Objects | Grid | Cell in pixels | Quad side in pixels | Visible full | Visible sparse | Mesh calls and native draws each |
-| --- | --- | --- | --- | --- | --- | --- |
-| 100 | 10 × 10 | 80 × 60 | 40 | 100 | 10 | 100 |
-| 1,000 | 40 × 25 | 20 × 24 | 12 | 1,000 | 100 | 1,000 |
-| 10,000 | 100 × 100 | 8 × 6 | 4 | 10,000 | 1,000 | 10,000 |
+| Objects | Grid | Cell in pixels | Quad side in pixels | Visible full | Visible sparse | Reference draws | Instanced draws |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | 10 × 10 | 80 × 60 | 40 | 100 | 10 | 100 | 1 |
+| 1,000 | 40 × 25 | 20 × 24 | 12 | 1,000 | 100 | 1,000 | 1 |
+| 10,000 | 100 × 100 | 8 × 6 | 4 | 10,000 | 1,000 | 10,000 | 10 |
 
 The camera looks down negative Z with a 90-degree vertical field.
 At Z = -300 each world unit spans one pixel. In full view each square
@@ -67,13 +76,25 @@ columns 20 to 59 and rows 10 to 49. Expect RGB (0, 116, 161) at
 In sparse view the eye and target move right by 720 units. The last
 80 columns of the full image must match the first 80 columns of
 the sparse image. Expect background (17, 24, 39) everywhere else.
-The visible counts follow from this geometry. The reference submits
-even the objects outside the view.
+The visible counts follow from this geometry. Both paths submit all
+objects, including those outside the view.
+
+The three additional images show the first 1,023, 1,024 and 1,025
+objects in the 10,000-object grid. In `instanced-1023-full.bmp`,
+expect background at (186, 61) and (194, 61). At 1,024 the first
+pixel turns (185, 140, 231). At 1,025 only the next 4 by 4 square
+appears, starting at (194, 61) with RGB (0, 237, 153).
+
+To test a dropped tail in a disposable copy, assign
+`objects[1024] = objects[0];` just before `draw_mesh_instances()`
+when `objects.count == 1025`. Build a separate executable and repeat
+the instanced check in a fresh folder. Expect exit 1 and background
+at (194, 61). Restore the original source and check again.
 
 ## Confirm presentation and draw counts
 
-Trace only the `100 full` frame. The other modes can generate large
-API dumps. Keep the layers enabled for the failure check below.
+Use only the bounded `trace` commands with the API dump layer.
+Keep the layers enabled for the failure check below.
 
 ```powershell
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
@@ -84,14 +105,29 @@ $trace = Join-Path $run.FullName 'trace.log'
 if ($LASTEXITCODE) { throw "Check $trace" }
 Select-String -LiteralPath $trace -Pattern '^Vulkan |^100 full|^\s+presentMode:|^vkQueue|^vkDestroyInstance|^PASS|VUID|SYNC-HAZARD'
 (Select-String -LiteralPath $trace -Pattern '^vkCmdDrawIndexed\(').Count
+.\build\benchmark.exe trace 1000 > "$run\reference-1000.log" 2>&1
+if ($LASTEXITCODE) { throw 'Reference trace failed' }
+.\build\benchmark.exe trace instanced > "$run\bulk.log" 2>&1
+if ($LASTEXITCODE) { throw 'Instanced trace failed' }
+Select-String -Path "$run\bulk.log" -Pattern '^\d+ (full|sparse)|^\s+instanceCount:|^vkQueuePresentKHR|^PASS'
 ```
 
 Check `vkCreateSwapchainKHR` for `VK_PRESENT_MODE_FIFO_KHR` at
 800 by 600. Match the renderer to `check.log`. Expect 100 indexed
-draws of six indices and one instance each. Check two successful
+draws of six indices and one instance each in `trace.log`. In
+`reference-1000.log` expect 1,000 such draws. In each log check two successful
 `vkQueueSubmit` calls, one for the initial texture upload and one
 for the frame. Confirm one successful `vkQueuePresentKHR` and clean
 shutdown. Check validation again.
+
+In `bulk.log` group `vkCmdDrawIndexed` by present. Expect nine frames
+and 28 draws with six indices and `firstInstance` zero. Read the actual
+`instanceCount` of each draw. For both full and sparse, expect one draw
+of 100, one of 1,000 and nine of 1,024 followed by 784 at 10,000.
+The final three frames must use 1,023, 1,024 and then 1,024 plus 1.
+On each split check that the instance buffer binding advances by
+81,920 bytes (1,024 records at 80 bytes each). Confirm one upload
+and nine successful frame submissions and presents.
 
 ## Measure without tracing
 
@@ -103,6 +139,8 @@ and inspect the loader output on a single frame.
 ```powershell
 .\build\benchmark.exe time
 if ($LASTEXITCODE -ne 1) { throw 'Expected rejection with layers enabled' }
+.\build\benchmark.exe pair reference
+if ($LASTEXITCODE -ne 1) { throw 'Expected paired timing to reject layers' }
 $env:VK_INSTANCE_LAYERS = $null
 $env:VK_APIDUMP_DETAILED = $null
 $env:VK_APIDUMP_FLUSH = $null
@@ -123,52 +161,74 @@ Pause other workloads, including compilations and captures. Turn off
 overlays. Run the timing command without loader diagnostics.
 
 ```powershell
+foreach ($first in 'reference','instanced') {
+    .\build\benchmark.exe pair $first | Set-Content "$run\$first.csv" -Encoding UTF8
+    if ($LASTEXITCODE) { throw "Timing failed. Check $run\$first.csv" }
+}
+python verification/benchmark.py "$run\reference.csv" "$run\instanced.csv" | Tee-Object -FilePath "$run\summary.txt"
+if ($LASTEXITCODE) { throw 'Invalid paired run' }
+```
+
+Each process writes both paths to one CSV after timing. Rounds 1 and 3
+use increasing counts, full then sparse. For each view, the named path
+runs first and the other follows immediately. Round 2 reverses both
+the case order and the path order. Each pair shares one array of
+transforms and tints and one camera. Each path gets 15 warm-up frames
+and 90 measured frames per view.
+
+To reproduce the [T-032 reference](../../brain/Tasks/T-032%20Establish%20a%20repeatable%20graphics%20benchmark.md)
+alone, run the original commands under the same settings.
+
+```powershell
 $csv = Join-Path $run.FullName 'samples.csv'
 .\build\benchmark.exe time | Set-Content -LiteralPath $csv -Encoding UTF8
 if ($LASTEXITCODE) { throw "Timing failed. Check $csv" }
-python verification/benchmark.py $csv | Tee-Object -FilePath "$run\summary.txt"
+python verification/benchmark.py $csv
 if ($LASTEXITCODE) { throw "Invalid run. Check $csv" }
 ```
 
-The fixture writes the CSV after all measurements. Each of three rounds
-visits all six cases. Rounds 1 and 3 use increasing counts, full then
-sparse. Round 2 reverses the entire order. Each case holds the camera
-fixed for 15 warm-up frames followed by 90 measured frames.
-
 ## Read the report
 
-Keep all 1,620 measured frames, including outliers. The report checks
-the order, IDs, settings, counts and time intervals. Match the renderer
-and counter frequency across runs. For each frame, `submissions` counts
-successful `draw_mesh` calls. `native_draws` comes from `frame_stats()`.
-Queue submissions appear separately in the trace.
+Keep all 6,480 measured frames, including outliers. The reference-only
+command produces 1,620. The report checks the order, IDs, settings,
+counts, renderer, counter frequency and intervals. Paired CSVs add
+`path` and `accepted` to the reference format.
 
+- `submissions` counts successful API calls, one `draw_mesh` per object
+  or one `draw_mesh_instances` for the entire array.
+- `accepted` counts the objects in those calls. It equals `objects`
+  even in sparse views. Use the trace to verify actual Vulkan instance
+  counts and queue submissions.
+- `native_draws` comes from `frame_stats()` after `end_frame()`.
 - `submission_ticks` measures elapsed CPU time to queue the scene in
   mrknlib from just before `begin_3d` through `end_3d`. It includes
-  the object loop, checks and call counting.
+  the API calls, checks and call counting. It also covers the object
+  loop in the reference path.
 - `frame_ticks` runs from just before `begin_frame` through `end_frame`.
   It includes that CPU interval plus backend command recording, waits,
   queue submission and the presentation call. FIFO pacing can dominate
   this interval. GPU duration and time to scanout are unavailable.
 
-Both intervals exclude setup, event polling, temporary storage reset,
-statistics collection, captures and output. Convert Windows performance
-counter ticks to milliseconds with `1000 × ticks / frequency`.
+Both intervals exclude scene preparation, event polling, temporary
+storage reset, statistics collection, captures and output. Convert
+Windows performance counter ticks to milliseconds with
+`1000 × ticks / frequency`.
 For each interval in a round, sort the 90 samples. The median averages
 ranks 45 and 46. Nearest-rank p95 is rank 86. For each statistic
-`spread` is the highest minus the lowest across the three rounds.
+`spread` is the highest minus the lowest across all rounds for one path.
 
-Repeat the timing block with a fresh `$run` directory and the same
-executable and session. Keep the raw CSVs, summaries, settings,
-validation logs, trace and images together. Compare the same views and
-counts across processes. Record the range over all rounds, since a
-single process can understate the variation. For a later comparison,
-alternate the reference and candidate under matched settings. Check
-pixels first. Investigate differences larger than the observed spread.
+Rounds 1 through 3 come from the first process, 4 through 6 from the
+second. For each view and statistic the report subtracts the reference
+from the instanced result in each round. Inspect the minimum, median
+and maximum of those six differences. Negative values favor instancing.
+Check whether the sign changes with run order. Investigate differences
+larger than the observed spread. Keep raw CSVs, summaries, settings,
+validation logs, traces and images together.
 A lower draw count alone cannot establish a frame-time gain.
 
-To check incomplete input, remove the last row from a copy of the CSV.
-Run the report on that copy. Expect a nonzero exit with a missing frame
-and no summary. Confirm the original still passes. Close the session
+Remove the last row from a copy of the second paired CSV. Repeat the
+report with that copy. Expect a nonzero exit with a missing frame and
+no summary. Passing the same first file twice must also fail on path
+order. Confirm the originals still pass. Close the session
 to clear the layer overrides. Start a fresh session before repeating
 the full guide. Keep local evidence out of Git.
