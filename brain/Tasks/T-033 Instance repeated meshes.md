@@ -129,8 +129,8 @@ build at 10,000. See `native/instrument.py` and
 through command buffer completion fell in every pair. The two
 medians went from 1.644 to 0.091 ms full and 1.253 to 0.065 ms
 sparse. The instance upload added 0.142 and 0.105 ms in paired
-medians. Summing CPU queueing, resource checks, pipeline preparation,
-upload and recording per frame gave paired median changes of
+medians. Summing CPU queueing, entry into `end_frame`, resource checks,
+pipeline preparation, upload and recording gave paired median changes of
 −1.064 ms full (−1.629 to +0.519) and −0.592 ms sparse (−0.711
 to −0.183). The summed p95 fell in every pair. These sums exclude
 frame preparation, acquisition, queue submission and presentation.

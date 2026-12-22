@@ -114,7 +114,8 @@ case. GPU duration and memory traffic were unavailable.
 Separate measurements in `native/diagnostic/stats.log` at 10,000
 sparse showed the upload interval fell 0.05575 ms as addressed
 instance data fell from 800,000 to 80,000 bytes. The CPU sum of
-queueing, resource checks, pipeline preparation, upload and recording
+queueing, entry into `end_frame`, resource checks,
+pipeline preparation, upload and recording
 changed by +0.00280 ms sparse (−0.05495 to +0.01025) and +0.07338 ms
 full (+0.05665 to +0.12965). This excludes frame preparation,
 acquisition, queue submission and presentation. Use culling to reduce
