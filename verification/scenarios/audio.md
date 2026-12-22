@@ -1,0 +1,90 @@
+# Verify optional audio on Windows
+
+Use a connected Windows x64 desktop and a working default playback
+device. Start a fresh PowerShell session without `SDL_AUDIO_DRIVER`.
+Set up [Jacket and MSVC](../../README.md#build-the-standalone-consumer),
+[SDL3 and Vulkan](../../README.md#set-up-window-and-graphics-tools),
+and Python 3.12 or newer. Run these commands from the project root.
+
+## Check the decoded samples
+
+The [generator](../fixtures/audio.py) writes original sample values with
+Python's `wave` module. Use a new folder for every run. The
+[decoder check](../fixtures/wave.jai) reads the files in that folder.
+
+```powershell
+jaic verification/fixtures/wave.jai -import_dir modules -exe build/wave.exe
+if ($LASTEXITCODE) { throw 'WAV check build failed' }
+$root = (Get-Location).Path
+$run = New-Item -ItemType Directory -Path "verification/runs/T-036/$(Get-Date -Format yyyyMMdd-HHmmss)"
+Push-Location $run.FullName
+try {
+    python "$root\verification\fixtures\audio.py"
+    if ($LASTEXITCODE) { throw 'WAV generation failed' }
+    & "$root\build\wave.exe" > wave.log 2>&1
+    if ($LASTEXITCODE) { throw 'Check wave.log' }
+    Get-Content wave.log
+} finally {
+    Pop-Location
+}
+```
+
+Expect `PASS WAV samples and boundaries`. Compare the frame counts and
+sample rates below. The decoder divides each signed sample by 32,768
+and keeps stereo pairs in left, right order.
+
+| File | Frames | Rate | Signed 16-bit input |
+| --- | ---: | ---: | --- |
+| `pcm-mono.wav` | 4 | 8,000 Hz | -32768, -1, 0, 32767 |
+| `pcm-stereo.wav` | 3 | 44,100 Hz | (-32768, 32767), (-1, 0), (8192, -16384) |
+
+## Draw without output and retry
+
+Run the [public API check](../fixtures/audio.jai) in the same session.
+Keep its window visible and at its original size until it closes.
+The check sends a Space tap to its own SDL window.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic verification/fixtures/audio.jai -import_dir modules -exe build/audio.exe
+if ($LASTEXITCODE) { throw 'Audio check build failed' }
+
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+$env:VK_APIDUMP_DETAILED = 'false'
+$env:VK_APIDUMP_FLUSH = 'true'
+$log = Join-Path $run.FullName 'audio.log'
+.\build\audio.exe $run.FullName > $log 2>&1
+if ($LASTEXITCODE) { throw "Check $log" }
+Select-String -LiteralPath $log -Pattern '^unavailable|^rejected|^Space|pixels matched|^Vulkan |^default output|\.wav |^PASS|^vkQueuePresentKHR|^vkDestroyInstance|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
+```
+
+1. Look for two audio failures naming `mrknlib-missing`, one before
+   opening the window and one after the first presentation. The check
+   selects an [unavailable SDL driver](https://wiki.libsdl.org/SDL3/SDL_HINT_AUDIO_DRIVER)
+   in this process only. Loading a sound while output is closed must fail.
+2. Inspect both client images in `$run`. Each must match all 96,000
+   pixels on a background of RGB (17, 24, 39). In `before.bmp`, look for a
+   blue rectangle (56, 189, 248) centered at (100, 120). After one Space
+   press, `after.bmp` must contain only the orange rectangle (251, 146, 60)
+   centered at (300, 120). Both rectangles measure 64 by 40 pixels.
+3. Check the Vulkan device name and two successful `vkQueuePresentKHR`
+   calls. Look for active validation, synchronization and object lifetime
+   checks, and `vkDestroyInstance`. Investigate any warnings or errors.
+4. After the [driver reset](https://wiki.libsdl.org/SDL3/SDL_ResetHint),
+   expect the Windows audio driver and default device format. Check the
+   mono and stereo metadata against the table. The duplicate open must
+   leave the first clip usable. Look for separate errors for invalid text,
+   unsigned 8-bit PCM, the stereo file missing its final byte, and a missing file.
+5. Expect the real output driver again after closing twice and reopening.
+   An old clip handle must fail to release the replacement. The replacement
+   must survive window shutdown. Expect `PASS optional audio` and exit
+   code `0`. No sound plays during this check.
+
+Keep the logs, generated files, and images in the [run folder](../README.md#add-a-product-scenario).
+Record the revision, Windows build, tools, drivers, commands, and exit codes.
+A missing device, timeout, failed capture, or missing validation leaves the
+check incomplete. If the check hangs, stop only the fixture. Close the
+PowerShell session to clear the layer settings.
