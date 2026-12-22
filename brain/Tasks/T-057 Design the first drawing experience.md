@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: High
 milestone: M10 Baselines
 depends_on: [T-054]
-owner:
+owner: First-use callers and Windows reference
 question:
 reviewer:
 ---
@@ -30,5 +30,12 @@ Design the [developer experience](../Plans/Release-2.md#developer-experience) fr
 ## Human input
 
 ## Checkpoint
+
+Start at c143b5a. first_use owns the public guide and two external
+projects on codex/r2-first-use. reference_windows owns the Release 1
+replay and toolchain checks on codex/r2-reference. Use the original
+761be08 Windows sources and retain separate comparison data. Keep
+API experiments isolated from the production library. The reference
+run has the first exclusive desktop assignment.
 
 ## Progress and verification

@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M10 Baselines
 depends_on: [T-054]
-owner:
+owner: Large mesh benchmark
 question:
 reviewer:
 ---
@@ -31,5 +31,10 @@ The six-index quad in `verification/fixtures/benchmark_scene.jai` isolates submi
 ## Human input
 
 ## Checkpoint
+
+Start at c143b5a. large_mesh owns the deterministic benchmark and
+its checks on codex/r2-large-mesh. Work on CPU first. Coordinate
+exclusive GPU access for the two native runs and separate tracing
+from optimized timings. Keep original quad coverage.
 
 ## Progress and verification
