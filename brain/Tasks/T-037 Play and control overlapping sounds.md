@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M8 Audio
 depends_on: [T-036]
-owner:
+owner: Short sound playback team
 question:
 reviewer:
 ---
@@ -28,5 +28,14 @@ Define clip and playback handles, volume, completion and safe resource release. 
 ## Human input
 
 ## Checkpoint
+
+Begin from verified output and clips on main d503ac8. play_api
+owns voice control and lifetime in mrkn-r1-a on codex/t037-voices.
+play_signals owns the generated tones, output analysis and guide in
+mrkn-r1-b on codex/t037-signals. play_fixture owns public callers,
+drawing and input in mrkn-r1-c on codex/t037-playback. Capture only
+synthesized output on isolated devices. Verify the mixed signal,
+shutdown and restart, including input while playing. Obtain fresh
+review of the combined result.
 
 ## Progress and verification
