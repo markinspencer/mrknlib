@@ -177,6 +177,11 @@ Mesh_Vertex :: struct {
     uv: Vec2;
 }
 
+Mesh_Instance :: struct {
+    transform: Transform3;
+    tint: Color = .{255, 255, 255, 255};
+}
+
 create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string {
     if window.handle == null return .{}, "Open a window before creating a mesh.";
     if !vertices.data || vertices.count <= 0 || vertices.count > 0x1000000 {
@@ -333,10 +338,12 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
     frame.rectangles.count = 0;
     frame.triangles.count = 0;
     frame.meshes.count = 0;
+    frame.instances.count = 0;
     frame.batches.count = 0;
     if !frame.rectangles.data frame.rectangles.allocator = context.default_allocator;
     if !frame.triangles.data frame.triangles.allocator = context.default_allocator;
     if !frame.meshes.data frame.meshes.allocator = context.default_allocator;
+    if !frame.instances.data frame.instances.allocator = context.default_allocator;
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
     return true, "";
 }
@@ -413,33 +420,34 @@ draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
 
 draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    if !frame.view.active return false, "Call begin_3d() before draw_mesh().";
-    bounds, live := backend.mesh_bounds(mesh.id);
-    if !live return false, "Provide a live mesh to draw_mesh().";
-    width, _, ready := backend.texture_size(texture.id);
-    if width == 0 return false, "Provide a live texture to draw_mesh().";
-    if !ready return false, "Uninitialized render target. Call begin_target() and end_target() first.";
-    if tint.alpha != 255 return false, "A mesh needs an opaque tint.";
+    bounds, error := mesh_draw_bounds(mesh, texture, "draw_mesh");
+    if error return false, error;
+    draw := backend.Mesh_Draw.{mesh_id = mesh.id};
+    error = project_mesh(*draw.data, bounds, transform, tint);
+    if error return false, error;
+    append_mesh(draw, texture);
+    return true, "";
+}
 
-    draw: backend.Mesh_Draw;
-    draw.mesh_id = mesh.id;
-    draw.tint = .[tint.red / 255.0, tint.green / 255.0, tint.blue / 255.0, 1];
-    for axis, i: Vec3.[transform.x_axis, transform.y_axis, transform.z_axis] {
-        draw.clip[i] = project(*frame.view, axis, direction = true);
-    }
-    draw.clip[3] = project(*frame.view, transform.offset);
-    for row: 0..3 {
-        maximum: float64 = Math.abs(draw.clip[3][row]);
-        for bound, i: bounds maximum += cast(float64) bound * Math.abs(draw.clip[i][row]);
-        if !Math.is_finite(maximum) || maximum > 3.4e38 {
-            return false, "Mesh transform exceeds the finite clip coordinate range.";
-        }
-    }
+draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
+    bounds, error := mesh_draw_bounds(mesh, texture, "draw_mesh_instances");
+    if error return false, error;
+    if !instances.count return true, "";
+    if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
 
-    backend.queue_mesh(mesh.id);
-    backend.queue_texture(texture.id);
-    array_add(*frame.meshes, draw);
-    append_3d(texture.id);
+    LIMIT :: 0x40000000 / size_of(backend.Mesh_Data);
+    if instances.count > LIMIT - frame.instances.count return false, "Mesh instance data cannot exceed 1 GiB per frame.";
+    total := frame.instances.count + instances.count;
+    if total > frame.instances.allocated {
+        array_reserve(*frame.instances, min(LIMIT, max(total, 2 * frame.instances.allocated)));
+    }
+    next := frame.instances.data + frame.instances.count;
+    for *instance, index: instances {
+        error = project_mesh(next + index, bounds, instance.transform, instance.tint);
+        if error return false, error;
+    }
+    frame.instances.count = total;
+    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) instances.count);
     return true, "";
 }
 
@@ -592,7 +600,8 @@ end_frame :: () -> bool, string {
 
     window.stop_renderer = backend.shutdown;
     presented, error, draws := backend.present(window.handle, width, height, color_bytes(frame.background),
-                                              frame.rectangles, frame.batches, frame.triangles, frame.meshes);
+                                              frame.rectangles, frame.batches, frame.triangles, frame.meshes,
+                                              frame.instances);
     frame.last_stats.native_draws = draws;
     return presented, error;
 }
@@ -613,6 +622,7 @@ close_window :: () {
     array_free(frame.rectangles);
     array_free(frame.triangles);
     array_free(frame.meshes);
+    array_free(frame.instances);
     array_free(frame.batches);
     frame = .{};
     if window.stop_renderer != null {
@@ -758,6 +768,7 @@ Frame :: struct {
     rectangles: [..] backend.Rectangle;
     triangles: [..] backend.Triangle;
     meshes: [..] backend.Mesh_Draw;
+    instances: [..] backend.Mesh_Data;
     batches: [..] backend.Batch;
     batch_limit: u32;
     rectangle_calls: s64;
@@ -837,7 +848,41 @@ project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 
              cast(float32) distance];
 }
 
-append_3d :: (texture_id: u64) {
+mesh_draw_bounds :: (mesh: Mesh, texture: Texture, call: string) -> [3] float32, string {
+    if !frame.view.active return .{}, tprint("Call begin_3d() before %().", call);
+    bounds, live := backend.mesh_bounds(mesh.id);
+    if !live return .{}, tprint("Provide a live mesh to %().", call);
+    width, _, ready := backend.texture_size(texture.id);
+    if width == 0 return .{}, tprint("Provide a live texture to %().", call);
+    if !ready return .{}, "Uninitialized render target. Call begin_target() and end_target() first.";
+    return bounds, "";
+}
+
+project_mesh :: (draw: *backend.Mesh_Data, bounds: [3] float32, transform: Transform3, tint: Color) -> string {
+    if tint.alpha != 255 return "A mesh needs an opaque tint.";
+    draw.tint = .[tint.red / 255.0, tint.green / 255.0, tint.blue / 255.0, 1];
+    for axis, i: Vec3.[transform.x_axis, transform.y_axis, transform.z_axis] {
+        draw.clip[i] = project(*frame.view, axis, direction = true);
+    }
+    draw.clip[3] = project(*frame.view, transform.offset);
+    for row: 0..3 {
+        maximum: float64 = Math.abs(draw.clip[3][row]);
+        for bound, i: bounds maximum += cast(float64) bound * Math.abs(draw.clip[i][row]);
+        if !Math.is_finite(maximum) || maximum > 3.4e38 {
+            return "Mesh transform exceeds the finite clip coordinate range.";
+        }
+    }
+    return "";
+}
+
+append_mesh :: (draw: backend.Mesh_Draw, texture: Texture, instances: u32 = 0) {
+    backend.queue_mesh(draw.mesh_id);
+    backend.queue_texture(texture.id);
+    array_add(*frame.meshes, draw);
+    append_3d(texture.id, instances);
+}
+
+append_3d :: (texture_id: u64, instances: u32 = 0) {
     first := frame.batches.count == frame.view.first_batch;
     if !first && !texture_id {
         last := *frame.batches[frame.batches.count - 1];
@@ -846,7 +891,8 @@ append_3d :: (texture_id: u64) {
             return;
         }
     }
-    array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, texture_id = texture_id, count = 1});
+    array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, texture_id = texture_id,
+                                             count = max(instances, 1), instanced = instances > 0});
 }
 
 reject_sprite :: (error: string) -> bool {

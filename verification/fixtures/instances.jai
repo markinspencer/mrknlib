@@ -1,0 +1,155 @@
+#import "Basic";
+#import "String";
+math :: #import "Math";
+Win :: #import "Windows";
+mrknlib :: #import "mrknlib";
+capture :: #import,dir "capture";
+
+Instance :: mrknlib.Mesh_Instance;
+MAGENTA :: mrknlib.Color.{255, 0, 255, 255};
+QUAD :: mrknlib.Mesh_Vertex.[
+    .{.{-1, -1, 1}, .{0, 1}}, .{.{1, -1, 1}, .{1, 1}},
+    .{.{ 1,  1, 1}, .{1, 0}}, .{.{-1, 1, 1}, .{0, 0}}
+];
+
+check :: (ok: bool, action: string) {
+    if ok return;
+    print("FAIL %\n", action);
+    mrknlib.close_window();
+    exit(1);
+}
+
+expected :: (x: s64, y: s64) -> [3] u8 {
+    if 16 <= x && x < 368 && 124 <= y && y < 132 return .[255, 255, 255];
+    if 272 <= x && x < 320 && 112 <= y && y < 144 return .[60, 180, 246];
+    if 40 <= x && x < 88 && 104 <= y && y < 152 return .[96, 224, 128];
+    if 32 <= x && x < 112 && 64 <= y && y < 192 return .[56, 120, 248];
+    if 112 <= x && x < 176 && 80 <= y && y < 176 return .[251, 146, 60];
+    if 2*math.abs(2*x - 383) < 2*y - 127 && y < 192 return .[252, 216, 72];
+    if 208 <= x && x < 304 && 80 <= y && y < 176 return .[45, 212, 191];
+    if 304 <= x && x < 336 && 80 <= y && y < 176 return .[169, 96, 224];
+    if 288 <= x && x < 352 && 64 <= y && y < 192 return .[88, 96, 112];
+    return .[17, 24, 39];
+}
+
+panel :: (x: float32, half_width: float32, half_height: float32, tint: mrknlib.Color,
+          depth: float32 = 128, y: float32 = 0) -> Instance {
+    return .{.{x_axis = .{half_width, 0, 0}, y_axis = .{0, half_height, 0}, offset = .{x, y, -depth-1}}, tint};
+}
+
+reject :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, data: [] Instance, reason: string) {
+    ok, error := mrknlib.draw_mesh_instances(mesh, texture, data);
+    check(!ok && contains(error, reason), tprint("expected % diagnostic, got %", reason, error));
+    print("Rejected %\n", error);
+}
+
+first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, target: mrknlib.Texture) {
+    push_allocator(temp);
+    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(ok && !error, error);
+    reject(mesh, texture, Instance.[.{}], "begin_3d");
+    ok, error = mrknlib.begin_3d(.{fov_y = math.PI/2, near = 1, far = 257});
+    check(ok && !error, error);
+    reject(mesh, target, Instance.[.{}], "begin_target");
+    reject(mesh, texture, .{count = 1}, "array");
+    single: Instance;
+    reject(mesh, texture, .{count = -1, data = *single}, "array");
+    ok, error = mrknlib.draw_mesh_instances(mesh, texture, .{});
+    check(ok && !error, error);
+
+    left := panel(-120, 40, 64, .{56, 120, 248, 255});
+    ok, error = mrknlib.draw_mesh(mesh, texture, left.transform, left.tint);
+    check(ok && !error, error);
+    panels := Instance.[
+        panel(-64, 48, 48, .{251, 146, 60, 255}),
+        panel(-64, 48, 48, MAGENTA),
+        panel(-64, 12, 12, .{96, 224, 128, 255}, depth = 64),
+        panel(0, -16, 16, MAGENTA, y = 104),
+        panel(0, 0, 16, MAGENTA, y = 104)
+    ];
+    ok, error = mrknlib.draw_mesh_instances(mesh, texture, panels);
+    check(ok && !error, error);
+    for *panel_data: panels panel_data.* = .{};
+
+    split: [..] Instance;
+    array_resize(*split, 1025);
+    for *item: split item.* = panel(500, 16, 16, MAGENTA);
+    split[0] = panel(0, 16, 16, MAGENTA, y = 104);
+    split[1023] = panel(64, 48, 48, .{45, 212, 191, 255});
+    split[1024].tint.alpha = 128;
+    reject(mesh, texture, split, "opaque");
+    split[1024].tint.alpha = 255;
+    for invalid: float32.[math.FLOAT32_NAN, math.FLOAT32_INFINITY, 3.0e38] {
+        split[1024].transform.x_axis.x = invalid;
+        split[1024].transform.offset.x = invalid;
+        reject(mesh, texture, split, "finite");
+    }
+
+    ok, error = mrknlib.draw_triangle_3d(.{-64, -64, -128}, .{64, -64, -128}, .{0, 64, -128}, .{252, 216, 72, 255});
+    check(ok && !error, error);
+    split[0] = split[1];
+    split[1024] = panel(96, 48, 48, .{169, 96, 224, 255});
+    ok, error = mrknlib.draw_mesh_instances(mesh, texture, split);
+    check(ok && !error, error);
+
+    right := panel(256, 64, 128, .{88, 96, 112, 255}, depth = 256);
+    ok, error = mrknlib.draw_mesh(mesh, texture, right.transform, right.tint);
+    check(ok && !error, error);
+    check(mrknlib.release_texture(texture), "release queued texture");
+    reject(mesh, texture, split, "live texture");
+    ok, error = mrknlib.end_3d();
+    check(ok && !error, error);
+}
+
+main :: () {
+    args := get_command_line_arguments();
+    defer free(args.data);
+    check(args.count == 2, "usage: instances.exe OUTPUT_DIRECTORY");
+    title := sprint("mrknlib instances %", Win.GetCurrentProcessId());
+    defer free(title);
+    check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
+    ok, error := mrknlib.open_window(title, 384, 256);
+    check(ok && !error, error);
+    mrknlib.poll_events();
+    print("ready %\n", title);
+
+    mesh, mesh_error := mrknlib.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
+    check(mesh.id && !mesh_error, mesh_error);
+    white, texture_error := mrknlib.create_texture(1, 1, u8.[255, 255, 255, 0]);
+    check(white.id && !texture_error, texture_error);
+    target, target_error := mrknlib.create_render_target(1, 1);
+    check(target.id && !target_error, target_error);
+    first_view(mesh, white, target);
+    reset_temporary_storage();
+    bytes := context.temporary_storage.size;
+    memset(talloc(bytes), 0, bytes);
+    print("Reused % temporary bytes before presentation\n", bytes);
+
+    ok, error = mrknlib.begin_target(target, .{60, 180, 246, 85});
+    check(ok && !error, error);
+    ok, error = mrknlib.end_target();
+    check(ok && !error, error);
+    ok, error = mrknlib.begin_3d(.{position = .{16, 0, 0}, target = .{16, 0, -1}, fov_y = math.PI/2});
+    check(ok && !error, error);
+    stamp := Instance.[.{transform = .{x_axis = .{48, 0, 0}, y_axis = .{0, 32, 0}, offset = .{224, 0, -257}}}];
+    ok, error = mrknlib.draw_mesh_instances(mesh, target, stamp);
+    check(ok && !error, error);
+    check(mrknlib.release_mesh(mesh), "release queued mesh");
+    reject(mesh, target, stamp, "live mesh");
+    check(mrknlib.release_texture(target), "release queued target");
+    ok, error = mrknlib.end_3d();
+    check(ok && !error, error);
+    mrknlib.draw_rectangle(16, 124, 352, 8, .{255, 255, 255, 255});
+    ok, error = mrknlib.end_frame();
+    check(ok && !error, error);
+
+    info := mrknlib.renderer_info();
+    stats := mrknlib.frame_stats();
+    print("% draws %\n", info, stats.native_draws);
+    check(begins_with(info, "Vulkan "), info);
+    check(stats.native_draws == 8 && stats.rectangle_calls == 1, "eight draws and one rectangle");
+    check(capture.check_image(title, tprint("%/mixed.bmp", args[1]), 384, 256, expected), "mixed views");
+    mrknlib.close_window();
+    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS Vulkan mesh instances\n");
+}
