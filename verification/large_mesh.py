@@ -61,16 +61,19 @@ def check_inputs(lines, size):
         raise ValueError("source data was not cleared")
 
 
-def counters(line, label, keys):
+def counters(line, label, keys, limit):
     fields = line.split()
     if (fields[:1] != [label] or fields[1::2] != keys or len(fields) != 1 + 2 * len(keys)
             or not all(re.fullmatch("[0-9]+", value) for value in fields[2::2])):
         raise ValueError(f"invalid {label} record")
-    return dict(zip(keys, map(int, fields[2::2])))
+    values = dict(zip(keys, map(int, fields[2::2])))
+    for key, value in values.items():
+        if value >= limit:
+            raise ValueError(f"{key} exceeds the maximum of {limit - 1}")
+    return values
 
 
-def read_run(path, backend, size):
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
+def parse_run(lines, backend, size):
     if len(lines) != 11 + SAMPLES:
         raise ValueError(f"expected launch metadata and {SAMPLES} samples")
     check_inputs(lines, size)
@@ -80,11 +83,14 @@ def read_run(path, backend, size):
     runtime = re.fullmatch(r"Loaded vulkan-1\.dll (true|false) d3d12\.dll (true|false)", lines[6])
     if not runtime or runtime[1 if backend == "vulkan" else 2] != "true":
         raise ValueError("missing runtime")
-    setup = counters(lines[7], "setup_ticks", ["generate", "window", "renderer_texture", "mesh", "frequency"])
+    setup_keys = ["generate", "window", "renderer_texture", "mesh", "frequency"]
+    setup = counters(lines[7], "setup_ticks", setup_keys, 2**63)
     frequency = setup.pop("frequency")
-    memory = counters(lines[8], "bytes", ["working_set", "peak_working_set"])
-    if not frequency or not 0 < memory["working_set"] <= memory["peak_working_set"]:
-        raise ValueError("invalid frequency or working set")
+    if not frequency:
+        raise ValueError("timer frequency must be positive")
+    memory = counters(lines[8], "bytes", ["working_set", "peak_working_set"], 2**64)
+    if not 0 < memory["working_set"] <= memory["peak_working_set"]:
+        raise ValueError("working set must be positive and cannot exceed the peak")
     header = "frame,submission_ticks,frame_ticks,native_draws,foreground"
     if lines[9] != f"warmup 30 samples {SAMPLES}" or lines[10] != header:
         raise ValueError("unexpected timing plan or header")
@@ -124,12 +130,17 @@ def main():
         device = None
         for size, grid in GRIDS.items():
             runs = []
+            launches = {}
             for number in range(1, LAUNCHES + 1):
                 path = args.directory / f"{backend}-{size}-{number}.log"
                 try:
-                    run = read_run(path, backend, size)
+                    lines = tuple(path.read_text(encoding="utf-8-sig").splitlines())
+                    run = parse_run(lines, backend, size)
                 except (OSError, ValueError) as error:
                     parser.error(f"{path}: {error}")
+                if lines in launches:
+                    parser.error(f"{path}: duplicate launch, identical to {launches[lines]}")
+                launches[lines] = path.name
                 current = (run.renderer, run.frequency)
                 if device and device != current:
                     parser.error(f"{path}: renderer or timer frequency changed")

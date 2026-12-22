@@ -153,9 +153,21 @@ if ($LASTEXITCODE) { throw 'Invalid grid measurements' }
 
 Retain all 20 launches with 30 warmups and 120 measured frames each.
 The [report](../large_mesh.py) checks the input hashes, overwritten bytes,
-renderer, intervals, frame IDs and draw counts. Remove the last frame from a
-copy of one log and rerun the report on that copy of the directory. Require
-a nonzero exit. Confirm the originals still pass.
+renderer, intervals, frame IDs and draw counts. For each backend and size,
+use five distinct launch logs. The report compares every line, ignoring line
+endings and the UTF-8 byte order mark. Equal medians or individual samples
+are valid. Distinct logs alone cannot prove that five processes ran.
+
+Tick counts and timer frequency must fit signed 64-bit integers. Setup and
+submission may take zero ticks. Frame duration and frequency must be positive.
+Current and peak working sets must fit unsigned 64-bit integers. Both must be
+positive and the peak must cover the current value.
+
+Try each failure on a fresh copy of the log directory. Remove the last frame
+from one log. In another copy, replace `d3d12-large-5.log` with a copy of
+`d3d12-large-1.log`. In a third, change the mesh setup time to
+`9223372036854775808`. Require a nonzero exit and the reason for each failure.
+Confirm the originals still pass.
 
 Keep generation, window creation, renderer startup with texture upload and
 mesh creation separate. Peak working set covers the process through the last
