@@ -1028,15 +1028,18 @@ and directly supplied geometry and verify recovery after bad faces.
 
 ## Optional audio
 
-Audio starts only when you call `open_audio()`. You can open the default
-output and load short WAV clips. Loading a clip plays no sound. Call all
-audio procedures on the main thread.
+Audio starts only when you call `open_audio()`. Load a short WAV file once
+and play it as often as needed. Call all audio procedures on the main thread.
 
 ```jai
-open_audio    :: () -> bool, string
-load_sound    :: (path: string) -> Sound, string
-release_sound :: (sound: Sound) -> bool
-close_audio   :: ()
+open_audio       :: () -> bool, string
+load_sound       :: (path: string) -> Sound, string
+play_sound       :: (sound: Sound, volume: float = 1.0) -> Voice, string
+is_sound_playing :: (voice: Voice) -> bool
+set_sound_volume :: (voice: Voice, volume: float) -> bool
+stop_sound       :: (voice: Voice) -> bool
+release_sound    :: (sound: Sound) -> bool
+close_audio      :: ()
 ```
 
 `open_audio()` returns `true, ""` on success or `false` and a diagnostic
@@ -1048,9 +1051,9 @@ the session. If output is unavailable,
 you can keep drawing, poll input, and retry without calling `close_audio()`.
 
 `load_sound()` requires an open output. Pass a nonempty UTF-8 path without
-null bytes. The call reads and decodes the file before returning. On
-failure it returns a zero `Sound` and a diagnostic. Copy diagnostics from
-both calls before resetting temporary storage.
+null bytes. The call reads and decodes the file without playing it. On
+failure it returns a zero `Sound` and a diagnostic. Copy any audio
+diagnostics you need before resetting temporary storage.
 
 ### WAV files and sample format
 
@@ -1076,6 +1079,32 @@ captured when you opened audio. Clips survive temporary storage resets.
 Copies of a `Sound` refer to the same clip. `release_sound()` frees the
 clip once and returns `true`. An unknown or expired ID returns `false`.
 
-`close_audio()` closes output and frees all remaining clips. Calling it
-again has no effect. Old handles stay invalid after reopening. The window
-and audio have independent lifetimes. You can close either one first.
+### Playback and volume
+
+`play_sound()` starts one playthrough and returns a `Voice` with a nonzero
+`id: u64` and an empty error string. Each play has its own
+[copy of the decoded samples](https://wiki.libsdl.org/SDL3/SDL_PutAudioStreamData).
+Voices can overlap, even for the same clip. Releasing the clip prevents
+new plays and leaves its voices running. A closed output, an invalid
+clip or volume, or a playback setup failure returns a zero `Voice` and
+a diagnostic.
+
+Volume is a linear gain from `0.0` to `1.0` inclusive. Zero mutes the voice
+while playback continues. The default `1.0` preserves the sample level.
+Use `set_sound_volume()` to change just that voice. Nonfinite or out-of-range
+values fail without changing the gain. SDL converts each voice to the
+output format and [mixes the voices](https://wiki.libsdl.org/SDL3/SDL_BindAudioStreams).
+Reduce the gains if overlapping sounds clip.
+
+`is_sound_playing()` returns `true` while samples remain to be mixed.
+`stop_sound()` discards the rest of that voice. The device may still play
+samples it already buffered after a stop, volume change, or completion.
+Both control calls return `true` on success. All three calls return
+`false` for an unknown, stopped, or finished voice.
+
+Playback finishes without polling. The session frees each finished stream
+when you check or control that voice, start another play, or close audio.
+`close_audio()` stops all voices, closes output, and frees the remaining
+clips. Calling it again has no effect. Old clip and voice handles stay
+invalid after reopening. The window and audio have independent lifetimes.
+You can close either one first.
