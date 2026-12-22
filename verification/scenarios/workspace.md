@@ -44,7 +44,23 @@ The named reviewer should disappear. A worker verdict cannot close the task.
 Restore the file and check the Astra Extra High role returns. Use a fresh reviewer
 on the integrated change. Keep raw prompt and configuration output private.
 
-### Git and dashboard
+### Parallel Git workflow
+
+Run the [regression suite](../README.md#check-the-task-board) from the disposable
+copy. The Git tests create their own temporary home, isolated Git configuration,
+task notes, linked checkouts and bare file remote. Never point them at a shared
+remote. Exercise the [PowerShell launcher](../../tools/workflow.md) from the
+copy as well. Confirm an unapproved task receives no branch, overlapping paths
+stay reserved through review and a queued checkout can take a different task
+without overwriting the previous build or evidence.
+
+Change one input to a check and leave another independent check unchanged.
+Only the latter can reuse proof with the same environment. Change the environment
+and require both checks again. Advance a worker branch and confirm the candidate
+fails its freshness check. Try a conflicting edit and verify both versions survive
+without changing the coordinator checkout. Send a result back for revision and
+check that the worker gets its original commit. Confirm cleanup refuses pending
+work and removes only the accepted branch after completion.
 
 For [Git workflow](../../AGENTS.md#git-workflow) changes, use a disposable bare repository
 as `origin` in the copy. Give two workers separate branches and worktrees. Accept one
@@ -53,6 +69,8 @@ before the coordinator pushes. Confirm the stale push fails, then reconcile and 
 Compare the verified SHA with `git ls-remote origin refs/heads/main`. The remote history
 must include both the accepted commit and the competing update. The failed work and
 worker branches stay local. Resume after the push and check that no duplicate merge occurs.
+
+### Dashboard
 
 For dashboard changes, open the copy's `brain/` folder in Obsidian with Bases enabled.
 Use the index links to inspect Board, Needs human input and All tasks. Check that

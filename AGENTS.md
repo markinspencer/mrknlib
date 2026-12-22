@@ -141,14 +141,26 @@ confirm the checkout, branch and baseline before editing. They commit only their
 tested changes on that branch and return the branch, SHA, commands, results and gaps.
 Workers never write to `main` or any remote. Reviewers are read-only.
 
-Only the coordinator merges and pushes. Handle one result at a time.
+Use the [parallel workflow](tools/workflow.md) for independent assignments.
+Only the coordinator dispatches work, manages the queue, merges and pushes.
+On each result or change to a claim, check for newly eligible work within the
+authorized scope. Count reviewers toward the three available slots. Keep a
+worker's files reserved through integration even when its checkout is free.
+Use separate build and evidence directories. Run desktop captures and shared
+GPU timings one at a time.
 
-1. Review the exact commit range against the current task, both standards and the evidence.
-   Fetch `origin/main`. Combine the worker's reported SHA with current `main` and the
-   remote tip on a local candidate branch. Resolve conflicts without losing others' work.
+1. Check each worker's exact commit range against the task, both standards and
+   the evidence. Queue only passing results. Integrate one candidate at a time.
+   Group independent commits when a single review can cover each task. Fetch
+   `origin/main` and combine the queued SHAs with both local and remote tips.
+   Resolve conflicts without losing others' work.
 2. [Verify and review](#verify-and-review-before-completion) the combined result.
+   Reuse a focused check only with unchanged inputs, environment and valid
+   evidence. Rerun uncertain or affected checks. Always run required candidate,
+   milestone and release checks. Record the review verdict for each task.
    Keep failed, stale or pending work off `main`. Fast-forward `main` to the verified
-   candidate only if the inputs still match.
+   candidate only if the inputs still match. After recording completion, retire
+   only the exact merged worker branches. Keep the clean checkouts for reuse.
 3. For an authorized push, inspect every outgoing commit, including earlier local work.
    Push `main` to the existing `origin/main` only if all outgoing work is complete, verified
    and in scope. Never force a push or send other branches or tags. Compare the verified

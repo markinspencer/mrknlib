@@ -2,7 +2,8 @@
 
 Start with the [verification skill](../.agents/skills/verify-project/SKILL.md).
 Run checks from the project root. The [workspace scenario](scenarios/workspace.md)
-covers task tracking, review and recovery. A workspace check proves only those
+covers task tracking, the [parallel Git workflow](../tools/workflow.md), review
+and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
 For a release candidate, follow the [Windows checklist](scenarios/windows.md).
@@ -164,7 +165,9 @@ python -m unittest discover -s verification -p "test_*.py"
 ```
 
 Run the checker after changing task records. Run the regression suite when changing
-the checker or task format. Pass a project folder as the checker's optional argument
+the checker, task format or Git workflow. The workflow tests need Git with
+`merge-tree --write-tree`. They use temporary checkouts and local file remotes.
+Pass a project folder as the checker's optional argument
 to inspect a disposable copy. It reads local task files without modifying them.
 An empty board and unnumbered Ready drafts are valid. Keep `brain/Tasks/Template.md`
 in place so the checker can distinguish prompts from results. Exit code 1 flags invalid
