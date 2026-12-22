@@ -5,6 +5,8 @@ to open a window, handle input, draw 2D and 3D scenes, and play short sounds.
 Start with the [pointer example](#run-the-pointer-example) or
 [build a terminal program](#build-the-standalone-consumer) without graphics tools.
 
+To add a sprite to a separate project, follow the [first-use guide](verification/scenarios/first-use.md).
+
 ## Select a Windows renderer
 
 Vulkan is the default. All the drawing examples, including
