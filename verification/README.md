@@ -85,10 +85,15 @@ Compare overlapping meshes and overlays. Check that invalid inputs
 queue no partial draw. Repeat the [shader checks](scenarios/shaders.md)
 when the vertex layout or shaders change.
 
+Run the [frustum checks](scenarios/frustum.md) on Windows after changes
+to mesh bounds, projection, or culling. Compare the same camera path
+with culling off and on. Check objects that touch or cross each plane.
+
 Run the [graphics benchmark](scenarios/benchmark.md) on Windows after
 changes to mesh submission, visibility or the benchmark itself. Compare
-both paths against the six reference images. Verify native draw counts
-and capacity splits before measuring CPU submission and frame times.
+individual draws and both instanced paths against the six reference
+images. Verify native draw counts, instance counts and capacity splits
+before measuring CPU submission and frame times.
 
 ## Check the standalone consumer
 

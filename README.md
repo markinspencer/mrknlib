@@ -307,13 +307,17 @@ compare the cabin with a mesh built directly from vertices and indices.
 
 For repeated geometry, pass one mesh, one texture and an array of
 transforms and tints to [`draw_mesh_instances()`](modules/mrknlib/README.md#draw-several-copies).
+Use `draw_mesh_instances_in_view()` to skip copies whose bounds lie
+outside the camera view. The [frustum checks](verification/scenarios/frustum.md) compare
+the visible pixels as the camera moves past the edges of those bounds.
 See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.
 
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
-Windows x64 to compare that call with individual `draw_mesh()` calls.
-Check pixels and native draws at 100, 1,000 and 10,000 objects, then
-compare median and p95 times across two runs in opposite order.
+Windows x64 to compare individual draws with instancing and to measure
+the cost of culling. Check the native instance counts at 100, 1,000
+and 10,000 objects. Compare median and p95 times with all objects
+visible and with only a tenth visible.
 
 ## Dependencies and downloads
 

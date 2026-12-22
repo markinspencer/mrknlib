@@ -6,14 +6,14 @@ Use a connected Windows x64 desktop at 100% display scale. Follow the
 Use Python 3.12 or newer for the [report](../benchmark.py).
 Run these steps from a clean checkout in one fresh PowerShell session.
 
-## Build both paths and record the host
+## Build the benchmark and record the host
 
 Record the revision, tool versions and build commands. Keep the
 [fixture](../fixtures/benchmark.jai) visible at 800 by 600 until it
 closes. Use the same display, refresh rate and power settings on repeats.
 
 ```powershell
-$run = New-Item -ItemType Directory -Path "verification/runs/T-033/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = New-Item -ItemType Directory -Path "verification/runs/T-034/$(Get-Date -Format yyyyMMdd-HHmmss)"
 Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,OSArchitecture
 $env:PROCESSOR_ARCHITECTURE
 Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
@@ -30,8 +30,9 @@ Get-FileHash build/benchmark.exe
 
 With Jacket 0.47.0, `-o` uses LLVM O2 without runtime checks or stack
 traces. Use this same executable for image checks, traces and timing.
-Run the [shader checks](shaders.md) for the vertex input layout and the
-[instance checks](instances.md) for ordering and mixed draws.
+Run the [shader checks](shaders.md) for the vertex input layout, the
+[instance checks](instances.md) for ordering and mixed draws, and the
+[frustum checks](frustum.md) for moving cameras and plane intersections.
 
 ## Check the six views
 
@@ -46,22 +47,25 @@ Get-Content "$run\check.log"
 .\build\benchmark.exe check $run.FullName instanced > "$run\instanced.log" 2>&1
 if ($LASTEXITCODE) { throw "Check $run\instanced.log" }
 Get-Content "$run\instanced.log"
+.\build\benchmark.exe check $run.FullName culled > "$run\culled.log" 2>&1
+if ($LASTEXITCODE) { throw "Check $run\culled.log" }
+Get-Content "$run\culled.log"
 ```
 
 Expect the same Vulkan device and format, seed 173 and `PASS benchmark check`
-in both logs. The reference checks six images. The instanced path checks
-those six and three split cases. Each image must match the expected RGB
-at all 480,000 pixels. Confirm active synchronization and object
-lifetime validation. Investigate any
-warning, error or hazard before timing.
+in all three logs. The reference checks six images. Both instanced
+paths check those six and three split cases. Each image must match
+the expected RGB at all 480,000 pixels. Confirm active synchronization
+and object lifetime validation. Investigate any warning, error or
+hazard before timing.
 
 Open `100-full.bmp`, `100-sparse.bmp` and both files for each larger
-size. Compare each with its `instanced-` counterpart. The
+size. Compare each with its `instanced-` and `culled-` counterparts. The
 [scene](../fixtures/benchmark_scene.jai) uses one indexed
 quad and one 2 by 2 texture. Each object has a fixed transform and
 opaque tint. Count pixels from zero at the top left.
 
-| Objects | Grid | Cell in pixels | Quad side in pixels | Visible full | Visible sparse | Reference draws | Instanced draws |
+| Objects | Grid | Cell in pixels | Quad side in pixels | Visible full | Visible sparse | Reference draws | Unculled instanced draws |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 100 | 10 × 10 | 80 × 60 | 40 | 100 | 10 | 100 | 1 |
 | 1,000 | 40 × 25 | 20 × 24 | 12 | 1,000 | 100 | 1,000 | 1 |
@@ -76,19 +80,23 @@ columns 20 to 59 and rows 10 to 49. Expect RGB (0, 116, 161) at
 In sparse view the eye and target move right by 720 units. The last
 80 columns of the full image must match the first 80 columns of
 the sparse image. Expect background (17, 24, 39) everywhere else.
-The visible counts follow from this geometry. Both paths submit all
-objects, including those outside the view.
+The visible counts follow from this geometry. All three paths accept
+every object. The scalar reference and `instanced` send every object to
+Vulkan. The `culled` path calls `draw_mesh_instances_in_view()`.
+Each invisible square in this scene lies entirely outside the view.
+Expect culling to skip 90, 900 and 9,000 copies in the sparse views.
+In full view expect the same draws and instances on both bulk paths.
 
-The three additional images show the first 1,023, 1,024 and 1,025
+The extra images per bulk path show the first 1,023, 1,024 and 1,025
 objects in the 10,000-object grid. In `instanced-1023-full.bmp`,
 expect background at (186, 61) and (194, 61). At 1,024 the first
 pixel turns (185, 140, 231). At 1,025 only the next 4 by 4 square
 appears, starting at (194, 61) with RGB (0, 237, 153).
 
 To test a dropped tail in a disposable copy, assign
-`objects[1024] = objects[0];` just before `draw_mesh_instances()`
+`objects[1024] = objects[0];` just before the bulk path selection
 when `objects.count == 1025`. Build a separate executable and repeat
-the instanced check in a fresh folder. Expect exit 1 and background
+both bulk checks in fresh folders. Expect exit 1 and background
 at (194, 61). Restore the original source and check again.
 
 ## Confirm presentation and draw counts
@@ -110,6 +118,9 @@ if ($LASTEXITCODE) { throw 'Reference trace failed' }
 .\build\benchmark.exe trace instanced > "$run\bulk.log" 2>&1
 if ($LASTEXITCODE) { throw 'Instanced trace failed' }
 Select-String -Path "$run\bulk.log" -Pattern '^\d+ (full|sparse)|^\s+instanceCount:|^vkQueuePresentKHR|^PASS'
+.\build\benchmark.exe trace culled > "$run\culling.log" 2>&1
+if ($LASTEXITCODE) { throw 'Culling trace failed' }
+Select-String -Path "$run\culling.log" -Pattern '^\d+ (full|sparse)|^\s+instanceCount:|^vkQueuePresentKHR|^PASS'
 ```
 
 Check `vkCreateSwapchainKHR` for `VK_PRESENT_MODE_FIFO_KHR` at
@@ -129,6 +140,25 @@ On each split check that the instance buffer binding advances by
 81,920 bytes (1,024 records at 80 bytes each). Confirm one upload
 and nine successful frame submissions and presents.
 
+Repeat those checks in `culling.log`. Expect 19 draws over nine
+frames. Only the sparse draws change. Read one draw of 10, one of
+100 and one of 1,000 instances in their respective frames. The first
+two frames with sparse views still use one draw each. Only
+`instanceCount` reveals the reduction there.
+
+Check binding 3 for an 80-byte stride and `VK_VERTEX_INPUT_RATE_INSTANCE`.
+Multiply that stride by the total instances per frame. At 10,000
+objects in sparse view, expect 800,000 bytes of instance data in
+`bulk.log` and 80,000 in `culling.log`. These totals describe the
+records addressed by the draws. Buffer capacity and memory traffic
+can differ.
+
+As a negative control, replace `draw_mesh_instances_in_view` with
+`draw_mesh_instances` in a disposable fixture. Rerun `trace culled`.
+Expect 100 and 1,000 instances in the first two sparse frames.
+Expect exit 1 at 10,000 sparse with ten draws instead of one.
+Return to the original binary before measuring.
+
 ## Measure without tracing
 
 The fixture rejects an explicit layer list during timing. Leave
@@ -141,6 +171,8 @@ and inspect the loader output on a single frame.
 if ($LASTEXITCODE -ne 1) { throw 'Expected rejection with layers enabled' }
 .\build\benchmark.exe pair reference
 if ($LASTEXITCODE -ne 1) { throw 'Expected paired timing to reject layers' }
+.\build\benchmark.exe visibility instanced
+if ($LASTEXITCODE -ne 1) { throw 'Expected visibility timing to reject layers' }
 $env:VK_INSTANCE_LAYERS = $null
 $env:VK_APIDUMP_DETAILED = $null
 $env:VK_APIDUMP_FLUSH = $null
@@ -158,7 +190,22 @@ Expect the application, loader and driver in the instance and device
 call stacks with no intervening layers. The loader can warn about
 layers that it disabled. Confirm the same device and format as before.
 Pause other workloads, including compilations and captures. Turn off
-overlays. Run the timing command without loader diagnostics.
+overlays. Run the timing commands without loader diagnostics.
+
+To compare the same objects with culling off and on, run both
+orders and keep the CSVs separate from the instancing comparison.
+
+```powershell
+foreach ($first in 'instanced','culled') {
+    .\build\benchmark.exe visibility $first | Set-Content "$run\$first-first.csv" -Encoding UTF8
+    if ($LASTEXITCODE) { throw "Timing failed. Check $run\$first-first.csv" }
+}
+python verification/benchmark.py --visibility "$run\instanced-first.csv" "$run\culled-first.csv" | Tee-Object -FilePath "$run\visibility.txt"
+if ($LASTEXITCODE) { throw 'Invalid visibility run' }
+```
+
+To compare individual draws with unculled instancing, run the
+original pair commands.
 
 ```powershell
 foreach ($first in 'reference','instanced') {
@@ -189,13 +236,13 @@ if ($LASTEXITCODE) { throw "Invalid run. Check $csv" }
 
 ## Read the report
 
-Keep all 6,480 measured frames, including outliers. The reference-only
-command produces 1,620. The report checks the order, IDs, settings,
-counts, renderer, counter frequency and intervals. Paired CSVs add
-`path` and `accepted` to the reference format.
+Keep all 6,480 measured frames per comparison, including outliers.
+The reference-only command produces 1,620. The report checks the
+order, IDs, settings, counts, renderer, counter frequency and intervals.
+Paired CSVs add `path` and `accepted` to the reference format.
 
 - `submissions` counts successful API calls, one `draw_mesh` per object
-  or one `draw_mesh_instances` for the entire array.
+  or one bulk call for the entire array.
 - `accepted` counts the objects in those calls. It equals `objects`
   even in sparse views. Use the trace to verify actual Vulkan instance
   counts and queue submissions.
@@ -218,9 +265,12 @@ ranks 45 and 46. Nearest-rank p95 is rank 86. For each statistic
 `spread` is the highest minus the lowest across all rounds for one path.
 
 Rounds 1 through 3 come from the first process, 4 through 6 from the
-second. For each view and statistic the report subtracts the reference
-from the instanced result in each round. Inspect the minimum, median
-and maximum of those six differences. Negative values favor instancing.
+second. For each view and statistic, `--visibility` subtracts the
+unculled instanced time from the culled time in each round. The original
+pair report subtracts the scalar time from the instanced time. Inspect
+the minimum, median and maximum of those six differences. Positive
+values in the full visibility comparison measure the cost of checking
+every object when none can be skipped.
 Check whether the sign changes with run order. Investigate differences
 larger than the observed spread. Keep raw CSVs, summaries, settings,
 validation logs, traces and images together.

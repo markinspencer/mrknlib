@@ -19,13 +19,13 @@ CASES = [
     (10000, "sparse", 1000),
 ]
 SAMPLES = 90
-PATHS = ("reference", "instanced")
 
 
-def call_and_draw_counts(objects, path):
+def call_and_draw_counts(objects, visible, path):
     if path == "reference":
         return objects, objects
-    return 1, {100: 1, 1000: 1, 10000: 10}[objects]
+    retained = visible if path == "culled" else objects
+    return 1, {10: 1, 100: 1, 1000: 1, 10000: 10}[retained]
 
 
 def quantiles(ticks, frequency):
@@ -59,15 +59,16 @@ def read_samples(file, paths):
     paired = len(paths) == 2
     header = ["path", "accepted", *HEADER] if paired else HEADER
     if next(rows, None) != header:
-        mode = "pair" if paired else "time"
-        raise ValueError(f"expected the benchmark {mode} CSV header")
+        if not paired:
+            raise ValueError("expected the benchmark time CSV header")
+        raise ValueError("expected the paired CSV header starting with path,accepted")
 
     device = None
     results = {(case, path): [] for case in CASES for path in paths}
     for run in range(1, 4):
         for case, path in results if run % 2 else reversed(results):
             objects, view, visible = case
-            calls, draws = call_and_draw_counts(objects, path)
+            calls, draws = call_and_draw_counts(objects, visible, path)
             expected = {"path": path, "accepted": objects} if paired else {}
             expected.update(SETTINGS, round=run, objects=objects, view=view, visible=visible,
                             submissions=calls, native_draws=draws)
@@ -101,11 +102,19 @@ def format_times(times):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Summarize benchmark.exe time or two counterbalanced pair runs.")
-    parser.add_argument("csv", type=Path, help="time CSV, or pair reference CSV with a second file")
-    parser.add_argument("repeat", type=Path, nargs="?", help="pair instanced CSV")
+    parser = argparse.ArgumentParser(description="Summarize benchmark.exe time or two counterbalanced runs.")
+    parser.add_argument("--visibility", action="store_true", help="compare instanced and culled draws")
+    parser.add_argument("csv", type=Path, help="time, pair reference or visibility instanced CSV")
+    parser.add_argument("repeat", type=Path, nargs="?", help="pair instanced or visibility culled CSV")
     args = parser.parse_args()
-    paths = PATHS if args.repeat else ("reference",)
+    if args.visibility:
+        if not args.repeat:
+            parser.error("--visibility requires both runs")
+        command, paths = "visibility", ("instanced", "culled")
+    elif args.repeat:
+        command, paths = "pair", ("reference", "instanced")
+    else:
+        command, paths = "time", ("reference",)
     try:
         device, results = load(args.csv, paths)
         if args.repeat:
@@ -122,23 +131,23 @@ def main():
           f"{SETTINGS['warmup']} warm-up + {SAMPLES} measured frames per case per round")
     print("Milliseconds. Spread = highest minus lowest across rounds. GPU duration unavailable.")
     if args.repeat:
-        print("Rounds 1-3 come from 'pair reference'. Rounds 4-6 come from 'pair instanced'.")
+        print(f"Rounds 1-3 come from '{command} {paths[0]}'. Rounds 4-6 come from '{command} {paths[1]}'.")
         print("Each process reverses the case and path order in its second round.")
     print("Accepted = objects in successful calls.")
     print("objects view   visible path      calls accepted draws  round    frame_med    frame_p95   submit_med   submit_p95")
     for ((objects, view, visible), path), rounds in results.items():
-        calls, draws = call_and_draw_counts(objects, path)
+        calls, draws = call_and_draw_counts(objects, visible, path)
         spread = tuple(max(values) - min(values) for values in zip(*rounds))
         for label, times in [*enumerate(rounds, 1), ("spread", spread)]:
             print(f"{objects:7} {view:6} {visible:7} {path:9} {calls:5} {objects:8} {draws:5} {label:>6}",
                   format_times(times))
 
     if args.repeat:
-        print("Matched differences in ms. Instanced minus reference across six round pairs.")
+        print(f"Matched differences in ms. {paths[1].capitalize()} minus {paths[0]} across six round pairs.")
         print("objects view    statistic    frame_med    frame_p95   submit_med   submit_p95")
         for case in CASES:
-            pairs = zip(results[case, "reference"], results[case, "instanced"])
-            deltas = [tuple(b - a for a, b in zip(reference, instanced)) for reference, instanced in pairs]
+            pairs = zip(results[case, paths[0]], results[case, paths[1]])
+            deltas = [tuple(b - a for a, b in zip(before, after)) for before, after in pairs]
             for statistic in (min, median, max):
                 print(f"{case[0]:7} {case[1]:6} {statistic.__name__:>9}",
                       format_times(statistic(column) for column in zip(*deltas)))
