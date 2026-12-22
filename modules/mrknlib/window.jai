@@ -146,8 +146,26 @@ load_texture :: (path: string) -> Texture, string {
     return texture, "";
 }
 
+create_render_target :: (width: s32, height: s32) -> Texture, string {
+    if window.handle == null return .{}, "Open a window before creating a render target.";
+    drawable_width, drawable_height := drawable_size();
+    window.stop_renderer = backend.shutdown;
+    id, error := backend.create_render_target(window.handle, drawable_width, drawable_height, width, height);
+    if error return .{}, error;
+    return .{id, width, height}, "";
+}
+
+resize_render_target :: (target: Texture, width: s32, height: s32) -> Texture, string {
+    if !backend.is_render_target(target.id) return .{}, "Provide a live render target to resize.";
+    if target.id == frame.output_id return .{}, "Call end_target() before resizing the active render target.";
+    replacement, error := create_render_target(width, height);
+    if error return .{}, error;
+    backend.release_texture(target.id);
+    return replacement, "";
+}
+
 release_texture :: (texture: Texture) -> bool {
-    return window.handle != null && backend.release_texture(texture.id);
+    return window.handle != null && texture.id != frame.output_id && backend.release_texture(texture.id);
 }
 
 Sprite_Source :: struct {
@@ -174,14 +192,34 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
 
     frame.active = true;
     frame.background = background;
-    frame.width = cast(float32) width;
-    frame.height = cast(float32) height;
+    frame.drawing = .{width = xx width, height = xx height};
+    frame.sprite_error = "";
     frame.batch_limit = ifx rectangle_batch_limit then cast(u32) rectangle_batch_limit else 0xffffffff;
     frame.rectangle_calls = 0;
     frame.rectangles.count = 0;
     frame.batches.count = 0;
     if !frame.rectangles.data frame.rectangles.allocator = context.default_allocator;
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
+    return true, "";
+}
+
+begin_target :: (target: Texture, background: Color) -> bool, string {
+    if !frame.active return false, "Call begin_frame() before begin_target().";
+    if frame.output_id return false, "Call end_target() before starting another target.";
+    if !backend.is_render_target(target.id) return false, "Provide a live render target to begin_target().";
+
+    width, height := backend.texture_size(target.id);
+    frame.window_drawing = frame.drawing;
+    frame.drawing = .{output_id = target.id, width = xx width, height = xx height};
+    backend.queue_texture(target.id);
+    array_add(*frame.batches, backend.Batch.{output_id = target.id, clear = color_bytes(background)});
+    return true, "";
+}
+
+end_target :: () -> bool, string {
+    if !frame.output_id return false, "Call begin_target() before end_target().";
+    if frame.effect.active return false, "Call end_effect() before end_target().";
+    frame.drawing = frame.window_drawing;
     return true, "";
 }
 
@@ -266,20 +304,33 @@ draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color
     append_box(left - 0.5, top - 0.5, right + 0.5, bottom + 0.5, circle);
 }
 
+draw_sprite_error :: () -> string {
+    return frame.sprite_error;
+}
+
 draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
                 scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool {
-    if !frame.active return false;
-    if !finite_point(position) || !finite_point(origin) || !finite_point(scale) || !Math.is_finite(rotation) return false;
-    if scale.x <= 0 || scale.y <= 0 return false;
+    frame.sprite_error = "";
+    if !frame.active return reject_sprite("Call begin_frame() before draw_sprite().");
+    if frame.output_id && texture.id == frame.output_id {
+        return reject_sprite("Cannot sample the active render target. Call end_target() first.");
+    }
+    if !finite_point(position) || !finite_point(origin) || !finite_point(scale) || !Math.is_finite(rotation) {
+        return reject_sprite("Sprite position, origin, scale and rotation must be finite.");
+    }
+    if scale.x <= 0 || scale.y <= 0 return reject_sprite("Both sprite scale factors must be positive.");
 
-    width, height := backend.texture_size(texture.id);
-    if width == 0 return false;
+    width, height, ready := backend.texture_size(texture.id);
+    if width == 0 return reject_sprite("Provide a live texture to draw_sprite().");
+    if !ready return reject_sprite("Uninitialized render target. Call begin_target() and end_target() first.");
     region := source;
     if source.x == 0 && source.y == 0 && source.width == 0 && source.height == 0 {
         region = .{0, 0, width, height};
     }
-    if region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 return false;
-    if region.x > width - region.width || region.y > height - region.height return false;
+    if region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 ||
+       region.x > width - region.width || region.y > height - region.height {
+        return reject_sprite("The sprite source region must have positive size and fit inside the texture.");
+    }
 
     transform := sprite_transform(position, scale, rotation);
     left := cast(float32) region.x;
@@ -295,13 +346,15 @@ draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, o
     for *corner: corners {
         local := Vec2.{corner.texel[0] - left - origin.x, corner.texel[1] - top - origin.y};
         point := transform_point(transform, local);
-        if !finite_point(point) return false;
+        if !finite_point(point) return reject_sprite("Transformed sprite coordinates must be finite.");
         minimum.x = min(minimum.x, point.x);
         minimum.y = min(minimum.y, point.y);
         maximum.x = max(maximum.x, point.x);
         maximum.y = max(maximum.y, point.y);
         corner.position = .[point.x / frame.width * 2 - 1, point.y / frame.height * 2 - 1];
-        if !Math.is_finite(corner.position[0]) || !Math.is_finite(corner.position[1]) return false;
+        if !Math.is_finite(corner.position[0]) || !Math.is_finite(corner.position[1]) {
+            return reject_sprite("Transformed sprite coordinates must be finite.");
+        }
         corner.color = color_bytes(tint);
         corner.bounds = .[left, top, right - 1, bottom - 1];
     }
@@ -316,10 +369,9 @@ end_frame :: () -> bool, string {
     frame.active = false;
     defer backend.discard_sprites();
     frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
-    if frame.effect.active {
-        frame.effect = .{};
-        return false, "Frame discarded. Call end_effect() before end_frame().";
-    }
+    defer frame.drawing = .{};
+    if frame.output_id return false, "Frame discarded. Call end_target() before end_frame().";
+    if frame.effect.active return false, "Frame discarded. Call end_effect() before end_frame().";
     width, height := drawable_size();
     if width <= 0 || height <= 0 return false, "";
 
@@ -376,11 +428,18 @@ Window_State :: struct {
 
 window: Window_State;
 
+Drawing_State :: struct {
+    output_id: u64;
+    width, height: float32;
+    effect: backend.Effect;
+}
+
 Frame :: struct {
     active: bool;
-    effect: backend.Effect;
+    using drawing: Drawing_State;
+    window_drawing: Drawing_State;
     background: Color;
-    width, height: float32;
+    sprite_error: string;
     rectangles: [..] backend.Rectangle;
     batches: [..] backend.Batch;
     batch_limit: u32;
@@ -389,6 +448,11 @@ Frame :: struct {
 }
 
 frame: Frame;
+
+reject_sprite :: (error: string) -> bool {
+    frame.sprite_error = error;
+    return false;
+}
 
 finite_point :: (point: Vec2) -> bool {
     return Math.is_finite(point.x) && Math.is_finite(point.y);
@@ -437,12 +501,14 @@ append_quad :: (texture_id: u64, corners: [4] backend.Vertex) {
     array_add(*frame.rectangles, rectangle);
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if last.texture_id == texture_id && last.count < frame.batch_limit && same_effect(*last.effect, *frame.effect) {
+        if last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
+           last.texture_id == texture_id && same_effect(*last.effect, *frame.effect) {
             last.count += 1;
             return;
         }
     }
-    array_add(*frame.batches, backend.Batch.{texture_id = texture_id, count = 1, effect = frame.effect});
+    array_add(*frame.batches, backend.Batch.{output_id = frame.output_id, texture_id = texture_id,
+                                             count = 1, effect = frame.effect});
 }
 
 color_bytes :: (color: Color) -> [4] u8 {

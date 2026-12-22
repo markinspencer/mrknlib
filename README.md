@@ -141,6 +141,30 @@ pass `-Effect` and a file path to the shader build. Restart the example
 to see the change. The [effect checks](verification/scenarios/effects.md)
 compare both shapes and sprites with a shader that swaps red and blue.
 
+## Draw into a texture
+
+The [render target example](examples/targets.jai) draws a 48 by 32 sunset
+once per frame and displays it twice. Set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Rebuild the shaders
+and run the example from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/targets.jai -import_dir modules -exe build/targets.exe
+if ($LASTEXITCODE) { throw 'Targets build failed' }
+.\build\targets.exe
+```
+
+The left image shows the sunset at twice its original size. The right
+image scales it by eight. In both images the lighthouse stands on the
+left and the sun sets on the right. Press **Escape** or close the window
+to quit.
+
+See [render targets](modules/mrknlib/README.md#render-targets) for scope,
+coordinates and ownership. The [target checks](verification/scenarios/targets.md)
+cover orientation, blending, resize and release.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
