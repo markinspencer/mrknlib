@@ -168,6 +168,87 @@ release_texture :: (texture: Texture) -> bool {
     return window.handle != null && texture.id != frame.output_id && backend.release_texture(texture.id);
 }
 
+load_font :: (path: string) -> Font, string {
+    if last_font_id == 0xffffffffffffffff return .{}, "No more font IDs are available.";
+    face, error := bitmap.load(path);
+    if error return .{}, error;
+
+    if !fonts.data fonts.allocator = context.default_allocator;
+    last_font_id += 1;
+    array_add(*fonts, Loaded_Font.{id = last_font_id, face = face});
+    return .{last_font_id}, "";
+}
+
+release_font :: (font: Font) -> bool {
+    index := font_index(font);
+    if index < 0 return false;
+
+    loaded := *fonts[index];
+    for *page: loaded.pages if page.texture.id loaded.release_page(page.texture);
+    bitmap.release(*loaded.face);
+    array_unordered_remove_by_index(*fonts, index);
+    if !fonts.count array_reset(*fonts);
+    return true;
+}
+
+measure_text :: (font: Font, text: string, scale: s32 = 1) -> Text_Metrics, string {
+    index := font_index(font);
+    if index < 0 return .{}, "Provide a live font to measure text.";
+    if scale <= 0 return .{}, "Text scale must be positive.";
+
+    cursor := bitmap.layout(*fonts[index].face, text, scale);
+    while cursor.offset < text.count {
+        _, _, error := bitmap.next_glyph(*cursor);
+        if error return .{}, error;
+    }
+    return cursor.metrics, "";
+}
+
+draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
+              tint: Color = .{255, 255, 255, 255}) -> bool, string {
+    if !frame.active return false, "Call begin_frame() before draw_text().";
+    index := font_index(font);
+    if index < 0 return false, "Provide a live font to draw text.";
+    if scale <= 0 return false, "Text scale must be positive.";
+    if !finite_point(position) return false, "Text position must be finite.";
+
+    loaded := *fonts[index];
+    factor := cast(float32) scale;
+    saved_error := frame.sprite_error;
+    defer frame.sprite_error = saved_error;
+    ready: [MAX_GLYPH_PAGES] bool;
+    for prepare: bool.[true, false] {
+        cursor := bitmap.layout(*loaded.face, text, scale);
+        while cursor.offset < text.count {
+            glyph, pen, error := bitmap.next_glyph(*cursor);
+            if error return false, error;
+            if !glyph || glyph.codepoint == 32 continue;
+
+            baseline := cursor.metrics.height - loaded.face.descent * scale;
+            x := position.x + cast(float32) pen + cast(float32) (glyph.x_offset * scale);
+            y := position.y + cast(float32) (baseline - (glyph.y_offset + glyph.height) * scale);
+            if x >= frame.width || y >= frame.height || x + cast(float32) glyph.width * factor <= 0 ||
+               y + cast(float32) glyph.height * factor <= 0 continue;
+
+            slot := glyph - loaded.face.glyphs.data;
+            number := slot / GLYPHS_PER_PAGE;
+            if prepare {
+                if ready[number] continue;
+                error = prepare_glyph_page(loaded, number);
+                if error return false, error;
+                ready[number] = true;
+                continue;
+            }
+            page := *loaded.pages[number];
+            region := glyph_region(page, slot % GLYPHS_PER_PAGE, glyph);
+            if !draw_sprite(page.texture, .{x, y}, region, scale = .{factor, factor}, tint = tint) {
+                return false, draw_sprite_error();
+            }
+        }
+    }
+    return true, "";
+}
+
 Sprite_Source :: struct {
     x, y, width, height: s32;
 }
@@ -419,6 +500,72 @@ close_window :: () {
 Math :: #import "Math";
 Win :: #import "Windows";
 backend :: #import "mrknlib/vulkan";
+bitmap :: #import "mrknlib/bitmap_font";
+
+GLYPH_COLUMNS :: 16;
+GLYPHS_PER_PAGE :: GLYPH_COLUMNS * 8;
+MAX_GLYPH_PAGES :: (bitmap.MAX_GLYPHS + GLYPHS_PER_PAGE - 1) / GLYPHS_PER_PAGE;
+
+Glyph_Page :: struct {
+    texture: Texture;
+    cell_width, cell_height: s32;
+}
+
+Loaded_Font :: struct {
+    id: u64;
+    face: bitmap.Face;
+    pages: [MAX_GLYPH_PAGES] Glyph_Page;
+    release_page: #type (texture: Texture) -> bool;
+}
+
+fonts: [..] Loaded_Font;
+last_font_id: u64;
+
+font_index :: (font: Font) -> s64 {
+    for *entry, index: fonts if entry.id == font.id return index;
+    return -1;
+}
+
+glyph_region :: (page: *Glyph_Page, cell: s64, glyph: *bitmap.Glyph) -> Sprite_Source {
+    x := cast(s32) (cell % GLYPH_COLUMNS) * page.cell_width;
+    y := cast(s32) (cell / GLYPH_COLUMNS) * page.cell_height;
+    return .{x, y, xx glyph.width, xx glyph.height};
+}
+
+prepare_glyph_page :: (loaded: *Loaded_Font, number: s64) -> string {
+    page := *loaded.pages[number];
+    if backend.texture_size(page.texture.id) return "";
+
+    first := number * GLYPHS_PER_PAGE;
+    count := min(GLYPHS_PER_PAGE, loaded.face.glyphs.count - first);
+    glyphs: [] bitmap.Glyph = .{count, loaded.face.glyphs.data + first};
+    for *glyph: glyphs {
+        page.cell_width = max(page.cell_width, cast(s32) glyph.width);
+        page.cell_height = max(page.cell_height, cast(s32) glyph.height);
+    }
+    width := page.cell_width * cast(s32) min(count, GLYPH_COLUMNS);
+    height := page.cell_height * cast(s32) ((count + GLYPH_COLUMNS - 1) / GLYPH_COLUMNS);
+    bytes := width * height * 4;
+    pixels: [] u8 = .{bytes, cast(*u8) SDL_calloc(cast(u64) bytes, 1)};
+    if !pixels.data return "Could not allocate memory for the glyph atlas.";
+    defer SDL_free(pixels.data);
+
+    colors := cast(*Color) pixels.data;
+    for *glyph, cell: glyphs {
+        region := glyph_region(page, cell, glyph);
+        for y: 0..region.height-1 {
+            row := (region.y + y) * width + region.x;
+            for x: 0..region.width-1 {
+                if glyph.rows[y] & (0x8000000000000000 >> x) colors[row + x] = .{255, 255, 255, 255};
+            }
+        }
+    }
+    texture, error := create_texture(width, height, pixels);
+    if error return error;
+    page.texture = texture;
+    loaded.release_page = release_texture;
+    return "";
+}
 
 Window_State :: struct {
     handle: *SDL_Window;
