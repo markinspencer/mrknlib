@@ -195,6 +195,30 @@ See [measuring text](modules/mrknlib/README.md#measuring-text) for layout
 and lifetime rules. The [measurement checks](verification/scenarios/measure.md)
 cover missing glyphs, malformed UTF-8, and font release.
 
+## Draw text
+
+The [text example](examples/text.jai) centers a gold `Café` heading
+above two lines of mint text. Set up [Jacket and MSVC](#build-the-standalone-consumer)
+and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these
+commands from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/text.jai -import_dir modules -exe build/text.exe
+if ($LASTEXITCODE) { throw 'Text example build failed' }
+.\build\text.exe
+```
+
+Look for `é` next to `U+00E9` and `?` next to `U+2603`. The
+[bundled font](assets/fonts/README.md) lacks the snowman (`☃`), so
+`draw_text` uses a question mark in its place. Resize the window to
+see the text stay centered. Press **Escape** or close the window to quit.
+
+See [drawing text](modules/mrknlib/README.md#drawing-text) for alignment,
+scale, and tint. The [text checks](verification/scenarios/text.md)
+compare the drawn glyphs with their measured positions.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
@@ -303,7 +327,7 @@ After building the shaders, run your program from the repository root.
 The renderer looks for `build/shaders/rectangle.vert.spv` and
 `build/shaders/rectangle.frag.spv` when it first draws a rectangle,
 line, or circle.
-Sprites use `sprite.vert.spv` and `sprite.frag.spv` in the same folder.
+Sprites and text use `sprite.vert.spv` and `sprite.frag.spv` in the same folder.
 Clear-only frames need no shaders.
 
 See the [drawing calls](modules/mrknlib/README.md#drawing-rectangles) for
