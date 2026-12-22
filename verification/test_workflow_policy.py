@@ -7,7 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from workflow_policy import load_board, normalize_paths, ordered_ready, outside, overlaps
+from workflow_policy import load_offline_board, normalize_paths, ordered_ready, outside, overlaps
 
 
 class WorkflowPolicyTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.tasks = self.root / "brain" / "Tasks"
         self.tasks.mkdir(parents=True)
-        (self.tasks / "Template.md").write_bytes((ROOT / "brain" / "Tasks" / "Template.md").read_bytes())
+        (self.tasks / "Template.md").write_bytes((ROOT / "verification/fixtures/task-template.md").read_bytes())
 
     def note(self, task_id, fields="", status="Ready", body=""):
         (self.tasks / f"{task_id} Fixture.md").write_text(
@@ -40,7 +40,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.note("T-1000", "priority: High\n")
         self.note("Draft")
 
-        board = load_board(self.root)
+        board = load_offline_board(self.root)
         self.assertEqual(ordered_ready(board, [
             "T-1000", "T-008", "T-099", "T-002", "T-001", "T-003", "T-004", "T-005", "T-006", "T-004",
         ]), ["T-004", "T-099", "T-1000", "T-008", "T-002"])
@@ -51,14 +51,14 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.note("T-001", "priority: High\n")
         self.note("T-002", status="Complete", body="## Acceptance checks\n- [ ] Open workspace")
         with self.assertRaisesRegex(ValueError, "T-002.*checked acceptance"):
-            load_board(self.root)
+            load_offline_board(self.root)
 
     def test_invalid_assignment_fields_prevent_loading_board(self):
         for key, value in (("priority", "Urgent"), ("owner", "[worker]")):
             with self.subTest(key=key):
                 self.note("T-001", f"{key}: {value}\n")
                 with self.assertRaisesRegex(ValueError, key):
-                    load_board(self.root)
+                    load_offline_board(self.root)
 
     def test_normalize_new_paths_with_spaces_and_preserve_case(self):
         self.assertEqual(normalize_paths(self.root, [r"Verification\New Files\notes.md", "tools"]),
