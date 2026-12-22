@@ -66,7 +66,7 @@ function Assert-DxilEffect($assembly, $sprite) {
     throw "Incomplete DXIL resource listing for $Effect"
 }
 
-function Build-ShaderSet($stages, $flags) {
+function Build-ShaderSet($stages, $flags, $manifest) {
     try {
         foreach ($stage in $stages) {
             $isEffect = $stage.ContainsKey('Descriptors')
@@ -99,8 +99,20 @@ function Build-ShaderSet($stages, $flags) {
             [IO.File]::Move("$module.tmp", $module)
             Write-Output "Validated $module"
         }
+        if ($manifest) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try {
+                $hashes = foreach ($stage in $stages) {
+                    $sha.ComputeHash([IO.File]::ReadAllBytes("$output\$($stage.Module).$extension"))
+                }
+                [IO.File]::WriteAllBytes($manifest, $hashes)
+            } finally {
+                $sha.Dispose()
+            }
+        }
     }
     catch {
+        if ($manifest) { [IO.File]::Delete($manifest) }
         foreach ($stage in $stages) {
             [IO.File]::Delete("$output\$($stage.Module).$extension")
         }
@@ -146,8 +158,10 @@ $effects = @(
 
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $header = "$output\mrkn-effect.hlsli.tmp"
-$manifest = "$output\effects.sha256"
-[IO.File]::Delete($manifest)
+$effectManifest = "$output\effects.sha256"
+$defaultManifest = if (!$vulkan) { "$output\defaults.sha256" }
+[IO.File]::Delete($effectManifest)
+if ($defaultManifest) { [IO.File]::Delete($defaultManifest) }
 [IO.File]::Delete($header)
 foreach ($stage in $effects + $defaults) {
     [IO.File]::Delete("$output\$($stage.Module).$extension")
@@ -167,30 +181,17 @@ Write-Output "Selected $dxc"
 & $dxc --version
 if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
 
-Build-ShaderSet $defaults $options
+Build-ShaderSet $defaults $options $defaultManifest
 $Effect = (Get-Item -LiteralPath $Effect).FullName
 Write-Output "Effect $Effect"
 $content = [IO.File]::ReadAllText($Effect)
 if ($content.Contains('#')) { throw "Use one effect source without preprocessor directives in $Effect" }
-$sha = [Security.Cryptography.SHA256]::Create()
 try {
     [IO.File]::WriteAllText($header, "#line 1 `"$($Effect.Replace('\', '/'))`"`n$content")
     $effectOptions = $options + @('-D', 'MRKN_EFFECT', '-I', $output)
     if ($vulkan) { $effectOptions += '-fspv-preserve-bindings', '-WX' }
-    Build-ShaderSet $effects $effectOptions
-    $hashes = foreach ($stage in $effects) {
-        $sha.ComputeHash([IO.File]::ReadAllBytes("$output\$($stage.Module).$extension"))
-    }
-    [IO.File]::WriteAllBytes($manifest, $hashes)
-}
-catch {
-    [IO.File]::Delete($manifest)
-    foreach ($stage in $effects) {
-        [IO.File]::Delete("$output\$($stage.Module).$extension")
-    }
-    throw
+    Build-ShaderSet $effects $effectOptions $effectManifest
 }
 finally {
-    $sha.Dispose()
     [IO.File]::Delete($header)
 }
