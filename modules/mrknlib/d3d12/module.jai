@@ -1,5 +1,6 @@
 #load "../draw_data.jai";
 #load "../unsupported.jai";
+#load "textures.jai";
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
@@ -8,19 +9,43 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         error := shutdown();
         if error return false, error, 0;
     }
-    if rectangles.count || batches.count || triangles.count || meshes.count || instances.count {
-        return false, UNSUPPORTED, 0;
+    if triangles.count || meshes.count || instances.count return false, UNSUPPORTED, 0;
+    for batch: batches {
+        if batch.depth return false, UNSUPPORTED, 0;
+        if !batch.count && !find_texture(batch.output_id, queued = true) {
+            return false, "Renderer reset before presentation. Recreate the render targets.", 0;
+        }
+        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
+            return false, "Renderer reset before presentation. Recreate the textures.", 0;
+        }
     }
     if width <= 0 || height <= 0 return false, "", 0;
     if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;
     error := prepare_frame(window, xx width, xx height);
-    presented: bool;
-    if !error presented, error = clear_and_present(rgba);
-    if error {
-        cleanup := shutdown();
-        if cleanup error = tprint("% %", error, cleanup);
+    if !error && rectangles.count && !renderer.root error = create_root_signature();
+    if error return false, shutdown_after_error(error), 0;
+    for batch: batches {
+        if !batch.count continue;
+        slot := pipeline_slot(batch);
+        if slot.* continue;
+        error = create_pipeline(slot, batch);
+        if error {
+            if !batch.effect.active || ID3D12Device_GetDeviceRemovedReason(renderer.device) < 0 {
+                error = shutdown_after_error(error);
+            }
+            return false, error, 0;
+        }
     }
-    return presented, error, 0;
+    if rectangles.count {
+        error = prepare_bindings();
+        if !error error = prepare_vertices(rectangles);
+        if error return false, shutdown_after_error(error), 0;
+    }
+    native_draws: s64;
+    presented: bool;
+    presented, error = draw(rgba, rectangles, batches, *native_draws);
+    if error error = shutdown_after_error(error);
+    return presented, error, native_draws;
 }
 
 description :: () -> string {
@@ -42,6 +67,13 @@ shutdown :: () -> string {
     release(commands);
     release(allocator);
     release_buffers();
+    destroy_images();
+    release(vertices);
+    for pair: pipelines {
+        release(pair.solid);
+        release(pair.sprite);
+    }
+    release(root);
     release(heap);
     release(swapchain);
     completed := ifx fence then ID3D12Fence_GetCompletedValue(fence) else 0;
@@ -57,13 +89,14 @@ shutdown :: () -> string {
     return "";
 }
 
-#scope_file
+#scope_module
 
 #import "Basic";
 #import "d3d12";
 #import "dxgi";
 SDL :: #import "Extensions/SDL3";
 Win :: #import "Windows";
+Digest :: #import "Extensions/Digest";
 
 BUFFER_COUNT :: 2;
 FORMAT :: DXGI_FORMAT.R8G8B8A8_UNORM;
@@ -137,6 +170,13 @@ Renderer :: struct {
     buffers: [BUFFER_COUNT] Back_Buffer;
     diagnostics: bool;
     messages: *Info_Queue;
+    images: Images;
+    root: *ID3D12RootSignature;
+    pipelines: [2] struct {
+        solid, sprite: *ID3D12PipelineState;
+    };
+    vertices: *ID3D12Resource;
+    vertex_capacity: s64;
 }
 
 renderer: Renderer;
@@ -149,6 +189,7 @@ release :: (object: *void) {
 failure :: (operation: string, hr: s32) -> string {
     reason := ifx renderer.device then ID3D12Device_GetDeviceRemovedReason(renderer.device) else 0;
     if reason < 0 {
+        renderer.retiring = true;
         return tprint("Direct3D 12 % failed (HRESULT 0x%, device removed 0x%).", operation,
             formatInt(cast,trunc(u32) hr, base = 16), formatInt(cast,trunc(u32) reason, base = 16));
     }
@@ -331,36 +372,255 @@ wait_for_frame :: () -> string {
     if completed == 0xffffffffffffffff return failure("fence wait", ID3D12Device_GetDeviceRemovedReason(device));
     if completed < submitted return "Direct3D 12 fence wait returned before completion.";
     work = .IDLE;
+    collect_images();
     report_messages();
     return "";
 }
 
-clear_and_present :: (rgba: [4] u8) -> bool, string {
+shutdown_after_error :: (error: string) -> string {
+    cleanup := shutdown();
+    if cleanup return tprint("% %", error, cleanup);
+    return error;
+}
+
+reset_commands :: () -> string {
     using renderer;
     hr := ID3D12CommandAllocator_Reset(allocator);
-    if hr < 0 return false, failure("Reset command allocator", hr);
+    if hr < 0 return failure("Reset command allocator", hr);
     hr = ID3D12GraphicsCommandList_Reset(commands, allocator, null);
-    if hr < 0 return false, failure("Reset command list", hr);
+    if hr < 0 return failure("Reset command list", hr);
+    return "";
+}
 
-    buffer := buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(swapchain)];
-    barrier: D3D12_RESOURCE_BARRIER;
-    barrier.Type = .TRANSITION;
-    barrier.Transition = .{buffer.image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, .PRESENT, .RENDER_TARGET};
-    ID3D12GraphicsCommandList_ResourceBarrier(commands, 1, *barrier);
-    color: [4] float32;
-    for channel, index: rgba color[index] = cast(float32) channel / 255.0;
-    ID3D12GraphicsCommandList_ClearRenderTargetView(commands, buffer.view, *color, 0, null);
-    barrier.Transition.StateBefore = .RENDER_TARGET;
-    barrier.Transition.StateAfter = .PRESENT;
-    ID3D12GraphicsCommandList_ResourceBarrier(commands, 1, *barrier);
-    hr = ID3D12GraphicsCommandList_Close(commands);
-    if hr < 0 return false, failure("Close command list", hr);
-
+submit_commands :: () -> string {
+    using renderer;
+    hr := ID3D12GraphicsCommandList_Close(commands);
+    if hr < 0 return failure("Close command list", hr);
     list: *ID3D12CommandList = commands;
     ID3D12CommandQueue_ExecuteCommandLists(queue, 1, *list);
     work = .EXECUTED;
-    hr = IDXGISwapChain_Present(swapchain, 1, 0);
-    error := signal_frame();
+    return "";
+}
+
+transition :: (image: *ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D3D12_RESOURCE_STATES) {
+    barrier: D3D12_RESOURCE_BARRIER;
+    barrier.Type = .TRANSITION;
+    barrier.Transition = .{image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after};
+    ID3D12GraphicsCommandList_ResourceBarrier(renderer.commands, 1, *barrier);
+}
+
+DRAWABLE :: 0;
+EFFECT :: 1;
+PREMULTIPLIED :: 2;
+SPRITE :: 3;
+
+create_root_signature :: () -> string {
+    params: [4] D3D12_ROOT_PARAMETER;
+    params[DRAWABLE].ParameterType = ._32BIT_CONSTANTS;
+    params[DRAWABLE].ShaderVisibility = .VERTEX;
+    params[DRAWABLE].Constants = .{ShaderRegister = 0, Num32BitValues = 2};
+    params[EFFECT].ParameterType = ._32BIT_CONSTANTS;
+    params[EFFECT].ShaderVisibility = .PIXEL;
+    params[EFFECT].Constants = .{ShaderRegister = 0, Num32BitValues = 4};
+    params[PREMULTIPLIED].ParameterType = ._32BIT_CONSTANTS;
+    params[PREMULTIPLIED].ShaderVisibility = .PIXEL;
+    params[PREMULTIPLIED].Constants = .{ShaderRegister = 1, Num32BitValues = 1};
+    srv: D3D12_DESCRIPTOR_RANGE = .{RangeType = .SRV, NumDescriptors = 1};
+    params[SPRITE].ParameterType = .DESCRIPTOR_TABLE;
+    params[SPRITE].ShaderVisibility = .PIXEL;
+    params[SPRITE].DescriptorTable = .{1, *srv};
+
+    desc: D3D12_ROOT_SIGNATURE_DESC = .{
+        NumParameters = params.count, pParameters = params.data, Flags = .ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+    };
+    blob, diagnostic: *ID3DBlob;
+    hr := D3D12SerializeRootSignature(*desc, ._1, *blob, *diagnostic);
+    defer release(blob);
+    defer release(diagnostic);
+    if hr < 0 {
+        error := failure("D3D12SerializeRootSignature", hr);
+        if diagnostic return tprint("% %", error, to_string(cast(*u8) ID3D10Blob_GetBufferPointer(diagnostic)));
+        return error;
+    }
+    iid := #run guid_from_text(ID3D12RootSignature_UUID);
+    hr = ID3D12Device_CreateRootSignature(renderer.device, 0, ID3D10Blob_GetBufferPointer(blob),
+                                        ID3D10Blob_GetBufferSize(blob), *iid, xx *renderer.root);
+    if hr < 0 return failure("CreateRootSignature", hr);
+    return "";
+}
+
+load_shader :: (path: string, index: s64, effect := false) -> D3D12_SHADER_BYTECODE, string {
+    rebuild :: "Run tools/build-shaders.ps1 -Backend d3d12 from the project root.";
+    size: u64;
+    code := SDL.SDL_LoadFile(temp_c_string(path), *size);
+    if !code return .{}, tprint("Could not load % (%). %", path, to_string(SDL.SDL_GetError()), rebuild);
+
+    manifest := ifx effect then "build/dxil/effects.sha256" else "build/dxil/defaults.sha256";
+    count: u64 = ifx effect then 2 else 9;
+    length: u64;
+    sums := cast(*Digest.Sha256_Sum) SDL.SDL_LoadFile(temp_c_string(manifest), *length);
+    defer SDL.SDL_free(sums);
+    if !sums || length != count * size_of(Digest.Sha256_Sum) {
+        SDL.SDL_free(code);
+        return .{}, tprint("Missing or invalid % for %. %", manifest, path, rebuild);
+    }
+    bytes: [] u8 = .{xx size, xx code};
+    if !Digest.equal(Digest.digest(.SHA256, bytes), sums[index]) {
+        SDL.SDL_free(code);
+        return .{}, tprint("DXIL shader % does not match %. %", path, manifest, rebuild);
+    }
+    return .{code, size}, "";
+}
+
+pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
+    pair := *renderer.pipelines[cast(int) batch.effect.active];
+    return ifx batch.texture_id then *pair.sprite else *pair.solid;
+}
+
+create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
+    name := ifx batch.texture_id then "sprite" else "rectangle";
+    effect := batch.effect.active;
+    suffix := ifx effect then ".effect" else "";
+    vertex_path := tprint("build/dxil/%.vert.dxil", name);
+    pixel_path := tprint("build/dxil/%%.frag.dxil", name, suffix);
+    vertex_index := ifx batch.texture_id then 2 else 0;
+    pixel_index := ifx effect then cast(int) (batch.texture_id != 0) else vertex_index + 1;
+    vertex, error := load_shader(vertex_path, vertex_index);
+    if error return error;
+    defer SDL.SDL_free(vertex.pShaderBytecode);
+    pixel, reason := load_shader(pixel_path, pixel_index, effect);
+    if reason return reason;
+    defer SDL.SDL_free(pixel.pShaderBytecode);
+
+    elements: [4] D3D12_INPUT_ELEMENT_DESC = .[
+        .{SemanticName = "POSITION", Format = .R32G32_FLOAT, AlignedByteOffset = offset_of(Vertex, "position")},
+        .{SemanticName = "COLOR", Format = .R8G8B8A8_UNORM, AlignedByteOffset = offset_of(Vertex, "color")},
+        .{SemanticName = "TEXCOORD", Format = .R32G32_FLOAT, AlignedByteOffset = offset_of(Vertex, "texel")},
+        .{SemanticName = "TEXCOORD", SemanticIndex = 1, Format = .R32G32B32A32_FLOAT,
+          AlignedByteOffset = offset_of(Vertex, "bounds")}
+    ];
+    desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC = .{
+        pRootSignature = renderer.root, VS = vertex, PS = pixel, SampleMask = 0xffffffff,
+        RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, DepthClipEnable = 1},
+        InputLayout = .{elements.data, elements.count}, PrimitiveTopologyType = .TRIANGLE,
+        NumRenderTargets = 1, SampleDesc = .{Count = 1}
+    };
+    desc.RTVFormats[0] = FORMAT;
+    desc.BlendState.RenderTarget[0] = .{
+        BlendEnable = 1, SrcBlend = .SRC_ALPHA, DestBlend = .INV_SRC_ALPHA, BlendOp = .ADD,
+        SrcBlendAlpha = .ONE, DestBlendAlpha = .INV_SRC_ALPHA, BlendOpAlpha = .ADD,
+        RenderTargetWriteMask = xx D3D12_COLOR_WRITE_ENABLE.ALL
+    };
+    iid := #run guid_from_text(ID3D12PipelineState_UUID);
+    hr := ID3D12Device_CreateGraphicsPipelineState(renderer.device, *desc, *iid, xx slot);
+    if hr < 0 return failure(tprint("CreateGraphicsPipelineState for % and %", vertex_path, pixel_path), hr);
+    return "";
+}
+
+prepare_vertices :: (rectangles: [] Rectangle) -> string {
+    using renderer;
+    if rectangles.count > 0xffffffff / size_of(Rectangle) return "Too many vertices for one Direct3D 12 frame.";
+    bytes := rectangles.count * size_of(Rectangle);
+    if bytes > vertex_capacity {
+        vertex_capacity = min(0xffffffff, max(bytes, 2 * vertex_capacity));
+        release(vertices);
+        error: string;
+        vertices, error = create_buffer(xx vertex_capacity, .UPLOAD);
+        if error return error;
+    }
+    mapped: *void;
+    empty: D3D12_RANGE;
+    hr := ID3D12Resource_Map(vertices, 0, *empty, *mapped);
+    if hr < 0 return failure("Map vertex upload", hr);
+    memcpy(mapped, rectangles.data, bytes);
+    written: D3D12_RANGE = .{End = xx bytes};
+    ID3D12Resource_Unmap(vertices, 0, *written);
+    return "";
+}
+
+set_output :: (view: D3D12_CPU_DESCRIPTOR_HANDLE, width: u32, height: u32) {
+    commands := renderer.commands;
+    ID3D12GraphicsCommandList_OMSetRenderTargets(commands, 1, *view, 0, null);
+    viewport: D3D12_VIEWPORT = .{Width = xx width, Height = xx height, MaxDepth = 1};
+    scissor: D3D12_RECT = .{0, 0, xx width, xx height};
+    ID3D12GraphicsCommandList_RSSetViewports(commands, 1, *viewport);
+    ID3D12GraphicsCommandList_RSSetScissorRects(commands, 1, *scissor);
+}
+
+clear :: (view: D3D12_CPU_DESCRIPTOR_HANDLE, rgba: [4] u8, premultiplied: bool) {
+    color: [4] float32;
+    for channel, index: rgba color[index] = cast(float32) channel / 255.0;
+    if premultiplied for index: 0..2 color[index] *= color[3];
+    ID3D12GraphicsCommandList_ClearRenderTargetView(renderer.commands, view, *color, 0, null);
+}
+
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws: *s64) -> bool, string {
+    using renderer;
+    error := reset_commands();
+    if error return false, error;
+    buffer := buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(swapchain)];
+    transition(buffer.image, .PRESENT, .RENDER_TARGET);
+    set_output(buffer.view, width, height);
+    clear(buffer.view, rgba, premultiplied = false);
+    if rectangles.count {
+        view: D3D12_VERTEX_BUFFER_VIEW = .{
+            BufferLocation = ID3D12Resource_GetGPUVirtualAddress(vertices),
+            SizeInBytes = xx (rectangles.count * size_of(Rectangle)), StrideInBytes = size_of(Vertex)
+        };
+        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *view);
+        ID3D12GraphicsCommandList_IASetPrimitiveTopology(commands, .TRIANGLELIST);
+        ID3D12GraphicsCommandList_SetGraphicsRootSignature(commands, root);
+        if images.heap ID3D12GraphicsCommandList_SetDescriptorHeaps(commands, 1, *images.heap);
+    }
+
+    target: *Texture_Image;
+    first: u32;
+    bound: *ID3D12PipelineState;
+    for batch: batches {
+        if target && (!batch.count || !batch.output_id) {
+            transition(target.image, .RENDER_TARGET, .PIXEL_SHADER_RESOURCE);
+            target = null;
+            if !batch.output_id set_output(buffer.view, width, height);
+        }
+        if !batch.count {
+            target = find_texture(batch.output_id, queued = true);
+            transition(target.image, .PIXEL_SHADER_RESOURCE, .RENDER_TARGET);
+            set_output(target.view, target.width, target.height);
+            clear(target.view, batch.clear, premultiplied = true);
+            continue;
+        }
+
+        pipeline := pipeline_slot(batch).*;
+        if bound != pipeline {
+            ID3D12GraphicsCommandList_SetPipelineState(commands, pipeline);
+            bound = pipeline;
+        }
+        if batch.texture_id {
+            texture := find_texture(batch.texture_id, queued = true);
+            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, SPRITE, texture.binding);
+            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(commands, PREMULTIPLIED, xx (texture.view.ptr != 0), 0);
+        } else {
+            extent: [2] u32;
+            if !target extent = .[width, height];
+            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, DRAWABLE, 2, extent.data, 0);
+        }
+        if batch.effect.active {
+            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, EFFECT, 4, batch.effect.parameters.data, 0);
+        }
+        ID3D12GraphicsCommandList_DrawInstanced(commands, batch.count * VERTICES_PER_RECTANGLE, 1, first, 0);
+        native_draws.* += 1;
+        first += batch.count * VERTICES_PER_RECTANGLE;
+    }
+    if target transition(target.image, .RENDER_TARGET, .PIXEL_SHADER_RESOURCE);
+    transition(buffer.image, .RENDER_TARGET, .PRESENT);
+    error = submit_commands();
+    if error return false, error;
+    for batch: batches if !batch.count {
+        output := find_texture(batch.output_id, queued = true);
+        output.initialized = true;
+    }
+    hr := IDXGISwapChain_Present(swapchain, 1, 0);
+    error = signal_frame();
     if hr < 0 return false, failure("Present", hr);
     if error return false, error;
     return hr != DXGI_STATUS_OCCLUDED, "";

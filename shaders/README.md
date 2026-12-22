@@ -24,8 +24,9 @@ Rebuild after changing any source, include, effect or compiler.
   that `dxc -dumpbin` can read each module. It writes the same filenames
   with `.dxil` in place of `.spv` to `build\dxil`. DXC 1.8.2502.11 from
   the Windows SDK and DXC 1.10.0.5607 both passed. This build needs no
-  Vulkan tools. The current Direct3D 12 renderer clears the window
-  without loading shaders.
+  Vulkan tools. Direct3D 12 loads the 2D stages on demand. The 3D
+  stages have build checks only on Direct3D 12. Both renderers can
+  clear the window without loading shaders.
 
 Both mesh vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
 and output signature. The shape and sprite fragments include
@@ -59,6 +60,19 @@ The sprite and mesh pixel shaders use `t0` for the texture and `b1`
 for the premultiplied flag. The [mesh vertex stages](#indexed-meshes)
 share their output signature.
 
+Direct3D 12 uses one root signature for solid shapes, sprites and
+their effects. Parameter 0 holds the two vertex constants. Parameter 1
+holds the four effect constants. The two stages have separate visibility
+at `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
+selects a single shader resource view at `t0`. The renderer binds the
+image before each sprite batch and uses `Texture2D.Load` without a sampler.
+
+The Direct3D 12 build writes `build/dxil/defaults.sha256` with nine
+32-byte binary SHA-256 digests in the ordinary module order above.
+Before creating a pipeline, the renderer checks its ordinary shader
+files against those digests. If a file is missing, damaged or swapped,
+rebuild with `-Backend d3d12` and reopen the renderer.
+
 ## Custom color effect
 
 One build selects one HLSL function for both shapes and sprites.
@@ -81,8 +95,9 @@ powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect 'swap colors.hls
 if ($LASTEXITCODE) { throw 'Effect build failed' }
 ```
 
-Omit `-Effect` to restore tint. Relative paths start at the caller's
-working directory. The build prints the selected source path.
+Add `-Backend d3d12` for Direct3D 12. Omit `-Effect` to restore tint.
+Relative paths start at the caller's working directory. The build
+prints the selected source path.
 
 - `color` is straight RGBA in the range 0 to 1. For shapes it is the
   covered pixel's color. For sprites it is the selected texel multiplied
@@ -108,7 +123,7 @@ or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
 modules and keeps the nine validated ordinary modules usable.
 
-The Vulkan renderer loads each pipeline on first use. It checks each effect
+Both renderers load each pipeline on first use. They check each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in
 solid then sprite order. This detects accidental changes or swapped
 files. Use only trusted output from one build and keep the files fixed
@@ -196,9 +211,10 @@ Rectangles and lines set locations 2 and 3 to zero.
 | 2 | 12 | `VK_FORMAT_R32G32_SFLOAT` | Logical width and height for circles | Source edge in texels, X and Y |
 | 3 | 20 | `VK_FORMAT_R32G32B32A32_SFLOAT` | Circle center X and Y, outer radius, inner radius | Inclusive first and last texel, X and Y for each |
 
-The renderer supplies clip coordinates. For a positive viewport height,
-the top left is `(-1, -1)` and the bottom right is `(1, 1)`. The vertex
-shader sets Z to 0 and W to 1. Vulkan clip depth runs from 0 to W.
+The shared 2D data maps the top left to `(-1, -1)` and the bottom right
+to `(1, 1)`. Vulkan uses these coordinates with a positive viewport height.
+The DXIL vertex shaders negate Y, so the top left becomes `(-1, 1)`.
+Both renderers set Z to 0 and W to 1. Clip depth runs from 0 to W.
 An axis-aligned quad uses two clockwise triangles in this order.
 
 1. Top left, top right, bottom right.
@@ -207,8 +223,10 @@ An axis-aligned quad uses two clockwise triangles in this order.
 ## Circle coverage
 
 The solid vertex shader takes the drawable width and height as unsigned
-specialization constants 0 and 1. Vulkan sets them when creating the
-pipeline for a swapchain extent. The shader divides each logical dimension
+integers. Vulkan sets specialization constants 0 and 1 when creating the
+pipeline for a swapchain extent. Direct3D 12 supplies the dimensions
+at vertex `b0` for each window batch of shapes.
+The shader divides each logical dimension
 by its drawable dimension. Equal dimensions give exactly 1, so reciprocal
 rounding cannot shift a pixel center across a circle edge at that scale.
 For render targets the constants keep their default value of zero.
@@ -254,9 +272,10 @@ one minus source alpha. Both operations add the weighted values.
 
 Render targets store premultiplied RGBA8. A clear multiplies each RGB
 channel by alpha, so a transparent clear stores transparent black.
-When a sprite samples a target, the renderer sets unsigned specialization
-constant 0 in the fragment shader to 1. The shader divides RGB by nonzero
-alpha and clamps the result to the range 0 to 1 before tint and effects.
+When a sprite samples a target, the renderer passes 1 in Vulkan
+specialization constant 0 or Direct3D 12 pixel constant buffer `b1`.
+The shader divides RGB by nonzero alpha and clamps the result to the
+range 0 to 1 before tint and effects.
 The 8-bit storage can lose color precision at low alpha. Uploaded textures
 use straight RGBA and the constant stays at zero.
 

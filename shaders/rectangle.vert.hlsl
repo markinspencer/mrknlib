@@ -19,6 +19,9 @@ VertexOutput main(float2 position : POSITION,
                   float2 logicalSize : TEXCOORD0,
                   float4 circle : TEXCOORD1) {
     VertexOutput vertex;
+#ifndef __spirv__
+    position.y = -position.y;
+#endif
     vertex.position = float4(position, 0, 1);
     vertex.color = color;
     float2 drawableSize = float2(drawableWidth, drawableHeight);

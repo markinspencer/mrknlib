@@ -10,9 +10,9 @@ work without an open window.
 
 ## Choose a renderer
 
-Vulkan is the default and supports all the drawing calls below. Direct3D 12
-currently supports window clears and presentation. Build the same program
-with either renderer by putting the choice after Jacket's single dash.
+Both Windows renderers support 2D drawing, textures, render targets,
+effects and text. Vulkan is the default and also supports 3D drawing.
+To select a renderer, put the choice after Jacket's single dash.
 
 ```powershell
 jaic verification/fixtures/clear.jai -import_dir modules -exe build/clear.exe - mrkn_backend=vulkan
@@ -26,11 +26,16 @@ leaves the choice unchanged. After a successful frame, `renderer_info()`
 starts with `Vulkan` or `Direct3D 12`.
 
 Both renderers can [clear a window](#clearing-and-presenting-a-frame)
-without shader files. On Direct3D 12, creating textures, targets or meshes
-returns an error. If you queue geometry, `end_frame()` reports the unsupported
-draw and discards the frame. You can still present a clear on the same window.
-Use Vulkan for the drawing examples. See the [renderer checks](../../verification/scenarios/renderers.md)
-to run both builds and inspect startup errors, pixels and shutdown.
+without shader files. For 2D drawing, [build the shaders](../../shaders/README.md)
+for the same backend. Use `-Backend d3d12` with the shader build script
+for Direct3D 12. Run the program from the repository root so it can find
+`build/dxil` or `build/shaders` for the selected renderer.
+
+On Direct3D 12, `create_mesh()` returns an error. If you queue 3D
+triangles, `end_frame()` reports the unsupported draw and discards the
+frame. The next frame can draw in 2D on the same window. See the
+[renderer checks](../../verification/scenarios/renderers.md) to compare
+both builds and inspect startup errors, pixels and shutdown.
 
 ## Opening the window
 
@@ -244,9 +249,10 @@ See the [shapes example](../../examples/shapes.jai) and the
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after `poll_events()`. The first drawable
-frame creates the renderer. Vulkan also starts on the first mesh upload,
-texture upload, or render target allocation. Programs that only use window
-functions can build without a renderer import library.
+frame creates the renderer. Both renderers can also start on the first
+texture upload or render target allocation. Vulkan can start on the
+first mesh upload. Programs that only use window functions can build
+without a renderer import library.
 
 | Result | Meaning |
 | --- | --- |
@@ -270,8 +276,14 @@ between frames.
 
 Direct3D 12 uses the default adapter at feature level `11_0` or higher and
 two `DXGI_FORMAT_R8G8B8A8_UNORM` buffers. A hidden or occluded window can
-skip presentation. The renderer waits on a queue fence before reusing the
-command allocator, resizing the buffers, or closing the window.
+skip presentation. The renderer waits on a queue fence before it reuses
+vertex storage, descriptors or the command allocator. It also waits
+before resizing the buffers or closing the window.
+
+2D drawing uses Shader Model 6.0. Keep `build/dxil/defaults.sha256`
+with the compiled shaders. The renderer checks each module when it
+first needs the corresponding pipeline. A missing or mismatched file
+causes `end_frame()` to report the path and the rebuild command.
 
 Set `$env:MRKN_D3D12_DEBUG = '1'` before launch to request the debug
 layer and print fence and device lifetime diagnostics. If the debug
@@ -562,12 +574,14 @@ The middle disk now switches between brown and blue. Rebuild without
 together and unchanged while the renderer is open. Pipelines can stay
 cached until a resize or restart. Reopen the window after a rebuild.
 
-The renderer loads `rectangle.effect.frag.spv` for shapes and
-`sprite.effect.frag.spv` for sprites on demand. It checks each effect
-against `build/shaders/effects.sha256`. A missing effect file or digest
-mismatch makes `end_frame()` fail with a diagnostic. You can draw the
-next frame without an effect and keep using your textures. Ordinary
-drawing needs none of the three effect files.
+For Direct3D 12, add `-Backend d3d12` to the shader build command.
+Both renderers load `rectangle.effect.frag` for shapes and
+`sprite.effect.frag` for sprites on demand. Vulkan reads `.spv`
+files in `build/shaders`. Direct3D 12 reads `.dxil` files in `build/dxil`.
+Each renderer checks the effect against `effects.sha256` in that folder.
+A missing effect or digest mismatch makes `end_frame()` fail with a
+diagnostic. You can draw the next frame without an effect and keep
+using your textures. Ordinary drawing needs none of the three effect files.
 
 ## Measuring text
 
