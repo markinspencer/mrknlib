@@ -225,8 +225,8 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
             if !glyph || glyph.codepoint == 32 continue;
 
             baseline := cursor.metrics.height - loaded.face.descent * scale;
-            x := position.x + cast(float32) pen + cast(float32) (glyph.x_offset * scale);
-            y := position.y + cast(float32) (baseline - (glyph.y_offset + glyph.height) * scale);
+            x := glyph_coordinate(position.x, pen, glyph.x_offset * scale);
+            y := glyph_coordinate(position.y, baseline, -(glyph.y_offset + glyph.height) * scale);
             if x >= frame.width || y >= frame.height || x + cast(float32) glyph.width * factor <= 0 ||
                y + cast(float32) glyph.height * factor <= 0 continue;
 
@@ -524,6 +524,12 @@ last_font_id: u64;
 font_index :: (font: Font) -> s64 {
     for *entry, index: fonts if entry.id == font.id return index;
     return -1;
+}
+
+glyph_coordinate :: (origin: float32, distance: s64, bearing: s64) -> float32 {
+    high := (distance >> 32) << 32;
+    low := distance - high + bearing;
+    return cast(float32) (cast(float64) origin + cast(float64) high + cast(float64) low);
 }
 
 glyph_region :: (page: *Glyph_Page, cell: s64, glyph: *bitmap.Glyph) -> Sprite_Source {
