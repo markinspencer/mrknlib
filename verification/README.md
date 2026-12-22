@@ -10,7 +10,7 @@ the example, its build instructions, or how input maps to drawing. Verify
 the rectangle's position and color before and after resizing.
 
 Run the [Vulkan shader checks](scenarios/shaders.md) after changing the
-solid, sprite, or triangle shaders or their build command. Run the
+solid, sprite, triangle, or mesh shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
 presentation or renderer shutdown. Run the
 [Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
@@ -68,6 +68,11 @@ Run the [3D camera checks](scenarios/camera3.md) on Windows after changes
 to projection, triangle drawing, depth, or the 3D example. Compare both
 draw orders, clipped edges, face visibility, and the 2D overlay before
 and after a resize.
+
+Run the [indexed mesh checks](scenarios/mesh.md) on Windows after changes
+to mesh creation, transforms, sampling, 3D depth, or resource lifetime.
+Compare the textured cubes and their replacement. Trace the shared
+vertex and index buffer through its last use.
 
 ## Check the standalone consumer
 
