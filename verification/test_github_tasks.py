@@ -1,12 +1,9 @@
-from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
 from pathlib import Path
 import sys
-from types import ModuleType
 import unittest
 from unittest.mock import patch
 
-from check_tasks import github_board, main
+from check_tasks import github_board
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
@@ -22,6 +19,9 @@ COMPLETE_BODY = (
 
 def issue(number=54, title="Prepare a workspace", status="ready", priority="normal",
           body="", assignees=(), blockers=(), milestone=None, kind="infrastructure", labels=()):
+    def connection(nodes):
+        return {"nodes": nodes, "pageInfo": {"hasNextPage": False}}
+
     complete = status is None
     labels = ["task", f"priority: {priority}", f"type: {kind}", *labels]
     if not complete:
@@ -32,10 +32,10 @@ def issue(number=54, title="Prepare a workspace", status="ready", priority="norm
         "body": body,
         "state": "CLOSED" if complete else "OPEN",
         "stateReason": "COMPLETED" if complete else None,
-        "labels": {"nodes": [{"name": label} for label in labels]},
-        "assignees": {"nodes": [{"login": login} for login in assignees]},
+        "labels": connection([{"name": label} for label in labels]),
+        "assignees": connection([{"login": login} for login in assignees]),
         "milestone": {"title": milestone} if milestone else None,
-        "blockedBy": {"nodes": list(blockers)},
+        "blockedBy": connection(list(blockers)),
     }
 
 
@@ -43,17 +43,10 @@ def blocker(number, repo="markinspencer/mrknlib"):
     return {"number": number, "repository": {"nameWithOwner": repo}}
 
 
-def github_source(read_issues):
-    module = ModuleType("github_issues")
-    module.issue_nodes = read_issues
-    return patch.dict(sys.modules, {"github_issues": module})
-
-
 class GitHubPagesTest(unittest.TestCase):
     def page(self, number, after=None, more_blockers=False):
         node = issue(number=number, title="Check a page")
-        for field in ("labels", "assignees", "blockedBy"):
-            node[field]["pageInfo"] = {"hasNextPage": field == "blockedBy" and more_blockers}
+        node["blockedBy"]["pageInfo"]["hasNextPage"] = more_blockers
         return {"data": {"repository": {"issues": {
             "nodes": [node], "pageInfo": {"endCursor": after, "hasNextPage": bool(after)},
         }}}}
@@ -86,19 +79,33 @@ class GitHubTasksTests(unittest.TestCase):
                   labels=("phase: M10", "backend: vulkan", "area: tooling")),
             issue(12, "Build an example", priority="high", blockers=[blocker(10)]),
             issue(13, "Write a guide", priority="high", assignees=["octocat"]),
+            issue(5, "Test the guide", priority="high"),
+            issue(1000, "Check an installation", priority="high"),
+            issue(14, "Write an example", status="in progress", assignees=["octocat"]),
+            issue(15, "Read the workspace"),
+            issue(16, "Defer a review", priority="high"),
         ]
-        with github_source(lambda root: nodes):
+        with patch.object(github_issues, "issue_nodes", return_value=nodes):
             board = load_board(Path.cwd())
         self.assertEqual(board["11"].milestone, "R2 · First Project")
         self.assertEqual(board["11"].number, 11)
-        self.assertEqual(board["11"].id, "11")
         self.assertEqual(board["11"].dependencies, ("54",))
         self.assertEqual(board["11"].labels, (
             "area: tooling", "backend: vulkan", "phase: M10", "priority: high", "status: ready",
             "task", "type: documentation",
         ))
         self.assertEqual(board["13"].owner, "octocat")
-        self.assertEqual(ordered_ready(board, list(board)), ["11", "10"])
+        self.assertEqual(ordered_ready(board, ["1000", "15", "14", "13", "12", "11", "10", "5", "54", "11"]),
+                         ["5", "11", "1000", "15", "10"])
+        with self.assertRaisesRegex(ValueError, "Unknown GitHub issue numbers: 999"):
+            ordered_ready(board, ["11", "999"])
+
+    def test_invalid_issue_prevents_loading_an_unrelated_ready_issue(self):
+        nodes = [issue(), issue(56, "Open a workspace", status=None,
+                                body=COMPLETE_BODY.replace("[x]", "[ ]"))]
+        with patch.object(github_issues, "issue_nodes", return_value=nodes):
+            with self.assertRaisesRegex(ValueError, "#56.*checked acceptance"):
+                load_board(Path.cwd())
 
     def test_recognizes_worker_branch_and_visible_human_fields(self):
         active = issue(status="in progress", body="**Worker branch** `codex/feat/54-prepare-workspace-a1234567`",
@@ -127,11 +134,15 @@ class GitHubTasksTests(unittest.TestCase):
             (issue(status="in progress", body="**Worker branch** `codex/fix/55-wrong-a1234567`"), "Worker branch"),
             (issue(status="in progress", body="**Worker branch** `codex/feat/54-../work-a1234567`"), "Worker branch"),
             (issue(status="in progress", body="**Worker branch** `codex/fix/54-output-short`"), "Worker branch"),
+            (issue(status="in progress", body="**Worker branch** `codex/issue-54-a1234567`"),
+             "convention for #54"),
             (issue(status="needs input", body="```\n**Question** What?\n**Reviewer** sam\n```"),
              "requires question and reviewer"),
             (issue(body="**Worker branch** codex/t-001-work"), "Worker branch"),
             (issue(body="**Question** Which layout?"), "question and reviewer must be clear"),
             (issue(body="**Reviewer** sam\n**Reviewer** pat"), "duplicate Reviewer"),
+            (issue(status="needs input", body="**Question** What should change?"),
+             "requires question and reviewer"),
             ({**issue(status=None, body=COMPLETE_BODY), "state": "OPEN"}, "one task status label"),
             ({**issue(status=None, body=COMPLETE_BODY), "stateReason": "NOT_PLANNED"},
              "closed as completed"),
@@ -150,6 +161,8 @@ class GitHubTasksTests(unittest.TestCase):
         cases = [
             ([issue(), issue()], "duplicate issue #54"),
             ([issue(number=0)], "positive integer"),
+            ([issue(number="54")], "positive integer"),
+            ([issue(number=True)], "positive integer"),
             ([issue(title="T-001 Prepare a workspace")], "issue title cannot start with a legacy task ID"),
             ([issue(title=" ")], "issue title must be nonempty"),
             ([issue(labels=("status: in progress",))], "one task status label"),
@@ -161,6 +174,7 @@ class GitHubTasksTests(unittest.TestCase):
             ([issue(labels=("type: feature",))], "one valid type label"),
             ([{**issue(), "milestone": {"title": False}}], "milestone title"),
             ([{**issue(), "body": []}], "Markdown text"),
+            ([issue(body="---\nstatus: Ready\n---")], "cannot start with YAML frontmatter"),
         ]
         for nodes, error in cases:
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
@@ -182,19 +196,24 @@ class GitHubTasksTests(unittest.TestCase):
             with self.subTest(milestone=milestone, phases=phases), self.assertRaisesRegex(ValueError, "phase"):
                 github_board([issue(milestone=milestone, labels=tuple(f"phase: {phase}" for phase in phases))])
 
-    def test_completion_rejects_legacy_form_prompts_and_fenced_evidence(self):
-        template = Path(__file__).with_name("fixtures") / "task-template.md"
-        body = template.read_text(encoding="utf-8").split("---", 2)[2].replace("[ ]", "[x]")
+    def test_completion_rejects_copied_prompts_and_requires_named_checks_and_visible_evidence(self):
+        template = Path(__file__).with_name("fixtures") / "issue-template.md"
+        body = template.read_text(encoding="utf-8").replace("[ ]", "[x]")
         cases = [
             (body, "named, checked acceptance checks"),
             (body, "requires verification evidence"),
             (COMPLETE_BODY.replace("[x]", "[ ]"), "named, checked acceptance checks"),
+            (COMPLETE_BODY.replace("Open a clean workspace", ""), "named, checked acceptance checks"),
+            (COMPLETE_BODY.replace("## Progress", "- [/] Open a second workspace\n## Progress"),
+             "named, checked acceptance checks"),
             (COMPLETE_BODY.split("Opened")[0] + "```\nExample output\n```", "requires verification evidence"),
             (COMPLETE_BODY.split("Opened")[0] + "<!--\nExample output\n-->", "requires verification evidence"),
         ]
         for body, error in cases:
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 github_board([issue(status=None, body=body)])
+        board = github_board([issue(status=None, body=COMPLETE_BODY)])
+        self.assertEqual(board["54"].status, "Complete")
 
     def test_dependency_must_match_a_tracked_issue_number_and_repository(self):
         prerequisite = issue(status=None, body=COMPLETE_BODY)
@@ -217,21 +236,11 @@ class GitHubTasksTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dependency 18 must be Complete"):
             github_board([first, issue(18, second_title)])
 
-    def test_cli_reports_issue_count_without_local_task_notes(self):
-        output = StringIO()
-        with github_source(lambda root: [issue()]), patch.object(sys, "argv", ["check_tasks.py"]):
-            with redirect_stdout(output):
-                result = main()
-        self.assertEqual(result, 0)
-        self.assertEqual(output.getvalue(), "Task board valid (1 issues).\n")
-
-    def test_cli_fails_closed_when_issue_source_is_unavailable(self):
-        def unavailable(root):
-            raise ValueError("authentication required")
-
-        output = StringIO()
-        with github_source(unavailable), patch.object(sys, "argv", ["check_tasks.py"]):
-            with redirect_stderr(output):
-                result = main()
-        self.assertEqual(result, 2)
-        self.assertIn("authentication required", output.getvalue())
+    def test_rejects_repeated_and_self_dependencies(self):
+        cases = [
+            ([blocker(18), blocker(18)], "repeated dependency 18"),
+            ([blocker(54)], "self dependency 54"),
+        ]
+        for blockers, error in cases:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                github_board([issue(blockers=blockers), issue(18, "Validate the layout")])

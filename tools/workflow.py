@@ -11,12 +11,12 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verification"))
 from github_issues import claim, edit_task, issue_inputs, show_task
 from conventions import (
-    KINDS, marks_breaking_change, parse_commit, reject_closing_references, valid_worker_branch, worker_branch,
+    ISSUE_NUMBER, KINDS, marks_breaking_change, parse_commit, reject_closing_references, valid_worker_branch,
+    worker_branch,
 )
 
 
 ROOT = Path.cwd()
-ISSUE_NUMBER = re.compile(r"[1-9][0-9]*")
 ISSUE_NUMBER_MESSAGE = "Use a positive GitHub issue number without a prefix or leading zero"
 
 
@@ -30,14 +30,14 @@ def require(condition, message):
 
 
 def parse_issue_number(value):
-    if not ISSUE_NUMBER.fullmatch(value):
+    if not re.fullmatch(ISSUE_NUMBER, value):
         raise argparse.ArgumentTypeError(ISSUE_NUMBER_MESSAGE)
     return value
 
 
 def valid_assignments(jobs):
     return isinstance(jobs, dict) and all(
-        ISSUE_NUMBER.fullmatch(issue) and isinstance(job, dict)
+        re.fullmatch(ISSUE_NUMBER, issue) and isinstance(job, dict)
         and job.get("task") == issue and type(job.get("issue")) is int and str(job["issue"]) == issue
         and isinstance(job.get("branch"), str) and valid_worker_branch(job["branch"], issue)
         for issue, job in jobs.items()
@@ -152,7 +152,7 @@ class Workflow:
         self.state = {"jobs": {}, "parked": {}}
         if self.file.exists():
             self.state = json.loads(self.file.read_text(encoding="utf-8"))
-            message = ("Legacy or invalid workflow queue. Reconcile saved assignments and branch claims "
+            message = ("Invalid workflow queue. Reconcile saved assignments and branch claims "
                        f"in {self.file} before retrying.")
             require(isinstance(self.state, dict) and valid_assignments(self.state.get("jobs"))
                     and isinstance(self.state.get("parked"), dict), message)
@@ -259,7 +259,7 @@ class Workflow:
 
         scopes = json.loads(args.scopes.read_text(encoding="utf-8-sig"))
         require(isinstance(scopes, dict) and scopes, "Supply an explicit issue-to-paths object")
-        require(all(ISSUE_NUMBER.fullmatch(issue) for issue in scopes), ISSUE_NUMBER_MESSAGE)
+        require(all(re.fullmatch(ISSUE_NUMBER, issue) for issue in scopes), ISSUE_NUMBER_MESSAGE)
         board = current_board()
         ready = ordered_ready(board, list(scopes))
         assignments = {t: assignment_scope(entry) for t, entry in scopes.items()}

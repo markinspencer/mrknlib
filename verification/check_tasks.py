@@ -1,17 +1,11 @@
 import argparse
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from hashlib import sha256
 from pathlib import Path
 import re
-import stat
 import sys
-
-try:
-    import yaml
-except ModuleNotFoundError:
-    sys.exit("Install PyYAML in the verification environment. See verification/README.md.")
 
 STATUS_LABELS = {
     "Ready": "status: ready",
@@ -26,10 +20,9 @@ RELEASE_PHASES = {"R1": range(1, 10), "R2": range(10, 14)}
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from conventions import valid_worker_branch
+import github_issues
 
-LEGACY_FORM = Path(__file__).with_name("fixtures") / "task-template.md"
-REPOSITORY = "markinspencer/mrknlib"
-ID = re.compile(r"T-[0-9]{3,}(?=$|[ _-])")
+ISSUE_TEMPLATE = Path(__file__).with_name("fixtures") / "issue-template.md"
 LEGACY_TITLE_ID = re.compile(r"T-[0-9]{3,}\b", re.IGNORECASE)
 RELEASE_TITLE = re.compile(r"(R[1-9][0-9]*) · \S.*")
 PHASE_LABEL = re.compile(r"phase: M([1-9][0-9]*)")
@@ -39,49 +32,31 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 BOX = re.compile(r"^\s*[-*+]\s+\[(.)\]\s*(.*)$")
 
 
-class UniqueLoader(yaml.SafeLoader):
-    pass
-
-
-def unique_mapping(loader, node, deep=False):
-    result = {}
-    for key_node, value_node in node.value:
-        key = loader.construct_object(key_node, deep=deep)
-        try:
-            if key in result:
-                raise yaml.constructor.ConstructorError(None, None, "duplicate YAML key", key_node.start_mark)
-            result[key] = loader.construct_object(value_node, deep=deep)
-        except TypeError as exc:
-            raise yaml.constructor.ConstructorError(None, None, "invalid YAML key", key_node.start_mark) from exc
-    return result
-
-
-UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping)
-
-
 @dataclass(frozen=True)
 class Task:
-    path: Path
-    id: str | None
+    number: int
     status: str
     dependencies: tuple[str, ...]
     question: str
     reviewer: str
     checks: tuple[tuple[bool, str], ...]
     evidence: str
-    owner: str = ""
-    priority: str = "Normal"
-    number: int | None = None
-    milestone: str = ""
-    body_hash: str = ""
-    title: str = ""
-    assignees: tuple[str, ...] = ()
-    labels: tuple[str, ...] = ()
+    owner: str
+    priority: str
+    milestone: str
+    body_hash: str
+    title: str
+    assignees: tuple[str, ...]
+    labels: tuple[str, ...]
+
+    @property
+    def id(self) -> str:
+        return str(self.number)
 
 
 @dataclass(frozen=True, order=True)
 class Issue:
-    path: Path
+    number: int
     message: str
 
 
@@ -122,42 +97,6 @@ def form_prompts(path):
     prompts = {line.strip() for line in form["Progress and verification"]}
     prompts.update(box[2].strip() for line in form["Acceptance checks"] if (box := BOX.match(line)))
     return prompts
-
-
-def parse_task(path, relative):
-    raw = path.read_text(encoding="utf-8-sig")
-    parts = raw.splitlines()
-    if not parts or parts[0].strip() != "---":
-        raise ValueError("missing frontmatter")
-    end = next((i for i in range(1, len(parts)) if parts[i].strip() == "---"), None)
-    if end is None:
-        raise ValueError("unclosed frontmatter")
-    try:
-        meta = yaml.load("\n".join(parts[1:end]), Loader=UniqueLoader)
-    except yaml.YAMLError as exc:
-        raise ValueError("invalid or duplicate YAML") from exc
-    if not isinstance(meta, dict):
-        raise ValueError("frontmatter must be a mapping")
-    status = meta.get("status")
-    if not isinstance(status, str) or status not in STATUSES:
-        raise ValueError("invalid status, choose " + ", ".join(sorted(STATUSES)))
-    deps = meta.get("depends_on")
-    if deps is None:
-        deps = []
-    if not isinstance(deps, list) or any(not isinstance(d, str) or not ID.fullmatch(d) for d in deps):
-        raise ValueError("depends_on must be a list of task IDs")
-    fields = []
-    for name in ("question", "reviewer", "owner", "priority"):
-        value = meta.get(name)
-        if value is not None and not isinstance(value, str):
-            raise ValueError(f"{name} must be text")
-        fields.append((value or "").strip())
-    match = ID.match(path.stem)
-    sec = sections("\n".join(parts[end + 1:]))
-    question, reviewer, owner, priority = fields
-    return Task(relative, match[0] if match else None, status, tuple(deps),
-                question, reviewer, acceptance_checks(sec), "\n".join(sec["Progress and verification"]).strip(),
-                owner, priority or "Normal")
 
 
 def acceptance_checks(sec):
@@ -245,6 +184,7 @@ def issue_milestone(node, labels):
 
 
 def parse_issue_task(node, numbers):
+    issue = issue_number(node)
     title = named_value(node, "title", "issue title")
     if LEGACY_TITLE_ID.match(title.strip()):
         raise ValueError("issue title cannot start with a legacy task ID")
@@ -274,10 +214,8 @@ def parse_issue_task(node, numbers):
         raise ValueError("Clear the worker branch before returning to Ready")
     if status == "Complete" and owner:
         raise ValueError("Complete issue cannot have an active owner")
-    if "Worker branch" in fields:
-        issue = str(issue_number(node))
-        if not valid_worker_branch(owner, issue) and not re.fullmatch(rf"codex/issue-{issue}-[0-9a-f]{{8}}", owner):
-            raise ValueError(f"Worker branch must match the convention for #{issue}")
+    if "Worker branch" in fields and not valid_worker_branch(owner, str(issue)):
+        raise ValueError(f"Worker branch must match the convention for #{issue}")
     if status == "In progress" and not owner:
         raise ValueError("In progress issue requires an assignee or worker branch")
 
@@ -285,16 +223,15 @@ def parse_issue_task(node, numbers):
     for blocker in connection_nodes(node, "blockedBy"):
         repository = named_value(blocker.get("repository"), "nameWithOwner", "blocker repository")
         number = issue_number(blocker)
-        if repository.casefold() != REPOSITORY:
+        if repository.casefold() != github_issues.REPOSITORY:
             raise ValueError(f"cross-repository blocker {repository}#{number}")
         if number not in numbers:
             raise ValueError(f"missing blocker #{number}")
         dependencies.append(str(number))
 
-    number = issue_number(node)
     sec = sections(body)
     return Task(
-        path=Path(f"#{number}"), id=str(number), number=number, status=status,
+        number=issue, status=status,
         dependencies=tuple(dependencies), question=fields.get("Question", ""),
         reviewer=fields.get("Reviewer", ""), checks=acceptance_checks(sec),
         evidence="\n".join(sec["Progress and verification"]).strip(), owner=owner,
@@ -313,62 +250,26 @@ def github_board(nodes: list[dict]) -> dict[str, Task]:
         if number in numbers:
             raise ValueError(f"duplicate issue #{number}")
         numbers.add(number)
-    tasks = []
+    board = {}
     issues = []
     for node in nodes:
         try:
-            tasks.append(parse_issue_task(node, numbers))
+            task = parse_issue_task(node, numbers)
+            board[task.id] = task
         except ValueError as exc:
-            number = node["number"]
-            issues.append(Issue(Path(f"#{number}"), str(exc)))
-    issues.extend(check_board(tasks, form_prompts(LEGACY_FORM)))
+            issues.append(Issue(node["number"], str(exc)))
+    issues.extend(check_board(board, form_prompts(ISSUE_TEMPLATE)))
     if issues:
-        raise ValueError("\n".join(f"{issue.path}: {issue.message}" for issue in sorted(issues)))
-    return {task.id: task for task in tasks}
+        raise ValueError("\n".join(f"#{issue.number}: {issue.message}" for issue in sorted(issues)))
+    return board
 
 
-def read_github_issues(root: Path) -> list[dict]:
-    from github_issues import issue_nodes
-
-    return issue_nodes(root)
-
-
-def read_board(directory: Path) -> tuple[list[Task], list[Issue]]:
-    tasks, issues = [], []
-
-    def visit(folder):
-        for path in sorted(folder.iterdir()):
-            if path.name.startswith("."):
-                continue
-            info = path.lstat()
-            if stat.S_ISLNK(info.st_mode) or path.is_junction():
-                continue
-            if stat.S_ISDIR(info.st_mode):
-                visit(path)
-            elif stat.S_ISREG(info.st_mode) and path.suffix.lower() == ".md" and path != directory / "Template.md":
-                relative = path.relative_to(directory)
-                try:
-                    tasks.append(parse_task(path, relative))
-                except (ValueError, UnicodeError, OSError) as exc:
-                    issues.append(Issue(relative, str(exc)))
-
-    visit(directory)
-    return tasks, issues
-
-
-def check_board(tasks: list[Task], prompts: set[str]) -> list[Issue]:
+def check_board(board: dict[str, Task], prompts: set[str]) -> list[Issue]:
     issues = []
-    counts = Counter(t.id for t in tasks if t.id)
-    index = {t.id: t for t in tasks if t.id and counts[t.id] == 1}
-
-    for task in tasks:
+    for task_id, task in board.items():
         def report(message):
-            issues.append(Issue(task.path, message))
+            issues.append(Issue(task.number, message))
 
-        if not task.id and task.status != "Ready":
-            report("only Ready drafts may lack a filename ID")
-        if task.id and counts[task.id] > 1:
-            report(f"duplicate ID {task.id}")
         if task.status == "Needs human input":
             if not task.question or not task.reviewer:
                 report("human input requires question and reviewer")
@@ -388,66 +289,41 @@ def check_board(tasks: list[Task], prompts: set[str]) -> list[Issue]:
                 report(f"repeated dependency {dep}")
                 continue
             seen.add(dep)
-            if dep == task.id:
+            if dep == task_id:
                 report(f"self dependency {dep}")
-            elif counts[dep] > 1:
-                report(f"ambiguous dependency {dep}")
-            elif dep not in index:
+            elif dep not in board:
                 report(f"missing dependency {dep}")
-            elif task.status in {"In progress", "Complete"} and index[dep].status != "Complete":
+            elif task.status in {"In progress", "Complete"} and board[dep].status != "Complete":
                 report(f"dependency {dep} must be Complete")
 
-    graph = {key: [dep for dep in task.dependencies if dep in index and dep != key]
-             for key, task in index.items()}
+    graph = {key: [dep for dep in task.dependencies if dep in board and dep != key]
+             for key, task in board.items()}
     try:
         TopologicalSorter(graph).prepare()
     except CycleError as exc:
         cycle = exc.args[1]
-        issues.append(Issue(index[cycle[0]].path, "dependency cycle: " + " -> ".join(cycle)))
+        issues.append(Issue(board[cycle[0]].number, "dependency cycle: " + " -> ".join(cycle)))
     return issues
-
-
-def read_offline_board(directory: Path) -> tuple[list[Task], list[Issue]]:
-    if any(path.is_symlink() or path.is_junction() for path in (directory.parent, directory)):
-        raise OSError("Use a local task directory without links or junctions")
-    prompts = form_prompts(directory / "Template.md")
-    tasks, issues = read_board(directory)
-    issues.extend(check_board(tasks, prompts))
-    return tasks, issues
 
 
 def main():
     parser = argparse.ArgumentParser(description="Check the project's GitHub task issues without modifying them.")
-    parser.add_argument("--offline", type=Path, metavar="TASK_DIRECTORY",
-                        help="validate a legacy directory containing task notes and Template.md")
-    args = parser.parse_args()
-    if args.offline is None:
-        try:
-            nodes = read_github_issues(ROOT)
-        except (OSError, ValueError) as exc:
-            print(f"Cannot read GitHub task issues: {exc}", file=sys.stderr)
-            return 2
-        try:
-            board = github_board(nodes)
-        except (OSError, UnicodeError) as exc:
-            print(f"Cannot read task validation fixture: {exc}", file=sys.stderr)
-            return 2
-        except ValueError as exc:
-            print(exc)
-            return 1
-        print(f"Task board valid ({len(board)} issues).")
-        return 0
-
+    parser.parse_args()
     try:
-        tasks, issues = read_offline_board(args.offline)
-    except (OSError, UnicodeError) as exc:
-        print(f"Cannot read task directory: {exc}", file=sys.stderr)
+        nodes = github_issues.issue_nodes(ROOT)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot read GitHub task issues: {exc}", file=sys.stderr)
         return 2
-    for issue in sorted(issues):
-        print(f"{issue.path}: {issue.message}")
-    if not issues:
-        print(f"Task board valid ({len(tasks)} notes).")
-    return int(bool(issues))
+    try:
+        board = github_board(nodes)
+    except (OSError, UnicodeError) as exc:
+        print(f"Cannot read task validation fixture: {exc}", file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(exc)
+        return 1
+    print(f"Task board valid ({len(board)} issues).")
+    return 0
 
 
 if __name__ == "__main__":

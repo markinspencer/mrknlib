@@ -16,6 +16,7 @@ class WorkflowTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.home = Path(directory.name).resolve()
         self.repo = self.home / "fixture"
+        self.issues = self.home / "issues.json"
         self.repo.mkdir()
         self.env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
         self.env.update(
@@ -24,6 +25,7 @@ class WorkflowTest(unittest.TestCase):
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CONFIG_NOSYSTEM="1",
             GIT_ALLOW_PROTOCOL="file",
+            MRKNLIB_TEST_ISSUES=str(self.issues),
         )
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Workflow Test")
@@ -31,7 +33,7 @@ class WorkflowTest(unittest.TestCase):
         for name in (
             ".gitignore", "tools/workflow.py", "tools/workflow_policy.py",
             "tools/github_issues.py", "tools/conventions.py", "verification/check_tasks.py",
-            "verification/fixtures/task-template.md",
+            "verification/fixtures/issue-template.md",
         ):
             target = self.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -43,7 +45,6 @@ class WorkflowTest(unittest.TestCase):
             "14": ["a.txt"],
             "15": ["d.txt"],
         }
-        self.issues = self.home / "issues.json"
         def connection(items):
             return {"nodes": items, "pageInfo": {"hasNextPage": False}}
 
@@ -273,7 +274,7 @@ class WorkflowTest(unittest.TestCase):
         scope = self.home / "scopes.json"
         scope.write_text(json.dumps({"12": ["b.txt"]}), encoding="utf-8")
         for command in (("status",), ("dispatch", scope), ("resume", "11")):
-            self.assertIn("Legacy or invalid workflow queue", self.workflow(*command, succeeds=False))
+            self.assertIn("Invalid workflow queue", self.workflow(*command, succeeds=False))
         self.assertEqual(queue.read_bytes(), original)
         self.assertEqual(self.issues.read_bytes(), original_issues)
         self.assertEqual(self.git("branch", "--show-current", checkout=checkout), legacy_branch)
@@ -586,14 +587,16 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("GitHub issue for 11 changed", error)
         self.assertEqual(self.git("rev-parse", job["branch"]), sha)
 
-    def test_missing_live_board_never_starts_a_worker_from_local_notes(self):
+    def test_missing_github_issues_prevents_dispatch_even_with_local_notes(self):
         tasks = self.repo / "brain/Tasks"
         tasks.mkdir(parents=True)
-        (tasks / "Template.md").write_bytes((ROOT / "verification/fixtures/task-template.md").read_bytes())
+        (tasks / "Template.md").write_text("## Acceptance checks\n- [ ] Read back the output.\n",
+                                           encoding="utf-8")
         (tasks / "T-001 Sample.md").write_text("---\nstatus: Ready\n---\n", encoding="utf-8")
         self.issues.unlink()
         scope = self.home / "scopes.json"
         scope.write_text('{"11": ["a.txt"]}', encoding="utf-8")
-        self.workflow("dispatch", scope, succeeds=False)
+        error = self.workflow("dispatch", scope, succeeds=False)
+        self.assertIn("Cannot read GitHub task board:", error)
         self.assertEqual(self.workflow("status")["jobs"], {})
         self.assertEqual(self.git("branch", "--format=%(refname:short)"), "main")

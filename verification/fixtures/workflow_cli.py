@@ -1,14 +1,15 @@
 import json
+import os
 from pathlib import Path
+import runpy
 import sys
 
 sys.path.insert(0, str(Path.cwd() / "tools"))
 import github_issues
-import workflow
 
 
 def local_request(token, path, payload, method="POST"):
-    source = Path.home() / "issues.json"
+    source = Path(os.environ["MRKNLIB_TEST_ISSUES"])
     nodes = json.loads(source.read_text(encoding="utf-8"))
     if path == "/graphql":
         return {"data": {"repository": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}}}
@@ -30,6 +31,11 @@ def local_request(token, path, payload, method="POST"):
 if __name__ == "__main__":
     github_issues.authentication = lambda root: None
     github_issues.request = local_request
+    if sys.argv[1:2] == ["check-tasks"]:
+        del sys.argv[1]
+        runpy.run_path(str(Path.cwd() / "verification/check_tasks.py"), run_name="__main__")
+    import workflow
+
     try:
         workflow.main()
     except (ValueError, OSError) as error:

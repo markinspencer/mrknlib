@@ -3,39 +3,26 @@ from pathlib import Path, PureWindowsPath
 import re
 import stat
 
-from check_tasks import PRIORITIES, Task, github_board, read_github_issues, read_offline_board
+from check_tasks import PRIORITIES, Task, github_board
+import github_issues
 
 
 PRIORITY = {priority: order for order, priority in enumerate(PRIORITIES)}
-TASK_DIRECTORY = "brain/Tasks"
 INVALID_PATH_CHARS = re.compile(r'[\x00-\x1f*?\[\]:"<>|]')
 is_windows_reserved = getattr(ntpath, "isreserved", lambda part: PureWindowsPath(part).is_reserved())
 
 
 def load_board(root: Path) -> dict[str, Task]:
     try:
-        return github_board(read_github_issues(root))
+        return github_board(github_issues.issue_nodes(root))
     except OSError as exc:
         raise ValueError(f"Cannot read GitHub task board: {exc}") from exc
-
-
-def load_offline_board(root: Path) -> dict[str, Task]:
-    try:
-        tasks, issues = read_offline_board(root / TASK_DIRECTORY)
-    except (OSError, UnicodeError) as exc:
-        raise ValueError(f"Cannot read task directory: {exc}") from exc
-    if issues:
-        raise ValueError("\n".join(f"{issue.path}: {issue.message}" for issue in sorted(issues)))
-    for task in tasks:
-        if task.priority not in PRIORITY:
-            raise ValueError(f"{task.path}: invalid priority {task.priority!r}")
-    return {task.id: task for task in tasks if task.id is not None}
 
 
 def ordered_ready(board: dict[str, Task], ids: list[str]) -> list[str]:
     unknown = sorted(set(ids).difference(board))
     if unknown:
-        raise ValueError("Unknown task IDs: " + ", ".join(unknown))
+        raise ValueError("Unknown GitHub issue numbers: " + ", ".join(unknown))
     ready = []
     for task_id in dict.fromkeys(ids):
         task = board[task_id]
@@ -46,8 +33,7 @@ def ordered_ready(board: dict[str, Task], ids: list[str]) -> list[str]:
 
     def order(task_id):
         task = board[task_id]
-        number = task.number if task.number is not None else int(task_id[2:])
-        return PRIORITY[task.priority], number, task_id
+        return PRIORITY[task.priority], task.number
 
     return sorted(ready, key=order)
 
@@ -75,8 +61,6 @@ def normalize_paths(root: Path, paths: list[str]) -> list[str]:
             for part in parts
         ):
             raise ValueError(f"Invalid repository path: {raw!r}")
-        if _overlap(path, TASK_DIRECTORY):
-            raise ValueError(f"Task board paths are reserved: {raw!r}")
         current = root
         for i, part in enumerate(parts):
             entry = current / part
@@ -106,5 +90,4 @@ def overlaps(left: list[str], right: list[str]) -> bool:
 
 
 def outside(paths: list[str], changed: list[str]) -> list[str]:
-    return [path for path in changed if _overlap(path, TASK_DIRECTORY)
-            or not any(_within(path, scope) for scope in paths)]
+    return [path for path in changed if not any(_within(path, scope) for scope in paths)]
