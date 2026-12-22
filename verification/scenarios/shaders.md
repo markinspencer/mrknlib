@@ -1,4 +1,4 @@
-# Verify the Vulkan shader build
+# Verify the SPIR-V and DXIL builds
 
 Use Windows x64 with the [Vulkan SDK setup](../../README.md#set-up-window-and-graphics-tools).
 The build checks need only the SDK tools. Start in a disposable copy
@@ -120,6 +120,45 @@ To check that you can detect a mismatch, remove only the
 Repeat the DXIL commands. The pixel shader still compiles, but
 `TEXCOORD` and `COLOR` now use registers 0 and 1. Reject both mesh pairs.
 Restore the parameter and verify the signatures again.
+
+## Build the full DXIL set
+
+In both copies, keep the SPIR-V files from the default build. Run the
+Direct3D 12 build with the same compiler. Check the log for its version,
+the entry point `main`, the profiles `vs_6_0` and `ps_6_0`, and the inputs,
+including the effect and shared headers.
+
+```powershell
+$before = (Get-ChildItem build\shaders | Sort-Object Name | Get-FileHash).Hash
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
+if ($LASTEXITCODE) { throw 'DXIL build failed' }
+foreach ($stage in $stages + $effects) {
+    & "$env:VULKAN_SDK\Bin\dxc.exe" -dumpbin "build\dxil\$stage.dxil"
+    if ($LASTEXITCODE) { throw "Cannot inspect $stage" }
+}
+$sums = foreach ($stage in $effects) {
+    (Get-FileHash -LiteralPath "build\dxil\$stage.dxil").Hash
+}
+$manifest = (Resolve-Path 'build\dxil\effects.sha256' -ErrorAction Stop).Path
+$actual = [BitConverter]::ToString([IO.File]::ReadAllBytes($manifest)).Replace('-', '')
+if ($actual -ne ($sums -join '')) { throw 'Wrong DXIL effect digests' }
+$after = (Get-ChildItem build\shaders | Sort-Object Name | Get-FileHash).Hash
+if (Compare-Object $before $after) { throw 'DXIL build changed SPIR-V files' }
+Get-FileHash build\dxil\*
+```
+
+Compare all twelve hashes between copies. Check the 3D signatures above
+and the rectangle and sprite signatures against the [DXIL bindings](../../shaders/README.md#dxil-stage-bindings).
+Expect drawable dimensions at vertex `b0` for rectangles, a texture at
+`t0` and parameters at pixel `b1` for sprites, and effect parameters
+at pixel `b0` for both effect variants. These checks cover the compiled
+shaders. The [Direct3D 12 frame checks](renderers.md) use clears only.
+
+Repeat the next two failure checks for DXIL. Pass `-Backend d3d12` to
+each build, change the output folder to `build\dxil` and use `.dxil`
+in place of `.spv`. Expect DXC to reject the Vulkan push constant
+attribute as ignored under `-WX`. Keep the other failure and recovery checks.
+Verify that the SPIR-V hashes remain unchanged.
 
 ## Reject a broken rebuild
 

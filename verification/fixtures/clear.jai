@@ -3,6 +3,7 @@
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 check :: (ok: bool, action: string) {
     if ok return;
@@ -18,6 +19,8 @@ present :: (color: mrknlib.Color) {
 }
 
 main :: () {
+    expected := expected_renderer();
+    check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     title := sprint("mrknlib clear %", Win.GetCurrentProcessId());
     defer free(title);
     ok, error := mrknlib.open_window(title, 400, 240);
@@ -25,9 +28,7 @@ main :: () {
     mrknlib.poll_events();
 
     present(.{red = 17, green = 83, blue = 211});
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), tprint("expected Vulkan renderer, got %", info));
-    print("%\n", info);
+    check_renderer(expected, mrknlib.renderer_info());
     check(capture.check_clear(title, "blue.bmp", .[17, 83, 211]), "first frame");
 
     reset_temporary_storage();
@@ -36,11 +37,12 @@ main :: () {
     print("Reused % bytes of temporary storage between frames.\n", bytes);
     mrknlib.poll_events();
     present(.{red = 229, green = 121, blue = 34});
+    check_renderer(expected, mrknlib.renderer_info());
     check(capture.check_clear(title, "orange.bmp", .[229, 121, 34]), "second frame");
 
     mrknlib.close_window();
     check(!mrknlib.renderer_info(), "renderer still active after closing window");
     ok, error = mrknlib.present_clear(.{red = 17, green = 83, blue = 211});
     check(!ok && contains(error, "window"), "drawing without a window");
-    print("PASS Vulkan clears\n");
+    print("PASS % clears\n", expected);
 }
