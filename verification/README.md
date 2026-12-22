@@ -74,6 +74,11 @@ to mesh creation, transforms, sampling, 3D depth, or resource lifetime.
 Compare the textured cubes and their replacement. Trace the shared
 vertex and index buffer through its last use.
 
+Run the [OBJ model checks](scenarios/model.md) on Windows after changes
+to the loader, model ownership, or the cabin example. Compare the
+authored mesh with the loaded data and rendered pixels. Reject bad
+faces and reload the cabin in the same process.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
