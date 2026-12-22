@@ -1,8 +1,8 @@
 ---
 status: Ready
 priority: High
-milestone: M12 GPU memory and frame pacing
-depends_on: [T-060]
+milestone: Conditional frame overlap
+depends_on: [T-075]
 owner:
 question:
 reviewer:
@@ -13,6 +13,8 @@ reviewer:
 Let Vulkan prepare another frame while earlier graphics work completes, without showing stale objects or waiting for every previous frame.
 
 ## Scope
+
+This work is outside Release 2. Start only after T-075, explicit follow-up authorization and a reproducible stall after T-060. Follow the [overlap decision](../Plans/Release-2.md#conditional-frame-overlap). T-084 reviews both paths.
 
 Compare bounded one-slot and two-slot scheduling. Associate writable command, upload, depth and synchronization resources with safe reuse points. Track swapchain images and presentation completion separately from frame slots. Retire resources after all users finish.
 

@@ -1,14 +1,37 @@
 # mrknlib product specification
 
-**Release 1 targets Windows only.** The [pointer example](../../README.md#run-the-pointer-example) shows how to open a window, read input, and draw a rectangle with the current API.
+mrknlib is a Jai library for Windows x64. The goal is **full functional parity with raylib 6.2 and its bundled raymath library before game development begins**. A Jai program must be able to perform every tracked operation, including the uncommon ones, with the same observable result.
 
-The [backlog](Backlog.md) defines the release scope and the [architecture](Architecture.md) describes the design. Development requires explicit user authorization. The [launch prompt](Start.md) covers starting or resuming work.
+[Current public API](../../modules/mrknlib/README.md) · [Parity tracker](Parity.md) · [Roadmap](Roadmap.md) · [Release 2 backlog](Release-2.md)
 
 ## Who this is for
 
-A Jai programmer should be able to open a window, react to input, draw a scene and play a sound without learning a graphics API first. A developer drawing thousands of objects should be able to measure what the library submits and where frame time goes. Use raylib as a reference for ease of use. Design the public interface for Jai.
+A Jai programmer should be able to open a window, react to input, draw a scene and play sound without learning a graphics API first. An experienced caller can own the event loop, inspect failures, measure costs and control when resources are released.
 
-The first measure of success is a separate program that imports mrknlib. It opens a resizable window, clears the background and draws a rectangle centered on the pointer. Each click changes its color once. Escape and the close button both work. A reader should see the entire interaction in the example. They should never have to create a device, write a shader or manage a swapchain to achieve it.
+The [pointer example](../../README.md#run-the-pointer-example) is the first test. Open a resizable window and draw a rectangle centered on the pointer. Each click changes its color once. Escape and the close button both work. The example needs no device setup, shader code or swapchain management in Jai.
+
+Release 2 adds an independent project test. Add a moving sprite, label and 3D view using the public guide. Recover from a missing file or misplaced draw without restarting. Move the package and run it on both renderers. Each release adds examples and checks for its own capabilities.
+
+## What parity means
+
+- The [pinned inventory](Parity.md) covers every public function in `raylib.h` and `raymath.h` at the 6.2 release. The [supporting contracts](Parity/Support.md) cover values, options, callbacks, file formats and the data those functions consume or return.
+- Match behavior. One Jai call with named arguments can cover several reference calls. Each variant still needs evidence, including defaults, units, valid inputs, ownership and errors. A documented native Jai operation can qualify on the same terms.
+- Preserve one `mrknlib` import. Use Jai values and explicit cleanup. Keep the ordinary path independent of SDL types and native graphics objects. Advanced controls need a documented equivalent, even if the renderer uses another mechanism.
+- Use the same drawing source on Vulkan and Direct3D 12. A selectable backend may change the build. It must never silently substitute the other renderer.
+- Keep earlier behavior available as the API evolves. An intentional syntax change includes a migration example and updated callers, tests and documentation. An unimplemented option stays open.
+- Start with Windows x64. The reference covers the public library and math API. This comparison excludes the C binary interface, C++ overload syntax, direct OpenGL bindings in rlgl, separate libraries such as raygui and other operating systems. Public shader, stereo, input and platform capabilities in `raylib.h` remain in scope.
+
+## What finishes the library
+
+A standalone example and repeatable checks must demonstrate each capability. Related rows can share a scenario if it tests every claimed behavior. Compare outputs with a known result or the pinned reference. Include a failure or boundary case that can catch a regression.
+
+R8 requires every function and supporting contract to pass independent review on one Windows candidate. Check rendered pixels on both backends. Check input events, decoded assets, timing and audio output directly where they apply. Record untested hardware and any missing evidence. Those gaps stay open.
+
+Only an explicit decision can change this target. Later raylib releases have separate inventories. Use small examples and isolated fixtures throughout. Game development waits for the parity review and a separate user instruction. Publication also requires a separate decision.
+
+## Release 1 baseline
+
+[Release 1 passed its Windows review](../Tasks/T-045%20Review%20the%20Windows%20release.md) at `761be08`. The following sections preserve its scope and checks. See the [original backlog](Backlog.md), [architecture](Architecture.md) and [Release 1 prompt](Start.md). The prompt applies only to that release.
 
 ## What ships in the first release
 
@@ -54,6 +77,6 @@ Inspect actual rendered frames. Keep the release open if either backend lacks a 
 
 ## Release boundary
 
-The deliverable is a reusable library, its examples, test fixtures, documented dependencies and local verification evidence. Game rules, genres, simulations, networking, editors, general asset pipelines, complex text shaping and skeletal animation are outside this release. Use original or redistributable fixtures and record their provenance.
+The Release 1 deliverable is a reusable library, its examples, test fixtures, documented dependencies and local verification evidence. Game rules, genres, simulations, networking, editors, general asset pipelines, complex text shaping and skeletal animation are outside this release. Use original or redistributable fixtures and record their provenance.
 
-The release is complete when all indexed tickets and their required follow-ups have passed their checks and independent reviews, and the final Windows candidate passes on both renderers. Publication is a separate decision.
+Release 1 is complete when all indexed tickets and their required follow-ups have passed their checks and independent reviews, and the final Windows candidate passes on both renderers. Publication is a separate decision.

@@ -2,7 +2,7 @@
 status: Ready
 priority: High
 milestone: M11 Developer experience
-depends_on: [T-058]
+depends_on: [T-083]
 owner:
 question:
 reviewer:
@@ -22,6 +22,7 @@ Design one clear frame lifetime that works with Jai early returns. Make a skippe
 - [ ] Discard after drawing to an initialized target. Verify previous contents survive, a fresh unwritten target stays unreadable and resources released during the abandoned frame retire safely. Earlier GPU submissions must still complete.
 - [ ] Exercise discard with no frame, after successful submission, after a skipped begin and during resize. Document deterministic outcomes, diagnostic lifetime and statistics. An old cleanup must never submit or cancel a later frame.
 - [ ] Run the migrated error and recovery scenarios on both backends. Compare the simple loop and a caller with multiple early exits. Require one cleanup path, no forced shutdown and no per-scope recovery boilerplate.
+- [ ] Have a new caller distinguish ready, skipped and failed frames from the public contract alone. Test the [frame owner trial](../../verification/scenarios/first-use.md#try-the-proposed-calls-for-t-058). Expose the distinction without asking callers to infer success from an undocumented ID.
 
 ## Context
 

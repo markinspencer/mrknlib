@@ -570,11 +570,15 @@ also covers running these Markdown checks on other systems.
 
 ## Release 2 planning
 
-The [Release 2 backlog](brain/Plans/Release-2.md) covers mesh uploads, frame pacing,
-automated benchmarks and a simpler public API for standalone Jai applications.
-Release 2 can change the public API to make common tasks easier. The
-[API review](brain/Plans/API-review.md) shows the proposed calls and the behavior
-to verify. Development needs a separate start instruction.
+The [roadmap](brain/Plans/Roadmap.md) targets raylib 6.2 and raymath feature parity
+on Windows before game development. The [parity tracker](brain/Plans/Parity.md)
+shows current equivalents and gaps. Use the [module guide](modules/mrknlib/README.md)
+for calls available today.
+
+The [Release 2 backlog](brain/Plans/Release-2.md) covers a relocatable standalone
+project, timing, images, fonts, error recovery and mesh performance.
+The [API review](brain/Plans/API-review.md) explains the proposed changes.
+Implementation requires a separate start instruction.
 
 ## Release 1
 

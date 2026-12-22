@@ -1,0 +1,35 @@
+# Roadmap to raylib parity
+
+[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 2 tickets](Release-2.md) · [Task board](../Dashboard.base)
+
+**Finish the Windows library before starting a game.** Each release below has a public example that a fresh developer can extend. Examples exercise the library in isolation. They require no game repository or private assets.
+
+## Release order
+
+| Release | What a developer can do | What proves it |
+| --- | --- | --- |
+| [R1 · Windows foundation](Backlog.md) | Draw, handle input, play short sounds and switch renderers at build time. | [Windows review passed](../Tasks/T-045%20Review%20the%20Windows%20release.md) on `761be08`. This establishes a baseline for later work. |
+| [R2 · First project](Release-2.md) | Build a relocatable project, time a sprite, load PNG and JPEG, use a default font or TrueType, and draw lit meshes. | A fresh reader moves the package, repairs a bad draw and verifies the same output on both renderers. Compare GPU-local storage with the original workloads. |
+| [R3 · Core](Parity/Core.md) and [math](Parity/Math.md) | Control windows and monitors, process keyboard, mouse, gamepad, touch and gestures, use files and utilities, and work with vectors, matrices, cameras and quaternions. | Replay an input sequence across resize and focus changes. Round-trip a file, handle an invalid path and verify a projected point against a known camera. Check each math operation with independent inputs. |
+| [R4 · Shapes](Parity/Shapes.md) and [images](Parity/Textures.md) | Draw and collide 2D shapes, edit pixels, use atlases, blend, clip and apply shaders and render targets. | Compare CPU image pixels and rendered output with fixed references. Test rotated sprites, borders, touching shapes, texture updates, custom uniforms and restoration of drawing state. |
+| [R5 · Text](Parity/Text.md) | Load fonts from files and memory, manage glyphs, draw and measure Unicode text and use text utilities. | Compare known glyph positions, line breaks and fallback. Test invalid sequences, glyph atlases and text drawn into CPU images as well as windows. |
+| [R6 · 3D](Parity/Models.md) | Build or load meshes, use materials, animate skeletons, pick objects and run 3D collision queries. | Compare known bone poses at fixed times and a ray hit at a known distance. Render a textured model into a target, sample it in a second view and verify depth and an overlay. |
+| [R7 · Audio](Parity/Audio.md) | Load and edit waves, stream music, mix sounds and use audio callbacks. | Capture a known mix across seek, pause, buffer boundaries and shutdown. Verify duration, channels, device failure and restart while drawing continues. |
+| [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
+| R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
+
+## How work moves between releases
+
+1. Start only the release the user authorizes. R2 has a [ticket graph](Release-2.md#scope-and-order). Later releases describe outcomes. Turn the next release into tickets before starting it.
+2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
+3. Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
+4. Run the affected checks and the [Windows checklist](../../verification/scenarios/windows.md). Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.
+5. Close the release only when all its targets and promised subsets pass. Keep unfinished work visible. R8 requires the full inventory again, including capabilities verified in earlier releases.
+
+## Design priorities
+
+Choose the public behavior first. Keep the common case short, make mistakes diagnosable and preserve resource ownership. Use [the external caller findings](API-review.md) as examples of real problems. Check each design against the wider inventory.
+
+Move code out of `window.jai` where ownership is clear. Keep window and input handling separate from asset loading, math, text and drawing. Share public behavior across private renderers. Keep the public import stable as files move.
+
+Measure costly changes with equivalent workloads. GPU-local static meshes stay in R2. [Overlapping frames](Release-2.md#conditional-frame-overlap) need separate evidence and authorization. Neither a new renderer nor a game is a prerequisite for the next library release.

@@ -93,7 +93,7 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ClearBackground` | Partial | R2 | `begin_frame` and `begin_target` take a clear color. A separate clear within a pass is missing. |
+| `ClearBackground` | Partial | R4 | `begin_frame` and `begin_target` take a clear color. A separate clear within a pass is missing. |
 | `BeginDrawing` | Mapped | R2 | `begin_frame` opens a frame when the window has drawable pixels. |
 | `EndDrawing` | Partial | R2 | `end_frame` submits and presents. The caller handles polling and pacing. |
 | `BeginMode2D` | Partial | R4 | `world_to_screen` maps individual points. A camera scope for all 2D draws is missing. |

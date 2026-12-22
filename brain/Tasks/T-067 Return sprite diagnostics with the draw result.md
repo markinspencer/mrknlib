@@ -2,7 +2,7 @@
 status: Ready
 priority: High
 milestone: M11 Developer experience
-depends_on: [T-058]
+depends_on: [T-066]
 owner:
 question:
 reviewer:

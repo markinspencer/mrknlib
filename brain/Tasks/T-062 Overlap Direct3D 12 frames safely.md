@@ -1,8 +1,8 @@
 ---
 status: Ready
 priority: High
-milestone: M12 GPU memory and frame pacing
-depends_on: [T-060]
+milestone: Conditional frame overlap
+depends_on: [T-075]
 owner:
 question:
 reviewer:
@@ -13,6 +13,8 @@ reviewer:
 Let Direct3D 12 record a later frame while earlier work runs, without overwriting descriptors or upload data still in use.
 
 ## Scope
+
+This work is outside Release 2. Start only after T-075, explicit follow-up authorization and a reproducible stall after T-060. Follow the [overlap decision](../Plans/Release-2.md#conditional-frame-overlap). T-084 reviews both paths.
 
 Compare one and two bounded frame slots. Use fence values to protect allocators, command recording, dynamic data, shader-visible descriptors, depth and resource retirement. Keep back-buffer selection distinct from frame completion.
 

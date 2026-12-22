@@ -17,8 +17,11 @@ check it again. Keep task progress on the corresponding card.
 
 ### mrknlib
 
+Start with the [[Plans/Roadmap|library roadmap]] and [[Plans/Parity|raylib feature tracker]].
+The target is Windows parity with raylib 6.2 and its bundled raymath before game development.
+
 Open the [[Plans/Release-2|Release 2 backlog]] and [[Plans/API-review|API review]].
-Planning leaves implementation paused until the user starts Release 2.
+Planning does not start implementation.
 
 Release 1 passed its [[Tasks/T-045 Review the Windows release|Windows review]].
 Open the [[Plans/Specification|product specification]], [[Plans/Architecture|architecture]],

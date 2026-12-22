@@ -2,7 +2,7 @@
 
 Start with the [pointer example](../../examples/pointer.jai). Someone who can draw a rectangle should be able to add a sprite, read a useful error and recover without learning a second set of conventions. The [Release 2 backlog](Release-2.md) gives the developer workflow the first implementation milestone after measurement.
 
-These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. T-057 compares possible calls in working examples. Release 2 can replace Release 1 APIs outright. The examples below illustrate choices, and only the released module documents what works today.
+These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. The [T-057 trial](../../verification/scenarios/first-use.md#try-the-proposed-calls-for-t-058) compared two working callers. The prototype lives outside the public module. Release 2 can replace Release 1 APIs outright. The examples below illustrate choices, and only the released module documents what works today.
 
 ## Remove work from the caller
 
@@ -59,8 +59,14 @@ The [Vulkan staging guide](https://docs.vulkan.org/tutorial/latest/04_Vertex_buf
 
 The [Vulkan backend](../../modules/mrknlib/vulkan/module.jai) and [Direct3D 12 backend](../../modules/mrknlib/d3d12/module.jai) currently wait before recycling shared resources. Ending the CPU frame clears queued references. Only GPU completion permits reuse of submitted data.
 
-T-061 and T-062 must define ownership and retirement before enabling overlap. Cover shared depth, staging, render targets, descriptor writes and delayed destruction. Follow the [Vulkan presentation semaphore guidance](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html) and [Direct3D 12 fence guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management). [SDL's frames-in-flight control](https://wiki.libsdl.org/SDL3/SDL_SetGPUAllowedFramesInFlight) illustrates the throughput and latency tradeoff. Two slots are an experiment. The release decision depends on the [matched comparisons](Release-2.md#performance-comparisons).
+The [conditional follow-up](Release-2.md#conditional-frame-overlap) keeps T-061 and T-062 outside Release 2. They must define ownership and retirement before enabling overlap. Cover shared depth, staging, render targets, descriptor writes and delayed destruction. Follow the [Vulkan presentation semaphore guidance](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html) and [Direct3D 12 fence guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management). [SDL's frames-in-flight control](https://wiki.libsdl.org/SDL3/SDL_SetGPUAllowedFramesInFlight) illustrates the throughput and latency tradeoff. Keep one slot in Release 2. The decision to investigate two slots depends on the [matched comparisons](Release-2.md#performance-comparisons).
 
 ## What to leave out
 
 The overlay measures text before drawing it. The module then walks the glyphs for preparation and output. A reusable layout would add ownership and invalidation rules. Measure that cost first. Likewise, the current evidence gives no reason to require a scene graph, a second event reader, runtime backend switching or raw device access. Keep those outside Release 2.
+
+## What the flight demo does not cover
+
+The [roadmap](Roadmap.md) also covers users who begin with an empty project. T-078 through T-082 test timing, common image formats, default colors, fonts and error recovery. In the current [3D view](../../modules/mrknlib/README.md#limits-and-recovery), a misplaced rectangle silently disappears while text reports the error. Preserve ordinary clipping and diagnose the bad scope.
+
+The [quad](../../verification/fixtures/benchmark.jai) and [large grid](../../verification/fixtures/large_mesh.jai) each reuse one mesh. Both backends search a list when resolving mesh IDs. T-077 holds the image and draw count constant while varying the number of distinct handles. No timing improvement is assumed.

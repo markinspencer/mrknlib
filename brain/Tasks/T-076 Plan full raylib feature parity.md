@@ -31,7 +31,7 @@ Plan Windows feature parity before any game work. Update the product specificati
 
 ## Checkpoint
 
-The coordinator owns the plans, task notes, navigation and integration on codex/plan-parity. The baseline is f8eecb8, which includes the completed T-055 and T-057. Keep the existing review results. Workers cover the public headers in separate Markdown tables. Compare the combined tables with the pinned headers, check the board and request fresh review before closing. No implementation is authorized here.
+The coordinator owns integration on codex/plan-parity over f8eecb8. The header tables from codex/parity-core, codex/parity-drawing and codex/parity-models are integrated. The full recount matched 619 raylib functions and 146 raymath functions. The board accepted 82 notes. Run the disposable graph, link and workspace checks and obtain independent review before closure. Only planning is authorized.
 
 ## Progress and verification
 
