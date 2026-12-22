@@ -1,6 +1,6 @@
 # Fonts and text
 
-[Parity tracker](../Parity.md) · [Current text contract](../../../modules/mrknlib/README.md#measuring-text) · [Bitmap font format](../../../assets/fonts/README.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#text) · [Current text contract](../../../modules/mrknlib/README.md#measuring-text) · [Bitmap font format](../../../assets/fonts/README.md)
 
 R2 plans a built-in font, named colors, and initial TrueType file loading. R5 covers the remaining font API, text drawing, and string handling.
 

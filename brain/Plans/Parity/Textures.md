@@ -1,6 +1,6 @@
 # Images, textures, and colors
 
-[Parity tracker](../Parity.md) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Both renderers](../../../verification/scenarios/drawing.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Both renderers](../../../verification/scenarios/drawing.md)
 
 [R2](../Release-2.md) plans PNG and JPEG file loading and per-draw mesh filtering.
 R4 covers the wider image and texture API. Image text targets R5. Cubemaps target R6.

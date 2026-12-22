@@ -1,8 +1,10 @@
 # Math for vectors, matrices and rotations
 
-[Parity tracker](../Parity.md) · [raymath in raylib 6.2](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raymath.h) · [Existing transform checks](../../../verification/scenarios/transforms.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#math) · [raymath in raylib 6.2](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raymath.h) · [Existing transform checks](../../../verification/scenarios/transforms.md)
 
 The reference is the raymath header bundled with raylib 6.2. The public [transforms](../../../modules/mrknlib/transforms.jai) and [cameras](../../../modules/mrknlib/camera.jai) cover a subset. Private projection code and arithmetic written by the caller do not count as general math support. R3 can document an existing Jai operation if its inputs and results match.
+
+Check [official Jai evidence](Jai-sources.md#math) before choosing types or writing new functions. The [guide examples](Jai-sources.md#vectors) suggest a small first comparison. All 146 rows remain behavior requirements regardless of the number of procedures used.
 
 Use fixed inputs and independent expected values. State angle units, axis directions, matrix order and a tolerance before comparing. Include zeros, almost parallel vectors, nonuniform scale and singular transforms. Document behavior where the reference leaves an input undefined.
 

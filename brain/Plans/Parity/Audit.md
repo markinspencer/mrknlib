@@ -2,7 +2,7 @@
 
 Run this PowerShell block from the repository root with Python 3.12 or newer and access to GitHub. It reads the three pinned headers in memory. It does not build the library or write files.
 
-Expected result is `Inventory matches the pinned sources and summary.` The figures for each page are total, missing, partial, mapped and verified. A mismatch stops the check. Correct the row or summary against the pinned sources. Keep upstream upgrades separate.
+Expected result is `Inventory matches the pinned sources and summary.` The figures for each page are total, missing, partial, mapped and verified. The additional Jai totals count comparison strategies across the same declarations. A mismatch stops the check. Correct the row or summary against the pinned sources. Keep upstream upgrades separate.
 
 ```powershell
 @'
@@ -38,6 +38,37 @@ def table(text):
     return [[cell.strip() for cell in line[1:-1].split("|")]
             for line in text.splitlines() if line.startswith("| ") and line.endswith(" |")]
 
+reuse = page("Jai")
+strategies = ["Compare", "Adapt", "Own"]
+reuse_counts = Counter()
+overview = table(reuse.split("## First decisions")[0])
+
+def check_totals(label, found):
+    expected = [sum(found.values())] + [found[key] for key in strategies]
+    require([r[1:] for r in overview if r[0] == label] == [list(map(str, expected))], label + " reuse totals")
+
+def check_reuse(area, expected):
+    heading = "\n## " + area + "\n"
+    require(reuse.count(heading) == 1, area + " reuse section")
+    section = reuse.split(heading)[1].split("\n## ")[0]
+    rows = table(section)
+    require(rows and rows[0][:4] == ["Reference range", "Count", "Start", "Lead"], area + " reuse table")
+    cursor = 0
+    found = Counter()
+    for label, number, strategy, lead, comparison in rows[2:]:
+        amount = int(number)
+        names = expected[cursor:cursor + amount]
+        require(amount > 0 and len(names) == amount, label + " range length")
+        ends = [names[0]] if amount == 1 else [names[0], names[-1]]
+        title = " → ".join(chr(96) + name + chr(96) for name in ends)
+        require(label.startswith(f"[{title}]({area}.md#"), area + " range starting at " + names[0])
+        require(strategy in strategies and "](Jai-sources.md#" in lead and comparison, label + " incomplete comparison")
+        cursor += amount
+        found[strategy] += amount
+    require(cursor == len(expected), area + " incomplete reuse audit")
+    check_totals(f"[{area}](#{area.lower()})", found)
+    reuse_counts.update(found)
+
 lib, math, config = map(source, hashes)
 states = "Missing Partial Mapped Verified".split()
 releases = Counter()
@@ -56,6 +87,7 @@ for header, prefix, areas, counts in [
         actual = [r[0].strip(chr(96)) for r in rows]
         expected = names[offset:offset+count]
         require(actual == expected, f"{area} order or membership: {Counter(actual)-Counter(expected)} extra, {Counter(expected)-Counter(actual)} missing")
+        check_reuse(area, expected)
         offset += count
         for name, status, release, note in rows:
             require(status in states and re.fullmatch("R[2-8]", release) and note, name)
@@ -71,6 +103,8 @@ for header, prefix, areas, counts in [
     label, result = ("raylib.h", subtotal) if prefix == "RLAPI" else ("Combined", total)
     values = [sum(result.values())] + [result[s] for s in states]
     require([r[1:] for r in summary if r[0] == f"**{label}**"] == [[f"**{v}**" for v in values]], label + " totals")
+check_totals("**Total**", reuse_counts)
+print("Jai audit", reuse_counts)
 print("Targets", sorted(releases.items()))
 require([(r[0].lstrip("[").split("]")[0], int(r[1])) for r in summary if len(r) == 3 and r[1].isdigit()] == sorted(releases.items()), "Release totals")
 
@@ -100,4 +134,6 @@ if ($LASTEXITCODE) { throw 'Parity inventory check failed' }
 
 In a disposable copy, delete one `DrawRectangle` row and duplicate its neighbor. The count stays constant. The Shapes membership check must reject both changes. Restore the original and rerun.
 
-Compare the opening paragraph with the totals. Review the [supporting contracts](Support.md) separately for coverage labels, targets, options, aliases and fixture evidence. The check above compares names, totals, type presence, enum sizes, math constant components, palette bytes and format defaults. It cannot determine whether two calls behave alike. Follow the [evidence rules](../Parity.md#record-a-result) before marking a row Verified.
+In the copy, change the first name of a [Jai comparison range](Jai.md#core) to the preceding function without changing its count. The audit must reject the overlapping range. Restore the name and rerun.
+
+Compare the opening paragraph with the totals. Check the [source evidence](Jai-sources.md) manually before relying on a module. The script verifies range boundaries and totals. It cannot prove Jai availability. Review the [supporting contracts](Support.md) separately for coverage labels, targets, options, aliases and fixture evidence. The check above compares names, totals, type presence, enum sizes, math constant components, palette bytes and format defaults. It cannot determine whether two calls behave alike. Follow the [evidence rules](../Parity.md#record-a-result) before marking a row Verified.

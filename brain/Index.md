@@ -19,6 +19,7 @@ check it again. Keep task progress on the corresponding card.
 
 Start with the [[Plans/Roadmap|library roadmap]] and [[Plans/Parity|raylib feature tracker]].
 The target is Windows parity with raylib 6.2 and its bundled raymath before game development.
+Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability. Official Jai is the target. Jacket is temporary.
 
 Open the [[Plans/Release-2|Release 2 backlog]] and [[Plans/API-review|API review]].
 Planning does not start implementation.

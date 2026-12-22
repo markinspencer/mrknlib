@@ -4,6 +4,8 @@ Build a standalone Jai project with a timed sprite, a label and a 3D view. Move 
 
 [Roadmap](Roadmap.md) · [Parity tracker](Parity.md) · [API review](API-review.md) · [Task board](../Dashboard.base) · [Release 1 record](Backlog.md)
 
+For package paths, timing, images and fonts, start with the [Jai reuse audit](Parity/Jai.md#first-decisions). Keep any temporary compiler dependencies private under the [product specification](Specification.md#official-jai-and-the-temporary-compiler).
+
 ## Scope and order
 
 The four milestone lists below define **26 tickets**. Exclude the planning records T-054 and T-076 and the conditional follow-up. T-055 and T-057 already have reviewed baselines. Keep their observations and rerun affected checks if inputs change.

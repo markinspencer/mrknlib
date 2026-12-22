@@ -1,6 +1,6 @@
 # Public values, callbacks and formats
 
-[Parity tracker](../Parity.md) · [Type declarations](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h) · [Math helpers](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raymath.h) · [Format configuration](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/config.h)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#supporting-contracts) · [Type declarations](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h) · [Math helpers](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raymath.h) · [Format configuration](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/config.h)
 
 These requirements sit alongside the function list. Count a type once even when the headers share it. Each group must cover every named member or alias before verification. Split a group when its members need different evidence. The target marks the release responsible for the full result.
 

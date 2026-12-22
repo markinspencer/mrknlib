@@ -22,7 +22,7 @@
 
 1. Start only the release the user authorizes. R2 has a [ticket graph](Release-2.md#scope-and-order). Later releases describe outcomes. Turn the next release into tickets before starting it.
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
-3. Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
+3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Run the affected checks and the [Windows checklist](../../verification/scenarios/windows.md). Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.
 5. Close the release only when all its targets and promised subsets pass. Keep unfinished work visible. R8 requires the full inventory again, including capabilities verified in earlier releases.
 

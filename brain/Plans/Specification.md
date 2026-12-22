@@ -21,6 +21,26 @@ Release 2 adds an independent project test. Add a moving sprite, label and 3D vi
 - Keep earlier behavior available as the API evolves. An intentional syntax change includes a migration example and updated callers, tests and documentation. An unimplemented option stays open.
 - Start with Windows x64. The reference covers the public library and math API. This comparison excludes the C binary interface, C++ overload syntax, direct OpenGL bindings in rlgl, separate libraries such as raygui and other operating systems. Public shader, stereo, input and platform capabilities in `raylib.h` remain in scope.
 
+## Official Jai and the temporary compiler
+
+**Target the official Jai language and the modules shipped by Thekla.** Jacket lets us develop and test mrknlib until Jai becomes publicly available. Keep its compiler switches, extensions and binding choices replaceable. The public API must remain usable through one `mrknlib` import without exposing a Jacket-only type or requiring an extension import.
+
+### Before implementing a capability
+
+Use the [Jai library audit](Parity/Jai.md) and the [source register](Parity/Jai-sources.md). Prefer an official operation when it meets the documented behavior. A native expression or overload may serve several rows. Avoid duplicating a function just to match its C name. Adapt differences in units, layout, lifetime or errors once at the boundary. Keep the remaining behavior in mrknlib.
+
+An official language rule can settle syntax. Module availability requires the relevant distribution or a versioned first-party declaration. Confirm actual behavior with that compiler. Historical demos, tutorials and results from Jacket can suggest tests. They cannot close an official compatibility check, justify a promised speedup or prove that Jai lacks a feature.
+
+When official evidence is unavailable, continue authorized work with a private, replaceable implementation and record the outstanding comparison. Keep public types independent until layout and semantics are established. For math, check zero vectors, tolerance, matrix order, projection depth and quaternion signs before adopting any shared representation.
+
+### Switching to the public toolchain
+
+When Jai is publicly available, pin the official compiler and module revision. Make it the reference for new builds. Recheck the [temporary dependencies](Parity/Jai.md#temporary-dependencies) using a clean environment without Jacket on the module search path.
+
+Build an external consumer and the affected examples, tests and benchmarks. Keep the same ordinary caller on Vulkan and Direct3D 12. Compare real frames, events, decoded assets, timing and captured audio as applicable. Record any migration, reconcile differences and retire the temporary paths after the replacements pass. A failed import, silent fallback or missing backend leaves the affected check open.
+
+Keep the toolchain verdict separate from feature coverage. Record which compiler and modules produced each result, including results obtained before the public release. Existing Windows evidence remains valid for the recorded build. A Jacket pass alone cannot establish official Jai support.
+
 ## What finishes the library
 
 A standalone example and repeatable checks must demonstrate each capability. Related rows can share a scenario if it tests every claimed behavior. Compare outputs with a known result or the pinned reference. Include a failure or boundary case that can catch a regression.

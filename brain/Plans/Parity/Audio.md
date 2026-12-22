@@ -1,6 +1,6 @@
 # Audio
 
-[Parity tracker](../Parity.md) · [Current audio contract](../../../modules/mrknlib/README.md#optional-audio) · [Public audio calls](../../../modules/mrknlib/audio.jai)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Current audio contract](../../../modules/mrknlib/README.md#optional-audio) · [Public audio calls](../../../modules/mrknlib/audio.jai)
 
 R7 covers audio. In mrknlib a `Sound` identifies a loaded clip. Each play returns a separate `Voice`.
 

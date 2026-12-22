@@ -572,7 +572,9 @@ also covers running these Markdown checks on other systems.
 
 The [roadmap](brain/Plans/Roadmap.md) targets raylib 6.2 and raymath feature parity
 on Windows before game development. The [parity tracker](brain/Plans/Parity.md)
-shows current equivalents and gaps. Use the [module guide](modules/mrknlib/README.md)
+shows current equivalents and gaps. Official Jai is the target. Jacket is the temporary
+build toolchain. See the [Jai library audit](brain/Plans/Parity/Jai.md) for reuse decisions
+and the [module guide](modules/mrknlib/README.md)
 for calls available today.
 
 The [Release 2 backlog](brain/Plans/Release-2.md) covers a relocatable standalone

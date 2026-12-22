@@ -1,6 +1,6 @@
 # 2D shapes and collision tests
 
-[Parity tracker](../Parity.md) · [Public drawing API](../../../modules/mrknlib/README.md#drawing-lines-and-circles) · [Both renderers](../../../verification/scenarios/drawing.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#shapes) · [Public drawing API](../../../modules/mrknlib/README.md#drawing-lines-and-circles) · [Both renderers](../../../verification/scenarios/drawing.md)
 
 R4 covers drawing into a window or render target and testing geometry without drawing.
 The checks below are examples for parity review. Window coordinates use logical units.

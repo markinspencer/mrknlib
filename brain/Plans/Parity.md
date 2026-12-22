@@ -1,8 +1,14 @@
 # Raylib feature parity tracker
 
-**765 reference functions.** The planning baseline has 31 plausible Jai equivalents, 85 partial matches and 649 gaps. No row has passed a parity review yet. The [Release 1 review](../Tasks/T-045%20Review%20the%20Windows%20release.md) verifies the existing library under its own requirements.
+**765 reference functions.** The planning baseline has 31 plausible mrknlib calls or expressions, 85 partial matches and 649 gaps. No row has passed a parity review yet. The [Release 1 review](../Tasks/T-045%20Review%20the%20Windows%20release.md) verifies the existing library under its own requirements.
 
 [Product goal](Specification.md) · [Roadmap](Roadmap.md) · [Release 2 work](Release-2.md) · [Recount the inventory](Parity/Audit.md)
+
+## What Jai might supply
+
+The [Jai library audit](Parity/Jai.md) assigns a first step to every function and supporting group. It identifies where to check for an existing operation, where to adapt a primitive and where mrknlib owns the behavior. Start with the [source register](Parity/Jai-sources.md) for first-party examples, tutorial leads and unresolved questions.
+
+No current official Jai module match is confirmed. Coverage below describes mrknlib and its documented caller expressions on the recorded toolchain. Keep proposed reuse separate from the coverage totals.
 
 ## Find a feature
 
@@ -49,7 +55,7 @@ Coverage describes reference behavior. The [task board](../Dashboard.base) recor
 
 1. Link the implementation ticket from the relevant row. Name the public Jai call, arguments or documented recipe. Preserve the reference name and the remaining gap when only a subset works.
 2. Add a small standalone example and a repeatable check with independent expected output, an edge case and a failure that the check detects. Use the group's suggested example where applicable.
-3. Link the review record in the last cell. Include the revision, commands, fixtures, expected and observed results, limitations and reviewer. Inspect rendered output on Vulkan and Direct3D 12. Use the actual public result for nonvisual behavior, such as a time interval, transformed point or captured audio.
+3. Link the review record in the last cell. Include the revision, compiler and module versions, commands, fixtures, expected and observed results, limitations and reviewer. Inspect rendered output on Vulkan and Direct3D 12. Use the actual public result for nonvisual behavior, such as a time interval, transformed point or captured audio.
 4. Mark the row Verified only after the entire behavior passes. Reopen stale rows when code or evidence changes. Refresh the totals and run the [inventory check](Parity/Audit.md). Review linked evidence separately.
 5. At R8, require all 765 rows and every supporting contract on the same reviewed Windows candidate. Missing devices or untested variants leave the corresponding work open. A future raylib release needs a separate comparison.
 

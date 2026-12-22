@@ -1,6 +1,6 @@
 # Models and 3D drawing
 
-[Parity tracker](../Parity.md) · [Current 3D contract](../../../modules/mrknlib/README.md#3d-camera) · [3D comparison](../../../verification/scenarios/geometry.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Current 3D contract](../../../modules/mrknlib/README.md#3d-camera) · [3D comparison](../../../verification/scenarios/geometry.md)
 
 R2 plans to make mesh textures optional and add lighting and filtering. R6 reviews each mapping. Drawing checks apply to both renderers.
 
