@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M5 Fonts and text
 depends_on: [T-026]
-owner:
+owner: Milestone five review
 question:
 reviewer:
 ---
@@ -29,5 +29,14 @@ Check metrics, fallback, lifetime and source attribution from a clean checkout.
 ## Human input
 
 ## Checkpoint
+
+Review the combined M5 result on verified main 7329b48. Three
+independent reviewers work in fresh exports under the local
+`verification/runs/T-027/` folder. m5_scene owns the custom effect,
+target and window scene. m5_layout checks source attribution, CPU
+layout, callers and the captured pixels. m5_regress checks renderer
+costs, lifetime and earlier scenes. Only one reviewer uses Vulkan
+at a time, starting with m5_scene. Require written verdicts for the
+same revision.
 
 ## Progress and verification
