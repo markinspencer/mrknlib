@@ -17,9 +17,12 @@ check it again. Keep task progress on the corresponding card.
 
 ### mrknlib
 
-Release 1 is planned for Windows only. Development requires a separate start instruction.
+Open the [[Plans/Release-2|Release 2 backlog]] and [[Plans/API-review|API review]].
+Planning leaves implementation paused until the user starts Release 2.
+
+Release 1 passed its [[Tasks/T-045 Review the Windows release|Windows review]].
 Open the [[Plans/Specification|product specification]], [[Plans/Architecture|architecture]],
-[[Plans/Backlog|release backlog]] or [[Plans/Start|agent prompt]].
+[[Plans/Backlog|Release 1 backlog]] or [[Plans/Start|Release 1 prompt]].
 
 The following notes record earlier local tests. Check them against the current host.
 

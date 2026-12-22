@@ -566,6 +566,13 @@ A successful run prints `Task board valid` and ends with `OK`. For subsequent
 checks, rerun the last two commands. The [verification guide](verification/README.md#optional-workspace-checks)
 also covers running these Markdown checks on other systems.
 
+## Release 2 planning
+
+The [Release 2 backlog](brain/Plans/Release-2.md) covers mesh uploads, frame pacing,
+automated benchmarks and a simpler public API for standalone Jai applications.
+The [API review](brain/Plans/API-review.md) explains the proposed changes and
+which Release 1 behavior must stay intact. Development needs a separate start instruction.
+
 ## Release 1
 
 | If you want to | Read |

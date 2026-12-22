@@ -1,0 +1,66 @@
+# What Release 2 should simplify
+
+Keep the short, caller-owned loop in the [pointer example](../../examples/pointer.jai). A game that already has an input system and build scripts needs a way to use mrknlib without replacing them. Start with the tasks that remove work from that caller. The [Release 2 backlog](Release-2.md) has the checks and dependencies.
+
+These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. The API names below are sketches for comparison in T-057. They are not available in Release 1.
+
+## Remove work from the caller
+
+| Observed caller work | Proposed change | Keep working |
+| --- | --- | --- |
+| The build copies the shader builder and HLSL tree, runs the copy, then stages binaries under a hard-coded working directory. | T-064 lets the caller choose the output root once and locate the matching package at runtime. | Existing paths, manifests, custom effects, backend checks and missing-file diagnostics. |
+| The overlay checks whether `renderer_info()` starts with a known string. | T-065 returns typed active backend, format and extent with device information. Report absence before activation. | The log description, last-frame counters and build-time renderer choice. |
+| An error inside a view can return before `end_frame()`. The next begin rejects the still-open frame. | T-066 gives the caller a way to discard pending draws on an early return. | Explicit end and present, skipped frames and diagnostics for invalid nesting. |
+| The [sprite example](../../examples/sprites.jai) can lose the original reason for a failure. The [model example](../../examples/model.jai) needs a second call. | T-067 returns the reason with a checked draw, following `draw_mesh` and `draw_text`. | Boolean calls and the documented last-error lifetime. |
+| The host drains SDL for controllers, wheel and relative motion. Calling the library poller too would divide events between readers. | T-068 lets a host forward each event once and reset edges once per poll. | The no-argument loop, close behavior, keyboard and pointer snapshots. |
+| The renderer creates a white texture, gives it a synthetic ID and releases it just to draw solid geometry. | T-070 allows a mesh draw with no texture argument. | Explicit invalid textures still fail. Instancing, culling and tint still work. |
+| The uploader groups faces by normal, remaps indices and uploads several meshes. The caller computes brightness and draws each group. | T-071 accepts normals for optional directional lighting on one indexed mesh per material. | The five-float vertex layout, unlit path, depth, tint and existing OBJ subset. |
+| A receding texture can shimmer under the current nearest sampling. | T-072 lets a draw choose a filter and a static image opt into mip levels. | Existing nearest sampling, pixel art, atlas bounds and text. |
+
+The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `src/platform/input.jai` (`poll_input`), `src/renderer/renderer.jai` (`renderer_init`, `render`) and `src/renderer/model.jai` (`upload_primitive`, `draw_model`). Compare the [module contract](../../modules/mrknlib/README.md), [frame and mesh calls](../../modules/mrknlib/window.jai) and [shader builder](../../tools/build-shaders.ps1).
+
+## Compare the proposed calls
+
+| Caller intent | Release 1 | Candidate spelling to try |
+| --- | --- | --- |
+| Identify the active API | Inspect the prefix of `renderer_info()` | `info, active := renderer_details()` and read `info.backend` when active |
+| Propagate a sprite error | Call `draw_sprite_error()` after a failed draw | `ok, error := draw_sprite_checked(texture, position)` |
+| Leave a failed frame | Close the window or unwind the active scopes and handle the pending frame | `cancel_frame()` while this caller owns the unsubmitted frame |
+| Draw a solid model | `draw_mesh(mesh, white_texture, transform, tint)` | `draw_mesh(mesh, transform = pose, tint = color)` |
+
+Prefer a named argument or a distinct procedure when adding an overload would make an old Jai literal ambiguous. A successful begin needs exactly one end or discard. An unsuccessful begin owns no cleanup. Do not attach an unconditional deferred cancel to a scope that could begin another frame.
+
+A lit mesh and a mip chain change what the player sees. Keep both explicit. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. T-073 should show it directly.
+
+## What other libraries suggest
+
+- [raylib's public header](https://github.com/raysan5/raylib/blob/master/src/raylib.h) pairs short forms such as `DrawTexture` with explicit variants and exposes separate mesh and instanced calls. Keep the small Jai entry points. Use Jai defaults where they avoid a family of suffixes. Its [lighting shader](https://github.com/raysan5/raylib/blob/master/examples/shaders/resources/shaders/glsl330/lighting.vs) shows why a normal belongs with geometry.
+- [Sokol's graphics interface](https://github.com/floooh/sokol/blob/master/sokol_gfx.h) offers separate backend queries and samplers. [bgfx](https://bkaradzic.github.io/bgfx/bgfx.html) separates renderer identity, statistics and texture binding options. Borrow that separation. A caller should be able to request linear sampling without creating a native sampler or changing later draws.
+- [Sokol's shader tool](https://github.com/floooh/sokol-tools/blob/master/docs/sokol-shdc.md) can emit generated output outside the source tree. Use that packaging idea with the existing DXC pipeline. [SDL_GetBasePath](https://wiki.libsdl.org/SDL3/SDL_GetBasePath) gives an application-relative option. An explicit package root must win over unrelated files in the working directory.
+- [SDL_PollEvent](https://wiki.libsdl.org/SDL3/SDL_PollEvent) removes an event when it returns it to a caller. [Dear ImGui's SDL3 example](https://github.com/ocornut/imgui/blob/master/examples/example_sdl3_vulkan/main.cpp) forwards events from the host loop. This supports a single reader and opt-in forwarding. Keep controller policy in the application.
+- [SDL's GPU cancellation rules](https://wiki.libsdl.org/SDL3/SDL_CancelGPUCommandBuffer) illustrate the importance of the submission boundary. In mrknlib, discard pending CPU draws before presentation. Work already submitted must retain its resources until completion.
+
+## What the benchmark establishes
+
+The flight test used the same asset pack at 1280 by 720 on a Windows RTX 4070. The player model contained 3,075,856 triangles. The [existing benchmark scene](../../verification/fixtures/benchmark_scene.jai) draws copies of a six-index quad. Both workloads matter.
+
+The local experiment changed static mesh placement in disposable copies. Each row gives the median of seven interleaved run means, followed by the range in milliseconds. Each run measured 360 frames after 120 warmup frames. Every iteration waited for GPU completion. These are whole frame times.
+
+| Renderer | Original | Experimental storage |
+| --- | --- | --- |
+| Vulkan | 6.442 (6.391 to 6.563) | 0.549 (0.546 to 0.590) |
+| Direct3D 12 | 6.499 (6.470 to 6.643) | 0.618 (0.599 to 0.644) |
+
+The original paths waited about 6.18 ms per frame. The experiment used mappable device-local memory on Vulkan and copied into a DEFAULT heap on Direct3D 12. A frozen frame on each backend matched its original in all 921,600 RGB pixels with 77 native draws. The evidence supports a placement problem on that host. It does not establish a portable speedup. The later paced trials ran separately under changing desktop load and showed worse p99 intervals. T-055 and T-056 must reproduce the problem with public data and matched runs.
+
+The [Vulkan staging guide](https://docs.vulkan.org/tutorial/latest/04_Vertex_buffers/02_Staging_buffer.html) describes the copy needed when local memory cannot be mapped. [Direct3D 12 heap guidance](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_heap_type) distinguishes repeated GPU reads from upload use. T-059 and T-060 apply those choices to immutable meshes. Keep frequently changing data separate.
+
+## Where frame overlap can go wrong
+
+The [Vulkan backend](../../modules/mrknlib/vulkan/module.jai) and [Direct3D 12 backend](../../modules/mrknlib/d3d12/module.jai) currently wait before recycling shared resources. Ending the CPU frame clears queued references. Only GPU completion permits reuse of submitted data.
+
+T-061 and T-062 must define ownership and retirement before enabling overlap. Cover shared depth, staging, render targets, descriptor writes and delayed destruction. Follow the [Vulkan presentation semaphore guidance](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html) and [Direct3D 12 fence guidance](https://learn.microsoft.com/en-us/windows/win32/direct3d12/fence-based-resource-management). [SDL's frames-in-flight control](https://wiki.libsdl.org/SDL3/SDL_SetGPUAllowedFramesInFlight) illustrates the throughput and latency tradeoff. Two slots are an experiment. The release decision depends on the [matched comparisons](Release-2.md#performance-comparisons).
+
+## What to leave out
+
+The overlay measures text before drawing it. The module then walks the glyphs for preparation and output. A reusable layout would add ownership and invalidation rules. Measure that cost first. Likewise, the current evidence gives no reason to require a scene graph, a second event reader, runtime backend switching or raw device access. Keep those outside Release 2.

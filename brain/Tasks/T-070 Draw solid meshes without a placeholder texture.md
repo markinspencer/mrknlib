@@ -1,0 +1,33 @@
+---
+status: Ready
+priority: High
+milestone: M13 Mesh drawing and release verification
+depends_on: [T-069]
+owner:
+question:
+reviewer:
+---
+
+## Outcome
+
+Draw a solid or tinted mesh without creating, tracking and releasing a one-pixel white texture.
+
+## Scope
+
+Add an unambiguous way to omit the texture for scalar, instanced and culled mesh draws. Keep `Texture` validation and explicit ownership unchanged. Compare a private default with a dedicated untextured path. Choose the smallest option with equivalent output and no repeated allocation.
+
+## Acceptance checks
+
+- [ ] Compare the new form with an explicit opaque white texture on both backends. Check depths, tints, winding, equal-depth order, sparse culling and instance splits at 1,023, 1,024 and 1,025.
+- [ ] Pass an explicit zero or released texture to the existing API. It must still fail with no partial draw. Confirm inferred literals, existing model calls and nonopaque tint rejection still work.
+- [ ] Exercise resize, renderer failure, restart and multiple frames in flight. Verify no per-frame texture upload, additional native draws or leaked resources. Show the removed caller lifecycle steps.
+
+## Context
+
+[Release 2](../Plans/Release-2.md) · [API and performance review](../Plans/API-review.md) · [Mesh checks](../../verification/scenarios/mesh.md) · [Instances checks](../../verification/scenarios/instances.md) · [Frustum checks](../../verification/scenarios/frustum.md)
+
+## Human input
+
+## Checkpoint
+
+## Progress and verification
