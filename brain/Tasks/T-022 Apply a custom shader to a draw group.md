@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M4 Shaders and render targets
 depends_on: [T-021]
-owner:
+owner: Scoped effect API worker
 question:
 reviewer:
 ---
@@ -28,5 +28,15 @@ Define a small documented HLSL contract for textures, inputs and constants. Scop
 ## Human input
 
 ## Checkpoint
+
+Start at b14a3fe after the M3 review. In mrkn-r1-a the API worker
+owns the public effect scope, caller, effect fixture and scene guides
+on codex/t022-effects. In mrkn-r1-b the shader worker owns the HLSL
+contract, build tools and shader guide on codex/t022-shaders. In
+mrkn-r1-c the Vulkan worker owns private pipeline, parameter and
+resource handling on codex/t022-renderer. First agree on bindings,
+error behavior and batch keys. Compare the middle draw, a parameter
+change and the default before and after rejection. Serialize GPU work
+and review the integrated revision before closing.
 
 ## Progress and verification
