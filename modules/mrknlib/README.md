@@ -4,8 +4,9 @@ The Windows module supports one resizable, Vulkan-capable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. While open, mrknlib owns SDL video
 and consumes the SDL event queue. [Text measurement](#measuring-text),
-[2D transforms](#2d-transforms), the [2D camera](#2d-camera), and
-[static OBJ loading](#static-obj-models) work without an open window.
+[2D transforms](#2d-transforms), the [2D camera](#2d-camera),
+[static OBJ loading](#static-obj-models), and [optional audio](#optional-audio)
+work without an open window.
 
 ## Opening the window
 
@@ -1024,3 +1025,57 @@ a diagnostic. Invalid records include the line number and cause.
 Copy diagnostics before resetting temporary storage. The
 [model checks](../../verification/scenarios/model.md) compare loaded
 and directly supplied geometry and verify recovery after bad faces.
+
+## Optional audio
+
+Audio starts only when you call `open_audio()`. You can open the default
+output and load short WAV clips. Loading a clip plays no sound. Call all
+audio procedures on the main thread.
+
+```jai
+open_audio    :: () -> bool, string
+load_sound    :: (path: string) -> Sound, string
+release_sound :: (sound: Sound) -> bool
+close_audio   :: ()
+```
+
+`open_audio()` returns `true, ""` on success or `false` and a diagnostic
+on failure. The session owns one
+[SDL audio reference](https://wiki.libsdl.org/SDL3/SDL_Init) and one
+[logical playback device](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDevice).
+SDL chooses the output format. A second open fails without disturbing
+the session. If output is unavailable,
+you can keep drawing, poll input, and retry without calling `close_audio()`.
+
+`load_sound()` requires an open output. Pass a nonempty UTF-8 path without
+null bytes. The call reads and decodes the file before returning. On
+failure it returns a zero `Sound` and a diagnostic. Copy diagnostics from
+both calls before resetting temporary storage.
+
+### WAV files and sample format
+
+Use a little-endian RIFF/WAVE file up to 64 MiB including headers. The
+RIFF size must match the file. Supply one PCM `fmt ` chunk of 16 bytes,
+or 18 bytes with a zero extension length, before one nonempty `data`
+chunk. The decoder skips other chunks. Pad odd-sized chunks by one byte.
+
+Samples must be signed 16-bit PCM at 8,000 to 192,000 Hz, in complete
+mono or stereo frames. The decoder divides each sample by 32,768 and
+stores it as `float32` at the original rate. Stereo samples alternate
+left and right, starting with the left channel.
+
+### Clip lifetime
+
+A successful load returns a `Sound` and an empty string. Its nonzero
+`id: u64` identifies the clip. The fields `frames: s64`, `channels: s32`,
+and `sample_rate: s32` describe the source. Duration in seconds is
+`(cast(float64) sound.frames) / sound.sample_rate`.
+
+The session stores the samples with the `context.default_allocator`
+captured when you opened audio. Clips survive temporary storage resets.
+Copies of a `Sound` refer to the same clip. `release_sound()` frees the
+clip once and returns `true`. An unknown or expired ID returns `false`.
+
+`close_audio()` closes output and frees all remaining clips. Calling it
+again has no effect. Old handles stay invalid after reopening. The window
+and audio have independent lifetimes. You can close either one first.
