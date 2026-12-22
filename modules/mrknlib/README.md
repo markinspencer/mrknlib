@@ -108,11 +108,11 @@ intact.
 With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
 groups consecutive [sprites](#drawing-sprites) that use the same texture.
-A texture change or a switch between sprites and shapes starts a new
-batch. A change in [effect](#color-effects) or any parameter bit also
-starts a new batch. Rejected and culled calls leave the batch unchanged. The renderer
-preserves submission order across batches and keeps the whole frame in
-memory.
+Changing the texture, [render target](#render-targets), [effect](#color-effects)
+or any parameter bit starts a new batch. Switching between sprites and
+shapes also starts a new batch. Rejected and culled calls leave the batch
+unchanged. The renderer preserves submission order across batches and
+keeps the whole frame in memory.
 
 A positive `rectangle_batch_limit` caps the number of shapes or sprites
 per draw for this frame. Use `1` for an unbatched reference. A negative
@@ -126,9 +126,10 @@ window to the drawable pixels.
 At one pixel per unit, the example covers columns 37 through 137 and rows
 29 through 81.
 
-Each call copies the color and clips the rectangle to the window. Calls
-outside a frame draw nothing. The renderer skips rectangles with nonfinite
-inputs, zero or negative width, or zero or negative height.
+Each call copies the color and clips the rectangle to the window or
+[render target](#render-targets). Calls outside a frame draw nothing.
+The renderer skips rectangles with nonfinite inputs, zero or negative
+width, or zero or negative height.
 
 Pass straight RGBA bytes with no premultiplication.
 Later rectangles blend over earlier ones in submission order. Alpha 255
@@ -149,6 +150,7 @@ the most recently ended frame.
 | `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
 | `native_draws` | Draw commands for all shapes and sprites, including any recorded again on a retry. |
 
+The counts include drawing to both the window and render targets.
 If `end_frame()` skips or fails, the counts still include the work done
 up to that point. A failure before recording any draws gives zero native
 draws. A clear-only frame gives zero for both counts.
@@ -163,8 +165,9 @@ for clipping, draw order, blending, and empty frames.
 ## Drawing lines and circles
 
 Call these procedures between `begin_frame()` and `end_frame()`.
-They take positions and distances in logical window units. The renderer
-clips at the window edges, even when the center or both endpoints lie
+They take positions and distances in logical window units or
+[render target](#render-targets) texels. The renderer clips at the
+viewport edges, even when the center or both endpoints lie
 outside. Shapes and [sprites](#drawing-sprites) blend in call order
 using straight RGBA colors.
 
@@ -205,21 +208,26 @@ See the [shapes example](../../examples/shapes.jai) and the
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after `poll_events()`. The first drawable
-frame or texture upload creates the Vulkan renderer. Programs that only use
-window functions can build without the Vulkan import library.
+frame, texture upload or render target allocation creates the Vulkan renderer.
+Programs that only use window functions can build without the Vulkan
+import library.
 
 | Result | Meaning |
 | --- | --- |
 | `true, ""` | Vulkan accepted the frame for presentation. |
-| `false, ""` | The renderer skipped the frame. Keep polling and try again on the next frame. |
+| `false, ""` | The renderer skipped presentation. Keep polling and try again on the next frame. |
 | `false` with a diagnostic | The window is closed, the frame calls are out of order, or rendering failed. You can retry a rendering failure on the same window. |
 
 A minimized window or a drawable with either dimension zero skips drawing.
 On resize, the renderer waits for the previous frame and replaces the
-swapchain at the current pixel size. If the swapchain becomes out of date
-during a frame, the renderer retries once. A second invalidation skips the
-frame. A suboptimal swapchain can present the current frame. The renderer
-replaces it before the next draw.
+swapchain at the current pixel size. A suboptimal swapchain can present
+the current frame. The renderer replaces it before the next draw.
+
+If the swapchain becomes out of date, the renderer retries once unless
+it has already submitted a [render target](#render-targets) write.
+In that case it keeps the write and skips presentation without replaying
+the frame. A second invalidation also skips presentation. Both skips
+return `false, ""`.
 
 Each channel is a byte. The renderer stores the RGBA values in an 8-bit
 UNORM attachment. The window is opaque, so the background alpha does not
@@ -298,9 +306,10 @@ returns `true` and invalidates every copy immediately. Sprites you already
 submitted with `draw_sprite()` keep their image even if you release the
 texture and upload another before `end_frame()`. The renderer frees the
 native memory after queued draws and pending GPU work finish. Invalid
-or previously released IDs return `false`.
+or previously released IDs return `false`. Trying to release an active
+[render target](#render-targets) returns `false` and leaves it intact.
 
-Textures survive a resize, a rejected pixel layout, or a file error.
+Textures survive a window resize, a rejected pixel layout, or a file error.
 Closing the window or shutting down the renderer invalidates every
 texture. A rendering failure such as a missing default shader, a failed fence
 wait, or device loss can shut down the renderer while the window remains
@@ -311,12 +320,87 @@ Textures created after the restart remain valid.
 See the [upload example](../../examples/texture.jai) and the
 [texture checks](../../verification/scenarios/textures.md).
 
+## Render targets
+
+A render target is a [texture](#textures) you can draw into. The
+[example](../../examples/targets.jai) draws a sunset between `begin_target`
+and `end_target`. It then calls [`draw_sprite`](#drawing-sprites) twice
+with the same texture before `end_frame()`.
+
+```jai
+create_render_target :: (width: s32, height: s32) -> Texture, string
+begin_target :: (target: Texture, background: Color) -> bool, string
+end_target :: () -> bool, string
+resize_render_target :: (target: Texture, width: s32, height: s32) -> Texture, string
+```
+
+### Draw and sample
+
+With a window open, call `create_render_target` on the main thread.
+Use positive dimensions in texels. The target keeps its size when the
+window changes. A new target has no readable image yet. When upgrading,
+[rebuild the shaders](../../README.md#draw-into-a-texture) before drawing.
+
+During a drawable frame, `begin_target` saves the window viewport and
+any active [effect](#color-effects). It clears the entire target to
+`background` and starts ordinary drawing. Each call clears the previous
+image, even if you draw nothing else.
+
+Draw in texels with the origin at the top left, X right and Y down.
+The renderer clips to the target's actual dimensions. For a [2D camera](#2d-camera),
+pass those dimensions as the viewport size and use texels per world unit
+for the zoom. Window size and pointer queries keep their usual units.
+
+`end_target()` restores the window viewport and the saved effect.
+Earlier window pixels stay intact. You can sample the target immediately
+in the window or another target. Multiple scopes are allowed in one
+frame. A sprite uses the image as it stood at that draw, even if a
+later scope clears the same target.
+
+Pass straight RGBA for the clear and all draws. To leave the background
+transparent, use `.{0, 0, 0, 0}`. Targets store RGBA8 with RGB multiplied
+by alpha. Sampling converts back to straight color before tint and effects,
+so translucent pixels blend once over the destination. RGB at zero alpha
+is black. Rounding can change the recovered RGB, especially at low alpha.
+
+### Scope errors and lifetime
+
+Both scope calls return `true, ""` on success. An unmatched end, a nested
+target, an invalid target or a call outside a frame returns `false` with
+a diagnostic and leaves drawing state intact. Uploaded textures cannot
+serve as render targets. Close an effect started inside the target
+before `end_target()`. If the effect is still active, `end_target()`
+fails and you can close the effect and try again.
+
+`draw_sprite()` rejects a target that has never been drawn or cleared.
+It also rejects the active target, including copies with changed dimensions.
+Check `draw_sprite_error()` for the reason. Finish the scope before sampling.
+
+If a target is still open, `end_frame()` discards the frame with a
+diagnostic. When a frame is discarded or skipped before submission, live
+targets keep their previous contents and new targets stay unreadable.
+Submitted writes persist across frames even if the renderer
+[skips presentation](#clearing-and-presenting-a-frame).
+
+Creation and resize return a `Texture` and an empty string on success,
+or a zeroed texture and a diagnostic on failure. A successful resize
+invalidates every copy of the old ID and returns a fresh, unreadable
+target, even at the same size. Keep the old handle until resize succeeds.
+Invalid dimensions or an allocation limit leave it usable.
+Copy any diagnostic you need before resetting temporary storage.
+
+Call [`release_texture`](#release-a-texture) when finished. Resize and
+release reject the active target. Both work after `end_target()`, even
+before submission. Queued draws keep their original storage until the
+GPU finishes. A renderer restart invalidates all targets just like other
+textures.
+
 ## Drawing sprites
 
 Between `begin_frame()` and `end_frame()`, call
 `mrknlib.draw_sprite(texture, .{80, 116})` to draw the whole image with
-its top left at (80, 116). One texel covers one logical window unit at
-the default scale.
+its top left at (80, 116). At the default scale, one texel covers one
+logical window unit or one [render target](#render-targets) texel.
 
 ```jai
 draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
@@ -326,13 +410,13 @@ draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, o
 `Sprite_Source` holds `x`, `y`, `width`, and `height` as `s32` texel counts.
 Four zeros select the whole texture. Otherwise, the region starts at
 the top left of texel `(x, y)` and extends right and down. Both dimensions
-must be positive and the entire region must fit inside the uploaded image.
+must be positive and the entire region must fit inside the texture.
 Nearest-neighbor sampling stays within that region, even at rotated edges.
 
 The `origin` is a pivot in unscaled texels relative to the region's top
 left. It can lie outside the region. The renderer scales each axis,
 rotates clockwise by `rotation` radians, and places the pivot at
-`position` in logical window units. For a 2 by 2 region, `origin = .{1, 1}`
+`position` in the current viewport. For a 2 by 2 region, `origin = .{1, 1}`
 rotates the image around its center.
 
 The renderer multiplies each straight RGBA channel by the matching
@@ -341,8 +425,8 @@ colors and opacity. Sprites and shapes blend over earlier draws
 in call order.
 
 `true` means the call was valid, even if the sprite falls outside the
-window. If all four corners lie beyond the same window edge, the renderer
-skips the draw. It clips partially visible sprites at the window edges.
+viewport. If all four corners lie beyond the same edge, the renderer
+skips the draw. It clips partially visible sprites at the viewport edges.
 Check `end_frame()` for the presentation result.
 
 `false` leaves the drawing unchanged. The call needs an active frame,
@@ -350,6 +434,11 @@ a live texture, a valid region, and positive scale on both axes. All
 coordinates, scale factors, and angles must be finite. Transformed
 coordinates must fit in a finite `float32`. You can correct an invalid
 call and draw again in the same frame.
+
+`draw_sprite_error() -> string` reports the most recent sprite failure.
+Every rejected sprite replaces the diagnostic. A successful sprite call,
+starting a new frame or closing the window clears it. The message stays
+valid across temporary storage resets.
 
 See the [sprite example](../../examples/sprites.jai) and the
 [sprite checks](../../verification/scenarios/sprites.md).
@@ -379,9 +468,10 @@ parameters, end the effect and start another group. Adjacent compatible
 draws can share a batch across groups with identical parameter bytes.
 Changing the array you passed to `begin_effect` leaves earlier draws intact.
 
-Both calls return `true, ""` on success. A nested scope, invalid parameters,
-an unmatched end or a call outside a frame returns `false` with a diagnostic
-and leaves the current state intact. If you leave a scope open, `end_frame()`
+Both calls return `true, ""` on success. Starting a second effect on the
+same output, passing invalid parameters, ending an unmatched effect or
+calling outside a frame returns `false` with a diagnostic and leaves the
+current state intact. If you leave an effect open, `end_frame()`
 discards the entire frame and reports the missing `end_effect()`. Every
 new frame starts with ordinary drawing, even after a failure or a window
 restart.
