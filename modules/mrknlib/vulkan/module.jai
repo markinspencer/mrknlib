@@ -8,9 +8,15 @@ Vertex :: struct {
 VERTICES_PER_RECTANGLE :: 6;
 Rectangle :: [VERTICES_PER_RECTANGLE] Vertex;
 
+Effect :: struct {
+    active: bool;
+    parameters: [4] float32;
+}
+
 Batch :: struct {
     texture_id: u64;
     count: u32;
+    effect: Effect;
 }
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
@@ -31,6 +37,16 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     for 0..1 {
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
+        for batch: batches {
+            pipeline := pipeline_slot(batch);
+            if pipeline.* continue;
+            error = create_pipeline(pipeline, batch.texture_id != 0, batch.effect.active);
+            if error {
+                if batch.effect.active && !renderer.retiring return false, error, native_draws;
+                break;
+            }
+        }
+        if error break;
         presented, error = draw(rgba, rectangles, batches, *native_draws);
         if presented || error break;
     }
@@ -161,6 +177,7 @@ shutdown :: () -> string {
 
 #import "Basic";
 #import "Vulkan";
+Digest :: #import "Extensions/Digest";
 SDL :: #import "Extensions/SDL3";
 
 Texture_Image :: struct {
@@ -185,13 +202,17 @@ Image :: struct {
     framebuffer: VkFramebuffer;
 }
 
+Pipelines :: struct {
+    solid, sprite: VkPipeline;
+}
+
 Swapchain :: struct {
     swapchain: VkSwapchainKHR;
     format: VkFormat;
     extent: VkExtent2D;
     pass: VkRenderPass;
     layout: VkPipelineLayout;
-    solid, sprite: VkPipeline;
+    pipelines: [2] Pipelines;
     images: [..] Image;
     refresh: bool;
 }
@@ -248,8 +269,10 @@ destroy_swapchain :: () {
         vkDestroyImageView(device, image.view, null);
     }
     array_free(target.images);
-    vkDestroyPipeline(device, target.solid, null);
-    vkDestroyPipeline(device, target.sprite, null);
+    for pair: target.pipelines {
+        vkDestroyPipeline(device, pair.solid, null);
+        vkDestroyPipeline(device, pair.sprite, null);
+    }
     vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyRenderPass(device, target.pass, null);
     vkDestroySwapchainKHR(device, target.swapchain, null);
@@ -586,16 +609,14 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     return "";
 }
 
-prepare_rectangles :: (rectangles: [] Rectangle, batches: [] Batch) -> string {
+pipeline_slot :: (batch: Batch) -> *VkPipeline {
+    pair := *renderer.target.pipelines[cast(int) batch.effect.active];
+    return ifx batch.texture_id then *pair.sprite else *pair.solid;
+}
+
+prepare_rectangles :: (rectangles: [] Rectangle) -> string {
     using renderer;
     if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return "Too many rectangle vertices for one Vulkan frame.";
-    for batch: batches {
-        pipeline := ifx batch.texture_id then *target.sprite else *target.solid;
-        if !pipeline.* {
-            error := create_pipeline(pipeline, batch.texture_id != 0);
-            if error return error;
-        }
-    }
 
     bytes := rectangles.count * size_of(Rectangle);
     if bytes > upload.capacity {
@@ -651,12 +672,27 @@ allocate_memory :: (requirements: VkMemoryRequirements, required: VkMemoryProper
     return tprint("Vulkan has no compatible memory with flags %.", required);
 }
 
-load_shader :: (path: string) -> VkShaderModule, string {
+load_shader :: (path: string, effect := false, textured := false) -> VkShaderModule, string {
     size: u64;
     code := cast(*u32) SDL.SDL_LoadFile(temp_c_string(path), *size);
     if !code return null, tprint("Could not load % (%). Run tools/build-shaders.ps1 from the project root.", path, to_string(SDL.SDL_GetError()));
     defer SDL.SDL_free(code);
-    if size < 20 || size % 4 != 0 || code[0] != 0x07230203 return null, tprint("Invalid SPIR-V file %.", path);
+    if size < 20 || size % 4 != 0 || code[0] != 0x07230203 {
+        return null, tprint("Invalid SPIR-V file %. Run tools/build-shaders.ps1 from the project root.", path);
+    }
+    if effect {
+        manifest :: "build/shaders/effects.sha256";
+        length: u64;
+        sums := cast(*Digest.Sha256_Sum) SDL.SDL_LoadFile(temp_c_string(manifest), *length);
+        defer SDL.SDL_free(sums);
+        if !sums || length != 2 * size_of(Digest.Sha256_Sum) {
+            return null, tprint("Missing or invalid % for %. Run tools/build-shaders.ps1 from the project root.", manifest, path);
+        }
+        bytes: [] u8 = .{xx size, xx code};
+        if !Digest.equal(Digest.digest(.SHA256, bytes), sums[cast(int) textured]) {
+            return null, tprint("% does not match %. Run tools/build-shaders.ps1 from the project root.", path, manifest);
+        }
+    }
 
     info: VkShaderModuleCreateInfo = .{sType = .SHADER_MODULE_CREATE_INFO, codeSize = size, pCode = code};
     shader: VkShaderModule;
@@ -665,14 +701,15 @@ load_shader :: (path: string) -> VkShaderModule, string {
     return shader, "";
 }
 
-create_pipeline :: (pipeline: *VkPipeline, textured: bool) -> string {
+create_pipeline :: (pipeline: *VkPipeline, textured: bool, effect: bool) -> string {
     using renderer;
     using target;
     name := ifx textured then "sprite" else "rectangle";
     vertex, error := load_shader(tprint("build/shaders/%.vert.spv", name));
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
-    fragment, reason := load_shader(tprint("build/shaders/%.frag.spv", name));
+    suffix := ifx effect then ".effect" else "";
+    fragment, reason := load_shader(tprint("build/shaders/%%.frag.spv", name, suffix), effect, textured);
     if reason return reason;
     defer vkDestroyShaderModule(device, fragment, null);
 
@@ -726,8 +763,10 @@ create_pipeline :: (pipeline: *VkPipeline, textured: bool) -> string {
         sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *source_over
     };
     if !layout {
+        constants: VkPushConstantRange = .{stageFlags = .FRAGMENT_BIT, size = size_of([4] float32)};
         layout_info: VkPipelineLayoutCreateInfo = .{
-            sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 1, pSetLayouts = *texture_layout
+            sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = 1, pSetLayouts = *texture_layout,
+            pushConstantRangeCount = 1, pPushConstantRanges = *constants
         };
         result := vkCreatePipelineLayout(device, *layout_info, null, *layout);
         if result != .SUCCESS return creation_failure("pipeline layout creation", result, *layout);
@@ -776,7 +815,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
     using renderer;
     using target;
     if rectangles.count {
-        reason := prepare_rectangles(rectangles, batches);
+        reason := prepare_rectangles(rectangles);
         if reason return false, reason;
     }
     index: u32;
@@ -802,7 +841,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
         first: u32;
         bound: VkPipeline;
         for batch: batches {
-            pipeline := ifx batch.texture_id then sprite else solid;
+            pipeline := pipeline_slot(batch).*;
             if pipeline != bound {
                 vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
                 bound = pipeline;
@@ -810,6 +849,9 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
             if batch.texture_id {
                 texture := find_texture(batch.texture_id, queued = true);
                 vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
+            }
+            if batch.effect.active {
+                vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
             }
             count := batch.count * VERTICES_PER_RECTANGLE;
             vkCmdDraw(commands, count, 1, first, 0);
