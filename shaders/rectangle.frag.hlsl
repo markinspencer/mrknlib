@@ -1,3 +1,5 @@
+#include "effect.hlsli"
+
 float4 main(float4 position : SV_Position,
             [[vk::location(0)]] float4 color : COLOR0,
             [[vk::location(1)]] nointerpolation float2 unitsPerPixel : TEXCOORD0,
@@ -10,5 +12,5 @@ float4 main(float4 position : SV_Position,
         float distanceSquared = dot(offset, offset);
         if (distanceSquared >= radii.x * radii.x || distanceSquared < radii.y * radii.y) discard;
     }
-    return color;
+    return shade(color);
 }

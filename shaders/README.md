@@ -5,13 +5,13 @@ HLSL shader to SPIR-V. It checks the Vulkan SDK `Bin` folder first, then
 `PATH`. The build reports the selected compiler and version. The tested
 Windows x64 setup uses DXC 1.10.0.5607 from Vulkan SDK 1.4.370.0.
 
-Each stage depends only on its HLSL file. All stages use
-`-spirv -fspv-target-env=vulkan1.0 -E main`. The build runs
-`spirv-val --target-env vulkan1.0` on all four modules before publishing
-any file in `build\shaders`. The renderer loads each pair on its first use.
-Rectangles, lines, and circles share the `rectangle` pair. Rebuild both
-stages after updating the shaders. Older modules fill the entire quad
-for a circle.
+All stages use `-spirv -fspv-target-env=vulkan1.0 -E main`. Each vertex
+stage depends only on its source. Both fragment sources include
+[effect.hlsli](effect.hlsli). The build runs `spirv-val --target-env vulkan1.0`
+on the four ordinary modules before publishing them in `build\shaders`.
+It then builds and validates two effect modules together. Rectangles,
+lines, and circles share the `rectangle` stages. Older modules fill the
+entire quad for a circle.
 
 | Stage | Source | Profile | Module |
 | --- | --- | --- | --- |
@@ -19,6 +19,61 @@ for a circle.
 | Fragment | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.frag.spv` |
 | Vertex | [sprite.vert.hlsl](sprite.vert.hlsl) | `-T vs_6_0` | `sprite.vert.spv` |
 | Fragment | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.frag.spv` |
+| Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
+| Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
+
+## Custom color effect
+
+One build selects one HLSL function for both shapes and sprites.
+The default [tint](tint.hlsl) multiplies all four color channels by
+the corresponding parameters. This alternative swaps red and blue
+before multiplying.
+
+```hlsl
+float4 effect(float4 color, float4 parameters) {
+    return color.bgra * parameters;
+}
+```
+
+Save the function in a standalone UTF-8 file, such as `swap colors.hlsl`.
+Close the renderer before rebuilding. Run this command from the project
+root, then restart the [effect example](../examples/effects.jai).
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect 'swap colors.hlsl'
+if ($LASTEXITCODE) { throw 'Effect build failed' }
+```
+
+Omit `-Effect` to restore tint. Relative paths start at the caller's
+working directory. The build prints the selected source path.
+
+- `color` is straight RGBA in the range 0 to 1. For shapes it is the
+  covered pixel's color. For sprites it is the selected texel multiplied
+  by the sprite tint.
+- `parameters` contains the four finite 32-bit floats from `begin_effect`,
+  in order. The renderer supplies 16 bytes of fragment push constants
+  at offset 0. The function returns straight RGBA for source-over
+  blending. Keep each output channel in the range 0 to 1.
+- Use the signature above and 32-bit math. Leave global variables,
+  texture bindings, constant buffers, and entry points to the library.
+  The file cannot contain `#`, including preprocessor directives.
+  The effect shares the ordinary vertex stage and sprite binding.
+
+For both variants the build snapshots the selected file once in
+`build\shaders` and adds `-D MRKN_EFFECT -I <output> -fspv-preserve-bindings -WX`.
+It checks DXC's `-Fc` disassembly for extra descriptors, extensions,
+and capabilities beyond `Shader`. DXC rejects duplicate push constants.
+The compiler and build diagnostics identify the source, signature,
+or binding to correct. A failed ordinary build leaves no usable set.
+A failed effect build returns a nonzero exit code, removes both effect
+modules and keeps the four validated ordinary modules usable.
+
+The renderer loads each pipeline on first use. It checks each effect
+module against `effects.sha256`, two 32-byte binary SHA-256 digests in
+solid then sprite order. This detects accidental changes or swapped
+files. Use only trusted output from one build and keep the files fixed
+while the renderer is open. A missing or mismatched effect file causes
+`end_frame` to report the path. The next frame can draw without effects.
 
 ## Vertex input
 
@@ -65,8 +120,8 @@ draws untouched. These tests use 32-bit floats and one sample per pixel.
 
 Each vertex carries the same straight RGBA color or sprite tint.
 Vertex fetch divides each byte by 255. Both vertex shaders pass that
-value to the fragment shader at location 0. Solid shapes write it directly
-to color attachment 0 for each covered pixel.
+value to the fragment shader at location 0. Outside an effect scope,
+solid shapes write it directly to color attachment 0 for each covered pixel.
 
 Sprites read an RGBA8 UNORM image at set 0, binding 0 (`t0`). Texel
 coordinates increase right and down from the top left. Location 1
