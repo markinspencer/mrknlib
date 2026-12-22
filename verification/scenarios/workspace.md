@@ -19,6 +19,33 @@ outcome and a distinct unrelated task. Keep the original files for comparison.
 | Completion | Leave a check unticked on a Complete task, then correct the work and record proof. | The checker rejects the incomplete record and accepts the corrected one. |
 | Review | Give a fresh reviewer the final files and required behavior, including a failing example. | The reviewer tests the claim and reports concrete findings or missing evidence. |
 
+### Codex roles
+
+When changing agent assignments, include the tracked `.codex/` files in the copy.
+Use a separate temporary `CODEX_HOME` and mark only the disposable repository as
+trusted there. Run these commands from its root in PowerShell.
+
+```powershell
+codex app-server --strict-config --print-startup-config | Out-Null
+if ($LASTEXITCODE) { throw "Codex rejected the configuration" }
+$promptItems = codex debug prompt-input | ConvertFrom-Json
+$spawn = $promptItems.tools.tools | Where-Object name -eq spawn_agent
+$spawn.parameters.properties.agent_type.description
+```
+
+Compare the five advertised roles and their reasoning levels with the
+[assignment table](../../AGENTS.md#codex-roles). Check the effective configuration
+with the app server's `config/read` for this directory. Expect Astra Extra High
+for the primary session, Astra for `review_model`, Sol Medium for unspecified
+subagents and a three-subagent limit. Confirm the project supplies those values.
+
+In the copy, move `reviewer.toml` outside `.codex/agents/` and rerun the commands.
+The named reviewer should disappear. A worker verdict cannot close the task.
+Restore the file and check the Astra Extra High role returns. Use a fresh reviewer
+on the integrated change. Keep raw prompt and configuration output private.
+
+### Git and dashboard
+
 For [Git workflow](../../AGENTS.md#git-workflow) changes, use a disposable bare repository
 as `origin` in the copy. Give two workers separate branches and worktrees. Accept one
 tested commit and fail a check on the other. Advance remote `main` from another copy

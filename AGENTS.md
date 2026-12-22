@@ -99,10 +99,40 @@ Check for existing claims before assigning work. Never take over a live claim.
 If multiple assignments share a board, agree on a single writer or serialize allocations.
 An owner field alone cannot prevent simultaneous writes.
 
-Split independent work when delegation is available and useful. Give each worker a task ID,
-owned paths, baseline, checks and expected evidence. Include the
-[code and test standards](#code-and-test-standards) in each assignment. Serialize edits
-to shared files and use of shared test environments. Work sequentially when necessary.
+Delegate independent work when it saves time or provides a required review. Run at most
+three subagents alongside the coordinator. Keep small, coupled changes together. Serialize
+edits to shared files and use of shared test environments.
+
+### Codex roles
+
+Use the [project settings](.codex/config.toml) and [agent definitions](.codex/agents/).
+These assignments take precedence over pstack's default to inherit the parent model.
+
+| Assignment | Role | Model | Reasoning |
+| --- | --- | --- | --- |
+| Coordination, architecture and integration | Primary session | `gpt-6.3-astra` | `xhigh` |
+| Independent reviews, including adversarial milestone and release reviews | `reviewer` | `gpt-6.3-astra` | `xhigh` |
+| Complex implementation, renderer lifetimes and failed checks | `complex_worker` | `gpt-6.2-sol` | `high` |
+| Routine implementation and behavioral tests | `worker` | `gpt-6.2-sol` | `medium` |
+| Documentation from settled decisions | `docs_worker` | `gpt-6-luna` | `low` |
+| Focused read-only exploration | `explorer` | `gpt-6-luna` | `low` |
+
+Select the named role when its model and effort match the table. If it is missing
+or mismatched, spawn with the listed model and effort explicitly and omit the role.
+Start each assignment with `fork_turns="none"`
+and a short brief covering the task ID, baseline, owned paths, relevant decisions,
+[code and test standards](#code-and-test-standards), checks and expected evidence.
+Use verified task checkpoints for fresh contexts at milestone boundaries.
+
+Send complex work straight to Sol High. Escalate a failed check with its reproduction
+and observed result. Bring unresolved defects, difficult renderer decisions and
+architecture questions back to Astra Extra High. Preserve the required checks on
+each affected backend. Prefer repeatable verification commands over duplicate investigations.
+
+For every project review, including documentation, request a fresh, read-only
+Astra Extra High reviewer. A worker, explorer or implementer cannot provide the
+independent verdict. If neither the role nor explicit settings can provide that
+review, follow the [human review fallback](#verify-and-review-before-completion).
 
 ## Git workflow
 
