@@ -49,6 +49,11 @@ middle draw and overlapping sprites with both the standard tint and
 a custom HLSL function. Verify that ordinary drawing still works after
 an effect shader fails to load.
 
+Run the [render target checks](scenarios/targets.md) on Windows after
+changing offscreen drawing, texture sampling, viewport or effect
+restoration, or resource lifetime. Check the target bytes and window
+pixels before and after resizing and releasing queued targets.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
