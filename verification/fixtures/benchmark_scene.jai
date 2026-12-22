@@ -13,15 +13,11 @@ PIXELS :: u8.[
     255,   0, 255, 255,  255, 255,   0, 255
 ];
 
-Object :: struct {
-    transform: mrknlib.Transform3;
-    tint: mrknlib.Color;
-}
-
-set_scene :: (objects: [] Object, sparse: bool) -> mrknlib.Camera3, s64 {
+set_scene :: (objects: [] mrknlib.Mesh_Instance, sparse: bool) -> mrknlib.Camera3, s64 {
     grid := grid_for(objects.count);
     reference_grid = grid;
     reference_sparse = sparse;
+    reference_count = objects.count;
 
     half := cast(float32) grid.half_side;
     for *object, index: objects {
@@ -60,7 +56,8 @@ expected_pixel :: (x: s64, y: s64) -> [3] u8 {
     dx := x % cell_width - cell_width/2;
     dy := y % cell_height - cell_height/2;
     half := grid.half_side;
-    if column >= grid.columns || dx < -half || dx >= half || dy < -half || dy >= half {
+    index := row * grid.columns + column;
+    if column >= grid.columns || index >= reference_count || dx < -half || dx >= half || dy < -half || dy >= half {
         return .[17, 24, 39];
     }
 
@@ -70,7 +67,7 @@ expected_pixel :: (x: s64, y: s64) -> [3] u8 {
         right = dy < 0;
         bottom = dx >= 0;
     }
-    tint := object_tint(row * grid.columns + column);
+    tint := object_tint(index);
     if bottom && right return .[tint.red, tint.green, 0];
     if bottom return .[tint.red, 0, tint.blue];
     if right return .[0, tint.green, tint.blue];
@@ -87,11 +84,12 @@ Grid :: struct {
 
 reference_grid: Grid;
 reference_sparse: bool;
+reference_count: s64;
 
 grid_for :: (count: s64) -> Grid {
     if count == 100 return .{10, 10, 20};
     if count == 1000 return .{40, 25, 6};
-    check(count == 10000, "unsupported benchmark object count");
+    check(count == 10000 || (count >= 1023 && count <= 1025), "unsupported benchmark object count");
     return .{100, 100, 2};
 }
 
