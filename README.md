@@ -1,13 +1,24 @@
 # mrknlib
 
-mrknlib is a Jai library in development for Windows. The goal is a small API
-for drawing, input, and audio.
+mrknlib is a Jai library for Windows x64. Use the [public module](modules/mrknlib/README.md)
+to open a window, handle input, draw 2D and 3D scenes, and play short sounds.
+Start with the [pointer example](#run-the-pointer-example) or
+[build a terminal program](#build-the-standalone-consumer) without graphics tools.
 
 ## Select a Windows renderer
 
-Vulkan is the default. The same drawing examples run on Direct3D 12,
-including [text](#draw-text), [effects](#apply-a-color-effect),
-[render targets](#draw-into-a-texture) and [3D models](#load-a-static-obj-model).
+Vulkan is the default. All the drawing examples, including
+[sound](#play-a-sound-while-drawing), use the same Jai source on both renderers.
+For an explicit selection, append these options to the commands below.
+
+| Renderer | Shader build | `jaic` build | Runtime shader folder |
+| --- | --- | --- | --- |
+| [Vulkan](modules/mrknlib/README.md#vulkan) | `-Backend vulkan` | `- mrkn_backend=vulkan` | `build\shaders` |
+| [Direct3D 12](modules/mrknlib/README.md#direct3d-12) | `-Backend d3d12` | `- mrkn_backend=d3d12` | `build\dxil` |
+
+Use each option once. Run examples from the repository root so they can
+find the shaders and assets. A failed startup reports the selected renderer's
+error without switching to the other renderer.
 
 To try Direct3D 12, set up [Jacket and MSVC](#build-the-standalone-consumer)
 and [SDL3](#set-up-window-and-graphics-tools) on Windows x64. Stop after
@@ -31,8 +42,7 @@ Look for the adapter name, `PASS Direct3D 12 clears`, and blue and
 orange BMPs in `build`. The argument after the lone `-` selects the
 renderer at compile time. The argument to `clear.exe` checks which
 renderer ran. To try the same source with Vulkan, finish the Vulkan
-setup and replace `d3d12` with `vulkan` in both commands. An explicit
-selection never switches to another renderer on failure.
+setup and replace `d3d12` with `vulkan` in both commands.
 See the [renderer checks](verification/scenarios/renderers.md) for
 diagnostics, startup failures, and repeated window cycles.
 
@@ -67,10 +77,8 @@ if ($LASTEXITCODE) { throw 'Pointer build failed' }
 .\build\pointer-d3d12.exe
 ```
 
-For the other drawing examples, use the same `-Backend d3d12` shader option
-and append `- mrkn_backend=d3d12` to the `jaic` command. Vulkan loads
-SPIR-V from `build\shaders`. Direct3D 12 loads DXIL and its SHA-256
-files from `build\dxil`. Both paths start in the working directory.
+For the other examples, use the same [renderer options](#select-a-windows-renderer).
+Keep the DXIL files and their SHA-256 digests together.
 The [2D checks](verification/scenarios/drawing.md) compare the same
 frames on both renderers.
 See the [pointer checks](verification/scenarios/pointer.md) to verify input,
@@ -99,9 +107,8 @@ converts points between world and screen coordinates.
 ## Draw lines and circles
 
 The [shapes example](examples/shapes.jai) connects four teal rings to
-an orange destination. Set up [Jacket and MSVC](#build-the-standalone-consumer)
-and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these
-commands from the repository root. Rebuild both rectangle shaders
+an orange destination. Follow the [pointer setup](#run-the-pointer-example)
+for your renderer. Rebuild both rectangle shaders
 when upgrading. Older versions can draw squares in place of circles.
 
 ```powershell
@@ -124,7 +131,7 @@ also cover drawing over and under translucent sprites.
 ## Upload textures
 
 Set up [Jacket and MSVC](#build-the-standalone-consumer) and
-[SDL3 and Vulkan](#set-up-window-and-graphics-tools). The
+[SDL3 and your renderer](#set-up-window-and-graphics-tools). The
 [texture example](examples/texture.jai) needs no shaders. Run it from
 the repository root so it can find the [sample BMP](verification/fixtures/texture.bmp).
 
@@ -171,9 +178,8 @@ compare overlapping sprites with an unbatched reference.
 ## Apply a color effect
 
 The [effects example](examples/effects.jai) draws three peach disks
-and tints the middle disk orange. Set up [Jacket and MSVC](#build-the-standalone-consumer)
-and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these
-commands from the repository root.
+and tints the middle disk orange. Follow the [pointer setup](#run-the-pointer-example)
+for your renderer.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -194,9 +200,8 @@ compare both shapes and sprites with a shader that swaps red and blue.
 ## Draw into a texture
 
 The [render target example](examples/targets.jai) draws a 48 by 32 sunset
-once per frame and displays it twice. Set up [Jacket and MSVC](#build-the-standalone-consumer)
-and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Rebuild the shaders
-and run the example from the repository root.
+once per frame and displays it twice. Follow the [pointer setup](#run-the-pointer-example)
+for your renderer.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -248,9 +253,8 @@ cover missing glyphs, malformed UTF-8, and font release.
 ## Draw text
 
 The [text example](examples/text.jai) centers a gold `Café` heading
-above two lines of mint text. Set up [Jacket and MSVC](#build-the-standalone-consumer)
-and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these
-commands from the repository root.
+above two lines of mint text. Follow the [pointer setup](#run-the-pointer-example)
+for your renderer.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -272,10 +276,8 @@ compare the drawn glyphs with their measured positions.
 ## Run the 3D camera example
 
 The [3D camera example](examples/camera3.jai) draws a coral triangle
-before a more distant teal triangle. Set up
-[Jacket and MSVC](#build-the-standalone-consumer) and
-[SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
-from the repository root.
+before a more distant teal triangle. Follow the [pointer setup](#run-the-pointer-example)
+for your renderer.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -302,9 +304,7 @@ and an 11 by 11 arrow texture. It draws the cube twice with different
 transforms and tints. Both the geometry and the pixel art are original
 to this example.
 
-Set up [Jacket and MSVC](#build-the-standalone-consumer) and
-[SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
-from the repository root.
+Follow the [pointer setup](#run-the-pointer-example) for your renderer.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -385,10 +385,11 @@ and p95 times with all objects visible and with only a tenth visible.
 ## Play a sound while drawing
 
 The [sound example](examples/sound.jai) loads one WAV file and lets you
-play two copies at once. Set up [Jacket and MSVC](#build-the-standalone-consumer)
-and [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Choose a short
+play two copies at once. Follow the [pointer setup](#run-the-pointer-example)
+for Vulkan or Direct3D 12. Choose a short
 [16-bit PCM WAV](modules/mrknlib/README.md#wav-files-and-sample-format)
-in mono or stereo. Run these commands from the repository root.
+in mono or stereo. For Direct3D 12, append `-Backend d3d12` to the shader
+build and `- mrkn_backend=d3d12` to the `jaic` command.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -468,15 +469,15 @@ development, use the following packages with the same x64 toolchain.
 | Package | Setup |
 | --- | --- |
 | [SDL 3.4.22](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) | Extract `SDL3-devel-3.4.22-VC.zip`. Use `SDL3.lib` and `SDL3.dll` from `lib\x64` together. |
-| [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) | Install the Windows x64 SDK 1.4.370.0. |
-| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler/releases) | Use `$env:VULKAN_SDK\Bin\dxc.exe` (1.10.0.5607). [Check both DXIL and SPIR-V](brain/Shader%20compiler.md) before using another copy. |
+| [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) | For Vulkan, install the Windows x64 SDK 1.4.370.0. |
+| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler/releases) | For Vulkan, use `$env:VULKAN_SDK\Bin\dxc.exe` (1.10.0.5607). For Direct3D 12, the Windows SDK copy (1.8.2502.11) also works. [Check the target format](brain/Shader%20compiler.md) before using another copy. |
 
 Jacket supplies [Jai bindings](https://github.com/matteopolak/jacket/blob/v0.47.0/tools/bindings/sources.json)
 for `Extensions/SDL3` (SDL 3.4.22), `Vulkan` (headers 1.4.371), and `d3d12`.
 The Windows SDK supplies the Direct3D 12 and DXGI import libraries.
 
 For SDL, use the same PowerShell session. Set `JAIC_NATIVE_LIBS` so Jacket
-copies the matching VC runtime next to the executable.
+copies the matching `SDL3.dll` next to the executable.
 
 ```powershell
 $env:SDL3_DIR = Read-Host 'Folder containing SDL lib and include'
@@ -485,6 +486,10 @@ $env:Path = "$env:JAIC_NATIVE_LIBS;$env:Path"
 $env:LIB = "$env:JAIC_NATIVE_LIBS;$env:LIB"
 $env:INCLUDE = "$env:SDL3_DIR\include;$env:INCLUDE"
 ```
+
+For Direct3D 12 only, stop here. Check that `Get-Command dxc.exe -All`
+finds a compiler for [DXIL](shaders/README.md) before building geometry.
+You can skip the Vulkan SDK.
 
 For Vulkan, Jacket looks for `vulkan.lib`. Copy the SDK import library under
 that name in a private folder. Leave the SDK files in place.
@@ -566,6 +571,7 @@ also covers running these Markdown checks on other systems.
 | If you want to | Read |
 | --- | --- |
 | Understand the library and release criteria | [Product specification](brain/Plans/Specification.md) |
+| Check a Windows candidate on both renderers | [Windows verification checklist](verification/scenarios/windows.md) |
 | Follow a frame and see what each backend owns | [Architecture](brain/Plans/Architecture.md) |
 | Inspect the nine milestones and their tickets | [Release backlog](brain/Plans/Backlog.md) |
 | Start or resume authorized development | [Agent prompt](brain/Plans/Start.md) |
