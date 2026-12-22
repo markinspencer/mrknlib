@@ -1,4 +1,4 @@
-# Vulkan shape and sprite shaders
+# Vulkan shaders
 
 The [shader build](../tools/build-shaders.ps1) tests DXC by compiling a small
 HLSL shader to SPIR-V. It checks the Vulkan SDK `Bin` folder first, then
@@ -6,9 +6,9 @@ HLSL shader to SPIR-V. It checks the Vulkan SDK `Bin` folder first, then
 Windows x64 setup uses DXC 1.10.0.5607 from Vulkan SDK 1.4.370.0.
 
 All stages use `-spirv -fspv-target-env=vulkan1.0 -E main`. Each vertex
-stage depends only on its source. Both fragment sources include
+stage depends only on its source. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The build runs `spirv-val --target-env vulkan1.0`
-on the four ordinary modules before publishing them in `build\shaders`.
+on the six ordinary modules before publishing them in `build\shaders`.
 It then builds and validates two effect modules together. Rectangles,
 lines, and circles share the `rectangle` stages.
 
@@ -21,6 +21,8 @@ can distort circles or darken translucent sprites drawn from a target.
 | Fragment | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.frag.spv` |
 | Vertex | [sprite.vert.hlsl](sprite.vert.hlsl) | `-T vs_6_0` | `sprite.vert.spv` |
 | Fragment | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.frag.spv` |
+| Vertex | [triangle.vert.hlsl](triangle.vert.hlsl) | `-T vs_6_0` | `triangle.vert.spv` |
+| Fragment | [triangle.frag.hlsl](triangle.frag.hlsl) | `-T ps_6_0` | `triangle.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
 
@@ -68,7 +70,7 @@ and capabilities beyond `Shader`. DXC rejects duplicate push constants.
 The compiler and build diagnostics identify the source, signature,
 or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
-modules and keeps the four validated ordinary modules usable.
+modules and keeps the six validated ordinary modules usable.
 
 The renderer loads each pipeline on first use. It checks each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in
@@ -77,9 +79,30 @@ files. Use only trusted output from one build and keep the files fixed
 while the renderer is open. A missing or mismatched effect file causes
 `end_frame` to report the path. The next frame can draw without effects.
 
+## 3D triangles
+
+The triangle pipeline reads binding 1 with a 20-byte stride. Location 0
+holds a homogeneous clip position (`VK_FORMAT_R32G32B32A32_SFLOAT`) at
+offset 0. Location 1 holds opaque RGBA (`VK_FORMAT_R8G8B8A8_UNORM`) at
+offset 16. The vertex shader passes the position through unchanged.
+The fragment shader writes the flat color from location 0 to attachment
+0 with blending disabled. Its HLSL signature includes `SV_Position`
+before `COLOR0` so the DXIL stages agree on register 1 for the color.
+DXC omits the unused position from the SPIR-V fragment inputs.
+
+The camera has already inverted Y for a positive viewport height.
+Vulkan clips depth to `0 <= Z <= W` before the perspective divide.
+Counterclockwise triangles face the viewer. The pipeline culls back faces.
+
+Each nonempty 3D scope keeps the window color and clears depth to 1.
+Only a smaller depth passes and writes a new value. Equal depths keep
+the first color. A fragment at depth 1 fails even on a clear pixel.
+The renderer tries `D32_SFLOAT`, `X8_D24_UNORM_PACK32`, then `D16_UNORM`
+for the current window size. The next 2D batch draws without depth testing.
+
 ## Vertex input
 
-Both pipelines use binding 0 with a 36-byte stride per vertex.
+Both 2D pipelines use binding 0 with a 36-byte stride per vertex.
 Rectangles and lines set locations 2 and 3 to zero.
 
 | Location | Byte offset | Vulkan format | Solid shape | Sprite |
@@ -122,7 +145,7 @@ draws untouched. These tests use 32-bit floats and one sample per pixel.
 
 ## Color and bindings
 
-Each vertex carries the same straight RGBA color or sprite tint.
+Each 2D vertex carries the same straight RGBA color or sprite tint.
 Vertex fetch divides each byte by 255. Both vertex shaders pass that
 value to the fragment shader at location 0. Outside an effect scope,
 solid shapes write it directly to color attachment 0 for each covered pixel.

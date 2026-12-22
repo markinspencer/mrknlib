@@ -8,6 +8,14 @@ Vertex :: struct {
 VERTICES_PER_RECTANGLE :: 6;
 Rectangle :: [VERTICES_PER_RECTANGLE] Vertex;
 
+Vertex_3D :: struct {
+    position: [4] float32;
+    color: [4] u8;
+}
+
+VERTICES_PER_TRIANGLE :: 3;
+Triangle :: [VERTICES_PER_TRIANGLE] Vertex_3D;
+
 Effect :: struct {
     active: bool;
     parameters: [4] float32;
@@ -19,10 +27,11 @@ Batch :: struct {
     effect: Effect;
     output_id: u64;
     clear: [4] u8;
+    depth: bool;
 }
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
-            rectangles: [] Rectangle = .{}, batches: [] Batch = .{}) -> bool, string, s64 {
+            rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{}) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason, 0;
@@ -42,6 +51,10 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     for 0..1 {
         error = prepare_frame(window, drawable);
         if error || renderer.target.swapchain == null break;
+        if triangles.count && !renderer.target.depth.pass {
+            error = create_depth_buffer();
+            if error break;
+        }
         for batch: batches {
             if !batch.count continue;
             texture := find_texture(batch.texture_id, queued = true);
@@ -49,13 +62,13 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             if pipeline.* continue;
             error = create_pipeline(pipeline, batch, texture);
             if error {
-                if batch.effect.active && !renderer.retiring return false, error, native_draws;
+                if (batch.effect.active || batch.depth) && !renderer.retiring return false, error, native_draws;
                 break;
             }
         }
         if error break;
         wrote_target: bool;
-        presented, error, wrote_target = draw(rgba, rectangles, batches, *native_draws);
+        presented, error, wrote_target = draw(rgba, rectangles, triangles, batches, *native_draws);
         if presented || error || wrote_target break;
     }
     if error error = shutdown_after_error(error);
@@ -175,12 +188,16 @@ shutdown :: () -> string {
 Digest :: #import "Extensions/Digest";
 SDL :: #import "Extensions/SDL3";
 
-Texture_Image :: struct {
-    id, queued_id: u64;
-    extent: VkExtent3D;
+Device_Image :: struct {
     image: VkImage;
     memory: VkDeviceMemory;
     view: VkImageView;
+}
+
+Texture_Image :: struct {
+    id, queued_id: u64;
+    extent: VkExtent3D;
+    using storage: Device_Image;
     descriptors: VkDescriptorPool;
     binding: VkDescriptorSet;
     framebuffer: VkFramebuffer;
@@ -196,7 +213,13 @@ Host_Buffer :: struct {
 
 Image :: struct {
     view: VkImageView;
-    framebuffer: VkFramebuffer;
+    framebuffer, depth_framebuffer: VkFramebuffer;
+}
+
+Depth_Buffer :: struct {
+    storage: Device_Image;
+    pass: VkRenderPass;
+    pipeline: VkPipeline;
 }
 
 Pipelines :: struct {
@@ -208,6 +231,7 @@ Swapchain :: struct {
     format: VkFormat;
     extent: VkExtent2D;
     pass, resume_pass: VkRenderPass;
+    depth: Depth_Buffer;
     layout: VkPipelineLayout;
     pipelines: [2] [2] Pipelines;
     images: [..] Image;
@@ -263,10 +287,16 @@ wait_for_frame :: () -> VkResult {
 destroy_swapchain :: () {
     using renderer;
     for image: target.images {
+        if image.depth_framebuffer vkDestroyFramebuffer(device, image.depth_framebuffer, null);
         vkDestroyFramebuffer(device, image.framebuffer, null);
         vkDestroyImageView(device, image.view, null);
     }
     array_free(target.images);
+    if target.depth.storage.image {
+        vkDestroyPipeline(device, target.depth.pipeline, null);
+        vkDestroyRenderPass(device, target.depth.pass, null);
+        destroy_device_image(*target.depth.storage);
+    }
     for output: target.pipelines for pipelines: output {
         vkDestroyPipeline(device, pipelines.solid, null);
         vkDestroyPipeline(device, pipelines.sprite, null);
@@ -540,15 +570,15 @@ create_device :: (family: u32, maintenance: string) -> string {
     return "";
 }
 
-Pass_Type :: enum { WINDOW; RESUME; TEXTURE; }
+Pass_Type :: enum { WINDOW; RESUME; TEXTURE; DEPTH; }
 
-create_pass :: (format: VkFormat, kind: Pass_Type, output: *VkRenderPass) -> string {
+create_pass :: (format: VkFormat, kind: Pass_Type, output: *VkRenderPass, depth_format: VkFormat = .UNDEFINED) -> string {
     attachment: VkAttachmentDescription = .{
         format = format, samples = ._1_BIT, loadOp = .CLEAR, storeOp = .STORE,
         stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE,
         initialLayout = .UNDEFINED, finalLayout = .PRESENT_SRC_KHR
     };
-    if kind == .RESUME {
+    if kind == .RESUME || kind == .DEPTH {
         attachment.loadOp = .LOAD;
         attachment.initialLayout = .PRESENT_SRC_KHR;
     }
@@ -573,20 +603,38 @@ create_pass :: (format: VkFormat, kind: Pass_Type, output: *VkRenderPass) -> str
             dstAccessMask = .SHADER_READ_BIT | .COLOR_ATTACHMENT_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT | .TRANSFER_READ_BIT
         }
     ];
+    attachments: [2] VkAttachmentDescription;
+    attachments[0] = attachment;
+    depth: VkAttachmentReference = .{attachment = 1, layout = .DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     info: VkRenderPassCreateInfo = .{
-        sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment,
+        sType = .RENDER_PASS_CREATE_INFO, attachmentCount = 1, pAttachments = attachments.data,
         subpassCount = 1, pSubpasses = *subpass, dependencyCount = dependencies.count, pDependencies = dependencies.data
     };
+    if kind == .DEPTH {
+        attachments[1] = .{
+            format = depth_format, samples = ._1_BIT, loadOp = .CLEAR, storeOp = .DONT_CARE,
+            stencilLoadOp = .DONT_CARE, stencilStoreOp = .DONT_CARE, finalLayout = depth.layout
+        };
+        info.attachmentCount = 2;
+        subpass.pDepthStencilAttachment = *depth;
+        dependencies[0].srcStageMask |= .EARLY_FRAGMENT_TESTS_BIT | .LATE_FRAGMENT_TESTS_BIT;
+        dependencies[0].srcAccessMask |= .DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependencies[0].dstStageMask |= .EARLY_FRAGMENT_TESTS_BIT | .LATE_FRAGMENT_TESTS_BIT;
+        dependencies[0].dstAccessMask |= .DEPTH_STENCIL_ATTACHMENT_READ_BIT | .DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    }
     result := vkCreateRenderPass(renderer.device, *info, null, output);
     if result != .SUCCESS return creation_failure("render pass creation", result, output);
     return "";
 }
 
-create_framebuffer :: (pass: VkRenderPass, view: VkImageView, extent: VkExtent2D, output: *VkFramebuffer) -> string {
+create_framebuffer :: (pass: VkRenderPass, view: VkImageView, extent: VkExtent2D, output: *VkFramebuffer,
+                       depth_view: VkImageView = null) -> string {
+    views: [2] VkImageView = .[view, depth_view];
     info: VkFramebufferCreateInfo = .{
-        sType = .FRAMEBUFFER_CREATE_INFO, renderPass = pass, attachmentCount = 1, pAttachments = *view,
+        sType = .FRAMEBUFFER_CREATE_INFO, renderPass = pass, attachmentCount = 1, pAttachments = views.data,
         width = extent.width, height = extent.height, layers = 1
     };
+    if depth_view info.attachmentCount = 2;
     result := vkCreateFramebuffer(renderer.device, *info, null, output);
     if result != .SUCCESS return creation_failure("framebuffer creation", result, output);
     return "";
@@ -642,24 +690,57 @@ create_swapchain :: (support: Surface_Support, drawable: VkExtent2D) -> string {
     return "";
 }
 
+create_depth_buffer :: () -> string {
+    using renderer.target;
+    info: VkImageCreateInfo = .{
+        sType = .IMAGE_CREATE_INFO, imageType = ._2D, extent = .{extent.width, extent.height, 1},
+        mipLevels = 1, arrayLayers = 1, samples = ._1_BIT, tiling = .OPTIMAL,
+        usage = .DEPTH_STENCIL_ATTACHMENT_BIT, sharingMode = .EXCLUSIVE
+    };
+    formats: [3] VkFormat = .[.D32_SFLOAT, .X8_D24_UNORM_PACK32, .D16_UNORM];
+    for candidate: formats {
+        limits: VkImageFormatProperties;
+        result := vkGetPhysicalDeviceImageFormatProperties(renderer.physical, candidate, info.imageType, info.tiling, info.usage, 0, *limits);
+        if result == .ERROR_FORMAT_NOT_SUPPORTED continue;
+        if result != .SUCCESS return failure("depth format query", result);
+        if extent.width > limits.maxExtent.width || extent.height > limits.maxExtent.height continue;
+        info.format = candidate;
+        break;
+    }
+    if info.format == .UNDEFINED return "Vulkan needs a depth attachment that fits the window.";
+    error := create_device_image(*depth.storage, *info, .DEPTH_BIT);
+    if error return error;
+    error = create_pass(format, .DEPTH, *depth.pass, info.format);
+    if error return error;
+    for *image: images {
+        error = create_framebuffer(depth.pass, image.view, extent, *image.depth_framebuffer, depth.storage.view);
+        if error return error;
+    }
+    return "";
+}
+
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
+    if batch.depth return *renderer.target.depth.pipeline;
     group := *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
     return ifx texture.framebuffer then *group.target_sprite else *group.sprite;
 }
 
-prepare_rectangles :: (rectangles: [] Rectangle) -> string {
+prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle) -> string {
     using renderer;
     if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return "Too many rectangle vertices for one Vulkan frame.";
+    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return "Too many triangle vertices for one Vulkan frame.";
 
-    bytes := rectangles.count * size_of(Rectangle);
+    offset := rectangles.count * size_of(Rectangle);
+    bytes := offset + triangles.count * size_of(Triangle);
     if bytes > upload.capacity {
         capacity := max(bytes, 2 * upload.capacity);
         destroy_host_buffer(*upload);
         error := create_host_buffer(*upload, capacity, .VERTEX_BUFFER_BIT);
         if error return error;
     }
-    memcpy(upload.mapped, rectangles.data, bytes);
+    if rectangles.count memcpy(upload.mapped, rectangles.data, offset);
+    if triangles.count memcpy(cast(*u8) upload.mapped + offset, triangles.data, bytes - offset);
     return "";
 }
 
@@ -741,6 +822,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     textured := texture != null;
     effect := batch.effect.active;
     name := ifx textured then "sprite" else "rectangle";
+    if batch.depth name = "triangle";
     vertex, error := load_shader(tprint("build/shaders/%.vert.spv", name));
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
@@ -761,7 +843,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     drawable: VkSpecializationInfo = .{
         mapEntryCount = dimensions.count, pMapEntries = dimensions.data, dataSize = size_of(VkExtent2D), pData = *extent
     };
-    if !textured && !batch.output_id stages[0].pSpecializationInfo = *drawable;
+    if !textured && !batch.output_id && !batch.depth stages[0].pSpecializationInfo = *drawable;
     associated: u32 = 1;
     alpha_mode: VkSpecializationMapEntry = .{constantID = 0, size = size_of(u32)};
     sampled_target: VkSpecializationInfo = .{
@@ -820,6 +902,21 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         pRasterizationState = *raster, pMultisampleState = *sampling, pColorBlendState = *blend,
         pDynamicState = *dynamic, layout = layout, renderPass = ifx batch.output_id then texture_pass else pass
     };
+    tests: VkPipelineDepthStencilStateCreateInfo = .{
+        sType = .PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, depthTestEnable = VK_TRUE,
+        depthWriteEnable = VK_TRUE, depthCompareOp = .LESS
+    };
+    if batch.depth {
+        binding = .{binding = 1, stride = size_of(Vertex_3D), inputRate = .VERTEX};
+        attributes[0] = .{binding = 1, location = 0, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex_3D, "position")};
+        attributes[1] = .{binding = 1, location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex_3D, "color")};
+        input.vertexAttributeDescriptionCount = 2;
+        raster.cullMode = .BACK_BIT;
+        raster.frontFace = .COUNTER_CLOCKWISE;
+        source_over.blendEnable = VK_FALSE;
+        info.pDepthStencilState = *tests;
+        info.renderPass = depth.pass;
+    }
     result := vkCreateGraphicsPipelines(device, null, 1, *info, null, pipeline);
     if result != .SUCCESS return creation_failure(tprint("% pipeline creation", name), result, pipeline);
     return "";
@@ -855,15 +952,19 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
 }
 
 begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2D, rgba: [4] u8) {
-    clear: VkClearValue;
-    for channel, i: rgba clear.color._float32[i] = cast(float32) channel / 255.0;
+    clear: [2] VkClearValue;
+    for channel, i: rgba clear[0].color._float32[i] = cast(float32) channel / 255.0;
     if pass == renderer.texture_pass {
-        for i: 0..2 clear.color._float32[i] *= clear.color._float32[3];
+        for i: 0..2 clear[0].color._float32[i] *= clear[0].color._float32[3];
     }
     render: VkRenderPassBeginInfo = .{
         sType = .RENDER_PASS_BEGIN_INFO, renderPass = pass, framebuffer = framebuffer,
-        renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = *clear
+        renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = clear.data
     };
+    if pass == renderer.target.depth.pass {
+        clear[1].depthStencil.depth = 1;
+        render.clearValueCount = 2;
+    }
     vkCmdBeginRenderPass(renderer.commands, *render, .INLINE);
     viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
     scissor: VkRect2D = .{extent = extent};
@@ -871,13 +972,12 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
     vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
 }
 
-draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws: *s64) -> bool, string, bool {
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, batches: [] Batch,
+         native_draws: *s64) -> bool, string, bool {
     using renderer;
     using target;
-    if rectangles.count {
-        reason := prepare_rectangles(rectangles);
-        if reason return false, reason, false;
-    }
+    upload_error := prepare_vertices(rectangles, triangles);
+    if upload_error return false, upload_error, false;
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
     track_fence(acquisition, result);
@@ -893,9 +993,13 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
         offset: VkDeviceSize;
         vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
     }
-    first: u32;
+    if triangles.count {
+        offset: VkDeviceSize = xx (rectangles.count * size_of(Rectangle));
+        vkCmdBindVertexBuffers(commands, 1, 1, *upload.buffer, *offset);
+    }
+    first, first_3d: u32;
     bound: VkPipeline;
-    offscreen: bool;
+    resume_window: bool;
     wrote_target: bool;
     for batch: batches {
         if !batch.count {
@@ -903,14 +1007,18 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
             output := find_texture(batch.output_id, queued = true);
             begin_pass(texture_pass, output.framebuffer, .{output.extent.width, output.extent.height}, batch.clear);
             output.initialized = true;
-            offscreen = true;
+            resume_window = true;
             wrote_target = true;
             continue;
         }
-        if offscreen && !batch.output_id {
+        if batch.depth {
+            vkCmdEndRenderPass(commands);
+            begin_pass(depth.pass, image.depth_framebuffer, extent, rgba);
+            resume_window = true;
+        } else if resume_window && !batch.output_id {
             vkCmdEndRenderPass(commands);
             begin_pass(resume_pass, image.framebuffer, extent, rgba);
-            offscreen = false;
+            resume_window = false;
         }
         texture := find_texture(batch.texture_id, queued = true);
         pipeline := pipeline_slot(batch, texture).*;
@@ -924,10 +1032,16 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, batches: [] Batch, native_draws
         if batch.effect.active {
             vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
         }
-        count := batch.count * VERTICES_PER_RECTANGLE;
-        vkCmdDraw(commands, count, 1, first, 0);
+        if batch.depth {
+            count := batch.count * VERTICES_PER_TRIANGLE;
+            vkCmdDraw(commands, count, 1, first_3d, 0);
+            first_3d += count;
+        } else {
+            count := batch.count * VERTICES_PER_RECTANGLE;
+            vkCmdDraw(commands, count, 1, first, 0);
+            first += count;
+        }
         native_draws.* += 1;
-        first += count;
     }
     vkCmdEndRenderPass(commands);
 
@@ -998,8 +1112,8 @@ texture_slot :: () -> *Texture_Image {
     for *texture: textures if !texture.image return texture;
     properties: VkPhysicalDeviceProperties;
     vkGetPhysicalDeviceProperties(physical, *properties);
-    VERTEX_AND_STAGING_ALLOCATIONS :: 2;
-    if textures.count + 1 + VERTEX_AND_STAGING_ALLOCATIONS > properties.limits.maxMemoryAllocationCount return null;
+    VERTEX_STAGING_AND_DEPTH_ALLOCATIONS :: 3;
+    if textures.count + 1 + VERTEX_STAGING_AND_DEPTH_ALLOCATIONS > properties.limits.maxMemoryAllocationCount return null;
     if !textures.data textures.allocator = context.default_allocator;
     return array_add(*textures);
 }
@@ -1016,10 +1130,33 @@ retire_texture :: (texture: *Texture_Image) {
 destroy_texture :: (texture: *Texture_Image) {
     vkDestroyFramebuffer(renderer.device, texture.framebuffer, null);
     vkDestroyDescriptorPool(renderer.device, texture.descriptors, null);
-    vkDestroyImageView(renderer.device, texture.view, null);
-    vkDestroyImage(renderer.device, texture.image, null);
-    vkFreeMemory(renderer.device, texture.memory, null);
+    destroy_device_image(*texture.storage);
     texture.* = .{};
+}
+
+destroy_device_image :: (storage: *Device_Image) {
+    vkDestroyImageView(renderer.device, storage.view, null);
+    vkDestroyImage(renderer.device, storage.image, null);
+    vkFreeMemory(renderer.device, storage.memory, null);
+}
+
+create_device_image :: (storage: *Device_Image, info: *VkImageCreateInfo, aspect: VkImageAspectFlags) -> string {
+    using renderer;
+    result := vkCreateImage(device, info, null, *storage.image);
+    if result != .SUCCESS return creation_failure("image creation", result, *storage.image);
+    requirements: VkMemoryRequirements;
+    vkGetImageMemoryRequirements(device, storage.image, *requirements);
+    error := allocate_memory(requirements, .DEVICE_LOCAL_BIT, *storage.memory);
+    if error return error;
+    result = vkBindImageMemory(device, storage.image, storage.memory, 0);
+    if result != .SUCCESS return failure("image memory binding", result);
+    view_info: VkImageViewCreateInfo = .{
+        sType = .IMAGE_VIEW_CREATE_INFO, image = storage.image, viewType = ._2D, format = info.format,
+        subresourceRange = .{aspectMask = aspect, levelCount = 1, layerCount = 1}
+    };
+    result = vkCreateImageView(device, *view_info, null, *storage.view);
+    if result != .SUCCESS return creation_failure("image view creation", result, *storage.view);
+    return "";
 }
 
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
@@ -1045,20 +1182,8 @@ create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     if info.extent.width > limits.maxExtent.width || info.extent.height > limits.maxExtent.height ||
         cast(u64) texture_bytes(texture) > limits.maxResourceSize return "RGBA8 texture exceeds Vulkan device limits.";
 
-    result = vkCreateImage(device, *info, null, *texture.image);
-    if result != .SUCCESS return creation_failure("texture image creation", result, *texture.image);
-    requirements: VkMemoryRequirements;
-    vkGetImageMemoryRequirements(device, texture.image, *requirements);
-    error := allocate_memory(requirements, .DEVICE_LOCAL_BIT, *texture.memory);
+    error := create_device_image(*texture.storage, *info, .COLOR_BIT);
     if error return error;
-    result = vkBindImageMemory(device, texture.image, texture.memory, 0);
-    if result != .SUCCESS return failure("texture image memory binding", result);
-    view_info: VkImageViewCreateInfo = .{
-        sType = .IMAGE_VIEW_CREATE_INFO, image = texture.image, viewType = ._2D, format = info.format,
-        subresourceRange = .{aspectMask = .COLOR_BIT, levelCount = 1, layerCount = 1}
-    };
-    result = vkCreateImageView(device, *view_info, null, *texture.view);
-    if result != .SUCCESS return creation_failure("texture view creation", result, *texture.view);
 
     if renderable {
         if !texture_pass {
