@@ -49,13 +49,17 @@ built with the same compiler and options. Check each disassembly for
   between stages to the fragment output at location 0.
 - Check the `rectangle` vertex shader for unsigned specialization
   constants 0 and 1. These supply the drawable dimensions. Verify that
-  locations 1 and 2 between stages carry flat values. In the fragment
-  shader, trace `FragCoord` through the distance check. Expect a discard
-  path for samples inside the hole or outside the circle.
+  both default to zero and select one unit per pixel for a render
+  target. Check that locations 1 and 2 between stages carry flat values.
+  In the fragment shader, trace `FragCoord` through the distance check.
+  Expect a discard path for samples inside the hole or outside the circle.
 - Check the sprite shaders for texel coordinates at location 1 between stages
   and flat bounds at location 2. The sprite fragment shader must read
   set 0, binding 0, fetch a single texel inside the bounds at mip level
-  0, and multiply its RGBA channels by the vertex tint.
+  0, and multiply its RGBA channels by the vertex tint. For both sprite
+  fragments, trace unsigned specialization constant 0. Its default
+  value of zero keeps uploaded RGB intact. A value of one selects
+  division by nonzero alpha and clamping before the tint.
 - In both effect fragments find one push constant with four 32-bit
   floats at offset 0. Trace the tint multiplication after coverage or
   the tinted texel fetch. Expect no descriptors in either solid stage

@@ -10,8 +10,10 @@ stage depends only on its source. Both fragment sources include
 [effect.hlsli](effect.hlsli). The build runs `spirv-val --target-env vulkan1.0`
 on the four ordinary modules before publishing them in `build\shaders`.
 It then builds and validates two effect modules together. Rectangles,
-lines, and circles share the `rectangle` stages. Older modules fill the
-entire quad for a circle.
+lines, and circles share the `rectangle` stages.
+
+Rebuild the shader set when you upgrade to render targets. Older stages
+can distort circles or darken translucent sprites drawn from a target.
 
 | Stage | Source | Profile | Module |
 | --- | --- | --- | --- |
@@ -102,6 +104,8 @@ specialization constants 0 and 1. Vulkan sets them when creating the
 pipeline for a swapchain extent. The shader divides each logical dimension
 by its drawable dimension. Equal dimensions give exactly 1, so reciprocal
 rounding cannot shift a pixel center across a circle edge at that scale.
+For render targets the constants keep their default value of zero.
+The shader uses one unit per pixel at every target size.
 
 Between stages, location 1 carries logical units per pixel. Location 2
 carries the circle center and radii in logical units. Both values stay
@@ -140,5 +144,13 @@ pipelines use a UNORM attachment without color space conversion.
 Alpha 255 is opaque. For source-over blending, the pipeline uses source
 alpha and one minus source alpha for RGB. For alpha it uses one and
 one minus source alpha. Both operations add the weighted values.
+
+Render targets store premultiplied RGBA8. A clear multiplies each RGB
+channel by alpha, so a transparent clear stores transparent black.
+When a sprite samples a target, the renderer sets unsigned specialization
+constant 0 in the fragment shader to 1. The shader divides RGB by nonzero
+alpha and clamps the result to the range 0 to 1 before tint and effects.
+The 8-bit storage can lose color precision at low alpha. Uploaded textures
+use straight RGBA and the constant stays at zero.
 
 The solid shaders use no descriptors. The CPU transforms the quad corners.
