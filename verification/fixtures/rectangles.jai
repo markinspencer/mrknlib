@@ -3,6 +3,7 @@
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 check :: (ok: bool, action: string) {
     if ok return;
@@ -47,9 +48,7 @@ main :: () {
     check(!ok && error.count > 0, "present_clear during a frame must report an error");
     ok, error = mrknlib.end_frame();
     check(ok && !error, tprint("end_frame %", error));
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), tprint("expected Vulkan renderer, got %", info));
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, tprint("%/off-center.bmp", args[1]), 400, 240, off_center), "off-center rectangle");
 
     mrknlib.poll_events();
@@ -77,5 +76,5 @@ main :: () {
     check(capture.check_clear(title, tprint("%/empty.bmp", args[1]), .[66, 38, 108]), "empty frame");
     mrknlib.close_window();
     check(!mrknlib.renderer_info(), "renderer still active after closing window");
-    print("PASS Vulkan rectangles\n");
+    print("PASS % rectangles\n", DRAWING_RENDERER);
 }

@@ -5,8 +5,8 @@ files :: #import "File_Utilities";
 Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
-backend :: #import "mrknlib/vulkan";
 capture :: #import,dir "capture";
+#load "texture_readback.jai";
 
 BITMAP :: "verification/fixtures/texture.bmp";
 FILE_RGBA :: u8.[255, 17, 3, 255, 13, 61, 203, 0, 4, 117, 57, 128,
@@ -103,9 +103,7 @@ present :: (title: string, file: string, rgb: [3] u8) {
     mrknlib.poll_events();
     ok, error := mrknlib.present_clear(.{rgb[0], rgb[1], rgb[2], 255});
     check(ok && !error, tprint("present_clear %", error));
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), tprint("expected Vulkan renderer, got %", info));
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_clear(title, file, rgb), file);
 }
 
@@ -198,5 +196,5 @@ main :: () {
     present(title, tprint("%/reopened.bmp", directory), .[40, 179, 102]);
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close after reopen");
-    print("PASS Vulkan textures\n");
+    print("PASS % textures\n", DRAWING_RENDERER);
 }

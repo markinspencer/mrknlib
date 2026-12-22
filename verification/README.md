@@ -13,6 +13,11 @@ Run the [renderer checks](scenarios/renderers.md) after changes to backend
 selection, presentation, resize, or shutdown. Check the same caller on
 Direct3D 12 and Vulkan and verify startup failure and recovery.
 
+Run the [2D comparison](scenarios/drawing.md) after changes to either
+renderer or the shared 2D drawing code. Use the same fixtures and
+compare the client images, target bytes, draw counts and resource
+lifetimes on Windows.
+
 Run the [SPIR-V and DXIL shader checks](scenarios/shaders.md) after changing the
 solid, sprite, triangle, or mesh shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
@@ -33,7 +38,7 @@ to camera conversion, pointer coordinates, viewport sizing, or the camera
 example. Compare marker positions and colors before and after resizing.
 
 Run the [texture checks](scenarios/textures.md) on Windows after changing
-RGBA uploads, BMP decoding, texture release, or Vulkan transfer handling.
+RGBA uploads, BMP decoding, texture release, or GPU transfers.
 Check the bytes read back from the GPU and inspect the frames after upload,
 resize, and restart.
 
@@ -66,7 +71,7 @@ before drawing any text.
 Run the [text drawing checks](scenarios/text.md) on Windows after changes
 to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
-release in the Vulkan trace.
+release on both renderers.
 
 Run the [3D camera checks](scenarios/camera3.md) on Windows after changes
 to projection, triangle drawing, depth, or the 3D example. Compare both

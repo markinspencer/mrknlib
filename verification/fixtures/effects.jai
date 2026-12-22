@@ -4,6 +4,7 @@ math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
+#load "renderer_check.jai";
 
 peach :: mrknlib.Color.{240, 168, 96, 255};
 warm :: float32.[1, 0.5, 0.25, 1];
@@ -49,9 +50,7 @@ present :: (title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
     check(stats.rectangle_calls == rectangles && stats.native_draws == draws,
           tprint("expected % rectangles and % draws", rectangles, draws));
-    info := mrknlib.renderer_info();
-    check(begins_with(info, "Vulkan "), info);
-    print("%\n", info);
+    check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, file, 360, 144, rgb_at), file);
 }
 
@@ -183,5 +182,5 @@ main :: () {
     present(title, tprint("%/plain.bmp", args[1]), 1, 2, plain);
     mrknlib.close_window();
     check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close window and renderer");
-    print("PASS Vulkan effects\n");
+    print("PASS % effects\n", DRAWING_RENDERER);
 }
