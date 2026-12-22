@@ -1,9 +1,9 @@
 ---
-status: Ready
+status: In progress
 priority: Normal
 milestone: M9 Direct3D 12 and release verification
 depends_on: [T-042]
-owner:
+owner: Independent Windows release review
 question:
 reviewer:
 ---
@@ -31,5 +31,14 @@ Use the [Windows verification checklist](../Plans/Specification.md#windows-verif
 ## Human input
 
 ## Checkpoint
+
+Audit release candidate 761be0835c0f784cf1ea2663028c60ae75ad6a67
+against the T-042 evidence on main 290bd65. audit_release_board
+checks all prior tickets, corrections and milestone reviews.
+audit_release_clients owns the Windows desktop and checks the
+documented examples and clean builds. audit_release_costs checks
+measurements, audio and evidence for both renderers. All three
+reviewers are read-only. Keep the source revision fixed and
+resolve any blocking findings before closing the release.
 
 ## Progress and verification
