@@ -18,7 +18,7 @@ Cover `SetTargetFPS`, `GetFrameTime`, `GetTime` and `GetFPS` in the [core tracke
 
 ## Acceptance checks
 
-- [ ] Compare elapsed time with a monotonic reference. Feed known intervals through the public timing path in a disposable caller. At 100 units per second, ten 10 ms updates move 10 units. State rounding and tolerances before the run.
+- [ ] Compare elapsed time with a monotonic reference. Feed known intervals through the public timing path in a disposable caller. At 100 units per second, ten 10 ms updates move 10 units. State rounding and tolerances before the run. After a full averaging window of completed 10 ms frames, check that the public value and displayed label both show 100 FPS. Repeat at 20 ms for 50 FPS.
 - [ ] Compare an uncapped run with a cap below display refresh on each backend. Record foreground intervals and actual presentation settings. Verify the limit can be cleared and that the implementation avoids a second full wait after a slow frame.
 - [ ] Exercise minimize, restore, discard, failed presentation and reopen. Show that the documented time base stays valid and that skipped attempts do not inflate FPS.
 - [ ] Run a moving sprite and label outside the checkout. Verify the same final position at two controlled update rates. Retain an uncapped benchmark mode with unchanged timing boundaries.

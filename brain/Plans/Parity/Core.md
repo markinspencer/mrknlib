@@ -36,6 +36,7 @@ After shutdown, a second window opens at 360 by 200 in the same process.
 
 After a resize to 520 by 320, minimizing keeps that logical size and reduces the drawable to zero.
 After restore, the drawable dimensions must match the native client area in pixels.
+In a larger window, check [render dimensions](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rcore.c#L803-L822) before, during and after drawing to a 64 by 32 target. Expect 64 by 32 inside the target and the window's drawable size again after `end_target`.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
@@ -52,8 +53,8 @@ After restore, the drawable dimensions must match the native client area in pixe
 | `GetWindowHandle` | Missing | R3 | Expose a native handle with a lifetime tied to the open window. |
 | `GetScreenWidth` | Mapped | R3 | `window_size` returns the logical client width first. |
 | `GetScreenHeight` | Mapped | R3 | `window_size` returns the logical client height second. |
-| `GetRenderWidth` | Mapped | R3 | `drawable_size` returns the window width in pixels first. |
-| `GetRenderHeight` | Mapped | R3 | `drawable_size` returns the window height in pixels second. |
+| `GetRenderWidth` | Partial | R3 | `drawable_size` returns window pixels. A query must also reflect the active target's `Texture.width`. |
+| `GetRenderHeight` | Partial | R3 | `drawable_size` returns window pixels. A query must also reflect the active target's `Texture.height`. |
 | `GetMonitorCount` | Missing | R3 | Count the displays attached to the system. |
 | `GetCurrentMonitor` | Missing | R3 | Identify which display contains the window. |
 | `GetMonitorPosition` | Missing | R3 | Return a display's origin on the virtual desktop. |
@@ -255,7 +256,7 @@ Changing the working directory must leave the executable directory unchanged.
 ## Directory scans and dropped files
 
 With `a.png`, `b.txt`, and `sub/c.png`, a recursive PNG scan must return the two PNG paths and count two files.
-The same filter without recursion must return only `a.png`.
+The same filter without recursion must return only `a.png`. The [unfiltered count](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rcore.c#L2999-L3050) is three because it includes `sub`. Counting only immediate files gives two.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
@@ -265,7 +266,7 @@ The same filter without recursion must return only `a.png`.
 | `IsFileDropped` | Missing | R3 | Report whether the window received a file drop. |
 | `LoadDroppedFiles` | Missing | R3 | Retrieve the paths delivered by the drop. |
 | `UnloadDroppedFiles` | Missing | R3 | Release the list of dropped paths. |
-| `GetDirectoryFileCount` | Missing | R3 | Count files in one directory without descending into children. |
+| `GetDirectoryFileCount` | Missing | R3 | Count immediate files and subdirectories without descending into them. |
 | `GetDirectoryFileCountEx` | Missing | R3 | Count matching entries with optional recursion and directory inclusion. |
 
 ## Compression, encoding, and checksums

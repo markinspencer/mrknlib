@@ -97,14 +97,14 @@ Jai strings carry their length. The two built-in mappings assume no embedded nul
 
 ## Case conversion and numbers
 
-Check that Pascal case turns `red apple` into `RedApple`. Parsing `-12` as an integer and `0.25` as a float must preserve both values.
+Check [Pascal case](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtext.c#L2183-L2210) with two inputs. `red_apple` becomes `RedApple` and `red apple` becomes `Red apple`. Parsing `-12` as an integer and `0.25` as a float must preserve both values.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `TextToUpper` | Missing | R5 | Convert letters to uppercase while preserving digits. |
 | `TextToLower` | Missing | R5 | Convert letters to lowercase while preserving digits. |
-| `TextToPascal` | Missing | R5 | Join words with each initial capitalized, as in `PlayerScore`. |
+| `TextToPascal` | Missing | R5 | Capitalize the first letter and letters after underscores. Check `player_score` against `PlayerScore`. |
 | `TextToSnake` | Missing | R5 | Separate lowercase words with underscores, as in `player_score`. |
-| `TextToCamel` | Missing | R5 | Join words with a lowercase first initial, as in `playerScore`. |
+| `TextToCamel` | Missing | R5 | [Lowercase the initial](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtext.c#L2267-L2294) and capitalize letters after underscores. Check `Player_score` against `playerScore`. |
 | `TextToInteger` | Missing | R5 | Parse a signed integer from a byte string. |
 | `TextToFloat` | Missing | R5 | Parse a floating-point value from a byte string. |

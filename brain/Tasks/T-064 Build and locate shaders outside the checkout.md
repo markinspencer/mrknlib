@@ -10,7 +10,7 @@ reviewer:
 
 ## Outcome
 
-Build shaders into a game's output folder and start the game from another working directory without copying the library's tools or shader sources.
+Build shaders into a standalone project's output folder and start the program from another working directory without copying the library's tools or shader sources.
 
 ## Scope
 

@@ -20,7 +20,7 @@ Make a solid mesh the simplest draw. Let callers add a texture or tint without p
 
 - [ ] Compare the new form with an explicit opaque white texture on both backends. Check depths, tints, winding, equal-depth order, sparse culling and instance splits at 1,023, 1,024 and 1,025.
 - [ ] Distinguish omission from supplying an invalid or released texture. Reject bad handles and invalid tint with no partial draw. Show the progression from a solid mesh to a textured instance group in the current examples.
-- [ ] Exercise resize, renderer failure, restart and multiple frames in flight. Verify no per-frame texture upload, additional native draws or leaked resources. Show the removed caller lifecycle steps.
+- [ ] Exercise resize, renderer failure and restart across consecutive frames with one frame slot. Verify no per-frame texture upload, additional native draws or leaked resources. Show the removed caller lifecycle steps. Repeat with overlapping frames in [T-084](T-084%20Review%20bounded%20frame%20overlap.md) if that work starts.
 
 ## Context
 

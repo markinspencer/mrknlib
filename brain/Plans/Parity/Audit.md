@@ -82,6 +82,9 @@ require([(r[0].strip(chr(96)), r[1]) for r in cells if r[1] in ("On", "Off")] ==
         [(n, ["Off","On"][int(flag)]) for n,flag in formats], "Formats or defaults")
 require([(r[0].strip(chr(96)), r[1]) for r in cells if len(r) == 4 and "," in r[1]] ==
         [(n, ", ".join(x.strip() for x in v.split(","))) for n,v in colors], "Palette")
+constants = re.findall(r"^static constexpr (\w+) (\w+) = \{([^}]+)\}", math, re.M)
+require([(r[0].strip(chr(96)), r[1].strip(chr(96)), r[2]) for r in cells if len(r) == 5 and "," in r[2]] ==
+        [(name, kind, ", ".join(x.strip() for x in v.split(","))) for kind,name,v in constants], "Math constants")
 types = re.findall(r"^(?:}|typedef (?:\w+|struct \w+) \*?)\s*(\w+);", lib, re.M)
 types += re.findall(r"typedef [^\n]*?\(\*(\w+)\)", lib)
 types += re.findall(r"^} (\w+);", math, re.M)
@@ -97,4 +100,4 @@ if ($LASTEXITCODE) { throw 'Parity inventory check failed' }
 
 In a disposable copy, delete one `DrawRectangle` row and duplicate its neighbor. The count stays constant. The Shapes membership check must reject both changes. Restore the original and rerun.
 
-Review the [supporting contracts](Support.md) separately for options, aliases and fixture evidence. The check above compares names, totals, type presence, enum sizes, palette bytes and format defaults. It cannot determine whether two calls behave alike. Follow the [evidence rules](../Parity.md#record-a-result) before marking a row Verified.
+Compare the opening paragraph with the totals. Review the [supporting contracts](Support.md) separately for coverage labels, targets, options, aliases and fixture evidence. The check above compares names, totals, type presence, enum sizes, math constant components, palette bytes and format defaults. It cannot determine whether two calls behave alike. Follow the [evidence rules](../Parity.md#record-a-result) before marking a row Verified.

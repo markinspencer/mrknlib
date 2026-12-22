@@ -61,7 +61,33 @@ Each link identifies the complete member list in the pinned header. Include comb
 
 Names that share a value need one behavior check. Cover `MOUSE_LEFT_BUTTON`, `MOUSE_RIGHT_BUTTON` and `MOUSE_MIDDLE_BUTTON` through the matching mouse buttons. Cover `MATERIAL_MAP_DIFFUSE` and `MATERIAL_MAP_SPECULAR` through albedo and metalness. Apply the same alias rule to `SHADER_LOC_MAP_DIFFUSE` and `SHADER_LOC_MAP_SPECULAR`.
 
-R3 also checks `PI`, `EPSILON`, `DEG2RAD`, `RAD2DEG`, `Vector3ToFloat` and `MatrixToFloat` with [math](Math.md). The last two are conveniences for the packed vector and matrix results. Header guards, compiler annotations, version strings and C allocation macros do not add callable operations.
+## Math constants and conversions
+
+R3 checks `PI`, `EPSILON`, `DEG2RAD`, `RAD2DEG`, `Vector3ToFloat` and `MatrixToFloat` with [math](Math.md). The last two are conveniences for the packed vector and matrix results. Header guards, compiler annotations, version strings and C allocation macros do not add callable operations.
+
+Compare the 19 [raymath constants](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raymath.h#L2820-L3147) component by component. Use `Vec2` and `Vec3` literals for the first nine. Check that `QuaternionUnitX` leaves a rotated point unchanged. Its fourth component is one. Apply `MatrixUnit` to an asymmetric point and check that all coordinates survive.
+
+| Constant | Type | Components in declaration order | Coverage | Target |
+| --- | --- | --- | --- | --- |
+| `Vector2Zeros` | `Vector2` | 0, 0 | Mapped | R3 |
+| `Vector2Ones` | `Vector2` | 1, 1 | Mapped | R3 |
+| `Vector2UnitX` | `Vector2` | 1, 0 | Mapped | R3 |
+| `Vector2UnitY` | `Vector2` | 0, 1 | Mapped | R3 |
+| `Vector3Zeros` | `Vector3` | 0, 0, 0 | Mapped | R3 |
+| `Vector3Ones` | `Vector3` | 1, 1, 1 | Mapped | R3 |
+| `Vector3UnitX` | `Vector3` | 1, 0, 0 | Mapped | R3 |
+| `Vector3UnitY` | `Vector3` | 0, 1, 0 | Mapped | R3 |
+| `Vector3UnitZ` | `Vector3` | 0, 0, 1 | Mapped | R3 |
+| `Vector4Zeros` | `Vector4` | 0, 0, 0, 0 | Missing | R3 |
+| `Vector4Ones` | `Vector4` | 1, 1, 1, 1 | Missing | R3 |
+| `Vector4UnitX` | `Vector4` | 1, 0, 0, 0 | Missing | R3 |
+| `Vector4UnitY` | `Vector4` | 0, 1, 0, 0 | Missing | R3 |
+| `Vector4UnitZ` | `Vector4` | 0, 0, 1, 0 | Missing | R3 |
+| `Vector4UnitW` | `Vector4` | 0, 0, 0, 1 | Missing | R3 |
+| `QuaternionZeros` | `Quaternion` | 0, 0, 0, 0 | Missing | R3 |
+| `QuaternionOnes` | `Quaternion` | 1, 1, 1, 1 | Missing | R3 |
+| `QuaternionUnitX` | `Quaternion` | 0, 0, 0, 1 | Missing | R3 |
+| `MatrixUnit` | `Matrix` | 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 | Missing | R3 |
 
 ## Named colors
 
@@ -112,7 +138,7 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `BMP` | On | Partial | R4 | Existing 24-bit and 32-bit uncompressed subset, row padding and orientation |
 | `TGA` | Off | Missing | R4 | Origin and run-length encoding |
 | `JPG` | Off | Missing | R4 | Color and gray images with bounded loss |
-| `GIF` | On | Missing | R4 | Palette, transparency, frame order and delays |
+| `GIF` | On | Missing | R4 | Compare [file and memory loads](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtextures.c#L337-L408) for frame count, order and RGBA pixels including transparency. The reference discards delays. |
 | `QOI` | On | Missing | R4 | Exact channel reconstruction |
 | `PEP` | Off | Missing | R4 | Match the optional decoder with a known fixture |
 | `PSD` | Off | Missing | R4 | Composite pixels and alpha |
