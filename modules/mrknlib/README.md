@@ -109,6 +109,11 @@ intact.
 With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
 groups consecutive [sprites](#drawing-sprites) that use the same texture.
+[Text](#drawing-text) uses one sprite per visible glyph at scales 1
+through 256. At larger scales, each visible bitmap cell uses one
+sprite, including transparent cells. Clipping each cell before drawing
+keeps enlarged pixels aligned. Consecutive sprites on the same atlas
+page can share a draw, even across text calls.
 Changing the texture, [render target](#render-targets), [effect](#color-effects)
 or any parameter bit starts a new batch. Switching between sprites and
 shapes also starts a new batch. Rejected and culled calls leave the batch
@@ -446,8 +451,8 @@ See the [sprite example](../../examples/sprites.jai) and the
 
 ## Color effects
 
-Between `begin_frame()` and `end_frame()`, wrap a group of shapes or
-sprites in `begin_effect` and `end_effect`. The [effects example](../../examples/effects.jai)
+Between `begin_frame()` and `end_frame()`, wrap shapes, sprites or
+text in `begin_effect` and `end_effect`. The [effects example](../../examples/effects.jai)
 applies the [built-in tint](../../shaders/tint.hlsl) to one disk.
 
 ```jai
@@ -522,7 +527,7 @@ drawing needs none of the three effect files.
 
 The [measurement example](../../README.md#measure-text) loads a font once
 and measures text at two sizes. Call the font procedures on the main
-thread. They work independently of the window and renderer.
+thread. Loading, measuring and releasing a font work without a window.
 
 ### Font lifetime
 
@@ -577,6 +582,53 @@ Text runs left to right in input order. There is no kerning, shaping,
 normalization, bidirectional layout, tab expansion, or wrapping. See
 the [measurement checks](../../verification/scenarios/measure.md) for
 exact metrics and fallback examples.
+
+## Drawing text
+
+After a successful `begin_frame()`, use the same font, UTF-8 text and
+integer scale as [`measure_text()`](#measuring-text).
+
+```jai
+draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
+              tint: Color = .{255, 255, 255, 255}) -> bool, string
+```
+
+`position` is the top left of the layout box. Each line starts at
+`position.x`. The first baseline is at `position.y + first_baseline`.
+Each additional line moves down by `line_height`. At scale 1, each
+bitmap pixel covers one logical window unit or one [render target](#render-targets)
+texel on each axis. Use whole coordinates to align text to this grid.
+With the bundled font, drawing `"Café ?\nA B"` at (116, 40) and scale 2
+gives a 72 by 52 box with baselines at 62 and 88.
+
+Each glyph's `BBX` offsets place its lower left corner relative to
+the current pen on the baseline. Positive offsets move right and up.
+The pen advances by the scaled `DWIDTH`. The viewport clips glyphs
+that cross its edges. Ink can extend beyond the measured width.
+Space advances without drawing. Supply blank rows for space in the BDF.
+
+Set `tint` to straight RGBA bytes. The default ink is opaque white.
+Unset bitmap bits are transparent. Glyphs use [sprite](#drawing-sprites)
+sampling and blend in call order with shapes, sprites and other text.
+A [custom effect](#color-effects) that replaces zero alpha can also
+color the transparent pixels inside a glyph's bitmap.
+
+Success returns `true, ""`, including for empty or fully clipped text.
+The text bytes only need to last through the call. An inactive frame,
+invalid font, nonfinite position, invalid scale, layout overflow or
+failed atlas upload returns `false` and a diagnostic. The call queues
+no partial text. Read the diagnostic before resetting temporary storage.
+Check `end_frame()` for shader and presentation errors.
+
+The first visible glyph on a page uploads up to 128 consecutive glyphs
+from the font. Later draws reuse that page at any scale and tint.
+`release_font()` invalidates the handle immediately. Queued glyphs keep
+their images until the GPU finishes. Closing the window or resetting
+the renderer drops GPU images. A live font still measures text and
+uploads fresh pages on its next draw.
+
+See the [text example](../../README.md#draw-text) and the
+[drawing checks](../../verification/scenarios/text.md).
 
 ## 2D transforms
 

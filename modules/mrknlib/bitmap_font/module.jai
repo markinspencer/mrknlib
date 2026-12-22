@@ -1,3 +1,6 @@
+MAX_GLYPHS :: 8192;
+#load "layout.jai";
+
 Face :: struct {
     ascent, descent: s64;
     glyphs: [] Glyph;
@@ -81,7 +84,7 @@ decode :: (contents: string, face: *Face) -> string {
     }
 
     count: s64;
-    if !numbers(next_line(*source), "CHARS", *count) || count < 2 || count > 8192 {
+    if !numbers(next_line(*source), "CHARS", *count) || count < 2 || count > MAX_GLYPHS {
         return "Expected 2 to 8192 BDF glyphs.";
     }
     data := cast(*Glyph) SDL_calloc(cast(u64) count, size_of(Glyph));
