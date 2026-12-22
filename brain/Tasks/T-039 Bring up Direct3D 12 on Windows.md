@@ -27,6 +27,12 @@ Add the native device, queues, swapchain, synchronization, lifetime management a
 
 ## Human input
 
+The user approved requesting an administrator prompt to install
+Windows Graphics Tools for Direct3D 12 diagnostics. Both the
+system and isolated SDK builds initially reported 0x887A002D.
+Keep restarts disabled. Check the actual debug interfaces again
+and repeat affected tests after setup.
+
 ## Checkpoint
 
 Start from M8 approval 4465797. dx_device owns the native
