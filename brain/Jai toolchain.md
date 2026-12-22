@@ -61,3 +61,31 @@ original signature and add a second overload with a required fourth
 parameter instead. Expect `ambiguous-procedure-value` on the second
 declaration. With the [two distinct names](../modules/mrknlib/README.md#draw-several-copies)
 both consumers should compile.
+
+## Check Direct3D bindings from a library
+
+On 2026-12-22 with Jacket 0.47.0 for Windows x64, an entry point
+could import `"d3d12"()(INCLUDE_DEBUG_BINDINGS = true)`. The same
+import inside a library failed with `module-program-parameters`.
+Only the main program can provide this program parameter.
+The [Direct3D 12 module](../modules/mrknlib/d3d12/module.jai)
+therefore keeps the debug interface declarations private. This lets
+the application choose diagnostics without changing its imports.
+
+To recheck on a new compiler, use a disposable checkout. Add the
+parameter to the module's existing d3d12 import and build the
+[clear fixture](../verification/fixtures/clear.jai) and a separate
+external client with `- mrkn_backend=d3d12`. Check the resulting
+types and vtable slots against the installed Windows SDK before
+changing the declarations.
+
+## Check which renderer a Windows build needs
+
+Compare the build's module dependencies, `dumpbin /dependents` and
+the [renderer checks](../verification/scenarios/renderers.md).
+A DLL in the running process may have been loaded by the presentation
+path. On 2026-12-22, Windows build 26200 with GeForce RTX 2060
+driver 32.0.16.1088 first loaded `d3d12.dll` during
+`vkCreateSwapchainKHR` in both a Vulkan-only build and a build
+from which the Direct3D 12 module was omitted. Recheck on each
+host before interpreting a loaded DLL as a library dependency.
