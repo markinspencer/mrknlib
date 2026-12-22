@@ -60,7 +60,7 @@ def check_reuse(area, expected):
         names = expected[cursor:cursor + amount]
         require(amount > 0 and len(names) == amount, label + " range length")
         ends = [names[0]] if amount == 1 else [names[0], names[-1]]
-        title = " → ".join(chr(96) + name + chr(96) for name in ends)
+        title = " \u2192 ".join(chr(96) + name + chr(96) for name in ends)
         require(label.startswith(f"[{title}]({area}.md#"), area + " range starting at " + names[0])
         require(strategy in strategies and "](Jai-sources.md#" in lead and comparison, label + " incomplete comparison")
         cursor += amount
