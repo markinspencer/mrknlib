@@ -95,6 +95,11 @@ individual draws and both instanced paths against the six reference
 images. Verify native draw counts, instance counts and capacity splits
 before measuring CPU submission and frame times.
 
+Run the [audio checks](scenarios/audio.md) on Windows after changing
+output startup, WAV loading, clip ownership, or SDL shutdown. Check the
+decoded samples and compare the two frames drawn without audio output.
+Verify that the default device opens again in the same process.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to

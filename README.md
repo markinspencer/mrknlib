@@ -319,6 +319,18 @@ the cost of culling. Check the native instance counts at 100, 1,000
 and 10,000 objects. Compare median and p95 times with all objects
 visible and with only a tenth visible.
 
+## Load a sound
+
+Call [`open_audio()`](modules/mrknlib/README.md#optional-audio) to open the
+default playback device. If it fails, report the error and keep drawing.
+With the device open, `load_sound()` loads a short 16-bit PCM WAV and
+returns its frame count, channel count, and sample rate. Use
+`release_sound()` to free a clip or `close_audio()` to free all clips
+and close the device.
+
+The [audio checks](verification/scenarios/audio.md) generate original mono
+and stereo files. They exercise loading and recovery without playing sound.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
