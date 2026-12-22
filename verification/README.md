@@ -59,6 +59,11 @@ after changing font loading, UTF-8 handling, text metrics, or font
 lifetime. Compare widths, baselines, and fallback counts in the terminal
 before drawing any text.
 
+Run the [text drawing checks](scenarios/text.md) on Windows after changes
+to glyph caching, layout, clipping, tint, or font lifetime. Compare the
+measured bounds and the rendered glyphs at two scales. Check uploads and
+release in the Vulkan trace.
+
 ## Check the standalone consumer
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
