@@ -103,6 +103,8 @@ class CommitConventionTests(unittest.TestCase):
             "feat(api)!: require a renderer (#88)",
             "feat(api): require a renderer (#88)\n\nDocument the new API.\n\nBREAKING CHANGE: renderer is required",
             "feat(api): require a renderer (#88)\n\nRefs: #42\nBREAKING-CHANGE: renderer is required",
+            "feat(api): require a renderer (#88)\n\nBREAKING CHANGE:\n  Pass a renderer to draw.",
+            "feat(api): require a renderer (#88)\n\nBREAKING-CHANGE:",
         ):
             with self.subTest(message=message):
                 self.assertTrue(parse_commit(message).breaking)
@@ -142,6 +144,7 @@ class CommitConventionTests(unittest.TestCase):
             "CLOSES: #55",
             "closed:owner/repo#55",
             "Fix #55",
+            "Fixes GH-55",
             "FiXeS octo-org/texture_io#55",
             "fixed\t#55",
             "resolve #55",

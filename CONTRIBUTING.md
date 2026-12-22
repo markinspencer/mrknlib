@@ -12,6 +12,12 @@ New issues are proposals or reports awaiting triage. Use a short title describin
 
 Keep changes focused and describe the observable result and verification in your pull request. Follow [AGENTS.md](AGENTS.md) for project conventions.
 
+### Commits
+
+Use `type(scope): description (#issue)`. For example, `feat(textures): load PNG images (#74)` links the change to its issue. Use a lowercase scope, a short action and the assigned GitHub number. Mention related issues with neutral references. The coordinator closes issues after verification.
+
+Mark breaking changes with `!` before the colon or a `BREAKING CHANGE:` footer. Describe how callers can migrate. See the [commit types and preflight check](tools/workflow.md#worker-commits). The coordinator generates branch names for managed work.
+
 ### Code and tests
 
 Use clear names, types and small functions. Write code without comments. The exception is a direct link to a verified issue in a dependency's upstream tracker beside the workaround. Keep design rationale in project notes.

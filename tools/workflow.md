@@ -3,6 +3,8 @@
 The coordinator runs [workflow.ps1](workflow.ps1) from the primary checkout using
 the [verification environment](../verification/README.md#check-the-task-board).
 The launcher calls [workflow.py](workflow.py) with Python 3.12 or later and PyYAML.
+The local `lint` and `notes` commands also run in a worker checkout with
+just Python 3.12 or later and Git.
 Use Git with `merge-tree --write-tree`. Commands print JSON. Stop on a nonzero exit.
 
 [GitHub Issues](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) is the source of task status,
@@ -112,7 +114,7 @@ tasks could use this file.
 ```json
 {
   "901": ["examples/gallery.jai"],
-  "902": ["verification/fixtures/gallery"]
+  "902": {"paths": ["verification/fixtures/gallery"], "type": "test"}
 }
 ```
 
@@ -127,6 +129,29 @@ opens or a prerequisite completes. The tool selects unassigned Ready issues with
 Complete prerequisites by priority, then issue number. A queued task still owns its paths.
 Directory claims include descendants. Keep shared files with one writer.
 
+Dispatch generates `codex/<type>/<number>-<slug>-<8 hex digits>`, for example
+`codex/feat/74-load-png-and-jpeg-textures-a3f29c81`. It converts the title to
+lowercase ASCII words separated by hyphens, limits the slug to 48 characters
+and uses `task` for an empty result. It keeps the assigned branch through
+title edits, restarts and rework. Integration branches remain
+`codex/integrate-<first 12 SHA digits>`.
+
+| Issue label | Default branch type |
+| --- | --- |
+| `type: feature` | `feat` |
+| `type: bug` | `fix` |
+| `type: documentation` | `docs` |
+| `type: infrastructure` | `chore` |
+| `type: review` | `test` |
+
+Use a path list to accept the default. To select another type, supply both
+`paths` and `type` as in issue 902 above. A performance assignment can use
+`perf` and a structural change can use `refactor`. Each commit describes its
+own change, so a feature branch can include test and documentation commits.
+A local branch such as `codex/feat` blocks nested branches of that type.
+Dispatch checks for conflicts before reserving any slots. Choose a different
+type in the scope file when an existing branch must stay in place.
+
 Dispatch sets In progress and records the exact branch in the issue body.
 Wait for confirmation before launching the worker. If the write is interrupted,
 check `status` and `show`, then run `resume 901` to finish the existing claim.
@@ -135,6 +160,51 @@ Link each new checkout to the chat. Send the [role brief](../AGENTS.md#codex-rol
 `paths`, `build` and `runs`. Use these output directories for that assignment.
 Coordinate access to the desktop and GPU separately. Workers must start clean
 on the named branch, commit only tested changes and stop writing before handoff.
+
+## Worker commits
+
+Write each subject as `type(scope): description (#number)`. The type and
+scope use lowercase letters and digits, with hyphens between scope words.
+Choose a specific area such as `renderer`, `api` or `frame-timing`. End the
+subject with the assigned GitHub issue number. Use an imperative description.
+
+```text
+feat(textures): load PNG and JPEG images (#74)
+test(benchmark): compare performance across revisions (#54)
+feat(api)!: replace the sprite drawing result (#64)
+```
+
+| Type | Change |
+| --- | --- |
+| `feat` | New capability |
+| `fix` | Defect correction |
+| `perf` | Performance improvement |
+| `refactor` | Internal restructuring |
+| `test` | Tests or verification |
+| `docs` | Documentation |
+| `build` | Build system or dependencies |
+| `ci` | Continuous integration |
+| `chore` | Repository maintenance |
+| `revert` | Reversal of an earlier change |
+
+Use `!` before the colon or a separate `BREAKING CHANGE:` or `BREAKING-CHANGE:`
+footer with a description. A marker alone or followed by a multiline explanation
+also triggers review. Document migration steps. Use neutral references
+such as `Refs: #74` in the body. Automatic closing keywords with issue
+references are rejected throughout the message, including conflict resolutions.
+
+Before handoff, run this in the worker checkout with the issue number and
+the exact `base` returned by dispatch. Pass a head revision after the base
+to check a different tip. This local check needs no GitHub access.
+
+```powershell
+.\tools\workflow.ps1 lint 901 $base
+if ($LASTEXITCODE) { throw "Correct the reported worker commit before handoff" }
+```
+
+Correct only your own unpublished worker commits. Recheck the new tip,
+including the tests and evidence, before returning the full SHA. A later
+correction commit cannot repair an earlier invalid subject.
 
 ## Queue a result
 
@@ -147,7 +217,8 @@ with a reference to the commands and outputs.
 ```
 
 Queueing checks the claim, clean worker tip and every commit since the assigned
-base. It rejects merges and out-of-scope changes, including later reversions.
+base. It repeats the commit check and rejects merges and out-of-scope changes,
+including later reversions.
 It saves the receipt before detaching the checkout. Refill the slot immediately
 if independent work is available.
 
@@ -177,7 +248,17 @@ Rerun affected or uncertain checks and all mandatory combined checks. Obtain a
 fresh Astra Extra High review covering every task. Separate phase and
 release gates still apply.
 
+Inspect the candidate's `breaking` map. It lists every flagged issue and the
+affected commits. Have a fresh reviewer evaluate caller compatibility, migration
+instructions and affected consumers on the combined result. Keep their evidence
+with the review. Acknowledgement records the coordinator's confirmation for
+this check. It cannot establish that a review actually happened.
+
 After a pass, switch back to clean `main`. Check the exact reviewed SHA again.
+For an empty `breaking` map, use the command below. If issues 901 and 902
+were flagged, replace the first line with
+`.\tools\workflow.ps1 check $reviewedSha --reviewed-breaking 901 902`.
+The issue list must match the flagged set exactly.
 
 ```powershell
 .\tools\workflow.ps1 check $reviewedSha
@@ -185,7 +266,7 @@ if ($LASTEXITCODE) { throw "Reconcile and review again" }
 git merge --ff-only $reviewedSha
 ```
 
-`check` confirms only that the recorded inputs and branch tips still match.
+`check` verifies the reviewed inputs, branch tips and breaking-change acknowledgement.
 If anything changed, prepare again and repeat affected checks and review.
 Changes to a queued issue's body, title, labels, milestone, assignees or
 dependencies invalidate its receipt. Reconcile edits before rework. After
@@ -194,6 +275,23 @@ checker. Run `retire 901` for each completed
 task from clean `main`. It drops the reservation and removes the merged worker
 branch. It also retires the current candidate branch if the tool created it.
 Cleanup preserves moved and checked-out branches. Parked checkouts remain available.
+
+## Draft release notes
+
+Use the previous release revision as the exclusive base and the reviewed
+revision as the inclusive tip. Omit the tip to use `HEAD`. Both must resolve
+to commits and the base must be an ancestor of the tip.
+
+```powershell
+$notes = .\tools\workflow.ps1 notes $base $reviewedSha | ConvertFrom-Json
+if ($LASTEXITCODE) { throw "Check the release range" }
+$notes.markdown
+```
+
+The command groups non-merge commits by type, puts marked breaking changes
+first and retains unmatched historical subjects under Other changes. Review
+this local draft for accuracy, migration steps and private details before
+sharing. It never creates a tag or publishes a release.
 
 ## Resolve conflicts
 
@@ -207,7 +305,11 @@ git merge --no-ff --no-commit $right
 ```
 
 Resolve the conflicting files, stage only the intended changes, inspect and
-test the result, then commit the merge. Return to clean `main` and repeat the
+test the result, then commit the merge. If the resolution requires a breaking
+change, use `rework` to record it on the affected worker branch and queue
+that branch again. The tool rejects breaking markers on merge resolutions
+because the review and release notes track worker commits.
+Return to clean `main` and repeat the
 original `prepare` command with `--resolved` and that full merge SHA. The tool
 checks both parents and the original tips, then continues with the remaining
 commits. Repeat for any subsequent conflict. Inspect the resolution diff,
@@ -218,9 +320,11 @@ rerun checks and request fresh independent review before promotion.
 Start with `status`, the [task checkpoint](../.agents/skills/resume-work/SKILL.md)
 and Git history. The local queue lives in the common Git directory under
 `mrknlib-workflow/`. A short exclusive lock protects changes across commands.
-If a pre-migration queue contains legacy IDs, preserve its files, branches
-and receipts. Reconcile those jobs and their owners using the previous checkout
-before using the numeric queue. Never reset a claim to free a slot.
+If a pre-migration queue contains legacy IDs or old `codex/issue-…` names,
+preserve its files, branches and receipts. Finish or retire those jobs using
+the matching workflow revision before dispatching with the new one. The live
+checker can still read an existing numbered claim. Never reset a claim to
+free a slot.
 Run `resume 901` to finish an interrupted checkout or detachment. Reconcile
 the owner with GitHub before restarting any agent. Preserve dirty, locked
 or unexpected checkouts and resolve the discrepancy first. Never reset them to

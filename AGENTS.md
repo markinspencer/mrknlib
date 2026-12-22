@@ -148,6 +148,12 @@ confirm the checkout, branch and baseline before editing. They commit only their
 tested changes on that branch and return the branch, SHA, commands, results and gaps.
 Workers never write to `main` or any remote. Reviewers are read-only.
 
+Keep the branch returned by dispatch. Use the [commit rules](tools/workflow.md#worker-commits)
+for every worker commit, including fixes, tests and documentation. Use
+`type(scope): description (#number)` with the assigned issue. Mark breaking
+changes with `!` or a breaking-change footer. Never use automatic issue
+closing references. Run `lint` against the assigned base before handoff.
+
 Use the [parallel workflow](tools/workflow.md) for independent assignments.
 Only the coordinator dispatches work, manages the queue, merges and pushes.
 On each result or change to a claim, check for newly eligible work within the
@@ -164,7 +170,10 @@ GPU timings one at a time.
 2. [Verify and review](#verify-and-review-before-completion) the combined result.
    Reuse a focused check only with unchanged inputs, environment and valid
    evidence. Rerun uncertain or affected checks. Always run required candidate,
-   phase and release checks. Record the review verdict for each task.
+   phase and release checks. For every flagged breaking change, obtain
+   independent review of compatibility, migration and affected consumers.
+   Record the reviewer and verdict for each task before acknowledging the
+   flagged issue numbers at the final check.
    Keep failed, stale or pending work off `main`. Fast-forward `main` to the verified
    candidate only if the inputs still match. After recording completion in GitHub, retire
    only the exact merged worker branches. Keep the clean checkouts for reuse.

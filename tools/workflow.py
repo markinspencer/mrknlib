@@ -7,11 +7,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verification"))
-from workflow_policy import load_board, normalize_paths, ordered_ready, outside, overlaps
 from github_issues import claim, edit_task, issue_inputs, show_task
+from conventions import (
+    KINDS, marks_breaking_change, parse_commit, reject_closing_references, valid_worker_branch, worker_branch,
+)
 
 
 ROOT = Path.cwd()
@@ -38,7 +39,7 @@ def valid_assignments(jobs):
     return isinstance(jobs, dict) and all(
         ISSUE_NUMBER.fullmatch(issue) and isinstance(job, dict)
         and job.get("task") == issue and type(job.get("issue")) is int and str(job["issue"]) == issue
-        and isinstance(job.get("branch"), str) and re.fullmatch(rf"codex/issue-{issue}-[0-9a-f]{{8}}", job["branch"])
+        and isinstance(job.get("branch"), str) and valid_worker_branch(job["branch"], issue)
         for issue, job in jobs.items()
     )
 
@@ -51,6 +52,70 @@ def git(*args, cwd=ROOT):
     if result.returncode:
         raise ValueError((result.stderr or result.stdout).strip() or f"git {args[0]} failed")
     return result.stdout.rstrip("\r\n")
+
+
+def resolve_commit(ref):
+    return git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+
+
+def messages(base, head):
+    raw = git("log", "--no-merges", "--reverse", "-z", "--format=%H%x00%B", f"{base}..{head}", "--")
+    if raw:
+        parts = iter(raw.removesuffix("\0").split("\0"))
+        yield from zip(parts, parts, strict=True)
+
+
+def validate_commits(issue, base, head):
+    require(base != head and contains(head, base) and not git("rev-list", "--merges", f"{base}..{head}"),
+            "Expected linear work based on the assigned commit")
+    breaking = []
+    for sha, message in messages(base, head):
+        try:
+            commit = parse_commit(message, issue)
+        except ValueError as error:
+            raise ValueError(f"{sha[:12]} on #{issue}: {error}") from None
+        if commit.breaking:
+            breaking.append(sha)
+    return breaking
+
+
+def release_notes(base, head):
+    require(contains(head, base), "The notes baseline must be an ancestor of the selected revision")
+    categories = {
+        "feat": "Features", "fix": "Fixes", "perf": "Performance", "refactor": "Refactoring",
+        "test": "Tests", "docs": "Documentation", "build": "Build", "ci": "Continuous integration",
+        "chore": "Maintenance", "revert": "Reverts",
+    }
+    groups = {key: [] for key in ("Breaking changes", *categories.values(), "Other changes")}
+    for sha, message in messages(base, head):
+        try:
+            commit = parse_commit(message)
+        except ValueError:
+            subject = message.partition("\n")[0].strip() or sha[:12]
+            groups["Other changes"].append(subject)
+        else:
+            group = "Breaking changes" if commit.breaking else categories[commit.kind]
+            groups[group].append(f"**{commit.scope}** {commit.description} (#{commit.issue})")
+    sections = [f"## {title}\n\n" + "\n".join(f"- {entry}" for entry in entries)
+                for title, entries in groups.items() if entries]
+    return {"base": base, "head": head, "markdown": "\n\n".join(sections)}
+
+
+def current_board():
+    from workflow_policy import load_board
+
+    return load_board(ROOT)
+
+
+def assignment_scope(entry):
+    from workflow_policy import normalize_paths
+
+    if isinstance(entry, list):
+        return normalize_paths(ROOT, entry), None
+    require(isinstance(entry, dict) and set(entry) == {"paths", "type"}
+            and isinstance(entry["type"], str) and entry["type"] in KINDS,
+            "Use a path list or supply paths and a valid branch type")
+    return normalize_paths(ROOT, entry["paths"]), entry["type"]
 
 
 def tip(branch):
@@ -177,7 +242,7 @@ class Workflow:
         for name in ("build", "runs"):
             Path(job[name]).mkdir(parents=True, exist_ok=True)
         self.parked.pop(slot, None)
-        for key in ("starting", "sha", "passed", "inputs", "environment", "reviewed_issue"):
+        for key in ("starting", "sha", "passed", "inputs", "environment", "reviewed_issue", "breaking"):
             job.pop(key, None)
         self.save()
         return self.publish_claim(job)
@@ -190,22 +255,35 @@ class Workflow:
         return job
 
     def dispatch(self, args):
+        from workflow_policy import ordered_ready, overlaps
+
         scopes = json.loads(args.scopes.read_text(encoding="utf-8-sig"))
         require(isinstance(scopes, dict) and scopes, "Supply an explicit issue-to-paths object")
         require(all(ISSUE_NUMBER.fullmatch(issue) for issue in scopes), ISSUE_NUMBER_MESSAGE)
-        board = load_board(ROOT)
+        board = current_board()
         ready = ordered_ready(board, list(scopes))
-        paths = {t: normalize_paths(ROOT, entries) for t, entries in scopes.items()}
+        assignments = {t: assignment_scope(entry) for t, entry in scopes.items()}
         slots = self.free_slots()
-        assigned = {}
+        branches = git("for-each-ref", "--format=%(refname:strip=2)", "refs/heads").splitlines()
+        reserved = [job["paths"] for job in self.jobs.values()]
+        planned = {}
         for task in ready:
-            if task in self.jobs or any(overlaps(paths[task], j["paths"]) for j in self.jobs.values()):
+            paths, kind = assignments[task]
+            if task in self.jobs or any(overlaps(paths, taken) for taken in reserved):
                 continue
-            if len(assigned) == args.limit or not (slot := next(slots, None)):
+            if len(planned) == args.limit or not (slot := next(slots, None)):
                 break
-            job = {"base": tip("main"), "branch": f"codex/issue-{task}-{uuid4().hex[:8]}",
-                   "paths": paths[task], "task": task, "issue": board[task].number,
-                   "claiming": issue_inputs(board[task])}
+            issue = board[task]
+            branch = worker_branch(task, issue.title, issue.labels, kind)
+            for existing in branches:
+                left, right = existing.casefold() + "/", branch.casefold() + "/"
+                require(not (left.startswith(right) or right.startswith(left)),
+                        f"Local branch {existing} conflicts with {branch}. Choose another branch type or reconcile the ref.")
+            reserved.append(paths)
+            planned[task] = (slot, {"base": tip("main"), "branch": branch, "paths": paths,
+                                    "task": task, "issue": issue.number, "claiming": issue_inputs(issue)})
+        assigned = {}
+        for task, (slot, job) in planned.items():
             self.jobs[task] = job
             assigned[task] = self.start(job, slot, job["base"])
         return assigned
@@ -224,23 +302,24 @@ class Workflow:
         return job
 
     def queue(self, args):
+        from workflow_policy import normalize_paths, outside
+
         job = self.get(args.task)
         require("slot" in job and "starting" not in job and "sha" not in job, "Not an active assignment")
-        task = confirm_owner(load_board(ROOT), args.task, job)
+        task = confirm_owner(current_board(), args.task, job)
         require(args.passed.strip(), "Record the passed checks and observations")
         require(self.inspect_slot(Path(job["checkout"])) == (job["branch"], args.sha)
                 and tip(job["branch"]) == args.sha, "Report the exact clean worker HEAD")
         base = job["base"]
         span = f"{base}..{args.sha}"
-        require(contains(args.sha, base) and not git("rev-list", "--merges", span),
-                "Expected linear work based on the assigned commit")
+        breaking = validate_commits(args.task, base, args.sha)
         names = git("log", "--format=", "--name-only", "--no-renames", "-z", span)
         extra = outside(job["paths"], names.split("\0")[:-1])
         require(not extra, f"Outside assignment: {extra}")
         require(git("diff", "--name-only", base, args.sha), "No changes to queue")
         inputs = normalize_paths(ROOT, args.inputs) if args.inputs else []
         job.update(sha=args.sha, passed=args.passed, inputs=inputs, environment=args.environment,
-                   reviewed_issue=issue_inputs(task))
+                   reviewed_issue=issue_inputs(task), breaking=breaking)
         self.save()
         return self.release(job)
 
@@ -248,18 +327,18 @@ class Workflow:
         job = self.get(args.task)
         if "starting" in job:
             if "claiming" not in job:
-                confirm_owner(load_board(ROOT), args.task, job)
+                confirm_owner(current_board(), args.task, job)
             return self.finish_start(job)
         if "claiming" in job:
             return self.publish_claim(job)
-        confirm_owner(load_board(ROOT), args.task, job)
+        confirm_owner(current_board(), args.task, job)
         if "sha" in job and "slot" in job:
             return self.release(job)
         return job
 
     def rework(self, args):
         job = self.get(args.task)
-        confirm_owner(load_board(ROOT), args.task, job)
+        confirm_owner(current_board(), args.task, job)
         require("slot" not in job and tip(job["branch"]) == job["sha"], "Expected unchanged queued branch")
         require(not contains(tip("main"), job["sha"]), "Work already integrated")
         slot = next(self.free_slots(), None)
@@ -270,7 +349,7 @@ class Workflow:
     def inputs(self, tasks):
         require(len(set(tasks)) == len(tasks), "Duplicate task")
         require(git("branch", "--show-current") == "main", "Return to main before preparing or checking")
-        board = load_board(ROOT)
+        board = current_board()
         require(not git("status", "--porcelain"), "Return to clean main before integration")
         queued = {}
         for task in tasks:
@@ -280,6 +359,8 @@ class Workflow:
                     f"{task} is not queued at its tested tip")
             require(job["reviewed_issue"] == issue_inputs(current),
                     f"GitHub issue for {task} changed. Rework and verify it before queueing again.")
+            require(validate_commits(task, job["base"], job["sha"]) == job.get("breaking"),
+                    f"Commit review changed for #{task}. Rework before integration.")
             queued[task] = job
         git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
         return {"main": tip("main"), "origin": git("rev-parse", "refs/remotes/origin/main"),
@@ -298,6 +379,10 @@ class Workflow:
             require(re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", resolved)
                     and git("rev-list", "--parents", "-1", resolved).split() ==
                     [resolved, conflict["left"], conflict["right"]], "Expected the exact two merge parents")
+            message = git("show", "-s", "--format=%B", resolved)
+            reject_closing_references(message)
+            require(not marks_breaking_change(message),
+                    "Record breaking changes on the affected worker branch using rework, then prepare again.")
             head, pending = resolved, conflict["remaining"]
         for index, other in enumerate(pending):
             try:
@@ -310,6 +395,8 @@ class Workflow:
         return head
 
     def prepare(self, args):
+        from workflow_policy import overlaps
+
         inputs = self.inputs(args.tasks)
         prior = self.state.get("candidate")
         if not args.resolved and prior and all(prior[key] == value for key, value in inputs.items()) and (
@@ -329,7 +416,9 @@ class Workflow:
                         and not overlaps(job["inputs"] + job["paths"], changes))
             checks[task] = "confirm unchanged evidence" if reusable else "rerun"
         managed = created or bool(prior and prior["sha"] == head and prior["managed"])
-        batch = dict(inputs, branch=branch, sha=head, managed=managed, checks=checks, environment=args.environment)
+        breaking = {task: job["breaking"] for task, job in inputs["queued"].items() if job["breaking"]}
+        batch = dict(inputs, branch=branch, sha=head, managed=managed, checks=checks,
+                     environment=args.environment, breaking=breaking)
         self.state["candidate"] = batch
         self.save()
         return batch
@@ -341,12 +430,16 @@ class Workflow:
         current = self.inputs(list(batch["queued"]))
         require(all(batch[key] == value for key, value in current.items()),
                 "Candidate inputs changed. Prepare and review again.")
+        required = {task for task, job in current["queued"].items() if job["breaking"]}
+        require(set(args.reviewed_breaking) == required,
+                "Use --reviewed-breaking for exactly the independently reviewed breaking issues: "
+                + " ".join(sorted(required, key=int)))
         return {"unchanged": args.sha}
 
     def retire(self, args):
         job = self.get(args.task)
         require(git("branch", "--show-current") == "main", "Return to main before cleanup")
-        board = load_board(ROOT)
+        board = current_board()
         require(args.task in board and board[args.task].number == job["issue"]
                 and board[args.task].status == "Complete",
                 "Record completion and review first")
@@ -413,7 +506,15 @@ def arguments():
     prepare.add_argument("tasks", nargs="+", type=parse_issue_number, metavar="ISSUE")
     prepare.add_argument("--environment")
     prepare.add_argument("--resolved")
-    commands.add_parser("check").add_argument("sha")
+    check = commands.add_parser("check")
+    check.add_argument("sha")
+    check.add_argument("--reviewed-breaking", nargs="+", type=parse_issue_number, metavar="ISSUE", default=[])
+    lint = commands.add_parser("lint", help="Check all commits in a local worker range")
+    lint.add_argument("issue", type=parse_issue_number)
+    notes = commands.add_parser("notes", help="Draft categorized Markdown from local history")
+    for command in (lint, notes):
+        command.add_argument("base")
+        command.add_argument("head", nargs="?", default="HEAD")
     return parser.parse_args()
 
 
@@ -421,6 +522,15 @@ def main():
     args = arguments()
     require(ROOT.resolve() == Path(git("rev-parse", "--show-toplevel")).resolve(),
             "Run at the repository root")
+    if args.action in ("lint", "notes"):
+        base, head = resolve_commit(args.base), resolve_commit(args.head)
+        if args.action == "lint":
+            result = {"issue": args.issue, "base": base, "head": head,
+                      "breaking": validate_commits(args.issue, base, head)}
+        else:
+            result = release_notes(base, head)
+        print(json.dumps(result, indent=2))
+        return
     directory = common_dir(ROOT) / "mrknlib-workflow"
     require(directory.parent.parent == ROOT.resolve() or args.action in ("show", "status"),
             "Run coordinator commands from the primary checkout")

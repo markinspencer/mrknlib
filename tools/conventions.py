@@ -20,14 +20,14 @@ WORKER_BRANCH = re.compile(
     rf"codex/(?:{KIND})/(?P<issue>{ISSUE_NUMBER})-(?P<slug>{KEBAB})-[a-f0-9]{{8}}"
 )
 COMMIT_SUBJECT = re.compile(
-    rf"(?P<kind>{KIND})\((?P<scope>{KEBAB})\)(?P<breaking>!)?: "
+    rf"(?P<kind>{KIND})\((?P<scope>{KEBAB})\)!?: "
     rf"(?P<description>\S(?:.*\S)?) \(#(?P<issue>{ISSUE_NUMBER})\)"
 )
-BREAKING_FOOTER = re.compile(r"BREAKING[ -]CHANGE:[ \t]+\S")
+BREAKING_FOOTER = re.compile(r"^[ \t]*BREAKING[ -]CHANGE:", re.MULTILINE)
 REPOSITORY = r"[a-z0-9-]+/[a-z0-9_.-]+"
 CLOSING_REFERENCE = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:[ \t]*:\s*|\s+)"
-    rf"(?:(?:{REPOSITORY})?#|<?(?:https?://)?(?:www\.)?github\.com/{REPOSITORY}/issues/)"
+    rf"(?:GH-|(?:{REPOSITORY})?#|<?(?:https?://)?(?:www\.)?github\.com/{REPOSITORY}/issues/)"
     r"[0-9]+(?!\w)",
     re.IGNORECASE,
 )
@@ -67,9 +67,13 @@ def reject_closing_references(message: str) -> None:
         raise ValueError(f"Replace the closing reference {match[0]!r} with a neutral 'Refs:' reference.")
 
 
+def marks_breaking_change(message: str) -> bool:
+    return re.match(r"^[^:\r\n]+!:", message) is not None or BREAKING_FOOTER.search(message) is not None
+
+
 def parse_commit(message: str, expected_issue: str | None = None) -> Commit:
     reject_closing_references(message)
-    subject, _, body = message.partition("\n")
+    subject = message.partition("\n")[0]
     match = COMMIT_SUBJECT.fullmatch(subject.removesuffix("\r"))
     if match is None:
         kinds = ", ".join(KINDS)
@@ -81,5 +85,4 @@ def parse_commit(message: str, expected_issue: str | None = None) -> Commit:
         raise ValueError(
             f"Reference assigned issue #{expected_issue} in the commit subject, which has #{match['issue']}."
         )
-    breaking = bool(match["breaking"]) or any(BREAKING_FOOTER.match(line) for line in body.split("\n"))
-    return Commit(match["kind"], match["scope"], match["description"], match["issue"], breaking)
+    return Commit(match["kind"], match["scope"], match["description"], match["issue"], marks_breaking_change(message))

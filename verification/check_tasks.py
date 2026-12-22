@@ -24,6 +24,9 @@ PRIORITY_LABELS = {f"priority: {priority.lower()}": priority for priority in PRI
 TYPE_LABELS = {"type: feature", "type: bug", "type: review", "type: infrastructure", "type: documentation"}
 RELEASE_PHASES = {"R1": range(1, 10), "R2": range(10, 14)}
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from conventions import valid_worker_branch
+
 LEGACY_FORM = Path(__file__).with_name("fixtures") / "task-template.md"
 REPOSITORY = "markinspencer/mrknlib"
 ID = re.compile(r"T-[0-9]{3,}(?=$|[ _-])")
@@ -31,7 +34,7 @@ LEGACY_TITLE_ID = re.compile(r"T-[0-9]{3,}\b", re.IGNORECASE)
 RELEASE_TITLE = re.compile(r"(R[1-9][0-9]*) · \S.*")
 PHASE_LABEL = re.compile(r"phase: M([1-9][0-9]*)")
 ISSUE_FIELD = re.compile(r"^ {0,3}\*\*(Worker branch|Question|Reviewer)\*\*(.*)$")
-WORKER_BRANCH = re.compile(r"`(codex/[a-zA-Z0-9][a-zA-Z0-9._-]*)`")
+WORKER_BRANCH = re.compile(r"`(codex/[a-zA-Z0-9._/-]+)`")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 BOX = re.compile(r"^\s*[-*+]\s+\[(.)\]\s*(.*)$")
 
@@ -271,6 +274,10 @@ def parse_issue_task(node, numbers):
         raise ValueError("Clear the worker branch before returning to Ready")
     if status == "Complete" and owner:
         raise ValueError("Complete issue cannot have an active owner")
+    if "Worker branch" in fields:
+        issue = str(issue_number(node))
+        if not valid_worker_branch(owner, issue) and not re.fullmatch(rf"codex/issue-{issue}-[0-9a-f]{{8}}", owner):
+            raise ValueError(f"Worker branch must match the convention for #{issue}")
     if status == "In progress" and not owner:
         raise ValueError("In progress issue requires an assignee or worker branch")
 
@@ -321,9 +328,6 @@ def github_board(nodes: list[dict]) -> dict[str, Task]:
 
 
 def read_github_issues(root: Path) -> list[dict]:
-    tools_dir = str(ROOT / "tools")
-    if tools_dir not in sys.path:
-        sys.path.insert(0, tools_dir)
     from github_issues import issue_nodes
 
     return issue_nodes(root)

@@ -101,7 +101,7 @@ class GitHubTasksTests(unittest.TestCase):
         self.assertEqual(ordered_ready(board, list(board)), ["11", "10"])
 
     def test_recognizes_worker_branch_and_visible_human_fields(self):
-        active = issue(status="in progress", body="**Worker branch** `codex/issue-54-work`",
+        active = issue(status="in progress", body="**Worker branch** `codex/feat/54-prepare-workspace-a1234567`",
                        assignees=["octocat"])
         waiting = issue(12, "Choose a layout", status="needs input", body=(
             "~~~markdown\n~~~ fence info cannot close a fence\n**Question** Which example?\n~~~\n"
@@ -109,7 +109,7 @@ class GitHubTasksTests(unittest.TestCase):
             "**Question** Which layout?\n\n**Reviewer** @designer"
         ))
         board = github_board([active, waiting])
-        self.assertEqual(board["54"].owner, "codex/issue-54-work")
+        self.assertEqual(board["54"].owner, "codex/feat/54-prepare-workspace-a1234567")
         self.assertEqual(board["12"].question, "Which layout?")
         self.assertEqual(board["12"].reviewer, "@designer")
 
@@ -124,6 +124,9 @@ class GitHubTasksTests(unittest.TestCase):
     def test_rejects_invalid_state_and_ownership(self):
         cases = [
             (issue(status="in progress"), "requires an assignee or worker branch"),
+            (issue(status="in progress", body="**Worker branch** `codex/fix/55-wrong-a1234567`"), "Worker branch"),
+            (issue(status="in progress", body="**Worker branch** `codex/feat/54-../work-a1234567`"), "Worker branch"),
+            (issue(status="in progress", body="**Worker branch** `codex/fix/54-output-short`"), "Worker branch"),
             (issue(status="needs input", body="```\n**Question** What?\n**Reviewer** sam\n```"),
              "requires question and reviewer"),
             (issue(body="**Worker branch** codex/t-001-work"), "Worker branch"),

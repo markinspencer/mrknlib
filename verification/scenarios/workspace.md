@@ -73,6 +73,26 @@ Compare the verified SHA with `git ls-remote origin refs/heads/main`. The remote
 must include both the accepted commit and the competing update. The failed work and
 worker branches stay local. Resume after the push and check that no duplicate merge occurs.
 
+### Branch and commit conventions
+
+In the disposable repository, dispatch a task with an accented or punctuated
+title and one with an explicit branch type. Inspect the branches, the recorded
+owners and the build and evidence paths. Change a title, resume and verify
+the existing claim survives. Check an invalid type or conflicting local branch
+prefix cannot start a partial batch. Retry with an available type.
+
+Use `lint` and `queue` on a range with an earlier wrong issue number, a malformed
+subject and a closing reference in the body. Each failure must identify the
+offending commit and preserve the checkout. Correct the range and queue it.
+Prepare a batch with both a breaking footer and an exclamation marker. Check
+that missing or partial acknowledgement fails and that the exact reviewed
+set passes. Include a multiline breaking footer. Try both a closing reference
+and a breaking marker in manual conflict resolutions. Each must fail.
+
+Generate `notes` from a known base to the candidate. Check category headings,
+issue numbers, historical subjects, exclusion of merges and commit bodies,
+and unchanged branches, tags and files.
+
 ### GitHub Issues
 
 Use the temporary issue fixture to exercise assignments. Verify that an

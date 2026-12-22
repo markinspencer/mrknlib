@@ -30,7 +30,8 @@ class WorkflowTest(unittest.TestCase):
         self.git("config", "user.email", "workflow@example.invalid")
         for name in (
             ".gitignore", "tools/workflow.py", "tools/workflow_policy.py",
-            "tools/github_issues.py", "verification/check_tasks.py", "verification/fixtures/task-template.md",
+            "tools/github_issues.py", "tools/conventions.py", "verification/check_tasks.py",
+            "verification/fixtures/task-template.md",
         ):
             target = self.repo / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -89,19 +90,145 @@ class WorkflowTest(unittest.TestCase):
             self.assertTrue(checkout.resolve().is_relative_to(self.home))
             issues = json.loads(self.issues.read_text(encoding="utf-8"))
             issue = next(n for n in issues if n["number"] == int(task))
-            self.assertRegex(assignment["branch"], rf"^codex/issue-{task}-[0-9a-f]{{8}}$")
+            self.assertRegex(assignment["branch"], rf"^codex/feat/{task}-verify-the-fixture-[0-9a-f]{{8}}$")
             self.assertIn("status: in progress", [label["name"] for label in issue["labels"]["nodes"]])
             self.assertIn(assignment["branch"], issue["body"])
         return assignments
 
-    def commit_output(self, checkout, name="a.txt"):
+    def commit_output(self, checkout, name="a.txt", issue="11", message=None):
         (checkout / name).write_text("observed output\n", encoding="utf-8")
         self.git("add", name, checkout=checkout)
-        self.git("commit", "-m", "Write output", checkout=checkout)
+        subject = message or f"test(fixture): write {name} (#{issue})"
+        self.git("commit", "-m", subject, checkout=checkout)
         return self.git("rev-parse", "HEAD", checkout=checkout)
 
     def queue(self, sha, succeeds=True):
         return self.workflow("queue", "11", sha, "--passed", "Read back the output", succeeds=succeeds)
+
+    def test_branch_type_override_and_title_edits_preserve_the_claim(self):
+        scope = self.home / "scopes.json"
+        scope.write_text('{"11":{"paths":["a.txt"],"type":"perf"}}', encoding="utf-8")
+        job = self.workflow("dispatch", scope)["11"]
+        self.assertRegex(job["branch"], r"^codex/perf/11-verify-the-fixture-[0-9a-f]{8}$")
+        self.assertEqual(self.workflow("show", "11")["owner"], job["branch"])
+        issues = json.loads(self.issues.read_bytes())
+        issues[0]["title"] = "Revised outcome"
+        self.issues.write_text(json.dumps(issues), encoding="utf-8")
+        self.assertEqual(self.workflow("resume", "11")["branch"], job["branch"])
+        self.assertEqual(self.git("branch", "--show-current", checkout=job["checkout"]), job["branch"])
+
+    def test_conflicting_branch_prefix_does_not_reserve_a_checkout(self):
+        self.git("branch", "codex/feat")
+        original = self.issues.read_bytes()
+        scope = self.home / "scopes.json"
+        scope.write_text('{"11":{"paths":["a.txt"],"type":"perf"},"12":["b.txt"]}', encoding="utf-8")
+        error = self.workflow("dispatch", scope, succeeds=False)
+        self.assertIn("codex/feat", error)
+        self.assertEqual(self.workflow("status")["jobs"], {})
+        self.assertEqual(self.issues.read_bytes(), original)
+        self.assertEqual(self.git("branch", "--list", "codex/*").strip(), "codex/feat")
+        scope.write_text('{"12":{"paths":["b.txt"],"type":"perf"}}', encoding="utf-8")
+        job = self.workflow("dispatch", scope)["12"]
+        self.assertTrue(job["branch"].startswith("codex/perf/12-"))
+
+    def test_bad_branch_type_cannot_partially_dispatch(self):
+        scope = self.home / "scopes.json"
+        scope.write_text('{"11":["a.txt"],"12":{"type":"../../bad","paths":["b.txt"]}}', encoding="utf-8")
+        original = self.issues.read_bytes()
+        self.workflow("dispatch", scope, succeeds=False)
+        self.assertEqual(self.issues.read_bytes(), original)
+        self.assertEqual(self.workflow("status")["jobs"], {})
+        self.assertEqual(self.git("branch", "--list", "codex/*"), "")
+
+    def test_lint_and_notes_work_in_a_worker_without_installed_packages(self):
+        job = self.dispatch("11")["11"]
+        path = Path(job["checkout"])
+        head = self.commit_output(path)
+        command = (sys.executable, "-B", "-S", "tools/workflow.py")
+        lint = self.run_command((*command, "lint", "11", job["base"]), checkout=path)
+        self.assertEqual(lint.returncode, 0, lint.stderr)
+        self.assertEqual(json.loads(lint.stdout)["head"], head)
+        notes = self.run_command((*command, "notes", job["base"]), checkout=path)
+        self.assertEqual(notes.returncode, 0, notes.stderr)
+        self.assertIn("write a.txt (#11)", json.loads(notes.stdout)["markdown"])
+
+    def test_queue_rejects_an_earlier_wrong_issue_and_preserves_the_checkout(self):
+        job = self.dispatch("11")["11"]
+        path = Path(job["checkout"])
+        wrong = self.commit_output(path, issue="12")
+        (path / "a.txt").write_text("second version\n", encoding="utf-8")
+        self.git("commit", "-am", "fix(fixture): correct output (#11)", checkout=path)
+        head = self.git("rev-parse", "HEAD", checkout=path)
+        error = self.queue(head, succeeds=False)
+        self.assertIn(wrong[:12], error)
+        self.assertEqual(self.git("rev-parse", "HEAD", checkout=path), head)
+        self.assertEqual(self.workflow("resume", "11")["checkout"], str(path))
+
+    def test_queue_rejects_unscoped_messages_and_body_closers_before_handoff(self):
+        job = self.dispatch("11")["11"]
+        path = Path(job["checkout"])
+        bad = self.commit_output(path, message="Write output (#11)")
+        self.assertIn(bad[:12], self.queue(bad, succeeds=False))
+        self.git("commit", "--amend", "-m", "fix(core): change output (#11)", "-m", "Closes #11", checkout=path)
+        closing = self.git("rev-parse", "HEAD", checkout=path)
+        self.assertIn(closing[:12], self.queue(closing, succeeds=False))
+        self.assertEqual(self.git("branch", "--show-current", checkout=path), job["branch"])
+        self.git("commit", "--amend", "-m", "fix(core): change output (#11)", checkout=path)
+        self.queue(self.git("rev-parse", "HEAD", checkout=path))
+
+    def test_breaking_changes_require_acknowledgement_for_each_affected_issue(self):
+        jobs = self.dispatch("11", "12")
+        a = self.commit_output(Path(jobs["11"]["checkout"]), message="feat(api)!: replace output (#11)")
+        b = self.commit_output(Path(jobs["12"]["checkout"]), "b.txt", message=(
+            "refactor(core): change layout (#12)\n\nBREAKING CHANGE:\n  Migrate the consumer."
+        ))
+        self.queue(a)
+        self.workflow("queue", "12", b, "--passed", "Checked B")
+        candidate = self.workflow("prepare", "11", "12")
+        self.assertEqual(candidate["breaking"], {"11": [a], "12": [b]})
+        self.workflow("check", candidate["sha"], succeeds=False)
+        self.workflow("check", candidate["sha"], "--reviewed-breaking", "11", succeeds=False)
+        self.workflow("check", candidate["sha"], "--reviewed-breaking", "11", "12")
+        self.assertFalse((self.repo / "a.txt").exists())
+        self.assertEqual(self.workflow("status")["jobs"]["11"]["sha"], a)
+
+    def test_notes_cover_only_the_requested_range_and_exclude_integration_merges(self):
+        base = self.git("rev-parse", "HEAD")
+        jobs = self.dispatch("11", "12")
+        a = self.commit_output(Path(jobs["11"]["checkout"]), message="feat(api)!: replace output (#11)")
+        b = self.commit_output(Path(jobs["12"]["checkout"]), "b.txt", message="fix(core): retain input (#12)")
+        self.queue(a)
+        self.workflow("queue", "12", b, "--passed", "Checked B")
+        head = self.workflow("prepare", "11", "12")["sha"]
+        notes = self.workflow("notes", base, head)["markdown"]
+        self.assertIn("## Breaking changes", notes)
+        self.assertIn("## Fixes", notes)
+        self.assertEqual(notes.count("replace output (#11)"), 1)
+        self.assertEqual(notes.count("retain input (#12)"), 1)
+        self.assertNotIn("Integrate", notes)
+        self.assertNotIn("Create fixture", notes)
+        self.workflow("notes", head, base, succeeds=False)
+        self.assertEqual(self.git("rev-parse", "HEAD"), base)
+        self.assertEqual(self.git("tag", "--list"), "")
+
+    def test_local_lint_works_without_a_board_and_leaves_history_intact(self):
+        self.issues.unlink()
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit_output(self.repo, message="feat(api)!: replace the entry point (#11)")
+        self.assertEqual(self.workflow("lint", "11", base)["breaking"], [head])
+        self.assertIn(head[:12], self.workflow("lint", "12", base, head, succeeds=False))
+        self.workflow("lint", "11", base, base, succeeds=False)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_release_notes_keep_historical_subjects_and_hide_commit_bodies(self):
+        base = self.git("rev-parse", "HEAD")
+        self.commit_output(self.repo, message="Original subject\n\nInternal discussion")
+        self.issues.unlink()
+        result = self.workflow("notes", base)
+        self.assertIn("## Other changes", result["markdown"])
+        self.assertIn("Original subject", result["markdown"])
+        self.assertNotIn("Internal discussion", result["markdown"])
 
     def test_only_canonical_issue_numbers_select_work(self):
         original = self.issues.read_bytes()
@@ -151,7 +278,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.issues.read_bytes(), original_issues)
         self.assertEqual(self.git("branch", "--show-current", checkout=checkout), legacy_branch)
         self.assertEqual(self.git("rev-parse", legacy_branch), sha)
-        self.assertEqual(self.git("branch", "--list", "codex/issue-12-*"), "")
+        self.assertEqual(self.git("branch", "--list", "codex/*/12-*"), "")
 
     def test_dirty_work_is_preserved_and_clean_commit_can_be_queued(self):
         checkout = Path(self.dispatch("11")["11"]["checkout"])
@@ -168,7 +295,8 @@ class WorkflowTest(unittest.TestCase):
         checkout = Path(self.dispatch("11")["11"]["checkout"])
         scoped = self.commit_output(checkout)
         unowned = self.commit_output(checkout, "other.txt")
-        self.git("revert", "--no-edit", unowned, checkout=checkout)
+        self.git("revert", "--no-commit", unowned, checkout=checkout)
+        self.git("commit", "-m", "revert(fixture): undo unowned edit (#11)", checkout=checkout)
         self.assertEqual(self.git("diff", scoped, "HEAD", checkout=checkout), "")
         reverted = self.git("rev-parse", "HEAD", checkout=checkout)
         error = self.queue(reverted, succeeds=False)
@@ -224,7 +352,7 @@ class WorkflowTest(unittest.TestCase):
         jobs = self.dispatch("11", "12")
         a, b = (Path(job["checkout"]) for job in jobs.values())
         first = self.commit_output(a)
-        second = self.commit_output(b, "b.txt")
+        second = self.commit_output(b, "b.txt", "12")
         self.workflow("queue", "11", first, "--passed", "Read A using B",
                       "--inputs", "b.txt", "--environment", "windows")
         self.workflow("queue", "12", second, "--passed", "Checked B",
@@ -243,7 +371,7 @@ class WorkflowTest(unittest.TestCase):
     def test_stale_push_reconciles_without_publishing_failed_work_or_replaying_a_merge(self):
         jobs = self.dispatch("11", "12")
         accepted = self.commit_output(Path(jobs["11"]["checkout"]))
-        failed = self.commit_output(Path(jobs["12"]["checkout"]), "b.txt")
+        failed = self.commit_output(Path(jobs["12"]["checkout"]), "b.txt", "12")
         self.assertNotEqual(self.git("show", failed + ":b.txt"), "required second result")
         self.queue(accepted)
         self.workflow("prepare", "11", "12", succeeds=False)
@@ -409,9 +537,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotEqual(merge.returncode, 0)
         destination.write_text("coordinator change\nobserved output\n", encoding="utf-8")
         self.git("add", "a.txt")
-        self.git("commit", "-m", "Retain both contributions")
+        self.git("commit", "-m", "Retain both contributions", "-m", "Resolves #11")
+        unsafe = self.git("rev-parse", "HEAD")
+        self.git("commit", "--amend", "-m", "feat(api)!: replace the old format (#11)")
+        marked = self.git("rev-parse", "HEAD")
+        self.git("commit", "--amend", "-m", "Retain both contributions", "-m", "BREAKING CHANGE: replace format")
+        footer = self.git("rev-parse", "HEAD")
+        self.git("commit", "--amend", "-m", "chore(workflow): retain both contributions (#11)")
         resolved = self.git("rev-parse", "HEAD")
         self.git("switch", "main")
+        self.assertIn("closing", self.workflow("prepare", "11", "--resolved", unsafe, succeeds=False).lower())
+        for revision in (marked, footer):
+            error = self.workflow("prepare", "11", "--resolved", revision, succeeds=False)
+            self.assertIn("breaking", error.lower())
         batch = self.workflow("prepare", "11", "--resolved", resolved)
         self.workflow("check", batch["sha"])
         self.git("merge", "--ff-only", batch["sha"])
