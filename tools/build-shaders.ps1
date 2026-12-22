@@ -100,6 +100,7 @@ $defaults = @(
     @{ Name = 'vertex'; Module = 'triangle.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; Module = 'triangle.frag'; Profile = 'ps_6_0' }
     @{ Name = 'vertex'; Module = 'mesh.vert'; Profile = 'vs_6_0' }
+    @{ Name = 'vertex'; Module = 'instances.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; Module = 'mesh.frag'; Profile = 'ps_6_0' }
 )
 $effects = @(

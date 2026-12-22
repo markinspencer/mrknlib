@@ -5,11 +5,12 @@ HLSL shader to SPIR-V. It checks the Vulkan SDK `Bin` folder first, then
 `PATH`. The build reports the selected compiler and version. The tested
 Windows x64 setup uses DXC 1.10.0.5607 from Vulkan SDK 1.4.370.0.
 
-All stages use `-spirv -fspv-target-env=vulkan1.0 -E main`. Each vertex
-stage depends only on its source. The shape and sprite fragments include
+All stages use `-spirv -fspv-target-env=vulkan1.0 -E main`. Both mesh
+vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
+and output signature. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The sprite and mesh fragments include
 [texture.hlsli](texture.hlsli). The build runs `spirv-val --target-env vulkan1.0`
-on the eight ordinary modules before publishing them in `build\shaders`.
+on the nine ordinary modules before publishing them in `build\shaders`.
 It then builds and validates two effect modules together. Rectangles,
 lines, and circles share the `rectangle` stages.
 
@@ -25,6 +26,7 @@ can distort circles or darken translucent sprites drawn from a target.
 | Vertex | [triangle.vert.hlsl](triangle.vert.hlsl) | `-T vs_6_0` | `triangle.vert.spv` |
 | Fragment | [triangle.frag.hlsl](triangle.frag.hlsl) | `-T ps_6_0` | `triangle.frag.spv` |
 | Vertex | [mesh.vert.hlsl](mesh.vert.hlsl) | `-T vs_6_0` | `mesh.vert.spv` |
+| Instanced vertex | [instances.vert.hlsl](instances.vert.hlsl) | `-T vs_6_0` | `instances.vert.spv` |
 | Fragment | [mesh.frag.hlsl](mesh.frag.hlsl) | `-T ps_6_0` | `mesh.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
@@ -73,7 +75,7 @@ and capabilities beyond `Shader`. DXC rejects duplicate push constants.
 The compiler and build diagnostics identify the source, signature,
 or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
-modules and keeps the eight validated ordinary modules usable.
+modules and keeps the nine validated ordinary modules usable.
 
 The renderer loads each pipeline on first use. It checks each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in
@@ -113,11 +115,27 @@ the last vertex. Each group of three indices forms one triangle.
 Meshes share the winding, depth test and depth buffer of the other
 triangles in the same 3D view.
 
-The vertex stage reads 80 bytes of push constants starting at byte 16.
+For `draw_mesh`, the vertex stage reads 80 bytes of push constants
+starting at byte 16.
 The first four `float4` values are the columns of the transform from
 mesh space to clip space. The shader multiplies this matrix by
 `(x, y, z, 1)`. The fifth value is the normalized RGBA tint.
 This leaves bytes 0 through 15 available for 2D effects.
+
+For `draw_mesh_instances`, binding 3 supplies the same five vectors
+once per instance. Locations 2 through 6 each read one
+`VK_FORMAT_R32G32B32A32_SFLOAT` at byte offsets 0, 16, 32, 48 and 64.
+The stride is 80 bytes. Binding 2 still supplies the mesh vertices.
+Both vertex stages use the same mesh fragment shader.
+
+The frame's upload buffer holds the instance data after the 2D vertices
+and 3D triangles. The renderer waits for the previous frame's fences
+before reusing or replacing this buffer. Each bulk call records one
+indexed draw per group of up to 1,024 instances in input order. This
+internal limit gives the [benchmark](../verification/scenarios/benchmark.md)
+a repeatable split. The renderer advances binding 3 by the number of
+bytes consumed and uses `firstInstance = 0` for every group. A split
+keeps the current depth buffer.
 
 Location 0 between stages carries perspective-correct UV. Location 1
 carries the flat tint. UV ranges from (0, 0) at the top left to (1, 1)
@@ -129,7 +147,9 @@ alpha 1. The pipeline disables blending.
 
 In DXIL, the vertex output and pixel input use registers 0, 1 and 2
 for `SV_Position`, `TEXCOORD0` and `COLOR0`, respectively. The same five
-vectors start at byte 0 of `b0`. The pixel shader reads `t0` and a
+vectors start at byte 0 of `b0` for a single draw. The instanced vertex
+shader takes `INSTANCE0` through `INSTANCE3` and `COLOR0` at input
+registers 2 through 6. The pixel shader reads `t0` and a
 32-bit unsigned premultiplied flag at `b1`. The DXIL check verifies
 compilation and stage signatures only.
 

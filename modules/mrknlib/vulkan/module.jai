@@ -16,10 +16,14 @@ Vertex_3D :: struct {
 VERTICES_PER_TRIANGLE :: 3;
 Triangle :: [VERTICES_PER_TRIANGLE] Vertex_3D;
 
-Mesh_Draw :: struct {
-    mesh_id: u64;
+Mesh_Data :: struct {
     clip: [4] [4] float32;
     tint: [4] float32;
+}
+
+Mesh_Draw :: struct {
+    mesh_id: u64;
+    data: Mesh_Data;
 }
 
 Effect :: struct {
@@ -33,12 +37,12 @@ Batch :: struct {
     effect: Effect;
     output_id: u64;
     clear: [4] u8;
-    depth, clear_depth: bool;
+    depth, clear_depth, instanced: bool;
 }
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
-            meshes: [] Mesh_Draw = .{}) -> bool, string, s64 {
+            meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{}) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason, 0;
@@ -80,7 +84,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         }
         if error break;
         wrote_target: bool;
-        presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, batches, *native_draws);
+        presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, instances, batches, *native_draws);
         if presented || error || wrote_target break;
     }
     if error error = shutdown_after_error(error);
@@ -238,8 +242,10 @@ Digest :: #import "Extensions/Digest";
 SDL :: #import "Extensions/SDL3";
 
 EFFECT_BYTES :: size_of([4] float32);
-MESH_BYTES :: size_of(Mesh_Draw) - offset_of(Mesh_Draw, "clip");
+INSTANCES_PER_DRAW :: 1024;
+MESH_BYTES :: size_of(Mesh_Data);
 #assert MESH_BYTES == 80;
+#assert offset_of(Mesh_Data, "tint") == 64;
 
 Device_Image :: struct {
     image: VkImage;
@@ -280,7 +286,7 @@ Image :: struct {
 Depth_Buffer :: struct {
     storage: Device_Image;
     pass: VkRenderPass;
-    pipelines: Pipelines;
+    pipelines: [2] Pipelines;
 }
 
 Pipelines :: struct {
@@ -362,7 +368,7 @@ destroy_swapchain :: () {
     }
     array_free(target.images);
     if target.depth.storage.image {
-        destroy_pipelines(target.depth.pipelines);
+        for pipelines: target.depth.pipelines destroy_pipelines(pipelines);
         vkDestroyRenderPass(device, target.depth.pass, null);
         destroy_device_image(*target.depth.storage);
     }
@@ -786,28 +792,31 @@ create_depth_buffer :: () -> string {
 }
 
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
-    group := ifx batch.depth then *renderer.target.depth.pipelines else
+    group := ifx batch.depth then *renderer.target.depth.pipelines[cast(int) batch.instanced] else
         *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
     return ifx texture.framebuffer then *group.sampled_target else *group.textured;
 }
 
-prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle) -> string {
+prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data) -> VkDeviceSize, string {
     using renderer;
-    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return "Too many rectangle vertices for one Vulkan frame.";
-    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return "Too many triangle vertices for one Vulkan frame.";
+    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return 0, "Too many rectangle vertices for one Vulkan frame.";
+    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return 0, "Too many triangle vertices for one Vulkan frame.";
 
-    offset := rectangles.count * size_of(Rectangle);
-    bytes := offset + triangles.count * size_of(Triangle);
+    triangle_offset := rectangles.count * size_of(Rectangle);
+    instance_offset := triangle_offset + triangles.count * size_of(Triangle);
+    bytes := instance_offset + instances.count * MESH_BYTES;
     if bytes > upload.capacity {
         capacity := max(bytes, 2 * upload.capacity);
         destroy_host_buffer(*upload);
         error := create_host_buffer(*upload, capacity, .VERTEX_BUFFER_BIT);
-        if error return error;
+        if error return 0, error;
     }
-    if rectangles.count memcpy(upload.mapped, rectangles.data, offset);
-    if triangles.count memcpy(cast(*u8) upload.mapped + offset, triangles.data, bytes - offset);
-    return "";
+    base := cast(*u8) upload.mapped;
+    if rectangles.count memcpy(base, rectangles.data, triangle_offset);
+    if triangles.count memcpy(base + triangle_offset, triangles.data, instance_offset - triangle_offset);
+    if instances.count memcpy(base + instance_offset, instances.data, bytes - instance_offset);
+    return xx instance_offset, "";
 }
 
 destroy_host_buffer :: (buffer: *Host_Buffer) {
@@ -889,7 +898,8 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     effect := batch.effect.active;
     name := ifx textured then "sprite" else "rectangle";
     if batch.depth name = ifx textured then "mesh" else "triangle";
-    vertex, error := load_shader(tprint("build/shaders/%.vert.spv", name));
+    vertex_name := ifx batch.instanced then "instances" else name;
+    vertex, error := load_shader(tprint("build/shaders/%.vert.spv", vertex_name));
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
     suffix := ifx effect then ".effect" else "";
@@ -917,17 +927,21 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     };
     if texture && texture.framebuffer stages[1].pSpecializationInfo = *sampled_target;
 
-    binding: VkVertexInputBindingDescription = .{stride = size_of(Vertex), inputRate = .VERTEX};
-    attributes: [4] VkVertexInputAttributeDescription = .[
+    bindings: [2] VkVertexInputBindingDescription = .[
+        .{stride = size_of(Vertex), inputRate = .VERTEX},
+        .{binding = 3, stride = MESH_BYTES, inputRate = .INSTANCE}
+    ];
+    attributes: [7] VkVertexInputAttributeDescription = .[
         .{location = 0, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "position")},
         .{location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex, "color")},
         .{location = 2, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "texel")},
-        .{location = 3, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex, "bounds")}
+        .{location = 3, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex, "bounds")},
+        .{}, .{}, .{}
     ];
     input: VkPipelineVertexInputStateCreateInfo = .{
         sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        vertexBindingDescriptionCount = 1, pVertexBindingDescriptions = *binding,
-        vertexAttributeDescriptionCount = attributes.count, pVertexAttributeDescriptions = attributes.data
+        vertexBindingDescriptionCount = 1, pVertexBindingDescriptions = bindings.data,
+        vertexAttributeDescriptionCount = 4, pVertexAttributeDescriptions = attributes.data
     };
     assembly: VkPipelineInputAssemblyStateCreateInfo = .{
         sType = .PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, topology = .TRIANGLE_LIST
@@ -976,16 +990,24 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         depthWriteEnable = VK_TRUE, depthCompareOp = .LESS
     };
     if batch.depth {
+        input.vertexAttributeDescriptionCount = 2;
         if textured {
-            binding = .{binding = 2, stride = size_of([5] float32), inputRate = .VERTEX};
+            bindings[0] = .{binding = 2, stride = size_of([5] float32), inputRate = .VERTEX};
             attributes[0] = .{binding = 2, location = 0, format = .R32G32B32_SFLOAT};
             attributes[1] = .{binding = 2, location = 1, format = .R32G32_SFLOAT, offset = size_of([3] float32)};
+            if batch.instanced {
+                input.vertexBindingDescriptionCount = bindings.count;
+                input.vertexAttributeDescriptionCount = attributes.count;
+                for i: 0..4 {
+                    attributes[2+i] = .{binding = 3, location = xx (2+i), format = .R32G32B32A32_SFLOAT,
+                                         offset = xx (i * size_of([4] float32))};
+                }
+            }
         } else {
-            binding = .{binding = 1, stride = size_of(Vertex_3D), inputRate = .VERTEX};
+            bindings[0] = .{binding = 1, stride = size_of(Vertex_3D), inputRate = .VERTEX};
             attributes[0] = .{binding = 1, location = 0, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex_3D, "position")};
             attributes[1] = .{binding = 1, location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex_3D, "color")};
         }
-        input.vertexAttributeDescriptionCount = 2;
         raster.cullMode = .BACK_BIT;
         raster.frontFace = .COUNTER_CLOCKWISE;
         source_over.blendEnable = VK_FALSE;
@@ -993,7 +1015,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         info.renderPass = depth.pass;
     }
     result := vkCreateGraphicsPipelines(device, null, 1, *info, null, pipeline);
-    if result != .SUCCESS return creation_failure(tprint("% pipeline creation", name), result, pipeline);
+    if result != .SUCCESS return creation_failure(tprint("% pipeline creation", vertex_name), result, pipeline);
     return "";
 }
 
@@ -1047,11 +1069,11 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
     vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
 }
 
-draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw, batches: [] Batch,
-         native_draws: *s64) -> bool, string, bool {
+draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw,
+         instances: [] Mesh_Data, batches: [] Batch, native_draws: *s64) -> bool, string, bool {
     using renderer;
     using target;
-    upload_error := prepare_vertices(rectangles, triangles);
+    instance_offset, upload_error := prepare_vertices(rectangles, triangles, instances);
     if upload_error return false, upload_error, false;
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
@@ -1115,7 +1137,19 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
             offset: VkDeviceSize;
             vkCmdBindVertexBuffers(commands, 2, 1, *mesh.storage.buffer, *offset);
             vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
-            vkCmdPushConstants(commands, layout, .VERTEX_BIT, EFFECT_BYTES, MESH_BYTES, *call.clip);
+            if batch.instanced {
+                remaining := batch.count;
+                while remaining {
+                    count := min(remaining, INSTANCES_PER_DRAW);
+                    vkCmdBindVertexBuffers(commands, 3, 1, *upload.buffer, *instance_offset);
+                    vkCmdDrawIndexed(commands, mesh.index_count, count, 0, 0, 0);
+                    native_draws.* += 1;
+                    instance_offset += count * MESH_BYTES;
+                    remaining -= count;
+                }
+                continue;
+            }
+            vkCmdPushConstants(commands, layout, .VERTEX_BIT, EFFECT_BYTES, MESH_BYTES, *call.data);
             vkCmdDrawIndexed(commands, mesh.index_count, 1, 0, 0, 0);
         } else if batch.depth {
             count := batch.count * VERTICES_PER_TRIANGLE;
