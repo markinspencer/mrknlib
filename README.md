@@ -245,6 +245,34 @@ See the [3D camera](modules/mrknlib/README.md#3d-camera) for axes,
 projection, and depth. The [3D camera checks](verification/scenarios/camera3.md)
 compare both draw orders, clipping, and the 2D overlay.
 
+## Draw an indexed mesh
+
+The [mesh example](examples/mesh.jai) uploads one [cube](examples/shared/cube.jai)
+and an 11 by 11 arrow texture. It draws the cube twice with different
+transforms and tints. Both the geometry and the pixel art are original
+to this example.
+
+Set up [Jacket and MSVC](#build-the-standalone-consumer) and
+[SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
+from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/mesh.jai -import_dir modules -exe build/mesh.exe
+if ($LASTEXITCODE) { throw 'Mesh example build failed' }
+.\build\mesh.exe
+```
+
+Look at the front faces. The mint arrow points up and the peach arrow
+points left. Resize the window to see the same view at a new aspect
+ratio. Press **Escape** or close the window to quit.
+
+See [indexed meshes](modules/mrknlib/README.md#indexed-meshes) for
+vertex layout, UV coordinates, and resource lifetime. The
+[mesh checks](verification/scenarios/mesh.md) compare visible faces,
+depth, and texture orientation and trace the shared allocation.
+
 ## Dependencies and downloads
 
 ### Build the standalone consumer
@@ -341,9 +369,11 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0` and eight validated modules in `build\shaders`.
-Four support ordinary 2D drawing. The [3D example](#run-the-3d-camera-example)
+Expect exit code `0` and ten validated modules in `build\shaders`.
+Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
 uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
+The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and
+`mesh.frag.spv`.
 The two effect modules and `effects.sha256`
 support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,

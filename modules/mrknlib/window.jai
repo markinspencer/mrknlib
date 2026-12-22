@@ -168,6 +168,54 @@ release_texture :: (texture: Texture) -> bool {
     return window.handle != null && texture.id != frame.output_id && backend.release_texture(texture.id);
 }
 
+Mesh :: struct {
+    id: u64;
+}
+
+Mesh_Vertex :: struct {
+    position: Vec3;
+    uv: Vec2;
+}
+
+create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string {
+    if window.handle == null return .{}, "Open a window before creating a mesh.";
+    if !vertices.data || vertices.count <= 0 || vertices.count > 0x1000000 {
+        return .{}, "Provide between 1 and 16,777,216 mesh vertices.";
+    }
+    if !indices.data || indices.count <= 0 || indices.count % 3 {
+        return .{}, "Provide mesh indices in groups of three.";
+    }
+    vertex_bytes := vertices.count * size_of(Mesh_Vertex);
+    if indices.count > (0x40000000 - vertex_bytes) / size_of(u32) {
+        return .{}, "Mesh vertices and indices cannot exceed 1 GiB.";
+    }
+    for index: indices {
+        if index >= vertices.count return .{}, "Mesh index outside the vertex array.";
+    }
+
+    bounds: [3] float32;
+    for vertex: vertices {
+        if !finite_vector(vertex.position) || !finite_point(vertex.uv) {
+            return .{}, "Mesh positions and texture coordinates must be finite.";
+        }
+        bounds[0] = max(bounds[0], Math.abs(vertex.position.x));
+        bounds[1] = max(bounds[1], Math.abs(vertex.position.y));
+        bounds[2] = max(bounds[2], Math.abs(vertex.position.z));
+    }
+
+    #assert size_of(Mesh_Vertex) == size_of([5] float32);
+    #assert offset_of(Mesh_Vertex, "uv") == size_of([3] float32);
+    packed: [] [5] float32 = .{vertices.count, xx vertices.data};
+    width, height := drawable_size();
+    window.stop_renderer = backend.shutdown;
+    id, error := backend.create_mesh(window.handle, width, height, packed, indices, bounds);
+    return .{id}, error;
+}
+
+release_mesh :: (mesh: Mesh) -> bool {
+    return window.handle != null && backend.release_mesh(mesh.id);
+}
+
 load_font :: (path: string) -> Font, string {
     if last_font_id == 0xffffffffffffffff return .{}, "No more font IDs are available.";
     face, error := bitmap.load(path);
@@ -284,9 +332,11 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
     frame.rectangle_calls = 0;
     frame.rectangles.count = 0;
     frame.triangles.count = 0;
+    frame.meshes.count = 0;
     frame.batches.count = 0;
     if !frame.rectangles.data frame.rectangles.allocator = context.default_allocator;
     if !frame.triangles.data frame.triangles.allocator = context.default_allocator;
+    if !frame.meshes.data frame.meshes.allocator = context.default_allocator;
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
     return true, "";
 }
@@ -337,7 +387,7 @@ begin_3d :: (camera: Camera3) -> bool, string {
     view, error := perspective(camera, cast(float64) width / height);
     if error return false, error;
     frame.view = view;
-    frame.first_triangle = frame.triangles.count;
+    frame.view.first_batch = frame.batches.count;
     return true, "";
 }
 
@@ -357,13 +407,44 @@ draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
         triangle[index] = .{position = clip, color = color_bytes(color)};
     }
     array_add(*frame.triangles, triangle);
+    append_3d(0);
+    return true, "";
+}
+
+draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
+              tint: Color = .{255, 255, 255, 255}) -> bool, string {
+    if !frame.view.active return false, "Call begin_3d() before draw_mesh().";
+    bounds, live := backend.mesh_bounds(mesh.id);
+    if !live return false, "Provide a live mesh to draw_mesh().";
+    width, _, ready := backend.texture_size(texture.id);
+    if width == 0 return false, "Provide a live texture to draw_mesh().";
+    if !ready return false, "Uninitialized render target. Call begin_target() and end_target() first.";
+    if tint.alpha != 255 return false, "A mesh needs an opaque tint.";
+
+    draw: backend.Mesh_Draw;
+    draw.mesh_id = mesh.id;
+    draw.tint = .[tint.red / 255.0, tint.green / 255.0, tint.blue / 255.0, 1];
+    for axis, i: Vec3.[transform.x_axis, transform.y_axis, transform.z_axis] {
+        draw.clip[i] = project(*frame.view, axis, direction = true);
+    }
+    draw.clip[3] = project(*frame.view, transform.offset);
+    for row: 0..3 {
+        maximum: float64 = Math.abs(draw.clip[3][row]);
+        for bound, i: bounds maximum += cast(float64) bound * Math.abs(draw.clip[i][row]);
+        if !Math.is_finite(maximum) || maximum > 3.4e38 {
+            return false, "Mesh transform exceeds the finite clip coordinate range.";
+        }
+    }
+
+    backend.queue_mesh(mesh.id);
+    backend.queue_texture(texture.id);
+    array_add(*frame.meshes, draw);
+    append_3d(texture.id);
     return true, "";
 }
 
 end_3d :: () -> bool, string {
     if !frame.view.active return false, "Call begin_3d() before end_3d().";
-    count := frame.triangles.count - frame.first_triangle;
-    if count array_add(*frame.batches, backend.Batch.{depth = true, count = xx count});
     frame.view = .{};
     return true, "";
 }
@@ -500,7 +581,7 @@ draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, o
 end_frame :: () -> bool, string {
     if !frame.active return false, "Call begin_frame() before end_frame().";
     frame.active = false;
-    defer backend.discard_sprites();
+    defer backend.discard_draws();
     frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
     defer frame.drawing = .{};
     if frame.view.active return false, "Frame discarded. Call end_3d() before end_frame().";
@@ -511,7 +592,7 @@ end_frame :: () -> bool, string {
 
     window.stop_renderer = backend.shutdown;
     presented, error, draws := backend.present(window.handle, width, height, color_bytes(frame.background),
-                                              frame.rectangles, frame.batches, frame.triangles);
+                                              frame.rectangles, frame.batches, frame.triangles, frame.meshes);
     frame.last_stats.native_draws = draws;
     return presented, error;
 }
@@ -531,6 +612,7 @@ close_window :: () {
 
     array_free(frame.rectangles);
     array_free(frame.triangles);
+    array_free(frame.meshes);
     array_free(frame.batches);
     frame = .{};
     if window.stop_renderer != null {
@@ -675,7 +757,7 @@ Frame :: struct {
     sprite_error: string;
     rectangles: [..] backend.Rectangle;
     triangles: [..] backend.Triangle;
-    first_triangle: s64;
+    meshes: [..] backend.Mesh_Draw;
     batches: [..] backend.Batch;
     batch_limit: u32;
     rectangle_calls: s64;
@@ -690,6 +772,7 @@ Direction :: struct {
 
 Perspective :: struct {
     active: bool;
+    first_batch: s64;
     position: Vec3;
     right, up, forward: Direction;
     scale_x, scale_y, near, scale_z: float64;
@@ -740,13 +823,30 @@ perspective :: (camera: Camera3, aspect: float64) -> Perspective, string {
              scale_z = far / (far - camera.near)}, "";
 }
 
-project :: (view: *Perspective, point: Vec3) -> [4] float32 {
-    offset := difference(point, view.position);
+project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 {
+    offset: Direction = .{point.x, point.y, point.z};
+    near: float64;
+    if !direction {
+        offset = difference(point, view.position);
+        near = view.near;
+    }
     distance := dot(offset, view.forward);
     return .[cast(float32) (dot(offset, view.right) * view.scale_x),
              cast(float32) (dot(offset, view.up) * view.scale_y),
-             cast(float32) ((distance - view.near) * view.scale_z),
+             cast(float32) ((distance - near) * view.scale_z),
              cast(float32) distance];
+}
+
+append_3d :: (texture_id: u64) {
+    first := frame.batches.count == frame.view.first_batch;
+    if !first && !texture_id {
+        last := *frame.batches[frame.batches.count - 1];
+        if !last.texture_id {
+            last.count += 1;
+            return;
+        }
+    }
+    array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, texture_id = texture_id, count = 1});
 }
 
 reject_sprite :: (error: string) -> bool {
