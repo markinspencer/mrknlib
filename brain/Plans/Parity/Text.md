@@ -10,7 +10,7 @@ Check the built-in font with no font files beside the program. A label must stil
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetFontDefault` | Missing | R2 | Provide a usable font without a caller-supplied path. |
+| `GetFontDefault` | Mapped | R2 | `get_font_default()` returns a borrowed font for drawing and measurement. [#75](https://github.com/markinspencer/mrknlib/issues/75) · [Example](../../../examples/external/label/main.jai) · [Checks](../../../verification/scenarios/default-font.md) |
 | `LoadFont` | Partial | R5 | `load_font` accepts a subset of BDF. R5 reviews formats and defaults after R2 adds initial TrueType support. |
 | `LoadFontEx` | Partial | R5 | `load_font` reads a fixed bitmap size and glyph set. Callers need pixel height and codepoint selection. |
 | `LoadFontFromImage` | Missing | R5 | Extract glyphs from an image using a key color and the first character value. |
@@ -29,7 +29,7 @@ Check the [text fixture](../../../verification/scenarios/text.md) on both render
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `DrawFPS` | Missing | R5 | Display the current frame rate at the requested screen position. |
-| `DrawText` | Partial | R5 | `draw_text` requires a font and integer scale. This form uses the default font and a pixel size. |
+| `DrawText` | Partial | R5 | `draw_default_text` uses the built-in font and integer scale. Raylib takes a pixel size. [#75](https://github.com/markinspencer/mrknlib/issues/75) |
 | `DrawTextEx` | Partial | R5 | `draw_text` accepts position and tint but lacks fractional sizing and adjustable character spacing. |
 | `DrawTextPro` | Partial | R5 | `draw_text` anchors the layout at its top left and lacks rotation around a chosen origin. |
 | `DrawTextCodepoint` | Partial | R5 | `draw_text` needs a UTF-8 string for a single codepoint and uses integer scale. |
@@ -42,7 +42,7 @@ Check the [measurement fixture](../../../verification/scenarios/measure.md) with
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `SetTextLineSpacing` | Missing | R5 | Allow a vertical gap between lines independent of the font's native metrics. |
-| `MeasureText` | Partial | R5 | `measure_text` returns width for an explicit font and integer scale. This form needs the default font and pixel sizing. |
+| `MeasureText` | Partial | R5 | `measure_default_text` returns metrics for the built-in font at an integer scale. Raylib takes a pixel size. [#75](https://github.com/markinspencer/mrknlib/issues/75) |
 | `MeasureTextEx` | Partial | R5 | `measure_text` reports width and height with fixed advances and integer scale. |
 | `MeasureTextCodepoints` | Partial | R5 | `measure_text` accepts UTF-8 strings at fixed spacing. Callers need codepoint arrays and adjustable spacing. |
 | `GetGlyphIndex` | Missing | R5 | Return the font's index for a codepoint, with `?` as the fallback. |

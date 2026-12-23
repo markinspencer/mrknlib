@@ -1,5 +1,8 @@
 # Verify text drawing on Windows
 
+For default and explicit text in the same frame on both renderers,
+run the [default font checks](default-font.md).
+
 Use a Windows x64 desktop with one drawable pixel per logical unit.
 Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).

@@ -1,5 +1,8 @@
 # Verify text measurement on Windows
 
+For measurements without a caller-supplied font, run the
+[default font checks](default-font.md#measure-and-capture-the-same-scene-on-both-renderers).
+
 Follow the [text example setup](../../README.md#measure-text) for Jacket,
 MSVC, and SDL3. Run the [example](../../examples/measure.jai) and the
 [fixture](../fixtures/measure.jai) from a clean checkout in PowerShell.
