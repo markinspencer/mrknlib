@@ -5,7 +5,15 @@ queued work. It defines R2 acceptance where a shared guide describes both render
 or a full comparison. Use the complete
 [two-backend Windows checklist](windows.md) for [R2b](../../brain/Plans/Release-2b.md).
 
-## Prepare the candidate
+## Check a feature
+
+Choose the applicable scenarios for each change and inspect its affected frames.
+Preserve pixel tolerances, native work, invalid input, failed submission,
+resource lifetime and leak checks. Keep the same public API across backends.
+The complete candidate pass below applies to #69. Earlier tasks use only their
+applicable feature checks.
+
+### Prepare the candidate
 
 1. Use a clean reviewed revision on a connected Windows x64 desktop at 100% scale.
    Follow the [Windows setup](../../README.md#dependencies-and-downloads). Record
@@ -26,8 +34,14 @@ or a full comparison. Use the complete
    fonts and 3D overlay. Move the package and recover from a missing asset.
    Record commands, images, diagnostics and any guide corrections.
 
-## Exercise the public callers
+## Check the project and release
 
+### Exercise the public callers
+
+- In #66, a fresh caller uses only the public guide to build outside the
+  checkout, move assets, exercise both event paths, draw a timed sprite,
+  change fonts, recover from a bad draw and restore the 3D view and overlay.
+  Resolve usability findings before #81.
 - Run the #97 [scoped loop](loop.md) and the equivalent explicit scene side by
   side. Compare rendered pixels, input edges, current timing, minimize and
   restore, close, and recovery after an interrupted frame. Check the unchanged
@@ -51,7 +65,7 @@ or a full comparison. Use the complete
   [shader](shaders.md) failure paths. Check the current public callers,
   tests, benchmarks and documentation for each changed interface where used.
 
-## Inspect geometry and native work
+### Inspect geometry and native work
 
 1. Run [geometry](geometry.md), [camera](camera3.md), [mesh](mesh.md),
    [model](model.md), [instances](instances.md) and [frustum](frustum.md)
@@ -63,22 +77,26 @@ or a full comparison. Use the complete
    [filtering](filtering.md). Inspect solid and explicitly textured output,
    shaded normals, sampler modes and mip levels. Check native draws and uploads,
    including queued resources across cancellation, resize, failed submission
-   and shutdown. Verify existing Direct3D 12 behavior where affected.
+   and shutdown. For #81, check the private image across those transitions.
+   Verify existing Direct3D 12 behavior where affected.
 3. Replay the [quad and split](drawing.md#count-draws-at-the-native-commands),
    [large mesh](large-mesh.md) and
    [distinct mesh](benchmark.md#compare-scenes-with-distinct-meshes) correctness
    checks. Compare images and native counts, mesh identities, upload work and
    safe retirement. Confirm the single-slot default. Investigate severe
-   usability slowdowns and record their reproductions.
+   usability slowdowns and record their reproductions. Reject correctness
+   failures, unsafe retirement, crashes and severe usability regressions.
 
-## Reconcile evidence and hand off
+### Reconcile evidence and hand off
 
 - Match the [parity tracker](../../brain/Plans/Parity.md) to actual public
   examples and observed results. Keep partial formats and later targets
   explicit. Cross-backend rows require both backends before being marked
   Verified. Retain the Vulkan build, baseline, native counts, images,
   limitations and caller comparison for #70.
-- Recheck affected examples and documentation after fixes. Keep the candidate
+- For #69, retain the build, baseline, native draw evidence, images, limitations,
+  serious performance findings and caller comparison for #70. Recheck affected
+  examples and documentation after fixes. Keep the candidate
   open for missing, inconsistent, stale or inconclusive required evidence.
   Give #70 the revision, commands and local evidence references. A fresh reviewer
   repeats the [external project](external-3d.md), large-mesh correctness and
@@ -88,7 +106,8 @@ or a full comparison. Use the complete
 - For possible performance effects, preview the
   [comparison](benchmark.md#compare-revisions) with
   `--renderer-change --backend vulkan --dry-run`. Remove `--dry-run` for an
-  appropriate short check. Do not schedule full comparisons or retries for R2.
+  appropriate short check. Keep the comparison driver compatible. Do not
+  schedule full comparisons or retries for R2.
   Preserve prior logs and label incomplete or inconclusive results. Transfer
   outstanding measurements to #94. Smoke and partial runs cannot establish a
   performance claim.
