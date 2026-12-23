@@ -26,11 +26,13 @@ and a copy of your `assets` folder if present. Move the whole `build` directory
 to move the package. The library checkout can be read-only.
 
 To select Direct3D 12 and build into a custom output folder with a custom effect,
-supply these options.
+pass the supplied HLSL file to the build command.
 
 ```powershell
-& "$library\tools\build-project.ps1" -Source .\main.jai -Backend d3d12 -OutputDirectory '.\Direct3D package' -Effect '.\swap colors.hlsl'
+& "$library\tools\build-project.ps1" -Source .\main.jai -Backend d3d12 -OutputDirectory '.\Direct3D package' -Effect "$library\verification\fixtures\package_effect.hlsl"
 ```
+
+To build your own effect, pass its HLSL file to `-Effect`.
 
 Relative inputs and the output option are relative to the build command's
 working directory. Use `-Assets` to copy a different directory into the package
