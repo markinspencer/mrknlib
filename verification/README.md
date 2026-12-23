@@ -177,6 +177,9 @@ tones and silence, and check that input changes the drawing during playback.
 Run the [first-use guide](scenarios/first-use.md) after changes to the external
 pointer or indexed scene. Check sprite recovery, host input and the measured overlay.
 
+Run the [external 3D project scenario](scenarios/external-3d.md) for the
+Vulkan scene with lighting, sampling, timed animation and draw recovery.
+
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
 the public module, `examples/consumer.jai`, or its build instructions. It checks
 the import from a separate program, a clean build in a path with spaces, and

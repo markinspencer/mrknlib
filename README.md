@@ -12,6 +12,10 @@ The caller writes the loop and decides when to exit. Use explicit frame
 ownership to control polling, presentation and cancellation separately.
 [Introductory project](examples/external/loop/main.jai) · [Frame API](modules/mrknlib/frames.md)
 
+Build [Signal Ridge](examples/external/ridge/README.md) for a complete
+external Vulkan project with a lit model, instancing, camera controls and
+a measured overlay.
+
 ## Build a relocatable Jai project
 
 Prepare [Jacket and MSVC](#build-the-standalone-consumer) through

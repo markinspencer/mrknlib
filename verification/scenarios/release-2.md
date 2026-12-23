@@ -47,10 +47,13 @@ checkpoint describes both renderers or a full comparison. Use the complete
   [examples](windows.md#run-the-examples), [resize](windows.md#check-resized-frames)
   and [evidence](windows.md#collect-evidence-for-each-renderer).
   Check the [scoped and explicit loop paths](loop.md) and the relocated
-  #68 project. Check lighting, filtering, sound, input, failures and shutdown. Save exact commands, toolchain, hardware, actual images and
-  observations. Recheck affected examples and documentation after fixes.
-- In #70, a fresh reviewer repeats the external build, large-mesh correctness
-  checks and recovery exercise. Verify the scoped and explicit loop paths.
+  [external Signal Ridge project](external-3d.md) from #68. Check lighting,
+  filtering, sound, input, failures and shutdown. Save exact commands,
+  toolchain, hardware, actual images and observations. Recheck affected
+  examples and documentation after fixes.
+- In #70, a fresh reviewer repeats the [external build](external-3d.md),
+  large-mesh correctness checks and recovery exercise. Verify the scoped
+  and explicit loop paths.
   Reconcile all R2 requirements with evidence.
   Reject missing or stale required checks. Record the Vulkan revision, limitations,
   Direct3D 12 gaps and references for #93 and #94. Keep dual-backend parity

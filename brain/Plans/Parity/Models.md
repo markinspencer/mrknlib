@@ -9,6 +9,8 @@ lighting and smooth mesh sampling are tracked in [R2b](../Release-2b.md).
 The [filtering checks](../../../verification/scenarios/filtering.md) verify
 per-draw nearest, linear and trilinear sampling on Vulkan for textured,
 lit, grouped and culled meshes. R6 reviews each mapping.
+The [external Signal Ridge guide](../../../examples/external/ridge/README.md)
+uses these Vulkan paths together and works through a reflected mesh conversion.
 
 ## Shapes in a 3D view
 

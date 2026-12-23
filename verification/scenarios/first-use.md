@@ -5,6 +5,9 @@ presentation. Then try the explicit API with a pointer, a sprite and a small
 indexed scene. Use the [frame owner exercise](#try-public-frame-ownership)
 to test early returns with explicit ownership.
 
+Use [Signal Ridge](../../examples/external/ridge/README.md) to build an external
+Vulkan project with the scoped loop, lit meshes and a measured overlay.
+
 ## Run your first loop
 
 On a Windows x64 desktop, prepare [Jacket and MSVC](../../README.md#build-the-standalone-consumer)

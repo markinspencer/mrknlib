@@ -41,6 +41,10 @@ On draw failure, cancel before releasing resources or closing the window. Keep t
 
 A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. #68 should show it directly.
 
+The [Signal Ridge guide](../../examples/external/ridge/README.md#convert-a-model)
+works through the coordinate reflection, winding, nonuniform scale and encoded
+color using the complete external caller.
+
 ## Solid mesh draws
 
 Vulkan reuses the textured mesh pipeline with one renderer-owned opaque
