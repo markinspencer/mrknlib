@@ -110,6 +110,14 @@ main :: () {
     check(ok && !error, error);
     ok, error = mrknlib.draw_mesh(cube, texture, .{x_axis = .{0, 1, 0}, y_axis = .{-1, 0, 0}, offset = .{3, 0, -7}});
     check(ok && !error, error);
+    fillers: [128] mrknlib.Mesh;
+    for *filler: fillers {
+        filler.*, error = mrknlib.create_mesh(TRIANGLE, u32.[0, 1, 2]);
+        check(filler.id && !error, error);
+    }
+    for filler, index: fillers {
+        if index % 2 == 0 check(mrknlib.release_mesh(filler), "release alternating fillers");
+    }
     check(mrknlib.release_mesh(cube), "release queued cube");
     next, next_error := mrknlib.create_mesh(TRIANGLE, u32.[0, 1, 2]);
     check(next.id && next.id != cube.id && !next_error, next_error);
@@ -124,6 +132,9 @@ main :: () {
     check(ok && !error, error);
     check(mrknlib.release_mesh(next) && mrknlib.release_texture(texture), "release queued replacement and texture");
     present(owner, title, tprint("%/replacement.bmp", args[1]), 1, replacement);
+    for filler, index: fillers {
+        if index % 2 != 0 check(mrknlib.release_mesh(filler), "release remaining fillers");
+    }
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS % indexed meshes\n", renderer_protocol_backend(DRAWING_RENDERER));

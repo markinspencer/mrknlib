@@ -311,6 +311,7 @@ Renderer :: struct {
     messages: *Info_Queue;
     images: Images;
     meshes: [..] Mesh_Buffer;
+    mesh_id_base: u64;
     root: *ID3D12RootSignature;
     pipelines: [2] struct {
         solid, sprite: *ID3D12PipelineState;
@@ -1088,9 +1089,23 @@ mesh_slot :: () -> *Mesh_Buffer {
 
 find_mesh :: (id: u64, queued := false) -> *Mesh_Buffer {
     if !id || renderer.retiring return null;
-    for *mesh: renderer.meshes {
+    meshes := renderer.meshes;
+    base := renderer.mesh_id_base;
+    if id >= base {
+        index := id - base;
+        if index < cast(u64) meshes.count {
+            mesh := *meshes[index];
+            key := ifx queued then mesh.queued_id else mesh.id;
+            if key == id return mesh;
+        }
+    }
+    for *mesh, index: meshes {
         key := ifx queued then mesh.queued_id else mesh.id;
-        if key == id return mesh;
+        if key == id {
+            slot := cast(u64) index;
+            if id >= slot renderer.mesh_id_base = id - slot;
+            return mesh;
+        }
     }
     return null;
 }
