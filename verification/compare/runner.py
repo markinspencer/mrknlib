@@ -12,13 +12,13 @@ import time
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
-from .driver import LEGACY, reconstruct
+from .driver import reconstruct
 from .evidence import BACKENDS, BLOCKS, launches, read_launch, receipt_times, require
 from .instrument import digest
 from .metadata import (build_artifacts, build_commands, build_side, executable, has_offset_timestamp, has_text,
                        launch_command, positive_int, validate_build_metadata, validate_host_settings,
                        validate_launch_command, validate_matching_runtime)
-from .report import calibrate, grade, readable_report, verify_matches
+from .report import calibrate, contrast_limits, distinct_report, grade, readable_report, verify_matches
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
@@ -99,7 +99,7 @@ def command(args, cwd, log, env=None):
     require(result.returncode == 0, f"command exited {result.returncode}. See {log}")
 
 
-def prepare_build(root, repo, side, revision, smoke):
+def prepare_build(root, repo, side, revision, smoke, schema=1):
     destination = root / side
     destination.mkdir()
     archive = destination / "source.zip"
@@ -108,7 +108,7 @@ def prepare_build(root, repo, side, revision, smoke):
     identity = f"{revision}-{uuid4().hex}"
     try:
         with ZipFile(archive) as source:
-            prepared = reconstruct(source, SUPPORT, revision, identity, smoke)
+            prepared = reconstruct(source, SUPPORT, revision, identity, smoke, schema)
             source.extractall(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
@@ -122,16 +122,16 @@ def prepare_build(root, repo, side, revision, smoke):
         "archive_sha256": digest(archive),
         "sources": {"before": prepared.before, "after": {file: digest(stage / file) for file in prepared.patched}},
         "drivers": {file: digest(stage / file) for file in prepared.drivers},
-        "driver_origin": f"legacy adapter for {LEGACY}" if prepared.adapter == "legacy" else "revision",
+        "driver_origin": prepared.origin,
         "commands": {},
         "artifacts": {},
     }
     return record, prepared
 
 
-def build(root, repo, side, revision, backends, *, smoke=False):
-    record, prepared = prepare_build(root, repo, side, revision, smoke)
-    return compile_build(root, side, record, prepared, backends, smoke)
+def build(root, repo, side, revision, backends, *, smoke=False, schema=1):
+    record, prepared = prepare_build(root, repo, side, revision, smoke, schema)
+    return compile_build(root, side, record, prepared, backends, smoke, schema)
 
 
 def verify_shader_sources(archive, stage):
@@ -144,7 +144,7 @@ def verify_shader_sources(archive, stage):
                 f"staged shader build input differs from the archive: {name}")
 
 
-def compile_build(root, side, record, prepared, backends, smoke):
+def compile_build(root, side, record, prepared, backends, smoke, schema=1):
     destination = root / side
     stage = destination / "source"
     prepared.verify(stage)
@@ -156,29 +156,29 @@ def compile_build(root, side, record, prepared, backends, smoke):
     require(sdl is not None, "Missing SDL3.dll on PATH")
     runtime = stage / "build/SDL3.dll"
     shutil.copyfile(sdl, runtime)
-    for name, args in build_commands(backends).items():
+    for name, args in build_commands(backends, schema).items():
         command(args, stage, destination / name)
         record["commands"][name] = args
     for backend in backends:
-        record["artifacts"][backend] = {name: digest(stage / name) for name in build_artifacts(backend)}
+        record["artifacts"][backend] = {name: digest(stage / name) for name in build_artifacts(backend, schema)}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
-    verify_build(root, side, record["revision"], record, backends, smoke=smoke)
+    verify_build(root, side, record["revision"], record, backends, smoke=smoke, schema=schema)
     return record
 
 
-def verify_build(root, side, revision, record, backends, *, smoke=False):
+def verify_build(root, side, revision, record, backends, *, smoke=False, schema=1):
     require(isinstance(record, dict) and record.get("revision") == revision
             and isinstance(record.get("identity"), str) and record["identity"].startswith(revision + "-"),
             f"{side}: missing or stale build revision")
-    validate_build_metadata(side, record, backends)
+    validate_build_metadata(side, record, backends, schema)
     destination = root / side
     stage = destination / "source"
     archive = destination / "source.zip"
     require(digest(archive) == record["archive_sha256"], f"{side}: stale source archive")
     try:
         with ZipFile(archive) as source:
-            prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke)
+            prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke, schema)
             verify_shader_sources(source, stage)
         prepared.verify(stage)
     except (BadZipFile, KeyError, ValueError) as error:
@@ -187,8 +187,7 @@ def verify_build(root, side, revision, record, backends, *, smoke=False):
     require(set(prepared.patched) == set(record["sources"]["after"]),
             f"{side}: incomplete or stale instrumented hashes")
     require(set(prepared.drivers) == set(record["drivers"]), f"{side}: missing driver hashes")
-    origin = f"legacy adapter for {LEGACY}" if prepared.adapter == "legacy" else "revision"
-    require(record["driver_origin"] == origin, f"{side}: driver origin differs from the reviewed adapter")
+    require(record["driver_origin"] == prepared.origin, f"{side}: driver origin differs from the reviewed adapter")
     for name, hash_value in record["build_logs"].items():
         require(digest(destination / name) == hash_value, f"{side}: stale build log {name}")
     for entries in (record["sources"]["after"], record["drivers"]):
@@ -269,9 +268,11 @@ def replay(root):
     builds, adapters = {}, {}
     for side in ("baseline", "candidate"):
         builds[side] = load(root / side / "build.json")
-        adapters[side] = verify_build(root, side, plan[side], builds[side], plan["backends"], smoke=plan["smoke"])
+        adapters[side] = verify_build(root, side, plan[side], builds[side], plan["backends"], smoke=plan["smoke"],
+                                      schema=plan["schema"])
     validate_matching_runtime(builds, plan["backends"])
-    require(plan.get("driver_adapters", adapters) == adapters, "reviewed driver labels differ from the plan")
+    adapter_labels = plan.get("driver_adapters", adapters if plan["schema"] == 1 else None)
+    require(adapter_labels == adapters, "reviewed driver labels differ from the plan")
     snapshots = validate_host(root, plan)
     block_end = dict(zip(("checks", *BLOCKS), list(snapshots.values())[1:]))
     calibration = load(root / "calibration.json")
@@ -309,12 +310,16 @@ def replay(root):
     same_revision = plan["baseline"] == plan["candidate"]
     result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
                    same_revision=same_revision)
+    if plan["schema"] == 2:
+        noise = contrast_limits(runs)
+        require(noise and calibration.get("distinct_limits") == noise, "distinct calibration bands differ from the saved controls")
+        result["distinct_meshes"] = distinct_report(runs, noise)
     result.update(plan=plan, inputs=inputs, launches=len(runs), build_revisions={side: builds[side]["revision"] for side in builds})
     return result
 
 
 def validate_plan(plan):
-    require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] == 1
+    require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] in (1, 2)
             and plan.get("backends") in ([*BACKENDS], ["vulkan"], ["d3d12"]),
             "unrecognized comparison plan")
     for name, pattern in (("run_id", r"[0-9a-f]{32}"), ("baseline", r"[0-9a-f]{40}"), ("candidate", r"[0-9a-f]{40}")):
@@ -339,13 +344,13 @@ def execute(root, plan, repo):
     dump(root / "host.json", {"run_id": plan["run_id"], "started": clock(), "initial": host(), "python": sys.version,
                              "jacket": jacket,
                              "timing_environment": {"VK_LOADER_LAYERS_DISABLE": env["VK_LOADER_LAYERS_DISABLE"]}})
-    prepared = {side: prepare_build(root, repo, side, plan[side], plan["smoke"])
+    prepared = {side: prepare_build(root, repo, side, plan[side], plan["smoke"], plan["schema"])
                 for side in ("baseline", "candidate")}
     plan["driver_adapters"] = {side: sources.adapter for side, (_, sources) in prepared.items()}
     dump(root / "plan.json", plan)
     for side, adapter in plan["driver_adapters"].items():
         print(f"{side} workload driver: {adapter}", flush=True)
-    builds = {side: compile_build(root, side, record, sources, plan["backends"], plan["smoke"])
+    builds = {side: compile_build(root, side, record, sources, plan["backends"], plan["smoke"], plan["schema"])
               for side, (record, sources) in prepared.items()}
     validate_matching_runtime(builds, plan["backends"])
     runs = {}
@@ -355,9 +360,10 @@ def execute(root, plan, repo):
             if runs:
                 verify_matches(runs)
             if phase == "calibration":
-                limits = calibrate(runs)
-                dump(root / "calibration.json", {"run_id": plan["run_id"], "published_ns": time.perf_counter_ns(),
-                                                 "limits": limits})
+                calibration = {"run_id": plan["run_id"], "limits": calibrate(runs)}
+                if plan["schema"] == 2:
+                    calibration["distinct_limits"] = contrast_limits(runs)
+                dump(root / "calibration.json", {**calibration, "published_ns": time.perf_counter_ns()})
             phase = launch.block
             print(f"Running {phase}", flush=True)
             host_snapshot(root, phase, plan)
@@ -412,7 +418,7 @@ def main(argv):
             require(fresh, "output directory already exists. Specify a fresh output directory.")
             repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
             plan = {
-                "schema": 1,
+                "schema": 2,
                 "run_id": uuid4().hex,
                 "baseline": git(repo, "rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}"),
                 "candidate": git(repo, "rev-parse", "--verify", "--end-of-options", args.candidate + "^{commit}"),

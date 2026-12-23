@@ -117,7 +117,9 @@ Run the [graphics benchmark](scenarios/benchmark.md) on Windows after
 changes to mesh submission, visibility or the benchmark itself. Compare
 individual draws and both instanced paths against the six reference
 images. Verify native draw counts, instance counts and capacity splits
-before measuring CPU submission and frame times.
+before measuring CPU submission and frame times. Check
+[distinct mesh handles](scenarios/benchmark.md#compare-scenes-with-distinct-meshes)
+for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the

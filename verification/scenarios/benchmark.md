@@ -31,7 +31,7 @@ Keep a separate output directory for each invocation.
 ```powershell
 $baseline = '<reviewed baseline commit>'
 $candidate = (git rev-parse HEAD)
-$run = "verification/runs/issue-54/compare-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$run = "verification/runs/comparison-$(Get-Date -Format yyyyMMdd-HHmmss)"
 python -B verification/benchmark.py compare $baseline $candidate $run
 if ($LASTEXITCODE) { throw "Benchmark comparison failed. See $run/report.md" }
 ```
@@ -48,6 +48,12 @@ driver versions, active display settings and active power scheme.
 The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
 the reviewed legacy adapter. It pairs matching original fixture files
 with the runner's reviewed comparison drivers.
+
+New comparisons use schema 2 and include the distinct-handle driver. The
+source receipts identify whether that driver came from the revision or from
+the hash-pinned schema 2 adapter for an older revision. Replay uses the plan
+schema to reconstruct the fixture inventory and exact instrumentation.
+Schema 1 evidence from earlier comparisons remains replayable.
 
 The adapter covers the complete workload fixture set, including draw
 dispatch, scene generation, the clock and wait logic, and the capture
@@ -212,6 +218,73 @@ by one tick and replay again. Expect exit 2 with a launch log digest error.
 Receipts for plans with reviewed driver adapters record the SHA-256 of each
 raw log after its process exits. Earlier plans can replay without a digest.
 Replay the original evidence after the controls.
+
+## Compare scenes with distinct meshes
+
+The [distinct driver](../fixtures/compare_distinct.jai) holds 1,000 identical
+indexed quads live throughout the timed cases. It uses the same texture,
+camera, transforms, tints and draw order as `1000-full.bmp`. The driver
+prepares the mesh assignment before measuring each case. Each of the six
+cases makes 1,000 scalar calls.
+
+| Handles used | Allocation positions, starting at one | Sequence |
+| --- | --- | --- |
+| 1 | 500 | Same mesh for every draw |
+| 100 | 5, 15, …, 495, 506, 516, …, 996 | Cycle ten times |
+| 1,000 | 1 through 1,000 | Visit each mesh once |
+
+The diverse schedules have a mean allocation position of 500.5. Reverse
+traversal reverses each cycle of mesh handles. Both directions submit the
+objects in their original order. Alternate the order of the six cases
+between pairs.
+
+Before timing, inspect all six 800 by 600 captures and their untimed
+`MESHES` records on each backend. Expect the reference RGB at all 480,000
+pixels, 1,000 indexed draws of six indices and one instance, and the
+prescribed mesh ID at every draw. Use `ALLOCATED` to map allocation positions
+to actual IDs. The instrumentation records the mesh resolved and bound
+beside each Vulkan or Direct3D 12 indexed command.
+
+Each check capture follows a separate confirmed solid frame. Expect
+RGB (231, 43, 197) and zero draws in every `-clear.bmp` frame. This visible
+transition distinguishes the case from a previous frame with the same
+reference pixels. The clear proof runs only during checks.
+
+In the pending frame the driver queues all 1,000 draws, releases the first
+mesh, creates a half-sized replacement, and tries the old handle again.
+Expect the stale draw to fail and the pending capture to match the whole
+reference. The next capture shows only the smaller replacement. Its
+6 by 6 square covers columns 7 through 12 and rows 9 through 14. Check
+`RETIRED` and the trace to confirm the pending frame used the retired ID
+and the next frame used its new replacement ID.
+
+For negative controls, copy an instrumented build directory and rebuild
+the distinct driver there. Run its recorded `check` command with a fresh
+output directory. Skip one object in `distinct-100-forward`. Expect 999
+indexed draws and a missing quad. In a separate copy, use the slot-500 mesh
+for every draw in that case. Expect 1,000 indexed draws, the same reference
+RGB and a rejection for the native mesh IDs when parsing the evidence.
+Restore the reviewed driver before timing. An edited driver also fails the
+source provenance check in a normal comparison.
+
+Read `cpu` for public queueing from before `begin_3d` through `end_3d`.
+Read `mesh_validation` for the backend's queued-mesh validation at the start
+of presentation. Read `recording` for command buffer or list reset through
+native close, following slot wait, preparation and image acquisition where
+applicable. Submission and presentation have separate clocks. All three
+CPU intervals exclude startup and setup. Inspect the serialized and
+throughput results alongside normal presentation.
+
+For each backend, mode and traversal, subtract the same launch's reused
+case from its 100- and 1,000-handle cases. The JSON report gives paired
+differences and their range for the median, p95 and p99 of all three CPU
+intervals. It keeps each block and each member of the pair. The contrast's
+noise estimate is the nearest-rank p80 of the absolute differences between
+the same-revision calibration pairs' deltas. Inspect the maximum calibration
+difference as well. Check that any apparent cost repeats in both comparison
+blocks and in both directions before attributing it to handle diversity.
+The intervals include work by the renderer and native driver. Use the
+results to decide whether a separate lookup investigation is warranted.
 
 ## Build the benchmark and record the host
 

@@ -12,6 +12,13 @@ from large_mesh import BACKENDS, GRIDS
 MODES = ("normal", "serialized", "throughput")
 BLOCKS = ("calibration", "comparison", "repeat")
 SELECTIONS = ("quads", "small", "large", "upload")
+DISTINCT_HANDLES = (1, 100, 1000)
+DISTINCT_DIRECTIONS = ("forward", "reverse")
+LIVE_MESHES = 1000
+REUSED_SLOT = 500
+DISTINCT_INPUTS = "173:2187787880115451023:12977681969228753573:13120006017505028837:16112794849697168423:16951739866333807324"
+REPLACEMENT_RGB = "7b05a5bf6ab2b941cebf314ec9c927f91ab1a7423f412695c9d2972cbd4b86c1"
+CLEAR_RGB = "0cd7fb330b1cb539f3a7cf1e6511d7374c1907b6c66d482376425bf851652f9f"
 PATHS = ("reference", "instanced", "culled")
 QUAD_CAMERAS = {"full": "2187787880115451023", "sparse": "7316689863972460639"}
 FRAME_FIELDS = (
@@ -19,6 +26,7 @@ FRAME_FIELDS = (
     "draws", "instances", "indices", "signature", "submitted", "completed", "drains",
 )
 INTERVALS = ("frame", "cpu", "slot", "blocked", "acquire", "submit", "present", "drain")
+DISTINCT_INTERVALS = ("mesh_validation", "recording")
 FNV_OFFSET = 14695981039346656037
 
 
@@ -39,7 +47,33 @@ class Work:
         return result
 
 
-def workloads(selection, reverse):
+def ordered(values, reverse):
+    return reversed(values) if reverse else values
+
+
+def distinct_workloads(reverse, inspecting):
+    schedules = {f"distinct-{count}-{direction}": (count, direction)
+                 for direction in ordered(DISTINCT_DIRECTIONS, reverse)
+                 for count in ordered(DISTINCT_HANDLES, reverse)}
+    if inspecting:
+        schedules.update({"distinct-pending": (LIVE_MESHES, "forward"), "distinct-replacement": (1, "forward")})
+        return {key: spec for name, schedule in schedules.items()
+                for key, spec in ((f"{name}-clear", (0, "forward")), (name, schedule))}
+    return schedules
+
+
+def workloads(selection, reverse, inspecting=False):
+    if selection == "distinct":
+        result = {}
+        for name in distinct_workloads(reverse, inspecting):
+            draws, image = LIVE_MESHES, "1000-full.bmp"
+            if name.endswith("-clear"):
+                draws, image = 0, CLEAR_RGB
+            elif name == "distinct-replacement":
+                draws, image = 1, REPLACEMENT_RGB
+            result[name] = Work(6, (1,) * draws, ((f"{name}.bmp", image),), (800, 600), DISTINCT_INPUTS)
+        return result
+    require(selection in SELECTIONS, f"unknown workload selection {selection!r}")
     if selection != "quads":
         grid = GRIDS["large" if selection == "large" else "small"]
         fingerprint = f"{grid.vertex_hash}:{grid.index_hash}:12706534349578957382:11512339679188433520"
@@ -49,8 +83,7 @@ def workloads(selection, reverse):
 
     result = {}
     views = [(n, view) for n in (100, 1000, 10000) for view in ("full", "sparse")]
-    order = lambda names: reversed(names) if reverse else names
-    entries = [(n, view, path) for n, view in order(views) for path in order(PATHS)]
+    entries = [(n, view, path) for n, view in ordered(views, reverse) for path in ordered(PATHS, reverse)]
     entries += [(n, "full", path) for n in (1023, 1024, 1025) for path in ("instanced", "culled")]
     for count, view, path in entries:
         retained = count // 10 if path == "culled" and view == "sparse" else count
@@ -89,14 +122,15 @@ class Launch:
 
     @property
     def driver(self):
-        return "quad" if self.selection == "quads" else "grid"
+        return {"quads": "quad", "distinct": "distinct"}.get(self.selection, "grid")
 
 
 def launches(plan):
     backends = plan["backends"]
+    selections = (*SELECTIONS, "distinct") if plan.get("schema") == 2 else SELECTIONS
     for side in ("baseline", "candidate"):
         for backend in backends:
-            for selection in SELECTIONS:
+            for selection in selections:
                 yield Launch("checks", backend, "check", 1, side, selection)
     for block in BLOCKS:
         for backend in backends:
@@ -105,7 +139,7 @@ def launches(plan):
                     baseline, candidate = (("baseline", "calibration") if block == "calibration"
                                            else ("baseline", "candidate"))
                     sides = (candidate, baseline) if (pair % 2 == 0) != (block == "repeat") else (baseline, candidate)
-                    for selection in reversed(SELECTIONS) if pair % 2 == 0 else SELECTIONS:
+                    for selection in ordered(selections, pair % 2 == 0):
                         for side in sides:
                             yield Launch(block, backend, mode, pair, side, selection)
 
@@ -145,6 +179,28 @@ class Measurement:
     cases: dict[str, Case]
 
 
+def check_mesh_trace(name, ids, allocated, schedule, replacement):
+    if name.endswith("-clear"):
+        expected = []
+    elif name == "distinct-pending":
+        expected = allocated
+    elif name == "distinct-replacement":
+        expected = [replacement]
+    else:
+        count, direction = schedule
+        slots = {
+            1: [REUSED_SLOT],
+            100: [*range(5, 496, 10), *range(506, 997, 10)],
+            LIVE_MESHES: range(1, LIVE_MESHES + 1),
+        }[count]
+        cycle = [allocated[slot - 1] for slot in ordered(slots, direction == "reverse")]
+        expected = cycle * (LIVE_MESHES // count)
+    if ids != expected:
+        first = next((i for i, (actual, wanted) in enumerate(zip(ids, expected), 1) if actual != wanted), None)
+        raise ValueError(f"{name}: wrong native mesh IDs ({len(set(ids))} distinct, expected {len(set(expected))}, "
+                         f"first mismatch at draw {first})")
+
+
 def receipt_times(receipt):
     started = receipt.get("started_ns")
     finished = receipt.get("finished_ns")
@@ -171,7 +227,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
             if launch.mode == "check" and raw.endswith(" pixels matched"):
                 continue
             row = raw.split("\t")
-            require(len(row) == fields + 1 and row[0] == label, f"expected {label}, got {raw!r}")
+            require(row[0] == label and len(row) == fields + 1,
+                    f"expected {label} with {fields} fields, got {row[0]} with {len(row) - 1}")
             return row[1:]
         raise ValueError(f"missing {label} record")
 
@@ -180,7 +237,9 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     require(record("RUN", 7) == header, "stale artifact or launch identity mismatch")
     device = tuple(record("DEVICE", 7))
     renderer, present, buffers, slots, ticks, display, refresh = device
-    family = workloads(launch.selection, launch.reverse)
+    inspecting = launch.mode == "check"
+    distinct = launch.selection == "distinct"
+    family = workloads(launch.selection, launch.reverse, inspecting)
     width, height = next(iter(family.values())).size
     require(re.fullmatch(rf"{BACKENDS[launch.backend]} .+ \S+ {width}x{height}", renderer), "wrong backend, GPU, format or extent")
     expected_mode = {
@@ -193,35 +252,42 @@ def read_launch(root, plan, launch, receipt, build, oracle):
             "missing timer frequency or active display timing")
     launch_start, launch_end = launch_clock_bounds(receipt, frequency)
     setup = tuple(map(int, record("SETUP", 6)))
-    mesh_bytes = {"quads": 104, "small": 1071036, "large": 68175780, "upload": 1071036}[launch.selection]
-    uploads = 8 if launch.selection == "upload" else 1
+    mesh_bytes = {"quads": 104, "distinct": 104, "small": 1071036, "large": 68175780, "upload": 1071036}[launch.selection]
+    uploads = {"distinct": LIVE_MESHES, "upload": 8}.get(launch.selection, 1)
     require(setup[4:] == (uploads, mesh_bytes * uploads) and all(0 <= value < 2**63 for value in setup[:4]),
             "wrong setup or mesh upload count and bytes")
     cases = {}
     serial = launch.mode in ("check", "serialized")
-    inspecting = launch.mode == "check"
     final = launch.mode == "throughput"
     finish_wait = not serial
     submitted = drains = 0
     previous_case_end = 0
+    allocated, replacement = [], None
+    if distinct and inspecting:
+        allocated = list(map(int, record("ALLOCATED", LIVE_MESHES)))
+        require(len(set(allocated)) == LIVE_MESHES and all(0 < mesh < 2**64 for mesh in allocated),
+                "check requires 1000 different live mesh IDs")
+    schedules = distinct_workloads(launch.reverse, inspecting) if distinct else {}
     for name, work in family.items():
         images = len(work.images) if inspecting else 0
         actual_name, fingerprint, image_count = record("CASE", 3)
         require(actual_name == name and int(image_count) == images, f"wrong workload or image count for {name}")
         require(re.fullmatch(r"\d+(?::\d+){3,5}", fingerprint), f"{name}: missing input fingerprint")
-        camera = fingerprint.split(":")[1 if launch.selection == "quads" else 3]
+        camera = fingerprint.split(":")[1 if launch.selection in ("quads", "distinct") else 3]
         if launch.selection == "quads":
             require(camera == QUAD_CAMERAS[name.split("-")[2]], f"{name}: changed quad camera")
         else:
-            require(work.fingerprint == fingerprint, f"{name}: changed grid inputs or camera")
-        for file, expected in work.images if inspecting else ():
-            require(rgb_digest(Path(root, launch.images, file), work.size) == oracle[expected], f"{name}: wrong image {file}")
+            require(work.fingerprint == fingerprint, f"{name}: changed scene inputs or camera")
+        if inspecting and not distinct:
+            for file, expected in work.images:
+                require(rgb_digest(Path(root, launch.images, file), work.size) == oracle[expected], f"{name}: wrong image {file}")
 
         count = images if inspecting else plan["samples"]
         if not inspecting:
             submitted += plan["warmup"]
             drains += plan["warmup"] if serial else 1
         samples = []
+        present_bounds = []
         frame_start = frame_end = 0
         for number in range(1, count + 1):
             *fields, focus = record("FRAME", len(FRAME_FIELDS) + 1)
@@ -236,6 +302,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
                     <= view_exit <= cpu_last <= present_enter <= present_exit <= last,
                     f"{name} frame {number}: caller clocks disagree with public API clock bounds")
             require(active_camera == camera, f"{name} frame {number}: changed active camera")
+            if distinct:
+                present_bounds.append((present_enter, present_exit))
             waited = last <= wait_first <= wait_last < 2**63 and frame["drain"] == wait_last - wait_first
             require(waited if serial else (wait_first, wait_last) == (0, 0),
                     f"{name} frame {number}: explicit wait disagrees with clock boundaries")
@@ -285,6 +353,25 @@ def read_launch(root, plan, launch, receipt, build, oracle):
             require(sum(setup[:4]) <= first - launch_start, f"{name}: setup durations exceed time before the first case")
         previous_case_end = case_end
         require(inspecting or any(row["cpu"] for row in samples), f"{name}: collapsed CPU submission measurement")
+        if distinct:
+            for frame, (enter, exit) in zip(samples, present_bounds):
+                validate_start, validate_end, record_start, record_end = map(int, record("ENCODE", 4))
+                after_validation = validate_end + frame["slot"] + max(0, frame["acquire"])
+                after_recording = record_end + frame["submit"] + frame["present"]
+                require(enter <= validate_start <= validate_end <= after_validation <= record_start < record_end
+                        <= after_recording <= exit and (not work.instance_batches or validate_start < validate_end),
+                        f"{name} frame {frame['number']}: invalid native clock boundaries")
+                frame.update(mesh_validation=validate_end - validate_start, recording=record_end - record_start)
+            if inspecting:
+                ids = list(map(int, record("MESHES", len(work.instance_batches))))
+                check_mesh_trace(name, ids, allocated, schedules[name], replacement)
+                if name == "distinct-pending":
+                    retired, replacement = map(int, record("RETIRED", 2))
+                    require(retired == allocated[0] and 0 < replacement < 2**64 and replacement not in allocated,
+                            "expected the first queued mesh to retire and a new handle to replace it")
+                for file, expected in work.images:
+                    require(rgb_digest(Path(root, launch.images, file), work.size) == oracle.get(expected, expected),
+                            f"{name}: wrong image {file}")
         cases[name] = Case(fingerprint, samples, total, drain)
     memory = tuple(map(int, record("MEMORY", 2)))
     require(0 < memory[0] <= memory[1] < 2**64, "invalid working set")
@@ -311,7 +398,7 @@ def distribution(samples):
 def summarize(measurement, mode, case):
     scale = 1000 / measurement.frequency
     metrics = {}
-    for name in INTERVALS:
+    for name in (*INTERVALS, *(name for name in DISTINCT_INTERVALS if name in case.rows[0])):
         if mode != "serialized" and name == "drain" or case.rows[0][name] == -1:
             metrics[name] = None
         else:

@@ -2,12 +2,14 @@ from collections import defaultdict
 from math import ceil
 from statistics import median
 
-from .evidence import BLOCKS, distribution, require, summarize
+from .evidence import (BLOCKS, DISTINCT_DIRECTIONS, DISTINCT_HANDLES, DISTINCT_INTERVALS, LIVE_MESHES,
+                       REUSED_SLOT, distribution, require, summarize)
 
 
 def required_metrics(launch, name, stats, measured):
     which = {"normal": "frame", "serialized": "completed_frame"}.get(launch.mode)
-    for interval in ("cpu", which) if which else ("cpu",):
+    intervals = ("cpu", *DISTINCT_INTERVALS) if launch.selection == "distinct" else ("cpu",)
+    for interval in (*intervals, which) if which else intervals:
         for stat in ("median", "p95", "p99"):
             yield f"{interval}.{stat}", stats[interval][stat]
     if launch.mode == "throughput":
@@ -121,6 +123,50 @@ def grade(measurements, limits, allow_gain, same_revision=False):
                                   "throughput.drain": "see final_drain_ticks for the only timed explicit drain"}}
 
 
+def contrast_samples(measurements):
+    groups = defaultdict(dict)
+    for launch, measured in measurements.items():
+        if launch.selection != "distinct" or launch.mode == "check":
+            continue
+        stats = {name: summarize(measured, launch.mode, case) for name, case in measured.cases.items()}
+        for direction in DISTINCT_DIRECTIONS:
+            reused = stats[f"distinct-1-{direction}"]
+            for count in DISTINCT_HANDLES[1:]:
+                spread = stats[f"distinct-{count}-{direction}"]
+                for interval in ("cpu", *DISTINCT_INTERVALS):
+                    for stat in ("median", "p95", "p99"):
+                        key = (launch.backend, launch.mode, direction, str(count), f"{interval}.{stat}")
+                        groups[key][launch.block, launch.pair, launch.side] = spread[interval][stat] - reused[interval][stat]
+    return groups
+
+
+def contrast_limits(measurements):
+    groups = contrast_samples({launch: run for launch, run in measurements.items() if launch.block == "calibration"})
+    limits = {}
+    for key, values in groups.items():
+        differences = sorted(abs(values["calibration", pair, "calibration"] - baseline)
+                             for (_, pair, side), baseline in values.items() if side == "baseline")
+        limits["/".join(key)] = {"p80_ms": differences[ceil(len(differences) * 0.80) - 1],
+                                 "max_ms": differences[-1]}
+    return limits
+
+
+def distinct_report(measurements, noise):
+    contrasts = []
+    for key, values in contrast_samples(measurements).items():
+        backend, mode, direction, count, metric = key
+        band = noise["/".join(key)]
+        lanes = {}
+        for block, side in dict.fromkeys((block, side) for block, _, side in values):
+            paired = {str(pair): value for (phase, pair, lane), value in values.items()
+                      if (phase, lane) == (block, side)}
+            lanes[f"{block}/{side}"] = {"deltas_by_pair_ms": paired, **distribution(paired.values())}
+        contrasts.append({"backend": backend, "mode": mode, "direction": direction, "handles": int(count),
+                          "metric": metric, "noise": band, "deltas_ms": lanes})
+    require(contrasts, "missing distinct handle comparisons")
+    return {"live_allocations": LIVE_MESHES, "reused_allocation_position": REUSED_SLOT, "contrasts": contrasts}
+
+
 def verify_matches(measurements):
     inputs, devices = {}, {}
     for launch, measured in measurements.items():
@@ -166,4 +212,29 @@ def readable_report(report):
     lines.extend(["", "## Additional CPU intervals", "",
                   "Per-launch median, p95, p99, spread and raw sample counts are in report.json.", "",
                   *[f"- {name}. {reason}." for name, reason in report["missing_intervals"].items()], ""])
+    if "distinct_meshes" in report:
+        distinct = report["distinct_meshes"]
+        lines.extend([
+            "## Distinct mesh handles", "",
+            f"Each case uses {distinct['live_allocations']} live meshes. The reused handle is at "
+            f"one-based allocation position {distinct['reused_allocation_position']}.",
+            "Each delta subtracts the statistic for the reused case from the distinct case within one launch.",
+            "Noise is the nearest-rank p80 of the absolute change in that delta across the same-revision calibration pairs.",
+            "The JSON report gives all paired deltas and ranges by interval, traversal, block and side.",
+            "The intervals include renderer and driver work. Interpret the results as costs for these scenes on this host.",
+            "",
+            "| Backend | Mode | Direction | Handles | Metric | Comparison candidate | Repeat candidate | Noise p80 |",
+            "| --- | --- | --- | ---: | --- | ---: | ---: | ---: |",
+        ])
+        for row in distinct["contrasts"]:
+            if not row["metric"].endswith(".median"):
+                continue
+            cells = []
+            for block in ("comparison", "repeat"):
+                stats = row["deltas_ms"][f"{block}/candidate"]
+                cells.append(f"{stats['median']:.4f} [{stats['min']:.4f}, {stats['max']:.4f}]")
+            fields = [row["backend"], row["mode"], row["direction"], str(row["handles"]), row["metric"],
+                      *cells, f"{row['noise']['p80_ms']:.4f}"]
+            lines.append("| " + " | ".join(fields) + " |")
+        lines.append("")
     return "\n".join(lines)

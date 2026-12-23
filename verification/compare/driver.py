@@ -3,13 +3,17 @@ from hashlib import sha256
 import re
 
 from .evidence import require
-from .instrument import instrumented_sources, patch_source
+from .instrument import DETAIL_PROBE, instrumented_sources, patch_source
 
 
 FIXTURES = "verification/fixtures/"
 LEGACY = "97b622f2bf0337407fbbfe40e251b94f0cf0ba7c"
 PROBE = "verification/compare/probe.jai"
 PROBE_HASH = "5ef4a3bdac780f8d66ac9ad7cadf907c7bb60941bb8778edb0219735f014b2ec"
+DISTINCT_SOURCES = {
+    FIXTURES + "compare_distinct.jai": "7ffdb5528caa270c5e8797604eca2ca6267fc45ab5dfc93c2c8f4416e31b82e8",
+    DETAIL_PROBE: "caab84fec0bb8f77b83cc9b10a5d7df49df9e58967df0b18b90e50b2c8aa006e",
+}
 IDENTITY = "compare_identity.jai"
 CLOCK_PATCHES = {
     "benchmark.jai": "    sample.frame_ticks = finish - start;",
@@ -44,6 +48,14 @@ class PreparedSources:
     before: dict[str, str]
     patched: dict[str, bytes]
     drivers: dict[str, bytes]
+    distinct_origin: str | None
+
+    @property
+    def origin(self):
+        base = f"legacy adapter for {LEGACY}" if self.adapter == "legacy" else "revision"
+        if self.distinct_origin is None:
+            return base
+        return f"{base}; distinct: {self.distinct_origin}"
 
     def verify(self, stage):
         for file, expected in (self.patched | self.drivers).items():
@@ -64,7 +76,7 @@ def identify(fingerprints, smoke):
     return adapter
 
 
-def reconstruct(archive, support, revision, identity, smoke):
+def reconstruct(archive, support, revision, identity, smoke, schema=1):
     names = archive.namelist()
     require(len(names) == len(set(names)), "duplicate paths in the source archive")
     require(archive.comment == revision.encode("ascii"), "source archive revision mismatch")
@@ -85,7 +97,20 @@ def reconstruct(archive, support, revision, identity, smoke):
             require(sha256(data).hexdigest() == expected, f"unreviewed legacy comparison driver: {file}")
             files[file] = data
 
-    before, patched = instrumented_sources(archive.read, probe)
+    distinct = {}
+    distinct_origin = None
+    archived = names & DISTINCT_SOURCES.keys()
+    if schema == 2:
+        require(not archived or archived == DISTINCT_SOURCES.keys(), "incomplete distinct workload sources")
+        distinct_origin = "revision" if archived else "reviewed schema 2 adapter"
+        for path, expected in DISTINCT_SOURCES.items():
+            data = archive.read(path) if archived else (support / path).read_text(encoding="utf-8").encode()
+            require(sha256(data).hexdigest() == expected, f"unreviewed distinct workload source: {path}")
+            distinct[path] = data
+    else:
+        require(not archived, "distinct workload sources require comparison schema 2")
+
+    before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None))
     for driver, old in (("quad", "benchmark.jai"), ("grid", "large_mesh.jai")):
         if f'#load "{old}";'.encode() in files[f"compare_{driver}.jai"]:
             before[FIXTURES + old] = sha256(files[old]).hexdigest()
@@ -96,4 +121,5 @@ def reconstruct(archive, support, revision, identity, smoke):
             ])
             patched[FIXTURES + old] = files[old]
     files[IDENTITY] = f'BENCH_IDENTITY :: "{identity}";\n'.encode()
-    return PreparedSources(adapter, before, patched, {FIXTURES + name: data for name, data in files.items()})
+    drivers = {FIXTURES + name: data for name, data in files.items()} | distinct
+    return PreparedSources(adapter, before, patched, drivers, distinct_origin)

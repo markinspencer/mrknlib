@@ -152,6 +152,29 @@ bench_drain :: () -> string {
 }
 """
 
+DETAIL_PROBE = "verification/compare/distinct_probe.jai"
+DETAIL_EXPORT = """
+#scope_export
+
+bench_mesh_detail :: () -> #type *backend.Bench_Detail {
+    return *backend.bench_detail;
+}
+"""
+VALIDATE_START = "    for mesh: meshes {\n        if !"
+VALIDATE_END = "    for batch: batches {\n        if !batch.count && !find_texture(batch.output_id, queued = true) {"
+DETAIL_CLOCKS = {
+    "validate_start": "    #if BENCH_DISTINCT bench_detail.validate_start = bench_ticks();\n",
+    "validate_end": "    #if BENCH_DISTINCT bench_detail.validate_end = bench_ticks();\n",
+    "record_start": "    #if BENCH_DISTINCT bench_detail.record_start = bench_ticks();\n",
+    "record_end": "    #if BENCH_DISTINCT if bench_detail.record_start bench_detail.record_end = bench_start;\n",
+}
+DETAIL_ANCHORS = (
+    ("    error = begin_commands();\n    if error return false, error, false;", "    result = vkQueueSubmit(queue, 1, submit, finished);",
+     "            bench_indexed(mesh.index_count, 1);"),
+    ("    error := reset_commands();\n    if error return false, error;\n    buffer :=", "    ID3D12CommandQueue_ExecuteCommandLists(queue, 1, *list);",
+     "        bench_indexed(index_count, 1);"),
+)
+
 
 def patch_source(name, data, changes):
     source = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
@@ -162,7 +185,7 @@ def patch_source(name, data, changes):
     return source.encode("utf-8")
 
 
-def instrumented_sources(read, probe):
+def instrumented_sources(read, probe, detail_probe=None):
     paths = ["modules/mrknlib/" + name for name in ("window.jai", "vulkan/module.jai", "d3d12/module.jai")]
     window, vulkan, d3d12 = paths
     originals = {path: read(path) for path in paths}
@@ -179,4 +202,17 @@ def instrumented_sources(read, probe):
         patched[path] = patch_source(path, originals[path], [('#load "../draw_data.jai";',
             '#load "../draw_data.jai";\n#load "../../../verification/compare/probe.jai";\n' + DRAIN % drain), *anchors])
     patched["verification/compare/probe.jai"] = probe
+    if detail_probe is not None:
+        patched[window] += DETAIL_EXPORT.encode()
+        patched[DETAIL_PROBE] = detail_probe
+        for path, (record_start, record_end, draw) in zip((vulkan, d3d12), DETAIL_ANCHORS):
+            draw_line = "\n" + draw + "\n"
+            patched[path] = patch_source(path, patched[path], [
+                ('#load "../../../verification/compare/probe.jai";',
+                 '#load "../../../verification/compare/probe.jai";\n#load "../../../verification/compare/distinct_probe.jai";'),
+                *((anchor, DETAIL_CLOCKS[clock] + anchor) for clock, anchor in (
+                    ("validate_start", VALIDATE_START), ("validate_end", VALIDATE_END),
+                    ("record_start", record_start), ("record_end", record_end))),
+                (draw_line, draw_line + " " * (len(draw) - len(draw.lstrip())) + "#if BENCH_DISTINCT bench_mesh(mesh.queued_id);\n"),
+            ])
     return {path: sha256(data).hexdigest() for path, data in originals.items()}, patched

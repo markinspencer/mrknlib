@@ -16,17 +16,23 @@ def executable(driver, backend):
     return f"build/{driver}-{backend}.exe"
 
 
-def build_commands(backends):
+def build_drivers(schema):
+    return ("quad", "grid", "distinct") if schema == 2 else ("quad", "grid")
+
+
+def build_commands(backends, schema=1):
     commands = {}
     for backend in backends:
         commands[f"shaders-{backend}.log"] = [
             "powershell.exe", "-NoProfile", "-File", "tools/build-shaders.ps1", "-Backend", backend,
         ]
-        for driver in ("quad", "grid"):
+        for driver in build_drivers(schema):
             commands[f"{driver}-{backend}.log"] = [
                 "jaic", f"verification/fixtures/compare_{driver}.jai", "-import_dir", "modules",
                 "-o", "-exe", executable(driver, backend), "-", f"mrkn_backend={backend}",
             ]
+            if driver == "distinct":
+                commands[f"{driver}-{backend}.log"].append("compare_distinct")
     return commands
 
 
@@ -39,13 +45,13 @@ def shader_artifacts(backend):
     ]
 
 
-def build_artifacts(backend):
-    return ["build/SDL3.dll", *(executable(driver, backend) for driver in ("quad", "grid")),
+def build_artifacts(backend, schema=1):
+    return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema)),
             *shader_artifacts(backend)]
 
 
-def validate_build_metadata(side, record, backends):
-    commands = build_commands(backends)
+def validate_build_metadata(side, record, backends, schema=1):
+    commands = build_commands(backends, schema)
     actual = record.get("commands")
     require(isinstance(actual, dict) and actual.keys() == commands.keys(),
             f"{side}: missing or extra build commands")
@@ -58,7 +64,7 @@ def validate_build_metadata(side, record, backends):
     for backend in backends:
         inventory = artifacts[backend]
         require(isinstance(inventory, dict), f"{side} {backend}: missing build artifact inventory")
-        expected = set(build_artifacts(backend))
+        expected = set(build_artifacts(backend, schema))
         missing, extra = expected - inventory.keys(), inventory.keys() - expected
         require(not missing, f"{side} {backend}: missing build artifacts: {', '.join(sorted(missing))}")
         require(not extra, f"{side} {backend}: unexpected build artifacts: {', '.join(sorted(extra))}")

@@ -169,6 +169,30 @@ class BenchmarkAdapterTest(unittest.TestCase):
                         file.write_bytes(original)
             prepared.verify(stage)
 
+    def test_distinct_workload_rejects_downgrading_or_changing_the_probe(self):
+        driver_path = "verification/fixtures/compare_distinct.jai"
+        probe_path = "verification/compare/distinct_probe.jai"
+        original = self.contents()
+        current = {**original, **{name: (self.workspace / name).read_text(encoding="utf-8")
+                                  for name in (driver_path, probe_path)}}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.zip"
+            self.archive(path, original)
+            with ZipFile(path) as archive:
+                old = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+            self.archive(path, current)
+            with ZipFile(path) as archive:
+                new = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+                with self.assertRaisesRegex(ValueError, "require comparison schema 2"):
+                    reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=1)
+            self.assertEqual(old.drivers, new.drivers)
+            self.assertEqual(old.patched, new.patched)
+            self.assertEqual(old.distinct_origin, "reviewed schema 2 adapter")
+            self.assertEqual(new.distinct_origin, "revision")
+            self.archive(path, {**current, probe_path: current[probe_path].replace("= id;", "= 1;")})
+            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
+                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+
 
 class BenchmarkMetadataTest(unittest.TestCase):
     def test_build_metadata_requires_flags_and_a_complete_artifact_inventory(self):
