@@ -40,12 +40,14 @@ and historical completions must still work.
 ### Benchmark selection
 
 In a temporary Git repository, exercise [the comparison command](benchmark.md#compare-revisions)
-with `--dry-run`. Check that routine input and docs skip timing. A mixed
-renderer change, a new nested Jai source and removal of a benchmark input
-must select smoke. Force a full comparison with a reason on identical
-revisions and check both backends and the full sample minimums. Reject a
-missing or blank reason for full timing. Confirm the preview created no run
-directory. Replay an existing report without timing again when available.
+with `--dry-run`. Dedicated input, event and audio edits and Markdown
+documentation skip timing. Shared window or platform edits select smoke
+on their own or alongside input and event edits. Adding a new nested Jai
+source, adding a shader include under either backend and removing a
+benchmark input also select smoke. Force a full comparison with a reason
+on identical revisions and check both backends and the full sample minimums.
+Reject a missing or blank reason for full timing. Confirm the preview created
+no run directory. Replay an existing report without timing again when available.
 
 ### Codex roles
 

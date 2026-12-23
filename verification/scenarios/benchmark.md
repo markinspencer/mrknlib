@@ -35,9 +35,11 @@ python -B verification/benchmark.py compare $baseline $candidate $run --renderer
 ```
 
 The preview shows the decision, reason, revisions, backends and sample
-settings. Remove `--dry-run` to apply the decision. Routine input, audio
-and documentation changes skip timing. Changes to the renderer, shaders,
-build scripts, benchmark inputs or new Jai modules select smoke. Check the
+settings. Remove `--dry-run` to apply the decision. Changes under
+`modules/mrknlib` select smoke, including shared window and platform code
+and new backend inputs in any format. The selector excludes Markdown
+documentation and the dedicated input, SDL event, audio and wave sources.
+Changes to shaders, build scripts or benchmark inputs also select smoke. Check the
 actual diff for risks that paths alone cannot identify. Use `--smoke`
 on its own to force a short check. Investigate suspicious results with a
 focused reproduction. A skip or a smoke pass cannot certify performance.

@@ -23,14 +23,14 @@ from .report import calibrate, contrast_limits, distinct_report, grade, readable
 
 SUPPORT = Path(__file__).resolve().parents[2]
 TIMING_PATHS = (
-    f":(glob){MODULE}**/*.jai", "shaders", "build", "packaging",
+    MODULE, "shaders", "build", "packaging",
     ":(glob)tools/build-*", ":(glob)tools/package-*", ":(glob)**/.gitattributes", ".gitmodules",
     "verification/benchmark.py", "verification/large_mesh.py", "verification/compare",
     "verification/fixtures/benchmark*.jai", "verification/fixtures/large_mesh*.jai",
     "verification/fixtures/compare_*.jai", "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
     ":(exclude,glob,icase)**/*.md",
     *(f":(exclude,glob){MODULE}{name}" for name in (
-        "input.jai", "window.jai", "platform/module.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",
+        "input.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",
     )),
 )
 SMOKE_SETTINGS = {"pairs": 5, "warmup": 2, "samples": 3}

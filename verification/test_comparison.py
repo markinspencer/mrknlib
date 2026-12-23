@@ -76,11 +76,10 @@ class BenchmarkCommandTest(unittest.TestCase):
                 self.assertIn("output directory already exists", result.stdout)
 
     def test_automatic_skip_writes_only_a_skip_report_and_preview_writes_nothing(self):
-        docs = self.commit("README.md", "shaders/README.md", "verification/compare/README.md")
-        events = self.commit(
-            "modules/mrknlib/input.jai", "modules/mrknlib/window.jai",
-            "modules/mrknlib/platform/module.jai", "modules/mrknlib/sdl_events/module.jai",
+        docs = self.commit(
+            "README.md", "shaders/README.md", "verification/compare/README.md", "modules/mrknlib/events.md",
         )
+        events = self.commit("modules/mrknlib/input.jai", "modules/mrknlib/sdl_events/module.jai")
         audio = self.commit("modules/mrknlib/audio.jai", "modules/mrknlib/wave/module.jai")
         for baseline in (self.baseline, docs, events, audio):
             with self.subTest(baseline=baseline):
@@ -99,7 +98,12 @@ class BenchmarkCommandTest(unittest.TestCase):
         baseline = self.baseline
         for paths in (
             ("verification/large_mesh.py",),
+            ("verification/fixtures/compare_distinct.jai",),
             ("modules/mrknlib/new/nested/module.jai",),
+            ("modules/mrknlib/window.jai",),
+            ("modules/mrknlib/platform/module.jai",),
+            ("modules/mrknlib/d3d12/mesh.hlsli",),
+            ("modules/mrknlib/vulkan/.config",),
             ("shaders/instances.vert.hlsl",),
             ("tools/build-shaders.ps1",),
             ("tools/build-project.ps1",),
@@ -112,7 +116,21 @@ class BenchmarkCommandTest(unittest.TestCase):
                     "baseline": baseline, "candidate": candidate, "backends": ["vulkan", "d3d12"],
                     "pairs": 5, "warmup": 2, "samples": 3,
                 })
-                baseline = candidate
+            baseline = candidate
+
+    def test_shared_window_and_platform_changes_with_event_edits_select_smoke(self):
+        self.commit(
+            "modules/mrknlib/input.jai", "modules/mrknlib/sdl_events/module.jai",
+            "modules/mrknlib/window.jai", "modules/mrknlib/platform/module.jai",
+        )
+        self.assertEqual(self.preview("--renderer-change")["decision"], "smoke")
+
+    def test_removing_a_benchmark_input_selects_smoke(self):
+        path = "verification/fixtures/benchmark_scene.jai"
+        baseline = self.commit(path)
+        self.git("rm", "--", path)
+        self.git("commit", "-qm", "remove benchmark scene")
+        self.assertEqual(self.preview("--renderer-change", baseline=baseline)["decision"], "smoke")
 
     def test_renaming_relevant_code_into_an_excluded_path_selects_smoke(self):
         baseline = self.commit("modules/mrknlib/frame.jai")
