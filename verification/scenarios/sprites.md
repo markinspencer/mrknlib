@@ -148,7 +148,8 @@ against its expected pixels.
 The helper returns the stale texture diagnostic to its caller. Check
 that it survives the invalid region draw, a successful sprite draw
 and a successful text draw. The fixture calls `copy_string(diagnostic)`
-before resetting temporary storage and then checks the retained string.
+with a persistent allocator active before resetting temporary storage.
+It then checks the retained string.
 Expect `Retained sprite diagnostic after reset` in the log.
 
 The [target fixture](targets.md#check-rejection-resize-and-release)

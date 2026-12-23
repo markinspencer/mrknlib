@@ -25,6 +25,7 @@ The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `sr
 | --- | --- | --- |
 | Identify the active API | Inspect the prefix of `renderer_info()` | Read `renderer_info().backend` for the build and check `renderer_info().active` for a swapchain. |
 | Propagate a sprite error | Call `draw_sprite_error()` after a failed draw | `ok, error := draw_sprite(texture, position)` |
+| Diagnose a misplaced shape | Infer the cause from a missing overlay | Read the `bool, string` result from `draw_rectangle()`, `draw_line()`, `draw_circle()` or `draw_circle_outline()` |
 | Leave a failed frame | Close the window or unwind the active scopes and handle the pending frame | `cancel_frame(owner)` while this caller owns the unsubmitted frame |
 | Draw a solid model | `draw_mesh(mesh, white_texture, transform, tint)` | `draw_mesh(mesh, transform = pose, tint = color)` |
 
@@ -75,6 +76,6 @@ The overlay measures text before drawing it. The module then walks the glyphs fo
 
 ## What the flight demo does not cover
 
-The [roadmap](Roadmap.md) also covers users who begin with an empty project. #73 through #77 test timing, common image formats, default colors, fonts and error recovery. In the current [3D view](../../modules/mrknlib/README.md#limits-and-recovery), a misplaced rectangle silently disappears while text reports the error. Preserve ordinary clipping and diagnose the bad scope.
+The [roadmap](Roadmap.md) also covers users who begin with an empty project. #73 through #77 test timing, common image formats, default colors, fonts and error recovery. The Release 1 shape calls silently skip a misplaced overlay. In #77, use the [draw result](../../modules/mrknlib/README.md#2d-drawing-scopes) to correct the scope. A fully clipped draw still succeeds. Typed shape procedure references adopt the new result types, and direct call statements can still ignore them.
 
 The [quad](../../verification/fixtures/benchmark.jai) and [large grid](../../verification/fixtures/large_mesh.jai) each reuse one mesh. Both backends search a list when resolving mesh IDs. #72 holds the image and draw count constant while varying the number of distinct handles. No timing improvement is assumed.

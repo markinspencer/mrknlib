@@ -177,7 +177,8 @@ records the background and the logical window size. An owner with status
 diagnostic on `.FAILED`. A nested begin or clear reports an error and
 preserves the open frame. See [frame ownership](frames.md) for the
 early-return pattern and [frame timing](timing.md) for elapsed time, FPS
-and frame limits.
+and frame limits. Draw after a ready begin and follow the
+[2D drawing scope rules](#2d-drawing-scopes).
 
 With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
@@ -202,7 +203,7 @@ A positive `rectangle_batch_limit` caps the number of 2D shapes or sprites
 per draw for this frame. Use `1` for an unbatched reference. A negative
 limit returns an error without starting a frame.
 
-`draw_rectangle(x: float32, y: float32, width: float32, height: float32, color: Color)`
+`draw_rectangle(x: float32, y: float32, width: float32, height: float32, color: Color) -> bool, string`
 places the rectangle's top left at `(x, y)`. Use the same logical units
 as `pointer_position()`. The window's top left is `(0, 0)`. X increases
 to the right and Y increases downward. The renderer maps the logical
@@ -210,10 +211,10 @@ window to the drawable pixels.
 At one pixel per unit, the example covers columns 37 through 137 and rows
 29 through 81.
 
-Each call copies the color and clips the rectangle to the window or
-[render target](#render-targets). Calls outside a frame draw nothing.
-The renderer skips rectangles with nonfinite inputs, zero or negative
-width, or zero or negative height.
+Each accepted call copies the color and clips the rectangle to the window or
+[render target](#render-targets). The renderer skips rectangles with nonfinite
+inputs or nonpositive dimensions. See [2D drawing scopes](#2d-drawing-scopes)
+for the result and how to recover from a misplaced call.
 
 Pass straight RGBA bytes with no premultiplication.
 Later rectangles blend over earlier ones in submission order. Alpha 255
@@ -231,7 +232,7 @@ the most recently finished frame.
 
 | Field | What it counts |
 | --- | --- |
-| `rectangle_calls` | Every `draw_rectangle()` call during the frame, including skipped and fully clipped rectangles. |
+| `rectangle_calls` | Every `draw_rectangle()` call during the frame, including wrong-scope, skipped and fully clipped rectangles. |
 | `native_draws` | Draw commands for shapes, sprites, text, triangles, and meshes, including any recorded again on a retry. |
 
 The counts include drawing to both the window and render targets.
@@ -257,9 +258,9 @@ outside. Shapes and [sprites](#drawing-sprites) blend in call order
 using straight RGBA colors.
 
 ```jai
-draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color)
-draw_circle :: (center: Vec2, radius: float32, color: Color)
-draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color)
+draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) -> bool, string
+draw_circle :: (center: Vec2, radius: float32, color: Color) -> bool, string
+draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color) -> bool, string
 ```
 
 - A line extends half its thickness to either side of the segment.
@@ -272,9 +273,9 @@ draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color
   the inner boundary at `radius - thickness`. A thickness equal to or
   greater than the radius fills the circle.
 
-These calls return no value and have no effect outside a frame.
 The renderer skips zero-length lines, nonpositive radii or thicknesses,
-and calls with any nonfinite coordinate or distance.
+and calls with any nonfinite coordinate or distance. These draws follow the
+[2D drawing scope rules](#2d-drawing-scopes).
 
 Edges use one sample per pixel without antialiasing. A thin stroke can
 miss every sample. Rounding near edges can change which pixels appear.
@@ -288,6 +289,35 @@ radii and stroke widths by `camera.zoom` to scale them with the scene.
 Leave the thickness in logical units to keep it constant on screen.
 See the [shapes example](../../examples/shapes.jai) and the
 [shape checks](../../verification/scenarios/shapes.md).
+
+## 2D drawing scopes
+
+Draw rectangles, lines, circles, outlines, sprites and text within a ready
+frame. Draw on the window or in a render target, with or without a color
+effect. End the 3D view before drawing an overlay in that frame.
+
+All these draws return `true, ""` when accepted, including valid draws
+that are fully clipped and skipped shape geometry. A wrong-scope call returns `false` and a
+diagnostic that names the draw and the next step. Before a frame or after
+`cancel_frame(owner)`, start a new frame and draw after a `.READY` result.
+Within a 3D view, call `end_3d()` and retry the overlay before ending the frame.
+Earlier draws and the current scope remain intact. Use
+[`cancel_frame(owner)`](frames.md#recover-on-an-early-return) to abandon the whole frame.
+
+Plain call statements can ignore results. A caller that stores a shape
+procedure in a typed variable, struct field or callback parameter adds
+`-> bool, string` to its procedure type. For example, a typed rectangle
+procedure becomes `(float32, float32, float32, float32, Color) -> bool, string`.
+
+Draw diagnostics can use temporary storage. Read them before calling
+`reset_temporary_storage()`. To retain diagnostics past a reset, call
+`copy_string(error)` with a persistent allocator active. For example,
+use `push_allocator(context.default_allocator)` around the copies and
+free each copy with that allocator.
+
+The [overlay example](../../examples/scope.jai) checks each result and
+places a white rectangle after a 3D view. Follow the
+[scope scenario](../../verification/scenarios/scope.md) to run it.
 
 ## Clearing and presenting a frame
 
@@ -600,9 +630,9 @@ ok, error := mrknlib.draw_sprite(texture, .{80, 116});
 if !ok return error;
 ```
 
-Other draws leave the returned diagnostic intact. Read it before the
-next `reset_temporary_storage()`. Use `copy_string(error)` to keep it
-longer and `free` the copy when finished.
+Other draws leave the returned diagnostic intact. Follow the
+[diagnostic lifetime rules](#2d-drawing-scopes) to retain it past a
+temporary storage reset.
 
 See the [sprite example](../../examples/sprites.jai) and the
 [sprite checks](../../verification/scenarios/sprites.md).
@@ -974,9 +1004,9 @@ A valid triangle can still be clipped, culled, or hidden by depth.
 - Three collinear points or repeated vertices give an error. Projection
   uses `float64` intermediates and rejects nonfinite `float32` clip
   coordinates. Rounding can leave closely spaced surfaces at equal depth.
-- In a 3D view, rectangles, lines, and circles draw nothing.
-  `draw_text()`, `begin_target()`, and `begin_effect()` return errors.
-  `draw_sprite()` returns `false` and a diagnostic from the same call.
+- Calls to draw 2D shapes, sprites and text or to start a render target
+  or effect return `false` and direct the caller to `end_3d()`. Follow the
+  [scope rules](#2d-drawing-scopes) to draw an overlay.
 - If the view is still open, `end_frame(owner)` discards the frame and reports
   the missing `end_3d()`. The next frame starts in 2D.
 

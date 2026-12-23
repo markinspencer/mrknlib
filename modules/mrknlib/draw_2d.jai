@@ -2,42 +2,45 @@ Sprite_Source :: struct {
     x, y, width, height: s32;
 }
 
-draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, color: Color) {
-    if !frame.active return;
-    frame.rectangle_calls += 1;
-    if frame.view.active return;
-    if width <= 0 || height <= 0 return;
-    if !Math.is_finite(x) || !Math.is_finite(y) || !Math.is_finite(width) || !Math.is_finite(height) return;
+draw_rectangle :: (x: float32, y: float32, width: float32, height: float32, color: Color) -> bool, string {
+    if frame.active frame.rectangle_calls += 1;
+    error := draw_2d_scope_error("draw_rectangle");
+    if error return false, error;
+    if width <= 0 || height <= 0 return true, "";
+    if !Math.is_finite(x) || !Math.is_finite(y) || !Math.is_finite(width) || !Math.is_finite(height) return true, "";
 
     left := max(x, 0.0);
     top := max(y, 0.0);
     right := min(x + width, frame.width);
     bottom := min(y + height, frame.height);
-    if right <= left || bottom <= top return;
+    if right <= left || bottom <= top return true, "";
 
     append_box(left, top, right, bottom, .{color = color_bytes(color)});
+    return true, "";
 }
 
-draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) {
-    if !frame.active || frame.view.active || thickness <= 0 || !Math.is_finite(thickness) return;
-    if !finite_point(start) || !finite_point(end) return;
+draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) -> bool, string {
+    error := draw_2d_scope_error("draw_line");
+    if error return false, error;
+    if thickness <= 0 || !Math.is_finite(thickness) return true, "";
+    if !finite_point(start) || !finite_point(end) return true, "";
 
     dx := cast(float64) end.x - start.x;
     dy := cast(float64) end.y - start.y;
     length := Math.sqrt(dx * dx + dy * dy);
-    if length == 0 return;
+    if length == 0 return true, "";
     x := dx / length;
     y := dy / length;
     half := cast(float64) thickness * 0.5;
     reach_x := Math.abs(y) * half;
     reach_y := Math.abs(x) * half;
-    if max(start.x, end.x) <= -reach_x || min(start.x, end.x) >= frame.width + reach_x return;
-    if max(start.y, end.y) <= -reach_y || min(start.y, end.y) >= frame.height + reach_y return;
+    if max(start.x, end.x) <= -reach_x || min(start.x, end.x) >= frame.width + reach_x return true, "";
+    if max(start.y, end.y) <= -reach_y || min(start.y, end.y) >= frame.height + reach_y return true, "";
 
     offset := (cast(float64) start.y * end.x - cast(float64) start.x * end.y) / length;
     first, last := clip_line_axis(x, y, x * start.x + y * start.y, x * end.x + y * end.y);
     near, far := clip_line_axis(-y, x, offset - half, offset + half);
-    if first >= last || near >= far return;
+    if first >= last || near >= far return true, "";
 
     rgba := color_bytes(color);
     append_quad(0, .[
@@ -46,34 +49,21 @@ draw_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) {
         line_vertex(x, y, last, far, rgba),
         line_vertex(x, y, first, far, rgba)
     ]);
+    return true, "";
 }
 
-draw_circle :: (center: Vec2, radius: float32, color: Color) {
-    draw_circle_outline(center, radius, radius, color);
+draw_circle :: (center: Vec2, radius: float32, color: Color) -> bool, string {
+    return draw_round_shape("draw_circle", center, radius, radius, color);
 }
 
-draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color) {
-    if !frame.active || frame.view.active || radius <= 0 || thickness <= 0 return;
-    if !finite_point(center) || !Math.is_finite(radius) || !Math.is_finite(thickness) return;
-
-    left := max(center.x - radius, 0.0);
-    top := max(center.y - radius, 0.0);
-    right := min(center.x + radius, frame.width);
-    bottom := min(center.y + radius, frame.height);
-    if right <= 0 || bottom <= 0 || left >= frame.width || top >= frame.height return;
-
-    circle := backend.Vertex.{
-        color = color_bytes(color),
-        texel = .[frame.width, frame.height],
-        bounds = .[center.x, center.y, radius, max(radius - thickness, 0.0)]
-    };
-    append_box(left - 0.5, top - 0.5, right + 0.5, bottom + 0.5, circle);
+draw_circle_outline :: (center: Vec2, radius: float32, thickness: float32, color: Color) -> bool, string {
+    return draw_round_shape("draw_circle_outline", center, radius, thickness, color);
 }
 
 draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
                 scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    if !frame.active return false, "Call begin_frame() before draw_sprite().";
-    if frame.view.active return false, "Call end_3d() before draw_sprite().";
+    error := draw_2d_scope_error("draw_sprite");
+    if error return false, error;
     if frame.output_id && texture.id == frame.output_id {
         return false, "Cannot sample the active render target. Call end_target() first.";
     }
@@ -134,6 +124,28 @@ Math :: #import "Math";
 
 graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
+
+draw_round_shape :: (operation: string, center: Vec2, radius: float32, thickness: float32,
+                     color: Color) -> bool, string {
+    error := draw_2d_scope_error(operation);
+    if error return false, error;
+    if radius <= 0 || thickness <= 0 return true, "";
+    if !finite_point(center) || !Math.is_finite(radius) || !Math.is_finite(thickness) return true, "";
+
+    left := max(center.x - radius, 0.0);
+    top := max(center.y - radius, 0.0);
+    right := min(center.x + radius, frame.width);
+    bottom := min(center.y + radius, frame.height);
+    if right <= 0 || bottom <= 0 || left >= frame.width || top >= frame.height return true, "";
+
+    circle := backend.Vertex.{
+        color = color_bytes(color),
+        texel = .[frame.width, frame.height],
+        bounds = .[center.x, center.y, radius, max(radius - thickness, 0.0)]
+    };
+    append_box(left - 0.5, top - 0.5, right + 0.5, bottom + 0.5, circle);
+    return true, "";
+}
 
 clip_line_axis :: (x: float64, y: float64, low: float64, high: float64) -> float64, float64 {
     width := x * frame.width;

@@ -51,7 +51,7 @@ $backend = 'vulkan'
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
 if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
 $examples = 'pointer', 'camera', 'shapes', 'texture', 'sprites', 'effects', 'targets'
-$examples += 'measure', 'text', 'camera3', 'mesh', 'model'
+$examples += 'measure', 'text', 'camera3', 'scope', 'mesh', 'model'
 foreach ($name in $examples) {
     $exe = ".\build\$name-$backend.exe"
     jaic "examples/$name.jai" -import_dir modules -exe $exe - "mrkn_backend=$backend"
@@ -71,6 +71,8 @@ Use the [renderer information scenario](renderer-info.md) to inspect the
 overlay and compare typed swapchain data with native diagnostics on both APIs.
 Run the [external image](image-formats.md) and [default font](default-font.md)
 scenarios to verify image decoding, packaging and the built-in label.
+Use the [scope example check](scope.md#run-the-overlay-example) for the
+white rectangle after the 3D view.
 
 ## Check resized frames
 
@@ -112,10 +114,11 @@ and shader files.
    For the Direct3D 12 pointer check, set `$shaderFolder = 'dxil'` and
    `$missingShader = 'rectangle.vert.dxil'` in the disposable-package step.
    Use the Direct3D 12 pointer executable and retain both DXIL manifests.
-3. Run the [2D](drawing.md) and [3D](geometry.md) comparisons, including their
-   failure cases. Inspect the saved frames against each scene's expected
-   pixels and the other renderer. Require exact RGB for these fixed scenes
-   and exact RGBA for target readbacks. Check native draws and resource lifetimes.
+3. Run the [2D](drawing.md) and [3D](geometry.md) comparisons and the
+   [scope scenario](scope.md), including their failure cases. Inspect the
+   saved frames against each scene's expected pixels and the other renderer.
+   Require exact RGB for these fixed scenes and exact RGBA for target
+   readbacks. Check native draws and resource lifetimes.
 4. Verify the [1,000 rectangles and forced split](drawing.md#count-draws-at-the-native-commands).
    Check [benchmark](benchmark.md) images and native counts on both before
    timing either one. Disable diagnostics for timings. Compare median and

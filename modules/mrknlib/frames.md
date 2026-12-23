@@ -64,15 +64,18 @@ draw_target_frame :: (target: m.Texture) -> bool, string {
 
 Return the error from the operation that failed. With explicit
 cancellation, keep that message primary and include any cancellation
-error as additional context. Frame ownership and scope errors use fixed
-strings. Backend errors from presentation can use temporary storage.
-Read or copy those messages before the next `reset_temporary_storage()`.
+error as additional context. Frame ownership errors and scope begin and
+end errors use fixed strings. Draw and presentation diagnostics can use
+temporary storage. Read them before the next `reset_temporary_storage()`.
+Use a persistent allocator with `copy_string(error)` to retain them past
+the reset. See the [2D drawing scope rules](README.md#2d-drawing-scopes).
 
 `frame_stats()` reports the most recently finished frame's counters.
-Cancellation counts its `draw_rectangle()` calls, including clipped and
-invalid rectangles, and reports zero native draws. A rejected owner or a
-skipped or failed begin preserves the prior counters. A skipped or failed
-end with a current owner includes the work done before it finished.
+Cancellation counts its `draw_rectangle()` calls, including clipped,
+invalid and wrong-scope rectangles, and reports zero native draws.
+A rejected owner or a skipped or failed begin preserves the prior
+counters. A skipped or failed end with a current owner includes the
+work done before it finished.
 
 See the [recovery checks](../../verification/scenarios/frame-recovery.md)
 for complete examples of cancellation, resize and resource retirement.
