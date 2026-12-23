@@ -8,6 +8,11 @@ Color :: struct {
 #load "transforms.jai";
 #load "camera.jai";
 #load "window.jai";
+#load "input.jai";
+#load "frame.jai";
+#load "draw_2d.jai";
+#load "draw_3d.jai";
+#load "textures.jai";
 #load "audio.jai";
 #load "font.jai";
 #load "model.jai";

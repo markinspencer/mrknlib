@@ -40,7 +40,7 @@ class BenchmarkCommandTest(unittest.TestCase):
         self.assertIn("output directory already exists", result.stdout)
 
 
-    def test_grid_expectations_trigger_renderer_comparison(self):
+    def test_new_grid_and_renderer_inputs_trigger_renderer_comparison(self):
         script = Path(__file__).resolve().with_name("benchmark.py")
         with TemporaryDirectory() as directory:
             checkout = Path(directory)
@@ -52,25 +52,26 @@ class BenchmarkCommandTest(unittest.TestCase):
                 ).strip()
 
             git("init", "-q")
-            fixture = checkout / "verification/large_mesh.py"
-            fixture.parent.mkdir()
-            for value in ("first", "changed"):
-                fixture.write_text(value, encoding="utf-8")
-                git("add", "verification/large_mesh.py")
-                git("commit", "-qm", value)
-            baseline = git("rev-parse", "HEAD^")
-            for candidate, wanted_code, message in (
-                (baseline, 0, "No renderer or benchmark input changed"),
-                ("HEAD", 2, "at least 100 samples"),
-            ):
-                with self.subTest(candidate=candidate):
-                    result = subprocess.run(
-                        [sys.executable, "-B", script, "compare", baseline, candidate, checkout / candidate,
-                         "--renderer-change", "--samples", "1"],
-                        cwd=checkout, text=True, capture_output=True, check=False,
-                    )
-                    self.assertEqual(result.returncode, wanted_code)
-                    self.assertIn(message, result.stdout)
+            git("commit", "--allow-empty", "-qm", "base")
+            for name in ("verification/large_mesh.py", "modules/mrknlib/render_state/module.jai"):
+                fixture = checkout / name
+                fixture.parent.mkdir(parents=True)
+                fixture.write_text("new comparison input", encoding="utf-8")
+                git("add", name)
+                git("commit", "-qm", name)
+                baseline = git("rev-parse", "HEAD^")
+                for candidate, wanted_code, message in (
+                    (baseline, 0, "No renderer or benchmark input changed"),
+                    ("HEAD", 2, "at least 100 samples"),
+                ):
+                    with self.subTest(file=name, candidate=candidate):
+                        result = subprocess.run(
+                            [sys.executable, "-B", script, "compare", baseline, candidate, checkout / candidate,
+                             "--renderer-change", "--samples", "1"],
+                            cwd=checkout, text=True, capture_output=True, check=False,
+                        )
+                        self.assertEqual(result.returncode, wanted_code)
+                        self.assertIn(message, result.stdout)
 
 
 class BenchmarkAdapterTest(unittest.TestCase):
@@ -86,11 +87,12 @@ class BenchmarkAdapterTest(unittest.TestCase):
         "verification/fixtures/renderer_check.jai", "verification/fixtures/capture/module.jai",
         "verification/fixtures/compare_quad.jai", "verification/fixtures/compare_grid.jai",
         "verification/fixtures/compare_driver.jai",
-        "modules/mrknlib/window.jai", "modules/mrknlib/vulkan/module.jai", "modules/mrknlib/d3d12/module.jai",
     )
 
     def contents(self):
-        return {name: (self.workspace / name).read_text(encoding="utf-8") for name in self.bundle}
+        module_files = sorted((self.workspace / "modules/mrknlib").rglob("*.jai"))
+        return ({name: (self.workspace / name).read_text(encoding="utf-8") for name in self.bundle}
+                | {file.relative_to(self.workspace).as_posix(): file.read_text(encoding="utf-8") for file in module_files})
 
     def archive(self, path, contents):
         with ZipFile(path, "w") as archive:
@@ -147,6 +149,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.archive(archived, self.contents())
             with ZipFile(archived) as archive:
                 prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False)
+                archive.extractall(stage)
             for name, contents in (prepared.patched | prepared.drivers).items():
                 path = stage / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,6 +157,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             for name, old, new in (
                 (self.quad, b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {"),
                 (self.probe, b"if bench.trace_draws", b"if !bench.trace_draws"),
+                ("modules/mrknlib/render_state/module.jai", b"    frame = .{};", b"    frame.active = false;"),
             ):
                 with self.subTest(file=name):
                     prepared.verify(stage)

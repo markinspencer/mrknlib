@@ -17,6 +17,24 @@ The [module guide](../../modules/mrknlib/README.md) documents the window, input,
 
 These are responsibilities. Start with the smallest Jai module and example that make them observable. Split files when there is a real ownership boundary. Avoid speculative interfaces for features that have no consumer yet.
 
+### Source layout in Release 2
+
+Consumers import `mrknlib`. The public module loads the files that define its
+types and procedures.
+
+| Source | Responsibility |
+| --- | --- |
+| [Window](../../modules/mrknlib/window.jai) and [input](../../modules/mrknlib/input.jai) | The SDL video lifecycle, event polling and input snapshots. |
+| [Frame](../../modules/mrknlib/frame.jai) | The frame lifecycle, draw counts, effect and target scopes, and submission. |
+| [2D drawing](../../modules/mrknlib/draw_2d.jai) and [3D drawing](../../modules/mrknlib/draw_3d.jai) | Shape and sprite rules, projection, culling, and mesh ownership and drawing. |
+| [Textures](../../modules/mrknlib/textures.jai) and [fonts](../../modules/mrknlib/font.jai) | BMP decoding, texture and target ownership, font metrics, glyph atlases, and text drawing. |
+
+File-private imports give these files access to [platform state](../../modules/mrknlib/platform/module.jai)
+and [render state](../../modules/mrknlib/render_state/module.jai). Render state
+selects one backend at compile time and owns the frame data and ordered quad
+batching used by drawing and text. The two native modules consume the same
+[draw layout](../../modules/mrknlib/draw_data.jai).
+
 ## Follow one frame
 
 1. Pump SDL3 events on the window thread. Publish one consistent snapshot of pressed, held and released input. Handle close requests even while minimized.

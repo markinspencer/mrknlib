@@ -61,6 +61,12 @@ and renderer checks. Replay reconstructs the expected staged sources
 and probe from the archive and the runner's instrumentation. Altering
 a source and recalculating its saved hash fails this check.
 
+The runner uses each archive's source layout to place the API clock probes.
+Earlier archives put them in `window.jai`. Current archives put the frame
+clocks in `frame.jai` and the view clocks and camera snapshot in `draw_3d.jai`.
+For the split layout, replay also compares module sources that the probes leave
+unmodified against the source archive.
+
 ### Approve a new driver adapter
 
 Review the full fixture diff against a reviewed adapter. Verify that

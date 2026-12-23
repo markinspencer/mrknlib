@@ -3,7 +3,7 @@ from hashlib import sha256
 import re
 
 from .evidence import require
-from .instrument import DETAIL_PROBE, instrumented_sources, patch_source
+from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources, patch_source
 
 
 FIXTURES = "verification/fixtures/"
@@ -48,6 +48,7 @@ class PreparedSources:
     before: dict[str, str]
     patched: dict[str, bytes]
     drivers: dict[str, bytes]
+    unchanged: dict[str, bytes]
     distinct_origin: str | None
 
     @property
@@ -58,9 +59,9 @@ class PreparedSources:
         return f"{base}; distinct: {self.distinct_origin}"
 
     def verify(self, stage):
-        for file, expected in (self.patched | self.drivers).items():
+        for file, expected in (self.patched | self.drivers | self.unchanged).items():
             require((stage / file).is_file() and (stage / file).read_bytes() == expected,
-                    f"staged source differs from the reviewed adapter or instrumentation: {file}")
+                    f"staged source differs from the archive or reviewed instrumentation: {file}")
 
 
 def identify(fingerprints, smoke):
@@ -110,7 +111,15 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
     else:
         require(not archived, "distinct workload sources require comparison schema 2")
 
-    before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None))
+    split = FRAME_SOURCE in names
+    before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None), split=split)
+    unchanged = {}
+    if split:
+        for name in sorted(names - patched.keys()):
+            if name.startswith(MODULE) and name.endswith(".jai"):
+                data = archive.read(name)
+                unchanged[name] = data
+                before[name] = sha256(data).hexdigest()
     for driver, old in (("quad", "benchmark.jai"), ("grid", "large_mesh.jai")):
         if f'#load "{old}";'.encode() in files[f"compare_{driver}.jai"]:
             before[FIXTURES + old] = sha256(files[old]).hexdigest()
@@ -122,4 +131,4 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
             patched[FIXTURES + old] = files[old]
     files[IDENTITY] = f'BENCH_IDENTITY :: "{identity}";\n'.encode()
     drivers = {FIXTURES + name: data for name, data in files.items()} | distinct
-    return PreparedSources(adapter, before, patched, drivers, distinct_origin)
+    return PreparedSources(adapter, before, patched, drivers, unchanged, distinct_origin)

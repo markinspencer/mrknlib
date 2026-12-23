@@ -1,6 +1,13 @@
 from hashlib import file_digest, sha256
 
 
+MODULE = "modules/mrknlib/"
+WINDOW_SOURCE = MODULE + "window.jai"
+FRAME_SOURCE = MODULE + "frame.jai"
+VIEW_SOURCE = MODULE + "draw_3d.jai"
+FRAME_END = "end_frame :: () -> bool, string {"
+
+
 def digest(path):
     with path.open("rb") as file:
         return file_digest(file, "sha256").hexdigest()
@@ -21,16 +28,17 @@ bench_display :: () -> u32, int, int {
 """
 
 
-WINDOW_CLOCKS = {
-    "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {": """    backend.bench.frame.api.open_enter = backend.bench_ticks();
-    defer backend.bench.frame.api.open_exit = backend.bench_ticks();""",
-    "begin_3d :: (camera: Camera3) -> bool, string {":
-        "    backend.bench.frame.api.view_enter = backend.bench_ticks();",
-    "end_3d :: () -> bool, string {":
-        "    defer backend.bench.frame.api.view_exit = backend.bench_ticks();",
-    "end_frame :: () -> bool, string {": """    backend.bench.frame.api.present_enter = backend.bench_ticks();
-    defer backend.bench.frame.api.present_exit = backend.bench_ticks();""",
-}
+API_CLOCKS = (
+    (FRAME_SOURCE, "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {",
+     """    backend.bench.frame.api.open_enter = backend.bench_ticks();
+    defer backend.bench.frame.api.open_exit = backend.bench_ticks();"""),
+    (VIEW_SOURCE, "begin_3d :: (camera: Camera3) -> bool, string {",
+     "    backend.bench.frame.api.view_enter = backend.bench_ticks();"),
+    (VIEW_SOURCE, "end_3d :: () -> bool, string {",
+     "    defer backend.bench.frame.api.view_exit = backend.bench_ticks();"),
+    (FRAME_SOURCE, FRAME_END, """    backend.bench.frame.api.present_enter = backend.bench_ticks();
+    defer backend.bench.frame.api.present_exit = backend.bench_ticks();"""),
+)
 
 PERSPECTIVE = "    view, error := perspective(camera, cast(float64) width / height);"
 CAMERA_SNAPSHOT = """    backend.bench.frame.camera = .[
@@ -185,25 +193,28 @@ def patch_source(name, data, changes):
     return source.encode("utf-8")
 
 
-def instrumented_sources(read, probe, detail_probe=None):
-    paths = ["modules/mrknlib/" + name for name in ("window.jai", "vulkan/module.jai", "d3d12/module.jai")]
-    window, vulkan, d3d12 = paths
-    originals = {path: read(path) for path in paths}
-    changes = [(signature, f"{signature}\n{body}") for signature, body in WINDOW_CLOCKS.items()]
-    changes.extend([
-        (PERSPECTIVE, CAMERA_SNAPSHOT + PERSPECTIVE),
+def instrumented_sources(read, probe, detail_probe=None, *, split=False):
+    vulkan, d3d12 = (MODULE + name for name in ("vulkan/module.jai", "d3d12/module.jai"))
+    frame = FRAME_SOURCE if split else WINDOW_SOURCE
+    view = VIEW_SOURCE if split else WINDOW_SOURCE
+    public = {WINDOW_SOURCE: []}
+    for path, signature, body in API_CLOCKS:
+        public.setdefault(path if split else WINDOW_SOURCE, []).append((signature, f"{signature}\n{body}"))
+    public[view].append((PERSPECTIVE, CAMERA_SNAPSHOT + PERSPECTIVE))
+    public[frame].append(
         ('    if width <= 0 || height <= 0 return false, "";\n\n    window.stop_renderer',
-         '    if width <= 0 || height <= 0 return false, "Missing comparison drawable at presentation.";\n\n    window.stop_renderer'),
-        ("end_frame :: () -> bool, string {", WINDOW + "\nend_frame :: () -> bool, string {"),
-    ])
-    patched = {window: patch_source(window, originals[window], changes)}
+         '    if width <= 0 || height <= 0 return false, "Missing comparison drawable at presentation.";\n\n    window.stop_renderer'))
+    export_anchor = "#scope_file" if split else FRAME_END
+    public[WINDOW_SOURCE].append((export_anchor, WINDOW + "\n" + export_anchor))
+    originals = {path: read(path) for path in (*public, vulkan, d3d12)}
+    patched = {path: patch_source(path, originals[path], changes) for path, changes in public.items()}
     for path, anchors, drain in ((vulkan, VULKAN, "recycle_commands"),
                                  (d3d12, D3D12, "wait_for_frame")):
         patched[path] = patch_source(path, originals[path], [('#load "../draw_data.jai";',
             '#load "../draw_data.jai";\n#load "../../../verification/compare/probe.jai";\n' + DRAIN % drain), *anchors])
     patched["verification/compare/probe.jai"] = probe
     if detail_probe is not None:
-        patched[window] += DETAIL_EXPORT.encode()
+        patched[WINDOW_SOURCE] += DETAIL_EXPORT.encode()
         patched[DETAIL_PROBE] = detail_probe
         for path, (record_start, record_end, draw) in zip((vulkan, d3d12), DETAIL_ANCHORS):
             draw_line = "\n" + draw + "\n"

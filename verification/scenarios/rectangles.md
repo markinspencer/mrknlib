@@ -79,24 +79,30 @@ at the top left.
 
 ## Check that native details stay private
 
-Compile three consumers outside the public module. Each uses one member
-so a failure in one lookup cannot hide another.
+Compile each consumer outside the public module on both renderer selections.
+Each file uses one member so a failure in one lookup cannot hide another.
 
 ```powershell
-foreach ($member in 'renderer_info()', 'window.handle', 'backend.description()') {
-    $name = $member.Split('(')[0].Split('.')[0]
-    $source = 'mrknlib :: #import "mrknlib"; #import "Basic"; main :: () { print("%\n", mrknlib.' + $member + '); }'
-    Set-Content -LiteralPath "$run\$name.jai" -Value $source -Encoding ASCII
-    jaic "$run\$name.jai" -import_dir modules -exe "$run\$name.exe" > "$run\$name.log" 2>&1
-    "$member exited $LASTEXITCODE"
-    Get-Content -LiteralPath "$run\$name.log"
+$members = @(
+    'renderer_info()', 'window.handle', 'backend.description()', 'frame.active', 'input.x',
+    'platform.window.handle', 'graphics.backend.description()'
+)
+foreach ($backend in 'vulkan', 'd3d12') {
+    foreach ($member in $members) {
+        $name = $member.Split('(')[0].Split('.')[0]
+        $source = 'mrknlib :: #import "mrknlib"; #import "Basic"; main :: () { print("%\n", mrknlib.' + $member + '); }'
+        Set-Content -LiteralPath "$run\$name.jai" -Value $source -Encoding ASCII
+        jaic "$run\$name.jai" -import_dir modules -exe "$run\$name-$backend.exe" - "mrkn_backend=$backend" > "$run\$name-$backend.log" 2>&1
+        "$backend $member exited $LASTEXITCODE"
+        Get-Content -LiteralPath "$run\$name-$backend.log"
+    }
 }
 ```
 
-Expect exit code 0 for `mrknlib.renderer_info()`. The other two must
-exit 1 with `unknown-module-member` for `window` and `backend`, respectively.
-If either private lookup compiles, the public import exposes the native
-window or renderer. An unrelated compile failure leaves this check incomplete.
+Expect exit code 0 for `mrknlib.renderer_info()` on both selections.
+Each private lookup must exit 1 with `unknown-module-member` naming
+the first member after `mrknlib`. An unrelated compile failure leaves the
+check incomplete.
 
 ## Keep the evidence
 

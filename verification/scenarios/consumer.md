@@ -45,6 +45,10 @@ $LASTEXITCODE
 
 Expect the same output and exit code as the clean builds.
 
+After a module layout change, repeat the
+[private state checks](rectangles.md#check-that-native-details-stay-private)
+with the extracted `modules` path in place of `-import_dir modules`.
+
 ## Record the result
 
 Record the revision, Windows build, architecture, tool versions, commands,

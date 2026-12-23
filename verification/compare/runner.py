@@ -14,7 +14,7 @@ from zipfile import BadZipFile, ZipFile
 
 from .driver import reconstruct
 from .evidence import BACKENDS, BLOCKS, launches, read_launch, receipt_times, require
-from .instrument import digest
+from .instrument import MODULE, digest
 from .metadata import (build_artifacts, build_commands, build_side, executable, has_offset_timestamp, has_text,
                        launch_command, positive_int, validate_build_metadata, validate_host_settings,
                        validate_launch_command, validate_matching_runtime)
@@ -23,9 +23,7 @@ from .report import calibrate, contrast_limits, distinct_report, grade, readable
 
 SUPPORT = Path(__file__).resolve().parents[2]
 RENDERER_PATHS = (
-    "modules/mrknlib/vulkan", "modules/mrknlib/d3d12", "modules/mrknlib/window.jai",
-    "modules/mrknlib/draw_data.jai", "modules/mrknlib/camera.jai", "modules/mrknlib/transforms.jai",
-    "modules/mrknlib/module.jai", "shaders", "tools/build-shaders.ps1",
+    f":(glob){MODULE}**/*.jai", "shaders", "tools/build-shaders.ps1",
     "verification/benchmark.py", "verification/large_mesh.py", "verification/compare", "verification/fixtures/benchmark*.jai",
     "verification/fixtures/large_mesh*.jai", "verification/fixtures/compare_*.jai",
     "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
