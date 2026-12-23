@@ -7,7 +7,7 @@ Comparison_Scene :: struct {
     texture: mrknlib.Texture;
     camera: mrknlib.Camera3;
     objects: [] mrknlib.Mesh_Instance;
-    renderer: string;
+    renderer: mrknlib.Renderer_Info;
     path: Draw_Path;
     visible: s64;
 }
@@ -69,7 +69,8 @@ main :: () {
     check(mesh.id && !mesh_error, mesh_error);
     mesh_done := ticks();
     renderer := compare_device();
-    defer free(renderer);
+    renderer.device_name = copy_string(renderer.device_name);
+    defer free(renderer.device_name);
     write_setup(0, before_texture - before_open, before_mesh - before_texture, mesh_done - before_mesh);
 
     paths := Draw_Path.[.REFERENCE, .INSTANCED, .CULLED];
@@ -87,6 +88,6 @@ main :: () {
     write_memory();
     check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");
 }

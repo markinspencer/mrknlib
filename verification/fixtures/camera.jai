@@ -175,6 +175,6 @@ main :: () {
 
     SDL.SDL_SetEventFilter(null, null);
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS % camera\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS % camera\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

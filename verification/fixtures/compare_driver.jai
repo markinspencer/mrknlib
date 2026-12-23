@@ -82,8 +82,8 @@ compare_open :: (config: Compare_Config) -> string {
     return title;
 }
 
-compare_device :: () -> string {
-    renderer := sprint("%", mrknlib.renderer_info());
+compare_device :: () -> mrknlib.Renderer_Info {
+    renderer := mrknlib.renderer_info();
     check_renderer(DRAWING_RENDERER, renderer, false);
     probe := mrknlib.bench_state();
     check(probe.presentation && probe.buffers > 0, "missing native presentation settings");
@@ -91,7 +91,7 @@ compare_device :: () -> string {
     check(Win.QueryPerformanceFrequency(*frequency) != 0 && frequency > 0, "read performance counter frequency");
     display, numerator, denominator := mrknlib.bench_display();
     check(display && numerator > 0 && denominator > 0, "missing active display and refresh rate");
-    print("DEVICE\t%\t%\t%\t1\t%\t%\t%/%\n", renderer, probe.presentation, probe.buffers,
+    print("DEVICE\t%\t%\t%\t1\t%\t%\t%/%\n", renderer_protocol(renderer), probe.presentation, probe.buffers,
           frequency, display, numerator, denominator);
     return renderer;
 }

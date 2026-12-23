@@ -2,7 +2,7 @@
 #load "compare_driver.jai";
 
 grid_frame :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-               background: mrknlib.Color, renderer: string, serialized: bool) -> Compare_Frame {
+               background: mrknlib.Color, renderer: mrknlib.Renderer_Info, serialized: bool) -> Compare_Frame {
     mrknlib.bench_state().frame = .{};
     sample := render(mesh, texture, camera, background, renderer);
     return record_frame(sample.frame_ticks, sample.submission_ticks, serialized);
@@ -50,7 +50,8 @@ main :: () {
     free(source.indices.data);
 
     renderer := compare_device();
-    defer free(renderer);
+    renderer.device_name = copy_string(renderer.device_name);
+    defer free(renderer.device_name);
     write_setup(generated - start, before_texture - window_start, before_mesh - before_texture, mesh_done - before_mesh);
     inspect := config.mode == "check";
     compare_case(name, fingerprint, ifx inspect then 2 else 0);
@@ -78,6 +79,6 @@ main :: () {
     write_memory();
     check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");
 }

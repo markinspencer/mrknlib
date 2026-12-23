@@ -153,6 +153,6 @@ main :: () {
     check_frame(title, tprint("%/resized-near-first.bmp", args[1]), 576, 384, true, resized_near_first);
     check_frame(title, tprint("%/resized-far-first.bmp", args[1]), 576, 384, false, resized_far_first);
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS % 3D camera\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS % 3D camera\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

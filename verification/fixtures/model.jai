@@ -170,6 +170,6 @@ main :: () {
     present(title, tprint("%/loaded.bmp", args[1]), reloaded, texture, 4, front);
     check(mrknlib.release_texture(texture), "release texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS % OBJ model\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS % OBJ model\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

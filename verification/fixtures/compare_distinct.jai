@@ -181,8 +181,7 @@ main :: () {
         mesh.* = live;
     }
     mesh_done := ticks();
-    renderer := compare_device();
-    defer free(renderer);
+    compare_device();
     write_setup(before_open - before_scene, before_texture - before_open, before_mesh - before_texture, mesh_done - before_mesh);
 
     if config.mode == "check" {
@@ -206,6 +205,6 @@ main :: () {
     for mesh: scene.meshes check(mrknlib.release_mesh(mesh), "release a live mesh");
     check(mrknlib.release_texture(scene.texture), "release shared texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");
 }

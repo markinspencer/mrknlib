@@ -166,7 +166,7 @@ main :: () {
     begin();
     check(mrknlib.draw_sprite(c, .{}) && mrknlib.release_texture(c), "discard frame with released sprite");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && !mrknlib.frame_stats().native_draws, "reset on close");
+    check(!mrknlib.renderer_info().active && !mrknlib.frame_stats().native_draws, "reset on close");
 
     reopened := open_fixture(title);
     begin();
@@ -176,6 +176,6 @@ main :: () {
     present(title, tprint("%/restart.bmp", args[1]), 0, 1, fresh);
     check(mrknlib.release_texture(reopened), "release after restart");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close after restart");
-    print("PASS % sprites\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close after restart");
+    print("PASS % sprites\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

@@ -53,10 +53,11 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     return presented, error, native_draws;
 }
 
-description :: () -> string {
+renderer_info :: () -> renderer_types.Renderer_Info {
     using renderer;
-    if !swapchain return "";
-    return tprint("Direct3D 12 % DXGI_FORMAT_R8G8B8A8_UNORM %x%", to_string(adapter_name), width, height);
+    if !swapchain || retiring return .{backend = .D3D12};
+    return .{backend = .D3D12, active = true, device_name = to_string(adapter_name),
+             format = swapchain_format, width = width, height = height};
 }
 
 shutdown :: () -> string {
@@ -222,6 +223,7 @@ release_mesh :: (id: u64) -> bool {
 #scope_file
 
 #import "Basic";
+renderer_types :: #import "mrknlib/renderer_types";
 #import "d3d12";
 #import "dxgi";
 SDL :: #import "Extensions/SDL3";
@@ -297,6 +299,7 @@ Renderer :: struct {
     retiring: bool;
     swapchain: *IDXGISwapChain3;
     width, height: u32;
+    swapchain_format: renderer_types.Swapchain_Format;
     heap: *ID3D12DescriptorHeap;
     buffers: [BUFFER_COUNT] Back_Buffer;
     depth: struct {
@@ -502,10 +505,15 @@ prepare_frame :: (window: *SDL.SDL_Window, width: u32, height: u32) -> string {
         ID3D12Device_CreateRenderTargetView(renderer.device, buffer.image, null, handle);
         handle.ptr += stride;
     }
-    renderer.width = width;
-    renderer.height = height;
+    desc: D3D12_RESOURCE_DESC;
+    ID3D12Resource_GetDesc(renderer.buffers[0].image, *desc);
+    renderer.width = xx desc.Width;
+    renderer.height = desc.Height;
+    if desc.Format != .R8G8B8A8_UNORM return tprint("Unexpected Direct3D 12 swapchain format %.", desc.Format);
+    renderer.swapchain_format = .RGBA8_UNORM;
     if renderer.diagnostics {
-        print("% buffers %, RTV stride %, completed fence %\n", description(), BUFFER_COUNT, stride, renderer.submitted);
+        print("% buffers %, RTV stride %, completed fence %\n", renderer_types.renderer_description(renderer_info()),
+              BUFFER_COUNT, stride, renderer.submitted);
     }
     return "";
 }

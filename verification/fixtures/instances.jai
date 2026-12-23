@@ -146,11 +146,11 @@ main :: () {
 
     info := mrknlib.renderer_info();
     stats := mrknlib.frame_stats();
-    print("% draws %\n", info, stats.native_draws);
+    print("% draws %\n", mrknlib.renderer_description(info), stats.native_draws);
     check_renderer(DRAWING_RENDERER, info);
     check(stats.native_draws == 8 && stats.rectangle_calls == 1, "eight draws and one rectangle");
     check(capture.check_image(title, tprint("%/mixed.bmp", args[1]), 384, 256, expected), "mixed views");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS % mesh instances\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS % mesh instances\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

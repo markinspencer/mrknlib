@@ -153,12 +153,12 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
     return true, "";
 }
 
-description :: () -> string {
+renderer_info :: () -> renderer_types.Renderer_Info {
     using renderer.target;
-    if swapchain == null return "";
-    properties: VkPhysicalDeviceProperties;
-    vkGetPhysicalDeviceProperties(renderer.physical, *properties);
-    return tprint("Vulkan % % %x%", to_string(properties.deviceName), format, extent.width, extent.height);
+    if !swapchain || renderer.retiring return .{backend = .VULKAN};
+    return .{backend = .VULKAN, active = true, device_name = to_string(renderer.device_name),
+             format = ifx format == .B8G8R8A8_UNORM then .BGRA8_UNORM else .RGBA8_UNORM,
+             width = extent.width, height = extent.height};
 }
 
 shutdown :: () -> string {
@@ -198,6 +198,7 @@ shutdown :: () -> string {
 
 #import "Basic";
 #import "Vulkan";
+renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
 
@@ -269,6 +270,7 @@ Renderer :: struct {
     instance: VkInstance;
     surface: VkSurfaceKHR;
     physical: VkPhysicalDevice;
+    device_name: [VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] u8;
     device: VkDevice;
     queue: VkQueue;
     target: Swapchain;
@@ -457,6 +459,7 @@ initialize :: (window: *SDL.SDL_Window, drawable: VkExtent2D) -> string {
             continue;
         }
         physical = candidate;
+        device_name = support.device_name;
         error = create_device(support.family, support.maintenance);
         if error return error;
         return create_swapchain(support.surface, drawable);
@@ -468,6 +471,7 @@ Device_Support :: struct {
     family: u32;
     maintenance: string;
     surface: Surface_Support;
+    device_name: [VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] u8;
 }
 
 Surface_Support :: struct {
@@ -524,7 +528,7 @@ query_device :: (candidate: VkPhysicalDevice, surface: VkSurfaceKHR, available: 
     if family_index == VK_QUEUE_FAMILY_IGNORED return .{}, "Vulkan needs a graphics queue that can present to this window.";
 
     support, error := query_surface(candidate, surface);
-    return .{family_index, maintenance, support}, error;
+    return .{family_index, maintenance, support, properties.deviceName}, error;
 }
 
 query_surface :: (candidate: VkPhysicalDevice, surface: VkSurfaceKHR) -> Surface_Support, string {

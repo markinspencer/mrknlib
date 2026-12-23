@@ -126,5 +126,5 @@ main :: () {
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     mrknlib.close_window();
     check_stats("closed", .{});
-    print("PASS % rectangle batching\n", DRAWING_RENDERER);
+    print("PASS % rectangle batching\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

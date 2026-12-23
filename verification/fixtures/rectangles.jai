@@ -75,6 +75,6 @@ main :: () {
     check(ok && !error, tprint("end_frame %", error));
     check(capture.check_clear(title, tprint("%/empty.bmp", args[1]), .[66, 38, 108]), "empty frame");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info(), "renderer still active after closing window");
-    print("PASS % rectangles\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active, "renderer still active after closing window");
+    print("PASS % rectangles\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

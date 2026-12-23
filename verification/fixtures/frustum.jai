@@ -142,7 +142,7 @@ main :: () {
             info := mrknlib.renderer_info();
             draws := mrknlib.frame_stats().native_draws;
             mode := ifx cull then "on" else "off";
-            print("% % % draws %\n", info, mode, view.name, draws);
+            print("% % % draws %\n", mrknlib.renderer_description(info), mode, view.name, draws);
             check_renderer(DRAWING_RENDERER, info);
             check(draws == (ifx cull then view.culled_draws else 7), "native draw count");
             file := tprint("%/%-%.bmp", args[1], mode, view.name);
@@ -152,6 +152,6 @@ main :: () {
     }
     check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(white), "release resources");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS % frustum\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS % frustum\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

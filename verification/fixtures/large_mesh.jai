@@ -48,7 +48,7 @@ describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3) {
 }
 
 render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-           background: mrknlib.Color, backend: string) -> Sample {
+           background: mrknlib.Color, backend: mrknlib.Renderer_Info) -> Sample {
     reset_temporary_storage();
     mrknlib.poll_events();
     check(!mrknlib.window_should_close(), "window closed during run");
@@ -75,7 +75,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     check(ok && !error, error);
 
     draws := mrknlib.frame_stats().native_draws;
-    check(draws == 1 && mrknlib.renderer_info() == backend, "expected one draw with the original renderer");
+    check(draws == 1 && same_renderer(mrknlib.renderer_info(), backend), "expected one draw with the original renderer");
     check(start <= submit && submit <= submitted && submitted <= finish && finish > start, "invalid frame timestamps");
     return .{finish - start, submitted - submit, draws, foreground};
 }
@@ -131,10 +131,13 @@ main :: () {
     free(source.vertices.data);
     free(source.indices.data);
     check(mesh.id && !mesh_error, mesh_error);
-    backend := sprint("%", mrknlib.renderer_info());
-    defer free(backend);
-    check_renderer(DRAWING_RENDERER, backend);
-    check(ends_with(backend, tprint(" %x%", WIDTH, HEIGHT)), backend);
+    backend := mrknlib.renderer_info();
+    backend.device_name = copy_string(backend.device_name);
+    defer free(backend.device_name);
+    check_renderer(DRAWING_RENDERER, backend, false);
+    check(backend.width == WIDTH && backend.height == HEIGHT, mrknlib.renderer_description(backend));
+    print("%\n", renderer_protocol(backend));
+    log_renderer_runtime();
     print("setup_ticks generate % window % renderer_texture % mesh % frequency %\n",
           generated - start, texture_start - window_start, texture_end - texture_start, mesh_end - mesh_start, frequency);
 
@@ -156,7 +159,7 @@ main :: () {
           "read process memory");
     check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("bytes working_set % peak_working_set %\n", memory.WorkingSetSize, memory.PeakWorkingSetSize);
     if timed {
         print("warmup % samples %\n", WARMUP, SAMPLES);

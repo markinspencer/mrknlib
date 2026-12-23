@@ -123,6 +123,6 @@ main :: () {
     check(mrknlib.release_mesh(next) && mrknlib.release_texture(texture), "release queued replacement and texture");
     present(title, tprint("%/replacement.bmp", args[1]), 1, replacement);
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
-    print("PASS % indexed meshes\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
+    print("PASS % indexed meshes\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

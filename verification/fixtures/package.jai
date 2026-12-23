@@ -16,7 +16,7 @@ expected_rgb :: (x: s64, y: s64) -> [3] u8 {
     return .[17, 24, 39];
 }
 
-render :: (renderer: string, image_file: string, explicit_image: string) -> string {
+render :: (renderer: m.Renderer_Backend, image_file: string, explicit_image: string) -> string {
     path, error := m.package_asset_path("tile.bmp", explicit_image);
     if error return error;
 
@@ -45,8 +45,9 @@ render :: (renderer: string, image_file: string, explicit_image: string) -> stri
     if !ok return tprint("end_frame failed: %", error);
 
     info := m.renderer_info();
-    print("Renderer %\n", info);
-    if !begins_with(info, tprint("% ", renderer)) return tprint("Expected % renderer, got %.", renderer, info);
+    description := m.renderer_description(info);
+    print("Renderer %\n", description);
+    if !info.active || info.backend != renderer return tprint("Expected % renderer, got %.", renderer, description);
     if !capture.check_image(title, image_file, width, height, expected_rgb) return "Package pixel mismatch.";
     return "";
 }
@@ -58,7 +59,13 @@ main :: () {
         print("Usage: main.exe <vulkan|d3d12> <capture.bmp> [explicit image path]\n");
         exit(1);
     }
-    renderer := ifx args[1] == "vulkan" then "Vulkan" else "Direct3D 12";
+    renderer: m.Renderer_Backend;
+    if args[1] == "vulkan" renderer = .VULKAN;
+    else if args[1] == "d3d12" renderer = .D3D12;
+    else {
+        print("Expected vulkan or d3d12.\n");
+        exit(1);
+    }
     explicit := ifx args.count == 4 then args[3] else "";
     if explicit sprite_color = .[84, 91, 204];
     cwd := get_working_directory();

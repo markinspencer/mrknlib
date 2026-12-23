@@ -190,5 +190,5 @@ main :: () {
     check(capture.check_image(title, file, 320, 160, fallback), file);
     check(mrknlib.release_texture(sprite), "release second sprite");
     mrknlib.close_window();
-    print("PASS % text\n", DRAWING_RENDERER);
+    print("PASS % text\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

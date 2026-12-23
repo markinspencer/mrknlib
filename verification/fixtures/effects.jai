@@ -181,6 +181,6 @@ main :: () {
     check(mrknlib.release_texture(texture), "release texture before presenting");
     present(title, tprint("%/plain.bmp", args[1]), 1, 2, plain);
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close window and renderer");
-    print("PASS % effects\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close window and renderer");
+    print("PASS % effects\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

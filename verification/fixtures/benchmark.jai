@@ -50,7 +50,7 @@ ticks :: () -> s64 {
 }
 
 render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-           objects: [] mrknlib.Mesh_Instance, backend: string, path: Draw_Path, visible: s64) -> Sample {
+           objects: [] mrknlib.Mesh_Instance, backend: mrknlib.Renderer_Info, path: Draw_Path, visible: s64) -> Sample {
     reset_temporary_storage();
     mrknlib.poll_events();
     check(!mrknlib.window_should_close(), "window closed during run");
@@ -95,7 +95,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     sample.submission_ticks = submitted - submit;
     sample.native_draws = mrknlib.frame_stats().native_draws;
     check(start <= submit && submit < submitted && submitted <= finish, "invalid frame timestamps");
-    check(mrknlib.renderer_info() == backend, "renderer or swapchain size changed during run");
+    check(same_renderer(mrknlib.renderer_info(), backend), "renderer or swapchain size changed during run");
     retained := ifx path == .CULLED then visible else objects.count;
     draws := ifx path == .REFERENCE then objects.count else (retained + 1023) / 1024;
     if sample.accepted != objects.count || sample.native_draws != draws {
@@ -131,7 +131,7 @@ write_csv :: (runs: [] Run, frequency: s64, backend: string, paired: bool) {
     }
 }
 
-measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: string,
+measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: mrknlib.Renderer_Info,
             paths: [] Draw_Path) -> [] Run {
     runs := NewArray(ROUNDS * WORKLOADS.count * paths.count, Run);
     next := 0;
@@ -158,7 +158,7 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: string,
     return runs;
 }
 
-inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: string,
+inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: mrknlib.Renderer_Info,
             path: Draw_Path, title: string, directory: string) {
     objects := NewArray(workload.count, mrknlib.Mesh_Instance);
     defer free(objects.data);
@@ -225,11 +225,12 @@ main :: () {
     check(mesh.id && !mesh_error, mesh_error);
     texture, texture_error := mrknlib.create_texture(2, 2, PIXELS);
     check(texture.id && !texture_error, texture_error);
-    backend := sprint("%", mrknlib.renderer_info());
-    defer free(backend);
+    backend := mrknlib.renderer_info();
+    backend.device_name = copy_string(backend.device_name);
+    defer free(backend.device_name);
     check_renderer(DRAWING_RENDERER, backend, !timed);
-    check(ends_with(backend, tprint(" %x%", WIDTH, HEIGHT)),
-          tprint("unexpected renderer %", backend));
+    check(backend.width == WIDTH && backend.height == HEIGHT,
+          tprint("unexpected renderer %", mrknlib.renderer_description(backend)));
     if !timed print("seed %\n", SEED);
 
     runs: [] Run;
@@ -248,9 +249,9 @@ main :: () {
 
     check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "window and renderer close");
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     if timed {
-        write_csv(runs, frequency, backend, paths.count == 2);
+        write_csv(runs, frequency, renderer_protocol(backend), paths.count == 2);
         free(runs.data);
     } else print("PASS benchmark %\n", args[1]);
 }

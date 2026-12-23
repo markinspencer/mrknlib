@@ -41,8 +41,8 @@ main :: () {
     check(capture.check_clear(title, "orange.bmp", .[229, 121, 34]), "second frame");
 
     mrknlib.close_window();
-    check(!mrknlib.renderer_info(), "renderer still active after closing window");
+    check(!mrknlib.renderer_info().active, "renderer still active after closing window");
     ok, error = mrknlib.present_clear(.{red = 17, green = 83, blue = 211});
     check(!ok && contains(error, "window"), "drawing without a window");
-    print("PASS % clears\n", expected);
+    print("PASS % clears\n", renderer_protocol_backend(expected));
 }

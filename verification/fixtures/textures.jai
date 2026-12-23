@@ -182,7 +182,7 @@ main :: () {
     check(mrknlib.release_texture(replacement) && mrknlib.release_texture(image), "release live textures");
     check_stale(replacement);
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close with live texture");
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close with live texture");
     check_stale(raw);
 
     ok, error = mrknlib.open_window(title, 400, 240);
@@ -195,6 +195,6 @@ main :: () {
     check(mrknlib.release_texture(fresh), "release after reopen");
     present(title, tprint("%/reopened.bmp", directory), .[40, 179, 102]);
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close after reopen");
-    print("PASS % textures\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close after reopen");
+    print("PASS % textures\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

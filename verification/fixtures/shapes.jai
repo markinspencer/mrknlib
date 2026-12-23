@@ -172,6 +172,6 @@ main :: () {
     }
     check(mrknlib.release_texture(texture), "release texture");
     mrknlib.close_window();
-    check(!mrknlib.renderer_info() && mrknlib.window_should_close(), "close window and renderer");
-    print("PASS % shapes\n", DRAWING_RENDERER);
+    check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close window and renderer");
+    print("PASS % shapes\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

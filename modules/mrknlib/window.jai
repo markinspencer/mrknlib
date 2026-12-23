@@ -24,8 +24,13 @@ drawable_size :: () -> s32, s32 {
     return width, height;
 }
 
-renderer_info :: () -> string {
-    return backend.description();
+Renderer_Backend :: renderer_types.Renderer_Backend;
+Swapchain_Format :: renderer_types.Swapchain_Format;
+Renderer_Info :: renderer_types.Renderer_Info;
+renderer_description :: renderer_types.renderer_description;
+
+renderer_info :: () -> Renderer_Info {
+    return backend.renderer_info();
 }
 
 close_window :: () {
@@ -51,6 +56,8 @@ close_window :: () {
 
 #import "Basic";
 #import "Extensions/SDL3";
+
+renderer_types :: #import "mrknlib/renderer_types";
 
 graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
