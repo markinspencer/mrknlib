@@ -125,20 +125,21 @@ main :: () {
 
     target, reason := mrknlib.create_render_target(1, 1);
     check(target.id != 0 && !reason, reason);
-    ok, error = mrknlib.begin_frame(.{red = 255, blue = 255});
-    check(ok && !error, error);
+    owner: mrknlib.Frame_Owner;
+    owner, error = mrknlib.begin_frame(.{red = 255, blue = 255});
+    check(owner.status == .READY && !error, error);
     ok, error = mrknlib.begin_target(target, .{39, 170, 99, 255});
     check(ok && !error, error);
     ok, error = mrknlib.end_target();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(!ok && !error, tprint("expected unpresented target frame, got % %", ok, error));
     check_expired("After out-of-date presentation");
 
-    ok, error = mrknlib.begin_frame(.{});
-    check(ok && !error, error);
+    owner, error = mrknlib.begin_frame(.{});
+    check(owner.status == .READY && !error, error);
     check(mrknlib.draw_sprite(target, .{}, scale = .{400, 240}), mrknlib.draw_sprite_error());
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, error);
     check(same_renderer(mrknlib.renderer_info(), previous), "renderer metadata after recreation");
     check(capture.check_clear(title, "target.bmp", .[39, 170, 99]), "submitted target after recreation");

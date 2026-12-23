@@ -73,10 +73,11 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-begin :: (limit: s32, clear: mrknlib.Color) {
+begin :: (limit: s32, clear: mrknlib.Color) -> mrknlib.Frame_Owner {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(clear, limit);
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(clear, limit);
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
+    return owner;
 }
 
 start_target :: (target: Texture, clear: mrknlib.Color) {
@@ -89,8 +90,8 @@ finish_target :: () {
     check(ok && !error, tprint("end_target %", error));
 }
 
-present :: (rectangles: s64, draws: s64) {
-    ok, error := mrknlib.end_frame();
+present :: (owner: mrknlib.Frame_Owner, rectangles: s64, draws: s64) {
+    ok, error := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("rectangles % draws %\n", stats.rectangle_calls, stats.native_draws);
@@ -203,10 +204,10 @@ main :: () {
     check(yellow.id && !message, message);
     first, reason := mrknlib.create_render_target(8, 6);
     check(first.id && !reason, reason);
-    begin(0, .{});
+    owner := begin(0, .{});
     start_target(first, .{});
     mrknlib.draw_rectangle(0, 0, 8, 6, .{255, 0, 0, 255});
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     stats := mrknlib.frame_stats();
     check(!ok && contains(error, "end_target") && stats.rectangle_calls == 1 && stats.native_draws == 0,
           "discard unfinished target");
@@ -217,19 +218,19 @@ main :: () {
         suffix := ifx limit == 1 then "-ref" else "";
         second, detail := mrknlib.create_render_target(8, 6);
         check(second.id && !detail, detail);
-        begin(limit, .{12, 18, 36, 255});
+        owner = begin(limit, .{12, 18, 36, 255});
         if previous.id reject_stale(previous);
         draw_scene(first, second, yellow);
-        present(4, ifx limit == 1 then 13 else 10);
+        present(owner, 4, ifx limit == 1 then 13 else 10);
         check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
         readback(first, transparent, tprint("%/first%.rgba", args[1], suffix));
         readback(second, opaque, tprint("%/second%.rgba", args[1], suffix));
         file := tprint("%/scene%.bmp", args[1], suffix);
         check(capture.check_image(title, file, 320, 160, scene), file);
 
-        begin(limit, .{18, 36, 54, 255});
+        owner = begin(limit, .{18, 36, 54, 255});
         replace_queued(first, second);
-        present(1, 5);
+        present(owner, 1, 5);
         previous = second;
         if limit == 1 {
             first, reason = mrknlib.resize_render_target(second, 8, 6);
@@ -243,12 +244,12 @@ main :: () {
         check(capture.check_image(title, file, 320, 160, resized), file);
     }
 
-    begin(0, .{});
+    owner = begin(0, .{});
     reject_stale(previous);
     mrknlib.draw_rectangle(0, 0, 320, 160, .{36, 72, 108, 255});
     check(mrknlib.draw_sprite(yellow, .{288, 128}, scale = .{32, 32}), "ordinary sprite");
     check(mrknlib.release_texture(yellow), "release sprite");
-    present(1, 2);
+    present(owner, 1, 2);
     file := tprint("%/ordinary.bmp", args[1]);
     check(capture.check_image(title, file, 320, 160, ordinary), file);
     mrknlib.close_window();

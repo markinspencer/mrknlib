@@ -14,12 +14,18 @@ main :: () {
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
         if mrknlib.mouse_button_state(.LEFT).press_count % 2 == 1 swap(*fill, *alternate);
 
-        ok, error = mrknlib.begin_frame(.{red = 17, green = 24, blue = 39});
-        if ok {
-            x, y := mrknlib.pointer_position();
-            mrknlib.draw_rectangle(x - width / 2, y - height / 2, width, height, fill);
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{red = 17, green = 24, blue = 39});
+        if owner.status == .FAILED {
+            error = start_error;
+            break;
         }
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
+        }
+        x, y := mrknlib.pointer_position();
+        mrknlib.draw_rectangle(x - width / 2, y - height / 2, width, height, fill);
+        ok, error = mrknlib.end_frame(owner);
         if !ok && !error sleep_milliseconds(16);
     }
 

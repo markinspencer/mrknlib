@@ -37,11 +37,12 @@ present :: (title: string, path: string, expected: (s64, s64) -> [3] u8) {
     mrknlib.poll_events();
     space := mrknlib.key_state(.SPACE);
     print("Space %\n", space);
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
     if space.pressed mrknlib.draw_rectangle(268, 100, 64, 40, .{251, 146, 60, 255});
     else mrknlib.draw_rectangle(68, 100, 64, 40, .{56, 189, 248, 255});
-    ok, error = mrknlib.end_frame();
+    ok: bool;
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check(capture.check_image(title, path, 400, 240, expected), path);
 }

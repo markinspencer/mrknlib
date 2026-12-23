@@ -42,11 +42,17 @@ main :: () {
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
         move_camera(*camera);
 
-        ok, error = mrknlib.begin_frame(.{red = 17, green = 24, blue = 39});
-        if ok {
-            draw_markers(camera);
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{red = 17, green = 24, blue = 39});
+        if owner.status == .FAILED {
+            error = start_error;
+            break;
         }
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
+        }
+        draw_markers(camera);
+        ok, error = mrknlib.end_frame(owner);
         if !ok && !error sleep_milliseconds(16);
     }
 

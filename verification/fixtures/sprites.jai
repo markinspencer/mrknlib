@@ -30,15 +30,16 @@ open_fixture :: (title: string) -> mrknlib.Texture {
     return atlas;
 }
 
-begin :: (limit: s32 = 0) {
+begin :: (limit: s32 = 0) -> mrknlib.Frame_Owner {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(.{18, 36, 54, 255}, limit);
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(.{18, 36, 54, 255}, limit);
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
+    return owner;
 }
 
-present :: (title: string, file: string, rectangles: s64, draws: s64,
+present :: (owner: mrknlib.Frame_Owner, title: string, file: string, rectangles: s64, draws: s64,
             rgb_at: (x: s64, y: s64) -> [3] u8) {
-    ok, error := mrknlib.end_frame();
+    ok, error := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
@@ -132,13 +133,13 @@ main :: () {
     check(b.id != 0 && !error, error);
     for limit: s32.[1, 0] {
         suffix := ifx limit == 1 then "-ref" else "";
-        begin(limit);
+        owner := begin(limit);
         check(mrknlib.draw_sprite(a, .{100, 95}, .{1, 1, 2, 2}, .{0.5, 1.5}, .{60, 40},
                                   math.PI / 2, .{85, 170, 255, 255}), "quarter turn");
         check(mrknlib.draw_sprite(a, .{262, 115}, .{1, 1, 2, 2}, .{1, 1}, .{55, 40}, 0.6435011), "oblique");
-        present(title, tprint("%/atlas%.bmp", args[1], suffix), 0, ifx limit == 1 then 2 else 1, transforms);
+        present(owner, title, tprint("%/atlas%.bmp", args[1], suffix), 0, ifx limit == 1 then 2 else 1, transforms);
 
-        begin(limit);
+        owner = begin(limit);
         check(mrknlib.draw_sprite(a, .{20, 40}, .{1, 1, 1, 1}, scale = .{360, 160}), "base A");
         check(mrknlib.draw_sprite(a, .{60, 40}, .{2, 1, 1, 1}, scale = .{320, 160}), "overlay A");
         check(mrknlib.draw_sprite(b, .{100, 40}, scale = .{280, 160}), "overlay B");
@@ -148,10 +149,10 @@ main :: () {
         mrknlib.draw_rectangle(220, 90, 100, 60, .{30, 87, 207, 85});
         check(mrknlib.draw_sprite(a, .{245, 90}, .{2, 1, 1, 1}, scale = .{50, 60},
                                   tint = .{255, 255, 255, 153}), "A over rectangles");
-        present(title, tprint("%/order%.bmp", args[1], suffix), 2, ifx limit == 1 then 7 else 5, blend);
+        present(owner, title, tprint("%/order%.bmp", args[1], suffix), 2, ifx limit == 1 then 7 else 5, blend);
     }
 
-    begin();
+    owner := begin();
     check(mrknlib.draw_sprite(b, .{400, 40}), "accept offscreen sprite without a draw");
     check(mrknlib.draw_sprite(a, .{-20, 40}, scale = .{20, 20}), "clipped atlas");
     check(mrknlib.release_texture(a), "release queued atlas");
@@ -161,7 +162,7 @@ main :: () {
     check(c.id != 0 && !reason, reason);
     check(!mrknlib.draw_sprite(a, .{}) && !mrknlib.release_texture(a), "reject stale atlas after replacement");
     check(mrknlib.draw_sprite(c, .{120, 40}, scale = .{160, 80}), "draw replacement");
-    present(title, tprint("%/released.bmp", args[1]), 0, 2, replacement);
+    present(owner, title, tprint("%/released.bmp", args[1]), 0, 2, replacement);
 
     begin();
     check(mrknlib.draw_sprite(c, .{}) && mrknlib.release_texture(c), "discard frame with released sprite");
@@ -169,11 +170,11 @@ main :: () {
     check(!mrknlib.renderer_info().active && !mrknlib.frame_stats().native_draws, "reset on close");
 
     reopened := open_fixture(title);
-    begin();
+    owner = begin();
     reject_invalid(reopened, b);
     check(mrknlib.draw_sprite(reopened, .{200, 120}), "whole texture at unit scale");
     check(mrknlib.draw_sprite(reopened, .{136, 148}, .{1, 1, 2, 1}, scale = .{64, 64}), "wide atlas region");
-    present(title, tprint("%/restart.bmp", args[1]), 0, 1, fresh);
+    present(owner, title, tprint("%/restart.bmp", args[1]), 0, 1, fresh);
     check(mrknlib.release_texture(reopened), "release after restart");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close after restart");

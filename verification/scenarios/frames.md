@@ -7,6 +7,8 @@ including swapchain maintenance support for presentation fences.
 Run the commands from the project root in a fresh PowerShell session.
 Leave both windows alone while the [frame fixture](../fixtures/frames.jai)
 resizes, minimizes and restores them.
+Use [frame ownership and recovery](frame-recovery.md) to check caller
+cancellation and stale-owner behavior on both renderers.
 
 ## Record the frames and Vulkan calls
 

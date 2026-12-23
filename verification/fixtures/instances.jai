@@ -44,11 +44,12 @@ reject :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, data: [] Instance, reas
     print("Rejected %\n", error);
 }
 
-first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, target: mrknlib.Texture) {
+first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, target: mrknlib.Texture) -> mrknlib.Frame_Owner {
     push_allocator(temp);
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
-    check(ok && !error, error);
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(owner.status == .READY && !error, error);
     reject(mesh, texture, Instance.[.{}], "begin_3d");
+    ok: bool;
     ok, error = mrknlib.begin_3d(.{fov_y = math.PI/2, near = 1, far = 257});
     check(ok && !error, error);
     reject(mesh, target, Instance.[.{}], "begin_target");
@@ -100,6 +101,7 @@ first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, target: mrknlib.Tex
     reject(mesh, texture, split, "live texture");
     ok, error = mrknlib.end_3d();
     check(ok && !error, error);
+    return owner;
 }
 
 main :: () {
@@ -120,7 +122,7 @@ main :: () {
     check(white.id && !texture_error, texture_error);
     target, target_error := mrknlib.create_render_target(1, 1);
     check(target.id && !target_error, target_error);
-    first_view(mesh, white, target);
+    owner := first_view(mesh, white, target);
     reset_temporary_storage();
     bytes := context.temporary_storage.size;
     memset(talloc(bytes), 0, bytes);
@@ -141,7 +143,7 @@ main :: () {
     ok, error = mrknlib.end_3d();
     check(ok && !error, error);
     mrknlib.draw_rectangle(16, 124, 352, 8, .{255, 255, 255, 255});
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, error);
 
     info := mrknlib.renderer_info();

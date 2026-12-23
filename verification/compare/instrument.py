@@ -5,7 +5,12 @@ MODULE = "modules/mrknlib/"
 WINDOW_SOURCE = MODULE + "window.jai"
 FRAME_SOURCE = MODULE + "frame.jai"
 VIEW_SOURCE = MODULE + "draw_3d.jai"
+FRAME_BEGIN = "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {"
 FRAME_END = "end_frame :: () -> bool, string {"
+FRAME_OWNER_SIGNATURES = {
+    FRAME_BEGIN: "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string {",
+    FRAME_END: "end_frame :: (owner: Frame_Owner) -> bool, string {",
+}
 
 
 def digest(path):
@@ -29,7 +34,7 @@ bench_display :: () -> u32, int, int {
 
 
 API_CLOCKS = (
-    (FRAME_SOURCE, "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {",
+    (FRAME_SOURCE, FRAME_BEGIN,
      """    backend.bench.frame.api.open_enter = backend.bench_ticks();
     defer backend.bench.frame.api.open_exit = backend.bench_ticks();"""),
     (VIEW_SOURCE, "begin_3d :: (camera: Camera3) -> bool, string {",
@@ -193,12 +198,14 @@ def patch_source(name, data, changes):
     return source.encode("utf-8")
 
 
-def instrumented_sources(read, probe, detail_probe=None, *, split=False):
+def instrumented_sources(read, probe, detail_probe=None, *, split=False, frame_owner=False):
     vulkan, d3d12 = (MODULE + name for name in ("vulkan/module.jai", "d3d12/module.jai"))
     frame = FRAME_SOURCE if split else WINDOW_SOURCE
     view = VIEW_SOURCE if split else WINDOW_SOURCE
     public = {WINDOW_SOURCE: []}
     for path, signature, body in API_CLOCKS:
+        if frame_owner:
+            signature = FRAME_OWNER_SIGNATURES.get(signature, signature)
         public.setdefault(path if split else WINDOW_SOURCE, []).append((signature, f"{signature}\n{body}"))
     public[view].append((PERSPECTIVE, CAMERA_SNAPSHOT + PERSPECTIVE))
     public[frame].append(

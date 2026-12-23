@@ -330,6 +330,9 @@ compare the drawn glyphs with their measured positions. The
 draw text without a font file. Follow the
 [default font scenario](verification/scenarios/default-font.md) to build
 and run it.
+Use the [external TrueType example](examples/external/truetype/main.jai)
+to load a font at a chosen pixel size. Build and check it with the
+[TrueType scenario](verification/scenarios/truetype.md).
 
 ## Run the 3D camera example
 

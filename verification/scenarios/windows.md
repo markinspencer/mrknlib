@@ -102,7 +102,8 @@ and shader files.
    Omit the unused backend's sources and shader outputs in a separate copy.
    Check imports, run again and compare frames. Force each selected renderer
    to fail at startup. Require a diagnostic, no fallback and successful retry.
-2. Check the [window](window.md), [input](input.md) and [pointer](pointer.md).
+2. Check the [window](window.md), [input](input.md), [pointer](pointer.md)
+   and [frame recovery](frame-recovery.md) on both renderers.
    Capture clicks, drag, resize, minimize and restore. Check Escape and Close.
    For the Direct3D 12 pointer check, set `$shaderFolder = 'dxil'` and
    `$missingShader = 'rectangle.vert.dxil'` in the disposable-package step.

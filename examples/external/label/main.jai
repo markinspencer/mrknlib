@@ -17,12 +17,13 @@ show :: (font: m.Font) -> string {
         reset_temporary_storage();
         m.poll_events();
         if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
-        ok, reason = m.begin_frame(m.DARKBLUE);
-        if reason return reason;
-        if !ok {
+        owner, start_error := m.begin_frame(m.DARKBLUE);
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
             sleep_milliseconds(16);
             continue;
         }
+        defer m.cancel_frame(owner);
 
         width, _ := m.window_size();
         center := cast(float32) width * 0.5;
@@ -31,7 +32,7 @@ show :: (font: m.Font) -> string {
         ok, reason = m.draw_text(font, LABEL, .{left, 29},
                                  scale = SCALE, tint = m.RAYWHITE);
         if !ok return reason;
-        ok, reason = m.end_frame();
+        ok, reason = m.end_frame(owner);
         if reason return reason;
         if !ok sleep_milliseconds(16);
     }

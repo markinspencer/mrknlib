@@ -11,11 +11,16 @@ main :: () {
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
         if mrknlib.key_state(.SPACE).pressed cool = !cool;
 
-        ok, error = mrknlib.begin_frame(.{17, 24, 39, 255});
-        if !ok {
-            if !error sleep_milliseconds(16);
+        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
+        if owner.status == .FAILED {
+            error = start_error;
+            break;
+        }
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
             continue;
         }
+        defer mrknlib.cancel_frame(owner);
         mrknlib.draw_circle(.{88, 100}, 60, peach);
         tint := ifx cool then float32.[0.25, 1, 1, 1] else float32.[1, 0.5, 0.25, 1];
         ok, error = mrknlib.begin_effect(tint);
@@ -24,7 +29,7 @@ main :: () {
         ok, error = mrknlib.end_effect();
         if !ok break;
         mrknlib.draw_circle(.{392, 100}, 60, peach);
-        ok, error = mrknlib.end_frame();
+        ok, error = mrknlib.end_frame(owner);
         if !ok && !error sleep_milliseconds(16);
     }
 

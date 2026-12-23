@@ -148,7 +148,7 @@ wait occurs in those frames.
 
 Frame 69 reopens the window and draws with the same font. Check for
 one new sprite and one new atlas. The fixture releases the font before
-`end_frame()` and checks that another draw and release fail. In
+`end_frame(owner)` and checks that another draw and release fail. In
 `text.log`, find the `vkQueueSubmit` fence after `Released queued font`.
 Check that a later successful `vkWaitForFences` includes that fence
 with `waitAll` set to 1 before `vkDestroyImage` frees the atlas.

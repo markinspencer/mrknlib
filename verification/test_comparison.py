@@ -8,6 +8,7 @@ import unittest
 from zipfile import ZipFile
 
 from compare.driver import reconstruct
+from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE
 from compare.evidence import Case, Launch, Measurement, distribution, read_launch, summarize
 from compare.metadata import build_artifacts, build_commands, validate_build_metadata
 from compare.report import calibrate, grade
@@ -205,16 +206,31 @@ class BenchmarkAdapterTest(unittest.TestCase):
         "verification/fixtures/compare_driver.jai",
     )
 
-    def contents(self, historical=False):
+    def contents(self, profile="current"):
         module_files = sorted((self.workspace / "modules/mrknlib").rglob("*.jai"))
         contents = ({name: (self.workspace / name).read_text(encoding="utf-8") for name in self.bundle}
                     | {file.relative_to(self.workspace).as_posix(): file.read_text(encoding="utf-8") for file in module_files})
-        if historical:
+        if profile == "current":
+            return contents
+        for previous, current in FRAME_OWNER_SIGNATURES.items():
+            contents[FRAME_SOURCE] = contents[FRAME_SOURCE].replace(current, previous)
+        if profile == "legacy":
             for source in (self.workspace / "verification/compare/legacy").glob("*.jai"):
                 name = "verification/fixtures/" + source.name
                 if name in contents:
                     contents[name] = source.read_text(encoding="utf-8")
+        else:
+            for name, owner in ((self.quad, "owner"), (self.grid, "frame")):
+                contents[name] = self.with_boolean_begin(contents[name], owner)
         return contents
+
+    @staticmethod
+    def with_boolean_begin(source, owner):
+        return (source.replace(f"{owner}, error := mrknlib.begin_frame", "ok, error := mrknlib.begin_frame")
+                .replace(f"{owner}.status == .READY", "ok")
+                .replace(f"{owner}.status != .READY", "!ok")
+                .replace("    ok: bool;\n", "")
+                .replace(f"mrknlib.end_frame({owner})", "mrknlib.end_frame()"))
 
     def archive(self, path, contents):
         with ZipFile(path, "w") as archive:
@@ -223,7 +239,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 archive.writestr(name, source)
 
     def test_supported_driver_bundles_require_the_reviewed_smoke_profile(self):
-        original = self.contents(historical=True)
+        original = self.contents("legacy")
         named = {**original, self.grid: original[self.grid].replace(
             "mrknlib.draw_mesh(mesh, texture)", "mrknlib.draw_mesh(mesh = mesh, texture = texture)")}
         delayed = {**named, self.grid: named[self.grid].replace(
@@ -233,7 +249,8 @@ class BenchmarkAdapterTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             for expected, contents in (("positional", original), ("legacy", legacy), ("named", named),
-                                       ("delayed smoke control", delayed), ("typed renderer", self.contents())):
+                                       ("delayed smoke control", delayed), ("typed renderer", self.contents("typed")),
+                                       ("frame owner", self.contents())):
                 with self.subTest(adapter=expected):
                     self.archive(path, contents)
                     with ZipFile(path) as archive:
@@ -299,13 +316,15 @@ class BenchmarkAdapterTest(unittest.TestCase):
     def test_distinct_workload_rejects_downgrading_or_changing_the_probe(self):
         driver_path = "verification/fixtures/compare_distinct.jai"
         probe_path = "verification/compare/distinct_probe.jai"
-        original = self.contents(historical=True)
+        original = self.contents("legacy")
         detail = (self.workspace / probe_path).read_text(encoding="utf-8")
         legacy_driver = (self.workspace / "verification/compare/legacy/compare_distinct.jai").read_text(encoding="utf-8")
         archived_legacy = {**original, driver_path: legacy_driver, probe_path: detail}
-        typed = self.contents()
-        typed_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
-        current = {**typed, driver_path: typed_driver, probe_path: detail}
+        typed = self.contents("typed")
+        owner_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
+        typed_driver = self.with_boolean_begin(owner_driver, "owner")
+        typed_sources = {**typed, driver_path: typed_driver, probe_path: detail}
+        owner_sources = {**self.contents(), driver_path: owner_driver, probe_path: detail}
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             self.archive(path, original)
@@ -318,7 +337,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.assertEqual(old.patched, legacy.patched)
             self.assertEqual(old.distinct_origin, "reviewed schema 2 adapter")
             self.assertEqual(legacy.distinct_origin, "revision")
-            self.archive(path, current)
+            self.archive(path, typed_sources)
             with ZipFile(path) as archive:
                 new = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
                 self.assertEqual(new.drivers[driver_path], typed_driver.encode())
@@ -328,12 +347,31 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.archive(path, typed)
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
                 reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-            self.archive(path, {**current, driver_path: legacy_driver})
-            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
-                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-            self.archive(path, {**current, probe_path: current[probe_path].replace("= id;", "= 1;")})
-            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
-                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+            self.archive(path, owner_sources)
+            with ZipFile(path) as archive:
+                owned = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+                self.assertEqual(owned.drivers[driver_path], owner_driver.encode())
+                self.assertEqual(owned.distinct_origin, "revision")
+            for sources, stale_driver in ((typed_sources, legacy_driver), (owner_sources, typed_driver)):
+                for changed in ({**sources, driver_path: stale_driver},
+                                {**sources, probe_path: detail.replace("= id;", "= 1;")}):
+                    self.archive(path, changed)
+                    with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
+                        reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+
+    def test_rejects_mixed_frame_owner_bundles(self):
+        typed = self.contents("typed")
+        owned = self.contents()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.zip"
+            for mixed in ({**typed, self.quad: owned[self.quad]}, {**owned, self.grid: typed[self.grid]}):
+                self.archive(path, mixed)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed workload driver files"):
+                    reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
+            for mixed in ({**typed, FRAME_SOURCE: owned[FRAME_SOURCE]}, {**owned, FRAME_SOURCE: typed[FRAME_SOURCE]}):
+                self.archive(path, mixed)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "expected one measurement anchor"):
+                    reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
 
 
 class BenchmarkMetadataTest(unittest.TestCase):

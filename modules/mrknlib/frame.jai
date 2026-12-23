@@ -3,20 +3,33 @@ Frame_Stats :: struct {
     native_draws: s64;
 }
 
+Frame_Status :: enum {
+    FAILED;
+    READY;
+    SKIPPED;
+}
+
+Frame_Owner :: struct {
+    status: Frame_Status;
+    generation: u64;
+}
+
 frame_stats :: () -> Frame_Stats {
     return frame.last_stats;
 }
 
-begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, string {
-    if window.handle == null return false, "Open a window before drawing.";
-    if frame.active return false, "Call end_frame() before starting another frame.";
-    if rectangle_batch_limit < 0 return false, "Rectangle batch limit must be zero or positive.";
+begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string {
+    if window.handle == null return .{}, "Open a window before drawing.";
+    if frame.active return .{}, "End or cancel the current frame before starting another frame.";
+    if rectangle_batch_limit < 0 return .{}, "Rectangle batch limit must be zero or positive.";
     pixels_x, pixels_y := drawable_size();
-    if pixels_x <= 0 || pixels_y <= 0 return false, "";
+    if pixels_x <= 0 || pixels_y <= 0 return .{status = .SKIPPED}, "";
     width, height := window_size();
-    if width <= 0 || height <= 0 return false, "";
+    if width <= 0 || height <= 0 return .{status = .SKIPPED}, "";
+    if last_frame_generation == 0xffffffffffffffff return .{}, "No more frame owners are available.";
 
-    frame.active = true;
+    last_frame_generation += 1;
+    frame.active = last_frame_generation;
     frame.background = background;
     frame.drawing = .{width = xx width, height = xx height};
     frame.sprite_error = "";
@@ -32,7 +45,7 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> bool, stri
     if !frame.meshes.data frame.meshes.allocator = context.default_allocator;
     if !frame.instances.data frame.instances.allocator = context.default_allocator;
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
-    return true, "";
+    return .{status = .READY, generation = frame.active}, "";
 }
 
 begin_target :: (target: Texture, background: Color) -> bool, string {
@@ -71,12 +84,11 @@ end_effect :: () -> bool, string {
     return true, "";
 }
 
-end_frame :: () -> bool, string {
-    if !frame.active return false, "Call begin_frame() before end_frame().";
-    frame.active = false;
-    defer backend.discard_draws();
-    frame.last_stats = .{rectangle_calls = frame.rectangle_calls};
-    defer frame.drawing = .{};
+end_frame :: (owner: Frame_Owner) -> bool, string {
+    ownership_error := frame_ownership_error(owner);
+    if ownership_error return false, ownership_error;
+    draws: s64;
+    defer finish_frame(draws);
     if frame.view.active return false, "Frame discarded. Call end_3d() before end_frame().";
     if frame.output_id return false, "Frame discarded. Call end_target() before end_frame().";
     if frame.effect.active return false, "Frame discarded. Call end_effect() before end_frame().";
@@ -84,17 +96,25 @@ end_frame :: () -> bool, string {
     if width <= 0 || height <= 0 return false, "";
 
     window.stop_renderer = backend.shutdown;
-    presented, error, draws := backend.present(window.handle, width, height, color_bytes(frame.background),
-                                              frame.rectangles, frame.batches, frame.triangles, frame.meshes,
-                                              frame.instances);
-    frame.last_stats.native_draws = draws;
+    presented: bool;
+    error: string;
+    presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
+                                             frame.rectangles, frame.batches, frame.triangles, frame.meshes,
+                                             frame.instances);
     return presented, error;
 }
 
+cancel_frame :: (owner: Frame_Owner) -> bool, string {
+    error := frame_ownership_error(owner);
+    if error return false, error;
+    finish_frame(0);
+    return true, "";
+}
+
 present_clear :: (color: Color) -> bool, string {
-    ok, error := begin_frame(color);
-    if !ok return false, error;
-    return end_frame();
+    owner, error := begin_frame(color);
+    if owner.status != .READY return false, error;
+    return end_frame(owner);
 }
 
 #scope_file
@@ -107,3 +127,12 @@ graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
+
+last_frame_generation: u64;
+
+frame_ownership_error :: (owner: Frame_Owner) -> string {
+    if owner.status != .READY return "Only a ready frame owner can end or cancel a frame.";
+    if !frame.active return "There is no active frame to end or cancel.";
+    if owner.generation != frame.active return "This owner belongs to a different frame.";
+    return "";
+}

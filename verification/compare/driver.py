@@ -18,6 +18,8 @@ DISTINCT_SOURCES = {
 }
 TYPED_DISTINCT = {**DISTINCT_SOURCES,
                   DISTINCT_DRIVER: "bcb979dae8dba3c8fe96b8300e9b10b7af1517825c8ee3afc99c8f5ba975b4a1"}
+OWNER_DISTINCT = {**DISTINCT_SOURCES,
+                  DISTINCT_DRIVER: "7e054e05c701a7d28fc675f8dfd1228e9795d706a5bbdbcd35a579b87e2f7a66"}
 IDENTITY = "compare_identity.jai"
 CLOCK_PATCHES = {
     "benchmark.jai": "    sample.frame_ticks = finish - start;",
@@ -39,21 +41,29 @@ OLD_FIXTURES = {
 POSITIONAL = {**OLD_FIXTURES, **DRIVERS}
 DELAYED = "delayed smoke control"
 TYPED = "typed renderer"
+FRAME_OWNER = "frame owner"
+TYPED_FIXTURES = {
+    **POSITIONAL,
+    "benchmark.jai": "5902ceaa2e8e947dc6dcbad21011dce1085a4475e3472122cf1ce4f08630aa92",
+    "large_mesh.jai": "07e23a4ed9e621cc8ad09b27b98795791a515757174b9541b035df3a0828603e",
+    "renderer_check.jai": "9fb1641ad7178caae7df3f733605deae15efbc5771874cc053751a89fce3812f",
+    "compare_quad.jai": "9afc14480395b72de825897e17ed68b9037701dee5d9b8521cca4ec93c57946b",
+    "compare_grid.jai": "91424afb1a2cd359e4f56ff71f4831d7a02882d0e00b3e0856f3b7238040d168",
+    "compare_driver.jai": "ad59240a1de9f905e408a4cbb5303540065f517a4f8b517e7a6a4c7517ffce51",
+}
 REVIEWED = {
     "legacy": OLD_FIXTURES,
     "positional": POSITIONAL,
-    TYPED: {
-        **POSITIONAL,
-        "benchmark.jai": "5902ceaa2e8e947dc6dcbad21011dce1085a4475e3472122cf1ce4f08630aa92",
-        "large_mesh.jai": "07e23a4ed9e621cc8ad09b27b98795791a515757174b9541b035df3a0828603e",
-        "renderer_check.jai": "9fb1641ad7178caae7df3f733605deae15efbc5771874cc053751a89fce3812f",
-        "compare_quad.jai": "9afc14480395b72de825897e17ed68b9037701dee5d9b8521cca4ec93c57946b",
-        "compare_grid.jai": "91424afb1a2cd359e4f56ff71f4831d7a02882d0e00b3e0856f3b7238040d168",
-        "compare_driver.jai": "ad59240a1de9f905e408a4cbb5303540065f517a4f8b517e7a6a4c7517ffce51",
+    TYPED: TYPED_FIXTURES,
+    FRAME_OWNER: {
+        **TYPED_FIXTURES,
+        "benchmark.jai": "457bddef25c0c11ef890887e31a4ff7861258e7854879e4ac70cd26e39ef4708",
+        "large_mesh.jai": "da378eba3e0470d9ba78368ecc9dda49d49a4b9467433a24562c84b6a3d27a7f",
     },
     "named": {**POSITIONAL, "large_mesh.jai": "8a809b8ddb5f9d1ae16f4d522bc25659c0e9abfd682bbdfcddcfe93acbb83a9f"},
     DELAYED: {**POSITIONAL, "large_mesh.jai": "204bca35ec2855199577f726929f735b6f9bfcb70edf3e3fb00da3a3215075b1"},
 }
+REVISION_DISTINCT = {TYPED: TYPED_DISTINCT, FRAME_OWNER: OWNER_DISTINCT}
 
 
 @dataclass(frozen=True)
@@ -116,10 +126,10 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
     distinct_origin = None
     archived = names & DISTINCT_SOURCES.keys()
     if schema == 2:
-        require(archived == DISTINCT_SOURCES.keys() or (not archived and adapter != TYPED),
+        require(archived == DISTINCT_SOURCES.keys() or (not archived and adapter not in REVISION_DISTINCT),
                 "incomplete distinct workload sources")
         distinct_origin = "revision" if archived else "reviewed schema 2 adapter"
-        expected_sources = TYPED_DISTINCT if adapter == TYPED else DISTINCT_SOURCES
+        expected_sources = REVISION_DISTINCT.get(adapter, DISTINCT_SOURCES)
         for path, expected in expected_sources.items():
             support_path = LEGACY_SUPPORT + "compare_distinct.jai" if path == DISTINCT_DRIVER else path
             data = archive.read(path) if archived else (support / support_path).read_text(encoding="utf-8").encode()
@@ -129,7 +139,8 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
         require(not archived, "distinct workload sources require comparison schema 2")
 
     split = FRAME_SOURCE in names
-    before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None), split=split)
+    before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None), split=split,
+                                          frame_owner=adapter == FRAME_OWNER)
     unchanged = {}
     if split:
         for name in sorted(names - patched.keys()):

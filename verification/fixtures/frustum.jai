@@ -124,8 +124,8 @@ main :: () {
     for cull: bool.[false, true] {
         for view: path {
             mrknlib.poll_events();
-            ok, error = mrknlib.begin_frame(.{17, 24, 39, 255});
-            check(ok && !error, error);
+            owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
+            check(owner.status == .READY && !start_error, start_error);
             ok, error = mrknlib.begin_3d(.{position = .{view.eye, 0, 0}, target = .{view.eye, 0, -1},
                                            up = view.up, fov_y = math.PI/2, near = 64, far = 256});
             check(ok && !error, error);
@@ -136,7 +136,7 @@ main :: () {
             }
             ok, error = mrknlib.end_3d();
             check(ok && !error, error);
-            ok, error = mrknlib.end_frame();
+            ok, error = mrknlib.end_frame(owner);
             check(ok && !error, error);
 
             info := mrknlib.renderer_info();

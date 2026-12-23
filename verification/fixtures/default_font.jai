@@ -134,8 +134,9 @@ draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m
     w, h := m.window_size();
     pw, ph := m.drawable_size();
     check(w == width && h == height && pw == w && ph == h, tprint("logical %x% drawable %x%", w, h, pw, ph));
-    ok, error := m.begin_frame(m.DARKBLUE);
-    check(ok && !error, error);
+    owner, error := m.begin_frame(m.DARKBLUE);
+    check(owner.status == .READY && !error, error);
+    ok: bool;
 
     for swatch, index: SWATCHES {
         m.draw_rectangle(xx (14 + (index % 13) * 16), xx (8 + (index / 13) * 12), 16, 12, swatch.actual);
@@ -167,7 +168,7 @@ draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m
         check(!ok && contains(error, "live font") && !m.release_font(explicit),
               tprint("reject stale draw and release in same frame, got %", error));
     }
-    ok, error = m.end_frame();
+    ok, error = m.end_frame(owner);
     check(ok && !error, error);
     check_renderer(DRAWING_RENDERER, m.renderer_info());
 

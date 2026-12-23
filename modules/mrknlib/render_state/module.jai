@@ -15,7 +15,7 @@ Drawing_State :: struct {
 }
 
 Frame :: struct {
-    active: bool;
+    active: u64;
     using drawing: Drawing_State;
     window_drawing: Drawing_State;
     background: Color;
@@ -45,12 +45,21 @@ Perspective :: struct {
 }
 
 release_frame_storage :: () {
+    if frame.active finish_frame(0);
     array_free(frame.rectangles);
     array_free(frame.triangles);
     array_free(frame.meshes);
     array_free(frame.instances);
     array_free(frame.batches);
     frame = .{};
+}
+
+finish_frame :: (native_draws: s64) {
+    frame.active = 0;
+    frame.drawing = .{};
+    frame.window_drawing = .{};
+    frame.last_stats = .{rectangle_calls = frame.rectangle_calls, native_draws = native_draws};
+    backend.discard_draws();
 }
 
 finite_point :: (point: Vec2) -> bool {

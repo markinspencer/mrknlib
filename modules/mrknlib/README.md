@@ -32,7 +32,7 @@ without shader files. To draw geometry, [build the shaders](../../shaders/README
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
 subdirectory contains its own `defaults.sha256` and `effects.sha256`.
-A missing, stale or wrong-format input makes `end_frame()` report the backend
+A missing, stale or wrong-format input makes `end_frame(owner)` report the backend
 and file.
 
 Older builds looked for `build/shaders` or `build/dxil` under the working
@@ -149,7 +149,7 @@ creates a usable swapchain.
 Call `close_window()` again to retry. Drawing a new frame also retries
 cleanup before restarting the renderer.
 
-If the driver reports device loss while drawing, `end_frame()` or `present_clear()`
+If the driver reports device loss while drawing, `end_frame(owner)` or `present_clear()`
 returns a diagnostic. If the shutdown wait reports device loss, `close_window()`
 logs the error and releases the lost device and the window.
 
@@ -164,20 +164,19 @@ after processing events for the frame.
 
 ```jai
 draw_scene :: () -> bool, string {
-    started, error := mrknlib.begin_frame(.{red = 17, green = 83, blue = 211});
-    if !started return false, error;
+    owner, error := mrknlib.begin_frame(.{red = 17, green = 83, blue = 211});
+    if owner.status != .READY return false, error;
     mrknlib.draw_rectangle(37, 29, 101, 53, .{red = 232, green = 64, blue = 31});
-    return mrknlib.end_frame();
+    return mrknlib.end_frame(owner);
 }
 ```
 
-`begin_frame(background: Color, rectangle_batch_limit: s32 = 0) -> bool, string`
-records the background and the logical window size. Only `true, ""` starts
-a frame. A minimized or zero-sized window returns `false, ""`. Keep polling
-and try again later.
-A closed window returns `false` with a diagnostic. During a frame,
-`begin_frame()` and `present_clear()` return an error and leave the frame
-intact.
+`begin_frame(background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string`
+records the background and the logical window size. An owner with status
+`.READY` opens a frame. Keep polling after `.SKIPPED` and report the
+diagnostic on `.FAILED`. A nested begin or clear reports an error and
+preserves the open frame. See [frame ownership](frames.md) for the
+early-return pattern.
 
 With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
@@ -219,15 +218,15 @@ Pass straight RGBA bytes with no premultiplication.
 Later rectangles blend over earlier ones in submission order. Alpha 255
 replaces the underlying color and alpha 0 leaves it unchanged.
 
-`end_frame() -> bool, string` presents the frame and has the same result
-codes as `present_clear()` below. It ends the frame even if presentation
-fails or the window becomes minimized. Calling it without an active frame
-returns an error. If a shader is missing, build it and start a new frame
-on the same window. Closing the window discards any unfinished frame and
-releases the vertex storage.
+`end_frame(owner: Frame_Owner) -> bool, string` presents the frame and
+consumes its owner even if presentation fails or the window becomes
+minimized. `cancel_frame(owner: Frame_Owner) -> bool, string` discards
+the frame and consumes its owner. If a shader is missing, build it and
+start a new frame on the same window. Closing the window discards any
+unfinished frame and releases the vertex storage.
 
 `frame_stats() -> Frame_Stats` returns a copy of two `s64` counts for
-the most recently ended frame.
+the most recently finished frame.
 
 | Field | What it counts |
 | --- | --- |
@@ -235,20 +234,21 @@ the most recently ended frame.
 | `native_draws` | Draw commands for shapes, sprites, text, triangles, and meshes, including any recorded again on a retry. |
 
 The counts include drawing to both the window and render targets.
-If `end_frame()` skips or fails, the counts still include the work done
-up to that point. A failure before recording any draws gives zero native
-draws. A clear-only frame gives zero for both counts.
+If `end_frame(owner)` skips or fails, the counts still include the work
+done up to that point. A failure before recording any draws gives zero
+native draws. Cancellation reports zero native draws. A clear-only frame
+gives zero for both counts.
 
-The counts stay unchanged through the next `begin_frame()` and until
-that frame ends. Calling `end_frame()` outside a frame leaves them unchanged.
-Both counts are zero before the first frame ends and after `close_window()`.
+The counts stay unchanged through the next begin and until that frame
+ends or is cancelled. Rejecting an owner leaves them unchanged. Both
+counts are zero before the first frame finishes and after `close_window()`.
 
 See the [rectangle checks](../../verification/scenarios/rectangles.md)
 for clipping, draw order, blending, and empty frames.
 
 ## Drawing lines and circles
 
-Call these procedures between `begin_frame()` and `end_frame()`.
+Call these procedures between `begin_frame` and `end_frame(owner)`.
 They take positions and distances in logical window units or
 [render target](#render-targets) texels. The renderer clips at the
 viewport edges, even when the center or both endpoints lie
@@ -459,7 +459,7 @@ same resource. Changing the dimensions in a copy has no effect on it.
 Call `release_texture(texture: Texture) -> bool` once per texture. It
 returns `true` and invalidates every copy immediately. Queued sprites
 and [meshes](#indexed-meshes) keep their image even if you release the
-texture and upload another before `end_frame()`. The renderer frees the
+texture and upload another before `end_frame(owner)`. The renderer frees the
 native memory after queued draws and pending GPU work finish. Invalid
 or previously released IDs return `false`. Trying to release an active
 [render target](#render-targets) returns `false` and leaves it intact.
@@ -480,7 +480,7 @@ See the [upload example](../../examples/texture.jai) and the
 A render target is a [texture](#textures) you can draw into. The
 [example](../../examples/targets.jai) draws a sunset between `begin_target`
 and `end_target`. It then calls [`draw_sprite`](#drawing-sprites) twice
-with the same texture before `end_frame()`.
+with the same texture before `end_frame(owner)`.
 
 ```jai
 create_render_target :: (width: s32, height: s32) -> Texture, string
@@ -531,7 +531,7 @@ fails and you can close the effect and try again.
 It also rejects the active target, including copies with changed dimensions.
 Check `draw_sprite_error()` for the reason. Finish the scope before sampling.
 
-If a target is still open, `end_frame()` discards the frame with a
+If a target is still open, `end_frame(owner)` discards the frame with a
 diagnostic. When a frame is discarded or skipped before submission, live
 targets keep their previous contents and new targets stay unreadable.
 Submitted writes persist across frames even if the renderer
@@ -552,7 +552,7 @@ textures.
 
 ## Drawing sprites
 
-Between `begin_frame()` and `end_frame()`, call
+Between `begin_frame` and `end_frame(owner)`, call
 `mrknlib.draw_sprite(texture, .{80, 116})` to draw the whole image with
 its top left at (80, 116). At the default scale, one texel covers one
 logical window unit or one [render target](#render-targets) texel.
@@ -582,7 +582,7 @@ in call order.
 `true` means the call was valid, even if the sprite falls outside the
 viewport. If all four corners lie beyond the same edge, the renderer
 skips the draw. It clips partially visible sprites at the viewport edges.
-Check `end_frame()` for the presentation result.
+Check `end_frame(owner)` for the presentation result.
 
 `false` leaves the drawing unchanged. The call needs an active frame,
 a live texture, a valid region, and positive scale on both axes. All
@@ -600,7 +600,7 @@ See the [sprite example](../../examples/sprites.jai) and the
 
 ## Color effects
 
-Between `begin_frame()` and `end_frame()`, wrap shapes, sprites or
+Between `begin_frame` and `end_frame(owner)`, wrap shapes, sprites or
 text in `begin_effect` and `end_effect`. The [effects example](../../examples/effects.jai)
 applies the [built-in tint](../../shaders/tint.hlsl) to one disk.
 
@@ -626,7 +626,7 @@ Changing the array you passed to `begin_effect` leaves earlier draws intact.
 Both calls return `true, ""` on success. Starting a second effect on the
 same output, passing invalid parameters, ending an unmatched effect or
 calling outside a frame returns `false` with a diagnostic and leaves the
-current state intact. If you leave an effect open, `end_frame()`
+current state intact. If you leave an effect open, `end_frame(owner)`
 discards the entire frame and reports the missing `end_effect()`. Every
 new frame starts with ordinary drawing, even after a failure or a window
 restart.
@@ -671,7 +671,7 @@ Both renderers load `rectangle.effect.frag` for shapes and
 files in `shaders` beside the executable. Direct3D 12 reads `.dxil` files
 in `dxil` beside the executable.
 Each renderer checks the effect against `effects.sha256` in that folder.
-A missing effect or digest mismatch makes `end_frame()` fail with a
+A missing effect or digest mismatch makes `end_frame(owner)` fail with a
 diagnostic. You can draw the next frame without an effect and keep
 using your textures. Ordinary drawing needs none of the three effect files.
 
@@ -702,23 +702,25 @@ For a label without a font file, use
 [`measure_default_text` and `draw_default_text`](fonts.md). The
 [external label example](../../examples/external/label/main.jai)
 uses the built-in font on both renderers.
+For a TrueType file, use [`load_truetype_font`](fonts.md#truetype-text) at the desired
+pixel size, then measure, draw and release the returned font.
 
 ### Text metrics
 
 `measure_text(font: Font, text: string, scale: s32 = 1) -> Text_Metrics, string`
-uses a positive integer multiple of the native bitmap size. The text only
+takes a positive integer scale for the rasterized font. The text only
 needs to remain valid during the call. Success returns the metrics and
 an empty string. An invalid handle, a nonpositive scale, or a result
 outside the `s64` range returns zeroed metrics and a diagnostic.
 
-The fields of `Text_Metrics` are `s64` values. Distances are in scaled
-pixels, measured from the top left with Y increasing downward.
+The fields of `Text_Metrics` are `s64` values. Distances are measured
+in scaled raster pixels from the top left with Y increasing downward.
 
 | Field | Meaning |
 | --- | --- |
-| `width` | Largest line advance. Each line sums the scaled horizontal advances (`DWIDTH`), including leading and trailing spaces. |
+| `width` | Largest line advance. Each line sums the scaled horizontal glyph advances, including leading and trailing spaces. BDF fonts use `DWIDTH` for this advance. |
 | `first_baseline` | Distance from the top of the first line to its baseline, equal to the scaled font ascent. |
-| `line_height` | Scaled sum of ascent and descent. The baseline of zero-based line `i` is `first_baseline + i * line_height`. |
+| `line_height` | Scaled sum of ascent, descent and the nonnegative line gap. BDF fonts have a zero line gap. The baseline of zero-based line `i` is `first_baseline + i * line_height`. |
 | `line_count` | Number of lines, including blank lines. |
 | `height` | `line_count * line_height`. |
 | `fallback_count` | Number of glyph substitutions. A literal `?` adds zero. |
@@ -742,7 +744,7 @@ exact metrics and fallback examples.
 
 ## Drawing text
 
-After a successful `begin_frame()`, use the same font, UTF-8 text and
+After a successful `begin_frame`, use the same font, UTF-8 text and
 integer scale as [`measure_text()`](#measuring-text).
 
 ```jai
@@ -753,20 +755,24 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
 `position` is the top left of the layout box. Each line starts at
 `position.x`. The first baseline is at `position.y + first_baseline`.
 Each additional line moves down by `line_height`. At scale 1, each
-bitmap pixel covers one logical window unit or one [render target](#render-targets)
-texel on each axis. Use whole coordinates to align text to this grid.
+raster pixel covers one logical window unit or one [render target](#render-targets)
+texel on each axis. In a high-DPI window, a logical unit can span
+multiple drawable pixels. Use whole coordinates to align text to the
+logical window or render target grid.
 With the bundled font, drawing `"Café ?\nA B"` at (116, 40) and scale 2
 gives a 72 by 52 box with baselines at 62 and 88.
 
-Each glyph's `BBX` offsets place its lower left corner relative to
-the current pen on the baseline. Positive offsets move right and up.
-The pen advances by the scaled `DWIDTH`. The viewport clips glyphs
-that cross its edges. Ink can extend beyond the measured width.
+Glyph bearings place each rasterized glyph relative to the current
+pen on the baseline. In BDF, the `BBX` offsets place the lower left
+corner, with positive offsets moving right and up. The pen moves by
+the scaled horizontal advance. The viewport clips glyphs that cross
+its edges. Ink can extend beyond the measured width or line box.
 Space advances without drawing. Supply blank rows for space in the BDF.
 
 Set `tint` to straight RGBA bytes. The default ink is opaque white.
-Unset bitmap bits are transparent. Glyphs use [sprite](#drawing-sprites)
-sampling and blend in call order with shapes, sprites and other text.
+BDF masks have transparent unset bits. TrueType masks use antialiased
+coverage. Glyphs use [sprite](#drawing-sprites) sampling and blend in
+call order with shapes, sprites and other text.
 A [custom effect](#color-effects) that replaces zero alpha can also
 color the transparent pixels inside a glyph's bitmap.
 
@@ -775,7 +781,7 @@ The text bytes only need to last through the call. An inactive frame,
 invalid font, nonfinite position, invalid scale, layout overflow or
 failed atlas upload returns `false` and a diagnostic. The call queues
 no partial text. Read the diagnostic before resetting temporary storage.
-Check `end_frame()` for shader and presentation errors.
+Check `end_frame(owner)` for shader and presentation errors.
 
 The first visible glyph on a page uploads up to 128 consecutive glyphs
 from the font. Later draws reuse that page at any scale and tint.
@@ -950,7 +956,7 @@ All three calls return `true, ""` on success. A rejected call returns
 `false` and a diagnostic. Earlier draws and the current view stay intact.
 A valid triangle can still be clipped, culled, or hidden by depth.
 
-- Start a view after `begin_frame()` succeeds. Finish any other view,
+- Start a view after `begin_frame` succeeds. Finish any other view,
   render target, or effect first. The window must have a positive drawable size.
 - All camera fields and triangle coordinates must be finite. The eye and
   target must differ. The up direction must be nonzero and cannot point
@@ -962,7 +968,7 @@ A valid triangle can still be clipped, culled, or hidden by depth.
 - In a 3D view, rectangles, lines, and circles draw nothing.
   `draw_text()`, `begin_target()`, and `begin_effect()` return errors.
   `draw_sprite()` returns `false` with a message in `draw_sprite_error()`.
-- If the view is still open, `end_frame()` discards the frame and reports
+- If the view is still open, `end_frame(owner)` discards the frame and reports
   the missing `end_3d()`. The next frame starts in 2D.
 
 ## Indexed meshes

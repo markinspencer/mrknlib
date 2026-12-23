@@ -16,18 +16,22 @@ show_targets :: () -> string {
         mrknlib.poll_events();
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        ok, error = mrknlib.begin_frame(.{17, 24, 39, 255});
-        if ok {
-            ok, error = mrknlib.begin_target(scene, .{255, 149, 105, 255});
-            if !ok return error;
-            draw_coast();
-            ok, error = mrknlib.end_target();
-            if !ok return error;
-
-            if !mrknlib.draw_sprite(scene, .{48, 128}, scale = .{2, 2}) return mrknlib.draw_sprite_error();
-            if !mrknlib.draw_sprite(scene, .{208, 32}, scale = .{8, 8}) return mrknlib.draw_sprite_error();
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
         }
+        defer mrknlib.cancel_frame(owner);
+        ok, error = mrknlib.begin_target(scene, .{255, 149, 105, 255});
+        if !ok return error;
+        draw_coast();
+        ok, error = mrknlib.end_target();
+        if !ok return error;
+
+        if !mrknlib.draw_sprite(scene, .{48, 128}, scale = .{2, 2}) return mrknlib.draw_sprite_error();
+        if !mrknlib.draw_sprite(scene, .{208, 32}, scale = .{8, 8}) return mrknlib.draw_sprite_error();
+        ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);
     }

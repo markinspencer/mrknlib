@@ -2,8 +2,9 @@
 
 Build a pointer that changes color when you click. Add a sprite, fix two errors,
 then run a small indexed scene. The two projects below use the current public
-module. The [design trial](#try-the-proposed-calls) needs a separate
-experimental module.
+module. Use [frame owner checks](#try-public-frame-ownership) to test
+early returns. The historical [design trial](#try-the-proposed-calls)
+needs the separate experimental module from #55.
 
 ## Start the pointer
 
@@ -49,10 +50,12 @@ a blue 64 by 40 rectangle covering columns 88 through 151 and rows 70 through 10
 Click once to turn it orange. Drag to (295, 151). The rectangle stays orange
 until the next click. Close the window for exit code 0.
 
-The caller owns the loop. Poll once, even when minimized. A failed
-`begin_frame` with an empty message means skip this iteration. Only
-a successful begin needs `end_frame`. An error from presentation also
-ends that frame. Read diagnostics before the next temporary storage reset.
+The caller owns the loop. Poll once, even when minimized. After
+`begin_frame`, use the returned owner's status to decide whether to
+draw, skip this iteration or report a failure. A ready owner can be
+passed to `end_frame(owner)` or `cancel_frame(owner)`.
+Read diagnostics before the next temporary storage reset.
+[Frame ownership](../../modules/mrknlib/frames.md)
 
 ## Add a sprite and fix two errors
 
@@ -138,15 +141,34 @@ with the tile at the default identity transform. Each instance supplies
 its own transform. Mesh tints must be opaque. End the view before drawing
 the label in window units.
 
-Each successful load or creation gets a matching `defer`. Jai releases
-the font, textures and mesh before closing the window. On a scene draw
-error, this version reports the cause after those defers run. Closing the window
-discards any unfinished frame.
+Each successful load or creation gets a matching `defer`. The frame's
+cancellation defer runs on a scene draw error before Jai releases the
+font, textures and mesh and closes the window. The caller reports the
+original draw diagnostic.
 
 Keep the command, compiler version, library revision, package inventory, diagnostics,
 exit codes and client captures for each renderer. Keep the
 [Release 1 reference](first-use-reference.md) separate. Return to
 `$lib` and remove only your disposable project folders after saving the evidence.
+
+## Try public frame ownership
+
+Start from the pointer project above. Keep its event poll, click behavior
+and close handling. Build with the public module. Open a window, handle
+events and draw the rectangle on each ready frame. Minimize and restore
+the window. Verify that a skipped begin has no diagnostic and the next
+drawable iteration can present. Try to begin before opening the window
+and verify the failed status and diagnostic.
+
+Move the rectangle and the sprite draw into a helper that begins and
+finishes its own frame. Add a single deferred cancellation after a ready
+begin. Return any draw error with its original diagnostic. Use the
+zero-scale sprite from the earlier exercise to abandon a frame after
+queuing the rectangle. On that specific error, print the message, correct
+the scale and try again on the same window. Check that the previous image
+stays visible on the abandoned iteration and that the rectangle and
+sprite both appear on the next successful one. Run this check with the
+same caller on Vulkan and Direct3D 12.
 
 ## Try the proposed calls
 

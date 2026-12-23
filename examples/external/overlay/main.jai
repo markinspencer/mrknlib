@@ -25,15 +25,16 @@ run :: (font_path: string) -> string {
         reset_temporary_storage();
         m.poll_events();
         if m.window_should_close() break;
-        ok, error = m.begin_frame(.{17, 24, 39, 255});
-        if !ok {
-            if error return error;
+        owner, start_error := m.begin_frame(.{17, 24, 39, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
             sleep_milliseconds(16);
             continue;
         }
+        defer m.cancel_frame(owner);
         ok, error = draw_overlay(font);
         if !ok return error;
-        ok, error = m.end_frame();
+        ok, error = m.end_frame(owner);
         if !ok {
             if error return error;
             sleep_milliseconds(16);

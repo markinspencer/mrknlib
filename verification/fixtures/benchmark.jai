@@ -62,9 +62,10 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
 
     sample: Sample;
     start := ticks();
-    ok, error := mrknlib.begin_frame(BACKGROUND);
-    if !ok || error check(false, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(BACKGROUND);
+    if owner.status != .READY || error check(false, tprint("begin_frame %", error));
     submit := ticks();
+    ok: bool;
     ok, error = mrknlib.begin_3d(camera);
     check(ok && !error, error);
     if path != .REFERENCE {
@@ -87,7 +88,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     ok, error = mrknlib.end_3d();
     submitted := ticks();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     finish := ticks();
     if !ok || error check(false, tprint("end_frame %", error));
 
