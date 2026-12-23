@@ -21,7 +21,9 @@ the rectangle's position and color before and after resizing.
 
 Run the [renderer checks](scenarios/renderers.md) after changes to backend
 selection, presentation, resize, or shutdown. Check the same caller on
-Direct3D 12 and Vulkan and verify startup failure and recovery.
+Direct3D 12 and Vulkan and verify startup failure and recovery. Use the
+[renderer information scenario](scenarios/renderer-info.md) to compare
+typed metadata with native diagnostics and inspect the public overlay.
 
 Run the [2D comparison](scenarios/drawing.md) after changes to either
 renderer or the shared 2D drawing code. Use the same fixtures and

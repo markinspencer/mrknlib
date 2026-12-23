@@ -6,6 +6,9 @@ and [graphics setup](../../README.md#set-up-window-and-graphics-tools).
 Start a fresh PowerShell session in the checkout. Keep the fixture
 windows visible and let them close on their own.
 
+For typed renderer metadata, also run the
+[renderer information scenario](renderer-info.md).
+
 ## Check the selection and dependencies
 
 Build the same [clear](../fixtures/clear.jai) and [frame](../fixtures/frames.jai)
@@ -122,7 +125,7 @@ ok, error = mrknlib.present_clear(.{red = 255, blue = 255});
 print("Probe %\n", error);
 check(!ok && contains(error, "Direct3D 12") && contains(error, "D3D12CreateDevice") &&
       contains(error, "HRESULT"), "expected a Direct3D 12 device failure");
-check(!mrknlib.renderer_info() && !mrknlib.window_should_close(), "failed startup state");
+check(!mrknlib.renderer_info().active && !mrknlib.window_should_close(), "failed startup state");
 mrknlib.poll_events();
 ```
 

@@ -36,7 +36,9 @@ Select-String -Path "$run\frames.log" -Pattern 'Validation|Synchronization|Objec
 
 Look for a Vulkan device name and the first blue window at 400 by 240.
 For each size, the fixture compares the Windows client area with
-`drawable_size()` and checks the extent in `renderer_info()` on each frame.
+`drawable_size()` and compares it with the typed renderer extent after each
+presentation. Before the first frame at the new size, query for the old
+swapchain extent.
 The eighth frame changes the red channel. The
 [capture helper](../fixtures/capture/module.jai) checks every visible client
 pixel against that frame's RGB. Inspect the ten BMPs in `$run`.
@@ -55,6 +57,7 @@ The numbered files use session 1 or 2.
 
 When Windows reports a minimized window and the drawable is 0x0, the
 fixture attempts three magenta clears. Each must return `false, ""`.
+The renderer query reports the previous active swapchain throughout.
 Check that the API dump shows no acquisition, submission or presentation
 in any of the four intervals. Confirm successful work on both sides.
 
@@ -83,7 +86,7 @@ After each small restore, find another successful submission and presentation
 in `frames.log`. The fixture calls `close_window()` immediately after this
 clear, without a caller wait or capture. Check that the renderer's shutdown
 waits succeed and each Vulkan instance is destroyed. The native window
-must disappear, `renderer_info()` must clear and drawing after close must
+must disappear, `renderer_info().active` must be false and drawing after close must
 return `false` with an error. Expect two `Closed session` lines in one
 process, `PASS Vulkan frame cycles` and exit code zero.
 

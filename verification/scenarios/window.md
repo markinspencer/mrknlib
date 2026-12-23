@@ -42,6 +42,10 @@ Record the revision, Windows build, display scale, tool versions, commands,
 output, and exit codes. Keep logs in the [local run folder](../README.md#add-a-product-scenario).
 The fixture closes its own windows. If it hangs, stop only this fixture process.
 
+Use the [renderer information scenario](renderer-info.md) to compare the
+window's current drawable with the renderer's swapchain extent during resize,
+minimize and restore.
+
 Use the [host-owned SDL check](input.md#check-host-owned-sdl) to verify
 resize, minimize, restore, quit and reopen with the application reading SDL
 and keeping its own audio and gamepad subsystems active.

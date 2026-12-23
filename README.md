@@ -88,6 +88,13 @@ setup and replace `d3d12` with `vulkan` in both commands.
 See the [renderer checks](verification/scenarios/renderers.md) for
 diagnostics, startup failures, and repeated window cycles.
 
+## Show the active renderer
+
+The [renderer overlay](examples/external/overlay/main.jai) displays the
+active backend, device, format, pixel extent and last-frame draw count.
+Build and run it on either backend with the
+[overlay scenario](verification/scenarios/renderer-info.md#inspect-the-overlay).
+
 ## Run the pointer example
 
 The [pointer example](examples/pointer.jai) draws a blue rectangle centered

@@ -23,8 +23,9 @@ jaic verification/fixtures/clear.jai -import_dir modules -exe build/clear-d3d12.
 Use one lowercase `mrkn_backend` option. The module reserves build arguments
 starting with `mrkn_` and rejects unknown or repeated options. Your executable
 uses only the selected renderer. A failed startup returns a diagnostic and
-leaves the choice unchanged. After a successful frame, `renderer_info()`
-starts with `Vulkan` or `Direct3D 12`.
+leaves the choice unchanged. Read `renderer_info().backend` for the
+build's selection as `.VULKAN` or `.D3D12`. See [renderer information](#renderer-information)
+for the live swapchain details.
 
 Both renderers can [clear a window](#clearing-and-presenting-a-frame)
 without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
@@ -143,7 +144,8 @@ active SDL subsystems stay initialized.
 
 If a driver error prevents the renderer from confirming that work has
 finished, `close_window()` logs a diagnostic and keeps the window alive.
-In that case `renderer_info()` still reports the active swapchain.
+The retiring renderer reports `active = false` until a later operation
+creates a usable swapchain.
 Call `close_window()` again to retry. Drawing a new frame also retries
 cleanup before restarting the renderer.
 
@@ -307,11 +309,50 @@ buffers at the current pixel size. Each channel is a byte. Both renderers
 use an 8-bit UNORM attachment. The window is opaque, so the background
 alpha does not affect the displayed RGB.
 
-`renderer_info() -> string` returns the backend, device name, format and
-pixel dimensions of the active swapchain. It returns an empty string when
-there is no swapchain. Diagnostics and renderer information remain valid
-until the caller resets temporary storage. You can reset that storage
-between frames.
+### Renderer information
+
+Call `renderer_info() -> Renderer_Info` on the main thread. The call reads
+metadata from the selected backend. It does not allocate, create a device,
+submit commands or wait for the GPU.
+
+| Field | Meaning |
+| --- | --- |
+| `backend` | The build's `Renderer_Backend` selection, even before startup. |
+| `active` | A usable swapchain exists. |
+| `format` | The swapchain's portable `Swapchain_Format`, either `.RGBA8_UNORM` or `.BGRA8_UNORM`. |
+| `device_name` | The active adapter's UTF-8 name. |
+| `width`, `height` | The swapchain's extent in pixels. |
+
+Before the first swapchain, after a failed startup or shutdown, and
+while a renderer is retiring, `active` is false. The format is then
+`.NONE`, the device name is empty and the extent is `0x0`.
+
+Resizing the window changes `drawable_size()` before the next swapchain
+creation. Until then, the query reports the existing swapchain. A
+minimized window can have a zero drawable with the previous swapchain
+still active. After drawing resumes, query again to get the current
+swapchain extent. If an operation tears down the renderer, the swapchain
+stays absent until creation succeeds on retry.
+
+Read the fields again after operations that can create, update or destroy
+the renderer. The enum and numeric fields are values. The device name
+borrows renderer storage and survives temporary-storage resets. Copy the
+name before retaining it across window or graphics operations.
+
+For code that previously read the description string, use `info.active`
+and `info.backend` for decisions. Use `renderer_description(info)` for
+a readable label and consume it before resetting temporary storage.
+Read the previous frame counters through `frame_stats()` as before.
+
+```jai
+info := mrknlib.renderer_info();
+if info.active {
+    print("%\n", mrknlib.renderer_description(info));
+}
+```
+
+See the [overlay example](../../examples/external/overlay/main.jai)
+for the same caller on both backends.
 
 ### Direct3D 12
 

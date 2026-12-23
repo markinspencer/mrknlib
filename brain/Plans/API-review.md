@@ -23,7 +23,7 @@ The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `sr
 
 | Caller intent | Release 1 | Candidate spelling to try |
 | --- | --- | --- |
-| Identify the active API | Inspect the prefix of `renderer_info()` | `info, active := renderer_info()` and read `info.backend` when active |
+| Identify the active API | Inspect the prefix of `renderer_info()` | Read `renderer_info().backend` for the build and check `renderer_info().active` for a swapchain. |
 | Propagate a sprite error | Call `draw_sprite_error()` after a failed draw | `ok, error := draw_sprite(texture, position)` |
 | Leave a failed frame | Close the window or unwind the active scopes and handle the pending frame | `cancel_frame(owner)` while this caller owns the unsubmitted frame |
 | Draw a solid model | `draw_mesh(mesh, white_texture, transform, tint)` | `draw_mesh(mesh, transform = pose, tint = color)` |
