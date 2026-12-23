@@ -25,10 +25,14 @@ The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `sr
 | --- | --- | --- |
 | Identify the active API | Inspect the prefix of `renderer_info()` | `info, active := renderer_info()` and read `info.backend` when active |
 | Propagate a sprite error | Call `draw_sprite_error()` after a failed draw | `ok, error := draw_sprite(texture, position)` |
-| Leave a failed frame | Close the window or unwind the active scopes and handle the pending frame | `cancel_frame()` while this caller owns the unsubmitted frame |
+| Leave a failed frame | Close the window or unwind the active scopes and handle the pending frame | `cancel_frame(owner)` while this caller owns the unsubmitted frame |
 | Draw a solid model | `draw_mesh(mesh, white_texture, transform, tint)` | `draw_mesh(mesh, transform = pose, tint = color)` |
 
-Use one obvious call for a given job. Try basic calls with inferred values, then add named options for less common cases. Remove a separate last-error lookup when the draw itself can explain the failure. A successful begin needs exactly one end or discard. An unsuccessful begin owns no cleanup. Do not attach an unconditional deferred cancel to a scope that could begin another frame.
+Use one obvious call for a given job. Try basic calls with inferred values, then add named options for less common cases. Remove a separate last-error lookup when the draw itself can explain the failure.
+
+In the #55 trial, a nonzero owner from `begin_frame` needs exactly one `end_frame(owner)` or `cancel_frame(owner)`. A zero owner with an empty diagnostic skips drawing. A nonempty begin diagnostic is a failure. For the current owner, `end_frame(owner)` consumes ownership even if presentation skips or fails. Keep cancellation in the current iteration and begin a fresh frame after successful cancellation if the caller can recover.
+
+On draw failure, cancel before releasing resources or closing the window. Keep the draw diagnostic primary and include the cancellation diagnostic if cancellation fails. Read or copy the messages before resetting temporary storage. The pointer exercise checks the exact message alongside a deliberately invalid scale to verify that rejection. Ordinary callers use a valid scale and propagate failures. #64 calls for direct diagnostics that users can read.
 
 A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. #68 should show it directly.
 

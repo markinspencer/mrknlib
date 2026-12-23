@@ -146,34 +146,73 @@ exit codes and client captures for each renderer. Keep the
 
 ## Try the proposed calls
 
-These calls ran in disposable copies only. The checked-in library still
-uses the preceding API. A reviewer needs the trial module directory
-from #55. It contains a `mrknlib` subdirectory. From the library root, repeat
-the setup block with `$example = 'pointer'`. Wait to generate the tile
-until step 4.
+Use the separate trial module from #55. From the library root, repeat the
+pointer setup in a fresh project for the backend you want to try. Leave
+`tile.bmp` absent until the missing-file check.
 
 1. Before building, set `$modules = Read-Host 'Full path to the trial module directory'`.
-   Keep the imports, window, polling and close code in the pointer.
-2. Replace the begin call with `owner, start_error := m.begin_frame(.{17, 24, 39, 255});`.
-   Replace the two tests after it. Return a nonempty `start_error`.
-   Sleep and continue on `!owner.id`.
-   Finish a successful frame with `ok, error = m.end_frame(owner);`.
-   Build and confirm that the rectangle follows the pointer.
-3. Add the texture load, release and zero scale from the sprite exercise.
-   Use `ok, error = m.draw_sprite(tile, .{16, 16}, scale = scale);`.
-   On rejection, save the original message and call
-   `cancelled, issue := m.cancel_frame(owner);`. Report both messages if
-   cancellation fails. For the known bad scale, print the original message,
-   set `scale.x = 24;` and continue the loop. Propagate any other error.
-4. Build with the tile missing. Check the path in the diagnostic and run
-   the tile generator as before. Expect the same scale error once, then
-   the same tile and working pointer in the same window. Try the other
-   renderer. Record each lookup or guess before comparing with the attempts.
+   Select the parent of the trial's `mrknlib` subdirectory. Check
+   `sources.txt` after each build so you know which module the compiler used.
+2. Keep the pointer's event poll, click behavior and close handling. In
+   each iteration call `owner, start_error := m.begin_frame(.{17, 24, 39, 255});`.
+   Return a nonempty `start_error` from `show`. A zero `owner.id` with an
+   empty message means skip. Sleep and continue without drawing or cleanup.
+   A nonzero ID gives this iteration ownership of the frame. After drawing
+   the rectangle, call `ok, error = m.end_frame(owner);`. For the current
+   owner, this closes the frame even if presentation skips or fails. Return
+   a nonempty `error`. If `ok` is false and the message is empty, sleep and
+   start the next iteration. Build and confirm that the rectangle follows
+   the pointer.
+3. Add the texture load and scale `m.Vec2.{0, 24}` from the sprite exercise.
+   Register `defer m.release_texture(tile);` after a successful load. The
+   existing window close defer comes first in the source so Jai releases
+   the texture before closing the window. Move the rectangle into this
+   file-level helper and add the sprite there.
 
-A skipped begin has no owner. A successful begin has exactly one end or
-cancellation. A stale owner cannot finish a later frame. Keep the owner
-in the loop and put fallible scene drawing in `draw`. All drawing errors
-from that function reach a single cancellation path.
+   ```jai
+   draw :: (tile: m.Texture, scale: m.Vec2, fill: m.Color) -> bool, string {
+       x, y := m.pointer_position();
+       m.draw_rectangle(x - 32, y - 20, 64, 40, fill);
+       ok, error := m.draw_sprite(tile, .{16, 16}, scale = scale);
+       return ok, error;
+   }
+   ```
+
+   Call `ok, error = draw(tile, scale, fill);` before `end_frame(owner)`.
+   If the draw succeeds, finish the frame as in step 2. If it fails, keep
+   the draw diagnostic and call `cancelled, issue := m.cancel_frame(owner);`
+   before leaving the iteration or running the resource defers. Cancellation
+   discards the unsubmitted frame, including the queued rectangle. Use
+   exactly one finish path for each successful begin. A stale owner cannot
+   finish or cancel a later frame.
+
+   If cancellation fails, return the original draw diagnostic with the
+   cancellation diagnostic appended, for example with
+   `tprint("% (%)", error, issue)`. Use a fallback message for either
+   failure if its string is empty. Treat this as fatal.
+
+   After a successful cancellation, check for the deliberately invalid
+   input with `scale.x == 0 && scale.y == 24` and require the exact draw
+   diagnostic `Both sprite scale factors must be positive.`. For this
+   exercise alone, if both match, print the diagnostic, set `scale.x = 24;`
+   and continue. The next drawable iteration calls `begin_frame` again
+   and draws both shapes with a fresh owner. Return any other draw
+   failure, even on the first iteration. A zero-scale draw reporting
+   success fails the exercise. In ordinary code, start with
+   `m.Vec2.{24, 24}` and return the draw failure directly after cleanup.
+   Treat diagnostic text as a message for people.
+
+   Print or copy diagnostics before the next `reset_temporary_storage()`.
+   Keep that reset at the start of the loop. On a fatal return, let
+   `show` run its defers and have `main` print the message before any
+   reset. If a message must survive a reset, copy its bytes to storage
+   that outlives the reset.
+4. Build with the tile missing. Expect exit code 1 and a diagnostic
+   naming `tile.bmp`. Run the tile generator as before and relaunch.
+   Expect the exact scale error once, followed by the four-color 48 by
+   48 tile at (16, 16) and the working pointer in the same window.
+   Click and drag, then close for exit code 0. Repeat with the other
+   renderer. Record each lookup or guess before reading the #55 attempts.
 
 ### Compare the two attempts
 
