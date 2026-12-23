@@ -1,7 +1,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -155,6 +155,7 @@ class ScratchFile:
     bytes: int
     modified: int
     changed: int
+    digest: bytes
 
 
 @dataclass(frozen=True)
@@ -175,33 +176,56 @@ def scratch_stat(path):
     return info, (info.st_dev, info.st_ino, info.st_mode, attributes)
 
 
-def scratch_directory(path):
+def entry_exists(path):
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def check_git_metadata(directory):
+    require(not entry_exists(directory / ".git"), f"Git worktree: {directory}")
+    if entry_exists(directory / "HEAD"):
+        require(not any(entry_exists(directory / name) for name in ("objects", "refs", "reftable", "commondir")),
+                f"Git metadata: {directory}")
+
+
+def scratch_directory(path, checkout):
     info, identity = scratch_stat(path)
     require(stat.S_ISDIR(info.st_mode), f"Expected a directory: {path}")
+    if path != checkout and path.is_relative_to(checkout):
+        check_git_metadata(path)
     return identity
+
+
+def file_version(info):
+    return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), info.st_nlink,
+            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
 def scratch_file(path, info, identity):
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
             f"Expected a regular file with one link: {path}")
-    return ScratchFile(identity, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    version = file_version(info)
+    with path.open("rb") as handle:
+        require(file_version(os.fstat(handle.fileno())) == version, f"Scratch file changed: {path}")
+        digest = file_digest(handle, sha256).digest()
+        require(file_version(os.fstat(handle.fileno())) == version, f"Scratch file changed: {path}")
+    return ScratchFile(identity, info.st_size, info.st_mtime_ns, info.st_ctime_ns, digest)
 
 
 def unpinned(directory):
     pin = directory / ".keep"
-    try:
-        pin.lstat()
-    except FileNotFoundError:
-        return
-    raise ValueError(f"Pinned by {pin}")
+    require(not entry_exists(pin), f"Pinned by {pin}")
 
 
 def inspect_scratch(root, checkout, common):
     from workflow_policy import INVALID_PATH_CHARS, is_windows_reserved
 
     try:
-        ancestors = {path: scratch_directory(path) for path in reversed(root.parents)}
-        directories = {root: scratch_directory(root)}
+        ancestors = {path: scratch_directory(path, checkout) for path in reversed(root.parents)}
+        directories = {root: scratch_directory(root, checkout)}
     except FileNotFoundError:
         return None
     unpinned(root.parent)
@@ -227,6 +251,7 @@ def inspect_scratch(root, checkout, common):
                     f"Unexpected scratch entry: {path}")
             info, identity = scratch_stat(path)
             if stat.S_ISDIR(info.st_mode):
+                check_git_metadata(path)
                 directories[path] = identity
                 pending.append(path)
             else:
@@ -237,7 +262,7 @@ def inspect_scratch(root, checkout, common):
 def check_scratch_parents(path, plan):
     for parent in reversed(path.parents):
         expected = plan.ancestors.get(parent) or plan.directories[parent]
-        require(scratch_directory(parent) == expected, f"Scratch directory changed: {parent}")
+        require(scratch_directory(parent, plan.checkout) == expected, f"Scratch directory changed: {parent}")
         if parent == plan.root.parent or parent.is_relative_to(plan.root):
             unpinned(parent)
 
@@ -261,7 +286,7 @@ def scratch_report(plans, skipped, common, dry_run):
                 report["bytes"] += file.bytes
             for path, identity in reversed(plan.directories.items()):
                 check_scratch_parents(path, plan)
-                require(scratch_directory(path) == identity, f"Scratch directory changed: {path}")
+                require(scratch_directory(path, plan.checkout) == identity, f"Scratch directory changed: {path}")
                 path.rmdir()
         except (ValueError, OSError, RuntimeError) as error:
             skipped.append({"path": str(root), "reason": str(error)})

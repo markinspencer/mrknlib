@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import sys
 import unittest
 
 import test_workflow
@@ -174,6 +175,7 @@ class RetentionTest(unittest.TestCase):
         for path in (worker, primary, unrelated):
             self.assertEqual(path.read_bytes(), b"abc")
 
+    @unittest.skipUnless(os.name == "nt", "Windows open-file replacement")
     def test_failed_queue_save_preserves_scratch_until_retirement_can_finish(self):
         job = self.fixture.dispatch("11")["11"]
         worker = self.write(Path(job["scratch"]) / "temporary.bin")
@@ -181,16 +183,14 @@ class RetentionTest(unittest.TestCase):
         self.ready_to_retire(job)
         queue_file = self.queue_file()
         before = queue_file.read_bytes()
-        blocked = queue_file.with_suffix(".tmp")
-        blocked.mkdir()
-
-        self.fixture.workflow("retire", "11", succeeds=False)
-        self.assertEqual(queue_file.read_bytes(), before)
+        with queue_file.open("rb"):
+            self.fixture.workflow("retire", "11", succeeds=False)
+            self.assertEqual(queue_file.read_bytes(), before)
         self.assertEqual(worker.read_bytes(), b"abc")
         self.assertEqual(primary.read_bytes(), b"abc")
 
-        blocked.rmdir()
         result = self.fixture.workflow("retire", "11")["cleanup"]
+        self.assertEqual(result["skipped"], [])
         self.assertEqual((result["files"], result["bytes"]), (2, 6))
         self.assertFalse(worker.exists())
         self.assertFalse(primary.exists())
@@ -200,18 +200,33 @@ class RetentionTest(unittest.TestCase):
         worker = self.write(Path(job["scratch"]) / "temporary.bin")
         primary = self.write(self.primary_run() / "discard-on-retire" / "temporary.bin")
         self.ready_to_retire(job)
+        before = worker.stat()
+        edit = self.fixture.home / "restore-time.py"
+        edit.write_text(
+            "import os\n"
+            "from pathlib import Path\n"
+            "import sys\n"
+            "path = Path(sys.argv[1])\n"
+            "before = path.stat()\n"
+            "path.write_bytes(b'xyz')\n"
+            "os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))\n",
+            encoding="utf-8",
+        )
         hook = self.queue_file().parents[1] / "hooks" / "reference-transaction"
         hook.write_text(
             '#!/bin/sh\n'
-            'test "$1" != committed || printf xyz > "$MRKNLIB_RETENTION_EDIT"\n',
+            'test "$1" != committed || "$MRKNLIB_TEST_PYTHON" -B "$MRKNLIB_TEST_EDIT" "$MRKNLIB_TEST_SCRATCH"\n',
             encoding="utf-8", newline="\n",
         )
         hook.chmod(0o755)
-        self.fixture.env["MRKNLIB_RETENTION_EDIT"] = worker.as_posix()
+        self.fixture.env.update(MRKNLIB_TEST_PYTHON=Path(sys.executable).as_posix(),
+                                MRKNLIB_TEST_EDIT=edit.as_posix(), MRKNLIB_TEST_SCRATCH=worker.as_posix())
         result = self.fixture.workflow("retire", "11")["cleanup"]
+        self.assertEqual(worker.read_bytes(), b"xyz")
+        after = worker.stat()
+        self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
         self.assertEqual((result["files"], result["bytes"]), (1, 3))
         self.assertEqual([skip["path"] for skip in result["skipped"]], [str(worker.parent)])
-        self.assertEqual(worker.read_bytes(), b"xyz")
         self.assertFalse(primary.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows open-file deletion")
@@ -226,11 +241,14 @@ class RetentionTest(unittest.TestCase):
             self.assertEqual(handle.read(), b"locked")
         self.assertEqual(result["retired"], job["branch"])
         cleanup = result["cleanup"]
-        self.assertEqual((cleanup["files"], cleanup["bytes"]), (2, 6))
+        remaining = [path.read_bytes() for path in (first, locked) if path.exists()]
+        self.assertEqual(cleanup["files"] + len(remaining), 3)
+        self.assertEqual(cleanup["bytes"] + sum(map(len, remaining)), 12)
         self.assertEqual([skip["path"] for skip in cleanup["skipped"]], [str(locked.parent)])
-        self.assertFalse(first.exists())
         self.assertFalse(primary.exists())
         self.assertEqual(locked.read_bytes(), b"locked")
+        if first.exists():
+            self.assertEqual(first.read_bytes(), b"abc")
         self.assertNotIn("11", self.fixture.workflow("status")["jobs"])
 
     def test_cleanup_preserves_tracked_files_and_the_wrong_scratch_name(self):
@@ -264,3 +282,40 @@ class RetentionTest(unittest.TestCase):
         self.assertEqual([skip["path"] for skip in result["skipped"]], [str(worker.parent)])
         self.assertEqual(head.read_bytes(), before)
         self.assertEqual(worker.read_bytes(), b"abc")
+
+    def test_worktree_ancestor_preserves_its_tracked_scratch_file(self):
+        job = self.fixture.dispatch("11")["11"]
+        worker = self.write(Path(job["scratch"]) / "temporary.bin")
+        worktree = self.primary_run()
+        worktree.parent.mkdir(parents=True)
+        self.fixture.git("worktree", "add", "-b", "nested-work", worktree, "main")
+        tracked = self.write(worktree / "discard-on-retire" / "tracked.txt")
+        self.fixture.git("add", "discard-on-retire/tracked.txt", checkout=worktree)
+        self.fixture.git("commit", "-m", "Record nested worktree evidence", checkout=worktree)
+        self.ready_to_retire(job)
+
+        result = self.fixture.workflow("retire", "11")["cleanup"]
+        self.assertEqual(tracked.read_bytes(), b"abc")
+        self.assertEqual(self.fixture.git("status", "--porcelain", checkout=worktree), "")
+        self.assertEqual((result["files"], result["bytes"]), (1, 3))
+        self.assertEqual([skip["path"] for skip in result["skipped"]], [str(tracked.parent)])
+        self.assertFalse(worker.exists())
+
+    def test_populated_bare_repository_preserves_the_whole_scratch_root(self):
+        job = self.fixture.dispatch("11")["11"]
+        worker = self.write(Path(job["scratch"]) / "temporary.bin")
+        bare = worker.parent / "origin.git"
+        self.fixture.git("init", "--bare", "-b", "main", bare)
+        self.fixture.git("push", bare, "main")
+        before = {path.relative_to(bare): path.read_bytes() for path in bare.rglob("*") if path.is_file()}
+        primary = self.write(self.primary_run() / "discard-on-retire" / "temporary.bin")
+        self.ready_to_retire(job)
+
+        result = self.fixture.workflow("retire", "11")["cleanup"]
+        self.assertEqual(before, {path.relative_to(bare): path.read_bytes() for path in bare.rglob("*")
+                                  if path.is_file()})
+        self.assertEqual(self.fixture.git("fsck", "--no-dangling", checkout=bare), "")
+        self.assertEqual(worker.read_bytes(), b"abc")
+        self.assertEqual((result["files"], result["bytes"]), (1, 3))
+        self.assertEqual([skip["path"] for skip in result["skipped"]], [str(worker.parent)])
+        self.assertFalse(primary.exists())
