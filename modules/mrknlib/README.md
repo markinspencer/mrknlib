@@ -702,25 +702,25 @@ For a label without a font file, use
 [`measure_default_text` and `draw_default_text`](fonts.md). The
 [external label example](../../examples/external/label/main.jai)
 uses the built-in font on both renderers.
-For a TrueType file, use [`load_truetype_font`](fonts.md) at the desired
+For a TrueType file, use [`load_truetype_font`](fonts.md#truetype-text) at the desired
 pixel size, then measure, draw and release the returned font.
 
 ### Text metrics
 
 `measure_text(font: Font, text: string, scale: s32 = 1) -> Text_Metrics, string`
-uses a positive integer multiple of the native bitmap size. The text only
+takes a positive integer scale for the rasterized font. The text only
 needs to remain valid during the call. Success returns the metrics and
 an empty string. An invalid handle, a nonpositive scale, or a result
 outside the `s64` range returns zeroed metrics and a diagnostic.
 
-The fields of `Text_Metrics` are `s64` values. Distances are in scaled
-pixels, measured from the top left with Y increasing downward.
+The fields of `Text_Metrics` are `s64` values. Distances are measured
+in scaled raster pixels from the top left with Y increasing downward.
 
 | Field | Meaning |
 | --- | --- |
-| `width` | Largest line advance. Each line sums the scaled horizontal advances (`DWIDTH`), including leading and trailing spaces. |
+| `width` | Largest line advance. Each line sums the scaled horizontal glyph advances, including leading and trailing spaces. BDF fonts use `DWIDTH` for this advance. |
 | `first_baseline` | Distance from the top of the first line to its baseline, equal to the scaled font ascent. |
-| `line_height` | Scaled sum of ascent and descent. The baseline of zero-based line `i` is `first_baseline + i * line_height`. |
+| `line_height` | Scaled sum of ascent, descent and the nonnegative line gap. BDF fonts have a zero line gap. The baseline of zero-based line `i` is `first_baseline + i * line_height`. |
 | `line_count` | Number of lines, including blank lines. |
 | `height` | `line_count * line_height`. |
 | `fallback_count` | Number of glyph substitutions. A literal `?` adds zero. |
@@ -755,20 +755,24 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
 `position` is the top left of the layout box. Each line starts at
 `position.x`. The first baseline is at `position.y + first_baseline`.
 Each additional line moves down by `line_height`. At scale 1, each
-bitmap pixel covers one logical window unit or one [render target](#render-targets)
-texel on each axis. Use whole coordinates to align text to this grid.
+raster pixel covers one logical window unit or one [render target](#render-targets)
+texel on each axis. In a high-DPI window, a logical unit can span
+multiple drawable pixels. Use whole coordinates to align text to the
+logical window or render target grid.
 With the bundled font, drawing `"Café ?\nA B"` at (116, 40) and scale 2
 gives a 72 by 52 box with baselines at 62 and 88.
 
-Each glyph's `BBX` offsets place its lower left corner relative to
-the current pen on the baseline. Positive offsets move right and up.
-The pen advances by the scaled `DWIDTH`. The viewport clips glyphs
-that cross its edges. Ink can extend beyond the measured width.
+Glyph bearings place each rasterized glyph relative to the current
+pen on the baseline. In BDF, the `BBX` offsets place the lower left
+corner, with positive offsets moving right and up. The pen moves by
+the scaled horizontal advance. The viewport clips glyphs that cross
+its edges. Ink can extend beyond the measured width or line box.
 Space advances without drawing. Supply blank rows for space in the BDF.
 
 Set `tint` to straight RGBA bytes. The default ink is opaque white.
-Unset bitmap bits are transparent. Glyphs use [sprite](#drawing-sprites)
-sampling and blend in call order with shapes, sprites and other text.
+BDF masks have transparent unset bits. TrueType masks use antialiased
+coverage. Glyphs use [sprite](#drawing-sprites) sampling and blend in
+call order with shapes, sprites and other text.
 A [custom effect](#color-effects) that replaces zero alpha can also
 color the transparent pixels inside a glyph's bitmap.
 

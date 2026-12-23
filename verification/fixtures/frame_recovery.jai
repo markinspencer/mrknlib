@@ -59,9 +59,7 @@ color_at :: (x: s64, y: s64) -> [3] u8 {
     return .[17, 24, 39];
 }
 
-draw_recovery :: (target: m.Texture, stale: m.Frame_Owner = .{}) {
-    owner := start(BACKGROUND);
-    if stale.status == .READY reject_owner(stale, "different frame");
+finish_recovery :: (owner: m.Frame_Owner, target: m.Texture) {
     m.draw_rectangle(8, 12, 48, 32, MARKER);
     check(m.draw_sprite(target, .{96, 16}, scale = .{16, 16}), m.draw_sprite_error());
     finish(owner);
@@ -167,7 +165,9 @@ scopes :: (title: string, output: string) -> m.Texture {
     check_target(target);
     check_renderer(DRAWING_RENDERER, m.renderer_info());
 
-    draw_recovery(target, prior);
+    after_view := start(BACKGROUND);
+    reject_owner(prior, "different frame");
+    finish_recovery(after_view, target);
     check(capture.check_image(title, tprint("%/after-view.bmp", output), WIDTH, HEIGHT, color_at), "recover from view");
 
     for output_target, index: m.Texture.[target, fresh] {
@@ -180,7 +180,14 @@ scopes :: (title: string, output: string) -> m.Texture {
               "cancel target leaves previous frame visible");
         check_target(target);
         check_unwritten(fresh);
-        draw_recovery(target);
+        after_target := start(BACKGROUND);
+        if output_target.id == fresh.id {
+            drawn := m.draw_sprite(fresh, .{96, 16});
+            sprite_error := m.draw_sprite_error();
+            check(!drawn && contains(sprite_error, "Uninitialized render target"),
+                  tprint("abandoned fresh target cannot be drawn. Got %", sprite_error));
+        }
+        finish_recovery(after_target, target);
         check(capture.check_image(title, tprint("%/after-target-%.bmp", output, index), WIDTH, HEIGHT, color_at),
               "recover from abandoned target scope");
     }
@@ -195,8 +202,10 @@ scopes :: (title: string, output: string) -> m.Texture {
           "sprite diagnostic survives cancellation and temporary storage reset");
     check(capture.check_image(title, tprint("%/retained-after-effect.bmp", output), WIDTH, HEIGHT, color_at),
           "cancel effect leaves previous frame visible");
-    draw_recovery(target);
-    check(!m.draw_sprite_error(), "new frame clears prior sprite error");
+    after_effect := start(BACKGROUND);
+    sprite_error := m.draw_sprite_error();
+    check(!sprite_error, tprint("ready frame clears prior sprite error before drawing. Got %", sprite_error));
+    finish_recovery(after_effect, target);
     check(capture.check_image(title, tprint("%/after-effect.bmp", output), WIDTH, HEIGHT, color_at), "recover from effect");
     return target;
 }
@@ -230,7 +239,9 @@ resize_abort :: (title: string, output: string, target: m.Texture) {
     check(ok && !error && stats_are(1, 0), "cancel after native resize");
     previous := m.renderer_info();
     check(previous.width == WIDTH && previous.height == HEIGHT, "cancel keeps the previous swapchain extent");
-    draw_recovery(target, during_resize);
+    after_resize := start(BACKGROUND);
+    reject_owner(during_resize, "different frame");
+    finish_recovery(after_resize, target);
     check(capture.check_image(title, tprint("%/after-resize.bmp", output), RESIZED_WIDTH, RESIZED_HEIGHT, color_at),
           "recovery uses resized drawable and default coordinates");
 
