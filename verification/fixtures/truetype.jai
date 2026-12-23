@@ -98,8 +98,8 @@ check_stale :: (font: m.Font, drawing := false) {
 show :: (title: string, path: string, marker: u8, bdf: m.Font, small: m.Font = .{}, large: m.Font = .{},
         release_queued := false, baseline_offset: s32 = 0) {
     m.poll_events();
-    ok, error := m.begin_frame(m.BLACK);
-    check(ok && !error, tprint("begin frame %", error));
+    owner, error := m.begin_frame(m.BLACK);
+    check(owner.status == .READY && !error, tprint("begin frame %", error));
     default := m.get_font_default();
     check(measure(default, "A").width == 6 && measure(bdf, "A").width == 6, "unchanged control metrics");
     draw(default, "A", 174, 78);
@@ -115,8 +115,8 @@ show :: (title: string, path: string, marker: u8, bdf: m.Font, small: m.Font = .
         check_stale(large, drawing = true);
     }
     m.draw_rectangle(WIDTH - 1, HEIGHT - 1, 1, 1, .{marker, 27, 59, 255});
-    ok, error = m.end_frame();
-    check(ok && !error, tprint("present frame %", error));
+    ok, present_error := m.end_frame(owner);
+    check(ok && !present_error, tprint("present frame %", present_error));
     check(capture_frame(title, path, marker), tprint("capture %", path));
 }
 

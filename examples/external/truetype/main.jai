@@ -17,12 +17,13 @@ show :: (font: m.Font, label: string) -> string {
         m.poll_events();
         if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
 
-        ok, reason = m.begin_frame(m.DARKBLUE);
-        if reason return reason;
-        if !ok {
+        owner, start_error := m.begin_frame(m.DARKBLUE);
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
             sleep_milliseconds(16);
             continue;
         }
+        defer m.cancel_frame(owner);
 
         width, height := m.window_size();
         x := cast(float32) ((width - metrics.width) / 2);
@@ -30,7 +31,7 @@ show :: (font: m.Font, label: string) -> string {
         m.draw_rectangle(x - 8, y - 4, xx (metrics.width + 16), xx (metrics.height + 8), m.VIOLET);
         ok, reason = m.draw_text(font, label, .{x, y}, tint = m.RAYWHITE);
         if !ok return reason;
-        ok, reason = m.end_frame();
+        ok, reason = m.end_frame(owner);
         if reason return reason;
         if !ok sleep_milliseconds(16);
     }
