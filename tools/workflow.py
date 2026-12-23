@@ -1,10 +1,12 @@
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -18,6 +20,7 @@ from conventions import (
 
 ROOT = Path.cwd()
 ISSUE_NUMBER_MESSAGE = "Use a positive GitHub issue number without a prefix or leading zero"
+DISPOSABLE_SCRATCH = "discard-on-retire"
 
 
 class MergeConflict(ValueError):
@@ -146,6 +149,125 @@ def exclusive(directory):
         yield
 
 
+@dataclass(frozen=True)
+class ScratchFile:
+    identity: tuple[int, int, int, int]
+    bytes: int
+    modified: int
+    changed: int
+
+
+@dataclass(frozen=True)
+class ScratchPlan:
+    root: Path
+    checkout: Path
+    ancestors: dict[Path, tuple[int, int, int, int]]
+    directories: dict[Path, tuple[int, int, int, int]]
+    files: dict[Path, ScratchFile]
+
+
+def scratch_stat(path):
+    info = path.lstat()
+    attributes = getattr(info, "st_file_attributes", 0)
+    require(not stat.S_ISLNK(info.st_mode) and not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT,
+            f"Link or reparse point: {path}")
+    require(info.st_ino, f"No filesystem identity: {path}")
+    return info, (info.st_dev, info.st_ino, info.st_mode, attributes)
+
+
+def scratch_directory(path):
+    info, identity = scratch_stat(path)
+    require(stat.S_ISDIR(info.st_mode), f"Expected a directory: {path}")
+    return identity
+
+
+def scratch_file(path, info, identity):
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+            f"Expected a regular file with one link: {path}")
+    return ScratchFile(identity, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def unpinned(directory):
+    pin = directory / ".keep"
+    try:
+        pin.lstat()
+    except FileNotFoundError:
+        return
+    raise ValueError(f"Pinned by {pin}")
+
+
+def inspect_scratch(root, checkout, common):
+    from workflow_policy import INVALID_PATH_CHARS, is_windows_reserved
+
+    try:
+        ancestors = {path: scratch_directory(path) for path in reversed(root.parents)}
+        directories = {root: scratch_directory(root)}
+    except FileNotFoundError:
+        return None
+    unpinned(root.parent)
+    require(common_dir(checkout) == common
+            and Path(git("rev-parse", "--show-toplevel", cwd=checkout)).resolve() == checkout,
+            f"Scratch checkout changed: {checkout}")
+    relative = root.relative_to(checkout).as_posix()
+    require(root.resolve(strict=True).relative_to(checkout).as_posix() == relative,
+            f"Scratch path uses an alias: {root}")
+    pathspec = ":(icase,literal)" if os.name == "nt" else ":(literal)"
+    require(not git("ls-files", "--", pathspec + relative, cwd=checkout),
+            f"Scratch contains tracked files: {root}")
+    files = {}
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        for path in sorted(directory.iterdir()):
+            name = path.name
+            require(name.casefold() != ".keep", f"Pinned by {path}")
+            require(name.casefold() not in {".git", "git~1"}, f"Git metadata: {path}")
+            require(os.name != "nt" or (not name.endswith((".", " ")) and not INVALID_PATH_CHARS.search(name)
+                                        and not is_windows_reserved(name)),
+                    f"Unexpected scratch entry: {path}")
+            info, identity = scratch_stat(path)
+            if stat.S_ISDIR(info.st_mode):
+                directories[path] = identity
+                pending.append(path)
+            else:
+                files[path] = scratch_file(path, info, identity)
+    return ScratchPlan(root, checkout, ancestors, directories, files)
+
+
+def check_scratch_parents(path, plan):
+    for parent in reversed(path.parents):
+        expected = plan.ancestors.get(parent) or plan.directories[parent]
+        require(scratch_directory(parent) == expected, f"Scratch directory changed: {parent}")
+        if parent == plan.root.parent or parent.is_relative_to(plan.root):
+            unpinned(parent)
+
+
+def scratch_report(plans, skipped, common, dry_run):
+    report = {"files": 0, "bytes": 0, "roots": [], "skipped": skipped}
+    for plan in plans:
+        root = plan.root
+        report["roots"].append(str(root))
+        if dry_run:
+            report["files"] += len(plan.files)
+            report["bytes"] += sum(file.bytes for file in plan.files.values())
+            continue
+        try:
+            require(inspect_scratch(root, plan.checkout, common) == plan, f"Scratch changed: {root}")
+            for path, file in plan.files.items():
+                check_scratch_parents(path, plan)
+                require(scratch_file(path, *scratch_stat(path)) == file, f"Scratch file changed: {path}")
+                path.unlink()
+                report["files"] += 1
+                report["bytes"] += file.bytes
+            for path, identity in reversed(plan.directories.items()):
+                check_scratch_parents(path, plan)
+                require(scratch_directory(path) == identity, f"Scratch directory changed: {path}")
+                path.rmdir()
+        except (ValueError, OSError, RuntimeError) as error:
+            skipped.append({"path": str(root), "reason": str(error)})
+    return report
+
+
 class Workflow:
     def __init__(self, directory):
         self.file = directory / "queue.json"
@@ -218,8 +340,9 @@ class Workflow:
     def start(self, job, slot, revision):
         path = self.checkout(slot)
         run = job["branch"].split("/")[-1]
+        runs = path / "verification" / "runs" / run
         job.update(slot=slot, checkout=str(path), starting=revision,
-                   build=str(path / "build" / run), runs=str(path / "verification/runs" / run))
+                   build=str(path / "build" / run), runs=str(runs), scratch=str(runs / DISPOSABLE_SCRATCH))
         self.save()
         return self.finish_start(job)
 
@@ -436,8 +559,32 @@ class Workflow:
                 + " ".join(sorted(required, key=int)))
         return {"unchanged": args.sha}
 
+    def retirement_scratch(self, job):
+        leaf = job["branch"].rsplit("/", 1)[-1]
+        for slot in ("1", "2", "3"):
+            checkout = self.checkout(slot)
+            run = checkout / "verification" / "runs" / leaf
+            scratch = run / DISPOSABLE_SCRATCH
+            if job.get("runs") == str(run) and job.get("scratch") == str(scratch):
+                break
+        else:
+            return [], [{"reason": "Missing or noncanonical worker scratch receipt"}]
+        primary = self.common.parent
+        primary_scratch = primary / "verification" / "runs" / f"issue-{job['issue']}" / DISPOSABLE_SCRATCH
+        plans, skipped = [], []
+        for path, repo in ((scratch, checkout), (primary_scratch, primary)):
+            try:
+                if (plan := inspect_scratch(path, repo, self.common)) is not None:
+                    plans.append(plan)
+            except (ValueError, OSError, RuntimeError) as error:
+                skipped.append({"path": str(path), "reason": str(error)})
+        return plans, skipped
+
     def retire(self, args):
         job = self.get(args.task)
+        if args.dry_run:
+            plans, skipped = self.retirement_scratch(job)
+            return {"dry_run": True, "cleanup": scratch_report(plans, skipped, self.common, True)}
         require(git("branch", "--show-current") == "main", "Return to main before cleanup")
         board = current_board()
         require(args.task in board and board[args.task].number == job["issue"]
@@ -448,6 +595,7 @@ class Workflow:
         ref = "refs/heads/" + job["branch"]
         active = git("worktree", "list", "--porcelain", "-z").split("\0")
         require(f"branch {ref}" not in active, "Branch is checked out")
+        plans, skipped = self.retirement_scratch(job)
         if ref in git("for-each-ref", "--format=%(refname)", ref).splitlines():
             git("update-ref", "--no-deref", "-d", ref, job["sha"])
         batch = self.state.get("candidate")
@@ -459,7 +607,7 @@ class Workflow:
         self.invalidate(args.task)
         del self.jobs[args.task]
         self.save()
-        return {"retired": job["branch"]}
+        return {"retired": job["branch"], "cleanup": scratch_report(plans, skipped, self.common, False)}
 
 
 def confirm_owner(board, task, job):
@@ -494,8 +642,11 @@ def arguments():
     dispatch = commands.add_parser("dispatch")
     dispatch.add_argument("scopes", type=Path, help="JSON file mapping GitHub issue numbers to paths")
     dispatch.add_argument("--limit", type=int, choices=(1, 2, 3), default=3)
-    for command in ("resume", "rework", "retire"):
+    for command in ("resume", "rework"):
         commands.add_parser(command).add_argument("task", type=parse_issue_number, metavar="ISSUE")
+    retire = commands.add_parser("retire")
+    retire.add_argument("task", type=parse_issue_number, metavar="ISSUE")
+    retire.add_argument("--dry-run", action="store_true", help="Preview eligible scratch without changing state")
     queue = commands.add_parser("queue")
     queue.add_argument("task", type=parse_issue_number, metavar="ISSUE")
     queue.add_argument("sha")
@@ -534,6 +685,9 @@ def main():
     directory = common_dir(ROOT) / "mrknlib-workflow"
     require(directory.parent.parent == ROOT.resolve() or args.action in ("show", "status"),
             "Run coordinator commands from the primary checkout")
+    if args.action == "retire" and args.dry_run:
+        print(json.dumps(Workflow(directory).retire(args), indent=2))
+        return
     directory.mkdir(exist_ok=True)
     with exclusive(directory):
         workflow = Workflow(directory)
