@@ -33,3 +33,26 @@ seconds by 60 and round to one decimal place. The full run spanned
 23:40:46.905 UTC. Copied or regenerated files can lose these timestamps.
 For a new estimate, time the next required run from plan creation to report
 completion and record the workload and host conditions.
+
+## Windows preflight and interpretation
+
+On 2026-12-22, Python 3.12 mixed monotonic and QPC timestamps, placing real
+samples outside their launch receipts. Use short real samples on each supported
+Python clock path before long runs. Check setup, samples and final waits against
+the matching process clock, using `perf_counter_ns` consistently, and reject
+cross-launch copies.
+
+Verify a contrasting frame before identical captures and trace ordered IDs in
+untimed checks. On Vulkan and Direct3D 12, 999 draws lost 144 pixels, while
+reusing one ID in place of 100 preserved every pixel. Pixel equality alone
+cannot establish distinct work.
+
+Keep builds separate as well as paired differences. Calibration uses the
+baseline binary twice. On the same Windows host, serialized Direct3D 12 queueing
+for 1,000 distinct forward handles versus one reused handle measured roughly
+48 versus 94 microseconds across two same-revision builds, even with a
+calibration p80 disagreement of 3.30 microseconds. Fresh builds produced
+roughly 47 to 50 microseconds for forward queueing. Recheck per-build
+within-launch medians with separate comparisons and repeats. These measurements
+cannot isolate a lookup. Follow the [benchmark scenario](../verification/scenarios/benchmark.md)
+for the required comparisons.
