@@ -123,7 +123,9 @@ before closing the issue, handing off or starting the next phase.
    fresh independent review and integrate through the usual queue.
 4. In the complete issue body, keep the review verdict and tested revision
    under `## Progress and verification`. Add a separate section with one line
-   per saved lesson.
+   per saved lesson. Write the action or reason in plain text, without angle brackets
+   or Markdown links. Replace placeholders and keep the result outside code blocks
+   and comments.
 
 ```markdown
 ## Phase reflection

@@ -25,6 +25,11 @@ warmup and 3 measured frames took 7.4 minutes and caught an intentional
 slowdown. Both used five pairs per block. These times describe the cost of
 two different checks. They do not measure a renderer speedup.
 
-To recheck the cost, use the [benchmark scenario](../verification/scenarios/benchmark.md).
-Record elapsed time from the run plan to the final report. Compare runs with
-the same revisions, backends, workloads and host conditions.
+To recheck these estimates, match the backends, pairs, warmup and sample
+counts in each original `plan.json` to the verdict in its `report.md`.
+Subtract the plan's UTC last-write time from the report's, then divide the
+seconds by 60 and round to one decimal place. The full run spanned
+21:58:59.830 to 22:59:17.099 UTC and the smoke run spanned 23:33:20.355 to
+23:40:46.905 UTC. Copied or regenerated files can lose these timestamps.
+For a new estimate, time the next required run from plan creation to report
+completion and record the workload and host conditions.
