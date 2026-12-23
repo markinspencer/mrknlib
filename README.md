@@ -42,6 +42,35 @@ executable before compilation and publishes the replacement after the rest of
 the package succeeds. Choose an output without conflicting files for the first
 build.
 
+To package sample files, copy them into your project's `assets` folder before
+building. This example keeps the relative names of [alpha.png](assets/images/alpha.png),
+[patches.jpg](assets/images/patches.jpg) and
+[NotoSans-Regular.ttf](assets/fonts/noto-sans/NotoSans-Regular.ttf), plus the font license.
+
+```powershell
+New-Item -ItemType Directory -Force -Path .\assets/images, .\assets/fonts/noto-sans | Out-Null
+Copy-Item -LiteralPath "$library/assets/images/alpha.png", "$library/assets/images/patches.jpg" -Destination .\assets/images
+Copy-Item -LiteralPath "$library/assets/fonts/noto-sans/NotoSans-Regular.ttf", "$library/assets/fonts/noto-sans/OFL.txt" -Destination .\assets/fonts/noto-sans
+& "$library/tools/build-project.ps1" -Source .\main.jai
+```
+
+Use `package_asset_path("images/alpha.png")` for the packaged image,
+`"images/patches.jpg"` for the JPEG and `"fonts/noto-sans/NotoSans-Regular.ttf"`
+for the font. The helper adds the `assets` directory. Check its diagnostic
+before loading the returned path. The [sample image notice](assets/images/README.md)
+describes the generated images. The [font license](assets/fonts/noto-sans/OFL.txt)
+travels with the font. See the [TrueType example](examples/external/truetype/main.jai)
+for loading and drawing the font.
+
+```jai
+m :: #import "mrknlib";
+
+path, error := m.package_asset_path("images/alpha.png");
+if error return error;
+texture, reason := m.load_texture(path);
+if reason return reason;
+```
+
 The [first-use guide](verification/scenarios/first-use.md) adds a sprite and a
 small 3D scene. The [package check](verification/scenarios/package.md) verifies
 both renderers, relocation and recovery.

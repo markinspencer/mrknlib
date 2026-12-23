@@ -112,8 +112,15 @@ the same snapshot until the next poll or window close.
 | `mouse_button_state(.LEFT)` | The `Button_State` for a mouse button. |
 | `pointer_position()` | Two `float32` coordinates in logical window units. |
 
-See [Key and Mouse_Button](input.jai) for the supported names. Check
-`key_state(.ESCAPE).pressed` to exit on a press. Escape alone leaves the
+Key names follow US physical positions. Letters run from `.A` through
+`.Z`, and number-row keys are `._1` through `._9` and `._0`. Other keys are
+`.ENTER`, `.ESCAPE`, `.BACKSPACE`, `.TAB`, `.SPACE`, `.F1` through `.F12`,
+`.INSERT`, `.HOME`, `.PAGE_UP`, `.DELETE`, `.END`, `.PAGE_DOWN`,
+`.RIGHT`, `.LEFT`, `.DOWN`, `.UP`, and `.LEFT_CTRL`, `.LEFT_SHIFT`,
+`.LEFT_ALT`, `.LEFT_GUI`, `.RIGHT_CTRL`, `.RIGHT_SHIFT`, `.RIGHT_ALT`,
+`.RIGHT_GUI`. Mouse buttons are `.LEFT`, `.MIDDLE`, `.RIGHT`, `.X1` and
+`.X2`. See [Key and Mouse_Button](input.jai) for the declarations.
+Check `key_state(.ESCAPE).pressed` to exit on a press. Escape alone leaves the
 window open.
 
 - `pressed` is true if the key or button went down at least once during this poll.

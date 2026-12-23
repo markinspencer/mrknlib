@@ -33,10 +33,9 @@ Press Escape to close the example.
 
 ## Measure real pacing and presentation
 
-Use the same external project and backend. Keep both launches on the same
-display and leave renderer diagnostics off
-during the pacing measurements. Give each backend a separate evidence
-directory.
+Use the same external project and backend for both launches. Keep the window
+on the same display and leave renderer diagnostics off during pacing
+measurements. Give each backend a separate evidence directory.
 
 ```powershell
 $run = New-Item -ItemType Directory -Path "$($project.FullName)/evidence"
@@ -66,8 +65,9 @@ The uncapped FIFO cadence needs enough headroom for the capped median to be
 at least 25 ms slower. At 12 Hz, a roughly 83 ms uncapped interval leaves
 only 17 ms before the 100 ms cap. The fixture's above-10-Hz guard alone
 therefore cannot establish suitable headroom. The 60 Hz setting is a
-verification setup, not a public API restriction. The slow-frame check also
-requires return within 45 ms after caller work finishes.
+verification setup. The public limiter works independently of this setup.
+The slow-frame check also requires return within 45 ms after caller work
+finishes.
 
 The 10 FPS phase and its repeat with 60 ms of caller work produce intervals
 of at least 98 ms and medians no greater than 125 ms. Both medians are at
