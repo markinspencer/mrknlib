@@ -9,18 +9,15 @@ import subprocess
 import sys
 import time
 from uuid import uuid4
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
+from .driver import LEGACY, reconstruct
 from .evidence import BACKENDS, BLOCKS, launches, read_launch, require
-from .instrument import digest, install, patch
+from .instrument import digest
 from .report import calibrate, grade, readable_report, verify_matches
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
-DRIVERS = ("compare_quad.jai", "compare_grid.jai", "compare_driver.jai")
-OLD_FIXTURES = ("benchmark.jai", "benchmark_scene.jai", "large_mesh.jai", "large_mesh_scene.jai",
-                "renderer_check.jai", "capture/module.jai")
-LEGACY = "97b622f2bf0337407fbbfe40e251b94f0cf0ba7c"
 RENDERER_PATHS = (
     "modules/mrknlib/vulkan", "modules/mrknlib/d3d12", "modules/mrknlib/window.jai",
     "modules/mrknlib/draw_data.jai", "modules/mrknlib/camera.jai", "modules/mrknlib/transforms.jai",
@@ -101,49 +98,45 @@ def command(args, cwd, log, env=None):
     require(result.returncode == 0, f"command exited {result.returncode}. See {log}")
 
 
-def build(root, repo, side, revision, backends):
+def prepare_build(root, repo, side, revision, smoke):
     destination = root / side
     destination.mkdir()
     archive = destination / "source.zip"
     git(repo, "-c", "core.autocrlf=false", "archive", "--format=zip", f"--output={archive}", revision)
     stage = destination / "source"
-    with ZipFile(archive) as source:
-        source.extractall(stage)
-    archive_hash = digest(archive)
     identity = f"{revision}-{uuid4().hex}"
-    record = {"identity": identity, "revision": revision, "archive_sha256": archive_hash,
-              "sources": install(stage, SUPPORT), "drivers": {}, "commands": {}, "artifacts": {}}
-    fixtures = stage / "verification/fixtures"
-    provided = [name for name in DRIVERS if (fixtures / name).is_file()]
-    require(len(provided) in (0, len(DRIVERS)), f"{revision}: incomplete revision-local comparison drivers")
-    if not provided:
-        for name in OLD_FIXTURES:
-            reference = subprocess.check_output(["git", "-C", repo, "show", f"{LEGACY}:verification/fixtures/{name}"])
-            require(digest(fixtures / name) == sha256(reference).hexdigest(),
-                    f"{revision}: no compatible comparison driver for {name}")
-        for name in DRIVERS:
-            (fixtures / name).write_bytes((SUPPORT / "verification/fixtures" / name).read_bytes())
-    record["driver_origin"] = "revision" if provided else f"legacy adapter for {LEGACY}"
+    try:
+        with ZipFile(archive) as source:
+            prepared = reconstruct(source, SUPPORT, revision, identity, smoke)
+            source.extractall(stage)
+    except (BadZipFile, KeyError, ValueError) as error:
+        raise ValueError(f"{side}: {error}") from error
+    for file, contents in (prepared.patched | prepared.drivers).items():
+        path = stage / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents)
+    record = {
+        "identity": identity,
+        "revision": revision,
+        "archive_sha256": digest(archive),
+        "sources": {"before": prepared.before, "after": {file: digest(stage / file) for file in prepared.patched}},
+        "drivers": {file: digest(stage / file) for file in prepared.drivers},
+        "driver_origin": f"legacy adapter for {LEGACY}" if prepared.adapter == "legacy" else "revision",
+        "commands": {},
+        "artifacts": {},
+    }
+    return record, prepared
 
-    for driver, old in (("quad", "benchmark.jai"), ("grid", "large_mesh.jai")):
-        caller = fixtures / f"compare_{driver}.jai"
-        if f'#load "{old}";' in caller.read_text(encoding="utf-8"):
-            path = fixtures / old
-            key = path.relative_to(stage).as_posix()
-            record["sources"]["before"][key] = digest(path)
-            clock_site = ("    sample.frame_ticks = finish - start;" if driver == "quad"
-                          else "    return .{finish - start, submitted - submit, draws, foreground};")
-            patch(path, [
-                ("main :: () {", "legacy_main :: () {"),
-                (clock_site, "    compare_clock = .{start, submit, submitted, finish};\n" + clock_site),
-            ])
-            record["sources"]["after"][key] = digest(path)
-    identity_path = fixtures / "compare_identity.jai"
-    identity_path.write_text(f'BENCH_IDENTITY :: "{identity}";\n', encoding="utf-8", newline="\n")
-    for name in (*DRIVERS, *OLD_FIXTURES, identity_path.name):
-        path = fixtures / name
-        if path.is_file():
-            record["drivers"][path.relative_to(stage).as_posix()] = digest(path)
+
+def build(root, repo, side, revision, backends, *, smoke=False):
+    record, prepared = prepare_build(root, repo, side, revision, smoke)
+    return compile_build(root, side, record, prepared, backends, smoke)
+
+
+def compile_build(root, side, record, prepared, backends, smoke):
+    destination = root / side
+    stage = destination / "source"
+    prepared.verify(stage)
     (stage / "build").mkdir(exist_ok=True)
     sdl = next((Path(entry) / "SDL3.dll" for entry in os.get_exec_path()
                 if (Path(entry) / "SDL3.dll").is_file()), None)
@@ -169,33 +162,34 @@ def build(root, repo, side, revision, backends):
         record["artifacts"][backend] = {path.relative_to(stage).as_posix(): digest(path) for path in artifacts}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
-    verify_build(root, side, revision, record, backends)
+    verify_build(root, side, record["revision"], record, backends, smoke=smoke)
     return record
 
 
-def verify_build(root, side, revision, record, backends):
+def verify_build(root, side, revision, record, backends, *, smoke=False):
     require(record["revision"] == revision and record["identity"].startswith(revision + "-"),
             f"{side}: stale build revision")
     destination = root / side
     stage = destination / "source"
     archive = destination / "source.zip"
-    patched = {"modules/mrknlib/window.jai", "modules/mrknlib/vulkan/module.jai", "modules/mrknlib/d3d12/module.jai"}
-    require(patched <= set(record["sources"]["before"]) and
-            patched | {"verification/compare/probe.jai"} <= set(record["sources"]["after"]),
-            f"{side}: missing instrumented source hashes")
-    require(all(f"verification/fixtures/{name}" in record["drivers"] for name in (*DRIVERS, "compare_identity.jai")),
-            f"{side}: missing driver hashes")
-    require(record["driver_origin"] in ("revision", f"legacy adapter for {LEGACY}"), f"{side}: missing driver provenance")
+    require(digest(archive) == record["archive_sha256"], f"{side}: stale source archive")
+    try:
+        with ZipFile(archive) as source:
+            prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke)
+        prepared.verify(stage)
+    except (BadZipFile, KeyError, ValueError) as error:
+        raise ValueError(f"{side}: {error}") from error
+    require(prepared.before == record["sources"]["before"], f"{side}: incomplete or stale pre-instrumentation hashes")
+    require(set(prepared.patched) == set(record["sources"]["after"]),
+            f"{side}: incomplete or stale instrumented hashes")
+    require(set(prepared.drivers) == set(record["drivers"]), f"{side}: missing driver hashes")
+    origin = f"legacy adapter for {LEGACY}" if prepared.adapter == "legacy" else "revision"
+    require(record["driver_origin"] == origin, f"{side}: driver origin differs from the reviewed adapter")
     expected_logs = {f"{step}-{backend}.log" for backend in backends for step in ("shaders", "quad", "grid")}
     require(set(record["commands"]) == set(record["build_logs"]) == expected_logs,
             f"{side}: missing build commands or logs")
     for name, hash_value in record["build_logs"].items():
         require(digest(destination / name) == hash_value, f"{side}: stale build log {name}")
-    require(digest(archive) == record["archive_sha256"], f"{side}: stale source archive")
-    with ZipFile(archive) as source:
-        require(source.comment == revision.encode("ascii"), f"{side}: source archive revision mismatch")
-        for file, hash_value in record["sources"]["before"].items():
-            require(sha256(source.read(file)).hexdigest() == hash_value, f"{side}: stale pre-instrumentation source {file}")
     for entries in (record["sources"]["after"], record["drivers"]):
         for file, hash_value in entries.items():
             require(digest(stage / file) == hash_value, f"{side}: stale build source {file}")
@@ -206,6 +200,7 @@ def verify_build(root, side, revision, record, backends):
                 and "build/SDL3.dll" in artifacts and len(artifacts) > 3, f"{side}: missing backend build artifacts")
         for file, hash_value in artifacts.items():
             require(digest(stage / file) == hash_value, f"{side}: stale artifact {file}")
+    return prepared.adapter
 
 
 def environment():
@@ -272,10 +267,11 @@ def replay(root):
     validate_plan(plan)
     oracle = load(root / "rgb-hashes.json")
     require(digest(root / "rgb-hashes.json") == digest(SUPPORT / "verification/compare/rgb-hashes.json"), "wrong image oracle")
-    builds = {}
+    builds, adapters = {}, {}
     for side in ("baseline", "candidate"):
         builds[side] = load(root / side / "build.json")
-        verify_build(root, side, plan[side], builds[side], plan["backends"])
+        adapters[side] = verify_build(root, side, plan[side], builds[side], plan["backends"], smoke=plan["smoke"])
+    require(plan.get("driver_adapters", adapters) == adapters, "reviewed driver labels differ from the plan")
     snapshots = validate_host(root, plan)
     block_end = dict(zip(("checks", *BLOCKS), list(snapshots.values())[1:]))
     calibration = load(root / "calibration.json")
@@ -311,6 +307,7 @@ def replay(root):
 def validate_plan(plan):
     require(plan["schema"] == 1 and len(plan["run_id"]) == 32 and plan["backends"] in ([*BACKENDS], ["vulkan"], ["d3d12"]),
             "unrecognized comparison plan")
+    require(isinstance(plan["smoke"], bool), "invalid smoke profile flag")
     require(5 <= plan["pairs"] <= 20 and 1 <= plan["warmup"] <= 1000 and 1 <= plan["samples"] <= 2000,
             "out-of-range launch plan")
     require(plan["smoke"] or (plan["backends"] == [*BACKENDS] and plan["warmup"] >= 15 and plan["samples"] >= 100),
@@ -328,7 +325,14 @@ def execute(root, plan, repo):
     dump(root / "host.json", {"run_id": plan["run_id"], "started": clock(), "initial": host(), "python": sys.version,
                              "jacket": subprocess.check_output(["jaic", "--version"]).decode().strip(),
                              "timing_environment": {"VK_LOADER_LAYERS_DISABLE": env["VK_LOADER_LAYERS_DISABLE"]}})
-    builds = {side: build(root, repo, side, plan[side], plan["backends"]) for side in ("baseline", "candidate")}
+    prepared = {side: prepare_build(root, repo, side, plan[side], plan["smoke"])
+                for side in ("baseline", "candidate")}
+    plan["driver_adapters"] = {side: sources.adapter for side, (_, sources) in prepared.items()}
+    dump(root / "plan.json", plan)
+    for side, adapter in plan["driver_adapters"].items():
+        print(f"{side} workload driver: {adapter}", flush=True)
+    builds = {side: compile_build(root, side, record, sources, plan["backends"], plan["smoke"])
+              for side, (record, sources) in prepared.items()}
     runs = {}
     phase = None
     for launch in launches(plan):

@@ -36,17 +36,31 @@ python -B verification/benchmark.py compare $baseline $candidate $run
 if ($LASTEXITCODE) { throw "Benchmark comparison failed. See $run/report.md" }
 ```
 
-The command archives the two committed trees, builds each with its own
-driver and shaders, and verifies exact RGB captures and native indexed
-work before timing. The initial baseline at
-`97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses a checked driver from the
-comparison runner. The adapter requires matching original fixture files.
-Later revisions can carry drivers with different API call syntax. Keep the
-capture, input fingerprint, timing boundaries and completed work equivalent.
-The runner instruments exact source anchors in the disposable archives and
-records their original and instrumented hashes. If an anchor changes,
-update the comparison adapter for the affected revision and recheck both
-sides.
+The command checks both archived workload drivers against the
+[reviewed adapters](../compare/driver.py) before it compiles either
+revision. It builds each revision with its own shaders and validates
+exact RGB captures and native indexed work before timing.
+The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
+the reviewed legacy adapter. It pairs matching original fixture files
+with the runner's reviewed comparison drivers.
+
+The adapter covers the complete workload fixture set, including draw
+dispatch, scene generation, the clock and wait logic, and the capture
+and renderer checks. Replay reconstructs the expected staged sources
+and probe from the archive and the runner's instrumentation. Altering
+a source and recalculating its saved hash fails this check.
+
+### Approve a new driver adapter
+
+Review the full fixture diff against a reviewed adapter. Verify that
+each path submits the same inputs and uses the same draw and culling
+operations, even when the image and native draw counts are identical.
+Check clock boundaries, explicit waits and the capture oracle. Use the
+same backend settings and review the outputs on both APIs. Record the
+reviewed commit and evidence, then add the complete bundle identity to
+[the reviewed adapters](../compare/driver.py) from the committed source.
+The runner rejects unknown bundles until this review is complete. Keep
+the comparison on separate, clean builds for both revisions.
 
 The report covers full and sparse quad scenes at 100, 1,000 and 10,000
 objects with scalar, instanced and culled draws. It also covers the
@@ -93,10 +107,13 @@ paired control differences. The control is unstable when this percentile
 exceeds both 0.25 ms and 20% of the baseline median. The report retains
 the maximum difference and all pairs. A slowdown must exceed the frozen
 limit in the median and at least four fifths of pairs in both blocks.
-An unconfirmed slowdown, unstable control, or slowdown between identical
-revisions is inconclusive. Improvement
-requires the reverse result with consistent pairs and a distinct candidate
-revision. The report suppresses gain claims when the verdict is inconclusive.
+A distinct candidate with a repeated slowdown beyond the frozen limit
+is a regression even if the control is marked unstable. An unconfirmed
+slowdown or a slowdown between identical revisions is inconclusive.
+An unstable control also gives an inconclusive result when the repeated
+regression rule does not apply. Improvement requires stable controls,
+consistent pairs and a distinct candidate revision. The report suppresses
+gain claims when the verdict is inconclusive.
 Submit, wait, acquire and present intervals help diagnose where time moved.
 
 Read `report.md` for each workload's medians and ranges across launches.
@@ -150,22 +167,21 @@ Pop-Location
 
 Add a new local commit in the disposable checkout inserting
 `Win.Sleep(12);` immediately before `ok, error = mrknlib.end_3d();` in that driver.
-Run the command again with the new commit and `"$controls/slower"` as the
-output path. Expect exit 1 for the repeated grid CPU regression. A smoke
-run exercises the verdict path with fewer samples.
+Run the command again with the new commit, `--smoke` and
+`"$controls/slower"` as the output path. The registered delayed driver
+is labeled as a smoke control. Expect exit 1 for the repeated grid CPU
+regression. The comparison rejects this driver in a release profile.
 
-In separate disposable builds, change the quad camera near plane, drop one
-instance just before a timed sparse instanced draw, or omit the final
-throughput wait in `compare_driver.jai`. Expect exit 2 for the corresponding
-camera, native work, or completion error. Move the grid's submission
-clock before `begin_frame` or after `draw_mesh` and expect a clock bounds
-error. To test the per-frame camera check, set the grid camera's near plane
-to 400 only in the timed branch of `compare_grid.jai`. Expect an active
-camera error. Change Vulkan's default swapchain mode to MAILBOX and expect
-a missing FIFO presentation error. Use a copy of a completed
-evidence directory for replay controls. Truncate a sample set, change a
-recorded renderer, replace the candidate executable, or alter a captured
-RGB pixel. Replay each change separately. Expect exit 2 and a reason.
+In a separate disposable revision, route the full culled scene through
+the ordinary instanced draw, or prefilter the sparse inputs before the
+draw. Expect exit 2 before compilation. Unknown changes to scene inputs,
+call timing or waits also require adapter review.
+
+Use a copy of a completed evidence directory for replay controls.
+Substitute a staged driver and update its saved hashes. Expect exit 2
+for the changed source. Truncate a sample set, change the recorded
+renderer, replace the candidate executable, or alter a captured RGB
+pixel. Replay each change separately. Expect exit 2 and a reason.
 Replay the original evidence after the controls.
 
 ## Build the benchmark and record the host

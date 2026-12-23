@@ -1,5 +1,4 @@
-from hashlib import file_digest
-from pathlib import Path
+from hashlib import file_digest, sha256
 
 
 def digest(path):
@@ -154,20 +153,19 @@ bench_drain :: () -> string {
 """
 
 
-def patch(path, changes):
-    source = path.read_text(encoding="utf-8")
+def patch_source(name, data, changes):
+    source = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     for anchor, replacement in changes:
         if source.count(anchor) != 1:
-            raise ValueError(f"{path.name}: expected one measurement anchor {anchor.strip()!r}")
+            raise ValueError(f"{name}: expected one measurement anchor {anchor.strip()!r}")
         source = source.replace(anchor, replacement, 1)
-    path.write_text(source, encoding="utf-8", newline="\n")
+    return source.encode("utf-8")
 
 
-def install(stage, support):
-    paths = [Path("modules/mrknlib") / name for name in
-             ("window.jai", "vulkan/module.jai", "d3d12/module.jai")]
-    window, vulkan, d3d12 = (stage / path for path in paths)
-    before = {path.as_posix(): digest(stage / path) for path in paths}
+def instrumented_sources(read, probe):
+    paths = ["modules/mrknlib/" + name for name in ("window.jai", "vulkan/module.jai", "d3d12/module.jai")]
+    window, vulkan, d3d12 = paths
+    originals = {path: read(path) for path in paths}
     changes = [(signature, f"{signature}\n{body}") for signature, body in WINDOW_CLOCKS.items()]
     changes.extend([
         (PERSPECTIVE, CAMERA_SNAPSHOT + PERSPECTIVE),
@@ -175,14 +173,10 @@ def install(stage, support):
          '    if width <= 0 || height <= 0 return false, "Missing comparison drawable at presentation.";\n\n    window.stop_renderer'),
         ("end_frame :: () -> bool, string {", WINDOW + "\nend_frame :: () -> bool, string {"),
     ])
-    patch(window, changes)
+    patched = {window: patch_source(window, originals[window], changes)}
     for path, anchors, drain in ((vulkan, VULKAN, "recycle_commands"),
                                  (d3d12, D3D12, "wait_for_frame")):
-        patch(path, [('#load "../draw_data.jai";',
-                      '#load "../draw_data.jai";\n#load "../../../verification/compare/probe.jai";\n'
-                      + DRAIN % drain), *anchors])
-    probe = Path("verification/compare/probe.jai")
-    (stage / probe).parent.mkdir(parents=True, exist_ok=True)
-    (stage / probe).write_bytes((support / probe).read_bytes())
-    after = {path.as_posix(): digest(stage / path) for path in [*paths, probe]}
-    return {"before": before, "after": after}
+        patched[path] = patch_source(path, originals[path], [('#load "../draw_data.jai";',
+            '#load "../draw_data.jai";\n#load "../../../verification/compare/probe.jai";\n' + DRAIN % drain), *anchors])
+    patched["verification/compare/probe.jai"] = probe
+    return {path: sha256(data).hexdigest() for path, data in originals.items()}, patched
