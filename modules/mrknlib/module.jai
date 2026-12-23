@@ -11,6 +11,7 @@ Color :: struct {
 #load "window.jai";
 #load "input.jai";
 #load "frame.jai";
+#load "loop.jai";
 #load "draw_2d.jai";
 #load "draw_3d.jai";
 #load "textures.jai";

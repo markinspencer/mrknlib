@@ -12,8 +12,9 @@ limit. The three timing queries return zero without an open window.
 | `fps() -> s32` | Completed presentation intervals per second, rounded to the nearest integer with half ties rounded up. |
 | `set_target_fps(fps: s32)` | A positive value limits successful frames. A zero or negative value clears the limit. Call it with a window open. |
 
-Read `frame_time()` after `begin_frame` returns `.READY` to update
-animation before drawing. Before `begin_frame`, the query still returns
+Read `frame_time()` inside the [`draw_frame` block](frames.md) or after
+an explicit `begin_frame` returns `.READY`. Update animation before
+drawing. Before `begin_frame`, the query still returns
 the last ready frame's delta. A skipped or rejected begin preserves that
 delta. Cancelling a ready frame or failing to present it also preserves
 its delta. The next ready frame measures from the prior ready frame and

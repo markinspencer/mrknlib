@@ -88,16 +88,13 @@ Hiding the cursor must leave it free to cross the window boundary until the call
 
 ## Frame lifetime and drawing modes
 
-[#97](https://github.com/markinspencer/mrknlib/issues/97) plans a short caller-owned
-loop with automatic polling and current frame timing. Verify one input edge per
-update, close, the existing FPS limit and equivalent drawing. While minimized
-or without a drawable extent, process events without drawing, spinning or
-counting a presentation. Verify restore, resize, quit and reopen. On early
-exit after a draw error, discard pending work, retain the diagnostic and
-allow the next frame. A handled rejected draw can
-be followed by a valid overlay. Preserve explicit frame calls, separate polling
-and host SDL forwarding unchanged on the same renderer. Update supporting
-evidence as behavior is demonstrated. #69 and #70 check both paths.
+The [scoped loop scenario](../../../verification/scenarios/loop.md) in #97 verifies
+`draw_frame` with automatic polling and current frame timing on Vulkan and
+Direct3D 12. Both paths match the same 2D, 3D and overlay pixels. The fixture
+checks one input edge per update, the FPS limit, close, minimize, restore,
+resize and reopen. Early exits discard pending work, preserve the draw
+diagnostic and allow the next frame. The explicit ownership and host event
+fixtures pass on both renderers. #69 and #70 check both paths.
 
 The [target scenario](../../../verification/scenarios/targets.md) expects the window tint to resume after offscreen drawing.
 Pixel (192, 32) must read RGB (120, 48, 12).
@@ -107,7 +104,7 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | --- | --- | --- | --- |
 | `ClearBackground` | Partial | R4 | `begin_frame` and `begin_target` take a clear color. A separate clear within a pass is missing. |
 | `BeginDrawing` | Mapped | R2 | `begin_frame` reports ready, skipped or failed and gives ready frames an owner. [#63](https://github.com/markinspencer/mrknlib/issues/63) |
-| `EndDrawing` | Partial | R2 | `end_frame(owner)` submits and presents. After successful presentation it applies optional pacing. `cancel_frame(owner)` discards queued drawing. The caller polls events separately. [#63](https://github.com/markinspencer/mrknlib/issues/63), [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `EndDrawing` | Partial | R2 | `end_frame(owner)` submits and presents. After successful presentation it applies optional pacing. `cancel_frame(owner)` discards queued drawing. With explicit frames the caller polls separately. The scoped `draw_frame` call polls and presents on normal block completion. [#63](https://github.com/markinspencer/mrknlib/issues/63), [#73](https://github.com/markinspencer/mrknlib/issues/73), [#97](https://github.com/markinspencer/mrknlib/issues/97) |
 | `BeginMode2D` | Partial | R4 | `world_to_screen` maps individual points. A camera scope for all 2D draws is missing. |
 | `EndMode2D` | Missing | R4 | Restore screen coordinates for subsequent 2D draws. |
 | `BeginMode3D` | Partial | R6 | `begin_3d` supports only perspective views of the window. |

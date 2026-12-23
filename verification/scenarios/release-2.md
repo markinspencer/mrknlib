@@ -35,15 +35,21 @@ checkpoint describes both renderers or a full comparison. Use the complete
   checkout, move assets, exercise both event paths, draw a timed sprite,
   change fonts, recover from a bad draw and restore the 3D view and overlay.
   Resolve usability findings before #81.
+- In #97, check the [scoped game loop](loop.md) and the equivalent explicit
+  scene. Exercise input, current timing, close, discard, minimize, restore
+  and resize. Inspect both existing renderers because the loop uses shared
+  frame and event code. Use the [scoped loop starter](first-use.md#run-your-first-loop)
+  in #68.
 - In #69, start from an empty output folder at one reviewed revision. Run the
   Vulkan functional portions of the Windows checklist, including
   [examples](windows.md#run-the-examples), [resize](windows.md#check-resized-frames)
   and [evidence](windows.md#collect-evidence-for-each-renderer).
-  Check the relocated #68 project, lighting, filtering, sound, input, failures
-  and shutdown. Save exact commands, toolchain, hardware, actual images and
+  Check the [scoped and explicit loop paths](loop.md) and the relocated
+  #68 project. Check lighting, filtering, sound, input, failures and shutdown. Save exact commands, toolchain, hardware, actual images and
   observations. Recheck affected examples and documentation after fixes.
 - In #70, a fresh reviewer repeats the external build, large-mesh correctness
-  checks and recovery exercise. Reconcile all R2 requirements with evidence.
+  checks and recovery exercise. Verify the scoped and explicit loop paths.
+  Reconcile all R2 requirements with evidence.
   Reject missing or stale required checks. Record the Vulkan revision, limitations,
   Direct3D 12 gaps and references for #93 and #94. Keep dual-backend parity
   open until proven. Complete phase reflection and stop at the release decision.

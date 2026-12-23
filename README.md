@@ -2,8 +2,15 @@
 
 mrknlib is a Jai library for Windows x64. Use the [public module](modules/mrknlib/README.md)
 to open a window, handle input, draw 2D and 3D scenes, and play short sounds.
-Start with the [pointer example](#run-the-pointer-example) or
-[build a terminal program](#build-the-standalone-consumer) without graphics tools.
+Start with the [scoped game loop](verification/scenarios/first-use.md#run-your-first-loop)
+or [build a terminal program](#build-the-standalone-consumer) without graphics tools.
+
+## Draw your first frame
+
+Use `draw_frame` to poll events, update from the current frame time and draw.
+The caller writes the loop and decides when to exit. Use explicit frame
+ownership to control polling, presentation and cancellation separately.
+[Introductory project](examples/external/loop/main.jai) · [Frame API](modules/mrknlib/frames.md)
 
 ## Build a relocatable Jai project
 
