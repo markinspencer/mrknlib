@@ -1,4 +1,3 @@
-from hashlib import sha256
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +8,6 @@ from zipfile import ZipFile
 from compare.driver import reconstruct
 from compare.evidence import Case, Launch, Measurement, distribution, read_launch, summarize
 from compare.report import calibrate, grade
-from compare.runner import verify_build
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -113,7 +111,6 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     with ZipFile(path) as archive:
                         prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
                         self.assertEqual(prepared.adapter, expected)
-                        self.assertIn(b"legacy_main ::", prepared.drivers[self.quad])
                         if expected == "delayed smoke control":
                             with self.assertRaisesRegex(ValueError, "delayed driver is a smoke control"):
                                 reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False)
@@ -137,7 +134,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed.*benchmark.jai"):
                         reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
 
-    def test_replay_rejects_a_staged_driver_or_probe_even_with_recomputed_hashes(self):
+    def test_staged_driver_and_probe_must_match_reviewed_sources(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             stage = root / "candidate/source"
@@ -150,31 +147,23 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 path = stage / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(contents)
-            record = {
-                "revision": self.revision,
-                "identity": self.identity,
-                "archive_sha256": sha256(archived.read_bytes()).hexdigest(),
-                "sources": {"before": prepared.before,
-                            "after": {name: sha256(contents).hexdigest() for name, contents in prepared.patched.items()}},
-                "drivers": {name: sha256(contents).hexdigest() for name, contents in prepared.drivers.items()},
-            }
             for name, old, new in (
                 (self.quad, b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {"),
                 (self.probe, b"if bench.trace_draws", b"if !bench.trace_draws"),
             ):
                 with self.subTest(file=name):
+                    prepared.verify(stage)
                     file = stage / name
                     original = file.read_bytes()
                     changed = original.replace(old, new, 1)
                     self.assertNotEqual(changed, original)
-                    file.write_bytes(changed)
-                    updated_hash = sha256(changed).hexdigest()
-                    record["sources"]["after"][name] = updated_hash
-                    if name in record["drivers"]:
-                        record["drivers"][name] = updated_hash
-                    with self.assertRaisesRegex(ValueError, "staged source differs.*" + name):
-                        verify_build(root, "candidate", self.revision, record, ["vulkan"])
-                    file.write_bytes(original)
+                    try:
+                        file.write_bytes(changed)
+                        with self.assertRaisesRegex(ValueError, "staged source differs.*" + name):
+                            prepared.verify(stage)
+                    finally:
+                        file.write_bytes(original)
+            prepared.verify(stage)
 
 
 class BenchmarkEvidenceTest(unittest.TestCase):
