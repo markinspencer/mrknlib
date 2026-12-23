@@ -51,7 +51,8 @@ RASTER_SHIFT :: 2;
 RASTER_SCALE :: 1 << RASTER_SHIFT;
 RASTER_AREA :: RASTER_SCALE * RASTER_SCALE;
 MAX_COVERAGE_BYTES :: 32 * 1024 * 1024;
-OUTLINE_FLAGS :: ft.FT_LOAD_NO_HINTING | ft.FT_LOAD_NO_AUTOHINT | ft.FT_LOAD_NO_BITMAP | ft.FT_LOAD_NO_SVG | ft.FT_LOAD_PEDANTIC;
+OUTLINE_FLAGS :: ft.FT_LOAD_NO_HINTING | ft.FT_LOAD_NO_AUTOHINT | ft.FT_LOAD_NO_BITMAP |
+                 ft.FT_LOAD_NO_SVG | ft.FT_LOAD_PEDANTIC | ft.FT_LOAD_LINEAR_DESIGN;
 
 rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string {
     required_flags :: ft.FT_FACE_FLAG_SCALABLE | ft.FT_FACE_FLAG_SFNT | ft.FT_FACE_FLAG_HORIZONTAL;
@@ -97,7 +98,7 @@ rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string
     codepoint = ft.FT_Get_First_Char(native, *index);
     for *glyph: face.glyphs {
         while !unicode_scalar(codepoint) codepoint = ft.FT_Get_Next_Char(native, codepoint, *index);
-        reason := rasterize_glyph(native, index, glyph, *coverage_bytes);
+        reason := rasterize_glyph(native, index, pixel_size, glyph, *coverage_bytes);
         if reason return tprint("TrueType glyph for scalar %: %", codepoint, reason);
         glyph.codepoint = codepoint;
         codepoint = ft.FT_Get_Next_Char(native, codepoint, *index);
@@ -113,14 +114,15 @@ unicode_scalar :: (value: u32) -> bool {
     return value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
 }
 
-rasterize_glyph :: (native: ft.FT_Face, index: ft.FT_UInt, glyph: *bitmap.Glyph, budget: *s64) -> string {
+rasterize_glyph :: (native: ft.FT_Face, index: ft.FT_UInt, pixel_size: s32, glyph: *bitmap.Glyph, budget: *s64) -> string {
     error := ft.FT_Load_Glyph(native, index, OUTLINE_FLAGS);
     if error return tprint("Could not load outline (FreeType error %).", error);
     slot := native.glyph;
     if slot.format != .OUTLINE return "Expected a TrueType outline.";
-    if slot.linearHoriAdvance < 0 return "Expected a nonnegative advance.";
-    advance_unit :: 65536 * RASTER_SCALE;
-    glyph.advance = (cast(s64) slot.linearHoriAdvance + advance_unit / 2) / advance_unit;
+    advance_units := cast(s64) slot.linearHoriAdvance;
+    if advance_units < 0 return "Expected a nonnegative advance.";
+    units_per_em := cast(s64) native.units_per_EM;
+    glyph.advance = (advance_units * pixel_size + units_per_em / 2) / units_per_em;
     raster_limit :: MAX_GLYPH_EDGE * 64 * RASTER_SCALE;
     if slot.metrics.width > raster_limit || slot.metrics.height > raster_limit {
         return "Glyph dimensions exceed 256 pixels.";

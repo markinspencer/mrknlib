@@ -77,11 +77,13 @@ hashes, and directions to reproduce the subset.
 ## TrueType text
 
 Load a TrueType file with `load_truetype_font(path, pixel_size)`. The size is
-an integer from 1 to 64 drawable pixels per em. Load the same file at
-another size to rasterize it at the new size. Use
-`measure_text(font, text)` and `draw_text(font, text, position)` at their
-default scale of 1 to use those size-specific outlines. An optional
-positive integer scale magnifies the already rasterized glyphs.
+an integer from 1 to 64 raster pixels per em. At scale 1, each raster pixel
+covers one logical window unit or one render target texel. Window drawable
+scaling applies separately. Load the same file at another size to rasterize
+it at the new size. Use `measure_text(font, text)` and
+`draw_text(font, text, position)` at their default scale of 1 to use those
+size-specific glyphs. An optional positive integer scale magnifies the
+already rasterized glyphs.
 
 ```jai
 m :: #import "mrknlib";

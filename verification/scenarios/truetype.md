@@ -73,6 +73,9 @@ pixel's area. The renderer uses a 4×4 area average of FreeType
 coverage. This limits the effect of FreeType's curve approximation at
 the requested size.
 Both sizes check individual advances, fallback count and trailing spaces.
+The headless check also expects 7 pixels for `B` at 10 px/em and space at
+25 px/em. The font's advances of 650 and 260 units respectively give
+6.5 raster pixels at those sizes, which round up to 7.
 
 | Size (px/em) | A | Space | é | ? and ☃ | g | W | First baseline | Line height | Two-line extent |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

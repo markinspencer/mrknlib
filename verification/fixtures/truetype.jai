@@ -70,6 +70,14 @@ report_metrics :: (font: m.Font, size: s32) {
     }
 }
 
+check_advance :: (path: string, size: s32, text: string, expected: s64) {
+    font := load(path, size);
+    defer m.release_font(font);
+    width := measure(font, text).width;
+    check(width == expected, tprint("advance of \"%\" at % pixels per em: expected %, got %",
+                                   text, size, expected, width));
+}
+
 draw :: (font: m.Font, text: string, x: s32, y: s32) {
     ok, error := m.draw_text(font, text, .{xx x, xx y});
     check(ok && !error, error);
@@ -130,6 +138,8 @@ main :: () {
     defer m.release_font(bdf);
     if args.count == 1 {
         reject_bad_inputs(input);
+        check_advance(input.font, 10, "B", 7);
+        check_advance(input.font, 25, " ", 7);
         small := load(input.font, 18);
         large := load(input.font, 31);
         report_metrics(small, 18);
