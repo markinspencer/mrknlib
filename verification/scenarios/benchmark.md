@@ -13,6 +13,206 @@ Run the [reusable grid benchmark](large-mesh.md) alongside these
 quad cases. It holds the image and draw count fixed while increasing
 the indexed geometry from 48,388 to 3,096,580 triangles.
 
+## Compare revisions
+
+Use a clean Windows x64 desktop at 100% scale. Keep the display, refresh
+rate, power plan and graphics driver fixed. Reserve the desktop and GPUs
+until the command finishes. Use the active desktop session with the tools
+from the [Windows setup](../../README.md#dependencies-and-downloads) on
+`PATH`. Make sure `SDL3.dll` is on `PATH` with the matching import library
+available to Jacket.
+
+Run this command after a renderer change and during the Windows release
+check. Set the baseline to the appropriate reviewed revision from the
+[release plan](../../brain/Plans/Release-2.md#performance-comparisons).
+Use the same known commit for both operands to check the comparison itself.
+Keep a separate output directory for each invocation.
+
+```powershell
+$baseline = '<reviewed baseline commit>'
+$candidate = (git rev-parse HEAD)
+$run = "verification/runs/issue-54/compare-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B verification/benchmark.py compare $baseline $candidate $run
+if ($LASTEXITCODE) { throw "Benchmark comparison failed. See $run/report.md" }
+```
+
+The command checks both archived workload drivers against the
+[reviewed adapters](../compare/driver.py) before it compiles either
+revision. It builds each revision with its own shaders and validates
+exact RGB captures and native indexed work before timing.
+Replay requires the recorded shader and fixture build commands, their
+logs, and the full artifact inventory for each backend. It verifies the
+staged shader script and inputs against the revision archive. The host
+and phase snapshots record the Windows version, each CPU's load, GPU
+driver versions, active display settings and active power scheme.
+The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
+the reviewed legacy adapter. It pairs matching original fixture files
+with the runner's reviewed comparison drivers.
+
+The adapter covers the complete workload fixture set, including draw
+dispatch, scene generation, the clock and wait logic, and the capture
+and renderer checks. Replay reconstructs the expected staged sources
+and probe from the archive and the runner's instrumentation. Altering
+a source and recalculating its saved hash fails this check.
+
+### Approve a new driver adapter
+
+Review the full fixture diff against a reviewed adapter. Verify that
+each path submits the same inputs and uses the same draw and culling
+operations, even when the image and native draw counts are identical.
+Check clock boundaries, explicit waits and the capture oracle. Use the
+same backend settings and review the outputs on both APIs. Record the
+reviewed commit and evidence, then add the complete bundle identity to
+[the reviewed adapters](../compare/driver.py) from the committed source.
+The runner rejects unknown bundles until this review is complete. Keep
+the comparison on separate, clean builds for both revisions.
+
+The report covers full and sparse quad scenes at 100, 1,000 and 10,000
+objects with scalar, instanced and culled draws. It also covers the
+1,023–1,025 splits, both reusable grids and a burst of eight small grid
+mesh uploads. Mesh creation, texture and renderer startup, and process
+working set appear separately from frame timing. Upload bytes count the
+host mesh copy payload. The upload check does not measure GPU bus traffic.
+
+Each timed launch uses 15 warmups and 100 measured frames per workload.
+The command first calibrates on five pairs of the baseline. It then runs
+five baseline and candidate pairs in each of two independent blocks.
+Pair members for each workload launch consecutively. Their order
+alternates and flips in the repeat block. Leave the normal presentation
+window focused. The fixture checks focus on every measured frame.
+
+- Normal mode uses Vulkan FIFO or DXGI sync interval 1. Its block ends
+  before the final completion wait.
+- Serialized mode uses Vulkan immediate or DXGI sync interval 0 with
+  tearing. The frame completion wait occurs after every present. The
+  completed-frame metric spans the start of the frame through the return
+  from the explicit wait.
+- Throughput uses the same unpaced presentation modes. It runs the
+  measured block with ordinary slot reuse and waits for completion once
+  at the end. Completed milliseconds per frame includes that wait.
+
+The CPU interval starts at `begin_3d` and ends after `end_3d`.
+The frame interval starts before `begin_frame` and ends after `end_frame`.
+Independent clocks at the frame and 3D API calls bound both caller intervals.
+Each revision takes the same six API readings and copies the actual camera's
+12 scalars before projection. The driver hashes this copy after timing and
+the report checks it against the workload camera for every frame.
+Slot reuse includes recycling work and has a separate blocking-call
+interval for the pre-submit slot wait. Explicit waits after submission
+have distinct clock boundaries. The native submit and present intervals
+measure host calls.
+Vulkan has a separate acquire interval. DXGI has no separate acquire
+operation. GPU duration requires GPU timestamps and is unavailable here.
+Fence completion and CPU timing do not measure input-to-display latency.
+
+The command publishes `calibration.json` before comparison timings.
+For each required metric, the limit is the maximum of 0.05 ms, 5% of
+the baseline median, and the nearest-rank 80th percentile of absolute
+paired control differences. The control is unstable when this percentile
+exceeds both 0.25 ms and 20% of the baseline median. The report retains
+the maximum difference and all pairs. A slowdown must exceed the frozen
+limit in the median and at least four fifths of pairs in both blocks.
+A distinct candidate with a repeated slowdown beyond the frozen limit
+is a regression even if the control is marked unstable. An unconfirmed
+slowdown or a slowdown between identical revisions is inconclusive.
+An unstable control also gives an inconclusive result when the repeated
+regression rule does not apply. Improvement requires stable controls,
+consistent pairs and a distinct candidate revision. The report suppresses
+gain claims when the verdict is inconclusive.
+Submit, wait, acquire and present intervals help diagnose where time moved.
+
+Read `report.md` for each workload's medians and ranges across launches.
+`report.json` gives the machine-readable verdict, per-launch median,
+nearest-rank p95 and p99, min, max and spread. The run directory also
+contains raw frame logs, images, host snapshots, builds and source archives.
+Retain the entire directory. Use the replay command to validate it and
+recompute the verdict without a GPU.
+
+```powershell
+python -B verification/benchmark.py compare --replay $run
+```
+
+Exit 0 means the comparison passed. Exit 1 identifies a repeated regression,
+exit 2 identifies invalid or missing evidence, and exit 3 identifies an
+inconclusive comparison. For invalid evidence, inspect the named log or
+artifact and rerun the full command in a fresh directory. For inconclusive
+evidence, restore the desktop conditions and repeat calibration and both
+comparison blocks. The command reports a missing GPU, focus, or requested
+presentation mode as invalid. Use `--smoke` for a short build and data
+check. Smoke runs are excluded from release evidence.
+
+## Check the comparison controls
+
+Use a disposable checkout with local commits for driver controls. Use the
+comparison command from the original checkout, with the disposable checkout
+as the working directory. The command resolves both revisions there.
+
+```powershell
+$source = (Get-Location).Path
+$runner = Join-Path $source 'verification/benchmark.py'
+$controls = Join-Path $source "verification/runs/issue-54/controls-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Path $controls | Out-Null
+git clone --shared --no-checkout $source "$controls/source"
+git -C "$controls/source" switch --detach $candidate
+```
+
+Change `mrknlib.draw_mesh(mesh, texture)` in
+`verification/fixtures/large_mesh.jai` to
+`mrknlib.draw_mesh(mesh = mesh, texture = texture)`. Commit that change
+locally in the disposable checkout. Compare it to the original candidate
+and confirm the input fingerprints, images, native work and timing
+boundaries match.
+
+```powershell
+Push-Location -LiteralPath "$controls/source"
+$syntax = (git rev-parse HEAD)
+python -B $runner compare $candidate $syntax "$controls/syntax" --smoke --renderer-change
+Pop-Location
+```
+
+Add a new local commit in the disposable checkout inserting
+`Win.Sleep(12);` immediately before `ok, error = mrknlib.end_3d();` in that driver.
+Run the command again with the new commit, `--smoke` and
+`"$controls/slower"` as the output path. The registered delayed driver
+is labeled as a smoke control. Expect exit 1 for the repeated grid CPU
+regression. The comparison rejects this driver in a release profile.
+
+In a separate disposable revision, route the full culled scene through
+the ordinary instanced draw, or prefilter the sparse inputs before the
+draw. Expect exit 2 before compilation. Unknown changes to scene inputs,
+call timing or waits also require adapter review.
+
+Use a copy of a completed evidence directory for replay controls.
+Substitute a staged driver and update its saved hashes. Expect exit 2
+for the changed source. Truncate a sample set, change the recorded
+renderer, replace the candidate executable, or alter a captured RGB
+pixel. Reuse a measured interval under another workload label or
+substitute a candidate log body with baseline samples. Replay each
+change separately. Expect exit 2 and a reason.
+
+On separate copies, remove the compiler optimization flag, a shader
+build command, a shader artifact receipt, a CPU load value, a GPU
+driver version, or a launch command. Change one launch's direction
+and replay it as well. Expect exit 2 for each fault. A moved evidence
+directory still replays when the recorded executable and output paths
+refer to the same original run directory and match the launch plan.
+
+The Windows host snapshots, calibration publication and launch receipts use
+Python's QPC-backed `perf_counter_ns()`. Replay uses the recorded counter
+frequency to check each block against its launch receipt. Each block follows
+the previous case and its final completion wait, including waits outside
+the measured interval. The four sequential setup durations must fit between
+process start and the first case, including for untimed image checks.
+
+On a copy of a completed run, set the fourth duration on a short upload
+launch's `SETUP` row to ten times the frequency on its `DEVICE` row.
+Replay with `compare --replay` and expect exit 2 with a setup duration error.
+For a new run, restore the original file, then lower a positive setup duration
+by one tick and replay again. Expect exit 2 with a launch log digest error.
+Receipts for plans with reviewed driver adapters record the SHA-256 of each
+raw log after its process exits. Earlier plans can replay without a digest.
+Replay the original evidence after the controls.
+
 ## Build the benchmark and record the host
 
 Record the revision, tool versions and build commands. Keep the
