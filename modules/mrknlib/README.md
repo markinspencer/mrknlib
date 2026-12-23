@@ -1181,6 +1181,14 @@ for overlap and ordering, the [frustum checks](../../verification/scenarios/frus
 for boundary cases, and the [benchmark](../../verification/scenarios/benchmark.md)
 for submission counts and timings.
 
+### Directional lighting
+
+On Vulkan, use [directional mesh lighting](lighting.md) to draw an indexed
+mesh with authored normals and one world-space light. Draw one material
+in a scalar call or submit copies with the same light and texture. The
+[standalone example](../../examples/external/lighting/main.jai) uses the
+same positions, UVs and indices in its lit and unlit modes.
+
 ### Release the mesh
 
 `Mesh.id` is an opaque `u64`. Zero is invalid. `release_mesh()` returns

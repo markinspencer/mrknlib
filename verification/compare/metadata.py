@@ -5,11 +5,12 @@ import re
 from .evidence import require
 
 
-SHADER_MODULES = (
+DEFAULT_SHADER_MODULES = (
     "rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag",
     "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag",
-    "rectangle.effect.frag", "sprite.effect.frag",
 )
+EFFECT_SHADER_MODULES = ("rectangle.effect.frag", "sprite.effect.frag")
+LIGHTING_MODULES = ("lit_mesh.vert", "lit_mesh.frag")
 
 
 def executable(driver, backend):
@@ -36,21 +37,26 @@ def build_commands(backends, schema=1):
     return commands
 
 
-def shader_artifacts(backend, *, vulkan_defaults=True):
+def shader_artifacts(backend, *, vulkan_defaults=True, vulkan_lighting=False):
     directory, extension = ("build/shaders", "spv") if backend == "vulkan" else ("build/dxil", "dxil")
     manifests = ("effects",) if backend == "vulkan" and not vulkan_defaults else ("defaults", "effects")
+    modules = DEFAULT_SHADER_MODULES + EFFECT_SHADER_MODULES
+    if backend == "vulkan" and vulkan_lighting:
+        modules += LIGHTING_MODULES
+        manifests += ("lighting",)
     return [
-        *(f"{directory}/{module}.{extension}" for module in SHADER_MODULES),
+        *(f"{directory}/{module}.{extension}" for module in modules),
         *(f"{directory}/{name}.sha256" for name in manifests),
     ]
 
 
-def build_artifacts(backend, schema=1, *, vulkan_defaults=True):
+def build_artifacts(backend, schema=1, *, vulkan_defaults=True, vulkan_lighting=False):
     return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema)),
-            *shader_artifacts(backend, vulkan_defaults=vulkan_defaults)]
+            *shader_artifacts(backend, vulkan_defaults=vulkan_defaults,
+                              vulkan_lighting=vulkan_lighting)]
 
 
-def validate_build_metadata(side, record, backends, schema=1, *, vulkan_defaults=True):
+def validate_build_metadata(side, record, backends, schema=1, *, vulkan_defaults=True, vulkan_lighting=False):
     commands = build_commands(backends, schema)
     actual = record.get("commands")
     require(isinstance(actual, dict) and actual.keys() == commands.keys(),
@@ -64,7 +70,8 @@ def validate_build_metadata(side, record, backends, schema=1, *, vulkan_defaults
     for backend in backends:
         inventory = artifacts[backend]
         require(isinstance(inventory, dict), f"{side} {backend}: missing build artifact inventory")
-        expected = set(build_artifacts(backend, schema, vulkan_defaults=vulkan_defaults))
+        expected = set(build_artifacts(backend, schema, vulkan_defaults=vulkan_defaults,
+                                       vulkan_lighting=vulkan_lighting))
         missing, extra = expected - inventory.keys(), inventory.keys() - expected
         require(not missing, f"{side} {backend}: missing build artifacts: {', '.join(sorted(missing))}")
         require(not extra, f"{side} {backend}: unexpected build artifacts: {', '.join(sorted(extra))}")

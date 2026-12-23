@@ -1,7 +1,8 @@
 # Verify indexed meshes on Windows
 
 Use the [3D comparison](geometry.md) to run the same fixture on both
-renderers. The commands below show the Vulkan checks.
+renderers. The commands below show the Vulkan checks. For optional vertex
+normals and directional lighting, run the [lighting checks](lighting.md).
 
 Use a connected Windows x64 desktop with one pixel per logical unit.
 Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)

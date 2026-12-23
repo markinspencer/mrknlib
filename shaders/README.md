@@ -24,8 +24,8 @@ Rebuild after changing any source, include, effect or compiler.
   `build\shaders`. The tested Windows x64 setup uses DXC 1.10.0.5607
   from Vulkan SDK 1.4.370.0.
 - Direct3D 12 adds `-WX` and uses DXC's DXIL validation. The build checks
-  that `dxc -dumpbin` can read each module. It writes the same filenames
-  with `.dxil` in place of `.spv` to `build\dxil`. DXC 1.8.2502.11 from
+  that `dxc -dumpbin` can read each module. It writes the ordinary and effect
+  modules with `.dxil` extensions to `build\dxil`. DXC 1.8.2502.11 from
   the Windows SDK and DXC 1.10.0.5607 both passed. This build needs no
   Vulkan tools. Both renderers load shaders on demand and can
   clear the window without them.
@@ -35,7 +35,7 @@ and output signature. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The sprite and mesh fragments include
 [texture.hlsli](texture.hlsli). The build checks all nine ordinary
 modules before publishing them in the selected output folder.
-It then builds and validates two effect modules together. Rectangles,
+Vulkan next builds the lighting pair. Each backend then builds and validates two effect modules together. Rectangles,
 lines, and circles share the `rectangle` stages.
 
 | Stage | Source | Profile | Module |
@@ -49,6 +49,8 @@ lines, and circles share the `rectangle` stages.
 | Vertex | [mesh.vert.hlsl](mesh.vert.hlsl) | `-T vs_6_0` | `mesh.vert.spv` |
 | Instanced vertex | [instances.vert.hlsl](instances.vert.hlsl) | `-T vs_6_0` | `instances.vert.spv` |
 | Fragment | [mesh.frag.hlsl](mesh.frag.hlsl) | `-T ps_6_0` | `mesh.frag.spv` |
+| Lit vertex, Vulkan | [lit_mesh.vert.hlsl](lit_mesh.vert.hlsl) | `-T vs_6_0` | `lit_mesh.vert.spv` |
+| Lit fragment, Vulkan | [lit_mesh.frag.hlsl](lit_mesh.frag.hlsl) | `-T ps_6_0` | `lit_mesh.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
 
@@ -75,6 +77,23 @@ Each backend writes `defaults.sha256` in its shader directory with nine
 Before creating a pipeline, either renderer checks its ordinary shader
 files against those digests. If a file is missing, damaged or swapped,
 rebuild for the selected backend in the executable directory, then reopen the renderer.
+
+## Directional mesh lighting
+
+The Vulkan-only pair reads positions and UVs at locations 0 and 1 and
+object-space normals at location 7. The 132-byte instance record supplies
+four clip columns and tint at locations 2 through 6, three world-space
+normal transform columns at locations 8 through 10 and the scaled light
+direction and ambient at location 11. Scalar lighting also uses one
+instance record. There are no additional descriptor bindings or push
+constants. The fragment input uses perspective interpolation for the UV
+and normal, and flat values for tint and light. Both mesh fragment variants
+share [the texel lookup](mesh_texture.hlsli).
+
+Vulkan writes `lighting.sha256` with the vertex and fragment digests in
+that order and verifies both files when creating a lit pipeline. Unlit
+draws can still use Vulkan packages with only the original ordinary
+and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
 
 ## Custom color effect
 
@@ -124,7 +143,7 @@ when the compiler optimizes the effect.
 The compiler and build diagnostics identify the source, signature,
 or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
-modules and keeps the nine validated ordinary modules usable.
+modules and keeps the ordinary modules and any Vulkan lighting modules usable.
 
 Both renderers load each pipeline on first use. They check each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in

@@ -21,21 +21,22 @@ $LASTEXITCODE
 ```
 
 Expect exit code `0`, the selected DXC path and version, `tint.hlsl`,
-and eleven validated modules. Compare the printed inputs, entry points,
+and thirteen validated modules. Compare the printed inputs, entry points,
 and profiles with the [shader interface](../../shaders/README.md).
 
 ```powershell
 $stages = 'rectangle.vert', 'rectangle.frag', 'sprite.vert', 'sprite.frag'
 $stages += 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mesh.frag'
 $effects = 'rectangle.effect.frag', 'sprite.effect.frag'
-foreach ($stage in $stages + $effects) {
+$lighting = 'lit_mesh.vert', 'lit_mesh.frag'
+foreach ($stage in $stages + $effects + $lighting) {
     $module = "build\shaders\$stage.spv"
     spirv-val.exe --target-env vulkan1.0 $module
     if ($LASTEXITCODE) { throw "Invalid $module" }
     spirv-dis.exe $module
     if ($LASTEXITCODE) { throw "Cannot disassemble $module" }
 }
-$sets = @{ defaults = $stages; effects = $effects }
+$sets = @{ defaults = $stages; effects = $effects; lighting = $lighting }
 foreach ($name in $sets.Keys) {
     $sums = foreach ($stage in $sets[$name]) {
         (Get-FileHash -LiteralPath "build\shaders\$stage.spv").Hash
@@ -70,6 +71,11 @@ built with the same compiler and options. Check each disassembly for
   inputs at locations 2 through 6 and no descriptors or push constants.
   Trace locations 2 through 5 into the clip position in column order.
   Check that location 6 supplies the flat tint.
+- Check the lit vertex shader's twelve input locations against the
+  [lighting bindings](../../shaders/README.md#directional-mesh-lighting).
+  Normals and UVs must use perspective interpolation through the lit
+  fragment inputs. Tint and light are flat. The fragment retains the
+  ordinary texture binding and mip-zero lookup.
 - Check the `rectangle` vertex shader for unsigned specialization
   constants 0 and 1. These supply the drawable dimensions. Verify that
   both default to zero and select one unit per pixel for a render
@@ -93,7 +99,7 @@ If both SDK compilers are available, open a separate PowerShell session.
 Keep both SDKs on `PATH` with the Windows SDK first. Run the build again
 with `$env:VULKAN_SDK = $null` in that session. The Windows SDK DXC
 1.8.2502.11 fails the SPIR-V probe. Expect the build to skip it, select
-the Vulkan SDK DXC 1.10.0.5607, and validate all eleven modules. Close that session.
+the Vulkan SDK DXC 1.10.0.5607, and validate all thirteen modules. Close that session.
 
 Compile all five 3D stages to DXIL as a separate source check.
 Expect all five builds to succeed.
@@ -166,7 +172,8 @@ shaders. Compare rendered pixels on both backends in the
 
 Repeat the next two failure checks for DXIL. Pass `-Backend d3d12` to
 each build, change the output folder to `build\dxil` and use `.dxil`
-in place of `.spv`. Expect DXC to reject the Vulkan push constant
+in place of `.spv`. Omit the lighting modules and lighting manifest from
+the expected DXIL inventory. Expect DXC to reject the Vulkan push constant
 attribute as ignored under `-WX`. Keep the other failure and recovery checks.
 The nine ordinary modules and their digest file must survive a rejected
 effect. Verify that the SPIR-V hashes remain unchanged when testing a DXIL
@@ -202,7 +209,12 @@ foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag', 'instances.
 Each failed build must exit nonzero. Check that the diagnostic names
 the stage, the changed file and `missing_color` on line 1.
 Expect an empty shader output folder after each failure. Each successful
-retry must restore all thirteen hashes for the selected format.
+retry must restore all sixteen Vulkan hashes or all thirteen DXIL hashes.
+
+To exercise the separate Vulkan lighting set, repeat the failure with
+`lit_mesh.frag.hlsl`. Expect the nine validated ordinary modules and
+`defaults.sha256` to remain, with neither lighting module or manifest
+present. Restore the file and check the lighting manifest again.
 
 ## Reject an incompatible effect
 
@@ -224,7 +236,8 @@ foreach ($path in $bad, 'missing-input.hlsl') {
     if (!$LASTEXITCODE) { throw "Accepted invalid effect $path" }
     $remaining = (Get-ChildItem build\shaders | Sort-Object Name).Name
     $ordinary = @($stages | ForEach-Object { "$_.spv" })
-    $ordinary += 'defaults.sha256'
+    $ordinary += 'defaults.sha256', 'lighting.sha256'
+    $ordinary += @($lighting | ForEach-Object { "$_.spv" })
     if (Compare-Object $ordinary $remaining) { throw "Wrong files after rejecting $path" }
     powershell.exe -NoProfile -File tools\build-shaders.ps1
     if ($LASTEXITCODE) { throw 'Tint rebuild failed' }

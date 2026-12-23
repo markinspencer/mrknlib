@@ -1,0 +1,92 @@
+# Directional mesh lighting
+
+Use the Vulkan backend. Build a [standalone example](../../examples/external/lighting/main.jai)
+with the [relocatable project command](../../README.md#build-a-relocatable-jai-project).
+Run it again with `unlit` to display the same surface with its original
+texture colors.
+
+## Upload and draw
+
+Supply a position, UV and object-space normal for each vertex. Use the
+same indices as an unlit mesh when each vertex already has the right
+normal for every face that shares it. Duplicate a vertex at a hard crease
+if the adjacent faces have different normals there. At a smooth join,
+share the vertex and normal. All faces of a material can use one indexed
+mesh and one draw. The [OBJ loader](README.md#static-obj-models) produces
+unlit positions and UVs. Callers supply normals when constructing a lit mesh.
+
+```jai
+vertices := mrknlib.Lit_Mesh_Vertex.[
+    .{.{-1, -1, 0}, .{0, 1}, .{0, 0, 1}},
+    .{.{ 1, -1, 0}, .{1, 1}, .{0, 0, 1}},
+    .{.{-1,  1, 0}, .{0, 0}, .{0, 0, 1}},
+];
+mesh, error := mrknlib.create_lit_mesh(vertices, u32.[0, 1, 2]);
+```
+
+Check the returned error before drawing. Between `begin_3d()` and
+`end_3d()`, draw the mesh by itself or with a live texture.
+
+```jai
+sun := mrknlib.Directional_Light.{direction = .{-1, 1, 2}};
+pose := mrknlib.Transform3.{offset = .{0, 0, -4}};
+ok, error := mrknlib.draw_lit_mesh(mesh, lighting = sun, transform = pose);
+```
+
+Pass `texture = image` for textured drawing and `tint = color` for
+an opaque tint. The solid form uses a white texel. The default tint is
+opaque white, and the default transform is the identity.
+
+Use `draw_lit_mesh_instances(mesh, instances = copies, lighting = sun)`
+and its textured overload for a group with one light and one material.
+Each `Mesh_Instance` supplies its own tint and transform. Use
+`draw_lit_mesh_instances_in_view` to discard copies outside the camera
+frustum. Both accept the same arguments. Vulkan draws up to 1,024
+instances per native draw, with a second draw for 1,025 copies.
+
+## Light and transforms
+
+`Directional_Light.direction` is the world-space vector pointing from the
+surface toward the light. Its length does not change the result.
+`intensity` and `ambient` range from zero to one, inclusive. The defaults
+are direction `(0, 0, 1)`, intensity `0.8` and ambient `0.2`.
+
+At upload the library converts each finite, nonzero normal to unit length.
+It applies the inverse transpose of the transform's linear part in world
+space. Translation and camera motion do not rotate the light or normals.
+The shader perspective-interpolates the transformed normal, normalizes it
+per fragment and uses the ambient contribution where interpolated normals
+cancel. Geometric winding still controls back-face culling. A reflection
+reverses winding. Reverse the input index order when authoring a mirrored
+copy that should preserve the original visible faces.
+
+The shading factor is `clamp(ambient + intensity * max(0, dot(N, L)), 0, 1)`.
+RGB output is the texture's RGB times the tint RGB times this factor. Both
+colors use the same encoded 8-bit channel values as unlit meshes. The shader
+uses normalized channel values directly and writes opaque pixels.
+Depth testing and texture coordinate handling follow the
+[indexed mesh rules](README.md#indexed-meshes).
+
+## Limits and errors
+
+- Supply at most 16,777,216 vertices and at most 1 GiB of vertex and index
+  data per upload, subject to available memory. Each lit vertex uses 32
+  bytes. A frame can record up to 1 GiB of lit instance data, currently
+  132 bytes per copy. This limit is independent of unlit instance capacity.
+- A bad normal, position, UV or index returns a zero handle before allocating
+  mesh storage. On a draw, invalid light data, stale handles, translucent
+  tint and invalid transforms reject the entire call, including instances
+  outside the view. A singular or poorly conditioned linear transform is an
+  error. The limit compares the determinant magnitude with
+  `1e-8 * max_abs_axis_component * max_abs_cofactor_component`.
+- A release with `release_lit_mesh(mesh)` invalidates all copies of the
+  handle immediately, including for further draws in the current frame.
+  Previously queued draws keep their data until cancellation or completion.
+- The shaders are loaded on the first lit presentation. Keep
+  `lit_mesh.vert.spv`, `lit_mesh.frag.spv` and `lighting.sha256`
+  together with the other Vulkan shader files.
+- On Direct3D 12, lit uploads and draws return an explicit error and
+  `release_lit_mesh` returns false. Textured unlit drawing remains available.
+
+Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
+sample colors, instances, depth and resource ownership.

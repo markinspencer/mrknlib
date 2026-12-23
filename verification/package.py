@@ -6,6 +6,8 @@ import shutil
 import struct
 import subprocess
 
+from compare.metadata import DEFAULT_SHADER_MODULES, EFFECT_SHADER_MODULES, LIGHTING_MODULES
+
 ROOT = Path(__file__).resolve().parents[1]
 FORMATS = {"vulkan": ("shaders", "spv", "Vulkan SPIR-V"), "d3d12": ("dxil", "dxil", "Direct3D 12 DXIL")}
 POWERSHELL = ("powershell.exe", "-NoProfile", "-File")
@@ -39,12 +41,17 @@ def tile(path, rgb):
 
 def check_package(package, backend, expected_assets, includes_notice):
     directory, extension, _ = FORMATS[backend]
-    files = {path.name for path in (package / directory).iterdir()}
-    require(len(files) == 13 and all(name.endswith(f".{extension}") or name in {"defaults.sha256", "effects.sha256"}
-                                    for name in files), f"incomplete or unexpected shader files: {files}")
-    require((package / directory / "defaults.sha256").stat().st_size == 288
-            and (package / directory / "effects.sha256").stat().st_size == 64,
-            f"incorrect manifest lengths in {package}")
+    shader_dir = package / directory
+    sets = {"defaults": DEFAULT_SHADER_MODULES, "effects": EFFECT_SHADER_MODULES}
+    if backend == "vulkan":
+        sets["lighting"] = LIGHTING_MODULES
+    expected_shaders = {f"{module}.{extension}" for modules in sets.values() for module in modules}
+    expected_shaders.update(f"{name}.sha256" for name in sets)
+    files = {path.name for path in shader_dir.iterdir()}
+    require(files == expected_shaders, f"incomplete or unexpected shader files: {files ^ expected_shaders}")
+    for name, modules in sets.items():
+        hashes = b"".join(sha256((shader_dir / f"{module}.{extension}").read_bytes()).digest() for module in modules)
+        require((shader_dir / f"{name}.sha256").read_bytes() == hashes, f"incorrect shader digests for {shader_dir / name}")
     expected_files = {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"}
     if includes_notice:
         expected_files.add("FreeType-NOTICE.txt")

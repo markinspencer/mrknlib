@@ -43,6 +43,10 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owne
     if !frame.triangles.data frame.triangles.allocator = context.default_allocator;
     if !frame.meshes.data frame.meshes.allocator = context.default_allocator;
     if !frame.instances.data frame.instances.allocator = context.default_allocator;
+    #if !graphics.D3D12 {
+        frame.lit_instances.count = 0;
+        if !frame.lit_instances.data frame.lit_instances.allocator = context.default_allocator;
+    }
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
     timing.record_ready(*window.clock);
     return .{status = .READY, generation = frame.active}, "";
@@ -98,9 +102,15 @@ end_frame :: (owner: Frame_Owner) -> bool, string {
     window.stop_renderer = backend.shutdown;
     presented: bool;
     error: string;
-    presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
-                                             frame.rectangles, frame.batches, frame.triangles, frame.meshes,
-                                             frame.instances);
+    #if graphics.D3D12 {
+        presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
+                                                  frame.rectangles, frame.batches, frame.triangles, frame.meshes,
+                                                  frame.instances);
+    } else {
+        presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
+                                                  frame.rectangles, frame.batches, frame.triangles, frame.meshes,
+                                                  frame.instances, frame.lit_instances);
+    }
     if presented && !error timing.record_presentation(*window.clock);
     return presented, error;
 }

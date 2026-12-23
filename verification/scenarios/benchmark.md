@@ -13,6 +13,9 @@ Run the [reusable grid benchmark](large-mesh.md) alongside these
 quad cases. It holds the image and draw count fixed while increasing
 the indexed geometry from 48,388 to 3,096,580 triangles.
 
+Use the [matched lighting workloads](lighting.md#preserve-the-comparison-inputs)
+to compare lit and unlit vertex and instance paths with the same geometry.
+
 ## Compare revisions
 
 Use a clean Windows x64 desktop at 100% scale. Keep the display, refresh

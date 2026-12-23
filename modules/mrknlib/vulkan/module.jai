@@ -2,7 +2,8 @@
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
-            meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{}) -> bool, string, s64 {
+            meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{},
+            lit_instances: [] Lit_Mesh_Data = .{}) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason, 0;
@@ -48,7 +49,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         }
         if error break;
         wrote_target: bool;
-        presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, instances, batches, *native_draws);
+        presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, instances, lit_instances, batches, *native_draws);
         if presented || error || wrote_target break;
     }
     if error error = shutdown_after_error(error);
@@ -57,12 +58,24 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
 
 create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                 vertices: [] [5] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
+    bytes: [] u8 = .{vertices.count * size_of(vertices[0]), xx vertices.data};
+    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = false);
+}
+
+create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                    vertices: [] [8] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
+    bytes: [] u8 = .{vertices.count * size_of(vertices[0]), xx vertices.data};
+    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = true);
+}
+
+upload_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                vertices: [] u8, indices: [] u32, bounds: [3] float32, lit: bool) -> u64, string {
     if last_mesh_id == 0xffffffffffffffff return 0, "No more mesh IDs are available.";
     error := prepare_resource(window, drawable_width, drawable_height);
     if error return 0, error;
 
     mesh := resource_slot(*renderer.meshes);
-    vertex_bytes := vertices.count * size_of(vertices[0]);
+    vertex_bytes := vertices.count;
     index_bytes := indices.count * size_of(u32);
     error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
     if error {
@@ -71,20 +84,25 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
         return 0, error;
     }
     memcpy(mesh.storage.mapped, vertices.data, vertex_bytes);
+    if lit {
+        packed: [] [8] float32 = .{vertex_bytes / size_of([8] float32), xx mesh.storage.mapped};
+        normalize_mesh_normals(packed);
+    }
     memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);
     vkUnmapMemory(renderer.device, mesh.storage.memory);
     mesh.storage.mapped = null;
     mesh.index_offset = xx vertex_bytes;
     mesh.index_count = xx indices.count;
     mesh.bounds = bounds;
+    mesh.lit = lit;
     last_mesh_id += 1;
     mesh.id = last_mesh_id;
     return mesh.id, "";
 }
 
-mesh_bounds :: (id: u64) -> [3] float32, bool {
+mesh_bounds :: (id: u64, lit := false) -> [3] float32, bool {
     mesh := find_mesh(id);
-    if !mesh return .{}, false;
+    if !mesh || mesh.lit != lit return .{}, false;
     return mesh.bounds, true;
 }
 
@@ -93,8 +111,9 @@ queue_mesh :: (id: u64) {
     if mesh mesh.queued_id = id;
 }
 
-release_mesh :: (id: u64) -> bool {
-    return release_resource(find_resource(renderer.meshes, id));
+release_mesh :: (id: u64, lit := false) -> bool {
+    mesh := find_mesh(id);
+    return mesh && mesh.lit == lit && release_resource(mesh);
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
@@ -203,6 +222,7 @@ shutdown :: () -> string {
 
 #import "Basic";
 #import "Vulkan";
+Math :: #import "Math";
 renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
@@ -210,6 +230,11 @@ SDL :: #import "Extensions/SDL3";
 EFFECT_BYTES :: size_of([4] float32);
 INSTANCES_PER_DRAW :: 1024;
 MESH_BYTES :: size_of(Mesh_Data);
+LIT_MESH_BYTES :: size_of(Lit_Mesh_Data);
+LIT_MESH_VERTEX_BYTES :: size_of([8] float32);
+#assert LIT_MESH_BYTES == 132;
+#assert offset_of(Lit_Mesh_Data, "normal") == MESH_BYTES;
+#assert offset_of(Lit_Mesh_Data, "light") == 116;
 #assert MESH_BYTES == 80;
 #assert offset_of(Mesh_Data, "tint") == 64;
 
@@ -242,6 +267,7 @@ Mesh_Buffer :: struct {
     index_offset: VkDeviceSize;
     index_count: u32;
     bounds: [3] float32;
+    lit: bool;
 }
 
 Image :: struct {
@@ -252,7 +278,7 @@ Image :: struct {
 Depth_Buffer :: struct {
     storage: Device_Image;
     pass: VkRenderPass;
-    pipelines: [2] Pipelines;
+    pipelines: [3] Pipelines;
 }
 
 Pipelines :: struct {
@@ -765,31 +791,47 @@ create_depth_buffer :: () -> string {
 }
 
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
-    group := ifx batch.depth then *renderer.target.depth.pipelines[cast(int) batch.instanced] else
+    depth_index := ifx batch.lit then 2 else cast(int) batch.instanced;
+    group := ifx batch.depth then *renderer.target.depth.pipelines[depth_index] else
         *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
     return ifx texture.framebuffer then *group.sampled_target else *group.textured;
 }
 
-prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data) -> VkDeviceSize, string {
+normalize_mesh_normals :: (vertices: [] [8] float32) {
+    for *vertex: vertices {
+        x: float64 = vertex.*[5];
+        y: float64 = vertex.*[6];
+        z: float64 = vertex.*[7];
+        length := Math.sqrt(x*x + y*y + z*z);
+        vertex.*[5] = xx (x / length);
+        vertex.*[6] = xx (y / length);
+        vertex.*[7] = xx (z / length);
+    }
+}
+
+prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data,
+                     lit_instances: [] Lit_Mesh_Data) -> VkDeviceSize, VkDeviceSize, string {
     using renderer;
-    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return 0, "Too many rectangle vertices for one Vulkan frame.";
-    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return 0, "Too many triangle vertices for one Vulkan frame.";
+    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return 0, 0, "Too many rectangle vertices for one Vulkan frame.";
+    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return 0, 0, "Too many triangle vertices for one Vulkan frame.";
 
     triangle_offset := rectangles.count * size_of(Rectangle);
     instance_offset := triangle_offset + triangles.count * size_of(Triangle);
-    bytes := instance_offset + instances.count * MESH_BYTES;
+    lit_offset := instance_offset + instances.count * MESH_BYTES;
+    bytes := lit_offset + lit_instances.count * LIT_MESH_BYTES;
     if bytes > upload.capacity {
         capacity := max(bytes, 2 * upload.capacity);
         destroy_host_buffer(*upload);
         error := create_host_buffer(*upload, capacity, .VERTEX_BUFFER_BIT);
-        if error return 0, error;
+        if error return 0, 0, error;
     }
     base := cast(*u8) upload.mapped;
     if rectangles.count memcpy(base, rectangles.data, triangle_offset);
     if triangles.count memcpy(base + triangle_offset, triangles.data, instance_offset - triangle_offset);
-    if instances.count memcpy(base + instance_offset, instances.data, bytes - instance_offset);
-    return xx instance_offset, "";
+    if instances.count memcpy(base + instance_offset, instances.data, lit_offset - instance_offset);
+    if lit_instances.count memcpy(base + lit_offset, lit_instances.data, bytes - lit_offset);
+    return xx instance_offset, xx lit_offset, "";
 }
 
 destroy_host_buffer :: (buffer: *Host_Buffer) {
@@ -835,8 +877,8 @@ allocate_memory :: (requirements: VkMemoryRequirements, required: VkMemoryProper
     return tprint("Vulkan has no compatible memory with flags %.", required);
 }
 
-load_shader :: (name: string, effect := false) -> VkShaderModule, string {
-    bytes, error := shader_files.load(.VULKAN, name, effect);
+load_shader :: (name: string, effect := false, lit := false) -> VkShaderModule, string {
+    bytes, error := shader_files.load(.VULKAN, name, effect, lit);
     if error return null, error;
     defer SDL.SDL_free(bytes.data);
     info: VkShaderModuleCreateInfo = .{sType = .SHADER_MODULE_CREATE_INFO, codeSize = xx bytes.count, pCode = xx bytes.data};
@@ -853,12 +895,13 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     effect := batch.effect.active;
     name := ifx textured then "sprite" else "rectangle";
     if batch.depth name = ifx textured then "mesh" else "triangle";
-    vertex_name := ifx batch.instanced then "instances" else name;
-    vertex, error := load_shader(tprint("%.vert", vertex_name));
+    if batch.lit name = "lit_mesh";
+    vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
+    vertex, error := load_shader(tprint("%.vert", vertex_name), lit = batch.lit);
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
     suffix := ifx effect then ".effect" else "";
-    fragment, reason := load_shader(tprint("%%.frag", name, suffix), effect);
+    fragment, reason := load_shader(tprint("%%.frag", name, suffix), effect, lit = batch.lit);
     if reason return reason;
     defer vkDestroyShaderModule(device, fragment, null);
 
@@ -886,12 +929,12 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         .{stride = size_of(Vertex), inputRate = .VERTEX},
         .{binding = 3, stride = MESH_BYTES, inputRate = .INSTANCE}
     ];
-    attributes: [7] VkVertexInputAttributeDescription = .[
+    attributes: [12] VkVertexInputAttributeDescription = .[
         .{location = 0, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "position")},
         .{location = 1, format = .R8G8B8A8_UNORM, offset = offset_of(Vertex, "color")},
         .{location = 2, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "texel")},
         .{location = 3, format = .R32G32B32A32_SFLOAT, offset = offset_of(Vertex, "bounds")},
-        .{}, .{}, .{}
+        .{}, .{}, .{}, .{}, .{}, .{}, .{}, .{}
     ];
     input: VkPipelineVertexInputStateCreateInfo = .{
         sType = .PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
@@ -952,11 +995,23 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
             attributes[1] = .{binding = 2, location = 1, format = .R32G32_SFLOAT, offset = size_of([3] float32)};
             if batch.instanced {
                 input.vertexBindingDescriptionCount = bindings.count;
-                input.vertexAttributeDescriptionCount = attributes.count;
+                input.vertexAttributeDescriptionCount = 7;
                 for i: 0..4 {
                     attributes[2+i] = .{binding = 3, location = xx (2+i), format = .R32G32B32A32_SFLOAT,
                                          offset = xx (i * size_of([4] float32))};
                 }
+            }
+            if batch.lit {
+                bindings[0].stride = LIT_MESH_VERTEX_BYTES;
+                bindings[1].stride = LIT_MESH_BYTES;
+                input.vertexAttributeDescriptionCount = attributes.count;
+                attributes[7] = .{binding = 2, location = 7, format = .R32G32B32_SFLOAT, offset = size_of([5] float32)};
+                for i: 0..2 {
+                    attributes[8+i] = .{binding = 3, location = xx (8+i), format = .R32G32B32_SFLOAT,
+                                         offset = xx (offset_of(Lit_Mesh_Data, "normal") + i * size_of([3] float32))};
+                }
+                attributes[11] = .{binding = 3, location = 11, format = .R32G32B32A32_SFLOAT,
+                                   offset = offset_of(Lit_Mesh_Data, "light")};
             }
         } else {
             bindings[0] = .{binding = 1, stride = size_of(Vertex_3D), inputRate = .VERTEX};
@@ -1026,10 +1081,11 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
 }
 
 draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw,
-         instances: [] Mesh_Data, batches: [] Batch, native_draws: *s64) -> bool, string, bool {
+         instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data,
+         batches: [] Batch, native_draws: *s64) -> bool, string, bool {
     using renderer;
     using target;
-    instance_offset, upload_error := prepare_vertices(rectangles, triangles, instances);
+    instance_offset, lit_offset, upload_error := prepare_vertices(rectangles, triangles, instances, lit_instances);
     if upload_error return false, upload_error, false;
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
@@ -1095,12 +1151,14 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
             vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
             if batch.instanced {
                 remaining := batch.count;
+                offset := ifx batch.lit then *lit_offset else *instance_offset;
+                stride := ifx batch.lit then LIT_MESH_BYTES else MESH_BYTES;
                 while remaining {
                     count := min(remaining, INSTANCES_PER_DRAW);
-                    vkCmdBindVertexBuffers(commands, 3, 1, *upload.buffer, *instance_offset);
+                    vkCmdBindVertexBuffers(commands, 3, 1, *upload.buffer, offset);
                     vkCmdDrawIndexed(commands, mesh.index_count, count, 0, 0, 0);
                     native_draws.* += 1;
-                    instance_offset += count * MESH_BYTES;
+                    offset.* += cast(VkDeviceSize) (count * stride);
                     remaining -= count;
                 }
                 continue;

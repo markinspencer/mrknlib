@@ -2,7 +2,10 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Current 3D contract](../../../modules/mrknlib/README.md#3d-camera) · [3D comparison](../../../verification/scenarios/geometry.md)
 
-R2 plans to make mesh textures optional and add lighting and filtering. R6 reviews each mapping. Drawing checks apply to both renderers.
+Vulkan supports optional mesh textures and directional lighting. The
+[lighting checks](../../../verification/scenarios/lighting.md) cover normals,
+transforms and drawing the same geometry without lighting. Direct3D 12
+lighting is tracked in [R2b](../Release-2b.md). R6 reviews each mapping.
 
 ## Shapes in a 3D view
 
@@ -65,11 +68,11 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `UploadMesh` | Partial | R6 | `create_mesh` supports immutable indexed positions and UVs only. |
+| `UploadMesh` | Partial | R6 | `create_mesh` uploads immutable indexed positions and UVs. Vulkan also supports `create_lit_mesh` with caller-supplied normals. |
 | `UpdateMeshBuffer` | Missing | R6 | Replace a byte range in a selected mesh buffer. |
-| `UnloadMesh` | Mapped | R6 | `release_mesh` retires the uploaded mesh. The caller owns the input arrays. |
-| `DrawMesh` | Partial | R6 | `draw_mesh` supports opaque tint, an optional texture on Vulkan and an explicit texture on Direct3D 12. Material maps and shader selection remain open. |
-| `DrawMeshInstanced` | Partial | R6 | `draw_mesh_instances` accepts per-copy tint and transform. Copies share one texture when supplied. Vulkan can draw the group without a texture argument. The material parameter remains open. |
+| `UnloadMesh` | Mapped | R6 | `release_mesh` and `release_lit_mesh` retire uploaded meshes. The caller owns the input arrays. |
+| `DrawMesh` | Partial | R6 | `draw_mesh` supports opaque tint, an optional texture on Vulkan and an explicit texture on Direct3D 12. `draw_lit_mesh` adds a world-space directional light on Vulkan. Material maps and shader selection remain open. |
+| `DrawMeshInstanced` | Partial | R6 | `draw_mesh_instances` accepts per-copy tint and transform. Copies share one texture when supplied. Vulkan can draw the group without a texture argument. The lit variants share one light and use the same per-copy data. General materials remain open. |
 | `GetMeshBoundingBox` | Missing | R6 | Return local bounds for arbitrary mesh geometry, including caller uploads. |
 | `GenMeshTangents` | Missing | R6 | Derive tangent vectors from vertex positions, normals, and UVs. |
 | `ExportMesh` | Missing | R6 | Save mesh geometry to a file and report whether the write succeeded. |

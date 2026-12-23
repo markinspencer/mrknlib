@@ -21,6 +21,12 @@ Mesh_Data :: struct {
     tint: [4] float32;
 }
 
+Lit_Mesh_Data :: struct {
+    mesh: Mesh_Data;
+    normal: [3] [3] float32;
+    light: [4] float32;
+}
+
 Mesh_Draw :: struct {
     mesh_id: u64;
     data: Mesh_Data;
@@ -37,5 +43,5 @@ Batch :: struct {
     effect: Effect;
     output_id: u64;
     clear: [4] u8;
-    depth, clear_depth, mesh, instanced: bool;
+    depth, clear_depth, mesh, instanced, lit: bool;
 }
