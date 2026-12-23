@@ -15,22 +15,28 @@ share the vertex and normal. All faces of a material can use one indexed
 mesh and one draw. The [OBJ loader](README.md#static-obj-models) produces
 unlit positions and UVs. Callers supply normals when constructing a lit mesh.
 
+Both excerpts fit in one function that returns a diagnostic string. Open
+a Vulkan window before uploading the mesh.
+
 ```jai
 vertices := mrknlib.Lit_Mesh_Vertex.[
     .{.{-1, -1, 0}, .{0, 1}, .{0, 0, 1}},
     .{.{ 1, -1, 0}, .{1, 1}, .{0, 0, 1}},
     .{.{-1,  1, 0}, .{0, 0}, .{0, 0, 1}},
 ];
-mesh, error := mrknlib.create_lit_mesh(vertices, u32.[0, 1, 2]);
+mesh, upload_error := mrknlib.create_lit_mesh(vertices, u32.[0, 1, 2]);
+if upload_error return upload_error;
+defer mrknlib.release_lit_mesh(mesh);
 ```
 
-Check the returned error before drawing. Between `begin_3d()` and
-`end_3d()`, draw the mesh by itself or with a live texture.
+Between `begin_3d()` and `end_3d()`, draw the mesh by itself or with a live
+texture.
 
 ```jai
 sun := mrknlib.Directional_Light.{direction = .{-1, 1, 2}};
 pose := mrknlib.Transform3.{offset = .{0, 0, -4}};
-ok, error := mrknlib.draw_lit_mesh(mesh, lighting = sun, transform = pose);
+ok, draw_error := mrknlib.draw_lit_mesh(mesh, lighting = sun, transform = pose);
+if !ok return draw_error;
 ```
 
 Pass `texture = image` for textured drawing and `tint = color` for

@@ -161,8 +161,8 @@ feedback leaves the adjacent batch and target pixels intact.
 Disable the API dump before running the interactive
 [example](../../examples/sprites.jai). Copy the executable, SDL3 and its shader
 directory into a disposable package. Omit only the sprite fragment shader
-and keep both manifests. Copy the BMP into the package at the path the
-example opens relative to its working directory.
+and keep all manifests for the selected backend. Copy the BMP into the
+package at the path the example opens relative to its working directory.
 
 ```powershell
 $exe = (Resolve-Path build/sprites.exe).Path

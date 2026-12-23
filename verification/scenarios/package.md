@@ -15,7 +15,10 @@ with spaces. Vulkan uses its default `build` output. Direct3D 12 uses an
 explicit output path and asset source. The Direct3D 12 source includes a
 second image in a subdirectory. The check compares each package's complete
 asset inventory and file contents with its selected source. Each package
-also receives the matching shader folder, both manifests and SDL3.
+also receives the matching shader folder and SDL3. The Vulkan folder
+contains three manifests, `defaults.sha256`, `effects.sha256` and
+`lighting.sha256`. The Direct3D 12 folder contains two, `defaults.sha256`
+and `effects.sha256`.
 Check the logs in `evidence` and the runtime files in `Moved Packages`.
 Use `--build-only` for an isolated build check that skips execution and capture.
 

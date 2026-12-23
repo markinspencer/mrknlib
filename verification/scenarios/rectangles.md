@@ -25,8 +25,8 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 ## Check a missing shader and retry
 
 Copy the executable, SDL3 and its shader directory into a disposable
-package. Omit only the named shader and keep both manifests. Retry with the original
-executable and complete shaders.
+package. Keep all manifests for the selected backend and omit only the
+named shader. Retry with the original executable and complete shaders.
 
 ```powershell
 $shaderFolder = 'shaders'

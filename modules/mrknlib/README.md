@@ -32,6 +32,8 @@ without shader files. To draw geometry, [build the shaders](../../shaders/README
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
 subdirectory contains its own `defaults.sha256` and `effects.sha256`.
+The Vulkan subdirectory also contains `lighting.sha256` for directional
+mesh lighting.
 A missing, stale or wrong-format input makes `end_frame(owner)` report the backend
 and file.
 

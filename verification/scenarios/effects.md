@@ -109,7 +109,8 @@ its executable and shader folder.
 
 ## Remove each effect shader
 
-Start each check from a fresh package with SDL3 and both manifests.
+Start each check from a fresh package with SDL3 and all manifests for the
+selected backend.
 Leave out only the effect shader named by that check.
 
 ```powershell
