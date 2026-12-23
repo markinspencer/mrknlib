@@ -40,4 +40,6 @@ changes. Release ownership only after the writer has stopped.
    approach repeatedly stalls, test a different explanation. At a genuine dead end,
    record the blocker, attempts and a recovery step. Keep unfinished tasks open.
 5. [Verify](../verify-project/SKILL.md) the integrated result and follow the normal
-   review gate. Replace stale recovery steps with the final verification record.
+   review gate. At a phase boundary, check the [phase reflection](../../../tools/workflow.md#reflect-at-the-end-of-a-phase)
+   before closing or advancing. Reuse verified notes and finish any missing steps.
+   Replace stale recovery steps with the final verification record.

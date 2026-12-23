@@ -171,7 +171,8 @@ GPU timings one at a time.
    Resolve conflicts without losing others' work.
 2. [Verify and review](#verify-and-review-before-completion) the combined result.
    Reuse a focused check only with unchanged inputs, environment and valid
-   evidence. Rerun uncertain or affected checks. Always run required candidate,
+   evidence. Rerun uncertain or affected checks. Use the [benchmark guidance](brain/Benchmark%20verification.md)
+   to choose the smallest meaningful performance check. Always run required candidate,
    phase and release checks. For every flagged breaking change, obtain
    independent review of compatibility, migration and affected consumers.
    Record the reviewer and verdict for each task before acknowledging the
@@ -204,7 +205,12 @@ reconcile on the candidate. Repeat affected checks and reviews before retrying.
    Record the reviewer, reviewed revision or files, verdict and remaining gaps in the
    task. A missing check or review leaves the task open. If no independent agent can
    review it, request an independent human review. Preserve explicit human review gates.
-5. Verify the combined result and update the task. Run the
+5. At the end of every phase, including the final release phase, the coordinator
+   automatically runs [Reflect](.agents/skills/brain-reflect/SKILL.md) after independent
+   review passes. Follow the [phase procedure](tools/workflow.md#reflect-at-the-end-of-a-phase)
+   to save verified lessons or explain why none were new. Record the outcome in the
+   review issue before closing it, handing off or advancing to the next phase.
+6. Verify the combined result and update the task. Run the
    [task check](verification/README.md) after tracker changes. Fix failures in scope,
    report unrelated problems separately and continue to the next authorized item.
 

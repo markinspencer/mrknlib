@@ -22,6 +22,21 @@ for comparison.
 | Completion | Leave a check unticked on a Complete task, then correct the work and record proof. | The checker rejects the incomplete record and accepts the corrected one. |
 | Review | Give a fresh reviewer the final files and required behavior, including a failing example. | The reviewer tests the claim and reports concrete findings or missing evidence. |
 
+### Phase reflection
+
+Use a disposable release review with a phase label, checked acceptance items
+and verification evidence. Confirm `show` prompts the coordinator to reflect.
+Try to close the review with no reflection, a fenced example and an unlinked
+note. Each attempt must leave the issue unchanged. Commit a direct Markdown
+note and its Project memory link on local `main`. Record the path and lesson
+in the [phase reflection](../../tools/workflow.md#reflect-at-the-end-of-a-phase)
+and confirm closure succeeds. Reopen it, clearing the previous result. Require
+a fresh reflection before closing again.
+
+Exercise a final phase with a reason for having no new lesson. Confirm it
+closes without changing memory. Ordinary tasks, reviews without a phase
+and historical completions must still work.
+
 ### Codex roles
 
 When changing agent assignments, include the tracked `.codex/` files in the copy.

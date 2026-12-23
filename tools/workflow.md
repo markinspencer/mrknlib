@@ -103,6 +103,50 @@ parallel. Use `--status Complete` only after checks and independent review.
 Clear the active worker line and any pending human fields first. Completing
 a task removes its GitHub assignees and closes it as completed. Reopening affected work requires reconciling dependents.
 
+## Reflect at the end of a phase
+
+For each `type: review` issue with a phase label such as `phase: M10`,
+`show` prompts the coordinator to reflect. Run this step as soon as the
+independent review passes, including in the final release phase. Finish it
+before closing the issue, handing off or starting the next phase.
+
+1. Review verified results for the whole phase. What caused avoidable delays?
+   Which mistakes led to rework? Which decisions should change the next
+   agent's approach? Identify a check or action that would prevent a repeat.
+2. Run [Reflect](../.agents/skills/brain-reflect/SKILL.md) on those findings.
+   Check [Project memory](../brain/Index.md#project-memory) for existing advice.
+   If no files need to change, skip dispatch and go to step 4.
+3. Reserve the affected paths under the review issue before editing. Update
+   the matching note or add a short note and one index link per new topic.
+   Include evidence, scope and a way to recheck it. Keep task history in the
+   issue and leave shared memory alone. Verify the notes and links, obtain
+   fresh independent review and integrate through the usual queue.
+4. In the complete issue body, keep the review verdict and tested revision
+   under `## Progress and verification`. Add a separate section with one line
+   per saved lesson.
+
+```markdown
+## Phase reflection
+
+- `brain/Benchmark verification.md` — Use smoke runs for iteration and the full plan for performance claims.
+```
+
+If nothing new survives the evidence and duplication checks, give the reason
+instead. Leave the notes unchanged.
+
+```markdown
+## Phase reflection
+
+No new lesson — The existing benchmark note already covers the delay we observed.
+```
+
+Use `update --status Complete` to close the review. It checks the outcome
+before writing to GitHub. Each cited note must be a nonempty Markdown file
+directly in `brain/`, committed and linked from Project memory on local `main`.
+The coordinator checks the substance. A direct GitHub edit bypasses this local
+check. Existing completed reviews need no backfill. On reopening, remove the
+old reflection section and reflect again after the new review passes.
+
 ## Fill available slots
 
 Check `git status --short --branch`, existing claims and `git worktree list`.

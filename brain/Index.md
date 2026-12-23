@@ -31,3 +31,4 @@ The following notes record earlier local tests. Check them against the current h
 - [[Jai toolchain|Find the Jai compiler and check what ran]]
 - [[Shader compiler|Choose a shader compiler for DXIL and SPIR-V]]
 - [[Renderer storage|Keep GPU resource records valid between frames]]
+- [[Benchmark verification|Choose when to run a full benchmark comparison]]
