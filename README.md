@@ -629,13 +629,14 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0`, eleven validated modules, `defaults.sha256` and
-`effects.sha256` in `build\shaders`.
+Expect exit code `0`, thirteen validated modules, `defaults.sha256`,
+`lighting.sha256` and `effects.sha256` in `build\shaders`.
 Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
 uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
 The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and
 `mesh.frag.spv`. Instanced draws use `instances.vert.spv` with the
-same mesh fragment shader.
+same mesh fragment shader. The Vulkan-only [directional lighting](modules/mrknlib/lighting.md)
+pair uses `lit_mesh.vert.spv` and `lit_mesh.frag.spv`.
 The two effect modules and `effects.sha256`
 support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,

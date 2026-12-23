@@ -139,6 +139,12 @@ Compare overlapping meshes and overlays. Check that invalid inputs
 queue no partial draw. Repeat the [shader checks](scenarios/shaders.md)
 when the vertex layout or shaders change.
 
+Run the [directional lighting checks](scenarios/lighting.md) after changes
+to lit mesh shaders, normals, lighting, or resource lifetime. For R2, use
+the Vulkan checks in the [release checklist](scenarios/release-2.md).
+Inspect the shaded pixels and native draws, including invalid inputs
+and resource retirement.
+
 Run the [frustum checks](scenarios/frustum.md) on Windows after changes
 to mesh bounds, projection, or culling. Compare the same camera path
 with culling off and on. Check objects that touch or cross each plane.
