@@ -7,6 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$Backend = $Backend.ToLowerInvariant()
 
 function Test-Within($path, $directory) {
     $prefix = $directory.TrimEnd('\', '/') + '\'
@@ -66,7 +67,6 @@ if ($assetPath -and ((Test-Within $assetPath $output) -or (Test-Within $output $
     throw "Choose separate paths for package output and application assets: $output and $assetPath"
 }
 
-[IO.Directory]::CreateDirectory($output) | Out-Null
 $hasher = [Security.Cryptography.SHA256]::Create()
 try {
     $key = [Text.Encoding]::UTF8.GetBytes($output.TrimEnd('\', '/').ToUpperInvariant())
@@ -91,6 +91,7 @@ $stageCreated = $false
 $temporary = $env:TEMP
 $otherTemporary = $env:TMP
 try {
+    [IO.Directory]::CreateDirectory($output) | Out-Null
     $owner = Join-Path $output '.mrknlib-project'
     $existing = Get-Item -LiteralPath $owner -Force -ErrorAction SilentlyContinue
     $owned = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

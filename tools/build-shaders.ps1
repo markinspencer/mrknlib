@@ -5,6 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$Backend = $Backend.ToLowerInvariant()
 
 function Find-ShaderTool($name) {
     $paths = @(
@@ -158,7 +159,6 @@ $effects = @(
     @{ Name = 'fragment'; Module = 'sprite.effect.frag'; Profile = 'ps_6_0'; Descriptors = 1 }
 )
 
-[IO.Directory]::CreateDirectory($output) | Out-Null
 $hasher = [Security.Cryptography.SHA256]::Create()
 try {
     $key = [Text.Encoding]::UTF8.GetBytes($package.TrimEnd('\', '/').ToUpperInvariant())
@@ -179,6 +179,7 @@ if (!$acquired) {
     throw "Another build is using $package."
 }
 try {
+    [IO.Directory]::CreateDirectory($output) | Out-Null
     $header = "$output\mrkn-effect.hlsli.tmp"
     $effectManifest = "$output\effects.sha256"
     $defaultManifest = "$output\defaults.sha256"

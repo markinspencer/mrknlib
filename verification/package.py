@@ -136,11 +136,12 @@ def scenario(out, build_only):
         else:
             raise RuntimeError("library export remained writable")
         for backend, (directory, _, _) in FORMATS.items():
+            backend_option = "Vulkan" if backend == "vulkan" else "D3D12"
             options = [] if backend == "vulkan" else ["-OutputDirectory", "Custom Build"]
             package = caller / ("build" if not options else options[-1])
             package.mkdir()
             (package / "unrelated.txt").write_text("leave this file in place", encoding="utf-8")
-            args = [*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-Backend", backend,
+            args = [*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-Backend", backend_option,
                     "-Effect", effect.name, *options]
             asset_source = caller / ("assets" if backend == "vulkan" else "Other Assets")
             expected_assets = tree(asset_source)
@@ -170,7 +171,7 @@ def scenario(out, build_only):
             check_package(package, backend, expected_assets)
             package.rename(moved / f"Moved {backend} Package")
 
-            args = [*POWERSHELL, library / "tools/build-shaders.ps1", "-Backend", backend]
+            args = [*POWERSHELL, library / "tools/build-shaders.ps1", "-Backend", backend_option]
             command(args, cwd=launch, log=logs / f"{backend}-decoy-build.log")
             shutil.copytree(launch / "build" / directory, launch / directory)
 
