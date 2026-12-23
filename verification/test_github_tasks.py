@@ -182,19 +182,45 @@ class GitHubTasksTests(unittest.TestCase):
 
     def test_release_phases_match_the_native_milestone(self):
         for milestone, phase in (("R1 · Windows Foundation", "M1"), ("R1 · Windows Foundation", "M9"),
-                                 ("R2 · First Project", "M10"), ("R2 · First Project", "M13"),
-                                 ("R3 · Core and Math", "M101")):
+                                 ("R2 · First Project", "M10"), ("R2 · First Project", "M11"),
+                                 ("R2 · First Project", "M13"), ("R3 · Core and Math", "M101")):
             with self.subTest(milestone=milestone, phase=phase):
                 board = github_board([issue(milestone=milestone, labels=(f"phase: {phase}",))])
                 self.assertEqual(board["54"].milestone, milestone)
 
         for milestone, phases in (("R1 · Windows Foundation", ("M10",)), ("R2 · First Project", ("M9",)),
-                                  ("R2 · First Project", ("M14",)), ("R2 · First Project", ()),
+                                  ("R2 · First Project", ("M12",)), ("R2 · First Project", ("M14",)),
+                                  ("R2 · First Project", ()),
                                   ("R3 · Core and Math", ()), ("R3 · Core and Math", ("M01",)),
                                   ("R1 · Windows Foundation", ("M1", "M2")), ("Project setup", ("M1",)),
                                   ("Conditional frame overlap", ("M9",)), (None, ("M1",))):
             with self.subTest(milestone=milestone, phases=phases), self.assertRaisesRegex(ValueError, "phase"):
                 github_board([issue(milestone=milestone, labels=tuple(f"phase: {phase}" for phase in phases))])
+
+    def test_direct3d_release_accepts_only_the_m12_phase(self):
+        milestone = "R2b · Direct3D 12 and Performance"
+        board = github_board([issue(milestone=milestone, labels=("phase: M12",))])
+        self.assertEqual(board["54"].milestone, milestone)
+        self.assertIn("phase: M12", board["54"].labels)
+
+    def test_direct3d_release_rejects_wrong_missing_and_extra_phases(self):
+        milestone = "R2b · Direct3D 12 and Performance"
+        for labels in (("phase: M10",), ("phase: M11",), ("phase: M13",), (),
+                       ("phase: M012",), ("phase: M12", "phase: M13")):
+            with self.subTest(labels=labels), self.assertRaisesRegex(ValueError, "phase"):
+                github_board([issue(milestone=milestone, labels=labels)])
+
+    def test_other_letter_suffixes_do_not_create_release_milestones(self):
+        for milestone in ("R2a · First Project", "R2c · Another Release", "R3b · Core and Math"):
+            with self.subTest(milestone=milestone), self.assertRaisesRegex(ValueError, "release milestone"):
+                github_board([issue(milestone=milestone, labels=("phase: M12",))])
+
+    def test_direct3d_phase_review_shows_reflection_reminder(self):
+        node = issue(title="Review Direct3D 12 and performance", kind="review",
+                     milestone="R2b · Direct3D 12 and Performance", labels=("phase: M12",))
+        with patch.object(github_issues, "issue_nodes", return_value=[node]):
+            result = github_issues.show_task(Path.cwd(), "54")
+        self.assertIn("## Phase reflection", result["phase_reflection"])
 
     def test_completion_rejects_copied_prompts_and_requires_named_checks_and_visible_evidence(self):
         template = Path(__file__).with_name("fixtures") / "issue-template.md"

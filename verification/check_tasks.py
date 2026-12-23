@@ -16,7 +16,7 @@ STATUSES = {*STATUS_LABELS, "Complete"}
 PRIORITIES = ("High", "Normal", "Low")
 PRIORITY_LABELS = {f"priority: {priority.lower()}": priority for priority in PRIORITIES}
 TYPE_LABELS = {"type: feature", "type: bug", "type: review", "type: infrastructure", "type: documentation"}
-RELEASE_PHASES = {"R1": range(1, 10), "R2": range(10, 14)}
+RELEASE_PHASES = {"R1": range(1, 10), "R2": {10, 11, 13}, "R2b": {12}}
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from conventions import valid_worker_branch
@@ -24,7 +24,7 @@ import github_issues
 
 ISSUE_TEMPLATE = Path(__file__).with_name("fixtures") / "issue-template.md"
 LEGACY_TITLE_ID = re.compile(r"T-[0-9]{3,}\b", re.IGNORECASE)
-RELEASE_TITLE = re.compile(r"(R[1-9][0-9]*) · \S.*")
+RELEASE_TITLE = re.compile(r"(R[1-9][0-9]*|R2b) · \S.*")
 PHASE_LABEL = re.compile(r"phase: M([1-9][0-9]*)")
 ISSUE_FIELD = re.compile(r"^ {0,3}\*\*(Worker branch|Question|Reviewer)\*\*(.*)$")
 WORKER_BRANCH = re.compile(r"`(codex/[a-zA-Z0-9._/-]+)`")
