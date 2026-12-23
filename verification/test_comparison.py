@@ -165,16 +165,17 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 path = stage / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(contents)
-            for name, old, new in (
-                (self.quad, b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {"),
-                (self.probe, b"if bench.trace_draws", b"if !bench.trace_draws"),
-                ("modules/mrknlib/render_state/module.jai", b"    frame = .{};", b"    frame.active = false;"),
+            for name, mutate in (
+                (self.quad, lambda source: source.replace(
+                    b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {", 1)),
+                (self.probe, lambda source: source.replace(b"if bench.trace_draws", b"if !bench.trace_draws", 1)),
+                ("modules/mrknlib/render_state/module.jai", lambda source: source + b"\n"),
             ):
                 with self.subTest(file=name):
                     prepared.verify(stage)
                     file = stage / name
                     original = file.read_bytes()
-                    changed = original.replace(old, new, 1)
+                    changed = mutate(original)
                     self.assertNotEqual(changed, original)
                     try:
                         file.write_bytes(changed)
