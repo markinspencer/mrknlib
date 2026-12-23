@@ -79,13 +79,13 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
 }
 
 mesh_bounds :: (id: u64) -> [3] float32, bool {
-    mesh := find_resource(renderer.meshes, id);
+    mesh := find_live_mesh(id);
     if !mesh return .{}, false;
     return mesh.bounds, true;
 }
 
 queue_mesh :: (id: u64) {
-    mesh := find_resource(renderer.meshes, id);
+    mesh := find_live_mesh(id);
     if mesh mesh.queued_id = id;
 }
 
@@ -277,6 +277,7 @@ Renderer :: struct {
     texture_pass: VkRenderPass;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
+    live_mesh_hint: s64 = -1;
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
@@ -1134,6 +1135,19 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
         if key == id return resource;
     }
     return null;
+}
+
+find_live_mesh :: (id: u64) -> *Mesh_Buffer {
+    if !id || renderer.retiring return null;
+    meshes := renderer.meshes;
+    index := renderer.live_mesh_hint;
+    if index >= 0 && index < meshes.count {
+        mesh := *meshes[index];
+        if mesh.id == id return mesh;
+    }
+    mesh := find_resource(meshes, id);
+    if mesh renderer.live_mesh_hint = mesh - meshes.data;
+    return mesh;
 }
 
 find_texture :: (id: u64, queued := false) -> *Texture_Image {
