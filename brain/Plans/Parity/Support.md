@@ -91,36 +91,38 @@ Compare the 19 [raymath constants](https://github.com/raysan5/raylib/blob/025664
 
 ## Named colors
 
-R2 exposes these names or documented Jai spellings. Compare all four bytes before drawing, then inspect the swatches on both renderers. The last byte is alpha.
+The public module exposes these exact spellings as `Color` constants.
+The last byte is alpha. Compare all four bytes with the pinned header
+and inspect all swatches on both renderers. [#75](https://github.com/markinspencer/mrknlib/issues/75) · [Checks](../../../verification/scenarios/default-font.md)
 
 | Color | RGBA bytes | Coverage | Target |
 | --- | --- | --- | --- |
-| `LIGHTGRAY` | 200, 200, 200, 255 | Missing | R2 |
-| `GRAY` | 130, 130, 130, 255 | Missing | R2 |
-| `DARKGRAY` | 80, 80, 80, 255 | Missing | R2 |
-| `YELLOW` | 253, 249, 0, 255 | Missing | R2 |
-| `GOLD` | 255, 203, 0, 255 | Missing | R2 |
-| `ORANGE` | 255, 161, 0, 255 | Missing | R2 |
-| `PINK` | 255, 109, 194, 255 | Missing | R2 |
-| `RED` | 230, 41, 55, 255 | Missing | R2 |
-| `MAROON` | 190, 33, 55, 255 | Missing | R2 |
-| `GREEN` | 0, 228, 48, 255 | Missing | R2 |
-| `LIME` | 0, 158, 47, 255 | Missing | R2 |
-| `DARKGREEN` | 0, 117, 44, 255 | Missing | R2 |
-| `SKYBLUE` | 102, 191, 255, 255 | Missing | R2 |
-| `BLUE` | 0, 121, 241, 255 | Missing | R2 |
-| `DARKBLUE` | 0, 82, 172, 255 | Missing | R2 |
-| `PURPLE` | 200, 122, 255, 255 | Missing | R2 |
-| `VIOLET` | 135, 60, 190, 255 | Missing | R2 |
-| `DARKPURPLE` | 112, 31, 126, 255 | Missing | R2 |
-| `BEIGE` | 211, 176, 131, 255 | Missing | R2 |
-| `BROWN` | 127, 106, 79, 255 | Missing | R2 |
-| `DARKBROWN` | 76, 63, 47, 255 | Missing | R2 |
-| `WHITE` | 255, 255, 255, 255 | Missing | R2 |
-| `BLACK` | 0, 0, 0, 255 | Missing | R2 |
-| `BLANK` | 0, 0, 0, 0 | Missing | R2 |
-| `MAGENTA` | 255, 0, 255, 255 | Missing | R2 |
-| `RAYWHITE` | 245, 245, 245, 255 | Missing | R2 |
+| `LIGHTGRAY` | 200, 200, 200, 255 | Mapped | R2 |
+| `GRAY` | 130, 130, 130, 255 | Mapped | R2 |
+| `DARKGRAY` | 80, 80, 80, 255 | Mapped | R2 |
+| `YELLOW` | 253, 249, 0, 255 | Mapped | R2 |
+| `GOLD` | 255, 203, 0, 255 | Mapped | R2 |
+| `ORANGE` | 255, 161, 0, 255 | Mapped | R2 |
+| `PINK` | 255, 109, 194, 255 | Mapped | R2 |
+| `RED` | 230, 41, 55, 255 | Mapped | R2 |
+| `MAROON` | 190, 33, 55, 255 | Mapped | R2 |
+| `GREEN` | 0, 228, 48, 255 | Mapped | R2 |
+| `LIME` | 0, 158, 47, 255 | Mapped | R2 |
+| `DARKGREEN` | 0, 117, 44, 255 | Mapped | R2 |
+| `SKYBLUE` | 102, 191, 255, 255 | Mapped | R2 |
+| `BLUE` | 0, 121, 241, 255 | Mapped | R2 |
+| `DARKBLUE` | 0, 82, 172, 255 | Mapped | R2 |
+| `PURPLE` | 200, 122, 255, 255 | Mapped | R2 |
+| `VIOLET` | 135, 60, 190, 255 | Mapped | R2 |
+| `DARKPURPLE` | 112, 31, 126, 255 | Mapped | R2 |
+| `BEIGE` | 211, 176, 131, 255 | Mapped | R2 |
+| `BROWN` | 127, 106, 79, 255 | Mapped | R2 |
+| `DARKBROWN` | 76, 63, 47, 255 | Mapped | R2 |
+| `WHITE` | 255, 255, 255, 255 | Mapped | R2 |
+| `BLACK` | 0, 0, 0, 255 | Mapped | R2 |
+| `BLANK` | 0, 0, 0, 0 | Mapped | R2 |
+| `MAGENTA` | 255, 0, 255, 255 | Mapped | R2 |
+| `RAYWHITE` | 245, 245, 245, 255 | Mapped | R2 |
 
 ## Files and codecs
 
@@ -134,10 +136,10 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 
 | Format switch | Default | Coverage | Target | Required case |
 | --- | --- | --- | --- |
-| `PNG` | On | Missing | R4 | RGBA transparency and palette conversion |
+| `PNG` | On | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover RGBA8 with transparency. Palette conversion, other encodings, and memory input remain to be verified. |
 | `BMP` | On | Partial | R4 | Existing 24-bit and 32-bit uncompressed subset, row padding and orientation |
 | `TGA` | Off | Missing | R4 | Origin and run-length encoding |
-| `JPG` | Off | Missing | R4 | Color and gray images with bounded loss |
+| `JPG` | Off | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover baseline 4:4:4 color with bounded loss. Grayscale, other encodings, and memory input remain to be verified. |
 | `GIF` | On | Missing | R4 | Compare [file and memory loads](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtextures.c#L337-L408) for frame count, order and RGBA pixels including transparency. The reference discards delays. |
 | `QOI` | On | Missing | R4 | Exact channel reconstruction |
 | `PEP` | Off | Missing | R4 | Match the optional decoder with a known fixture |

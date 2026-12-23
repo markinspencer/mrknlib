@@ -4,8 +4,20 @@ Font :: struct {
 
 Text_Metrics :: bitmap.Text_Metrics;
 
+get_font_default :: () -> Font {
+    return .{DEFAULT_FONT_ID};
+}
+
+measure_default_text :: (text: string, scale: s32 = 1) -> Text_Metrics, string {
+    return measure_text(get_font_default(), text, scale);
+}
+
+draw_default_text :: (text: string, position: Vec2, scale: s32 = 1, tint: Color = WHITE) -> bool, string {
+    return draw_text(get_font_default(), text, position, scale, tint);
+}
+
 load_font :: (path: string) -> Font, string {
-    if last_font_id == 0xffffffffffffffff return .{}, "No more font IDs are available.";
+    if last_font_id == DEFAULT_FONT_ID - 1 return .{}, "No more font IDs are available.";
     face, error := bitmap.load(path);
     if error return .{}, error;
 
@@ -28,11 +40,11 @@ release_font :: (font: Font) -> bool {
 }
 
 measure_text :: (font: Font, text: string, scale: s32 = 1) -> Text_Metrics, string {
-    index := font_index(font);
-    if index < 0 return .{}, "Provide a live font to measure text.";
+    loaded := find_font(font);
+    if !loaded return .{}, "Provide a live font to measure text.";
     if scale <= 0 return .{}, "Text scale must be positive.";
 
-    cursor := bitmap.layout(*fonts[index].face, text, scale);
+    cursor := bitmap.layout(*loaded.face, text, scale);
     while cursor.offset < text.count {
         _, _, error := bitmap.next_glyph(*cursor);
         if error return .{}, error;
@@ -41,15 +53,14 @@ measure_text :: (font: Font, text: string, scale: s32 = 1) -> Text_Metrics, stri
 }
 
 draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
-              tint: Color = .{255, 255, 255, 255}) -> bool, string {
+              tint: Color = WHITE) -> bool, string {
     if !frame.active return false, "Call begin_frame() before draw_text().";
     if frame.view.active return false, "Call end_3d() before draw_text().";
-    index := font_index(font);
-    if index < 0 return false, "Provide a live font to draw text.";
+    loaded := find_font(font);
+    if !loaded return false, "Provide a live font to draw text.";
     if scale <= 0 return false, "Text scale must be positive.";
     if !finite_point(position) return false, "Text position must be finite.";
 
-    loaded := *fonts[index];
     saved_error := frame.sprite_error;
     defer frame.sprite_error = saved_error;
     ready: [MAX_GLYPH_PAGES] bool;
@@ -96,10 +107,12 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
 #import "Extensions/SDL3";
 
 bitmap :: #import "mrknlib/bitmap_font";
+builtin :: #import "mrknlib/default_font";
 
 graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
 
+DEFAULT_FONT_ID :: cast(u64) 0xffffffffffffffff;
 GLYPH_COLUMNS :: 16;
 MAX_SINGLE_SPRITE_SCALE :: 256;
 GLYPHS_PER_PAGE :: GLYPH_COLUMNS * 8;
@@ -117,8 +130,23 @@ Loaded_Font :: struct {
     release_page: #type (texture: Texture) -> bool;
 }
 
+default_glyphs := builtin.GLYPHS;
+default_font: Loaded_Font = .{
+    id = DEFAULT_FONT_ID,
+    face = .{ascent = builtin.ASCENT, descent = builtin.DESCENT},
+};
 fonts: [..] Loaded_Font;
 last_font_id: u64;
+
+find_font :: (font: Font) -> *Loaded_Font {
+    if font.id == DEFAULT_FONT_ID {
+        if !default_font.face.glyphs.data default_font.face.glyphs = default_glyphs;
+        return *default_font;
+    }
+    index := font_index(font);
+    if index < 0 return null;
+    return *fonts[index];
+}
 
 font_index :: (font: Font) -> s64 {
     for *entry, index: fonts if entry.id == font.id return index;
