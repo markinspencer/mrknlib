@@ -21,10 +21,14 @@ load_font :: (path: string) -> Font, string {
     face, error := bitmap.load(path);
     if error return .{}, error;
 
-    if !fonts.data fonts.allocator = context.default_allocator;
-    last_font_id += 1;
-    array_add(*fonts, Loaded_Font.{id = last_font_id, face = face});
-    return .{last_font_id}, "";
+    return register_font(face), "";
+}
+
+load_truetype_font :: (path: string, pixel_size: s32) -> Font, string {
+    if last_font_id == DEFAULT_FONT_ID - 1 return .{}, "No more font IDs are available.";
+    face, error := truetype.load(path, pixel_size);
+    if error return .{}, error;
+    return register_font(face), "";
 }
 
 release_font :: (font: Font) -> bool {
@@ -69,9 +73,9 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
         while cursor.offset < text.count {
             glyph, pen, error := bitmap.next_glyph(*cursor);
             if error return false, error;
-            if !glyph || glyph.codepoint == 32 continue;
+            if !glyph || glyph.codepoint == 32 || !glyph.width || !glyph.height continue;
 
-            baseline := cursor.metrics.height - loaded.face.descent * scale;
+            baseline := cursor.metrics.height - (loaded.face.descent + loaded.face.line_gap) * scale;
             x := glyph_coordinate(position.x, pen, glyph.x_offset * scale);
             y := glyph_coordinate(position.y, baseline, -(glyph.y_offset + glyph.height) * scale);
             if x >= frame.width || y >= frame.height || x + cast(float64) (glyph.width * scale) <= 0 ||
@@ -107,6 +111,7 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
 #import "Extensions/SDL3";
 
 bitmap :: #import "mrknlib/bitmap_font";
+truetype :: #import "mrknlib/truetype";
 builtin :: #import "mrknlib/default_font";
 
 graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
@@ -137,6 +142,13 @@ default_font: Loaded_Font = .{
 };
 fonts: [..] Loaded_Font;
 last_font_id: u64;
+
+register_font :: (face: bitmap.Face) -> Font {
+    if !fonts.data fonts.allocator = context.default_allocator;
+    last_font_id += 1;
+    array_add(*fonts, Loaded_Font.{id = last_font_id, face = face});
+    return .{last_font_id};
+}
 
 find_font :: (font: Font) -> *Loaded_Font {
     if font.id == DEFAULT_FONT_ID {
@@ -213,7 +225,10 @@ prepare_glyph_page :: (loaded: *Loaded_Font, number: s64) -> string {
         for y: 0..region.height-1 {
             row := (region.y + y) * width + region.x;
             for x: 0..region.width-1 {
-                if glyph.rows[y] & (0x8000000000000000 >> x) colors[row + x] = .{255, 255, 255, 255};
+                alpha: u8;
+                if glyph.coverage alpha = glyph.coverage[y * region.width + x];
+                else if glyph.rows[y] & (0x8000000000000000 >> x) alpha = 255;
+                if alpha colors[row + x] = .{255, 255, 255, alpha};
             }
         }
     }

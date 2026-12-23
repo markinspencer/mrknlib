@@ -2,7 +2,7 @@ MAX_GLYPHS :: 8192;
 #load "layout.jai";
 
 Face :: struct {
-    ascent, descent: s64;
+    ascent, descent, line_gap: s64;
     glyphs: [] Glyph;
 }
 
@@ -15,6 +15,7 @@ Glyph :: struct {
     advance: s64;
     using box: Box;
     rows: [64] u64;
+    coverage: *u8;
 }
 
 load :: (path: string) -> Face, string {
@@ -43,6 +44,7 @@ load :: (path: string) -> Face, string {
 }
 
 release :: (face: *Face) {
+    for *glyph: face.glyphs if glyph.coverage SDL_free(glyph.coverage);
     SDL_free(face.glyphs.data);
     face.* = .{};
 }

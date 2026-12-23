@@ -152,7 +152,7 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `ASTC` | Off | Missing | R4 | Block dimensions and edge blocks |
 | `PKM` | Off | Missing | R4 | Padded texture extent |
 | `PVR` | Off | Missing | R4 | Levels and alpha layout |
-| `TTF` | On | Missing | R5 | Metrics at two sizes |
+| `TTF` | On | Partial | R5 | [TrueType file checks](../../../verification/scenarios/truetype.md) cover a fixed Unicode face at two sizes with grayscale masks, metrics and failure recovery. Memory input, explicit glyph selection and other TrueType variants remain open. |
 | `FNT` | On | Missing | R5 | Descriptor and atlas pairing |
 | `BDF` | Off | Partial | R5 | Existing BDF subset, glyph metrics and unsupported records |
 | `OBJ` | On | Partial | R6 | Existing triangulated UV subset and additional reference cases |

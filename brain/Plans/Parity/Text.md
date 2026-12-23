@@ -2,17 +2,17 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#text) · [Current text contract](../../../modules/mrknlib/README.md#measuring-text) · [Bitmap font format](../../../assets/fonts/README.md)
 
-R2 plans a built-in font, named colors, and initial TrueType file loading. R5 covers the remaining font API, text drawing, and string handling.
+R2 covers a built-in font, named colors and initial [TrueType file loading](../../../modules/mrknlib/fonts.md). R5 covers the remaining font API, text drawing and string handling.
 
 ## Font files, glyph data, and atlases
 
-Check the built-in font with no font files beside the program. A label must still appear on both renderers. A malformed TrueType file must leave the built-in font usable.
+Check the built-in font with no font files beside the program. A label must still appear on both renderers. The [TrueType fixture](../../../verification/scenarios/truetype.md) checks both raster sizes and continued default and BDF drawing after rejected TrueType inputs.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `GetFontDefault` | Mapped | R2 | `get_font_default()` returns a borrowed font for drawing and measurement. [#75](https://github.com/markinspencer/mrknlib/issues/75) · [Example](../../../examples/external/label/main.jai) · [Checks](../../../verification/scenarios/default-font.md) |
-| `LoadFont` | Partial | R5 | `load_font` accepts a subset of BDF. R5 reviews formats and defaults after R2 adds initial TrueType support. |
-| `LoadFontEx` | Partial | R5 | `load_font` reads a fixed bitmap size and glyph set. Callers need pixel height and codepoint selection. |
+| `LoadFont` | Partial | R5 | `load_font` accepts a subset of BDF. `load_truetype_font` accepts a bounded subset of TrueType files at 1 to 64 pixels per em. R5 reviews formats, automatic defaults and memory input. |
+| `LoadFontEx` | Partial | R5 | The TrueType loader accepts a size in pixels per em and loads its supported Unicode map. R5 covers codepoint selection and size conventions for parity. |
 | `LoadFontFromImage` | Missing | R5 | Extract glyphs from an image using a key color and the first character value. |
 | `LoadFontFromMemory` | Missing | R5 | Read font bytes with a format hint, requested size, and codepoint selection. |
 | `IsFontValid` | Missing | R5 | Check loaded font data independently of texture readiness. |
@@ -37,7 +37,7 @@ Check the [text fixture](../../../verification/scenarios/text.md) on both render
 
 ## Measurement and glyph lookup
 
-Check the [measurement fixture](../../../verification/scenarios/measure.md) with the bundled 6 by 13 font. At scale 2, `Café ?\nA B` must measure 72 by 52 pixels. A missing glyph must resolve to the same atlas rectangle as `?`.
+Check the [measurement fixture](../../../verification/scenarios/measure.md) with the bundled 6 by 13 font. At scale 2, `Café ?\nA B` must measure 72 by 52 pixels. A missing glyph must resolve to the same atlas rectangle as `?`. [TrueType metrics](../../../verification/scenarios/truetype.md#check-metrics-failure-recovery-and-frames) verify integer advances, bearings and baseline placement at 18 and 31 px/em. Shaping, kerning, adjustable spacing, glyph lookup and public ink bounds remain R5 work.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
