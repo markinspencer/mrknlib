@@ -94,6 +94,8 @@ a source and recalculating its saved hash fails this check.
 The runner uses each archive's source layout to place the API clock probes.
 Earlier archives put them in `window.jai`. Current archives put the frame
 clocks in `frame.jai` and the view clocks and camera snapshot in `draw_3d.jai`.
+The frame owner adapter places the same probes at the updated
+`begin_frame` and `end_frame(owner)` signatures.
 For the split layout, replay also compares module sources that the probes leave
 unmodified against the source archive.
 

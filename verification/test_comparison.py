@@ -249,7 +249,8 @@ class BenchmarkAdapterTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             for expected, contents in (("positional", original), ("legacy", legacy), ("named", named),
-                                       ("delayed smoke control", delayed), ("typed renderer", self.contents("typed"))):
+                                       ("delayed smoke control", delayed), ("typed renderer", self.contents("typed")),
+                                       ("frame owner", self.contents())):
                 with self.subTest(adapter=expected):
                     self.archive(path, contents)
                     with ZipFile(path) as archive:
@@ -263,7 +264,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                                                          smoke=False).adapter, expected)
 
     def test_source_archive_rejects_changed_dispatch_before_materializing(self):
-        contents = self.contents("typed")
+        contents = self.contents()
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             for change, before, after in (
@@ -284,7 +285,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             stage = root / "candidate/source"
             stage.mkdir(parents=True)
             archived = stage.parent / "source.zip"
-            self.archive(archived, self.contents("typed"))
+            self.archive(archived, self.contents())
             with ZipFile(archived) as archive:
                 prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False)
                 archive.extractall(stage)
@@ -320,8 +321,10 @@ class BenchmarkAdapterTest(unittest.TestCase):
         legacy_driver = (self.workspace / "verification/compare/legacy/compare_distinct.jai").read_text(encoding="utf-8")
         archived_legacy = {**original, driver_path: legacy_driver, probe_path: detail}
         typed = self.contents("typed")
-        typed_driver = self.with_boolean_begin((self.workspace / driver_path).read_text(encoding="utf-8"), "owner")
-        current = {**typed, driver_path: typed_driver, probe_path: detail}
+        owner_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
+        typed_driver = self.with_boolean_begin(owner_driver, "owner")
+        typed_sources = {**typed, driver_path: typed_driver, probe_path: detail}
+        owner_sources = {**self.contents(), driver_path: owner_driver, probe_path: detail}
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             self.archive(path, original)
@@ -334,7 +337,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.assertEqual(old.patched, legacy.patched)
             self.assertEqual(old.distinct_origin, "reviewed schema 2 adapter")
             self.assertEqual(legacy.distinct_origin, "revision")
-            self.archive(path, current)
+            self.archive(path, typed_sources)
             with ZipFile(path) as archive:
                 new = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
                 self.assertEqual(new.drivers[driver_path], typed_driver.encode())
@@ -344,12 +347,31 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.archive(path, typed)
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
                 reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-            self.archive(path, {**current, driver_path: legacy_driver})
-            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
-                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-            self.archive(path, {**current, probe_path: current[probe_path].replace("= id;", "= 1;")})
-            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
-                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+            self.archive(path, owner_sources)
+            with ZipFile(path) as archive:
+                owned = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+                self.assertEqual(owned.drivers[driver_path], owner_driver.encode())
+                self.assertEqual(owned.distinct_origin, "revision")
+            for sources, stale_driver in ((typed_sources, legacy_driver), (owner_sources, typed_driver)):
+                for changed in ({**sources, driver_path: stale_driver},
+                                {**sources, probe_path: detail.replace("= id;", "= 1;")}):
+                    self.archive(path, changed)
+                    with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
+                        reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+
+    def test_rejects_mixed_frame_owner_bundles(self):
+        typed = self.contents("typed")
+        owned = self.contents()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.zip"
+            for mixed in ({**typed, self.quad: owned[self.quad]}, {**owned, self.grid: typed[self.grid]}):
+                self.archive(path, mixed)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed workload driver files"):
+                    reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
+            for mixed in ({**typed, FRAME_SOURCE: owned[FRAME_SOURCE]}, {**owned, FRAME_SOURCE: typed[FRAME_SOURCE]}):
+                self.archive(path, mixed)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "expected one measurement anchor"):
+                    reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
 
 
 class BenchmarkMetadataTest(unittest.TestCase):
