@@ -41,7 +41,9 @@ resizing, presentation or renderer shutdown. Run [frame ownership and
 recovery](scenarios/frame-recovery.md) on both renderers after changes
 to frame lifetime, cancellation or queued resource retirement. Run the
 [frame timing checks](scenarios/timing.md) for elapsed time, FPS, skipped
-frames and the frame limit. Run the
+frames and the frame limit. Run the [scoped game loop checks](scenarios/loop.md)
+for automatic polling, frame timing, cancellation, skipped presentation
+and equivalent images with explicit ownership. Run the
 [rectangle checks](scenarios/rectangles.md) after changes to the drawing
 API, shaders, clipping, blending or window capture. Run the
 [batching checks](scenarios/batching.md) after changes to rectangle
@@ -136,6 +138,12 @@ changes to bulk mesh drawing, command order or instance storage.
 Compare overlapping meshes and overlays. Check that invalid inputs
 queue no partial draw. Repeat the [shader checks](scenarios/shaders.md)
 when the vertex layout or shaders change.
+
+Run the [directional lighting checks](scenarios/lighting.md) after changes
+to lit mesh shaders, normals, lighting, or resource lifetime. For R2, use
+the Vulkan checks in the [release checklist](scenarios/release-2.md).
+Inspect the shaded pixels and native draws, including invalid inputs
+and resource retirement.
 
 Run the [frustum checks](scenarios/frustum.md) on Windows after changes
 to mesh bounds, projection, or culling. Compare the same camera path

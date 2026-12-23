@@ -1,4 +1,81 @@
-# Own a frame
+# Draw and present a frame
+
+Use `draw_frame` with `open_window` for an ordinary game loop on the window's
+main thread. Write the loop and pass a Jai `#code` block for one iteration.
+The block can read and change the caller's local variables.
+
+```jai
+m.set_target_fps(30);
+x: float32 = 16;
+while !m.window_should_close() {
+    reset_temporary_storage();
+    _, diagnostic := m.draw_frame(m.DARKBLUE, #code {
+        if m.key_state(.ESCAPE).pressed break;
+        x += cast(float32) (100 * m.frame_time());
+        ok, error := m.draw_rectangle(x, 100, 32, 32, m.GOLD);
+        if !ok return error;
+    });
+    if diagnostic return diagnostic;
+}
+```
+
+This excerpt runs in a function that returns a string. It opens the window
+before the loop and uses a deferred `close_window()` on exit.
+[Complete introductory project](../../examples/external/loop/main.jai) · [First-use guide](../../verification/scenarios/first-use.md#run-your-first-loop)
+
+`draw_frame(background: Color, body: Code) -> Loop_Frame_Status, string`
+polls events once, starts a frame, runs the block with current input and
+timing, and presents when the block completes normally. Read and handle
+the returned diagnostic. Use the status when your caller needs to track
+whether a frame presented.
+
+| Status | Meaning |
+| --- | --- |
+| `.PRESENTED` | The block completed and the frame presented. |
+| `.SKIPPED` | The drawable was unavailable before drawing or the renderer skipped presentation. The call yields briefly before returning. |
+| `.CLOSED` | A window close request is pending. The caller still owns the open window. |
+| `.FAILED` | The diagnostic explains the rejected call or the frame failure. |
+
+Only failure has a diagnostic. While minimized or without a drawable extent,
+the call still polls and skips the block. The next ready frame sees its own
+snapshot. Use explicit polling and frame ownership below if updates must
+run while drawing is skipped. `window_should_close()` queries the close
+flag. It leaves event processing to the next poll or scoped call.
+
+A call with no open window, an active frame, or a host-managed SDL window
+fails before polling. Inside the block, issue draw calls and close any
+3D view, target or effect you open. Caller defers inside the block run
+as it exits. `break`, `continue` and `return` transfer control to the
+surrounding Jai code and discard the frame. Keep the loop's temporary
+storage policy in the caller and read diagnostics before resetting it.
+
+## Recover in a drawing block
+
+Return a failed draw's diagnostic from the function containing the block.
+The scope discards earlier draws on that exit. The caller can read the
+error and call the function again with corrected inputs.
+
+```jai
+draw_sprite_frame :: (sprite: m.Texture, scale: m.Vec2) -> string {
+    _, diagnostic := m.draw_frame(m.DARKBLUE, #code {
+        ok, error := m.draw_rectangle(4, 4, 16, 16, m.GOLD);
+        if !ok return error;
+        ok, error = m.draw_sprite(sprite, .{24, 16}, scale = scale);
+        if !ok return error;
+    });
+    return diagnostic;
+}
+```
+
+Try this with a live sprite and a scale of `.{0, 1}`. Expect the positive
+scale diagnostic and the previously presented image. Call it again with
+`.{1, 1}` and expect both the rectangle and the sprite.
+[Scoped loop checks](../../verification/scenarios/loop.md)
+
+## Own a frame explicitly
+
+Use explicit ownership when you manage SDL events, need updates independent
+of drawable frames or decide when to present or cancel.
 
 On the window's main thread, poll events before calling
 `begin_frame(background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string`.

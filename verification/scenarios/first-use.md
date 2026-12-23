@@ -1,10 +1,55 @@
 # Draw your first frame from a separate Jai project
 
-Build a pointer that changes color when you click. Add a sprite, fix two errors,
-then run a small indexed scene. The two projects below use the current public
-module. Use [frame owner checks](#try-public-frame-ownership) to test
-early returns. Complete your own trial before reading the
-[historical reference](first-use-reference.md#try-the-proposed-calls).
+Open a window and animate a square with automatic event polling and frame
+presentation. Then try the explicit API with a pointer, a sprite and a small
+indexed scene. Use the [frame owner exercise](#try-public-frame-ownership)
+to test early returns with explicit ownership.
+
+## Run your first loop
+
+On a Windows x64 desktop, prepare [Jacket and MSVC](../../README.md#build-the-standalone-consumer)
+and the [graphics tools](../../README.md#set-up-window-and-graphics-tools) for
+your renderer. Use Jacket 0.47.0, SDL 3.4.22 and DXC. Vulkan also needs the
+Vulkan SDK. For a read-only checkout, use only the environment setup steps.
+
+From the library root, copy the [introductory source](../../examples/external/loop/main.jai)
+to a separate project. Set `$backend = 'd3d12'` to select Direct3D 12.
+
+```powershell
+$lib = $PWD.Path
+$backend = 'vulkan'
+$intro = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("First loop " + [guid]::NewGuid()))
+Copy-Item -LiteralPath "$lib/examples/external/loop/main.jai" -Destination $intro.FullName
+Push-Location -LiteralPath $intro.FullName
+try {
+    & "$lib/tools/build-project.ps1" -Source .\main.jai -Backend $backend
+    .\build\main.exe
+    if ($LASTEXITCODE) { throw 'Introductory loop failed' }
+} finally {
+    Pop-Location
+}
+```
+
+The gold square moves to the right. Hold Space to turn it white once, then
+release and press Space again to turn it gold. Minimize and restore the
+window and watch the square resume. Close the window. Run it again and
+press Escape to exit.
+
+Open `main.jai` in the new project. `draw_frame` polls once and runs its block
+with the current input snapshot and frame time. The caller sets the 30 FPS
+limit and advances the square at 100 units per second. The block draws
+and returns to `draw_frame` to present. Escape leaves the loop from the
+block and discards any pending drawing. The enclosing function closes the
+window through its `defer`.
+
+The [recovery fixture](loop.md#run-the-public-api-fixture) tries a bad draw
+after queuing a magenta rectangle. It returns the draw diagnostic, keeps
+the previous image visible and draws again on the same window. To retry
+in your own code, keep the window open in the caller of the
+[drawing helper](../../modules/mrknlib/frames.md#recover-in-a-drawing-block).
+
+Use explicit frame ownership when you manage SDL events, update while the
+window is minimized or control when pending work presents.
 
 ## Start the pointer
 

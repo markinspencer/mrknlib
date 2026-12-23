@@ -2,8 +2,15 @@
 
 mrknlib is a Jai library for Windows x64. Use the [public module](modules/mrknlib/README.md)
 to open a window, handle input, draw 2D and 3D scenes, and play short sounds.
-Start with the [pointer example](#run-the-pointer-example) or
-[build a terminal program](#build-the-standalone-consumer) without graphics tools.
+Start with the [scoped game loop](verification/scenarios/first-use.md#run-your-first-loop)
+or [build a terminal program](#build-the-standalone-consumer) without graphics tools.
+
+## Draw your first frame
+
+Use `draw_frame` to poll events, update from the current frame time and draw.
+The caller writes the loop and decides when to exit. Use explicit frame
+ownership to control polling, presentation and cancellation separately.
+[Introductory project](examples/external/loop/main.jai) · [Frame API](modules/mrknlib/frames.md)
 
 ## Build a relocatable Jai project
 
@@ -622,13 +629,14 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0`, eleven validated modules, `defaults.sha256` and
-`effects.sha256` in `build\shaders`.
+Expect exit code `0`, thirteen validated modules, `defaults.sha256`,
+`lighting.sha256` and `effects.sha256` in `build\shaders`.
 Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
 uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
 The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and
 `mesh.frag.spv`. Instanced draws use `instances.vert.spv` with the
-same mesh fragment shader.
+same mesh fragment shader. The Vulkan-only [directional lighting](modules/mrknlib/lighting.md)
+pair uses `lit_mesh.vert.spv` and `lit_mesh.frag.spv`.
 The two effect modules and `effects.sha256`
 support [scoped effects](#apply-a-color-effect). The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,

@@ -1,8 +1,8 @@
 # Share the SDL event queue with a host
 
-Use the [ordinary input loop](README.md#input) when mrknlib should read events.
-Call `open_window`, then `poll_events()` once per iteration. The ordinary loop
-only needs the mrknlib import.
+When mrknlib reads events, call `open_window` and use [`draw_frame`](frames.md)
+to poll automatically once per iteration. For [explicit ownership](frames.md#own-a-frame-explicitly),
+call `poll_events()` yourself before drawing. Both forms use the mrknlib import.
 
 If your application already reads SDL events, open the window with
 `open_window_for_host_events`. On the SDL main thread, start one
