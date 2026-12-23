@@ -95,8 +95,8 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `ClearBackground` | Partial | R4 | `begin_frame` and `begin_target` take a clear color. A separate clear within a pass is missing. |
-| `BeginDrawing` | Mapped | R2 | `begin_frame` reports ready, skipped or failed and gives ready frames an owner. |
-| `EndDrawing` | Partial | R2 | `end_frame(owner)` submits and presents. `cancel_frame(owner)` discards queued drawing. The caller handles polling and pacing. |
+| `BeginDrawing` | Mapped | R2 | `begin_frame` reports ready, skipped or failed and gives ready frames an owner. [#63](https://github.com/markinspencer/mrknlib/issues/63) |
+| `EndDrawing` | Partial | R2 | `end_frame(owner)` submits and presents. After successful presentation it applies optional pacing. `cancel_frame(owner)` discards queued drawing. The caller polls events separately. [#63](https://github.com/markinspencer/mrknlib/issues/63), [#73](https://github.com/markinspencer/mrknlib/issues/73) |
 | `BeginMode2D` | Partial | R4 | `world_to_screen` maps individual points. A camera scope for all 2D draws is missing. |
 | `EndMode2D` | Missing | R4 | Restore screen coordinates for subsequent 2D draws. |
 | `BeginMode3D` | Partial | R6 | `begin_3d` supports only perspective views of the window. |

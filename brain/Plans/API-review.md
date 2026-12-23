@@ -2,7 +2,7 @@
 
 Start with the [pointer example](../../examples/pointer.jai). Someone who can draw a rectangle should be able to add a sprite, read a useful error and recover without learning a second set of conventions. The [Release 2 backlog](Release-2.md) gives the developer workflow the first implementation phase after measurement.
 
-These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. The [#55 trial](../../verification/scenarios/first-use.md#try-the-proposed-calls) compared two working callers. The prototype lives outside the public module. Release 2 can replace Release 1 APIs outright. The examples below illustrate choices, and only the released module documents what works today.
+These recommendations come from the Windows integration of an external Jai flight demo and the public module at `aac9329`. File names for that demo describe observed call sites. The release fixtures must work without the demo or its assets. The [#55 trial](../../verification/scenarios/first-use-reference.md#try-the-proposed-calls) compared two working callers. The prototype lives outside the public module. Release 2 can replace Release 1 APIs outright. The examples below illustrate choices, and only the released module documents what works today.
 
 ## Remove work from the caller
 

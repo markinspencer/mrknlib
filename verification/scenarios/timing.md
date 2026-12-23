@@ -1,9 +1,9 @@
 # Verify frame timing on Windows
 
-Use a connected Windows x64 desktop at 100% display scale with refresh
-above 10 Hz. Keep the fixture window in the foreground during the
-pacing check. Follow the Windows toolchain setup and the scope for
-the release under test.
+Use a connected Windows x64 desktop at 100% display scale. For the real
+pacing check, use the tested 60 Hz reference desktop setting, including
+the ordinary 59.94 Hz mode. Keep the fixture window in the foreground.
+Follow the Windows toolchain setup and the scope for the release under test.
 [Toolchain setup](../../README.md#set-up-window-and-graphics-tools) · [R2 Vulkan checklist](release-2.md)
 
 ## Build the external example
@@ -45,10 +45,18 @@ if ($LASTEXITCODE) { throw 'See real.log' }
 ```
 
 Inspect the blue client area in `real.bmp`. Confirm the renderer and display
-refresh in the log. The real check compares `elapsed_time()` against Windows
+refresh in the log and record the actual refresh rate. The real check compares
+`elapsed_time()` against Windows
 QueryPerformanceCounter over at least 200 ms with a 5 ms tolerance. After
 three warmup frames, each phase logs nine intervals measured just after
 successive ready frame starts. The public delta agrees within 2 ms.
+
+The uncapped FIFO cadence needs enough headroom for the capped median to be
+at least 25 ms slower. At 12 Hz, a roughly 83 ms uncapped interval leaves
+only 17 ms before the 100 ms cap. The fixture's above-10-Hz guard alone
+therefore cannot establish suitable headroom. The 60 Hz setting is a
+verification setup, not a public API restriction. The slow-frame check also
+requires return within 45 ms after caller work finishes.
 
 The 10 FPS phase and its repeat with 60 ms of caller work produce intervals
 of at least 98 ms and medians no greater than 125 ms. Both medians are at
