@@ -26,7 +26,7 @@ Each function has one starting point. The counts measure neither availability no
 | Work | Try first | Keep independent |
 | --- | --- | --- |
 | R2 packaging and timing | Check the [executable path](Jai-sources.md#files) and [monotonic clock](Jai-sources.md#time) with a moved project. | Keep asset precedence, frame boundaries, pacing and skip handling in mrknlib. |
-| R2 images and fonts | Look for CPU-only PNG, JPEG and TrueType inputs. Check the native dependency of each decoder. | A GL texture or font handle cannot serve both renderers. Keep uploads and the built-in font separate. |
+| R2 images and fonts | Use CPU decoders. [TrueType on Jacket](#truetype-on-jacket) reuses its FreeType bindings and static library. | Keep glyph data, fallback, metrics, texture upload and handle ownership under the shared mrknlib text contract. |
 | R3 math | Start with the [five vector operations illustrated in the guide](Jai-sources.md#vectors). Verify representation and all operators before adopting a shared type. | Preserve the 146 behavior checks. No reason to design 146 new entry points or to assume a particular extension. |
 | R3 files and R5 strings | Compare read, write, copy, split and join. Check ownership with an empty input and embedded zeros. | Keep callback dispatch, diagnostics and the promised return lifetime explicit. |
 | R4, R6 and R7 | Look for independent pixel, geometry, importer and sample operations before implementing the algorithms. | Keep actual drawing, ordering, presentation and mixing under the library's public contract. |
@@ -227,6 +227,26 @@ Find the function in the [tracker](../Parity.md#find-a-feature). Each range belo
 | [`QuaternionFromVector3ToVector3` → `QuaternionTransform`](Math.md#quaternions) | 8 | Adapt | [Math](Jai-sources.md#math) | Check opposite directions, axis sign, angle order, matrix conversions and the distinction between transforming four components and rotating a point. |
 | [`QuaternionEquals`](Math.md#quaternions) | 1 | Adapt | [Open](Jai-sources.md#open) | Test both signs of the same rotation and a nearby, distinct rotation. Component equality alone fails. |
 | [`MatrixCompose` → `MatrixDecompose`](Math.md#composition-and-decomposition) | 2 | Adapt | [Math](Jai-sources.md#math) | Check argument order and signed scales. Rebuild a rotated, translated and reflected basis and compare four transformed points. |
+
+## TrueType on Jacket
+
+Jacket 0.47.0 for Windows x64 supplies the `freetype` bindings and the
+static archive in `native-libs/windows-x64`. The linked library reports
+FreeType 2.15.0 through `FT_Library_Version`. The adapter uses the
+Windows-width declarations and `FT_New_Memory_Face`, selects the Unicode
+map and renders unhinted outlines into 8-bit grayscale masks. A 4×4 area
+average reduces curve rasterization error at the final pixel size. The
+adapter transfers coverage and metrics to the shared text layout and
+closes the native face before returning.
+
+The [TrueType scenario](../../../verification/scenarios/truetype.md)
+compares independent masks on Vulkan and Direct3D 12 and uses
+`dumpbin /dependents` on the moved executables. Built-in and BDF callers
+link under their existing compiler setup. The package builder supplies
+the bundled archive search path for the build invocation and stages the
+FreeType attribution. Check version, bindings, mask output, archive
+resolution and redistribution terms when changing toolchains. An
+equivalent official Jai module remains unverified.
 
 ## Supporting contracts
 

@@ -13,7 +13,7 @@ Layout :: struct {
 }
 
 layout :: (face: *Face, text: string, scale: s32) -> Layout {
-    line_height := (face.ascent + face.descent) * scale;
+    line_height := (face.ascent + face.descent + face.line_gap) * scale;
     metrics := Text_Metrics.{first_baseline = face.ascent * scale, line_height = line_height,
                              height = line_height, line_count = 1};
     return .{face = face, text = text, scale = scale, metrics = metrics};

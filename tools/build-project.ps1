@@ -55,7 +55,8 @@ if (!$PSBoundParameters.ContainsKey('Assets') -and (Test-Path -LiteralPath 'asse
     $Assets = 'assets'
 }
 $assetPath = if ($Assets) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Assets) }
-$managed = @($exe, 'SDL3.dll', 'shaders', 'dxil', 'assets')
+$freeTypeNotice = 'FreeType-NOTICE.txt'
+$managed = @($exe, 'SDL3.dll', 'shaders', 'dxil', 'assets', $freeTypeNotice)
 foreach ($name in $managed) {
     $destination = Join-Path $output $name
     if ((Test-Within $sourceFile.FullName $destination) -or
@@ -90,6 +91,7 @@ $staging = Join-Path $output ('.mrkn-' + [IO.Path]::GetRandomFileName())
 $stageCreated = $false
 $temporary = $env:TEMP
 $otherTemporary = $env:TMP
+$libraryPath = $env:LIB
 try {
     [IO.Directory]::CreateDirectory($output) | Out-Null
     $owner = Join-Path $output '.mrknlib-project'
@@ -122,14 +124,22 @@ try {
 
     & "$PSScriptRoot\build-shaders.ps1" @shaderArgs -OutputDirectory $staging
     $compiler = Get-Command jaic.exe -CommandType Application
+    $compilerNative = Join-Path (Split-Path -Parent $compiler.Source) 'native-libs\windows-x64'
+    $hasFreeType = Test-Path -LiteralPath (Join-Path $compilerNative 'freetype.lib') -PathType Leaf
+    if ($hasFreeType) {
+        [IO.File]::WriteAllText((Join-Path $staging $freeTypeNotice),
+            "This software is based in part on the work of the FreeType Team (https://freetype.org/).`r`n")
+    }
     Push-Location -LiteralPath $staging
     try {
+        if ($hasFreeType) { $env:LIB = "$libraryPath;$compilerNative" }
         & $compiler.Source $sourceFile.FullName -import_dir "$root\modules" -exe $exe - "mrkn_backend=$Backend"
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "$Backend build failed for $($sourceFile.FullName)."
         }
     }
     finally {
+        $env:LIB = $libraryPath
         Pop-Location
     }
     if (!(Test-Path -LiteralPath (Join-Path $staging 'SDL3.dll') -PathType Leaf)) {

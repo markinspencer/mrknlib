@@ -37,7 +37,7 @@ def tile(path, rgb):
                      + pixels)
 
 
-def check_package(package, backend, expected_assets):
+def check_package(package, backend, expected_assets, includes_notice):
     directory, extension, _ = FORMATS[backend]
     files = {path.name for path in (package / directory).iterdir()}
     require(len(files) == 13 and all(name.endswith(f".{extension}") or name in {"defaults.sha256", "effects.sha256"}
@@ -45,8 +45,12 @@ def check_package(package, backend, expected_assets):
     require((package / directory / "defaults.sha256").stat().st_size == 288
             and (package / directory / "effects.sha256").stat().st_size == 64,
             f"incorrect manifest lengths in {package}")
-    require({path.name for path in package.iterdir()} ==
-            {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"},
+    expected_files = {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"}
+    if includes_notice:
+        expected_files.add("FreeType-NOTICE.txt")
+        require("work of the FreeType Team" in (package / "FreeType-NOTICE.txt").read_text(),
+                "package is missing the FreeType attribution")
+    require({path.name for path in package.iterdir()} == expected_files,
             f"temporary files or missing package outputs in {package}")
     require((package / "unrelated.txt").read_text() == "leave this file in place", f"lost an unrelated file in {package}")
     require(tree(package / "assets") == expected_assets,
@@ -125,6 +129,10 @@ def scenario(out, build_only):
     tile(launch / "assets" / "tile.bmp", (197, 28, 65))
     user = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True).strip()
     sid = "*" + next(csv.reader([user]))[1]
+    compiler_path = shutil.which("jaic.exe")
+    require(compiler_path, "jaic.exe must be on PATH")
+    compiler = Path(compiler_path).parent
+    includes_notice = (compiler / "native-libs" / "windows-x64" / "freetype.lib").is_file()
     before_library = tree(library)
     before_caller = tree(caller)
     command(["icacls.exe", library, "/deny", f"{sid}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)"], cwd=out, log=logs / "deny-write.log")
@@ -148,7 +156,7 @@ def scenario(out, build_only):
             if backend == "d3d12":
                 args += ["-Assets", asset_source.name]
             command(args, cwd=caller, log=logs / f"{backend}-build.log")
-            check_package(package, backend, expected_assets)
+            check_package(package, backend, expected_assets, includes_notice)
 
             unknown = package / directory / "unrelated directory"
             unknown.mkdir()
@@ -156,19 +164,23 @@ def scenario(out, build_only):
             require(unknown.is_dir(), f"removed an unrelated directory in {package}")
             unknown.rmdir()
 
+            previous_notice = (package / "FreeType-NOTICE.txt").read_bytes() if includes_notice else None
             effect.write_text("float4 effect(float4 color, float4 parameters) { return ???; }", encoding="utf-8")
             log = logs / f"{backend}-bad-source.log"
             try:
                 diagnostics = command(args, cwd=caller, log=log, expected_exit=1)
                 require(backend in diagnostics and effect.name in diagnostics and "rectangle.effect.frag" in diagnostics,
                         f"compile failure omitted backend or source. See {log}")
+                if includes_notice:
+                    require((package / "FreeType-NOTICE.txt").read_bytes() == previous_notice,
+                            "failed build changed the previous FreeType attribution")
                 require(not (package / "main.exe").exists(), f"failed build left a runnable stale package at {package}")
                 require(not any(path.name.startswith(".mrkn-") for path in package.iterdir()),
                         f"failed build leaked build files in {package}")
             finally:
                 effect.write_bytes(good_hlsl)
             command(args, cwd=caller, log=logs / f"{backend}-rebuild.log")
-            check_package(package, backend, expected_assets)
+            check_package(package, backend, expected_assets, includes_notice)
             package.rename(moved / f"Moved {backend} Package")
 
             args = [*POWERSHELL, library / "tools/build-shaders.ps1", "-Backend", backend_option]

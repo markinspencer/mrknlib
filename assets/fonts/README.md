@@ -82,3 +82,22 @@ Numeric fields use decimal integers in the signed 32-bit range.
   of height, top row first. Each row contains one bit per pixel,
   leftmost bit first, with zero bits on the right to the next whole
   byte. Use blank rows for space. End each glyph with `ENDCHAR`.
+
+## TrueType fixture
+
+[Noto Sans Regular](noto-sans/NotoSans-Regular.ttf) is an unmodified copy
+of `stdlib/internal/fonts/NotoSans-Regular.ttf` from the
+[Jacket 0.47.0 Windows x64 release](https://github.com/matteopolak/jacket/releases/tag/v0.47.0).
+Its embedded name table records version 2.015 and credits the
+[Noto Project Authors](https://github.com/notofonts/latin-greek-cyrillic).
+The distribution's `THIRD_PARTY.md` identifies Noto Sans as bundled under
+the SIL Open Font License 1.1. The original [OFL notice](noto-sans/OFL.txt)
+accompanies the font. Keep the notice when copying the fixture into a
+package.
+
+The font's SHA-256 is
+`478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823`.
+The Unicode map includes space, é and question mark. U+2603 is absent.
+Use the [TrueType contract](../../modules/mrknlib/fonts.md) and
+[verification scenario](../../verification/scenarios/truetype.md)
+to check layout and rendering from this input.

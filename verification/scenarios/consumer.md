@@ -11,7 +11,9 @@
    three distinct channel values and leaves alpha at its opaque default.
 
 For a graphics application, follow the [relocatable package scenario](package.md).
-It checks shaders, application assets, and both renderers after a move.
+It checks shaders, application assets, and both renderers after a move. The
+[TrueType scenario](truetype.md) also checks the font package, its
+attribution, DLL dependencies and measured text on both renderers.
 
 ## Test the import outside the checkout
 
