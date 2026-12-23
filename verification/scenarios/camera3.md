@@ -28,22 +28,26 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 
 ## Check a missing shader and retry
 
-Run the [fixture](../fixtures/camera3.jai) once without the triangle
-fragment shader. Then retry with the original shaders. Leave the window
+Copy the executable, SDL3 and its shader directory into a disposable
+package. Omit only the named shader and keep both manifests. Retry with the original
+[fixture](../fixtures/camera3.jai) and complete shaders. Leave the window
 visible while the fixture resizes it and closes it.
 
 ```powershell
-New-Item -ItemType Directory -Path "$run\build\shaders" | Out-Null
-Get-ChildItem build\shaders\*.spv | Where-Object Name -ne 'triangle.frag.spv' |
-    Copy-Item -Destination "$run\build\shaders"
-Push-Location $run
-try {
-    & $exe . > missing.log 2>&1
-    if ($LASTEXITCODE -ne 1) { throw 'Expected a missing shader error' }
-} finally {
-    Pop-Location
-}
-Select-String -LiteralPath "$run\missing.log" -Pattern 'Could not load'
+$shaderFolder = 'shaders'
+$missingShader = 'triangle.frag.spv'
+$partial = Join-Path $run.FullName 'missing-package'
+New-Item -ItemType Directory -Path "$partial\$shaderFolder" -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $exe, 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
+Get-ChildItem -LiteralPath "build\$shaderFolder" -File |
+    Where-Object Name -ne $missingShader |
+    Copy-Item -Destination "$partial\$shaderFolder" -ErrorAction Stop
+$partialExe = Join-Path $partial (Split-Path $exe -Leaf)
+$missingLog = Join-Path $run.FullName 'missing.log'
+& $partialExe $run.FullName > $missingLog 2>&1
+$diagnostic = Select-String -LiteralPath $missingLog -Pattern "could not load.*$([regex]::Escape($missingShader))"
+if ($LASTEXITCODE -ne 1 -or !$diagnostic) { throw "Expected a missing $missingShader error. See $missingLog" }
+$diagnostic
 & $exe $run.FullName > "$run\camera3-check.log" 2>&1
 if ($LASTEXITCODE) { throw 'Check camera3-check.log' }
 Get-Content -LiteralPath "$run\camera3-check.log"

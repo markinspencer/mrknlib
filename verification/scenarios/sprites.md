@@ -138,28 +138,40 @@ The fixture needs no rounding tolerance.
 ## Check the example with a missing shader and retry
 
 Disable the API dump before running the interactive
-[example](../../examples/sprites.jai). Give it the BMP and the sprite
-vertex shader in a separate working directory.
+[example](../../examples/sprites.jai). Copy the executable, SDL3 and its shader
+directory into a disposable package. Omit only the sprite fragment shader
+and keep both manifests. Copy the BMP into the package at the path the
+example opens relative to its working directory.
 
 ```powershell
 $exe = (Resolve-Path build/sprites.exe).Path
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
-New-Item -ItemType Directory -Path "$run\verification\fixtures","$run\build\shaders" | Out-Null
-Copy-Item -LiteralPath verification\fixtures\texture.bmp -Destination "$run\verification\fixtures"
-Copy-Item -LiteralPath build\shaders\sprite.vert.spv -Destination "$run\build\shaders"
-Push-Location $run
+$shaderFolder = 'shaders'
+$missingShader = 'sprite.frag.spv'
+$partial = Join-Path $run.FullName 'missing-package'
+New-Item -ItemType Directory -Path "$partial\$shaderFolder" -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $exe, 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
+Get-ChildItem -LiteralPath "build\$shaderFolder" -File |
+    Where-Object Name -ne $missingShader |
+    Copy-Item -Destination "$partial\$shaderFolder" -ErrorAction Stop
+$partialExe = Join-Path $partial (Split-Path $exe -Leaf)
+$missingLog = Join-Path $run.FullName 'missing-fragment.log'
+New-Item -ItemType Directory -Path "$partial\verification\fixtures" -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath verification\fixtures\texture.bmp -Destination "$partial\verification\fixtures" -ErrorAction Stop
+Push-Location -LiteralPath $partial
 try {
-    & $exe > missing-fragment.log 2>&1
-    if ($LASTEXITCODE -ne 1) { throw 'Expected a missing sprite shader error' }
+    & $partialExe > $missingLog 2>&1
+    $diagnostic = Select-String -LiteralPath $missingLog -Pattern "could not load.*$([regex]::Escape($missingShader))"
+    if ($LASTEXITCODE -ne 1 -or !$diagnostic) { throw "Expected a missing $missingShader error. See $missingLog" }
+    $diagnostic
 } finally {
     Pop-Location
 }
-Select-String -LiteralPath "$run\missing-fragment.log" -Pattern 'Could not load'
 ```
 
 Expect the diagnostic to name `sprite.frag.spv` in the executable's `shaders` folder and
-`tools/build-shaders.ps1`. Run the same executable from the project
-root. Inspect the window and close it with the close button.
+`tools/build-shaders.ps1`. Retry with the original executable from the
+project root. Inspect the window and close it with the close button.
 
 ```powershell
 & $exe > "$run\example.log" 2>&1

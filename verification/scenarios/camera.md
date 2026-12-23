@@ -27,20 +27,26 @@ $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 ```
 
-## Check startup without shaders
+## Check a missing shader
 
-Start the [example](../../examples/camera.jai) in the empty run folder.
-Leave the shaders in place for the next checks.
+Copy the executable, SDL3 and its shader directory into a disposable
+package. Omit only the named shader and keep both manifests.
 
 ```powershell
-Push-Location $run
-try {
-    & $exe > missing.log 2>&1
-    if ($LASTEXITCODE -ne 1) { throw 'Expected a missing shader error' }
-} finally {
-    Pop-Location
-}
-Select-String -LiteralPath "$run\missing.log" -Pattern 'Could not load'
+$shaderFolder = 'shaders'
+$missingShader = 'rectangle.vert.spv'
+$partial = Join-Path $run.FullName 'missing-package'
+New-Item -ItemType Directory -Path "$partial\$shaderFolder" -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $exe, 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
+Get-ChildItem -LiteralPath "build\$shaderFolder" -File |
+    Where-Object Name -ne $missingShader |
+    Copy-Item -Destination "$partial\$shaderFolder" -ErrorAction Stop
+$partialExe = Join-Path $partial (Split-Path $exe -Leaf)
+$missingLog = Join-Path $run.FullName 'missing.log'
+& $partialExe > $missingLog 2>&1
+$diagnostic = Select-String -LiteralPath $missingLog -Pattern "could not load.*$([regex]::Escape($missingShader))"
+if ($LASTEXITCODE -ne 1 -or !$diagnostic) { throw "Expected a missing $missingShader error. See $missingLog" }
+$diagnostic
 ```
 
 Expect the window to close and the message to name

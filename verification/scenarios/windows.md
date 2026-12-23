@@ -101,7 +101,9 @@ and shader files.
    to fail at startup. Require a diagnostic, no fallback and successful retry.
 2. Check the [window](window.md), [input](input.md) and [pointer](pointer.md).
    Capture clicks, drag, resize, minimize and restore. Check Escape and Close.
-   On Direct3D 12, expect `rectangle.vert.dxil` in the executable's `dxil` folder.
+   For the Direct3D 12 pointer check, set `$shaderFolder = 'dxil'` and
+   `$missingShader = 'rectangle.vert.dxil'` in the disposable-package step.
+   Use the Direct3D 12 pointer executable and retain both DXIL manifests.
 3. Run the [2D](drawing.md) and [3D](geometry.md) comparisons, including their
    failure cases. Inspect the saved frames against each scene's expected
    pixels and the other renderer. Require exact RGB for these fixed scenes

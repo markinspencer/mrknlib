@@ -239,9 +239,26 @@ Repeat with a used constant buffer at `b2`, a second push constant,
 and a function taking `float3` instead of the first `float4`. Expect
 a binding, duplicate push constant, or signature error respectively.
 
-Follow the [rectangle checks](rectangles.md). After the initial build,
-repeat the failed `-Effect $bad` command. Keep only the remaining ordinary
-shaders for the missing fragment check and the three expected frames.
+Follow the [rectangle checks](rectangles.md) with a complete build first.
+To check ordinary drawing after an effect compilation fails, use the
+rectangle fixture from that build and the incompatible effect above.
+
+```powershell
+$ordinaryPackage = Join-Path $run.FullName 'ordinary-package'
+$ordinaryCaptures = Join-Path $run.FullName 'ordinary-captures'
+New-Item -ItemType Directory -Path $ordinaryPackage, $ordinaryCaptures -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath 'build\rectangles.exe', 'build\SDL3.dll' -Destination $ordinaryPackage -ErrorAction Stop
+$ordinaryLog = Join-Path $run.FullName 'ordinary-shaders.log'
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect $bad -OutputDirectory $ordinaryPackage > $ordinaryLog 2>&1
+if (!$LASTEXITCODE) { throw 'Expected the incompatible effect build to fail' }
+& "$ordinaryPackage\rectangles.exe" $ordinaryCaptures > "$ordinaryCaptures\scene.log" 2>&1
+if ($LASTEXITCODE) { throw 'Check ordinary-captures/scene.log' }
+```
+
+Expect the same three frames using the remaining ordinary shaders and
+`defaults.sha256`. For Direct3D 12, use the fixture built for that backend
+and pass `-Backend d3d12` to the shader build.
+
 Then run the [effect checks](effects.md), including the alternate red
 and blue channel swap. The same executable must show different colors
 with each effect while ordinary draws keep their colors.

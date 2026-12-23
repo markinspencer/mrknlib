@@ -30,12 +30,12 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_FLUSH = 'true'
 $env:VK_APIDUMP_DETAILED = 'true'
 
-function Test-EffectFrames([string]$name, [string]$mode) {
+function Test-EffectFrames([string]$name, [string]$mode, [string]$exe = '.\build\effect-check.exe') {
     $folder = New-Item -ItemType Directory -Path (Join-Path $run.FullName $name)
     $log = Join-Path $folder.FullName 'scene.log'
     $options = @()
     if ($mode) { $options += $mode }
-    .\build\effect-check.exe $folder.FullName @options > $log 2>&1
+    & $exe $folder.FullName @options > $log 2>&1
     if ($LASTEXITCODE) { throw "Check $log" }
     Select-String -LiteralPath $log -Pattern ' draws |pixels matched|^Vulkan |^PASS|Rejected frame|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^vkDestroyInstance'
     $draws = 0
@@ -109,17 +109,19 @@ its executable and shader folder.
 
 ## Remove each effect shader
 
-Start each check in a new process to avoid cached pipelines.
+Start each check from a fresh package with SDL3 and both manifests.
+Leave out only the effect shader named by that check.
 
 ```powershell
 foreach ($kind in 'rectangle', 'sprite') {
     $file = "$kind.effect.frag.spv"
-    Rename-Item -LiteralPath "build\shaders\$file" -NewName "$file.hold" -ErrorAction Stop
-    try {
-        Test-EffectFrames "missing-$kind" missing
-    } finally {
-        Rename-Item -LiteralPath "build\shaders\$file.hold" -NewName $file -ErrorAction Stop
-    }
+    $partial = Join-Path $run.FullName "missing-$kind-package"
+    New-Item -ItemType Directory -Path "$partial\shaders" -ErrorAction Stop | Out-Null
+    Copy-Item -LiteralPath 'build\effect-check.exe', 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
+    Get-ChildItem -LiteralPath build\shaders -File |
+        Where-Object Name -ne $file |
+        Copy-Item -Destination "$partial\shaders" -ErrorAction Stop
+    Test-EffectFrames "missing-$kind" missing "$partial\effect-check.exe"
 }
 ```
 
@@ -140,22 +142,23 @@ float4 effect(float4 color, float4 parameters) {
     return color.bgra * parameters;
 }
 '@ | Set-Content -LiteralPath $custom -Encoding ASCII
-powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect $custom
+$customPackage = Join-Path $run.FullName 'custom-package'
+New-Item -ItemType Directory -Path $customPackage -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath 'build\effect-check.exe', 'build\SDL3.dll' -Destination $customPackage -ErrorAction Stop
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect $custom -OutputDirectory $customPackage
 if ($LASTEXITCODE) { throw 'Custom shader build failed' }
-Test-EffectFrames custom swizzle
+Test-EffectFrames custom swizzle "$customPackage\effect-check.exe"
 ```
 
 Inspect the images under `$run\custom`. To confirm the fixture can
-distinguish this shader from the tint, run it with the original RGB
-expectations. Then restore the standard build.
+distinguish this shader from the tint, run the custom package with the original
+RGB expectations. Then verify the original package again.
 
 ```powershell
 $control = New-Item -ItemType Directory -Path (Join-Path $run.FullName 'control')
-.\build\effect-check.exe $control.FullName > "$control\scene.log" 2>&1
+& "$customPackage\effect-check.exe" $control.FullName > "$control\scene.log" 2>&1
 if ($LASTEXITCODE -ne 1) { throw 'Expected the incorrect tint check to fail' }
 Select-String -LiteralPath "$control\scene.log" -Pattern 'FAIL'
-powershell.exe -NoProfile -File tools\build-shaders.ps1
-if ($LASTEXITCODE) { throw 'Tint rebuild failed' }
 Test-EffectFrames restored
 ```
 
