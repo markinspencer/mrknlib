@@ -8,11 +8,11 @@ For package paths, timing, images and fonts, start with the [Jai reuse audit](Pa
 
 ## Scope and order
 
-The [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12) covers **23 tickets**. Follow M10 → M11 → M13. The [R2b milestone](https://github.com/markinspencer/mrknlib/milestone/22) retains the M12 label and follows #70. Planning records #52 and #71 and conditional frame overlap stay outside both releases.
+The [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12) covers **24 tickets**. Follow M10 → M11 → M13. The [R2b milestone](https://github.com/markinspencer/mrknlib/milestone/22) retains the M12 label and follows #70. Planning records #52, #71 and #96 and conditional frame overlap stay outside both releases.
 
 Use the [R2 checklist](../../verification/scenarios/release-2.md) for all remaining R2 tasks. Keep the evidence from completed work, including #53, #55 and both renderers. For #63 and #76, preserve queued commits, review findings and prior captures. Resolve functional failures and verify the integrated candidate. Record incomplete or inconclusive comparisons explicitly and transfer timing follow-up to #94. No full comparison or repeat is due for R2.
 
-Follow [project coordination](../../AGENTS.md) and GitHub prerequisites. After #63, run #64 and #73 in parallel where ownership permits. #77 follows #64. #66 reviews the full developer workflow before #81. Serialize shared files and desktop captures.
+Follow [project coordination](../../AGENTS.md) and GitHub prerequisites. After #63, run #64 and #73 in parallel where ownership permits. #77 follows #64. #66 reviews the full developer workflow before #81. #97 follows #66 and can proceed alongside #81, #67 and #82 when file ownership permits. #68 requires #97, #67 and #82. Serialize shared files and desktop captures.
 
 Each phase ends with a fresh review of the combined result. A missing or failed review blocks the next phase. Fix the cause and repeat affected checks. No game work, publication or change to the remote is part of this plan.
 
@@ -47,11 +47,12 @@ The [M12 storage and pacing work](Release-2b.md#scope-and-order) follows the Vul
 
 ### M13 Mesh drawing and release verification
 
-On Vulkan, remove the placeholder texture first. Lighting and filtering can then proceed independently where files permit. Extend the M11 project with both, replay the complete checks and obtain the final verdict.
+On Vulkan, remove the placeholder texture first. Lighting and filtering can then proceed independently where files permit. After #66, simplify the caller-owned loop on the same renderer. Extend the M11 project with lighting, filtering and the simple loop, replay the complete checks for both loop paths and obtain the final verdict.
 
 - [#81 Draw solid meshes without a placeholder texture](https://github.com/markinspencer/mrknlib/issues/81)
 - [#67 Light meshes from vertex normals](https://github.com/markinspencer/mrknlib/issues/67)
 - [#82 Choose texture filtering per mesh draw](https://github.com/markinspencer/mrknlib/issues/82)
+- [#97 Simplify the game loop while keeping explicit frame control](https://github.com/markinspencer/mrknlib/issues/97)
 - [#68 Show a complete external 3D caller](https://github.com/markinspencer/mrknlib/issues/68)
 - [#69 Verify the Vulkan release candidate on Windows](https://github.com/markinspencer/mrknlib/issues/69)
 - [#70 Review Release 2 on Windows Vulkan](https://github.com/markinspencer/mrknlib/issues/70) **Independent review**
@@ -60,19 +61,21 @@ On Vulkan, remove the placeholder texture first. Lighting and filtering can then
 
 | R2 work | Proof required for R2 | Later work |
 | --- | --- | --- |
+| #97 | A short caller-owned loop with automatic polling and current frame timing, safe cleanup on early exit, skipped presentation distinct from failure, and visible diagnostics. Keep explicit frame control, polling and host SDL forwarding on the same renderer. | R3 finishes input and camera controls. R4 adds clearing within a pass. |
 | #63 and #73 | [Core](Parity/Core.md) frame begin and end, explicit polling, skipped frames and presentation errors, elapsed time, delta time, FPS and a removable cap | R3 finishes input and camera controls. R4 adds clearing within a pass. |
 | #74 | PNG and JPEG files through the public texture loader, with existing BMP and RGBA behavior preserved | R4 finishes [image and texture operations](Parity/Textures.md). |
 | #75 and #76 | [Named colors](Parity/Support.md#named-colors), default font access, drawing without a font file and initial TrueType loading | R5 finishes [font and text support](Parity/Text.md). |
 | #64, #65 and #77 | Direct sprite diagnostics, host event forwarding and actionable scope errors for shapes and overlays | R3 covers library-managed controllers and gestures. R4 finishes [2D drawing](Parity/Shapes.md). |
 | #81, #67, #82 and #68 | Solid meshes, optional directional lighting, filtering and one external scene | R6 covers the remaining [3D operations](Parity/Models.md), including materials and animation. |
 
-A subset can pass its ticket while the full row remains Partial. #69 and #70 check both the R2 targets and these subsets. Each record needs an example, an observed result and a reviewed revision.
+A subset can pass its ticket while the full row remains Partial. #68 uses the simple loop by default and shows where to switch to explicit control and host events. #69 and #70 check both loop paths alongside the R2 targets and these subsets. Each record needs an example, an observed result and a reviewed revision.
 
 ## Developer experience
 
 Release 2 can break source and binary compatibility. Choose the clearest Jai interface for someone writing a game today. Names, parameters, result types, data layouts, build commands and defaults can change. Keep useful behavior available. Drop obsolete names and compatibility wrappers.
 
 - Start with a complete caller. Read the pointer example, then try adding a sprite, handling a missing asset, switching to a 3D view and drawing an overlay. Keep the common case short. Make optional controls discoverable through the same names, argument conventions and diagnostics.
+- Show the simple loop in the first-use guide with automatic polling and current frame timing. Keep iteration and resource ownership with the caller. Document skipping, visible diagnostics and safe cleanup after an early return or failed draw, alongside the explicit frame and host-event paths. Choose the spelling by compiling real Jai callers.
 - Show how the caller owns the loop, handles errors and releases resources. Prefer a helpful default over required configuration. A shorter example that hides failure handling, allocation or cleanup does not pass.
 - When an interface changes, migrate affected examples, fixtures, benchmarks, tools, documentation and verification scenarios in that ticket. Delete superseded paths and checks that only enforce obsolete syntax. Preserve behavioral coverage. Record the replacement with a short before and after example. Keep external game edits outside this release.
 - A fresh reviewer must try the documented workflow without private implementation knowledge. Record false starts, confusing choices and any need to read backend code. Fix avoidable friction and repeat the task. Judge the whole experience, including recovery from mistakes.

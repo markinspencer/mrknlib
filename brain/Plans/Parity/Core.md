@@ -88,6 +88,17 @@ Hiding the cursor must leave it free to cross the window boundary until the call
 
 ## Frame lifetime and drawing modes
 
+[#97](https://github.com/markinspencer/mrknlib/issues/97) plans a short caller-owned
+loop with automatic polling and current frame timing. Verify one input edge per
+update, close, the existing FPS limit and equivalent drawing. While minimized
+or without a drawable extent, process events without drawing, spinning or
+counting a presentation. Verify restore, resize, quit and reopen. On early
+exit after a draw error, discard pending work, retain the diagnostic and
+allow the next frame. A handled rejected draw can
+be followed by a valid overlay. Preserve explicit frame calls, separate polling
+and host SDL forwarding unchanged on the same renderer. Update supporting
+evidence as behavior is demonstrated. #69 and #70 check both paths.
+
 The [target scenario](../../../verification/scenarios/targets.md) expects the window tint to resume after offscreen drawing.
 Pixel (192, 32) must read RGB (120, 48, 12).
 The [3D scenario](../../../verification/scenarios/camera3.md) checks that a white 2D overlay remains visible over both triangles.
