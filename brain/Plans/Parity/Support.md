@@ -136,10 +136,10 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 
 | Format switch | Default | Coverage | Target | Required case |
 | --- | --- | --- | --- |
-| `PNG` | On | Missing | R4 | RGBA transparency and palette conversion |
+| `PNG` | On | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover RGBA8 with transparency. Palette conversion, other encodings, and memory input remain to be verified. |
 | `BMP` | On | Partial | R4 | Existing 24-bit and 32-bit uncompressed subset, row padding and orientation |
 | `TGA` | Off | Missing | R4 | Origin and run-length encoding |
-| `JPG` | Off | Missing | R4 | Color and gray images with bounded loss |
+| `JPG` | Off | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover baseline 4:4:4 color with bounded loss. Grayscale, other encodings, and memory input remain to be verified. |
 | `GIF` | On | Missing | R4 | Compare [file and memory loads](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtextures.c#L337-L408) for frame count, order and RGBA pixels including transparency. The reference discards delays. |
 | `QOI` | On | Missing | R4 | Exact channel reconstruction |
 | `PEP` | Off | Missing | R4 | Match the optional decoder with a known fixture |

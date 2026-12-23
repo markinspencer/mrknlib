@@ -164,7 +164,8 @@ draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m
     if release {
         check(m.release_font(explicit), "release explicit font with glyphs queued");
         ok, error = m.draw_text(explicit, "A", .{});
-        check(!ok && error && !m.release_font(explicit), "reject stale draw and release in same frame");
+        check(!ok && contains(error, "live font") && !m.release_font(explicit),
+              tprint("reject stale draw and release in same frame, got %", error));
     }
     ok, error = m.end_frame();
     check(ok && !error, error);
@@ -178,7 +179,8 @@ draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m
 
 check_stale :: (font: m.Font) {
     _, error := m.measure_text(font, LABEL);
-    check(error.count > 0 && !m.release_font(font), "reject stale measure and release");
+    check(contains(error, "live font") && !m.release_font(font),
+          tprint("reject stale measure and release, got %", error));
 }
 
 main :: () {

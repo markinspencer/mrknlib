@@ -16,7 +16,7 @@ show :: (font: m.Font) -> string {
     while true {
         reset_temporary_storage();
         m.poll_events();
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed return "";
+        if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
         ok, reason = m.begin_frame(m.DARKBLUE);
         if reason return reason;
         if !ok {
@@ -35,6 +35,7 @@ show :: (font: m.Font) -> string {
         if reason return reason;
         if !ok sleep_milliseconds(16);
     }
+    return "";
 }
 
 run :: (path: string) -> string {
