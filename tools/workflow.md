@@ -211,7 +211,10 @@ Wait for confirmation before launching the worker. If the write is interrupted,
 check `status` and `show`, then run `resume 901` to finish the existing claim.
 A claim for unrelated work can proceed during review without changing Git.
 Link each new checkout to the chat. Send the [role brief](../AGENTS.md#codex-roles) with the returned `checkout`, `base`,
-`paths`, `build` and `runs`. Use these output directories for that assignment.
+`paths`, `build`, `runs` and `scratch`. Keep review evidence under `runs`. Put
+reproducible throwaway copies and intermediate output in `scratch`. Follow
+[verification retention](../verification/scenarios/retention.md) for complete
+benchmark runs, coordinator output and pins.
 Coordinate access to the desktop and GPU separately. Workers must start clean
 on the named branch, commit only tested changes and stop writing before handoff.
 
@@ -329,6 +332,12 @@ checker. Run `retire 901` for each completed
 task from clean `main`. It drops the reservation and removes the merged worker
 branch. It also retires the current candidate branch if the tool created it.
 Cleanup preserves moved and checked-out branches. Parked checkouts remain available.
+
+Preview disposable output with `retire 901 --dry-run` before completion.
+On successful retirement, the workflow automatically removes the worker's
+and coordinator's designated `discard-on-retire` files. Check the `cleanup`
+result for files, logical bytes and skips. Keep `.keep` pins in place until
+all review and replay needs are resolved.
 
 ## Draft release notes
 
