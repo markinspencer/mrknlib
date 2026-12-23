@@ -61,6 +61,12 @@ finish_frame :: (native_draws: s64) {
     backend.discard_draws();
 }
 
+draw_2d_scope_error :: (operation: string) -> string {
+    if !frame.active return tprint("Call begin_frame() before %(). Draw after it returns a .READY owner.", operation);
+    if frame.view.active return tprint("Call end_3d() before %().", operation);
+    return "";
+}
+
 finite_point :: (point: Vec2) -> bool {
     return Math.is_finite(point.x) && Math.is_finite(point.y);
 }

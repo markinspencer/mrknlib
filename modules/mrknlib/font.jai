@@ -13,7 +13,7 @@ measure_default_text :: (text: string, scale: s32 = 1) -> Text_Metrics, string {
 }
 
 draw_default_text :: (text: string, position: Vec2, scale: s32 = 1, tint: Color = WHITE) -> bool, string {
-    return draw_text(get_font_default(), text, position, scale, tint);
+    return draw_text_with_font("draw_default_text", get_font_default(), text, position, scale, tint);
 }
 
 load_font :: (path: string) -> Font, string {
@@ -58,8 +58,15 @@ measure_text :: (font: Font, text: string, scale: s32 = 1) -> Text_Metrics, stri
 
 draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
               tint: Color = WHITE) -> bool, string {
-    if !frame.active return false, "Call begin_frame() before draw_text().";
-    if frame.view.active return false, "Call end_3d() before draw_text().";
+    return draw_text_with_font("draw_text", font, text, position, scale, tint);
+}
+
+#scope_file
+
+draw_text_with_font :: (operation: string, font: Font, text: string, position: Vec2, scale: s32,
+                        tint: Color) -> bool, string {
+    scope_error := draw_2d_scope_error(operation);
+    if scope_error return false, scope_error;
     loaded := find_font(font);
     if !loaded return false, "Provide a live font to draw text.";
     if scale <= 0 return false, "Text scale must be positive.";
@@ -101,8 +108,6 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
     }
     return true, "";
 }
-
-#scope_file
 
 #import "Basic";
 #import "Extensions/SDL3";

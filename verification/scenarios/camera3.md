@@ -62,6 +62,8 @@ Check that invalid views and vertices fail. The first frame lacks
 `end_3d()`. Expect a diagnostic naming that call and zero native draws.
 In the next frames, a nested view, an effect, a rectangle and a
 translucent triangle inside the first view must leave the image intact.
+Use the [2D drawing scope checks](scope.md) to verify the rectangle's
+direct diagnostic and retry.
 
 ## Compare every pixel
 

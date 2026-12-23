@@ -45,7 +45,10 @@ frames and the frame limit. Run the
 [rectangle checks](scenarios/rectangles.md) after changes to the drawing
 API, shaders, clipping, blending or window capture. Run the
 [batching checks](scenarios/batching.md) after changes to rectangle
-grouping, capacity limits or frame statistics.
+grouping, capacity limits or frame statistics. Run the
+[2D drawing scope checks](scenarios/scope.md) after changes to shape,
+sprite or text diagnostics. Verify the overlay, clipping, cancellation
+recovery and native draws.
 
 Run the [2D transform checks](scenarios/transforms.md) after changes to
 point mapping, composition order, or inversion. These checks run in the
