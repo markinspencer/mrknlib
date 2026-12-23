@@ -56,10 +56,10 @@ if ($LASTEXITCODE) { throw 'Check capture.log' }
 ```
 
 Set the renderer diagnostics in the [renderer checks](renderers.md)
-before the capture run. Expect `PASS headless default font and colors`,
-the selected renderer, five full-window pixel matches and
-`PASS Vulkan default font and colors` or
-`PASS Direct3D 12 default font and colors`.
+before the capture run. Expect `PASS headless default font and colors`
+from the headless run. In `capture.log`, check for the selected renderer
+and five full-window pixel matches. The fixture's `PASS` line must name
+the selected backend and end with `default font and colors`.
 
 - `built-in.bmp` draws and measures `A☃` with the no-font-argument
   calls before loading the explicit BDF. The literal masks on the
