@@ -3,6 +3,12 @@ Renderer_Backend :: enum {
     D3D12;
 }
 
+Texture_Filter :: enum u8 {
+    NEAREST;
+    LINEAR;
+    TRILINEAR;
+}
+
 Swapchain_Format :: enum {
     NONE;
     RGBA8_UNORM;

@@ -491,6 +491,13 @@ the visible pixels as the camera moves past the edges of those bounds.
 See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.
 
+Use [mesh texture filtering](modules/mrknlib/README.md#choose-a-texture-filter)
+on Vulkan to soften a textured surface. Pass `filter = .LINEAR` to use
+bilinear sampling, or create the image with `create_texture_with_mipmaps()`
+and pass `filter = .TRILINEAR` for receding geometry. Ordinary draws use
+nearest sampling. The [filtering fixture](verification/scenarios/filtering.md)
+shows all three modes in one frame alongside a sprite and text.
+
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
 Windows x64 with Vulkan and Direct3D 12. Compare individual draws with
 instancing and measure the cost of culling on each renderer. Check the
@@ -629,8 +636,8 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0`, thirteen validated modules, `defaults.sha256`,
-`lighting.sha256` and `effects.sha256` in `build\shaders`.
+Expect exit code `0`, fifteen validated modules, `defaults.sha256`,
+`lighting.sha256`, `filtering.sha256` and `effects.sha256` in `build\shaders`.
 Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
 uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
 The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and

@@ -16,9 +16,9 @@ explicit output path and asset source. The Direct3D 12 source includes a
 second image in a subdirectory. The check compares each package's complete
 asset inventory and file contents with its selected source. Each package
 also receives the matching shader folder and SDL3. The Vulkan folder
-contains three manifests, `defaults.sha256`, `effects.sha256` and
-`lighting.sha256`. The Direct3D 12 folder contains two, `defaults.sha256`
-and `effects.sha256`.
+contains fifteen modules and four manifests, `defaults.sha256`, `effects.sha256`,
+`lighting.sha256` and `filtering.sha256`. The Direct3D 12 folder contains
+eleven modules and two manifests, `defaults.sha256` and `effects.sha256`.
 Check the logs in `evidence` and the runtime files in `Moved Packages`.
 Use `--build-only` for an isolated build check that skips execution and capture.
 
@@ -42,4 +42,5 @@ The same command checks the following recovery cases on each renderer.
 
 Check the final restored frame against the same pixel expectations.
 Follow the [first-use guide](first-use.md) for the interactive pointer and
-3D scene applications.
+3D scene applications. Use the [filtering scenario](filtering.md) to verify
+missing and restored smooth shader files in a Vulkan package.

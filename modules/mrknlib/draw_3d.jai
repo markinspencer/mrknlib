@@ -107,6 +107,11 @@ draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
     return capture_mesh(mesh, *texture, transform, tint);
 }
 
+draw_mesh :: (mesh: Mesh, texture: Texture, filter: Texture_Filter, transform: Transform3 = .{},
+              tint: Color = .{255, 255, 255, 255}) -> bool, string {
+    return capture_mesh(mesh, *texture, transform, tint, filter);
+}
+
 draw_mesh :: (mesh: $Mesh_Type/Mesh, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string {
     return capture_mesh(mesh, null, transform, tint);
@@ -118,6 +123,14 @@ draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instanc
 
 draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
     return capture_mesh_instances(mesh, *texture, instances, cull = true);
+}
+
+draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance, filter: Texture_Filter) -> bool, string {
+    return capture_mesh_instances(mesh, *texture, instances, cull = false, filter = filter);
+}
+
+draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance, filter: Texture_Filter) -> bool, string {
+    return capture_mesh_instances(mesh, *texture, instances, cull = true, filter = filter);
 }
 
 draw_mesh_instances :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string {
@@ -134,6 +147,12 @@ draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture, lighting: Directional_Light 
                                  call = "draw_lit_mesh");
 }
 
+draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture, filter: Texture_Filter, lighting: Directional_Light = .{},
+                  transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
+    return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
+                                 call = "draw_lit_mesh", filter = filter);
+}
+
 draw_lit_mesh :: (mesh: $Mesh_Type/Lit_Mesh, lighting: Directional_Light = .{},
                   transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
     return capture_lit_instances(mesh, null, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
@@ -148,6 +167,18 @@ draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh
 draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
                                     lighting: Directional_Light = .{}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view");
+}
+
+draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
+                            filter: Texture_Filter, lighting: Directional_Light = .{}) -> bool, string {
+    return capture_lit_instances(mesh, *texture, lighting, instances, cull = false, call = "draw_lit_mesh_instances",
+                                 filter = filter);
+}
+
+draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
+                                    filter: Texture_Filter, lighting: Directional_Light = .{}) -> bool, string {
+    return capture_lit_instances(mesh, *texture, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view",
+                                 filter = filter);
 }
 
 draw_lit_mesh_instances :: (mesh: Lit_Mesh, instances: [] Mesh_Instance,
@@ -271,19 +302,21 @@ project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 
              cast(float32) distance];
 }
 
-capture_mesh :: (mesh: Mesh, texture: *Texture, transform: Transform3, tint: Color) -> bool, string {
-    bounds, error := mesh_draw_bounds(mesh.id, texture, "draw_mesh");
+capture_mesh :: (mesh: Mesh, texture: *Texture, transform: Transform3, tint: Color,
+                 filter: Texture_Filter = .NEAREST) -> bool, string {
+    bounds, error := mesh_draw_bounds(mesh.id, texture, "draw_mesh", filter);
     if error return false, error;
     draw := backend.Mesh_Draw.{mesh_id = mesh.id};
     _, error = project_mesh(*draw.data, bounds, transform, tint);
     if error return false, error;
-    append_mesh(draw, texture);
+    append_mesh(draw, texture, filter = filter);
     return true, "";
 }
 
-capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Instance, cull: bool) -> bool, string {
+capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Instance, cull: bool,
+                           filter: Texture_Filter = .NEAREST) -> bool, string {
     call := ifx cull then "draw_mesh_instances_in_view" else "draw_mesh_instances";
-    bounds, error := mesh_draw_bounds(mesh.id, texture, call);
+    bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter);
     if error return false, error;
     if !instances.count return true, "";
     if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
@@ -305,16 +338,17 @@ capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Ins
     }
     if !count return true, "";
     frame.instances.count += count;
-    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count);
+    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, filter = filter);
     return true, "";
 }
 
 capture_lit_instances :: (mesh: Lit_Mesh, texture: *Texture, lighting: Directional_Light,
-                          instances: [] Mesh_Instance, cull: bool, call: string) -> bool, string {
+                          instances: [] Mesh_Instance, cull: bool, call: string,
+                          filter: Texture_Filter = .NEAREST) -> bool, string {
     #if graphics.D3D12 {
         return false, LIGHTING_NEEDS_VULKAN;
     } else {
-        bounds, error := mesh_draw_bounds(mesh.id, texture, call, lit = true);
+        bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter, lit = true);
         if error return false, error;
         light, light_error := light_data(lighting);
         if light_error return false, light_error;
@@ -341,7 +375,7 @@ capture_lit_instances :: (mesh: Lit_Mesh, texture: *Texture, lighting: Direction
         }
         if !count return true, "";
         frame.lit_instances.count += count;
-        append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, lit = true);
+        append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, lit = true, filter = filter);
         return true, "";
     }
 }
@@ -381,7 +415,7 @@ project_normals :: (normal: *[3] [3] float32, transform: Transform3) -> string {
     return "";
 }
 
-mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, lit := false) -> [3] float32, string {
+mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, filter: Texture_Filter, lit := false) -> [3] float32, string {
     if !frame.view.active return .{}, tprint("Call begin_3d() before %().", call);
     bounds: [3] float32;
     live: bool;
@@ -395,6 +429,15 @@ mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, lit := false) -> 
     width, _, ready := backend.texture_size(texture.id);
     if width == 0 return .{}, tprint("Provide a live texture to %().", call);
     if !ready return .{}, "Uninitialized render target. Call begin_target() and end_target() first.";
+    if filter != .NEAREST {
+        if filter != .LINEAR && filter != .TRILINEAR return .{}, "Choose NEAREST, LINEAR, or TRILINEAR mesh filtering.";
+        #if graphics.D3D12 {
+            return .{}, "Linear and trilinear mesh filtering need Vulkan.";
+        } else {
+            error := backend.check_mesh_filter(texture.id, filter);
+            if error return .{}, error;
+        }
+    }
     return bounds, "";
 }
 
@@ -429,7 +472,8 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
-append_mesh :: (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0, lit := false) {
+append_mesh :: (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0, lit := false,
+                filter: Texture_Filter = .NEAREST) {
     backend.queue_mesh(draw.mesh_id);
     texture_id: u64;
     if texture {
@@ -437,10 +481,11 @@ append_mesh :: (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0, 
         backend.queue_texture(texture_id);
     }
     array_add(*frame.meshes, draw);
-    append_3d(texture_id, instances, mesh = true, lit = lit);
+    append_3d(texture_id, instances, mesh = true, lit = lit, filter = filter);
 }
 
-append_3d :: (texture_id: u64, instances: u32 = 0, mesh := false, lit := false) {
+append_3d :: (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,
+              filter: Texture_Filter = .NEAREST) {
     first := frame.batches.count == frame.view.first_batch;
     if !first && !mesh {
         last := *frame.batches[frame.batches.count - 1];
@@ -451,5 +496,5 @@ append_3d :: (texture_id: u64, instances: u32 = 0, mesh := false, lit := false) 
     }
     array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, mesh = mesh,
                                              texture_id = texture_id, count = max(instances, 1),
-                                             instanced = instances > 0, lit = lit});
+                                             instanced = instances > 0, lit = lit, filter = filter});
 }

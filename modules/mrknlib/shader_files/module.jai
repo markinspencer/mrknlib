@@ -1,6 +1,6 @@
 Backend :: enum { VULKAN; D3D12; }
 
-load :: (backend: Backend, module: string, effect := false, lit := false) -> [] u8, string {
+load :: (backend: Backend, module: string, effect := false, lit := false, filtered := false) -> [] u8, string {
     base := paths.executable_directory();
     format := ifx backend == .VULKAN then "Vulkan SPIR-V" else "Direct3D 12 DXIL";
     folder := ifx backend == .VULKAN then "shaders" else "dxil";
@@ -16,7 +16,7 @@ load :: (backend: Backend, module: string, effect := false, lit := false) -> [] 
     if !code return .{}, tprint("%: could not load % (%). %", format, path, to_string(SDL.SDL_GetError()), help);
 
     bytes: [] u8 = .{xx size, xx code};
-    error := validate(backend, format, folder, base, path, module, bytes, effect, lit, help);
+    error := validate(backend, format, folder, base, path, module, bytes, effect, lit, filtered, help);
     if error {
         SDL.SDL_free(code);
         return .{}, error;
@@ -35,19 +35,22 @@ paths :: #import "mrknlib/package_paths";
 default_modules :: string.["rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag",
                             "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag"];
 lighting_modules :: string.["lit_mesh.vert", "lit_mesh.frag"];
+filtered_modules :: string.["mesh.filtered.frag", "lit_mesh.filtered.frag"];
 effect_modules :: string.["rectangle.effect.frag", "sprite.effect.frag"];
 
 validate :: (backend: Backend, format: string, folder: string, base: string, path: string,
-             module: string, bytes: [] u8, effect: bool, lit: bool, help: string) -> string {
+             module: string, bytes: [] u8, effect: bool, lit: bool, filtered: bool, help: string) -> string {
     words := cast(*u32) bytes.data;
     valid := ifx backend == .VULKAN then bytes.count >= 20 && bytes.count % 4 == 0 && words[0] == 0x07230203
                                   else is_dxil_container(bytes);
     if !valid return tprint("%: invalid shader format in %. %", format, path, help);
 
-    manifest_name := ifx lit then "lighting.sha256" else ifx effect then "effects.sha256" else "defaults.sha256";
+    manifest_name := ifx filtered then "filtering.sha256" else ifx lit then "lighting.sha256"
+                     else ifx effect then "effects.sha256" else "defaults.sha256";
     manifest := tprint("%%/%", base, folder, manifest_name);
     names: [] string;
-    if lit names = lighting_modules;
+    if filtered names = filtered_modules;
+    else if lit names = lighting_modules;
     else if effect names = effect_modules;
     else names = default_modules;
     length: u64;

@@ -145,6 +145,12 @@ the Vulkan checks in the [release checklist](scenarios/release-2.md).
 Inspect the shaded pixels and native draws, including invalid inputs
 and resource retirement.
 
+Run the [mesh filtering checks](scenarios/filtering.md) after changes to
+mesh samplers, mip generation, shader packages or sampled target behavior.
+Inspect texel centers, selected levels, sampler isolation and native
+uploads and draws on Vulkan. Check existing nearest drawing and
+unsupported-option diagnostics on Direct3D 12.
+
 Run the [frustum checks](scenarios/frustum.md) on Windows after changes
 to mesh bounds, projection, or culling. Compare the same camera path
 with culling off and on. Check objects that touch or cross each plane.

@@ -35,8 +35,9 @@ and output signature. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The sprite and mesh fragments include
 [texture.hlsli](texture.hlsli). The build checks all nine ordinary
 modules before publishing them in the selected output folder.
-Vulkan next builds the lighting pair. Each backend then builds and validates two effect modules together. Rectangles,
-lines, and circles share the `rectangle` stages.
+Vulkan next builds the lighting and smooth filtering pairs. Each backend
+then builds and validates two effect modules together. Rectangles, lines
+and circles share the `rectangle` stages.
 
 | Stage | Source | Profile | Module |
 | --- | --- | --- | --- |
@@ -51,6 +52,8 @@ lines, and circles share the `rectangle` stages.
 | Fragment | [mesh.frag.hlsl](mesh.frag.hlsl) | `-T ps_6_0` | `mesh.frag.spv` |
 | Lit vertex, Vulkan | [lit_mesh.vert.hlsl](lit_mesh.vert.hlsl) | `-T vs_6_0` | `lit_mesh.vert.spv` |
 | Lit fragment, Vulkan | [lit_mesh.frag.hlsl](lit_mesh.frag.hlsl) | `-T ps_6_0` | `lit_mesh.frag.spv` |
+| Filtered fragment, Vulkan | [mesh.filtered.frag.hlsl](mesh.filtered.frag.hlsl) | `-T ps_6_0` | `mesh.filtered.frag.spv` |
+| Filtered lit fragment, Vulkan | [lit_mesh.filtered.frag.hlsl](lit_mesh.filtered.frag.hlsl) | `-T ps_6_0` | `lit_mesh.filtered.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
 
@@ -85,15 +88,29 @@ object-space normals at location 7. The 132-byte instance record supplies
 four clip columns and tint at locations 2 through 6, three world-space
 normal transform columns at locations 8 through 10 and the scaled light
 direction and ambient at location 11. Scalar lighting also uses one
-instance record. There are no additional descriptor bindings or push
-constants. The fragment input uses perspective interpolation for the UV
-and normal, and flat values for tint and light. Both mesh fragment variants
-share [the texel lookup](mesh_texture.hlsli).
+instance record. The ordinary lit stages use the same descriptor
+bindings as unlit drawing and no push constants. The fragment input
+uses perspective interpolation for the UV and normal, and flat values
+for tint and light. The fragment variants share [the texel lookup](mesh_texture.hlsli).
 
 Vulkan writes `lighting.sha256` with the vertex and fragment digests in
 that order and verifies both files when creating a lit pipeline. Unlit
 draws can still use Vulkan packages with only the original ordinary
 and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
+
+## Smooth mesh filtering
+
+The Vulkan filtered fragments use the ordinary sampled image at set 0,
+binding 0 and a sampler at set 1, binding 0. They sample with implicit
+LOD. The linear sampler uses level zero. The trilinear sampler blends
+between levels of the bound image. Both clamp to the image edge. The
+filtered stages use the existing vertex modules, varying locations and
+target alpha specialization.
+
+`filtering.sha256` contains two binary SHA-256 digests in the order
+`mesh.filtered.frag.spv`, then `lit_mesh.filtered.frag.spv`. These modules
+are required by smooth draws. Rebuild old packages to use those draws.
+See the [mesh filter contract](../modules/mrknlib/README.md#choose-a-texture-filter).
 
 ## Custom color effect
 

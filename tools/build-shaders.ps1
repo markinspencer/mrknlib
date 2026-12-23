@@ -155,10 +155,15 @@ $defaults = @(
     @{ Name = 'fragment'; Module = 'mesh.frag'; Profile = 'ps_6_0' }
 )
 $lighting = @()
+$filtering = @()
 if ($vulkan) {
     $lighting = @(
         @{ Name = 'vertex'; Module = 'lit_mesh.vert'; Profile = 'vs_6_0' }
         @{ Name = 'fragment'; Module = 'lit_mesh.frag'; Profile = 'ps_6_0' }
+    )
+    $filtering = @(
+        @{ Name = 'fragment'; Module = 'mesh.filtered.frag'; Profile = 'ps_6_0' }
+        @{ Name = 'fragment'; Module = 'lit_mesh.filtered.frag'; Profile = 'ps_6_0' }
     )
 }
 $effects = @(
@@ -191,11 +196,15 @@ try {
     $effectManifest = "$output\effects.sha256"
     $defaultManifest = "$output\defaults.sha256"
     $lightingManifest = "$output\lighting.sha256"
-    if ($vulkan) { [IO.File]::Delete($lightingManifest) }
+    $filteringManifest = "$output\filtering.sha256"
+    if ($vulkan) {
+        [IO.File]::Delete($lightingManifest)
+        [IO.File]::Delete($filteringManifest)
+    }
     [IO.File]::Delete($effectManifest)
     [IO.File]::Delete($defaultManifest)
     [IO.File]::Delete($header)
-    foreach ($stage in $effects + $defaults + $lighting) {
+    foreach ($stage in $effects + $defaults + $lighting + $filtering) {
         [IO.File]::Delete("$output\$($stage.Module).$extension")
         [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
         [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
@@ -214,7 +223,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
 
     Build-ShaderSet $defaults $options $defaultManifest
-    if ($vulkan) { Build-ShaderSet $lighting $options $lightingManifest }
+    if ($vulkan) {
+        Build-ShaderSet $lighting $options $lightingManifest
+        Build-ShaderSet $filtering $options $filteringManifest
+    }
     if (!(Test-Path -LiteralPath $Effect -PathType Leaf)) { throw "$Backend ($format): cannot read effect source $Effect" }
     $Effect = (Get-Item -LiteralPath $Effect).FullName
     Write-Output "Effect $Effect"

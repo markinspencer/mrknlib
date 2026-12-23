@@ -6,7 +6,7 @@ import shutil
 import struct
 import subprocess
 
-from compare.metadata import DEFAULT_SHADER_MODULES, EFFECT_SHADER_MODULES, LIGHTING_MODULES
+from compare.metadata import DEFAULT_SHADER_MODULES, EFFECT_SHADER_MODULES, FILTERING_MODULES, LIGHTING_MODULES
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMATS = {"vulkan": ("shaders", "spv", "Vulkan SPIR-V"), "d3d12": ("dxil", "dxil", "Direct3D 12 DXIL")}
@@ -45,6 +45,7 @@ def check_package(package, backend, expected_assets, includes_notice):
     sets = {"defaults": DEFAULT_SHADER_MODULES, "effects": EFFECT_SHADER_MODULES}
     if backend == "vulkan":
         sets["lighting"] = LIGHTING_MODULES
+        sets["filtering"] = FILTERING_MODULES
     expected_shaders = {f"{module}.{extension}" for modules in sets.values() for module in modules}
     expected_shaders.update(f"{name}.sha256" for name in sets)
     files = {path.name for path in shader_dir.iterdir()}

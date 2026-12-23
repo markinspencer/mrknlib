@@ -5,7 +5,10 @@
 Vulkan supports optional mesh textures and directional lighting. The
 [lighting checks](../../../verification/scenarios/lighting.md) cover normals,
 transforms and drawing the same geometry without lighting. Direct3D 12
-lighting is tracked in [R2b](../Release-2b.md). R6 reviews each mapping.
+lighting and smooth mesh sampling are tracked in [R2b](../Release-2b.md).
+The [filtering checks](../../../verification/scenarios/filtering.md) verify
+per-draw nearest, linear and trilinear sampling on Vulkan for textured,
+lit, grouped and culled meshes. R6 reviews each mapping.
 
 ## Shapes in a 3D view
 

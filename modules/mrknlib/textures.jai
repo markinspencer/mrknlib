@@ -3,6 +3,8 @@ Texture :: struct {
     width, height: s32;
 }
 
+Texture_Filter :: renderer_types.Texture_Filter;
+
 create_texture :: (width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture, string {
     if window.handle == null return .{}, "Open a window before creating a texture.";
     drawable_width, drawable_height := drawable_size();
@@ -10,6 +12,20 @@ create_texture :: (width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> T
     id, error := backend.create_texture(window.handle, drawable_width, drawable_height, width, height, pixels, stride);
     if error return .{}, error;
     return .{id, width, height}, "";
+}
+
+create_texture_with_mipmaps :: (width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture, string {
+    #if graphics.D3D12 {
+        return .{}, "Creating a texture with mipmaps needs Vulkan.";
+    } else {
+        if window.handle == null return .{}, "Open a window before creating a texture with mipmaps.";
+        drawable_width, drawable_height := drawable_size();
+        window.stop_renderer = backend.shutdown;
+        id, error := backend.create_texture(window.handle, drawable_width, drawable_height,
+                                            width, height, pixels, stride, mipmaps = true);
+        if error return .{}, error;
+        return .{id, width, height}, "";
+    }
 }
 
 load_texture :: (path: string) -> Texture, string {
@@ -55,6 +71,7 @@ release_texture :: (texture: Texture) -> bool {
 
 Math :: #import "Math";
 Win :: #import "Windows";
+renderer_types :: #import "mrknlib/renderer_types";
 Image_Codec :: #import "Extensions/Image";
 
 graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);

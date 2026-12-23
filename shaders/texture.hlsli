@@ -7,10 +7,13 @@ cbuffer TextureParameters : register(b1) {
 };
 #endif
 
-float4 loadTexel(int2 pixel) {
-    float4 sampleColor = image.Load(int3(pixel, 0));
+float4 straightColor(float4 sampleColor) {
     if (premultiplied != 0 && sampleColor.a > 0) {
         sampleColor.rgb = saturate(sampleColor.rgb / sampleColor.a);
     }
     return sampleColor;
+}
+
+float4 loadTexel(int2 pixel) {
+    return straightColor(image.Load(int3(pixel, 0)));
 }

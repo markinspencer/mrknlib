@@ -20,6 +20,8 @@ checkpoint describes both renderers or a full comparison. Use the complete
    in #73. Inspect mesh images, geometry, upload counts and native draws.
    For #81, compare solid and explicitly textured output and check the
    private image across cancellation, resize, failure and shutdown. [Solid mesh scenario](solid-mesh.md)
+   For #82, inspect the [filtering scenario](filtering.md) for comparable
+   Vulkan pixels, mip levels, upload work and draw counts.
    Investigate slowdowns that make the project unusable. Reject correctness
    failures, unsafe retirement, crashes and severe usability regressions.
 4. For possible performance effects, preview the [comparison](benchmark.md#compare-revisions)

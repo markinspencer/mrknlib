@@ -50,6 +50,20 @@ Each `Mesh_Instance` supplies its own tint and transform. Use
 frustum. Both accept the same arguments. Vulkan draws up to 1,024
 instances per native draw, with a second draw for 1,025 copies.
 
+The textured overloads accept the same [per-draw filter](README.md#choose-a-texture-filter)
+as unlit meshes. For example, pass the following inside a 3D view, with
+`image` created by `create_texture_with_mipmaps()`.
+
+```jai
+filtered, filter_error := mrknlib.draw_lit_mesh(mesh, image, filter = .TRILINEAR,
+                                                lighting = sun, transform = pose);
+if !filtered return filter_error;
+```
+
+For positional calls, the scalar form takes the filter after the
+texture and before the light. The instance forms take it after
+`instances` and before the light.
+
 ## Light and transforms
 
 `Directional_Light.direction` is the world-space vector pointing from the

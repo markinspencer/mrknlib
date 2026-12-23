@@ -44,4 +44,11 @@ Batch :: struct {
     output_id: u64;
     clear: [4] u8;
     depth, clear_depth, mesh, instanced, lit: bool;
+    filter: Texture_Filter;
 }
+
+Texture_Filter :: draw_renderer_types.Texture_Filter;
+
+#scope_file
+
+draw_renderer_types :: #import "mrknlib/renderer_types";

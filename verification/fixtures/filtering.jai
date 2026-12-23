@@ -1,0 +1,351 @@
+#import "Basic";
+#import "String";
+math :: #import "Math";
+Win :: #import "Windows";
+m :: #import "mrknlib";
+capture :: #import,dir "lighting";
+#load "renderer_check.jai";
+
+TITLE :: "mrknlib mesh filtering";
+WIDTH :: 384;
+HEIGHT :: 256;
+SIZE :: 64;
+BACKGROUND :: m.Color.{17, 24, 39, 255};
+CAMERA :: m.Camera3.{fov_y = math.PI / 2};
+LIGHT :: m.Directional_Light.{ambient = 0.5, intensity = 0};
+INDICES :: u32.[0, 1, 2, 0, 2, 3];
+
+marker: u8 = 10;
+
+check :: (ok: bool, reason: string) {
+    if ok return;
+    print("FAIL %\n", reason);
+    m.close_window();
+    exit(1);
+}
+
+accept :: (action: Code) #expand {
+    ok, error := #insert action;
+    check(ok && !error, error);
+}
+
+reject :: (action: Code, words: string) #expand {
+    ok, error := #insert action;
+    check(!ok && contains(error, words), tprint("expected % diagnostic, received %", words, error));
+    print("Rejected %\n", error);
+}
+
+open :: () {
+    accept(#code m.open_window(TITLE, WIDTH, HEIGHT));
+    m.poll_events();
+}
+
+checker :: () -> [] u8 {
+    pixels := NewArray(SIZE * SIZE * 4, u8);
+    green := u8.[16, 48, 112, 208];
+    for y: 0..SIZE - 1 {
+        for x: 0..SIZE - 1 {
+            offset := (y * SIZE + x) * 4;
+            pixels[offset + 0] = xx (240 * ((x + y) % 2));
+            pixels[offset + 1] = green[(x / 2) % 4];
+            pixels[offset + 2] = xx (40 + (y % 8) * 24);
+            pixels[offset + 3] = 255;
+        }
+    }
+    return pixels;
+}
+
+upload :: (width: s32, height: s32, pixels: [] u8, mipmaps: bool, stride: s64 = 0) -> m.Texture {
+    texture: m.Texture;
+    error: string;
+    if mipmaps texture, error = m.create_texture_with_mipmaps(width, height, pixels, stride);
+    else texture, error = m.create_texture(width, height, pixels, stride);
+    check(texture.id != 0 && !error, error);
+    return texture;
+}
+
+odd_pixels :: () -> [69] u8 {
+    pixels: [69] u8;
+    memset(pixels.data, 243, pixels.count);
+    for y: 0..2 {
+        for x: 0..4 {
+            start := y * 23 + x * 4;
+            pixels[start + 0] = ifx x < 2 then 24 else 204;
+            pixels[start + 1] = ifx y < 2 then 30 else 180;
+            pixels[start + 2] = ifx x < 4 then 10 else 250;
+            pixels[start + 3] = xx (33 + 5 * y + x);
+        }
+    }
+    return pixels;
+}
+
+verify_base :: (texture: m.Texture, original: [] u8, stride: s64) {
+    #if DRAWING_RENDERER == .VULKAN {
+        vk :: #import "mrknlib/vulkan";
+        width, height := texture.width, texture.height;
+        row := cast(s64) width * 4;
+        actual := NewArray(row * height, u8);
+        defer free(actual.data);
+        accept(#code vk.read_texture(texture.id, actual));
+        for y: 0..height - 1
+            check(memcmp(actual.data + y * row, original.data + y * stride, row) == 0, tprint("base upload row %", y));
+        print("Base RGBA matched % bytes\n", actual.count);
+    }
+}
+
+quad_vertices :: (u_left: float32, u_right: float32, v: float32) -> [4] m.Mesh_Vertex {
+    return .[.{.{-1, -1, 0}, .{u_left, v}}, .{.{1, -1, 0}, .{u_right, v}},
+             .{.{ 1,  1, 0}, .{u_right, v}}, .{.{-1, 1, 0}, .{u_left, v}}];
+}
+
+mesh_from :: (vertices: [] m.Mesh_Vertex) -> m.Mesh {
+    mesh, error := m.create_mesh(vertices, INDICES);
+    check(mesh.id != 0 && !error, error);
+    return mesh;
+}
+
+lit_from :: (vertices: [4] m.Mesh_Vertex) -> m.Lit_Mesh {
+    lit: [4] m.Lit_Mesh_Vertex;
+    for vertex, i: vertices lit[i] = .{vertex.position, vertex.uv, .{0, 0, 1}};
+    mesh, error := m.create_lit_mesh(lit, INDICES);
+    check(mesh.id != 0 && !error, error);
+    return mesh;
+}
+
+pose :: (x: float32, y: float32, half: float32 = 8) -> m.Transform3 {
+    dw, dh := m.drawable_size();
+    return .{x_axis = .{half, 0, 0}, y_axis = .{0, half, 0},
+             offset = .{x - dw / 2, dh / 2 - y, -cast(float32) dh / 2}};
+}
+
+copy_at :: (x: float32, y: float32) -> m.Mesh_Instance {
+    return .{transform = pose(x, y)};
+}
+
+receding :: () -> m.Mesh {
+    vertices := m.Mesh_Vertex.[
+        .{.{-1, -2.5, -4}, .{0, 1}}, .{.{1, -2.5, -4}, .{1, 1}},
+        .{.{ 1, -2.5, -16}, .{1, 0}}, .{.{-1, -2.5, -16}, .{0, 0}}
+    ];
+    return mesh_from(vertices);
+}
+
+receding_pose :: (x: float32) -> m.Transform3 {
+    return .{z_axis = .{(192 - x) / 128, 0, 1}};
+}
+
+begin :: () -> m.Frame_Owner {
+    m.poll_events();
+    owner, error := m.begin_frame(BACKGROUND);
+    check(owner.status == .READY && !error, error);
+    return owner;
+}
+
+present :: (owner: m.Frame_Owner, out: string, name: string, draws: s64) {
+    w, h := m.drawable_size();
+    marker += 1;
+    accept(#code m.draw_rectangle(xx (w - 4), xx (h - 4), 4, 4, .{marker, 93, 221, 255}));
+    print("BEGIN %\n", name);
+    accept(#code m.end_frame(owner));
+    actual := m.frame_stats().native_draws;
+    check(actual == draws, tprint("expected % draws, got % for %", draws, actual, name));
+    print("END % native draws %\n", name, actual);
+    check(capture.save_frame(TITLE, tprint("%/%.bmp", out, name), w, h, marker), tprint("capture %", name));
+}
+
+resize :: () {
+    window := Win.FindWindowA(null, TITLE);
+    pid: u32;
+    check(window && Win.GetWindowThreadProcessId(window, *pid) && pid == Win.GetCurrentProcessId(), "own fixture window");
+    client, outer: Win.RECT;
+    check(Win.GetClientRect(window, *client) && Win.GetWindowRect(window, *outer), "measure window");
+    check(Win.SetWindowPos(window, null, 0, 0, 320 + outer.right - outer.left - client.right,
+                         192 + outer.bottom - outer.top - client.bottom,
+                         Win.SWP_NOACTIVATE | Win.SWP_NOMOVE | Win.SWP_NOZORDER) != 0, "resize");
+    deadline := Win.GetTickCount64() + 5000;
+    while Win.GetTickCount64() < deadline {
+        m.poll_events();
+        w, h := m.drawable_size();
+        if w == 320 && h == 192 return;
+        sleep_milliseconds(1);
+    }
+    check(false, "resized drawable");
+}
+
+filter_scene :: (checker_texture: m.Texture, plain: m.Texture, target: m.Texture,
+                 mesh: m.Mesh, lit: m.Lit_Mesh, floor: m.Mesh, halfway: m.Mesh, alternate: bool) {
+    if !alternate {
+        accept(#code m.begin_target(target, .{0, 0, 240, 255}));
+        accept(#code m.draw_rectangle(0, 0, 1, 1, .{240, 0, 0, 255}));
+        accept(#code m.end_target());
+    }
+    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.draw_mesh(mesh, checker_texture, transform = pose(32.5, 55.5)));
+    first: m.Texture_Filter = ifx alternate then .LINEAR else .NEAREST;
+    second: m.Texture_Filter = ifx alternate then .NEAREST else .LINEAR;
+    accept(#code m.draw_mesh(mesh, checker_texture, first, transform = pose(88.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, checker_texture, second, transform = pose(144.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, checker_texture, .TRILINEAR, transform = pose(200.5, 55.5)));
+    accept(#code m.draw_lit_mesh(lit, checker_texture, .LINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
+    accept(#code m.draw_lit_mesh(lit, checker_texture, .TRILINEAR, lighting = LIGHT, transform = pose(312.5, 55.5)));
+    accept(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(350.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, checker_texture, .LINEAR, transform = pose(32.5, 55.5)));
+
+    offscreen := copy_at(20000, 90);
+    accept(#code m.draw_mesh_instances(mesh, checker_texture, m.Mesh_Instance.[copy_at(32.5, 90.5), copy_at(88.5, 90.5)], .TRILINEAR));
+    accept(#code m.draw_mesh_instances_in_view(mesh, checker_texture, m.Mesh_Instance.[copy_at(144.5, 90.5), offscreen, copy_at(200.5, 90.5)], .LINEAR));
+    accept(#code m.draw_lit_mesh_instances(lit, checker_texture, m.Mesh_Instance.[copy_at(256.5, 90.5), copy_at(312.5, 90.5)], .LINEAR, LIGHT));
+    accept(#code m.draw_lit_mesh_instances_in_view(lit, checker_texture, m.Mesh_Instance.[offscreen, copy_at(350.5, 90.5)], .TRILINEAR, LIGHT));
+
+    if !alternate {
+        rejected_copy := copy_at(350, 100);
+        reject(#code m.draw_mesh_instances(mesh, plain, m.Mesh_Instance.[rejected_copy], .TRILINEAR), "create_texture_with_mipmaps");
+        reject(#code m.draw_mesh_instances_in_view(mesh, target, m.Mesh_Instance.[rejected_copy, offscreen], .TRILINEAR), "create_texture_with_mipmaps");
+        reject(#code m.draw_lit_mesh_instances_in_view(lit, plain, m.Mesh_Instance.[], .TRILINEAR), "create_texture_with_mipmaps");
+        reject(#code m.draw_mesh(mesh, checker_texture, cast(m.Texture_Filter) 99, transform = pose(350, 100)), "Choose");
+    }
+    accept(#code m.draw_mesh(floor, checker_texture, .NEAREST, transform = receding_pose(72)));
+    accept(#code m.draw_mesh(floor, checker_texture, .LINEAR, transform = receding_pose(192)));
+    accept(#code m.draw_mesh(floor, checker_texture, .TRILINEAR, transform = receding_pose(312)));
+    accept(#code m.end_3d());
+
+    accept(#code m.draw_sprite(checker_texture, .{24, 16}, source = .{0, 0, 2, 2}, scale = .{12, 12}));
+    accept(#code m.draw_sprite(target, .{60, 16}, scale = .{12, 12}));
+    accept(#code m.draw_default_text("A", .{112, 16}, scale = 2));
+}
+
+draw_levels :: (texture: m.Texture) {
+    for lod, i: float32.[1, 1.5, 2] {
+        step := cast(float32) math.pow(2.0, lod) / 64;
+        uv := ifx lod == 2 then 2.0 / 64 else 1.0 / 64;
+        mesh := mesh_from(quad_vertices(uv - 4 * step, uv + 4 * step, uv));
+        accept(#code m.draw_mesh(mesh, texture, .TRILINEAR, transform = pose(28.5 + 32 * i, 46.5, 4)));
+        check(m.release_mesh(mesh), "release level probe mesh");
+    }
+}
+
+workload :: (out: string, texture: m.Texture, floor: m.Mesh, filter: m.Texture_Filter, name: string) {
+    owner := begin();
+    accept(#code m.begin_3d(.{position = .{0, 0, 1}, target = .{0, 0, 0}, fov_y = math.PI / 2}));
+    copies := m.Mesh_Instance.[.{transform = receding_pose(72)}, .{transform = receding_pose(192)},
+                              .{transform = receding_pose(312)}];
+    accept(#code m.draw_mesh_instances(floor, texture, copies, filter));
+    accept(#code m.end_3d());
+    present(owner, out, name, 2);
+}
+
+main :: () {
+    args := get_command_line_arguments();
+    check(args.count >= 2 && args.count <= 3, "provide output directory and optional scene mode");
+    out := args[1];
+    open();
+    pixels := checker();
+    defer free(pixels.data);
+    plain := upload(SIZE, SIZE, pixels, false);
+
+    if DRAWING_RENDERER == .D3D12 {
+        _, error := m.create_texture_with_mipmaps(SIZE, SIZE, pixels);
+        check(contains(error, "needs Vulkan"), error);
+        mesh := mesh_from(quad_vertices(0, 2.0 / 64, 0.5 / 64));
+        owner := begin();
+        accept(#code m.begin_3d(CAMERA));
+        accept(#code m.draw_mesh(mesh, plain, transform = pose(32.5, 55.5)));
+        accept(#code m.draw_mesh(mesh, plain, .NEAREST, transform = pose(88.5, 55.5)));
+        reject(#code m.draw_mesh(mesh, plain, .LINEAR, transform = pose(144.5, 55.5)), "need Vulkan");
+        reject(#code m.draw_mesh_instances_in_view(mesh, plain, m.Mesh_Instance.[copy_at(200.5, 55.5)], .TRILINEAR), "need Vulkan");
+        accept(#code m.end_3d());
+        present(owner, out, "d3d12", 3);
+        check_renderer(.D3D12, m.renderer_info());
+        m.close_window();
+        print("PASS Direct3D 12 nearest and filtering diagnostics\n");
+        return;
+    }
+
+    original := checker();
+    defer free(original.data);
+    floor := receding();
+    image := upload(SIZE, SIZE, pixels, true);
+    memset(pixels.data, 17, pixels.count);
+    verify_base(image, original, SIZE * 4);
+    if args.count == 3 {
+        mode := args[2];
+        filter: m.Texture_Filter;
+        if mode == "nearest" filter = .NEAREST;
+        else if mode == "linear" filter = .LINEAR;
+        else if mode == "trilinear" filter = .TRILINEAR;
+        else check(false, "choose nearest, linear, or trilinear");
+        workload(out, image, floor, filter, mode);
+        m.close_window();
+        return;
+    }
+
+    odd := odd_pixels();
+    failed, error := m.create_texture_with_mipmaps(5, 3, .{65, odd.data}, stride = 23);
+    check(failed.id == 0 && failed.width == 0 && failed.height == 0 && contains(error, "every row"), error);
+    print("Rejected incomplete padded mip source: %\n", error);
+    odd_image := upload(5, 3, .{66, odd.data}, true, stride = 23);
+    original_odd := odd;
+    memset(odd.data, 219, odd.count);
+    verify_base(odd_image, original_odd, 23);
+    one := upload(1, 1, u8.[19, 83, 211, 255], true);
+    target, target_error := m.create_render_target(2, 1);
+    check(target.id != 0 && !target_error, target_error);
+
+    corners := quad_vertices(0, 2.0 / 64, 0.5 / 64);
+    mesh := mesh_from(corners);
+    lit := lit_from(corners);
+    halfway := mesh_from(quad_vertices(0.5, 0.5, 0.5));
+    owner := begin();
+    filter_scene(image, plain, target, mesh, lit, floor, halfway, false);
+    present(owner, out, "first", 20);
+    check_renderer(.VULKAN, m.renderer_info());
+    owner = begin();
+    filter_scene(image, plain, target, mesh, lit, floor, halfway, true);
+    present(owner, out, "alternate", 19);
+
+    owner = begin();
+    accept(#code m.begin_3d(CAMERA));
+    draw_levels(image);
+    odd_l1 := mesh_from(quad_vertices(-1.35, 1.85, 0.5));
+    odd_l2 := mesh_from(quad_vertices(-3, 5, 0.5));
+    clamp := mesh_from(quad_vertices(-18, -12, 15));
+    accept(#code m.draw_mesh(odd_l1, odd_image, .TRILINEAR, transform = pose(124.5, 46.5, 4)));
+    accept(#code m.draw_mesh(odd_l2, odd_image, .TRILINEAR, transform = pose(156.5, 46.5, 4)));
+    accept(#code m.draw_mesh(clamp, one, .TRILINEAR, transform = pose(188.5, 46.5)));
+    accept(#code m.draw_mesh(clamp, image, .LINEAR, transform = pose(220.5, 46.5)));
+    accept(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(252.5, 46.5)));
+    accept(#code m.draw_mesh(halfway, target, .NEAREST, transform = pose(280.5, 46.5)));
+    accept(#code m.draw_mesh(mesh, plain, .LINEAR, transform = pose(312.5, 46.5)));
+    check(m.release_texture(odd_image) && m.release_texture(target), "queued releases");
+    reject(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(340.5, 46.5)), "live texture");
+    accept(#code m.end_3d());
+    present(owner, out, "levels", 11);
+
+    workload(out, image, floor, .NEAREST, "nearest");
+    workload(out, image, floor, .LINEAR, "linear");
+    workload(out, image, floor, .TRILINEAR, "trilinear");
+
+    cancelled := begin();
+    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.draw_mesh(mesh, image, .TRILINEAR, transform = pose(88.5, 55.5)));
+    accept(#code m.end_3d());
+    accept(#code m.cancel_frame(cancelled));
+    resize();
+    owner = begin();
+    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.draw_mesh(mesh, image, .LINEAR, transform = pose(88.5, 55.5)));
+    accept(#code m.end_3d());
+    present(owner, out, "resized", 2);
+    m.close_window();
+    open();
+    restarted := upload(1, 1, u8.[203, 71, 31, 255], true);
+    mesh = mesh_from(corners);
+    owner = begin();
+    accept(#code m.begin_3d(CAMERA));
+    reject(#code m.draw_mesh(mesh, image, .TRILINEAR, transform = pose(32, 32)), "live texture");
+    accept(#code m.draw_mesh(mesh, restarted, .TRILINEAR, transform = pose(88.5, 55.5)));
+    accept(#code m.end_3d());
+    present(owner, out, "restarted", 2);
+    m.close_window();
+    print("PASS Vulkan per-draw mesh filtering\n");
+}

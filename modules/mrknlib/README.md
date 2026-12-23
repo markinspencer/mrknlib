@@ -33,7 +33,7 @@ for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
 subdirectory contains its own `defaults.sha256` and `effects.sha256`.
 The Vulkan subdirectory also contains `lighting.sha256` for directional
-mesh lighting.
+mesh lighting and `filtering.sha256` for smooth mesh sampling.
 A missing, stale or wrong-format input makes `end_frame(owner)` report the backend
 and file.
 
@@ -480,6 +480,28 @@ Use the [image loading guide](images.md) for BMP, PNG and JPEG
 support, normalized RGBA output, file limits and packaged paths.
 The [external image example](../../examples/external/images/main.jai)
 uses both PNG and JPEG.
+
+### Generate mipmaps
+
+Use `create_texture_with_mipmaps(width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture, string`
+on Vulkan for a static RGBA8 texture. The call takes the same base
+rows as `create_texture()` and rejects a missing pixel even with padded
+rows. It generates and uploads a complete mip chain in one call. The
+returned texture uses the same release procedure as any other texture.
+
+Each next level halves each dimension, rounding down to a minimum of one.
+For an odd dimension the last box includes the extra texel. For example,
+five columns become two boxes of two and three columns. Each level
+averages each box from the preceding level and rounds each channel to
+the nearest byte, with halves rounded up. The operation averages the
+stored RGBA8 values directly, without gamma conversion or association
+with alpha. The 1 by 1 case consists of the level you supplied.
+
+Storage and staging use four bytes per texel across all levels, plus
+device padding for the image. A 64 by 64 texture grows from 16,384 to
+21,844 bytes before padding. Ordinary creation and file loading allocate
+one level. Callers with file-based images can pass decoded RGBA bytes to
+the mipmapped constructor.
 
 ### Load a BMP file
 
@@ -1112,6 +1134,52 @@ combined transform and projection as `float32`. It rejects a draw if
 any absolute clip coordinate could exceed `3.4e38` based on the largest
 absolute vertex coordinate along each axis. This conservative check can
 reject extreme transforms even when the actual vertices would fit.
+
+### Choose a texture filter
+
+Select a `Texture_Filter` per textured mesh draw. Omitted filtering uses
+`.NEAREST`. Choose it for sharp texel edges and existing images.
+
+| Filter | Sampling | Textures |
+| --- | --- | --- |
+| `.NEAREST` | One texel from level zero, using the UV rule above. | Static textures and initialized render targets on either renderer. |
+| `.LINEAR` | Bilinear interpolation between the four neighboring level-zero texels. | Static textures and initialized render targets on Vulkan. |
+| `.TRILINEAR` | Bilinear sampling in the two neighboring mip levels, blended by the fractional level selected from the screen-space UV footprint. Magnification uses level zero. | Static Vulkan textures from [`create_texture_with_mipmaps()`](#generate-mipmaps), including 1 by 1. |
+
+All modes clamp to the whole texture's outer texels. For a target,
+`.LINEAR` interpolates the stored premultiplied RGBA and then converts
+the result back to straight RGB. Sprites and text keep their existing
+nearest sampling and sprite rectangle bounds.
+
+Inside a 3D view, use the required `filter` argument on a textured
+overload. These excerpts assume `mesh`, `image`, `pose`, and `copies`
+are available in a function that returns a diagnostic string.
+
+```jai
+drawn, draw_error := mrknlib.draw_mesh(mesh, image, filter = .LINEAR, transform = pose);
+if !drawn return draw_error;
+visible, group_error := mrknlib.draw_mesh_instances_in_view(mesh, image, copies, filter = .TRILINEAR);
+if !visible return group_error;
+```
+
+`draw_mesh_instances()` accepts the same arguments as the culled form.
+Each group shares a texture and filter. Choose a separate draw for a
+different filter. This leaves the usual draw order and 1,024-copy
+split in effect. Filtering belongs to the queued draw and the same
+texture can appear with several filters in one frame.
+
+When using positional arguments, pass the filter immediately after
+the texture for a scalar draw, or after `instances` for a group.
+Existing procedure types still select the original overloads.
+A stored filtered procedure includes `Texture_Filter` at that position.
+
+Direct3D 12 rejects smooth modes and mipmapped creation. Vulkan rejects
+`.TRILINEAR` with a one-level ordinary texture or a render target,
+even for an empty or fully culled group. The renderer also rejects
+smooth filtering if the device cannot sample RGBA8 linearly. Rejected
+draws enqueue no copies. A missing or invalid smooth shader package
+reports a file diagnostic at presentation. Rebuild the Vulkan shaders
+in the executable directory before retrying the frame.
 
 ### Draw several copies
 
