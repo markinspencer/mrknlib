@@ -9,6 +9,17 @@ import urllib.request
 
 
 REPOSITORY = "markinspencer/mrknlib"
+PHASE_REFLECTION = "Phase reflection"
+REFLECTION_REMINDER = (
+    "After independent phase review and before completion, use .agents/skills/brain-reflect/SKILL.md. "
+    "Add a ## Phase reflection section with a '- `brain/Note title.md` - <lesson>' line for each "
+    "lesson linked in Project memory on local main, or 'No new lesson - <reason>'."
+)
+NO_NEW_LESSON = re.compile(r" {0,3}No new lesson +[—-] +\S.*")
+LESSON = re.compile(r" {0,3}- +`brain/([^./\\`][^/\\`]*\.md)` +[—-] +\S.*")
+MEMORY_LINK = re.compile(r"(?<!\\)\[\[([^\[\]|]+)(?:\|[^\[\]]+)?\]\]")
+INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
+SECTION_HEADING = re.compile(r" {0,3}(#{1,2})(?:[ \t]+(.*?))?(?:[ \t]+#*)?[ \t]*")
 ORIGINS = {
     f"https://github.com/{REPOSITORY}", f"https://github.com/{REPOSITORY}.git",
     f"git@github.com:{REPOSITORY}.git", f"ssh://git@github.com/{REPOSITORY}.git",
@@ -101,12 +112,78 @@ def issue_nodes(root: Path):
     return nodes
 
 
+def is_phase_review(task):
+    from check_tasks import PHASE_LABEL
+
+    return "type: review" in task.labels and any(PHASE_LABEL.fullmatch(label) for label in task.labels)
+
+
+def visible_section(body, title):
+    from check_tasks import visible_lines
+
+    inside = False
+    for _, line in visible_lines(body, strip_inline_comments=True):
+        heading = SECTION_HEADING.fullmatch(line)
+        if heading:
+            inside = heading.groups() == ("##", title)
+        elif inside and re.match(r"^ {0,3}\S", line):
+            yield line.rstrip()
+
+
+def read_memory_blob(root, blob):
+    result = subprocess.run(["git", "cat-file", "blob", blob], cwd=root, capture_output=True)
+    if not result.returncode:
+        try:
+            return result.stdout.decode("utf-8-sig")
+        except UnicodeError:
+            pass
+    return ""
+
+
+def require_committed_lessons(root, names, issue):
+    tree = subprocess.run(["git", "ls-tree", "-z", "refs/heads/main:brain"], cwd=root,
+                          encoding="utf-8", capture_output=True)
+    blobs = {}
+    if not tree.returncode:
+        for entry in tree.stdout.removesuffix("\0").split("\0"):
+            attributes, _, name = entry.partition("\t")
+            if attributes.startswith(("100644 blob ", "100755 blob ")):
+                blobs[name] = attributes.split()[-1]
+    index = read_memory_blob(root, blobs["Index.md"]) if "Index.md" in blobs else ""
+    links = {target
+             for line in visible_section(index, "Project memory")
+             for target in MEMORY_LINK.findall(INLINE_CODE.sub("", line))}
+    for name in names:
+        if (name.casefold() == "index.md" or name not in blobs
+                or (name not in links and name.removesuffix(".md") not in links)
+                or not read_memory_blob(root, blobs[name]).strip()):
+            raise ValueError(f"#{issue} Phase reflection requires brain/{name} to be a nonempty note "
+                             "linked under Project memory in brain/Index.md on local main.")
+
+
+def require_phase_reflection(root, task, body, closing):
+    if not is_phase_review(task) or closing == (task.status == "Complete"):
+        return
+    lines = list(visible_section(body, PHASE_REFLECTION))
+    if not closing:
+        if lines:
+            raise ValueError(f"#{task.number} Clear the Phase reflection result before reopening.")
+        return
+    if len(lines) == 1 and NO_NEW_LESSON.fullmatch(lines[0]):
+        return
+    lessons = [LESSON.fullmatch(line) for line in lines]
+    if not lessons or not all(lessons):
+        raise ValueError(f"#{task.number} {REFLECTION_REMINDER}")
+    require_committed_lessons(root, (lesson[1] for lesson in lessons), task.number)
+
+
 def change_issue(root, nodes, task, body, status):
     from check_tasks import STATUS_LABELS, github_board
 
     original = next(node for node in nodes if node["number"] == task.number)
     labels = [label for label in original["labels"]["nodes"] if label["name"] not in STATUS_LABELS.values()]
     closing = status == "Complete"
+    require_phase_reflection(root, task, body, closing)
     if not closing:
         labels.append({"name": STATUS_LABELS[status]})
     revised = dict(original, body=body, labels={"nodes": labels},
@@ -175,10 +252,13 @@ def find_task(nodes, task_id):
 
 def show_task(root, task_id):
     task, node, revision = find_task(issue_nodes(root), task_id)
-    return {"number": task.number, "title": node["title"], "body": node["body"], "revision": revision,
-            "status": task.status, "owner": task.owner, "assignees": task.assignees,
-            "priority": task.priority, "milestone": task.milestone, "labels": task.labels,
-            "depends_on": task.dependencies}
+    result = {"number": task.number, "title": node["title"], "body": node["body"], "revision": revision,
+              "status": task.status, "owner": task.owner, "assignees": task.assignees,
+              "priority": task.priority, "milestone": task.milestone, "labels": task.labels,
+              "depends_on": task.dependencies}
+    if task.status != "Complete" and is_phase_review(task):
+        result["phase_reflection"] = REFLECTION_REMINDER
+    return result
 
 
 def edit_task(root, args):

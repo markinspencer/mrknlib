@@ -60,7 +60,7 @@ class Issue:
     message: str
 
 
-def visible_lines(body):
+def visible_lines(body, *, strip_inline_comments=False):
     fence = None
     comment = False
     for index, line in enumerate(body.splitlines()):
@@ -75,6 +75,11 @@ def visible_lines(body):
         if match and (match[1][0] == "~" or "`" not in match[2]):
             fence = match[1]
             continue
+        if strip_inline_comments:
+            line = re.sub(r"<!--.*?-->", "", line)
+            if "<!--" in line:
+                line = line.partition("<!--")[0]
+                comment = True
         yield index, line
 
 

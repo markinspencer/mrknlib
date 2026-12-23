@@ -8,6 +8,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+REVIEW_REPORT = (
+    "## Acceptance checks\n- [x] Read back the output.\n"
+    "## Progress and verification\nRead the expected output on the combined revision."
+)
 
 
 class WorkflowTest(unittest.TestCase):
@@ -25,6 +29,7 @@ class WorkflowTest(unittest.TestCase):
             GIT_CONFIG_GLOBAL=os.devnull,
             GIT_CONFIG_NOSYSTEM="1",
             GIT_ALLOW_PROTOCOL="file",
+            PYTHONIOENCODING="utf-8",
             MRKNLIB_TEST_ISSUES=str(self.issues),
         )
         self.git("init", "-b", "main")
@@ -417,8 +422,7 @@ class WorkflowTest(unittest.TestCase):
         issue = self.workflow("show", "11")
         body = self.home / "report.md"
         body.write_text(
-            "## Acceptance checks\n- [x] Read back the output.\n"
-            "## Progress and verification\nRead the expected output on the combined revision.",
+            REVIEW_REPORT,
             encoding="utf-8",
         )
         self.workflow("update", "11", "--body", body, "--status", "Complete", "--expected", issue["revision"])
@@ -427,6 +431,148 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((saved["state"], saved["stateReason"]), ("CLOSED", "COMPLETED"))
         self.assertEqual({label["name"] for label in saved["labels"]["nodes"]},
                          {"task", "priority: normal", "type: feature"})
+
+    def set_issue_scope(self, kind, phase=None):
+        nodes = json.loads(self.issues.read_bytes())
+        issue = nodes[0]
+        labels = issue["labels"]["nodes"]
+        next(label for label in labels if label["name"] == "type: feature")["name"] = f"type: {kind}"
+        if phase:
+            labels.append({"name": f"phase: {phase}"})
+            issue["milestone"] = {"title": "R3 · Future release"}
+        self.issues.write_text(json.dumps(nodes), encoding="utf-8")
+
+    def update_first_task(self, body, status, succeeds=True):
+        issue = self.workflow("show", "11")
+        report = self.home / "report.md"
+        report.write_text(body, encoding="utf-8")
+        return self.workflow("update", "11", "--body", report, "--status", status,
+                             "--expected", issue["revision"], succeeds=succeeds)
+
+    def test_phase_review_requires_visible_reflection_before_close(self):
+        self.set_issue_scope("review", "M14")
+        original = self.issues.read_bytes()
+        reason = "No new lesson — The review confirmed the recovery procedure already recorded."
+        for reflection in (
+            "",
+            "\n```md\n## Phase reflection\n" + reason + "\n```",
+            "\n<!--\n## Phase reflection\n" + reason + "\n-->",
+            "\n## Phase reflection\nNo new lesson — <!-- omitted reason -->",
+            "\n## Phase reflection\nNo new lesson —",
+        ):
+            with self.subTest(reflection=reflection):
+                error = self.update_first_task(REVIEW_REPORT + reflection, "Complete", succeeds=False)
+                self.assertIn("Phase reflection", error)
+                self.assertEqual(self.issues.read_bytes(), original)
+        reminder = self.workflow("show", "11")["phase_reflection"]
+        self.assertIn("brain-reflect", reminder)
+        self.assertIn("before", reminder)
+        report = REVIEW_REPORT + "\n## Phase reflection\n" + reason
+        self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
+        saved = self.workflow("show", "11")
+        self.assertEqual(saved["body"], report)
+        self.assertNotIn("phase_reflection", saved)
+
+    def test_phase_review_checks_notes_and_links_committed_on_main(self):
+        self.set_issue_scope("review", "M14")
+        original = self.issues.read_bytes()
+        memory = self.repo / "brain"
+        memory.mkdir()
+        index = memory / "Index.md"
+        note = memory / "Output recovery.md"
+        note.write_text("# Output recovery\nRead the output again after restarting.\n", encoding="utf-8")
+        index.write_text(
+            "## Project memory\n\n```md\n- [[Output recovery|Read the output again after restarting]]\n```\n"
+            "- `[[Output recovery]]`\n\n- <!-- [[Output recovery]] -->\n"
+            "## Tasks\n\n- [[Output recovery|Read the output again after restarting]]\n", encoding="utf-8")
+        self.git("add", "brain")
+        self.git("commit", "-m", "Record an unlinked fixture lesson")
+        index.write_text("## Project memory\n\n- [[Output recovery|Read the output again after restarting]]\n",
+                         encoding="utf-8")
+        body = (REVIEW_REPORT + "\n## Phase reflection\n"
+                "- `brain/Output recovery.md` — Read the output again after restarting.")
+        error = self.update_first_task(body, "Complete", succeeds=False)
+        self.assertIn("brain/Output recovery.md", error)
+        self.assertEqual(self.issues.read_bytes(), original)
+        note.write_text(" \n", encoding="utf-8")
+        self.git("add", "brain")
+        self.git("commit", "-m", "Link an empty fixture lesson")
+        error = self.update_first_task(body, "Complete", succeeds=False)
+        self.assertIn("brain/Output recovery.md", error)
+        self.assertEqual(self.issues.read_bytes(), original)
+        note.write_text("# Output recovery\nRead the output again after restarting.\n", encoding="utf-8")
+        self.git("add", "brain")
+        self.git("commit", "-m", "Record the linked fixture lesson")
+        second_lesson = "\n- `brain/Second lesson.md` — Save the test input before restarting."
+        report = body + second_lesson
+        self.git("switch", "-c", "fixture-lessons")
+        with index.open("a", encoding="utf-8") as stream:
+            stream.write("- [[Second lesson]]\n")
+        (memory / "Second lesson.md").write_text("Save the test input before restarting.\n", encoding="utf-8")
+        self.git("add", "brain")
+        self.git("commit", "-m", "Record the second fixture lesson")
+        error = self.update_first_task(report, "Complete", succeeds=False)
+        self.assertIn("brain/Second lesson.md", error)
+        self.assertEqual(self.issues.read_bytes(), original)
+        self.git("switch", "main")
+        self.git("merge", "--ff-only", "fixture-lessons")
+        self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
+        self.assertEqual(self.workflow("show", "11")["body"], report)
+
+    def test_phase_review_rejects_hidden_nested_index_and_symlink_paths(self):
+        self.set_issue_scope("review", "M14")
+        original = self.issues.read_bytes()
+        memory = self.repo / "brain"
+        (memory / "Nested").mkdir(parents=True)
+        (memory / "Index.md").write_text(
+            "## Project memory\n- [[Index]]\n- [[.Hidden]]\n- [[Nested/Lesson]]\n- [[Shortcut]]\n",
+            encoding="utf-8",
+        )
+        for name in (".Hidden.md", "Nested/Lesson.md", "Lesson.md"):
+            (memory / name).write_text("Repeat the check with the recorded input.\n", encoding="utf-8")
+        destination = self.git("hash-object", "-w", "brain/Lesson.md")
+        self.git("add", "brain")
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{destination},brain/Shortcut.md")
+        self.git("commit", "-m", "Record excluded fixture paths")
+        for name in ("Index.md", ".Hidden.md", "Nested/Lesson.md", "Shortcut.md"):
+            with self.subTest(name=name):
+                body = REVIEW_REPORT + f"\n## Phase reflection\n- `brain/{name}` — Repeat the check."
+                error = self.update_first_task(body, "Complete", succeeds=False)
+                self.assertIn("Phase reflection", error)
+                self.assertEqual(self.issues.read_bytes(), original)
+
+    def test_reopened_phase_review_requires_a_new_reflection(self):
+        self.set_issue_scope("review", "M14")
+        report = REVIEW_REPORT + "\n## Phase reflection\nNo new lesson - No procedure changed in this review."
+        self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
+        original = self.issues.read_bytes()
+        self.assertIn("Phase reflection", self.update_first_task(report, "Ready", succeeds=False))
+        self.assertEqual(self.issues.read_bytes(), original)
+        self.assertEqual(self.update_first_task(REVIEW_REPORT, "Ready")["status"], "Ready")
+        self.assertIn("Phase reflection", self.update_first_task(REVIEW_REPORT, "Complete", succeeds=False))
+        self.assertEqual(self.workflow("show", "11")["status"], "Ready")
+
+    def test_completion_without_reflection_for_non_phase_reviews_and_phase_features(self):
+        for kind, phase in (("review", None), ("feature", "M14")):
+            with self.subTest(kind=kind, phase=phase):
+                original = self.issues.read_bytes()
+                self.set_issue_scope(kind, phase)
+                self.assertNotIn("phase_reflection", self.workflow("show", "11"))
+                self.assertEqual(self.update_first_task(REVIEW_REPORT, "Complete")["status"], "Complete")
+                self.issues.write_bytes(original)
+
+    def test_historical_closed_phase_review_can_still_be_read_and_edited(self):
+        self.set_issue_scope("review", "M14")
+        nodes = json.loads(self.issues.read_bytes())
+        issue = nodes[0]
+        issue.update(body=REVIEW_REPORT, state="CLOSED", stateReason="COMPLETED")
+        issue["labels"]["nodes"] = [label for label in issue["labels"]["nodes"]
+                                    if label["name"] != "status: ready"]
+        self.issues.write_text(json.dumps(nodes), encoding="utf-8")
+        self.assertNotIn("phase_reflection", self.workflow("show", "11"))
+        report = REVIEW_REPORT + "\nCorrected the date in the evidence."
+        self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
+        self.assertEqual(self.workflow("show", "11")["body"], report)
 
     def test_claim_preserves_examples_and_uses_the_existing_checkpoint(self):
         nodes = json.loads(self.issues.read_bytes())
