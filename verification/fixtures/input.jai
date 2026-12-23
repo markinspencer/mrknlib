@@ -2,6 +2,22 @@
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
 
+host_events: bool;
+
+poll_snapshot :: () {
+    if !host_events {
+        mrknlib.poll_events();
+        return;
+    }
+
+    check(mrknlib.sdl_events.begin_poll(), "begin host input poll");
+    event: SDL.SDL_Event;
+    while SDL.SDL_PollEvent(*event) {
+        check(mrknlib.sdl_events.forward_event(*event), "forward host input event");
+    }
+    check(mrknlib.sdl_events.end_poll(), "end host input poll");
+}
+
 check :: (ok: bool, action: string) {
     if ok return;
     print("FAIL %\n", action);
@@ -51,23 +67,30 @@ expect :: (label: string, state: mrknlib.Button_State, presses: u32, held: bool,
 check_keyboard :: (id: u32) {
     key_event(id, .ESCAPE, true);
     expect("before poll", mrknlib.key_state(.ESCAPE), 0, false, false);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("Escape down", mrknlib.key_state(.ESCAPE), 1, true, false);
+    if !host_events {
+        quit: SDL.SDL_Event;
+        quit.type = SDL.SDL_EVENT_QUIT;
+        check(!mrknlib.sdl_events.begin_poll() && !mrknlib.sdl_events.forward_event(*quit) &&
+            !mrknlib.sdl_events.end_poll(), "ordinary window refuses host mode");
+        check(!mrknlib.window_should_close(), "wrong-mode forwarding leaves the ordinary window open");
+    }
     expect("same snapshot", mrknlib.key_state(.ESCAPE), 1, true, false);
     expect("other key", mrknlib.key_state(.SPACE), 0, false, false);
     key_event(id, .ESCAPE, true, repeat = true);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("Escape repeat", mrknlib.key_state(.ESCAPE), 0, true, false);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("Escape held", mrknlib.key_state(.ESCAPE), 0, true, false);
     key_event(id, .ESCAPE, false);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("Escape up", mrknlib.key_state(.ESCAPE), 0, false, true);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("Escape idle", mrknlib.key_state(.ESCAPE), 0, false, false);
     key_event(id, .ESCAPE, true);
     key_event(id, .ESCAPE, false);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("Escape tap", mrknlib.key_state(.ESCAPE), 1, false, true);
     check(!mrknlib.window_should_close(), "Escape leaves exit policy to the caller");
 }
@@ -81,16 +104,16 @@ expect_position :: (x: float32, y: float32) {
 corner :: (id: u32, x: float32, y: float32) {
     button_event(id, SDL.SDL_BUTTON_LEFT, true, x, y);
     button_event(id, SDL.SDL_BUTTON_LEFT, false, x, y);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("left click", mrknlib.mouse_button_state(.LEFT), 1, false, true);
     expect("other button", mrknlib.mouse_button_state(.RIGHT), 0, false, false);
     expect_position(x, y);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("left idle", mrknlib.mouse_button_state(.LEFT), 0, false, false);
 }
 
 check_corners :: (id: u32, width: s32, height: s32) {
-    mrknlib.poll_events();
+    poll_snapshot();
     w, h := mrknlib.window_size();
     print("logical %x%\n", w, h);
     check(w == width && h == height, "logical window size");
@@ -110,7 +133,7 @@ check_queued_taps :: (id: u32) {
             button_event(id, SDL.SDL_BUTTON_LEFT, true, 120, 90);
             button_event(id, SDL.SDL_BUTTON_LEFT, false, 120, 90);
         }
-        mrknlib.poll_events();
+        poll_snapshot();
         expect("Escape taps", mrknlib.key_state(.ESCAPE), cast(u32) taps, false, true);
         expect("left taps", mrknlib.mouse_button_state(.LEFT), cast(u32) taps, false, true);
         expect("same left snapshot", mrknlib.mouse_button_state(.LEFT), cast(u32) taps, false, true);
@@ -118,7 +141,7 @@ check_queued_taps :: (id: u32) {
 
     key_event(id + 1, .ESCAPE, true);
     button_event(id + 1, SDL.SDL_BUTTON_LEFT, true, 10, 20);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("other window Escape", mrknlib.key_state(.ESCAPE), 0, false, false);
     expect("other window left", mrknlib.mouse_button_state(.LEFT), 0, false, false);
     expect_position(120, 90);
@@ -129,14 +152,14 @@ check_focus :: (id: u32) {
         button_event(id, SDL.SDL_BUTTON_LEFT, true, 10, 20);
         key_event(id, .ESCAPE, true);
     }
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("left down", mrknlib.mouse_button_state(.LEFT), 1, true, false);
     expect("Escape down", mrknlib.key_state(.ESCAPE), 1, true, false);
     expect_position(10, 20);
 
     key_event(id, .ESCAPE, true);
     button_event(id, SDL.SDL_BUTTON_LEFT, true, 10, 20);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("duplicate Escape down", mrknlib.key_state(.ESCAPE), 0, true, false);
     expect("duplicate left down", mrknlib.mouse_button_state(.LEFT), 0, true, false);
 
@@ -146,7 +169,7 @@ check_focus :: (id: u32) {
     motion.motion.x = 42.5;
     motion.motion.y = 83.25;
     queue_scripted_event(*motion);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect_position(42.5, 83.25);
     expect("left held", mrknlib.mouse_button_state(.LEFT), 0, true, false);
 
@@ -156,7 +179,7 @@ check_focus :: (id: u32) {
     loss.type = SDL.SDL_EVENT_WINDOW_FOCUS_LOST;
     loss.window.windowID = id;
     queue_scripted_event(*loss);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("focus lost left", mrknlib.mouse_button_state(.LEFT), 0, false, true);
     expect("focus lost Escape", mrknlib.key_state(.ESCAPE), 0, false, true);
     expect("A before focus loss", mrknlib.key_state(.A), 1, false, true);
@@ -164,13 +187,24 @@ check_focus :: (id: u32) {
 
     key_event(id, .ESCAPE, true, repeat = true);
     button_event(id, SDL.SDL_BUTTON_LEFT, false, 10, 20);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("late repeat", mrknlib.key_state(.ESCAPE), 0, false, false);
     expect("late release", mrknlib.mouse_button_state(.LEFT), 0, false, false);
 }
 
 main :: () {
-    ok, error := mrknlib.open_window("mrknlib input fixture", 400, 240);
+    args := get_command_line_arguments();
+    defer free(args.data);
+    check(args.count == 1 || (args.count == 2 && args[1] == "--host-events"), "usage: input [--host-events]");
+    host_events = args.count == 2;
+    ok: bool;
+    error: string;
+    defer if host_events SDL.SDL_Quit();
+    if host_events {
+        ok, error = mrknlib.open_window_for_host_events("mrknlib input fixture", 400, 240);
+    } else {
+        ok, error = mrknlib.open_window("mrknlib input fixture", 400, 240);
+    }
     check(ok, error);
     defer mrknlib.close_window();
 
@@ -186,7 +220,7 @@ main :: () {
     print("ready % SDL % scale %\n", driver, SDL.SDL_GetVersion(), SDL.SDL_GetWindowDisplayScale(window));
 
     SDL.SDL_SetEventFilter(allow_live_event, null);
-    mrknlib.poll_events();
+    poll_snapshot();
     check_keyboard(id);
     check_corners(id, 400, 240);
     check(SDL.SDL_SetWindowSize(window, 520, 320) && SDL.SDL_SyncWindow(window), "resize");
@@ -200,7 +234,7 @@ main :: () {
     queue_scripted_event(*gain);
     key_event(id, .A, true);
     button_event(id, SDL.SDL_BUTTON_RIGHT, true, 27, 38);
-    mrknlib.poll_events();
+    poll_snapshot();
     expect("A after refocus", mrknlib.key_state(.A), 1, true, false);
     expect("right after refocus", mrknlib.mouse_button_state(.RIGHT), 1, true, false);
     SDL.SDL_SetEventFilter(null, null);

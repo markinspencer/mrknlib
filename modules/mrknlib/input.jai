@@ -42,21 +42,14 @@ pointer_position :: () -> float32, float32 {
 }
 
 poll_events :: () {
-    if window.handle == null return;
+    if window.handle == null || window.reader != .LIBRARY return;
 
-    clear_edges(input.keys);
-    clear_edges(input.buttons);
-    id := SDL_GetWindowID(window.handle);
+    clear_input_edges();
     event: SDL_Event;
-    while SDL_PollEvent(*event) {
-        if event.type == SDL_EVENT_QUIT ||
-            (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id) {
-            window.close_requested = true;
-        } else {
-            record_input_event(*event, id);
-        }
-    }
+    while SDL_PollEvent(*event) apply_event(*event);
 }
+
+sdl_events :: #import "mrknlib/sdl_events"(Button_State);
 
 #scope_file
 
@@ -64,42 +57,3 @@ poll_events :: () {
 
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
-
-clear_edges :: (states: [] Button_State) {
-    for *state: states {
-        state.pressed = false;
-        state.released = false;
-        state.press_count = 0;
-    }
-}
-
-record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
-    if event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP {
-        if event.key.windowID != id || event.key.repeat return;
-        code := cast(u32) event.key.scancode;
-        if code < input.keys.count set_held(*input.keys[code], event.type == SDL_EVENT_KEY_DOWN);
-    } else if event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP {
-        if event.button.windowID != id return;
-        code := event.button.button;
-        if code < input.buttons.count set_held(*input.buttons[code], event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-        input.x = event.button.x;
-        input.y = event.button.y;
-    } else if event.type == SDL_EVENT_MOUSE_MOTION && event.motion.windowID == id {
-        input.x = event.motion.x;
-        input.y = event.motion.y;
-    } else if event.type == SDL_EVENT_WINDOW_FOCUS_LOST && event.window.windowID == id {
-        for *state: input.keys set_held(state, false);
-        for *state: input.buttons set_held(state, false);
-    }
-}
-
-set_held :: (state: *Button_State, down: bool) {
-    if state.held == down return;
-    state.held = down;
-    if down {
-        state.pressed = true;
-        state.press_count += 1;
-    } else {
-        state.released = true;
-    }
-}

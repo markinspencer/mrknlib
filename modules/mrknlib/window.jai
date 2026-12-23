@@ -1,21 +1,9 @@
 open_window :: (title: string, width: s32, height: s32) -> bool, string {
-    if window.handle != null return false, "Close the current window before opening another.";
-    if width <= 0 || height <= 0 return false, "Window width and height must be positive.";
-    for byte: title if byte == 0 return false, "Window title cannot contain a null byte.";
+    return create_window(title, width, height, .LIBRARY);
+}
 
-    SDL_SetMainReady();
-    if SDL_WasInit(.VIDEO) return false, "Close the existing SDL video session before opening a window.";
-    if !SDL_Init(.VIDEO) return startup_error("Could not initialize SDL video");
-
-    flags: SDL_WindowFlags = .RESIZABLE | .HIGH_PIXEL_DENSITY;
-    #if !D3D12 flags |= .VULKAN;
-    window.handle = SDL_CreateWindow(temp_c_string(title), width, height, flags);
-    if window.handle == null {
-        #if D3D12 return startup_error("Could not create a Direct3D 12 window");
-        else return startup_error("Could not create a Vulkan window");
-    }
-
-    return true, "";
+open_window_for_host_events :: (title: string, width: s32, height: s32) -> bool, string {
+    return create_window(title, width, height, .HOST_IDLE);
 }
 
 window_should_close :: () -> bool {
@@ -51,10 +39,12 @@ close_window :: () {
             return;
         }
     }
+    reader := window.reader;
     SDL_DestroyWindow(window.handle);
     window = .{};
     input = .{};
-    quit_video();
+    SDL_QuitSubSystem(.VIDEO);
+    quit_sdl_if_idle(reader);
 }
 
 #scope_file
@@ -67,13 +57,40 @@ using graphics;
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
 
-startup_error :: (operation: string) -> bool, string {
-    message := tprint("% (%).", operation, to_string(SDL_GetError()));
-    quit_video();
-    return false, message;
+create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) -> bool, string {
+    if window.handle != null return false, "Close the current window before opening another.";
+    if width <= 0 || height <= 0 return false, "Window width and height must be positive.";
+    for byte: title if byte == 0 return false, "Window title cannot contain a null byte.";
+
+    SDL_SetMainReady();
+    if reader == .LIBRARY && SDL_WasInit(.VIDEO) {
+        return false, "Close the existing SDL video session before opening a window.";
+    }
+    video_initialized := SDL_InitSubSystem(.VIDEO);
+    defer if window.handle == null {
+        if video_initialized SDL_QuitSubSystem(.VIDEO);
+        quit_sdl_if_idle(reader);
+    }
+    if !video_initialized {
+        return false, tprint("Could not initialize SDL video (%).", to_string(SDL_GetError()));
+    }
+
+    flags: SDL_WindowFlags = .RESIZABLE | .HIGH_PIXEL_DENSITY;
+    #if !D3D12 flags |= .VULKAN;
+    handle := SDL_CreateWindow(temp_c_string(title), width, height, flags);
+    if handle == null {
+        #if D3D12 operation :: "Could not create a Direct3D 12 window";
+        else operation :: "Could not create a Vulkan window";
+
+        return false, tprint("% (%).", operation, to_string(SDL_GetError()));
+    }
+
+    window.handle = handle;
+    window.id = SDL_GetWindowID(handle);
+    window.reader = reader;
+    return true, "";
 }
 
-quit_video :: () {
-    if SDL_WasInit(.VIDEO) SDL_QuitSubSystem(.VIDEO);
-    if !SDL_WasInit(0) SDL_Quit();
+quit_sdl_if_idle :: (reader: Event_Reader) {
+    if reader == .LIBRARY && !SDL_WasInit(0) SDL_Quit();
 }

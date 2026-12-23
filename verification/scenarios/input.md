@@ -19,6 +19,11 @@ excludes live keyboard, pointer, and focus events from the fixture queue.
 It adds scripted events directly with `SDL_PeepEvents` so the normal
 `poll_events()` loop processes them without interference from the desktop.
 
+Run the same executable with `--host-events` to replay the same events through
+the host-owned queue reader. Expect identical output for both modes. To run
+both checks on Direct3D 12, append `- mrkn_backend=d3d12` to the build command.
+Use the default build or `- mrkn_backend=vulkan` for Vulkan.
+
 ## Check the output
 
 1. Look for `ready windows`, the SDL version, and the display scale.
@@ -57,3 +62,53 @@ Record the revision, Windows build, tool versions, commands, output, and exit
 codes in the [local run folder](../README.md#add-a-product-scenario). A
 `FAIL` line identifies a failed check. The fixture closes its own window.
 If it hangs, stop only this fixture process.
+
+## Check host-owned SDL
+
+The [host events fixture](../fixtures/host_events.jai) exercises the
+[SDL host event loop](../../modules/mrknlib/events.md). Use the same Windows
+desktop and build setup. The disk audio driver gives the fixture a host-owned
+audio device and writes to the local run directory.
+
+```powershell
+New-Item -ItemType Directory -Path verification/runs -Force | Out-Null
+$run = New-Item -ItemType Directory -Path ("verification/runs/host-events-" + [guid]::NewGuid().ToString("N"))
+$previousDriver = $env:SDL_AUDIO_DRIVER
+$previousOutput = $env:SDL_AUDIO_DISK_OUTPUT_FILE
+try {
+    $env:SDL_AUDIO_DRIVER = 'disk'
+    foreach ($backend in 'vulkan', 'd3d12') {
+        $env:SDL_AUDIO_DISK_OUTPUT_FILE = Join-Path $run.FullName "audio-$backend.raw"
+        $exe = "build/host-events-$backend.exe"
+        jaic verification/fixtures/host_events.jai -import_dir modules -exe $exe - "mrkn_backend=$backend"
+        if ($LASTEXITCODE -ne 0) { throw "Host event fixture build failed for $backend" }
+        & "./$exe" 2>&1 | Tee-Object (Join-Path $run.FullName "host-events-$backend.log")
+        if ($LASTEXITCODE -ne 0) { throw "Host event fixture failed for $backend" }
+    }
+} finally {
+    $env:SDL_AUDIO_DRIVER = $previousDriver
+    $env:SDL_AUDIO_DISK_OUTPUT_FILE = $previousOutput
+}
+```
+
+1. Expect a startup error for the missing video driver. Audio and gamepad stay
+   initialized through the failure and throughout the successful window opens
+   and closes. The fixture opens and checks the same disk audio device on both
+   sides of window cleanup. SDL logs its disk driver banner as an error-level
+   message even on a successful run.
+2. Look for seven scripted events received once in queue order. The host
+   checks the wheel and relative-motion payloads and the gamepad add, button
+   and remove IDs. Mrknlib reports the A key and the absolute pointer position.
+3. Expect the unrelated window's close and a close for the former mrknlib window
+   to leave the current window open. The active window's own close request and
+   SDL quit each set the close flag. Explicit cleanup destroys only the
+   mrknlib window. Calling the ordinary poller during a host poll leaves
+   the queue and snapshot alone.
+4. Check 400 by 240 on reopen and 520 by 320 after resize. Minimize keeps
+   520 by 320 logical units and reports a zero drawable. Restore makes the
+   drawable usable again. The host sees each corresponding native event.
+   Expect `PASS host SDL event stream and lifetime` and exit code `0`.
+
+The fixture injects input, controller and close events. Resize, minimize and
+restore are native window operations. Physical controllers, mouse hardware and
+audible playback need a separate run.
