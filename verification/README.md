@@ -52,7 +52,8 @@ example. Compare marker positions and colors before and after resizing.
 Run the [texture checks](scenarios/textures.md) on Windows after changing
 RGBA uploads, BMP decoding, texture release, or GPU transfers.
 Check the bytes read back from the GPU and inspect the frames after upload,
-resize, and restart.
+resize, and restart. Use the [image format scenario](scenarios/image-formats.md)
+to verify PNG and JPEG decoding, sprite pixels, cleanup, and a relocated package.
 
 Run the [sprite checks](scenarios/sprites.md) on Windows after changing
 atlas sampling, sprite transforms, tint, blending, texture lifetime, or
@@ -83,7 +84,8 @@ before drawing any text.
 Run the [text drawing checks](scenarios/text.md) on Windows after changes
 to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
-release on both renderers.
+release on both renderers. Run the [default font scenario](scenarios/default-font.md)
+for measurement before startup, rendered fallback glyphs and restart.
 
 Run the focused scenarios for the change and inspect affected frames on
 each backend. For possible renderer impact, use the [revision comparison](scenarios/benchmark.md#compare-revisions)

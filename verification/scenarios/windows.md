@@ -63,6 +63,11 @@ set `$env:SDL_AUDIO_DRIVER = 'disk'` before launch. Use `left.wav` from
 the [playback check](playback.md) and set `$env:SDL_AUDIO_DISK_OUTPUT_FILE`
 to a new absolute file path for each run. Close the session afterward.
 
+Use the [renderer information scenario](renderer-info.md) to inspect the
+overlay and compare typed swapchain data with native diagnostics on both APIs.
+Run the [external image](image-formats.md) and [default font](default-font.md)
+scenarios to verify image decoding, packaging and the built-in label.
+
 ## Check resized frames
 
 Save the original client image. Resize the client to 800 by 480 pixels.

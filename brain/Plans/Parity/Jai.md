@@ -255,6 +255,14 @@ A source inspection of the public library at `7e1a8c5` found these migration poi
 | `Windows`, `Vulkan`, `d3d12` and `dxgi` supply native bindings. | Check structure layouts, feature switches and lifetimes before comparing images. Identify external SDK requirements independently. |
 | `Basic`, `String`, `Unicode`, `Hash_Table` and `Math` support existing algorithms. | Verify overloads, temporary storage, text iteration and numeric precision. Preserve the contracts of [Vec2 and transforms](../../../modules/mrknlib/transforms.jai) and [Vec3 and cameras](../../../modules/mrknlib/camera.jai). |
 
+Release 2 uses the CPU-only `Extensions/Image` module supplied by the
+Jacket 0.47.0 distribution for PNG and JPEG texture input. The
+[image guide](../../../modules/mrknlib/images.md) describes the supported
+files and limits. The dependency is private to mrknlib. Reuse in an
+official Jai distribution remains unverified. Compare available decoders
+against the [image format scenario](../../../verification/scenarios/image-formats.md)
+and preserve the public pixels, size limits, cleanup and diagnostics.
+
 To repeat the scan, run `git grep -n '#import' -- 'modules/mrknlib/*.jai'` from the project root. Exclude local mrknlib imports. Check examples and verification callers as part of the later migration.
 
 ## How to resolve a row

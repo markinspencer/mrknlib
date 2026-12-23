@@ -200,7 +200,11 @@ Released 3x2 BMP texture.
 
 See [textures](modules/mrknlib/README.md#textures) for row layout, supported
 BMP files, and ownership. The [texture checks](verification/scenarios/textures.md)
-compare every uploaded channel with the original pixels.
+compare every uploaded channel with the original pixels. For PNG and JPEG
+inputs, see the [image loading guide](modules/mrknlib/images.md) and the
+[external image example](examples/external/images/main.jai). The
+[image format scenario](verification/scenarios/image-formats.md) builds,
+moves and runs that example.
 
 ## Draw sprites
 
@@ -320,7 +324,12 @@ see the text stay centered. Press **Escape** or close the window to quit.
 
 See [drawing text](modules/mrknlib/README.md#drawing-text) for alignment,
 scale, and tint. The [text checks](verification/scenarios/text.md)
-compare the drawn glyphs with their measured positions.
+compare the drawn glyphs with their measured positions. The
+[built-in font guide](modules/mrknlib/fonts.md) and
+[external label example](examples/external/label/main.jai) show how to
+draw text without a font file. Follow the
+[default font scenario](verification/scenarios/default-font.md) to build
+and run it.
 
 ## Run the 3D camera example
 

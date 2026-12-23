@@ -1,6 +1,6 @@
 # Raylib feature parity tracker
 
-**765 reference functions.** The planning baseline has 31 plausible mrknlib calls or expressions, 85 partial matches and 649 gaps. No row has passed a parity review yet. The [Release 1 review](https://github.com/markinspencer/mrknlib/issues/42) verifies the existing library under its own requirements.
+**765 reference functions.** The table tracks current coverage. The planning comparison against the library at `f8eecb8` found 31 mapped calls or expressions, 85 partial matches and 649 gaps. The [Release 1 review](https://github.com/markinspencer/mrknlib/issues/42) verifies the existing library under its own requirements.
 
 [Product goal](Specification.md) · [Roadmap](Roadmap.md) · [Release 2 work](Release-2.md) · [Recount the inventory](Parity/Audit.md)
 
@@ -19,12 +19,12 @@ Open a category and search for the exact raylib name. Each row records current c
 | [Core, input, gestures and cameras](Parity/Core.md) | 221 | 184 | 31 | 6 | 0 |
 | [2D shapes and collisions](Parity/Shapes.md) | 75 | 53 | 13 | 9 | 0 |
 | [Images, textures and colors](Parity/Textures.md) | 125 | 112 | 8 | 5 | 0 |
-| [Fonts, Unicode and strings](Parity/Text.md) | 59 | 46 | 10 | 3 | 0 |
+| [Fonts, Unicode and strings](Parity/Text.md) | 59 | 45 | 10 | 4 | 0 |
 | [3D models, animation and collision](Parity/Models.md) | 73 | 62 | 10 | 1 | 0 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 58 | 6 | 2 | 0 |
-| **raylib.h** | **619** | **515** | **78** | **26** | **0** |
+| **raylib.h** | **619** | **514** | **78** | **27** | **0** |
 | [Math](Parity/Math.md) | 146 | 134 | 7 | 5 | 0 |
-| **Combined** | **765** | **649** | **85** | **31** | **0** |
+| **Combined** | **765** | **648** | **85** | **32** | **0** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. An operation that accepts only one of several required formats is still partial. These requirements do not inflate the function count.
 

@@ -421,6 +421,13 @@ rows. A nonzero stride must be at least `4 * width`. The last row needs
 only its pixel bytes. For example, a 3 by 2 image with a stride of 15
 needs 27 bytes. The renderer skips the three padding bytes after row one.
 
+### Load a texture from a file
+
+Use the [image loading guide](images.md) for BMP, PNG and JPEG
+support, normalized RGBA output, file limits and packaged paths.
+The [external image example](../../examples/external/images/main.jai)
+uses both PNG and JPEG.
+
 ### Load a BMP file
 
 `load_texture(path: string) -> Texture, string` takes a nonempty UTF-8
@@ -686,6 +693,11 @@ diagnostic before resetting temporary storage.
 copy of the handle. It returns `true` once and `false` for a zero or
 released handle. Release each successful load, even if you close the
 window or reset temporary storage.
+
+For a label without a font file, use
+[`measure_default_text` and `draw_default_text`](fonts.md). The
+[external label example](../../examples/external/label/main.jai)
+uses the built-in font on both renderers.
 
 ### Text metrics
 
