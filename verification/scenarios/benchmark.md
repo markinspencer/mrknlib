@@ -185,10 +185,21 @@ pixel. Reuse a measured interval under another workload label or
 substitute a candidate log body with baseline samples. Replay each
 change separately. Expect exit 2 and a reason.
 
-The Windows launch receipt bounds each block's QPC timestamps using
-the recorded counter frequency. Each block follows the previous case
-and its final completion wait, including waits outside the measured
-interval. Replay the original evidence after the controls.
+The Windows host snapshots, calibration publication and launch receipts use
+Python's QPC-backed `perf_counter_ns()`. Replay uses the recorded counter
+frequency to check each block against its launch receipt. Each block follows
+the previous case and its final completion wait, including waits outside
+the measured interval. The four sequential setup durations must fit between
+process start and the first case, including for untimed image checks.
+
+On a copy of a completed run, set the fourth duration on a short upload
+launch's `SETUP` row to ten times the frequency on its `DEVICE` row.
+Replay with `compare --replay` and expect exit 2 with a setup duration error.
+For a new run, restore the original file, then lower a positive setup duration
+by one tick and replay again. Expect exit 2 with a launch log digest error.
+Receipts for plans with reviewed driver adapters record the SHA-256 of each
+raw log after its process exits. Earlier plans can replay without a digest.
+Replay the original evidence after the controls.
 
 ## Build the benchmark and record the host
 

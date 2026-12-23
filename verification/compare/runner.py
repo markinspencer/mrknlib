@@ -69,7 +69,7 @@ def host_settings(snapshot):
 
 
 def host_snapshot(root, phase, plan):
-    snapshot = {"run_id": plan["run_id"], "utc": clock(), "host": host(), "monotonic_ns": time.monotonic_ns()}
+    snapshot = {"run_id": plan["run_id"], "utc": clock(), "host": host(), "monotonic_ns": time.perf_counter_ns()}
     dump(root / f"{phase}-host.json", snapshot)
     return snapshot
 
@@ -230,7 +230,7 @@ def collect(root, plan, launch, records, build_record, env):
     nonce = uuid4().hex
     args = [stage / executable, launch.mode, str(plan["warmup"]), str(plan["samples"]), nonce,
             output, launch.selection, "reverse" if launch.reverse else "forward"]
-    started = time.monotonic_ns()
+    started = time.perf_counter_ns()
     with path.open("wb") as log, subprocess.Popen(args, cwd=stage, env=env, stdout=log,
                                                   stderr=subprocess.STDOUT) as proc:
         try:
@@ -239,8 +239,10 @@ def collect(root, plan, launch, records, build_record, env):
             proc.kill()
             proc.wait()
             raise ValueError(f"{launch.log}: timed out waiting for renderer or requested presentation mode") from None
+    finished = time.perf_counter_ns()
     receipt = {"log": launch.log, "pid": proc.pid, "nonce": nonce, "exit": code,
-               "binary_sha256": binary_hash, "started_ns": started, "finished_ns": time.monotonic_ns(),
+               "binary_sha256": binary_hash, "started_ns": started, "finished_ns": finished,
+               "log_sha256": digest(path),
                "command": list(map(str, args))}
     with records.open("a", encoding="utf-8") as file:
         file.write(json.dumps(receipt) + "\n")
@@ -344,7 +346,7 @@ def execute(root, plan, repo):
                 verify_matches(runs)
             if phase == "calibration":
                 limits = calibrate(runs)
-                dump(root / "calibration.json", {"run_id": plan["run_id"], "published_ns": time.monotonic_ns(),
+                dump(root / "calibration.json", {"run_id": plan["run_id"], "published_ns": time.perf_counter_ns(),
                                                  "limits": limits})
             phase = launch.block
             print(f"Running {phase}", flush=True)

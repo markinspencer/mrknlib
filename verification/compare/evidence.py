@@ -163,7 +163,8 @@ def launch_clock_bounds(receipt, frequency):
 
 
 def read_launch(root, plan, launch, receipt, build, oracle):
-    rows = iter(Path(root, launch.log).read_text(encoding="utf-8-sig").splitlines())
+    raw_log = Path(root, launch.log).read_bytes()
+    rows = iter(raw_log.decode("utf-8-sig").splitlines())
 
     def record(label, fields):
         for raw in rows:
@@ -280,6 +281,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         require(first >= previous_case_end, f"{name}: measured block overlaps the previous case or its completion wait")
         require(launch_start <= first <= case_end <= launch_end,
                 f"{name}: measured block or final wait is outside launch receipt QPC bounds")
+        if not cases:
+            require(sum(setup[:4]) <= first - launch_start, f"{name}: setup durations exceed time before the first case")
         previous_case_end = case_end
         require(inspecting or any(row["cpu"] for row in samples), f"{name}: collapsed CPU submission measurement")
         cases[name] = Case(fingerprint, samples, total, drain)
@@ -287,6 +290,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     require(0 < memory[0] <= memory[1] < 2**64, "invalid working set")
     record("PASS", 0)
     require(next(rows, None) is None, "unexpected evidence after PASS")
+    if "driver_adapters" in plan or "log_sha256" in receipt:
+        require(receipt.get("log_sha256") == sha256(raw_log).hexdigest(), "missing or mismatched launch log digest")
     return Measurement(device, frequency, setup, memory, cases)
 
 

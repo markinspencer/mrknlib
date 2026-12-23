@@ -1,3 +1,4 @@
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 import sys
@@ -167,9 +168,14 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
 
 class BenchmarkEvidenceTest(unittest.TestCase):
-    def parse(self, text, mode="throughput", selection="small", samples=2, bounds=(1_000_000, 1_350_000)):
+    def parse(self, text, mode="throughput", selection="small", samples=2, bounds=(700_000, 1_350_000),
+              digest_required=False, log_sha256=None):
         plan = {"warmup": 2, "samples": samples}
         receipt = {"pid": 42, "nonce": "a9"}
+        if digest_required:
+            plan["driver_adapters"] = {"baseline": "positional", "candidate": "positional"}
+        if log_sha256 is not None:
+            receipt["log_sha256"] = log_sha256
         if bounds is not None:
             receipt["started_ns"], receipt["finished_ns"] = bounds
         build = {"identity": "clean-build"}
@@ -177,7 +183,7 @@ class BenchmarkEvidenceTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             log = Path(tmp, launch.log)
             log.parent.mkdir(parents=True)
-            log.write_text(text, encoding="utf-8")
+            log.write_bytes(text.encode("utf-8"))
             return read_launch(tmp, plan, launch, receipt, build, {})
 
     def quad_timing(self, second_start):
@@ -212,7 +218,7 @@ class BenchmarkEvidenceTest(unittest.TestCase):
         return "\n".join([*rows, "MEMORY\t200\t300", "PASS", ""])
 
     def test_normal_cases_can_share_the_boundary_after_outside_completion(self):
-        measured = self.parse(self.quad_timing(1145), "normal", "quads", 1, (1_000_000, 24_145_000))
+        measured = self.parse(self.quad_timing(1145), "normal", "quads", 1, (900_000, 24_145_000))
         self.assertEqual(len(measured.cases), 24)
         self.assertEqual(measured.cases["quad-100-full-instanced"].total, 120)
 
@@ -220,11 +226,11 @@ class BenchmarkEvidenceTest(unittest.TestCase):
         for second_start in (1000, 1130):
             with self.subTest(second_start=second_start):
                 with self.assertRaisesRegex(ValueError, "quad-100-full-instanced: measured block overlaps"):
-                    self.parse(self.quad_timing(second_start), "normal", "quads", 1, (1_000_000, 24_145_000))
+                    self.parse(self.quad_timing(second_start), "normal", "quads", 1, (900_000, 24_145_000))
 
     def test_normal_wait_must_finish_inside_the_launch_receipt(self):
         with self.assertRaisesRegex(ValueError, "quad-1025-full-culled: .*outside launch receipt QPC bounds"):
-            self.parse(self.quad_timing(1145), "normal", "quads", 1, (1_000_000, 24_140_000))
+            self.parse(self.quad_timing(1145), "normal", "quads", 1, (900_000, 24_140_000))
 
     def test_matching_header_does_not_authorize_timings_from_another_launch(self):
         for bounds in ((1_400_000, 2_000_000), (500_000, 900_000)):
@@ -238,6 +244,31 @@ class BenchmarkEvidenceTest(unittest.TestCase):
             with self.subTest(bounds=bounds):
                 with self.assertRaisesRegex(ValueError, "missing or invalid launch receipt clock bounds"):
                     self.parse(THROUGHPUT, bounds=bounds)
+
+    def test_all_setup_intervals_must_fit_before_the_first_case(self):
+        bounds = (705_000, 1_350_000)
+        measured = self.parse(THROUGHPUT, bounds=bounds)
+        self.assertEqual(measured.setup, (100, 20, 35, 140, 1, 1071036))
+        for generation, window, texture, upload in ((101, 20, 35, 140), (100, 21, 35, 140),
+                                                     (100, 20, 36, 140), (100, 20, 35, 141)):
+            with self.subTest(generation=generation, window=window, texture=texture, upload=upload):
+                wrong = THROUGHPUT.replace("SETUP\t100\t20\t35\t140",
+                                           f"SETUP\t{generation}\t{window}\t{texture}\t{upload}")
+                with self.assertRaisesRegex(ValueError, "setup durations exceed time before the first case"):
+                    self.parse(wrong, bounds=bounds)
+
+    def test_reviewed_driver_plan_requires_the_digest_of_the_original_log_bytes(self):
+        log_sha256 = sha256(THROUGHPUT.encode("utf-8")).hexdigest()
+        original = self.parse(THROUGHPUT, digest_required=True, log_sha256=log_sha256)
+        self.assertEqual(original.setup[3], 140)
+        with self.assertRaisesRegex(ValueError, "missing or mismatched launch log digest"):
+            self.parse(THROUGHPUT, digest_required=True)
+        valid_edit = THROUGHPUT.replace("SETUP\t100\t20\t35\t140", "SETUP\t100\t20\t35\t141")
+        self.assertEqual(self.parse(valid_edit).setup[3], 141)
+        for changed in (valid_edit, THROUGHPUT.replace("\n", "\r\n")):
+            with self.subTest(same_data=changed.splitlines() == THROUGHPUT.splitlines()):
+                with self.assertRaisesRegex(ValueError, "missing or mismatched launch log digest"):
+                    self.parse(changed, digest_required=True, log_sha256=log_sha256)
 
     def test_distributions_keep_outliers(self):
         data = list(range(1, 100)) + [500]
@@ -261,7 +292,7 @@ class BenchmarkEvidenceTest(unittest.TestCase):
         text = text.replace("1110\t1120\t1145\t1310\t0\t0", "1140\t1160\t1185\t1340\t1350\t1370")
         text = text.replace("1111\t1118\t1121\t1144\t1150\t1309", "1141\t1148\t1161\t1184\t1190\t1339")
         text = text.replace("350\t40\t4\t4\t2\t1000\t1350\t1310\t1350", "370\t0\t4\t4\t4\t1000\t1370\t0\t0")
-        run = self.parse(text, "serialized", bounds=(1_000_000, 1_370_000))
+        run = self.parse(text, "serialized", bounds=(700_000, 1_370_000))
         measured = summarize(run, "serialized", run.cases["small"])
         self.assertAlmostEqual(measured["completed_frame"]["median"], 0.175)
         self.assertAlmostEqual(measured["frame"]["median"], 0.150)
