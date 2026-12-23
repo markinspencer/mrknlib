@@ -47,7 +47,7 @@ Expect the same output and exit code as the clean builds.
 
 After a module layout change, repeat the
 [private state checks](rectangles.md#check-that-native-details-stay-private)
-with the extracted `modules` path in place of `-import_dir modules`.
+in the same session. Enter the same extracted `modules` path when prompted.
 
 ## Record the result
 

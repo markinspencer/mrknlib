@@ -79,10 +79,16 @@ at the top left.
 
 ## Check that native details stay private
 
-Compile each consumer outside the public module on both renderer selections.
+Use Jacket 0.47.0 on `PATH`. The `-check` option stops after the compiler
+checks the import, so the standalone consumer setup is enough. Enter the full
+path to `modules` in the checkout or extracted copy.
+From the project root, use the path printed by `(Resolve-Path .\modules).Path`.
 Each file uses one member so a failure in one lookup cannot hide another.
 
 ```powershell
+$probeModules = (Resolve-Path -LiteralPath (Read-Host 'Full path to the modules folder') -ErrorAction Stop).Path
+$probeRun = Join-Path ([System.IO.Path]::GetTempPath()) "mrknlib-privacy-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $probeRun -ErrorAction Stop | Out-Null
 $members = @(
     'renderer_info()', 'window.handle', 'backend.description()', 'frame.active', 'input.x',
     'platform.window.handle', 'graphics.backend.description()'
@@ -91,12 +97,13 @@ foreach ($backend in 'vulkan', 'd3d12') {
     foreach ($member in $members) {
         $name = $member.Split('(')[0].Split('.')[0]
         $source = 'mrknlib :: #import "mrknlib"; #import "Basic"; main :: () { print("%\n", mrknlib.' + $member + '); }'
-        Set-Content -LiteralPath "$run\$name.jai" -Value $source -Encoding ASCII
-        jaic "$run\$name.jai" -import_dir modules -exe "$run\$name-$backend.exe" - "mrkn_backend=$backend" > "$run\$name-$backend.log" 2>&1
+        Set-Content -LiteralPath "$probeRun\$name.jai" -Value $source -Encoding ASCII -ErrorAction Stop
+        jaic "$probeRun\$name.jai" -import_dir "$probeModules" -check - "mrkn_backend=$backend" > "$probeRun\$name-$backend.log" 2>&1
         "$backend $member exited $LASTEXITCODE"
-        Get-Content -LiteralPath "$run\$name-$backend.log"
+        Get-Content -LiteralPath "$probeRun\$name-$backend.log"
     }
 }
+"Privacy check logs are in $probeRun"
 ```
 
 Expect exit code 0 for `mrknlib.renderer_info()` on both selections.
