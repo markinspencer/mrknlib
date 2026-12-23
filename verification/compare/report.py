@@ -187,6 +187,7 @@ def readable_report(report):
     lines.extend([
         f"Baseline commit `{plan['baseline']}`.",
         f"Candidate commit `{plan['candidate']}`.",
+        *([f"Reason for full comparison: {plan['full_reason']}"] if "full_reason" in plan else []),
         *[f"{side.capitalize()} reviewed adapter `{adapter}`."
           for side, adapter in plan.get("driver_adapters", {}).items()],
         f"{plan['warmup']} warmups and {plan['samples']} measured frames per workload. "

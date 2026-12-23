@@ -171,8 +171,10 @@ GPU timings one at a time.
    Resolve conflicts without losing others' work.
 2. [Verify and review](#verify-and-review-before-completion) the combined result.
    Reuse a focused check only with unchanged inputs, environment and valid
-   evidence. Rerun uncertain or affected checks. Use the [benchmark guidance](brain/Benchmark%20verification.md)
-   to choose the smallest meaningful performance check. Always run required candidate,
+   evidence. Rerun uncertain or affected checks. Follow the [benchmark guidance](brain/Benchmark%20verification.md).
+   Start with focused checks. Use [automatic selection](verification/scenarios/benchmark.md#compare-revisions)
+   for potential renderer impact. Record the reason for a planned full run in the
+   issue before queueing and pass it with `--full-reason`. Always run required candidate,
    phase and release checks. For every flagged breaking change, obtain
    independent review of compatibility, migration and affected consumers.
    Record the reviewer and verdict for each task before acknowledging the

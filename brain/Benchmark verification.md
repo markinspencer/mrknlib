@@ -6,9 +6,15 @@ Inspect rendered output on every affected backend. Use a short smoke run to
 exercise the comparison or reproduce an obvious slowdown. A smoke run cannot
 establish a performance gain or rule out a regression.
 
-Use the full sample plan when a task, phase or release requires it, when a
-change puts performance at risk, or before making a performance claim. Follow
-the [comparison requirements](Plans/Release-2.md#performance-comparisons),
+A changed file alone cannot establish the cost of a change. Use the
+[comparison command](../verification/scenarios/benchmark.md#compare-revisions)
+with `--renderer-change` to skip routine timing or run a smoke check.
+Investigate suspicious results with a focused reproduction.
+
+Reserve full runs for mandatory task, phase or release checks, a confirmed
+regression or its repair, performance-critical changes such as GPU storage
+or synchronization, and performance claims. Record the reason before launch.
+Follow the [comparison requirements](Plans/Release-2.md#performance-comparisons),
 including every required baseline and repeat. Resolve noise or mismatched
 work before drawing conclusions.
 

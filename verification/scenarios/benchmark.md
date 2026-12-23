@@ -22,19 +22,44 @@ from the [Windows setup](../../README.md#dependencies-and-downloads) on
 `PATH`. Make sure `SDL3.dll` is on `PATH` with the matching import library
 available to Jacket.
 
-Run this command after a renderer change and during the Windows release
-check. Set the baseline to the appropriate reviewed revision from the
-[release plan](../../brain/Plans/Release-2.md#performance-comparisons).
-Use the same known commit for both operands to check the comparison itself.
-Keep a separate output directory for each invocation.
+Start with the [focused scenarios](../README.md) and inspect the rendered
+output on each affected backend. For potential renderer impact, choose the
+[reviewed baseline](../../brain/Plans/Release-2.md#performance-comparisons)
+and preview the decision without launching a GPU workload or writing files.
 
 ```powershell
 $baseline = '<reviewed baseline commit>'
 $candidate = (git rev-parse HEAD)
 $run = "verification/runs/comparison-$(Get-Date -Format yyyyMMdd-HHmmss)"
-python -B verification/benchmark.py compare $baseline $candidate $run
+python -B verification/benchmark.py compare $baseline $candidate $run --renderer-change --dry-run
+```
+
+The preview shows the decision, reason, revisions, backends and sample
+settings. Remove `--dry-run` to apply the decision. Routine input, audio
+and documentation changes skip timing. Changes to the renderer, shaders,
+build scripts, benchmark inputs or new Jai modules select smoke. Check the
+actual diff for risks that paths alone cannot identify. Use `--smoke`
+on its own to force a short check. Investigate suspicious results with a
+focused reproduction. A skip or a smoke pass cannot certify performance.
+
+For full measurements, **replace** `--renderer-change` with `--full-reason`
+and give the specific reason from the issue on one line. A command without
+a mode now fails before launching. Reserve full runs for a required gate,
+a reproduced regression or its fix, a performance-critical change or a
+performance claim.
+Identical revisions are valid for a required control. The
+[Windows release check](windows.md#compare-renderer-performance) always uses
+this mode.
+
+```powershell
+$run = "verification/runs/mesh-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B verification/benchmark.py compare $baseline $candidate $run --full-reason "Verify the fix for the reproduced Vulkan mesh queueing regression"
 if ($LASTEXITCODE) { throw "Benchmark comparison failed. See $run/report.md" }
 ```
+
+The runner saves the reason in `plan.json` before launching a workload.
+Keep a separate output directory for each run. Reuse matching evidence
+through replay when fresh measurements are unnecessary.
 
 The command checks both archived workload drivers against the
 [reviewed adapters](../compare/driver.py) before it compiles either
@@ -86,9 +111,13 @@ mesh uploads. Mesh creation, texture and renderer startup, and process
 working set appear separately from frame timing. Upload bytes count the
 host mesh copy payload. The upload check does not measure GPU bus traffic.
 
-Each timed launch uses 15 warmups and 100 measured frames per workload.
-The command first calibrates on five pairs of the baseline. It then runs
-five baseline and candidate pairs in each of two independent blocks.
+Full runs default to 15 warmups and 100 measured frames per workload.
+Automatic smoke checks use at most five pairs, 2 warmups and 3 measured
+frames. Use `--smoke` for custom short controls. Keep `pairs × samples`
+below 500 and `pairs × (warmup + samples)` below 575.
+
+By default the command calibrates on five pairs of the baseline. It then
+runs five baseline and candidate pairs in each of two independent blocks.
 Pair members for each workload launch consecutively. Their order
 alternates and flips in the repeat block. Leave the normal presentation
 window focused. The fixture checks focus on every measured frame.
@@ -144,14 +173,14 @@ recompute the verdict without a GPU.
 python -B verification/benchmark.py compare --replay $run
 ```
 
-Exit 0 means the comparison passed. Exit 1 identifies a repeated regression,
-exit 2 identifies invalid or missing evidence, and exit 3 identifies an
-inconclusive comparison. For invalid evidence, inspect the named log or
-artifact and rerun the full command in a fresh directory. For inconclusive
-evidence, restore the desktop conditions and repeat calibration and both
-comparison blocks. The command reports a missing GPU, focus, or requested
-presentation mode as invalid. Use `--smoke` for a short build and data
-check. Smoke runs are excluded from release evidence.
+Exit 0 covers a pass, a skip or a successful preview. Check the selected
+profile and verdict before using a result. Exit 1 identifies a repeated
+regression, exit 2 invalid or missing evidence, and exit 3 an inconclusive
+comparison. For invalid evidence, inspect the named log or artifact. Fix
+the cause and repeat the affected check in a fresh directory. For an
+inconclusive required comparison, restore desktop conditions and repeat
+calibration and both comparison blocks. Missing GPU access, focus or a
+requested presentation mode invalidates the run.
 
 ## Check the comparison controls
 

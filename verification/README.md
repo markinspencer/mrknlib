@@ -83,10 +83,13 @@ to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
 release on both renderers.
 
-Run the [revision comparison](scenarios/benchmark.md#compare-revisions)
-after renderer changes in an authorized run and during the Windows release
-check. Compare against the reviewed baseline and keep the release check
-open on a regression, inconclusive run, or invalid evidence.
+Run the focused scenarios for the change and inspect affected frames on
+each backend. For possible renderer impact, use the [revision comparison](scenarios/benchmark.md#compare-revisions)
+with `--renderer-change` to select a smoke run or skip timing. Reserve full
+measurements for the [documented reasons](../brain/Benchmark%20verification.md).
+The [Windows release check](scenarios/windows.md#compare-renderer-performance)
+always requires a full comparison against the reviewed baseline. Keep it open
+on a regression, inconclusive run or invalid evidence.
 
 Run the [3D comparison](scenarios/geometry.md) after changes to either
 renderer’s 3D path. Compare the same client images and native draws on

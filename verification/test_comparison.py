@@ -31,58 +31,145 @@ PASS
 
 
 class BenchmarkCommandTest(unittest.TestCase):
+    script = Path(__file__).resolve().with_name("benchmark.py")
+
+    def setUp(self):
+        self.checkout = Path(self.enterContext(TemporaryDirectory()))
+        self.output = self.checkout / "result"
+        self.git("init", "-q")
+        self.git("commit", "--allow-empty", "-qm", "base")
+        self.baseline = self.git("rev-parse", "HEAD")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            cwd=self.checkout, text=True,
+        ).strip()
+
+    def commit(self, *paths):
+        for name in paths:
+            fixture = self.checkout / name
+            fixture.parent.mkdir(parents=True, exist_ok=True)
+            fixture.write_text(f"Update {name}", encoding="utf-8")
+        self.git("add", "--", *paths)
+        self.git("commit", "-qm", "change")
+        return self.git("rev-parse", "HEAD")
+
+    def compare(self, *flags, baseline=None, candidate="HEAD"):
+        return subprocess.run(
+            [sys.executable, "-B", self.script, "compare", baseline or self.baseline, candidate, self.output, *flags],
+            cwd=self.checkout, text=True, capture_output=True,
+        )
+
+    def preview(self, *flags, baseline=None):
+        result = self.compare("--dry-run", *flags, baseline=baseline)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(self.output.exists())
+        return json.loads(result.stdout)
+
     def test_compare_accepts_both_revisions_and_an_output_operand(self):
-        script = Path(__file__).with_name("benchmark.py")
-        with TemporaryDirectory() as output:
-            result = subprocess.run([sys.executable, "-B", script, "compare", "HEAD", "HEAD", output],
-                                    text=True, capture_output=True, check=False)
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("output directory already exists", result.stdout)
+        self.output.mkdir()
+        for flags in (("--smoke",), ("--smoke", "--dry-run")):
+            with self.subTest(flags=flags):
+                result = self.compare(*flags)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("output directory already exists", result.stdout)
 
+    def test_automatic_skip_writes_only_a_skip_report_and_preview_writes_nothing(self):
+        docs = self.commit("README.md", "shaders/README.md", "verification/compare/README.md")
+        events = self.commit(
+            "modules/mrknlib/input.jai", "modules/mrknlib/window.jai",
+            "modules/mrknlib/platform/module.jai", "modules/mrknlib/sdl_events/module.jai",
+        )
+        audio = self.commit("modules/mrknlib/audio.jai", "modules/mrknlib/wave/module.jai")
+        for baseline in (self.baseline, docs, events, audio):
+            with self.subTest(baseline=baseline):
+                preview = self.preview("--renderer-change", baseline=baseline)
+                self.assertEqual(preview["decision"], "skip")
+                self.assertEqual((preview["baseline"], preview["candidate"]), (baseline, audio))
+                self.assertIn("No renderer or benchmark input changed", preview["reason"])
+        result = self.compare("--renderer-change")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads((self.output / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["verdict"], "skipped")
+        self.assertEqual(report["reason"], preview["reason"])
+        self.assertEqual({path.name for path in self.output.iterdir()}, {"report.json", "report.md"})
 
-    def test_renderer_change_checks_grid_edits_and_new_nested_sources(self):
-        script = Path(__file__).resolve().with_name("benchmark.py")
-        with TemporaryDirectory() as directory:
-            checkout = Path(directory)
+    def test_automatic_smoke_checks_benchmark_renderer_build_and_mixed_edits(self):
+        baseline = self.baseline
+        for paths in (
+            ("verification/large_mesh.py",),
+            ("modules/mrknlib/new/nested/module.jai",),
+            ("shaders/instances.vert.hlsl",),
+            ("tools/build-shaders.ps1",),
+            ("tools/build-project.ps1",),
+            ("README.md", "modules/mrknlib/sdl_events/module.jai", "modules/mrknlib/frame.jai"),
+        ):
+            with self.subTest(paths=paths):
+                candidate = self.commit(*paths)
+                self.assertEqual(self.preview("--renderer-change", baseline=baseline), {
+                    "decision": "smoke", "reason": "Renderer or benchmark input changed.",
+                    "baseline": baseline, "candidate": candidate, "backends": ["vulkan", "d3d12"],
+                    "pairs": 5, "warmup": 2, "samples": 3,
+                })
+                baseline = candidate
 
-            def git(*args):
-                return subprocess.check_output(
-                    ["git", "-C", checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
-                    text=True,
-                ).strip()
+    def test_renaming_relevant_code_into_an_excluded_path_selects_smoke(self):
+        baseline = self.commit("modules/mrknlib/frame.jai")
+        self.git("mv", "modules/mrknlib/frame.jai", "modules/mrknlib/input.jai")
+        self.git("commit", "-qm", "rename")
+        self.assertEqual(self.preview("--renderer-change", baseline=baseline)["decision"], "smoke")
 
-            git("init", "-q")
-            grid = checkout / "verification/large_mesh.py"
-            grid.parent.mkdir()
-            grid.write_text("first grid expectations", encoding="utf-8")
-            git("add", "verification/large_mesh.py")
-            git("commit", "-qm", "base")
-            for name, wanted_code, message in (
-                (None, 0, "No renderer or benchmark input changed"),
-                ("README.md", 0, "No renderer or benchmark input changed"),
-                ("verification/large_mesh.py", 2, "at least 100 samples"),
-                ("modules/mrknlib/render_state/module.jai", 2, "at least 100 samples"),
-            ):
-                with self.subTest(file=name):
-                    baseline = git("rev-parse", "HEAD")
-                    if name is not None:
-                        fixture = checkout / name
-                        fixture.parent.mkdir(parents=True, exist_ok=True)
-                        fixture.write_text(f"Update {name}", encoding="utf-8")
-                        git("add", name)
-                        git("commit", "-qm", name)
-                    case = Path(name).stem if name is not None else "identical"
-                    output = checkout / f"result-{case}"
-                    result = subprocess.run(
-                        [sys.executable, "-B", script, "compare", baseline, "HEAD", output,
-                         "--renderer-change", "--samples", "1"],
-                        cwd=checkout, text=True, capture_output=True, check=False,
-                    )
-                    self.assertEqual(result.returncode, wanted_code, result.stdout)
-                    self.assertIn(message, result.stdout)
-                    if wanted_code == 0:
-                        report = json.loads((output / "report.json").read_text(encoding="utf-8"))
-                        self.assertEqual(report["verdict"], "skipped")
+    def test_explicit_smoke_controls_with_and_without_the_path_gate(self):
+        baseline = self.commit("modules/mrknlib/frame.jai")
+        options = ("--smoke", "--backend", "d3d12", "--pairs", "6", "--samples", "4", "--warmup", "3")
+        self.assertEqual(self.preview("--renderer-change", *options, baseline=baseline)["decision"], "skip")
+        for flags in (options, ("--renderer-change", *options)):
+            with self.subTest(flags=flags):
+                preview = self.preview(*flags)
+                self.assertEqual(preview["decision"], "smoke")
+                self.assertEqual(preview["backends"], ["d3d12"])
+                self.assertEqual((preview["pairs"], preview["warmup"], preview["samples"]), (6, 3, 4))
+
+    def test_full_comparison_uses_explicit_reason_even_for_excluded_or_identical_revisions(self):
+        candidate = self.commit("README.md")
+        reason = "Measure same-revision control variance for the release review."
+        for baseline in (self.baseline, candidate):
+            with self.subTest(baseline=baseline):
+                self.assertEqual(self.preview("--full-reason", reason, baseline=baseline), {
+                    "decision": "full", "reason": reason, "baseline": baseline, "candidate": candidate,
+                    "backends": ["vulkan", "d3d12"], "pairs": 5, "warmup": 15, "samples": 100,
+                })
+
+    def test_invalid_launch_options_fail_before_preview_or_execution(self):
+        self.commit("modules/mrknlib/frame.jai")
+        for flags, message in (
+            ((), "full comparisons now require --full-reason TEXT"),
+            (("--full-reason", "  "), "--full-reason needs a meaningful reason"),
+            (("--full-reason", "..."), "--full-reason needs a meaningful reason"),
+            (("--full-reason", " <reason> "), "--full-reason needs a meaningful reason"),
+            (("--full-reason", "Reason\nsecond line"), "--full-reason needs a meaningful reason on one line"),
+            (("--smoke", "--full-reason", "Release check"), "not allowed with argument"),
+            (("--renderer-change", "--full-reason", "Release check"), "cannot combine"),
+            (("--full-reason", "Release check", "--samples", "99"), "at least 100 samples"),
+            (("--full-reason", "Release check", "--warmup", "14"), "at least 15 warmups"),
+            (("--full-reason", "Release check", "--backend", "vulkan"), "needs both backends"),
+            (("--smoke", "--samples", "0"), "out-of-range plan samples"),
+            (("--renderer-change", "--pairs", "6"), "automatic smoke is limited"),
+            (("--renderer-change", "--samples", "100", "--warmup", "15"), "automatic smoke is limited"),
+            (("--smoke", "--samples", "100", "--warmup", "15"), "full sample settings require --full-reason"),
+            (("--smoke", "--samples", "2000"), "full sample settings require --full-reason"),
+            (("--smoke", "--warmup", "1000"), "full sample settings require --full-reason"),
+            (("--smoke", "--pairs", "20", "--samples", "25"), "full sample settings require --full-reason"),
+            (("--renderer-change", "--smoke", "--samples", "100", "--warmup", "15"),
+             "full sample settings require --full-reason"),
+        ):
+            with self.subTest(flags=flags):
+                for preview in ((), ("--dry-run",)):
+                    result = self.compare(*preview, *flags)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(message, result.stdout + result.stderr)
+                    self.assertFalse(self.output.exists())
 
 
 class BenchmarkAdapterTest(unittest.TestCase):

@@ -22,12 +22,19 @@ from .report import calibrate, contrast_limits, distinct_report, grade, readable
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
-RENDERER_PATHS = (
-    f":(glob){MODULE}**/*.jai", "shaders", "tools/build-shaders.ps1",
-    "verification/benchmark.py", "verification/large_mesh.py", "verification/compare", "verification/fixtures/benchmark*.jai",
-    "verification/fixtures/large_mesh*.jai", "verification/fixtures/compare_*.jai",
-    "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
+TIMING_PATHS = (
+    f":(glob){MODULE}**/*.jai", "shaders", "build", "packaging",
+    ":(glob)tools/build-*", ":(glob)tools/package-*", ":(glob)**/.gitattributes", ".gitmodules",
+    "verification/benchmark.py", "verification/large_mesh.py", "verification/compare",
+    "verification/fixtures/benchmark*.jai", "verification/fixtures/large_mesh*.jai",
+    "verification/fixtures/compare_*.jai", "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
+    ":(exclude,glob,icase)**/*.md",
+    *(f":(exclude,glob){MODULE}{name}" for name in (
+        "input.jai", "window.jai", "platform/module.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",
+    )),
 )
+SMOKE_SETTINGS = {"pairs": 5, "warmup": 2, "samples": 3}
+FULL_SETTINGS = {"pairs": 5, "warmup": 15, "samples": 100}
 HOST_QUERY = r"""
 $ErrorActionPreference = 'Stop'
 [ordered]@{
@@ -336,8 +343,11 @@ def validate_plan(plan):
     require(isinstance(plan.get("smoke"), bool), "invalid smoke profile flag")
     for name, minimum, maximum in (("pairs", 5, 20), ("warmup", 1, 1000), ("samples", 1, 2000)):
         require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
-    require(plan["smoke"] or (plan["backends"] == [*BACKENDS] and plan["warmup"] >= 15 and plan["samples"] >= 100),
+    require(plan["smoke"] or (plan["backends"] == [*BACKENDS]
+            and plan["warmup"] >= FULL_SETTINGS["warmup"] and plan["samples"] >= FULL_SETTINGS["samples"]),
             "release comparison needs both backends, at least 15 warmups and at least 100 samples")
+    if "full_reason" in plan:
+        require(not plan["smoke"] and has_text(plan["full_reason"]), "invalid full comparison reason")
 
 
 def execute(root, plan, repo):
@@ -390,7 +400,7 @@ def print_report(report, root):
         print(report["reason"])
         return
     if report["plan"]["smoke"]:
-        print("Smoke sample plan. Release evidence requires the default plan or larger samples.")
+        print("Smoke sample plan. Release evidence requires the full sample plan.")
     print(f"{report['launches']} launches across {', '.join(report['plan']['backends'])}")
     findings = [row for row in report["decisions"] if row["result"] in ("regression", "inconclusive")]
     for row in findings[:15]:
@@ -400,24 +410,79 @@ def print_report(report, root):
         print(f"See report.json for all {len(findings)} findings.")
 
 
+def comparison_plan(repo, args):
+    smoke = args.full_reason is None
+    defaults = SMOKE_SETTINGS if smoke else FULL_SETTINGS
+    settings = {
+        "baseline": git(repo, "rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}"),
+        "candidate": git(repo, "rev-parse", "--verify", "--end-of-options", args.candidate + "^{commit}"),
+        "backends": [args.backend] if args.backend else [*BACKENDS],
+    }
+    for name, default in defaults.items():
+        value = getattr(args, name)
+        settings[name] = default if value is None else value
+    plan = {"schema": 2, "run_id": uuid4().hex, **settings, "smoke": smoke}
+    if not smoke:
+        plan["full_reason"] = args.full_reason
+    validate_plan(plan)
+
+    if not smoke:
+        decision, reason = "full", args.full_reason
+    else:
+        if args.smoke:
+            full_frames = FULL_SETTINGS["pairs"] * (FULL_SETTINGS["warmup"] + FULL_SETTINGS["samples"])
+            full_samples = FULL_SETTINGS["pairs"] * FULL_SETTINGS["samples"]
+            require(settings["pairs"] * (settings["warmup"] + settings["samples"]) < full_frames
+                    and settings["pairs"] * settings["samples"] < full_samples,
+                    "full sample settings require --full-reason")
+        else:
+            require(all(settings[name] <= limit for name, limit in SMOKE_SETTINGS.items()),
+                    "automatic smoke is limited to 5 pairs, 2 warmups and 3 samples. Use --smoke or --full-reason.")
+        decision, reason = "smoke", "Smoke comparison requested."
+        if args.renderer_change:
+            changed = git(repo, "-c", "core.quotepath=true", "diff", "--no-renames", "--name-only",
+                          plan["baseline"], plan["candidate"], "--", *TIMING_PATHS)
+            if not changed:
+                decision, reason = "skip", "No renderer or benchmark input changed."
+            elif not args.smoke:
+                reason = "Renderer or benchmark input changed."
+    return {"decision": decision, "reason": reason, **settings}, plan
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Compare matched Windows renderer benchmarks across two revisions.")
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
     parser.add_argument("output", nargs="?", type=Path)
     parser.add_argument("--replay", type=Path, help="recompute a verdict from saved evidence without using the GPU")
-    parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("--dry-run", action="store_true", help="print the comparison decision as JSON without running it")
+    parser.add_argument("--pairs", type=int)
     parser.add_argument("--warmup", type=int)
     parser.add_argument("--samples", type=int)
-    parser.add_argument("--smoke", action="store_true")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--smoke", action="store_true", help="run a smoke comparison with optional short sample settings")
+    profile.add_argument("--full-reason", metavar="TEXT", help="run a full comparison and record why it is needed")
     parser.add_argument("--backend", choices=BACKENDS)
     parser.add_argument("--renderer-change", action="store_true",
-                        help="run automatically when renderer or benchmark inputs differ")
+                        help="run a short smoke comparison only when renderer or benchmark inputs differ")
     args = parser.parse_args(argv)
-    if args.replay and any((args.baseline, args.candidate, args.output, args.renderer_change)):
-        parser.error("--replay takes only the run directory")
-    if not args.replay and not all((args.baseline, args.candidate, args.output)):
+    if args.replay:
+        operands_or_flags = (args.baseline, args.candidate, args.output, args.dry_run, args.renderer_change, args.smoke)
+        launch_settings = (args.full_reason, args.backend, args.pairs, args.warmup, args.samples)
+        if any(operands_or_flags) or any(value is not None for value in launch_settings):
+            parser.error("--replay takes only the run directory")
+    elif not all((args.baseline, args.candidate, args.output)):
         parser.error("provide BASELINE CANDIDATE OUTPUT or --replay OUTPUT")
+    elif args.full_reason is not None:
+        if args.renderer_change:
+            parser.error("cannot combine --full-reason with --renderer-change")
+        args.full_reason = args.full_reason.strip()
+        if (len(args.full_reason.splitlines()) != 1 or args.full_reason.casefold() == "<reason>"
+                or not any(character.isalnum() for character in args.full_reason)):
+            parser.error("--full-reason needs a meaningful reason on one line")
+    elif not (args.smoke or args.renderer_change):
+        parser.error("full comparisons now require --full-reason TEXT. Use --renderer-change or --smoke for a short check")
+
     root = (args.replay or args.output).resolve()
     fresh = not root.exists() and not args.replay
     try:
@@ -426,26 +491,18 @@ def main(argv):
         else:
             require(fresh, "output directory already exists. Specify a fresh output directory.")
             repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
-            plan = {
-                "schema": 2,
-                "run_id": uuid4().hex,
-                "baseline": git(repo, "rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}"),
-                "candidate": git(repo, "rev-parse", "--verify", "--end-of-options", args.candidate + "^{commit}"),
-                "backends": [args.backend] if args.backend else [*BACKENDS],
-                "pairs": args.pairs,
-                "warmup": args.warmup if args.warmup is not None else (2 if args.smoke else 15),
-                "samples": args.samples if args.samples is not None else (3 if args.smoke else 100),
-                "smoke": args.smoke,
-            }
-            changed = git(repo, "diff", "--name-only", plan["baseline"], plan["candidate"], "--", *RENDERER_PATHS)
-            if args.renderer_change and not changed:
+            preview, plan = comparison_plan(repo, args)
+            if args.dry_run:
+                print(json.dumps(preview, allow_nan=False))
+                return 0
+            if preview["decision"] == "skip":
                 root.mkdir(parents=True)
-                report = {"verdict": "skipped", "reason": "No renderer or benchmark input changed.", "plan": plan}
+                report = {"verdict": "skipped", "reason": preview["reason"], "plan": plan}
             else:
                 report = execute(root, plan, repo)
     except (KeyError, IndexError, TypeError, OSError, ValueError, subprocess.SubprocessError) as error:
         report = {"verdict": "invalid", "reason": str(error)}
-    if fresh and root.is_dir():
+    if fresh and not args.dry_run and root.is_dir():
         dump(root / "report.json", report)
         (root / "report.md").write_text(readable_report(report), encoding="utf-8")
     print_report(report, root)
