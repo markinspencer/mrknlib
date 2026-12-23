@@ -473,6 +473,20 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(saved["body"], report)
         self.assertNotIn("phase_reflection", saved)
 
+    def test_phase_review_ignores_reflection_in_consecutive_html_comments(self):
+        self.set_issue_scope("review", "M14")
+        original = self.issues.read_bytes()
+        report = (
+            REVIEW_REPORT + "\n<!-- first --> <!--\n## Phase reflection\n"
+            "No new lesson - Hidden in the second comment.\n## Other\n-->"
+        )
+        error = self.update_first_task(report, "Complete", succeeds=False)
+        self.assertIn("Phase reflection", error)
+        self.assertEqual(self.issues.read_bytes(), original)
+        report += "\n\n## Phase reflection\nNo new lesson - The review confirmed the recorded procedure."
+        self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
+        self.assertEqual(self.workflow("show", "11")["body"], report)
+
     def test_phase_review_checks_notes_and_links_committed_on_main(self):
         self.set_issue_scope("review", "M14")
         original = self.issues.read_bytes()

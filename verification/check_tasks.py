@@ -69,13 +69,18 @@ def visible_lines(body, *, strip_inline_comments=False):
             if match and match[1].startswith(fence) and not match[2].strip():
                 fence = None
             continue
-        if comment or re.match(r"^ {0,3}<!--", line):
+        if not strip_inline_comments and (comment or re.match(r"^ {0,3}<!--", line)):
             comment = "-->" not in line
             continue
-        if match and (match[1][0] == "~" or "`" not in match[2]):
+        if not comment and match and (match[1][0] == "~" or "`" not in match[2]):
             fence = match[1]
             continue
         if strip_inline_comments:
+            if comment:
+                _, end, line = line.partition("-->")
+                if not end:
+                    continue
+                comment = False
             line = re.sub(r"<!--.*?-->", "", line)
             if "<!--" in line:
                 line = line.partition("<!--")[0]
