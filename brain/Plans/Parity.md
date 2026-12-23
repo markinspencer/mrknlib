@@ -19,12 +19,12 @@ Open a category and search for the exact raylib name. Each row records current c
 | [Core, input, gestures and cameras](Parity/Core.md) | 221 | 180 | 31 | 10 | 0 |
 | [2D shapes and collisions](Parity/Shapes.md) | 75 | 53 | 13 | 9 | 0 |
 | [Images, textures and colors](Parity/Textures.md) | 125 | 112 | 8 | 5 | 0 |
-| [Fonts, Unicode and strings](Parity/Text.md) | 59 | 45 | 10 | 4 | 0 |
+| [Fonts, Unicode and strings](Parity/Text.md) | 59 | 44 | 11 | 4 | 0 |
 | [3D models, animation and collision](Parity/Models.md) | 73 | 62 | 10 | 1 | 0 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 58 | 6 | 2 | 0 |
-| **raylib.h** | **619** | **510** | **78** | **31** | **0** |
+| **raylib.h** | **619** | **509** | **79** | **31** | **0** |
 | [Math](Parity/Math.md) | 146 | 134 | 7 | 5 | 0 |
-| **Combined** | **765** | **644** | **85** | **36** | **0** |
+| **Combined** | **765** | **643** | **86** | **36** | **0** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. An operation that accepts only one of several required formats is still partial. These requirements do not inflate the function count.
 

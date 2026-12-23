@@ -28,7 +28,7 @@ Check the [text fixture](../../../verification/scenarios/text.md) on both render
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `DrawFPS` | Missing | R5 | Display the current frame rate at the requested screen position. |
+| `DrawFPS` | Partial | R5 | The timed example draws `fps()` with `draw_default_text` at a chosen position. Controlled checks show 100 and 50 FPS labels. Reference appearance and full behavior remain for R5 verification. [#73](https://github.com/markinspencer/mrknlib/issues/73) · [Example](../../../examples/external/timing/motion.jai) · [Checks](../../../verification/scenarios/timing.md) |
 | `DrawText` | Partial | R5 | `draw_default_text` uses the built-in font and integer scale. Raylib takes a pixel size. [#75](https://github.com/markinspencer/mrknlib/issues/75) |
 | `DrawTextEx` | Partial | R5 | `draw_text` accepts position and tint but lacks fractional sizing and adjustable character spacing. |
 | `DrawTextPro` | Partial | R5 | `draw_text` anchors the layout at its top left and lacks rotation around a chosen origin. |
