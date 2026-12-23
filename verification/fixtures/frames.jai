@@ -75,11 +75,12 @@ visible_frames :: (expected: mrknlib.Renderer_Backend, title: string, file: stri
 }
 
 suspend :: (hwnd: Win.HWND) {
-    Win.ShowWindow(hwnd, Win.SW_SHOWMINNOACTIVE);
-    wait_for_drawable(hwnd, 0, 0);
     previous := mrknlib.renderer_info();
+    check(previous.active, "expected active swapchain before minimizing");
     previous.device_name = copy_string(previous.device_name);
     defer free(previous.device_name);
+    Win.ShowWindow(hwnd, Win.SW_SHOWMINNOACTIVE);
+    wait_for_drawable(hwnd, 0, 0);
     check_previous("minimized", previous);
     print("BEGIN suspended 0x0\n");
     for 1..3 {

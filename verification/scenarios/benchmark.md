@@ -192,41 +192,51 @@ requested presentation mode invalidates the run.
 Use a disposable checkout with local commits for driver controls. Use the
 comparison command from the original checkout, with the disposable checkout
 as the working directory. The command resolves both revisions there.
+The named-argument and delayed controls belong to the reviewed driver
+at `1c35f64`. Use that revision as the base for the control edits.
 
 ```powershell
 $source = (Get-Location).Path
 $runner = Join-Path $source 'verification/benchmark.py'
+$controlBase = '1c35f6434e00d72c70fe5612fe8ee7f3fdf4080d'
 $controls = Join-Path $source "verification/runs/issue-54/controls-$(Get-Date -Format yyyyMMdd-HHmmss)"
 New-Item -ItemType Directory -Path $controls | Out-Null
 git clone --shared --no-checkout $source "$controls/source"
-git -C "$controls/source" switch --detach $candidate
+git -C "$controls/source" switch --detach $controlBase
 ```
 
 Change `mrknlib.draw_mesh(mesh, texture)` in
 `verification/fixtures/large_mesh.jai` to
 `mrknlib.draw_mesh(mesh = mesh, texture = texture)`. Commit that change
-locally in the disposable checkout. Compare it to the original candidate
+locally in the disposable checkout. Compare it to the control base
 and confirm the input fingerprints, images, native work and timing
 boundaries match.
 
 ```powershell
 Push-Location -LiteralPath "$controls/source"
 $syntax = (git rev-parse HEAD)
-python -B $runner compare $candidate $syntax "$controls/syntax" --smoke --renderer-change
+python -B $runner compare $controlBase $syntax "$controls/syntax" --smoke --renderer-change
 Pop-Location
 ```
 
 Add a new local commit in the disposable checkout inserting
 `Win.Sleep(12);` immediately before `ok, error = mrknlib.end_3d();` in that driver.
-Run the command again with the new commit, `--smoke` and
-`"$controls/slower"` as the output path. The registered delayed driver
-is labeled as a smoke control. Expect exit 1 for the repeated grid CPU
-regression. The comparison rejects this driver in a release profile.
+Compare the new commit with the same control base. Expect exit 1 for the
+repeated grid CPU regression. The comparison rejects this driver in a
+release profile.
 
-In a separate disposable revision, route the full culled scene through
-the ordinary instanced draw, or prefilter the sparse inputs before the
-draw. Expect exit 2 before compilation. Unknown changes to scene inputs,
-call timing or waits also require adapter review.
+```powershell
+Push-Location -LiteralPath "$controls/source"
+$slower = (git rev-parse HEAD)
+python -B $runner compare $controlBase $slower "$controls/slower" --smoke --renderer-change
+Pop-Location
+```
+
+Start a separate disposable revision at `$controlBase`. Route the full
+culled scene through the ordinary instanced draw, or prefilter the sparse
+inputs before the draw. Compare the edit with `$controlBase`. Expect exit
+2 before compilation. Unknown changes to scene inputs, call timing or
+waits also require adapter review.
 
 Use a copy of a completed evidence directory for replay controls.
 Substitute a staged driver and update its saved hashes. Expect exit 2

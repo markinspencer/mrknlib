@@ -78,6 +78,74 @@ def prepare_probe(modules):
 """)
 
 
+def prepare_expiry_probe(vulkan, fixture):
+    replace(vulkan, "#scope_file\n", "#scope_file\n\nacquisition_attempts, presentations: int;\n")
+    acquire = "vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index)"
+    replace(vulkan, f"    result := {acquire};\n", f"""    acquisition_attempts += 1;
+    result: VkResult;
+    if acquisition_attempts == 2 || acquisition_attempts == 3 {{
+        print("Simulated out-of-date acquisition %\\n", acquisition_attempts);
+        result = .ERROR_OUT_OF_DATE_KHR;
+    }} else {{
+        result = {acquire};
+        if acquisition_attempts == 4 && result == .SUCCESS {{
+            print("Simulated suboptimal acquisition\\n");
+            result = .SUBOPTIMAL_KHR;
+        }}
+    }}
+""")
+    present = '    accepted, reason := swapchain_result("presentation", result);\n'
+    replace(vulkan, present, """    presentations += 1;
+    if presentations == 3 && (result == .SUCCESS || result == .SUBOPTIMAL_KHR) {
+        print("Simulated out-of-date status after native presentation\\n");
+        result = .ERROR_OUT_OF_DATE_KHR;
+    }
+""" + present)
+    replace(fixture, "main :: () {\n", """check_expired :: (step: string) {
+    info := mrknlib.renderer_info();
+    print("% active % backend % format % extent %x% device [%]\\n",
+          step, info.active, info.backend, info.format, info.width, info.height, info.device_name);
+    check(same_renderer(info, .{backend = .VULKAN}), step);
+}
+
+main :: () {
+""")
+    before_orange = "    reset_temporary_storage();\n"
+    replace(fixture, before_orange, """    previous := mrknlib.renderer_info();
+    previous.device_name = copy_string(previous.device_name);
+    defer free(previous.device_name);
+    ok, error = mrknlib.present_clear(.{red = 255, blue = 255});
+    check(!ok && !error, tprint("expected skipped clear, got % %", ok, error));
+    check(capture.check_clear(title, "retained.bmp", .[17, 83, 211]), "last frame after skipped acquisition");
+    check_expired("After out-of-date acquisition");
+
+""" + before_orange)
+    after_orange = '    check(capture.check_clear(title, "orange.bmp", .[229, 121, 34]), "second frame");\n'
+    replace(fixture, after_orange, after_orange + """    check(same_renderer(mrknlib.renderer_info(), previous), "renderer metadata after suboptimal acquisition");
+
+    target, reason := mrknlib.create_render_target(1, 1);
+    check(target.id != 0 && !reason, reason);
+    ok, error = mrknlib.begin_frame(.{red = 255, blue = 255});
+    check(ok && !error, error);
+    ok, error = mrknlib.begin_target(target, .{39, 170, 99, 255});
+    check(ok && !error, error);
+    ok, error = mrknlib.end_target();
+    check(ok && !error, error);
+    ok, error = mrknlib.end_frame();
+    check(!ok && !error, tprint("expected unpresented target frame, got % %", ok, error));
+    check_expired("After out-of-date presentation");
+
+    ok, error = mrknlib.begin_frame(.{});
+    check(ok && !error, error);
+    check(mrknlib.draw_sprite(target, .{}, scale = .{400, 240}), mrknlib.draw_sprite_error());
+    ok, error = mrknlib.end_frame();
+    check(ok && !error, error);
+    check(same_renderer(mrknlib.renderer_info(), previous), "renderer metadata after recreation");
+    check(capture.check_clear(title, "target.bmp", .[39, 170, 99]), "submitted target after recreation");
+    check(mrknlib.release_texture(target), "release submitted target");
+""")
+
+
 def invoke(argv, output, allowed=0, env=None):
     with output.open("wb") as stream:
         result = subprocess.run(argv, cwd=output.parent, stdout=stream, stderr=subprocess.STDOUT,
@@ -88,10 +156,10 @@ def invoke(argv, output, allowed=0, env=None):
 
 
 def build(fixture, modules, backend, output):
-    executable = output / f"{fixture}-{backend}.exe"
-    invoke(["jaic", str(ROOT / f"verification/fixtures/{fixture}.jai"), "-import_dir",
+    executable = output / f"{fixture.stem}-{backend}.exe"
+    invoke(["jaic", str(fixture), "-import_dir",
             str(modules), "-exe", str(executable), "-", f"mrkn_backend={backend}"],
-           output / f"build-{fixture}-{backend}.log")
+           output / f"build-{fixture.stem}-{backend}.log")
     return executable
 
 
@@ -116,6 +184,8 @@ def inspect_probe(log, backend):
         step, active, api, format_name, extent, device = result.groups()
         if row != f"QUERY {step}" or api != backend:
             raise ValueError(f"unexpected typed renderer for {row}: {result.group()}")
+        if step in {"minimized", "minimized-skips"} and active != "true":
+            raise ValueError(f"{backend}: {step} lost the active swapchain")
         if active == "true":
             if native != (api, format_name, extent, device):
                 raise ValueError(f"typed renderer differs from native swapchain for {step}")
@@ -123,7 +193,8 @@ def inspect_probe(log, backend):
             raise ValueError(f"inactive query returned swapchain data for {step}")
         queries.append(step)
 
-    if queries.count("startup-failed") != 1 or queries.count("closed") != 2 or queries.count("minimized") != 4:
+    counts = {"startup-failed": 1, "closed": 2, "minimized": 4, "minimized-skips": 4}
+    if any(queries.count(step) != count for step, count in counts.items()):
         raise ValueError("startup failure, close, or minimize checks missing")
     for call in ("vkCreateDevice", "vkWaitForFences") if backend == "VULKAN" else (
             "D3D12CreateDevice", "ID3D12Fence_SetEventOnCompletion"):
@@ -151,16 +222,18 @@ def main():
     environment = dict(os.environ)
     environment["VK_INSTANCE_LAYERS"] = "VK_LAYER_KHRONOS_validation"
     environment["VK_LAYER_VALIDATE_SYNC"] = "1"
+    environment["VK_KHRONOS_VALIDATION_REPORT_FLAGS"] = "error,warn,info"
     environment["MRKN_D3D12_DEBUG"] = "1"
+    fixtures = ROOT / "verification/fixtures"
     for backend, token in BACKENDS.items():
-        binary = build("frames", probe / "modules", backend, probe)
+        binary = build(fixtures / "frames.jai", probe / "modules", backend, probe)
         frames = probe / backend
         frames.mkdir()
         log = invoke([str(binary), backend], frames / "frames.log",
                      env={**environment, "MRKN_TEST_RENDERER_STARTUP": "1"})
         inspect_probe(log, token)
 
-        binary = build("clear", renamed / "modules", backend, renamed)
+        binary = build(fixtures / "clear.jai", renamed / "modules", backend, renamed)
         captures = renamed / backend
         captures.mkdir()
         log = invoke([str(binary), backend], captures / "clear.log", env=environment)
@@ -172,6 +245,21 @@ def main():
         if "FAIL expected" not in log or label not in log:
             raise ValueError(f"{backend}: wrong backend did not fail with the renamed label")
         print(f"PASS {backend} native renderer data, startup retry, and label controls")
+
+    expiry = output / "expiry"
+    shutil.copytree(ROOT / "modules", expiry / "modules")
+    shutil.copytree(fixtures, expiry / "fixtures")
+    expiry_fixture = expiry / "fixtures/clear.jai"
+    prepare_expiry_probe(expiry / "modules/mrknlib/vulkan/module.jai", expiry_fixture)
+    invoke(["powershell.exe", "-NoProfile", "-File", str(ROOT / "tools/build-shaders.ps1"),
+            "-Backend", "vulkan", "-OutputDirectory", str(expiry)], expiry / "build-shaders.log")
+    binary = build(expiry_fixture, expiry / "modules", "vulkan", expiry)
+    log = invoke([str(binary), "vulkan"], expiry / "clear.log", env=environment)
+    for marker in ("Simulated out-of-date acquisition 2", "Simulated out-of-date acquisition 3",
+                   "Simulated suboptimal acquisition", "Simulated out-of-date status after native presentation"):
+        if marker not in log.splitlines():
+            raise ValueError(f"Vulkan expiry probe did not reach {marker!r}")
+    print("PASS vulkan skipped acquisition, suboptimal recovery, and target after swapchain expiry")
 
 
 if __name__ == "__main__":

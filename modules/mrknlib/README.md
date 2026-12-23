@@ -331,8 +331,12 @@ Resizing the window changes `drawable_size()` before the next swapchain
 creation. Until then, the query reports the existing swapchain. A
 minimized window can have a zero drawable with the previous swapchain
 still active. After drawing resumes, query again to get the current
-swapchain extent. If an operation tears down the renderer, the swapchain
-stays absent until creation succeeds on retry.
+swapchain extent.
+
+When Vulkan reports `VK_ERROR_OUT_OF_DATE_KHR`, the swapchain is inactive
+until recreation succeeds. `VK_SUBOPTIMAL_KHR` keeps the swapchain active
+and schedules recreation on the next draw. If an operation tears down the
+renderer, the swapchain stays absent until creation succeeds on retry.
 
 Read the fields again after operations that can create, update or destroy
 the renderer. The enum and numeric fields are values. The device name

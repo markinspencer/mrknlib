@@ -155,7 +155,7 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
 
 renderer_info :: () -> renderer_types.Renderer_Info {
     using renderer.target;
-    if !swapchain || renderer.retiring return .{backend = .VULKAN};
+    if !swapchain || status == .OUT_OF_DATE || renderer.retiring return .{backend = .VULKAN};
     return .{backend = .VULKAN, active = true, device_name = to_string(renderer.device_name),
              format = ifx format == .B8G8R8A8_UNORM then .BGRA8_UNORM else .RGBA8_UNORM,
              width = extent.width, height = extent.height};
@@ -254,6 +254,8 @@ Pipelines :: struct {
     solid, textured, sampled_target: VkPipeline;
 }
 
+Swapchain_Status :: enum u8 { CURRENT; SUBOPTIMAL; OUT_OF_DATE; }
+
 Swapchain :: struct {
     swapchain: VkSwapchainKHR;
     format: VkFormat;
@@ -263,7 +265,7 @@ Swapchain :: struct {
     layout: VkPipelineLayout;
     pipelines: [2] [2] Pipelines;
     images: [..] Image;
-    refresh: bool;
+    status: Swapchain_Status;
 }
 
 Renderer :: struct {
@@ -348,7 +350,7 @@ prepare_frame :: (window: *SDL.SDL_Window, drawable: VkExtent2D) -> string {
     if device == null return initialize(window, drawable);
     reason := recycle_commands();
     if reason return reason;
-    if target.swapchain != null && !target.refresh &&
+    if target.swapchain != null && target.status == .CURRENT &&
         target.extent.width == drawable.width && target.extent.height == drawable.height return "";
 
     support, error := query_surface(physical, surface);
@@ -991,8 +993,9 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     if result != .SUBOPTIMAL_KHR && result != .ERROR_OUT_OF_DATE_KHR {
         return false, failure(operation, result);
     }
-    renderer.target.refresh = true;
-    return result == .SUBOPTIMAL_KHR, "";
+    usable := result == .SUBOPTIMAL_KHR;
+    renderer.target.status = ifx usable then .SUBOPTIMAL else .OUT_OF_DATE;
+    return usable, "";
 }
 
 begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2D, rgba: [4] u8) {

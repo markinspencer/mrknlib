@@ -31,7 +31,8 @@ to continue to the other renderer. Save a client-area capture for each API.
 
 From the project root, run the probe with a new output directory. Use the
 [verification Python environment](../README.md#check-the-task-board)
-if one is already set up. Vulkan requires the Khronos validation layer.
+if one is already set up. Vulkan requires the Khronos validation layer and
+the shader tools from the graphics setup above.
 
 ```powershell
 $run = "verification/runs/renderer-info-$(Get-Date -Format yyyyMMdd-HHmmss)"
@@ -44,15 +45,28 @@ first swapchain setup after creating a device and retries in the same window.
 It compares typed results with the successful Vulkan swapchain create info
 and physical device properties, and with the Direct3D 12 swapchain
 descriptor and adapter name. Creation and fence calls are traced. Confirm
-that queries have no native calls between their `QUERY` and `RESULT` lines.
-Use the [frame colors](frames.md#check-the-visible-frames) to inspect the
-visible frames after resize, minimize and restore.
+that each `RESULT` line follows its `QUERY` line without any traced native
+calls between them. Use the [frame colors](frames.md#check-the-visible-frames)
+to inspect the visible frames after resize, minimize and restore.
 
 Expect `active false`, format `NONE`, extent `0x0` and an empty device name
 before the first swapchain, after the injected failure and after shutdown.
 While drawing, expect the actual swapchain format and dimensions. The
 old extent remains visible in the query before a resize is presented and
-during minimize. The new extent appears after drawing at the new size.
+during minimize, including after skipped draws. The new extent appears
+after drawing at the new size.
+
+In the Vulkan expiry probe, two simulated out-of-date acquisitions leave
+the last blue frame visible. The query reports Vulkan, `active false`,
+format `NONE`, extent `0x0` and an empty device name. On the next draw, the
+probe marks a successful native acquisition as suboptimal. The frame
+appears orange and the query reports active metadata.
+
+The probe also simulates an out-of-date result after native presentation
+and fence tracking. Check for inactive metadata and a skipped frame
+result. The next frame recreates the swapchain, reports active metadata
+and draws the submitted offscreen target. Its pixels must match
+RGB `[39, 170, 99]`. Find the log and captures in `expiry/`.
 
 In the renamed copies, human-readable logs must show the replacement
 label. The usual backend argument must still pass and both clear colors
