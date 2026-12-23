@@ -74,13 +74,16 @@ and phase snapshots record the Windows version, each CPU's load, GPU
 driver versions, active display settings and active power scheme.
 The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
 the reviewed legacy adapter. It pairs matching original fixture files
-with the runner's reviewed comparison drivers.
+with the runner's [archived comparison drivers](../compare/legacy).
 
 New comparisons use schema 2 and include the distinct-handle driver. The
 source receipts identify whether that driver came from the revision or from
 the hash-pinned schema 2 adapter for an older revision. Replay uses the plan
 schema to reconstruct the fixture inventory and exact instrumentation.
-Schema 1 evidence from earlier comparisons remains replayable.
+Schema 1 evidence from earlier comparisons remains replayable. The typed
+renderer adapter keeps its own revision-local drivers and emits the same
+canonical renderer record from fields. Human-readable labels can change
+without changing that record.
 
 The adapter covers the complete workload fixture set, including draw
 dispatch, scene generation, the clock and wait logic, and the capture

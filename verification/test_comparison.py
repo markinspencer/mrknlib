@@ -205,10 +205,16 @@ class BenchmarkAdapterTest(unittest.TestCase):
         "verification/fixtures/compare_driver.jai",
     )
 
-    def contents(self):
+    def contents(self, historical=False):
         module_files = sorted((self.workspace / "modules/mrknlib").rglob("*.jai"))
-        return ({name: (self.workspace / name).read_text(encoding="utf-8") for name in self.bundle}
-                | {file.relative_to(self.workspace).as_posix(): file.read_text(encoding="utf-8") for file in module_files})
+        contents = ({name: (self.workspace / name).read_text(encoding="utf-8") for name in self.bundle}
+                    | {file.relative_to(self.workspace).as_posix(): file.read_text(encoding="utf-8") for file in module_files})
+        if historical:
+            for source in (self.workspace / "verification/compare/legacy").glob("*.jai"):
+                name = "verification/fixtures/" + source.name
+                if name in contents:
+                    contents[name] = source.read_text(encoding="utf-8")
+        return contents
 
     def archive(self, path, contents):
         with ZipFile(path, "w") as archive:
@@ -217,7 +223,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 archive.writestr(name, source)
 
     def test_supported_driver_bundles_require_the_reviewed_smoke_profile(self):
-        original = self.contents()
+        original = self.contents(historical=True)
         named = {**original, self.grid: original[self.grid].replace(
             "mrknlib.draw_mesh(mesh, texture)", "mrknlib.draw_mesh(mesh = mesh, texture = texture)")}
         delayed = {**named, self.grid: named[self.grid].replace(
@@ -227,7 +233,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             for expected, contents in (("positional", original), ("legacy", legacy), ("named", named),
-                                       ("delayed smoke control", delayed)):
+                                       ("delayed smoke control", delayed), ("typed renderer", self.contents())):
                 with self.subTest(adapter=expected):
                     self.archive(path, contents)
                     with ZipFile(path) as archive:
@@ -293,23 +299,38 @@ class BenchmarkAdapterTest(unittest.TestCase):
     def test_distinct_workload_rejects_downgrading_or_changing_the_probe(self):
         driver_path = "verification/fixtures/compare_distinct.jai"
         probe_path = "verification/compare/distinct_probe.jai"
-        original = self.contents()
-        current = {**original, **{name: (self.workspace / name).read_text(encoding="utf-8")
-                                  for name in (driver_path, probe_path)}}
+        original = self.contents(historical=True)
+        detail = (self.workspace / probe_path).read_text(encoding="utf-8")
+        legacy_driver = (self.workspace / "verification/compare/legacy/compare_distinct.jai").read_text(encoding="utf-8")
+        archived_legacy = {**original, driver_path: legacy_driver, probe_path: detail}
+        typed = self.contents()
+        typed_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
+        current = {**typed, driver_path: typed_driver, probe_path: detail}
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             self.archive(path, original)
             with ZipFile(path) as archive:
                 old = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+            self.archive(path, archived_legacy)
+            with ZipFile(path) as archive:
+                legacy = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+            self.assertEqual(old.drivers, legacy.drivers)
+            self.assertEqual(old.patched, legacy.patched)
+            self.assertEqual(old.distinct_origin, "reviewed schema 2 adapter")
+            self.assertEqual(legacy.distinct_origin, "revision")
             self.archive(path, current)
             with ZipFile(path) as archive:
                 new = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+                self.assertEqual(new.drivers[driver_path], typed_driver.encode())
+                self.assertEqual(new.distinct_origin, "revision")
                 with self.assertRaisesRegex(ValueError, "require comparison schema 2"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=1)
-            self.assertEqual(old.drivers, new.drivers)
-            self.assertEqual(old.patched, new.patched)
-            self.assertEqual(old.distinct_origin, "reviewed schema 2 adapter")
-            self.assertEqual(new.distinct_origin, "revision")
+            self.archive(path, typed)
+            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
+                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+            self.archive(path, {**current, driver_path: legacy_driver})
+            with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
+                reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
             self.archive(path, {**current, probe_path: current[probe_path].replace("= id;", "= 1;")})
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
                 reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)

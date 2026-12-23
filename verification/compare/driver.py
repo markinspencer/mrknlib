@@ -8,12 +8,16 @@ from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources
 
 FIXTURES = "verification/fixtures/"
 LEGACY = "97b622f2bf0337407fbbfe40e251b94f0cf0ba7c"
+LEGACY_SUPPORT = "verification/compare/legacy/"
 PROBE = "verification/compare/probe.jai"
 PROBE_HASH = "5ef4a3bdac780f8d66ac9ad7cadf907c7bb60941bb8778edb0219735f014b2ec"
+DISTINCT_DRIVER = FIXTURES + "compare_distinct.jai"
 DISTINCT_SOURCES = {
-    FIXTURES + "compare_distinct.jai": "7ffdb5528caa270c5e8797604eca2ca6267fc45ab5dfc93c2c8f4416e31b82e8",
+    DISTINCT_DRIVER: "7ffdb5528caa270c5e8797604eca2ca6267fc45ab5dfc93c2c8f4416e31b82e8",
     DETAIL_PROBE: "caab84fec0bb8f77b83cc9b10a5d7df49df9e58967df0b18b90e50b2c8aa006e",
 }
+TYPED_DISTINCT = {**DISTINCT_SOURCES,
+                  DISTINCT_DRIVER: "bcb979dae8dba3c8fe96b8300e9b10b7af1517825c8ee3afc99c8f5ba975b4a1"}
 IDENTITY = "compare_identity.jai"
 CLOCK_PATCHES = {
     "benchmark.jai": "    sample.frame_ticks = finish - start;",
@@ -34,9 +38,19 @@ OLD_FIXTURES = {
 }
 POSITIONAL = {**OLD_FIXTURES, **DRIVERS}
 DELAYED = "delayed smoke control"
+TYPED = "typed renderer"
 REVIEWED = {
     "legacy": OLD_FIXTURES,
     "positional": POSITIONAL,
+    TYPED: {
+        **POSITIONAL,
+        "benchmark.jai": "5902ceaa2e8e947dc6dcbad21011dce1085a4475e3472122cf1ce4f08630aa92",
+        "large_mesh.jai": "07e23a4ed9e621cc8ad09b27b98795791a515757174b9541b035df3a0828603e",
+        "renderer_check.jai": "9fb1641ad7178caae7df3f733605deae15efbc5771874cc053751a89fce3812f",
+        "compare_quad.jai": "9afc14480395b72de825897e17ed68b9037701dee5d9b8521cca4ec93c57946b",
+        "compare_grid.jai": "91424afb1a2cd359e4f56ff71f4831d7a02882d0e00b3e0856f3b7238040d168",
+        "compare_driver.jai": "ad59240a1de9f905e408a4cbb5303540065f517a4f8b517e7a6a4c7517ffce51",
+    },
     "named": {**POSITIONAL, "large_mesh.jai": "8a809b8ddb5f9d1ae16f4d522bc25659c0e9abfd682bbdfcddcfe93acbb83a9f"},
     DELAYED: {**POSITIONAL, "large_mesh.jai": "204bca35ec2855199577f726929f735b6f9bfcb70edf3e3fb00da3a3215075b1"},
 }
@@ -94,7 +108,7 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
         raise ValueError("missing comparison probe in the revision-local source archive")
     if adapter == "legacy":
         for file, expected in DRIVERS.items():
-            data = (support / (FIXTURES + file)).read_text(encoding="utf-8").encode()
+            data = (support / (LEGACY_SUPPORT + file)).read_text(encoding="utf-8").encode()
             require(sha256(data).hexdigest() == expected, f"unreviewed legacy comparison driver: {file}")
             files[file] = data
 
@@ -102,10 +116,13 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
     distinct_origin = None
     archived = names & DISTINCT_SOURCES.keys()
     if schema == 2:
-        require(not archived or archived == DISTINCT_SOURCES.keys(), "incomplete distinct workload sources")
+        require(archived == DISTINCT_SOURCES.keys() or (not archived and adapter != TYPED),
+                "incomplete distinct workload sources")
         distinct_origin = "revision" if archived else "reviewed schema 2 adapter"
-        for path, expected in DISTINCT_SOURCES.items():
-            data = archive.read(path) if archived else (support / path).read_text(encoding="utf-8").encode()
+        expected_sources = TYPED_DISTINCT if adapter == TYPED else DISTINCT_SOURCES
+        for path, expected in expected_sources.items():
+            support_path = LEGACY_SUPPORT + "compare_distinct.jai" if path == DISTINCT_DRIVER else path
+            data = archive.read(path) if archived else (support / support_path).read_text(encoding="utf-8").encode()
             require(sha256(data).hexdigest() == expected, f"unreviewed distinct workload source: {path}")
             distinct[path] = data
     else:
