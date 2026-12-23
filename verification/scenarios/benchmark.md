@@ -99,6 +99,11 @@ The frame owner adapter places the same probes at the updated
 For the split layout, replay also compares module sources that the probes leave
 unmodified against the source archive.
 
+Windows open with the optional frame cap off. Keep it off in benchmark
+fixtures so the existing API timestamps measure the uncapped loop. Check
+the public frame limit independently of the renderer probes.
+[Frame timing scenario](timing.md) · [R2 Vulkan checklist](release-2.md)
+
 ### Approve a new driver adapter
 
 Review the full fixture diff against a reviewed adapter. Verify that

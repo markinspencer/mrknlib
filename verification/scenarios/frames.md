@@ -9,6 +9,8 @@ Leave both windows alone while the [frame fixture](../fixtures/frames.jai)
 resizes, minimizes and restores them.
 Use [frame ownership and recovery](frame-recovery.md) to check caller
 cancellation and stale-owner behavior on both renderers.
+Check delta, elapsed time, FPS, and pacing during these transitions.
+[Frame timing scenario](timing.md) · [R2 Vulkan checklist](release-2.md)
 
 ## Record the frames and Vulkan calls
 

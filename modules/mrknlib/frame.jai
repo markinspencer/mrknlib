@@ -32,7 +32,6 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owne
     frame.active = last_frame_generation;
     frame.background = background;
     frame.drawing = .{width = xx width, height = xx height};
-    frame.sprite_error = "";
     frame.batch_limit = ifx rectangle_batch_limit then cast(u32) rectangle_batch_limit else 0xffffffff;
     frame.rectangle_calls = 0;
     frame.rectangles.count = 0;
@@ -45,6 +44,7 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owne
     if !frame.meshes.data frame.meshes.allocator = context.default_allocator;
     if !frame.instances.data frame.instances.allocator = context.default_allocator;
     if !frame.batches.data frame.batches.allocator = context.default_allocator;
+    timing.record_ready(*window.clock);
     return .{status = .READY, generation = frame.active}, "";
 }
 
@@ -89,9 +89,9 @@ end_frame :: (owner: Frame_Owner) -> bool, string {
     if ownership_error return false, ownership_error;
     draws: s64;
     defer finish_frame(draws);
-    if frame.view.active return false, "Frame discarded. Call end_3d() before end_frame().";
-    if frame.output_id return false, "Frame discarded. Call end_target() before end_frame().";
-    if frame.effect.active return false, "Frame discarded. Call end_effect() before end_frame().";
+    if frame.view.active return false, "Frame discarded. Call end_3d() before end_frame(owner).";
+    if frame.output_id return false, "Frame discarded. Call end_target() before end_frame(owner).";
+    if frame.effect.active return false, "Frame discarded. Call end_effect() before end_frame(owner).";
     width, height := drawable_size();
     if width <= 0 || height <= 0 return false, "";
 
@@ -101,6 +101,7 @@ end_frame :: (owner: Frame_Owner) -> bool, string {
     presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
                                              frame.rectangles, frame.batches, frame.triangles, frame.meshes,
                                              frame.instances);
+    if presented && !error timing.record_presentation(*window.clock);
     return presented, error;
 }
 
@@ -127,6 +128,7 @@ graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
+timing :: #import "mrknlib/timing";
 
 last_frame_generation: u64;
 

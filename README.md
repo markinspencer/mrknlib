@@ -95,6 +95,14 @@ active backend, device, format, pixel extent and last-frame draw count.
 Build and run it on either backend with the
 [overlay scenario](verification/scenarios/renderer-info.md#inspect-the-overlay).
 
+## Animate a sprite
+
+The timed sprite example moves at 100 units per second and displays elapsed
+milliseconds and FPS. Copy both Jai source files to an external project and
+build `main.jai` with the relocatable project command above. Press Space to
+toggle the 30 FPS limit. Press Escape to exit.
+[Example sources](examples/external/timing) · [Timing API](modules/mrknlib/timing.md) · [Verification](verification/scenarios/timing.md)
+
 ## Run the pointer example
 
 The [pointer example](examples/pointer.jai) draws a blue rectangle centered
