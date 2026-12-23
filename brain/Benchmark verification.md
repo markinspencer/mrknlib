@@ -70,3 +70,10 @@ roughly 47 to 50 microseconds for forward queueing. Recheck per-build
 within-launch medians with separate comparisons and repeats. These measurements
 cannot isolate a lookup. Follow the [benchmark scenario](../verification/scenarios/benchmark.md)
 for the required comparisons.
+
+On 2026-12-23, a short Windows Vulkan check-mode distinct-replacement run
+matched all 480,000 pixels and native ID 1001, but adjacent ENCODE ticks were
+equal. Read the raw row and report together to distinguish invalid clock
+samples from valid work. Retain the invalid verdict and verify candidate
+images and counters separately. This does not waive timing requirements.
+R2 does not retry full comparisons.
