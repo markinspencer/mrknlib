@@ -34,14 +34,15 @@ class RetentionTest(unittest.TestCase):
         return path
 
     def test_completed_retirement_removes_disposable_files(self):
+        primary = self.primary_run() / "discard-on-retire"
+        intermediate = self.write(primary / "temporary.bin", b"first build")
         jobs = self.fixture.dispatch("11", "12")
         job = jobs["11"]
         worker_run = Path(job["runs"])
         worker = worker_run / "discard-on-retire"
-        primary = self.primary_run() / "discard-on-retire"
         self.assertFalse(worker.exists())
         self.write(worker / "nested" / "temporary.bin")
-        self.write(primary / "temporary.bin", b"12")
+        intermediate.write_bytes(b"12")
         preserved = [
             self.write(worker_run / "evidence.txt"),
             self.write(self.primary_run() / "comparison" / "evidence.txt"),
@@ -52,6 +53,7 @@ class RetentionTest(unittest.TestCase):
         ]
         self.ready_to_retire(job)
         result = self.fixture.workflow("retire", "11")
+        self.assertEqual(result["cleanup"]["skipped"], [])
         self.assertFalse(worker.exists())
         self.assertFalse(primary.exists())
         self.assertIn("No assignment for 11", self.fixture.workflow("retire", "11", succeeds=False))
@@ -212,6 +214,8 @@ class RetentionTest(unittest.TestCase):
             "os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))\n",
             encoding="utf-8",
         )
+        preview = self.fixture.workflow("retire", "11", "--dry-run")["cleanup"]
+        self.assertEqual((preview["files"], preview["bytes"], preview["skipped"]), (2, 6, []))
         hook = self.queue_file().parents[1] / "hooks" / "reference-transaction"
         hook.write_text(
             '#!/bin/sh\n'

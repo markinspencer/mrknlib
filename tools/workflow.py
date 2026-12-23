@@ -201,7 +201,7 @@ def scratch_directory(path, checkout):
 
 def file_version(info):
     return (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode), info.st_nlink,
-            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            info.st_size, info.st_mtime_ns, info.st_birthtime_ns if os.name == "nt" else info.st_ctime_ns)
 
 
 def scratch_file(path, info, identity):
