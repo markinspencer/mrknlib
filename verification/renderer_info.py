@@ -54,6 +54,18 @@ def prepare_probe(modules):
     print("NATIVE swapchain VULKAN % %x% [%]\\n", swap_info.imageFormat,
           swap_info.imageExtent.width, swap_info.imageExtent.height, to_string(native_device.deviceName));
 """)
+    read_adapter_name = "    if !Win.WideCharToMultiByte(Win.CP_UTF8, 0, xx info.Description.data, -1, adapter_name.data,"
+    replace(d3d12, read_adapter_name, """
+    native_adapter: DXGI_ADAPTER_DESC1;
+    native_hr := IDXGIAdapter1_GetDesc1(adapter, *native_adapter);
+    if native_hr < 0 return failure("native adapter probe GetDesc1", native_hr);
+    native_name: [512] u8;
+    if !Win.WideCharToMultiByte(Win.CP_UTF8, 0, xx native_adapter.Description.data, -1,
+                               native_name.data, native_name.count, null, null) {
+        return "Native adapter probe name conversion failed.";
+    }
+    print("NATIVE adapter [%]\\n", to_string(native_name));
+""" + read_adapter_name)
     begin_swapchain = "    chain: *IDXGISwapChain1;\n"
     replace(d3d12, begin_swapchain, startup_probe + begin_swapchain)
     dxgi_swapchain_ok = "    renderer.swapchain_format = .RGBA8_UNORM;\n"
@@ -61,8 +73,8 @@ def prepare_probe(modules):
     native_swapchain: DXGI_SWAP_CHAIN_DESC1;
     native_hr := IDXGISwapChain1_GetDesc1(xx renderer.swapchain, *native_swapchain);
     if native_hr < 0 return failure("native probe GetDesc1", native_hr);
-    print("NATIVE swapchain D3D12 % %x% [%]\\n", native_swapchain.Format,
-          native_swapchain.Width, native_swapchain.Height, to_string(renderer.adapter_name));
+    print("NATIVE swapchain D3D12 % %x% []\\n", native_swapchain.Format,
+          native_swapchain.Width, native_swapchain.Height);
 """)
 
 
@@ -86,12 +98,15 @@ def build(fixture, modules, backend, output):
 def inspect_probe(log, backend):
     rows = log.splitlines()
     native = None
+    adapter = None
     queries = []
     for index, row in enumerate(rows):
+        if row.startswith("NATIVE adapter [") and row.endswith("]"):
+            adapter = row.removeprefix("NATIVE adapter [")[:-1]
         match = NATIVE.fullmatch(row)
         if match:
             api, format_name, extent, device = match.groups()
-            native = (api, FORMATS[format_name], extent, device)
+            native = (api, FORMATS[format_name], extent, adapter if api == "D3D12" else device)
         if not row.startswith("QUERY "):
             continue
 
