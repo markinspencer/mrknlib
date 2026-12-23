@@ -7,6 +7,9 @@ a space. The final pixel check also requires the
 [Windows build tools](../../README.md#build-the-standalone-consumer)
 and a connected desktop.
 
+Use the [package scenario](package.md) for a read-only library, an explicit
+output root, and runtime failures after relocation.
+
 ## Check the compiler and modules
 
 Run these commands in PowerShell from each copy's root.
@@ -32,12 +35,15 @@ foreach ($stage in $stages + $effects) {
     spirv-dis.exe $module
     if ($LASTEXITCODE) { throw "Cannot disassemble $module" }
 }
-$sums = foreach ($stage in $effects) {
-    (Get-FileHash -LiteralPath "build\shaders\$stage.spv").Hash
+$sets = @{ defaults = $stages; effects = $effects }
+foreach ($name in $sets.Keys) {
+    $sums = foreach ($stage in $sets[$name]) {
+        (Get-FileHash -LiteralPath "build\shaders\$stage.spv").Hash
+    }
+    $manifest = (Resolve-Path "build\shaders\$name.sha256" -ErrorAction Stop).Path
+    $actual = [BitConverter]::ToString([IO.File]::ReadAllBytes($manifest)).Replace('-', '')
+    if ($actual -ne ($sums -join '')) { throw "Wrong $name digests" }
 }
-$manifest = (Resolve-Path 'build\shaders\effects.sha256' -ErrorAction Stop).Path
-$actual = [BitConverter]::ToString([IO.File]::ReadAllBytes($manifest)).Replace('-', '')
-if ($actual -ne ($sums -join '')) { throw 'Wrong effect digests' }
 Get-FileHash build\shaders\*
 ```
 
@@ -162,9 +168,9 @@ Repeat the next two failure checks for DXIL. Pass `-Backend d3d12` to
 each build, change the output folder to `build\dxil` and use `.dxil`
 in place of `.spv`. Expect DXC to reject the Vulkan push constant
 attribute as ignored under `-WX`. Keep the other failure and recovery checks.
-When testing a rejected DXIL effect, add `$ordinary += 'defaults.sha256'`
-before comparing the remaining files. The nine ordinary modules and
-their digest file must survive. Verify that the SPIR-V hashes remain unchanged.
+The nine ordinary modules and their digest file must survive a rejected
+effect. Verify that the SPIR-V hashes remain unchanged when testing a DXIL
+failure.
 
 ## Reject a broken rebuild
 
@@ -196,7 +202,7 @@ foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag', 'instances.
 Each failed build must exit nonzero. Check that the diagnostic names
 the stage, the changed file and `missing_color` on line 1.
 Expect an empty shader output folder after each failure. Each successful
-retry must restore all twelve SPIR-V hashes or all thirteen DXIL hashes.
+retry must restore all thirteen hashes for the selected format.
 
 ## Reject an incompatible effect
 
@@ -217,7 +223,8 @@ foreach ($path in $bad, 'missing-input.hlsl') {
     powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect $path
     if (!$LASTEXITCODE) { throw "Accepted invalid effect $path" }
     $remaining = (Get-ChildItem build\shaders | Sort-Object Name).Name
-    $ordinary = $stages | ForEach-Object { "$_.spv" }
+    $ordinary = @($stages | ForEach-Object { "$_.spv" })
+    $ordinary += 'defaults.sha256'
     if (Compare-Object $ordinary $remaining) { throw "Wrong files after rejecting $path" }
     powershell.exe -NoProfile -File tools\build-shaders.ps1
     if ($LASTEXITCODE) { throw 'Tint rebuild failed' }

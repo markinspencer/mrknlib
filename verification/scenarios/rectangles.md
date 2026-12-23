@@ -43,7 +43,7 @@ Select-String -Path "$run\*.log" -Pattern '^FAIL|^PASS|^Vulkan|pixels|Validation
 ```
 
 In `missing.log`, find the `end_frame` diagnostic naming
-`build/shaders/rectangle.frag.spv`. Check that the window closes and
+`rectangle.frag.spv` in the executable's `shaders` folder. Check that the window closes and
 Vulkan destroys the instance. In `rectangles.log`, expect a Vulkan device
 name, a UNORM format, `400x240`, three matching images, and
 `PASS Vulkan rectangles`.

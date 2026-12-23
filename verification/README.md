@@ -10,6 +10,11 @@ For a release candidate, follow the [Windows checklist](scenarios/windows.md).
 It pairs the Vulkan and Direct3D 12 runs on the same revision. For a
 change to one feature, choose the relevant checks below.
 
+Run the [package scenario](scenarios/package.md) after changes to standalone
+builds, shader lookup or asset paths. Build from a separate project and compare
+the rendered frames after moving the package. Run the recovery checks on both
+renderers.
+
 Run the [pointer checks](scenarios/pointer.md) on Windows after changes to
 the example, its build instructions, or how input maps to drawing. Verify
 the rectangle's position and color before and after resizing.

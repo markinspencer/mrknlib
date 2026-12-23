@@ -36,21 +36,21 @@ def build_commands(backends, schema=1):
     return commands
 
 
-def shader_artifacts(backend):
+def shader_artifacts(backend, *, vulkan_defaults=True):
     directory, extension = ("build/shaders", "spv") if backend == "vulkan" else ("build/dxil", "dxil")
-    manifests = ("effects",) if backend == "vulkan" else ("defaults", "effects")
+    manifests = ("effects",) if backend == "vulkan" and not vulkan_defaults else ("defaults", "effects")
     return [
         *(f"{directory}/{module}.{extension}" for module in SHADER_MODULES),
         *(f"{directory}/{name}.sha256" for name in manifests),
     ]
 
 
-def build_artifacts(backend, schema=1):
+def build_artifacts(backend, schema=1, *, vulkan_defaults=True):
     return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema)),
-            *shader_artifacts(backend)]
+            *shader_artifacts(backend, vulkan_defaults=vulkan_defaults)]
 
 
-def validate_build_metadata(side, record, backends, schema=1):
+def validate_build_metadata(side, record, backends, schema=1, *, vulkan_defaults=True):
     commands = build_commands(backends, schema)
     actual = record.get("commands")
     require(isinstance(actual, dict) and actual.keys() == commands.keys(),
@@ -64,7 +64,7 @@ def validate_build_metadata(side, record, backends, schema=1):
     for backend in backends:
         inventory = artifacts[backend]
         require(isinstance(inventory, dict), f"{side} {backend}: missing build artifact inventory")
-        expected = set(build_artifacts(backend, schema))
+        expected = set(build_artifacts(backend, schema, vulkan_defaults=vulkan_defaults))
         missing, extra = expected - inventory.keys(), inventory.keys() - expected
         require(not missing, f"{side} {backend}: missing build artifacts: {', '.join(sorted(missing))}")
         require(not extra, f"{side} {backend}: unexpected build artifacts: {', '.join(sorted(extra))}")

@@ -49,7 +49,7 @@ if ($LASTEXITCODE) { throw 'Check camera3-check.log' }
 Get-Content -LiteralPath "$run\camera3-check.log"
 ```
 
-Expect the first run to name `build/shaders/triangle.frag.spv` and
+Expect the first run to name `triangle.frag.spv` in the executable's `shaders` folder and
 `tools/build-shaders.ps1`. Look for `ready SDL`, the display scale,
 a Vulkan device, four matching images, and `PASS Vulkan 3D camera`
 in the second log.

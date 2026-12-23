@@ -42,7 +42,7 @@ Select-String -LiteralPath "$run\missing.log" -Pattern 'Could not load'
 ```
 
 Expect the window to close and the message to name
-`build/shaders/rectangle.vert.spv` and `tools/build-shaders.ps1`.
+`rectangle.vert.spv` in the executable's `shaders` folder and `tools/build-shaders.ps1`.
 Run the same executable from the project root. Keep the window open
 for the next checks.
 

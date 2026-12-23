@@ -1,8 +1,11 @@
 # Windows shaders
 
-Run the [shader build](../tools/build-shaders.ps1) from the project root.
-Omit `-Backend` to build for Vulkan. The two builds use the same HLSL
-sources and keep their outputs separate.
+Run the [shader build](../tools/build-shaders.ps1) in place from your project.
+It reads the library's HLSL and writes to `build` under your current directory.
+Omit `-Backend` for Vulkan. Use `-OutputDirectory` to choose the root that
+will contain `shaders` or `dxil`. Use the executable's directory when updating
+an existing package. For a complete executable, use the
+[standalone build](../README.md#build-a-relocatable-jai-project).
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend vulkan
@@ -67,11 +70,11 @@ pixel `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
 selects a single shader resource view at `t0`. The renderer binds the
 image before each sprite or mesh batch and uses `Texture2D.Load` without a sampler.
 
-The Direct3D 12 build writes `build/dxil/defaults.sha256` with nine
+Each backend writes `defaults.sha256` in its shader directory with nine
 32-byte binary SHA-256 digests in the ordinary module order above.
-Before creating a pipeline, the renderer checks its ordinary shader
+Before creating a pipeline, either renderer checks its ordinary shader
 files against those digests. If a file is missing, damaged or swapped,
-rebuild with `-Backend d3d12` and reopen the renderer.
+rebuild for the selected backend in the executable directory, then reopen the renderer.
 
 ## Custom color effect
 

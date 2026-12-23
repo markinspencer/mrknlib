@@ -17,7 +17,7 @@ These recommendations come from the Windows integration of an external Jai fligh
 | The uploader groups faces by normal, remaps indices and uploads several meshes. The caller computes brightness and draws each group. | #67 accepts normals for optional directional lighting on one indexed mesh per material. | Unlit meshes without dummy normals, depth, tint and OBJ loading. |
 | A receding texture can shimmer under the current nearest sampling. | #82 lets a draw choose a filter and a static image opt into mip levels. | Selectable nearest sampling, pixel art, atlas bounds and text. |
 
-The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `src/platform/input.jai` (`poll_input`), `src/renderer/renderer.jai` (`renderer_init`, `render`) and `src/renderer/model.jai` (`upload_primitive`, `draw_model`). Compare the [module contract](../../modules/mrknlib/README.md), [frame and mesh calls](../../modules/mrknlib/window.jai) and [shader builder](../../tools/build-shaders.ps1).
+The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `src/platform/input.jai` (`poll_input`), `src/renderer/renderer.jai` (`renderer_init`, `render`) and `src/renderer/model.jai` (`upload_primitive`, `draw_model`). Compare the [module contract](../../modules/mrknlib/README.md), [frame calls](../../modules/mrknlib/frame.jai), [mesh draws](../../modules/mrknlib/draw_3d.jai) and [shader builder](../../tools/build-shaders.ps1).
 
 ## Compare the proposed calls
 

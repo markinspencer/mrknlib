@@ -157,7 +157,7 @@ try {
 Select-String -LiteralPath "$run\missing-fragment.log" -Pattern 'Could not load'
 ```
 
-Expect the diagnostic to name `build/shaders/sprite.frag.spv` and
+Expect the diagnostic to name `sprite.frag.spv` in the executable's `shaders` folder and
 `tools/build-shaders.ps1`. Run the same executable from the project
 root. Inspect the window and close it with the close button.
 

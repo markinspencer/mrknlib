@@ -226,12 +226,23 @@ class BenchmarkMetadataTest(unittest.TestCase):
             validate_build_metadata("candidate", {**record, "commands": wrong}, backends)
 
         for backend, name in (("vulkan", "build/SDL3.dll"), ("d3d12", "build/dxil/mesh.vert.dxil"),
-                              ("vulkan", "build/shaders/effects.sha256")):
+                              ("vulkan", "build/shaders/effects.sha256"),
+                              ("vulkan", "build/shaders/defaults.sha256")):
             with self.subTest(artifact=name):
                 incomplete = {**artifacts, backend: {**artifacts[backend]}}
                 del incomplete[backend][name]
                 with self.assertRaisesRegex(ValueError, "missing build artifacts: " + name):
                     validate_build_metadata("candidate", {**record, "artifacts": incomplete}, backends)
+
+    def test_archived_builder_inventory_uses_the_original_vulkan_manifests(self):
+        backends = ["vulkan"]
+        commands = build_commands(backends)
+        artifacts = dict.fromkeys(build_artifacts("vulkan", vulkan_defaults=False), "recorded hash")
+        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"),
+                  "artifacts": {"vulkan": artifacts}}
+        validate_build_metadata("baseline", record, backends, vulkan_defaults=False)
+        with self.assertRaisesRegex(ValueError, "missing build artifacts: build/shaders/defaults.sha256"):
+            validate_build_metadata("candidate", record, backends)
 
     def test_host_snapshots_allow_variable_load_and_inactive_gpu_but_require_complete_metadata(self):
         os = {"Version": "10.0.26200", "OSArchitecture": "64-bit"}

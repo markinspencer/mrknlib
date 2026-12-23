@@ -104,6 +104,9 @@ Compare the `frame_stats()` output with the native draw counts. In order,
 expect 3, 3, 8, 6 and 2 draws. Only `draw_rectangle` calls count toward
 `rectangle_calls`, so expect 3, 3, 2, 2 and 1.
 
+Run the [package scenario](package.md) to exercise a custom effect after moving
+its executable and shader folder.
+
 ## Remove each effect shader
 
 Start each check in a new process to avoid cached pipelines.

@@ -1,5 +1,9 @@
+param([string]$OutputDirectory = $PWD.Path)
+
 $ErrorActionPreference = 'Stop'
-$path = Join-Path $PWD 'tile.bmp'
+$directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+[IO.Directory]::CreateDirectory($directory) | Out-Null
+$path = Join-Path $directory 'tile.bmp'
 if (Test-Path -LiteralPath $path) { throw 'Choose a project folder without an existing tile.bmp.' }
 Add-Type -AssemblyName System.Drawing
 $tile = [System.Drawing.Bitmap]::new(2, 2, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)

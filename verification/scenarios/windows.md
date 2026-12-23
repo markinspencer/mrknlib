@@ -91,7 +91,8 @@ Run paired procedures as written for both builds. When repeating a portable
 example or fixture, use the matching [build options](../../README.md#select-a-windows-renderer)
 and shader files.
 
-1. Check [external imports](consumer.md), missing modules, [shader tools](shaders.md)
+1. Run the [package scenario](package.md) and inspect relocated frames on both
+   backends. Check [external imports](consumer.md), missing modules, [shader tools](shaders.md)
    and [renderer selection](renderers.md). Try building the Vulkan pointer
    example without `vulkan.lib` on `LIB`. Expect a link error naming the file.
    Restore the path and rebuild. Reject invalid and repeated renderer choices.
@@ -100,7 +101,7 @@ and shader files.
    to fail at startup. Require a diagnostic, no fallback and successful retry.
 2. Check the [window](window.md), [input](input.md) and [pointer](pointer.md).
    Capture clicks, drag, resize, minimize and restore. Check Escape and Close.
-   On Direct3D 12, expect `build/dxil/rectangle.vert.dxil` for the missing shader.
+   On Direct3D 12, expect `rectangle.vert.dxil` in the executable's `dxil` folder.
 3. Run the [2D](drawing.md) and [3D](geometry.md) comparisons, including their
    failure cases. Inspect the saved frames against each scene's expected
    pixels and the other renderer. Require exact RGB for these fixed scenes

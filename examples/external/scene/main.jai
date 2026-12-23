@@ -34,7 +34,7 @@ draw :: (scene: *Scene) -> string {
     return "";
 }
 
-show :: () -> string {
+show :: (explicit_tile: string) -> string {
     ok, error := m.open_window("Mosaic", 640, 360);
     if !ok return error;
     defer m.close_window();
@@ -54,11 +54,17 @@ show :: () -> string {
     if error return error;
     defer m.release_texture(scene.white);
 
-    scene.tile, error = m.load_texture("tile.bmp");
+    tile_path: string;
+    tile_path, error = m.package_asset_path("tile.bmp", explicit_tile);
+    if error return error;
+    scene.tile, error = m.load_texture(tile_path);
     if error return error;
     defer m.release_texture(scene.tile);
 
-    scene.font, error = m.load_font("6x13.bdf");
+    font_path: string;
+    font_path, error = m.package_asset_path("6x13.bdf");
+    if error return error;
+    scene.font, error = m.load_font(font_path);
     if error return error;
     defer m.release_font(scene.font);
     scene.metrics, error = m.measure_text(scene.font, label, scale = size);
@@ -96,7 +102,10 @@ show :: () -> string {
 }
 
 main :: () {
-    error := show();
+    args := get_command_line_arguments();
+    defer free(args.data);
+    tile := ifx args.count > 1 then args[1] else "";
+    error := show(tile);
     if error {
         print("%\n", error);
         exit(1);

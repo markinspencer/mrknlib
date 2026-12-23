@@ -2,8 +2,9 @@
 
 The Windows module supports one resizable window with high
 pixel density where available. Your program owns the loop and calls all
-window procedures on the main thread. While open, mrknlib owns SDL video
-and consumes the SDL event queue. [Text measurement](#measuring-text),
+window procedures on the main thread. With the default settings, mrknlib
+owns SDL video and drains the event queue. The [input guide](../../verification/scenarios/input.md)
+covers event handling. [Text measurement](#measuring-text),
 [2D transforms](#2d-transforms), the [2D camera](#2d-camera),
 [static OBJ loading](#static-obj-models), and [optional audio](#optional-audio)
 work without an open window.
@@ -27,12 +28,42 @@ starts with `Vulkan` or `Direct3D 12`.
 
 Both renderers can [clear a window](#clearing-and-presenting-a-frame)
 without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
-for the same backend. Use `-Backend d3d12` with the shader build script
-for Direct3D 12. Run the program from the repository root so it can find
-`build/dxil` or `build/shaders` for the selected renderer.
+for the same backend. The executable directory determines the shader paths.
+Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
+subdirectory contains its own `defaults.sha256` and `effects.sha256`.
+The current directory plays no role in shader lookup. A missing, stale or
+wrong-format input makes `end_frame()` report the backend and file.
+Rerun the package build or use `build-shaders.ps1 -OutputDirectory` to rebuild
+the shaders into the executable's directory.
 
 See the [renderer checks](../../verification/scenarios/renderers.md)
 to compare both builds and inspect startup errors, pixels and shutdown.
+
+## Locate packaged assets
+
+`package_asset_path(name: string, explicit_path: string = "") -> string, string`
+resolves an asset name under `assets` beside the running executable. Pass a
+file name or a nested relative name such as `"images/tile.bmp"`. The packaged
+path and any diagnostic stay valid until the next temporary storage reset.
+Copy the string if you need to retain it across resets. The helper resolves the
+location without opening the file or changing the working directory.
+
+A nonempty explicit path wins and is returned unchanged, with its original
+storage lifetime. The asset loader interprets a relative explicit path from
+the current working directory. Pass an absolute path for an override independent
+of that directory. A failed load reports the attempted path and does not look
+in other folders.
+
+```jai
+path, error := mrknlib.package_asset_path("tile.bmp", explicit_image_path);
+if error return error;
+tile: mrknlib.Texture;
+tile, error = mrknlib.load_texture(path);
+if error return error;
+```
+
+The [standalone scene](../../examples/external/scene/main.jai) uses packaged
+paths for its texture and font and accepts an optional image path.
 
 ## Opening the window
 
@@ -277,10 +308,8 @@ skip presentation. The renderer waits on a queue fence before it reuses
 vertex storage, descriptors or the command allocator. It also waits
 before resizing the buffers or closing the window.
 
-Drawing uses Shader Model 6.0. Keep `build/dxil/defaults.sha256`
-with the compiled shaders. The renderer checks each module when it
-first needs the corresponding pipeline. A missing or mismatched file
-causes `end_frame()` to report the path and the rebuild command.
+Drawing uses Shader Model 6.0. The renderer checks each DXIL container
+and manifest entry when it first needs the corresponding pipeline.
 
 Set `$env:MRKN_D3D12_DEBUG = '1'` before launch to request the debug
 layer and print fence and device lifetime diagnostics. If the debug
@@ -574,7 +603,8 @@ cached until a resize or restart. Reopen the window after a rebuild.
 For Direct3D 12, add `-Backend d3d12` to the shader build command.
 Both renderers load `rectangle.effect.frag` for shapes and
 `sprite.effect.frag` for sprites on demand. Vulkan reads `.spv`
-files in `build/shaders`. Direct3D 12 reads `.dxil` files in `build/dxil`.
+files in `shaders` beside the executable. Direct3D 12 reads `.dxil` files
+in `dxil` beside the executable.
 Each renderer checks the effect against `effects.sha256` in that folder.
 A missing effect or digest mismatch makes `end_frame()` fail with a
 diagnostic. You can draw the next frame without an effect and keep

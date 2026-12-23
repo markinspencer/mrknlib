@@ -10,8 +10,8 @@ session at the root of a clean checkout.
 
 Use the same [caller](../fixtures/large_mesh.jai) and
 [generated scene](../fixtures/large_mesh_scene.jai) for both builds. Keep the
-caller outside the extracted checkout. Run the binaries from the extracted root
-so the renderer finds the matching shaders. No game files are needed.
+caller outside the extracted checkout. Build the matching shaders beside the
+caller binaries. No game files are needed.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -27,7 +27,7 @@ Set-Location -LiteralPath $stage
 Copy-Item -Path verification/fixtures/large_mesh*.jai,verification/fixtures/renderer_check.jai -Destination $caller
 Copy-Item -LiteralPath verification/fixtures/capture -Destination $caller -Recurse
 foreach ($backend in 'vulkan','d3d12') {
-    powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend
+    powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend -OutputDirectory $caller
     if ($LASTEXITCODE) { throw 'Shader build failed' }
     Push-Location -LiteralPath $caller
     jaic large_mesh.jai -import_dir "$stage/modules" -o -exe "large_mesh-$backend.exe" - "mrkn_backend=$backend"
@@ -38,7 +38,7 @@ foreach ($backend in 'vulkan','d3d12') {
         if ($LASTEXITCODE) { throw 'Input generation failed' }
     }
 }
-Get-ChildItem -Path $caller,build -Recurse -File | Get-FileHash
+Get-ChildItem -LiteralPath $caller -Recurse -File | Get-FileHash
 ```
 
 Compare the counts, bounds and FNV-1a 64-bit hashes across the two builds.
