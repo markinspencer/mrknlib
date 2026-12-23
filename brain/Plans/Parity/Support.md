@@ -21,7 +21,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Image` | Missing | R4 | Mutate a CPU image independently of its uploaded texture. Check copies, mip levels and release. |
 | `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | Partial | R4 | `Texture` supports uploads and 2D targets. Check formats, dimensions, mip counts, attachments and invalidation. |
 | `TextureCubemap` | Missing | R6 | Sample each labeled face along the expected axis. |
-| `Font`, `GlyphInfo` | Partial | R5 | `Font` and `Text_Metrics` cover BDF layout. Verify per-glyph images, advances, bearings and atlas regions. |
+| `Font`, `GlyphInfo` | Partial | R5 | `Font` and `Text_Metrics` cover the built-in font, BDF and size-selected TrueType layout. Metrics report layout width and baseline, and TrueType drawing uses glyph bearings. Public per-glyph images, advances, bearings and atlas regions remain to be exposed. |
 | `Mesh`, `Model`, `Transform` | Partial | R6 | `Mesh`, `Model` and `Transform3` cover static geometry. Check multiple surfaces, transforms and dynamic updates. |
 | `Shader`, `MaterialMap`, `Material` | Missing | R6 | Bind independent shaders, maps and parameters. Detect accidental reuse on the next draw. Basic effects arrive in R4. |
 | `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | Missing | R6 | Verify hierarchy order, bind pose and animated transforms at fixed times. |
