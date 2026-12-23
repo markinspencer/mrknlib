@@ -10,10 +10,12 @@ experimental module.
 On a Windows x64 desktop, use the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [graphics setup](../../README.md#set-up-window-and-graphics-tools) for your renderer.
 Use Jacket 0.47.0, SDL 3.4.22 and DXC. Vulkan also needs the Vulkan SDK.
+For a read-only library, use only the toolchain environment setup steps.
 
-Start PowerShell in the library root. This creates a new project with its own
-[main.jai](../../examples/external/pointer/main.jai). Set `$backend = 'd3d12'`
-to build for Direct3D 12.
+In the same configured PowerShell session, start in the library root to record
+its path. The commands below create a separate project outside the library
+checkout with its own [main.jai](../../examples/external/pointer/main.jai).
+Set `$backend = 'd3d12'` to build for Direct3D 12.
 
 ```powershell
 $lib = $PWD.Path

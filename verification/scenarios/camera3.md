@@ -174,7 +174,8 @@ if ($LASTEXITCODE) { throw 'Check replay.log' }
 ## Keep the evidence
 
 ```powershell
-Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
+$scenarioLogs = "$run\missing.log", "$run\camera3-check.log", "$run\escape.log", "$run\close.log", "$run\replay.log"
+Select-String -LiteralPath $scenarioLogs -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
 ```
 
 Check all native logs for active validation, synchronization and

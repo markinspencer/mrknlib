@@ -127,7 +127,8 @@ $LASTEXITCODE
 ```powershell
 & $exe > "$run\close.log" 2>&1
 $LASTEXITCODE
-Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
+$scenarioLogs = "$run\missing.log", "$run\camera-check.log", "$run\example.log", "$run\close.log"
+Select-String -LiteralPath $scenarioLogs -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
 ```
 
 ## Keep the evidence

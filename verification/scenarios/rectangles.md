@@ -45,7 +45,8 @@ if ($LASTEXITCODE -ne 1 -or !$diagnostic) { throw "Expected a missing $missingSh
 $diagnostic
 & $exe $run.FullName > "$run\rectangles.log" 2>&1
 if ($LASTEXITCODE) { throw 'Check rectangles.log' }
-Select-String -Path "$run\*.log" -Pattern '^FAIL|^PASS|^Vulkan|pixels|Validation|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
+$scenarioLogs = "$run\missing.log", "$run\rectangles.log"
+Select-String -LiteralPath $scenarioLogs -Pattern '^FAIL|^PASS|^Vulkan|pixels|Validation|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
 ```
 
 In `missing.log`, find the `end_frame` diagnostic naming

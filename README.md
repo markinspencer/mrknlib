@@ -7,9 +7,13 @@ Start with the [pointer example](#run-the-pointer-example) or
 
 ## Build a relocatable Jai project
 
-After [Jacket and MSVC setup](#build-the-standalone-consumer) and the
-[graphics setup](#set-up-window-and-graphics-tools), open PowerShell in your
-project folder. Use the [pointer source](examples/external/pointer/main.jai)
+Prepare [Jacket and MSVC](#build-the-standalone-consumer) through
+`jaic --version`, then set up [SDL3 and your renderer](#set-up-window-and-graphics-tools)
+in that PowerShell session. For a read-only checkout, use only the environment
+setup steps in those sections.
+
+In the same configured session, change to a separate project folder outside
+the library checkout. Use the [pointer source](examples/external/pointer/main.jai)
 as `main.jai`. Set `$library` to the absolute path of the mrknlib checkout.
 
 ```powershell

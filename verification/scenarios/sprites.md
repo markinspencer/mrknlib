@@ -176,7 +176,8 @@ project root. Inspect the window and close it with the close button.
 ```powershell
 & $exe > "$run\example.log" 2>&1
 if ($LASTEXITCODE) { throw 'Check example.log' }
-Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
+$scenarioLogs = "$run\sprites.log", "$run\missing-fragment.log", "$run\example.log"
+Select-String -LiteralPath $scenarioLogs -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
 ```
 
 Expect a 640 by 360 client area. The left image shows the full
