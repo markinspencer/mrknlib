@@ -49,21 +49,23 @@ replacement :: (column: s64, row: s64) -> RGB {
     return .[17, 24, 39];
 }
 
-begin_scene :: () {
+begin_scene :: () -> mrknlib.Frame_Owner {
     mrknlib.poll_events();
     w, h := mrknlib.window_size();
     dw, dh := mrknlib.drawable_size();
     check(w == 512 && h == 384 && dw == w && dh == h, tprint("logical %x% drawable %x%", w, h, dw, dh));
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
-    check(ok && !error, error);
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(owner.status == .READY && !error, error);
+    ok: bool;
     ok, error = mrknlib.begin_3d(.{fov_y = math.PI/2});
     check(ok && !error, error);
+    return owner;
 }
 
-present :: (title: string, file: string, draws: s64, expected: (x: s64, y: s64) -> RGB) {
+present :: (owner: mrknlib.Frame_Owner, title: string, file: string, draws: s64, expected: (x: s64, y: s64) -> RGB) {
     ok, error := mrknlib.end_3d();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, error);
     info := mrknlib.renderer_info();
     check_renderer(DRAWING_RENDERER, info);
@@ -100,7 +102,7 @@ main :: () {
     ]);
     check(texture.id && !texture_error, texture_error);
 
-    begin_scene();
+    owner := begin_scene();
     ok, error = mrknlib.draw_mesh(cube, texture, .{offset = .{-3, 0, -5}});
     check(ok && !error, error);
     ok, error = mrknlib.draw_triangle_3d(.{-2.5, -0.3125, -5}, .{2.5, -0.3125, -5},
@@ -114,14 +116,14 @@ main :: () {
     ok, error = mrknlib.draw_mesh(cube, texture);
     check(!ok && error && !mrknlib.release_mesh(cube), "reject stale cube");
     print("Rejected stale cube %\n", error);
-    present(title, tprint("%/cubes.bmp", args[1]), 3, cubes);
+    present(owner, title, tprint("%/cubes.bmp", args[1]), 3, cubes);
 
-    begin_scene();
+    owner = begin_scene();
     transform := mrknlib.Transform3.{x_axis = .{1, 0.5, 0}, y_axis = .{-0.25, 0.5, 0}, offset = .{0, 0, -4}};
     ok, error = mrknlib.draw_mesh(next, texture, transform, .{85, 255, 170, 255});
     check(ok && !error, error);
     check(mrknlib.release_mesh(next) && mrknlib.release_texture(texture), "release queued replacement and texture");
-    present(title, tprint("%/replacement.bmp", args[1]), 1, replacement);
+    present(owner, title, tprint("%/replacement.bmp", args[1]), 1, replacement);
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS % indexed meshes\n", renderer_protocol_backend(DRAWING_RENDERER));

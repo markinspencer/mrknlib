@@ -31,18 +31,21 @@ show_pads :: (path: string) -> string {
             if error print("%\n", error);
         }
 
-        ok, error = mrknlib.begin_frame(.{17, 24, 39, 255});
-        if ok {
-            w, h := mrknlib.window_size();
-            for key, i: keys {
-                color := mrknlib.Color.{51, 65, 85, 255};
-                if mrknlib.is_sound_playing(voices[i]) color = .{56, 189, 248, 255};
-                if mrknlib.key_state(key).held color = .{251, 146, 60, 255};
-                x := cast(float32) (w / 2 + i * 160 - 144);
-                mrknlib.draw_rectangle(x, cast(float32) (h / 2 - 64), 128, 128, color);
-            }
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
         }
+        w, h := mrknlib.window_size();
+        for key, i: keys {
+            color := mrknlib.Color.{51, 65, 85, 255};
+            if mrknlib.is_sound_playing(voices[i]) color = .{56, 189, 248, 255};
+            if mrknlib.key_state(key).held color = .{251, 146, 60, 255};
+            x := cast(float32) (w / 2 + i * 160 - 144);
+            mrknlib.draw_rectangle(x, cast(float32) (h / 2 - 64), 128, 128, color);
+        }
+        ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);
     }

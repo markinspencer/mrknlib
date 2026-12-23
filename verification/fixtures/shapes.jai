@@ -129,15 +129,16 @@ layers :: (x: s64, y: s64) -> [3] u8 {
     return .[17, 24, 39];
 }
 
-begin :: (limit: s32) {
+begin :: (limit: s32) -> mrknlib.Frame_Owner {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
+    return owner;
 }
 
-present :: (title: string, file: string, rectangles: s64, draws: s64,
+present :: (owner: mrknlib.Frame_Owner, title: string, file: string, rectangles: s64, draws: s64,
             rgb_at: (x: s64, y: s64) -> [3] u8) {
-    ok, error := mrknlib.end_frame();
+    ok, error := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
@@ -160,15 +161,15 @@ main :: () {
     check(texture.id != 0 && !reason, reason);
     for limit: s32.[1, 0] {
         suffix := ifx limit == 1 then "-ref" else "";
-        begin(limit);
+        owner := begin(limit);
         draw_grid(1);
-        present(title, tprint("%/grid%.bmp", args[1], suffix), 0, ifx limit == 1 then 13 else 1, normal);
-        begin(limit);
+        present(owner, title, tprint("%/grid%.bmp", args[1], suffix), 0, ifx limit == 1 then 13 else 1, normal);
+        owner = begin(limit);
         draw_grid(2);
-        present(title, tprint("%/zoom%.bmp", args[1], suffix), 0, ifx limit == 1 then 13 else 1, zoomed);
-        begin(limit);
+        present(owner, title, tprint("%/zoom%.bmp", args[1], suffix), 0, ifx limit == 1 then 13 else 1, zoomed);
+        owner = begin(limit);
         draw_layers(texture);
-        present(title, tprint("%/layers%.bmp", args[1], suffix), 2, ifx limit == 1 then 8 else 5, layers);
+        present(owner, title, tprint("%/layers%.bmp", args[1], suffix), 2, ifx limit == 1 then 8 else 5, layers);
     }
     check(mrknlib.release_texture(texture), "release texture");
     mrknlib.close_window();

@@ -54,26 +54,30 @@ show_model :: () -> string {
         mrknlib.poll_events();
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        ok, error = mrknlib.begin_frame(.{21, 34, 58, 255});
-        if ok {
-            ok, error = mrknlib.begin_3d(camera);
-            if !ok return error;
-            ok, error = mrknlib.draw_mesh(cabin, facade);
-            if !ok return error;
-            ok, error = mrknlib.draw_triangle_3d(.{-2.25, -1, 1.75}, .{2.25, -1, 1.75},
-                                                .{-2.25, -1, -1.75}, .{62, 178, 152, 255});
-            if !ok return error;
-            ok, error = mrknlib.draw_triangle_3d(.{2.25, -1, 1.75}, .{2.25, -1, -1.75},
-                                                .{-2.25, -1, -1.75}, .{28, 130, 122, 255});
-            if !ok return error;
-            ok, error = mrknlib.end_3d();
-            if !ok return error;
-
-            if !mrknlib.draw_sprite(facade, .{20, 20}, scale = .{4, 4}) return mrknlib.draw_sprite_error();
-            ok, error = mrknlib.draw_text(font, "cabin.obj", .{96, 23}, 2);
-            if !ok return error;
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{21, 34, 58, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
         }
+        defer mrknlib.cancel_frame(owner);
+        ok, error = mrknlib.begin_3d(camera);
+        if !ok return error;
+        ok, error = mrknlib.draw_mesh(cabin, facade);
+        if !ok return error;
+        ok, error = mrknlib.draw_triangle_3d(.{-2.25, -1, 1.75}, .{2.25, -1, 1.75},
+                                            .{-2.25, -1, -1.75}, .{62, 178, 152, 255});
+        if !ok return error;
+        ok, error = mrknlib.draw_triangle_3d(.{2.25, -1, 1.75}, .{2.25, -1, -1.75},
+                                            .{-2.25, -1, -1.75}, .{28, 130, 122, 255});
+        if !ok return error;
+        ok, error = mrknlib.end_3d();
+        if !ok return error;
+
+        if !mrknlib.draw_sprite(facade, .{20, 20}, scale = .{4, 4}) return mrknlib.draw_sprite_error();
+        ok, error = mrknlib.draw_text(font, "cabin.obj", .{96, 23}, 2);
+        if !ok return error;
+        ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);
     }

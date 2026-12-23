@@ -39,21 +39,22 @@ main :: () {
     w, h := mrknlib.window_size();
     check(w == 400 && h == 240, tprint("expected 400x240 logical units, got %x%", w, h));
 
-    ok, error = mrknlib.begin_frame(.{17, 83, 211, 255});
-    check(ok && !error, tprint("begin_frame %", error));
+    owner: mrknlib.Frame_Owner;
+    owner, error = mrknlib.begin_frame(.{17, 83, 211, 255});
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
     mrknlib.draw_rectangle(37, 29, 101, 53, .{232, 64, 31, 255});
-    ok, error = mrknlib.begin_frame(.{});
-    check(!ok && error.count > 0, "nested frame must report an error");
+    nested, nested_error := mrknlib.begin_frame(.{});
+    check(nested.status == .FAILED && nested_error.count > 0, "nested frame must report an error");
     ok, error = mrknlib.present_clear(.{});
     check(!ok && error.count > 0, "present_clear during a frame must report an error");
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, tprint("%/off-center.bmp", args[1]), 400, 240, off_center), "off-center rectangle");
 
     mrknlib.poll_events();
-    ok, error = mrknlib.begin_frame(.{41, 28, 73, 255});
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error = mrknlib.begin_frame(.{41, 28, 73, 255});
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
     mrknlib.draw_rectangle(-31, -13, 89, 53, .{245, 190, 41, 255});
     mrknlib.draw_rectangle(377, 203, 37, 68, .{39, 161, 242, 255});
     mrknlib.draw_rectangle(144, 76, 123, 82, .{232, 64, 31, 255});
@@ -64,14 +65,14 @@ main :: () {
     mrknlib.draw_rectangle(94, 195, -48, 21, .{255, 0, 255, 255});
     mrknlib.draw_rectangle(94, 195, 35, -21, .{255, 0, 255, 255});
     mrknlib.draw_rectangle(-124, 144, 24, 29, .{255, 0, 255, 255});
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check(capture.check_image(title, tprint("%/overlap.bmp", args[1]), 400, 240, overlap), "clipping and draw order");
 
     mrknlib.poll_events();
-    ok, error = mrknlib.begin_frame(.{66, 38, 108, 255});
-    check(ok && !error, tprint("begin_frame %", error));
-    ok, error = mrknlib.end_frame();
+    owner, error = mrknlib.begin_frame(.{66, 38, 108, 255});
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check(capture.check_clear(title, tprint("%/empty.bmp", args[1]), .[66, 38, 108]), "empty frame");
     mrknlib.close_window();

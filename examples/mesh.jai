@@ -29,18 +29,22 @@ show_mesh :: () -> string {
         mrknlib.poll_events();
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        ok, error = mrknlib.begin_frame(.{17, 24, 39, 255});
-        if ok {
-            ok, error = mrknlib.begin_3d(camera);
-            if !ok return error;
-            ok, error = mrknlib.draw_mesh(cube, arrow, left, .{74, 237, 220, 255});
-            if !ok return error;
-            ok, error = mrknlib.draw_mesh(cube, arrow, right, .{255, 151, 101, 255});
-            if !ok return error;
-            ok, error = mrknlib.end_3d();
-            if !ok return error;
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
         }
+        defer mrknlib.cancel_frame(owner);
+        ok, error = mrknlib.begin_3d(camera);
+        if !ok return error;
+        ok, error = mrknlib.draw_mesh(cube, arrow, left, .{74, 237, 220, 255});
+        if !ok return error;
+        ok, error = mrknlib.draw_mesh(cube, arrow, right, .{255, 151, 101, 255});
+        if !ok return error;
+        ok, error = mrknlib.end_3d();
+        if !ok return error;
+        ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);
     }

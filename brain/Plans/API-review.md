@@ -32,6 +32,10 @@ Use one obvious call for a given job. Try basic calls with inferred values, then
 
 In the #55 trial, a nonzero owner from `begin_frame` needs exactly one `end_frame(owner)` or `cancel_frame(owner)`. A zero owner with an empty diagnostic skips drawing. A nonempty begin diagnostic is a failure. For the current owner, `end_frame(owner)` consumes ownership even if presentation skips or fails. Keep cancellation in the current iteration and begin a fresh frame after successful cancellation if the caller can recover.
 
+The public [frame owner contract](../../modules/mrknlib/frames.md) uses the
+owner's status for the ready, skipped and failed cases. One deferred cancel
+covers early exits from any drawing scope.
+
 On draw failure, cancel before releasing resources or closing the window. Keep the draw diagnostic primary and include the cancellation diagnostic if cancellation fails. Read or copy the messages before resetting temporary storage. The pointer exercise checks the exact message alongside a deliberately invalid scale to verify that rejection. Ordinary callers use a valid scale and propagate failures. #64 calls for direct diagnostics that users can read.
 
 A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. #68 should show it directly.

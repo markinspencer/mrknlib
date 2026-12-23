@@ -86,15 +86,16 @@ show :: (explicit_tile: string) -> string {
             }
         }
 
-        ok, error = m.begin_frame(.{17, 24, 39, 255});
-        if error return error;
-        if !ok {
+        owner, start_error := m.begin_frame(.{17, 24, 39, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
             sleep_milliseconds(16);
             continue;
         }
+        defer m.cancel_frame(owner);
         error = draw(*scene);
         if error return error;
-        ok, error = m.end_frame();
+        ok, error = m.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);
     }

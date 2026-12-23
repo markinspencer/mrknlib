@@ -35,7 +35,9 @@ solid, sprite, triangle, or mesh shaders or their build command. Run the
 [Vulkan clear checks](scenarios/clear.md) after changing device selection,
 presentation or renderer shutdown. Run the
 [Vulkan frame checks](scenarios/frames.md) after changes to frame reuse,
-resizing, presentation or renderer shutdown. Run the
+resizing, presentation or renderer shutdown. Run [frame ownership and
+recovery](scenarios/frame-recovery.md) on both renderers after changes
+to frame lifetime, cancellation or queued resource retirement. Run the
 [rectangle checks](scenarios/rectangles.md) after changes to the drawing
 API, shaders, clipping, blending or window capture. Run the
 [batching checks](scenarios/batching.md) after changes to rectangle
@@ -86,6 +88,8 @@ to glyph caching, layout, clipping, tint, or font lifetime. Compare the
 measured bounds and the rendered glyphs at two scales. Check uploads and
 release on both renderers. Run the [default font scenario](scenarios/default-font.md)
 for measurement before startup, rendered fallback glyphs and restart.
+Run the [TrueType checks](scenarios/truetype.md) for a font file at two
+pixel sizes, measured text, rendered glyphs and invalid font inputs.
 
 Run the focused scenarios for the change and inspect affected frames on
 each backend. For possible renderer impact, use the [revision comparison](scenarios/benchmark.md#compare-revisions)

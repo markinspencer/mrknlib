@@ -60,9 +60,10 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     foreground := owner == Win.GetCurrentProcessId();
 
     start := ticks();
-    ok, error := mrknlib.begin_frame(background);
-    check(ok && !error, error);
+    frame, error := mrknlib.begin_frame(background);
+    check(frame.status == .READY && !error, error);
     submit := ticks();
+    ok: bool;
     ok, error = mrknlib.begin_3d(camera);
     check(ok && !error, error);
     ok, error = mrknlib.draw_mesh(mesh, texture);
@@ -70,7 +71,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     ok, error = mrknlib.end_3d();
     submitted := ticks();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(frame);
     finish := ticks();
     check(ok && !error, error);
 

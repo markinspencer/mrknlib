@@ -112,7 +112,7 @@ double-click can span two polls and miss this regression.
    down and up at the same position. Place the last click at the listed
    position. Use (140, 88), (160, 96) and (180, 104) in order for any
    earlier clicks in that row.
-3. After each successful `end_frame()`, use
+3. After each successful `end_frame(owner)`, use
    [`capture.check_image`](../fixtures/capture/module.jai) to save the client
    image. Compare every pixel against the listed center and fill, the
    64 by 40 rectangle and the background. Advance only after a match.

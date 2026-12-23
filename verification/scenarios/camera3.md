@@ -148,7 +148,7 @@ example's window ID with `SDL_PeepEvents` before one `poll_events()`.
 Each tap includes key down and key up.
 
 Draw a 4 × 4 tag in the top left with RGB (poll number, 5, 173)
-before `end_frame()`. Adapt the [capture helper](../fixtures/capture/module.jai)
+before `end_frame(owner)`. Adapt the [capture helper](../fixtures/capture/module.jai)
 in the copy to wait for that tag and save the client image before
 advancing to the next row. Keep its window ownership and timeout
 checks. Run the entire sequence in one window. Check the cross and

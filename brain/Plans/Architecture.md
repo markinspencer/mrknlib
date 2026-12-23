@@ -39,7 +39,7 @@ batching used by drawing and text. The two native modules consume the same
 
 1. Pump SDL3 events on the window thread. Publish one consistent snapshot of pressed, held and released input. Handle close requests even while minimized.
 2. Update logical window units and drawable pixel dimensions separately. Keep pointer positions and 2D drawing in logical units with the origin at the top left. Map them to the active target at draw time. Define how cameras invert that mapping.
-3. Begin a drawable frame only when the surface has a usable extent. Reuse a frame slot after its previous GPU work completes. Recreate invalid presentation resources safely on resize.
+3. Begin a drawable frame only when the surface has a usable extent. A ready result carries the owner of the pending draw list. Reuse a frame slot after its previous GPU work completes. Recreate invalid presentation resources safely on resize.
 4. Accept clear and draw calls in order. Capture the state each draw needs before later input or parameter changes can alter it. Copy transient data into frame storage when the caller can release it before submission.
 5. Merge only adjacent compatible submissions. Check target, pipeline, textures, blend mode, clipping, parameter values and remaining capacity. End the current group before a conflicting change. Never globally sort transparent 2D draws.
 6. Encode the work, present, and associate the submission with completion information. Retire old resources when every use has finished. Record native draw counts at the point of command recording.

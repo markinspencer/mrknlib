@@ -62,8 +62,9 @@ triangle :: (a: Vec3, b: Vec3, c: Vec3, color: Color) {
 
 check_recovery :: () {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(MAGENTA);
-    check(ok && !error, error);
+    owner, error := mrknlib.begin_frame(MAGENTA);
+    check(owner.status == .READY && !error, error);
+    ok: bool;
     for invalid: Camera3.[.{target = .{}}, .{up = .{0, 0, 1}}, .{fov_y = math.FLOAT32_NAN},
                          .{near = 0}, .{near = 2, far = 1}] {
         ok, error = mrknlib.begin_3d(invalid);
@@ -77,7 +78,7 @@ check_recovery :: () {
     ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, math.FLOAT32_INFINITY, 1}, MAGENTA);
     check(!ok && error, "reject nonfinite vertex");
     triangle(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, MAGENTA);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(!ok && contains(error, "end_3d") && mrknlib.frame_stats().native_draws == 0,
           "discard unfinished 3D frame");
     print("Rejected frame %\n", error);
@@ -89,8 +90,9 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     w, h := mrknlib.window_size();
     dw, dh := mrknlib.drawable_size();
     check(w == width && h == height && dw == w && dh == h, tprint("logical %x% drawable %x%", w, h, dw, dh));
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
-    check(ok && !error, error);
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(owner.status == .READY && !error, error);
+    ok: bool;
     ok, error = mrknlib.begin_3d(SIDE_VIEW);
     check(ok && !error, error);
     ok, error = mrknlib.begin_3d(.{});
@@ -125,7 +127,7 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     check(ok && !error, error);
     mrknlib.draw_rectangle(cast(float32) w/2 - 6, cast(float32) h/2 - 3, 12, 6, .{255, 255, 255, 255});
     mrknlib.draw_rectangle(8, 8, 16, 8, ifx near_first then orange else blue);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, file, width, height, expected), file);

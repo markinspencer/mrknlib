@@ -41,9 +41,10 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
     detail.mesh_count = 0;
     detail.record_start = 0;
     start := ticks();
-    ok, error := mrknlib.begin_frame(background);
-    check(ok && !error, error);
+    owner, error := mrknlib.begin_frame(background);
+    check(owner.status == .READY && !error, error);
     queue_start := ticks();
+    ok: bool;
     ok, error = mrknlib.begin_3d(scene.camera);
     check(ok && !error, error);
     for mesh, index: assignment {
@@ -67,7 +68,7 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
     ok, error = mrknlib.end_3d();
     queue_end := ticks();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     finish := ticks();
     check(ok && !error, error);
     compare_clock = .{start, queue_start, queue_end, finish};

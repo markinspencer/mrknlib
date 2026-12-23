@@ -30,22 +30,26 @@ show_text :: () -> string {
         mrknlib.poll_events();
         if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        ok, error = mrknlib.begin_frame(.{16, 35, 47, 255});
-        if ok {
-            width, height := mrknlib.window_size();
-            left := cast(float32) ((width - block_width) / 2);
-            top := cast(float32) ((height - block_height) / 2);
-            heading_bottom := top + cast(float32) heading.height;
-
-            ok, error = mrknlib.draw_text(font, title, .{left, top}, title_scale, .{255, 189, 102, 255});
-            if !ok return error;
-            mrknlib.draw_rectangle(left, heading_bottom + 10, cast(float32) block_width, 4,
-                                   .{56, 112, 119, 255});
-            ok, error = mrknlib.draw_text(font, labels, .{left, heading_bottom + gap},
-                                          label_scale, .{153, 239, 216, 255});
-            if !ok return error;
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(.{16, 35, 47, 255});
+        if owner.status == .FAILED return start_error;
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
         }
+        defer mrknlib.cancel_frame(owner);
+        width, height := mrknlib.window_size();
+        left := cast(float32) ((width - block_width) / 2);
+        top := cast(float32) ((height - block_height) / 2);
+        heading_bottom := top + cast(float32) heading.height;
+
+        ok, error = mrknlib.draw_text(font, title, .{left, top}, title_scale, .{255, 189, 102, 255});
+        if !ok return error;
+        mrknlib.draw_rectangle(left, heading_bottom + 10, cast(float32) block_width, 4,
+                               .{56, 112, 119, 255});
+        ok, error = mrknlib.draw_text(font, labels, .{left, heading_bottom + gap},
+                                      label_scale, .{153, 239, 216, 255});
+        if !ok return error;
+        ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);
     }

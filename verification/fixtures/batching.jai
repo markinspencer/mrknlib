@@ -94,8 +94,8 @@ main :: () {
     mrknlib.poll_events();
     w, h := mrknlib.window_size();
     check(w == 400 && h == 240, tprint("expected 400x240 logical units, got %x%", w, h));
-    ok, error = mrknlib.begin_frame(.{}, -1);
-    check(!ok && error.count > 0, "negative limit must report an error");
+    invalid, start_error := mrknlib.begin_frame(.{}, -1);
+    check(invalid.status == .FAILED && start_error.count > 0, "negative limit must report an error");
 
     frames: [] Frame_Check = .[
         .{"single-ref", 1, .{1, 1}, draw_single, single},
@@ -110,12 +110,13 @@ main :: () {
     previous: mrknlib.Frame_Stats;
     for frame: frames {
         mrknlib.poll_events();
-        if frame.limit == 0 ok, error = mrknlib.begin_frame(clear);
-        else ok, error = mrknlib.begin_frame(clear, frame.limit);
-        check(ok && !error, tprint("% begin_frame %", frame.name, error));
+        owner: mrknlib.Frame_Owner;
+        if frame.limit == 0 owner, error = mrknlib.begin_frame(clear);
+        else owner, error = mrknlib.begin_frame(clear, frame.limit);
+        check(owner.status == .READY && !error, tprint("% begin_frame %", frame.name, error));
         frame.draw();
         check_stats(tprint("% during frame", frame.name), previous);
-        ok, error = mrknlib.end_frame();
+        ok, error = mrknlib.end_frame(owner);
         check(ok && !error, tprint("% end_frame %", frame.name, error));
         stats := check_stats(frame.name, frame.expected);
         previous = frame.expected;

@@ -603,7 +603,7 @@ Paired CSVs add `path` and `accepted` to the reference format.
 - `accepted` counts the objects in those calls. It equals `objects`
   even in sparse views. Use the trace to verify actual instance counts
   and queue submissions.
-- `native_draws` comes from `frame_stats()` after `end_frame()`.
+- `native_draws` comes from `frame_stats()` after `end_frame(owner)`.
 - `submission_ticks` measures elapsed CPU time to queue the scene in
   mrknlib from just before `begin_3d` through `end_3d`. It includes
   the API calls, checks and call counting. It also covers the object

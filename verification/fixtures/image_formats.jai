@@ -165,8 +165,8 @@ exercise_scene :: (title: string, output: string, reference: string, stale: Imag
     check_alpha(scene.alpha);
     check_jpeg(scene.patches, reference);
 
-    ok, begin_error := m.begin_frame(IMAGE_BACKGROUND_LEFT);
-    check(ok && !begin_error, tprint("Begin frame %", begin_error));
+    owner, begin_error := m.begin_frame(IMAGE_BACKGROUND_LEFT);
+    check(owner.status == .READY && !begin_error, tprint("Begin frame %", begin_error));
     for texture: m.Texture.[stale.alpha, stale.patches] {
         if !texture.id continue;
         check(!m.draw_sprite(texture, .{}) && !m.release_texture(texture), "Reject stale image after reopen");
@@ -177,7 +177,8 @@ exercise_scene :: (title: string, output: string, reference: string, stale: Imag
     for texture: m.Texture.[scene.alpha, scene.patches] {
         check(!m.draw_sprite(texture, .{}) && !m.release_texture(texture), "Reject newly released image");
     }
-    ok, error = m.end_frame();
+    ok: bool;
+    ok, error = m.end_frame(owner);
     check(ok && !error, tprint("End frame %", error));
     check_renderer(DRAWING_RENDERER, m.renderer_info());
     check(capture.check_image(title, output, IMAGE_WINDOW_WIDTH, IMAGE_WINDOW_HEIGHT, pixel_at),

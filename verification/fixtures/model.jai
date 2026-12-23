@@ -123,8 +123,9 @@ back :: (x: s64, y: s64) -> RGB {
 present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Texture,
             z: float32, expected: (x: s64, y: s64) -> RGB) {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
-    check(ok && !error, error);
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(owner.status == .READY && !error, error);
+    ok: bool;
     ok, error = mrknlib.begin_3d(.{position = .{0, 0, z}, target = .{}, fov_y = math.PI/2});
     check(ok && !error, error);
     ok, error = mrknlib.draw_mesh(mesh, texture);
@@ -132,7 +133,7 @@ present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Te
     ok, error = mrknlib.end_3d();
     check(ok && !error, error);
     check(mrknlib.release_mesh(mesh), "release queued mesh");
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, error);
     check(mrknlib.frame_stats().native_draws == 1, "one indexed draw");
     check(capture.check_image(title, file, 512, 384, expected), file);

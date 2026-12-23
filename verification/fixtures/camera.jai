@@ -115,15 +115,16 @@ check_view :: (view: View, id: u32, title: string, directory: string) {
     check_round_trip(camera, size, size, view.world_max);
     check_round_trip(camera, size, .{size.x / 2, size.y / 2}, camera.center);
 
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255});
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
     for marker: MARKERS {
         low, low_ok := mrknlib.world_to_screen(camera, .{marker.x - 10, marker.y - 10}, size);
         high, high_ok := mrknlib.world_to_screen(camera, .{marker.x + 10, marker.y + 10}, size);
         check(low_ok && high_ok, tprint("marker bounds %", marker));
         mrknlib.draw_rectangle(low.x, low.y, high.x - low.x, high.y - low.y, COLORS[it_index]);
     }
-    ok, error = mrknlib.end_frame();
+    ok: bool;
+    ok, error = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     file := tprint("%/%.bmp", directory, view.name);

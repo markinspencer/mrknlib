@@ -31,8 +31,9 @@ render :: (renderer: m.Renderer_Backend, image_file: string, explicit_image: str
     defer m.release_texture(tile);
 
     m.poll_events();
-    ok, error = m.begin_frame(.{17, 24, 39, 255});
-    if !ok return tprint("begin_frame failed: %", error);
+    owner, start_error := m.begin_frame(.{17, 24, 39, 255});
+    if owner.status != .READY return tprint("begin_frame failed: %", start_error);
+    defer m.cancel_frame(owner);
 
     m.draw_rectangle(8, 16, 48, 64, .{240, 168, 96, 255});
     ok, error = m.begin_effect(.[1, 0.5, 0.25, 1]);
@@ -41,7 +42,7 @@ render :: (renderer: m.Renderer_Backend, image_file: string, explicit_image: str
     ok, error = m.end_effect();
     if !ok return error;
     if !m.draw_sprite(tile, .{136, 16}, scale = .{48, 64}) return m.draw_sprite_error();
-    ok, error = m.end_frame();
+    ok, error = m.end_frame(owner);
     if !ok return tprint("end_frame failed: %", error);
 
     info := m.renderer_info();

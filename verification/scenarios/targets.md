@@ -77,7 +77,7 @@ RGB (120, 200, 248).
    the right side with orange (228, 108, 24). Its blue corner starts
    at (272, 32). The earlier composition spans rows 112 through 159.
 3. The fixture resizes the first target and releases its replacement
-   before `end_frame()`. Both old IDs must fail immediately. After
+   before `end_frame(owner)`. Both old IDs must fail immediately. After
    submission it resizes the second target at the same size on the
    first run and releases it on the second. Check `Rejected stale target`
    for each old ID. In `ordinary.bmp`, expect a yellow 32 by 32 square

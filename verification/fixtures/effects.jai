@@ -27,10 +27,11 @@ open :: (title: string) {
     check(ok && !error, tprint("open_window %", error));
 }
 
-begin :: (limit: s32 = 0) {
+begin :: (limit: s32 = 0) -> mrknlib.Frame_Owner {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
+    return owner;
 }
 
 effect :: (parameters: [4] float32) {
@@ -43,8 +44,8 @@ normal :: () {
     check(ok && !error, tprint("end_effect %", error));
 }
 
-present :: (title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x: s64, y: s64) -> RGB) {
-    ok, error := mrknlib.end_frame();
+present :: (owner: mrknlib.Frame_Owner, title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x: s64, y: s64) -> RGB) {
+    ok, error := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
@@ -54,8 +55,8 @@ present :: (title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x
     check(capture.check_image(title, file, 360, 144, rgb_at), file);
 }
 
-three :: (parameters: [4] float32) {
-    begin();
+three :: (parameters: [4] float32) -> mrknlib.Frame_Owner {
+    owner := begin();
     mrknlib.draw_rectangle(0, 0, 120, 144, peach);
     copy := parameters;
     effect(copy);
@@ -65,6 +66,7 @@ three :: (parameters: [4] float32) {
     mrknlib.draw_rectangle(120, 0, 120, 144, peach);
     normal();
     mrknlib.draw_rectangle(240, 0, 120, 144, peach);
+    return owner;
 }
 
 first :: (x: s64, y: s64) -> RGB {
@@ -147,39 +149,39 @@ main :: () {
     open(title);
     texture, reason := mrknlib.create_texture(2, 1, u8.[255, 0, 255, 255, 216, 144, 96, 255]);
     check(texture.id != 0 && !reason, reason);
-    begin();
+    owner := begin();
     effect(cool);
     mrknlib.draw_rectangle(0, 0, 360, 144, peach);
     sprite(texture, 150);
-    ok, error = mrknlib.end_frame();
+    ok, error = mrknlib.end_frame(owner);
     stats := mrknlib.frame_stats();
     check(!ok && contains(error, "end_effect") && stats.rectangle_calls == 1 && stats.native_draws == 0,
           tprint("discard unfinished scope %", error));
 
     if missing {
-        begin();
+        owner = begin();
         layers(texture);
-        ok, error = mrknlib.end_frame();
+        ok, error = mrknlib.end_frame(owner);
         print("Rejected frame: %\n", error);
         check(!ok && contains(error, "build-shaders.ps1") && mrknlib.frame_stats().native_draws == 0,
               "reject missing effect before recording draws");
     } else {
-        three(warm);
-        present(title, tprint("%/warm.bmp", args[1]), 3, 3, first);
-        three(cool);
-        present(title, tprint("%/cool.bmp", args[1]), 3, 3, second);
-        begin(1);
+        owner = three(warm);
+        present(owner, title, tprint("%/warm.bmp", args[1]), 3, 3, first);
+        owner = three(cool);
+        present(owner, title, tprint("%/cool.bmp", args[1]), 3, 3, second);
+        owner = begin(1);
         layers(texture);
-        present(title, tprint("%/layers-ref.bmp", args[1]), 2, 8, layer_rgb);
-        begin();
+        present(owner, title, tprint("%/layers-ref.bmp", args[1]), 2, 8, layer_rgb);
+        owner = begin();
         layers(texture);
-        present(title, tprint("%/layers.bmp", args[1]), 2, 6, layer_rgb);
+        present(owner, title, tprint("%/layers.bmp", args[1]), 2, 6, layer_rgb);
     }
-    begin();
+    owner = begin();
     mrknlib.draw_rectangle(0, 0, 360, 144, peach);
     sprite(texture, 150);
     check(mrknlib.release_texture(texture), "release texture before presenting");
-    present(title, tprint("%/plain.bmp", args[1]), 1, 2, plain);
+    present(owner, title, tprint("%/plain.bmp", args[1]), 1, 2, plain);
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close window and renderer");
     print("PASS % effects\n", renderer_protocol_backend(DRAWING_RENDERER));

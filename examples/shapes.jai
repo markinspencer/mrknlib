@@ -38,11 +38,17 @@ main :: () {
         if mrknlib.key_state(.I).pressed camera.zoom = 2;
         if mrknlib.key_state(.O).pressed camera.zoom = 1;
 
-        ok, error = mrknlib.begin_frame(background);
-        if ok {
-            draw_route(camera);
-            ok, error = mrknlib.end_frame();
+        owner, start_error := mrknlib.begin_frame(background);
+        if owner.status == .FAILED {
+            error = start_error;
+            break;
         }
+        if owner.status == .SKIPPED {
+            sleep_milliseconds(16);
+            continue;
+        }
+        draw_route(camera);
+        ok, error = mrknlib.end_frame(owner);
         if !ok && !error sleep_milliseconds(16);
     }
 

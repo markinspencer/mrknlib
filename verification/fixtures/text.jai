@@ -73,14 +73,15 @@ open_fixture :: (title: string) -> mrknlib.Texture {
     return sprite;
 }
 
-begin :: (limit: s32 = 0) {
+begin :: (limit: s32 = 0) -> mrknlib.Frame_Owner {
     mrknlib.poll_events();
-    ok, error := mrknlib.begin_frame(.{12, 18, 30, 255}, limit);
-    check(ok && !error, tprint("begin_frame %", error));
+    owner, error := mrknlib.begin_frame(.{12, 18, 30, 255}, limit);
+    check(owner.status == .READY && !error, tprint("begin_frame %", error));
+    return owner;
 }
 
-present :: () {
-    ok, error := mrknlib.end_frame();
+present :: (owner: mrknlib.Frame_Owner) {
+    ok, error := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("rectangles % draws %\n", stats.rectangle_calls, stats.native_draws);
@@ -144,14 +145,14 @@ main :: () {
     ok, reason := mrknlib.draw_text(font, SAMPLE, .{});
     check(!ok && reason, "reject drawing outside a frame");
     sprite := open_fixture(title);
-    begin();
+    owner := begin();
     for text: string.["", "  \n "] {
         ok, reason = mrknlib.draw_text(font, text, .{});
         check(ok && !reason, reason);
     }
     ok, reason = mrknlib.draw_text(font, SAMPLE, .{}, 0);
     check(!ok && reason, "reject zero scale");
-    present();
+    present(owner);
     check(capture.check_clear(title, tprint("%/blank.bmp", args[1]), .[12, 18, 30]), "blank frame");
 
     for late: bool.[false, true] {
@@ -159,9 +160,9 @@ main :: () {
         pixels := ifx late then fallback else scene;
         for frame: 0..32 {
             reset_temporary_storage();
-            begin(cast(s32) (frame == 0));
+            inner_owner := begin(cast(s32) (frame == 0));
             draw_scene(font, sprite, late, scrolled = !late && frame == 0);
-            present();
+            present(inner_owner);
             if frame == 0 || frame == 1 || frame == 32 {
                 file := tprint("%/%-%.bmp", args[1], name, frame);
                 check(capture.check_image(title, file, 320, 160, pixels), file);
@@ -169,23 +170,23 @@ main :: () {
         }
     }
 
-    begin();
+    owner = begin();
     ok, reason = mrknlib.draw_text(font, "A", .{-83_886_080, -184_549_376}, 16_777_217);
     check(ok && !reason, reason);
-    present();
+    present(owner);
     edge := tprint("%/edge.bmp", args[1]);
     check(capture.check_image(title, edge, 320, 160, clipped_cell), edge);
     check(mrknlib.release_texture(sprite), "release sprite");
     mrknlib.close_window();
 
     sprite = open_fixture(title);
-    begin();
+    owner = begin();
     draw_scene(font, sprite, true);
     check(mrknlib.release_font(font), "release queued font");
     print("Released queued font\n");
     ok, reason = mrknlib.draw_text(font, SAMPLE, .{});
     check(!ok && reason && !mrknlib.release_font(font), "reject released font");
-    present();
+    present(owner);
     file := tprint("%/released.bmp", args[1]);
     check(capture.check_image(title, file, 320, 160, fallback), file);
     check(mrknlib.release_texture(sprite), "release second sprite");
