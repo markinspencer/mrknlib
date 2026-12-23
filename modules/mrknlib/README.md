@@ -3,8 +3,8 @@
 The Windows module supports one resizable window with high
 pixel density where available. Your program owns the loop and calls all
 window procedures on the main thread. With the default settings, mrknlib
-owns SDL video and drains the event queue. The [input guide](../../verification/scenarios/input.md)
-covers event handling. [Text measurement](#measuring-text),
+owns SDL video and drains the event queue. Applications with an SDL loop
+can use [host-managed events](events.md). [Text measurement](#measuring-text),
 [2D transforms](#2d-transforms), the [2D camera](#2d-camera),
 [static OBJ loading](#static-obj-models), and [optional audio](#optional-audio)
 work without an open window.
@@ -73,14 +73,20 @@ contain null bytes. Its storage need only last until the call returns.
 
 Success returns `true, ""`. Failure returns `false` and a diagnostic that
 remains valid until you reset temporary storage. A failed open cleans up
-its own resources. A second open or an existing SDL video session causes
-an error and leaves the original session intact.
+its own resources. `open_window()` reports an error if a mrknlib window or
+SDL video session is already open.
+
+Use `open_window_for_host_events()` if the host owns its SDL event loop.
+It takes a video reference for the mrknlib window, including when SDL video
+is already active. Only the host drains the queue in this mode. Close the
+window before releasing the host's SDL subsystems. Follow the
+[event-forwarding guide](events.md) for polling and SDL lifetime.
 
 ## Events and dimensions
 
 | Call | Result |
 | --- | --- |
-| `poll_events()` | Processes pending events. The loop keeps calling it while minimized. |
+| `poll_events()` | Processes pending events for `open_window()`, including while minimized. |
 | `window_should_close() -> bool` | Returns true after a close or quit request, or when no window is open. |
 | `window_size() -> s32, s32` | Returns the client width and height in logical window units. |
 | `drawable_size() -> s32, s32` | Returns the width and height in pixels. A minimized window reports `0, 0`. |
@@ -89,8 +95,11 @@ Both size queries return `0, 0` if the window is closed or the query fails.
 
 ## Input
 
-Call `poll_events()` once at the start of each frame. Queries return copies
-of the same snapshot until you poll again or close the window.
+After `open_window()`, call `poll_events()` once at the start of each frame.
+After `open_window_for_host_events()`, the host reads SDL events and calls
+`sdl_events.begin_poll()`, `sdl_events.forward_event()` for each event, and
+`sdl_events.end_poll()` to finish the update. Queries return copies of
+the same snapshot until the next poll or window close.
 
 | Call | Result |
 | --- | --- |
@@ -143,9 +152,9 @@ resize, minimize, restore, close, and reopen.
 
 ## Drawing rectangles
 
-[Build the shaders](../../README.md#set-up-window-and-graphics-tools) and
-run your program from the repository root. With a window open, call this
-function on the main thread after `poll_events()`.
+[Build the shaders](../../README.md#set-up-window-and-graphics-tools) beside
+the executable. With a window open, call this function on the main thread
+after processing events for the frame.
 
 ```jai
 draw_scene :: () -> bool, string {
@@ -276,8 +285,8 @@ See the [shapes example](../../examples/shapes.jai) and the
 ## Clearing and presenting a frame
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
-window. Call it on the main thread after `poll_events()`. The first drawable
-frame creates the renderer. Both renderers can also start on the first
+window. Call it on the main thread after processing events for the frame.
+The first drawable frame creates the renderer. Both renderers can also start on the first
 texture upload, mesh upload or render target allocation.
 Programs that only use window functions can build
 without a renderer import library.
