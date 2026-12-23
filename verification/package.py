@@ -37,7 +37,7 @@ def tile(path, rgb):
                      + pixels)
 
 
-def check_package(package, backend):
+def check_package(package, backend, expected_assets):
     directory, extension, _ = FORMATS[backend]
     files = {path.name for path in (package / directory).iterdir()}
     require(len(files) == 13 and all(name.endswith(f".{extension}") or name in {"defaults.sha256", "effects.sha256"}
@@ -49,6 +49,8 @@ def check_package(package, backend):
             {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"},
             f"temporary files or missing package outputs in {package}")
     require((package / "unrelated.txt").read_text() == "leave this file in place", f"lost an unrelated file in {package}")
+    require(tree(package / "assets") == expected_assets,
+            f"{backend} packaged assets differ from the selected source directory: {package / 'assets'}")
 
 
 def launch_package(package, backend, launch, logs, case, *, error=(), image=None):
@@ -118,6 +120,7 @@ def scenario(out, build_only):
     effect.write_bytes(good_hlsl)
     tile(caller / "assets" / "tile.bmp", (45, 176, 127))
     tile(caller / "Other Assets" / "tile.bmp", (45, 176, 127))
+    tile(caller / "Other Assets" / "variants" / "alternate.bmp", (197, 28, 65))
     tile(launch / "tile.bmp", (84, 91, 204))
     tile(launch / "assets" / "tile.bmp", (197, 28, 65))
     user = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True).strip()
@@ -139,10 +142,12 @@ def scenario(out, build_only):
             (package / "unrelated.txt").write_text("leave this file in place", encoding="utf-8")
             args = [*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-Backend", backend,
                     "-Effect", effect.name, *options]
+            asset_source = caller / ("assets" if backend == "vulkan" else "Other Assets")
+            expected_assets = tree(asset_source)
             if backend == "d3d12":
-                args += ["-Assets", "Other Assets"]
+                args += ["-Assets", asset_source.name]
             command(args, cwd=caller, log=logs / f"{backend}-build.log")
-            check_package(package, backend)
+            check_package(package, backend, expected_assets)
 
             unknown = package / directory / "unrelated directory"
             unknown.mkdir()
@@ -162,7 +167,7 @@ def scenario(out, build_only):
             finally:
                 effect.write_bytes(good_hlsl)
             command(args, cwd=caller, log=logs / f"{backend}-rebuild.log")
-            check_package(package, backend)
+            check_package(package, backend, expected_assets)
             package.rename(moved / f"Moved {backend} Package")
 
             args = [*POWERSHELL, library / "tools/build-shaders.ps1", "-Backend", backend]

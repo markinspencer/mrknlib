@@ -12,10 +12,12 @@ python verification/package.py --out "verification/runs/package-$(Get-Date -Form
 The script exports a disposable library with inherited write-denial rules.
 It builds [one caller](../fixtures/package.jai) from a separate directory
 with spaces. Vulkan uses its default `build` output. Direct3D 12 uses an
-explicit output path and image directory. Each receives the matching shader folder, both
-manifests, SDL3 and the caller's image. Check the logs in `evidence` and the
-runtime files in `Moved Packages`. Use `--build-only` for an isolated build
-check that skips execution and capture.
+explicit output path and asset source. The Direct3D 12 source includes a
+second image in a subdirectory. The check compares each package's complete
+asset inventory and file contents with its selected source. Each package
+also receives the matching shader folder, both manifests and SDL3.
+Check the logs in `evidence` and the runtime files in `Moved Packages`.
+Use `--build-only` for an isolated build check that skips execution and capture.
 
 Both executables run from `Unrelated Launch`, which has competing shader
 folders and images. The fixture checks the reported renderer and all

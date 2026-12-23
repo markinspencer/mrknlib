@@ -1,6 +1,6 @@
 # Core, input, and cameras
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#core) · [Jai module contract](../../../modules/mrknlib/README.md) · [Window calls](../../../modules/mrknlib/window.jai) Â· [Frame calls](../../../modules/mrknlib/frame.jai) Â· [2D drawing](../../../modules/mrknlib/draw_2d.jai) Â· [3D drawing](../../../modules/mrknlib/draw_3d.jai) · [Input types](../../../modules/mrknlib/input.jai) · [Camera types and conversions](../../../modules/mrknlib/camera.jai)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#core) · [Jai module contract](../../../modules/mrknlib/README.md) · [Window calls](../../../modules/mrknlib/window.jai) · [Frame calls](../../../modules/mrknlib/frame.jai) · [2D drawing](../../../modules/mrknlib/draw_2d.jai) · [3D drawing](../../../modules/mrknlib/draw_3d.jai) · [Input types](../../../modules/mrknlib/input.jai) · [Camera types and conversions](../../../modules/mrknlib/camera.jai)
 
 Coverage compares the public mrknlib module with the pinned raylib 6.2 header.
 Targets include review of existing equivalents. The checks below describe expected results.

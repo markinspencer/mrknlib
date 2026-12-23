@@ -31,10 +31,14 @@ without shader files. To draw geometry, [build the shaders](../../shaders/README
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
 subdirectory contains its own `defaults.sha256` and `effects.sha256`.
-The current directory plays no role in shader lookup. A missing, stale or
-wrong-format input makes `end_frame()` report the backend and file.
-Rerun the package build or use `build-shaders.ps1 -OutputDirectory` to rebuild
-the shaders into the executable's directory.
+A missing, stale or wrong-format input makes `end_frame()` report the backend
+and file.
+
+Older builds looked for `build/shaders` or `build/dxil` under the working
+directory. To upgrade, rerun the package build or run `build-shaders.ps1`
+for the selected backend with `-OutputDirectory` set to the executable
+directory. The Vulkan rebuild generates the `defaults.sha256` manifest
+required for ordinary drawing.
 
 See the [renderer checks](../../verification/scenarios/renderers.md)
 to compare both builds and inspect startup errors, pixels and shutdown.
