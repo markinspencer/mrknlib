@@ -91,7 +91,7 @@ window before releasing the host's SDL subsystems. Follow the
 
 | Call | Result |
 | --- | --- |
-| `poll_events()` | Processes pending events for `open_window()`, including while minimized. |
+| `poll_events()` | Processes pending events for an explicit loop using `open_window()`, including while minimized. |
 | `window_should_close() -> bool` | Returns true after a close or quit request, or when no window is open. |
 | `window_size() -> s32, s32` | Returns the client width and height in logical window units. |
 | `drawable_size() -> s32, s32` | Returns the width and height in pixels. A minimized window reports `0, 0`. |
@@ -100,7 +100,13 @@ Both size queries return `0, 0` if the window is closed or the query fails.
 
 ## Input
 
-After `open_window()`, call `poll_events()` once at the start of each frame.
+With `open_window()` and `draw_frame()`, the scoped call polls once before
+running the drawing block. Let it be the only poll for the iteration so
+pressed and released edges remain visible inside the block. With an
+explicit `begin_frame()` loop, call `poll_events()` once at the start of each
+iteration, before reading input or drawing. See the [frame guide](frames.md)
+for both forms.
+
 After `open_window_for_host_events()`, the host reads SDL events and calls
 `sdl_events.begin_poll()`, `sdl_events.forward_event()` for each event, and
 `sdl_events.end_poll()` to finish the update. Queries return copies of
@@ -322,11 +328,14 @@ Draw diagnostics can use temporary storage. Read them before calling
 use `push_allocator(context.default_allocator)` around the copies and
 free each copy with that allocator.
 
-The [overlay example](../../examples/scope.jai) checks each result and
-places a white rectangle after a 3D view. Follow the
+The [overlay example](../../examples/scope.jai) uses explicit frame
+ownership and places a white rectangle after a 3D view. Follow the
 [scope scenario](../../verification/scenarios/scope.md) to run it.
 
 ## Clearing and presenting a frame
+
+Use the [frame guide](frames.md) for loops that draw a scene. The clear
+call below uses explicit event polling.
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
 window. Call it on the main thread after processing events for the frame.
