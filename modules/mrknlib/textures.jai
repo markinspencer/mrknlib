@@ -14,14 +14,14 @@ create_texture :: (width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> T
 
 load_texture :: (path: string) -> Texture, string {
     if window.handle == null return .{}, "Open a window before loading a texture.";
-    if !path return .{}, "Provide a BMP file path.";
+    if !path return .{}, "Provide a BMP, PNG, or JPEG file path.";
     for byte: path if byte == 0 return .{}, "Texture path cannot contain a null byte.";
 
     file := SDL_IOFromFile(temp_c_string(path), "rb");
     if !file return .{}, tprint("Could not open % (%).", path, to_string(SDL_GetError()));
     defer SDL_CloseIO(file);
 
-    texture, error := upload_bmp(file);
+    texture, error := upload_texture_file(file);
     if error return .{}, tprint("Could not load %. %", path, error);
     return texture, "";
 }
@@ -55,11 +55,59 @@ release_texture :: (texture: Texture) -> bool {
 
 Math :: #import "Math";
 Win :: #import "Windows";
+Image_Codec :: #import "Extensions/Image";
 
 graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
+
+MAX_TEXTURE_FILE_BYTES :: 128 * 1024 * 1024;
+MAX_TEXTURE_FILE_EDGE :: 16384;
+MAX_TEXTURE_FILE_PIXELS :: 16777216;
+
+upload_texture_file :: (file: *SDL_IOStream) -> Texture, string {
+    signature: [8] u8;
+    count := SDL_ReadIO(file, signature.data, signature.count);
+    format := Image_Codec.Image_File_Format.UNKNOWN;
+    if count >= 2 {
+        if memcmp(signature.data, "BM".data, 2) == 0 format = .BMP;
+        if memcmp(signature.data, "\xff\xd8".data, 2) == 0 format = .JPEG;
+    }
+    if count == 8 && memcmp(signature.data, "\x89PNG\r\n\x1a\n".data, 8) == 0 format = .PNG;
+    if format == .UNKNOWN return .{}, "Unrecognized image signature. Use a BMP, PNG, or JPEG file.";
+    if SDL_SeekIO(file, 0, SDL_IO_SEEK_SET) < 0 return .{}, "Could not seek to the start of the texture file.";
+    if format == .BMP return upload_bmp(file);
+    return upload_compressed_image(file, format);
+}
+
+upload_compressed_image :: (file: *SDL_IOStream, format: Image_Codec.Image_File_Format) -> Texture, string {
+    size := SDL_GetIOSize(file);
+    if size <= 0 return .{}, "Could not determine the size of the image file.";
+    if size > MAX_TEXTURE_FILE_BYTES return .{}, "PNG and JPEG texture files must be at most 128 MiB.";
+
+    bytes := cast(u64) size;
+    data: [] u8 = .{size, cast(*u8) SDL_malloc(bytes)};
+    if !data.data return .{}, "Could not allocate memory for the image file.";
+    defer SDL_free(data.data);
+    if SDL_ReadIO(file, data.data, bytes) != bytes return .{}, "Incomplete image file.";
+    if format == .JPEG && (size < 4 || data[size - 2] != 0xff || data[size - 1] != 0xd9) {
+        return .{}, "Incomplete JPEG: expected an end-of-image marker at the end of the file.";
+    }
+
+    options := Image_Codec.Decode_Options.{max_pixels = MAX_TEXTURE_FILE_PIXELS, format = format};
+    info, header_error := Image_Codec.read_image_info(data, options);
+    if header_error.kind == .TOO_LARGE ||
+       info.width > MAX_TEXTURE_FILE_EDGE || info.height > MAX_TEXTURE_FILE_EDGE {
+        return .{}, "PNG and JPEG textures must be at most 16384 pixels on each edge and 16777216 pixels in total.";
+    }
+    if header_error.kind != .NONE return .{}, tprint("Invalid % header: %.", format, header_error.message);
+
+    image, decode_error := Image_Codec.decode_image_as(data, .RGBA8, options);
+    if decode_error.kind != .NONE return .{}, tprint("Could not decode % pixels: %.", format, decode_error.message);
+    defer Image_Codec.free(*image);
+    return create_texture(image.width, image.height, image.pixels);
+}
 
 upload_bmp :: (file: *SDL_IOStream) -> Texture, string {
     header: Win.BITMAPFILEHEADER;

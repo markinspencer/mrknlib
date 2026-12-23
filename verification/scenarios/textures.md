@@ -1,5 +1,8 @@
 # Verify Vulkan textures on Windows
 
+For PNG and JPEG loading, run the [image file checks](image-formats.md)
+on Vulkan and Direct3D 12. Keep the BMP and stride checks below.
+
 Use a connected Windows x64 desktop with one drawable pixel per logical
 unit. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).
