@@ -36,16 +36,18 @@ completion and record the workload and host conditions.
 
 ## Windows preflight and interpretation
 
-On 2026-12-22, Python 3.12 mixed monotonic and QPC timestamps, placing real
+On 2026-12-22, the earlier runner on Python 3.12 for Windows mixed
+`monotonic_ns` receipt times with QueryPerformanceCounter samples, placing real
 samples outside their launch receipts. Use short real samples on each supported
-Python clock path before long runs. Check setup, samples and final waits against
-the matching process clock, using `perf_counter_ns` consistently, and reject
-cross-launch copies.
+Python clock path before long runs. Compare setup, samples and final waits
+against the matching process clock after conversion to common units, using
+`perf_counter_ns` consistently, and reject cross-launch copies.
 
 Verify a contrasting frame before identical captures and trace ordered IDs in
 untimed checks. On Vulkan and Direct3D 12, 999 draws lost 144 pixels, while
-reusing one ID in place of 100 preserved every pixel. Pixel equality alone
-cannot establish distinct work.
+reusing one ID in place of 100 preserved every pixel. Recheck the controls by
+dropping the final draw and substituting one ID in the 100-handle case.
+Pixel equality alone cannot establish distinct work.
 
 Keep builds separate as well as paired differences. Calibration uses the
 baseline binary twice. On the same Windows host, serialized Direct3D 12 queueing
