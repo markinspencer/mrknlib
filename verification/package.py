@@ -1,0 +1,196 @@
+import argparse
+import csv
+from hashlib import sha256
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+FORMATS = {"vulkan": ("shaders", "spv", "Vulkan SPIR-V"), "d3d12": ("dxil", "dxil", "Direct3D 12 DXIL")}
+POWERSHELL = ("powershell.exe", "-NoProfile", "-File")
+
+
+def require(condition, failure):
+    if not condition:
+        raise RuntimeError(failure)
+
+
+def command(args, *, cwd, log, expected_exit=0):
+    result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=120, text=True, errors="replace")
+    log.write_text(subprocess.list2cmdline([str(arg) for arg in args]) + "\n" + result.stdout, encoding="utf-8")
+    require(result.returncode == expected_exit, f"exit {result.returncode}, expected {expected_exit}. See {log}")
+    return result.stdout
+
+
+def tree(directory):
+    return {path.relative_to(directory).as_posix(): sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+            for path in directory.rglob("*")}
+
+
+def tile(path, rgb):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixels = bytes((*reversed(rgb), 0))
+    path.write_bytes(struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
+                     + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, len(pixels), 0, 0, 0, 0)
+                     + pixels)
+
+
+def check_package(package, backend, expected_assets):
+    directory, extension, _ = FORMATS[backend]
+    files = {path.name for path in (package / directory).iterdir()}
+    require(len(files) == 13 and all(name.endswith(f".{extension}") or name in {"defaults.sha256", "effects.sha256"}
+                                    for name in files), f"incomplete or unexpected shader files: {files}")
+    require((package / directory / "defaults.sha256").stat().st_size == 288
+            and (package / directory / "effects.sha256").stat().st_size == 64,
+            f"incorrect manifest lengths in {package}")
+    require({path.name for path in package.iterdir()} ==
+            {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"},
+            f"temporary files or missing package outputs in {package}")
+    require((package / "unrelated.txt").read_text() == "leave this file in place", f"lost an unrelated file in {package}")
+    require(tree(package / "assets") == expected_assets,
+            f"{backend} packaged assets differ from the selected source directory: {package / 'assets'}")
+
+
+def launch_package(package, backend, launch, logs, case, *, error=(), image=None):
+    capture = logs / f"{backend}-{case}.bmp"
+    args = [package / "main.exe", backend, capture]
+    if image:
+        args.append(image)
+    log = logs / f"{backend}-{case}.log"
+    output = command(args, cwd=launch, log=log, expected_exit=int(bool(error)))
+    require(f"working directory {launch}".casefold() in output.casefold(), f"working directory changed. See {log}")
+    if error:
+        require(all(text.casefold() in output.casefold() for text in error), f"incorrect failure. See {log}")
+        require(not capture.exists(), f"unexpected frame capture {capture}")
+    else:
+        require("PASS package" in output and "18432 pixels matched" in output and capture.is_file(),
+                f"missing verified frame. See {log}")
+
+
+def check_relocated(package, backend, launch, logs, decoy):
+    directory, extension, format_name = FORMATS[backend]
+    vertex = package / directory / f"rectangle.vert.{extension}"
+    fragment = package / directory / f"rectangle.frag.{extension}"
+    image = package / "assets" / "tile.bmp"
+    effect = package / directory / f"rectangle.effect.frag.{extension}"
+    other_directory, other_extension, _ = FORMATS["d3d12" if backend == "vulkan" else "vulkan"]
+    wrong_format = decoy / other_directory / f"rectangle.frag.{other_extension}"
+    old_effect = decoy / directory / effect.name
+    launch_package(package, backend, launch, logs, "relocated")
+    launch_package(package, backend, launch, logs, "explicit-image", image="tile.bmp")
+
+    for case, path, replacement, diagnostic in (
+        ("missing-shader", vertex, None, (format_name, vertex.name, "could not load")),
+        ("wrong-format", fragment, wrong_format, (format_name, fragment.name, "invalid shader format")),
+        ("stale-effect", effect, old_effect, (format_name, effect.name, "does not match", "effects.sha256")),
+        ("missing-image", image, None, (str(image.parent), "tile.bmp", "could not open")),
+    ):
+        original = path.read_bytes()
+        try:
+            if replacement:
+                payload = replacement.read_bytes()
+                require(payload != original, f"ineffective {case} control")
+                path.write_bytes(payload)
+            else:
+                path.unlink()
+            launch_package(package, backend, launch, logs, case, error=diagnostic)
+        finally:
+            path.write_bytes(original)
+    launch_package(package, backend, launch, logs, "restored")
+
+
+def scenario(out, build_only):
+    out.mkdir(parents=True)
+    library = out / "Read Only Library"
+    caller = out / "Separate Jai Project"
+    launch = out / "Unrelated Launch"
+    moved = out / "Moved Packages"
+    logs = out / "evidence"
+    for directory in (library, caller, launch, moved, logs):
+        directory.mkdir()
+    for name in ("modules", "shaders", "tools"):
+        shutil.copytree(ROOT / name, library / name)
+    fixtures = ROOT / "verification" / "fixtures"
+    shutil.copyfile(fixtures / "package.jai", caller / "main.jai")
+    shutil.copytree(fixtures / "capture", caller / "capture")
+    effect = caller / "custom effect.hlsl"
+    good_hlsl = (fixtures / "package_effect.hlsl").read_bytes()
+    effect.write_bytes(good_hlsl)
+    tile(caller / "assets" / "tile.bmp", (45, 176, 127))
+    tile(caller / "Other Assets" / "tile.bmp", (45, 176, 127))
+    tile(caller / "Other Assets" / "variants" / "alternate.bmp", (197, 28, 65))
+    tile(launch / "tile.bmp", (84, 91, 204))
+    tile(launch / "assets" / "tile.bmp", (197, 28, 65))
+    user = subprocess.check_output(["whoami.exe", "/user", "/fo", "csv", "/nh"], text=True).strip()
+    sid = "*" + next(csv.reader([user]))[1]
+    before_library = tree(library)
+    before_caller = tree(caller)
+    command(["icacls.exe", library, "/deny", f"{sid}:(OI)(CI)(WD,AD,WEA,WA,DE,DC)"], cwd=out, log=logs / "deny-write.log")
+    try:
+        try:
+            (library / "must-not-write").touch()
+        except PermissionError:
+            pass
+        else:
+            raise RuntimeError("library export remained writable")
+        for backend, (directory, _, _) in FORMATS.items():
+            backend_option = "Vulkan" if backend == "vulkan" else "D3D12"
+            options = [] if backend == "vulkan" else ["-OutputDirectory", "Custom Build"]
+            package = caller / ("build" if not options else options[-1])
+            package.mkdir()
+            (package / "unrelated.txt").write_text("leave this file in place", encoding="utf-8")
+            args = [*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-Backend", backend_option,
+                    "-Effect", effect.name, *options]
+            asset_source = caller / ("assets" if backend == "vulkan" else "Other Assets")
+            expected_assets = tree(asset_source)
+            if backend == "d3d12":
+                args += ["-Assets", asset_source.name]
+            command(args, cwd=caller, log=logs / f"{backend}-build.log")
+            check_package(package, backend, expected_assets)
+
+            unknown = package / directory / "unrelated directory"
+            unknown.mkdir()
+            command(args, cwd=caller, log=logs / f"{backend}-collision.log", expected_exit=1)
+            require(unknown.is_dir(), f"removed an unrelated directory in {package}")
+            unknown.rmdir()
+
+            effect.write_text("float4 effect(float4 color, float4 parameters) { return ???; }", encoding="utf-8")
+            log = logs / f"{backend}-bad-source.log"
+            try:
+                diagnostics = command(args, cwd=caller, log=log, expected_exit=1)
+                require(backend in diagnostics and effect.name in diagnostics and "rectangle.effect.frag" in diagnostics,
+                        f"compile failure omitted backend or source. See {log}")
+                require(not (package / "main.exe").exists(), f"failed build left a runnable stale package at {package}")
+                require(not any(path.name.startswith(".mrkn-") for path in package.iterdir()),
+                        f"failed build leaked build files in {package}")
+            finally:
+                effect.write_bytes(good_hlsl)
+            command(args, cwd=caller, log=logs / f"{backend}-rebuild.log")
+            check_package(package, backend, expected_assets)
+            package.rename(moved / f"Moved {backend} Package")
+
+            args = [*POWERSHELL, library / "tools/build-shaders.ps1", "-Backend", backend_option]
+            command(args, cwd=launch, log=logs / f"{backend}-decoy-build.log")
+            shutil.copytree(launch / "build" / directory, launch / directory)
+
+        require(tree(library) == before_library, "library files changed during the build")
+        require(tree(caller) == before_caller, "build wrote outside the selected caller output areas")
+    finally:
+        command(["icacls.exe", library, "/remove:d", sid], cwd=out, log=logs / "restore-acl.log")
+
+    if build_only:
+        print(f"PASS package builds, compile failure and recovery. Runtime checks skipped. Evidence in {logs}")
+        return
+    for backend in FORMATS:
+        check_relocated(moved / f"Moved {backend} Package", backend, launch, logs, launch / "build")
+    print(f"PASS package builds and relocated pixels on both backends. Evidence in {logs}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Build and check standalone Vulkan and Direct3D 12 packages")
+    parser.add_argument("--out", type=Path, required=True, help="new directory for disposable inputs and evidence")
+    parser.add_argument("--build-only", action="store_true", help="check packaging without opening windows")
+    options = parser.parse_args()
+    scenario(options.out.resolve(), options.build_only)

@@ -1,9 +1,11 @@
 param(
     [string]$Effect = "$PSScriptRoot\..\shaders\tint.hlsl",
-    [ValidateSet('vulkan', 'd3d12')][string]$Backend = 'vulkan'
+    [ValidateSet('vulkan', 'd3d12')][string]$Backend = 'vulkan',
+    [string]$OutputDirectory = (Join-Path $PWD "build")
 )
 
 $ErrorActionPreference = 'Stop'
+$Backend = $Backend.ToLowerInvariant()
 
 function Find-ShaderTool($name) {
     $paths = @(
@@ -39,11 +41,11 @@ function Assert-SpirvEffect($listing, $descriptorCount) {
     $assembly = Get-Content -LiteralPath $listing
     $bindings = @($assembly -match '^\s*OpDecorate\s+\S+\s+(Binding|DescriptorSet)\s+')
     if ($bindings.Count -ne 2 * $descriptorCount -or ($bindings -notmatch '\s0\s*$')) {
-        throw "Incompatible binding in $Effect. Effects cannot declare descriptors. $bindings"
+        throw "$Backend ($format): Incompatible binding in $Effect. Effects cannot declare descriptors. $bindings"
     }
     $capabilities = @($assembly -match '^\s*Op(Capability|Extension) ')
     if ($capabilities.Count -ne 1 -or $capabilities[0].Trim() -ne 'OpCapability Shader') {
-        throw "Unsupported SPIR-V features in $Effect. $capabilities"
+        throw "${Backend}: Unsupported SPIR-V features in $Effect. $capabilities"
     }
 }
 
@@ -61,7 +63,7 @@ function Assert-DxilEffect($assembly, $sprite) {
         if ($line -cmatch '^; constants\s+cbuffer\s+.*\s+cb0\s+1\s*$') { continue }
         if ($sprite -and $line -cmatch '^; TextureParameters\s+cbuffer\s+.*\s+cb1\s+1\s*$') { continue }
         if ($sprite -and $line -cmatch '^; image\s+texture\s+.*\s+t0\s+1\s*$') { continue }
-        throw "Incompatible binding in $Effect. Effects cannot declare resources. $line"
+        throw "$Backend ($format): Incompatible binding in $Effect. Effects cannot declare resources. $line"
     }
     throw "Incomplete DXIL resource listing for $Effect"
 }
@@ -80,17 +82,17 @@ function Build-ShaderSet($stages, $flags, $manifest) {
             & $dxc @arguments
             if ($LASTEXITCODE -ne 0 -or ![IO.File]::Exists($temp)) {
                 if ($isEffect) {
-                    throw "DXC failed to compile $Effect. Define float4 effect(float4 color, float4 parameters)."
+                    throw "$Backend ($format): DXC failed to compile $Effect for $($stage.Module).$extension. Define float4 effect(float4 color, float4 parameters)."
                 }
-                throw "DXC failed to compile the $($stage.Name) shader $source"
+                throw "$Backend ($format): DXC failed to compile the $($stage.Name) shader $source"
             }
             if ($vulkan) {
                 & $validator --target-env $target $temp
-                if ($LASTEXITCODE) { throw "SPIR-V validation failed for the $($stage.Name) shader $source" }
+                if ($LASTEXITCODE) { throw "$Backend SPIR-V validation failed for the $($stage.Name) shader $source" }
                 if ($isEffect) { Assert-SpirvEffect "$temp.txt" $stage.Descriptors }
             } else {
                 $assembly = & $dxc -dumpbin $temp
-                if ($LASTEXITCODE -or !$assembly) { throw "Cannot read DXIL for the $($stage.Name) shader $source" }
+                if ($LASTEXITCODE -or !$assembly) { throw "${Backend}: Cannot read DXIL for the $($stage.Name) shader $source" }
                 if ($isEffect) { Assert-DxilEffect $assembly $stage.Descriptors }
             }
         }
@@ -127,17 +129,18 @@ function Build-ShaderSet($stages, $flags, $manifest) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
+$package = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $vulkan = $Backend -eq 'vulkan'
 if ($vulkan) {
     $format = 'SPIR-V'
     $extension = 'spv'
-    $output = "$root\build\shaders"
+    $output = Join-Path $package "shaders"
     $target = 'vulkan1.0'
     $options = '-spirv', "-fspv-target-env=$target", '-E', 'main', '-Vi'
 } else {
     $format = 'DXIL'
     $extension = 'dxil'
-    $output = "$root\build\dxil"
+    $output = Join-Path $package "dxil"
     $options = '-E', 'main', '-Vi', '-WX'
 }
 $defaults = @(
@@ -156,42 +159,68 @@ $effects = @(
     @{ Name = 'fragment'; Module = 'sprite.effect.frag'; Profile = 'ps_6_0'; Descriptors = 1 }
 )
 
-[IO.Directory]::CreateDirectory($output) | Out-Null
-$header = "$output\mrkn-effect.hlsli.tmp"
-$effectManifest = "$output\effects.sha256"
-$defaultManifest = if (!$vulkan) { "$output\defaults.sha256" }
-[IO.File]::Delete($effectManifest)
-if ($defaultManifest) { [IO.File]::Delete($defaultManifest) }
-[IO.File]::Delete($header)
-foreach ($stage in $effects + $defaults) {
-    [IO.File]::Delete("$output\$($stage.Module).$extension")
-    [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
-    [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
-}
-
-if ($vulkan) {
-    $validator = Find-ShaderTool spirv-val.exe | Select-Object -First 1
-    if (!$validator) {
-        throw 'Missing spirv-val.exe. Set VULKAN_SDK or add the Vulkan SDK Bin folder to PATH.'
-    }
-}
-
-$dxc = Find-ShaderCompiler $output $options
-Write-Output "Selected $dxc"
-& $dxc --version
-if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
-
-Build-ShaderSet $defaults $options $defaultManifest
-$Effect = (Get-Item -LiteralPath $Effect).FullName
-Write-Output "Effect $Effect"
-$content = [IO.File]::ReadAllText($Effect)
-if ($content.Contains('#')) { throw "Use one effect source without preprocessor directives in $Effect" }
+$hasher = [Security.Cryptography.SHA256]::Create()
 try {
-    [IO.File]::WriteAllText($header, "#line 1 `"$($Effect.Replace('\', '/'))`"`n$content")
-    $effectOptions = $options + @('-D', 'MRKN_EFFECT', '-I', $output)
-    if ($vulkan) { $effectOptions += '-fspv-preserve-bindings', '-WX' }
-    Build-ShaderSet $effects $effectOptions $effectManifest
+    $key = [Text.Encoding]::UTF8.GetBytes($package.TrimEnd('\', '/').ToUpperInvariant())
+    $name = 'Local\mrknlib-build-' + [BitConverter]::ToString($hasher.ComputeHash($key))
 }
 finally {
+    $hasher.Dispose()
+}
+$lock = [Threading.Mutex]::new($false, $name)
+try {
+    $acquired = $lock.WaitOne(0)
+}
+catch [Threading.AbandonedMutexException] {
+    $acquired = $true
+}
+if (!$acquired) {
+    $lock.Dispose()
+    throw "Another build is using $package."
+}
+try {
+    [IO.Directory]::CreateDirectory($output) | Out-Null
+    $header = "$output\mrkn-effect.hlsli.tmp"
+    $effectManifest = "$output\effects.sha256"
+    $defaultManifest = "$output\defaults.sha256"
+    [IO.File]::Delete($effectManifest)
+    [IO.File]::Delete($defaultManifest)
     [IO.File]::Delete($header)
+    foreach ($stage in $effects + $defaults) {
+        [IO.File]::Delete("$output\$($stage.Module).$extension")
+        [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
+        [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
+    }
+
+    if ($vulkan) {
+        $validator = Find-ShaderTool spirv-val.exe | Select-Object -First 1
+        if (!$validator) {
+            throw 'Missing spirv-val.exe. Set VULKAN_SDK or add the Vulkan SDK Bin folder to PATH.'
+        }
+    }
+
+    $dxc = Find-ShaderCompiler $output $options
+    Write-Output "Selected $dxc"
+    & $dxc --version
+    if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
+
+    Build-ShaderSet $defaults $options $defaultManifest
+    if (!(Test-Path -LiteralPath $Effect -PathType Leaf)) { throw "$Backend ($format): cannot read effect source $Effect" }
+    $Effect = (Get-Item -LiteralPath $Effect).FullName
+    Write-Output "Effect $Effect"
+    $content = [IO.File]::ReadAllText($Effect)
+    if ($content.Contains('#')) { throw "$Backend ($format): Use one effect source without preprocessor directives in $Effect" }
+    try {
+        [IO.File]::WriteAllText($header, "#line 1 `"$($Effect.Replace('\', '/'))`"`n$content")
+        $effectOptions = $options + @('-D', 'MRKN_EFFECT', '-I', $output)
+        if ($vulkan) { $effectOptions += '-fspv-preserve-bindings', '-WX' }
+        Build-ShaderSet $effects $effectOptions $effectManifest
+    }
+    finally {
+        [IO.File]::Delete($header)
+    }
+}
+finally {
+    $lock.ReleaseMutex()
+    $lock.Dispose()
 }

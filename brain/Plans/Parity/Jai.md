@@ -249,9 +249,9 @@ A source inspection of the public library at `7e1a8c5` found these migration poi
 
 | Current use | What to isolate and recheck |
 | --- | --- |
-| [Backend selection](../../../modules/mrknlib/window.jai) reads compiler options and emits diagnostics. | Map the official build interface. Build each renderer separately and reject a duplicate or invalid choice. Keep selection out of the drawing API. |
+| [Backend selection](../../../modules/mrknlib/render_state/module.jai) reads compiler options and emits diagnostics. | Map the official build interface. Build each renderer separately and reject a duplicate or invalid choice. Keep selection out of the drawing API. |
 | `Extensions/SDL3` serves eight files including [input](../../../modules/mrknlib/input.jai), [audio](../../../modules/mrknlib/audio.jai) and asset loading. | Check bindings, calling conventions, event layout and buffer release. Keep the host and library on one event stream. A module named SDL does not establish SDL3 compatibility. |
-| `Extensions/Digest` checks shader files in [Vulkan](../../../modules/mrknlib/vulkan/module.jai) and [Direct3D 12](../../../modules/mrknlib/d3d12/module.jai). | Keep manifest bytes and failure behavior stable. Confirm that an unchanged package loads and a mismatched shader is rejected on each backend. |
+| `Extensions/Digest` checks shader files for both backends in [the shared loader](../../../modules/mrknlib/shader_files/module.jai). | Keep manifest bytes and failure behavior stable. Confirm that an unchanged package loads and a mismatched shader is rejected on each backend. |
 | `Windows`, `Vulkan`, `d3d12` and `dxgi` supply native bindings. | Check structure layouts, feature switches and lifetimes before comparing images. Identify external SDK requirements independently. |
 | `Basic`, `String`, `Unicode`, `Hash_Table` and `Math` support existing algorithms. | Verify overloads, temporary storage, text iteration and numeric precision. Preserve the contracts of [Vec2 and transforms](../../../modules/mrknlib/transforms.jai) and [Vec3 and cameras](../../../modules/mrknlib/camera.jai). |
 

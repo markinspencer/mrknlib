@@ -8,7 +8,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         if reason return false, reason, 0;
     }
     for mesh: meshes {
-        if !find_resource(renderer.meshes, mesh.mesh_id, queued = true) {
+        if !find_mesh(mesh.mesh_id, queued = true) {
             return false, "Renderer reset before presentation. Recreate the meshes.", 0;
         }
     }
@@ -79,13 +79,13 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
 }
 
 mesh_bounds :: (id: u64) -> [3] float32, bool {
-    mesh := find_resource(renderer.meshes, id);
+    mesh := find_mesh(id);
     if !mesh return .{}, false;
     return mesh.bounds, true;
 }
 
 queue_mesh :: (id: u64) {
-    mesh := find_resource(renderer.meshes, id);
+    mesh := find_mesh(id);
     if mesh mesh.queued_id = id;
 }
 
@@ -198,7 +198,7 @@ shutdown :: () -> string {
 
 #import "Basic";
 #import "Vulkan";
-Digest :: #import "Extensions/Digest";
+shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
 
 EFFECT_BYTES :: size_of([4] float32);
@@ -277,6 +277,7 @@ Renderer :: struct {
     texture_pass: VkRenderPass;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
+    mesh_id_base: u64;
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
@@ -822,32 +823,14 @@ allocate_memory :: (requirements: VkMemoryRequirements, required: VkMemoryProper
     return tprint("Vulkan has no compatible memory with flags %.", required);
 }
 
-load_shader :: (path: string, effect := false, textured := false) -> VkShaderModule, string {
-    size: u64;
-    code := cast(*u32) SDL.SDL_LoadFile(temp_c_string(path), *size);
-    if !code return null, tprint("Could not load % (%). Run tools/build-shaders.ps1 from the project root.", path, to_string(SDL.SDL_GetError()));
-    defer SDL.SDL_free(code);
-    if size < 20 || size % 4 != 0 || code[0] != 0x07230203 {
-        return null, tprint("Invalid SPIR-V file %. Run tools/build-shaders.ps1 from the project root.", path);
-    }
-    if effect {
-        manifest :: "build/shaders/effects.sha256";
-        length: u64;
-        sums := cast(*Digest.Sha256_Sum) SDL.SDL_LoadFile(temp_c_string(manifest), *length);
-        defer SDL.SDL_free(sums);
-        if !sums || length != 2 * size_of(Digest.Sha256_Sum) {
-            return null, tprint("Missing or invalid % for %. Run tools/build-shaders.ps1 from the project root.", manifest, path);
-        }
-        bytes: [] u8 = .{xx size, xx code};
-        if !Digest.equal(Digest.digest(.SHA256, bytes), sums[cast(int) textured]) {
-            return null, tprint("% does not match %. Run tools/build-shaders.ps1 from the project root.", path, manifest);
-        }
-    }
-
-    info: VkShaderModuleCreateInfo = .{sType = .SHADER_MODULE_CREATE_INFO, codeSize = size, pCode = code};
+load_shader :: (name: string, effect := false) -> VkShaderModule, string {
+    bytes, error := shader_files.load(.VULKAN, name, effect);
+    if error return null, error;
+    defer SDL.SDL_free(bytes.data);
+    info: VkShaderModuleCreateInfo = .{sType = .SHADER_MODULE_CREATE_INFO, codeSize = xx bytes.count, pCode = xx bytes.data};
     shader: VkShaderModule;
     result := vkCreateShaderModule(renderer.device, *info, null, *shader);
-    if result != .SUCCESS return null, failure(tprint("shader creation for %", path), result);
+    if result != .SUCCESS return null, failure(tprint("Vulkan SPIR-V shader creation for %", name), result);
     return shader, "";
 }
 
@@ -859,11 +842,11 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     name := ifx textured then "sprite" else "rectangle";
     if batch.depth name = ifx textured then "mesh" else "triangle";
     vertex_name := ifx batch.instanced then "instances" else name;
-    vertex, error := load_shader(tprint("build/shaders/%.vert.spv", vertex_name));
+    vertex, error := load_shader(tprint("%.vert", vertex_name));
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
     suffix := ifx effect then ".effect" else "";
-    fragment, reason := load_shader(tprint("build/shaders/%%.frag.spv", name, suffix), effect, textured);
+    fragment, reason := load_shader(tprint("%%.frag", name, suffix), effect);
     if reason return reason;
     defer vkDestroyShaderModule(device, fragment, null);
 
@@ -1093,7 +1076,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
         if batch.depth && texture {
             call := *mesh_draws[next_mesh];
             next_mesh += 1;
-            mesh := find_resource(meshes, call.mesh_id, queued = true);
+            mesh := find_mesh(call.mesh_id, queued = true);
             offset: VkDeviceSize;
             vkCmdBindVertexBuffers(commands, 2, 1, *mesh.storage.buffer, *offset);
             vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
@@ -1152,6 +1135,26 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
         if key == id return resource;
     }
     return null;
+}
+
+find_mesh :: (id: u64, queued := false) -> *Mesh_Buffer {
+    if !id || renderer.retiring return null;
+    meshes := renderer.meshes;
+    base := renderer.mesh_id_base;
+    if id >= base {
+        index := id - base;
+        if index < cast(u64) meshes.count {
+            mesh := *meshes[index];
+            key := ifx queued then mesh.queued_id else mesh.id;
+            if key == id return mesh;
+        }
+    }
+    mesh := find_resource(meshes, id, queued);
+    if mesh {
+        index := cast(u64) (mesh - meshes.data);
+        if id >= index renderer.mesh_id_base = id - index;
+    }
+    return mesh;
 }
 
 find_texture :: (id: u64, queued := false) -> *Texture_Image {

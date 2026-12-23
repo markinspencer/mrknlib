@@ -24,26 +24,33 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 
 ## Check a missing shader and retry
 
-Give the first process only the vertex shader in its working directory.
-Keep the complete build in the project root for the second process.
+Copy the executable, SDL3 and its shader directory into a disposable
+package. Omit only the named shader and keep both manifests. Retry with the original
+executable and complete shaders.
 
 ```powershell
-New-Item -ItemType Directory -Path "$run\build\shaders" | Out-Null
-Copy-Item -LiteralPath build\shaders\rectangle.vert.spv -Destination "$run\build\shaders"
-Push-Location $run
-try {
-    & $exe . > missing.log 2>&1
-    if ($LASTEXITCODE -ne 1) { throw 'Expected a missing shader error' }
-} finally {
-    Pop-Location
-}
+$shaderFolder = 'shaders'
+$missingShader = 'rectangle.frag.spv'
+$partial = Join-Path $run.FullName 'missing-package'
+New-Item -ItemType Directory -Path "$partial\$shaderFolder" -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $exe, 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
+Get-ChildItem -LiteralPath "build\$shaderFolder" -File |
+    Where-Object Name -ne $missingShader |
+    Copy-Item -Destination "$partial\$shaderFolder" -ErrorAction Stop
+$partialExe = Join-Path $partial (Split-Path $exe -Leaf)
+$missingLog = Join-Path $run.FullName 'missing.log'
+& $partialExe $run.FullName > $missingLog 2>&1
+$diagnostic = Select-String -LiteralPath $missingLog -Pattern "could not load.*$([regex]::Escape($missingShader))"
+if ($LASTEXITCODE -ne 1 -or !$diagnostic) { throw "Expected a missing $missingShader error. See $missingLog" }
+$diagnostic
 & $exe $run.FullName > "$run\rectangles.log" 2>&1
 if ($LASTEXITCODE) { throw 'Check rectangles.log' }
-Select-String -Path "$run\*.log" -Pattern '^FAIL|^PASS|^Vulkan|pixels|Validation|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
+$scenarioLogs = "$run\missing.log", "$run\rectangles.log"
+Select-String -LiteralPath $scenarioLogs -Pattern '^FAIL|^PASS|^Vulkan|pixels|Validation|Synchronization|Object lifetime|VUID|SYNC-HAZARD|vkDestroyInstance'
 ```
 
 In `missing.log`, find the `end_frame` diagnostic naming
-`build/shaders/rectangle.frag.spv`. Check that the window closes and
+`rectangle.frag.spv` in the executable's `shaders` folder. Check that the window closes and
 Vulkan destroys the instance. In `rectangles.log`, expect a Vulkan device
 name, a UNORM format, `400x240`, three matching images, and
 `PASS Vulkan rectangles`.

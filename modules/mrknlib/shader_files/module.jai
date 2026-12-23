@@ -1,0 +1,80 @@
+Backend :: enum { VULKAN; D3D12; }
+
+load :: (backend: Backend, module: string, effect := false) -> [] u8, string {
+    base := paths.executable_directory();
+    format := ifx backend == .VULKAN then "Vulkan SPIR-V" else "Direct3D 12 DXIL";
+    folder := ifx backend == .VULKAN then "shaders" else "dxil";
+    extension := ifx backend == .VULKAN then "spv" else "dxil";
+    name := tprint("%.%", module, extension);
+    if !base return .{}, tprint("%: could not locate the executable directory for %/%.", format, folder, name);
+
+    path := tprint("%%/%", base, folder, name);
+    rebuild := ifx backend == .VULKAN then "tools/build-shaders.ps1 -Backend vulkan" else "tools/build-shaders.ps1 -Backend d3d12";
+    help := tprint("Rebuild the package or run % with -OutputDirectory set to the executable directory.", rebuild);
+    size: u64;
+    code := SDL.SDL_LoadFile(temp_c_string(path), *size);
+    if !code return .{}, tprint("%: could not load % (%). %", format, path, to_string(SDL.SDL_GetError()), help);
+
+    bytes: [] u8 = .{xx size, xx code};
+    error := validate(backend, format, folder, base, path, module, bytes, effect, help);
+    if error {
+        SDL.SDL_free(code);
+        return .{}, error;
+    }
+    return bytes, "";
+}
+
+#scope_file
+
+#import "Basic";
+
+Digest :: #import "Extensions/Digest";
+SDL :: #import "Extensions/SDL3";
+paths :: #import "mrknlib/package_paths";
+
+default_modules :: string.["rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag",
+                            "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag"];
+effect_modules :: string.["rectangle.effect.frag", "sprite.effect.frag"];
+
+validate :: (backend: Backend, format: string, folder: string, base: string, path: string,
+             module: string, bytes: [] u8, effect: bool, help: string) -> string {
+    words := cast(*u32) bytes.data;
+    valid := ifx backend == .VULKAN then bytes.count >= 20 && bytes.count % 4 == 0 && words[0] == 0x07230203
+                                  else is_dxil_container(bytes);
+    if !valid return tprint("%: invalid shader format in %. %", format, path, help);
+
+    manifest_name := ifx effect then "effects.sha256" else "defaults.sha256";
+    manifest := tprint("%%/%", base, folder, manifest_name);
+    names: [] string;
+    if effect names = effect_modules;
+    else names = default_modules;
+    length: u64;
+    sums := cast(*Digest.Sha256_Sum) SDL.SDL_LoadFile(temp_c_string(manifest), *length);
+    defer SDL.SDL_free(sums);
+    if !sums || length != cast(u64) names.count * size_of(Digest.Sha256_Sum) {
+        return tprint("%: missing or invalid % for %. %", format, manifest, path, help);
+    }
+    for shader, index: names {
+        if shader == module {
+            if Digest.equal(Digest.digest(.SHA256, bytes), sums[index]) return "";
+            return tprint("%: shader % does not match %. %", format, path, manifest, help);
+        }
+    }
+    return tprint("%: shader % has no entry in %. %", format, path, manifest, help);
+}
+
+is_dxil_container :: (bytes: [] u8) -> bool {
+    if bytes.count < 32 return false;
+    words := cast(*u32) bytes.data;
+    if words[0] != 0x43425844 || cast(s64) words[6] != bytes.count return false;
+    count := cast(s64) words[7];
+    if count > (bytes.count - 32) / 4 return false;
+    for i: 0..count - 1 {
+        offset := cast(s64) words[8 + i];
+        if offset < 32 + 4 * count || offset > bytes.count - 8 return false;
+        part := cast(*u32) (bytes.data + offset);
+        if cast(s64) part[1] > bytes.count - offset - 8 return false;
+        if part[0] == 0x4c495844 && part[1] >= 24 return true;
+    }
+    return false;
+}

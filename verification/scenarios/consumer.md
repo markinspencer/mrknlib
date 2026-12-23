@@ -10,6 +10,9 @@
    Verify that each run prints `RGBA 17 83 211 255`. The consumer supplies
    three distinct channel values and leaves alpha at its opaque default.
 
+For a graphics application, follow the [relocatable package scenario](package.md).
+It checks shaders, application assets, and both renderers after a move.
+
 ## Test the import outside the checkout
 
 Copy only `examples\consumer.jai` into a new folder outside both copies. In the

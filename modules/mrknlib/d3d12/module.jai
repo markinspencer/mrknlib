@@ -226,7 +226,7 @@ release_mesh :: (id: u64) -> bool {
 #import "dxgi";
 SDL :: #import "Extensions/SDL3";
 Win :: #import "Windows";
-Digest :: #import "Extensions/Digest";
+shader_files :: #import "mrknlib/shader_files";
 
 BUFFER_COUNT :: 2;
 FORMAT :: DXGI_FORMAT.R8G8B8A8_UNORM;
@@ -613,27 +613,10 @@ create_root_signature :: () -> string {
     return "";
 }
 
-load_shader :: (path: string, index: s64, effect := false) -> D3D12_SHADER_BYTECODE, string {
-    rebuild :: "Run tools/build-shaders.ps1 -Backend d3d12 from the project root.";
-    size: u64;
-    code := SDL.SDL_LoadFile(temp_c_string(path), *size);
-    if !code return .{}, tprint("Could not load % (%). %", path, to_string(SDL.SDL_GetError()), rebuild);
-
-    manifest := ifx effect then "build/dxil/effects.sha256" else "build/dxil/defaults.sha256";
-    count: u64 = ifx effect then 2 else 9;
-    length: u64;
-    sums := cast(*Digest.Sha256_Sum) SDL.SDL_LoadFile(temp_c_string(manifest), *length);
-    defer SDL.SDL_free(sums);
-    if !sums || length != count * size_of(Digest.Sha256_Sum) {
-        SDL.SDL_free(code);
-        return .{}, tprint("Missing or invalid % for %. %", manifest, path, rebuild);
-    }
-    bytes: [] u8 = .{xx size, xx code};
-    if !Digest.equal(Digest.digest(.SHA256, bytes), sums[index]) {
-        SDL.SDL_free(code);
-        return .{}, tprint("DXIL shader % does not match %. %", path, manifest, rebuild);
-    }
-    return .{code, size}, "";
+load_shader :: (name: string, effect := false) -> D3D12_SHADER_BYTECODE, string {
+    bytes, error := shader_files.load(.D3D12, name, effect);
+    if error return .{}, error;
+    return .{bytes.data, xx bytes.count}, "";
 }
 
 pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
@@ -649,20 +632,14 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     name := ifx batch.texture_id then "sprite" else "rectangle";
     effect := batch.effect.active;
     suffix := ifx effect then ".effect" else "";
-    vertex_index := ifx batch.texture_id then 2 else 0;
-    pixel_index := ifx effect then cast(int) (batch.texture_id != 0) else vertex_index + 1;
-    if batch.depth {
-        name = ifx batch.texture_id then "mesh" else "triangle";
-        vertex_index = ifx batch.texture_id then 6 + cast(int) batch.instanced else 4;
-        pixel_index = ifx batch.texture_id then 8 else 5;
-    }
+    if batch.depth name = ifx batch.texture_id then "mesh" else "triangle";
     vertex_name := ifx batch.instanced then "instances" else name;
-    vertex_path := tprint("build/dxil/%.vert.dxil", vertex_name);
-    pixel_path := tprint("build/dxil/%%.frag.dxil", name, suffix);
-    vertex, error := load_shader(vertex_path, vertex_index);
+    vertex_file := tprint("%.vert", vertex_name);
+    pixel_file := tprint("%%.frag", name, suffix);
+    vertex, error := load_shader(vertex_file);
     if error return error;
     defer SDL.SDL_free(vertex.pShaderBytecode);
-    pixel, reason := load_shader(pixel_path, pixel_index, effect);
+    pixel, reason := load_shader(pixel_file, effect);
     if reason return reason;
     defer SDL.SDL_free(pixel.pShaderBytecode);
 
@@ -714,7 +691,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     }
     iid := #run guid_from_text(ID3D12PipelineState_UUID);
     hr := ID3D12Device_CreateGraphicsPipelineState(renderer.device, *desc, *iid, xx slot);
-    if hr < 0 return failure(tprint("CreateGraphicsPipelineState for % and %", vertex_path, pixel_path), hr);
+    if hr < 0 return failure(tprint("CreateGraphicsPipelineState for %.dxil and %.dxil", vertex_file, pixel_file), hr);
     return "";
 }
 

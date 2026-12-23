@@ -5,7 +5,46 @@ to open a window, handle input, draw 2D and 3D scenes, and play short sounds.
 Start with the [pointer example](#run-the-pointer-example) or
 [build a terminal program](#build-the-standalone-consumer) without graphics tools.
 
-To add a sprite to a separate project, follow the [first-use guide](verification/scenarios/first-use.md).
+## Build a relocatable Jai project
+
+Prepare [Jacket and MSVC](#build-the-standalone-consumer) through
+`jaic --version`, then set up [SDL3 and your renderer](#set-up-window-and-graphics-tools)
+in that PowerShell session. For a read-only checkout, use only the environment
+setup steps in those sections.
+
+In the same configured session, change to a separate project folder outside
+the library checkout. Use the [pointer source](examples/external/pointer/main.jai)
+as `main.jai`. Set `$library` to the absolute path of the mrknlib checkout.
+
+```powershell
+& "$library\tools\build-project.ps1" -Source .\main.jai
+```
+
+Launch `build\main.exe` by its path from any working directory. The package
+includes `SDL3.dll`, the selected renderer's shaders with their manifests,
+and a copy of your `assets` folder if present. Move the whole `build` directory
+to move the package. The library checkout can be read-only.
+
+To select Direct3D 12 and build into a custom output folder with a custom effect,
+pass the supplied HLSL file to the build command.
+
+```powershell
+& "$library\tools\build-project.ps1" -Source .\main.jai -Backend d3d12 -OutputDirectory '.\Direct3D package' -Effect "$library\verification\fixtures\package_effect.hlsl"
+```
+
+To build your own effect, pass its HLSL file to `-Effect`.
+
+Relative inputs and the output option are relative to the build command's
+working directory. Use `-Assets` to copy a different directory into the package
+as `assets`. Choose one output directory per package you want to keep. Edit the
+project's sources and assets before rebuilding. The builder removes the old
+executable before compilation and publishes the replacement after the rest of
+the package succeeds. Choose an output without conflicting files for the first
+build.
+
+The [first-use guide](verification/scenarios/first-use.md) adds a sprite and a
+small 3D scene. The [package check](verification/scenarios/package.md) verifies
+both renderers, relocation and recovery.
 
 ## Select a Windows renderer
 
@@ -18,9 +57,10 @@ For an explicit selection, append these options to the commands below.
 | [Vulkan](modules/mrknlib/README.md#vulkan) | `-Backend vulkan` | `- mrkn_backend=vulkan` | `build\shaders` |
 | [Direct3D 12](modules/mrknlib/README.md#direct3d-12) | `-Backend d3d12` | `- mrkn_backend=d3d12` | `build\dxil` |
 
-Use each option once. Run examples from the repository root so they can
-find the shaders and assets. A failed startup reports the selected renderer's
-error without switching to the other renderer.
+Use each option once. The commands below put the executable and its shader
+folder under `build`. Repository examples that open relative asset paths use
+the repository root as their working directory. A failed startup reports the
+selected renderer's error without switching renderers.
 
 To try Direct3D 12, set up [Jacket and MSVC](#build-the-standalone-consumer)
 and [SDL3](#set-up-window-and-graphics-tools) on Windows x64. Stop after
@@ -80,7 +120,7 @@ if ($LASTEXITCODE) { throw 'Pointer build failed' }
 ```
 
 For the other examples, use the same [renderer options](#select-a-windows-renderer).
-Keep the DXIL files and their SHA-256 digests together.
+Keep both formats' shader files with their SHA-256 manifests.
 The [2D checks](verification/scenarios/drawing.md) compare the same
 frames on both renderers.
 See the [pointer checks](verification/scenarios/pointer.md) to verify input,
@@ -334,7 +374,7 @@ then releases the CPU copy with `release_model()`. The cabin and its
 
 Set up [Jacket and MSVC](#build-the-standalone-consumer) and
 [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
-from the repository root so the example can find the model, shaders,
+from the repository root so the example can find the model
 and [font](assets/fonts/README.md).
 
 ```powershell
@@ -516,7 +556,8 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0` and eleven validated modules in `build\shaders`.
+Expect exit code `0`, eleven validated modules, `defaults.sha256` and
+`effects.sha256` in `build\shaders`.
 Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
 uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
 The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and
@@ -534,13 +575,12 @@ Direct3D 12 clears work without these files.
 
 ### Draw rectangles
 
-After building the shaders, run your program from the repository root.
-Vulkan looks for `build/shaders/rectangle.vert.spv` and
-`build/shaders/rectangle.frag.spv` when it first draws a rectangle,
-line, or circle.
+Vulkan reads `shaders/rectangle.vert.spv` and `shaders/rectangle.frag.spv`
+beside the executable when it first draws a rectangle, line, or circle.
 Sprites and text use `sprite.vert.spv` and `sprite.frag.spv` in the same folder.
-On Direct3D 12, look for the corresponding `.dxil` files and their
-digests in `build/dxil`. Clear-only frames need no shaders.
+On Direct3D 12, use the corresponding `.dxil` files in `dxil` beside the
+executable. Keep the manifests in the same folder as the shader files.
+Clear-only frames need no shaders.
 
 See the [drawing calls](modules/mrknlib/README.md#drawing-rectangles) for
 coordinates, color, and frame handling. Run the

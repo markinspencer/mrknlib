@@ -11,7 +11,7 @@ from compare.driver import reconstruct
 from compare.evidence import Case, Launch, Measurement, distribution, read_launch, summarize
 from compare.metadata import build_artifacts, build_commands, validate_build_metadata
 from compare.report import calibrate, grade
-from compare.runner import checked_launch, validate_host
+from compare.runner import archive_requires_vulkan_defaults, checked_launch, validate_host
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -226,12 +226,36 @@ class BenchmarkMetadataTest(unittest.TestCase):
             validate_build_metadata("candidate", {**record, "commands": wrong}, backends)
 
         for backend, name in (("vulkan", "build/SDL3.dll"), ("d3d12", "build/dxil/mesh.vert.dxil"),
-                              ("vulkan", "build/shaders/effects.sha256")):
+                              ("vulkan", "build/shaders/effects.sha256"),
+                              ("vulkan", "build/shaders/defaults.sha256")):
             with self.subTest(artifact=name):
                 incomplete = {**artifacts, backend: {**artifacts[backend]}}
                 del incomplete[backend][name]
                 with self.assertRaisesRegex(ValueError, "missing build artifacts: " + name):
                     validate_build_metadata("candidate", {**record, "artifacts": incomplete}, backends)
+
+    def test_archived_builder_inventory_uses_the_original_vulkan_manifests(self):
+        backends = ["vulkan"]
+        commands = build_commands(backends)
+        artifacts = dict.fromkeys(build_artifacts("vulkan"), "recorded hash")
+        del artifacts["build/shaders/defaults.sha256"]
+        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"),
+                  "artifacts": {"vulkan": artifacts}}
+        verification = Path(__file__).resolve().parent
+        archived_builder = verification / "fixtures/package/legacy-shader-builder.zip"
+        with ZipFile(archived_builder) as archive:
+            validate_build_metadata("baseline", record, backends,
+                                    vulkan_defaults=archive_requires_vulkan_defaults(archive))
+
+        builder = "tools/build-shaders.ps1"
+        with TemporaryDirectory() as directory:
+            current_builder = Path(directory) / "current-builder.zip"
+            with ZipFile(current_builder, "w") as archive:
+                archive.write(verification.parent / builder, builder)
+            with ZipFile(current_builder) as archive:
+                with self.assertRaisesRegex(ValueError, "missing build artifacts: build/shaders/defaults.sha256"):
+                    validate_build_metadata("candidate", record, backends,
+                                            vulkan_defaults=archive_requires_vulkan_defaults(archive))
 
     def test_host_snapshots_allow_variable_load_and_inactive_gpu_but_require_complete_metadata(self):
         os = {"Version": "10.0.26200", "OSArchitecture": "64-bit"}

@@ -10,43 +10,39 @@ experimental module.
 On a Windows x64 desktop, use the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [graphics setup](../../README.md#set-up-window-and-graphics-tools) for your renderer.
 Use Jacket 0.47.0, SDL 3.4.22 and DXC. Vulkan also needs the Vulkan SDK.
+For a read-only library, use only the toolchain environment setup steps.
 
-Start PowerShell in the library root. This creates a new project under
-`$env:TEMP` with its own [main.jai](../../examples/external/pointer/main.jai).
-For Direct3D 12 set `$backend = 'd3d12'`. Keep the whole shader directory,
-including its manifests.
+In the same configured PowerShell session, start in the library root to record
+its path. The commands below create a separate project outside the library
+checkout with its own [main.jai](../../examples/external/pointer/main.jai).
+Set `$backend = 'd3d12'` to build for Direct3D 12.
 
 ```powershell
 $lib = $PWD.Path
 $example = 'pointer'
 $backend = 'vulkan'
-$modules = Join-Path $lib 'modules'
 $project = Join-Path $env:TEMP ("First $example " + [guid]::NewGuid())
-
-powershell.exe -NoProfile -File "$lib\tools\build-shaders.ps1" -Backend $backend
-if ($LASTEXITCODE) { throw 'Shader build failed' }
-$folder = if ($backend -eq 'vulkan') { 'shaders' } else { 'dxil' }
-New-Item -ItemType Directory -Path "$project\build" -ErrorAction Stop | Out-Null
-Copy-Item -LiteralPath "$lib\build\$folder" -Destination "$project\build" -Recurse -ErrorAction Stop
+New-Item -ItemType Directory -Path $project -ErrorAction Stop | Out-Null
 Copy-Item -LiteralPath "$lib\examples\external\$example\main.jai" -Destination $project -ErrorAction Stop
-Set-Location -LiteralPath $project
 if ($example -eq 'scene') {
-    Copy-Item -LiteralPath "$lib\assets\fonts\6x13.bdf" -Destination . -ErrorAction Stop
-    powershell.exe -NoProfile -File "$lib\examples\external\make-tile.ps1"
-    if ($LASTEXITCODE) { throw 'Tile generation failed' }
+    $assets = New-Item -ItemType Directory -Path "$project\assets" -ErrorAction Stop
+    Copy-Item -LiteralPath "$lib\assets\fonts\6x13.bdf" -Destination $assets.FullName -ErrorAction Stop
+    & "$lib\examples\external\make-tile.ps1" -OutputDirectory $assets.FullName
 }
+Set-Location -LiteralPath $project
 ```
 
-Build and run from the project folder. Repeat this block after every edit.
-Check that `sources.txt` names your project's `main.jai` and the selected
-`mrknlib\module.jai`.
+Use the library builder from the project folder. Repeat the build after edits.
 
 ```powershell
-jaic main.jai -import_dir "$modules" -exe demo.exe -deps_file sources.txt - "mrkn_backend=$backend"
-if ($LASTEXITCODE) { throw 'Jai build failed' }
-.\demo.exe
+& "$lib\tools\build-project.ps1" -Source .\main.jai -Backend $backend
+.\build\main.exe
 $LASTEXITCODE
 ```
+
+The first command produces the executable, SDL3 and the matching shaders
+under `build`. The launch works by path from any directory. Use
+`-OutputDirectory 'My package'` to keep a second build in another folder.
 
 Move the pointer to (120, 90) in the client. At 100% display scale expect
 a blue 64 by 40 rectangle covering columns 88 through 151 and rows 70 through 109.
@@ -64,8 +60,11 @@ Edit the project copy of `main.jai`. Insert the following after
 `defer m.close_window();`. Leave the zero scale in place for the first run.
 
 ```jai
+    tile_path: string;
+    tile_path, error = m.package_asset_path("tile.bmp");
+    if error return error;
     tile: m.Texture;
-    tile, error = m.load_texture("tile.bmp");
+    tile, error = m.load_texture(tile_path);
     if error return error;
     defer m.release_texture(tile);
 
@@ -86,15 +85,14 @@ leaves earlier work intact, so retry once in the same frame.
         }
 ```
 
-Build and run again. Expect exit code 1 and `Could not open tile.bmp`.
-The path starts at the working directory. Fix the missing file by running
-the [tile generator](../../examples/external/make-tile.ps1) there once.
-Relaunch the same binary.
+Build and run again. Expect exit code 1 and a diagnostic naming the
+missing `assets/tile.bmp` beside the executable. Generate the source tile
+in the project and rebuild to copy it into the package.
 
 ```powershell
-powershell.exe -NoProfile -File "$lib\examples\external\make-tile.ps1"
-if ($LASTEXITCODE) { throw 'Tile generation failed' }
-.\demo.exe
+& "$lib\examples\external\make-tile.ps1" -OutputDirectory .\assets
+& "$lib\tools\build-project.ps1" -Source .\main.jai -Backend $backend
+.\build\main.exe
 $LASTEXITCODE
 ```
 
@@ -114,6 +112,11 @@ with `$example = 'scene'`. Keep the pointer project for comparison.
 [The scene](../../examples/external/scene/main.jai) uses the same loop
 and draws a measured label with the [bundled font](../../assets/fonts/README.md).
 
+The scene loads its font and tile from the package's `assets` directory.
+Move `build` and launch `main.exe` by its new path. Pass an image filename
+as the first program argument to override the packaged tile. A relative
+override starts in the launch directory.
+
 1. Find the solid mint square, the four-color square and four smaller copies.
    Each textured square has yellow at the upper left.
 2. Scroll up one notch. The camera moves closer and the squares grow.
@@ -125,7 +128,8 @@ and draws a measured label with the [bundled font](../../assets/fonts/README.md)
 
 This single-window host reads SDL events itself for the wheel, Escape and
 close. Calling `m.poll_events()` as well would drain events the host needs.
-In the current API the host gives up the library's input snapshots.
+This example reads its own events without maintaining mrknlib input snapshots.
+For a host that also wants library snapshots, see the [event-forwarding guide](../../modules/mrknlib/events.md).
 
 The quad uses four positions in world units, normalized UVs and six
 zero-based indices. Create it once. The renderer copies the input arrays.
@@ -139,7 +143,7 @@ the font, textures and mesh before closing the window. On a scene draw
 error, this version reports the cause after those defers run. Closing the window
 discards any unfinished frame.
 
-Keep the command, compiler version, revision, `sources.txt`, diagnostics,
+Keep the command, compiler version, library revision, package inventory, diagnostics,
 exit codes and client captures for each renderer. Keep the
 [Release 1 reference](first-use-reference.md) separate. Return to
 `$lib` and remove only your disposable project folders after saving the evidence.
@@ -151,8 +155,17 @@ pointer setup in a fresh project for the backend you want to try. Leave
 `tile.bmp` absent until the missing-file check.
 
 1. Before building, set `$modules = Read-Host 'Full path to the trial module directory'`.
-   Select the parent of the trial's `mrknlib` subdirectory. Check
-   `sources.txt` after each build so you know which module the compiler used.
+   Select the parent of the trial's `mrknlib` subdirectory. From the trial
+   project, build its shaders and executable, then launch from that directory.
+
+   ```powershell
+   & "$lib\tools\build-shaders.ps1" -Backend $backend
+   jaic main.jai -import_dir "$modules" -exe demo.exe -deps_file sources.txt - "mrkn_backend=$backend"
+   if ($LASTEXITCODE) { throw 'Trial build failed' }
+   .\demo.exe
+   ```
+
+   Check `sources.txt` so you know which module the compiler used.
 2. Keep the pointer's event poll, click behavior and close handling. In
    each iteration call `owner, start_error := m.begin_frame(.{17, 24, 39, 255});`.
    Return a nonempty `start_error` from `show`. A zero `owner.id` with an
@@ -163,7 +176,8 @@ pointer setup in a fresh project for the backend you want to try. Leave
    a nonempty `error`. If `ok` is false and the message is empty, sleep and
    start the next iteration. Build and confirm that the rectangle follows
    the pointer.
-3. Add the texture load and scale `m.Vec2.{0, 24}` from the sprite exercise.
+3. Load the texture with `m.load_texture("tile.bmp")` in the prototype and
+   use the sprite exercise's scale `m.Vec2.{0, 24}`.
    Register `defer m.release_texture(tile);` after a successful load. The
    existing window close defer comes first in the source so Jai releases
    the texture before closing the window. Move the rectangle into this
@@ -208,7 +222,8 @@ pointer setup in a fresh project for the backend you want to try. Leave
    reset. If a message must survive a reset, copy its bytes to storage
    that outlives the reset.
 4. Build with the tile missing. Expect exit code 1 and a diagnostic
-   naming `tile.bmp`. Run the tile generator as before and relaunch.
+   naming `tile.bmp`. Run `& "$lib\examples\external\make-tile.ps1"` from
+   the trial project to write the tile alongside `demo.exe`, then relaunch.
    Expect the exact scale error once, followed by the four-color 48 by
    48 tile at (16, 16) and the working pointer in the same window.
    Click and drag, then close for exit code 0. Repeat with the other

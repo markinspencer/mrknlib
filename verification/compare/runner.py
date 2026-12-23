@@ -142,12 +142,21 @@ def verify_shader_sources(archive, stage):
                 f"staged shader build input differs from the archive: {name}")
 
 
+LEGACY_SHADER_BUILDERS = {"822a0a52be7b52438c78a96330fc1c85807038858f0125a75dbea0ab496857ec"}
+
+
+def archive_requires_vulkan_defaults(archive):
+    script = archive.read("tools/build-shaders.ps1").replace(b"\r\n", b"\n")
+    return sha256(script).hexdigest() not in LEGACY_SHADER_BUILDERS
+
+
 def compile_build(root, side, record, prepared, backends, smoke, schema=1):
     destination = root / side
     stage = destination / "source"
     prepared.verify(stage)
     with ZipFile(destination / "source.zip") as archive:
         verify_shader_sources(archive, stage)
+        vulkan_defaults = archive_requires_vulkan_defaults(archive)
     (stage / "build").mkdir(exist_ok=True)
     sdl = next((Path(entry) / "SDL3.dll" for entry in os.get_exec_path()
                 if (Path(entry) / "SDL3.dll").is_file()), None)
@@ -158,7 +167,8 @@ def compile_build(root, side, record, prepared, backends, smoke, schema=1):
         command(args, stage, destination / name)
         record["commands"][name] = args
     for backend in backends:
-        record["artifacts"][backend] = {name: digest(stage / name) for name in build_artifacts(backend, schema)}
+        names = build_artifacts(backend, schema, vulkan_defaults=vulkan_defaults)
+        record["artifacts"][backend] = {name: digest(stage / name) for name in names}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
     verify_build(root, side, record["revision"], record, backends, smoke=smoke, schema=schema)
@@ -169,7 +179,6 @@ def verify_build(root, side, revision, record, backends, *, smoke=False, schema=
     require(isinstance(record, dict) and record.get("revision") == revision
             and isinstance(record.get("identity"), str) and record["identity"].startswith(revision + "-"),
             f"{side}: missing or stale build revision")
-    validate_build_metadata(side, record, backends, schema)
     destination = root / side
     stage = destination / "source"
     archive = destination / "source.zip"
@@ -178,9 +187,11 @@ def verify_build(root, side, revision, record, backends, *, smoke=False, schema=
         with ZipFile(archive) as source:
             prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke, schema)
             verify_shader_sources(source, stage)
+            vulkan_defaults = archive_requires_vulkan_defaults(source)
         prepared.verify(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
+    validate_build_metadata(side, record, backends, schema, vulkan_defaults=vulkan_defaults)
     require(prepared.before == record["sources"]["before"], f"{side}: incomplete or stale pre-instrumentation hashes")
     require(set(prepared.patched) == set(record["sources"]["after"]),
             f"{side}: incomplete or stale instrumented hashes")

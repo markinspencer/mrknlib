@@ -1,0 +1,42 @@
+# Check a relocatable Jai package on Windows
+
+Use Windows x64 at 100% display scale. Finish the [Jacket, MSVC and graphics
+setup](../../README.md#set-up-window-and-graphics-tools) for both backends.
+Run from the library root with Python 3.12 or newer and a desktop reserved
+for the check.
+
+```powershell
+python verification/package.py --out "verification/runs/package-$(Get-Date -Format yyyyMMdd-HHmmss)"
+```
+
+The script exports a disposable library with inherited write-denial rules.
+It builds [one caller](../fixtures/package.jai) from a separate directory
+with spaces. Vulkan uses its default `build` output. Direct3D 12 uses an
+explicit output path and asset source. The Direct3D 12 source includes a
+second image in a subdirectory. The check compares each package's complete
+asset inventory and file contents with its selected source. Each package
+also receives the matching shader folder, both manifests and SDL3.
+Check the logs in `evidence` and the runtime files in `Moved Packages`.
+Use `--build-only` for an isolated build check that skips execution and capture.
+
+Both executables run from `Unrelated Launch`, which has competing shader
+folders and images. The fixture checks the reported renderer and all
+18,432 client pixels. It expects a peach rectangle, a blue rectangle from
+the [custom HLSL](../fixtures/package_effect.hlsl), and a green packaged image
+on a dark background. Passing an explicit relative image path changes
+the sprite to purple while leaving the other pixels unchanged.
+
+The same command checks the following recovery cases on each renderer.
+
+| Change | Expected result |
+| --- | --- |
+| Remove the package's rectangle vertex shader. | Frame rejection names the backend and missing file. |
+| Replace a packaged fragment with the other backend's output. | Frame rejection names the backend and invalid shader format. |
+| Replace the custom effect fragment with the valid default tint. | Frame rejection names the effect and its mismatched manifest. |
+| Remove the packaged image. | Loading reports the intended package path and leaves the working directory intact. |
+| Rebuild after making the custom HLSL invalid. | The build names the backend and source, exits unsuccessfully and leaves no stale executable. Restoring the source and rebuilding succeeds. |
+| Add an unrelated directory within the existing shader output. | The package builder rejects the collision and preserves the directory. |
+
+Check the final restored frame against the same pixel expectations.
+Follow the [first-use guide](first-use.md) for the interactive pointer and
+3D scene applications.

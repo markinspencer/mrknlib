@@ -2,8 +2,9 @@
 
 The Windows module supports one resizable window with high
 pixel density where available. Your program owns the loop and calls all
-window procedures on the main thread. While open, mrknlib owns SDL video
-and consumes the SDL event queue. [Text measurement](#measuring-text),
+window procedures on the main thread. With the default settings, mrknlib
+owns SDL video and drains the event queue. Applications with an SDL loop
+can use [host-managed events](events.md). [Text measurement](#measuring-text),
 [2D transforms](#2d-transforms), the [2D camera](#2d-camera),
 [static OBJ loading](#static-obj-models), and [optional audio](#optional-audio)
 work without an open window.
@@ -27,12 +28,46 @@ starts with `Vulkan` or `Direct3D 12`.
 
 Both renderers can [clear a window](#clearing-and-presenting-a-frame)
 without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
-for the same backend. Use `-Backend d3d12` with the shader build script
-for Direct3D 12. Run the program from the repository root so it can find
-`build/dxil` or `build/shaders` for the selected renderer.
+for the same backend. The executable directory determines the shader paths.
+Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
+subdirectory contains its own `defaults.sha256` and `effects.sha256`.
+A missing, stale or wrong-format input makes `end_frame()` report the backend
+and file.
+
+Older builds looked for `build/shaders` or `build/dxil` under the working
+directory. To upgrade, rerun the package build or run `build-shaders.ps1`
+for the selected backend with `-OutputDirectory` set to the executable
+directory. The Vulkan rebuild generates the `defaults.sha256` manifest
+required for ordinary drawing.
 
 See the [renderer checks](../../verification/scenarios/renderers.md)
 to compare both builds and inspect startup errors, pixels and shutdown.
+
+## Locate packaged assets
+
+`package_asset_path(name: string, explicit_path: string = "") -> string, string`
+resolves an asset name under `assets` beside the running executable. Pass a
+file name or a nested relative name such as `"images/tile.bmp"`. The packaged
+path and any diagnostic stay valid until the next temporary storage reset.
+Copy the string if you need to retain it across resets. The helper resolves the
+location without opening the file or changing the working directory.
+
+A nonempty explicit path wins and is returned unchanged, with its original
+storage lifetime. The asset loader interprets a relative explicit path from
+the current working directory. Pass an absolute path for an override independent
+of that directory. A failed load reports the attempted path and does not look
+in other folders.
+
+```jai
+path, error := mrknlib.package_asset_path("tile.bmp", explicit_image_path);
+if error return error;
+tile: mrknlib.Texture;
+tile, error = mrknlib.load_texture(path);
+if error return error;
+```
+
+The [standalone scene](../../examples/external/scene/main.jai) uses packaged
+paths for its texture and font and accepts an optional image path.
 
 ## Opening the window
 
@@ -42,14 +77,20 @@ contain null bytes. Its storage need only last until the call returns.
 
 Success returns `true, ""`. Failure returns `false` and a diagnostic that
 remains valid until you reset temporary storage. A failed open cleans up
-its own resources. A second open or an existing SDL video session causes
-an error and leaves the original session intact.
+its own resources. `open_window()` reports an error if a mrknlib window or
+SDL video session is already open.
+
+Use `open_window_for_host_events()` if the host owns its SDL event loop.
+It takes a video reference for the mrknlib window, including when SDL video
+is already active. Only the host drains the queue in this mode. Close the
+window before releasing the host's SDL subsystems. Follow the
+[event-forwarding guide](events.md) for polling and SDL lifetime.
 
 ## Events and dimensions
 
 | Call | Result |
 | --- | --- |
-| `poll_events()` | Processes pending events. The loop keeps calling it while minimized. |
+| `poll_events()` | Processes pending events for `open_window()`, including while minimized. |
 | `window_should_close() -> bool` | Returns true after a close or quit request, or when no window is open. |
 | `window_size() -> s32, s32` | Returns the client width and height in logical window units. |
 | `drawable_size() -> s32, s32` | Returns the width and height in pixels. A minimized window reports `0, 0`. |
@@ -58,8 +99,11 @@ Both size queries return `0, 0` if the window is closed or the query fails.
 
 ## Input
 
-Call `poll_events()` once at the start of each frame. Queries return copies
-of the same snapshot until you poll again or close the window.
+After `open_window()`, call `poll_events()` once at the start of each frame.
+After `open_window_for_host_events()`, the host reads SDL events and calls
+`sdl_events.begin_poll()`, `sdl_events.forward_event()` for each event, and
+`sdl_events.end_poll()` to finish the update. Queries return copies of
+the same snapshot until the next poll or window close.
 
 | Call | Result |
 | --- | --- |
@@ -112,9 +156,9 @@ resize, minimize, restore, close, and reopen.
 
 ## Drawing rectangles
 
-[Build the shaders](../../README.md#set-up-window-and-graphics-tools) and
-run your program from the repository root. With a window open, call this
-function on the main thread after `poll_events()`.
+[Build the shaders](../../README.md#set-up-window-and-graphics-tools) beside
+the executable. With a window open, call this function on the main thread
+after processing events for the frame.
 
 ```jai
 draw_scene :: () -> bool, string {
@@ -245,8 +289,8 @@ See the [shapes example](../../examples/shapes.jai) and the
 ## Clearing and presenting a frame
 
 `present_clear(color: Color) -> bool, string` draws one frame in an open
-window. Call it on the main thread after `poll_events()`. The first drawable
-frame creates the renderer. Both renderers can also start on the first
+window. Call it on the main thread after processing events for the frame.
+The first drawable frame creates the renderer. Both renderers can also start on the first
 texture upload, mesh upload or render target allocation.
 Programs that only use window functions can build
 without a renderer import library.
@@ -277,10 +321,8 @@ skip presentation. The renderer waits on a queue fence before it reuses
 vertex storage, descriptors or the command allocator. It also waits
 before resizing the buffers or closing the window.
 
-Drawing uses Shader Model 6.0. Keep `build/dxil/defaults.sha256`
-with the compiled shaders. The renderer checks each module when it
-first needs the corresponding pipeline. A missing or mismatched file
-causes `end_frame()` to report the path and the rebuild command.
+Drawing uses Shader Model 6.0. The renderer checks each DXIL container
+and manifest entry when it first needs the corresponding pipeline.
 
 Set `$env:MRKN_D3D12_DEBUG = '1'` before launch to request the debug
 layer and print fence and device lifetime diagnostics. If the debug
@@ -574,7 +616,8 @@ cached until a resize or restart. Reopen the window after a rebuild.
 For Direct3D 12, add `-Backend d3d12` to the shader build command.
 Both renderers load `rectangle.effect.frag` for shapes and
 `sprite.effect.frag` for sprites on demand. Vulkan reads `.spv`
-files in `build/shaders`. Direct3D 12 reads `.dxil` files in `build/dxil`.
+files in `shaders` beside the executable. Direct3D 12 reads `.dxil` files
+in `dxil` beside the executable.
 Each renderer checks the effect against `effects.sha256` in that folder.
 A missing effect or digest mismatch makes `end_frame()` fail with a
 diagnostic. You can draw the next frame without an effect and keep
