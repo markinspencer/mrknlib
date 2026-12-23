@@ -40,6 +40,11 @@ The command checks both archived workload drivers against the
 [reviewed adapters](../compare/driver.py) before it compiles either
 revision. It builds each revision with its own shaders and validates
 exact RGB captures and native indexed work before timing.
+Replay requires the recorded shader and fixture build commands, their
+logs, and the full artifact inventory for each backend. It verifies the
+staged shader script and inputs against the revision archive. The host
+and phase snapshots record the Windows version, each CPU's load, GPU
+driver versions, active display settings and active power scheme.
 The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
 the reviewed legacy adapter. It pairs matching original fixture files
 with the runner's reviewed comparison drivers.
@@ -184,6 +189,13 @@ renderer, replace the candidate executable, or alter a captured RGB
 pixel. Reuse a measured interval under another workload label or
 substitute a candidate log body with baseline samples. Replay each
 change separately. Expect exit 2 and a reason.
+
+On separate copies, remove the compiler optimization flag, a shader
+build command, a shader artifact receipt, a CPU load value, a GPU
+driver version, or a launch command. Change one launch's direction
+and replay it as well. Expect exit 2 for each fault. A moved evidence
+directory still replays when the recorded executable and output paths
+refer to the same original run directory and match the launch plan.
 
 The Windows host snapshots, calibration publication and launch receipts use
 Python's QPC-backed `perf_counter_ns()`. Replay uses the recorded counter

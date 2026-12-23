@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -14,6 +15,9 @@ from zipfile import BadZipFile, ZipFile
 from .driver import LEGACY, reconstruct
 from .evidence import BACKENDS, BLOCKS, launches, read_launch, receipt_times, require
 from .instrument import digest
+from .metadata import (build_artifacts, build_commands, build_side, executable, has_offset_timestamp, has_text,
+                       launch_command, positive_int, validate_build_metadata, validate_host_settings,
+                       validate_launch_command, validate_matching_runtime)
 from .report import calibrate, grade, readable_report, verify_matches
 
 
@@ -54,39 +58,36 @@ def clock():
     return datetime.now(timezone.utc).isoformat()
 
 
-def host():
+def host(phase="initial host"):
     result = subprocess.check_output(["powershell.exe", "-NoProfile", "-Command", HOST_QUERY])
     data = json.loads(result.decode("utf-8"))
-    require(data["gpu"] and data["cpu"] and data["power"], "missing GPU, CPU or active power settings")
+    validate_host_settings(data, phase)
     return data
 
 
-def host_settings(snapshot):
-    return {
-        **snapshot,
-        "cpu": [{key: value for key, value in cpu.items() if key != "LoadPercentage"} for cpu in snapshot["cpu"]],
-    }
-
-
 def host_snapshot(root, phase, plan):
-    snapshot = {"run_id": plan["run_id"], "utc": clock(), "host": host(), "monotonic_ns": time.perf_counter_ns()}
+    snapshot = {"run_id": plan["run_id"], "utc": clock(), "host": host(phase), "monotonic_ns": time.perf_counter_ns()}
     dump(root / f"{phase}-host.json", snapshot)
     return snapshot
 
 
 def validate_host(root, plan):
     metadata = load(root / "host.json")
-    require(metadata["run_id"] == plan["run_id"] and bool(metadata["python"]) and bool(metadata["jacket"]),
+    require(isinstance(metadata, dict) and metadata.get("run_id") == plan["run_id"] and has_text(metadata.get("python"))
+            and has_text(metadata.get("jacket")),
             "missing tool versions or mismatched host record")
-    require(metadata["timing_environment"] == {"VK_LOADER_LAYERS_DISABLE": "~all~"},
+    require(has_offset_timestamp(metadata.get("started")), "missing or invalid initial host timestamp")
+    require(metadata.get("timing_environment") == {"VK_LOADER_LAYERS_DISABLE": "~all~"},
             "wrong timing diagnostics environment")
-    initial = host_settings(metadata["initial"])
+    initial = validate_host_settings(metadata.get("initial"), "initial host")
     snapshots = {}
     for phase in ("checks", *BLOCKS, "finish"):
         snapshot = load(root / f"{phase}-host.json")
-        require(snapshot["run_id"] == plan["run_id"] and host_settings(snapshot["host"]) == initial,
+        require(isinstance(snapshot, dict) and snapshot.get("run_id") == plan["run_id"], f"{phase}: mismatched host record")
+        require(validate_host_settings(snapshot.get("host"), phase) == initial,
                 f"{phase}: host GPU driver, display, OS, CPU or power settings changed")
-        require(snapshot["utc"] and snapshot["monotonic_ns"] > 0, f"{phase}: missing host timestamp")
+        require(has_offset_timestamp(snapshot.get("utc")) and positive_int(snapshot.get("monotonic_ns")),
+                f"{phase}: missing or invalid host timestamp")
         snapshots[phase] = snapshot["monotonic_ns"]
     require(list(snapshots.values()) == sorted(set(snapshots.values())), "host snapshots are out of order")
     return snapshots
@@ -133,33 +134,33 @@ def build(root, repo, side, revision, backends, *, smoke=False):
     return compile_build(root, side, record, prepared, backends, smoke)
 
 
+def verify_shader_sources(archive, stage):
+    expected = {name for name in archive.namelist() if name.startswith("shaders/") and not name.endswith("/")}
+    actual = {path.relative_to(stage).as_posix() for path in (stage / "shaders").rglob("*") if path.is_file()}
+    require(expected and expected == actual, "staged shader source inventory differs from the archive")
+    require("tools/build-shaders.ps1" in archive.namelist(), "missing archived shader build script")
+    for name in sorted(expected | {"tools/build-shaders.ps1"}):
+        require((stage / name).is_file() and (stage / name).read_bytes() == archive.read(name),
+                f"staged shader build input differs from the archive: {name}")
+
+
 def compile_build(root, side, record, prepared, backends, smoke):
     destination = root / side
     stage = destination / "source"
     prepared.verify(stage)
+    with ZipFile(destination / "source.zip") as archive:
+        verify_shader_sources(archive, stage)
     (stage / "build").mkdir(exist_ok=True)
     sdl = next((Path(entry) / "SDL3.dll" for entry in os.get_exec_path()
                 if (Path(entry) / "SDL3.dll").is_file()), None)
     require(sdl is not None, "Missing SDL3.dll on PATH")
     runtime = stage / "build/SDL3.dll"
     shutil.copyfile(sdl, runtime)
+    for name, args in build_commands(backends).items():
+        command(args, stage, destination / name)
+        record["commands"][name] = args
     for backend in backends:
-        shader_log = destination / f"shaders-{backend}.log"
-        args = ["powershell.exe", "-NoProfile", "-File", "tools/build-shaders.ps1", "-Backend", backend]
-        command(args, stage, shader_log)
-        record["commands"][shader_log.name] = args
-        output = stage / "build" / ("shaders" if backend == "vulkan" else "dxil")
-        require(output.is_dir(), f"{backend}: shader output missing")
-        artifacts = [runtime, *(file for file in output.iterdir() if file.is_file())]
-        for driver in ("quad", "grid"):
-            target = f"build/{driver}-{backend}.exe"
-            args = ["jaic", f"verification/fixtures/compare_{driver}.jai", "-import_dir", "modules",
-                    "-o", "-exe", target, "-", f"mrkn_backend={backend}"]
-            log = destination / f"{driver}-{backend}.log"
-            command(args, stage, log)
-            record["commands"][log.name] = args
-            artifacts.append(stage / target)
-        record["artifacts"][backend] = {path.relative_to(stage).as_posix(): digest(path) for path in artifacts}
+        record["artifacts"][backend] = {name: digest(stage / name) for name in build_artifacts(backend)}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
     verify_build(root, side, record["revision"], record, backends, smoke=smoke)
@@ -167,8 +168,10 @@ def compile_build(root, side, record, prepared, backends, smoke):
 
 
 def verify_build(root, side, revision, record, backends, *, smoke=False):
-    require(record["revision"] == revision and record["identity"].startswith(revision + "-"),
-            f"{side}: stale build revision")
+    require(isinstance(record, dict) and record.get("revision") == revision
+            and isinstance(record.get("identity"), str) and record["identity"].startswith(revision + "-"),
+            f"{side}: missing or stale build revision")
+    validate_build_metadata(side, record, backends)
     destination = root / side
     stage = destination / "source"
     archive = destination / "source.zip"
@@ -176,6 +179,7 @@ def verify_build(root, side, revision, record, backends, *, smoke=False):
     try:
         with ZipFile(archive) as source:
             prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke)
+            verify_shader_sources(source, stage)
         prepared.verify(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
@@ -185,20 +189,13 @@ def verify_build(root, side, revision, record, backends, *, smoke=False):
     require(set(prepared.drivers) == set(record["drivers"]), f"{side}: missing driver hashes")
     origin = f"legacy adapter for {LEGACY}" if prepared.adapter == "legacy" else "revision"
     require(record["driver_origin"] == origin, f"{side}: driver origin differs from the reviewed adapter")
-    expected_logs = {f"{step}-{backend}.log" for backend in backends for step in ("shaders", "quad", "grid")}
-    require(set(record["commands"]) == set(record["build_logs"]) == expected_logs,
-            f"{side}: missing build commands or logs")
     for name, hash_value in record["build_logs"].items():
         require(digest(destination / name) == hash_value, f"{side}: stale build log {name}")
     for entries in (record["sources"]["after"], record["drivers"]):
         for file, hash_value in entries.items():
             require(digest(stage / file) == hash_value, f"{side}: stale build source {file}")
-    require(set(record["artifacts"]) == set(backends), f"{side}: incomplete backend builds")
     for backend in backends:
-        artifacts = record["artifacts"][backend]
-        require(all(f"build/{driver}-{backend}.exe" in artifacts for driver in ("quad", "grid"))
-                and "build/SDL3.dll" in artifacts and len(artifacts) > 3, f"{side}: missing backend build artifacts")
-        for file, hash_value in artifacts.items():
+        for file, hash_value in record["artifacts"][backend].items():
             require(digest(stage / file) == hash_value, f"{side}: stale artifact {file}")
     return prepared.adapter
 
@@ -213,10 +210,6 @@ def environment():
     return env
 
 
-def build_side(launch):
-    return "baseline" if launch.side == "calibration" else launch.side
-
-
 def collect(root, plan, launch, records, build_record, env):
     path = root / launch.log
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -224,12 +217,11 @@ def collect(root, plan, launch, records, build_record, env):
     if launch.mode == "check":
         output.mkdir(parents=True, exist_ok=True)
     stage = root / build_side(launch) / "source"
-    executable = f"build/{launch.driver}-{launch.backend}.exe"
-    binary_hash = build_record["artifacts"][launch.backend][executable]
-    require(digest(stage / executable) == binary_hash, f"{launch.log}: stale executable")
+    binary = executable(launch.driver, launch.backend)
+    binary_hash = build_record["artifacts"][launch.backend][binary]
+    require(digest(stage / binary) == binary_hash, f"{launch.log}: stale executable")
     nonce = uuid4().hex
-    args = [stage / executable, launch.mode, str(plan["warmup"]), str(plan["samples"]), nonce,
-            output, launch.selection, "reverse" if launch.reverse else "forward"]
+    args = launch_command(root, plan, launch, nonce)
     started = time.perf_counter_ns()
     with path.open("wb") as log, subprocess.Popen(args, cwd=stage, env=env, stdout=log,
                                                   stderr=subprocess.STDOUT) as proc:
@@ -243,21 +235,26 @@ def collect(root, plan, launch, records, build_record, env):
     receipt = {"log": launch.log, "pid": proc.pid, "nonce": nonce, "exit": code,
                "binary_sha256": binary_hash, "started_ns": started, "finished_ns": finished,
                "log_sha256": digest(path),
-               "command": list(map(str, args))}
+               "command": args}
     with records.open("a", encoding="utf-8") as file:
         file.write(json.dumps(receipt) + "\n")
     if code:
         last = path.read_text(encoding="utf-8", errors="replace").splitlines()[-5:]
         raise ValueError(f"{launch.log}: process exited {code}. {' '.join(last)}")
-    require(digest(stage / executable) == binary_hash, f"{launch.log}: stale executable after launch")
+    require(digest(stage / binary) == binary_hash, f"{launch.log}: stale executable after launch")
     return receipt
 
 
-def checked_launch(root, plan, launch, receipt, record, oracle):
+def checked_launch(root, plan, launch, receipt, record, oracle, original_root=None):
     try:
-        require(receipt["exit"] == 0, f"process exited {receipt['exit']}")
-        executable = f"build/{launch.driver}-{launch.backend}.exe"
-        require(receipt["binary_sha256"] == record["artifacts"][launch.backend][executable],
+        require(isinstance(receipt, dict) and receipt.get("log") == launch.log,
+                "missing or out-of-order launch receipt")
+        require(type(receipt.get("exit")) is int and receipt["exit"] == 0,
+                f"missing or unsuccessful launch exit status: {receipt.get('exit')!r}")
+        require(positive_int(receipt.get("pid")), "missing or invalid launch PID")
+        validate_launch_command(plan, launch, receipt, original_root)
+        binary = executable(launch.driver, launch.backend)
+        require(receipt.get("binary_sha256") == record["artifacts"][launch.backend][binary],
                 "stale executable receipt")
         return read_launch(root, plan, launch, receipt, record, oracle)
     except (OSError, ValueError) as error:
@@ -273,35 +270,42 @@ def replay(root):
     for side in ("baseline", "candidate"):
         builds[side] = load(root / side / "build.json")
         adapters[side] = verify_build(root, side, plan[side], builds[side], plan["backends"], smoke=plan["smoke"])
+    validate_matching_runtime(builds, plan["backends"])
     require(plan.get("driver_adapters", adapters) == adapters, "reviewed driver labels differ from the plan")
     snapshots = validate_host(root, plan)
     block_end = dict(zip(("checks", *BLOCKS), list(snapshots.values())[1:]))
     calibration = load(root / "calibration.json")
-    require(calibration["run_id"] == plan["run_id"] and
+    require(isinstance(calibration, dict) and calibration.get("run_id") == plan["run_id"]
+            and positive_int(calibration.get("published_ns")) and
             snapshots["calibration"] < calibration["published_ns"] <= snapshots["comparison"],
             "calibration was not published before the candidate timings")
     slots = list(launches(plan))
     receipts = (root / "launches.jsonl").read_text(encoding="utf-8").splitlines()
     require(len(receipts) == len(slots), f"missing or extra launches: expected {len(slots)}, got {len(receipts)}")
     runs, seen = {}, set()
+    original_root = None
     end = 0
     for launch, payload in zip(slots, receipts):
         receipt = json.loads(payload)
-        require(receipt["log"] == launch.log, f"{launch.log}: launches out of order")
+        require(isinstance(receipt, dict), f"{launch.log}: malformed launch receipt")
         try:
             started, finished = receipt_times(receipt)
         except ValueError as error:
             raise ValueError(f"{launch.log}: {error}") from error
-        require(receipt["nonce"] not in seen and end <= started, f"{launch.log}: duplicate or overlapping launch")
+        nonce = receipt.get("nonce")
+        require(isinstance(nonce, str) and nonce not in seen and end <= started,
+                f"{launch.log}: invalid nonce or duplicate or overlapping launch")
         require(snapshots[launch.block] <= started < finished <= block_end[launch.block],
                 f"{launch.log}: launch outside its host snapshot window")
         if launch.block == "calibration":
             require(finished <= calibration["published_ns"], "calibration includes later measurements")
-        seen.add(receipt["nonce"])
+        seen.add(nonce)
         end = finished
-        runs[launch] = checked_launch(root, plan, launch, receipt, builds[build_side(launch)], oracle)
+        runs[launch] = checked_launch(root, plan, launch, receipt, builds[build_side(launch)], oracle, original_root)
+        if original_root is None:
+            original_root = validate_launch_command(plan, launch, receipt)
     inputs = verify_matches(runs)
-    require(calibration["limits"] == calibrate(runs), "calibration bands differ from the saved controls")
+    require(calibration.get("limits") == calibrate(runs), "calibration bands differ from the saved controls")
     same_revision = plan["baseline"] == plan["candidate"]
     result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
                    same_revision=same_revision)
@@ -310,11 +314,14 @@ def replay(root):
 
 
 def validate_plan(plan):
-    require(plan["schema"] == 1 and len(plan["run_id"]) == 32 and plan["backends"] in ([*BACKENDS], ["vulkan"], ["d3d12"]),
+    require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] == 1
+            and plan.get("backends") in ([*BACKENDS], ["vulkan"], ["d3d12"]),
             "unrecognized comparison plan")
-    require(isinstance(plan["smoke"], bool), "invalid smoke profile flag")
-    require(5 <= plan["pairs"] <= 20 and 1 <= plan["warmup"] <= 1000 and 1 <= plan["samples"] <= 2000,
-            "out-of-range launch plan")
+    for name, pattern in (("run_id", r"[0-9a-f]{32}"), ("baseline", r"[0-9a-f]{40}"), ("candidate", r"[0-9a-f]{40}")):
+        require(isinstance(plan.get(name), str) and re.fullmatch(pattern, plan[name]), f"missing or invalid plan {name}")
+    require(isinstance(plan.get("smoke"), bool), "invalid smoke profile flag")
+    for name, minimum, maximum in (("pairs", 5, 20), ("warmup", 1, 1000), ("samples", 1, 2000)):
+        require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
     require(plan["smoke"] or (plan["backends"] == [*BACKENDS] and plan["warmup"] >= 15 and plan["samples"] >= 100),
             "release comparison needs both backends, at least 15 warmups and at least 100 samples")
 
@@ -327,8 +334,10 @@ def execute(root, plan, repo):
     (root / "rgb-hashes.json").write_bytes((SUPPORT / "verification/compare/rgb-hashes.json").read_bytes())
     oracle = load(root / "rgb-hashes.json")
     env = environment()
+    jacket = subprocess.check_output(["jaic", "--version"]).decode().strip()
+    require(has_text(jacket), "missing Jacket compiler version")
     dump(root / "host.json", {"run_id": plan["run_id"], "started": clock(), "initial": host(), "python": sys.version,
-                             "jacket": subprocess.check_output(["jaic", "--version"]).decode().strip(),
+                             "jacket": jacket,
                              "timing_environment": {"VK_LOADER_LAYERS_DISABLE": env["VK_LOADER_LAYERS_DISABLE"]}})
     prepared = {side: prepare_build(root, repo, side, plan[side], plan["smoke"])
                 for side in ("baseline", "candidate")}
@@ -338,6 +347,7 @@ def execute(root, plan, repo):
         print(f"{side} workload driver: {adapter}", flush=True)
     builds = {side: compile_build(root, side, record, sources, plan["backends"], plan["smoke"])
               for side, (record, sources) in prepared.items()}
+    validate_matching_runtime(builds, plan["backends"])
     runs = {}
     phase = None
     for launch in launches(plan):
@@ -353,7 +363,7 @@ def execute(root, plan, repo):
             host_snapshot(root, phase, plan)
         record = builds[build_side(launch)]
         receipt = collect(root, plan, launch, root / "launches.jsonl", record, env)
-        runs[launch] = checked_launch(root, plan, launch, receipt, record, oracle)
+        runs[launch] = checked_launch(root, plan, launch, receipt, record, oracle, root)
     host_snapshot(root, "finish", plan)
     return replay(root)
 

@@ -1,5 +1,6 @@
 from hashlib import sha256
-from pathlib import Path
+import json
+from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -8,7 +9,9 @@ from zipfile import ZipFile
 
 from compare.driver import reconstruct
 from compare.evidence import Case, Launch, Measurement, distribution, read_launch, summarize
+from compare.metadata import build_artifacts, build_commands, validate_build_metadata
 from compare.report import calibrate, grade
+from compare.runner import checked_launch, validate_host
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -165,6 +168,101 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     finally:
                         file.write_bytes(original)
             prepared.verify(stage)
+
+
+class BenchmarkMetadataTest(unittest.TestCase):
+    def test_build_metadata_requires_flags_and_a_complete_artifact_inventory(self):
+        backends = ["vulkan", "d3d12"]
+        commands = build_commands(backends)
+        artifacts = {backend: dict.fromkeys(build_artifacts(backend), "recorded hash") for backend in backends}
+        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"), "artifacts": artifacts}
+        validate_build_metadata("candidate", record, backends)
+
+        wrong = {**commands, "grid-vulkan.log": [arg for arg in commands["grid-vulkan.log"] if arg != "-o"]}
+        with self.assertRaisesRegex(ValueError, "wrong build command or flags for grid-vulkan.log"):
+            validate_build_metadata("candidate", {**record, "commands": wrong}, backends)
+        wrong = {**commands, "shaders-d3d12.log": ["powershell.exe"]}
+        with self.assertRaisesRegex(ValueError, "wrong build command or flags for shaders-d3d12.log"):
+            validate_build_metadata("candidate", {**record, "commands": wrong}, backends)
+
+        for backend, name in (("vulkan", "build/SDL3.dll"), ("d3d12", "build/dxil/mesh.vert.dxil"),
+                              ("vulkan", "build/shaders/effects.sha256")):
+            with self.subTest(artifact=name):
+                incomplete = {**artifacts, backend: {**artifacts[backend]}}
+                del incomplete[backend][name]
+                with self.assertRaisesRegex(ValueError, "missing build artifacts: " + name):
+                    validate_build_metadata("candidate", {**record, "artifacts": incomplete}, backends)
+
+    def test_host_snapshots_allow_variable_load_and_inactive_gpu_but_require_complete_metadata(self):
+        os = {"Version": "10.0.26200", "OSArchitecture": "64-bit"}
+        cpu = {"Name": "CPU", "NumberOfCores": 8, "NumberOfLogicalProcessors": 16, "LoadPercentage": 15}
+        inactive = {"Name": "Inactive GPU", "DriverVersion": "1.2.3", "CurrentHorizontalResolution": None}
+        active = {"Name": "Active GPU", "DriverVersion": "4.5.6", "CurrentHorizontalResolution": 1920,
+                  "CurrentVerticalResolution": 1080, "CurrentRefreshRate": 60}
+        power = "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"
+        host = {"os": os, "cpu": [cpu, cpu], "gpu": [inactive, active], "power": power}
+        plan = {"run_id": "same-run"}
+        utc = "2026-12-01T13:00:00+00:00"
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            initial = {**plan, "python": "Python 3.12", "jacket": "jaic 0.47.0", "started": utc,
+                       "initial": host, "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}}
+            (root / "host.json").write_text(json.dumps(initial), encoding="utf-8")
+            for number, phase in enumerate(("checks", "calibration", "comparison", "repeat", "finish"), 1):
+                snapshot = {**plan, "utc": utc, "monotonic_ns": number,
+                            "host": {**host, "cpu": [cpu, {**cpu, "LoadPercentage": 100}]}}
+                (root / f"{phase}-host.json").write_text(json.dumps(snapshot), encoding="utf-8")
+            self.assertEqual(validate_host(root, plan)["finish"], 5)
+            finish = root / "finish-host.json"
+            for changed, reason in (
+                ({"cpu": [cpu, {**cpu, "LoadPercentage": True}]}, "CPU 2.*load percentage"),
+                ({"cpu": [cpu, {**cpu, "LoadPercentage": 101}]}, "CPU 2.*load percentage"),
+                ({"gpu": [inactive, {**active, "DriverVersion": ""}]}, "GPU 2.*driver version"),
+                ({"gpu": [inactive, {**active, "CurrentRefreshRate": None}]}, "GPU 2.*display settings"),
+                ({"gpu": [inactive]}, "missing an active display"),
+                ({"power": "unknown"}, "missing active power scheme"),
+            ):
+                with self.subTest(changed=changed):
+                    finish.write_text(json.dumps({**snapshot, "host": {**snapshot["host"], **changed}}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "finish: " + reason):
+                        validate_host(root, plan)
+
+    def test_moved_run_accepts_original_argv_and_rejects_changed_receipt_commands(self):
+        launch = Launch("calibration", "d3d12", "throughput", 2, "calibration", "small")
+        nonce = "a9" * 16
+        original = PureWindowsPath(r"E:\Timed runs\prior")
+        binary = str(original / "baseline/source/build/grid-d3d12.exe")
+        output = str(original / "images/calibration/d3d12")
+        argv = [binary, "throughput", "2", "2", nonce, output, "small", "reverse"]
+        build = {"identity": "clean-build", "artifacts": {"d3d12": {"build/grid-d3d12.exe": "recorded hash"}}}
+        plan = {"warmup": 2, "samples": 2}
+        receipt = {"log": launch.log, "pid": 42, "nonce": nonce, "exit": 0, "binary_sha256": "recorded hash",
+                   "started_ns": 700_000, "finished_ns": 1_350_000, "command": argv}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / launch.log
+            log.parent.mkdir(parents=True)
+            log.write_text(THROUGHPUT.replace("\ta9\t", f"\t{nonce}\t"), encoding="utf-8")
+            self.assertEqual(checked_launch(root, plan, launch, receipt, build, {}, original).cases["small"].total, 350)
+            for index, value, reason in (
+                (0, binary.replace("baseline", "candidate"), "wrong launch executable"),
+                (0, binary.replace("grid-d3d12", "grid-vulkan"), "wrong launch executable"),
+                (1, "serialized", "wrong launch command mode"),
+                (2, "3", "wrong launch command mode"),
+                (3, "1", "wrong launch command mode"),
+                (4, "b" * 32, "wrong launch command mode"),
+                (5, output.replace("calibration", "candidate"), "wrong launch output"),
+                (6, "large", "wrong launch command mode"),
+                (7, "forward", "wrong launch command mode"),
+            ):
+                with self.subTest(arg=index):
+                    changed = argv.copy()
+                    changed[index] = value
+                    with self.assertRaisesRegex(ValueError, reason):
+                        checked_launch(root, plan, launch, {**receipt, "command": changed}, build, {}, original)
+            moved = ["F:" + arg[2:] if index in (0, 5) else arg for index, arg in enumerate(argv)]
+            with self.assertRaisesRegex(ValueError, "different original run directory"):
+                checked_launch(root, plan, launch, {**receipt, "command": moved}, build, {}, original)
 
 
 class BenchmarkEvidenceTest(unittest.TestCase):
