@@ -164,10 +164,10 @@ On a second poll with no events, a held key must stay down without another press
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `SetTargetFPS` | Missing | R2 | Limit the frame rate to the caller's chosen maximum. |
-| `GetFrameTime` | Missing | R2 | Report the duration of the last frame in seconds. |
-| `GetTime` | Missing | R2 | Return elapsed seconds since window initialization. |
-| `GetFPS` | Missing | R2 | Report the measured frame rate in frames per second. |
+| `SetTargetFPS` | Mapped | R2 | `set_target_fps` adds or clears the limit for the open window. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `GetFrameTime` | Mapped | R2 | `frame_time` returns seconds between ready frames. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `GetTime` | Mapped | R2 | `elapsed_time` returns monotonic seconds since opening the window. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `GetFPS` | Mapped | R2 | `fps` uses the latest ten completed presentation intervals. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
 | `SwapScreenBuffer` | Partial | R8 | `end_frame` combines submission and presentation. Callers cannot present separately. |
 | `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, and pointer events but omits gamepads and touch. |
 | `WaitTime` | Missing | R3 | Suspend the calling thread for a duration in seconds. |

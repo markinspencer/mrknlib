@@ -6,6 +6,7 @@ Window_State :: struct {
     close_requested: bool;
     reader: Event_Reader;
     stop_renderer: #type () -> string;
+    clock: timing.Frame_Clock;
 }
 
 window: Window_State;
@@ -41,6 +42,7 @@ apply_event :: (event: *SDL_Event) {
 #scope_file
 
 #import "Extensions/SDL3";
+timing :: #import "mrknlib/timing";
 
 clear_edges :: (states: [] BUTTON_STATE) {
     for *state: states {

@@ -52,6 +52,23 @@ close_window :: () {
     quit_sdl_if_idle(reader);
 }
 
+set_target_fps :: (fps: s32) {
+    if window.handle != null timing.limit(*window.clock, fps);
+}
+
+frame_time :: () -> float64 {
+    return timing.seconds(window.clock.delta_ns);
+}
+
+elapsed_time :: () -> float64 {
+    if window.handle == null return 0;
+    return timing.seconds(timing.now_ns() - window.clock.opened_ns);
+}
+
+fps :: () -> s32 {
+    return timing.presentation_rate(*window.clock);
+}
+
 #scope_file
 
 #import "Basic";
@@ -63,6 +80,7 @@ graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
 using graphics;
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
+timing :: #import "mrknlib/timing";
 
 create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) -> bool, string {
     if window.handle != null return false, "Close the current window before opening another.";
@@ -95,6 +113,7 @@ create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) 
     window.handle = handle;
     window.id = SDL_GetWindowID(handle);
     window.reader = reader;
+    window.clock.opened_ns = timing.now_ns();
     return true, "";
 }
 
