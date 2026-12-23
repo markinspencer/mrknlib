@@ -18,6 +18,8 @@ checkpoint describes both renderers or a full comparison. Use the complete
    unsupported options as successful.
 3. Test elapsed time, FPS, the frame limit and skipped frames as public behavior
    in #73. Inspect mesh images, geometry, upload counts and native draws.
+   For #81, compare solid and explicitly textured output and check the
+   private image across cancellation, resize, failure and shutdown. [Solid mesh scenario](solid-mesh.md)
    Investigate slowdowns that make the project unusable. Reject correctness
    failures, unsafe retirement, crashes and severe usability regressions.
 4. For possible performance effects, preview the [comparison](benchmark.md#compare-revisions)

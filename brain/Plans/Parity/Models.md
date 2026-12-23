@@ -68,8 +68,8 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 | `UploadMesh` | Partial | R6 | `create_mesh` supports immutable indexed positions and UVs only. |
 | `UpdateMeshBuffer` | Missing | R6 | Replace a byte range in a selected mesh buffer. |
 | `UnloadMesh` | Mapped | R6 | `release_mesh` retires the uploaded mesh. The caller owns the input arrays. |
-| `DrawMesh` | Partial | R6 | `draw_mesh` uses a texture and opaque tint. It lacks material maps and shader selection. |
-| `DrawMeshInstanced` | Partial | R6 | `draw_mesh_instances` shares one texture across transforms and lacks a material parameter. |
+| `DrawMesh` | Partial | R6 | `draw_mesh` supports opaque tint, an optional texture on Vulkan and an explicit texture on Direct3D 12. Material maps and shader selection remain open. |
+| `DrawMeshInstanced` | Partial | R6 | `draw_mesh_instances` accepts per-copy tint and transform. Copies share one texture when supplied. Vulkan can draw the group without a texture argument. The material parameter remains open. |
 | `GetMeshBoundingBox` | Missing | R6 | Return local bounds for arbitrary mesh geometry, including caller uploads. |
 | `GenMeshTangents` | Missing | R6 | Derive tangent vectors from vertex positions, normals, and UVs. |
 | `ExportMesh` | Missing | R6 | Save mesh geometry to a file and report whether the write succeeded. |

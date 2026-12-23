@@ -1026,9 +1026,13 @@ on the same face share the vertices along their diagonal.
 
 ```jai
 create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string
+draw_mesh :: (mesh: $Mesh_Type/Mesh, transform: Transform3 = .{},
+              tint: Color = .{255, 255, 255, 255}) -> bool, string
 draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string
+draw_mesh_instances :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string
 draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string
+draw_mesh_instances_in_view :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string
 draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string
 release_mesh :: (mesh: Mesh) -> bool
 ```
@@ -1053,10 +1057,20 @@ immutable buffer. You can change or free both arrays as soon as
 
 ### Draw in a 3D view
 
-Between [`begin_3d()` and `end_3d()`](#3d-camera), pass a live mesh
-and [texture](#textures) to `draw_mesh()`. A [render target](#render-targets)
-must have contents from a completed target scope. Each call captures
-the transform and tint and reuses the uploaded geometry.
+Call `draw_mesh(mesh)` with a live mesh between
+[`begin_3d()` and `end_3d()`](#3d-camera) to draw in opaque white on Vulkan.
+Add `transform` and `tint` as named arguments to position and color the mesh.
+
+```jai
+ok, error := mrknlib.draw_mesh(mesh, transform = pose, tint = color);
+```
+
+Add `texture = image` to use a caller-owned texture. An explicit texture
+must be live. Passing `Texture.{}` or a released handle returns an error.
+A [render target](#render-targets) must have contents from a completed
+target scope. Each call captures the transform and tint and reuses the
+uploaded geometry. Direct3D 12 requires an explicit texture for each
+mesh draw and reports an error if you omit it.
 
 `Transform3` holds four `Vec3` values. The first three are the columns
 of the linear transform. By default they are the unit X, Y, and Z axes
@@ -1090,8 +1104,8 @@ reject extreme transforms even when the actual vertices would fit.
 
 ### Draw several copies
 
-When several objects share a mesh and texture, pass their transforms
-and colors in one call inside the 3D view. Each `Mesh_Instance` has
+When several objects share a mesh, pass their transforms and colors in
+one call inside the 3D view. Each `Mesh_Instance` has
 `transform: Transform3` and `tint: Color`. The defaults are the identity
 transform and opaque white.
 
@@ -1100,7 +1114,13 @@ copies := mrknlib.Mesh_Instance.[
     .{transform = .{offset = .{-2, 0, -6}}},
     .{transform = .{offset = .{2, 0, -6}}, tint = .{255, 151, 101, 255}}
 ];
-ok, error := mrknlib.draw_mesh_instances(mesh, texture, copies);
+ok, error := mrknlib.draw_mesh_instances(mesh, instances = copies);
+```
+
+Add `texture = image` to texture every copy with the same image.
+
+```jai
+ok, error := mrknlib.draw_mesh_instances(mesh, instances = copies, texture = image);
 ```
 
 `draw_mesh_instances()` submits every copy, even outside the view.
@@ -1108,7 +1128,7 @@ For scenes with many offscreen objects, use `draw_mesh_instances_in_view()`
 to skip copies the renderer can prove are outside the current view.
 
 ```jai
-ok, error := mrknlib.draw_mesh_instances_in_view(mesh, texture, copies);
+ok, error := mrknlib.draw_mesh_instances_in_view(mesh, instances = copies, texture = image);
 ```
 
 The renderer tests a box centered at the mesh origin. Each half-size
@@ -1118,14 +1138,22 @@ for rounding. It keeps any box that might touch or intersect the view.
 The box and the separate ranges for clip coordinates can keep some
 invisible copies.
 
-The two procedures have the same signature. To switch culling on
-and off for comparison, select the procedure before drawing.
+When storing an overloaded mesh draw procedure, declare the variable's
+type explicitly. To select between textured draws with and without
+culling, use the existing textured signature.
 
 ```jai
-draw := mrknlib.draw_mesh_instances;
+draw: (mrknlib.Mesh, mrknlib.Texture, [] mrknlib.Mesh_Instance) -> bool, string =
+    mrknlib.draw_mesh_instances;
 if cull draw = mrknlib.draw_mesh_instances_in_view;
-ok, error := draw(mesh, texture, copies);
+ok, error := draw(mesh, image, copies);
 ```
+
+Use `(mrknlib.Mesh, [] mrknlib.Mesh_Instance) -> bool, string` to select
+the solid overload. For scalar draws, use
+`(mrknlib.Mesh, mrknlib.Transform3, mrknlib.Color) -> bool, string` for solid
+or insert `mrknlib.Texture` as the second parameter for textured.
+Pass every argument when calling through a stored procedure.
 
 Both forms preserve the pixels and order of individual `draw_mesh()`
 calls. Equal depth keeps the earlier color, including across calls.
@@ -1134,8 +1162,9 @@ For example, 1,025 submitted copies add two native draws to
 `frame_stats()` on a single recording.
 
 The call captures the copies it needs before returning. You can change or
-free the array immediately. As with `draw_mesh()`, the mesh and texture must be live
-and any render target must have contents. With these conditions met,
+free the array immediately. As with `draw_mesh()`, the mesh and any
+explicit texture must be live, and any render target must have contents.
+With these conditions met,
 an empty array or a fully culled call succeeds without queuing a draw
 or clearing depth.
 
@@ -1157,7 +1186,9 @@ for submission counts and timings.
 `Mesh.id` is an opaque `u64`. Zero is invalid. `release_mesh()` returns
 `true` once and invalidates all copies immediately. An invalid or stale
 handle returns `false`. Queued draws keep the buffer until the frame is
-discarded or the GPU finishes the work. Release the texture separately.
+discarded or the GPU finishes the work. Release any caller-owned texture
+separately. For solid draws the Vulkan renderer owns its white image and
+reuses it until shutdown.
 
 Meshes survive window resizes. Closing the window or restarting the
 renderer invalidates every mesh. Recreate meshes and textures after a

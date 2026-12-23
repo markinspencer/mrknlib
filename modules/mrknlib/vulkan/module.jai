@@ -33,7 +33,11 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         }
         for batch: batches {
             if !batch.count continue;
-            texture := find_texture(batch.texture_id, queued = true);
+            if batch.mesh && !batch.texture_id && !renderer.solid_texture.image {
+                error = prepare_solid_texture();
+                if error break;
+            }
+            texture := batch_texture(batch);
             pipeline := pipeline_slot(batch, texture);
             if pipeline.* continue;
             error = create_pipeline(pipeline, batch, texture);
@@ -179,6 +183,7 @@ shutdown :: () -> string {
         vkDestroySemaphore(device, ready, null);
         destroy_host_buffer(*upload);
         destroy_host_buffer(*staging);
+        destroy_resource(*solid_texture);
         for *texture: textures destroy_resource(texture);
         array_free(textures);
         for *mesh: meshes destroy_resource(mesh);
@@ -279,6 +284,7 @@ Renderer :: struct {
     upload, staging: Host_Buffer;
     texture_layout: VkDescriptorSetLayout;
     texture_pass: VkRenderPass;
+    solid_texture: Texture_Image;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
     mesh_id_base: u64;
@@ -1068,7 +1074,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
             begin_pass(resume_pass, image.framebuffer, extent, rgba);
             resume_window = false;
         }
-        texture := find_texture(batch.texture_id, queued = true);
+        texture := batch_texture(batch);
         pipeline := pipeline_slot(batch, texture).*;
         if pipeline != bound {
             vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
@@ -1080,7 +1086,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
         if batch.effect.active {
             vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
         }
-        if batch.depth && texture {
+        if batch.mesh {
             call := *mesh_draws[next_mesh];
             next_mesh += 1;
             mesh := find_mesh(call.mesh_id, queued = true);
@@ -1168,6 +1174,24 @@ find_texture :: (id: u64, queued := false) -> *Texture_Image {
     return find_resource(renderer.textures, id, queued);
 }
 
+batch_texture :: (batch: Batch) -> *Texture_Image {
+    if batch.mesh && !batch.texture_id return *renderer.solid_texture;
+    return find_texture(batch.texture_id, queued = true);
+}
+
+prepare_solid_texture :: () -> string {
+    error := check_allocation_limit();
+    if error return error;
+    texture := *renderer.solid_texture;
+    texture.extent = .{1, 1, 1};
+    error = create_texture_image(texture, renderable = false);
+    if error return error;
+    white := u8.[255, 255, 255, 255];
+    error = transfer_texture(texture, .UPLOAD, white, white.count);
+    if error return error;
+    return recycle_commands();
+}
+
 prepare_resource :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32) -> string {
     if renderer.retiring {
         reason := shutdown();
@@ -1180,13 +1204,16 @@ prepare_resource :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
         error = recycle_commands();
     }
     if error return shutdown_after_error(error);
+    return check_allocation_limit();
+}
 
+check_allocation_limit :: () -> string {
     properties: VkPhysicalDeviceProperties;
     vkGetPhysicalDeviceProperties(renderer.physical, *properties);
     VERTEX_STAGING_AND_DEPTH_ALLOCATIONS :: 3;
     limit := cast(s64) properties.limits.maxMemoryAllocationCount - VERTEX_STAGING_AND_DEPTH_ALLOCATIONS;
-    if renderer.textures.count + renderer.meshes.count < limit return "";
-    occupied: s64;
+    occupied := cast(s64) (renderer.solid_texture.image != null);
+    if occupied + renderer.textures.count + renderer.meshes.count < limit return "";
     for *texture: renderer.textures if texture.image occupied += 1;
     for *mesh: renderer.meshes if mesh.storage.buffer occupied += 1;
     if occupied >= limit {

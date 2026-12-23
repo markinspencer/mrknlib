@@ -17,12 +17,17 @@ Scene :: struct {
 draw :: (scene: *Scene) -> string {
     ok, error := m.begin_3d(scene.camera);
     if !ok return error;
-    ok, error = m.draw_mesh(scene.quad, scene.white, transform = .{offset = .{-2, 0, 0}},
-                            tint = .{65, 211, 175, 255});
+    pose := m.Transform3.{offset = .{-2, 0, 0}};
+    mint := m.Color.{65, 211, 175, 255};
+    if scene.white.id {
+        ok, error = m.draw_mesh(scene.quad, texture = scene.white, transform = pose, tint = mint);
+    } else {
+        ok, error = m.draw_mesh(scene.quad, transform = pose, tint = mint);
+    }
     if !ok return error;
     ok, error = m.draw_mesh(scene.quad, texture = scene.tile);
     if !ok return error;
-    ok, error = m.draw_mesh_instances(scene.quad, scene.tile, scene.copies);
+    ok, error = m.draw_mesh_instances(scene.quad, instances = scene.copies, texture = scene.tile);
     if !ok return error;
     ok, error = m.end_3d();
     if !ok return error;
@@ -49,10 +54,12 @@ show :: (explicit_tile: string) -> string {
     if error return error;
     defer m.release_mesh(scene.quad);
 
-    pixel := u8.[255, 255, 255, 255];
-    scene.white, error = m.create_texture(1, 1, pixel);
-    if error return error;
-    defer m.release_texture(scene.white);
+    if m.renderer_info().backend == .D3D12 {
+        pixel := u8.[255, 255, 255, 255];
+        scene.white, error = m.create_texture(1, 1, pixel);
+        if error return error;
+    }
+    defer if scene.white.id m.release_texture(scene.white);
 
     tile_path: string;
     tile_path, error = m.package_asset_path("tile.bmp", explicit_tile);

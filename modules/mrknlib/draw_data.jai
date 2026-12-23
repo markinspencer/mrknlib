@@ -37,5 +37,5 @@ Batch :: struct {
     effect: Effect;
     output_id: u64;
     clear: [4] u8;
-    depth, clear_depth, instanced: bool;
+    depth, clear_depth, mesh, instanced: bool;
 }

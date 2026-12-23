@@ -106,6 +106,11 @@ Full comparisons and repeats for the release gate are required in
 [R2b](../brain/Plans/Release-2b.md). Keep that comparison open on a
 regression, inconclusive run or invalid evidence.
 
+Run the [solid mesh checks](scenarios/solid-mesh.md) after changes to mesh
+texture omission, draw ordering or renderer-owned resource lifetime.
+Compare images with explicit white, then check invalid draws, culling,
+upload counts, failure and restart.
+
 Run the [3D comparison](scenarios/geometry.md) after changes to either
 renderer’s 3D path. Compare the same client images and native draws on
 the affected renderers. Follow the release checklist to select

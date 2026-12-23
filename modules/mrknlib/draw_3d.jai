@@ -87,21 +87,28 @@ draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
 
 draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    bounds, error := mesh_draw_bounds(mesh, texture, "draw_mesh");
-    if error return false, error;
-    draw := backend.Mesh_Draw.{mesh_id = mesh.id};
-    _, error = project_mesh(*draw.data, bounds, transform, tint);
-    if error return false, error;
-    append_mesh(draw, texture);
-    return true, "";
+    return capture_mesh(mesh, *texture, transform, tint);
+}
+
+draw_mesh :: (mesh: $Mesh_Type/Mesh, transform: Transform3 = .{},
+              tint: Color = .{255, 255, 255, 255}) -> bool, string {
+    return capture_mesh(mesh, null, transform, tint);
 }
 
 draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
-    return capture_mesh_instances(mesh, texture, instances, cull = false);
+    return capture_mesh_instances(mesh, *texture, instances, cull = false);
 }
 
 draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
-    return capture_mesh_instances(mesh, texture, instances, cull = true);
+    return capture_mesh_instances(mesh, *texture, instances, cull = true);
+}
+
+draw_mesh_instances :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string {
+    return capture_mesh_instances(mesh, null, instances, cull = false);
+}
+
+draw_mesh_instances_in_view :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string {
+    return capture_mesh_instances(mesh, null, instances, cull = true);
 }
 
 end_3d :: () -> bool, string {
@@ -180,7 +187,17 @@ project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 
              cast(float32) distance];
 }
 
-capture_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance, cull: bool) -> bool, string {
+capture_mesh :: (mesh: Mesh, texture: *Texture, transform: Transform3, tint: Color) -> bool, string {
+    bounds, error := mesh_draw_bounds(mesh, texture, "draw_mesh");
+    if error return false, error;
+    draw := backend.Mesh_Draw.{mesh_id = mesh.id};
+    _, error = project_mesh(*draw.data, bounds, transform, tint);
+    if error return false, error;
+    append_mesh(draw, texture);
+    return true, "";
+}
+
+capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Instance, cull: bool) -> bool, string {
     call := ifx cull then "draw_mesh_instances_in_view" else "draw_mesh_instances";
     bounds, error := mesh_draw_bounds(mesh, texture, call);
     if error return false, error;
@@ -208,10 +225,14 @@ capture_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Inst
     return true, "";
 }
 
-mesh_draw_bounds :: (mesh: Mesh, texture: Texture, call: string) -> [3] float32, string {
+mesh_draw_bounds :: (mesh: Mesh, texture: *Texture, call: string) -> [3] float32, string {
     if !frame.view.active return .{}, tprint("Call begin_3d() before %().", call);
     bounds, live := backend.mesh_bounds(mesh.id);
     if !live return .{}, tprint("Provide a live mesh to %().", call);
+    if !texture {
+        #if graphics.D3D12 return .{}, "Drawing a solid mesh without a texture needs Vulkan.";
+        return bounds, "";
+    }
     width, _, ready := backend.texture_size(texture.id);
     if width == 0 return .{}, tprint("Provide a live texture to %().", call);
     if !ready return .{}, "Uninitialized render target. Call begin_target() and end_target() first.";
@@ -249,22 +270,27 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
-append_mesh :: (draw: backend.Mesh_Draw, texture: Texture, instances: u32 = 0) {
+append_mesh :: (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0) {
     backend.queue_mesh(draw.mesh_id);
-    backend.queue_texture(texture.id);
+    texture_id: u64;
+    if texture {
+        texture_id = texture.id;
+        backend.queue_texture(texture_id);
+    }
     array_add(*frame.meshes, draw);
-    append_3d(texture.id, instances);
+    append_3d(texture_id, instances, mesh = true);
 }
 
-append_3d :: (texture_id: u64, instances: u32 = 0) {
+append_3d :: (texture_id: u64, instances: u32 = 0, mesh := false) {
     first := frame.batches.count == frame.view.first_batch;
-    if !first && !texture_id {
+    if !first && !mesh {
         last := *frame.batches[frame.batches.count - 1];
-        if !last.texture_id {
+        if !last.mesh {
             last.count += 1;
             return;
         }
     }
-    array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, texture_id = texture_id,
-                                             count = max(instances, 1), instanced = instances > 0});
+    array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, mesh = mesh,
+                                             texture_id = texture_id, count = max(instances, 1),
+                                             instanced = instances > 0});
 }

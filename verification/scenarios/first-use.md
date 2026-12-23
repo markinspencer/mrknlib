@@ -137,9 +137,13 @@ For a host that also wants library snapshots, see the [event-forwarding guide](.
 
 The quad uses four positions in world units, normalized UVs and six
 zero-based indices. Create it once. The renderer copies the input arrays.
-Draw the same mesh with a white pixel and tint for the solid square, then
-with the tile at the default identity transform. Each instance supplies
-its own transform. Mesh tints must be opaque. End the view before drawing
+On Vulkan, draw the solid square with `draw_mesh(mesh, transform = pose, tint = mint)`.
+This omits the white pixel upload, texture handle and release.
+Add `texture = tile` for the center square at the default identity
+transform. Pass `instances = copies` and `texture = tile` to draw the
+four smaller squares in one call. Each instance supplies its transform.
+Mesh tints must be opaque. The Direct3D 12 example path supplies a white
+pixel to the first draw and releases it on exit. End the view before drawing
 the label in window units.
 
 Each successful load or creation gets a matching `defer`. The frame's

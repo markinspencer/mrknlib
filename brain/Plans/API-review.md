@@ -41,6 +41,27 @@ On draw failure, cancel before releasing resources or closing the window. Keep t
 
 A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. #68 should show it directly.
 
+## Solid mesh draws
+
+Vulkan reuses the textured mesh pipeline with one renderer-owned opaque
+white image, created on the first solid mesh presentation attempt. It stays
+in device storage across resize and has no public texture ID. Shutdown
+waits for accepted work before freeing the image with other resources.
+
+A dedicated untextured pipeline would need a shader that emits the same
+tint, two additional pipeline variants for scalar and instanced meshes,
+and a different shader package inventory. Both options need to distinguish
+mesh batches from triangles. The private image keeps the existing shader,
+winding, depth and split behavior and needs one upload per renderer lifetime.
+
+The three mesh draw procedures keep the explicit-texture signatures.
+Stored procedure values now need an explicit type to select an overload.
+On Jacket, the solid scalar overload constrains its mesh parameter to
+`Mesh` so the concrete textured signature wins for an untyped second
+argument such as `.{}`. Use named `transform` and `tint` on solid draws.
+The [solid mesh check](../../verification/scenarios/solid-mesh.md) compares
+the outputs and checks rejection and recovery.
+
 ## What other libraries suggest
 
 - [raylib's public header](https://github.com/raysan5/raylib/blob/master/src/raylib.h) pairs short forms such as `DrawTexture` with explicit variants and exposes separate mesh and instanced calls. Use short Jai entry points. Use Jai defaults where they avoid a family of suffixes. Its [lighting shader](https://github.com/raysan5/raylib/blob/master/examples/shaders/resources/shaders/glsl330/lighting.vs) shows why a normal belongs with geometry.

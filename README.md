@@ -473,10 +473,13 @@ camera, meshes, overlays and instance draws on both renderers.
 
 ## Measure mesh submission and frame time
 
-For repeated geometry, pass one mesh, one texture and an array of
-transforms and tints to [`draw_mesh_instances()`](modules/mrknlib/README.md#draw-several-copies).
+Inside a 3D view on Vulkan, call `draw_mesh(mesh)` for a solid mesh.
+Add `tint = color` to color it or `texture = image` to sample an image.
+For repeated geometry, pass the transforms and tints to
+[`draw_mesh_instances(mesh, instances = copies)`](modules/mrknlib/README.md#draw-several-copies).
 Use `draw_mesh_instances_in_view()` to skip copies whose bounds lie
-outside the camera view. The [frustum checks](verification/scenarios/frustum.md) compare
+outside the camera view. Supply `texture = image` for textured groups
+and for all mesh draws on Direct3D 12. The [frustum checks](verification/scenarios/frustum.md) compare
 the visible pixels as the camera moves past the edges of those bounds.
 See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.

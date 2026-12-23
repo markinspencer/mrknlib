@@ -189,7 +189,7 @@ R2 plans nearest, linear, and mip-filtered mesh draws on one texture while sprit
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `GenTextureMipmaps` | Missing | R4 | Generate GPU mip levels for an existing texture. R2 plans optional mip chains for static textures. |
-| `SetTextureFilter` | Partial | R4 | `draw_mesh` and `draw_sprite` use nearest sampling. No public call selects linear, trilinear, or anisotropic filtering. |
+| `SetTextureFilter` | Partial | R4 | Textured `draw_mesh` and `draw_sprite` use nearest sampling. Vulkan solid meshes need no caller-owned texture. No public call selects linear, trilinear, or anisotropic filtering. |
 | `SetTextureWrap` | Partial | R4 | `draw_mesh` clamps UVs to the outer texels. Repeat and mirror modes are missing. |
 
 ## Sprite drawing
