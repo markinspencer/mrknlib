@@ -452,13 +452,16 @@ class WorkflowTest(unittest.TestCase):
     def test_phase_review_requires_visible_reflection_before_close(self):
         self.set_issue_scope("review", "M14")
         original = self.issues.read_bytes()
-        reason = "No new lesson — The review confirmed the recovery procedure already recorded."
+        reason = "No new lesson — <!-- why -->The review confirmed the recorded recovery procedure.<!-- end -->"
         for reflection in (
             "",
             "\n```md\n## Phase reflection\n" + reason + "\n```",
             "\n<!--\n## Phase reflection\n" + reason + "\n-->",
             "\n## Phase reflection\nNo new lesson — <!-- omitted reason -->",
             "\n## Phase reflection\nNo new lesson —",
+            "\n## Phase reflection\nNo new lesson - <reason>",
+            "\n## Phase reflection\nNo new lesson - <span></span>",
+            "\n## Phase reflection\nNo new lesson - [ ](https://example.invalid)",
         ):
             with self.subTest(reflection=reflection):
                 error = self.update_first_task(REVIEW_REPORT + reflection, "Complete", succeeds=False)
@@ -530,6 +533,36 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.issues.read_bytes(), original)
         self.git("switch", "main")
         self.git("merge", "--ff-only", "fixture-lessons")
+        for placeholder in ("<lesson>", "<span></span>"):
+            with self.subTest(placeholder=placeholder):
+                incomplete = body + "\n- `brain/Second lesson.md` - " + placeholder
+                error = self.update_first_task(incomplete, "Complete", succeeds=False)
+                self.assertIn("Phase reflection", error)
+                self.assertEqual(self.issues.read_bytes(), original)
+        self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
+        self.assertEqual(self.workflow("show", "11")["body"], report)
+
+    def test_phase_review_requires_a_visible_unbroken_index_link(self):
+        self.set_issue_scope("review", "M14")
+        original = self.issues.read_bytes()
+        memory = self.repo / "brain"
+        memory.mkdir()
+        (memory / "Note.md").write_text("Repeat the check with the recorded input.\n", encoding="utf-8")
+        index = memory / "Index.md"
+        report = REVIEW_REPORT + "\n## Phase reflection\n- `brain/Note.md` - Repeat the check."
+        for link in ("%%\n- [[Note]]\n%%", "- [[No`code`te]]", "- [[No%% hidden %%te]]",
+                     "- [[No<!-- hidden -->te]]"):
+            with self.subTest(link=link):
+                index.write_text("## Project memory\n\n" + link + "\n", encoding="utf-8")
+                self.git("add", "brain")
+                self.git("commit", "-m", "Record an example inside the memory index")
+                error = self.update_first_task(report, "Complete", succeeds=False)
+                self.assertIn("brain/Note.md", error)
+                self.assertEqual(self.issues.read_bytes(), original)
+        index.write_text("## Project memory <!-- about the notes -->\n\n%%\n## Hidden heading\n%%\n\n"
+                         "- <!-- visible link follows -->[[Note]] %% maintainer reminder %%\n", encoding="utf-8")
+        self.git("add", "brain/Index.md")
+        self.git("commit", "-m", "Link the fixture note")
         self.assertEqual(self.update_first_task(report, "Complete")["status"], "Complete")
         self.assertEqual(self.workflow("show", "11")["body"], report)
 

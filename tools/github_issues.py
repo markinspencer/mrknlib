@@ -1,4 +1,5 @@
 from hashlib import sha256
+from html import unescape
 import json
 import os
 from pathlib import Path
@@ -13,11 +14,13 @@ PHASE_REFLECTION = "Phase reflection"
 REFLECTION_REMINDER = (
     "After independent phase review and before completion, use .agents/skills/brain-reflect/SKILL.md. "
     "Add a ## Phase reflection section with a '- `brain/Note title.md` - <lesson>' line for each "
-    "lesson linked in Project memory on local main, or 'No new lesson - <reason>'."
+    "lesson linked in Project memory on local main, or 'No new lesson - <reason>'. "
+    "Write the lesson or reason in plain text."
 )
-NO_NEW_LESSON = re.compile(r" {0,3}No new lesson +[—-] +\S.*")
-LESSON = re.compile(r" {0,3}- +`brain/([^./\\`][^/\\`]*\.md)` +[—-] +\S.*")
-MEMORY_LINK = re.compile(r"(?<!\\)\[\[([^\[\]|]+)(?:\|[^\[\]]+)?\]\]")
+NO_NEW_LESSON = re.compile(r" {0,3}No new lesson +[—-] +(\S.*)")
+LESSON = re.compile(r" {0,3}- +`brain/([^./\\`][^/\\`]*\.md)` +[—-] +(\S.*)")
+OMITTED_MARKUP = "\x00"
+MEMORY_LINK = re.compile(r"(?<!\\)\[\[([^\[\]|\x00]+)(?:\|[^\[\]\x00]+)?\]\]")
 INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 SECTION_HEADING = re.compile(r" {0,3}(#{1,2})(?:[ \t]+(.*?))?(?:[ \t]+#*)?[ \t]*")
 ORIGINS = {
@@ -118,12 +121,19 @@ def is_phase_review(task):
     return "type: review" in task.labels and any(PHASE_LABEL.fullmatch(label) for label in task.labels)
 
 
-def visible_section(body, title):
+def visible_section(body, title, *, obsidian=False):
     from check_tasks import visible_lines
 
     inside = False
-    for _, line in visible_lines(body, strip_inline_comments=True):
-        heading = SECTION_HEADING.fullmatch(line)
+    in_obsidian_comment = False
+    replacement = OMITTED_MARKUP if obsidian else ""
+    for _, line in visible_lines(body, inline_comment_replacement=replacement):
+        if obsidian:
+            parts = INLINE_CODE.sub(OMITTED_MARKUP, line).split("%%")
+            line = OMITTED_MARKUP.join(parts[int(in_obsidian_comment)::2])
+            if len(parts) % 2 == 0:
+                in_obsidian_comment = not in_obsidian_comment
+        heading = SECTION_HEADING.fullmatch(line.replace(OMITTED_MARKUP, "") if obsidian else line)
         if heading:
             inside = heading.groups() == ("##", title)
         elif inside and re.match(r"^ {0,3}\S", line):
@@ -151,14 +161,21 @@ def require_committed_lessons(root, names, issue):
                 blobs[name] = attributes.split()[-1]
     index = read_memory_blob(root, blobs["Index.md"]) if "Index.md" in blobs else ""
     links = {target
-             for line in visible_section(index, "Project memory")
-             for target in MEMORY_LINK.findall(INLINE_CODE.sub("", line))}
+             for line in visible_section(index, "Project memory", obsidian=True)
+             for target in MEMORY_LINK.findall(line)}
     for name in names:
         if (name.casefold() == "index.md" or name not in blobs
                 or (name not in links and name.removesuffix(".md") not in links)
                 or not read_memory_blob(root, blobs[name]).strip()):
             raise ValueError(f"#{issue} Phase reflection requires brain/{name} to be a nonempty note "
                              "linked under Project memory in brain/Index.md on local main.")
+
+
+def has_reflection_text(text):
+    text = unescape(text)
+    return any(character.isalnum() for character in text) and not any(
+        markup in text for markup in ("<", ">", "](", "][")
+    )
 
 
 def require_phase_reflection(root, task, body, closing):
@@ -169,10 +186,11 @@ def require_phase_reflection(root, task, body, closing):
         if lines:
             raise ValueError(f"#{task.number} Clear the Phase reflection result before reopening.")
         return
-    if len(lines) == 1 and NO_NEW_LESSON.fullmatch(lines[0]):
+    no_lesson = NO_NEW_LESSON.fullmatch(lines[0]) if len(lines) == 1 else None
+    if no_lesson and has_reflection_text(no_lesson[1]):
         return
     lessons = [LESSON.fullmatch(line) for line in lines]
-    if not lessons or not all(lessons):
+    if not lessons or not all(lesson is not None and has_reflection_text(lesson[2]) for lesson in lessons):
         raise ValueError(f"#{task.number} {REFLECTION_REMINDER}")
     require_committed_lessons(root, (lesson[1] for lesson in lessons), task.number)
 

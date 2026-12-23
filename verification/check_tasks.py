@@ -60,7 +60,8 @@ class Issue:
     message: str
 
 
-def visible_lines(body, *, strip_inline_comments=False):
+def visible_lines(body, *, inline_comment_replacement=None):
+    strip_inline_comments = inline_comment_replacement is not None
     fence = None
     comment = False
     for index, line in enumerate(body.splitlines()):
@@ -81,7 +82,7 @@ def visible_lines(body, *, strip_inline_comments=False):
                 if not end:
                     continue
                 comment = False
-            line = re.sub(r"<!--.*?-->", "", line)
+            line = re.sub(r"<!--.*?-->", inline_comment_replacement, line)
             if "<!--" in line:
                 line = line.partition("<!--")[0]
                 comment = True
