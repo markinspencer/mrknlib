@@ -108,10 +108,11 @@ failures and digest verification.
 ## Run the standalone scene
 
 ```powershell
-powershell.exe -NoProfile -File tools/build-project.ps1 -Source examples/external/lighting/main.jai -Backend vulkan -OutputDirectory "$run/consumer"
+$consumer = Join-Path $PWD "build/lighting-consumer-$([guid]::NewGuid().ToString('N'))"
+powershell.exe -NoProfile -File tools/build-project.ps1 -Source examples/external/lighting/main.jai -Backend vulkan -OutputDirectory $consumer
 if ($LASTEXITCODE) { throw 'Standalone build failed' }
-& "$run/consumer/main.exe"
-& "$run/consumer/main.exe" unlit
+& "$consumer/main.exe"
+& "$consumer/main.exe" unlit
 ```
 
 On each run the mint upper half and blue lower half share the same curved
