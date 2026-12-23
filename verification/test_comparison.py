@@ -40,7 +40,7 @@ class BenchmarkCommandTest(unittest.TestCase):
         self.assertIn("output directory already exists", result.stdout)
 
 
-    def test_new_grid_and_renderer_inputs_trigger_renderer_comparison(self):
+    def test_renderer_change_checks_grid_edits_and_new_nested_sources(self):
         script = Path(__file__).resolve().with_name("benchmark.py")
         with TemporaryDirectory() as directory:
             checkout = Path(directory)
@@ -52,26 +52,37 @@ class BenchmarkCommandTest(unittest.TestCase):
                 ).strip()
 
             git("init", "-q")
-            git("commit", "--allow-empty", "-qm", "base")
-            for name in ("verification/large_mesh.py", "modules/mrknlib/render_state/module.jai"):
-                fixture = checkout / name
-                fixture.parent.mkdir(parents=True)
-                fixture.write_text("new comparison input", encoding="utf-8")
-                git("add", name)
-                git("commit", "-qm", name)
-                baseline = git("rev-parse", "HEAD^")
-                for candidate, wanted_code, message in (
-                    (baseline, 0, "No renderer or benchmark input changed"),
-                    ("HEAD", 2, "at least 100 samples"),
-                ):
-                    with self.subTest(file=name, candidate=candidate):
-                        result = subprocess.run(
-                            [sys.executable, "-B", script, "compare", baseline, candidate, checkout / candidate,
-                             "--renderer-change", "--samples", "1"],
-                            cwd=checkout, text=True, capture_output=True, check=False,
-                        )
-                        self.assertEqual(result.returncode, wanted_code)
-                        self.assertIn(message, result.stdout)
+            grid = checkout / "verification/large_mesh.py"
+            grid.parent.mkdir()
+            grid.write_text("first grid expectations", encoding="utf-8")
+            git("add", "verification/large_mesh.py")
+            git("commit", "-qm", "base")
+            for name, wanted_code, message in (
+                (None, 0, "No renderer or benchmark input changed"),
+                ("README.md", 0, "No renderer or benchmark input changed"),
+                ("verification/large_mesh.py", 2, "at least 100 samples"),
+                ("modules/mrknlib/render_state/module.jai", 2, "at least 100 samples"),
+            ):
+                with self.subTest(file=name):
+                    baseline = git("rev-parse", "HEAD")
+                    if name is not None:
+                        fixture = checkout / name
+                        fixture.parent.mkdir(parents=True, exist_ok=True)
+                        fixture.write_text(f"Update {name}", encoding="utf-8")
+                        git("add", name)
+                        git("commit", "-qm", name)
+                    case = Path(name).stem if name is not None else "identical"
+                    output = checkout / f"result-{case}"
+                    result = subprocess.run(
+                        [sys.executable, "-B", script, "compare", baseline, "HEAD", output,
+                         "--renderer-change", "--samples", "1"],
+                        cwd=checkout, text=True, capture_output=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, wanted_code, result.stdout)
+                    self.assertIn(message, result.stdout)
+                    if wanted_code == 0:
+                        report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+                        self.assertEqual(report["verdict"], "skipped")
 
 
 class BenchmarkAdapterTest(unittest.TestCase):
