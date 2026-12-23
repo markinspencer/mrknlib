@@ -45,15 +45,23 @@ Use the following labels for accepted work.
 | --- | --- |
 | Type | Pick one of `type: feature`, `type: bug`, `type: review`, `type: infrastructure` or `type: documentation`. Keep `type: question` for discussion. |
 | Priority | Choose `priority: high`, `priority: normal` or `priority: low`. |
-| Phase | Use one per release task. R1 uses `phase: M1` through `phase: M9`. R2 uses `phase: M10` through `phase: M13`. Omit it for setup and conditional work. |
+| Phase | Use one per release task. R1 uses `phase: M1` through `phase: M9`. R2 uses `phase: M10`, `phase: M11` and `phase: M13`. R2b uses `phase: M12`. Omit it for setup and conditional work. |
 | Area and backend | Add relevant labels such as `area: textures`, `backend: vulkan` or `backend: d3d12`. |
 | Tracking | Add `task` to a validated assignment. Contributor reports stay outside scheduling until a maintainer accepts the work. |
 
 Use one GitHub milestone per [planned release](../brain/Plans/Roadmap.md).
-Open the [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12)
-for the aggregate count or filter its issues by phase. Keep each phase's
-independent review as a prerequisite for the next phase. Conditional frame
-overlap needs separate authorization.
+Follow GitHub prerequisites even when phase numbers are out of order.
+For [R2](https://github.com/markinspencer/mrknlib/milestone/12) run M10 → M11 → M13.
+Use the [Vulkan checklist](../verification/scenarios/release-2.md) and start #81
+after #66. #70 finishes R2. Keep completed evidence, active claims and their
+receipts. When main advances, prepare the queued SHAs again and review the
+new combined candidate.
+
+[Release 2b](https://github.com/markinspencer/mrknlib/milestone/22) follows #70
+and separate authorization. M12 covers #93 → #94 → #57 → #58 → #80.
+Use the [R2b plan](../brain/Plans/Release-2b.md) for both-backend checks,
+full comparisons and independent final review. Reflect after each phase,
+including #70 and #80. Frame overlap needs separate authorization.
 
 | Workflow status | GitHub state | Status label |
 | --- | --- | --- |

@@ -2,6 +2,16 @@
 
 Limit changes to repository preparation until the user authorizes library or game development.
 
+## Current release scope
+
+For R2, follow the [Windows Vulkan checklist](verification/scenarios/release-2.md)
+for M11 and M13, including work already in review. Keep all planned features,
+existing Direct3D 12 code and evidence. Inspect any backend actually changed.
+Defer new Direct3D 12 development and full comparisons, including repeats, to
+[R2b](brain/Plans/Release-2b.md). Do not wait on a timing run for R2 acceptance.
+The two-backend Windows release check applies again in R2b. #66 precedes
+#81. Stop R2 at #70 and start R2b only when authorized.
+
 ## Local conventions
 
 - Check `git status --short --branch` and inspect staged, unstaged and new files before
@@ -173,7 +183,8 @@ GPU timings one at a time.
    Reuse a focused check only with unchanged inputs, environment and valid
    evidence. Rerun uncertain or affected checks. Follow the [benchmark guidance](brain/Benchmark%20verification.md).
    Start with focused checks. Use [automatic selection](verification/scenarios/benchmark.md#compare-revisions)
-   for potential renderer impact. Record the reason for a planned full run in the
+   for potential renderer impact within the current release scope.
+   Record the reason for a planned full run in the
    issue before queueing and pass it with `--full-reason`. Always run required candidate,
    phase and release checks. For every flagged breaking change, obtain
    independent review of compatibility, migration and affected consumers.

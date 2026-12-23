@@ -1,6 +1,6 @@
 # Release 2 backlog
 
-Build a standalone Jai project with a timed sprite, a label and a 3D view. Move the package, fix a missing asset and recover from an invalid draw. Keep the same source on Windows x64 with Vulkan and Direct3D 12.
+Build a standalone Jai project with a timed sprite, a label and a 3D view. Move the package, fix a missing asset and recover from an invalid draw. Verify the public project on Windows x64 with Vulkan. Keep existing Direct3D 12 support. [R2b](Release-2b.md) completes new Direct3D 12 work and performance verification.
 
 [Roadmap](Roadmap.md) · [Parity tracker](Parity.md) · [API review](API-review.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) · [Release 1 record](Backlog.md)
 
@@ -8,9 +8,11 @@ For package paths, timing, images and fonts, start with the [Jai reuse audit](Pa
 
 ## Scope and order
 
-The [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12) covers **26 tickets** across four phases. Each issue carries its phase label. Exclude the planning records #52 and #71 and the conditional follow-up. #53 and #55 already have reviewed baselines. Keep their observations and rerun affected checks if inputs change.
+The [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12) covers **23 tickets**. Follow M10 → M11 → M13. The [R2b milestone](https://github.com/markinspencer/mrknlib/milestone/22) retains the M12 label and follows #70. Planning records #52 and #71 and conditional frame overlap stay outside both releases.
 
-After explicit authorization, start with #54. Follow [project coordination](../../AGENTS.md) and each ticket's prerequisites. Run disjoint work in parallel. Serialize edits to shared files, desktop captures and timings on a shared GPU. The [Release 1 prompt](Start.md) applies only to R1.
+Use the [R2 checklist](../../verification/scenarios/release-2.md) for all remaining R2 tasks. Keep the evidence from completed work, including #53, #55 and both renderers. For #63 and #76, preserve queued commits, review findings and prior captures. Resolve functional failures and verify the integrated candidate. Record incomplete or inconclusive comparisons explicitly and transfer timing follow-up to #94. No full comparison or repeat is due for R2.
+
+Follow [project coordination](../../AGENTS.md) and GitHub prerequisites. After #63, run #64 and #73 in parallel where ownership permits. #77 follows #64. #66 reviews the full developer workflow before #81. Serialize shared files and desktop captures.
 
 Each phase ends with a fresh review of the combined result. A missing or failed review blocks the next phase. Fix the cause and repeat affected checks. No game work, publication or change to the remote is part of this plan.
 
@@ -41,24 +43,18 @@ Preserve one public import during #78. Then work on the package, renderer data, 
 - [#77 Diagnose drawing in the wrong scope](https://github.com/markinspencer/mrknlib/issues/77)
 - [#66 Review the external developer workflow](https://github.com/markinspencer/mrknlib/issues/66) **Independent review**
 
-### M12 GPU memory and frame pacing
-
-Measure a single frame slot before and after changing static mesh storage. Require safe uploads, unchanged images and a demonstrated gain on the bandwidth-limited workload. Record residual waits. A second slot is outside this phase.
-
-- [#57 Stage immutable mesh uploads safely](https://github.com/markinspencer/mrknlib/issues/57)
-- [#58 Keep static meshes in GPU-local memory](https://github.com/markinspencer/mrknlib/issues/58)
-- [#80 Review memory and frame pacing](https://github.com/markinspencer/mrknlib/issues/80) **Independent review**
+The [M12 storage and pacing work](Release-2b.md#scope-and-order) follows the Vulkan release. #81 requires #66 and can proceed with the existing storage path.
 
 ### M13 Mesh drawing and release verification
 
-Remove the placeholder texture first. Lighting and filtering can then proceed independently where files permit. Extend the M11 project with both, replay the complete checks and obtain the final verdict.
+On Vulkan, remove the placeholder texture first. Lighting and filtering can then proceed independently where files permit. Extend the M11 project with both, replay the complete checks and obtain the final verdict.
 
 - [#81 Draw solid meshes without a placeholder texture](https://github.com/markinspencer/mrknlib/issues/81)
 - [#67 Light meshes from vertex normals](https://github.com/markinspencer/mrknlib/issues/67)
 - [#82 Choose texture filtering per mesh draw](https://github.com/markinspencer/mrknlib/issues/82)
 - [#68 Show a complete external 3D caller](https://github.com/markinspencer/mrknlib/issues/68)
-- [#69 Verify the Release 2 Windows candidate](https://github.com/markinspencer/mrknlib/issues/69)
-- [#70 Review Release 2 on Vulkan and Direct3D 12](https://github.com/markinspencer/mrknlib/issues/70) **Independent review**
+- [#69 Verify the Vulkan release candidate on Windows](https://github.com/markinspencer/mrknlib/issues/69)
+- [#70 Review Release 2 on Windows Vulkan](https://github.com/markinspencer/mrknlib/issues/70) **Independent review**
 
 ## What counts toward parity
 
@@ -83,15 +79,17 @@ Release 2 can break source and binary compatibility. Choose the clearest Jai int
 
 ## Functionality and evidence
 
-Keep Vulkan and Direct3D 12, scalar and bulk drawing, culling, ordering, clipping, targets, effects, text, input and audio usable. Ordinary drawing requires no native graphics objects or SDL types. Callers can still manage their own events and resources.
+On Vulkan, keep scalar and bulk drawing, culling, ordering, clipping, targets, effects, text, input and audio usable. Ordinary drawing requires no native graphics objects or SDL types. Callers can still manage their own events and resources.
 
-Run each reference program on its recorded revision. Run the equivalent current program on the candidate. Match settings explicitly for pixel, lifetime, input and performance checks. Document and verify intentional default changes separately. Apply the Windows checklist to the current API and keep the original failure cases meaningful.
+Run each reference program on its recorded revision. Run the equivalent current program on the candidate. Match settings explicitly for pixel, lifetime and input checks. Document and verify intentional default changes separately. Inspect actual Vulkan images and submitted work. Record the backend and any remaining Direct3D 12 gaps on each parity row. Require complete evidence for both backends before marking a cross-backend row Verified.
 
 ## Performance comparisons
 
+The comparison rules below govern [R2b](Release-2b.md) and the separately authorized overlap investigation. R2 preserves the M10 and M11 references and freezes the #70 build for later measurement.
+
 #54 proves the command on the existing workloads. #72 adds the distinct-handle scenes and repeats the comparison. #56 reviews the complete M10 baseline. Retain all workloads in later runs.
 
-1. Use a known revision for the initial controls. After each phase review, retain its baseline. Compare storage changes against both the reviewed M10 baseline and the M11 revision just before storage changes. Compare each change against its immediate predecessor as well. Build the matching driver for each revision. Hold the workload, inputs, timing boundaries and completed work constant. Reject comparisons that change the work. Record source and binary identities, compiler flags, driver, GPU, display, focus, load, resolution, presentation settings, frames in flight, scene and input hashes.
+1. Use a known revision for the initial controls. After each phase review, retain its baseline. Compare storage changes against the reviewed M10 and M11 baselines, the #70 R2 release where supported and the two-backend pre-storage reference from #94. Document unsupported combinations and use the corresponding measured build for each backend. Compare each change against its immediate predecessor as well. Build the matching driver for each revision. Hold the workload, inputs, timing boundaries and completed work constant. Reject comparisons that change the work. Record source and binary identities, compiler flags, driver, GPU, display, focus, load, resolution, presentation settings, frames in flight, scene and input hashes.
 2. Check images and submitted work outside timing. Include the original full and sparse quad cases, large static geometry, a burst of uploads and, from #72 onward, the distinct-handle scenes. Keep startup, peak memory and transfers separate from steady rendering. Turn off tracing and validation during timing.
 3. Alternate baseline and candidate for at least five paired launches per backend and mode. Warm up each run. Fix and publish sample counts in advance. Keep per-frame samples, errors and outliers. Report the median and range of per-run medians, p95 and p99. Record CPU submission, slot wait, acquisition, presentation and whole-frame intervals separately. Label unavailable measurements.
 4. Measure normal foreground presentation, serialized completed frames and sustained throughput separately. For the last mode, include the final completion wait in total elapsed time. Never insert a per-frame drain into the overlap test. A fence wait measures time blocked on the CPU. GPU duration needs GPU timestamps.
@@ -100,11 +98,11 @@ Run each reference program on its recorded revision. Run the equivalent current 
 
 ## Release decision
 
-Run the [Windows checklist](../../verification/scenarios/windows.md) with the migrated examples. Both the checklist and the new scenarios must pass on both backends at the same source revision. #69 records the evidence. #70 verifies it independently. Keep the release open if a required result is missing. A local pass does not publish a release.
+#69 runs the [R2 Windows Vulkan checklist](../../verification/scenarios/release-2.md) at one clean revision. #70 independently reproduces the public workflow, inspects rendered results and records the verdict, limitations and baseline. Keep R2 open for missing functional evidence, resource errors or severe regressions that prevent use. #93, #94 and #80 carry the remaining backend, comparison and release checks. A local pass does not publish a release.
 
 ## Conditional frame overlap
 
-These three issues are **outside R2**. Keep them Ready and unclaimed unless #70 has passed, #80 found a reproducible stall that persists on the current build, and the user starts this separate investigation. The later library releases do not depend on it.
+These three issues are **outside R2 and R2b**. Keep them Ready and unclaimed unless #70 has passed, #80 found a reproducible stall that persists on the current build, and the user starts this separate investigation. The later library releases do not depend on it.
 
 - [#59 Overlap Vulkan frames safely](https://github.com/markinspencer/mrknlib/issues/59)
 - [#60 Overlap Direct3D 12 frames safely](https://github.com/markinspencer/mrknlib/issues/60)

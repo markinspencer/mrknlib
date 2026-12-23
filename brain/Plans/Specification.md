@@ -10,7 +10,9 @@ A Jai programmer should be able to open a window, react to input, draw a scene a
 
 The [pointer example](../../README.md#run-the-pointer-example) is the first test. Open a resizable window and draw a rectangle centered on the pointer. Each click changes its color once. Escape and the close button both work. The example needs no device setup, shader code or swapchain management in Jai.
 
-Release 2 adds an independent project test. Add a moving sprite, label and 3D view using the public guide. Recover from a missing file or misplaced draw without restarting. Move the package and run it on both renderers. Each release adds examples and checks for its own capabilities.
+Release 2 adds an independent project test. Add a moving sprite, label and 3D view using the public guide. Recover from a missing file or misplaced draw without restarting. Move the package and run it on Windows x64 with Vulkan. [R2 acceptance](../../verification/scenarios/release-2.md) includes functional frame timing, rendering, safety, documentation and independent review. Keep existing Direct3D 12 support and report any missing coverage explicitly.
+
+[Release 2b](Release-2b.md) finishes new Direct3D 12 behavior, verifies the same public examples on both renderers and measures GPU memory and frame pacing. Reserve full performance comparisons and performance claims for that milestone. A Vulkan result alone cannot establish two-backend parity.
 
 ## What parity means
 

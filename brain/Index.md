@@ -19,7 +19,7 @@ Start with the [[Plans/Roadmap|library roadmap]] and [[Plans/Parity|raylib featu
 The target is Windows parity with raylib 6.2 and its bundled raymath before game development.
 Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability. Official Jai is the target. Jacket is temporary.
 
-Open the [[Plans/Release-2|Release 2 backlog]] and [[Plans/API-review|API review]].
+Open the [[Plans/Release-2|Vulkan first project]], [[Plans/Release-2b|Direct3D 12 and performance follow-up]] and [[Plans/API-review|API review]].
 Planning does not start implementation.
 
 Release 1 passed its [Windows review](https://github.com/markinspencer/mrknlib/issues/42).
