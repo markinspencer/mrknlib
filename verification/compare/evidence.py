@@ -145,6 +145,23 @@ class Measurement:
     cases: dict[str, Case]
 
 
+def receipt_times(receipt):
+    started = receipt.get("started_ns")
+    finished = receipt.get("finished_ns")
+    require(type(started) is int and type(finished) is int and 0 < started < finished,
+            "missing or invalid launch receipt clock bounds")
+    return started, finished
+
+
+def launch_clock_bounds(receipt, frequency):
+    started, finished = receipt_times(receipt)
+    ns_per_second = 1_000_000_000
+    first = started * frequency // ns_per_second
+    last = (finished * frequency + ns_per_second - 1) // ns_per_second
+    require(0 <= first < last < 2**63, "invalid launch receipt QPC bounds")
+    return first, last
+
+
 def read_launch(root, plan, launch, receipt, build, oracle):
     rows = iter(Path(root, launch.log).read_text(encoding="utf-8-sig").splitlines())
 
@@ -173,6 +190,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     frequency = int(ticks)
     require(0 < frequency < 2**63 and int(display) > 0 and re.fullmatch(r"[1-9]\d*/[1-9]\d*", refresh),
             "missing timer frequency or active display timing")
+    launch_start, launch_end = launch_clock_bounds(receipt, frequency)
     setup = tuple(map(int, record("SETUP", 6)))
     mesh_bytes = {"quads": 104, "small": 1071036, "large": 68175780, "upload": 1071036}[launch.selection]
     uploads = 8 if launch.selection == "upload" else 1
@@ -184,6 +202,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     final = launch.mode == "throughput"
     finish_wait = not serial
     submitted = drains = 0
+    previous_case_end = 0
     for name, work in family.items():
         images = len(work.images) if inspecting else 0
         actual_name, fingerprint, image_count = record("CASE", 3)
@@ -257,6 +276,11 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         else:
             valid_wait = (drain, wait_first, wait_last) == (0, 0, 0)
         require(valid_wait, f"{name}: invalid final drain timing boundary")
+        case_end = max(last, wait_last)
+        require(first >= previous_case_end, f"{name}: measured block overlaps the previous case or its completion wait")
+        require(launch_start <= first <= case_end <= launch_end,
+                f"{name}: measured block or final wait is outside launch receipt QPC bounds")
+        previous_case_end = case_end
         require(inspecting or any(row["cpu"] for row in samples), f"{name}: collapsed CPU submission measurement")
         cases[name] = Case(fingerprint, samples, total, drain)
     memory = tuple(map(int, record("MEMORY", 2)))

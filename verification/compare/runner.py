@@ -12,7 +12,7 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from .driver import LEGACY, reconstruct
-from .evidence import BACKENDS, BLOCKS, launches, read_launch, require
+from .evidence import BACKENDS, BLOCKS, launches, read_launch, receipt_times, require
 from .instrument import digest
 from .report import calibrate, grade, readable_report, verify_matches
 
@@ -286,14 +286,17 @@ def replay(root):
     for launch, payload in zip(slots, receipts):
         receipt = json.loads(payload)
         require(receipt["log"] == launch.log, f"{launch.log}: launches out of order")
-        require(receipt["nonce"] not in seen and end <= receipt["started_ns"] < receipt["finished_ns"],
-                f"{launch.log}: duplicate or overlapping launch")
-        require(snapshots[launch.block] <= receipt["started_ns"] < receipt["finished_ns"] <= block_end[launch.block],
+        try:
+            started, finished = receipt_times(receipt)
+        except ValueError as error:
+            raise ValueError(f"{launch.log}: {error}") from error
+        require(receipt["nonce"] not in seen and end <= started, f"{launch.log}: duplicate or overlapping launch")
+        require(snapshots[launch.block] <= started < finished <= block_end[launch.block],
                 f"{launch.log}: launch outside its host snapshot window")
         if launch.block == "calibration":
-            require(receipt["finished_ns"] <= calibration["published_ns"], "calibration includes later measurements")
+            require(finished <= calibration["published_ns"], "calibration includes later measurements")
         seen.add(receipt["nonce"])
-        end = receipt["finished_ns"]
+        end = finished
         runs[launch] = checked_launch(root, plan, launch, receipt, builds[build_side(launch)], oracle)
     inputs = verify_matches(runs)
     require(calibration["limits"] == calibrate(runs), "calibration bands differ from the saved controls")

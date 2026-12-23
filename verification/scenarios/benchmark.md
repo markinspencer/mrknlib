@@ -181,8 +181,14 @@ Use a copy of a completed evidence directory for replay controls.
 Substitute a staged driver and update its saved hashes. Expect exit 2
 for the changed source. Truncate a sample set, change the recorded
 renderer, replace the candidate executable, or alter a captured RGB
-pixel. Replay each change separately. Expect exit 2 and a reason.
-Replay the original evidence after the controls.
+pixel. Reuse a measured interval under another workload label or
+substitute a candidate log body with baseline samples. Replay each
+change separately. Expect exit 2 and a reason.
+
+The Windows launch receipt bounds each block's QPC timestamps using
+the recorded counter frequency. Each block follows the previous case
+and its final completion wait, including waits outside the measured
+interval. Replay the original evidence after the controls.
 
 ## Build the benchmark and record the host
 

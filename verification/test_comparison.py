@@ -167,16 +167,77 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
 
 class BenchmarkEvidenceTest(unittest.TestCase):
-    def parse(self, text, mode="throughput"):
-        plan = {"warmup": 2, "samples": 2}
+    def parse(self, text, mode="throughput", selection="small", samples=2, bounds=(1_000_000, 1_350_000)):
+        plan = {"warmup": 2, "samples": samples}
         receipt = {"pid": 42, "nonce": "a9"}
+        if bounds is not None:
+            receipt["started_ns"], receipt["finished_ns"] = bounds
         build = {"identity": "clean-build"}
-        launch = Launch("comparison", "d3d12", mode, 1, "baseline", "small")
+        launch = Launch("comparison", "d3d12", mode, 1, "baseline", selection)
         with TemporaryDirectory() as tmp:
             log = Path(tmp, launch.log)
             log.parent.mkdir(parents=True)
             log.write_text(text, encoding="utf-8")
             return read_launch(tmp, plan, launch, receipt, build, {})
+
+    def quad_timing(self, second_start):
+        cases = []
+        for objects, sparse, full_batches in ((100, 10, 1), (1000, 100, 1), (10000, 1000, 10)):
+            for view, visible in (("full", objects), ("sparse", sparse)):
+                cases.extend([
+                    (f"quad-{objects}-{view}-reference", objects, objects, view),
+                    (f"quad-{objects}-{view}-instanced", full_batches, objects, view),
+                    (f"quad-{objects}-{view}-culled", full_batches if view == "full" else 1, visible, view),
+                ])
+        for objects, batches in ((1023, 1), (1024, 1), (1025, 2)):
+            cases.extend((f"quad-{objects}-full-{path}", batches, objects, "full") for path in ("instanced", "culled"))
+
+        rows = [
+            "RUN\t3\tclean-build\ta9\tnormal\t2\t1\t42",
+            "DEVICE\tDirect3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM 800x600\tsync-1\t2\t1\t1000000\t1\t60/1",
+            "SETUP\t0\t20\t35\t10\t1\t104",
+        ]
+        cameras = {"full": 2187787880115451023, "sparse": 7316689863972460639}
+        for number, (name, draws, instances, view) in enumerate(cases, 1):
+            start = second_start if number == 2 else 1000 * number
+            camera = cameras[view]
+            rows.extend([
+                f"CASE\t{name}\t173:{camera}:1:2:3:4\t0",
+                "\t".join(map(str, ("FRAME", 1, 100, 10, 1, 0, -1, 5, 10, 0, draws, instances, 6 * instances,
+                                     14695981039346656037, 3 * number, 3 * number - 1, 2 * number - 1, "true"))),
+                f"CLOCK\t{start + 5}\t{start + 15}\t{start + 25}\t{start + 105}\t0\t0",
+                f"API\t{start + 6}\t{start + 10}\t{start + 16}\t{start + 24}\t{start + 26}\t{start + 104}\t{camera}",
+                f"END\t120\t0\t{3 * number}\t{3 * number}\t{2 * number}\t{start}\t{start + 120}\t{start + 125}\t{start + 145}",
+            ])
+        return "\n".join([*rows, "MEMORY\t200\t300", "PASS", ""])
+
+    def test_normal_cases_can_share_the_boundary_after_outside_completion(self):
+        measured = self.parse(self.quad_timing(1145), "normal", "quads", 1, (1_000_000, 24_145_000))
+        self.assertEqual(len(measured.cases), 24)
+        self.assertEqual(measured.cases["quad-100-full-instanced"].total, 120)
+
+    def test_normal_cases_cannot_reuse_time_or_start_during_the_previous_wait(self):
+        for second_start in (1000, 1130):
+            with self.subTest(second_start=second_start):
+                with self.assertRaisesRegex(ValueError, "quad-100-full-instanced: measured block overlaps"):
+                    self.parse(self.quad_timing(second_start), "normal", "quads", 1, (1_000_000, 24_145_000))
+
+    def test_normal_wait_must_finish_inside_the_launch_receipt(self):
+        with self.assertRaisesRegex(ValueError, "quad-1025-full-culled: .*outside launch receipt QPC bounds"):
+            self.parse(self.quad_timing(1145), "normal", "quads", 1, (1_000_000, 24_140_000))
+
+    def test_matching_header_does_not_authorize_timings_from_another_launch(self):
+        for bounds in ((1_400_000, 2_000_000), (500_000, 900_000)):
+            with self.subTest(bounds=bounds):
+                with self.assertRaisesRegex(ValueError, "small: .*outside launch receipt QPC bounds"):
+                    self.parse(THROUGHPUT, bounds=bounds)
+
+    def test_missing_or_invalid_receipt_clock_bounds_are_rejected(self):
+        for bounds in (None, (None, 1_350_000), (1_000_000, "1350000"), (True, 1_350_000),
+                       (1_350_000, 1_000_000), (0, 1_350_000)):
+            with self.subTest(bounds=bounds):
+                with self.assertRaisesRegex(ValueError, "missing or invalid launch receipt clock bounds"):
+                    self.parse(THROUGHPUT, bounds=bounds)
 
     def test_distributions_keep_outliers(self):
         data = list(range(1, 100)) + [500]
@@ -200,7 +261,7 @@ class BenchmarkEvidenceTest(unittest.TestCase):
         text = text.replace("1110\t1120\t1145\t1310\t0\t0", "1140\t1160\t1185\t1340\t1350\t1370")
         text = text.replace("1111\t1118\t1121\t1144\t1150\t1309", "1141\t1148\t1161\t1184\t1190\t1339")
         text = text.replace("350\t40\t4\t4\t2\t1000\t1350\t1310\t1350", "370\t0\t4\t4\t4\t1000\t1370\t0\t0")
-        run = self.parse(text, "serialized")
+        run = self.parse(text, "serialized", bounds=(1_000_000, 1_370_000))
         measured = summarize(run, "serialized", run.cases["small"])
         self.assertAlmostEqual(measured["completed_frame"]["median"], 0.175)
         self.assertAlmostEqual(measured["frame"]["median"], 0.150)
