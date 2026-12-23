@@ -169,7 +169,7 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadTexture` | Partial | R4 | `load_texture` accepts uncompressed 24-bit and 32-bit Windows BMP files. Other formats need decoders. |
+| `LoadTexture` | Partial | R4 | [`load_texture`](../../../modules/mrknlib/images.md) accepts uncompressed 24-bit and 32-bit Windows BMP, PNG and 8-bit Huffman JPEG within the documented limits. The [R2 file checks](../../../verification/scenarios/image-formats.md) cover 8-bit RGBA PNG and baseline 4:4:4 color JPEG on both renderers, alongside BMP and raw RGBA stride coverage. Remaining formats and the wider CPU image API stay in the backlog. |
 | `LoadTextureFromImage` | Partial | R4 | `create_texture` uploads RGBA8 rows with optional padding. Other image formats need conversion. |
 | `LoadTextureCubemap` | Missing | R6 | Upload six oriented faces from a strip or cross and support automatic layout detection. |
 | `LoadRenderTexture` | Mapped | R4 | `create_render_target` returns a drawable texture. Sampling needs a completed target scope. |
