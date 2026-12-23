@@ -56,7 +56,8 @@ draw_target_frame :: (target: m.Texture) -> bool, string {
     ok, error = m.end_target();
     if !ok return false, error;
 
-    if !m.draw_sprite(target, .{24, 16}) return false, m.draw_sprite_error();
+    ok, error = m.draw_sprite(target, .{24, 16});
+    if !ok return false, error;
     return m.end_frame(owner);
 }
 ```

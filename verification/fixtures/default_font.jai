@@ -160,7 +160,8 @@ draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m
         check(ok && !error, error);
     }
     if marker.id {
-        check(m.draw_sprite(marker, .{10, 92}, scale = .{4, 4}), "draw unrelated texture");
+        drawn, diagnostic := m.draw_sprite(marker, .{10, 92}, scale = .{4, 4});
+        check(drawn && !diagnostic, tprint("draw unrelated texture: %", diagnostic));
     }
     if release {
         check(m.release_font(explicit), "release explicit font with glyphs queued");

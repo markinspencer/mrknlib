@@ -116,22 +116,25 @@ readback :: (target: Texture, palette: Palette, file: string) {
 }
 
 reject_feedback :: (target: Texture) {
-    check(!mrknlib.draw_sprite(target, .{}) && contains(mrknlib.draw_sprite_error(), "active"),
-          "reject feedback");
-    print("Rejected feedback %\n", mrknlib.draw_sprite_error());
+    drawn, diagnostic := mrknlib.draw_sprite(target, .{3, 2});
+    check(!drawn && contains(diagnostic, "active render target") && contains(diagnostic, "end_target()"),
+          tprint("reject feedback with a corrective diagnostic: %", diagnostic));
+    print("Rejected feedback %\n", diagnostic);
 }
 
 reject_stale :: (target: Texture) {
     ok, error := mrknlib.begin_target(target, .{});
-    check(!ok && error && !mrknlib.draw_sprite(target, .{}) && !mrknlib.release_texture(target),
+    drawn, diagnostic := mrknlib.draw_sprite(target, .{});
+    check(!ok && error && !drawn && diagnostic && !mrknlib.release_texture(target),
           tprint("reject stale target %", target.id));
     print("Rejected stale target %\n", target.id);
 }
 
 draw_scene :: (first: Texture, second: Texture, yellow: Texture) {
     check(first.width == 8 && first.height == 6, "8x6 target");
-    check(!mrknlib.draw_sprite(first, .{}) && contains(mrknlib.draw_sprite_error(), "initialized"),
-          "reject uninitialized target");
+    drawn, diagnostic := mrknlib.draw_sprite(first, .{});
+    check(!drawn && contains(diagnostic, "Uninitialized render target"),
+          tprint("reject uninitialized target: %", diagnostic));
     ok, error := mrknlib.begin_effect(.[0.5, 1, 0.25, 1]);
     check(ok && !error, error);
     mrknlib.draw_rectangle(0, 0, 160, 160, .{36, 36, 216, 255});
@@ -140,10 +143,10 @@ draw_scene :: (first: Texture, second: Texture, yellow: Texture) {
     start_target(alias, .{255, 0, 255, 0});
     ok, error = mrknlib.begin_target(second, .{});
     check(!ok && error, "reject nested target");
-    reject_feedback(first);
     replacement, reason := mrknlib.resize_render_target(first, 4, 3);
     check(!replacement.id && reason && !mrknlib.release_texture(first), "keep the active target live");
     mrknlib.draw_rectangle(-1, -1, 3, 3, .{240, 48, 48, 255});
+    reject_feedback(first);
     mrknlib.draw_rectangle(6, -1, 3, 3, .{48, 208, 112, 255});
     mrknlib.draw_rectangle(-1, 4, 3, 3, .{72, 128, 232, 255});
     mrknlib.draw_circle(.{4, 3}, 2, .{243, 81, 54, 85});
@@ -154,41 +157,50 @@ draw_scene :: (first: Texture, second: Texture, yellow: Texture) {
     mrknlib.draw_line(.{-1, 2.5}, .{4, 2.5}, 1, .{200, 220, 252, 255});
     ok, error = mrknlib.end_effect();
     check(ok && !error, error);
-    check(mrknlib.draw_sprite(yellow, .{6, 4}, scale = .{3, 3}) && !mrknlib.draw_sprite_error(),
-          "draw clipped sprite after rejected feedback");
+    drawn, diagnostic = mrknlib.draw_sprite(yellow, .{6, 4}, scale = .{3, 3});
+    check(drawn && !diagnostic, tprint("draw clipped sprite after rejected feedback: %", diagnostic));
     finish_target();
 
-    check(mrknlib.draw_sprite(first, .{192, 32}, .{0, 0, 2, 2}, scale = .{16, 16}), "tint corner");
+    drawn, diagnostic = mrknlib.draw_sprite(first, .{192, 32}, .{0, 0, 2, 2}, scale = .{16, 16});
+    check(drawn && !diagnostic, tprint("tint corner: %", diagnostic));
     mrknlib.draw_circle(.{264, 48}, 16, .{236, 104, 64, 255});
     ok, error = mrknlib.end_effect();
     check(ok && !error, error);
     w, h := mrknlib.window_size();
     position, valid := mrknlib.world_to_screen(.{.{80, 56}, 2}, .{8, 32}, .{xx w, xx h});
-    check(valid && mrknlib.draw_sprite(first, position, scale = .{16, 16}), "sample first target");
+    check(valid, "map first target position");
+    drawn, diagnostic = mrknlib.draw_sprite(first, position, scale = .{16, 16});
+    check(drawn && !diagnostic, tprint("sample first target: %", diagnostic));
     start_target(second, .{24, 36, 48, 255});
-    check(mrknlib.draw_sprite(first, .{}), "compose into second target");
+    drawn, diagnostic = mrknlib.draw_sprite(first, .{});
+    check(drawn && !diagnostic, tprint("compose into second target: %", diagnostic));
     finish_target();
-    check(mrknlib.draw_sprite(second, .{192, 96}, scale = .{12, 8}), "sample second target");
+    drawn, diagnostic = mrknlib.draw_sprite(second, .{192, 96}, scale = .{12, 8});
+    check(drawn && !diagnostic, tprint("sample second target: %", diagnostic));
     mrknlib.draw_line(.{176, 80}, .{336, 80}, 4, .{120, 200, 248, 255});
 }
 
 replace_queued :: (first: Texture, second: Texture) {
-    check(mrknlib.draw_sprite(first, .{}, scale = .{16, 16}), "sample previous frame");
+    drawn, diagnostic := mrknlib.draw_sprite(first, .{}, scale = .{16, 16});
+    check(drawn && !diagnostic, tprint("sample previous frame: %", diagnostic));
     start_target(first, .{54, 210, 234, 255});
     reject_feedback(.{first.id, 1, 1});
     finish_target();
-    check(mrknlib.draw_sprite(first, .{128, 0}, scale = .{12, 16}), "sample after clear");
+    drawn, diagnostic = mrknlib.draw_sprite(first, .{128, 0}, scale = .{12, 16});
+    check(drawn && !diagnostic, tprint("sample after clear: %", diagnostic));
     replacement, error := mrknlib.resize_render_target(first, 4, 3);
     check(replacement.id && replacement.width == 4 && replacement.height == 3 && !error, error);
     reject_stale(first);
     start_target(replacement, .{228, 108, 24, 255});
     mrknlib.draw_rectangle(2, 1, 3, 3, .{72, 128, 232, 255});
     finish_target();
-    check(mrknlib.draw_sprite(replacement, .{224, 0}, scale = .{24, 32}), "sample resized target");
+    drawn, diagnostic = mrknlib.draw_sprite(replacement, .{224, 0}, scale = .{24, 32});
+    check(drawn && !diagnostic, tprint("sample resized target: %", diagnostic));
     check(mrknlib.release_texture(replacement), "release queued target");
     print("Released queued target %\n", replacement.id);
     reject_stale(replacement);
-    check(mrknlib.draw_sprite(second, .{0, 112}, scale = .{40, 8}), "keep earlier composition");
+    drawn, diagnostic = mrknlib.draw_sprite(second, .{0, 112}, scale = .{40, 8});
+    check(drawn && !diagnostic, tprint("keep earlier composition: %", diagnostic));
 }
 
 main :: () {
@@ -247,7 +259,8 @@ main :: () {
     owner = begin(0, .{});
     reject_stale(previous);
     mrknlib.draw_rectangle(0, 0, 320, 160, .{36, 72, 108, 255});
-    check(mrknlib.draw_sprite(yellow, .{288, 128}, scale = .{32, 32}), "ordinary sprite");
+    drawn, diagnostic := mrknlib.draw_sprite(yellow, .{288, 128}, scale = .{32, 32});
+    check(drawn && !diagnostic, tprint("ordinary sprite: %", diagnostic));
     check(mrknlib.release_texture(yellow), "release sprite");
     present(owner, 1, 2);
     file := tprint("%/ordinary.bmp", args[1]);

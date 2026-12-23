@@ -121,7 +121,8 @@ draw_scene :: (font: mrknlib.Font, sprite: mrknlib.Texture, late: bool, scrolled
     check(ok && !error, error);
     ok, error = mrknlib.draw_text(font, "A", .{314, 148}, 2);
     check(ok && !error, error);
-    check(mrknlib.draw_sprite(sprite, .{224, 40}, scale = .{48, 26}), "draw sprite");
+    drawn, diagnostic := mrknlib.draw_sprite(sprite, .{224, 40}, scale = .{48, 26});
+    check(drawn && !diagnostic, tprint("draw sprite: %", diagnostic));
     if late {
         m, reason := mrknlib.measure_text(font, LATE, 2);
         check(!reason && m.width == 48 && m.height == 26 && m.fallback_count == 2,

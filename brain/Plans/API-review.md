@@ -36,7 +36,7 @@ The public [frame owner contract](../../modules/mrknlib/frames.md) uses the
 owner's status for the ready, skipped and failed cases. One deferred cancel
 covers early exits from any drawing scope.
 
-On draw failure, cancel before releasing resources or closing the window. Keep the draw diagnostic primary and include the cancellation diagnostic if cancellation fails. Read or copy the messages before resetting temporary storage. The pointer exercise checks the exact message alongside a deliberately invalid scale to verify that rejection. Ordinary callers use a valid scale and propagate failures. #64 calls for direct diagnostics that users can read.
+On draw failure, cancel before releasing resources or closing the window. Keep the draw diagnostic primary and include the cancellation diagnostic if cancellation fails. Read or copy the messages before resetting temporary storage. The pointer exercise checks the exact message alongside a deliberately invalid scale to verify that rejection. Ordinary callers use a valid scale and propagate failures. See the [sprite result](../../modules/mrknlib/README.md#drawing-sprites) for the direct diagnostic and its lifetime.
 
 A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. #68 should show it directly.
 

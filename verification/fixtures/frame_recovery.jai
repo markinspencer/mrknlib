@@ -61,7 +61,8 @@ color_at :: (x: s64, y: s64) -> [3] u8 {
 
 finish_recovery :: (owner: m.Frame_Owner, target: m.Texture) {
     m.draw_rectangle(8, 12, 48, 32, MARKER);
-    check(m.draw_sprite(target, .{96, 16}, scale = .{16, 16}), m.draw_sprite_error());
+    drawn, diagnostic := m.draw_sprite(target, .{96, 16}, scale = .{16, 16});
+    check(drawn && !diagnostic, diagnostic);
     finish(owner);
     check(stats_are(1, 2), "recovery records one rectangle and two draws");
 }
@@ -89,9 +90,9 @@ inside_scope :: (scope: Scope, target: m.Texture, mesh: m.Mesh, image: m.Texture
     ok, error := m.begin_effect(.[0, 0, 0, 1]);
     if !ok return error;
     m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
-    drawn := m.draw_sprite(image, .{}, scale = .{0, 1});
+    drawn, diagnostic := m.draw_sprite(image, .{}, scale = .{0, 1});
     check(!drawn, "reject invalid sprite scale inside effect");
-    return m.draw_sprite_error();
+    return diagnostic;
 }
 
 draw_or_abandon :: (scope: Scope, target: m.Texture, mesh: m.Mesh, image: m.Texture) -> string {
@@ -182,10 +183,9 @@ scopes :: (title: string, output: string) -> m.Texture {
         check_unwritten(fresh);
         after_target := start(BACKGROUND);
         if output_target.id == fresh.id {
-            drawn := m.draw_sprite(fresh, .{96, 16});
-            sprite_error := m.draw_sprite_error();
-            check(!drawn && contains(sprite_error, "Uninitialized render target"),
-                  tprint("abandoned fresh target cannot be drawn. Got %", sprite_error));
+            drawn, diagnostic := m.draw_sprite(fresh, .{96, 16});
+            check(!drawn && contains(diagnostic, "Uninitialized render target"),
+                  tprint("abandoned fresh target cannot be drawn. Got %", diagnostic));
         }
         finish_recovery(after_target, target);
         check(capture.check_image(title, tprint("%/after-target-%.bmp", output, index), WIDTH, HEIGHT, color_at),
@@ -197,14 +197,14 @@ scopes :: (title: string, output: string) -> m.Texture {
     phase("END cancel", .EFFECT);
     check(reason == "Both sprite scale factors must be positive.", reason);
     check(stats_are(2, 0), "cancel effect with two rectangles and zero native draws");
+    retained := copy_string(reason);
+    defer free(retained);
     reset_temporary_storage();
-    check(reason == "Both sprite scale factors must be positive." && m.draw_sprite_error() == reason,
-          "sprite diagnostic survives cancellation and temporary storage reset");
+    check(retained == "Both sprite scale factors must be positive.",
+          "copied sprite diagnostic survives cancellation and temporary storage reset");
     check(capture.check_image(title, tprint("%/retained-after-effect.bmp", output), WIDTH, HEIGHT, color_at),
           "cancel effect leaves previous frame visible");
     after_effect := start(BACKGROUND);
-    sprite_error := m.draw_sprite_error();
-    check(!sprite_error, tprint("ready frame clears prior sprite error before drawing. Got %", sprite_error));
     finish_recovery(after_effect, target);
     check(capture.check_image(title, tprint("%/after-effect.bmp", output), WIDTH, HEIGHT, color_at), "recover from effect");
     return target;

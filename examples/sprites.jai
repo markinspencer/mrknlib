@@ -23,11 +23,11 @@ show_sprites :: () -> string {
             continue;
         }
         defer mrknlib.cancel_frame(owner);
-        if !mrknlib.draw_sprite(atlas, .{80, 116}, scale = .{64, 64}) return "Could not draw the atlas.";
-        if !mrknlib.draw_sprite(atlas, .{464, 180}, source = .{0, 0, 2, 2}, origin = .{1, 1},
-                                scale = .{64, 64}, rotation = 1.5707964, tint = .{128, 255, 255, 255}) {
-            return "Could not draw the rotated region.";
-        }
+        ok, error = mrknlib.draw_sprite(atlas, .{80, 116}, scale = .{64, 64});
+        if !ok return error;
+        ok, error = mrknlib.draw_sprite(atlas, .{464, 180}, source = .{0, 0, 2, 2}, origin = .{1, 1},
+                                        scale = .{64, 64}, rotation = 1.5707964, tint = .{128, 255, 255, 255});
+        if !ok return error;
         ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);

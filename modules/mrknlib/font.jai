@@ -65,8 +65,6 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
     if scale <= 0 return false, "Text scale must be positive.";
     if !finite_point(position) return false, "Text position must be finite.";
 
-    saved_error := frame.sprite_error;
-    defer frame.sprite_error = saved_error;
     ready: [MAX_GLYPH_PAGES] bool;
     for prepare: bool.[true, false] {
         cursor := bitmap.layout(*loaded.face, text, scale);
@@ -97,9 +95,8 @@ draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
                 continue;
             }
             factor := cast(float32) scale;
-            if !draw_sprite(page.texture, .{xx x, xx y}, region, scale = .{factor, factor}, tint = tint) {
-                return false, draw_sprite_error();
-            }
+            drawn, diagnostic := draw_sprite(page.texture, .{xx x, xx y}, region, scale = .{factor, factor}, tint = tint);
+            if !drawn return false, diagnostic;
         }
     }
     return true, "";

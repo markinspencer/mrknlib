@@ -6,9 +6,11 @@ covers task tracking, the [parallel Git workflow](../tools/workflow.md), review
 and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
-For a release candidate, follow the [Windows checklist](scenarios/windows.md).
-It pairs the Vulkan and Direct3D 12 runs on the same revision. For a
-change to one feature, choose the relevant checks below.
+For R2, follow the [Windows Vulkan checklist](scenarios/release-2.md).
+Inspect existing behavior on any backend the change affects. R2b uses
+the [full Windows checklist](scenarios/windows.md) with Vulkan and
+Direct3D 12 on the same revision and full performance comparisons.
+For a change to one feature, choose the relevant checks below.
 
 Run the [package scenario](scenarios/package.md) after changes to standalone
 builds, shader lookup or asset paths. Build from a separate project and compare
@@ -38,6 +40,8 @@ presentation or renderer shutdown. Run the
 resizing, presentation or renderer shutdown. Run [frame ownership and
 recovery](scenarios/frame-recovery.md) on both renderers after changes
 to frame lifetime, cancellation or queued resource retirement. Run the
+[frame timing checks](scenarios/timing.md) for elapsed time, FPS, skipped
+frames and the frame limit. Run the
 [rectangle checks](scenarios/rectangles.md) after changes to the drawing
 API, shaders, clipping, blending or window capture. Run the
 [batching checks](scenarios/batching.md) after changes to rectangle
@@ -58,9 +62,9 @@ resize, and restart. Use the [image format scenario](scenarios/image-formats.md)
 to verify PNG and JPEG decoding, sprite pixels, cleanup, and a relocated package.
 
 Run the [sprite checks](scenarios/sprites.md) on Windows after changing
-atlas sampling, sprite transforms, tint, blending, texture lifetime, or
-batching. Compare the captures and native draw counts for ordered single
-draws and batched draws.
+atlas sampling, sprite transforms, tint, blending, texture lifetime,
+draw diagnostics or batching. Compare the captures and native draw
+counts for ordered single draws and batched draws.
 
 Run the [shape checks](scenarios/shapes.md) on Windows after changing
 lines, circles, the solid shaders, or batching with sprites. Check the
@@ -95,14 +99,14 @@ Run the focused scenarios for the change and inspect affected frames on
 each backend. For possible renderer impact, use the [revision comparison](scenarios/benchmark.md#compare-revisions)
 with `--renderer-change` to select a smoke run or skip timing. Reserve full
 measurements for the [documented reasons](../brain/Benchmark%20verification.md).
-The [Windows release check](scenarios/windows.md#compare-renderer-performance)
-always requires a full comparison against the reviewed baseline. Keep it open
-on a regression, inconclusive run or invalid evidence.
+Full comparisons and repeats for the release gate are required in
+[R2b](../brain/Plans/Release-2b.md). Keep that comparison open on a
+regression, inconclusive run or invalid evidence.
 
 Run the [3D comparison](scenarios/geometry.md) after changes to either
 renderer’s 3D path. Compare the same client images and native draws on
-Vulkan and Direct3D 12. Run the [benchmark](scenarios/benchmark.md) on
-both with diagnostics off for timing.
+the affected renderers. Follow the release checklist to select
+[benchmark](scenarios/benchmark.md) evidence.
 
 Run the [3D camera checks](scenarios/camera3.md) on Windows after changes
 to projection, triangle drawing, depth, or the 3D example. Compare both

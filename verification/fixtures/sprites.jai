@@ -26,7 +26,8 @@ open_fixture :: (title: string) -> mrknlib.Texture {
     check(w == 400 && h == 240, tprint("expected 400x240 logical units, got %x%", w, h));
     atlas, reason := mrknlib.create_texture(4, 4, ATLAS);
     check(atlas.id != 0 && !reason, reason);
-    check(!mrknlib.draw_sprite(atlas, .{}), "reject draw outside frame");
+    drawn, diagnostic := mrknlib.draw_sprite(atlas, .{});
+    check(!drawn && contains(diagnostic, "begin_frame()"), tprint("reject draw outside frame: %", diagnostic));
     return atlas;
 }
 
@@ -103,21 +104,68 @@ reject_invalid :: (atlas: mrknlib.Texture, stale: mrknlib.Texture) {
                                      .{1,1,0,0}, .{1,1,-1,1}, .{1,1,1,-1}, .{3,1,2,1}, .{1,3,1,2},
                                      .{0x7fffffff,0,2,1}, .{0,2,1,0x7fffffff}];
     for source: sources {
-        check(!mrknlib.draw_sprite(atlas, .{}, source), tprint("reject source %", source));
+        drawn, diagnostic := mrknlib.draw_sprite(atlas, .{}, source);
+        check(!drawn && contains(diagnostic, "source region"), tprint("reject source %: %", source, diagnostic));
     }
     altered := atlas;
     altered.width = 1000;
-    check(!mrknlib.draw_sprite(altered, .{}, .{4, 0, 1, 1}), "check bounds against uploaded texture");
-    check(!mrknlib.draw_sprite(.{}, .{}), "reject zero texture");
-    check(!mrknlib.draw_sprite(stale, .{}), "reject texture from closed window");
-    check(!mrknlib.draw_sprite(atlas, .{math.FLOAT32_NAN, 0}), "reject NaN position");
-    check(!mrknlib.draw_sprite(atlas, .{}, origin = .{0, math.FLOAT32_INFINITY}), "reject infinite origin");
-    check(!mrknlib.draw_sprite(atlas, .{}, rotation = math.FLOAT32_NAN), "reject NaN angle");
-    check(!mrknlib.draw_sprite(atlas, .{}, scale = .{0, 1}), "reject zero scale");
-    check(!mrknlib.draw_sprite(atlas, .{}, scale = .{1, -1}), "reject negative scale");
-    check(!mrknlib.draw_sprite(atlas, .{}, scale = .{1, math.FLOAT32_INFINITY}), "reject infinite scale");
-    check(!mrknlib.draw_sprite(atlas, .{}, scale = .{math.FLOAT32_MAX, 1}), "reject transformed overflow");
+    drawn, diagnostic := mrknlib.draw_sprite(altered, .{}, .{4, 0, 1, 1});
+    check(!drawn && diagnostic, tprint("check bounds against uploaded texture: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(.{}, .{});
+    check(!drawn && diagnostic, tprint("reject zero texture: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(stale, .{});
+    check(!drawn && diagnostic, tprint("reject texture from closed window: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{math.FLOAT32_NAN, 0});
+    check(!drawn && diagnostic, tprint("reject NaN position: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{}, origin = .{0, math.FLOAT32_INFINITY});
+    check(!drawn && diagnostic, tprint("reject infinite origin: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{}, rotation = math.FLOAT32_NAN);
+    check(!drawn && diagnostic, tprint("reject NaN angle: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{}, scale = .{0, 1});
+    check(!drawn && diagnostic, tprint("reject zero scale: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{}, scale = .{1, -1});
+    check(!drawn && diagnostic, tprint("reject negative scale: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{}, scale = .{1, math.FLOAT32_INFINITY});
+    check(!drawn && diagnostic, tprint("reject infinite scale: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(atlas, .{}, scale = .{math.FLOAT32_MAX, 1});
+    check(!drawn && diagnostic, tprint("reject transformed overflow: %", diagnostic));
     print("Rejected % source rectangles, invalid textures and transforms\n", sources.count);
+}
+
+stale_reason :: (stale: mrknlib.Texture) -> string {
+    drawn, diagnostic := mrknlib.draw_sprite(stale, .{320, 100});
+    check(!drawn, "reject stale texture");
+    return diagnostic;
+}
+
+check_bad_region :: (atlas: mrknlib.Texture) {
+    drawn, diagnostic := mrknlib.draw_sprite(atlas, .{300, 80}, source = .{3, 1, 2, 1}, scale = .{20, 20});
+    check(!drawn && contains(diagnostic, "source region") && contains(diagnostic, "fit inside the texture"),
+          tprint("reject region with a corrective diagnostic: %", diagnostic));
+    print("Rejected source region: %\n", diagnostic);
+}
+
+check_diagnostic_lifetime :: (atlas: mrknlib.Texture, stale: mrknlib.Texture) {
+    owner := begin();
+    diagnostic := stale_reason(stale);
+    check(contains(diagnostic, "no longer live"), diagnostic);
+    check_bad_region(atlas);
+    check(contains(diagnostic, "no longer live"), "keep the stale texture diagnostic after an invalid region draw");
+    drawn, error := mrknlib.draw_sprite(atlas, .{200, 120});
+    check(drawn && !error, error);
+    check(contains(diagnostic, "no longer live"), "keep the stale texture diagnostic after a successful sprite draw");
+    drawn, error = mrknlib.draw_default_text("A", .{20, 20});
+    check(drawn && !error, error);
+    check(contains(diagnostic, "Load or create a live texture"), "keep the corrective action after drawing text");
+
+    retained := copy_string(diagnostic);
+    defer free(retained);
+    cancelled, cancel_error := mrknlib.cancel_frame(owner);
+    check(cancelled && !cancel_error, cancel_error);
+    reset_temporary_storage();
+    check(contains(retained, "no longer live") && contains(retained, "Load or create a live texture"),
+          "retain the stale texture diagnostic through a temporary storage reset");
+    print("Retained sprite diagnostic after reset: %\n", retained);
 }
 
 main :: () {
@@ -134,47 +182,69 @@ main :: () {
     for limit: s32.[1, 0] {
         suffix := ifx limit == 1 then "-ref" else "";
         owner := begin(limit);
-        check(mrknlib.draw_sprite(a, .{100, 95}, .{1, 1, 2, 2}, .{0.5, 1.5}, .{60, 40},
-                                  math.PI / 2, .{85, 170, 255, 255}), "quarter turn");
-        check(mrknlib.draw_sprite(a, .{262, 115}, .{1, 1, 2, 2}, .{1, 1}, .{55, 40}, 0.6435011), "oblique");
+        drawn, diagnostic := mrknlib.draw_sprite(a, .{100, 95}, source = .{1, 1, 2, 2}, origin = .{0.5, 1.5},
+                                               scale = .{60, 40}, rotation = math.PI / 2, tint = .{85, 170, 255, 255});
+        check(drawn && !diagnostic, tprint("quarter turn: %", diagnostic));
+        drawn, diagnostic = mrknlib.draw_sprite(a, .{262, 115}, source = .{1, 1, 2, 2}, origin = .{1, 1},
+                                              scale = .{55, 40}, rotation = 0.6435011);
+        check(drawn && !diagnostic, tprint("oblique: %", diagnostic));
         present(owner, title, tprint("%/atlas%.bmp", args[1], suffix), 0, ifx limit == 1 then 2 else 1, transforms);
 
         owner = begin(limit);
-        check(mrknlib.draw_sprite(a, .{20, 40}, .{1, 1, 1, 1}, scale = .{360, 160}), "base A");
-        check(mrknlib.draw_sprite(a, .{60, 40}, .{2, 1, 1, 1}, scale = .{320, 160}), "overlay A");
-        check(mrknlib.draw_sprite(b, .{100, 40}, scale = .{280, 160}), "overlay B");
-        check(mrknlib.draw_sprite(a, .{140, 40}, .{1, 2, 1, 1}, scale = .{240, 160},
-                                  tint = .{255, 255, 255, 85}), "A over B");
+        drawn, diagnostic = mrknlib.draw_sprite(a, .{20, 40}, .{1, 1, 1, 1}, scale = .{360, 160});
+        check(drawn && !diagnostic, tprint("base A: %", diagnostic));
+        drawn, diagnostic = mrknlib.draw_sprite(a, .{60, 40}, .{2, 1, 1, 1}, scale = .{320, 160});
+        check(drawn && !diagnostic, tprint("overlay A: %", diagnostic));
+        drawn, diagnostic = mrknlib.draw_sprite(b, .{100, 40}, scale = .{280, 160});
+        check(drawn && !diagnostic, tprint("overlay B: %", diagnostic));
+        drawn, diagnostic = mrknlib.draw_sprite(a, .{140, 40}, .{1, 2, 1, 1}, scale = .{240, 160},
+                                              tint = .{255, 255, 255, 85});
+        check(drawn && !diagnostic, tprint("A over B: %", diagnostic));
         mrknlib.draw_rectangle(180, 90, 170, 60, .{246, 183, 27, 255});
         mrknlib.draw_rectangle(220, 90, 100, 60, .{30, 87, 207, 85});
-        check(mrknlib.draw_sprite(a, .{245, 90}, .{2, 1, 1, 1}, scale = .{50, 60},
-                                  tint = .{255, 255, 255, 153}), "A over rectangles");
+        drawn, diagnostic = mrknlib.draw_sprite(a, .{245, 90}, .{2, 1, 1, 1}, scale = .{50, 60},
+                                              tint = .{255, 255, 255, 153});
+        check(drawn && !diagnostic, tprint("A over rectangles: %", diagnostic));
         present(owner, title, tprint("%/order%.bmp", args[1], suffix), 2, ifx limit == 1 then 7 else 5, blend);
     }
 
     owner := begin();
-    check(mrknlib.draw_sprite(b, .{400, 40}), "accept offscreen sprite without a draw");
-    check(mrknlib.draw_sprite(a, .{-20, 40}, scale = .{20, 20}), "clipped atlas");
+    drawn, diagnostic := mrknlib.draw_sprite(b, .{400, 40});
+    check(drawn && !diagnostic, tprint("accept offscreen sprite without a draw: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(a, .{-20, 40}, scale = .{20, 20});
+    check(drawn && !diagnostic, tprint("clipped atlas: %", diagnostic));
     check(mrknlib.release_texture(a), "release queued atlas");
     print("Released queued atlas %\n", a.id);
-    check(!mrknlib.draw_sprite(a, .{}), "reject released atlas");
+    drawn, diagnostic = mrknlib.draw_sprite(a, .{});
+    check(!drawn && diagnostic, tprint("reject released atlas: %", diagnostic));
     c, reason := mrknlib.create_texture(1, 1, u8.[24, 223, 199, 255]);
     check(c.id != 0 && !reason, reason);
-    check(!mrknlib.draw_sprite(a, .{}) && !mrknlib.release_texture(a), "reject stale atlas after replacement");
-    check(mrknlib.draw_sprite(c, .{120, 40}, scale = .{160, 80}), "draw replacement");
+    drawn, diagnostic = mrknlib.draw_sprite(a, .{});
+    check(!drawn && diagnostic && !mrknlib.release_texture(a), tprint("reject stale atlas after replacement: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_sprite(c, .{120, 40}, scale = .{160, 80});
+    check(drawn && !diagnostic, tprint("draw replacement: %", diagnostic));
     present(owner, title, tprint("%/released.bmp", args[1]), 0, 2, replacement);
 
     begin();
-    check(mrknlib.draw_sprite(c, .{}) && mrknlib.release_texture(c), "discard frame with released sprite");
+    drawn, diagnostic = mrknlib.draw_sprite(c, .{});
+    check(drawn && !diagnostic && mrknlib.release_texture(c), tprint("discard frame with released sprite: %", diagnostic));
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && !mrknlib.frame_stats().native_draws, "reset on close");
 
     reopened := open_fixture(title);
     owner = begin();
     reject_invalid(reopened, b);
-    check(mrknlib.draw_sprite(reopened, .{200, 120}), "whole texture at unit scale");
-    check(mrknlib.draw_sprite(reopened, .{136, 148}, .{1, 1, 2, 1}, scale = .{64, 64}), "wide atlas region");
+    drawn, diagnostic = mrknlib.draw_sprite(reopened, .{200, 120});
+    check(drawn && !diagnostic, tprint("whole texture at unit scale: %", diagnostic));
+    check_bad_region(reopened);
+    diagnostic = stale_reason(b);
+    check(contains(diagnostic, "no longer live") && contains(diagnostic, "Load or create a live texture"),
+          tprint("propagate stale texture and corrective action: %", diagnostic));
+    print("Rejected stale texture: %\n", diagnostic);
+    drawn, diagnostic = mrknlib.draw_sprite(reopened, .{136, 148}, .{1, 1, 2, 1}, scale = .{64, 64});
+    check(drawn && !diagnostic, tprint("wide atlas region: %", diagnostic));
     present(owner, title, tprint("%/restart.bmp", args[1]), 0, 1, fresh);
+    check_diagnostic_lifetime(reopened, b);
     check(mrknlib.release_texture(reopened), "release after restart");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close after restart");

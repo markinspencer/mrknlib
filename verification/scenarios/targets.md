@@ -69,8 +69,11 @@ RGB (120, 200, 248).
    `end_target`, zero recorded draws and an unreadable new target.
    A fresh frame must succeed. Check `Rejected feedback` in the log.
    Sampling the [active target](../../modules/mrknlib/README.md#render-targets)
-   must fail even through a copy with changed dimensions or after an
-   earlier frame wrote the image.
+   must fail with an immediate diagnostic asking the caller to call
+   `end_target()`. Check it with a copy that changes dimensions and
+   after an earlier frame wrote the image. In the scene, rejected
+   feedback between two compatible rectangles leaves their native
+   batch and the target bytes unchanged.
 2. Inspect rows 0 through 95 of `resized.bmp`. Columns 0 through 127
    show the previous image. After a clear without draws, columns 128
    through 223 show cyan (54, 210, 234). The new 4 by 3 target fills

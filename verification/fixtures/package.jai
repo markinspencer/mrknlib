@@ -41,7 +41,8 @@ render :: (renderer: m.Renderer_Backend, image_file: string, explicit_image: str
     m.draw_rectangle(72, 16, 48, 64, .{240, 168, 96, 255});
     ok, error = m.end_effect();
     if !ok return error;
-    if !m.draw_sprite(tile, .{136, 16}, scale = .{48, 64}) return m.draw_sprite_error();
+    ok, error = m.draw_sprite(tile, .{136, 16}, scale = .{48, 64});
+    if !ok return error;
     ok, error = m.end_frame(owner);
     if !ok return tprint("end_frame failed: %", error);
 

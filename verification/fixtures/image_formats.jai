@@ -169,13 +169,15 @@ exercise_scene :: (title: string, output: string, reference: string, stale: Imag
     check(owner.status == .READY && !begin_error, tprint("Begin frame %", begin_error));
     for texture: m.Texture.[stale.alpha, stale.patches] {
         if !texture.id continue;
-        check(!m.draw_sprite(texture, .{}) && !m.release_texture(texture), "Reject stale image after reopen");
+        drawn, diagnostic := m.draw_sprite(texture, .{});
+        check(!drawn && diagnostic && !m.release_texture(texture), "Reject stale image after reopen");
     }
     error = draw_image_scene(scene);
     check(!error, error);
     check(release_image_scene(scene), "Release images with sprites queued");
     for texture: m.Texture.[scene.alpha, scene.patches] {
-        check(!m.draw_sprite(texture, .{}) && !m.release_texture(texture), "Reject newly released image");
+        drawn, diagnostic := m.draw_sprite(texture, .{});
+        check(!drawn && diagnostic && !m.release_texture(texture), "Reject newly released image");
     }
     ok: bool;
     ok, error = m.end_frame(owner);

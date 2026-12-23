@@ -19,7 +19,6 @@ Frame :: struct {
     using drawing: Drawing_State;
     window_drawing: Drawing_State;
     background: Color;
-    sprite_error: string;
     rectangles: [..] backend.Rectangle;
     triangles: [..] backend.Triangle;
     meshes: [..] backend.Mesh_Draw;

@@ -29,8 +29,10 @@ show_targets :: () -> string {
         ok, error = mrknlib.end_target();
         if !ok return error;
 
-        if !mrknlib.draw_sprite(scene, .{48, 128}, scale = .{2, 2}) return mrknlib.draw_sprite_error();
-        if !mrknlib.draw_sprite(scene, .{208, 32}, scale = .{8, 8}) return mrknlib.draw_sprite_error();
+        ok, error = mrknlib.draw_sprite(scene, .{48, 128}, scale = .{2, 2});
+        if !ok return error;
+        ok, error = mrknlib.draw_sprite(scene, .{208, 32}, scale = .{8, 8});
+        if !ok return error;
         ok, error = mrknlib.end_frame(owner);
         if error return error;
         if !ok sleep_milliseconds(16);

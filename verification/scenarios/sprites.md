@@ -135,6 +135,26 @@ The fixture needs no rounding tolerance.
    In `restart.bmp`, expect the full 4 by 4 atlas at
    (200, 120) and two 64 by 64 cells starting at (136, 148).
 
+## Check the returned diagnostics
+
+In `restart.bmp`, the first sprite uses only texture and position.
+The fixture issues the stale texture and out-of-bounds region calls
+between that sprite and the compatible atlas draw. Check the diagnostic
+returned by each call. The stale handle asks for a live texture and
+the region asks for bounds that fit the image. Both accepted sprites
+still share one native draw of 12 vertices. Compare the full image
+against its expected pixels.
+
+The helper returns the stale texture diagnostic to its caller. Check
+that it survives the invalid region draw, a successful sprite draw
+and a successful text draw. The fixture calls `copy_string(diagnostic)`
+before resetting temporary storage and then checks the retained string.
+Expect `Retained sprite diagnostic after reset` in the log.
+
+The [target fixture](targets.md#check-rejection-resize-and-release)
+checks the active render target diagnostic and verifies that rejected
+feedback leaves the adjacent batch and target pixels intact.
+
 ## Check the example with a missing shader and retry
 
 Disable the API dump before running the interactive

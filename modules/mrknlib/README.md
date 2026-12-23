@@ -176,7 +176,8 @@ records the background and the logical window size. An owner with status
 `.READY` opens a frame. Keep polling after `.SKIPPED` and report the
 diagnostic on `.FAILED`. A nested begin or clear reports an error and
 preserves the open frame. See [frame ownership](frames.md) for the
-early-return pattern.
+early-return pattern and [frame timing](timing.md) for elapsed time, FPS
+and frame limits.
 
 With the default limit of `0`, the renderer groups consecutive rectangles,
 [lines and circles](#drawing-lines-and-circles) in one draw. It also
@@ -529,7 +530,7 @@ fails and you can close the effect and try again.
 
 `draw_sprite()` rejects a target that has never been drawn or cleared.
 It also rejects the active target, including copies with changed dimensions.
-Check `draw_sprite_error()` for the reason. Finish the scope before sampling.
+Read the diagnostic returned by `draw_sprite()`. Finish the scope before sampling.
 
 If a target is still open, `end_frame(owner)` discards the frame with a
 diagnostic. When a frame is discarded or skipped before submission, live
@@ -559,7 +560,7 @@ logical window unit or one [render target](#render-targets) texel.
 
 ```jai
 draw_sprite :: (texture: Texture, position: Vec2, source: Sprite_Source = .{}, origin: Vec2 = .{},
-                scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool
+                scale: Vec2 = .{1, 1}, rotation: float32 = 0, tint: Color = .{255, 255, 255, 255}) -> bool, string
 ```
 
 `Sprite_Source` holds `x`, `y`, `width`, and `height` as `s32` texel counts.
@@ -579,21 +580,29 @@ The renderer multiplies each straight RGBA channel by the matching
 colors and opacity. Sprites and shapes blend over earlier draws
 in call order.
 
-`true` means the call was valid, even if the sprite falls outside the
+`true, ""` means the call was valid, even if the sprite falls outside the
 viewport. If all four corners lie beyond the same edge, the renderer
 skips the draw. It clips partially visible sprites at the viewport edges.
 Check `end_frame(owner)` for the presentation result.
 
-`false` leaves the drawing unchanged. The call needs an active frame,
-a live texture, a valid region, and positive scale on both axes. All
+`false` with a diagnostic leaves the drawing unchanged. The call needs
+an active frame, a live texture, a valid region, and positive scale on
+both axes. All
 coordinates, scale factors, and angles must be finite. Transformed
 coordinates must fit in a finite `float32`. You can correct an invalid
 call and draw again in the same frame.
 
-`draw_sprite_error() -> string` reports the most recent sprite failure.
-Every rejected sprite replaces the diagnostic. A successful sprite call,
-starting a new frame or closing the window clears it. The message stays
-valid across temporary storage resets.
+Capture both results to propagate a failed draw, as with
+[`draw_text()`](#drawing-text) and [`draw_mesh()`](#indexed-meshes).
+
+```jai
+ok, error := mrknlib.draw_sprite(texture, .{80, 116});
+if !ok return error;
+```
+
+Other draws leave the returned diagnostic intact. Read it before the
+next `reset_temporary_storage()`. Use `copy_string(error)` to keep it
+longer and `free` the copy when finished.
 
 See the [sprite example](../../examples/sprites.jai) and the
 [sprite checks](../../verification/scenarios/sprites.md).
@@ -967,7 +976,7 @@ A valid triangle can still be clipped, culled, or hidden by depth.
   coordinates. Rounding can leave closely spaced surfaces at equal depth.
 - In a 3D view, rectangles, lines, and circles draw nothing.
   `draw_text()`, `begin_target()`, and `begin_effect()` return errors.
-  `draw_sprite()` returns `false` with a message in `draw_sprite_error()`.
+  `draw_sprite()` returns `false` and a diagnostic from the same call.
 - If the view is still open, `end_frame(owner)` discards the frame and reports
   the missing `end_3d()`. The next frame starts in 2D.
 

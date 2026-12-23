@@ -138,7 +138,8 @@ main :: () {
 
     owner, error = mrknlib.begin_frame(.{});
     check(owner.status == .READY && !error, error);
-    check(mrknlib.draw_sprite(target, .{}, scale = .{400, 240}), mrknlib.draw_sprite_error());
+    ok, error = mrknlib.draw_sprite(target, .{}, scale = .{400, 240});
+    check(ok && !error, error);
     ok, error = mrknlib.end_frame(owner);
     check(ok && !error, error);
     check(same_renderer(mrknlib.renderer_info(), previous), "renderer metadata after recreation");

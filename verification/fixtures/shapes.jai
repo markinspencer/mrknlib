@@ -106,12 +106,15 @@ zoomed :: (x: s64, y: s64) -> [3] u8 {
 
 draw_layers :: (texture: mrknlib.Texture) {
     mrknlib.draw_rectangle(20, 10, 360, 220, .{27, 54, 81, 255});
-    check(mrknlib.draw_sprite(texture, .{36, 16}, scale = .{328, 208}), "sprite under circle");
+    drawn, diagnostic := mrknlib.draw_sprite(texture, .{36, 16}, scale = .{328, 208});
+    check(drawn && !diagnostic, tprint("sprite under circle: %", diagnostic));
     mrknlib.draw_circle(.{200, 120}, 96, .{36, 225, 144, 85});
     mrknlib.draw_line(.{116, 120}, .{284, 120}, 48, .{222, 27, 222, 85});
-    check(mrknlib.draw_sprite(texture, .{132, 100}, scale = .{68, 40}), "left sprite over line");
+    drawn, diagnostic = mrknlib.draw_sprite(texture, .{132, 100}, scale = .{68, 40});
+    check(drawn && !diagnostic, tprint("left sprite over line: %", diagnostic));
     mrknlib.draw_circle(.{200, 120}, 0, .{255, 0, 255, 255});
-    check(mrknlib.draw_sprite(texture, .{200, 100}, scale = .{68, 40}), "right sprite over line");
+    drawn, diagnostic = mrknlib.draw_sprite(texture, .{200, 100}, scale = .{68, 40});
+    check(drawn && !diagnostic, tprint("right sprite over line: %", diagnostic));
     mrknlib.draw_circle_outline(.{200, 120}, 18, 4, .{255, 238, 5, 85});
     mrknlib.draw_rectangle(194, 114, 12, 12, .{74, 222, 128, 255});
 }

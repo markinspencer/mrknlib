@@ -1,5 +1,9 @@
 # Verify a Windows release candidate
 
+For R2, use the [Windows Vulkan checklist](release-2.md). The
+full two-backend checks and performance comparison below apply
+to [R2b](../../brain/Plans/Release-2b.md).
+
 Run the [full checklist](../../brain/Plans/Specification.md#windows-verification-checklist)
 on Vulkan and Direct3D 12 at the same commit. Use one Windows x64 desktop
 at 100% scale. Start with clean disposable copies, including one in a path
@@ -13,7 +17,7 @@ from the checkout root unless the scenario changes folders.
 
 ## Compare renderer performance
 
-The Windows release check always requires a [full comparison](benchmark.md#compare-revisions)
+R2b release verification requires a [full comparison](benchmark.md#compare-revisions)
 on both APIs. Set `$baseline` to the reviewed reference. Record the reason in
 the release issue before running the command.
 
@@ -36,7 +40,7 @@ Check the [standalone consumer](consumer.md) first. Then build the
 [pointer example](../../README.md#run-the-pointer-example) with the defaults.
 Expect Vulkan. Confirm the default with the [clear fixture](clear.md).
 
-Run this block twice. On the second run, change `'vulkan'` to `'d3d12'`
+Run this block for Vulkan. For R2b, repeat it with `'d3d12'`
 in the first line. Close each example to start the next one.
 Compare the controls, images and terminal output with the
 [example descriptions](../../README.md#run-the-pointer-example).

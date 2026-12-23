@@ -28,8 +28,10 @@ load_image_scene :: (alpha_override: string = "", patches_override: string = "")
 draw_image_scene :: (scene: Image_Scene) -> string {
     m.draw_rectangle(200, 0, 200, IMAGE_WINDOW_HEIGHT, IMAGE_BACKGROUND_RIGHT);
     for x: float32.[28, 228] {
-        if !m.draw_sprite(scene.alpha, .{x, 20}, scale = .{48, 48}) return m.draw_sprite_error();
-        if !m.draw_sprite(scene.patches, .{x, 128}, scale = .{3, 3}) return m.draw_sprite_error();
+        ok, error := m.draw_sprite(scene.alpha, .{x, 20}, scale = .{48, 48});
+        if !ok return error;
+        ok, error = m.draw_sprite(scene.patches, .{x, 128}, scale = .{3, 3});
+        if !ok return error;
     }
     return "";
 }

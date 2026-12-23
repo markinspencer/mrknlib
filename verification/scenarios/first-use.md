@@ -74,17 +74,18 @@ Edit the project copy of `main.jai`. Insert the following after
     scale := m.Vec2.{0, 24};
 ```
 
-After `draw_rectangle`, before `end_frame`, try the draw. The current
-module returns a boolean. Read the reason immediately. A rejected draw
-leaves earlier work intact, so retry once in the same frame.
+After `draw_rectangle`, before `end_frame`, call `draw_sprite` and capture
+both results. A rejected draw returns a diagnostic and leaves earlier
+work intact, so retry once in the same frame.
 
 ```jai
-        if !m.draw_sprite(tile, .{16, 16}, scale = scale) {
-            error = m.draw_sprite_error();
+        ok, error = m.draw_sprite(tile, .{16, 16}, scale = scale);
+        if !ok {
             if scale.x != 0 return error;
             print("%\n", error);
             scale.x = 24;
-            if !m.draw_sprite(tile, .{16, 16}, scale = scale) return m.draw_sprite_error();
+            ok, error = m.draw_sprite(tile, .{16, 16}, scale = scale);
+            if !ok return error;
         }
 ```
 

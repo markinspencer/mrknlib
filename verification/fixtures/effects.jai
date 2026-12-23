@@ -80,8 +80,9 @@ second :: (x: s64, y: s64) -> RGB {
 }
 
 sprite :: (texture: mrknlib.Texture, x: float32) {
-    check(mrknlib.draw_sprite(texture, .{x, 24}, .{1, 0, 1, 1}, scale = .{60, 96},
-                               tint = .{85, 255, 255, 255}), "draw atlas region");
+    drawn, diagnostic := mrknlib.draw_sprite(texture, .{x, 24}, .{1, 0, 1, 1}, scale = .{60, 96},
+                                            tint = .{85, 255, 255, 255});
+    check(drawn && !diagnostic, tprint("draw atlas region: %", diagnostic));
 }
 
 layers :: (texture: mrknlib.Texture) {

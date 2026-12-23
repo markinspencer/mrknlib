@@ -74,7 +74,8 @@ show_model :: () -> string {
         ok, error = mrknlib.end_3d();
         if !ok return error;
 
-        if !mrknlib.draw_sprite(facade, .{20, 20}, scale = .{4, 4}) return mrknlib.draw_sprite_error();
+        ok, error = mrknlib.draw_sprite(facade, .{20, 20}, scale = .{4, 4});
+        if !ok return error;
         ok, error = mrknlib.draw_text(font, "cabin.obj", .{96, 23}, 2);
         if !ok return error;
         ok, error = mrknlib.end_frame(owner);
