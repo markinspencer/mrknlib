@@ -8,7 +8,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         if reason return false, reason, 0;
     }
     for mesh: meshes {
-        if !find_resource(renderer.meshes, mesh.mesh_id, queued = true) {
+        if !find_mesh(mesh.mesh_id, queued = true) {
             return false, "Renderer reset before presentation. Recreate the meshes.", 0;
         }
     }
@@ -79,13 +79,13 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
 }
 
 mesh_bounds :: (id: u64) -> [3] float32, bool {
-    mesh := find_live_mesh(id);
+    mesh := find_mesh(id);
     if !mesh return .{}, false;
     return mesh.bounds, true;
 }
 
 queue_mesh :: (id: u64) {
-    mesh := find_live_mesh(id);
+    mesh := find_mesh(id);
     if mesh mesh.queued_id = id;
 }
 
@@ -277,7 +277,7 @@ Renderer :: struct {
     texture_pass: VkRenderPass;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
-    live_mesh_hint: s64 = -1;
+    mesh_id_base: u64;
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
@@ -1076,7 +1076,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
         if batch.depth && texture {
             call := *mesh_draws[next_mesh];
             next_mesh += 1;
-            mesh := find_resource(meshes, call.mesh_id, queued = true);
+            mesh := find_mesh(call.mesh_id, queued = true);
             offset: VkDeviceSize;
             vkCmdBindVertexBuffers(commands, 2, 1, *mesh.storage.buffer, *offset);
             vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
@@ -1137,16 +1137,23 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
     return null;
 }
 
-find_live_mesh :: (id: u64) -> *Mesh_Buffer {
+find_mesh :: (id: u64, queued := false) -> *Mesh_Buffer {
     if !id || renderer.retiring return null;
     meshes := renderer.meshes;
-    index := renderer.live_mesh_hint;
-    if index >= 0 && index < meshes.count {
-        mesh := *meshes[index];
-        if mesh.id == id return mesh;
+    base := renderer.mesh_id_base;
+    if id >= base {
+        index := id - base;
+        if index < cast(u64) meshes.count {
+            mesh := *meshes[index];
+            key := ifx queued then mesh.queued_id else mesh.id;
+            if key == id return mesh;
+        }
     }
-    mesh := find_resource(meshes, id);
-    if mesh renderer.live_mesh_hint = mesh - meshes.data;
+    mesh := find_resource(meshes, id, queued);
+    if mesh {
+        index := cast(u64) (mesh - meshes.data);
+        if id >= index renderer.mesh_id_base = id - index;
+    }
     return mesh;
 }
 
