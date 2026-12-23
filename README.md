@@ -62,14 +62,21 @@ describes the generated images. The [font license](assets/fonts/noto-sans/OFL.tx
 travels with the font. See the [TrueType example](examples/external/truetype/main.jai)
 for loading and drawing the font.
 
-```jai
-m :: #import "mrknlib";
+In the [pointer source](examples/external/pointer/main.jai), insert these lines
+in `show` immediately after `defer m.close_window();`. The window is open
+at this point and the existing `m` import is in scope.
 
-path, error := m.package_asset_path("images/alpha.png");
-if error return error;
-texture, reason := m.load_texture(path);
-if reason return reason;
+```jai
+    path, path_error := m.package_asset_path("images/alpha.png");
+    if path_error return path_error;
+    texture, load_error := m.load_texture(path);
+    if load_error return load_error;
+    defer m.release_texture(texture);
 ```
+
+The diagnostics return from `show` to the existing caller. The texture is
+released before the window closes. The pointer stays visually unchanged
+because loading a texture alone draws nothing.
 
 The [first-use guide](verification/scenarios/first-use.md) adds a sprite and a
 small 3D scene. The [package check](verification/scenarios/package.md) verifies

@@ -64,8 +64,10 @@ successive ready frame starts. The public delta agrees within 2 ms.
 The uncapped FIFO cadence needs enough headroom for the capped median to be
 at least 25 ms slower. At 12 Hz, a roughly 83 ms uncapped interval leaves
 only 17 ms before the 100 ms cap. The fixture's above-10-Hz guard alone
-therefore cannot establish suitable headroom. The 60 Hz setting is a
-verification setup. The public limiter works independently of this setup.
+therefore cannot establish suitable headroom. The preflight checks only the
+lower bound. Select and confirm the 60 Hz reference setting manually,
+including 59.94 Hz where shown. The public limiter works independently of
+this setup.
 The slow-frame check also requires return within 45 ms after caller work
 finishes.
 
