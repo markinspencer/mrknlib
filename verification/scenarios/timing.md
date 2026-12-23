@@ -33,13 +33,24 @@ Press Escape to close the example.
 
 ## Measure real pacing and presentation
 
-Use the same external project and backend. Keep renderer diagnostics off
+Use the same external project and backend. Keep both launches on the same
+display and leave renderer diagnostics off
 during the pacing measurements. Give each backend a separate evidence
 directory.
 
 ```powershell
 $run = New-Item -ItemType Directory -Path "$($project.FullName)/evidence"
 & "$library/tools/build-project.ps1" -Source "$library/verification/fixtures/timing.jai" -Backend $backend -OutputDirectory "$($project.FullName)/native"
+if ($LASTEXITCODE) { throw 'Timing build failed' }
+$setup = New-Item -ItemType Directory -Path "$run/setup"
+& "$($project.FullName)/native/timing.exe" mode $setup.FullName > "$setup/mode.log" 2>&1
+if ($LASTEXITCODE) { throw 'See setup/mode.log' }
+$modeText = Get-Content -LiteralPath "$setup/mode.log" -Raw
+$refreshMatch = [regex]::Match($modeText, '(?m)^display_refresh_hz\s+([0-9]+(?:\.[0-9]+)?)\s+\(')
+$refreshHz = 0.0
+if (!$refreshMatch.Success -or ![double]::TryParse($refreshMatch.Groups[1].Value, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$refreshHz) -or $refreshHz -lt 59) {
+    throw 'Use the 60 Hz reference display for pacing. Check display_refresh_hz in setup/mode.log.'
+}
 & "$($project.FullName)/native/timing.exe" real $run.FullName > "$run/real.log" 2>&1
 if ($LASTEXITCODE) { throw 'See real.log' }
 ```
