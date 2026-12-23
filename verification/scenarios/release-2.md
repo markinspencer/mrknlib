@@ -1,14 +1,14 @@
 # Release 2 on Windows Vulkan
 
 Use this checklist for the [R2 milestone](../../brain/Plans/Release-2.md), including
-queued work. It defines R2 acceptance where a shared guide describes both renderers
-or a full comparison. Use the complete
+queued work. It defines R2 acceptance where a shared guide or an older
+checkpoint describes both renderers or a full comparison. Use the complete
 [two-backend Windows checklist](windows.md) for [R2b](../../brain/Plans/Release-2b.md).
 
 ## Check a feature
 
-Choose the applicable scenarios for each change and inspect its affected frames.
-Preserve pixel tolerances, native work, invalid input, failed submission,
+Build for Windows x64 Vulkan, check the actual renderer and diagnostics, and
+inspect affected frames using the applicable scenarios for each change. Preserve pixel tolerances, native work, invalid input, failed submission,
 resource lifetime and leak checks. Keep the same public API across backends.
 The complete candidate pass below applies to #69. Earlier tasks use only their
 applicable feature checks.
@@ -92,9 +92,8 @@ applicable feature checks.
 - Match the [parity tracker](../../brain/Plans/Parity.md) to actual public
   examples and observed results. Keep partial formats and later targets
   explicit. Cross-backend rows require both backends before being marked
-  Verified. Retain the Vulkan build, baseline, native counts, images,
-  limitations and caller comparison for #70.
-- For #69, retain the build, baseline, native draw evidence, images, limitations,
+  Verified.
+- For #69, retain the Vulkan build, baseline, native draw evidence, images, limitations,
   serious performance findings and caller comparison for #70. Recheck affected
   examples and documentation after fixes. Keep the candidate
   open for missing, inconsistent, stale or inconclusive required evidence.
