@@ -51,7 +51,12 @@ the previous image visible and draws again on the same window. To retry
 in your own code, keep the window open in the caller of the
 [drawing helper](../../modules/mrknlib/frames.md#recover-in-a-drawing-block).
 
-Use explicit frame ownership when you manage SDL events, update while the
+`draw_frame` polls automatically for a window opened with `open_window`. If
+your application reads SDL events and draws with `draw_frame`, open the window
+with `open_window_for_host_events`. Each call then draws from the last poll
+your application completed. See the [host event guide](../../modules/mrknlib/events.md).
+
+Use explicit frame ownership with either opener when you update while the
 window is minimized or control when pending work presents.
 
 ## Start the pointer
