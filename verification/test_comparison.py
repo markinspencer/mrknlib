@@ -344,7 +344,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 new = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
                 self.assertEqual(new.drivers[driver_path], typed_driver.encode())
                 self.assertEqual(new.distinct_origin, "revision")
-                with self.assertRaisesRegex(ValueError, "require comparison schema 2"):
+                with self.assertRaisesRegex(ValueError, "require comparison schema 2 or 3"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=1)
             self.archive(path, typed)
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
@@ -407,6 +407,19 @@ class BenchmarkPlanTest(unittest.TestCase):
         for schema in (0, 4, "3", 3.0, True, None):
             with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
                 validate_plan({**self.plan, "schema": schema})
+
+    def test_schema_1_runs_only_the_original_27_workloads_on_both_backends(self):
+        original = {f"quad-{count}-{view}-{path}" for count in (100, 1000, 10000) for view in ("full", "sparse")
+                    for path in ("reference", "instanced", "culled")}
+        original |= {f"quad-{count}-full-{path}" for count in (1023, 1024, 1025) for path in ("instanced", "culled")}
+        original |= {"small", "large", "upload"}
+        scheduled = {}
+        for launch in launches({**self.plan, "schema": 1}):
+            key = launch.backend, launch.mode, launch.block, launch.pair, launch.side
+            scheduled.setdefault(key, []).extend(workloads(launch.selection, launch.reverse, launch.mode == "check"))
+        self.assertEqual(len(scheduled), 2 * 2 + 2 * 3 * 3 * 5 * 2)
+        for key, names in scheduled.items():
+            self.assertEqual((len(names), set(names)), (27, original), key)
 
     def test_schema_3_runs_all_33_workloads_in_every_timed_mode_on_both_backends(self):
         measured = {}
@@ -867,12 +880,11 @@ class DistinctClockTest(unittest.TestCase):
                     measured = self.read(tied, backend, "check", 3).cases
                     self.assertEqual(len(measured), 16)
                     self.assertEqual(measured[case].rows[0]["mesh_validation"], 0)
-                    for schema in (1, 2):
-                        self.assertEqual(len(self.read(log, backend, "check", schema).cases), 16)
-                        with self.assertRaisesRegex(ValueError, f"{case} frame 1: invalid native clock boundaries"):
-                            self.read(tied, backend, "check", schema)
+                    self.assertEqual(len(self.read(log, backend, "check", 2).cases), 16)
+                    with self.assertRaisesRegex(ValueError, f"{case} frame 1: invalid native clock boundaries"):
+                        self.read(tied, backend, "check", 2)
 
-    def test_timed_modes_reject_equal_validation_ticks_in_every_schema(self):
+    def test_timed_modes_reject_equal_validation_ticks_in_schemas_2_and_3(self):
         for backend in ("vulkan", "d3d12"):
             for mode in ("normal", "serialized", "throughput"):
                 log = self.log(backend, mode)

@@ -136,7 +136,7 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
             require(sha256(data).hexdigest() == expected, f"unreviewed distinct workload source: {path}")
             distinct[path] = data
     else:
-        require(not archived, "distinct workload sources require comparison schema 2")
+        require(not archived, "distinct workload sources require comparison schema 2 or 3")
 
     split = FRAME_SOURCE in names
     before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None), split=split,

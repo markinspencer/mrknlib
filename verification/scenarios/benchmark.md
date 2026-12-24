@@ -359,10 +359,10 @@ throughput results alongside normal presentation.
 
 Validating one mesh can start and finish on the same performance counter
 tick. Schema 3 accepts equal validation ticks in `check` launches, where the
-images and native mesh IDs establish the result. Normal, serialized and
-throughput launches still require validation to advance the clock whenever
-the frame submits draws. Every schema rejects reversed validation ticks and
-recording that starts and ends on the same tick.
+images and native mesh IDs establish the result. In schemas 2 and 3, normal,
+serialized and throughput launches still require validation to advance the
+clock whenever the frame submits draws. Both schemas reject reversed
+validation ticks and recording that starts and ends on the same tick.
 
 To check the rule, copy a completed schema 3 run. In the `distinct-replacement`
 case of one `check` log, set the second `ENCODE` tick equal to the first.
