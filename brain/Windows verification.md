@@ -27,8 +27,7 @@ outside the scenario's `verification/runs` tree.
 
 Run [renderer information](../verification/scenarios/renderer-info.md),
 `verification/renderer_info.py` and `verification/fixtures/timing/stage.ps1`
-early on both APIs. Follow the [timing checks]
-(../verification/scenarios/timing.md).
+early on both APIs. Follow [timing checks](../verification/scenarios/timing.md).
 
 A private probe with only a `#scope_file` marker failed on Vulkan after
 unrelated additions. A probe matching the original complete argument list
