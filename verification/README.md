@@ -42,8 +42,8 @@ recovery](scenarios/frame-recovery.md) on both renderers after changes
 to frame lifetime, cancellation or queued resource retirement. Run the
 [frame timing checks](scenarios/timing.md) for elapsed time, FPS, skipped
 frames and the frame limit. Run the [scoped game loop checks](scenarios/loop.md)
-for automatic polling, frame timing, cancellation, skipped presentation
-and equivalent images with explicit ownership. Run the
+for automatic polling, host-managed events, frame timing, cancellation,
+skipped presentation and equivalent images with explicit ownership. Run the
 [rectangle checks](scenarios/rectangles.md) after changes to the drawing
 API, shaders, clipping, blending or window capture. Run the
 [batching checks](scenarios/batching.md) after changes to rectangle

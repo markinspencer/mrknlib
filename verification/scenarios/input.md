@@ -66,7 +66,8 @@ If it hangs, stop only this fixture process.
 ## Check host-owned SDL
 
 The [host events fixture](../fixtures/host_events.jai) exercises the
-[SDL host event loop](../../modules/mrknlib/events.md). Use the same Windows
+[SDL host event loop](../../modules/mrknlib/events.md). The [loop fixture](loop.md)
+covers scoped drawing from host polls. Use the same Windows
 desktop and build setup. The disk audio driver gives the fixture a host-owned
 audio device and writes to the local run directory.
 

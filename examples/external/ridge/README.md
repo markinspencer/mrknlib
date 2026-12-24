@@ -157,7 +157,9 @@ For manual presentation or updates while minimized, keep `update` and
 camera update with current frame timing after a ready begin. Finish with
 `end_frame(owner)` and defer `cancel_frame(owner)` to cover early returns.
 See the [explicit frame example](../../../modules/mrknlib/frames.md#own-a-frame-explicitly).
-A host that already consumes SDL events opens a host-managed window and
-forwards each event through `sdl_events` before beginning its explicit
-frame. That path can handle wheel input in the host. See the
-[host event loop](../../../modules/mrknlib/events.md).
+A host that already consumes SDL events can keep the same `draw_frame`
+block. Open the window with `open_window_for_host_events`, forward each
+event through `sdl_events` and finish the poll before drawing. The host can
+then read the wheel itself. Apply presses such as F, L and R once after
+`end_poll()`, and wait in the host when a draw returns `.SKIPPED`. See the
+[host event guide](../../../modules/mrknlib/events.md#run-the-host-example).

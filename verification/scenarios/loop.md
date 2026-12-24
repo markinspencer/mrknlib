@@ -10,6 +10,24 @@ one change to white. Release and press Space again to return to gold.
 Minimize and restore. Check that drawing resumes. Close the window and
 expect exit code 0. Run again and exit with Escape.
 
+## Run the host example
+
+Build the [host example](../../modules/mrknlib/events.md#run-the-host-example)
+outside the library checkout and run it on both renderers at 100% scale.
+
+1. Look for a light blue 48 by 48 square moving right from the left edge at
+   Y 160 on a dark blue 640 by 360 client. The top row is empty.
+2. Tap Space once. Expect exactly one gold 32 by 32 mark at (16, 16), even
+   though each poll drives two draws. Further taps add marks 48 pixels apart.
+3. Turn the wheel up one notch. The square grows to 56 by 56.
+4. Minimize. The process waits between polls and submits no GPU work. Restore
+   and check that the marks remain and the square moves again.
+5. Close the window for exit code 0. Run again and exit with Escape.
+
+To check an action on a skipped draw, queue a Space tap and a minimize for
+the same poll. After restoring, expect one more mark. Save a client capture
+for each step and compare every pixel with the expected marks and square.
+
 ## Run the public API fixture
 
 From the library root in the same configured PowerShell session, build and
@@ -39,16 +57,35 @@ from each run.
 | Minimize and resize | Minimizing during a frame skips presentation. Calls made while minimized wait briefly, read events and skip the body. FPS stays at the previous sample. `restored.bmp` matches the resized 400 by 240 reference. |
 | Close and reopen | The query leaves the pending close request queued. The next scoped call processes it and leaves the window alive until the caller closes it. The reopened window starts with zero delta and FPS. `reopened.bmp` matches the original scene. |
 | Timing | At an 8 FPS cap, the first update has zero delta and the next updates measure the interval between successive ready frames. Successful calls take at least 124 ms and FPS reaches a positive value no greater than 8. |
-| Host mode | The scoped call fails during and outside a host event poll. The host still receives and forwards the queued key. Explicit ownership remains available. |
+| Host poll states | A scoped host call fails before the first completed poll, during a poll and after reopening. Each rejection leaves the queued key for the host and keeps forwarded presses. A nested poll fails. Explicit frames still present and cancel. |
+| Host snapshot | Two Space taps forwarded in one poll give both following draws `press_count == 2`. A key queued after `end_poll()` reaches neither draw. The host receives it once on the next poll, which clears the taps. An empty poll clears that press. |
+| Host scope exits | The scope exit and recovery checks above repeat on a host window. |
+| Host skips and close | A window minimized during or before a scoped call returns `.SKIPPED` without running a later body. The snapshot and queue stay intact. At least one of 20 skipped calls returns within 8 ms. A forwarded close returns `.CLOSED` and leaves the window alive. |
+| Host pacing | After reopening, presented frames at an 8 FPS cap take at least 124 ms. |
 
-Inspect the captures on each renderer. Repeat with Vulkan validation and
-the API dump layer, then with the Direct3D 12 debug layer if installed.
-In the Vulkan log expect ten successful presentations and 22 draws. The
-intervals bounded by `BEGIN abandoned frames` and `BEGIN skipped frames`
-and their corresponding `END` markers have zero acquire, draw, submit or
-present calls. Keep the exact command, compiler and SDL versions, renderer,
-logs and images. Record any unavailable diagnostic layer.
-[Native diagnostics](renderers.md) · [R2 scope](release-2.md)
+Inspect the captures on each renderer, including the six in `host`. They
+match the same RGB references as the ordinary window. Repeat with Vulkan
+validation and the API dump layer, then with the Direct3D 12 debug layer.
+R2b requires both diagnostics. Expect ten presentations and 22 draws from
+the ordinary window, then eight presentations and 24 draws from the host
+window. Keep the exact command, compiler and SDL versions, renderer, logs
+and images. Record any unavailable diagnostic layer.
+[Native diagnostics](renderers.md#inspect-diagnostics) · [R2 scope](release-2.md)
+
+Use the `BEGIN` and `END` markers in the log to check native work.
+
+- Each `abandoned frames` interval has zero acquire, draw, submit or present
+  calls. The next frame on that window has one submission, one presentation
+  and three draws. Require both results so that a broken trace cannot pass.
+- The `skipped frames` interval and both `host skip` intervals have no
+  acquire, draw, submit or present calls.
+- Trace thread sleeps with a debugger breakpoint on `ntdll!NtDelayExecution`.
+  `library skip at presentation` has one 16 ms sleep from `loop.exe` and
+  `library skips at frame start` has four. The matching `host` intervals
+  have no main-thread sleeps or timed waits.
+
+For Direct3D 12, print from the submit, present and draw calls in a
+disposable copy of the [device module](../../modules/mrknlib/d3d12/module.jai).
 
 Run the existing explicit ownership and SDL forwarding checks on the same
 builds. Keep their expected results and imagery.

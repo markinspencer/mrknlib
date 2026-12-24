@@ -1,8 +1,8 @@
 # Draw and present a frame
 
-Use `draw_frame` with `open_window` for an ordinary game loop on the window's
-main thread. Write the loop and pass a Jai `#code` block for one iteration.
-The block can read and change the caller's local variables.
+Use `draw_frame` for a game loop on the window's main thread. Write the loop
+and pass a Jai `#code` block for one iteration. The block can read and change
+the caller's local variables. This loop uses `open_window`.
 
 ```jai
 m.set_target_fps(30);
@@ -24,27 +24,32 @@ before the loop and uses a deferred `close_window()` on exit.
 [Complete introductory project](../../examples/external/loop/main.jai) · [First-use guide](../../verification/scenarios/first-use.md#run-your-first-loop)
 
 `draw_frame(background: Color, body: Code) -> Loop_Frame_Status, string`
-polls events once, starts a frame, runs the block with current input and
-timing, and presents when the block completes normally. Read and handle
-the returned diagnostic. Use the status when your caller needs to track
-whether a frame presented.
+starts a frame, runs the block with current input and timing, and presents
+when the block completes normally. Read and handle the returned diagnostic.
+Use the status when your caller needs to track whether a frame presented.
+
+The opener decides who reads SDL events. With `open_window`, each call polls
+once before drawing. With `open_window_for_host_events`, your application
+polls, and each call draws from the last completed poll without reading the
+queue. [Host event guide](events.md)
 
 | Status | Meaning |
 | --- | --- |
 | `.PRESENTED` | The block completed and the frame presented. |
-| `.SKIPPED` | The drawable was unavailable before drawing or the renderer skipped presentation. The call yields briefly before returning. |
+| `.SKIPPED` | The drawable was unavailable before drawing or the renderer skipped presentation. With `open_window`, the call sleeps for 16 ms before returning. With host-managed events it returns without a delay and the host paces the retry. |
 | `.CLOSED` | A window close request is pending. The caller still owns the open window. |
 | `.FAILED` | The diagnostic explains the rejected call or the frame failure. |
 
 Only failure has a diagnostic. While minimized or without a drawable extent,
-the call still polls and skips the block. The next ready frame sees its own
-snapshot. Use explicit polling and frame ownership below if updates must
-run while drawing is skipped. `window_should_close()` queries the close
-flag. It leaves event processing to the next poll or scoped call.
+the call skips the block. With `open_window` it still polls, and the next
+ready frame sees its own snapshot. If updates must run while drawing is
+skipped, poll in the host or use explicit polling and frame ownership below.
+`window_should_close()` queries the close flag. It leaves event processing
+to the next poll or automatic scoped call.
 
-A call with no open window, an active frame, or a host-managed SDL window
-fails before polling. Inside the block, issue draw calls and close any
-3D view, target or effect you open. Caller defers inside the block run
+A call fails before polling if no window is open, a frame is active, or a
+host-managed window has no completed poll. Inside the block, issue draw
+calls and close any 3D view, target or effect you open. Caller defers inside the block run
 as it exits. `break`, `continue` and `return` transfer control to the
 surrounding Jai code and discard the frame. Keep the loop's temporary
 storage policy in the caller and read diagnostics before resetting it.
@@ -74,8 +79,8 @@ scale diagnostic and the previously presented image. Call it again with
 
 ## Own a frame explicitly
 
-Use explicit ownership when you manage SDL events, need updates independent
-of drawable frames or decide when to present or cancel.
+Use explicit ownership when you need updates independent of drawable frames
+or decide when to present or cancel. It works with either window opener.
 
 On the window's main thread, poll events before calling
 `begin_frame(background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string`.

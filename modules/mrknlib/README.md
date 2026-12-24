@@ -87,9 +87,10 @@ SDL video session is already open.
 
 Use `open_window_for_host_events()` if the host owns its SDL event loop.
 It takes a video reference for the mrknlib window, including when SDL video
-is already active. Only the host drains the queue in this mode. Close the
+is already active. Only the host drains the queue in this mode. Both
+`draw_frame()` and explicit frames can draw to the window. Close the
 window before releasing the host's SDL subsystems. Follow the
-[event-forwarding guide](events.md) for polling and SDL lifetime.
+[host event guide](events.md) for a runnable example, polling and SDL lifetime.
 
 ## Events and dimensions
 
@@ -113,8 +114,10 @@ for both forms.
 
 After `open_window_for_host_events()`, the host reads SDL events and calls
 `sdl_events.begin_poll()`, `sdl_events.forward_event()` for each event, and
-`sdl_events.end_poll()` to finish the update. Queries return copies of
-the same snapshot until the next poll or window close.
+`sdl_events.end_poll()` to finish the update. `draw_frame()` needs that
+completed poll and never reads the queue itself. Queries return copies of
+the same snapshot until the next poll or window close, across any number of
+draws. Apply `press_count` once per poll, outside the drawing block.
 
 | Call | Result |
 | --- | --- |

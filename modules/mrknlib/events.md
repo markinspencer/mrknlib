@@ -5,57 +5,90 @@ to poll automatically once per iteration. For [explicit ownership](frames.md#own
 call `poll_events()` yourself before drawing. Both forms use the mrknlib import.
 
 If your application already reads SDL events, open the window with
-`open_window_for_host_events`. On the SDL main thread, start one
-`sdl_events.begin_poll()` per update, drain the SDL queue in order and
-pass each event to `sdl_events.forward_event(*event)`. Finish the update
-with `sdl_events.end_poll()` before reading the snapshot for that update.
-The same SDL event remains available to your host code. [SDL_PollEvent](https://wiki.libsdl.org/SDL3/SDL_PollEvent)
+`open_window_for_host_events`. The host stays the only reader of the queue
+and draws with the same `draw_frame` block. Run these steps on the SDL main
+thread for each update.
+
+1. Call `sdl_events.begin_poll()`.
+2. Drain the SDL queue in order. Pass each event to
+   `sdl_events.forward_event(*event)`. Your own code can use the same event.
+   [SDL_PollEvent](https://wiki.libsdl.org/SDL3/SDL_PollEvent)
+3. Call `sdl_events.end_poll()`, then apply the snapshot's actions once.
+4. Call `draw_frame` as often as you need. Every draw before the next poll
+   reads the same snapshot.
+
+## Run the host example
+
+The [host example](../../examples/external/host-events/main.jai) polls once
+for every two frames. It starts its own SDL gamepad subsystem and reads the
+mouse wheel itself. From the library root, with the [graphics tools](../../README.md#set-up-window-and-graphics-tools)
+configured, build it in a separate project. Set `$backend = 'd3d12'` to
+select Direct3D 12.
+
+```powershell
+$lib = $PWD.Path
+$backend = 'vulkan'
+$project = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("Host events " + [guid]::NewGuid()))
+Copy-Item -LiteralPath "$lib/examples/external/host-events/main.jai" -Destination $project.FullName
+Push-Location -LiteralPath $project.FullName
+try {
+    & "$lib/tools/build-project.ps1" -Source .\main.jai -Backend $backend
+    .\build\main.exe
+    if ($LASTEXITCODE) { throw 'Host event example failed' }
+} finally {
+    Pop-Location
+}
+```
+
+| Control | Action |
+| --- | --- |
+| Space | Add one gold mark per tap. The tap after the twelfth mark clears the row. |
+| Mouse wheel | Resize the moving blue square |
+| Escape or close | Exit with code 0 |
+
+Its `update` procedure polls and counts Space taps once. Its `draw`
+procedure moves the square by `frame_time()` on each frame. The loop
+connects them.
 
 ```jai
-#import "Basic";
-m :: #import "mrknlib";
-SDL :: #import "Extensions/SDL3";
+while true {
+    reset_temporary_storage();
+    update(*scene);
+    if m.key_state(.ESCAPE).pressed return "";
 
-main :: () {
-    SDL.SDL_SetMainReady();
-    if !SDL.SDL_Init(.GAMEPAD) {
-        print("Gamepad startup failed (%).\n", to_string(SDL.SDL_GetError()));
-        return;
-    }
-    defer SDL.SDL_Quit();
-
-    ok, error := m.open_window_for_host_events("Host event loop", 640, 360);
-    if !ok {
-        print("%\n", error);
-        return;
-    }
-    defer m.close_window();
-
-    while !m.window_should_close() {
-        reset_temporary_storage();
-        if !m.sdl_events.begin_poll() return;
-
-        event: SDL.SDL_Event;
-        while SDL.SDL_PollEvent(*event) {
-            if !m.sdl_events.forward_event(*event) return;
-            if event.type == SDL.SDL_EVENT_MOUSE_WHEEL {
-                print("Wheel % %\n", event.wheel.x, event.wheel.y);
-            }
+    for 1..DRAWS_PER_POLL {
+        status, diagnostic := draw(*scene);
+        if status == .FAILED return diagnostic;
+        if status == .CLOSED return "";
+        if status == .SKIPPED {
+            SDL.SDL_WaitEventTimeout(null, 16);
+            break;
         }
-
-        if !m.sdl_events.end_poll() return;
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
-        sleep_milliseconds(1);
     }
 }
 ```
+
+Count actions after `end_poll()`, outside the drawing block. A tap then
+counts once whether the host draws twice, once or not at all.
+
+In this mode `draw_frame` returns `.SKIPPED` without a delay, so the host
+must wait before it tries again. `SDL_WaitEventTimeout(null, 16)` returns
+when an event arrives or after about 16 ms. With a null event pointer it
+leaves the event in the queue for the next poll.
+[SDL_WaitEventTimeout](https://wiki.libsdl.org/SDL3/SDL_WaitEventTimeout)
 
 ## Polling and input state
 
 - Start a poll even when the queue is empty. A successful `begin_poll()`
   clears `pressed`, `released` and `press_count` once. Held buttons and keys
   and the last pointer coordinates carry into the new poll. The completed
-  snapshot stays available through repeated reads until the next poll.
+  snapshot stays available through repeated reads and draws until the next poll.
+- `draw_frame` needs a completed poll. Before the first `end_poll()` and
+  during a poll it returns `.FAILED` with a diagnostic. The rejected call
+  leaves the SDL queue, the snapshot and any current frame alone. Events
+  queued after `end_poll()` wait for the next poll.
+- Forward a close request to end drawing. The next `draw_frame` returns
+  `.CLOSED` and skips its block. The window stays open until `close_window()`.
 - Forward each event once, as you read it. Mrknlib borrows the event pointer
   through the call. Reuse the SDL event buffer after the call and your
   own processing. Copy any SDL event data you need beyond its SDL lifetime.
@@ -70,7 +103,10 @@ main :: () {
   also covers events that leave mrknlib state alone.
 - Leave `poll_events()` out of the host loop. If called with a host-managed
   window, it returns without draining SDL or clearing the snapshot. Closing
-  the window ends any active poll. A reopened window needs its own `begin_poll()`.
+  the window ends any active poll. A reopened window needs its own completed
+  poll before `draw_frame`.
+- [Explicit frames](frames.md#own-a-frame-explicitly) also work with
+  host-managed events.
 
 ## SDL lifetime
 
@@ -84,4 +120,5 @@ closing and reopening the mrknlib window while the host's audio and gamepad
 subsystems stay active. [SDL_Init](https://wiki.libsdl.org/SDL3/SDL_Init)
 
 Run the [input and host-event fixtures](../../verification/scenarios/input.md)
-for both renderers on Windows.
+and the [scoped loop checks](../../verification/scenarios/loop.md) for both
+renderers on Windows.
