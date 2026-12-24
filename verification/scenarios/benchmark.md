@@ -109,14 +109,20 @@ Schema 1 and 2 evidence replays with its original verdict. Never change the
 schema of archived evidence to clear an invalid verdict. Collect a new run.
 
 The comparison command turns the Direct3D 12 debug layer off. For a separate
-functional check, run a built fixture's recorded `check` command with
-`MRKN_D3D12_DEBUG=1`. The renderer adds three records to that log.
+functional check, build a fixture from a revision that includes
+`af6d35d2eeedaff4e8daa39904cd410cf9445bfa` (#62). Run its recorded `check`
+command with `MRKN_D3D12_DEBUG=1`. The renderer adds three records to that log.
 
 | Position | Record | Required values |
 | --- | --- | --- |
 | Directly after `RUN` | `Direct3D 12 debug layer enabled.` | Exact text |
 | Next, before `DEVICE` | `Direct3D 12 <adapter> RGBA8_UNORM <extent> buffers <count>, RTV stride <bytes>, completed fence 0` | The adapter, extent and buffer count in `DEVICE`, and a positive stride |
 | Between `MEMORY` and `PASS` | `Direct3D 12 shutdown fence <n>/<n>, device references 0` | One signal for the texture upload plus one per frame |
+
+Revisions without #62, such as `c93256cb22287727dfbc16cb87446d30de7ccbb4`,
+print `DXGI_FORMAT_R8G8B8A8_UNORM` instead of `RGBA8_UNORM` in the second
+record. The reader rejects their debug logs. Comparisons run without the debug
+layer, so this limit does not affect them or their archived verdicts.
 
 Read the original log with its receipt through `checked_launch` in the
 [runner](../compare/runner.py). Never remove lines first. The reader rejects

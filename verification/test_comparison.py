@@ -851,6 +851,8 @@ class DistinctClockTest(unittest.TestCase):
                 rows.append(("MESHES", *ids))
                 if name == "distinct-pending":
                     rows.append(("RETIRED", 1, 1001))
+                image = f"{self.root / 'images/baseline' / backend}/{name}.bmp"
+                rows.append((f"{image} 800x600 all 480000 pixels matched",))
         rows += [("MEMORY", 200, 300), ("PASS",)]
         return ["\t".join(map(str, row)) for row in rows]
 
