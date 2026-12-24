@@ -110,12 +110,14 @@ explicit white reference. The first solid presentation attempt uploads the
 second. The mixed frame's two textures are third and fourth. The restarted
 renderer uploads the fifth. The culled, mixed and resized frames use the
 same private image as the first solid frame.
-Cancellation records neither a draw nor an upload. Inspect `resized-0.bmp`
+The cancellation markers enclose the whole canceled frame, starting before
+`begin_frame`. Between them, expect no new resource, draw, upload,
+submission or presentation. Inspect `resized-0.bmp`
 and `resized-1.bmp` at 320 by 192 for teal and gold. Inspect `restarted.bmp`
 at 256 by 256 for blue.
 
-Match each image to its descriptor pool, memory, upload fence and last
-draw submission. Expect successful waits before destroying each pool
+Match each presentation to its own `vkQueueSubmit`. Match each image to its
+descriptor pool, memory, upload fence and last draw submission. Expect successful waits before destroying each pool
 and image and freeing its bound memory once. Verify synchronization and
 object lifetime validation ran, with no warnings or errors, and both
 devices reached `vkDestroyInstance`.
@@ -159,10 +161,20 @@ foreach ($entry in $probes) {
 ```
 
 The `trace` probe runs the full fixture. The check requires the same
-instance counts and images in each frame as on Vulkan, five uploads and
-no native work in the canceled frame. Every resource must finish its last
-use before release and end with zero references. The debug layer must be
-active and silent. Both shutdowns must match their fences.
+instance counts and images in each frame as on Vulkan and five uploads.
+It follows every command list through execution and completion on its own
+device. Each presentation needs a newly executed frame. An empty,
+unpresented or unfinished submission fails. The check then compares the
+order of uploads, frames, rejected signals, shutdowns and markers with the
+expected history, so a matching total cannot hide a missing or repeated step.
+
+Each private image uploads once, after the `BEGIN` marker of the first
+frame that draws it. Earlier work can finish and release its resources
+during the canceled frame. Anything new there fails.
+
+Every resource must finish its last use before release and end with zero
+references. The debug layer must be active and silent. Each shutdown must
+match the last fence signaled on its device.
 
 The probe holds the GPU queue before each private upload until the
 renderer blocks for it. A renderer that skips the wait resets commands
@@ -170,17 +182,32 @@ still in flight on every run, so the result does not depend on GPU speed.
 
 Each other probe fails the first solid presentation. The failure consumes
 its owner and submits no draws. The teal retry frame uses the same window
-and one indexed draw.
+and one indexed draw. The check rejects a log from any other probe.
 
 - `missing` holds the mesh fragment shader back. The fixture restores it
   and retries with the same mesh. Expect one upload across both attempts.
 - `upload` reports an error after the upload was accepted. The renderer
-  waits for it, then destroys the image. The retry rejects the stale mesh
-  and creates a new mesh, renderer and image.
+  waits for it, destroys the image and shuts down before `end_frame`
+  returns. The retry rejects the stale mesh and creates a new mesh,
+  renderer and image. Expect no rejected signal.
 - `signal` rejects the first fence signal after the upload. The renderer
-  signals again before releasing the image and recovers like `upload`.
-- `deferred` rejects two signals. The renderer keeps the image alive and
-  finishes the shutdown when the window is next used.
+  signals again and shuts down before `end_frame` returns, then recovers
+  like `upload`. Expect one rejected signal.
+- `deferred` rejects two signals. The renderer keeps the image alive after
+  `end_frame` returns. It signals again and shuts down when the window is
+  next used. Expect two rejected signals.
+
+Edit copies of the five Direct3D 12 logs to test the check itself.
+
+```powershell
+& $python -B verification/fixtures/solid_mesh_controls.py $run
+if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
+```
+
+The [controls](../fixtures/solid_mesh_controls.py) drop, repeat and move
+executions, presentations, uploads, signals, shutdowns and markers. Some
+edits keep every total the same. The check must reject each one and accept
+the original logs and two valid reorderings. Expect every result to start with `ok`.
 
 On Vulkan, read the API dump for the `upload` and `missing` probes. Expect
 zero draws on the failed presentation. After the upload fault, expect a

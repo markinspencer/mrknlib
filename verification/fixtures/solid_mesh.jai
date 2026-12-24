@@ -257,6 +257,7 @@ failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, sha
         reject(ok, error, "live mesh");
     }
     full_view(retry_mesh, TEAL);
+    print("BEGIN retry\n");
     finish(retry, 1);
     visible(title, tprint("%/failure-retry.bmp", output), TEAL);
     check(m.release_mesh(retry_mesh), "release frame mesh");
@@ -300,9 +301,9 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
     check(capture.check_image(title, tprint("%/reference.bmp", output), WIDTH, HEIGHT, expected_scene), "explicit white");
     check_renderer(DRAWING_RENDERER, m.renderer_info());
 
+    print("BEGIN cancel before first solid\n");
     cancelled := begin_view();
     full_view(mesh, MAGENTA);
-    print("BEGIN cancel before first solid\n");
     ok, reason := m.cancel_frame(cancelled);
     check(ok && !reason && m.frame_stats().native_draws == 0, "cancel without submission");
     check(capture.check_image(title, tprint("%/after-cancel.bmp", output), WIDTH, HEIGHT, expected_scene), "last frame survives cancel");
@@ -337,6 +338,7 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
     ok, reason = m.draw_mesh(mesh);
     reject(ok, reason, "live mesh");
     full_view(replacement, BLUE);
+    print("BEGIN restarted frame\n");
     finish(restarted, 1);
     visible(title, tprint("%/restarted.bmp", output), BLUE);
     check(m.release_mesh(replacement), "release restarted mesh");

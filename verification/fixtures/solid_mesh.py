@@ -1,6 +1,7 @@
 import argparse
 import re
 import shutil
+from itertools import zip_longest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -128,115 +129,204 @@ def require(condition, message):
         raise SystemExit(f"FAIL {message}")
 
 
+class Submission:
+    def __init__(self):
+        self.copies, self.draws, self.bound = [], [], None
+        self.fence, self.presented, self.complete = 0, False, False
+
+
 class Trace:
     def __init__(self):
-        self.executed = self.finished = self.created = 0
-        self.fences, self.live, self.last_use, self.uploads = {}, {}, {}, {}
-        self.recorded, self.held, self.draws, self.frames = set(), set(), [], []
+        self.history, self.images, self.awaited = [], {}, set()
+        self.executed = self.created = 0
+        self.start_session()
+
+    def start_session(self):
+        self.live, self.pending, self.last_use = {}, set(), {}
+        self.submissions, self.recording = [], None
+        self.fence, self.rejected = 0, False
+
+    def commands(self):
+        require(self.recording, "work was recorded outside an open command list")
+        return self.recording
 
     def create(self, handle, *details):
+        require(handle not in self.live, f"{handle} was created twice")
         self.created += 1
         self.live[handle] = self.created, " ".join(details)
 
     def use(self, handle):
-        self.recorded.add(handle)
+        require(handle in self.live, f"{handle} was used outside its lifetime")
+        self.pending.add(handle)
 
     def texture(self, handle):
         self.use(handle)
-        self.bound, _ = self.live[handle]
+        serial, details = self.live[handle]
+        require(serial in self.images, f"a draw sampled {details} before its upload")
+        self.commands().bound = self.images[serial]
 
     def upload(self, image, staging):
-        self.recorded |= {image, staging}
+        self.use(image)
+        self.use(staging)
         serial, details = self.live[image]
         require(details == "TEXTURE2D 1x1", f"unexpected upload to {details}")
-        self.uploads[serial] = self.executed + 1
+        self.commands().copies.append(self.images.setdefault(serial, len(self.images) + 1))
 
     def indexed(self, indices, instances):
+        commands = self.commands()
         require(indices == "6", f"expected six indices, got {indices}")
-        self.draws.append((int(instances), self.bound))
+        require(commands.bound, "an indexed draw has no texture")
+        commands.draws.append((int(instances), commands.bound))
 
     def vertices(self, count):
         require(count == "6", f"expected two triangles, got {count} vertices")
-        self.draws.append(("triangles", None))
-
-    def execute(self):
-        self.executed += 1
-        self.last_use |= dict.fromkeys(self.recorded, self.executed)
-        self.recorded.clear()
-
-    def signal(self, value):
-        if value != "rejected":
-            self.fences[int(value)] = self.executed
-
-    def wait(self, completed, submitted):
-        if int(completed) < int(submitted):
-            self.held.add(self.executed)
-
-    def complete(self, value):
-        self.finished = self.fences[int(value)]
+        self.commands().draws.append(("triangles", None))
 
     def reset(self, completed, submitted):
-        require(completed == submitted and self.finished == self.executed,
-                f"commands reset at fence {completed} of {submitted} with {self.finished} of {self.executed} submissions observed")
+        require(completed == submitted == str(self.fence) and all(work.complete for work in self.submissions),
+                f"commands reset at fence {completed} of {submitted} before earlier work completed")
+        require(not self.recording, "commands reset before their execution")
+        self.recording = Submission()
+
+    def execute(self):
+        commands = self.commands()
+        require(commands.copies or commands.draws, "an execution has no upload or draw")
+        self.recording = None
+        self.executed += 1
+        self.submissions.append(commands)
+        self.last_use |= dict.fromkeys(self.pending, commands)
+        self.pending.clear()
+        self.history += [("copy", image) for image in commands.copies]
 
     def present(self, status):
         require(status == "0", f"presentation returned {status}")
-        self.frames.append(self.draws)
-        self.draws = []
+        frame = self.submissions[-1] if self.submissions and not self.recording else None
+        require(frame and frame.draws and not frame.presented, "a presentation has no newly executed frame")
+        frame.presented = True
+        self.history.append(("frame", frame.draws))
+
+    def signal(self, value):
+        unsignaled = [work for work in self.submissions if not work.fence]
+        require(unsignaled, f"signal {value} has no new submission")
+        if value == "rejected":
+            self.rejected = True
+            self.history.append("signal rejected")
+            return
+        self.fence += 1
+        require(value == str(self.fence), f"expected fence signal {self.fence}, got {value}")
+        for work in unsignaled:
+            work.fence = self.fence
+        if self.rejected:
+            self.rejected = False
+            self.history.append("signal retried")
+
+    def wait(self, completed, submitted):
+        require(submitted == str(self.fence), f"waited for fence {submitted} after signal {self.fence}")
+        for work in self.submissions:
+            if work.fence > int(completed) and not work.complete:
+                self.awaited.update(work.copies)
+
+    def complete(self, value):
+        require(value == str(self.fence), f"fence {value} completed after signal {self.fence}")
+        for work in self.submissions:
+            work.complete = work.fence > 0
 
     def release(self, handle, references):
         if handle not in self.live:
             return
-        require(handle not in self.recorded and self.last_use.pop(handle, 0) <= self.finished,
+        last_use = self.last_use.pop(handle, None)
+        require(handle not in self.pending and (not last_use or last_use.complete),
                 f"released {self.live[handle]} before its last use completed")
         require(references == "0", f"{self.live[handle]} kept {references} references")
         del self.live[handle]
 
+    def mark(self, marker):
+        self.require_presented(marker)
+        self.history.append(marker)
+
+    def require_presented(self, point):
+        require(not self.recording, f"{point} interrupted an unexecuted command list")
+        require(all(work.presented for work in self.submissions if work.draws), f"{point} followed an unpresented frame")
+
+    def finish(self):
+        self.require_presented("shutdown")
+        require(all(work.complete for work in self.submissions), "shutdown left an incomplete submission")
+        require(not self.live, f"shutdown left {self.live}")
+
+    def shutdown(self, completed, submitted, references):
+        require(completed == submitted == str(self.fence) and references == "0",
+                f"unclean shutdown at fence {completed}/{submitted} after signal {self.fence}, device references {references}")
+        self.finish()
+        self.history.append("shutdown")
+        self.start_session()
+
+
+def copy(image):
+    return "copy", image
+
+
+def frame(*draws):
+    return "frame", list(draws)
+
 
 def scene(image):
-    return [(draw, None if draw == "triangles" else image) for draw in SCENE]
+    return frame(*[(draw, None if draw == "triangles" else image) for draw in SCENE])
+
+
+CANCEL = "BEGIN cancel before first solid"
+RETIREMENT = "wait", "complete", "release"
+SHUTDOWN = re.compile(r"Direct3D 12 shutdown fence (\d+)/(\d+), device references (\d+)")
+FAILURE = ["BEGIN failed presentation", copy(1)]
+RECOVERY = ["BEGIN retry", copy(2), frame((1, 2)), "shutdown"]
+EVIDENCE = {
+    "trace": ((2, 5), [
+        copy(1), "BEGIN explicit reference", scene(1),
+        CANCEL, "END cancel before first solid",
+        "BEGIN solid scene culled false", copy(2), scene(2),
+        "BEGIN solid scene culled true", scene(2),
+        copy(3), copy(4), "BEGIN mixed textures", frame((1, 3), (1, 2), (1, 4)),
+        "BEGIN resized frame 0", frame((1, 2)),
+        "BEGIN resized frame 1", frame((1, 2)),
+        "BEGIN restart", "shutdown",
+        "BEGIN restarted frame", copy(5), frame((1, 5)), "shutdown",
+    ]),
+    "missing": ((1,), [*FAILURE, "END failed presentation", "BEGIN retry", frame((1, 1)), "shutdown"]),
+    "upload": ((1, 2), [*FAILURE, "shutdown", "END failed presentation", *RECOVERY]),
+    "signal": ((1, 2), [*FAILURE, "signal rejected", "signal retried", "shutdown", "END failed presentation", *RECOVERY]),
+    "deferred": ((1, 2), [*FAILURE, "signal rejected", "signal rejected", "END failed presentation",
+                          "signal retried", "shutdown", *RECOVERY]),
+}
+
+
+def read_log(path):
+    raw = path.read_bytes()
+    return raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8").replace("\r\n", "\n")
 
 
 def check(probe, path):
-    raw = path.read_bytes()
-    log = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8").replace("\r\n", "\n")
+    log = read_log(path)
     require("\nDirect3D 12 debug layer enabled.\n" in log, "the Direct3D 12 debug layer must be active")
     message = re.search(r"^Direct3D 12 (?:CORRUPTION|ERROR|WARNING|INFO|MESSAGE) .*", log, re.MULTILINE)
     require(not message, message and message.group())
-    shutdowns = re.findall(r"^Direct3D 12 shutdown fence (\d+)/(\d+), device references (\d+)$", log, re.MULTILINE)
-    sessions = 1 if probe == "missing" else 2
-    require(len(shutdowns) == sessions and all(a == b and left == "0" for a, b, left in shutdowns), f"unclean shutdown {shutdowns}")
     require("\nPASS Direct3D 12 solid mesh checks\n" in log, "the fixture must pass")
 
     trace = Trace()
-    scope = ""
     for line in log.split("\n"):
-        if line.startswith("BEGIN "):
-            scope = line
-        elif line.startswith("END "):
-            require("failed" not in scope or (trace.executed, trace.draws, trace.frames) == (1, [], []),
-                    f"the failed presentation must submit only its upload, got {trace.executed} submissions, {trace.draws}")
-            scope = ""
+        if line.startswith(("BEGIN ", "END ")):
+            trace.mark(line)
         elif line.startswith("TRACE "):
-            require("cancel" not in scope, f"the canceled frame reached {line}")
             event, *values = line.replace("/", " ").split(" ")[1:]
+            require(trace.history[-1:] != [CANCEL] or event in RETIREMENT, f"the canceled frame reached {line}")
             getattr(trace, event)(*values)
-    require(not trace.live and trace.finished == trace.executed, f"shutdown left {trace.live}")
+        elif stopped := SHUTDOWN.fullmatch(line):
+            trace.shutdown(*stopped.groups())
+    trace.finish()
 
-    images = list(trace.uploads)
-    if probe == "trace":
-        require(len(images) == 5, f"expected five texture uploads, got {images}")
-        explicit, solid, blue, gold, restarted = images
-        frames = [scene(explicit), scene(solid), scene(solid), [(1, blue), (1, solid), (1, gold)],
-                  [(1, solid)], [(1, solid)], [(1, restarted)]]
-        private = solid, restarted
-    else:
-        require(len(images) == sessions, f"expected {sessions} solid uploads, got {images}")
-        frames, private = [[(1, images[-1])]], images
-    require(trace.frames == frames, f"unexpected native frames {trace.frames}")
-    require(all(trace.uploads[image] in trace.held for image in private), "a solid upload finished before the renderer waited")
-    for number, draws in enumerate(trace.frames, 1):
-        print(f"Frame {number} instances and images {draws}")
+    private, history = EVIDENCE[probe]
+    for step, (expected, found) in enumerate(zip_longest(history, trace.history), 1):
+        require(found == expected, f"step {step} expected {expected}, found {found}")
+    require(trace.awaited.issuperset(private), "a solid upload finished before the renderer waited")
+    print(*trace.history, sep="\n")
     print(f"PASS {probe} probe, {trace.executed} submissions, {trace.created} resources, private images {private}")
 
 
