@@ -31,6 +31,19 @@ FNV_OFFSET = 14695981039346656037
 
 
 @dataclass(frozen=True)
+class Schema:
+    distinct_meshes: bool
+    equal_check_validation: bool
+
+
+SCHEMAS = {
+    1: Schema(distinct_meshes=False, equal_check_validation=False),
+    2: Schema(distinct_meshes=True, equal_check_validation=False),
+    3: Schema(distinct_meshes=True, equal_check_validation=True),
+}
+
+
+@dataclass(frozen=True)
 class Work:
     indices: int
     instance_batches: tuple[int, ...]
@@ -127,7 +140,7 @@ class Launch:
 
 def launches(plan):
     backends = plan["backends"]
-    selections = (*SELECTIONS, "distinct") if plan.get("schema") == 2 else SELECTIONS
+    selections = (*SELECTIONS, "distinct") if SCHEMAS[plan.get("schema", 1)].distinct_meshes else SELECTIONS
     for side in ("baseline", "candidate"):
         for backend in backends:
             for selection in selections:
@@ -268,6 +281,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         require(len(set(allocated)) == LIVE_MESHES and all(0 < mesh < 2**64 for mesh in allocated),
                 "check requires 1000 different live mesh IDs")
     schedules = distinct_workloads(launch.reverse, inspecting) if distinct else {}
+    equal_validation = inspecting and SCHEMAS[plan.get("schema", 1)].equal_check_validation
     for name, work in family.items():
         images = len(work.images) if inspecting else 0
         actual_name, fingerprint, image_count = record("CASE", 3)
@@ -359,7 +373,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
                 after_validation = validate_end + frame["slot"] + max(0, frame["acquire"])
                 after_recording = record_end + frame["submit"] + frame["present"]
                 require(enter <= validate_start <= validate_end <= after_validation <= record_start < record_end
-                        <= after_recording <= exit and (not work.instance_batches or validate_start < validate_end),
+                        <= after_recording <= exit
+                        and (equal_validation or not work.instance_batches or validate_start < validate_end),
                         f"{name} frame {frame['number']}: invalid native clock boundaries")
                 frame.update(mesh_validation=validate_end - validate_start, recording=record_end - record_start)
             if inspecting:

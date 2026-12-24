@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import re
 
-from .evidence import require
+from .evidence import SCHEMAS, require
 from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources, patch_source
 
 
@@ -125,7 +125,7 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
     distinct = {}
     distinct_origin = None
     archived = names & DISTINCT_SOURCES.keys()
-    if schema == 2:
+    if SCHEMAS[schema].distinct_meshes:
         require(archived == DISTINCT_SOURCES.keys() or (not archived and adapter not in REVISION_DISTINCT),
                 "incomplete distinct workload sources")
         distinct_origin = "revision" if archived else "reviewed schema 2 adapter"

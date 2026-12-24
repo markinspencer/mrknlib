@@ -13,7 +13,7 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from .driver import reconstruct
-from .evidence import BACKENDS, BLOCKS, launches, read_launch, receipt_times, require
+from .evidence import BACKENDS, BLOCKS, SCHEMAS, launches, read_launch, receipt_times, require
 from .instrument import MODULE, digest
 from .metadata import (build_artifacts, build_commands, build_side, executable, has_offset_timestamp, has_text,
                        launch_command, positive_int, validate_build_metadata, validate_host_settings,
@@ -330,7 +330,7 @@ def replay(root):
     same_revision = plan["baseline"] == plan["candidate"]
     result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
                    same_revision=same_revision)
-    if plan["schema"] == 2:
+    if SCHEMAS[plan["schema"]].distinct_meshes:
         noise = contrast_limits(runs)
         require(noise and calibration.get("distinct_limits") == noise, "distinct calibration bands differ from the saved controls")
         result["distinct_meshes"] = distinct_report(runs, noise)
@@ -339,7 +339,7 @@ def replay(root):
 
 
 def validate_plan(plan):
-    require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] in (1, 2)
+    require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] in SCHEMAS
             and plan.get("backends") in ([*BACKENDS], ["vulkan"], ["d3d12"]),
             "unrecognized comparison plan")
     for name, pattern in (("run_id", r"[0-9a-f]{32}"), ("baseline", r"[0-9a-f]{40}"), ("candidate", r"[0-9a-f]{40}")):
@@ -384,7 +384,7 @@ def execute(root, plan, repo):
                 verify_matches(runs)
             if phase == "calibration":
                 calibration = {"run_id": plan["run_id"], "limits": calibrate(runs)}
-                if plan["schema"] == 2:
+                if SCHEMAS[plan["schema"]].distinct_meshes:
                     calibration["distinct_limits"] = contrast_limits(runs)
                 dump(root / "calibration.json", {**calibration, "published_ns": time.perf_counter_ns()})
             phase = launch.block
@@ -425,7 +425,7 @@ def comparison_plan(repo, args):
     for name, default in defaults.items():
         value = getattr(args, name)
         settings[name] = default if value is None else value
-    plan = {"schema": 2, "run_id": uuid4().hex, **settings, "smoke": smoke}
+    plan = {"schema": 3, "run_id": uuid4().hex, **settings, "smoke": smoke}
     if not smoke:
         plan["full_reason"] = args.full_reason
     validate_plan(plan)

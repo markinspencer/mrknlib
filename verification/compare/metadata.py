@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import PureWindowsPath
 import re
 
-from .evidence import require
+from .evidence import SCHEMAS, require
 
 
 DEFAULT_SHADER_MODULES = (
@@ -19,7 +19,7 @@ def executable(driver, backend):
 
 
 def build_drivers(schema):
-    return ("quad", "grid", "distinct") if schema == 2 else ("quad", "grid")
+    return ("quad", "grid", "distinct") if SCHEMAS[schema].distinct_meshes else ("quad", "grid")
 
 
 def build_commands(backends, schema=1):

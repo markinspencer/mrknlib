@@ -1,6 +1,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path, PureWindowsPath
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -9,10 +10,10 @@ from zipfile import ZipFile
 
 from compare.driver import reconstruct
 from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE
-from compare.evidence import Case, Launch, Measurement, distribution, read_launch, summarize
+from compare.evidence import Case, Launch, Measurement, distribution, launches, read_launch, summarize, workloads
 from compare.metadata import build_artifacts, build_commands, validate_build_metadata
 from compare.report import calibrate, grade
-from compare.runner import archive_shader_options, checked_launch, validate_host
+from compare.runner import archive_shader_options, checked_launch, validate_host, validate_plan
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -93,6 +94,7 @@ class BenchmarkCommandTest(unittest.TestCase):
         report = json.loads((self.output / "report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["verdict"], "skipped")
         self.assertEqual(report["reason"], preview["reason"])
+        self.assertEqual(report["plan"]["schema"], 3)
         self.assertEqual({path.name for path in self.output.iterdir()}, {"report.json", "report.md"})
 
     def test_automatic_smoke_checks_benchmark_renderer_build_and_mixed_edits(self):
@@ -359,6 +361,27 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed distinct workload source"):
                         reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
 
+    def test_schema_3_requires_the_same_reviewed_distinct_driver_as_schema_2(self):
+        paths = ("verification/fixtures/compare_distinct.jai", "verification/compare/distinct_probe.jai")
+        current = {**self.contents(), **{name: (self.workspace / name).read_text(encoding="utf-8") for name in paths}}
+        older = self.contents("legacy")
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.zip"
+            for origin, sources in (("revision", current), ("reviewed schema 2 adapter", older)):
+                with self.subTest(origin=origin):
+                    self.archive(path, sources)
+                    with ZipFile(path) as archive:
+                        previous, prepared = (reconstruct(archive, self.workspace, self.revision, self.identity,
+                                                          smoke=False, schema=schema) for schema in (2, 3))
+                    self.assertEqual(prepared, previous)
+                    self.assertEqual(prepared.distinct_origin, origin)
+                    self.assertIn(paths[0], prepared.drivers)
+            for missing in paths:
+                with self.subTest(missing=missing):
+                    self.archive(path, {name: source for name, source in current.items() if name != missing})
+                    with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
+                        reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=3)
+
     def test_rejects_mixed_frame_owner_bundles(self):
         typed = self.contents("typed")
         owned = self.contents()
@@ -372,6 +395,47 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 self.archive(path, mixed)
                 with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "expected one measurement anchor"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
+
+
+class BenchmarkPlanTest(unittest.TestCase):
+    plan = {"run_id": "c" * 32, "baseline": "a" * 40, "candidate": "b" * 40, "backends": ["vulkan", "d3d12"],
+            "smoke": True, "pairs": 5, "warmup": 2, "samples": 3}
+
+    def test_only_recognized_schema_versions_are_accepted(self):
+        for schema in (1, 2, 3):
+            validate_plan({**self.plan, "schema": schema})
+        for schema in (0, 4, "3", 3.0, True, None):
+            with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
+                validate_plan({**self.plan, "schema": schema})
+
+    def test_schema_3_runs_all_33_workloads_in_every_timed_mode_on_both_backends(self):
+        measured = {}
+        for launch in launches({**self.plan, "schema": 3}):
+            if launch.mode != "check":
+                key = launch.backend, launch.mode, launch.block, launch.pair, launch.side
+                measured.setdefault(key, []).extend(workloads(launch.selection, launch.reverse))
+        self.assertEqual(len(measured), 2 * 3 * 3 * 5 * 2)
+        distinct = {f"distinct-{count}-{direction}" for count in (1, 100, 1000) for direction in ("forward", "reverse")}
+        for key, names in measured.items():
+            self.assertEqual((len(names), len(set(names))), (33, 33), key)
+            self.assertEqual({name for name in names if name.startswith("distinct-")}, distinct, key)
+
+    def test_schema_3_requires_a_distinct_build_for_each_backend(self):
+        backends = self.plan["backends"]
+        commands = build_commands(backends, 3)
+        artifacts = {backend: dict.fromkeys(build_artifacts(backend, 3), "recorded hash") for backend in backends}
+        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"), "artifacts": artifacts}
+        validate_build_metadata("candidate", record, backends, 3)
+        for backend in backends:
+            with self.subTest(backend=backend):
+                unbuilt = {name: args for name, args in commands.items() if name != f"distinct-{backend}.log"}
+                with self.assertRaisesRegex(ValueError, "missing or extra build commands"):
+                    validate_build_metadata("candidate", {**record, "commands": unbuilt}, backends, 3)
+                binary = f"build/distinct-{backend}.exe"
+                incomplete = {name: value for name, value in artifacts[backend].items() if name != binary}
+                with self.assertRaisesRegex(ValueError, f"missing build artifacts: {binary}"):
+                    validate_build_metadata(
+                        "candidate", {**record, "artifacts": {**artifacts, backend: incomplete}}, backends, 3)
 
 
 class BenchmarkMetadataTest(unittest.TestCase):
@@ -695,6 +759,170 @@ class BenchmarkEvidenceTest(unittest.TestCase):
     def test_rejects_absent_values_outside_dxgi_acquire(self):
         with self.assertRaisesRegex(ValueError, "invalid timing boundaries"):
             self.parse(THROUGHPUT.replace("\t20\t1\t0\t-1", "\t20\t-1\t0\t-1", 1))
+
+
+class DistinctClockTest(unittest.TestCase):
+    clear = (231, 43, 197)
+    background = (17, 24, 39)
+    reference = (10, 20, 30)
+    signatures = {0: 14695981039346656037, 1: 588769818076096488, 1000: 8382582183451559445}
+    slots = {1: [500], 100: [*range(5, 496, 10), *range(506, 997, 10)], 1000: [*range(1, 1001)]}
+    schedules = [(count, direction) for direction in ("forward", "reverse") for count in (1, 100, 1000)]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
+        header = struct.pack("<2sIIIIiiHHIIiiII", b"BM", 54 + 800 * 600 * 4, 0, 54, 40, 800, -600, 1, 32, 0, 0, 0, 0, 0, 0)
+        cls.oracle = {"1000-full.bmp": sha256(bytes(cls.reference) * (800 * 600)).hexdigest()}
+        solid = {color: header + bytes((*reversed(color), 255)) * (800 * 600)
+                 for color in (cls.clear, cls.background, cls.reference)}
+        replacement = bytearray(solid[cls.background])
+        for y in range(9, 15):
+            for x in range(7, 13):
+                color = (((0, 116, 161), (156, 116, 0)), ((156, 116, 161), (156, 0, 161)))[y >= 12][x >= 10]
+                at = 54 + (y * 800 + x) * 4
+                replacement[at:at + 3] = bytes(reversed(color))
+        names = [f"distinct-{count}-{direction}" for count, direction in cls.schedules]
+        for backend in ("vulkan", "d3d12"):
+            images = cls.root / "images/baseline" / backend
+            images.mkdir(parents=True)
+            for name in (*names, "distinct-pending", "distinct-replacement"):
+                (images / f"{name}-clear.bmp").write_bytes(solid[cls.clear])
+                (images / f"{name}.bmp").write_bytes(
+                    replacement if name == "distinct-replacement" else solid[cls.reference])
+
+    def log(self, backend, mode):
+        checking, paced = mode == "check", mode in ("check", "normal")
+        waits_per_frame = mode in ("check", "serialized")
+        renderer, presentation = {
+            "vulkan": ("Vulkan Test GPU B8G8R8A8_UNORM", "fifo" if paced else "immediate"),
+            "d3d12": ("Direct3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM", "sync-1" if paced else "sync-0-tearing"),
+        }[backend]
+        cases = []
+        for count, direction in self.schedules:
+            cycle = self.slots[count] if direction == "forward" else self.slots[count][::-1]
+            cases.append((f"distinct-{count}-{direction}", cycle * (1000 // count)))
+        rows = [("RUN", 3, "clean-build", "a9", mode, 2, 1, 42),
+                ("DEVICE", f"{renderer} 800x600", presentation, 2, 1, 1_000_000, 1, "60/1"),
+                ("SETUP", 10, 20, 30, 40, 1000, 104000)]
+        if checking:
+            rows.append(("ALLOCATED", *range(1, 1001)))
+            cases += [("distinct-pending", self.slots[1000]), ("distinct-replacement", [1001])]
+            cases = [case for name, ids in cases for case in ((f"{name}-clear", []), (name, ids))]
+        camera = 2187787880115451023
+        inputs = f"173:{camera}:12977681969228753573:13120006017505028837:16112794849697168423:16951739866333807324"
+        submitted = drains = 0
+        for number, (name, ids) in enumerate(cases, 1):
+            start = 1000 * number
+            submitted += 1 if checking else 3
+            drains += {"check": 1, "serialized": 3}.get(mode, 1)
+            draws, acquire = len(ids), 2 if backend == "vulkan" else -1
+            waited = (start + 46, start + 50) if waits_per_frame else (0, 0)
+            rows += [
+                ("CASE", name, inputs, int(checking)),
+                ("FRAME", 1, 40, 8, 1, 0, acquire, 3, 4, waited[1] - waited[0], draws, draws, 6 * draws,
+                 self.signatures[draws if checking else 0], submitted, submitted if waits_per_frame else submitted - 1,
+                 drains, "true"),
+                ("CLOCK", start + 5, start + 7, start + 15, start + 45, *waited),
+                ("API", start + 5, start + 7, start + 7, start + 15, start + 15, start + 45, camera),
+            ]
+            drains += not waits_per_frame
+            drain, *final_wait = {"normal": (0, start + 61, start + 70),
+                                  "throughput": (5, start + 50, start + 55)}.get(mode, (0, 0, 0))
+            rows += [("END", 60, drain, submitted, submitted, drains, start, start + 60, *final_wait),
+                     ("ENCODE", start + 16, start + 17, start + 21, start + 35)]
+            if checking:
+                rows.append(("MESHES", *ids))
+                if name == "distinct-pending":
+                    rows.append(("RETIRED", 1, 1001))
+        rows += [("MEMORY", 200, 300), ("PASS",)]
+        return ["\t".join(map(str, row)) for row in rows]
+
+    @staticmethod
+    def edit(log, case, label, change):
+        start = next(i for i, row in enumerate(log) if row.startswith(f"CASE\t{case}\t"))
+        index = next(i for i in range(start, len(log)) if log[i].split("\t")[0] == label)
+        fields = change(log[index].split("\t")[1:])
+        return [*log[:index], "\t".join([label, *map(str, fields)]), *log[index + 1:]]
+
+    def tie_validation(self, log, case):
+        return self.edit(log, case, "ENCODE", lambda ticks: [ticks[0], ticks[0], *ticks[2:]])
+
+    def read(self, log, backend, mode, schema, finished=20_000_000):
+        block = "checks" if mode == "check" else "comparison"
+        launch = Launch(block, backend, mode, 1, "baseline", "distinct")
+        path = self.root / launch.log
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join([*log, ""]), encoding="utf-8")
+        plan = {"schema": schema, "warmup": 2, "samples": 1}
+        receipt = {"pid": 42, "nonce": "a9", "started_ns": 500_000, "finished_ns": finished}
+        return read_launch(self.root, plan, launch, receipt, {"identity": "clean-build"}, self.oracle)
+
+    def test_only_schema_3_accepts_equal_validation_ticks_in_untimed_checks(self):
+        for backend in ("vulkan", "d3d12"):
+            log = self.log(backend, "check")
+            for case in ("distinct-1000-forward", "distinct-replacement"):
+                tied = self.tie_validation(log, case)
+                with self.subTest(backend=backend, case=case):
+                    measured = self.read(tied, backend, "check", 3).cases
+                    self.assertEqual(len(measured), 16)
+                    self.assertEqual(measured[case].rows[0]["mesh_validation"], 0)
+                    for schema in (1, 2):
+                        self.assertEqual(len(self.read(log, backend, "check", schema).cases), 16)
+                        with self.assertRaisesRegex(ValueError, f"{case} frame 1: invalid native clock boundaries"):
+                            self.read(tied, backend, "check", schema)
+
+    def test_timed_modes_reject_equal_validation_ticks_in_every_schema(self):
+        for backend in ("vulkan", "d3d12"):
+            for mode in ("normal", "serialized", "throughput"):
+                log = self.log(backend, mode)
+                tied = self.tie_validation(log, "distinct-100-reverse")
+                for schema in (2, 3):
+                    with self.subTest(backend=backend, mode=mode, schema=schema):
+                        self.assertEqual(len(self.read(log, backend, mode, schema).cases), 6)
+                        with self.assertRaisesRegex(
+                                ValueError, "distinct-100-reverse frame 1: invalid native clock boundaries"):
+                            self.read(tied, backend, mode, schema)
+
+    def test_schema_3_checks_still_reject_bad_clocks_and_wrong_work(self):
+        clocks = "distinct-replacement frame 1: invalid native clock boundaries"
+        for backend in ("vulkan", "d3d12"):
+            tied = self.tie_validation(self.log(backend, "check"), "distinct-replacement")
+            self.read(tied, backend, "check", 3)
+            omitted = next(i for i, row in enumerate(tied) if row.startswith("CASE\tdistinct-100-reverse\t"))
+            following = next(i for i in range(omitted + 1, len(tied)) if tied[i].startswith("CASE\t"))
+            for fault, log, reason in (
+                ("reversed validation", self.edit(tied, "distinct-replacement", "ENCODE",
+                                                  lambda ticks: [int(ticks[0]) + 1, *ticks[1:]]), clocks),
+                ("collapsed recording", self.edit(tied, "distinct-replacement", "ENCODE",
+                                                  lambda ticks: [*ticks[:3], ticks[2]]), clocks),
+                ("validation before presentation", self.edit(tied, "distinct-replacement", "ENCODE",
+                                                             lambda ticks: [int(ticks[0]) - 2, *ticks[1:]]), clocks),
+                ("retired mesh drawn again", self.edit(tied, "distinct-replacement", "MESHES", lambda ids: [1]),
+                 "distinct-replacement: wrong native mesh IDs"),
+                ("one handle repeated", self.edit(tied, "distinct-1000-forward", "MESHES", lambda ids: [*ids[:-1], 1]),
+                 "distinct-1000-forward: wrong native mesh IDs"),
+                ("wrong mesh retired", self.edit(tied, "distinct-pending", "RETIRED", lambda ids: [2, 1001]),
+                 "first queued mesh to retire"),
+                ("omitted case", tied[:omitted] + tied[following:],
+                 "wrong workload or image count for distinct-100-reverse"),
+            ):
+                with self.subTest(backend=backend, fault=fault), self.assertRaisesRegex(ValueError, reason):
+                    self.read(log, backend, "check", 3)
+            with self.subTest(backend=backend, fault="out of receipt"):
+                with self.assertRaisesRegex(ValueError, "distinct-replacement: .*outside launch receipt QPC bounds"):
+                    self.read(tied, backend, "check", 3, finished=16_059_000)
+            image = self.root / "images/baseline" / backend / "distinct-replacement.bmp"
+            original = image.read_bytes()
+            changed = bytearray(original)
+            changed[54 + (9 * 800 + 7) * 4] ^= 1
+            try:
+                image.write_bytes(changed)
+                with self.subTest(backend=backend, fault="altered pixel"):
+                    with self.assertRaisesRegex(ValueError, "wrong image distinct-replacement.bmp"):
+                        self.read(tied, backend, "check", 3)
+            finally:
+                image.write_bytes(original)
 
 
 class BenchmarkVerdictTest(unittest.TestCase):

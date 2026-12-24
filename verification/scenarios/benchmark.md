@@ -19,7 +19,7 @@ to compare lit and unlit vertex and instance paths with the same geometry.
 ## Compare revisions
 
 For M12, follow the [R2b comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy).
-#98 versions the untimed check rule. #94 must implement and qualify the new grading and replay
+Schema 3 adds the untimed check rule from #98. #94 must implement and qualify the new grading and replay
 before a run can certify R2b. The existing defaults and archived verdicts below remain valid
 for their original profiles. Changing the sample counts alone cannot qualify the new method.
 
@@ -91,14 +91,22 @@ The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
 the reviewed legacy adapter. It pairs matching original fixture files
 with the runner's [archived comparison drivers](../compare/legacy).
 
-New comparisons use schema 2 and include the distinct-handle driver. The
+New comparisons use schema 3 and include the distinct-handle driver. The
 source receipts identify whether that driver came from the revision or from
 the hash-pinned schema 2 adapter for an older revision. Replay uses the plan
-schema to reconstruct the fixture inventory and exact instrumentation.
-Schema 1 evidence from earlier comparisons remains replayable. The typed
-renderer adapter keeps its own revision-local drivers and emits the same
-canonical renderer record from fields. Human-readable labels can change
-without changing that record.
+schema to reconstruct the fixture inventory and exact instrumentation, and to
+choose the clock rule for untimed checks. The typed renderer adapter keeps its
+own revision-local drivers and emits the same canonical renderer record from
+fields. Human-readable labels can change without changing that record.
+
+| Plan schema | Workloads per backend | Equal validation ticks in an untimed distinct check with draws |
+| --- | --- | --- |
+| 1 | 27 | No distinct checks |
+| 2 | 33 | Invalid |
+| 3 | 33 | Accepted |
+
+Schema 1 and 2 evidence replays with its original verdict. Never change the
+schema of archived evidence to clear an invalid verdict. Collect a new run.
 
 The adapter covers the complete workload fixture set, including draw
 dispatch, scene generation, the clock and wait logic, and the capture
@@ -348,6 +356,20 @@ native close, following slot wait, preparation and image acquisition where
 applicable. Submission and presentation have separate clocks. All three
 CPU intervals exclude startup and setup. Inspect the serialized and
 throughput results alongside normal presentation.
+
+Validating one mesh can start and finish on the same performance counter
+tick. Schema 3 accepts equal validation ticks in `check` launches, where the
+images and native mesh IDs establish the result. Normal, serialized and
+throughput launches still require validation to advance the clock whenever
+the frame submits draws. Every schema rejects reversed validation ticks and
+recording that starts and ends on the same tick.
+
+To check the rule, copy a completed schema 3 run. In the `distinct-replacement`
+case of one `check` log, set the second `ENCODE` tick equal to the first.
+Save the new SHA-256 of the log as `log_sha256` in its `launches.jsonl` receipt.
+Replay the copy and expect the original verdict. Make the same edit to a
+measured case in a normal, serialized or throughput log. Expect exit 2 with
+`invalid native clock boundaries`. Repeat both edits on each backend.
 
 For each backend, mode and traversal, subtract the same launch's reused
 case from its 100- and 1,000-handle cases. The JSON report gives paired
