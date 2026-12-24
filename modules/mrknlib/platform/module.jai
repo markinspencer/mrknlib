@@ -23,6 +23,7 @@ Event_Reader :: enum {
     LIBRARY;
     HOST_IDLE;
     HOST_POLL;
+    HOST_READY;
 }
 
 clear_input_edges :: () {

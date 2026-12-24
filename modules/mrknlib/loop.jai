@@ -21,7 +21,7 @@ draw_frame :: (background: Color, body: Code) -> Loop_Frame_Status, string #expa
         if presented return .PRESENTED, "";
     }
 
-    sleep_milliseconds(16);
+    if platform.window.reader == .LIBRARY sleep_milliseconds(16);
     return .SKIPPED, "";
 }
 
@@ -34,7 +34,8 @@ platform :: #import "mrknlib/platform"(Button_State);
 
 loop_frame_conflict :: () -> string {
     if platform.window.handle == null return "Open a window before calling draw_frame().";
-    if platform.window.reader != .LIBRARY return "Use explicit frames with host-managed SDL events.";
+    if platform.window.reader == .HOST_IDLE return "Complete an sdl_events poll before calling draw_frame().";
+    if platform.window.reader == .HOST_POLL return "Call sdl_events.end_poll() before calling draw_frame().";
     if graphics.frame.active return "End or cancel the current frame before calling draw_frame().";
     return "";
 }

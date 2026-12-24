@@ -1,7 +1,7 @@
 #module_parameters(BUTTON_STATE: Type);
 
 begin_poll :: () -> bool {
-    if platform.window.reader != .HOST_IDLE return false;
+    if platform.window.reader != .HOST_IDLE && platform.window.reader != .HOST_READY return false;
 
     platform.clear_input_edges();
     platform.window.reader = .HOST_POLL;
@@ -18,7 +18,7 @@ forward_event :: (event: *SDL_Event) -> bool {
 end_poll :: () -> bool {
     if platform.window.reader != .HOST_POLL return false;
 
-    platform.window.reader = .HOST_IDLE;
+    platform.window.reader = .HOST_READY;
     return true;
 }
 
