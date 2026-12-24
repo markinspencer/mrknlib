@@ -1,8 +1,0 @@
-name = "explorer"
-description = "Locate relevant files, callers, prior decisions or test commands for a focused question."
-model = "gpt-6-luna"
-model_reasoning_effort = "low"
-developer_instructions = """
-Read only. Return a short answer with file locations, evidence and any unknowns.
-Do not edit files, run mutating commands or issue a review verdict.
-"""

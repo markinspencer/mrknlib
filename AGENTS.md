@@ -55,10 +55,8 @@ required evidence is missing.
 
 ## Own the authorized goal
 
-For engineering tasks in Codex, use the installed `pstack:poteto-mode` when available.
-Read its skill, plugin `CODEX.md`, applicable playbook and principles. Otherwise use
-these instructions and the linked skill files directly. Respect the user's scope,
-approvals and project rules when a playbook suggests broader actions.
+Use the linked project skill files when they apply. Respect the user's scope,
+approvals and project rules when a playbook or skill suggests broader actions.
 
 Once the user starts work, derive the subtasks and finish the goal. Inspect existing
 changes first. Preserve other people's work. Decide reversible engineering questions
@@ -122,36 +120,29 @@ Delegate independent work when it saves time or provides a required review. Run 
 three subagents alongside the coordinator. Keep small, coupled changes together. Serialize
 edits to shared files and use of shared test environments.
 
-### Codex roles
+### Subagent delegation
 
-Use the [project settings](.codex/config.toml) and [agent definitions](.codex/agents/).
-These assignments take precedence over pstack's default to inherit the parent model.
+Leave model and reasoning selection to T3 Code and the machine's `t3-pstack`
+model sheet (`~/.config/t3-pstack/models.md`).
 
-| Assignment | Role | Model | Reasoning |
-| --- | --- | --- | --- |
-| Coordination, architecture and integration | Primary session | `gpt-6.3-astra` | `xhigh` |
-| Independent reviews, including adversarial phase and release reviews | `reviewer` | `gpt-6.3-astra` | `xhigh` |
-| Complex implementation, renderer lifetimes and failed checks | `complex_worker` | `gpt-6.2-sol` | `high` |
-| Routine implementation and behavioral tests | `worker` | `gpt-6.2-sol` | `medium` |
-| Documentation from settled decisions | `docs_worker` | `gpt-6-luna` | `low` |
-| Focused read-only exploration | `explorer` | `gpt-6-luna` | `low` |
+When dispatching into a checkout created by `tools/workflow.ps1 dispatch`,
+launch the worker with `delegate_task` using `isolation: "shared"` and pass the
+returned absolute `checkout` path as the only directory the worker may edit or
+run commands in. Give each worker a short brief covering the issue number,
+baseline, owned paths, relevant decisions, [code and test standards](#code-and-test-standards),
+checks and expected evidence. Use verified task checkpoints for fresh contexts
+at phase and release boundaries.
 
-Select the named role when its model and effort match the table. If it is missing
-or mismatched, spawn with the listed model and effort explicitly and omit the role.
-Start each assignment with `fork_turns="none"`
-and a short brief covering the issue number, baseline, owned paths, relevant decisions,
-[code and test standards](#code-and-test-standards), checks and expected evidence.
-Use verified task checkpoints for fresh contexts at phase and release boundaries.
-
-Send complex work straight to Sol High. Escalate a failed check with its reproduction
-and observed result. Bring unresolved defects, difficult renderer decisions and
-architecture questions back to Astra Extra High. Preserve the required checks on
-each affected backend. Prefer repeatable verification commands over duplicate investigations.
+Escalate a failed check with its reproduction and observed result. Bring
+unresolved defects, difficult renderer decisions and architecture questions
+back to the coordinator. Preserve the required checks on each affected backend.
+Prefer repeatable verification commands over duplicate investigations.
 
 For every project review, including documentation, request a fresh, read-only
-Astra Extra High reviewer. A worker, explorer or implementer cannot provide the
-independent verdict. If neither the role nor explicit settings can provide that
-review, follow the [human review fallback](#verify-and-review-before-completion).
+independent reviewer who did not implement the change (preferring a different
+model vendor from the writer when available). A worker, explorer or implementer
+cannot provide the independent verdict. If no independent agent can provide
+that review, follow the [human review fallback](#verify-and-review-before-completion).
 
 ## Git workflow
 

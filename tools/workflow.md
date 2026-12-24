@@ -210,7 +210,7 @@ Dispatch sets In progress and records the exact branch in the issue body.
 Wait for confirmation before launching the worker. If the write is interrupted,
 check `status` and `show`, then run `resume 901` to finish the existing claim.
 A claim for unrelated work can proceed during review without changing Git.
-Link each new checkout to the chat. Send the [role brief](../AGENTS.md#codex-roles) with the returned `checkout`, `base`,
+In T3 Code, dispatch the worker with `isolation: "shared"` into the returned `checkout` path rather than creating a second worktree. Send the [delegation brief](../AGENTS.md#subagent-delegation) with the returned `checkout`, `base`,
 `paths`, `build`, `runs` and `scratch`. Keep review evidence under `runs`. Put
 reproducible throwaway copies and intermediate output in `scratch`. Follow
 [verification retention](../verification/scenarios/retention.md) for complete
@@ -302,7 +302,7 @@ Switch to the returned candidate branch and verify the exact SHA. For each
 `confirm unchanged evidence` result, verify that the recorded outputs still
 exist and the declared inputs and environment are complete and unchanged.
 Rerun affected or uncertain checks and all mandatory combined checks. Obtain a
-fresh Astra Extra High review covering every task. Separate phase and
+fresh independent review covering every task. Separate phase and
 release gates still apply.
 
 Inspect the candidate's `breaking` map. It lists every flagged issue and the
