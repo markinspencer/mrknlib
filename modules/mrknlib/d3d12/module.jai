@@ -30,6 +30,10 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     if error return false, shutdown_after_error(error), 0;
     for batch: batches {
         if !batch.count continue;
+        if batch.mesh && !batch.texture_id && !renderer.images.solid_texture.image {
+            error = prepare_solid_texture();
+            if error return false, shutdown_after_error(error), 0;
+        }
         slot := pipeline_slot(batch);
         if slot.* continue;
         error = create_pipeline(slot, batch);
@@ -629,10 +633,8 @@ load_shader :: (name: string, effect := false) -> D3D12_SHADER_BYTECODE, string 
 }
 
 pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
-    if batch.depth {
-        if !batch.texture_id return *renderer.triangle_pipeline;
-        return *renderer.mesh_pipelines[cast(int) batch.instanced];
-    }
+    if batch.mesh return *renderer.mesh_pipelines[cast(int) batch.instanced];
+    if batch.depth return *renderer.triangle_pipeline;
     pair := *renderer.pipelines[cast(int) batch.effect.active];
     return ifx batch.texture_id then *pair.sprite else *pair.solid;
 }
@@ -641,7 +643,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     name := ifx batch.texture_id then "sprite" else "rectangle";
     effect := batch.effect.active;
     suffix := ifx effect then ".effect" else "";
-    if batch.depth name = ifx batch.texture_id then "mesh" else "triangle";
+    if batch.depth name = ifx batch.mesh then "mesh" else "triangle";
     vertex_name := ifx batch.instanced then "instances" else name;
     vertex_file := tprint("%.vert", vertex_name);
     pixel_file := tprint("%%.frag", name, suffix);
@@ -678,7 +680,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
         desc.RasterizerState.CullMode = .BACK;
         desc.RasterizerState.FrontCounterClockwise = 1;
         desc.InputLayout.NumElements = 2;
-        if batch.texture_id {
+        if batch.mesh {
             elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32_FLOAT};
             elements[1] = .{SemanticName = "TEXCOORD", Format = .R32G32_FLOAT, AlignedByteOffset = size_of([3] float32)};
             if batch.instanced {
@@ -807,8 +809,8 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
             ID3D12GraphicsCommandList_SetPipelineState(commands, pipeline);
             bound = pipeline;
         }
-        if batch.texture_id {
-            texture := find_texture(batch.texture_id, queued = true);
+        texture := batch_texture(batch);
+        if texture {
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, texture.binding);
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(commands, PREMULTIPLIED, xx (texture.view.ptr != 0), 0);
         } else if !batch.depth {
@@ -819,7 +821,7 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
         if batch.effect.active {
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, EFFECT, 4, batch.effect.parameters.data, 0);
         }
-        if batch.depth && batch.texture_id {
+        if batch.mesh {
             draw_mesh(*mesh_draws[next_mesh], batch, *views.instances, native_draws);
             next_mesh += 1;
             continue;
@@ -865,6 +867,7 @@ Images :: struct {
     heap: *ID3D12DescriptorHeap;
     capacity: u32;
     staging: *ID3D12Resource;
+    solid_texture: Texture_Image;
 }
 
 find_texture :: (id: u64, queued := false) -> *Texture_Image {
@@ -874,6 +877,11 @@ find_texture :: (id: u64, queued := false) -> *Texture_Image {
         if key == id return texture;
     }
     return null;
+}
+
+batch_texture :: (batch: Batch) -> *Texture_Image {
+    if batch.mesh && !batch.texture_id return *renderer.images.solid_texture;
+    return find_texture(batch.texture_id, queued = true);
 }
 
 collect_images :: () {
@@ -887,13 +895,14 @@ destroy_images :: () {
     using renderer.images;
     release(staging);
     release(heap);
+    destroy_texture(*solid_texture);
     for *texture: textures destroy_texture(texture);
     array_free(textures);
 }
 
 prepare_bindings :: () -> string {
     using renderer.images;
-    count: u32;
+    count := cast(u32) (solid_texture.image != null);
     for *texture: textures if texture.queued_id count += 1;
     if !count return "";
     if count > capacity {
@@ -911,14 +920,16 @@ prepare_bindings :: () -> string {
     ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(heap, *cpu);
     ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(heap, *gpu);
     stride := ID3D12Device_GetDescriptorHandleIncrementSize(renderer.device, .CBV_SRV_UAV);
-    for *texture: textures {
-        if !texture.queued_id continue;
-        ID3D12Device_CreateShaderResourceView(renderer.device, texture.image, null, cpu);
-        texture.binding = gpu;
-        cpu.ptr += stride;
-        gpu.ptr += stride;
-    }
+    if solid_texture.image bind_texture(*solid_texture, *cpu, *gpu, stride);
+    for *texture: textures if texture.queued_id bind_texture(texture, *cpu, *gpu, stride);
     return "";
+}
+
+bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu: *D3D12_GPU_DESCRIPTOR_HANDLE, stride: u32) {
+    ID3D12Device_CreateShaderResourceView(renderer.device, texture.image, null, cpu.*);
+    texture.binding = gpu.*;
+    cpu.ptr += stride;
+    gpu.ptr += stride;
 }
 
 create_buffer :: (size: u64, heap: D3D12_HEAP_TYPE) -> *ID3D12Resource, string {
@@ -943,6 +954,18 @@ texture_slot :: () -> *Texture_Image {
     for *texture: textures if !texture.image return texture;
     if !textures.data textures.allocator = context.default_allocator;
     return array_add(*textures);
+}
+
+prepare_solid_texture :: () -> string {
+    texture := *renderer.images.solid_texture;
+    texture.width = 1;
+    texture.height = 1;
+    error := create_texture_image(texture, renderable = false);
+    if error return error;
+    white := u8.[255, 255, 255, 255];
+    error = transfer_texture(texture, .UPLOAD, white, white.count);
+    if error return error;
+    return wait_for_frame();
 }
 
 prepare_resources :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32) -> string {

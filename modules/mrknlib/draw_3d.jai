@@ -422,10 +422,7 @@ mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, filter: Texture_F
     #if graphics.D3D12 bounds, live = backend.mesh_bounds(id);
     else bounds, live = backend.mesh_bounds(id, lit);
     if !live return .{}, tprint("Provide a live mesh to %().", call);
-    if !texture {
-        #if graphics.D3D12 return .{}, "Drawing a solid mesh without a texture needs Vulkan.";
-        return bounds, "";
-    }
+    if !texture return bounds, "";
     width, _, ready := backend.texture_size(texture.id);
     if width == 0 return .{}, tprint("Provide a live texture to %().", call);
     if !ready return .{}, "Uninitialized render target. Call begin_target() and end_target() first.";

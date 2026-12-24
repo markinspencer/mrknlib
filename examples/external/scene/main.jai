@@ -8,7 +8,7 @@ size :: 2;
 Scene :: struct {
     camera: m.Camera3 = .{position = .{0, 0, 5}, target = .{}};
     quad: m.Mesh;
-    white, tile: m.Texture;
+    tile: m.Texture;
     copies: [4] m.Mesh_Instance;
     font: m.Font;
     metrics: m.Text_Metrics;
@@ -19,11 +19,7 @@ draw :: (scene: *Scene) -> string {
     if !ok return error;
     pose := m.Transform3.{offset = .{-2, 0, 0}};
     mint := m.Color.{65, 211, 175, 255};
-    if scene.white.id {
-        ok, error = m.draw_mesh(scene.quad, texture = scene.white, transform = pose, tint = mint);
-    } else {
-        ok, error = m.draw_mesh(scene.quad, transform = pose, tint = mint);
-    }
+    ok, error = m.draw_mesh(scene.quad, transform = pose, tint = mint);
     if !ok return error;
     ok, error = m.draw_mesh(scene.quad, texture = scene.tile);
     if !ok return error;
@@ -53,13 +49,6 @@ show :: (explicit_tile: string) -> string {
     scene.quad, error = m.create_mesh(vertices, indices);
     if error return error;
     defer m.release_mesh(scene.quad);
-
-    if m.renderer_info().backend == .D3D12 {
-        pixel := u8.[255, 255, 255, 255];
-        scene.white, error = m.create_texture(1, 1, pixel);
-        if error return error;
-    }
-    defer if scene.white.id m.release_texture(scene.white);
 
     tile_path: string;
     tile_path, error = m.package_asset_path("tile.bmp", explicit_tile);

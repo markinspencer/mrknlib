@@ -1096,7 +1096,7 @@ immutable buffer. You can change or free both arrays as soon as
 ### Draw in a 3D view
 
 Call `draw_mesh(mesh)` with a live mesh between
-[`begin_3d()` and `end_3d()`](#3d-camera) to draw in opaque white on Vulkan.
+[`begin_3d()` and `end_3d()`](#3d-camera) to draw in opaque white.
 Add `transform` and `tint` as named arguments to position and color the mesh.
 
 ```jai
@@ -1107,8 +1107,7 @@ Add `texture = image` to use a caller-owned texture. An explicit texture
 must be live. Passing `Texture.{}` or a released handle returns an error.
 A [render target](#render-targets) must have contents from a completed
 target scope. Each call captures the transform and tint and reuses the
-uploaded geometry. Direct3D 12 requires an explicit texture for each
-mesh draw and reports an error if you omit it.
+uploaded geometry.
 
 `Transform3` holds four `Vec3` values. The first three are the columns
 of the linear transform. By default they are the unit X, Y, and Z axes
@@ -1279,8 +1278,8 @@ same positions, UVs and indices in its lit and unlit modes.
 `true` once and invalidates all copies immediately. An invalid or stale
 handle returns `false`. Queued draws keep the buffer until the frame is
 discarded or the GPU finishes the work. Release any caller-owned texture
-separately. For solid draws the Vulkan renderer owns its white image and
-reuses it until shutdown.
+separately. For solid draws the renderer owns its white image and reuses
+it until shutdown.
 
 Meshes survive window resizes. Closing the window or restarting the
 renderer invalidates every mesh. Recreate meshes and textures after a
