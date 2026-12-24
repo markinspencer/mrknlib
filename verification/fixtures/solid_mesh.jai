@@ -237,11 +237,11 @@ failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, sha
     check(ok && !error, error);
     print("BEGIN failed presentation\n");
     ok, error = m.end_frame(owner);
+    print("END failed presentation\n");
     reject(ok, error, diagnostic);
     check(m.frame_stats().native_draws == 0, "failed presentation recorded no draws");
     ok, error = m.cancel_frame(owner);
     reject(ok, error, "no active frame");
-    print("END failed presentation\n");
 
     retry_mesh := mesh;
     if shader {

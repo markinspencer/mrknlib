@@ -314,6 +314,9 @@ def check(probe, path):
     for line in log.split("\n"):
         if line.startswith(("BEGIN ", "END ")):
             trace.mark(line)
+        elif line.startswith("Rejected "):
+            require(trace.history.count("BEGIN failed presentation") == trace.history.count("END failed presentation"),
+                    f"the failed presentation was not marked as ended before {line}")
         elif line.startswith("TRACE "):
             event, *values = line.replace("/", " ").split(" ")[1:]
             require(trace.history[-1:] != [CANCEL] or event in RETIREMENT, f"the canceled frame reached {line}")

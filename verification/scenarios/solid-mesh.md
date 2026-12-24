@@ -184,6 +184,11 @@ Each other probe fails the first solid presentation. The failure consumes
 its owner and submits no draws. The teal retry frame uses the same window
 and one indexed draw. The check rejects a log from any other probe.
 
+`END failed presentation` prints as soon as `end_frame` returns, before
+the fixture reports the error or makes another call. Recovery after it is too
+late for `upload` and `signal`. The check rejects an error reported
+between the markers, because its log cannot show when the call returned.
+
 - `missing` holds the mesh fragment shader back. The fixture restores it
   and retries with the same mesh. Expect one upload across both attempts.
 - `upload` reports an error after the upload was accepted. The renderer
@@ -206,13 +211,22 @@ if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
 
 The [controls](../fixtures/solid_mesh_controls.py) drop, repeat and move
 executions, presentations, uploads, signals, shutdowns and markers. Some
-edits keep every total the same. The check must reject each one and accept
-the original logs and two valid reorderings. Expect every result to start with `ok`.
+edits keep every total the same. Each edit starts from every valid history
+of its probe.
+
+- The original log.
+- An earlier frame retires during the canceled frame, a fence signal
+  precedes its presentation, or both.
+- The deferred recovery starts as soon as `end_frame` returns.
+
+The check must accept each history and reject each edit. Expect every
+result to start with `ok`.
 
 On Vulkan, read the API dump for the `upload` and `missing` probes. Expect
 zero draws on the failed presentation. After the upload fault, expect a
-successful wait on its fence before the image and descriptors are
-destroyed. Keep both device lifetimes in the trace.
+successful wait on its fence, then the destruction of the image and
+descriptors, all before `END failed presentation`. Keep both device
+lifetimes in the trace.
 
 ## Check the standalone example and preserve evidence
 
