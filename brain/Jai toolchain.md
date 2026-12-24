@@ -42,7 +42,9 @@ procedure after a fourth parameter with a default was added. A three-argument
 overload restored the typed assignment but made an inferred assignment
 ambiguous. That experiment used a disposable copy.
 
-On 2026-12-23, Jacket 0.47.0 on Windows rejected six inferred assignments
+On 2026-12-23, Jacket 0.47.0 on Windows showed that overloaded names
+were `draw_mesh`, `draw_mesh_instances` and
+`draw_mesh_instances_in_view`. It rejected six inferred assignments
 across Vulkan and Direct3D 12 with `ambiguous-procedure-value`. All twelve
 typed solid and textured variants ran and reported the expected scope error
 outside a view.
