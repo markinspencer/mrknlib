@@ -7,6 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKENDS = {"vulkan": "VULKAN", "d3d12": "D3D12"}
+RENDERER_DECLARATION = "\nrenderer: Renderer;\n"
 FORMATS = {"R8G8B8A8_UNORM": "RGBA8_UNORM", "B8G8R8A8_UNORM": "BGRA8_UNORM"}
 RESULT = re.compile(r"RESULT (\S+) active (true|false) backend (\S+) format (\S+) extent (\d+x\d+) device \[(.*)\]")
 NATIVE = re.compile(r"NATIVE swapchain (\S+) (\S+) (\d+x\d+) \[(.*)\]")
@@ -38,7 +39,7 @@ def prepare_probe(modules):
         (d3d12, ("D3D12CreateDevice", "ID3D12Fence_SetEventOnCompletion")),
     ):
         trace_calls(path, calls)
-        replace(path, "#scope_file\n", "#scope_file\n\nstartup_probe_tripped: bool;\n")
+        replace(path, RENDERER_DECLARATION, RENDERER_DECLARATION + "startup_probe_tripped: bool;\n")
 
     startup_probe = """    if !startup_probe_tripped {
         startup_probe_tripped = true;
@@ -79,7 +80,7 @@ def prepare_probe(modules):
 
 
 def prepare_expiry_probe(vulkan, fixture):
-    replace(vulkan, "#scope_file\n", "#scope_file\n\nacquisition_attempts, presentations: int;\n")
+    replace(vulkan, RENDERER_DECLARATION, RENDERER_DECLARATION + "acquisition_attempts, presentations: int;\n")
     acquire = "vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index)"
     replace(vulkan, f"    result := {acquire};\n", f"""    acquisition_attempts += 1;
     result: VkResult;
