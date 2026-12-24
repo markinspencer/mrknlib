@@ -152,6 +152,10 @@ Repeat the normal Vulkan run after the probe.
 
 Check for `Direct3D 12 debug layer enabled`. If the runtime reports
 `DXGI_ERROR_SDK_COMPONENT_MISSING`, record the unavailable diagnostics.
+For [R2b](../../brain/Plans/Release-2b.md#acceptance-by-task), missing diagnostics block
+the #98 probe and the required functional checks in #99, #93, #57, #58 and #100.
+Confirm the active layer on the intended adapter and check Vulkan validation.
+Disable both layers and tracing for timing runs.
 The [debug layer](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/D3D12Redistributable.md#d3d12-debug-layer)
 requires Windows Graphics Tools, including with an application-local
 Agility SDK. Check that completed and submitted fence values match

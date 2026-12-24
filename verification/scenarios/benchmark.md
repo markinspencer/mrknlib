@@ -18,6 +18,18 @@ to compare lit and unlit vertex and instance paths with the same geometry.
 
 ## Compare revisions
 
+For M12, follow the [R2b comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy).
+#98 versions the untimed check rule. #94 must implement and qualify the new grading and replay
+before a run can certify R2b. The existing defaults and archived verdicts below remain valid
+for their original profiles. Changing the sample counts alone cannot qualify the new method.
+
+Use `--pairs 10 --warmup 15 --samples 100` for the M12 full profile.
+Alternate order and reverse it in the repeat. Check repeated regressions on all 1,274 metrics.
+Use section A for the 342 uncertainty checks, long frames and the single permitted confirmation.
+Apply section B separately to startup, including the 20-pair trials. Follow sections C and D
+for the direct comparisons and host. Keep the sustained lit grid in the focused scripts.
+Preserve the 33 common workloads and run them on both APIs.
+
 Use a clean Windows x64 desktop at 100% scale. Keep the display, refresh
 rate, power plan and graphics driver fixed. Reserve the desktop and GPUs
 until the command finishes. Use the active desktop session with the tools
@@ -161,7 +173,7 @@ Vulkan has a separate acquire interval. DXGI has no separate acquire
 operation. GPU duration requires GPU timestamps and is unavailable here.
 Fence completion and CPU timing do not measure input-to-display latency.
 
-The command publishes `calibration.json` before comparison timings.
+The existing comparison profile publishes `calibration.json` before comparison timings.
 For each required metric, the limit is the maximum of 0.05 ms, 5% of
 the baseline median, and the nearest-rank 80th percentile of absolute
 paired control differences. The control is unstable when this percentile
@@ -193,8 +205,10 @@ profile and verdict before using a result. Exit 1 identifies a repeated
 regression, exit 2 invalid or missing evidence, and exit 3 an inconclusive
 comparison. For invalid evidence, inspect the named log or artifact. Fix
 the cause and repeat the affected check in a fresh directory. For an
-inconclusive required comparison, restore desktop conditions and repeat
-calibration and both comparison blocks. Missing GPU access, focus or a
+inconclusive required comparison, follow the applicable profile's retry rules.
+For M12, preserve the original run and require review of the confirmation.
+For the original profile, restore desktop conditions and repeat calibration
+and both comparison blocks. Missing GPU access, focus or a
 requested presentation mode invalidates the run.
 
 ## Check the comparison controls

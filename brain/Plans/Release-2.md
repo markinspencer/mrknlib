@@ -88,7 +88,16 @@ Run each reference program on its recorded revision. Run the equivalent current 
 
 ## Performance comparisons
 
-The comparison rules below govern [R2b](Release-2b.md) and the separately authorized overlap investigation. R2 preserves the M10 and M11 references and freezes the #70 build for later measurement.
+R2 preserves the M10 and M11 references and the #70 build. For M12 only, the
+[R2b comparison policy](Release-2b.md#m12-comparison-policy) takes precedence over the baseline,
+sampling, uncertainty and upload rules below. Keep the original rules for the separately authorized overlap investigation.
+
+- Compare #94 and the clean #100 candidate directly with M10, M11 and #70 on both APIs.
+  Compare #58 with #94. Include #57 against #94 and #58 against #57 if #57 changes defaults or equivalence is uncertain.
+  Follow section C for reuse and any later runtime changes.
+- Use ten alternating pairs per full block. Check all 1,274 metrics for repeated regressions.
+  Apply section A to blocking uncertainty, long frames and confirmations. Section B defines the only storage exception
+  and separate startup trials. Qualify the method on section D's host before storage work.
 
 #54 proves the command on the existing workloads. #72 adds the distinct-handle scenes and repeats the comparison. #56 reviews the complete M10 baseline. Retain all workloads in later runs.
 
@@ -101,7 +110,7 @@ The comparison rules below govern [R2b](Release-2b.md) and the separately author
 
 ## Release decision
 
-#69 runs the [R2 Windows Vulkan checklist](../../verification/scenarios/release-2.md) at one clean revision. #70 independently reproduces the public workflow, inspects rendered results and records the verdict, limitations and baseline. Keep R2 open for missing functional evidence, resource errors or severe regressions that prevent use. #93, #94 and #80 carry the remaining backend, comparison and release checks. A local pass does not publish a release.
+#69 runs the [R2 Windows Vulkan checklist](../../verification/scenarios/release-2.md) at one clean revision. #70 independently reproduces the public workflow, inspects rendered results and records the verdict, limitations and baseline. Keep R2 open for missing functional evidence, resource errors or severe regressions that prevent use. Follow the [M12 order](Release-2b.md#scope-and-order) for the remaining checks. #100 verifies the candidate before #80 reviews it independently. A local pass does not publish a release.
 
 ## Conditional frame overlap
 

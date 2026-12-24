@@ -104,9 +104,10 @@ Run the focused scenarios for the change and inspect affected frames on
 each backend. For possible renderer impact, use the [revision comparison](scenarios/benchmark.md#compare-revisions)
 with `--renderer-change` to select a smoke run or skip timing. Reserve full
 measurements for the [documented reasons](../brain/Benchmark%20verification.md).
-Full comparisons and repeats for the release gate are required in
-[R2b](../brain/Plans/Release-2b.md). Keep that comparison open on a
-regression, inconclusive run or invalid evidence.
+For R2b, use the [M12 comparison policy](../brain/Plans/Release-2b.md#m12-comparison-policy).
+#94 must qualify the new profile before storage changes. Keep acceptance open for
+invalid evidence, blocking uncertainty or regressions outside the bounded storage exception.
+Retain diagnostic uncertainty and original replay verdicts.
 
 Run the [solid mesh checks](scenarios/solid-mesh.md) after changes to mesh
 texture omission, draw ordering or renderer-owned resource lifetime.

@@ -58,7 +58,8 @@ receipts. When main advances, prepare the queued SHAs again and review the
 new combined candidate.
 
 [Release 2b](https://github.com/markinspencer/mrknlib/milestone/22) follows #70
-and separate authorization. M12 covers #93 → #94 → #57 → #58 → #80.
+and separate authorization. M12 runs #98 → #99 → #93 → #94 → #57 → #58 → #100 → #80.
+#100 verifies the Windows candidate and coordinates fixes. #80 is the independent read-only phase review.
 Use the [R2b plan](../brain/Plans/Release-2b.md) for both-backend checks,
 full comparisons and independent final review. Reflect after each phase,
 including #70 and #80. Frame overlap needs separate authorization.

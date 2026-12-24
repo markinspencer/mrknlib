@@ -4,6 +4,8 @@ For R2, use the [Windows Vulkan checklist](release-2.md). The
 full two-backend checks and performance comparison below apply
 to [R2b](../../brain/Plans/Release-2b.md).
 
+#100 executes this checklist and coordinates fixes. #80 independently reviews the exact
+verified revision. Return failures to #100 and obtain fresh review after changes.
 Run the [full checklist](../../brain/Plans/Specification.md#windows-verification-checklist)
 on Vulkan and Direct3D 12 at the same commit. Use one Windows x64 desktop
 at 100% scale. Start with clean disposable copies, including one in a path
@@ -17,18 +19,23 @@ from the checkout root unless the scenario changes folders.
 
 ## Compare renderer performance
 
-R2b release verification requires a [full comparison](benchmark.md#compare-revisions)
-on both APIs. Set `$baseline` to the reviewed reference. Record the reason in
-the release issue before running the command.
+Use the [M12 comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy)
+and the [profile qualified by #94](benchmark.md#compare-revisions) on both APIs.
+Run each comparison directly against M10, M11 and #70. Include #94 unless the #58
+evidence still matches exactly. Check post-#58 runtime changes against #58 too.
+For each run, set `$baseline` to that reference and record the reason in #100 first.
 
 ```powershell
 $candidate = (git rev-parse HEAD)
 $run = "verification/runs/release-$(Get-Date -Format yyyyMMdd-HHmmss)"
-python -B verification/benchmark.py compare $baseline $candidate $run --full-reason "Windows release candidate against the reviewed baseline"
+python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10 --warmup 15 --samples 100 --full-reason "Windows release candidate against $baseline"
 if ($LASTEXITCODE) { throw "Release comparison failed. See $run/report.md" }
 ```
 
-Stop if the comparison fails, is inconclusive or lacks valid evidence.
+Block acceptance on invalid evidence, unresolved required checks or a regression
+outside section B's measured storage exception. Apply section A's confirmation rules.
+Repeat the focused caller, lighting, filtering and sustained lit-grid comparisons.
+Verify the startup budgets separately. Keep all diagnostics and raw samples.
 A skip, preview or smoke result cannot satisfy this check. Keep the rendered
 images, native work records, calibration and comparison reports. Include the
 quad, grid, upload and [distinct-handle](benchmark.md#compare-scenes-with-distinct-meshes)
@@ -94,6 +101,11 @@ Require an exact RGB match with the resized frame. A timeout fails the check.
 
 ## Collect evidence for each renderer
 
+Repeat [#99 and #93](../../brain/Plans/Release-2b.md#acceptance-by-task) on the clean candidate.
+Check scoped and explicit frames in both event modes, including two draws after one host poll.
+Run Signal Ridge, verify the relocated standalone shader package and compare the banked,
+reflected lighting samples and shadow value. Reject a bad normal and recover on the same window.
+
 Record the commit, [host and tool versions](benchmark.md#build-the-benchmark-and-record-the-host),
 commands, exit codes, adapter, driver, actual renderer, format and dimensions.
 Run paired procedures as written for both builds. When repeating a portable
@@ -129,7 +141,8 @@ and shader files.
    measures the mix without testing speakers or physical device latency.
 
 Check [diagnostics through shutdown](renderers.md#inspect-diagnostics).
-Record unavailable layers and investigate warnings or errors. Keep the
+Require the active Direct3D 12 debug layer and Vulkan validation for functional checks.
+Investigate warnings or errors. Keep the
 logs, lossless captures, audio samples and timing reports in the
 [local run folders](../README.md#add-a-product-scenario). Keep the release
 open if either run fails or lacks required evidence.
