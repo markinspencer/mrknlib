@@ -19,7 +19,7 @@ to compare lit and unlit vertex and instance paths with the same geometry.
 ## Compare revisions
 
 For M12, follow the [R2b comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy).
-Schema 3 adds the untimed check rule from #98. #94 must implement and qualify the new grading and replay
+Schema 3 adds the untimed check rules from #98. #94 must implement and qualify the new grading and replay
 before a run can certify R2b. The existing defaults and archived verdicts below remain valid
 for their original profiles. Changing the sample counts alone cannot qualify the new method.
 
@@ -95,18 +95,41 @@ New comparisons use schema 3 and include the distinct-handle driver. The
 source receipts identify whether that driver came from the revision or from
 the hash-pinned schema 2 adapter for an older revision. Replay uses the plan
 schema to reconstruct the fixture inventory and exact instrumentation, and to
-choose the clock rule for untimed checks. The typed renderer adapter keeps its
+choose the rules for untimed checks. The typed renderer adapter keeps its
 own revision-local drivers and emits the same canonical renderer record from
 fields. Human-readable labels can change without changing that record.
 
-| Plan schema | Workloads per backend | Equal validation ticks in an untimed distinct check with draws |
-| --- | --- | --- |
-| 1 | 27 | No distinct checks |
-| 2 | 33 | Invalid |
-| 3 | 33 | Accepted |
+| Plan schema | Workloads per backend | Equal validation ticks in an untimed distinct check with draws | Debug layer records in an untimed Direct3D 12 check |
+| --- | --- | --- | --- |
+| 1 | 27 | No distinct checks | Invalid |
+| 2 | 33 | Invalid | Invalid |
+| 3 | 33 | Accepted | Accepted if complete |
 
 Schema 1 and 2 evidence replays with its original verdict. Never change the
 schema of archived evidence to clear an invalid verdict. Collect a new run.
+
+The comparison command turns the Direct3D 12 debug layer off. For a separate
+functional check, run a built fixture's recorded `check` command with
+`MRKN_D3D12_DEBUG=1`. The renderer adds three records to that log.
+
+| Position | Record | Required values |
+| --- | --- | --- |
+| Directly after `RUN` | `Direct3D 12 debug layer enabled.` | Exact text |
+| Next, before `DEVICE` | `Direct3D 12 <adapter> RGBA8_UNORM <extent> buffers <count>, RTV stride <bytes>, completed fence 0` | The adapter, extent and buffer count in `DEVICE`, and a positive stride |
+| Between `MEMORY` and `PASS` | `Direct3D 12 shutdown fence <n>/<n>, device references 0` | One signal for the texture upload plus one per frame |
+
+Read the original log with its receipt through `checked_launch` in the
+[runner](../compare/runner.py). Never remove lines first. The reader rejects
+a missing, repeated, moved or changed record and every other Direct3D 12
+message. It also rejects these records in timed launches and Vulkan logs.
+A log with none of them follows the ordinary protocol and can still pass.
+When a check requires the debug layer, confirm that the original log has
+the records.
+
+To check these rules, copy a passing log, its receipt and its images. Change
+the copied shutdown fence to `<n - 1>/<n>` and save the new SHA-256 as
+`log_sha256` in the copied receipt. Expect an error that shows the required
+shutdown record.
 
 The adapter covers the complete workload fixture set, including draw
 dispatch, scene generation, the clock and wait logic, and the capture

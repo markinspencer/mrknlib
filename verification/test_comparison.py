@@ -781,6 +781,9 @@ class DistinctClockTest(unittest.TestCase):
     signatures = {0: 14695981039346656037, 1: 588769818076096488, 1000: 8382582183451559445}
     slots = {1: [500], 100: [*range(5, 496, 10), *range(506, 997, 10)], 1000: [*range(1, 1001)]}
     schedules = [(count, direction) for direction in ("forward", "reverse") for count in (1, 100, 1000)]
+    debug_start = ("Direct3D 12 debug layer enabled.",
+                   "Direct3D 12 Test GPU RGBA8_UNORM 800x600 buffers 2, RTV stride 32, completed fence 0")
+    debug_shutdown = "Direct3D 12 shutdown fence 17/17, device references 0"
 
     @classmethod
     def setUpClass(cls):
@@ -935,6 +938,88 @@ class DistinctClockTest(unittest.TestCase):
                         self.read(tied, backend, "check", 3)
             finally:
                 image.write_bytes(original)
+
+    def with_debug_layer(self, log):
+        return [log[0], *self.debug_start, *log[1:-1], self.debug_shutdown, log[-1]]
+
+    def test_schema_3_accepts_active_direct3d12_diagnostics_in_untimed_checks(self):
+        plain = self.tie_validation(self.log("d3d12", "check"), "distinct-replacement")
+        expected = self.read(plain, "d3d12", "check", 3)
+        measured = self.read(self.with_debug_layer(plain), "d3d12", "check", 3)
+        self.assertEqual(len(measured.cases), 16)
+        self.assertEqual(measured, expected)
+
+    def test_direct3d12_diagnostics_must_be_complete_ordered_and_match_the_launch(self):
+        plain = self.log("d3d12", "check")
+        run, device, *work, memory, passed = plain
+        enabled, adapter = self.debug_start
+        shutdown = self.debug_shutdown
+        valid = self.with_debug_layer(plain)
+        self.read(valid, "d3d12", "check", 3)
+        following = next(i for i, row in enumerate(valid) if row.startswith("CASE\tdistinct-100-forward\t"))
+        warning = "Direct3D 12 WARNING 820 The clear values do not match those passed to resource creation."
+        error = "Direct3D 12 ERROR 921 An object was deleted while still in use."
+        unavailable = "Direct3D 12 debug layer unavailable (DXGI_ERROR_SDK_COMPONENT_MISSING 0x887A002D)."
+        end = [*work, memory, shutdown, passed]
+
+        def changed(row, before, after):
+            self.assertIn(before, row)
+            return [row.replace(before, after) if entry == row else entry for entry in valid]
+
+        not_adapter = "expected the Direct3D 12 debug adapter"
+        wrong_adapter = "debug adapter.*DEVICE"
+        wrong_shutdown = "expected 'Direct3D 12 shutdown fence 17/17, device references 0'"
+        for fault, log, reason in (
+            ("missing layer record", [run, adapter, device, *end], "expected DEVICE"),
+            ("unavailable layer", [run, unavailable, adapter, device, *end], "expected DEVICE"),
+            ("missing adapter", [run, enabled, device, *end], not_adapter),
+            ("missing shutdown", [*valid[:-2], passed], wrong_shutdown),
+            ("log ends after the layer record", [run, enabled], not_adapter),
+            ("log ends after memory", valid[:-2], wrong_shutdown),
+            ("layer record before RUN", [enabled, run, adapter, device, *end], "expected RUN"),
+            ("adapter before layer", [run, adapter, enabled, device, *end], "expected DEVICE"),
+            ("adapter after DEVICE", [run, enabled, device, adapter, *end], not_adapter),
+            ("layer after DEVICE", [run, device, enabled, adapter, *end], "expected SETUP"),
+            ("shutdown before MEMORY", [*valid[:-3], shutdown, memory, passed], "expected MEMORY"),
+            ("shutdown after PASS", [*valid[:-2], passed, shutdown], wrong_shutdown),
+            ("repeated layer record", [run, enabled, enabled, adapter, device, *end], not_adapter),
+            ("repeated adapter", [run, enabled, adapter, adapter, device, *end], "expected DEVICE"),
+            ("repeated shutdown", [*valid[:-1], shutdown, passed], "expected PASS"),
+            ("different adapter", changed(adapter, "Test GPU", "Other GPU"), wrong_adapter),
+            ("different format", changed(adapter, "RGBA8_UNORM", "BGRA8_UNORM"), not_adapter),
+            ("different extent", changed(adapter, "800x600", "1280x720"), wrong_adapter),
+            ("different buffer count", changed(adapter, "buffers 2", "buffers 3"), wrong_adapter),
+            ("zero descriptor stride", changed(adapter, "stride 32", "stride 0"), not_adapter),
+            ("truncated adapter", changed(adapter, ", completed fence 0", ""), not_adapter),
+            ("text after adapter", changed(adapter, "completed fence 0", "completed fence 0 device removed"), not_adapter),
+            ("submission before startup", changed(adapter, "completed fence 0", "completed fence 1"), not_adapter),
+            ("incomplete shutdown fence", changed(shutdown, "17/17", "16/17"), wrong_shutdown),
+            ("missing submission", changed(shutdown, "17/17", "16/16"), wrong_shutdown),
+            ("extra submission", changed(shutdown, "17/17", "18/18"), wrong_shutdown),
+            ("live device reference", changed(shutdown, "references 0", "references 1"), wrong_shutdown),
+            ("truncated shutdown", changed(shutdown, ", device references 0", ""), wrong_shutdown),
+            ("warning before DEVICE", [*valid[:3], warning, *valid[3:]], "expected DEVICE"),
+            ("error between cases", [*valid[:following], error, *valid[following:]], "expected CASE"),
+            ("warning that ends like an image record",
+             [*valid[:following], f"{warning} 0 pixels matched", *valid[following:]], "expected CASE"),
+            ("warning before shutdown", [*valid[:-2], warning, shutdown, passed], wrong_shutdown),
+            ("error after shutdown", [*valid[:-1], error, passed], "expected PASS"),
+            ("wrong native work", self.edit(valid, "distinct-replacement", "MESHES", lambda ids: [1]),
+             "distinct-replacement: wrong native mesh IDs"),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, reason):
+                self.read(log, "d3d12", "check", 3)
+
+    def test_direct3d12_diagnostics_are_rejected_outside_schema_3_direct3d12_checks(self):
+        for backend, mode, schema in (("d3d12", "check", 1), ("d3d12", "check", 2), ("vulkan", "check", 3),
+                                      ("d3d12", "normal", 3), ("d3d12", "serialized", 3), ("d3d12", "throughput", 3)):
+            plain = self.log(backend, mode)
+            with self.subTest(backend=backend, mode=mode, schema=schema):
+                self.read(plain, backend, mode, schema)
+                with self.assertRaisesRegex(ValueError, "expected DEVICE"):
+                    self.read(self.with_debug_layer(plain), backend, mode, schema)
+                with self.assertRaisesRegex(ValueError, "expected PASS"):
+                    self.read([*plain[:-1], self.debug_shutdown, plain[-1]], backend, mode, schema)
 
 
 class BenchmarkVerdictTest(unittest.TestCase):

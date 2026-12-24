@@ -16,6 +16,7 @@ DISTINCT_HANDLES = (1, 100, 1000)
 DISTINCT_DIRECTIONS = ("forward", "reverse")
 LIVE_MESHES = 1000
 REUSED_SLOT = 500
+TEXTURE_UPLOADS = 1
 DISTINCT_INPUTS = "173:2187787880115451023:12977681969228753573:13120006017505028837:16112794849697168423:16951739866333807324"
 REPLACEMENT_RGB = "7b05a5bf6ab2b941cebf314ec9c927f91ab1a7423f412695c9d2972cbd4b86c1"
 CLEAR_RGB = "0cd7fb330b1cb539f3a7cf1e6511d7374c1907b6c66d482376425bf851652f9f"
@@ -34,12 +35,13 @@ FNV_OFFSET = 14695981039346656037
 class Schema:
     distinct_meshes: bool
     equal_check_validation: bool
+    d3d12_check_diagnostics: bool
 
 
 SCHEMAS = {
-    1: Schema(distinct_meshes=False, equal_check_validation=False),
-    2: Schema(distinct_meshes=True, equal_check_validation=False),
-    3: Schema(distinct_meshes=True, equal_check_validation=True),
+    1: Schema(distinct_meshes=False, equal_check_validation=False, d3d12_check_diagnostics=False),
+    2: Schema(distinct_meshes=True, equal_check_validation=False, d3d12_check_diagnostics=False),
+    3: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True),
 }
 
 
@@ -231,13 +233,27 @@ def launch_clock_bounds(receipt, frequency):
     return first, last
 
 
+def parse_debug_adapter(row):
+    match = re.fullmatch(r"(Direct3D 12 .+) RGBA8_UNORM (\d+x\d+) buffers (\d+), "
+                         r"RTV stride [1-9]\d*, completed fence 0", row)
+    require(match, f"expected the Direct3D 12 debug adapter, got {row!r}")
+    adapter, extent, buffers = match.groups()
+    return f"{adapter} DXGI_FORMAT_R8G8B8A8_UNORM {extent}", buffers
+
+
 def read_launch(root, plan, launch, receipt, build, oracle):
     raw_log = Path(root, launch.log).read_bytes()
-    rows = iter(raw_log.decode("utf-8-sig").splitlines())
+    lines = raw_log.decode("utf-8-sig").splitlines()
+    rows = iter(lines)
+    schema = SCHEMAS[plan.get("schema", 1)]
+    inspecting = launch.mode == "check"
+    debug_layer = (schema.d3d12_check_diagnostics and inspecting and launch.backend == "d3d12"
+                   and lines[1:2] == ["Direct3D 12 debug layer enabled."])
 
     def record(label, fields):
         for raw in rows:
-            if launch.mode == "check" and raw.endswith(" pixels matched"):
+            diagnostic = debug_layer and raw.startswith("Direct3D 12 ")
+            if inspecting and raw.endswith(" pixels matched") and not diagnostic:
                 continue
             row = raw.split("\t")
             require(row[0] == label and len(row) == fields + 1,
@@ -248,9 +264,11 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     header = ["3", build["identity"], receipt["nonce"], launch.mode, str(plan["warmup"]),
               str(plan["samples"]), str(receipt["pid"])]
     require(record("RUN", 7) == header, "stale artifact or launch identity mismatch")
+    if debug_layer:
+        next(rows)
+        debug_adapter = parse_debug_adapter(next(rows, "end of log"))
     device = tuple(record("DEVICE", 7))
     renderer, present, buffers, slots, ticks, display, refresh = device
-    inspecting = launch.mode == "check"
     distinct = launch.selection == "distinct"
     family = workloads(launch.selection, launch.reverse, inspecting)
     width, height = next(iter(family.values())).size
@@ -260,6 +278,9 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     }[launch.backend][launch.mode in ("serialized", "throughput")]
     require(present == expected_mode and slots == "1" and int(buffers) >= 2,
             "wrong presentation mode or frame slot count")
+    if debug_layer:
+        require(debug_adapter == (renderer, buffers),
+                "Direct3D 12 debug adapter, extent or buffer count disagrees with DEVICE")
     frequency = int(ticks)
     require(0 < frequency < 2**63 and int(display) > 0 and re.fullmatch(r"[1-9]\d*/[1-9]\d*", refresh),
             "missing timer frequency or active display timing")
@@ -281,7 +302,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         require(len(set(allocated)) == LIVE_MESHES and all(0 < mesh < 2**64 for mesh in allocated),
                 "check requires 1000 different live mesh IDs")
     schedules = distinct_workloads(launch.reverse, inspecting) if distinct else {}
-    equal_validation = inspecting and SCHEMAS[plan.get("schema", 1)].equal_check_validation
+    equal_validation = inspecting and schema.equal_check_validation
     for name, work in family.items():
         images = len(work.images) if inspecting else 0
         actual_name, fingerprint, image_count = record("CASE", 3)
@@ -390,6 +411,11 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         cases[name] = Case(fingerprint, samples, total, drain)
     memory = tuple(map(int, record("MEMORY", 2)))
     require(0 < memory[0] <= memory[1] < 2**64, "invalid working set")
+    if debug_layer:
+        fence = submitted + TEXTURE_UPLOADS
+        expected = f"Direct3D 12 shutdown fence {fence}/{fence}, device references 0"
+        shutdown = next(rows, "end of log")
+        require(shutdown == expected, f"expected {expected!r}, got {shutdown!r}")
     record("PASS", 0)
     require(next(rows, None) is None, "unexpected evidence after PASS")
     if "driver_adapters" in plan or "log_sha256" in receipt:
