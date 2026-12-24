@@ -10,7 +10,7 @@ On 2026-12-23, shader additions exposed stale counts and a forbidden output
 location in the public recipe. Check the public and test package lists and run
 the documented commands from a clean export. The Vulkan inventory contained
 15 stages and four manifests, and DXIL contained 11 stages and two manifests.
-Use a separate external consumer output path as the published recipe specifies.
+Use a separate external consumer output path as the [standalone scene recipe](scenarios/lighting.md#run-the-standalone-scene) specifies.
 
 Recheck the inventories and failure recovery with the
 [shader scenario](../verification/scenarios/shaders.md) and the

@@ -42,11 +42,11 @@ procedure after a fourth parameter with a default was added. A three-argument
 overload restored the typed assignment but made an inferred assignment
 ambiguous. That experiment used a disposable copy.
 
-On 2026-12-23, the current overloads already require explicit types for
+On 2026-12-23, Jacket 0.47.0 on Windows showed that current overloads require explicit types for
 stored `draw_mesh`, `draw_mesh_instances` and
 `draw_mesh_instances_in_view` procedures. Six inferred assignments across
 Vulkan and Direct3D 12 failed with `ambiguous-procedure-value`. All twelve
-typed solid and textured variants ran and reported `Call begin_3d() before ...`
+typed solid and textured variants ran and reported `Call begin_3d() before draw_mesh_instances().`
 outside a view.
 
 Recheck with separate external consumers using the signatures in
