@@ -15,9 +15,9 @@ from zipfile import BadZipFile, ZipFile
 from .driver import reconstruct
 from .evidence import BACKENDS, BLOCKS, SCHEMAS, launches, read_launch, receipt_times, require
 from .instrument import MODULE, digest
-from .metadata import (build_artifacts, build_commands, build_side, executable, has_offset_timestamp, has_text,
-                       launch_command, positive_int, validate_build_metadata, validate_host_settings,
-                       validate_launch_command, validate_matching_runtime)
+from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side, executable,
+                       has_offset_timestamp, has_text, launch_command, positive_int, validate_build_metadata,
+                       validate_host_settings, validate_launch_command, validate_matching_runtime)
 from .report import calibrate, contrast_limits, distinct_report, grade, readable_report, verify_matches
 
 
@@ -149,16 +149,23 @@ def verify_shader_sources(archive, stage):
                 f"staged shader build input differs from the archive: {name}")
 
 
-LEGACY_SHADER_BUILDERS = {"822a0a52be7b52438c78a96330fc1c85807038858f0125a75dbea0ab496857ec"}
+ARCHIVED_SHADER_MANIFESTS = {
+    "822a0a52be7b52438c78a96330fc1c85807038858f0125a75dbea0ab496857ec": {
+        "vulkan": ("effects",), "d3d12": ("defaults", "effects")},
+    "b11f33c29cf5dbc0092b7aa09e775363f5c09bc8dab3ed6a974bcf304a0672df": {
+        "vulkan": ("defaults", "effects"), "d3d12": ("defaults", "effects")},
+    "5d869995408d135041201a92b19d9ecbd909c365ce428beb871784eda70f911b": {
+        "vulkan": ("defaults", "effects"), "d3d12": ("defaults", "effects")},
+    "018882d3732eb050e878bbad1a181d5c41fc9f0fb0ee65dbb8c9eefe5044367c": {
+        "vulkan": ("defaults", "effects", "lighting"), "d3d12": ("defaults", "effects")},
+    "509af557bf51055e350f537e8f49f0c32e3d21a22ca7e8707f02b660e5cc9ecd": {
+        "vulkan": ("defaults", "effects", "lighting", "filtering"), "d3d12": ("defaults", "effects")},
+}
 
 
-def archive_shader_options(archive):
+def archive_shader_manifests(archive):
     script = archive.read("tools/build-shaders.ps1").replace(b"\r\n", b"\n")
-    return {
-        "vulkan_defaults": sha256(script).hexdigest() not in LEGACY_SHADER_BUILDERS,
-        "vulkan_lighting": b"lighting.sha256" in script,
-        "vulkan_filtering": b"filtering.sha256" in script,
-    }
+    return ARCHIVED_SHADER_MANIFESTS.get(sha256(script).hexdigest(), SHADER_MANIFESTS)
 
 
 def compile_build(root, side, record, prepared, backends, smoke, schema=1):
@@ -167,7 +174,7 @@ def compile_build(root, side, record, prepared, backends, smoke, schema=1):
     prepared.verify(stage)
     with ZipFile(destination / "source.zip") as archive:
         verify_shader_sources(archive, stage)
-        shader_options = archive_shader_options(archive)
+        shader_manifests = archive_shader_manifests(archive)
     (stage / "build").mkdir(exist_ok=True)
     sdl = next((Path(entry) / "SDL3.dll" for entry in os.get_exec_path()
                 if (Path(entry) / "SDL3.dll").is_file()), None)
@@ -178,7 +185,7 @@ def compile_build(root, side, record, prepared, backends, smoke, schema=1):
         command(args, stage, destination / name)
         record["commands"][name] = args
     for backend in backends:
-        names = build_artifacts(backend, schema, **shader_options)
+        names = build_artifacts(backend, schema, shader_manifests)
         record["artifacts"][backend] = {name: digest(stage / name) for name in names}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
@@ -198,11 +205,11 @@ def verify_build(root, side, revision, record, backends, *, smoke=False, schema=
         with ZipFile(archive) as source:
             prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke, schema)
             verify_shader_sources(source, stage)
-            shader_options = archive_shader_options(source)
+            shader_manifests = archive_shader_manifests(source)
         prepared.verify(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
-    validate_build_metadata(side, record, backends, schema, **shader_options)
+    validate_build_metadata(side, record, backends, schema, shader_manifests)
     require(prepared.before == record["sources"]["before"], f"{side}: incomplete or stale pre-instrumentation hashes")
     require(set(prepared.patched) == set(record["sources"]["after"]),
             f"{side}: incomplete or stale instrumented hashes")

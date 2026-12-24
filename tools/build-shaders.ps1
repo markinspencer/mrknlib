@@ -154,18 +154,14 @@ $defaults = @(
     @{ Name = 'vertex'; Module = 'instances.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; Module = 'mesh.frag'; Profile = 'ps_6_0' }
 )
-$lighting = @()
-$filtering = @()
-if ($vulkan) {
-    $lighting = @(
-        @{ Name = 'vertex'; Module = 'lit_mesh.vert'; Profile = 'vs_6_0' }
-        @{ Name = 'fragment'; Module = 'lit_mesh.frag'; Profile = 'ps_6_0' }
-    )
-    $filtering = @(
-        @{ Name = 'fragment'; Module = 'mesh.filtered.frag'; Profile = 'ps_6_0' }
-        @{ Name = 'fragment'; Module = 'lit_mesh.filtered.frag'; Profile = 'ps_6_0' }
-    )
-}
+$lighting = @(
+    @{ Name = 'vertex'; Module = 'lit_mesh.vert'; Profile = 'vs_6_0' }
+    @{ Name = 'fragment'; Module = 'lit_mesh.frag'; Profile = 'ps_6_0' }
+)
+$filtering = @(
+    @{ Name = 'fragment'; Module = 'mesh.filtered.frag'; Profile = 'ps_6_0' }
+    @{ Name = 'fragment'; Module = 'lit_mesh.filtered.frag'; Profile = 'ps_6_0' }
+)
 $effects = @(
     @{ Name = 'fragment'; Module = 'rectangle.effect.frag'; Profile = 'ps_6_0'; Descriptors = 0 }
     @{ Name = 'fragment'; Module = 'sprite.effect.frag'; Profile = 'ps_6_0'; Descriptors = 1 }
@@ -197,10 +193,8 @@ try {
     $defaultManifest = "$output\defaults.sha256"
     $lightingManifest = "$output\lighting.sha256"
     $filteringManifest = "$output\filtering.sha256"
-    if ($vulkan) {
-        [IO.File]::Delete($lightingManifest)
-        [IO.File]::Delete($filteringManifest)
-    }
+    [IO.File]::Delete($lightingManifest)
+    [IO.File]::Delete($filteringManifest)
     [IO.File]::Delete($effectManifest)
     [IO.File]::Delete($defaultManifest)
     [IO.File]::Delete($header)
@@ -223,10 +217,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
 
     Build-ShaderSet $defaults $options $defaultManifest
-    if ($vulkan) {
-        Build-ShaderSet $lighting $options $lightingManifest
-        Build-ShaderSet $filtering $options $filteringManifest
-    }
+    Build-ShaderSet $lighting $options $lightingManifest
+    Build-ShaderSet $filtering $options $filteringManifest
     if (!(Test-Path -LiteralPath $Effect -PathType Leaf)) { throw "$Backend ($format): cannot read effect source $Effect" }
     $Effect = (Get-Item -LiteralPath $Effect).FullName
     Write-Output "Effect $Effect"

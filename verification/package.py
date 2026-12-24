@@ -6,7 +6,7 @@ import shutil
 import struct
 import subprocess
 
-from compare.metadata import DEFAULT_SHADER_MODULES, EFFECT_SHADER_MODULES, FILTERING_MODULES, LIGHTING_MODULES
+from compare.metadata import SHADER_SETS
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMATS = {"vulkan": ("shaders", "spv", "Vulkan SPIR-V"), "d3d12": ("dxil", "dxil", "Direct3D 12 DXIL")}
@@ -39,20 +39,21 @@ def tile(path, rgb):
                      + pixels)
 
 
-def check_package(package, backend, expected_assets, includes_notice):
+def check_shaders(package, backend):
     directory, extension, _ = FORMATS[backend]
     shader_dir = package / directory
-    sets = {"defaults": DEFAULT_SHADER_MODULES, "effects": EFFECT_SHADER_MODULES}
-    if backend == "vulkan":
-        sets["lighting"] = LIGHTING_MODULES
-        sets["filtering"] = FILTERING_MODULES
-    expected_shaders = {f"{module}.{extension}" for modules in sets.values() for module in modules}
-    expected_shaders.update(f"{name}.sha256" for name in sets)
+    expected_shaders = {f"{module}.{extension}" for modules in SHADER_SETS.values() for module in modules}
+    expected_shaders.update(f"{name}.sha256" for name in SHADER_SETS)
     files = {path.name for path in shader_dir.iterdir()}
     require(files == expected_shaders, f"incomplete or unexpected shader files: {files ^ expected_shaders}")
-    for name, modules in sets.items():
+    for name, modules in SHADER_SETS.items():
         hashes = b"".join(sha256((shader_dir / f"{module}.{extension}").read_bytes()).digest() for module in modules)
         require((shader_dir / f"{name}.sha256").read_bytes() == hashes, f"incorrect shader digests for {shader_dir / name}")
+
+
+def check_package(package, backend, expected_assets, includes_notice):
+    check_shaders(package, backend)
+    directory = FORMATS[backend][0]
     expected_files = {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"}
     if includes_notice:
         expected_files.add("FreeType-NOTICE.txt")
@@ -193,6 +194,7 @@ def scenario(out, build_only):
 
             args = [*POWERSHELL, library / "tools/build-shaders.ps1", "-Backend", backend_option]
             command(args, cwd=launch, log=logs / f"{backend}-decoy-build.log")
+            check_shaders(launch / "build", backend)
             shutil.copytree(launch / "build" / directory, launch / directory)
 
         require(tree(library) == before_library, "library files changed during the build")
