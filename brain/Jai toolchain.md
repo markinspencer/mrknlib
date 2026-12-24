@@ -42,21 +42,20 @@ procedure after a fourth parameter with a default was added. A three-argument
 overload restored the typed assignment but made an inferred assignment
 ambiguous. That experiment used a disposable copy.
 
-On 2026-12-23, Jacket 0.47.0 on Windows showed that current overloads require explicit types for
-stored `draw_mesh`, `draw_mesh_instances` and
-`draw_mesh_instances_in_view` procedures. Six inferred assignments across
-Vulkan and Direct3D 12 failed with `ambiguous-procedure-value`. All twelve
-typed solid and textured variants ran and reported `Call begin_3d() before draw_mesh_instances().`
+On 2026-12-23, Jacket 0.47.0 on Windows rejected six inferred assignments
+across Vulkan and Direct3D 12 with `ambiguous-procedure-value`. All twelve
+typed solid and textured variants ran and reported the expected scope error
 outside a view.
 
 Recheck with separate external consumers using the signatures in
 [Draw several copies](../modules/mrknlib/README.md#draw-several-copies)
 and [Draw in a 3D view](../modules/mrknlib/README.md#draw-in-a-3d-view).
-For example, store
+Import `mrknlib` as `m`. For example, store
 `draw: (m.Mesh, m.Texture, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;`
-and call it outside a view to check the diagnostic. Repeat with
-`draw := m.draw_mesh_instances;` and the other inferred names. Test each
-solid and textured signature on both backends.
+and call it outside a view. Expect
+`Call begin_3d() before draw_mesh_instances().` Then check the other typed
+forms and repeat with `draw := m.draw_mesh_instances;` and the other inferred
+names. Test each solid and textured signature on both backends.
 Use a distinct name when extending an operation that must preserve an
 unambiguous inferred assignment.
 

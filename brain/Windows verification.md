@@ -20,15 +20,22 @@ and inspect both the event log and settled capture when checking input.
 On 2026-12-23, separate lighting snippets redeclared `error` when combined.
 Rehearse public examples together in one real caller from a clean export.
 The composed solid and trilinear lighting caller matched 76,800 pixels with
-two draws. Recheck the [lighting scenario](../verification/scenarios/lighting.md)
-and retain the pixel and native work evidence.
+two draws. Recheck the [lighting excerpts](../modules/mrknlib/lighting.md#upload-and-draw)
+and [standalone scene](../verification/scenarios/lighting.md#run-the-standalone-scene).
+Retain the pixel and native work evidence. Keep the separate consumer output
+outside the scenario's `verification/runs` tree.
 
 Run [renderer information](../verification/scenarios/renderer-info.md),
-`verification/renderer_info.py` and `verification/fixtures/timing/stage.ps1` and [timing](../modules/mrknlib/timing.md)
-early on both APIs. A private probe using a lone `#scope_file` marker and a
-probe matching the original complete argument list both failed on Vulkan
-after unrelated additions. Require missing or duplicate anchors to fail,
-then check real diagnostics and recovery with unchanged pixel checks.
+`verification/renderer_info.py` and `verification/fixtures/timing/stage.ps1`
+early on both APIs. Follow the [timing checks]
+(../verification/scenarios/timing.md).
 
-Before sending SDL input, confirm the owned window is foreground. When `draw_frame` polls internally, do not add a manual poll. Double polling lost a key edge on both APIs. Retry missed focus and
-preserve the evidence of the miss.
+A private probe with only a `#scope_file` marker failed on Vulkan after
+unrelated additions. A probe matching the original complete argument list
+also failed. Require missing or duplicate anchors to fail, then check real
+diagnostics and recovery with unchanged pixel checks.
+
+Before sending SDL input, confirm the owned window is foreground. When
+`draw_frame` polls internally, do not add a manual poll. Double polling lost
+a key edge on both APIs. Retry missed focus and preserve the evidence of the
+miss.
