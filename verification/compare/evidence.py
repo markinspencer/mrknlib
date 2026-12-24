@@ -252,7 +252,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
 
     def record(label, fields):
         for raw in rows:
-            diagnostic = debug_layer and raw.startswith("Direct3D 12 ")
+            diagnostic = schema.d3d12_check_diagnostics and raw.startswith("Direct3D 12 ")
             if inspecting and raw.endswith(" pixels matched") and not diagnostic:
                 continue
             row = raw.split("\t")

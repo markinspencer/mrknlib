@@ -784,14 +784,17 @@ class DistinctClockTest(unittest.TestCase):
     debug_start = ("Direct3D 12 debug layer enabled.",
                    "Direct3D 12 Test GPU RGBA8_UNORM 800x600 buffers 2, RTV stride 32, completed fence 0")
     debug_shutdown = "Direct3D 12 shutdown fence 17/17, device references 0"
+    messages = ("Direct3D 12 shutdown fence 2/3, device references 1",
+                "Direct3D 12 WARNING 820 The clear values do not match those passed to resource creation.",
+                "Direct3D 12 debug layer unavailable (DXGI_ERROR_SDK_COMPONENT_MISSING 0x887A002D).")
 
     @classmethod
     def setUpClass(cls):
         cls.root = Path(cls.enterClassContext(TemporaryDirectory()))
-        header = struct.pack("<2sIIIIiiHHIIiiII", b"BM", 54 + 800 * 600 * 4, 0, 54, 40, 800, -600, 1, 32, 0, 0, 0, 0, 0, 0)
-        cls.oracle = {"1000-full.bmp": sha256(bytes(cls.reference) * (800 * 600)).hexdigest()}
-        solid = {color: header + bytes((*reversed(color), 255)) * (800 * 600)
-                 for color in (cls.clear, cls.background, cls.reference)}
+        cls.oracle = {"1000-full.bmp": sha256(bytes(cls.reference) * (800 * 600)).hexdigest(),
+                      "small-1.bmp": sha256(bytes(cls.reference) * (1280 * 720)).hexdigest(),
+                      "small-9.bmp": sha256(bytes(cls.background) * (1280 * 720)).hexdigest()}
+        solid = {color: cls.bmp(800, 600, color) for color in (cls.clear, cls.background, cls.reference)}
         replacement = bytearray(solid[cls.background])
         for y in range(9, 15):
             for x in range(7, 13):
@@ -802,10 +805,38 @@ class DistinctClockTest(unittest.TestCase):
         for backend in ("vulkan", "d3d12"):
             images = cls.root / "images/baseline" / backend
             images.mkdir(parents=True)
+            (images / "small-1.bmp").write_bytes(cls.bmp(1280, 720, cls.reference))
+            (images / "small-2.bmp").write_bytes(cls.bmp(1280, 720, cls.background))
             for name in (*names, "distinct-pending", "distinct-replacement"):
                 (images / f"{name}-clear.bmp").write_bytes(solid[cls.clear])
                 (images / f"{name}.bmp").write_bytes(
                     replacement if name == "distinct-replacement" else solid[cls.reference])
+
+    @staticmethod
+    def bmp(width, height, color):
+        header = struct.pack("<2sIIIIiiHHIIiiII", b"BM", 54 + width * height * 4, 0, 54, 40, width, -height, 1, 32,
+                             0, 0, 0, 0, 0, 0)
+        return header + bytes((*reversed(color), 255)) * (width * height)
+
+    def grid_check(self, backend):
+        renderer, presentation, acquire = {
+            "vulkan": ("Vulkan Test GPU B8G8R8A8_UNORM", "fifo", 2),
+            "d3d12": ("Direct3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM", "sync-1", -1),
+        }[backend]
+        camera = 11512339679188433520
+        rows = [("RUN", 3, "clean-build", "a9", "check", 2, 1, 42),
+                ("DEVICE", f"{renderer} 1280x720", presentation, 2, 1, 1_000_000, 1, "60/1"),
+                ("SETUP", 10, 20, 30, 40, 1, 1071036),
+                ("CASE", "small", f"11447545346148435492:13672306412581278472:12706534349578957382:{camera}", 2)]
+        rows += [(f"{self.root / 'images/baseline' / backend}/small-{image}.bmp 1280x720 all 921600 pixels matched",)
+                 for image in (1, 2)]
+        for number, start in ((1, 1000), (2, 2000)):
+            rows += [("FRAME", number, 40, 8, 1, 0, acquire, 3, 4, 4, 1, 1, 145164, 668255687143691230,
+                      number, number, number, "false"),
+                     ("CLOCK", start + 5, start + 7, start + 15, start + 45, start + 46, start + 50),
+                     ("API", start + 5, start + 7, start + 7, start + 15, start + 15, start + 45, camera)]
+        rows += [("END", 1060, 0, 2, 2, 2, 1000, 2060, 0, 0), ("MEMORY", 200, 300), ("PASS",)]
+        return ["\t".join(map(str, row)) for row in rows]
 
     def log(self, backend, mode):
         checking, paced = mode == "check", mode in ("check", "normal")
@@ -866,13 +897,14 @@ class DistinctClockTest(unittest.TestCase):
     def tie_validation(self, log, case):
         return self.edit(log, case, "ENCODE", lambda ticks: [ticks[0], ticks[0], *ticks[2:]])
 
-    def read(self, log, backend, mode, schema, finished=20_000_000):
+    def read(self, log, backend, mode, schema, selection="distinct", finished=20_000_000):
         block = "checks" if mode == "check" else "comparison"
-        launch = Launch(block, backend, mode, 1, "baseline", "distinct")
+        launch = Launch(block, backend, mode, 1, "baseline", selection)
+        plan = {"schema": schema, "backends": ("vulkan", "d3d12"), "pairs": 1, "warmup": 2, "samples": 1}
+        self.assertIn(launch, launches(plan), f"schema {schema} never schedules this launch")
         path = self.root / launch.log
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join([*log, ""]), encoding="utf-8")
-        plan = {"schema": schema, "warmup": 2, "samples": 1}
         receipt = {"pid": 42, "nonce": "a9", "started_ns": 500_000, "finished_ns": finished}
         return read_launch(self.root, plan, launch, receipt, {"identity": "clean-build"}, self.oracle)
 
@@ -941,8 +973,10 @@ class DistinctClockTest(unittest.TestCase):
             finally:
                 image.write_bytes(original)
 
-    def with_debug_layer(self, log):
-        return [log[0], *self.debug_start, *log[1:-1], self.debug_shutdown, log[-1]]
+    def with_debug_layer(self, log, extent="800x600", fence="17/17"):
+        enabled, adapter = self.debug_start
+        return [log[0], enabled, adapter.replace("800x600", extent), *log[1:-1],
+                self.debug_shutdown.replace("17/17", fence), log[-1]]
 
     def test_schema_3_accepts_active_direct3d12_diagnostics_in_untimed_checks(self):
         plain = self.tie_validation(self.log("d3d12", "check"), "distinct-replacement")
@@ -959,9 +993,8 @@ class DistinctClockTest(unittest.TestCase):
         valid = self.with_debug_layer(plain)
         self.read(valid, "d3d12", "check", 3)
         following = next(i for i, row in enumerate(valid) if row.startswith("CASE\tdistinct-100-forward\t"))
-        warning = "Direct3D 12 WARNING 820 The clear values do not match those passed to resource creation."
+        _, warning, unavailable = self.messages
         error = "Direct3D 12 ERROR 921 An object was deleted while still in use."
-        unavailable = "Direct3D 12 debug layer unavailable (DXGI_ERROR_SDK_COMPONENT_MISSING 0x887A002D)."
         end = [*work, memory, shutdown, passed]
 
         def changed(row, before, after):
@@ -1012,8 +1045,42 @@ class DistinctClockTest(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, reason):
                 self.read(log, "d3d12", "check", 3)
 
+    def test_schema_3_checks_without_the_layer_record_reject_every_direct3d12_message(self):
+        for backend in ("vulkan", "d3d12"):
+            *body, passed = self.grid_check(backend)
+            self.assertEqual(len(self.read([*body, passed], backend, "check", 3, "small").cases["small"].rows), 2)
+            for message in self.messages:
+                for row in (message, f"{message} 0 pixels matched"):
+                    with self.subTest(backend=backend, row=row):
+                        with self.assertRaisesRegex(ValueError, "expected PASS with 0 fields, got Direct3D 12 "):
+                            self.read([*body, row, passed], backend, "check", 3, "small")
+
+    def test_schemas_1_and_2_keep_their_verdicts_on_direct3d12_messages(self):
+        for backend in ("vulkan", "d3d12"):
+            *body, passed = self.grid_check(backend)
+            for schema in (1, 2):
+                original = self.read([*body, passed], backend, "check", schema, "small")
+                self.assertEqual(len(original.cases["small"].rows), 2)
+                for message in self.messages:
+                    with self.subTest(backend=backend, schema=schema, message=message):
+                        ending = f"{message} 0 pixels matched"
+                        self.assertEqual(self.read([*body, ending, passed], backend, "check", schema, "small"), original)
+                        with self.assertRaisesRegex(ValueError, "expected PASS with 0 fields, got Direct3D 12 "):
+                            self.read([*body, message, passed], backend, "check", schema, "small")
+
+    def test_only_schema_3_accepts_the_layer_records_of_a_direct3d12_grid_check(self):
+        plain = self.grid_check("d3d12")
+        debug = self.with_debug_layer(plain, "1280x720", "3/3")
+        expected = self.read(plain, "d3d12", "check", 3, "small")
+        self.assertEqual(self.read(debug, "d3d12", "check", 3, "small"), expected)
+        for schema in (1, 2):
+            with self.subTest(schema=schema):
+                self.assertEqual(self.read(plain, "d3d12", "check", schema, "small"), expected)
+                with self.assertRaisesRegex(ValueError, "expected DEVICE with 7 fields, got Direct3D 12 debug layer"):
+                    self.read(debug, "d3d12", "check", schema, "small")
+
     def test_direct3d12_diagnostics_are_rejected_outside_schema_3_direct3d12_checks(self):
-        for backend, mode, schema in (("d3d12", "check", 1), ("d3d12", "check", 2), ("vulkan", "check", 3),
+        for backend, mode, schema in (("d3d12", "check", 2), ("vulkan", "check", 3),
                                       ("d3d12", "normal", 3), ("d3d12", "serialized", 3), ("d3d12", "throughput", 3)):
             plain = self.log(backend, mode)
             with self.subTest(backend=backend, mode=mode, schema=schema):
