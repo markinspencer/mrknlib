@@ -40,27 +40,25 @@ values while leaving the third field at its default.
 On 2026-12-21, Jacket 0.47.0 on Windows rejected a stored three-argument
 procedure after a fourth parameter with a default was added. A three-argument
 overload restored the typed assignment but made an inferred assignment
-ambiguous. Use a distinct name for the new operation when both uses of
-the original must keep working.
+ambiguous. That experiment used a disposable copy.
 
-To recheck, import `mrknlib` as `m`. Build external consumers that store
-`m.draw_mesh_instances` using each declaration below. Invoke `draw` with
-three arguments and print the result so the compiler checks the lookup.
+On 2026-12-23, the current overloads already require explicit types for
+stored `draw_mesh`, `draw_mesh_instances` and
+`draw_mesh_instances_in_view` procedures. Six inferred assignments across
+Vulkan and Direct3D 12 failed with `ambiguous-procedure-value`. All twelve
+typed solid and textured variants ran and reported `Call begin_3d() before ...`
+outside a view.
 
-```jai
-draw: (m.Mesh, m.Texture, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;
-```
-
-```jai
-draw := m.draw_mesh_instances;
-```
-
-In a disposable copy, add a fourth parameter `cull: bool = false`.
-Expect `convert-no-overload-matches` on the first declaration. Keep the
-original signature and add a second overload with a required fourth
-parameter instead. Expect `ambiguous-procedure-value` on the second
-declaration. With the [two distinct names](../modules/mrknlib/README.md#draw-several-copies)
-both consumers should compile.
+Recheck with separate external consumers using the signatures in
+[Draw several copies](../modules/mrknlib/README.md#draw-several-copies)
+and [Draw in a 3D view](../modules/mrknlib/README.md#draw-in-a-3d-view).
+For example, store
+`draw: (m.Mesh, m.Texture, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;`
+and call it outside a view to check the diagnostic. Repeat with
+`draw := m.draw_mesh_instances;` and the other inferred names. Test each
+solid and textured signature on both backends.
+Use a distinct name when extending an operation that must preserve an
+unambiguous inferred assignment.
 
 ## Check Direct3D bindings from a library
 

@@ -16,3 +16,20 @@ log with the injected coordinates and settled frames with the physical cursor
 relative to the client. In the same Windows session, a second press logged
 (454, 222) while the settled pointer returned to (320, 180). Repeat the press
 and inspect both the event log and settled capture when checking input.
+
+On 2026-12-23, separate lighting snippets redeclared `error` when combined.
+Rehearse public examples together in one real caller from a clean export.
+The composed solid and trilinear lighting caller matched 76,800 pixels with
+two draws. Recheck the [lighting scenario](../verification/scenarios/lighting.md)
+and retain the pixel and native work evidence.
+
+Run [renderer information](../verification/scenarios/renderer-info.md),
+`verification/renderer_info.py` and `verification/fixtures/timing/stage.ps1`
+early on both APIs. A private probe using a lone `#scope_file` marker and a
+probe matching the original complete argument list both failed on Vulkan
+after unrelated additions. Require missing or duplicate anchors to fail,
+then check real diagnostics and recovery with unchanged pixel checks.
+
+Before sending SDL input, confirm the owned window is foreground. With
+`draw_frame` polling internally, poll only once. Retry missed focus and
+preserve the evidence of the miss.
