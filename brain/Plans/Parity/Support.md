@@ -16,7 +16,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Camera2D` | Partial | R3 | `Camera2` has center and zoom. Add offset and rotation and test picking after a resize. |
 | `Camera3D`, `Camera` | Partial | R6 | `Camera3` covers perspective views. Verify orthographic views and angle conversion. |
 | `FilePathList`, `AutomationEvent`, `AutomationEventList` | Missing | R3 | Preserve list contents and lifetime. Record and replay events in frame order. |
-| `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | Missing | R3 | Capture a trace and round-trip binary and text content through caller hooks. Propagate I/O failures. |
+| `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | Partial | R3 | `Trace_Callback` receives `trace_log` messages. Library diagnostics do not reach it and the four file callbacks are missing. Capture a trace and round-trip binary and text content through caller hooks. Propagate I/O failures. |
 | `Rectangle`, `NPatchInfo` | Partial | R4 | `draw_rectangle` takes four scalars. `Sprite_Source` covers integer regions. Check fractional bounds, flipping and patch borders. |
 | `Image` | Missing | R4 | Mutate a CPU image independently of its uploaded texture. Check copies, mip levels and release. |
 | `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | Partial | R4 | `Texture` supports uploads and 2D targets. Check formats, dimensions, mip counts, attachments and invalidation. |
@@ -38,7 +38,7 @@ Each link identifies the complete member list in the pinned header. Include comb
 | Reference | Members | Coverage | Target | Check |
 | --- | ---: | --- | --- | --- |
 | [`ConfigFlags`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L555) | 16 | Partial | R3 | Window creation fixes some options. Exercise each requested state and combination. |
-| [`TraceLogLevel`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L576) | 8 | Missing | R3 | Filter known messages by severity and verify the callback. |
+| [`TraceLogLevel`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L576) | 8 | Mapped | R3 | `Trace_Level` has all eight members. The [trace check](../../../verification/scenarios/trace.md) covers each threshold and the callback. |
 | [`KeyboardKey`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L589) | 110 | Partial | R3 | Compare the public `Key` set with each key, including keypad and modifiers. |
 | [`MouseButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L712) | 7 | Partial | R3 | Check all seven buttons including forward and back. |
 | [`MouseCursor`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L723) | 11 | Missing | R3 | Switch icons and restore the default. |

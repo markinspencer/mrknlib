@@ -202,9 +202,9 @@ With the log threshold at warning, a custom log destination must receive the war
 | `TakeScreenshot` | Missing | R3 | Save the displayed image in the format selected by the file extension. |
 | `SetConfigFlags` | Missing | R3 | Choose startup options before opening the window. |
 | `OpenURL` | Missing | R3 | Ask the default browser to open a supplied URL. |
-| `SetTraceLogLevel` | Missing | R3 | Suppress messages below the selected severity. |
-| `TraceLog` | Missing | R3 | Emit a formatted message with its severity. |
-| `SetTraceLogCallback` | Missing | R3 | Route library diagnostics to a caller-provided destination. |
+| `SetTraceLogLevel` | Mapped | R3 | `set_trace_level` drops messages below a `Trace_Level` before formatting. |
+| `TraceLog` | Mapped | R3 | `trace_log` formats and writes a message with its level. `FATAL` ends the program with code 1 unless a callback is set. |
+| `SetTraceLogCallback` | Partial | R3 | `set_trace_callback` routes `trace_log` messages. Library diagnostics are returned as error strings and do not reach the callback. |
 | `MemAlloc` | Missing | R3 | Allocate a byte buffer with a defined owner. |
 | `MemRealloc` | Missing | R3 | Resize a buffer while preserving the overlapping bytes. |
 | `MemFree` | Missing | R3 | Return the buffer to its owning allocator. |
