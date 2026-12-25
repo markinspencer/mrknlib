@@ -18,14 +18,11 @@ to compare lit and unlit vertex and instance paths with the same geometry.
 
 ## Compare revisions
 
-For M12, follow the [R2b comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy).
-Schema 3 adds the untimed check rules from #98. #94 must implement and qualify the new grading and replay
-before a run can certify R2b. The existing defaults and archived verdicts below remain valid
-for their original profiles. Changing the sample counts alone cannot qualify the new method.
+For M12, follow the [R2b comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy)
+and [run the M12 profile](#run-the-m12-profile). Schema 4 implements section A of that policy.
+A qualification run on the comparison host must pass on both APIs before a comparison can certify R2b.
+The existing defaults and archived verdicts below remain valid for their original profiles.
 
-Use `--pairs 10 --warmup 15 --samples 100` for the M12 full profile.
-Alternate order and reverse it in the repeat. Check repeated regressions on all 1,274 metrics.
-Use section A for the 342 uncertainty checks, long frames and the single permitted confirmation.
 Apply section B separately to startup, including the 20-pair trials. Follow sections C and D
 for the direct comparisons and host. Keep the sustained lit grid in the focused scripts.
 Preserve the 33 common workloads and run them on both APIs.
@@ -91,7 +88,8 @@ The initial baseline at `97b622f2bf0337407fbbfe40e251b94f0cf0ba7c` uses
 the reviewed legacy adapter. It pairs matching original fixture files
 with the runner's [archived comparison drivers](../compare/legacy).
 
-New comparisons use schema 3 and include the distinct-handle driver. The
+New comparisons include the distinct-handle driver. A full run with ten pairs
+uses schema 4. Smoke runs and full runs with other pair counts use schema 3. The
 source receipts identify whether that driver came from the revision or from
 the hash-pinned schema 2 adapter for an older revision. Replay uses the plan
 schema to reconstruct the fixture inventory and exact instrumentation, and to
@@ -99,13 +97,14 @@ choose the rules for untimed checks. The typed renderer adapter keeps its
 own revision-local drivers and emits the same canonical renderer record from
 fields. Human-readable labels can change without changing that record.
 
-| Plan schema | Workloads per backend | Equal validation ticks in an untimed distinct check with draws | Debug layer records in an untimed Direct3D 12 check |
-| --- | --- | --- | --- |
-| 1 | 27 | No distinct checks | Invalid |
-| 2 | 33 | Invalid | Invalid |
-| 3 | 33 | Accepted | Accepted if complete |
+| Plan schema | Workloads per backend | Equal validation ticks in an untimed distinct check with draws | Debug layer records in an untimed Direct3D 12 check | Verdict rules |
+| --- | --- | --- | --- | --- |
+| 1 | 27 | No distinct checks | Invalid | Original |
+| 2 | 33 | Invalid | Invalid | Original |
+| 3 | 33 | Accepted | Accepted if complete | Original |
+| 4 | 33 | Accepted | Accepted if complete | [M12 policy](#run-the-m12-profile) |
 
-Schema 1 and 2 evidence replays with its original verdict. Never change the
+Schema 1, 2 and 3 evidence replays with its original verdict. Never change the
 schema of archived evidence to clear an invalid verdict. Collect a new run.
 
 The comparison command turns the Direct3D 12 debug layer off. For a separate
@@ -210,12 +209,13 @@ Vulkan has a separate acquire interval. DXGI has no separate acquire
 operation. GPU duration requires GPU timestamps and is unavailable here.
 Fence completion and CPU timing do not measure input-to-display latency.
 
-The existing comparison profile publishes `calibration.json` before comparison timings.
+Every profile publishes `calibration.json` before comparison timings.
 For each required metric, the limit is the maximum of 0.05 ms, 5% of
 the baseline median, and the nearest-rank 80th percentile of absolute
 paired control differences. The control is unstable when this percentile
 exceeds both 0.25 ms and 20% of the baseline median. The report retains
-the maximum difference and all pairs. A slowdown must exceed the frozen
+the maximum difference and all pairs. The rest of this paragraph describes
+schemas 1 to 3. A slowdown must exceed the frozen
 limit in the median and at least four fifths of pairs in both blocks.
 A distinct candidate with a repeated slowdown beyond the frozen limit
 is a regression even if the control is marked unstable. An unconfirmed
@@ -240,13 +240,92 @@ python -B verification/benchmark.py compare --replay $run
 Exit 0 covers a pass, a skip or a successful preview. Check the selected
 profile and verdict before using a result. Exit 1 identifies a repeated
 regression, exit 2 invalid or missing evidence, and exit 3 an inconclusive
-comparison. For invalid evidence, inspect the named log or artifact. Fix
+comparison or a rejected qualification. For invalid evidence, inspect the named log or artifact. Fix
 the cause and repeat the affected check in a fresh directory. For an
 inconclusive required comparison, follow the applicable profile's retry rules.
-For M12, preserve the original run and require review of the confirmation.
+For M12, preserve the original run and [confirm it once](#confirm-an-inconclusive-result).
 For the original profile, restore desktop conditions and repeat calibration
 and both comparison blocks. Missing GPU access, focus or a
 requested presentation mode invalidates the run.
+
+### Run the M12 profile
+
+Ten pairs select the M12 profile. It accepts only 15 warmups, 100 samples and both backends.
+Before schema 4, a full run with `--pairs 10` used the original rules. For those rules, pass
+another pair count from 5 to 20. Such a run cannot certify R2b.
+
+Two different revisions give a comparison.
+
+```powershell
+$run = "verification/runs/m12-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10 --warmup 15 --samples 100 --full-reason "Compare the storage reference with M11"
+```
+
+The run makes 1,820 launches. Add `--dry-run` to see the profile first.
+The [key list](../compare/m12-metrics.tsv) names all 1,274 metrics and marks the 342
+whose uncertainty blocks. The runner pins the SHA-256 of the list and stores it in `plan.json`
+before the first launch. It rejects evidence with a missing, added, renamed or repeated key.
+To change the list, add a new schema.
+
+| Finding | Any of the 1,274 metrics | One of the 342 metrics |
+| --- | --- | --- |
+| The median and at least eight of ten pairs are slower than the limit in both blocks | Regression, blocks | Regression, blocks |
+| The control is unstable, or one block median is above the limit | Inconclusive, reported only | Inconclusive, blocks |
+| Every pair in both blocks is faster than the limit, but the gain varies too much | No slowdown, no gain claim | No slowdown, no gain claim |
+| The gain repeats but is uneven, and at least one pair does not beat the limit | Inconclusive, reported only | Inconclusive, blocks |
+
+A repeated slowdown blocks even with an unstable control.
+
+The runner also counts normal frames longer than 1.5 refresh periods for each API and workload.
+It uses the refresh rate in the log. More such frames than the baseline in both blocks is a regression.
+More in one block is inconclusive and blocks. The counts are in `long_frames` in `report.json`.
+These CPU intervals cannot show whether the display missed a refresh.
+
+`blocking` in `report.json` lists every result that prevents a pass. The run passes only if the list is empty.
+
+### Qualify the method on one revision
+
+Pass the same revision twice to test the method itself. The runner makes two separate clean builds.
+
+```powershell
+python -B verification/benchmark.py compare $baseline $baseline $run --pairs 10 --warmup 15 --samples 100 --full-reason "Qualify the M12 method on this host"
+```
+
+Calibration runs one binary twice and sets the limits. Both comparison blocks then run the two builds
+against each other as fresh pairs. The verdict is `rejected` with exit 3 in these cases.
+
+- A difference in either direction repeats beyond the limit on any of the 1,274 metrics.
+- One of the 342 metrics has an unstable control or a block median outside its limit in either direction.
+- The long frame rule fails or is inconclusive.
+
+A rejection on one API rejects the run. `build_identities` names both builds.
+`launch_statistic_distributions_ms` keeps their results apart by block and side.
+`noise_by_block_ms` compares the 80th percentile difference of one binary with that of two builds.
+
+### Confirm an inconclusive result
+
+First find the cause of the blocking uncertainty. Fix any regression before you confirm.
+Then repeat the affected API and mode once.
+
+```powershell
+python -B verification/benchmark.py compare --confirm $run --backend d3d12 --mode serialized --full-reason "Confirm the slowdown that the small grid showed in one block"
+python -B verification/benchmark.py compare --replay "$run/confirmations/d3d12-serialized"
+```
+
+The confirmation repeats calibration and both blocks for all 33 workloads, which takes 300 launches.
+It runs the binaries of the original run and writes to `confirmations/<backend>-<mode>` inside that run.
+Before launching, the command replays the original and compares the host settings.
+Its plan stores hashes of the original plan, limits and launch records.
+
+Replay rejects a confirmation with missing launches, chosen pairs or launches copied from the original.
+It also rejects one that is outside its folder or whose original evidence has changed.
+The command refuses to start if the folder exists, even after an interrupted attempt.
+Keep that folder and ask the maintainer.
+
+A confirmation never clears an uncertainty. If it shows no slowdown and no blocking uncertainty,
+the verdict stays inconclusive with exit 3 until an explanation and an independent review clear the original.
+A second inconclusive result goes to the maintainer. A repeated slowdown gives exit 1.
+The original run keeps its verdict in every case.
 
 ## Check the comparison controls
 
@@ -387,10 +466,10 @@ CPU intervals exclude startup and setup. Inspect the serialized and
 throughput results alongside normal presentation.
 
 Validating one mesh can start and finish on the same performance counter
-tick. Schema 3 accepts equal validation ticks in `check` launches, where the
-images and native mesh IDs establish the result. In schemas 2 and 3, normal,
+tick. Schemas 3 and 4 accept equal validation ticks in `check` launches, where the
+images and native mesh IDs establish the result. In schemas 2 to 4, normal,
 serialized and throughput launches still require validation to advance the
-clock whenever the frame submits draws. Both schemas reject reversed
+clock whenever the frame submits draws. All three schemas reject reversed
 validation ticks and recording that starts and ends on the same tick.
 
 To check the rule, copy a completed schema 3 run. In the `distinct-replacement`
