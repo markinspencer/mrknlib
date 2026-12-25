@@ -19,8 +19,6 @@ B :: 1;
 GUIDE :: 5;
 DPAD_UP :: 11;
 
-LEFT_PULL :: 4;
-RIGHT_PULL :: 5;
 JUST_BELOW_PRESS :: 3276;
 JUST_ABOVE_PRESS :: 3277;
 
@@ -29,6 +27,13 @@ PATIENCE_MS :: 20000;
 Press :: struct {
     slot: s64;
     button: m.Gamepad_Button;
+}
+
+queue_removal :: (pad: Virtual_Pad) {
+    event: SDL.SDL_Event;
+    event.type = SDL.SDL_EVENT_GAMEPAD_REMOVED;
+    event.gdevice.which = pad.id;
+    queue_event(event);
 }
 
 expect_button :: (label: string, slot: s64, button: m.Gamepad_Button, presses: u32, held: bool, released: bool) {

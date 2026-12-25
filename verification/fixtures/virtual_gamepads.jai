@@ -1,4 +1,6 @@
 STICK_X :: 0;
+LEFT_PULL :: 4;
+RIGHT_PULL :: 5;
 LEAST :: -32768;
 MOST :: 32767;
 
@@ -67,13 +69,6 @@ unplug :: (pad: *Virtual_Pad) {
     SDL.SDL_CloseJoystick(pad.joystick);
     pad.* = .{};
     plugged -= 1;
-}
-
-queue_removal :: (pad: Virtual_Pad) {
-    event: SDL.SDL_Event;
-    event.type = SDL.SDL_EVENT_GAMEPAD_REMOVED;
-    event.gdevice.which = pad.id;
-    queue_event(event);
 }
 
 set_button :: (pad: Virtual_Pad, index: s32, down: bool) {
