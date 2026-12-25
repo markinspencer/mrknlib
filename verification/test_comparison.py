@@ -1,6 +1,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path, PureWindowsPath
+import re
 import struct
 import subprocess
 import sys
@@ -9,11 +10,11 @@ import unittest
 from zipfile import ZipFile
 
 from compare.driver import reconstruct
-from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE
+from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE, digest
 from compare.evidence import Case, Launch, Measurement, distribution, launches, read_launch, summarize, workloads
 from compare.metadata import build_artifacts, build_commands, validate_build_metadata
 from compare.report import calibrate, grade
-from compare.runner import archive_shader_options, checked_launch, validate_host, validate_plan
+from compare.runner import archive_shader_manifests, checked_launch, validate_host, validate_plan, verify_build
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -30,6 +31,34 @@ END\t350\t40\t4\t4\t2\t1000\t1350\t1310\t1350
 MEMORY\t200\t300
 PASS
 """
+
+
+BUILDER = "tools/build-shaders.ps1"
+ORDINARY_STAGES = (
+    "rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag", "triangle.vert", "triangle.frag",
+    "mesh.vert", "instances.vert", "mesh.frag", "rectangle.effect.frag", "sprite.effect.frag",
+)
+LIT_STAGES = ("lit_mesh.vert", "lit_mesh.frag")
+FILTERED_STAGES = ("mesh.filtered.frag", "lit_mesh.filtered.frag")
+
+
+def spirv_files(stages, *manifests):
+    return {*(f"build/shaders/{stage}.spv" for stage in stages), *(f"build/shaders/{name}.sha256" for name in manifests)}
+
+
+def dxil_files(stages, *manifests):
+    return {*(f"build/dxil/{stage}.dxil" for stage in stages), *(f"build/dxil/{name}.sha256" for name in manifests)}
+
+
+COMPLETE_SHADERS = {
+    "vulkan": spirv_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering"),
+    "d3d12": dxil_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering"),
+}
+ORDINARY_DXIL = dxil_files(ORDINARY_STAGES, "defaults", "effects")
+
+
+def build_files(backend, shaders):
+    return {"build/SDL3.dll", f"build/quad-{backend}.exe", f"build/grid-{backend}.exe", *shaders}
 
 
 class BenchmarkCommandTest(unittest.TestCase):
@@ -240,6 +269,20 @@ class BenchmarkAdapterTest(unittest.TestCase):
             for name, source in contents.items():
                 archive.writestr(name, source)
 
+    def materialize(self, root, contents):
+        stage = root / "candidate/source"
+        stage.mkdir(parents=True)
+        archived = stage.parent / "source.zip"
+        self.archive(archived, contents)
+        with ZipFile(archived) as archive:
+            prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False)
+            archive.extractall(stage)
+        for name, contents in (prepared.patched | prepared.drivers).items():
+            path = stage / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(contents)
+        return stage, prepared
+
     def test_supported_driver_bundles_require_the_reviewed_smoke_profile(self):
         original = self.contents("legacy")
         named = {**original, self.grid: original[self.grid].replace(
@@ -283,18 +326,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
     def test_staged_driver_and_probe_must_match_reviewed_sources(self):
         with TemporaryDirectory() as directory:
-            root = Path(directory)
-            stage = root / "candidate/source"
-            stage.mkdir(parents=True)
-            archived = stage.parent / "source.zip"
-            self.archive(archived, self.contents())
-            with ZipFile(archived) as archive:
-                prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False)
-                archive.extractall(stage)
-            for name, contents in (prepared.patched | prepared.drivers).items():
-                path = stage / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(contents)
+            stage, prepared = self.materialize(Path(directory), self.contents())
             for name, mutate in (
                 (self.quad, lambda source: source.replace(
                     b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {", 1)),
@@ -314,6 +346,47 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     finally:
                         file.write_bytes(original)
             prepared.verify(stage)
+
+    def test_saved_build_rejects_missing_or_altered_lighting_and_filtering_files(self):
+        sources = {**self.contents(), BUILDER: (self.workspace / BUILDER).read_text(encoding="utf-8"),
+                   "shaders/tint.hlsl": (self.workspace / "shaders/tint.hlsl").read_text(encoding="utf-8")}
+        backends = [*COMPLETE_SHADERS]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            stage, prepared = self.materialize(root, sources)
+            (stage / "build/shaders").mkdir(parents=True)
+            (stage / "build/dxil").mkdir()
+            artifacts = {backend: build_files(backend, shaders) for backend, shaders in COMPLETE_SHADERS.items()}
+            for name in set().union(*artifacts.values()):
+                (stage / name).write_bytes(f"built {name}".encode())
+            commands = build_commands(backends)
+            for name in commands:
+                (root / "candidate" / name).write_text(f"log {name}", encoding="utf-8")
+            record = {
+                "identity": self.identity, "revision": self.revision, "commands": commands,
+                "archive_sha256": digest(root / "candidate/source.zip"), "driver_origin": prepared.origin,
+                "sources": {"before": prepared.before, "after": {name: digest(stage / name) for name in prepared.patched}},
+                "drivers": {name: digest(stage / name) for name in prepared.drivers},
+                "build_logs": {name: digest(root / "candidate" / name) for name in commands},
+                "artifacts": {backend: {name: digest(stage / name) for name in names} for backend, names in artifacts.items()},
+            }
+
+            def verify():
+                verify_build(root, "candidate", self.revision, record, backends)
+
+            verify()
+            for name in sorted(spirv_files(LIT_STAGES + FILTERED_STAGES, "lighting", "filtering")
+                               | dxil_files(LIT_STAGES + FILTERED_STAGES, "lighting", "filtering")):
+                with self.subTest(file=name):
+                    original = (stage / name).read_bytes()
+                    (stage / name).write_bytes(original[:-1] + b"!")
+                    with self.assertRaisesRegex(ValueError, f"stale artifact {re.escape(name)}$"):
+                        verify()
+                    (stage / name).unlink()
+                    with self.assertRaises(FileNotFoundError):
+                        verify()
+                    (stage / name).write_bytes(original)
+            verify()
 
     def test_distinct_workload_rejects_downgrading_or_changing_the_probe(self):
         driver_path = "verification/fixtures/compare_distinct.jai"
@@ -475,64 +548,57 @@ class BenchmarkMetadataTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "missing build artifacts: " + name):
                     validate_build_metadata("candidate", {**record, "artifacts": incomplete}, backends)
 
-    def test_archived_builder_inventory_uses_the_original_vulkan_manifests(self):
-        backends = ["vulkan"]
+    def assert_exact_shader_inventory(self, archive_path, expected):
+        with ZipFile(archive_path) as archive:
+            manifests = archive_shader_manifests(archive)
+        backends = [*expected]
         commands = build_commands(backends)
-        artifacts = dict.fromkeys(build_artifacts("vulkan"), "recorded hash")
-        del artifacts["build/shaders/defaults.sha256"]
-        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"),
-                  "artifacts": {"vulkan": artifacts}}
-        verification = Path(__file__).resolve().parent
-        archived_builder = verification / "fixtures/package/legacy-shader-builder.zip"
-        with ZipFile(archived_builder) as archive:
-            validate_build_metadata("baseline", record, backends, **archive_shader_options(archive))
+        artifacts = {backend: dict.fromkeys(build_files(backend, shaders), "recorded hash")
+                     for backend, shaders in expected.items()}
+        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"), "artifacts": artifacts}
+        validate_build_metadata("candidate", record, backends, shader_manifests=manifests)
+        for backend, shaders in expected.items():
+            for name in sorted(COMPLETE_SHADERS[backend]):
+                changed = artifacts[backend].copy()
+                if name in shaders:
+                    del changed[name]
+                    failure = "missing"
+                else:
+                    changed[name] = "recorded hash"
+                    failure = "unexpected"
+                with self.subTest(file=name), self.assertRaisesRegex(
+                        ValueError, f"candidate {backend}: {failure} build artifacts: {re.escape(name)}$"):
+                    validate_build_metadata("candidate", {**record, "artifacts": {**artifacts, backend: changed}},
+                                            backends, shader_manifests=manifests)
 
-        builder = "tools/build-shaders.ps1"
-        with TemporaryDirectory() as directory:
-            current_builder = Path(directory) / "current-builder.zip"
-            with ZipFile(current_builder, "w") as archive:
-                archive.write(verification.parent / builder, builder)
-            with ZipFile(current_builder) as archive:
-                with self.assertRaisesRegex(ValueError, "missing build artifacts: build/shaders/defaults.sha256"):
-                    validate_build_metadata("candidate", record, backends, **archive_shader_options(archive))
+    def test_archived_builders_keep_their_original_shader_inventories(self):
+        fixtures = Path(__file__).resolve().parent / "fixtures/package"
+        for name, spirv in (
+            ("legacy-shader-builder.zip", spirv_files(ORDINARY_STAGES, "effects")),
+            ("shader-builder-e6fe86e.zip", spirv_files(ORDINARY_STAGES, "defaults", "effects")),
+            ("shader-builder-8e16e60.zip", spirv_files(ORDINARY_STAGES, "defaults", "effects")),
+            ("shader-builder-2e5afce.zip", spirv_files(ORDINARY_STAGES + LIT_STAGES, "defaults", "effects", "lighting")),
+            ("shader-builder-2da82f6.zip", COMPLETE_SHADERS["vulkan"]),
+        ):
+            with self.subTest(builder=name):
+                self.assert_exact_shader_inventory(fixtures / name, {"vulkan": spirv, "d3d12": ORDINARY_DXIL})
 
-    def test_mesh_shader_evidence_follows_the_archived_builder_and_backend(self):
-        builder = "tools/build-shaders.ps1"
+    def test_current_and_unrecognized_builders_require_every_shader_file_on_both_backends(self):
         verification = Path(__file__).resolve().parent
-        backends = ["vulkan", "d3d12"]
-        commands = build_commands(backends)
-        old_artifacts = {backend: dict.fromkeys(build_artifacts(backend), "recorded hash") for backend in backends}
-        record = {"commands": commands, "build_logs": dict.fromkeys(commands, "recorded hash"), "artifacts": old_artifacts}
-        with ZipFile(verification / "fixtures/package/legacy-shader-builder.zip") as archive:
-            options = archive_shader_options(archive)
-            self.assertFalse(options["vulkan_lighting"])
-            self.assertFalse(options["vulkan_filtering"])
+        with ZipFile(verification / "fixtures/package/shader-builder-2da82f6.zip") as archive:
+            reviewed = archive.read(BUILDER)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
-            with ZipFile(path, "w") as archive:
-                archive.write(verification.parent / builder, builder)
-            with ZipFile(path) as archive:
-                options = archive_shader_options(archive)
-            with self.assertRaisesRegex(ValueError, "missing build artifacts: .*lighting.sha256"):
-                validate_build_metadata("candidate", record, backends, **options)
-            vulkan = {**old_artifacts["vulkan"], **dict.fromkeys((
-                "build/shaders/lit_mesh.vert.spv", "build/shaders/lit_mesh.frag.spv",
-                "build/shaders/lighting.sha256",
-            ), "recorded hash")}
-            new_artifacts = {**old_artifacts, "vulkan": vulkan}
-            with self.assertRaisesRegex(ValueError, "missing build artifacts: .*filtering.sha256"):
-                validate_build_metadata("candidate", {**record, "artifacts": new_artifacts}, backends, **options)
-            vulkan.update(dict.fromkeys((
-                "build/shaders/mesh.filtered.frag.spv", "build/shaders/lit_mesh.filtered.frag.spv",
-                "build/shaders/filtering.sha256",
-            ), "recorded hash"))
-            validate_build_metadata("candidate", {**record, "artifacts": new_artifacts},
-                                    backends, **options)
-            for name in ("lighting", "filtering"):
-                dxil = {**old_artifacts["d3d12"], f"build/dxil/{name}.sha256": "recorded hash"}
-                unexpected = {**new_artifacts, "d3d12": dxil}
-                with self.assertRaisesRegex(ValueError, f"unexpected build artifacts: build/dxil/{name}.sha256"):
-                    validate_build_metadata("candidate", {**record, "artifacts": unexpected}, backends, **options)
+            for builder, script, expected in (
+                ("current", (verification.parent / BUILDER).read_bytes(), COMPLETE_SHADERS),
+                ("edited #82 builder", reviewed + b"Write-Output 'edited'\n", COMPLETE_SHADERS),
+                ("#82 builder with Windows line endings", reviewed.replace(b"\n", b"\r\n"),
+                 {"vulkan": COMPLETE_SHADERS["vulkan"], "d3d12": ORDINARY_DXIL}),
+            ):
+                with self.subTest(builder=builder):
+                    with ZipFile(path, "w") as archive:
+                        archive.writestr(BUILDER, script)
+                    self.assert_exact_shader_inventory(path, expected)
 
     def test_host_snapshots_allow_variable_load_and_inactive_gpu_but_require_complete_metadata(self):
         os = {"Version": "10.0.26200", "OSArchitecture": "64-bit"}

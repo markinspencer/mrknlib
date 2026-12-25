@@ -15,10 +15,13 @@ with spaces. Vulkan uses its default `build` output. Direct3D 12 uses an
 explicit output path and asset source. The Direct3D 12 source includes a
 second image in a subdirectory. The check compares each package's complete
 asset inventory and file contents with its selected source. Each package
-also receives the matching shader folder and SDL3. The Vulkan folder
-contains fifteen modules and four manifests, `defaults.sha256`, `effects.sha256`,
-`lighting.sha256` and `filtering.sha256`. The Direct3D 12 folder contains
-eleven modules and two manifests, `defaults.sha256` and `effects.sha256`.
+also receives the matching shader folder and SDL3. Vulkan uses `shaders`
+and Direct3D 12 uses `dxil`. Each folder contains exactly fifteen modules
+and four manifests, `defaults.sha256`, `effects.sha256`, `lighting.sha256`
+and `filtering.sha256`. The check recomputes every manifest from its modules
+in the [documented order](../../shaders/README.md#package-files). It also runs
+`tools/build-shaders.ps1` on its own from `Unrelated Launch` and applies
+the same inventory check to that output.
 Check the logs in `evidence` and the runtime files in `Moved Packages`.
 Use `--build-only` for an isolated build check that skips execution and capture.
 
@@ -43,4 +46,4 @@ The same command checks the following recovery cases on each renderer.
 Check the final restored frame against the same pixel expectations.
 Follow the [first-use guide](first-use.md) for the interactive pointer and
 3D scene applications. Use the [filtering scenario](filtering.md) to verify
-missing and restored smooth shader files in a Vulkan package.
+missing and restored smooth shader files in packages for both renderers.

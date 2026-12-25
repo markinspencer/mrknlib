@@ -6,7 +6,7 @@ indexed scene. Use the [frame owner exercise](#try-public-frame-ownership)
 to test early returns with explicit ownership.
 
 Use [Signal Ridge](../../examples/external/ridge/README.md) to build an external
-Vulkan project with the scoped loop, lit meshes and a measured overlay.
+3D project with the scoped loop, lit meshes and a measured overlay.
 
 ## Run your first loop
 
@@ -190,14 +190,13 @@ For a host that also wants library snapshots, see the [event-forwarding guide](.
 
 The quad uses four positions in world units, normalized UVs and six
 zero-based indices. Create it once. The renderer copies the input arrays.
-On Vulkan, draw the solid square with `draw_mesh(mesh, transform = pose, tint = mint)`.
+Draw the solid square with `draw_mesh(mesh, transform = pose, tint = mint)`.
 This omits the white pixel upload, texture handle and release.
 Add `texture = tile` for the center square at the default identity
 transform. Pass `instances = copies` and `texture = tile` to draw the
 four smaller squares in one call. Each instance supplies its transform.
-Mesh tints must be opaque. The Direct3D 12 example path supplies a white
-pixel to the first draw and releases it on exit. End the view before drawing
-the label in window units.
+Mesh tints must be opaque. End the view before drawing the label in
+window units.
 
 Each successful load or creation gets a matching `defer`. The frame's
 cancellation defer runs on a scene draw error before Jai releases the

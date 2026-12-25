@@ -186,12 +186,12 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 ## Texture sampling
 
 The [mesh check](../../../verification/scenarios/mesh.md) uses UV (-1, 2), which clamps to the blue edge texel.
-The [filtering checks](../../../verification/scenarios/filtering.md) cover nearest, linear and trilinear mesh draws on a single Vulkan texture and sharp sprite atlas bounds, targets and text in the same frame. Direct3D 12 smooth modes remain in [R2b](../Release-2b.md).
+The [filtering checks](../../../verification/scenarios/filtering.md) cover nearest, linear and trilinear mesh draws on a single texture and sharp sprite atlas bounds, targets and text in the same frame, on both renderers.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GenTextureMipmaps` | Partial | R4 | `create_texture_with_mipmaps` builds and uploads a full static RGBA8 chain at Vulkan texture creation. Existing textures cannot be regenerated in place. |
-| `SetTextureFilter` | Partial | R4 | Textured Vulkan mesh draws choose nearest, linear or trilinear per draw. Sprites and text use nearest. Direct3D 12 uses nearest for meshes. Anisotropic filtering is missing. |
+| `GenTextureMipmaps` | Partial | R4 | `create_texture_with_mipmaps` builds and uploads a full static RGBA8 chain at texture creation. Existing textures cannot be regenerated in place. |
+| `SetTextureFilter` | Partial | R4 | Textured mesh draws choose nearest, linear or trilinear per draw. Sprites and text use nearest. Anisotropic filtering is missing. |
 | `SetTextureWrap` | Partial | R4 | `draw_mesh` clamps UVs to the outer texels. Repeat and mirror modes are missing. |
 
 ## Sprite drawing

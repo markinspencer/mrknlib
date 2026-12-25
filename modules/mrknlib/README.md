@@ -45,9 +45,9 @@ Both renderers can [clear a window](#clearing-and-presenting-a-frame)
 without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
-subdirectory contains its own `defaults.sha256` and `effects.sha256`.
-The Vulkan subdirectory also contains `lighting.sha256` for directional
-mesh lighting and `filtering.sha256` for smooth mesh sampling.
+subdirectory contains its own `defaults.sha256`, `effects.sha256`,
+`lighting.sha256` and `filtering.sha256`. The last two cover directional
+mesh lighting and smooth mesh sampling.
 A missing, stale or wrong-format input makes `end_frame(owner)` report the backend
 and file.
 
@@ -86,7 +86,7 @@ if error return error;
 The [standalone scene](../../examples/external/scene/main.jai) uses packaged
 paths for its texture and font and accepts an optional image path.
 [Signal Ridge](../../examples/external/ridge/README.md) loads a JPEG and PNG
-from a relocatable Vulkan package and generates its own mipmapped texture.
+from a relocatable package and generates its own mipmapped texture.
 
 ## Opening the window
 
@@ -435,6 +435,17 @@ skip presentation. The renderer waits on a queue fence before it reuses
 vertex storage, descriptors or the command allocator. It also waits
 before resizing the buffers or closing the window.
 
+A frame fails if Direct3D 12 cannot resize the buffers, record or present
+the frame, or wait for the GPU. `end_frame(owner)` or `present_clear()`
+then returns `false` with a diagnostic. The renderer shuts down without
+retrying the frame, and the window stays open. If the GPU wait during
+shutdown fails without device loss, the renderer
+[retries the shutdown later](#closing-the-window). Either way,
+`renderer_info().active` is false, and every texture, render target and mesh
+handle is invalid. Target contents are lost, including writes submitted in
+the failed frame. Create the resources again in the same window, then draw
+a new frame.
+
 Drawing uses Shader Model 6.0. The renderer checks each DXIL container
 and manifest entry when it first needs the corresponding pipeline.
 
@@ -478,6 +489,12 @@ thread. You can upload before the first frame. Both calls return a
 zeroed `Texture` and a diagnostic valid until you reset temporary storage.
 You can change or free the input as soon as the call returns.
 
+A failed upload can also shut down the renderer and invalidate every
+texture, render target and mesh. This happens if the device is lost or the
+wait for earlier GPU work fails. On Direct3D 12 it also happens if the copy
+commands cannot be recorded, submitted or signaled. If a draw call then
+reports that an older texture or mesh is not live, create all of them again.
+
 The texture origin is the top left. X increases to the right and Y
 increases downward. Storage is linear RGBA8 UNORM. Uploads preserve
 the channel bytes without gamma conversion or alpha premultiplication.
@@ -504,7 +521,7 @@ uses both PNG and JPEG.
 ### Generate mipmaps
 
 Use `create_texture_with_mipmaps(width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture, string`
-on Vulkan for a static RGBA8 texture. The call takes the same base
+for a static RGBA8 texture on either renderer. The call takes the same base
 rows as `create_texture()` and rejects a missing pixel even with padded
 rows. It generates and uploads a complete mip chain in one call. The
 returned texture uses the same release procedure as any other texture.
@@ -517,11 +534,13 @@ the nearest byte, with halves rounded up. The operation averages the
 stored RGBA8 values directly, without gamma conversion or association
 with alpha. The 1 by 1 case consists of the level you supplied.
 
-Storage and staging use four bytes per texel across all levels, plus
-device padding for the image. A 64 by 64 texture grows from 16,384 to
-21,844 bytes before padding. Ordinary creation and file loading allocate
-one level. Callers with file-based images can pass decoded RGBA bytes to
-the mipmapped constructor.
+The image uses four bytes per texel across all levels, plus device
+padding. A 64 by 64 texture grows from 16,384 to 21,844 bytes before
+padding. Vulkan stages the upload without padding. Direct3D 12 pads each
+staged row to 256 bytes and starts each level at a multiple of 512 bytes.
+The same chain takes 32,260 staging bytes there. Ordinary creation and file
+loading allocate one level. Callers with file-based images can pass decoded
+RGBA bytes to the mipmapped constructor.
 
 ### Load a BMP file
 
@@ -1115,7 +1134,7 @@ immutable buffer. You can change or free both arrays as soon as
 ### Draw in a 3D view
 
 Call `draw_mesh(mesh)` with a live mesh between
-[`begin_3d()` and `end_3d()`](#3d-camera) to draw in opaque white on Vulkan.
+[`begin_3d()` and `end_3d()`](#3d-camera) to draw in opaque white.
 Add `transform` and `tint` as named arguments to position and color the mesh.
 
 ```jai
@@ -1126,8 +1145,7 @@ Add `texture = image` to use a caller-owned texture. An explicit texture
 must be live. Passing `Texture.{}` or a released handle returns an error.
 A [render target](#render-targets) must have contents from a completed
 target scope. Each call captures the transform and tint and reuses the
-uploaded geometry. Direct3D 12 requires an explicit texture for each
-mesh draw and reports an error if you omit it.
+uploaded geometry.
 
 `Transform3` holds four `Vec3` values. The first three are the columns
 of the linear transform. By default they are the unit X, Y, and Z axes
@@ -1167,8 +1185,8 @@ Select a `Texture_Filter` per textured mesh draw. Omitted filtering uses
 | Filter | Sampling | Textures |
 | --- | --- | --- |
 | `.NEAREST` | One texel from level zero, using the UV rule above. | Static textures and initialized render targets on either renderer. |
-| `.LINEAR` | Bilinear interpolation between the four neighboring level-zero texels. | Static textures and initialized render targets on Vulkan. |
-| `.TRILINEAR` | Bilinear sampling in the two neighboring mip levels, blended by the fractional level selected from the screen-space UV footprint. Magnification uses level zero. | Static Vulkan textures from [`create_texture_with_mipmaps()`](#generate-mipmaps), including 1 by 1. |
+| `.LINEAR` | Bilinear interpolation between the four neighboring level-zero texels. | Static textures and initialized render targets on either renderer. |
+| `.TRILINEAR` | Bilinear sampling in the two neighboring mip levels, blended by the fractional level selected from the screen-space UV footprint. Magnification uses level zero. | Static textures from [`create_texture_with_mipmaps()`](#generate-mipmaps), including 1 by 1. |
 
 All modes clamp to the whole texture's outer texels. For a target,
 `.LINEAR` interpolates the stored premultiplied RGBA and then converts
@@ -1197,13 +1215,13 @@ the texture for a scalar draw, or after `instances` for a group.
 Existing procedure types still select the original overloads.
 A stored filtered procedure includes `Texture_Filter` at that position.
 
-Direct3D 12 rejects smooth modes and mipmapped creation. Vulkan rejects
-`.TRILINEAR` with a one-level ordinary texture or a render target,
-even for an empty or fully culled group. The renderer also rejects
+Both renderers reject `.TRILINEAR` with an ordinary texture or a render
+target, even for an empty or fully culled group. Vulkan also rejects
 smooth filtering if the device cannot sample RGBA8 linearly. Rejected
 draws enqueue no copies. A missing or invalid smooth shader package
-reports a file diagnostic at presentation. Rebuild the Vulkan shaders
-in the executable directory before retrying the frame.
+reports a file diagnostic at presentation and draws nothing. Nearest
+draws still work, and textures and meshes stay valid. Rebuild the shaders
+for the selected backend in the executable directory, then retry the frame.
 
 ### Draw several copies
 
@@ -1286,8 +1304,8 @@ for submission counts and timings.
 
 ### Directional lighting
 
-On Vulkan, use [directional mesh lighting](lighting.md) to draw an indexed
-mesh with authored normals and one world-space light. Draw one material
+Use [directional mesh lighting](lighting.md) to draw an indexed mesh with
+authored normals and one world-space light. Draw one material
 in a scalar call or submit copies with the same light and texture. The
 [standalone example](../../examples/external/lighting/main.jai) uses the
 same positions, UVs and indices in its lit and unlit modes.
@@ -1298,8 +1316,8 @@ same positions, UVs and indices in its lit and unlit modes.
 `true` once and invalidates all copies immediately. An invalid or stale
 handle returns `false`. Queued draws keep the buffer until the frame is
 discarded or the GPU finishes the work. Release any caller-owned texture
-separately. For solid draws the Vulkan renderer owns its white image and
-reuses it until shutdown.
+separately. For solid draws the renderer owns its white image and reuses
+it until shutdown.
 
 Meshes survive window resizes. Closing the window or restarting the
 renderer invalidates every mesh. Recreate meshes and textures after a

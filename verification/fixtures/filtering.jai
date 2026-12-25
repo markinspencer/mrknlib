@@ -6,6 +6,12 @@ m :: #import "mrknlib";
 capture :: #import,dir "lighting";
 #load "renderer_check.jai";
 
+#if DRAWING_RENDERER == .D3D12 {
+    backend :: #import "mrknlib/d3d12";
+} else {
+    backend :: #import "mrknlib/vulkan";
+}
+
 TITLE :: "mrknlib mesh filtering";
 WIDTH :: 384;
 HEIGHT :: 256;
@@ -14,6 +20,7 @@ BACKGROUND :: m.Color.{17, 24, 39, 255};
 CAMERA :: m.Camera3.{fov_y = math.PI / 2};
 LIGHT :: m.Directional_Light.{ambient = 0.5, intensity = 0};
 INDICES :: u32.[0, 1, 2, 0, 2, 3];
+ORDER :: m.Texture_Filter.[.NEAREST, .TRILINEAR, .LINEAR, .TRILINEAR, .NEAREST, .LINEAR];
 
 marker: u8 = 10;
 
@@ -80,17 +87,21 @@ odd_pixels :: () -> [69] u8 {
 }
 
 verify_base :: (texture: m.Texture, original: [] u8, stride: s64) {
-    #if DRAWING_RENDERER == .VULKAN {
-        vk :: #import "mrknlib/vulkan";
-        width, height := texture.width, texture.height;
-        row := cast(s64) width * 4;
-        actual := NewArray(row * height, u8);
-        defer free(actual.data);
-        accept(#code vk.read_texture(texture.id, actual));
-        for y: 0..height - 1
-            check(memcmp(actual.data + y * row, original.data + y * stride, row) == 0, tprint("base upload row %", y));
-        print("Base RGBA matched % bytes\n", actual.count);
-    }
+    width, height := texture.width, texture.height;
+    row := cast(s64) width * 4;
+    actual := NewArray(row * height, u8);
+    defer free(actual.data);
+    accept(#code backend.read_texture(texture.id, actual));
+    for y: 0..height - 1
+        check(memcmp(actual.data + y * row, original.data + y * stride, row) == 0, tprint("base upload row %", y));
+    print("Base RGBA matched % bytes\n", actual.count);
+}
+
+reject_mipmaps :: (width: s32, height: s32, pixels: [] u8, stride: s64, words: string) {
+    texture, error := m.create_texture_with_mipmaps(width, height, pixels, stride);
+    check(texture.id == 0 && texture.width == 0 && texture.height == 0 && contains(error, words),
+          tprint("expected % diagnostic, received %", words, error));
+    print("Rejected %\n", error);
 }
 
 quad_vertices :: (u_left: float32, u_right: float32, v: float32) -> [4] m.Mesh_Vertex {
@@ -214,6 +225,33 @@ filter_scene :: (checker_texture: m.Texture, plain: m.Texture, target: m.Texture
     accept(#code m.draw_default_text("A", .{112, 16}, scale = 2));
 }
 
+variant_scene :: (texture: m.Texture) {
+    corners := quad_vertices(-13.5 / 64, 18.5 / 64, 2.25 / 64);
+    mesh := mesh_from(corners);
+    lit := lit_from(corners);
+    accept(#code m.begin_3d(CAMERA));
+    for row: 0..5 {
+        for filter, column: ORDER {
+            transform := pose(40.5 + 40 * column, 40.5 + 24 * row, 4);
+            copies := m.Mesh_Instance.[copy_at(20000, 90), .{transform = transform}];
+            if row == {
+                case 0; accept(#code m.draw_mesh(mesh, texture, filter, transform = transform));
+                case 1; accept(#code m.draw_mesh_instances(mesh, texture, copies, filter));
+                case 2; accept(#code m.draw_mesh_instances_in_view(mesh, texture, copies, filter));
+                case 3; accept(#code m.draw_lit_mesh(lit, texture, filter, lighting = LIGHT, transform = transform));
+                case 4; accept(#code m.draw_lit_mesh_instances(lit, texture, copies, filter, LIGHT));
+                case 5; accept(#code m.draw_lit_mesh_instances_in_view(lit, texture, copies, filter, LIGHT));
+            }
+        }
+    }
+    accept(#code m.draw_mesh(mesh, texture, .NEAREST, transform = pose(80.5, 40.5, 4)));
+    accept(#code m.draw_mesh(mesh, transform = pose(300.5, 40.5, 4), tint = .{90, 60, 30, 255}));
+    accept(#code m.draw_mesh(mesh, texture, .TRILINEAR, transform = pose(340.5, 40.5, 4)));
+    accept(#code m.end_3d());
+    accept(#code m.draw_sprite(texture, .{300, 88}, source = .{0, 0, 63, 63}, scale = .{1.0 / 3, 1.0 / 3}));
+    check(m.release_mesh(mesh) && m.release_lit_mesh(lit), "release variant meshes");
+}
+
 draw_levels :: (texture: m.Texture) {
     for lod, i: float32.[1, 1.5, 2] {
         step := cast(float32) math.pow(2.0, lod) / 64;
@@ -234,33 +272,84 @@ workload :: (out: string, texture: m.Texture, floor: m.Mesh, filter: m.Texture_F
     present(owner, out, name, 2);
 }
 
+filtered_pair :: (texture: m.Texture, mesh: m.Mesh, lit: m.Lit_Mesh) {
+    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.draw_mesh(mesh, texture, .LINEAR, transform = pose(88.5, 55.5)));
+    accept(#code m.draw_lit_mesh(lit, texture, .TRILINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
+    accept(#code m.end_3d());
+}
+
+nearest_frame :: (out: string, name: string, texture: m.Texture, mesh: m.Mesh) {
+    owner := begin();
+    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.draw_mesh(mesh, texture, .NEAREST, transform = pose(88.5, 55.5)));
+    accept(#code m.end_3d());
+    present(owner, out, name, 2);
+}
+
+recover_package :: (out: string, diagnostic: string, held: string) {
+    pixels := checker();
+    defer free(pixels.data);
+    image := upload(SIZE, SIZE, pixels, true);
+    corners := quad_vertices(0, 2.0 / 64, 0.5 / 64);
+    mesh := mesh_from(corners);
+    lit := lit_from(corners);
+    nearest_frame(out, "nearest-only", image, mesh);
+    owner := begin();
+    filtered_pair(image, mesh, lit);
+    print("BEGIN failed presentation\n");
+    ok, error := m.end_frame(owner);
+    print("END failed presentation\n");
+    check(!ok && contains(error, diagnostic), tprint("expected % diagnostic, received %", diagnostic, error));
+    print("Rejected %\n", error);
+    check(m.frame_stats().native_draws == 0, "failed presentation recorded no draws");
+    nearest_frame(out, "nearest-again", image, mesh);
+    check(Win.MoveFileExA(temp_c_string(tprint("%.held", held)), temp_c_string(held), Win.MOVEFILE_REPLACE_EXISTING) != 0,
+          "restore the shader package");
+    owner = begin();
+    filtered_pair(image, mesh, lit);
+    present(owner, out, "recovered", 3);
+}
+
+recover_upload :: (out: string, diagnostic: string) {
+    pixels := checker();
+    defer free(pixels.data);
+    corners := quad_vertices(0, 2.0 / 64, 0.5 / 64);
+    mesh := mesh_from(corners);
+    print("BEGIN failed upload\n");
+    reject_mipmaps(SIZE, SIZE, pixels, 0, diagnostic);
+    if !m.renderer_info().active {
+        check(!m.release_mesh(mesh), "reset invalidated the mesh");
+        mesh = mesh_from(corners);
+    }
+    image := upload(SIZE, SIZE, pixels, true);
+    verify_base(image, pixels, SIZE * 4);
+    owner := begin();
+    filtered_pair(image, mesh, lit_from(corners));
+    present(owner, out, "recovered", 3);
+}
+
+finish :: () {
+    m.close_window();
+    check(!m.renderer_info().active && m.window_should_close(), "window and renderer close");
+    print("PASS % mesh filtering\n", renderer_protocol_backend(DRAWING_RENDERER));
+}
+
 main :: () {
     args := get_command_line_arguments();
-    check(args.count >= 2 && args.count <= 3, "provide output directory and optional scene mode");
+    check(args.count >= 2 && args.count <= 5, "provide an output directory and an optional mode");
     out := args[1];
     open();
+    if args.count > 3 {
+        if args[2] == "package" && args.count == 5 recover_package(out, args[3], args[4]);
+        else if args[2] == "upload" && args.count == 4 recover_upload(out, args[3]);
+        else check(false, "use package DIAGNOSTIC SHADER or upload DIAGNOSTIC");
+        finish();
+        return;
+    }
     pixels := checker();
     defer free(pixels.data);
     plain := upload(SIZE, SIZE, pixels, false);
-
-    if DRAWING_RENDERER == .D3D12 {
-        _, error := m.create_texture_with_mipmaps(SIZE, SIZE, pixels);
-        check(contains(error, "needs Vulkan"), error);
-        mesh := mesh_from(quad_vertices(0, 2.0 / 64, 0.5 / 64));
-        owner := begin();
-        accept(#code m.begin_3d(CAMERA));
-        accept(#code m.draw_mesh(mesh, plain, transform = pose(32.5, 55.5)));
-        accept(#code m.draw_mesh(mesh, plain, .NEAREST, transform = pose(88.5, 55.5)));
-        reject(#code m.draw_mesh(mesh, plain, .LINEAR, transform = pose(144.5, 55.5)), "need Vulkan");
-        reject(#code m.draw_mesh_instances_in_view(mesh, plain, m.Mesh_Instance.[copy_at(200.5, 55.5)], .TRILINEAR), "need Vulkan");
-        accept(#code m.end_3d());
-        present(owner, out, "d3d12", 3);
-        check_renderer(.D3D12, m.renderer_info());
-        m.close_window();
-        print("PASS Direct3D 12 nearest and filtering diagnostics\n");
-        return;
-    }
-
     original := checker();
     defer free(original.data);
     floor := receding();
@@ -275,14 +364,21 @@ main :: () {
         else if mode == "trilinear" filter = .TRILINEAR;
         else check(false, "choose nearest, linear, or trilinear");
         workload(out, image, floor, filter, mode);
-        m.close_window();
+        finish();
         return;
     }
 
     odd := odd_pixels();
-    failed, error := m.create_texture_with_mipmaps(5, 3, .{65, odd.data}, stride = 23);
-    check(failed.id == 0 && failed.width == 0 && failed.height == 0 && contains(error, "every row"), error);
-    print("Rejected incomplete padded mip source: %\n", error);
+    print("BEGIN rejected uploads\n");
+    reject_mipmaps(5, 3, .{65, odd.data}, 23, "every row");
+    reject_mipmaps(5, 3, odd, 19, "Texture stride");
+    reject_mipmaps(5, 3, odd, 0x7fffffffffffffff, "every row");
+    reject_mipmaps(0, 3, odd, 23, "dimensions must be positive");
+    reject_mipmaps(5, -3, odd, 23, "dimensions must be positive");
+    oversized := NewArray(4 << 20, u8);
+    defer free(oversized.data);
+    reject_mipmaps(1 << 20, 1, oversized, 0, "device limits");
+    print("END rejected uploads\n");
     odd_image := upload(5, 3, .{66, odd.data}, true, stride = 23);
     original_odd := odd;
     memset(odd.data, 219, odd.count);
@@ -298,10 +394,13 @@ main :: () {
     owner := begin();
     filter_scene(image, plain, target, mesh, lit, floor, halfway, false);
     present(owner, out, "first", 20);
-    check_renderer(.VULKAN, m.renderer_info());
+    check_renderer(DRAWING_RENDERER, m.renderer_info());
     owner = begin();
     filter_scene(image, plain, target, mesh, lit, floor, halfway, true);
     present(owner, out, "alternate", 19);
+    owner = begin();
+    variant_scene(image);
+    present(owner, out, "variants", 41);
 
     owner = begin();
     accept(#code m.begin_3d(CAMERA));
@@ -311,6 +410,10 @@ main :: () {
     clamp := mesh_from(quad_vertices(-18, -12, 15));
     accept(#code m.draw_mesh(odd_l1, odd_image, .TRILINEAR, transform = pose(124.5, 46.5, 4)));
     accept(#code m.draw_mesh(odd_l2, odd_image, .TRILINEAR, transform = pose(156.5, 46.5, 4)));
+    odd_l1_right := mesh_from(quad_vertices(-0.85, 2.35, 0.5));
+    odd_past_last := mesh_from(quad_vertices(-12.3, 13.3, 0.5));
+    accept(#code m.draw_mesh(odd_l1_right, odd_image, .TRILINEAR, transform = pose(124.5, 78.5, 4)));
+    accept(#code m.draw_mesh(odd_past_last, odd_image, .TRILINEAR, transform = pose(156.5, 78.5, 4)));
     accept(#code m.draw_mesh(clamp, one, .TRILINEAR, transform = pose(188.5, 46.5)));
     accept(#code m.draw_mesh(clamp, image, .LINEAR, transform = pose(220.5, 46.5)));
     accept(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(252.5, 46.5)));
@@ -319,7 +422,7 @@ main :: () {
     check(m.release_texture(odd_image) && m.release_texture(target), "queued releases");
     reject(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(340.5, 46.5)), "live texture");
     accept(#code m.end_3d());
-    present(owner, out, "levels", 11);
+    present(owner, out, "levels", 13);
 
     workload(out, image, floor, .NEAREST, "nearest");
     workload(out, image, floor, .LINEAR, "linear");
@@ -328,6 +431,9 @@ main :: () {
     cancelled := begin();
     accept(#code m.begin_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, image, .TRILINEAR, transform = pose(88.5, 55.5)));
+    brief := upload(SIZE, SIZE, original, true);
+    accept(#code m.draw_mesh(mesh, brief, .TRILINEAR, transform = pose(32.5, 55.5)));
+    check(m.release_texture(brief), "release a mipmapped texture queued by the cancelled frame");
     accept(#code m.end_3d());
     accept(#code m.cancel_frame(cancelled));
     resize();
@@ -346,6 +452,5 @@ main :: () {
     accept(#code m.draw_mesh(mesh, restarted, .TRILINEAR, transform = pose(88.5, 55.5)));
     accept(#code m.end_3d());
     present(owner, out, "restarted", 2);
-    m.close_window();
-    print("PASS Vulkan per-draw mesh filtering\n");
+    finish();
 }

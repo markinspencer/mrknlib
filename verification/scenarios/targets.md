@@ -137,8 +137,12 @@ Check for a lighthouse on the left and the sun on the right in each
 view. Enlarge the window, minimize and restore it. Both views must
 stay at the same positions and scales. Close the window.
 
+On Direct3D 12 the debug layer prints warning 820 once per frame of this
+example. The warning is a performance hint about clearing a render target
+that was created without a clear color. The captures must still match.
+
 Check both logs for active synchronization and object lifetime
-validation. Investigate any warning, error or hazard. A missing
+validation. Investigate any other warning, error or hazard. A missing
 capture, inactive layer or timeout leaves the check open. Stop only
 a hung process you started. Keep the logs, images, revision, Windows
 build and driver version in `$run`. Close the PowerShell session to

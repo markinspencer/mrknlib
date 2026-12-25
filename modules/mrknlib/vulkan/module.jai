@@ -85,11 +85,7 @@ upload_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
         destroy_resource(mesh);
         return 0, error;
     }
-    memcpy(mesh.storage.mapped, vertices.data, vertex_bytes);
-    if lit {
-        packed: [] [8] float32 = .{vertex_bytes / size_of([8] float32), xx mesh.storage.mapped};
-        normalize_mesh_normals(packed);
-    }
+    copy_mesh_vertices(mesh.storage.mapped, vertices, lit);
     memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);
     vkUnmapMemory(renderer.device, mesh.storage.memory);
     mesh.storage.mapped = null;
@@ -233,7 +229,6 @@ shutdown :: () -> string {
 
 #import "Basic";
 #import "Vulkan";
-Math :: #import "Math";
 renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
@@ -830,18 +825,6 @@ pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     return ifx texture.framebuffer then *group.sampled_target else *group.textured;
 }
 
-normalize_mesh_normals :: (vertices: [] [8] float32) {
-    for *vertex: vertices {
-        x: float64 = vertex.*[5];
-        y: float64 = vertex.*[6];
-        z: float64 = vertex.*[7];
-        length := Math.sqrt(x*x + y*y + z*z);
-        vertex.*[5] = xx (x / length);
-        vertex.*[6] = xx (y / length);
-        vertex.*[7] = xx (z / length);
-    }
-}
-
 prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data,
                      lit_instances: [] Lit_Mesh_Data) -> VkDeviceSize, VkDeviceSize, string {
     using renderer;
@@ -1418,7 +1401,7 @@ create_device_image :: (storage: *Device_Image, info: *VkImageCreateInfo, aspect
 
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     using renderer;
-    texture.levels = ifx texture.mipmapped then mip_level_count(texture.extent) else 1;
+    texture.levels = ifx texture.mipmapped then mip_level_count(texture.extent.width, texture.extent.height) else 1;
     info: VkImageCreateInfo = .{
         sType = .IMAGE_CREATE_INFO, imageType = ._2D, format = .R8G8B8A8_UNORM, extent = texture.extent,
         mipLevels = texture.levels, arrayLayers = 1, samples = ._1_BIT, tiling = .OPTIMAL,
@@ -1494,7 +1477,7 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
             memcpy(cast(*u8) staging.mapped + y * row, pixels.data + y * pitch, row);
         }
         for level: 1..levels - 1 {
-            build_mip_level(cast(*u8) staging.mapped, *copies[level - 1], *copies[level]);
+            build_mip_level(packed_level(staging.mapped, copies[level - 1]), packed_level(staging.mapped, copies[level]));
         }
     }
 

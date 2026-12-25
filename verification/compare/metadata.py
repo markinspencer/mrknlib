@@ -2,16 +2,19 @@ from datetime import datetime
 from pathlib import PureWindowsPath
 import re
 
-from .evidence import SCHEMAS, require
+from .evidence import BACKENDS, SCHEMAS, require
 
 
-DEFAULT_SHADER_MODULES = (
-    "rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag",
-    "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag",
-)
-EFFECT_SHADER_MODULES = ("rectangle.effect.frag", "sprite.effect.frag")
-LIGHTING_MODULES = ("lit_mesh.vert", "lit_mesh.frag")
-FILTERING_MODULES = ("mesh.filtered.frag", "lit_mesh.filtered.frag")
+SHADER_SETS = {
+    "defaults": (
+        "rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag",
+        "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag",
+    ),
+    "effects": ("rectangle.effect.frag", "sprite.effect.frag"),
+    "lighting": ("lit_mesh.vert", "lit_mesh.frag"),
+    "filtering": ("mesh.filtered.frag", "lit_mesh.filtered.frag"),
+}
+SHADER_MANIFESTS = {backend: tuple(SHADER_SETS) for backend in BACKENDS}
 
 
 def executable(driver, backend):
@@ -38,28 +41,21 @@ def build_commands(backends, schema=1):
     return commands
 
 
-def shader_artifacts(backend, *, vulkan_defaults=True, vulkan_lighting=False, vulkan_filtering=False):
+def shader_artifacts(backend, manifests):
     directory, extension = ("build/shaders", "spv") if backend == "vulkan" else ("build/dxil", "dxil")
-    manifests = ("effects",) if backend == "vulkan" and not vulkan_defaults else ("defaults", "effects")
-    modules = DEFAULT_SHADER_MODULES + EFFECT_SHADER_MODULES
-    if backend == "vulkan" and vulkan_lighting:
-        modules += LIGHTING_MODULES
-        manifests += ("lighting",)
-    if backend == "vulkan" and vulkan_filtering:
-        modules += FILTERING_MODULES
-        manifests += ("filtering",)
+    sets = dict.fromkeys(("defaults", *manifests))
     return [
-        *(f"{directory}/{module}.{extension}" for module in modules),
+        *(f"{directory}/{module}.{extension}" for name in sets for module in SHADER_SETS[name]),
         *(f"{directory}/{name}.sha256" for name in manifests),
     ]
 
 
-def build_artifacts(backend, schema=1, **shader_options):
+def build_artifacts(backend, schema=1, shader_manifests=SHADER_MANIFESTS):
     return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema)),
-            *shader_artifacts(backend, **shader_options)]
+            *shader_artifacts(backend, shader_manifests[backend])]
 
 
-def validate_build_metadata(side, record, backends, schema=1, **shader_options):
+def validate_build_metadata(side, record, backends, schema=1, shader_manifests=SHADER_MANIFESTS):
     commands = build_commands(backends, schema)
     actual = record.get("commands")
     require(isinstance(actual, dict) and actual.keys() == commands.keys(),
@@ -73,7 +69,7 @@ def validate_build_metadata(side, record, backends, schema=1, **shader_options):
     for backend in backends:
         inventory = artifacts[backend]
         require(isinstance(inventory, dict), f"{side} {backend}: missing build artifact inventory")
-        expected = set(build_artifacts(backend, schema, **shader_options))
+        expected = set(build_artifacts(backend, schema, shader_manifests))
         missing, extra = expected - inventory.keys(), inventory.keys() - expected
         require(not missing, f"{side} {backend}: missing build artifacts: {', '.join(sorted(missing))}")
         require(not extra, f"{side} {backend}: unexpected build artifacts: {', '.join(sorted(extra))}")

@@ -81,7 +81,7 @@ Inspect the two rows of swatches in each image. The white and ray white
 swatches produce RGB (255, 255, 255) and (245, 245, 245). The blank swatch
 matches the dark blue background at RGB (0, 82, 172). The fixture checks
 every client pixel. For an independent check of the input values, compare
-the logged `COLOR` rows to the [pinned reference header](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L164-L189).
+the logged `COLOR` rows to the [pinned reference header](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L174-L200).
 
 ```powershell
 $header = (Invoke-WebRequest 'https://raw.githubusercontent.com/raysan5/raylib/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h').Content

@@ -24,20 +24,22 @@ Rebuild after changing any source, include, effect or compiler.
   `build\shaders`. The tested Windows x64 setup uses DXC 1.10.0.5607
   from Vulkan SDK 1.4.370.0.
 - Direct3D 12 adds `-WX` and uses DXC's DXIL validation. The build checks
-  that `dxc -dumpbin` can read each module. It writes the ordinary and effect
-  modules with `.dxil` extensions to `build\dxil`. DXC 1.8.2502.11 from
+  that `dxc -dumpbin` can read each module. It writes the same modules
+  with `.dxil` extensions to `build\dxil`. DXC 1.8.2502.11 from
   the Windows SDK and DXC 1.10.0.5607 both passed. This build needs no
   Vulkan tools. Both renderers load shaders on demand and can
   clear the window without them.
+
+`-WX` rejects Vulkan attributes in a DXIL build. Guard them with `__spirv__`.
 
 Both mesh vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
 and output signature. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The sprite and mesh fragments include
 [texture.hlsli](texture.hlsli). The build checks all nine ordinary
 modules before publishing them in the selected output folder.
-Vulkan next builds the lighting and smooth filtering pairs. Each backend
-then builds and validates two effect modules together. Rectangles, lines
-and circles share the `rectangle` stages.
+It then builds the lighting pair, the smooth filtering pair and the two
+effect modules. It checks each pair before publishing it. Rectangles, lines
+and circles share the `rectangle` stages. The table lists the SPIR-V names.
 
 | Stage | Source | Profile | Module |
 | --- | --- | --- | --- |
@@ -50,12 +52,52 @@ and circles share the `rectangle` stages.
 | Vertex | [mesh.vert.hlsl](mesh.vert.hlsl) | `-T vs_6_0` | `mesh.vert.spv` |
 | Instanced vertex | [instances.vert.hlsl](instances.vert.hlsl) | `-T vs_6_0` | `instances.vert.spv` |
 | Fragment | [mesh.frag.hlsl](mesh.frag.hlsl) | `-T ps_6_0` | `mesh.frag.spv` |
-| Lit vertex, Vulkan | [lit_mesh.vert.hlsl](lit_mesh.vert.hlsl) | `-T vs_6_0` | `lit_mesh.vert.spv` |
-| Lit fragment, Vulkan | [lit_mesh.frag.hlsl](lit_mesh.frag.hlsl) | `-T ps_6_0` | `lit_mesh.frag.spv` |
-| Filtered fragment, Vulkan | [mesh.filtered.frag.hlsl](mesh.filtered.frag.hlsl) | `-T ps_6_0` | `mesh.filtered.frag.spv` |
-| Filtered lit fragment, Vulkan | [lit_mesh.filtered.frag.hlsl](lit_mesh.filtered.frag.hlsl) | `-T ps_6_0` | `lit_mesh.filtered.frag.spv` |
+| Lit vertex | [lit_mesh.vert.hlsl](lit_mesh.vert.hlsl) | `-T vs_6_0` | `lit_mesh.vert.spv` |
+| Lit fragment | [lit_mesh.frag.hlsl](lit_mesh.frag.hlsl) | `-T ps_6_0` | `lit_mesh.frag.spv` |
+| Filtered fragment | [mesh.filtered.frag.hlsl](mesh.filtered.frag.hlsl) | `-T ps_6_0` | `mesh.filtered.frag.spv` |
+| Filtered lit fragment | [lit_mesh.filtered.frag.hlsl](lit_mesh.filtered.frag.hlsl) | `-T ps_6_0` | `lit_mesh.filtered.frag.spv` |
 | Solid effect | [rectangle.frag.hlsl](rectangle.frag.hlsl) | `-T ps_6_0` | `rectangle.effect.frag.spv` |
 | Sprite effect | [sprite.frag.hlsl](sprite.frag.hlsl) | `-T ps_6_0` | `sprite.effect.frag.spv` |
+
+## Package files
+
+A shader package holds fifteen modules and four manifests for one backend.
+Vulkan reads `.spv` files from `shaders`. Direct3D 12 reads `.dxil` files
+from `dxil`. Each manifest holds one 32-byte binary SHA-256 digest per module,
+in the order below. If you write your own packer, copy every file in the
+folder to the same folder beside the executable and keep the file names.
+
+| Manifest | Modules in digest order | Used by |
+| --- | --- | --- |
+| `defaults.sha256` | `rectangle.vert`, `rectangle.frag`, `sprite.vert`, `sprite.frag`, `triangle.vert`, `triangle.frag`, `mesh.vert`, `instances.vert`, `mesh.frag` | Shapes, sprites, text, triangles and unlit meshes |
+| `lighting.sha256` | `lit_mesh.vert`, `lit_mesh.frag` | Directional lighting |
+| `filtering.sha256` | `mesh.filtered.frag`, `lit_mesh.filtered.frag` | Smooth mesh filtering |
+| `effects.sha256` | `rectangle.effect.frag`, `sprite.effect.frag` | Effect scopes |
+
+Each mesh draw loads one vertex module and one fragment module. This table
+lists them under the manifest that verifies them. A smooth draw uses `.LINEAR`
+or `.TRILINEAR`.
+
+| Mesh draw | `defaults.sha256` | `lighting.sha256` | `filtering.sha256` |
+| --- | --- | --- | --- |
+| Nearest unlit | `mesh.vert`, `mesh.frag` | None | None |
+| Smooth unlit | `mesh.vert` | None | `mesh.filtered.frag` |
+| Nearest lit | None | `lit_mesh.vert`, `lit_mesh.frag` | None |
+| Smooth lit | None | `lit_mesh.vert` | `lit_mesh.filtered.frag` |
+
+Unlit instance draws load `instances.vert` instead of `mesh.vert`. The renderer
+checks each loaded module against its own digest and ignores the modules that
+the draw does not load. It rejects a manifest that does not have its full length.
+
+To build a package from another project, run the script by its full path.
+A relative `-OutputDirectory` starts at your working directory. This example
+writes `dist\dxil`.
+
+```powershell
+$library = 'C:\src\mrknlib'
+powershell.exe -NoProfile -File "$library\tools\build-shaders.ps1" -Backend d3d12 -OutputDirectory dist
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+```
 
 ## DXIL stage bindings
 
@@ -64,8 +106,17 @@ The 2D vertex outputs and pixel inputs use registers 0 through 3 for
 shader reads the drawable width and height as two unsigned integers
 at `b0`. Both effect pixel shaders read the four parameters at `b0`.
 The sprite and mesh pixel shaders use `t0` for the texture and `b1`
-for the premultiplied flag. The [mesh vertex stages](#indexed-meshes)
+for the premultiplied flag. The filtered mesh pixel shaders also declare
+a sampler at `s0`. The [mesh vertex stages](#indexed-meshes)
 share their output signature.
+
+The lit vertex shader has no constant buffer. It reads `POSITION`, `TEXCOORD0`,
+`INSTANCE0` through `INSTANCE3`, `COLOR0`, `NORMAL0` and `INSTANCE4` through
+`INSTANCE7` at input registers 0 through 11. The lit vertex outputs and pixel
+inputs use registers 0 through 4 for `SV_Position`, `TEXCOORD0`, `COLOR0`,
+`NORMAL0` and `TEXCOORD1`. Keep `SV_Position` first in the pixel inputs.
+Without it, the other inputs move down one register and no longer match
+the vertex outputs.
 
 Direct3D 12 shares a root signature across all pipelines. Parameter 0
 holds up to twenty 32-bit vertex constants at `b0`. Solid shapes use the
@@ -73,7 +124,9 @@ first two for the drawable size. Single meshes use all twenty for the
 transform and tint. Parameter 1 holds the four effect constants at
 pixel `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
 selects a single shader resource view at `t0`. The renderer binds the
-image before each sprite or mesh batch and uses `Texture2D.Load` without a sampler.
+image before each sprite or mesh batch. A static sampler at pixel `s0`
+clamps to the image edge and blends between texels and levels. Only the
+filtered mesh shaders use it. The other shaders use `Texture2D.Load`.
 
 Each backend writes `defaults.sha256` in its shader directory with nine
 32-byte binary SHA-256 digests in the ordinary module order above.
@@ -83,7 +136,7 @@ rebuild for the selected backend in the executable directory, then reopen the re
 
 ## Directional mesh lighting
 
-The Vulkan-only pair reads positions and UVs at locations 0 and 1 and
+In SPIR-V, the pair reads positions and UVs at locations 0 and 1 and
 object-space normals at location 7. The 132-byte instance record supplies
 four clip columns and tint at locations 2 through 6, three world-space
 normal transform columns at locations 8 through 10 and the scaled light
@@ -92,24 +145,46 @@ instance record. The ordinary lit stages use the same descriptor
 bindings as unlit drawing and no push constants. The fragment input
 uses perspective interpolation for the UV and normal, and flat values
 for tint and light. The fragment variants share [the texel lookup](mesh_texture.hlsli).
+DXC numbers the locations in declaration order, so keep that order in the HLSL.
 
-Vulkan writes `lighting.sha256` with the vertex and fragment digests in
-that order and verifies both files when creating a lit pipeline. Unlit
-draws can still use Vulkan packages with only the original ordinary
+Direct3D 12 reads the same records. Input slot 0 has a 32-byte stride
+with `POSITION`, `TEXCOORD0` and `NORMAL0` at bytes 0, 12 and 20. Slot 1
+advances by 132 bytes per instance.
+
+| Input | Byte offset | Direct3D 12 format | Value |
+| --- | --- | --- | --- |
+| `INSTANCE0` to `INSTANCE3` | 0, 16, 32, 48 | `DXGI_FORMAT_R32G32B32A32_FLOAT` | Clip columns |
+| `COLOR0` | 64 | `DXGI_FORMAT_R32G32B32A32_FLOAT` | Tint |
+| `INSTANCE4` to `INSTANCE6` | 80, 92, 104 | `DXGI_FORMAT_R32G32B32_FLOAT` | Normal transform columns |
+| `INSTANCE7` | 116 | `DXGI_FORMAT_R32G32B32A32_FLOAT` | Scaled light direction and ambient |
+
+The upload buffer holds lit records after the unlit instances. The lit
+pixel shader uses `t0` and `b1` like the unlit mesh pixel shader.
+
+Each build writes `lighting.sha256` with the vertex and fragment digests in
+that order. A nearest lit draw loads and checks both modules. A smooth lit
+draw loads `lit_mesh.filtered.frag` instead of `lit_mesh.frag`.
+[Package files](#package-files) lists the modules for each draw.
+Nearest unlit draws can still use packages with only the original ordinary
 and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
 
 ## Smooth mesh filtering
 
-The Vulkan filtered fragments use the ordinary sampled image at set 0,
-binding 0 and a sampler at set 1, binding 0. They sample with implicit
-LOD. The linear sampler uses level zero. The trilinear sampler blends
-between levels of the bound image. Both clamp to the image edge. The
-filtered stages use the existing vertex modules, varying locations and
-target alpha specialization.
+The filtered fragments sample with implicit LOD and clamp to the image
+edge. They use the existing vertex modules and varying locations, and
+convert target alpha like the ordinary fragments.
+
+Vulkan binds the ordinary sampled image at set 0, binding 0 and a sampler
+at set 1, binding 0. The linear sampler uses level zero. The trilinear
+sampler blends between levels of the bound image. Direct3D 12 uses the
+same static sampler for both modes and changes the view at `t0`. The linear
+view contains only level zero. The trilinear view contains every level.
 
 `filtering.sha256` contains two binary SHA-256 digests in the order
-`mesh.filtered.frag.spv`, then `lit_mesh.filtered.frag.spv`. These modules
-are required by smooth draws. Rebuild old packages to use those draws.
+`mesh.filtered.frag`, then `lit_mesh.filtered.frag`. A smooth draw loads
+one of these modules instead of `mesh.frag` or `lit_mesh.frag`. Its vertex
+module comes from the [ordinary or lighting set](#package-files).
+Rebuild old packages to use smooth draws.
 See the [mesh filter contract](../modules/mrknlib/README.md#choose-a-texture-filter).
 
 ## Custom color effect
@@ -160,7 +235,7 @@ when the compiler optimizes the effect.
 The compiler and build diagnostics identify the source, signature,
 or binding to correct. A failed ordinary build leaves no usable set.
 A failed effect build returns a nonzero exit code, removes both effect
-modules and keeps the ordinary modules and any Vulkan lighting modules usable.
+modules and keeps the ordinary, lighting and filtering modules usable.
 
 Both renderers load each pipeline on first use. They check each effect
 module against `effects.sha256`, two 32-byte binary SHA-256 digests in

@@ -13,8 +13,8 @@ ownership to control polling, presentation and cancellation separately.
 [Introductory project](examples/external/loop/main.jai) · [Frame API](modules/mrknlib/frames.md)
 
 Build [Signal Ridge](examples/external/ridge/README.md) for a complete
-external Vulkan project with a lit model, instancing, camera controls and
-a measured overlay.
+external 3D project with a lit model, instancing, camera controls and
+a measured overlay. It runs on either renderer.
 
 ## Build a relocatable Jai project
 
@@ -54,24 +54,24 @@ the package succeeds. Choose an output without conflicting files for the first
 build.
 
 To package sample files, copy them into your project's `assets` folder before
-building. This example keeps the relative names of [alpha.png](assets/images/alpha.png),
+building. This example copies [alpha.png](assets/images/alpha.png),
 [patches.jpg](assets/images/patches.jpg) and
 [NotoSans-Regular.ttf](assets/fonts/noto-sans/NotoSans-Regular.ttf), plus the font license.
 
 ```powershell
-New-Item -ItemType Directory -Force -Path .\assets/images, .\assets/fonts/noto-sans | Out-Null
+New-Item -ItemType Directory -Force -Path .\assets/images, .\assets/noto-sans | Out-Null
 Copy-Item -LiteralPath "$library/assets/images/alpha.png", "$library/assets/images/patches.jpg" -Destination .\assets/images
-Copy-Item -LiteralPath "$library/assets/fonts/noto-sans/NotoSans-Regular.ttf", "$library/assets/fonts/noto-sans/OFL.txt" -Destination .\assets/fonts/noto-sans
+Copy-Item -LiteralPath "$library/assets/fonts/noto-sans/NotoSans-Regular.ttf", "$library/assets/fonts/noto-sans/OFL.txt" -Destination .\assets/noto-sans
 & "$library/tools/build-project.ps1" -Source .\main.jai
 ```
 
 Use `package_asset_path("images/alpha.png")` for the packaged image,
-`"images/patches.jpg"` for the JPEG and `"fonts/noto-sans/NotoSans-Regular.ttf"`
+`"images/patches.jpg"` for the JPEG and `"noto-sans/NotoSans-Regular.ttf"`
 for the font. The helper adds the `assets` directory. Check its diagnostic
 before loading the returned path. The [sample image notice](assets/images/README.md)
 describes the generated images. The [font license](assets/fonts/noto-sans/OFL.txt)
-travels with the font. See the [TrueType example](examples/external/truetype/main.jai)
-for loading and drawing the font.
+travels with the font. The [TrueType example](examples/external/truetype/main.jai)
+loads the font from this location and draws a label.
 
 In the [pointer source](examples/external/pointer/main.jai), insert these lines
 in `show` immediately after `defer m.close_window();`. The window is open
@@ -484,23 +484,27 @@ camera, meshes, overlays and instance draws on both renderers.
 
 ## Measure mesh submission and frame time
 
-Inside a 3D view on Vulkan, call `draw_mesh(mesh)` for a solid mesh.
+Inside a 3D view, call `draw_mesh(mesh)` for a solid mesh.
 Add `tint = color` to color it or `texture = image` to sample an image.
 For repeated geometry, pass the transforms and tints to
 [`draw_mesh_instances(mesh, instances = copies)`](modules/mrknlib/README.md#draw-several-copies).
 Use `draw_mesh_instances_in_view()` to skip copies whose bounds lie
-outside the camera view. Supply `texture = image` for textured groups
-and for all mesh draws on Direct3D 12. The [frustum checks](verification/scenarios/frustum.md) compare
+outside the camera view. Supply `texture = image` for textured groups.
+The [frustum checks](verification/scenarios/frustum.md) compare
 the visible pixels as the camera moves past the edges of those bounds.
 See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.
 
 Use [mesh texture filtering](modules/mrknlib/README.md#choose-a-texture-filter)
-on Vulkan to soften a textured surface. Pass `filter = .LINEAR` to use
+to soften a textured surface. Pass `filter = .LINEAR` to use
 bilinear sampling, or create the image with `create_texture_with_mipmaps()`
 and pass `filter = .TRILINEAR` for receding geometry. Ordinary draws use
 nearest sampling. The [filtering fixture](verification/scenarios/filtering.md)
 shows all three modes in one frame alongside a sprite and text.
+
+To shade a mesh with one light, follow the
+[directional lighting guide](modules/mrknlib/lighting.md). Both renderers
+support solid meshes, all three filters and lighting.
 
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
 Windows x64 with Vulkan and Direct3D 12. Compare individual draws with
@@ -640,23 +644,16 @@ Build the [Vulkan shaders](shaders/README.md) from the repository root.
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 ```
 
-Expect exit code `0`, fifteen validated modules, `defaults.sha256`,
-`lighting.sha256`, `filtering.sha256` and `effects.sha256` in `build\shaders`.
-Four support ordinary 2D drawing. The [3D camera example](#run-the-3d-camera-example)
-uses `triangle.vert.spv` and `triangle.frag.spv` for the triangles.
-The [mesh example](#draw-an-indexed-mesh) uses `mesh.vert.spv` and
-`mesh.frag.spv`. Instanced draws use `instances.vert.spv` with the
-same mesh fragment shader. The Vulkan-only [directional lighting](modules/mrknlib/lighting.md)
-pair uses `lit_mesh.vert.spv` and `lit_mesh.frag.spv`.
-The two effect modules and `effects.sha256`
-support [scoped effects](#apply-a-color-effect). The
+Expect exit code `0` and the shader modules with their SHA-256 manifests in
+`build\shaders`. The [package file list](shaders/README.md#package-files) names
+every file and the draws that use it. The
 [shader checks](verification/scenarios/shaders.md) cover compiler selection,
 the shader interfaces, and failed rebuilds.
 
 To build DXIL from the same HLSL, run
 `powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12`.
-This writes eleven modules, `defaults.sha256` and `effects.sha256` in `build\dxil`.
-Direct3D 12 clears work without these files.
+This writes the same modules with `.dxil` extensions and the same manifests
+to `build\dxil`. Direct3D 12 clears work without these files.
 
 ### Draw rectangles
 

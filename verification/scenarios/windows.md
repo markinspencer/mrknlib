@@ -125,7 +125,7 @@ and shader files.
    Capture clicks, drag, resize, minimize and restore. Check Escape and Close.
    For the Direct3D 12 pointer check, set `$shaderFolder = 'dxil'` and
    `$missingShader = 'rectangle.vert.dxil'` in the disposable-package step.
-   Use the Direct3D 12 pointer executable and retain both DXIL manifests.
+   Use the Direct3D 12 pointer executable and retain every DXIL manifest.
 3. Run the [2D](drawing.md) and [3D](geometry.md) comparisons and the
    [scope scenario](scope.md), including their failure cases. Inspect the
    saved frames against each scene's expected pixels and the other renderer.

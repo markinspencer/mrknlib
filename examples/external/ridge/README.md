@@ -1,31 +1,40 @@
 # Build Signal Ridge
 
-Signal Ridge is a standalone Jai project for Windows x64 and Vulkan. It draws
-one lit model, a solid backplate and rail, and 24 textured markers. The
+Signal Ridge is a standalone Jai project for Windows x64. The same source
+runs on Vulkan and Direct3D 12. It draws one lit model, a solid backplate
+and rail, and 24 textured markers. The
 [pointer quickstart](../../../verification/scenarios/first-use.md#start-the-pointer)
 starts with a rectangle and needs no 3D assets.
 
 ## Build and run outside the library
 
 Set up [Jacket 0.47.0 and x64 MSVC](../../../README.md#build-the-standalone-consumer),
-then [SDL 3.4.22, the Vulkan SDK and DXC](../../../README.md#set-up-window-and-graphics-tools).
+then the [graphics tools](../../../README.md#set-up-window-and-graphics-tools)
+for your renderer. Use SDL 3.4.22 and DXC. Vulkan also needs the Vulkan SDK.
 Use the environment setup steps in a single PowerShell session. Start in the
-mrknlib checkout or extracted source directory.
+mrknlib checkout or extracted source directory. Set `$backend = 'd3d12'` to
+select Direct3D 12.
 
 ```powershell
 $lib = $PWD.Path
+$backend = 'vulkan'
 $project = Join-Path $env:TEMP ("Signal Ridge " + [guid]::NewGuid())
 $assets = New-Item -ItemType Directory -Path "$project\assets"
 Copy-Item -Path "$lib\examples\external\ridge\*.jai" -Destination $project
 Copy-Item -LiteralPath "$lib\assets\images\patches.jpg","$lib\assets\images\alpha.png" -Destination $assets.FullName
 Set-Location -LiteralPath $project
-& "$lib\tools\build-project.ps1" -Source .\main.jai -Backend vulkan
+& "$lib\tools\build-project.ps1" -Source .\main.jai -Backend $backend
 .\build\main.exe
 $LASTEXITCODE
 ```
 
+The program prints the renderer, `VULKAN` or `D3D12`, and the device name.
+To try the other renderer, run `Set-Location -LiteralPath $lib` and
+repeat the block with the other `$backend` value. Each run creates a new project.
+
 The builder compiles the public Jai import and stages the executable,
-SDL DLL, Vulkan shaders and the project's `assets` folder under `build`.
+SDL DLL, shaders and the project's `assets` folder under `build`. Vulkan
+shaders go in `build\shaders` and Direct3D 12 shaders in `build\dxil`.
 The [two images](../../../assets/images/README.md) are redistributable grids.
 The geometry and the checker texture are generated in Jai. The overlay uses
 mrknlib's default font. Close the window or press Escape for exit code 0.
@@ -45,6 +54,28 @@ backplate stays behind it even though it is drawn later. The marker bank
 uses the same quad 24 times. Press F to compare nearest level-zero samples
 with trilinear mip samples. Watch the small PNG in the footer move as
 the overlay reports the current sampling mode and FPS.
+
+## Turn on renderer diagnostics
+
+In the same session, set these variables before you launch the program.
+For Vulkan, load the validation layer from the Vulkan SDK.
+
+```powershell
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+```
+
+The layer prints the checks it enabled, then any warnings and errors.
+For Direct3D 12, request the debug layer.
+
+```powershell
+$env:MRKN_D3D12_DEBUG = '1'
+```
+
+Expect `Direct3D 12 debug layer enabled.` at startup. After you close the
+window, expect equal shutdown fence values and `device references 0`.
+[Debug layer requirements](../../../verification/scenarios/renderers.md#inspect-diagnostics)
 
 ## Move the package and recover from errors
 

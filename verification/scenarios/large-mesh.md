@@ -4,7 +4,10 @@ Run the [quad and split checks](benchmark.md) and both grids on one Windows x64
 desktop at 100% scale. Record the host, load, display, driver, power plan and
 compiler as in the [quad benchmark](benchmark.md#build-the-benchmark-and-record-the-host).
 Reserve the GPU for these checks. Use Python 3.12 or newer and a fresh PowerShell
-session at the root of a clean checkout.
+session at the root of a clean checkout. Repeat the
+[graphics setup](../../README.md#set-up-window-and-graphics-tools) in that session.
+It sets `VK_ADD_LAYER_PATH`. Without that path, Vulkan can run without its
+validation layers and report no error.
 
 ## Build the external caller
 
@@ -83,6 +86,8 @@ Get-FileHash "$run/vulkan/*.bmp","$run/d3d12/*.bmp"
 
 Expect `PASS grid check` and two exact 921,600-pixel matches per size.
 Check the requested renderer and [diagnostics](renderers.md#inspect-diagnostics).
+Check both Vulkan logs for `Current Validation Enabled`, `Synchronization` and
+`Object lifetime`. Missing layer evidence leaves verification incomplete.
 The caller zeroes all three input arrays after their respective uploads.
 It releases the vertex and index arrays before the first draw.
 

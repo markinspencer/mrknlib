@@ -169,8 +169,8 @@ and resource retirement.
 Run the [mesh filtering checks](scenarios/filtering.md) after changes to
 mesh samplers, mip generation, shader packages or sampled target behavior.
 Inspect texel centers, selected levels, sampler isolation and native
-uploads and draws on Vulkan. Check existing nearest drawing and
-unsupported-option diagnostics on Direct3D 12.
+uploads and draws on each affected renderer. Check nearest drawing from
+a package without the smooth shaders.
 
 Run the [frustum checks](scenarios/frustum.md) on Windows after changes
 to mesh bounds, projection, or culling. Compare the same camera path
@@ -199,7 +199,7 @@ Run the [first-use guide](scenarios/first-use.md) after changes to the external
 pointer or indexed scene. Check sprite recovery, host input and the measured overlay.
 
 Run the [external 3D project scenario](scenarios/external-3d.md) for the
-Vulkan scene with lighting, sampling, timed animation and draw recovery.
+scene with lighting, sampling, timed animation and draw recovery.
 
 Run the [Windows x64 consumer scenario](scenarios/consumer.md) after changes to
 the public module, `examples/consumer.jai`, or its build instructions. It checks

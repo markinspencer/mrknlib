@@ -1,9 +1,10 @@
-# Verify scoped Vulkan effects on Windows
+# Verify scoped effects on Windows
 
 Use a disposable Windows x64 checkout and a desktop with one drawable
 pixel per logical unit. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and the [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).
 Run the commands from the repository root in one fresh PowerShell session.
+The first sections cover Vulkan. Then [repeat on Direct3D 12](#repeat-on-direct3d-12).
 
 ## Capture the tint
 
@@ -187,3 +188,123 @@ Investigate any warning, error or hazard. A timeout, missing capture or
 inactive layer leaves the check open. Stop only a hung fixture you started.
 Keep the logs, captures, revision, driver version and Windows build with the
 run. Close the session to clear the environment overrides.
+
+## Repeat on Direct3D 12
+
+Use a fresh PowerShell session at the repository root. Repeat the
+[Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and the
+[SDL3 setup](../../README.md#set-up-window-and-graphics-tools). Put a
+[DXIL compiler](../../shaders/README.md) and Python 3.12 or newer on `PATH`.
+
+The pixels and draw counts above also apply here. Expect
+`PASS Direct3D 12 effects` and file names that end in `.dxil`. Direct3D 12 has
+no API dump. The commands build the fixture a second time with a copy of the
+modules that prints each native draw, and count the draws in that log.
+
+```powershell
+$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
+$env:MRKN_D3D12_DEBUG = '1'
+$run = New-Item -ItemType Directory -Path "verification/runs/effects-d3d12-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$package = Join-Path $run.FullName 'package'
+$traced = Join-Path $run.FullName 'traced-modules'
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12 -OutputDirectory $package
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+python -B verification/fixtures/lighting_trace.py stage trace $traced
+if ($LASTEXITCODE) { throw 'Trace staging failed' }
+jaic examples/effects.jai -import_dir modules -exe "$package\effects.exe" - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Example build failed' }
+jaic verification/fixtures/effects.jai -import_dir modules -exe "$package\effect-check.exe" - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Fixture build failed' }
+jaic verification/fixtures/effects.jai -import_dir $traced -exe "$package\effect-traced.exe" - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Traced fixture build failed' }
+
+function Test-EffectFrames([string]$name, [string]$mode, [string]$folder = $package) {
+    $options = @()
+    if ($mode) { $options += $mode }
+    foreach ($build in 'check', 'traced') {
+        $output = New-Item -ItemType Directory -Path (Join-Path $run.FullName "$name-$build")
+        $log = Join-Path $output.FullName 'scene.log'
+        & "$folder\effect-$build.exe" $output.FullName @options > $log 2>&1
+        if ($LASTEXITCODE) { throw "Check $log" }
+        if (!(Select-String -LiteralPath $log -Pattern '^PASS Direct3D 12 effects$')) { throw "No PASS line in $log" }
+        if (!(Select-String -LiteralPath $log -Pattern '^Direct3D 12 debug layer enabled\.$')) { throw "Inactive debug layer in $log" }
+        if (Select-String -LiteralPath $log -Pattern '^Direct3D 12 (CORRUPTION|ERROR|WARNING|INFO|MESSAGE) ') { throw "Direct3D 12 message in $log" }
+        $stops = @(Select-String -LiteralPath $log -Pattern '^Direct3D 12 shutdown fence (\d+)/(\d+), device references (\d+)$')
+        if (!$stops) { throw "No shutdown record in $log" }
+        foreach ($stop in $stops) {
+            $values = $stop.Matches[0].Groups
+            if ($values[1].Value -ne $values[2].Value -or $values[3].Value -ne '0') { throw $stop.Line }
+        }
+    }
+    $draws = 0
+    $counts = foreach ($line in Get-Content -LiteralPath $log) {
+        if ($line -match '^TRACE (vertices|indexed) ') { $draws++ }
+        if ($line -match '^TRACE present ') {
+            if ($line -ne 'TRACE present 0') { throw $line }
+            $draws
+            $draws = 0
+        }
+    }
+    $expected = if ($mode -eq 'missing') { '2' } else { '3,3,8,6,2' }
+    if ($draws -or ($counts -join ',') -ne $expected) { throw "Unexpected draws $counts" }
+    $first = Join-Path $run.FullName "$name-check"
+    $images = if ($mode -eq 'missing') { 'plain.bmp' } else { 'warm.bmp', 'cool.bmp', 'layers-ref.bmp', 'layers.bmp', 'plain.bmp' }
+    foreach ($image in $images) {
+        $copy = Join-Path $run.FullName "$name-traced\$image"
+        if ((Get-FileHash -ErrorAction Stop -LiteralPath "$first\$image").Hash -ne
+            (Get-FileHash -ErrorAction Stop -LiteralPath $copy).Hash) { throw "Traced image differs in $name" }
+    }
+    if ($mode -ne 'missing') {
+        $reference = Get-FileHash -ErrorAction Stop -LiteralPath "$first\layers-ref.bmp"
+        $batched = Get-FileHash -ErrorAction Stop -LiteralPath "$first\layers.bmp"
+        if ($reference.Hash -ne $batched.Hash) { throw "Image mismatch in $name" }
+    }
+}
+Test-EffectFrames tint
+
+function Copy-EffectPackage([string]$name, [string]$omitted) {
+    $partial = New-Item -ItemType Directory -Path (Join-Path $run.FullName $name)
+    New-Item -ItemType Directory -Path "$partial\dxil" | Out-Null
+    Copy-Item -Path "$package\*.exe", "$package\SDL3.dll" -Destination $partial -ErrorAction Stop
+    Get-ChildItem -LiteralPath "$package\dxil" -File |
+        Where-Object Name -ne $omitted |
+        Copy-Item -Destination "$partial\dxil" -ErrorAction Stop
+    $partial.FullName
+}
+
+foreach ($kind in 'rectangle', 'sprite') {
+    $file = "$kind.effect.frag.dxil"
+    Test-EffectFrames "missing-$kind" missing (Copy-EffectPackage "missing-$kind-package" $file)
+    foreach ($build in 'check', 'traced') {
+        $log = Join-Path $run.FullName "missing-$kind-$build\scene.log"
+        $rejected = "^Rejected frame: .*$([regex]::Escape($file)).*build-shaders\.ps1"
+        if (!(Select-String -LiteralPath $log -Pattern $rejected)) { throw "Check the rejected frame in $log" }
+    }
+}
+
+$custom = Join-Path $run.FullName 'channel swap.hlsl'
+@'
+float4 effect(float4 color, float4 parameters) {
+    return color.bgra * parameters;
+}
+'@ | Set-Content -LiteralPath $custom -Encoding ASCII
+$customPackage = (New-Item -ItemType Directory -Path (Join-Path $run.FullName 'custom-package')).FullName
+Copy-Item -Path "$package\*.exe", "$package\SDL3.dll" -Destination $customPackage -ErrorAction Stop
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12 -Effect $custom -OutputDirectory $customPackage
+if ($LASTEXITCODE) { throw 'Custom shader build failed' }
+Test-EffectFrames custom swizzle $customPackage
+
+$control = New-Item -ItemType Directory -Path (Join-Path $run.FullName 'control')
+& "$customPackage\effect-check.exe" $control.FullName > "$control\scene.log" 2>&1
+if ($LASTEXITCODE -ne 1) { throw 'Expected the incorrect tint check to fail' }
+if (!(Select-String -LiteralPath "$control\scene.log" -Pattern '96, 84, 60')) { throw 'The control failed for another reason' }
+Test-EffectFrames restored
+
+& "$package\effects.exe" > "$run\example.log" 2>&1
+if ($LASTEXITCODE) { throw 'Check example.log' }
+```
+
+The last command opens the interactive example. Repeat the actions from
+[Run the example](#run-the-example). In `example.log`, expect
+`Direct3D 12 debug layer enabled.` and no Direct3D 12 warning or error.
+The shutdown line must show two equal fence values and `device references 0`.

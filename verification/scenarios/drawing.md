@@ -124,12 +124,9 @@ two-click row and both exits. Repeat the [measurement checks](measure.md)
 and inspect the [text example](../../README.md#draw-text) with the bundled font.
 
 Repeat the [effect checks](effects.md) with both the tint and the
-custom shader. For Direct3D 12, append `-Backend d3d12` to each shader
-build and `- mrkn_backend=d3d12` to each Jai build. Use `build\dxil`
-and `.dxil` instead of `build\shaders` and `.spv`. Keep the digest files
-beside the shaders. In `Test-EffectFrames`, replace the Vulkan trace
-parser with the [Direct3D 12 draw check](#count-draws-at-the-native-commands).
-Keep the expected counts and the file comparisons.
+custom shader. For Direct3D 12, follow
+[Repeat on Direct3D 12](effects.md#repeat-on-direct3d-12) in a fresh
+PowerShell session.
 
 Remove each effect shader in turn in the disposable
 copy. Expect its name, the shader build command, zero draws in the failed

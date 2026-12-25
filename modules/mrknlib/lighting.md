@@ -1,7 +1,8 @@
 # Directional mesh lighting
 
-Use the Vulkan backend. Build a [standalone example](../../examples/external/lighting/main.jai)
-with the [relocatable project command](../../README.md#build-a-relocatable-jai-project).
+Draw lit meshes on Vulkan or Direct3D 12 with the same calls. Build a
+[standalone example](../../examples/external/lighting/main.jai) with the
+[relocatable project command](../../README.md#build-a-relocatable-jai-project).
 Run it again with `unlit` to display the same surface with its original
 texture colors.
 
@@ -16,7 +17,7 @@ mesh and one draw. The [OBJ loader](README.md#static-obj-models) produces
 unlit positions and UVs. Callers supply normals when constructing a lit mesh.
 
 Both excerpts fit in one function that returns a diagnostic string. Open
-a Vulkan window before uploading the mesh.
+a window before uploading the mesh.
 
 ```jai
 vertices := mrknlib.Lit_Mesh_Vertex.[
@@ -47,7 +48,7 @@ Use `draw_lit_mesh_instances(mesh, instances = copies, lighting = sun)`
 and its textured overload for a group with one light and one material.
 Each `Mesh_Instance` supplies its own tint and transform. Use
 `draw_lit_mesh_instances_in_view` to discard copies outside the camera
-frustum. Both accept the same arguments. Vulkan draws up to 1,024
+frustum. Both accept the same arguments. The renderer draws up to 1,024
 instances per native draw, with a second draw for 1,025 copies.
 
 The textured overloads accept the same [per-draw filter](README.md#choose-a-texture-filter)
@@ -84,6 +85,12 @@ The shading factor is `clamp(ambient + intensity * max(0, dot(N, L)), 0, 1)`.
 RGB output is the texture's RGB times the tint RGB times this factor. Both
 colors use the same encoded 8-bit channel values as unlit meshes. The shader
 uses normalized channel values directly and writes opaque pixels.
+
+For example, a linear gray of 0.6 is 203 in sRGB. Draw a white texture with
+that tint and `ambient = 0.3`. A face turned away from the light shows
+`203 * 0.3`, which rounds to 61. Scaling the linear value before encoding
+would give about 118. Choose `ambient` for the encoded result you want.
+
 Depth testing and texture coordinate handling follow the
 [indexed mesh rules](README.md#indexed-meshes).
 
@@ -102,11 +109,16 @@ Depth testing and texture coordinate handling follow the
 - A release with `release_lit_mesh(mesh)` invalidates all copies of the
   handle immediately, including for further draws in the current frame.
   Previously queued draws keep their data until cancellation or completion.
-- The shaders are loaded on the first lit presentation. Keep
-  `lit_mesh.vert.spv`, `lit_mesh.frag.spv` and `lighting.sha256`
-  together with the other Vulkan shader files.
-- On Direct3D 12, lit uploads and draws return an explicit error and
-  `release_lit_mesh` returns false. Textured unlit drawing remains available.
+- The renderer loads shaders on the first presentation that uses them.
+  A nearest lit draw loads `lit_mesh.vert` and `lit_mesh.frag` and checks both
+  against `lighting.sha256`. A `.LINEAR` or `.TRILINEAR` lit draw checks
+  `lit_mesh.vert` against `lighting.sha256` and `lit_mesh.filtered.frag`
+  against `filtering.sha256`. It does not load `lit_mesh.frag`.
+- Keep all the [package files](../../shaders/README.md#package-files) together.
+  Vulkan reads `.spv` modules from `shaders`. Direct3D 12 reads `.dxil`
+  modules from `dxil`. If a file that the draw needs is missing or altered,
+  `end_frame(owner)` names it and draws nothing. The mesh stays valid, and
+  nearest unlit meshes still draw. Restore the file to draw lit meshes again.
 
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
 sample colors, instances, depth and resource ownership.

@@ -1,7 +1,10 @@
 #include "texture.hlsli"
 
 #ifdef MRKN_FILTERED_MESH
-[[vk::binding(0, 1)]] SamplerState meshSampler;
+#ifdef __spirv__
+[[vk::binding(0, 1)]]
+#endif
+SamplerState meshSampler : register(s0);
 
 float3 readMeshTexel(float2 uv) {
     return straightColor(image.Sample(meshSampler, uv)).rgb;

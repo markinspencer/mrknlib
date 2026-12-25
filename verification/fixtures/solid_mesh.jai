@@ -237,11 +237,11 @@ failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, sha
     check(ok && !error, error);
     print("BEGIN failed presentation\n");
     ok, error = m.end_frame(owner);
+    print("END failed presentation\n");
     reject(ok, error, diagnostic);
     check(m.frame_stats().native_draws == 0, "failed presentation recorded no draws");
     ok, error = m.cancel_frame(owner);
     reject(ok, error, "no active frame");
-    print("END failed presentation\n");
 
     retry_mesh := mesh;
     if shader {
@@ -257,22 +257,37 @@ failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, sha
         reject(ok, error, "live mesh");
     }
     full_view(retry_mesh, TEAL);
+    print("BEGIN retry\n");
     finish(retry, 1);
     visible(title, tprint("%/failure-retry.bmp", output), TEAL);
     check(m.release_mesh(retry_mesh), "release frame mesh");
 }
 
-unsupported :: (title: string, output: string, mesh: m.Mesh) {
+expected_mixed :: (x: s64, y: s64) -> [3] u8 {
+    if 48 <= y && y < 80 {
+        if 48 <= x && x < 80 return rgb(BLUE);
+        if 112 <= x && x < 144 return rgb(TEAL);
+        if 176 <= x && x < 208 return rgb(GOLD);
+    }
+    return rgb(BACKGROUND);
+}
+
+mixed_textures :: (title: string, output: string, mesh: m.Mesh) {
+    colors := m.Color.[BLUE, GOLD];
+    images: [2] m.Texture;
+    for color, index: colors {
+        error: string;
+        images[index], error = m.create_texture(1, 1, u8.[color.red, color.green, color.blue, 255]);
+        check(images[index].id != 0 && !error, error);
+    }
     owner := begin_view();
-    ok, error := m.draw_mesh(mesh);
-    reject(ok, error, "needs Vulkan");
-    ok, error = m.draw_mesh_instances(mesh, instances = m.Mesh_Instance.[.{}]);
-    reject(ok, error, "needs Vulkan");
-    ok, error = m.draw_mesh_instances_in_view(mesh, instances = m.Mesh_Instance.[.{}]);
-    reject(ok, error, "needs Vulkan");
-    finish(owner, 0);
-    visible(title, tprint("%/unsupported.bmp", output), BACKGROUND);
-    check(m.release_mesh(mesh), "release Direct3D 12 mesh");
+    draw_panel(mesh, *images[0], panel(64, 64, 16, WHITE));
+    draw_panel(mesh, null, panel(128, 64, 16, TEAL));
+    draw_panel(mesh, *images[1], panel(192, 64, 16, WHITE));
+    for images check(m.release_texture(it), "release queued mixed texture");
+    print("BEGIN mixed textures\n");
+    finish(owner, 3);
+    check(capture.check_image(title, tprint("%/mixed.bmp", output), WIDTH, HEIGHT, expected_mixed), "solid between textures");
 }
 
 verify_scene :: (title: string, output: string, mesh: m.Mesh) {
@@ -286,14 +301,9 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
     check(capture.check_image(title, tprint("%/reference.bmp", output), WIDTH, HEIGHT, expected_scene), "explicit white");
     check_renderer(DRAWING_RENDERER, m.renderer_info());
 
-    #if DRAWING_RENDERER == .D3D12 {
-        unsupported(title, output, mesh);
-        return;
-    }
-
+    print("BEGIN cancel before first solid\n");
     cancelled := begin_view();
     full_view(mesh, MAGENTA);
-    print("BEGIN cancel before first solid\n");
     ok, reason := m.cancel_frame(cancelled);
     check(ok && !reason && m.frame_stats().native_draws == 0, "cancel without submission");
     check(capture.check_image(title, tprint("%/after-cancel.bmp", output), WIDTH, HEIGHT, expected_scene), "last frame survives cancel");
@@ -308,6 +318,7 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
         name := ifx culled then "culled" else "solid";
         check(capture.check_image(title, tprint("%/%.bmp", output, name), WIDTH, HEIGHT, expected_scene), name);
     }
+    mixed_textures(title, output, mesh);
 
     resize(title);
     for color, index: m.Color.[TEAL, GOLD] {
@@ -327,6 +338,7 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
     ok, reason = m.draw_mesh(mesh);
     reject(ok, reason, "live mesh");
     full_view(replacement, BLUE);
+    print("BEGIN restarted frame\n");
     finish(restarted, 1);
     visible(title, tprint("%/restarted.bmp", output), BLUE);
     check(m.release_mesh(replacement), "release restarted mesh");

@@ -10,7 +10,7 @@ Check the built-in font with no font files beside the program. A label must stil
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetFontDefault` | Mapped | R2 | `get_font_default()` returns a borrowed font for drawing and measurement. [#75](https://github.com/markinspencer/mrknlib/issues/75) · [Example](../../../examples/external/label/main.jai) · [Checks](../../../verification/scenarios/default-font.md) |
+| `GetFontDefault` | Mapped | R2 | `get_font_default()` returns a borrowed font for drawing and measurement. The font is an opaque handle without glyph data, an atlas or a base size. [#75](https://github.com/markinspencer/mrknlib/issues/75) · [Example](../../../examples/external/label/main.jai) · [Checks](../../../verification/scenarios/default-font.md) |
 | `LoadFont` | Partial | R5 | `load_font` accepts a subset of BDF. `load_truetype_font` accepts a bounded subset of TrueType files at 1 to 64 raster pixels per em. R5 reviews formats, automatic defaults and memory input. [#76](https://github.com/markinspencer/mrknlib/issues/76) · [BDF checks](../../../verification/scenarios/measure.md) · [TrueType checks](../../../verification/scenarios/truetype.md) |
 | `LoadFontEx` | Partial | R5 | The TrueType loader accepts a size in raster pixels per em and loads its supported Unicode map. R5 covers codepoint selection and size conventions for parity. [#76](https://github.com/markinspencer/mrknlib/issues/76) · [TrueType checks](../../../verification/scenarios/truetype.md) |
 | `LoadFontFromImage` | Missing | R5 | Extract glyphs from an image using a key color and the first character value. |

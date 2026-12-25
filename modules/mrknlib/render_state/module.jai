@@ -23,7 +23,7 @@ Frame :: struct {
     triangles: [..] backend.Triangle;
     meshes: [..] backend.Mesh_Draw;
     instances: [..] backend.Mesh_Data;
-    #if !D3D12 lit_instances: [..] backend.Lit_Mesh_Data;
+    lit_instances: [..] backend.Lit_Mesh_Data;
     batches: [..] backend.Batch;
     batch_limit: u32;
     rectangle_calls: s64;
@@ -50,7 +50,7 @@ release_frame_storage :: () {
     array_free(frame.triangles);
     array_free(frame.meshes);
     array_free(frame.instances);
-    #if !D3D12 array_free(frame.lit_instances);
+    array_free(frame.lit_instances);
     array_free(frame.batches);
     frame = .{};
 }
