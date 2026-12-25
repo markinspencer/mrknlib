@@ -264,8 +264,11 @@ check_surfaces :: () {
     weights, ok = barycentric(.{}, .{-2.0e38, 0, 0}, .{2.0e38, 0, 0}, .{0, 2.0e38, 0});
     expect("barycentric rejects a side past float32", !ok);
     expect("barycentric long side weights", weights, .{0, 0, 0});
-    _, ok = barycentric(.{1.0e20, -1.0e20, 0}, .{}, .{1.0e-20, 0, 0}, .{0, 1.0e-20, 0});
-    expect("barycentric rejects weights past float32", !ok);
+    for far: Vec3.[.{2.0e20, 2.0e20, 0}, .{4.0e20, -3.0e20, 0}, .{-3.0e20, 4.0e20, 0}] {
+        weights, ok = barycentric(far, .{}, .{1.0e-18, 0, 0}, .{0, 1.0e-18, 0});
+        expect("barycentric rejects one weight past float32", !ok);
+        expect("barycentric large weights", weights, .{0, 0, 0});
+    }
     print("Surfaces and triangles\n");
 }
 

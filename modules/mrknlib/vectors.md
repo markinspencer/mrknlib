@@ -88,7 +88,7 @@ an infinity or NaN.
 | `orthonormalize` with a zero `primary` | Two zero vectors |
 | `orthonormalize` with parallel inputs | The second vector is zero. If rounding leaves the inputs slightly off parallel, the second vector is an arbitrary unit vector at a right angle. |
 | `barycentric` with a repeated point, or with the sides from `a` within 0.000001 radians of a line | Zero weights and `false` |
-| `barycentric` with a NaN or infinite input, or with a side or weight too large for `float32` | Zero weights and `false` |
+| `barycentric` with a NaN or infinite input, or with an offset from `a` or a weight too large for `float32` | Zero weights and `false` |
 
 ## Differences from raymath
 

@@ -107,7 +107,7 @@ start, start tangent, end and end tangent.
 | A triangle with sides near 1e-20 | The same weights |
 | Points on one line, and one repeated point | Zero weights and `false` |
 | A NaN or infinite point or corner, and a side of 4e38 | Zero weights and `false` |
-| The point (1e20, -1e20, 0) in a triangle with sides of 1e-20 | `false`, because the weights would be near 1e40 |
+| (2e20, 2e20, 0), (4e20, -3e20, 0) and (-3e20, 4e20, 0) in the triangle (0, 0, 0), (1e-18, 0, 0), (0, 1e-18, 0) | Zero weights and `false`. Only the weight of the first, second or third corner reaches 4e38, past the `float32` limit of 3.4e38. |
 | Rotate (1, 2, 3) by a quarter turn about (0, 0, 5) | (-2, 1, 3) |
 | Rotate (1, 2, 3) by a third of a turn about (1, 1, 1) | (3, 1, 2) |
 | Rotate (1, 2, 3) by the quaternion (0, 0, 0, 2) | (4, 8, 12) |
