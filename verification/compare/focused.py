@@ -4,15 +4,28 @@ from hashlib import sha256
 from itertools import pairwise
 from pathlib import Path
 
-from .evidence import Work, distribution, require, summarize
-from .native import added_work, mesh_draws, native_work, require_work
+from .evidence import (MODES, Case, LaunchLog, Measurement, Work, distribution, is_confirmation, read_device, read_end,
+                       read_fingerprint, read_footer, read_frames, read_setup, require, require_log_digest, summarize)
+from .metadata import build_side, has_text, same_json
+from .native import WORK_FIELDS, added_work, mesh_draws, native_work, require_work
+from .report import calibrate, grade, require_pinned, withhold_gains
+from .scenes import check_focused_images
 
 
 METRICS = Path(__file__).with_name("focused-metrics.tsv")
 METRICS_HASH = "c5cce3f473730bc59f3b0dba061fadac57bf312e18a6d08c1449c4d4ee97ca5c"
+FULL = {"pairs": 10, "warmup": 15, "samples": 100}
+SMOKE = {"pairs": 5, "warmup": 2, "samples": 3}
 STAGES = ("ready", "textured", "uploaded", "warm", "measured")
 CHECK_FRAMES = 2
 OPT_IN = (("matched-lit", "matched-unlit"), ("grid-lit", "grid-unlit"), ("linear", "nearest"), ("trilinear", "nearest"))
+COST_ROWS = tuple(dict.fromkeys(row for feature, plain in OPT_IN for row in (plain, feature, f"{feature} minus {plain}")))
+COST_COLUMNS = {
+    "serialized_cpu_ms": "Serialized CPU ms", "serialized_completed_ms": "Serialized completed frame ms",
+    "throughput_ms": "Throughput ms per frame", "texture_ms": "Texture creation ms", "mesh_ms": "Mesh creation ms",
+    "texture_bytes": "Texture memory", "mesh_bytes": "Mesh memory", "copied_image_bytes": "Copied texture bytes",
+    "copied_mesh_bytes": "Copied mesh bytes", "pipelines": "Pipelines",
+}
 
 
 @dataclass(frozen=True)
@@ -69,30 +82,75 @@ def pinned_metrics(run):
     return {key: role == "blocks" for name, key, role in rows if name == run}
 
 
-@dataclass(frozen=True)
-class FocusedLaunch:
-    measurement: object
+def plan_metrics(plan):
+    pinned = pinned_metrics(plan["run"])
+    modes = (plan["confirms"]["mode"],) if is_confirmation(plan) else MODES
+    scopes = tuple(f"{backend}/{mode}/" for backend in plan["backends"] for mode in modes)
+    return {key: blocks for key, blocks in pinned.items() if key.startswith(scopes)}
+
+
+def sampling_fields(args, workloads):
+    settings = {name: value if getattr(args, name) is None else getattr(args, name)
+                for name, value in (SMOKE if args.smoke else FULL).items()}
+    fields = {"profile": args.profile, **settings, "smoke": args.smoke, "workloads": [*workloads], "metrics_sha256": METRICS_HASH}
+    return fields if args.smoke else {**fields, "full_reason": args.full_reason}
+
+
+def focused_fields(args):
+    run = RUNS[args.run]
+    return {"backends": [args.backend or run.backend], **sampling_fields(args, run.workloads), "run": args.run}
+
+
+def check_sampling(plan):
+    settings = SMOKE if plan["smoke"] else FULL
+    require(all(plan[name] == value for name, value in settings.items()),
+            f"a {'smoke' if plan['smoke'] else 'full'} {plan['profile']} run needs exactly "
+            + ", ".join(f"{value} {name}" for name, value in settings.items()))
+    require(plan["smoke"] != has_text(plan.get("full_reason")), f"a full {plan['profile']} run needs --full-reason, a smoke run has none")
+    require(plan.get("metrics_sha256") == METRICS_HASH, "the plan does not pin the focused metric keys")
+
+
+def validate_focused_plan(plan):
+    name = plan.get("run")
+    require(name in RUNS, f"unknown focused run {name!r}")
+    run = RUNS[name]
+    require(plan["baseline"] == run.baseline, f"{name} needs the baseline {run.baseline}, got {plan['baseline']}")
+    require(plan["backends"] == [run.backend], f"{name} runs on {run.backend}, got {', '.join(plan['backends'])}")
+    require(plan.get("workloads") == [*run.workloads], f"{name} needs the workloads {', '.join(run.workloads)}")
+    require(plan.keys().isdisjoint(("placement", "control")), "a focused run changes no mesh placement and has no control")
+    require("confirms" not in plan or isinstance(plan["confirms"], dict) and plan["confirms"].get("mode") in MODES,
+            "a confirmation covers one mode of its original run")
+    check_sampling(plan)
+
+
+@dataclass
+class FocusedLaunch(Measurement):
     works: list[dict[str, int]]
     draws: dict[int, list]
 
 
-def read_focused(lines, name, backend, inspecting, warmup, samples, read_common):
-    scene = WORKLOADS[name]
-    labels = [line.partition("\t")[0] for line in lines]
-    require("END" in labels and "MEMORY" in labels, "missing END or MEMORY record")
-    first, last = labels.index("END") + 1, labels.index("MEMORY")
-    rows = {"NATIVE": [], "DRAW": []}
-    for line in lines[first:last]:
-        label, *fields = line.split("\t")
-        require(label in rows, f"expected native work between END and MEMORY, got {label}")
-        rows[label].append(fields)
-    works = native_work(rows["NATIVE"], STAGES)
-    require(inspecting or not rows["DRAW"], "a timed launch traced its native draws")
-    frames = CHECK_FRAMES if inspecting else samples
-    check_work(works, scene, backend, warmup, frames)
-    draws = check_draws(rows["DRAW"], scene) if inspecting else {}
-    measurement = read_common([*lines[:first], *lines[last:]], scene.work, frames)
-    return FocusedLaunch(measurement, works, draws)
+def read_focused_launch(root, plan, launch, receipt, build, oracle):
+    raw_log = Path(root, launch.log).read_bytes()
+    require_log_digest(plan, receipt, raw_log)
+    name, scene, work = launch.selection, WORKLOADS[launch.selection], WORKLOADS[launch.selection].work
+    log = LaunchLog(raw_log.decode("utf-8-sig").splitlines(), launch, plan["schema"])
+    count = CHECK_FRAMES if log.inspecting else plan["samples"]
+    device, frequency, timeline = read_device(log, plan, launch, receipt, build, work.size)
+    setup = read_setup(log, timeline, int(scene.mesh_bytes > 0), scene.mesh_bytes)
+    fingerprint = read_fingerprint(log, name, CHECK_FRAMES if log.inspecting else 0)
+    require(fingerprint == work.fingerprint, f"{name}: changed scene inputs or camera")
+
+    timeline.warm_up(launch, plan["warmup"])
+    frames = read_frames(log, launch, name, work, count, fingerprint.split(":")[3], timeline, has_view=scene.mesh_bytes > 0)
+    total, drain = read_end(log, launch, name, frames, timeline)
+    works = native_work([log.record("NATIVE", 1 + len(WORK_FIELDS)) for _ in STAGES], STAGES)
+    check_work(works, scene, launch.backend, plan["warmup"], count)
+    draws = {}
+    if log.inspecting:
+        draws = check_draws([log.record("DRAW", 10) for _ in range(CHECK_FRAMES * len(work.instance_batches))], scene)
+        check_focused_images(Path(root, launch.images), name)
+    memory = read_footer(log)
+    return FocusedLaunch(device, frequency, setup, memory, {name: Case(fingerprint, frames, total, drain)}, works, draws)
 
 
 def check_work(works, scene, backend, warmup, frames):
@@ -129,34 +187,81 @@ def check_draws(rows, scene):
     return draws
 
 
-def launch_costs(launch, mode, name):
-    ready, textured, uploaded, warm, measured = launch.works
-    texture, mesh = added_work(ready, textured), added_work(textured, uploaded)
-    first_frames = added_work(uploaded, warm)
-    milliseconds = 1000 / launch.measurement.frequency
-    stats = summarize(launch.measurement, mode, launch.measurement.cases[name])
-    draw = {"draw_cpu_ms": stats["cpu"]["median"], "draw_frame_ms": stats["frame"]["median"]}
+def launch_costs(run, mode, name):
+    ready, textured, uploaded, warm, _ = run.works
+    texture, mesh, first_frames = added_work(ready, textured), added_work(textured, uploaded), added_work(uploaded, warm)
+    milliseconds = 1000 / run.frequency
+    stats = summarize(run, mode, run.cases[name])
+    draw = {}
     if mode == "serialized":
-        draw["draw_completed_ms"] = stats["completed_frame"]["median"]
+        draw = {"serialized_cpu_ms": stats["cpu"]["median"], "serialized_completed_ms": stats["completed_frame"]["median"]}
     if mode == "throughput":
-        draw["draw_completed_ms"] = stats["completed_ms_per_frame"]
+        draw = {"throughput_ms": stats["completed_ms_per_frame"]}
     return {
-        "texture_ms": launch.measurement.setup[2] * milliseconds, "mesh_ms": launch.measurement.setup[3] * milliseconds,
+        **draw, "texture_ms": run.setup[2] * milliseconds, "mesh_ms": run.setup[3] * milliseconds,
         "texture_bytes": texture["live_bytes"], "mesh_bytes": mesh["live_bytes"],
         "copied_image_bytes": texture["copied_image_bytes"],
         "copied_mesh_bytes": mesh["copied_buffer_bytes"] + first_frames["copied_buffer_bytes"],
-        "live_bytes": measured["live_bytes"], "pipelines": first_frames["pipelines"], **draw,
+        "pipelines": first_frames["pipelines"],
     }
 
 
 def opt_in_costs(costs):
-    differences = defaultdict(list)
-    for (*group, pair, name), used in costs.items():
+    samples = defaultdict(lambda: defaultdict(list))
+    for (*build, pair, name), used in costs.items():
+        rows = {name: used}
         for feature, plain in OPT_IN:
-            if name != feature:
-                continue
-            require((*group, pair, plain) in costs, f"{feature} has no {plain} launch in pair {pair} of {group}")
-            unused = costs[*group, pair, plain]
-            for column, value in used.items():
-                differences[*group, feature, plain, column].append(value - unused[column])
-    return {key: distribution(values) for key, values in differences.items()}
+            if name == feature:
+                require((*build, pair, plain) in costs, f"{feature} has no {plain} launch in pair {pair} of {build}")
+                unused = costs[*build, pair, plain]
+                rows[f"{feature} minus {plain}"] = {column: value - unused[column] for column, value in used.items()}
+        for row, values in rows.items():
+            for column, value in values.items():
+                samples[*build, row][column].append(value)
+    return {(*build, row): {column: distribution(values) for column, values in samples[*build, row].items()}
+            for build in dict.fromkeys(key[:-1] for key in samples) for row in COST_ROWS if (*build, row) in samples}
+
+
+def focused_bands(plan, runs):
+    limits = calibrate(runs)
+    require_pinned(limits.keys(), plan_metrics(plan))
+    return {"limits": limits}
+
+
+def paired_report(plan, runs, calibration, same_revision):
+    require(same_json(calibration.get("limits"), focused_bands(plan, runs)["limits"]), "calibration bands differ from the saved controls")
+    report = grade(runs, calibration["limits"], allow_gain=True, same_revision=same_revision, pinned=plan_metrics(plan))
+    if plan["smoke"]:
+        withhold_gains(report["decisions"])
+    return report
+
+
+def focused_report(plan, runs, calibration):
+    report = paired_report(plan, runs, calibration, plan["baseline"] == plan["candidate"])
+    costs = {(launch.backend, build_side(launch), (launch.block, launch.mode, launch.side, launch.pair), launch.selection):
+             launch_costs(run, launch.mode, launch.selection) for launch, run in runs.items() if launch.mode != "check"}
+    report["opt_in_costs"] = [{"backend": backend, "side": side, "revision": plan[side], "case": case, "costs": columns}
+                              for (backend, side, case), columns in opt_in_costs(costs).items()]
+    return report
+
+
+def cost_cell(column, values):
+    digits = 4 if column.endswith("_ms") else 0
+    middle, low, high = (f"{values[name]:.{digits}f}" for name in ("median", "min", "max"))
+    return middle if low == high else f"{middle} [{low}, {high}]"
+
+
+def focused_section(report):
+    builds = defaultdict(list)
+    for row in report["opt_in_costs"]:
+        builds[row["backend"], row["side"], row["revision"]].append(row)
+    lines = []
+    for (backend, side, revision), rows in builds.items():
+        columns = [column for column in COST_COLUMNS if column in rows[0]["costs"]]
+        lines += ["", f"## Opt-in cost on {backend}, {side} `{revision}`", "",
+                  "A row with minus subtracts two launches of the same pair and side. These costs never change the verdict.", "",
+                  "| Workload | " + " | ".join(COST_COLUMNS[column] for column in columns) + " |",
+                  "| --- |" + " ---: |" * len(columns),
+                  *["| " + " | ".join((row["case"], *(cost_cell(column, row["costs"][column]) for column in columns))) + " |"
+                    for row in rows]]
+    return "\n".join([*lines, ""])

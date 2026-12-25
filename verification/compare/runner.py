@@ -17,6 +17,8 @@ from zipfile import BadZipFile, ZipFile
 from .driver import reconstruct
 from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, SCHEMAS, is_confirmation, launches,
                        pinned_metrics, plan_profile, read_launch, receipt_times, require)
+from .focused import (RUNS, focused_bands, focused_fields, focused_report, focused_section, read_focused_launch,
+                      validate_focused_plan)
 from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side,
                        has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, same_json,
@@ -638,6 +640,17 @@ def startup_plan(repo, args):
     return {"decision": "control" if "control" in plan else "full", "reason": reason, **settings}, plan
 
 
+def profile_plan(fields):
+    def make(repo, args):
+        require(not args.renderer_change, f"the {args.profile} profile has no automatic selection. Give --full-reason or --smoke")
+        settings = {**compared_revisions(repo, args), **fields(args)}
+        plan = {"schema": 4, "run_id": uuid4().hex, **settings}
+        validate_plan(plan)
+        decision, reason = ("smoke", "Smoke comparison requested.") if args.smoke else ("full", args.full_reason)
+        return {"decision": decision, "reason": reason, **settings}, plan
+    return make
+
+
 def common_plan(repo, args):
     smoke = args.full_reason is None
     defaults = SMOKE_SETTINGS if smoke else FULL_SETTINGS
@@ -688,6 +701,7 @@ class Profile:
     validate_plan: Callable | None = None
     launches: Callable = launches
     check_runs: Callable = lambda plan, runs: None
+    section: Callable = lambda report: ""
     modes: tuple[str, ...] = MODES
 
 
@@ -695,7 +709,13 @@ PROFILES = {
     "common": Profile(common_plan, read_launch, common_bands, common_report),
     "startup": Profile(startup_plan, read_startup_launch, startup_bands, startup_report, validate_startup_plan,
                        startup_launches, require_quiet, modes=(STARTUP_MODE,)),
+    "focused": Profile(profile_plan(focused_fields), read_focused_launch, focused_bands, focused_report, validate_focused_plan,
+                       section=focused_section),
 }
+
+
+def written_report(report):
+    return readable_report(report) + ("" if "reason" in report else PROFILES[plan_profile(report["plan"])].section(report))
 
 
 def prepare_confirmation(original, backend, mode, reason):
@@ -721,6 +741,7 @@ def main(argv):
     parser.add_argument("--mode", choices=(*MODES, STARTUP_MODE), help="mode to repeat with --confirm")
     parser.add_argument("--dry-run", action="store_true", help="print the comparison decision as JSON without running it")
     parser.add_argument("--profile", choices=PROFILES, help="workloads and acceptance rules, common by default")
+    parser.add_argument("--run", choices=RUNS, help="run of the focused profile, with its own backend and baseline")
     parser.add_argument("--approved-limit", action="append", metavar="SIZE=MS",
                         help="startup limit for burst, small or large that the maintainer approved")
     parser.add_argument("--proposed-limit", action="append", metavar="SIZE=MS",
@@ -738,6 +759,8 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.profile != "startup" and any((args.approved_limit, args.proposed_limit, args.control)):
         parser.error("--approved-limit, --proposed-limit and --control need --profile startup")
+    if (args.run is None) == (args.profile == "focused"):
+        parser.error(f"--profile focused and --run {'|'.join(RUNS)} belong together")
     if args.replay:
         operands_or_flags = (args.baseline, args.candidate, args.output, args.dry_run, args.renderer_change, args.smoke)
         launch_settings = (args.full_reason, args.profile, args.backend, args.pairs, args.warmup, args.samples,
@@ -795,7 +818,7 @@ def main(argv):
         report = {"verdict": "invalid", "reason": str(error)}
     if fresh and not args.dry_run and root.is_dir():
         dump(root / "report.json", report)
-        (root / "report.md").write_text(readable_report(report), encoding="utf-8")
+        (root / "report.md").write_text(written_report(report), encoding="utf-8")
     print_report(report, root)
     if args.replay:
         print(json.dumps(report, allow_nan=False))

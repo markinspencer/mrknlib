@@ -1,20 +1,37 @@
+from dataclasses import replace
 from itertools import product
+import json
 from pathlib import Path
-import struct
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from compare.evidence import Case, Measurement
-from compare.focused import RUNS, WORKLOADS, FocusedLaunch, launch_costs, opt_in_costs, pinned_metrics, read_focused
+from compare.evidence import Case, Launch, launches
+from compare.focused import (RUNS, WORKLOADS, FocusedLaunch, focused_bands, focused_report, focused_section, launch_costs,
+                             opt_in_costs, pinned_metrics, read_focused_launch)
 from compare.metadata import build_commands
 from compare.native import mesh_draws
 from compare.placement import bus_level, check_placement, check_plan, conclusion
+from compare.runner import confirmation_plan, replay, validate_plan
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
-from test_startup import D3D12, ROOT, VULKAN, checkout_sources, staged
+from test_startup import (D3D12, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_launch,
+                          save_run, staged, write_bmp)
 
 
-FIRST, SECOND = (12, 93, 221), (13, 93, 221)
+FIRST, LATER = (12, 93, 221), (13, 93, 221)
+PLAN = {"schema": 4, "profile": "focused", "run_id": "c" * 32, "baseline": "5f35e98644538c5605a997f8dac5d232e8dcb4ba",
+        "candidate": "b" * 40, "backends": ["vulkan"], "smoke": False, "full_reason": "Check the features", "pairs": 10,
+        "warmup": 15, "samples": 100, "run": "F1", "metrics_sha256": "c5cce3f473730bc59f3b0dba061fadac57bf312e18a6d08c1449c4d4ee97ca5c",
+        "workloads": ["caller-motion", "caller-scene", "matched-lit", "matched-unlit", "nearest", "linear", "trilinear",
+                      "grid-lit", "grid-unlit"]}
+CALLERS = {**PLAN, "run": "F3", "backends": ["d3d12"], "workloads": ["caller-motion", "caller-scene-white"]}
+
+
+def smoke(plan):
+    return {**{name: value for name, value in plan.items() if name != "full_reason"}, "smoke": True,
+            "pairs": 5, "warmup": 2, "samples": 3}
 
 
 class MetricListTest(unittest.TestCase):
@@ -47,17 +64,14 @@ class FocusedSceneTest(unittest.TestCase):
 
     @staticmethod
     def write_bmp(path, name, colors):
-        width, height = FOCUSED_SCENES[name].size
-        pixels = b"".join(bytes((blue, green, red, 0)) for red, green, blue in colors)
-        header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
-        path.write_bytes(header + struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, len(pixels), 0, 0, 0, 0) + pixels)
+        write_bmp(path, b"".join(map(bytes, colors)), FOCUSED_SCENES[name].size)
 
     @staticmethod
     def drawn(name):
         width, height = FOCUSED_SCENES[name].size
         ranges = [FOCUSED_SCENES[name].sample(x + 0.5, y + 0.5) for y in range(height) for x in range(width)]
         middles = [colors and tuple(round((low + high) / 2) for low, high in zip(*colors)) for colors in ranges]
-        return [[color or background for color in middles] for background in (FIRST, SECOND)]
+        return [[color or background for color in middles] for background in (FIRST, LATER)]
 
     def exact(self, name, points, background=FIRST):
         width, height = FOCUSED_SCENES[name].size
@@ -160,85 +174,140 @@ class FocusedSceneTest(unittest.TestCase):
                 check_focused_images(path, "matched-lit")
 
 
+LIT_GRID, GRID = 86785872, 68175780
+SCENES = {
+    "caller-motion": ("320x144", 0, (), 2, 0, 1), "caller-scene": ("640x360", 6, (1, 1, 4), 1, 104, 1),
+    "caller-scene-white": ("640x360", 6, (1, 1, 4), 1, 104, 1), "matched-lit": ("800x600", 36, (1024, 1), 0, 848, 1),
+    "matched-unlit": ("800x600", 36, (1024, 1), 0, 584, 1), "nearest": ("384x256", 6, (3,), 0, 104, 1),
+    "linear": ("384x256", 6, (3,), 0, 104, 1), "trilinear": ("384x256", 6, (3,), 0, 104, 1),
+    "grid-lit": ("1280x720", 9289740, (1,), 0, LIT_GRID, 1), "grid-unlit": ("1280x720", 9289740, (1,), 0, GRID, 0),
+    "grid-tiled": ("1280x720", 145164, (64,), 0, 1071036, 1),
+}
+WORK = ("allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "maps", "unmaps", "copies",
+        "copied_buffer_bytes", "copied_image_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws", "plain_draws")
+EMPTY_HASH = 14695981039346656037
+
+
+def native_totals(name, backend, warmup, frames, changes=None):
+    _, _, batches, plain, mesh_bytes, frame_maps = SCENES[name]
+    mesh, maps = int(mesh_bytes > 0), frames * frame_maps * (backend == "d3d12")
+    added = {
+        "ready": dict(allocations=2, allocated_bytes=70_000, live_bytes=70_000, maps=1, copies=1, copied_image_bytes=4),
+        "textured": dict(allocations=1, allocated_bytes=65_536, live_bytes=65_536, copies=1, copied_image_bytes=24),
+        "uploaded": dict(allocations=mesh, allocated_bytes=mesh_bytes, live_bytes=mesh_bytes, maps=mesh, unmaps=mesh),
+        "warm": dict(allocations=2, allocated_bytes=4_000_000, live_bytes=4_000_000, pipelines=1,
+                     indexed_draws=warmup * len(batches), plain_draws=warmup * plain),
+        "measured": dict(maps=maps, unmaps=maps, indexed_draws=frames * len(batches), plain_draws=frames * plain),
+    }
+    for stage, extra in (changes or {}).items():
+        for field, value in extra.items():
+            added[stage][field] = added[stage].get(field, 0) + value
+    totals, stages = dict.fromkeys(WORK, 0), {}
+    for stage, extra in added.items():
+        totals = {field: value + extra.get(field, 0) for field, value in totals.items()}
+        stages[stage] = totals
+    return stages
+
+
+def drawn(frame, count, instances, size, allocation=3, device_local="false"):
+    return ["DRAW", frame, allocation, allocation, size - 4 * count, count, instances, "false", 3, device_local, size]
+
+
+def focused_rows(plan, launch, identity, nonce, start, cost=(0.02, 0.2), changes=None, draws=None, device_local="false"):
+    extent, indices, batches, plain, mesh_bytes, _ = SCENES[launch.selection]
+    checking, mode, samples = launch.mode == "check", launch.mode, plan["samples"]
+    serial, frames, fingerprint = mode in ("check", "serialized"), 2 if checking else samples, WORKLOADS[launch.selection].work.fingerprint
+    signature = EMPTY_HASH
+    for number in (number for instances in batches * checking for number in (indices, instances)):
+        signature = (signature ^ number) * 1099511628211 % 2**64
+    renderer, presentation = {"vulkan": ("Vulkan Test GPU B8G8R8A8_UNORM", ("immediate", "fifo")),
+                              "d3d12": ("Direct3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM", ("sync-0-tearing", "sync-1"))}[launch.backend]
+    rows = [["RUN", 3, identity, nonce, mode, plan["warmup"], samples, 42],
+            ["DEVICE", f"{renderer} {extent}", presentation[mode in ("check", "normal")], 3, 1, SECOND, 1, "60/1"],
+            ["SETUP", 5, 5, 1000, 2000, int(mesh_bytes > 0), mesh_bytes],
+            ["CASE", launch.selection, fingerprint, 2 if checking else 0]]
+    cpu, length = (round(milliseconds * MILLISECOND) for milliseconds in cost)
+    clock, sent = start, plan["warmup"]
+    for number in range(1, frames + 1):
+        first, clock, sent = clock, clock + length, sent + 1
+        last, submitted = clock - 100 * serial, first + 10 + cpu
+        view = (first + 11, submitted - 1) if mesh_bytes else (0, 0)
+        rows += [["FRAME", number, last - first, cpu, 1, 0, 0 if launch.backend == "vulkan" else -1, 5, 10, clock - last,
+                  len(batches), sum(batches), indices * sum(batches), signature, sent, sent if serial else sent - 1,
+                  sent if serial else 1, "true"],
+                 ["CLOCK", first, first + 10, submitted, last, *((last, clock) if serial else (0, 0))],
+                 ["API", first + 1, first + 9, *view, submitted + 1, last - 1, fingerprint.split(":")[3]]]
+    drained = clock + 100 * (mode == "throughput")
+    waited = (0, 0) if serial else (clock, clock + 100)
+    rows.append(["END", drained - start, drained - clock, sent, sent, sent if serial else 2, start, drained, *waited])
+    rows += [["NATIVE", stage, *work.values()]
+             for stage, work in native_totals(launch.selection, launch.backend, plan["warmup"], frames, changes).items()]
+    if draws is None and checking:
+        draws = [drawn(frame, indices, instances, mesh_bytes, device_local=device_local) for frame in (1, 2) for instances in batches]
+    return [*rows, *(draws or ()), ["MEMORY", 200, 300], ["PASS"]]
+
+
+def save_scene(directory, name):
+    directory.mkdir(parents=True, exist_ok=True)
+    for frame, background in enumerate((FIRST, LATER), 1):
+        write_bmp(directory / f"{name}-{frame}.bmp", FOCUSED_SCENES[name].image(background), FOCUSED_SCENES[name].size)
+
+
 class FocusedReaderTest(unittest.TestCase):
-    fields = ("allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "maps", "unmaps", "copies",
-              "copied_buffer_bytes", "copied_image_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws",
-              "plain_draws")
-    lit_grid = 86785872
+    started, plan = 10**12, smoke(PLAN)
+    timed = Launch("comparison", "vulkan", "serialized", 3, "candidate", "grid-lit")
+    checked = Launch("checks", "vulkan", "check", 1, "candidate", "grid-lit")
 
-    def lines(self, indexed=1, plain=0, mesh_bytes=lit_grid, warmup=1, frames=2, frame_maps=0, changes=None, draws=()):
-        mesh = int(mesh_bytes > 0)
-        added = {
-            "ready": dict(allocations=2, allocated_bytes=70_000, live_bytes=70_000, maps=1, copies=1, copied_image_bytes=4),
-            "textured": dict(allocations=1, allocated_bytes=65_536, live_bytes=65_536, copies=1, copied_image_bytes=24),
-            "uploaded": dict(allocations=mesh, allocated_bytes=mesh_bytes, live_bytes=mesh_bytes, maps=mesh, unmaps=mesh),
-            "warm": dict(allocations=2, allocated_bytes=4_000_000, live_bytes=4_000_000, pipelines=1,
-                         indexed_draws=warmup * indexed, plain_draws=warmup * plain),
-            "measured": dict(maps=frames * frame_maps, unmaps=frames * frame_maps,
-                             indexed_draws=frames * indexed, plain_draws=frames * plain),
-        }
-        for stage, extra in (changes or {}).items():
-            for field, value in extra.items():
-                added[stage][field] = added[stage].get(field, 0) + value
-        totals, rows = dict.fromkeys(self.fields, 0), []
-        for stage, extra in added.items():
-            for field, value in extra.items():
-                totals[field] += value
-            rows.append("\t".join(["NATIVE", stage, *(str(totals[field]) for field in self.fields)]))
-        return ["RUN", "FRAME", "END", *rows, *("\t".join(map(str, ("DRAW", *row))) for row in draws), "MEMORY", "PASS"]
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
 
-    @staticmethod
-    def draw(frame, count, instances, allocation=3, size=lit_grid):
-        return frame, allocation, allocation, size - 4 * count, count, instances, "false", 3, "false", size
+    def rows(self, launch=timed, **options):
+        return focused_rows(self.plan, launch, "clean-build", "a9", self.started // 100 + 12 * SECOND // 10, **options)
 
-    def read(self, lines, name="grid-lit", backend="vulkan", inspecting=True, warmup=1, samples=1):
-        self.common = []
-        return read_focused(lines, name, backend, inspecting, warmup, samples,
-                            lambda lines, work, frames: self.common.append((lines, work.size, frames)))
+    def read(self, rows, launch=timed):
+        receipt = save_launch(self.root, self.plan, launch, rows, self.started)
+        return read_focused_launch(self.root, self.plan, launch, receipt, {"identity": "clean-build"}, {})
 
-    def grid_draws(self, **changes):
-        return [self.draw(frame, 9289740, 1, **changes) for frame in (1, 2)]
+    def rejects(self, message, rows, launch=timed):
+        with self.assertRaisesRegex(ValueError, message):
+            self.read(rows, launch)
 
-    def test_native_records_are_read_here_and_all_others_by_the_common_reader(self):
-        self.read(self.lines(draws=self.grid_draws()))
-        self.assertEqual(self.common, [(["RUN", "FRAME", "END", "MEMORY", "PASS"], (1280, 720), 2)])
-        self.read(self.lines(warmup=15, frames=100), inspecting=False, warmup=15, samples=100)
-        self.assertEqual(self.common, [(["RUN", "FRAME", "END", "MEMORY", "PASS"], (1280, 720), 100)])
+    def test_every_workload_is_read_in_every_timed_mode(self):
+        self.assertEqual(SCENES.keys(), WORKLOADS.keys())
+        for name, backend, (mode, interval) in product(SCENES, ("vulkan", "d3d12"), (
+                ("normal", "frame"), ("serialized", "completed_frame"), ("throughput", "frame"))):
+            with self.subTest(workload=name, backend=backend, mode=mode):
+                launch = Launch("comparison", backend, mode, 3, "candidate", name)
+                run = self.read(self.rows(launch, cost=(0.05, 0.3)), launch)
+                self.assertEqual([(frame["cpu"], frame[interval]) for frame in run.cases[name].rows], [(500, 3000)] * 3)
 
-    def test_every_workload_accepts_its_own_calls_and_sizes(self):
-        for name, batches, plain, size, mapped in (
-            ("caller-motion", (), 2, 0, 1), ("caller-scene", ((6, 1), (6, 1), (6, 4)), 1, 104, 1),
-            ("caller-scene-white", ((6, 1), (6, 1), (6, 4)), 1, 104, 1),
-            ("matched-lit", ((36, 1024), (36, 1)), 0, 848, 1), ("matched-unlit", ((36, 1024), (36, 1)), 0, 584, 1),
-            ("nearest", ((6, 3),), 0, 104, 1), ("linear", ((6, 3),), 0, 104, 1), ("trilinear", ((6, 3),), 0, 104, 1),
-            ("grid-lit", ((9289740, 1),), 0, 86785872, 1), ("grid-unlit", ((9289740, 1),), 0, 68175780, 0),
-            ("grid-tiled", ((145164, 64),), 0, 1071036, 1),
-        ):
-            draws = [self.draw(frame, *batch, size=size) for frame in (1, 2) for batch in batches]
-            for backend, maps in (("vulkan", 0), ("d3d12", mapped)):
-                with self.subTest(workload=name, backend=backend):
-                    self.read(self.lines(len(batches), plain, size, frame_maps=maps, draws=draws), name, backend)
-        self.assertEqual(len(WORKLOADS), 11)
+    def test_a_check_needs_its_draws_and_both_images(self):
+        launch = replace(self.checked, selection="caller-scene-white")
+        images = self.root / launch.images
+        save_scene(images, launch.selection)
+        rows = self.rows(launch)
+        self.read(rows, launch)
+        self.rejects("expected MEMORY with 2 fields, got DRAW", [*rows[:-2], rows[-3], *rows[-2:]], launch)
+        (images / "caller-scene-white-2.bmp").write_bytes((images / "caller-scene-white-1.bmp").read_bytes())
+        self.rejects("caller-scene-white-2.bmp differs from the expected scene", rows, launch)
 
     def test_wrong_draws_are_rejected(self):
-        copies = lambda count, rest: [self.draw(frame, 36, n, size=848) for frame in (1, 2) for n in (count, rest)]
+        copies = lambda count, rest: [drawn(frame, 36, n, 848) for frame in (1, 2) for n in (count, rest)]
+        grid = lambda frame, **options: drawn(frame, 9289740, size=LIT_GRID, **{"instances": 1, **options})
         for fault, name, draws, message in (
             ("one copy lost", "matched-lit", copies(1023, 1), r"frame 1: drew \[\(36, 1023\), \(36, 1\)\]"),
             ("all copies in one batch", "matched-lit", copies(1024, 0), r"frame 1: drew \[\(36, 1024\), \(36, 0\)\]"),
-            ("grid drawn twice as instances", "grid-lit", [self.draw(1, 9289740, 2), self.draw(2, 9289740, 1)],
-             r"frame 1: drew \[\(9289740, 2\)\]"),
-            ("second frame not traced", "grid-lit", [self.draw(1, 9289740, 1)], "missing or extra native draw frames"),
-            ("grid moved in frame 2", "grid-lit", [self.draw(1, 9289740, 1), self.draw(2, 9289740, 1, allocation=9)],
-             "the mesh moved to another allocation"),
+            ("grid drawn twice as instances", "grid-lit", [grid(1, instances=2), grid(2)], r"frame 1: drew \[\(9289740, 2\)\]"),
+            ("second frame not traced", "grid-lit", [grid(1)], "expected DRAW with 10 fields, got MEMORY"),
+            ("grid moved in frame 2", "grid-lit", [grid(1), grid(2, allocation=9)], "the mesh moved to another allocation"),
         ):
-            indexed, size = (2, 848) if name == "matched-lit" else (1, self.lit_grid)
-            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
-                self.read(self.lines(indexed, mesh_bytes=size, draws=draws), name)
+            launch = replace(self.checked, selection=name)
+            with self.subTest(fault=fault):
+                self.rejects(message, self.rows(launch, draws=draws), launch)
 
     def test_a_second_upload_or_other_new_work_is_rejected(self):
-        size = self.lit_grid
-        upload = dict(allocations=1, allocated_bytes=size, live_bytes=size, maps=1, unmaps=1)
-        copy = dict(copies=1, copied_buffer_bytes=size)
+        upload = dict(allocations=1, allocated_bytes=LIT_GRID, live_bytes=LIT_GRID, maps=1, unmaps=1)
+        copy = dict(copies=1, copied_buffer_bytes=LIT_GRID)
         for fault, changes, message in (
             ("grid uploaded twice", {"uploaded": upload}, "creation: 2 live mesh allocations, expected 1"),
             ("grid written twice", {"uploaded": dict(maps=1, unmaps=1)}, "creation: 2 native maps, expected 1"),
@@ -246,28 +315,150 @@ class FocusedReaderTest(unittest.TestCase):
             ("grid uploaded while measuring", {"measured": upload}, "frames: 1 native allocations, expected 0"),
             ("grid rewritten while measuring", {"measured": dict(maps=1, unmaps=1)}, "frames: 1 native maps, expected 0"),
             ("grid copied while measuring", {"measured": copy}, "frames: 1 native copies, expected 0"),
-            ("unlit grid created", {"uploaded": dict(live_bytes=68175780 - size)}, "creation: 68175780 live bytes"),
+            ("unlit grid created", {"uploaded": dict(live_bytes=GRID - LIT_GRID)}, "creation: 68175780 live bytes"),
             ("pipeline built while measuring", {"measured": dict(pipelines=1)}, "frames: 1 native pipelines, expected 0"),
-            ("frame without the grid", {"measured": dict(indexed_draws=-1)}, "frames: 1 native indexed_draws, expected 2"),
+            ("frame without the grid", {"measured": dict(indexed_draws=-1)}, "frames: 2 native indexed_draws, expected 3"),
             ("extra text", {"measured": dict(plain_draws=1)}, "frames: 1 native plain_draws, expected 0"),
         ):
-            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
-                self.read(self.lines(changes=changes, draws=self.grid_draws()))
+            with self.subTest(fault=fault):
+                self.rejects(message, self.rows(changes=changes))
 
     def test_one_copy_of_the_mesh_to_other_memory_is_accepted_before_measuring(self):
-        moved = dict(allocations=1, frees=1, copies=1, copied_buffer_bytes=self.lit_grid)
-        self.read(self.lines(changes={"uploaded": moved}, draws=self.grid_draws()))
+        self.read(self.rows(changes={"uploaded": dict(allocations=1, frees=1, copies=1, copied_buffer_bytes=LIT_GRID)}))
 
-    def test_traces_in_timed_launches_and_misplaced_records_are_rejected(self):
-        lines = self.lines(draws=self.grid_draws())
-        for fault, changed, inspecting, message in (
-            ("draws traced while timing", lines, False, "a timed launch traced its native draws"),
-            ("stage missing", [line for line in lines if not line.startswith("NATIVE\twarm")], True, "native work stages"),
-            ("other record inside", [*lines[:4], "FRAME\t2", *lines[4:]], True, "between END and MEMORY, got FRAME"),
-            ("log cut short", lines[:-2], True, "missing END or MEMORY record"),
+    def test_wrong_records_inputs_and_uploads_are_rejected(self):
+        def edited(label, column, value):
+            rows = self.rows()
+            next(row for row in rows if row[0] == label)[column] = value
+            return rows
+
+        rows, trace = self.rows(), drawn(1, 9289740, 1, LIT_GRID)
+        for fault, changed, message in (
+            ("second upload in the setup", edited("SETUP", 5, 2), "wrong setup or mesh upload count and bytes"),
+            ("unlit grid in the setup", edited("SETUP", 6, GRID), "wrong setup or mesh upload count and bytes"),
+            ("another camera", edited("CASE", 2, "1:2:3:4:5:6"), "grid-lit: changed scene inputs or camera"),
+            ("another workload", edited("CASE", 1, "grid-unlit"), "wrong workload"),
+            ("two draws in a frame", edited("FRAME", 10, 2), "grid-lit frame 1: wrong native indexed work"),
+            ("stage missing", [row for row in rows if row[:2] != ["NATIVE", "warm"]], "expected NATIVE with 16 fields, got MEMORY"),
+            ("draws traced while timing", [*rows[:-2], trace, *rows[-2:]], "expected MEMORY with 2 fields, got DRAW"),
+            ("log cut short", rows[:-2], "missing MEMORY record"),
+        ):
+            with self.subTest(fault=fault):
+                self.rejects(message, changed)
+
+
+class FocusedPlanTest(unittest.TestCase):
+    d3d12 = {**PLAN, "run": "F2", "backends": ["d3d12"], "baseline": "f2acce6beb6f5f2b6fe2103635ef2cbc980af16f"}
+
+    def test_each_run_has_one_api_one_baseline_and_its_exact_settings(self):
+        for plan in (PLAN, self.d3d12, CALLERS):
+            validate_plan(plan)
+            validate_plan(smoke(plan))
+            validate_plan({**plan, "confirms": {"mode": "serialized"}})
+        for fault, plan, message in (
+            ("F1 against f2acce6", {**PLAN, "baseline": self.d3d12["baseline"]}, "F1 needs the baseline 5f35e98"),
+            ("F2 against 5f35e98", {**self.d3d12, "baseline": PLAN["baseline"]}, "F2 needs the baseline f2acce6"),
+            ("F3 against f2acce6", {**CALLERS, "baseline": self.d3d12["baseline"]}, "F3 needs the baseline 5f35e98"),
+            ("F3 smoke against f2acce6", {**smoke(CALLERS), "baseline": self.d3d12["baseline"]}, "F3 needs the baseline 5f35e98"),
+            ("F1 on Direct3D 12", {**PLAN, "backends": ["d3d12"]}, "F1 runs on vulkan, got d3d12"),
+            ("F2 on both", {**self.d3d12, "backends": ["vulkan", "d3d12"]}, "F2 runs on d3d12, got vulkan, d3d12"),
+            ("unknown run", {**PLAN, "run": "F4"}, "unknown focused run 'F4'"),
+            ("no run", {name: value for name, value in PLAN.items() if name != "run"}, "unknown focused run None"),
+            ("no lit grid", {**PLAN, "workloads": [name for name in PLAN["workloads"] if name != "grid-lit"]}, "needs the workloads"),
+            ("no reason", {name: value for name, value in PLAN.items() if name != "full_reason"}, "needs --full-reason"),
+            ("empty reason", {**PLAN, "full_reason": " "}, "needs --full-reason"),
+            ("9 pairs", {**PLAN, "pairs": 9}, "exactly 10 pairs, 15 warmup, 100 samples"),
+            ("99 samples", {**PLAN, "samples": 99}, "exactly 10 pairs, 15 warmup, 100 samples"),
+            ("long smoke", {**smoke(PLAN), "samples": 100}, "exactly 5 pairs, 2 warmup, 3 samples"),
+            ("other metric keys", {**PLAN, "metrics_sha256": "0" * 64}, "does not pin the focused metric keys"),
+            ("device memory", {**PLAN, "placement": {"baseline": "host", "candidate": "device"}}, "changes no mesh placement"),
+            ("confirmed check", {**PLAN, "confirms": {"mode": "check"}}, "covers one mode"),
+            ("schema 3", {**PLAN, "schema": 3}, "unrecognized comparison plan"),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
-                self.read(changed, inspecting=inspecting)
+                validate_plan(plan)
+
+    def test_a_run_checks_both_builds_and_then_times_every_pair_in_three_modes(self):
+        self.assertEqual([len([*launches(plan)]) for plan in (PLAN, CALLERS)], [1638, 364])
+
+
+def measured(launch, cost=(0.02, 0.2)):
+    cpu, length = (round(milliseconds * MILLISECOND) for milliseconds in cost)
+    serial = launch.mode in ("check", "serialized")
+    frame = {"cpu": cpu, "frame": length, "completed_frame": length if serial else None, "acquire": -1, "slot": 0, "blocked": 0,
+             "submit": 0, "present": 0, "drain": 0, "foreground": True}
+    works = [*native_totals(launch.selection, launch.backend, 2, 3).values()]
+    device = ("Test GPU", "mode", "3", "1", "10000000", "1", "60/1")
+    return FocusedLaunch(device, SECOND, (0, 0, 1000, 2000), (200, 300), {launch.selection: Case("", [frame] * 3, 3 * length, 0)}, works, {})
+
+
+def graded(plan, schedule, report, cost=lambda launch: (0.02, 0.2), run=measured):
+    runs = {launch: run(launch, cost(launch)) for launch in schedule if launch.mode != "check"}
+    published = focused_bands(plan, runs)
+    return {**report(plan, runs, json.loads(json.dumps(published))), "plan": plan}
+
+
+class FocusedVerdictTest(unittest.TestCase):
+    def report(self, cost=lambda launch: (0.02, 0.2)):
+        return graded(PLAN, launches(PLAN), focused_report, cost)
+
+    def test_expensive_features_alone_never_fail_a_run(self):
+        report = self.report(lambda launch: (0.5, 5.0) if launch.selection in ("matched-lit", "grid-lit", "trilinear") else (0.02, 0.2))
+        self.assertEqual((report["verdict"], report["blocking"]), ("pass", []))
+        self.assertEqual((len(report["decisions"]), {row["result"] for row in report["decisions"]}), (144, {"within-band"}))
+        costs = {(row["side"], row["case"]): row["costs"] for row in report["opt_in_costs"]}
+        for side, feature in product(("baseline", "candidate"), ("grid-lit minus grid-unlit", "trilinear minus nearest")):
+            with self.subTest(side=side, feature=feature):
+                self.assertAlmostEqual(costs[side, feature]["serialized_completed_ms"]["median"], 4.8)
+                self.assertAlmostEqual(costs[side, feature]["throughput_ms"]["median"], 4.8)
+                self.assertAlmostEqual(costs[side, feature]["serialized_cpu_ms"]["median"], 0.48)
+        self.assertEqual({side: costs[side, "linear minus nearest"]["throughput_ms"]["count"] for side in ("baseline", "candidate")},
+                         {"baseline": 40, "candidate": 20})
+        self.assertEqual(costs["candidate", "grid-lit minus grid-unlit"]["mesh_bytes"]["median"], 18610092)
+        self.assertEqual(costs["candidate", "linear minus nearest"]["serialized_completed_ms"]["median"], 0)
+
+    def test_the_cost_tables_name_the_api_and_the_revision(self):
+        section = focused_section(self.report())
+        for side, revision in (("baseline", PLAN["baseline"]), ("candidate", "b" * 40)):
+            self.assertIn(f"## Opt-in cost on vulkan, {side} `{revision}`", section)
+        self.assertEqual(section.count("| matched-lit minus matched-unlit | 0.0000 | 0.0000 | 0.0000 |"), 2)
+
+    def test_a_repeated_slowdown_names_its_workload_and_metric(self):
+        slower = lambda launch: (0.02, 0.2 + 0.1 * (
+            (launch.side, launch.mode, launch.selection) == ("candidate", "serialized", "grid-lit")))
+        report = self.report(slower)
+        self.assertEqual(report["verdict"], "regression")
+        self.assertEqual(report["blocking"], [
+            {"backend": "vulkan", "mode": "serialized", "case": "grid-lit", "metric": f"completed_frame.{stat}", "result": "regression"}
+            for stat in ("median", "p95", "p99")])
+
+    def test_limits_that_differ_from_the_saved_calibration_are_rejected(self):
+        runs = {launch: measured(launch) for launch in launches(PLAN) if launch.mode != "check"}
+        published = focused_bands(PLAN, runs)
+        published["limits"]["vulkan/serialized/grid-lit/completed_frame.median"]["limit_ms"] = 5.0
+        with self.assertRaisesRegex(ValueError, "calibration bands differ from the saved controls"):
+            focused_report(PLAN, runs, published)
+
+    def test_two_builds_of_one_revision_that_differ_are_rejected(self):
+        plan = {**PLAN, "candidate": PLAN["baseline"]}
+        report = graded(plan, launches(plan), focused_report, lambda launch: (0.02, 0.2 - 0.1 * (launch.side == "candidate")))
+        self.assertEqual((report["verdict"], report["profile"]), ("rejected", "qualification"))
+
+    def test_a_smoke_run_shows_no_improvement(self):
+        plan = smoke(PLAN)
+        report = graded(plan, launches(plan), focused_report, lambda launch: (0.02, 0.4 - 0.2 * (launch.side == "candidate")))
+        self.assertEqual({row["result"] for row in report["decisions"]}, {"within-band", "faster-in-both-blocks"})
+
+    def test_missing_and_extra_metric_keys_are_rejected_before_grading(self):
+        schedule = [launch for launch in launches(CALLERS) if launch.mode != "check"]
+        lost = [launch for launch in schedule if (launch.mode, launch.selection) != ("throughput", "caller-motion")]
+        extra = [*schedule, *(replace(launch, selection="nearest") for launch in schedule if launch.selection == "caller-motion")]
+        for changed, message in (
+            (lost, "4 missing metric keys, starting with d3d12/throughput/caller-motion/completed_ms_per_frame"),
+            (extra, "16 unexpected metric keys, starting with d3d12/normal/nearest/cpu.median"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                focused_bands(CALLERS, {launch: measured(launch) for launch in changed})
 
 
 class FocusedCostTest(unittest.TestCase):
@@ -276,34 +467,33 @@ class FocusedCostTest(unittest.TestCase):
                   dict(live_bytes=24_664, copied_image_bytes=21_848),
                   dict(live_bytes=441_184, copied_image_bytes=21_848, copied_buffer_bytes=104, pipelines=1),
                   dict(live_bytes=441_184, copied_image_bytes=21_848, copied_buffer_bytes=104, pipelines=1))
-        works = [dict.fromkeys(FocusedReaderTest.fields, 0) | stage for stage in stages]
+        works = [dict.fromkeys(WORK, 0) | stage for stage in stages]
         frame = {"cpu": 4, "frame": 32, "completed_frame": 40, "acquire": -1, "slot": 2, "blocked": 0, "submit": 2,
                  "present": 6, "drain": 8}
-        measurement = Measurement((), 2000, (9000, 8000, 60, 14), (), {"trilinear": Case("", [frame] * 2, 20, 0)})
+        run = FocusedLaunch((), 2000, (9000, 8000, 60, 14), (), {"trilinear": Case("", [frame] * 2, 20, 0)}, works, {})
         setup = {"texture_ms": 30, "mesh_ms": 7, "texture_bytes": 23_552, "mesh_bytes": 112, "copied_image_bytes": 21_844,
-                 "copied_mesh_bytes": 104, "live_bytes": 441_184, "pipelines": 1}
-        for mode, completed in (("normal", {}), ("serialized", {"draw_completed_ms": 20}), ("throughput", {"draw_completed_ms": 5})):
+                 "copied_mesh_bytes": 104, "pipelines": 1}
+        for mode, draw in (("normal", {}), ("serialized", {"serialized_cpu_ms": 2, "serialized_completed_ms": 20}),
+                           ("throughput", {"throughput_ms": 5})):
             with self.subTest(mode=mode):
-                self.assertEqual(launch_costs(FocusedLaunch(measurement, works, {}), mode, "trilinear"),
-                                 setup | {"draw_cpu_ms": 2, "draw_frame_ms": 16} | completed)
+                self.assertEqual(launch_costs(run, mode, "trilinear"), setup | draw)
 
     def test_costs_are_differences_within_one_pair_and_side(self):
         base = {("vulkan", "baseline", 1): 10, ("vulkan", "baseline", 2): 20, ("vulkan", "candidate", 1): 100}
-        costs = {(*group, name): {"draw_cpu_ms": level + extra, "texture_bytes": 5 * extra}
+        costs = {(*group, name): {"throughput_ms": level + extra, "texture_bytes": 5 * extra}
                  for group, level in base.items()
                  for name, extra in (("nearest", 0), ("linear", 1), ("trilinear", 4), ("matched-lit", 9), ("matched-unlit", 7))}
         report = opt_in_costs(costs)
-        medians = {key: value["median"] for key, value in report.items() if key[-1] == "draw_cpu_ms"}
-        self.assertEqual(medians, {(*side, feature, plain, "draw_cpu_ms"): extra
-                                   for side in (("vulkan", "baseline"), ("vulkan", "candidate"))
-                                   for feature, plain, extra in (("linear", "nearest", 1), ("trilinear", "nearest", 4),
-                                                                 ("matched-lit", "matched-unlit", 2))})
-        self.assertEqual(report["vulkan", "baseline", "trilinear", "nearest", "texture_bytes"]["median"], 20)
-        self.assertEqual(report["vulkan", "baseline", "trilinear", "nearest", "texture_bytes"]["count"], 2)
+        self.assertEqual({key: columns["throughput_ms"]["median"] for key, columns in report.items() if "minus" in key[-1]}, {
+            ("vulkan", side, row): extra for side in ("baseline", "candidate")
+            for row, extra in (("linear minus nearest", 1), ("trilinear minus nearest", 4), ("matched-lit minus matched-unlit", 2))})
+        self.assertEqual(report["vulkan", "baseline", "trilinear"]["throughput_ms"]["median"], 19)
+        self.assertEqual(report["vulkan", "baseline", "trilinear minus nearest"]["texture_bytes"]["median"], 20)
+        self.assertEqual(report["vulkan", "baseline", "trilinear minus nearest"]["texture_bytes"]["count"], 2)
 
     def test_a_missing_partner_is_reported(self):
         with self.assertRaisesRegex(ValueError, "grid-lit has no grid-unlit launch in pair 1"):
-            opt_in_costs({("vulkan", "baseline", 1, "grid-lit"): {"draw_cpu_ms": 1}})
+            opt_in_costs({("vulkan", "baseline", 1, "grid-lit"): {"throughput_ms": 1}})
 
 
 class FocusedDriverTest(unittest.TestCase):
@@ -390,6 +580,60 @@ class PlacementTest(unittest.TestCase):
         ):
             with self.subTest(result=result, host=host, device=device):
                 self.assertIn(words, conclusion(result, host, device))
+
+
+class SavedRunTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve() / "original"
+
+    def save_run(self, plan, builds, schedule, root=None, begin=10**12, cost=lambda launch: (0.02, 0.2)):
+        root = root or self.root
+
+        def save(plan, launch, identity, nonce, started):
+            start = started // 100 + 12 * SECOND // 10
+            rows = focused_rows(plan, launch, identity, nonce, start, cost(launch))
+            if launch.mode == "check":
+                save_scene(root / launch.images, launch.selection)
+            return save_launch(root, plan, launch, rows, started)
+
+        steady = {"noise_ms": 0.0, "max_control_deviation_ms": 0.0, "floor_ms": 0.05, "limit_ms": 0.05, "calibration_unstable": False}
+        modes = (plan["confirms"]["mode"],) if "confirms" in plan else MetricListTest.metrics
+        save_run(root, self.root, plan, builds, schedule, save, {"limits": {
+            f"{backend}/{mode}/{name}/{metric}": steady for backend in plan["backends"] for mode in modes
+            for name in plan["workloads"] for metric in MetricListTest.metrics[mode]}}, begin)
+
+    def test_a_slower_caller_ends_a_moved_run_with_exit_1_and_its_name(self):
+        plan = smoke(CALLERS)
+        slower = lambda launch: (0.02 + 0.1 * (
+            (launch.side, launch.mode, launch.selection) == ("candidate", "serialized", "caller-motion")), 0.2)
+        self.save_run(plan, save_builds(self.root, plan), launches(plan), cost=slower)
+        report = replay(self.root)
+        self.assertEqual((report["verdict"], report["launches"]), ("regression", 184))
+        self.assertEqual(report["blocking"], [
+            {"backend": "d3d12", "mode": "serialized", "case": "caller-motion", "metric": f"cpu.{stat}", "result": "regression"}
+            for stat in ("median", "p95", "p99")])
+        moved = self.root.rename(self.root.with_name("moved"))
+        result = subprocess.run([sys.executable, "-B", ROOT / "verification/benchmark.py", "compare", "--replay", moved],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stdout[-2000:] + result.stderr)
+        self.assertIn("regression d3d12 serialized caller-motion cpu.median", result.stdout)
+
+    def test_an_uncertain_mode_can_be_confirmed_once_and_stays_open(self):
+        builds = save_builds(self.root, CALLERS)
+        slower = lambda launch: (0.02, 0.2 + 0.1 * (
+            (launch.block, launch.side, launch.mode, launch.selection) == ("repeat", "candidate", "serialized", "caller-scene-white")))
+        self.save_run(CALLERS, builds, launches(CALLERS), cost=slower)
+        report = replay(self.root)
+        self.assertEqual((report["verdict"], report["launches"]), ("inconclusive", 364))
+        self.assertEqual([(row["case"], row["metric"]) for row in report["blocking"]], [("caller-scene-white", "completed_frame.median")])
+
+        root = self.root / "confirmations/d3d12-serialized"
+        root.mkdir(parents=True)
+        original = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
+        plan = confirmation_plan(self.root, original, "d3d12", "serialized", "f" * 32, "Repeat the uncertain mode")
+        self.save_run(plan, builds, launches(plan), root, begin=10**13)
+        confirmed = replay(root)
+        self.assertEqual((confirmed["verdict"], confirmed["launches"], confirmed["confirmation"]["shows"]), ("inconclusive", 120, "pass"))
 
 
 if __name__ == "__main__":
