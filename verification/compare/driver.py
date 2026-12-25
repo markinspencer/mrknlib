@@ -76,6 +76,12 @@ PROFILE_DRIVERS = {
         FIXTURES + "compare_startup.jai": "1224c7c171a61a373e5b125edd5a2375d27206d3bbaa859d616bfc5be091a056",
         FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
     },
+    "focused": {
+        FIXTURES + "compare_scene.jai": "3189c358505cb94e1dc1f91a903aa1476742d9f16566caffea7b88cf26892b98",
+        FIXTURES + "compare_focused.jai": "16655b1c85f8af908d9aff43755952a5192265e069d42539ba165aa7ba41ed38",
+        FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
+        FIXTURES + "lighting_scene.jai": "a0790f86f9f7711512c75f26fa7813324051e570be817f648ae58b63192bcb43",
+    },
 }
 
 

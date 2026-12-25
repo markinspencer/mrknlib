@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from compare.metadata import build_commands
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
 
 
@@ -127,6 +128,12 @@ class FocusedSceneTest(unittest.TestCase):
             self.write_bmp(second, "matched-lit", good)
             with self.subTest(fault="stale second frame"), self.assertRaisesRegex(ValueError, "matched-lit-2.bmp differs"):
                 check_focused_images(path, "matched-lit")
+
+
+class FocusedDriverTest(unittest.TestCase):
+    def test_the_focused_profile_builds_one_driver_for_each_backend(self):
+        self.assertEqual(set(build_commands(["vulkan", "d3d12"], 3, "focused")),
+                         {"shaders-vulkan.log", "focused-vulkan.log", "shaders-d3d12.log", "focused-d3d12.log"})
 
 
 if __name__ == "__main__":
