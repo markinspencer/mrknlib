@@ -156,14 +156,14 @@ The inverse must recover (0, 0). A center ray through a perspective view must po
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetScreenToWorldRay` | Missing | R3 | Construct a 3D picking ray through a point on the window. |
-| `GetScreenToWorldRayEx` | Missing | R3 | Construct the picking ray using an explicit viewport size. |
-| `GetWorldToScreen` | Missing | R3 | Project a 3D point into window coordinates. |
-| `GetWorldToScreenEx` | Missing | R3 | Project a 3D point into a viewport with caller-supplied dimensions. |
-| `GetWorldToScreen2D` | Partial | R3 | `world_to_screen` handles center and zoom but lacks rotation and custom screen offsets. |
-| `GetScreenToWorld2D` | Partial | R3 | `screen_to_world` inverts center and zoom but lacks rotation and custom screen offsets. |
-| `GetCameraMatrix` | Missing | R3 | Return the 3D view matrix for a `Camera3`. |
-| `GetCameraMatrix2D` | Partial | R3 | `compose` combines 2D transforms. The caller must build the camera transform. |
+| `GetScreenToWorldRay` | Partial | R3 | `screen_to_ray(camera, position, size)` with the size from `window_size()`, for perspective views. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. See the [camera guide](../../../modules/mrknlib/cameras.md). |
+| `GetScreenToWorldRayEx` | Partial | R3 | `screen_to_ray(camera, position, size)` for perspective views. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. |
+| `GetWorldToScreen` | Partial | R3 | `project_to_screen(camera, point, size)` with the size from `window_size()`, for perspective views. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. |
+| `GetWorldToScreenEx` | Partial | R3 | `project_to_screen(camera, point, size)` for perspective views. Points behind the camera return `false`. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. |
+| `GetWorldToScreen2D` | Mapped | R3 | `world_to_screen(camera, point, size)`. `Camera2.offset` starts at the middle of the viewport. |
+| `GetScreenToWorld2D` | Mapped | R3 | `screen_to_world(camera, point, size)` |
+| `GetCameraMatrix` | Mapped | R3 | `camera_matrix(camera)` with a `Camera3` |
+| `GetCameraMatrix2D` | Mapped | R3 | `camera_matrix(camera, size)` with a `Camera2` |
 
 ## Frame timing and manual control
 
@@ -395,5 +395,5 @@ The custom mode must leave the pose unchanged.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `UpdateCamera` | Missing | R3 | Update `Camera3` for free, orbital, first-person, third-person, or caller-controlled movement. |
-| `UpdateCameraPro` | Missing | R3 | Apply explicit movement, rotation, and zoom to a `Camera3` pose. |
+| `UpdateCamera` | Partial | R3 | `update_camera(*camera, mode, frame_time())` covers the keyboard, the mouse and all five modes. Gamepad movement remains. See the [camera guide](../../../modules/mrknlib/cameras.md). |
+| `UpdateCameraPro` | Mapped | R3 | `move_camera(*camera, forward, right, up, yaw, pitch, roll, zoom)` with angles in radians |

@@ -13,7 +13,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Color` | Mapped | R2 | `Color` carries red, green, blue and alpha bytes. Check explicit transparency and the opaque default. |
 | `Vector2`, `Vector3` | Mapped | R3 | `Vec2` and `Vec3` carry floating-point coordinates. Test axis order through transforms. |
 | `Vector4`, `Quaternion`, `Matrix`, `float3`, `float16` | Mapped | R3 | `Vec4`, `Quaternion` and `Matrix` hold the values. `(cast(*[3] float32) *v).*` and `(cast(*[16] float32) *matrix).*` give the packed floats. The [matrix guide](../../../modules/mrknlib/matrices.md) lists the operations. |
-| `Camera2D` | Partial | R3 | `Camera2` has center and zoom. Add offset and rotation and test picking after a resize. |
+| `Camera2D` | Mapped | R3 | `Camera2` has center, zoom, rotation in radians and an offset from the middle of the viewport. The [camera guide](../../../modules/mrknlib/cameras.md) converts raylib's fields. |
 | `Camera3D`, `Camera` | Partial | R6 | `Camera3` covers perspective views. Verify orthographic views and angle conversion. |
 | `FilePathList`, `AutomationEvent`, `AutomationEventList` | Partial | R3 | `scan_directory` returns the paths as `[] string` until `release_paths`. `dropped_files` lends them until the next poll. The automation event types remain. Record and replay events in frame order. |
 | `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | Partial | R3 | `Trace_Callback` receives `trace_log` messages. `Read_File_Callback`, `Write_File_Callback`, `Read_Text_Callback` and `Write_Text_Callback` round-trip binary and text content and report declined access. Library diagnostics do not reach the trace callback and asset loaders still read the disk. |
@@ -25,7 +25,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Mesh`, `Model`, `Transform` | Partial | R6 | `Mesh`, `Model` and `Transform3` cover static geometry. Check multiple surfaces, transforms and dynamic updates. |
 | `Shader`, `MaterialMap`, `Material` | Missing | R6 | Bind independent shaders, maps and parameters. Detect accidental reuse on the next draw. Basic effects arrive in R4. |
 | `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | Missing | R6 | Verify hierarchy order, bind pose and animated transforms at fixed times. |
-| `Ray`, `RayCollision`, `BoundingBox` | Missing | R6 | Check distance, contact point and surface normal for hits, misses and inside origins. |
+| `Ray`, `RayCollision`, `BoundingBox` | Partial | R6 | `Ray` holds a start and a direction from `screen_to_ray`. Hits and bounding boxes remain. Check distance, contact point and surface normal for hits, misses and inside origins. |
 | `Sound` | Partial | R7 | `Sound` and playback voices separate clip lifetime from mixing. Verify aliases and controls. |
 | `Wave`, `AudioStream`, `Music`, `AudioCallback` | Missing | R7 | Check decoded samples, seek position, buffer size, callback lifetime and final silence. |
 | `rAudioBuffer`, `rAudioProcessor` | Missing | R7 | These are opaque in C. Verify equivalent buffer and processor lifetimes through public stream operations. |
@@ -55,7 +55,7 @@ Each link identifies the complete member list in the pinned header. Include comb
 | [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Partial | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
 | [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Partial | R4 | Read back alpha, additive and custom blends over a known background. |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Mapped | R3 | `Gesture` has the same 11 members and values as flags. |
-| [`CameraMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L945) | 5 | Missing | R3 | Apply the same inputs to each control mode. |
+| [`CameraMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L945) | 5 | Mapped | R3 | `Camera_Mode` has the same five values. Apply the same inputs to each control mode. |
 | [`CameraProjection`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L954) | 2 | Partial | R6 | Check equal sizes at different depths under orthographic projection. |
 | [`NPatchLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L960) | 3 | Missing | R4 | Stretch the center without resizing fixed borders. |
 
