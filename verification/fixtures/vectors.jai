@@ -287,6 +287,7 @@ check_constants :: () {
     zero := mrknlib.Quaternion.{w = 0};
     expect("QuaternionUnitX", (cast(*[4] float32) *identity).*, float32.[0, 0, 0, 1], 0);
     expect("QuaternionZeros", (cast(*[4] float32) *zero).*, float32.[0, 0, 0, 0], 0);
+    expect("QuaternionOnes", rotate(Vec3.{1, 2, 3}, .{1, 1, 1, 1}), .{12, 4, 8});
     unit := Matrix.{};
     expect("MatrixUnit", (cast(*[16] float32) *unit).*, float32.[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 0);
     expect("PI", PI, 3.1415927);
