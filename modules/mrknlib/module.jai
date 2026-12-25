@@ -10,6 +10,7 @@ Color :: struct {
 #load "camera.jai";
 #load "random.jai";
 #load "trace.jai";
+#load "codecs.jai";
 #load "window.jai";
 #load "input.jai";
 #load "frame.jai";

@@ -205,9 +205,9 @@ With the log threshold at warning, a custom log destination must receive the war
 | `SetTraceLogLevel` | Mapped | R3 | `set_trace_level` drops messages below a `Trace_Level` before formatting. |
 | `TraceLog` | Mapped | R3 | `trace_log` formats and writes a message with its level. `FATAL` ends the program with code 1 unless a callback is set. |
 | `SetTraceLogCallback` | Partial | R3 | `set_trace_callback` routes `trace_log` messages. Library diagnostics are returned as error strings and do not reach the callback. |
-| `MemAlloc` | Missing | R3 | Allocate a byte buffer with a defined owner. |
-| `MemRealloc` | Missing | R3 | Resize a buffer while preserving the overlapping bytes. |
-| `MemFree` | Missing | R3 | Return the buffer to its owning allocator. |
+| `MemAlloc` | Mapped | R3 | `NewArray(size, u8)` from `Basic` allocates zeroed bytes with `context.allocator`. |
+| `MemRealloc` | Mapped | R3 | `realloc` from `Basic` takes the old size and keeps the overlapping bytes. |
+| `MemFree` | Mapped | R3 | `array_free` from `Basic` returns the buffer to `context.allocator`. |
 
 ## File contents and callbacks
 
@@ -284,14 +284,14 @@ A DEFLATE stream from an independent encoder must expand to the original bytes.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `CompressData` | Missing | R3 | Produce DEFLATE data with an explicit length and ownership. |
-| `DecompressData` | Missing | R3 | Expand DEFLATE data and report the decoded length. |
-| `EncodeDataBase64` | Missing | R3 | Convert binary input to Base64 text and report its size. |
-| `DecodeDataBase64` | Missing | R3 | Decode Base64 text into bytes and return their count. |
-| `ComputeCRC32` | Missing | R3 | Return a 32-bit CRC for the supplied bytes. |
-| `ComputeMD5` | Missing | R3 | Return the 16-byte MD5 digest of the input. |
-| `ComputeSHA1` | Missing | R3 | Return the 20-byte SHA-1 digest of the input. |
-| `ComputeSHA256` | Missing | R3 | Return the 32-byte SHA-256 digest of the input. |
+| `CompressData` | Mapped | R3 | `compress_data` returns a raw DEFLATE stream owned by the caller. |
+| `DecompressData` | Mapped | R3 | `decompress_data` returns the bytes or an error. The size limit defaults to 64 MiB. |
+| `EncodeDataBase64` | Mapped | R3 | `encode_base64` returns padded text. Its count excludes a terminator. |
+| `DecodeDataBase64` | Mapped | R3 | `decode_base64` returns the bytes and rejects invalid text. |
+| `ComputeCRC32` | Mapped | R3 | `crc32` returns a `u32`. |
+| `ComputeMD5` | Mapped | R3 | `md5` returns `[16] u8` in the standard byte order. |
+| `ComputeSHA1` | Mapped | R3 | `sha1` returns `[20] u8` in the standard byte order. |
+| `ComputeSHA256` | Mapped | R3 | `sha256` returns `[32] u8` in the standard byte order. |
 
 ## Event recording and playback
 
