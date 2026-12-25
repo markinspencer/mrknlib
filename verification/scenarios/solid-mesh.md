@@ -168,6 +168,20 @@ unpresented or unfinished submission fails. The check then compares the
 order of uploads, frames, rejected signals, shutdowns and markers with the
 expected history, so a matching total cannot hide a missing or repeated step.
 
+`stage` also routes each native call that feeds a draw through a
+[wrapper](../fixtures/d3d12_calls.jai) that prints its arguments. The check
+uses those arguments to decide what each draw reads.
+
+- The active pipeline declares the slots it reads. Each of them needs a
+  buffer that is still allocated. Buffers at other slots do not count.
+- An indexed draw takes its mesh vertices and its indices from the same
+  mesh, each from the position where the upload wrote them. Other draws do
+  not read a mesh.
+- A second upload before the first draw replaces the index data. The draw
+  uses every index, and each triangle has three different vertices.
+- Bindings and draws belong to one command list. It must open, close and
+  execute without an error, in that order.
+
 Each private image uploads once, after the `BEGIN` marker of the first
 frame that draws it. Earlier work can finish and release its resources
 during the canceled frame. Anything new there fails.
@@ -211,16 +225,20 @@ if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
 
 The [controls](../fixtures/solid_mesh_controls.py) drop, repeat and move
 executions, presentations, uploads, signals, shutdowns and markers. Some
-edits keep every total the same. Each edit starts from every valid history
-of its probe.
+edits keep every total the same. Others remove or redirect mesh bindings,
+break the command list or damage the index data and log lines. Each edit
+starts from every valid history of its probe.
 
 - The original log.
 - An earlier frame retires during the canceled frame, a fence signal
   precedes its presentation, or both.
+- Mesh bindings repeat, change order, share a call or fill slots that the
+  pipeline ignores. A draw can also reuse the previous bindings.
+- A frame uses another command list.
 - The deferred recovery starts as soon as `end_frame` returns.
 
 The check must accept each history and reject each edit. Expect every
-result to start with `ok`.
+result to start with `ok`. Each rejected log shows its reason.
 
 On Vulkan, read the API dump for the `upload` and `missing` probes. Expect
 zero draws on the failed presentation. After the upload fault, expect a

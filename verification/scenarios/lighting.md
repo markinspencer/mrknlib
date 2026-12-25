@@ -69,17 +69,19 @@ original draw count and pixels intact. The stale handle cannot draw again.
 
 The [trace check](../fixtures/lighting_trace.py) compares both renderers with
 one expected history of allocations, uploads, draws and shutdowns. It reads
-the API dump on Vulkan. On Direct3D 12 it reads events that `stage` adds to
-a disposable copy of `modules`. The dump omits buffer contents, so `stage`
-also prints the index data of each mesh on both renderers.
+the arguments of the native calls from the API dump on Vulkan and from
+[wrappers](../fixtures/d3d12_calls.jai) on Direct3D 12. `stage` adds the
+wrappers to a disposable copy of `modules`. The dump omits buffer contents,
+so `stage` also prints where the vertices and indices of each mesh start and
+the index data on both renderers.
 
 ```powershell
-foreach ($probe in 'trace', 'upload') {
+foreach ($probe in 'trace', 'upload', 'rebound', 'crossed', 'zeroed') {
     $modules = "$run/$probe-modules"
     & $python -B verification/fixtures/lighting_trace.py stage $probe $modules
     if ($LASTEXITCODE) { throw "Staging $probe failed" }
-    $history, $arguments, $recovery = if ($probe -eq 'trace') { 'frames', @(), @() }
-        else { 'upload', @('solid texture upload probe'), @('--recovery', 'upload') }
+    $history, $arguments, $recovery = if ($probe -eq 'upload') { 'upload', @('solid texture upload probe'), @('--recovery', 'upload') }
+        else { 'frames', @(), @() }
     foreach ($backend in 'vulkan', 'd3d12') {
         $package = (New-Item -ItemType Directory "$run/$probe-$backend").FullName
         jaic verification/fixtures/lighting.jai -import_dir $modules -exe "$package/lighting.exe" - "mrkn_backend=$backend"
@@ -89,9 +91,14 @@ foreach ($probe in 'trace', 'upload') {
         & "$package/lighting.exe" $package @arguments > "$package/fixture.log" 2>&1
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
         & $python -B verification/fixtures/lighting_trace.py check $backend $history "$package/fixture.log"
-        if ($LASTEXITCODE) { throw "The $backend $probe trace is wrong" }
+        if (($LASTEXITCODE -ne 0) -ne ($probe -in 'crossed', 'zeroed')) { throw "The $backend $probe trace is misjudged" }
         & $python -B verification/lighting.py $package @recovery
-        if ($LASTEXITCODE) { throw "The $backend $probe pixels are wrong" }
+        if (($LASTEXITCODE -ne 0) -ne ($probe -eq 'zeroed')) { throw "The $backend $probe pixels are misjudged" }
+        if ($probe -eq 'upload') { continue }
+        foreach ($image in Get-ChildItem "$run/trace-$backend" -Filter *.bmp) {
+            $same = (Get-FileHash $image.FullName).Hash -eq (Get-FileHash "$package/$($image.Name)").Hash
+            if ($same -eq ($probe -eq 'zeroed' -and $image.Name -eq 'recovered.bmp')) { throw "Unexpected $($image.Name) in $backend $probe" }
+        }
     }
 }
 ```
@@ -102,16 +109,22 @@ the full fixture expect three lit buffers of 848 bytes, one unlit buffer
 of 584 bytes and two patch buffers of 152 bytes. The surface draws use 36
 indices and the patch draws use six.
 
-- Each indexed draw needs the vertex and index buffers of one live mesh,
+- The active pipeline declares the slots that a draw reads. Each of them
+  needs a buffer that is still allocated. Buffers at other slots do not count.
+- Each indexed draw takes its mesh vertices and indices from one live mesh,
   bound earlier in the same command list. Later draws in that list can use
-  the same bindings. The index binding must start at the uploaded index data.
+  the same bindings. Both must start where the upload wrote the data.
+- A command list must open, close and be submitted without an error, in that
+  order. Nothing can be recorded in it before or after.
+- A second upload before the first draw replaces the index data. Each
+  triangle needs three different vertices.
 - The second lit surface replaces the first, and the third replaces the
   second. Each draw must use the current surface, even while an earlier
   buffer is still alive.
 - The two patches differ only in index order. The banked scene draws the
   reversed patch twice, the ordinary patch once and the reversed patch
   again. Either patch can be allocated first.
-- Triangles and overlay rectangles draw one instance.
+- Triangles and overlay rectangles draw one instance and do not read a mesh.
 - Scalar, grouped and culled scenes draw one textured and two solid lit
   instances. The scalar scene uses three draws and the others use two.
 - The split scene draws 1,024 instances, then one. Its culled
@@ -132,7 +145,21 @@ The renderer waits for that upload, releases everything and shuts down before
 `end_frame` returns. The fixture rejects the stale meshes, uploads the
 surface again and draws it on the same window.
 
-Edit copies of the two `trace` logs to test the check itself.
+Three probes change the bindings or data of a live run.
+
+- `rebound` adds legal bindings around each mesh draw. It binds another mesh
+  first, binds the correct mesh again together with a second buffer and fills
+  slots that no pipeline reads. The trace, the pixels and every image must
+  match the `trace` probe.
+- `crossed` draws each patch with the vertices of the other patch. Their
+  vertices are equal, so every image still matches. Only the trace check can
+  reject this run.
+- `zeroed` writes zeros over the indices of the recovered surface before its
+  first draw. The trace check and the pixel check must both reject it. Only
+  `recovered.bmp` differs, because the surface is missing.
+
+Judge these runs and edited copies of the two `trace` logs to test the check
+itself.
 
 ```powershell
 & $python -B verification/fixtures/lighting_controls.py $run
@@ -140,16 +167,22 @@ if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
 ```
 
 The [controls](../fixtures/lighting_controls.py) remove, move and replace
-mesh bindings, releases, patches, index data and instance counts.
-Each broken log starts from the original and from a log with every valid
-change below.
+mesh bindings, releases, patches, index data and instance counts. They also
+break the command list and damage single log lines. Each broken log starts
+from the original and from a log with every valid change below.
 
 - The first lit surface is released after the second is allocated.
 - The patches are allocated in the other order.
 - A draw keeps the binding of the previous draw, or binds the same mesh again.
+- One call binds the mesh and another buffer. Another buffer is bound before
+  the mesh or at a slot that the pipeline ignores. The index buffer is bound
+  before the vertices.
+- A frame uses another command list.
+- The same index data is written twice before its first use.
 
-The check must accept each valid log and reject each broken one. Expect
-every result to start with `ok`.
+The check must accept each valid log and reject each broken one for the
+expected reason. Expect every result to start with `ok`, followed by the
+reason for each rejected log.
 
 ## Verify the largest unlit vertex index
 

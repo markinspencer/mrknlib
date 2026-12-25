@@ -6,105 +6,120 @@ from pathlib import Path
 from typing import NamedTuple
 
 import solid_mesh
-from solid_mesh import D3D12, SHUTDOWN, VULKAN, Trace, after, copy, frame, read_log, require
+from solid_mesh import SHUTDOWN, Trace, after, before, copy, follow, frame, read_log, reading, require
 
-TRIANGLES = 'print("TRACE vertices %\\n", batch.count * VERTICES_PER_TRIANGLE);\n'
+INDICES = 'print("TRACE indices % % %\\n", *mesh.storage.mapped, vertex_bytes, indices);\n'
+UPLOAD = [
+    after("    copy_mesh_vertices(mesh.storage.mapped, vertices, lit);\n",
+          '    print("TRACE mesh_vertices % 0\\n", *mesh.storage.mapped);\n'),
+    after("    memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);\n", "    " + INDICES),
+]
+BIND = {
+    "d3d12": ("    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);\n",
+              "    ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);\n"),
+    "vulkan": ("            vkCmdBindVertexBuffers(commands, 2, 1, *mesh.storage.buffer, *offset);\n",
+               "            vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);\n"),
+}
+REBOUND = {
+    "d3d12": [before(BIND["d3d12"][0], """    other := mesh;
+    for *candidate: renderer.meshes if candidate.storage && candidate != mesh other = candidate;
+    ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *other.indices);
+    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *other.vertices);
+"""), after(BIND["d3d12"][1], """    pair := D3D12_VERTEX_BUFFER_VIEW.[mesh.vertices, instance_view.*];
+    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 2, pair.data);
+    unread := D3D12_VERTEX_BUFFER_VIEW.[other.vertices, mesh.vertices];
+    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 7, 2, unread.data);
+""")],
+    "vulkan": [before(BIND["vulkan"][0], """            other := mesh;
+            for *candidate: renderer.meshes if candidate.storage.buffer && candidate != mesh other = candidate;
+            vkCmdBindIndexBuffer(commands, other.storage.buffer, other.index_offset, .UINT32);
+            vkCmdBindVertexBuffers(commands, 2, 1, *other.storage.buffer, *offset);
+"""), after(BIND["vulkan"][1], """            starts: [2] VkDeviceSize;
+            if triangles.count starts[0] = xx (rectangles.count * size_of(Rectangle));
+            pair := VkBuffer.[upload.buffer, mesh.storage.buffer];
+            vkCmdBindVertexBuffers(commands, 1, 2, pair.data, starts.data);
+            unread := VkBuffer.[other.storage.buffer, mesh.storage.buffer];
+            vkCmdBindVertexBuffers(commands, 7, 2, unread.data, starts.data);
+""")],
+}
+CROSSED = {
+    "d3d12": [after(BIND["d3d12"][1], """    for *candidate: renderer.meshes {
+        if candidate == mesh || mesh.indices.SizeInBytes != 6 * size_of(u32) || candidate.indices.SizeInBytes != 6 * size_of(u32) continue;
+        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *candidate.vertices);
+    }
+""")],
+    "vulkan": [after(BIND["vulkan"][1], """            for *candidate: renderer.meshes {
+                if candidate == mesh || mesh.index_count != 6 || candidate.index_count != 6 continue;
+                vkCmdBindVertexBuffers(commands, 2, 1, *candidate.storage.buffer, *offset);
+            }
+""")],
+}
+
+
+def zeroed(marker, mapped):
+    return after(marker, f"""    if last_mesh_id == 5 {{
+        zeros := NewArray(indices.count, u32);
+        memcpy(cast(*u8) {mapped} + vertex_bytes, zeros.data, index_bytes);
+        {marker.replace(" indices);", " zeros);")}    }}
+""")
+
+
 PROBES = {
-    D3D12: [
-        after("            memcpy(cast(*u8) mapped + vertex_bytes, indices.data, index_bytes);\n",
-              '            print("TRACE indices % % %\\n", storage, vertex_bytes, indices);\n'),
-        after("    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);\n",
-              '    print("TRACE vertex_buffer 0 %\\n", mesh.storage);\n'),
-        *[after(f"            ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *views.{name});\n",
-                '            print("TRACE vertex_buffer 0 %\\n", vertices);\n') for name in ("triangles", "rectangles")],
-        after("    ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);\n",
-              '    print("TRACE index_buffer % %\\n", mesh.storage,\n'
-              '          mesh.indices.BufferLocation - ID3D12Resource_GetGPUVirtualAddress(mesh.storage));\n'),
-        (TRIANGLES, TRIANGLES.replace("%", "% 1", 1)),
-        after("            ID3D12GraphicsCommandList_DrawInstanced(commands, batch.count * VERTICES_PER_RECTANGLE, 1, first, 0);\n",
-              '            print("TRACE vertices % 1\\n", batch.count * VERTICES_PER_RECTANGLE);\n'),
-    ],
-    VULKAN: [
-        after("    memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);\n",
-              '    print("TRACE indices % % %\\n", *mesh.storage.mapped, vertex_bytes, indices);\n'),
-    ],
+    "trace": ([], []),
+    "upload": solid_mesh.PROBES["upload"],
+    "rebound": (REBOUND["d3d12"], REBOUND["vulkan"]),
+    "crossed": (CROSSED["d3d12"], CROSSED["vulkan"]),
+    "zeroed": ([zeroed(solid_mesh.INDICES, "mapped")], [zeroed(INDICES, "mesh.storage.mapped")]),
 }
 MESHES = {"BUFFER 848x1": ("lit", "36"), "BUFFER 584x1": ("unlit", "36"), "BUFFER 152x1": ("patch", "6")}
-WINDINGS = {"[0, 1, 2, 0, 2, 3]": "ordinary", "[0, 2, 1, 0, 3, 2]": "reversed"}
+WINDINGS = {(0, 1, 2, 0, 2, 3): "ordinary", (0, 2, 1, 0, 3, 2): "reversed"}
 MARKER = re.compile(r"BEGIN .*|END (?:rejected uploads|failed presentation)")
 CALL = re.compile(r"^(?:((?:BEGIN|END|TRACE) [^\n]*)|(vk\w+)\([^\n]*\) returns (?:VkResult )?([^\n]*):)\n((?:[ \t]+[^\n]*\n)*)", re.MULTILINE)
+BINDING = re.compile(r"^\s+binding:\s+uint32_t = (\d+)\n\s+stride:[^\n]*\n\s+inputRate:[^\n]* \((\d+)\)$", re.MULTILINE)
+ATTRIBUTE = re.compile(r"^\s+location:[^\n]*\n\s+binding:\s+uint32_t = (\d+)$", re.MULTILINE)
+SUCCESS = "VK_SUCCESS (0)"
+MUST_SUCCEED = {"vkResetCommandBuffer", "vkBeginCommandBuffer", "vkEndCommandBuffer", "vkQueueSubmit", "vkWaitForFences"}
+DISCARD = {"vkResetCommandPool", "vkFreeCommandBuffers", "vkDestroyCommandPool"}
+UNREAD = re.compile(r"vkCmd(?:Draw|BindVertexBuffers|BindIndexBuffer|SetVertexInput|ExecuteCommands)\w*|vkQueueSubmit\w+")
 DESTROY = {"vkDestroyImage": "image", "vkDestroyBuffer": "buffer", "vkFreeMemory": "memory", "vkDestroyDescriptorPool": "descriptorPool"}
 
 
 def stage(probe, output):
-    solid_mesh.stage(probe, output)
-    for name, changes in PROBES.items():
-        path = output / name
-        source = path.read_text(encoding="utf-8")
-        for anchor, replacement in changes:
-            require(source.count(anchor) == 1, f"{name} needs one probe anchor {anchor.strip()!r}, found {source.count(anchor)}")
-            source = source.replace(anchor, replacement)
-        path.write_text(source, encoding="utf-8")
+    d3d12, vulkan = PROBES[probe]
+    solid_mesh.stage(output, d3d12, UPLOAD + vulkan)
 
 
 class Mesh(NamedTuple):
+    kind: str
     name: str
     count: str
-    index_offset: str = None
 
 
 class Lighting(Trace):
     def __init__(self):
         super().__init__()
-        self.meshes, self.allocated = {}, Counter()
+        self.surfaces, self.allocated = {}, Counter()
 
-    def create(self, handle, *details):
-        super().create(handle, *details)
-        if shape := MESHES.get(" ".join(details)):
+    def create(self, handle, kind, extent="", address="0"):
+        super().create(handle, kind, extent, address)
+        if shape := MESHES.get(self.live[handle].details):
             kind, count = shape
             self.allocated[kind] += 1
-            mesh = Mesh(f"{kind} {self.allocated[kind]}", count)
-            self.meshes[self.created] = mesh
+            mesh = Mesh(kind, f"{kind} {self.allocated[kind]}", count)
+            self.surfaces[self.created] = mesh
             self.history.append(("allocate", mesh.name))
 
-    def allocation(self, handle):
-        require(handle in self.live, f"{handle} is not a live mesh")
-        serial, details = self.live[handle]
-        require(serial in self.meshes, f"{details} is not a mesh")
-        return serial
+    def mesh_draw(self, serial, count, instances, image):
+        require(serial in self.surfaces, f"resource {serial} is not a mesh of the scene")
+        kind, name, expected = self.surfaces[serial]
+        require(count == expected, f"expected {expected} indices for the {name} mesh, got {count}")
+        if kind == "patch":
+            order = self.meshes[serial].order
+            name = WINDINGS.get(order, f"patch with indices {list(order)}")
+        return name, instances, image
 
-    def indices(self, handle, offset, *order):
-        serial = self.allocation(handle)
-        mesh = self.meshes[serial]
-        require(handle not in self.pending and handle not in self.last_use, f"the index data of {mesh.name} changed after its first use")
-        self.meshes[serial] = mesh._replace(name=WINDINGS.get(" ".join(order), mesh.name), index_offset=offset)
-
-    def reset(self, completed, submitted):
-        super().reset(completed, submitted)
-        self.recording.vertex_buffers, self.recording.index_buffer = {}, None
-
-    def vertex_buffer(self, slot, handle):
-        self.use(handle)
-        self.commands().vertex_buffers[slot] = handle
-
-    def index_buffer(self, handle, offset):
-        self.use(handle)
-        mesh = self.meshes[self.allocation(handle)]
-        require(offset == mesh.index_offset, f"the index buffer of {mesh.name} starts at byte {offset}, its data at {mesh.index_offset}")
-        self.commands().index_buffer = handle, mesh
-
-    def indexed(self, indices, instances):
-        commands = self.commands()
-        require(commands.index_buffer, "an indexed draw has no index buffer in its command list")
-        handle, mesh = commands.index_buffer
-        require(handle in commands.vertex_buffers.values(), f"a draw of {mesh.name} has no vertex buffer in its command list")
-        require(indices == mesh.count, f"expected {mesh.count} indices for the {mesh.name} mesh, got {indices}")
-        require(commands.bound, "an indexed draw has no texture")
-        commands.draws.append((mesh.name, int(instances), commands.bound))
-
-    def vertices(self, count, instances):
-        require(instances == "1", f"a draw of {count} vertices has {instances} instances")
-        self.commands().draws.append(int(count))
+    def triangle_draw(self, count):
+        return int(count)
 
     def reach(self, call):
         require(self.history[-1:] != ["BEGIN rejected uploads"], f"a rejected upload reached {call}")
@@ -117,10 +132,9 @@ def read_d3d12(trace, log):
     for line in log.split("\n"):
         if MARKER.fullmatch(line):
             trace.mark(line)
-        elif line.startswith("TRACE "):
+        elif line.startswith("TRACE"):
             trace.reach(line)
-            event, *values = line.replace("/", " ").split(" ")[1:]
-            getattr(trace, event)(*values)
+            follow(trace, line)
         elif stopped := SHUTDOWN.fullmatch(line):
             trace.shutdown(*stopped.groups())
 
@@ -133,32 +147,51 @@ class Vulkan:
     def allocation(self, handle):
         return handle, self.trace.live.get(handle)
 
-    def follow(self, allocation):
+    def follow(self, command_list, allocation):
         handle, created = allocation
         require(created and self.trace.live.get(handle) == created, f"{handle} was used after its allocation ended")
-        self.trace.use(handle)
+        self.trace.use(command_list, handle)
         return handle
 
-    def use(self, handle):
-        self.trace.use(handle)
-        self.follow(self.memory[handle])
+    def use(self, command_list, handle):
+        self.trace.use(command_list, handle)
+        self.follow(command_list, self.memory[handle])
 
-    def indices(self, address, offset, *order):
+    def unique_address(self):
+        return str((self.trace.created + 1) << 64)
+
+    def address(self, command_list, buffer, offset):
+        if not buffer.strip("0") or buffer == "NULL":
+            return "0"
+        self.use(command_list, buffer)
+        return str(self.trace.live[buffer].addresses.start + int(offset))
+
+    def write(self, event, address, *values):
         mapped = self.mapped.get(f"{int(address.replace('_', ''), 16):016X}")
-        for buffer, memory in self.memory.items():
-            if memory == mapped:
-                self.trace.indices(buffer, offset, *order)
+        buffers = [buffer for buffer, memory in self.memory.items() if mapped and memory == mapped]
+        require(buffers, f"mesh data was written to {address}, which maps no live buffer")
+        for buffer in buffers:
+            getattr(self.trace, event)(buffer, *values)
 
     def call(self, name, result, body):
         trace = self.trace
 
         def value(key):
-            return re.search(rf"^\s+{re.escape(key)}:\s+[^=\n]+ = (\S+)", body, re.MULTILINE).group(1)
+            found = re.search(rf"^\s+{re.escape(key)}:\s+[^=\n]+ = (\S+)", body, re.MULTILINE)
+            require(found, f"{name} has no {key}")
+            return found.group(1)
 
+        def values(key):
+            return re.findall(rf"^\s+{re.escape(key)}\[\d+\]:\s+[^=\n]+ = (\S+)", body, re.MULTILINE)
+
+        require(name not in MUST_SUCCEED or result == SUCCESS, f"{name} returned {result}")
+        command_list = value("commandBuffer") if name.startswith("vkCmd") else None
+        if command_list:
+            trace.recording(command_list)
         if name == "vkCreateImage":
             trace.create(value("pImage"), "TEXTURE2D", f"{value('width')}x{value('height')}")
         elif name == "vkCreateBuffer":
-            trace.create(value("pBuffer"), "BUFFER", f"{value('size')}x1")
+            trace.create(value("pBuffer"), "BUFFER", f"{value('size')}x1", self.unique_address())
         elif name == "vkAllocateMemory":
             trace.create(value("pMemory"), "MEMORY", value("allocationSize"))
         elif name in ("vkBindImageMemory", "vkBindBufferMemory"):
@@ -173,37 +206,58 @@ class Vulkan:
             self.sets[value("pDescriptorSets[0]")] = [self.allocation(value("descriptorPool")), (None, None)]
         elif name == "vkUpdateDescriptorSets" and value("imageView").strip("0"):
             self.sets[value("dstSet")][1] = self.views[value("imageView")]
+        elif name == "vkCreateGraphicsPipelines":
+            _, *infos = re.split(r"^\s+pCreateInfos\[\d+\]:", body, flags=re.MULTILINE)
+            for pipeline, info in zip(values("pPipelines"), infos, strict=True):
+                rates = dict(BINDING.findall(info))
+                trace.pipeline(pipeline, *(f"{slot}:{rates[slot]}" for slot in ATTRIBUTE.findall(info)))
+        elif name == "vkDestroyPipeline":
+            trace.release(value("pipeline"), "0")
+        elif name == "vkResetCommandBuffer":
+            trace.discard(value("commandBuffer"))
+        elif name in DISCARD:
+            trace.discard(*trace.recordings)
         elif name == "vkBeginCommandBuffer":
-            trace.reset(str(trace.fence), str(trace.fence))
+            trace.begin(value("commandBuffer"), "0", None)
+        elif name == "vkEndCommandBuffer":
+            trace.close(value("commandBuffer"), "0")
         elif name == "vkCmdCopyBufferToImage":
-            self.use(value("dstImage"))
-            self.use(value("srcBuffer"))
-            trace.upload(value("dstImage"), value("srcBuffer"))
+            self.use(command_list, value("dstImage"))
+            self.use(command_list, value("srcBuffer"))
+            trace.upload(command_list, value("dstImage"), value("srcBuffer"))
         elif name == "vkCmdBindDescriptorSets":
-            pool, image = map(self.follow, self.sets[value("pDescriptorSets[0]")])
-            self.use(image)
-            trace.texture(image)
+            pool, image = self.sets[value("pDescriptorSets[0]")]
+            self.follow(command_list, pool)
+            image = self.follow(command_list, image)
+            self.use(command_list, image)
+            trace.texture(command_list, image)
+        elif name == "vkCmdBindPipeline":
+            if value("pipelineBindPoint") == "VK_PIPELINE_BIND_POINT_GRAPHICS":
+                trace.select(command_list, value("pipeline"))
         elif name == "vkCmdBindVertexBuffers":
-            self.use(value("pBuffers[0]"))
-            trace.vertex_buffer(value("firstBinding"), value("pBuffers[0]"))
+            buffers, offsets = values("pBuffers"), values("pOffsets")
+            require(value("bindingCount") == str(len(buffers)) == str(len(offsets)),
+                    f"a call binds {value('bindingCount')} vertex buffers but lists {len(buffers)} with {len(offsets)} offsets")
+            addresses = [self.address(command_list, *entry) for entry in zip(buffers, offsets)]
+            trace.vertex_buffers(command_list, value("firstBinding"), *addresses)
         elif name == "vkCmdBindIndexBuffer":
-            self.use(value("buffer"))
-            trace.index_buffer(value("buffer"), value("offset"))
+            trace.index_buffer(command_list, self.address(command_list, value("buffer"), value("offset")))
         elif name == "vkCmdDrawIndexed":
-            require(value("firstIndex") == value("vertexOffset") == value("firstInstance") == "0", "an indexed draw starts past its first index")
-            trace.indexed(value("indexCount"), value("instanceCount"))
+            trace.indexed(command_list, *map(value, ("indexCount", "instanceCount", "firstIndex", "vertexOffset", "firstInstance")))
         elif name == "vkCmdDraw":
-            trace.vertices(value("vertexCount"), value("instanceCount"))
+            trace.vertices(command_list, *map(value, ("vertexCount", "instanceCount", "firstVertex", "firstInstance")))
         elif name == "vkQueueSubmit":
-            require(result == "VK_SUCCESS (0)", f"submission returned {result}")
-            trace.execute()
+            submitted = values("pCommandBuffers")
+            counts = [int(count) for count in re.findall(r"^\s+commandBufferCount:\s+uint32_t = (\d+)$", body, re.MULTILINE)]
+            require(value("submitCount") == str(len(counts)) and sum(counts) == len(submitted),
+                    f"{value('submitCount')} submissions with {counts} command buffers list {submitted}")
+            trace.execute(*submitted)
             trace.signal(str(trace.fence + 1))
             self.fences[value("fence")] = trace.fence
         elif name == "vkQueuePresentKHR":
-            trace.present("0" if result == "VK_SUCCESS (0)" else result)
+            trace.present("0" if result == SUCCESS else result)
         elif name == "vkWaitForFences":
-            require(result == "VK_SUCCESS (0)", f"fence wait returned {result}")
-            for key in re.findall(r"^\s+pFences\[\d+\]:\s+[^=\n]+ = (\S+)", body, re.MULTILINE):
+            for key in values("pFences"):
                 if fence := self.fences.pop(key, None):
                     trace.wait(str(fence - 1), str(fence))
                     trace.complete(str(fence))
@@ -214,6 +268,8 @@ class Vulkan:
         elif name == "vkDestroyDevice":
             trace.shutdown(str(trace.fence), str(trace.fence), "0")
             self.fences.clear()
+        else:
+            require(not UNREAD.fullmatch(name), f"the trace check cannot read {name}")
 
 
 def read_vulkan(trace, log):
@@ -224,12 +280,14 @@ def read_vulkan(trace, log):
     require(not problem, problem and problem.group())
     renderer = Vulkan(trace)
     for marker, *call in CALL.findall(log):
-        if marker.startswith("TRACE indices "):
+        if marker.startswith("TRACE "):
             trace.reach(marker)
-            renderer.indices(*marker.split(" ")[2:])
+            with reading(marker):
+                renderer.write(*marker.split(" ")[1:])
         elif not marker:
             trace.reach(call[0])
-            renderer.call(*call)
+            with reading(call[0]):
+                renderer.call(*call)
         elif MARKER.fullmatch(marker):
             trace.mark(marker)
     sessions = trace.history.count("shutdown")
@@ -294,8 +352,8 @@ def check(backend, probe, path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Compare native lighting work on either Windows renderer with its expected history.")
     actions = parser.add_subparsers(required=True)
-    staging = actions.add_parser("stage", help="copy the modules and trace Direct3D 12")
-    staging.add_argument("probe", choices=("trace", "upload"))
+    staging = actions.add_parser("stage", help="copy the modules and trace their native work")
+    staging.add_argument("probe", choices=PROBES)
     staging.add_argument("path", type=Path)
     staging.set_defaults(run=lambda args: stage(args.probe, args.path))
     checking = actions.add_parser("check", help="read a fixture log")
