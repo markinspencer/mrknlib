@@ -460,7 +460,7 @@ compare_circles :: () {
 }
 
 compare_formats :: () {
-    differences := 0;
+    grays: Steps;
     for format: FORMATS for 1..400 {
         pair := begin("a shape in every format", random_from(1, 40), random_from(1, 40), format);
         ink := their_color(INK);
@@ -486,11 +486,14 @@ compare_formats :: () {
             require((ours == paper) == (theirs == paper), "% covers %, % differently in %", pair.name, x, y, format);
             if ours == paper continue;
             require(ours == read_back(INK, format), "% stored % in %", pair.name, ours, format);
-            if ours != theirs differences += 1;
+            is_gray := format == .GRAY8 || format == .GRAY_ALPHA8 || format == .GRAY32F || format == .GRAY16F;
+            require(ours == theirs || is_gray, "% stored % instead of % in %", pair.name, ours, theirs, format);
+            if is_gray && ours.red != theirs.red add_steps(*grays, .{ours.red, 0, 0, 0}, .{theirs.red, 0, 0, 0});
         }
         finish(*pair);
     }
-    print("Formats 5200 images cover the same pixels, % gray pixels round differently\n", differences);
+    require(grays.lowest >= 0 && grays.highest <= 1, "gray differs by % to % steps", grays.lowest, grays.highest);
+    print("Formats 5200 images cover the same pixels, % gray pixels are one step higher\n", grays.changed);
 }
 
 read_back :: (color: Color, format: Pixel_Format) -> Color {

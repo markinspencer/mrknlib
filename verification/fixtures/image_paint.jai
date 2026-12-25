@@ -492,6 +492,12 @@ check_image_placement :: () {
     expect_picture("region turned around its middle", *image,
         "......", "...BR.", "...BR.", "...WG.", "...WG.", "......");
 
+    atlas := image_of("KKKK", "KRGK", "KKKK");
+    image = canvas(4, 3);
+    paint_image(*image, atlas, .{1, 1, 2, 1}, .{3, 0, 2, 1}, radians = PI / 2);
+    release_image(*atlas);
+    expect_picture("two atlas cells after a quarter turn", *image, "..R.", "..G.", "....");
+
     image = canvas(8, 8);
     red := create_image(4, 4, RED);
     paint_image(*image, red, .{0, 0, 4, 4}, .{2, 2, 4, 4}, radians = PI / 4, origin = .{2, 2});
