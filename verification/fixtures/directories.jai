@@ -106,6 +106,26 @@ check_failures :: () {
     mrknlib.release_paths(paths);
 }
 
+check_drive_without_separator :: () {
+    drive := slice(folder.path, 0, 2);
+    started_in := get_working_directory();
+    check(set_working_directory(in_folder("tree")), "fixture could not enter the tree");
+    paths, error := mrknlib.scan_directory(drive, directories = true);
+    set_working_directory(started_in);
+    check_paths(paths, error, tprint("%.", drive), .["a.png", "b.txt", "sub"], "the current directory of a drive");
+}
+
+check_extended_path :: () {
+    root := tprint("\\\\?\\%", in_folder("tree"));
+    path_overwrite_separators(root, #char "\\");
+    directory := File_Utilities.is_directory(root);
+    check(directory, "Windows accepts the extended path");
+    for string.[root, tprint("%\\", root)] {
+        paths, error := mrknlib.scan_directory(it, recursive = true);
+        check(paths.count == 0 && error.count > 0, "scan of an extended path should fail");
+    }
+}
+
 check_junctions :: () {
     place_directory("linked/inside");
     place_directory("outside");
@@ -174,6 +194,8 @@ main :: () {
     check_tree();
     check_names();
     check_failures();
+    check_drive_without_separator();
+    check_extended_path();
     check_junctions();
     check_denied_directory();
     check_ownership();

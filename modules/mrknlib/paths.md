@@ -9,7 +9,7 @@ questions. mrknlib adds the calls below.
 | `has_extension(path, "png", "jpg") -> bool` | Whether the final extension is one of those given. The dot and ASCII letter case do not matter. |
 | `is_hidden(path) -> hidden: bool, ok: bool` | The Windows hidden attribute of a file or directory. `ok` is false for a missing path. |
 | `parent_directory(path) -> string` | The path without its last name. |
-| `path_is_absolute(path) -> bool` | Whether the path names a drive root or network share. |
+| `path_is_absolute(path) -> bool` | Whether the path starts at a drive root or with two separators. |
 | `file_name_is_valid(name) -> bool` | Whether Windows accepts the name for a new file. |
 | `scan_directory(path, ...) -> [] string, string` | The paths in a directory and an error. |
 | `release_paths(paths)` | Releases a scan. |
@@ -20,7 +20,9 @@ of `C:\raylib` is `C:\`, and of a drive root or network share is the same
 root. A single relative name has an empty parent.
 
 `path_is_absolute` accepts `C:\x`, `C:/x` and `\\server\share`. It rejects
-`C:x` and `\x`, which depend on the current directory or drive.
+`C:x` and `\x`, which depend on the current directory or drive. Any path that
+starts with two separators counts as a network path. The call does not check
+that a server and share follow.
 
 `file_name_is_valid` takes one name without a directory. It rejects
 
@@ -46,7 +48,8 @@ for paths print("%\n", it);
 | `directories` | `false` | Lists directories. |
 | `extensions` | empty | Lists only files with one of these extensions. Directories ignore it. |
 
-Each path starts with the directory you gave, joined with `/`. The order is
+Each path starts with the directory you gave, joined with `/`. `C:` means the
+current directory of that drive, so its paths start with `C:./`. The order is
 up to the file system, so sort the result if order matters. The count is
 `paths.count`. The list and its strings come from `context.allocator`. Call
 `release_paths` with the same allocator, also after an error.
@@ -107,8 +110,11 @@ These results differ from raylib 6.2 on purpose.
 - `IsFileNameValid` accepts an empty name, a trailing dot or space, device names and any length. Current Windows versions create some names such as `nul.txt`. Older ones open the device.
 - raylib follows a junction to a parent until the path is too long.
 - raylib joins scanned paths with `\`.
+- raylib scans the root of the drive for `C:`. `scan_directory` scans the current directory of that drive.
+- raylib treats `//server/share` as a relative path. `path_is_absolute` accepts it.
 
 Windows limits an ordinary path to 259 characters. Longer ones need the
-`\\?\` prefix, an absolute path and `\` separators.
+`\\?\` prefix, an absolute path and `\` separators. `scan_directory` returns an
+error for that prefix, because the paths it builds contain `/`.
 
 [Path scenario](../../verification/scenarios/paths.md) · [Directory scenario](../../verification/scenarios/directories.md) · [File contents](files.md)

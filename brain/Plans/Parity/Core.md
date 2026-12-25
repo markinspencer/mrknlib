@@ -258,7 +258,7 @@ Changing the working directory must leave the executable directory unchanged.
 | `ChangeDirectory` | Mapped | R3 | `set_working_directory(path)` returns false and changes nothing on failure. |
 | `IsPathFile` | Mapped | R3 | `directory, exists := File_Utilities.is_directory(path)`, then `exists && !directory`. |
 | `IsPathDirectory` | Mapped | R3 | `File_Utilities.is_directory(path)`. A missing path is false. |
-| `IsPathAbsolute` | Mapped | R3 | `path_is_absolute(path)` accepts drive roots and network shares. |
+| `IsPathAbsolute` | Mapped | R3 | `path_is_absolute(path)` accepts drive roots and any path that starts with two separators. |
 | `IsFileNameValid` | Mapped | R3 | `file_name_is_valid(name)` also rejects device names, a trailing dot or space and names over 255 UTF-16 units. |
 
 ## Directory scans and dropped files

@@ -41,6 +41,8 @@ results.
 
 - A missing directory, a file, an empty path and a path with a null byte give an error and no paths.
 - An empty directory gives no paths and no error.
+- With the working directory inside the tree, scanning the bare drive name such as `C:` lists the tree and not the root of the drive. The paths start with `C:./`.
+- The tree's path with the `\\?\` prefix gives an error and no paths, with and without a trailing `\`. Windows itself accepts that path.
 - `linked/inside/back` points to `linked`. The scan lists it once and ends.
 - `linked/away` points to `outside`. The scan lists `away/two.txt`.
 - `icacls` denies listing `guarded/closed` during one scan. The scan reports an error and still lists `open.txt` and `closed`. The fixture restores access before it checks the result.
