@@ -600,6 +600,7 @@ GESTURES_IN_PROGRESS :: Early_Start.[
     .{"three fingers", () { for 1..3 land(cast(u64) it, 0, 100.0 * it, 120); }, () { slide(3, 10, 350, 120); }, () { expect_gesture(.NONE); expect_contacts(.{1, 100, 120}, .{2, 200, 120}, .{3, 350, 120}); }},
     .{"mouse press before the start", () { queue_mouse_button(true, 0, 100, 120); }, () { queue_mouse_motion(301, 140, 80); }, () { expect_drag(.DRAG, 0.1, -0.1666667, PI / 4); expect_pointer(140, 80, 0, 0); }},
     .{"mouse movement before the start", () { queue_mouse_button(true, 0, 100, 120); queue_mouse_motion(10, 120, 120); }, () { queue_mouse_button(false, 100, 140, 120); }, () { expect_drag(.SWIPE_RIGHT, 0.1, 0, 0); }},
+    .{"mouse release that waited since before the start", () { time_origin_ns -= 2600000000; queue_mouse_button(true, 0, 100, 120); }, () { queue_mouse_button(false, 600, 140, 120); }, () { expect_gesture(.NONE); }},
     .{"mouse press ended by a finger", () { queue_mouse_button(true, 0, 100, 120); land(1, 10, 200, 120); lift(1, 400, 200, 120); }, () { queue_mouse_motion(700, 200, 120); }, () { expect_gesture(.NONE); }},
 ];
 

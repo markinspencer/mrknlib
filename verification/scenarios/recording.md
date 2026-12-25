@@ -113,7 +113,7 @@ clock counted.
 | Space, W, right mouse button, two pad buttons, stick, trigger and a finger held at the start. Space and one pad button let go in the first frame. | First replayed frame: each pressed once, those two also released. Second frame: every query as recorded. |
 | A trigger pulled and let go of by a focus loss, both before the start | Axis 1 and button up |
 | Recording stopped while they are held | They stay held after the playback until a played focus loss |
-| A gesture begun before the start: a finger that rests, has moved, drags, or drags and returns, a finger down for 5 s, a pinch, one finger left from a pinch, three fingers, a mouse press, a mouse movement, a mouse press ended by a finger | The next event gives the same gesture and vectors as live |
+| A gesture begun before the start: a finger that rests, has moved, drags, or drags and returns, a finger down for 5 s, a pinch, one finger left from a pinch, three fingers, a mouse press, a mouse movement, a mouse press 2.6 s before the start whose release waited for 2 s, a mouse press ended by a finger | The next event gives the same gesture and vectors as live |
 | Press and release on frames 5 and 6, stop, second press | After a save and a load both transitions on their frames, and nothing in frame 7 |
 | Two recordings in a row, from frame 7 and from frame -3 | Each list holds its own events. The first stays intact. |
 | Start during a recording, without a window, in an open host poll | Refused. The running recording goes on. |
@@ -158,6 +158,7 @@ and loading must give back the events.
 | Windows line endings, blank lines, extra spaces, no last line ending | The same events |
 | No events | The title line alone, and an empty list |
 | Each of 44 bad lines, as line 2 and as line 4 after a blank line | No events, and an error that names the line |
+| A number of 100 characters, of 101 and of a million | Read, and the other two refused at once |
 | Empty file, raylib title, wrong case | An error for line 1 that shows the title |
 | Versions 2, 0, 10, 1.0 and none | An error for line 1 |
 | Load of a missing file. Save to a missing directory or through a callback that declines. | An error |

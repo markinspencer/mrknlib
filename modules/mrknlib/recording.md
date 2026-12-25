@@ -141,7 +141,9 @@ recorded times, so a double tap, drag or swipe is the same however fast the fram
   the latest poll. Later ones keep their recorded distance from it.
 - A lower frame number, or a time that goes back by more than a second, starts a new
   playback. It is lined up again. A tap from another playback or a live tap never makes a
-  double tap with a played one.
+  double tap with a played one. A recording whose pointer events all lie in one frame and
+  less than a second apart cannot be told from its repeat. Its repeated tap can be a double
+  tap.
 - `hold_seconds` counts from the poll in which the hold was played, on the clock of the
   playback.
 - The recording does not know a tap that ended before it began. The next tap is a first tap
@@ -222,7 +224,7 @@ mrknlib input events 1
 - Each line holds the frame, the seconds, the kind and the fields of that kind in the order of
   the table. `NO_GESTURE` at the end stands for `skips_gestures`.
 - Names are the names in Jai. A key without a name is its number.
-- Every number comes back with the same bits. Fields that the kind does not use are not saved.
+- Every number comes back with the same bits. A number can have up to 100 characters. Fields that the kind does not use are not saved.
 - Windows and Unix line endings, blank lines and a missing last line ending are fine.
 - A bad line gives an error with its line number and no events. An event that
   `play_input_event` would refuse for its numbers is not saved, and the file stays as it was.

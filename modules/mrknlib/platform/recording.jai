@@ -159,14 +159,17 @@ record_gamepad :: (gamepad: Gamepad, slot: u32, now: Moment) {
 
 record_pointer :: (now: Moment) {
     if input.pointer_inside record_change(.{kind = .POINTER_ENTERED}, now);
+    tracker := *input.gestures;
+    latest := now;
+    if tracker.mouse_held latest.event_ns = ifx has_moved(0) then tracker.moved_ns else tracker.pressed_ns;
     for state, code: input.buttons {
         if !state.held continue;
         is_left := code == SDL_BUTTON_LEFT;
-        if is_left && input.gestures.mouse_held record_mouse_gesture();
-        else record_change(.{kind = .MOUSE_BUTTON_DOWN, code = cast(u32) code, x = input.x, y = input.y, skips_gestures = is_left}, now);
+        if is_left && tracker.mouse_held record_mouse_gesture();
+        else record_change(.{kind = .MOUSE_BUTTON_DOWN, code = cast(u32) code, x = input.x, y = input.y, skips_gestures = is_left}, latest);
     }
-    if input.x || input.y || input.gestures.mouse_held {
-        record_change(.{kind = .POINTER_MOVED, x = input.x, y = input.y, skips_gestures = true}, now);
+    if input.x || input.y || tracker.mouse_held {
+        record_change(.{kind = .POINTER_MOVED, x = input.x, y = input.y, skips_gestures = true}, latest);
     }
 }
 

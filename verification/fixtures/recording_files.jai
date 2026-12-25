@@ -231,6 +231,12 @@ check_every_code :: () {
     array_free(events);
 }
 
+repeated :: (text: string, count: s64) -> string {
+    memory := talloc_string(text.count * count);
+    for 0..memory.count - 1 memory[it] = text[it % text.count];
+    return memory;
+}
+
 expect_load_error :: (label: string, path: string, words: .. string) {
     events, error := m.load_input_events(path);
     check(!events.count && error, "%: % events and error '%'", label, events.count, error);
@@ -244,6 +250,17 @@ check_refused_text :: () {
         path = place("bad.txt", join(TITLE, "0 0 KEY_DOWN A\r\n\r\n", it.line, "\r\n1 0 FOCUS_LOST\r\n",, temp));
         expect_load_error(it.reason, path, "Line 4 of ");
     }
+
+    for s64.[101, 1000000] {
+        digits := tprint("0.%", repeated("1", it - 2));
+        for line: string.[tprint("1 % FOCUS_LOST", digits), tprint("1 0 WHEEL_MOVED % 0", digits)] {
+            expect_load_error(tprint("a number of % characters", it), place("bad.txt", join(TITLE, line,, temp)), "Line 2 of ");
+        }
+    }
+    longest := join(TITLE, "1 0.", repeated("1", 98), " FOCUS_LOST",, temp);
+    events, error := m.load_input_events(place("long.txt", longest));
+    check(events.count == 1 && events[0].seconds > 0.1111111 && events[0].seconds < 0.1111112, "a number of 100 characters: %", error);
+    array_free(events);
 
     for string.["", "\n", "0 0 FOCUS_LOST\n", "Mrknlib input events 1\n", "# Automation events exporter v1.0\n", " mrknlib input events 1\n"] {
         expect_load_error(tprint("a file that starts with '%'", it), place("bad.txt", it), "Line 1 of ", "mrknlib input events 1");

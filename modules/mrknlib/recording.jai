@@ -91,6 +91,7 @@ FILE_TITLE :: "mrknlib input events ";
 FILE_VERSION :: 1;
 GESTURE_MARK :: "NO_GESTURE";
 LONGEST_SECONDS :: 1.0e9;
+MOST_NUMBER_CHARACTERS :: 100;
 LARGEST_PLAIN_INTEGER :: 1.0e15;
 LAST_CODE_POINT :: 0x10ffff;
 LAST_FINGER :: 0x7fffffff;
@@ -308,6 +309,7 @@ whole_integer :: (word: string, $T: Type, base := 10) -> T, bool {
 }
 
 whole_float :: (word: string, $T: Type) -> T, bool {
+    if word.count > MOST_NUMBER_CHARACTERS return 0, false;
     #if T == float32 value, ok, rest := string_to_float(word);
     else             value, ok, rest := string_to_float64(word);
     return value, ok && !rest;
