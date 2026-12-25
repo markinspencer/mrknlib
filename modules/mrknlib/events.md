@@ -80,9 +80,13 @@ leaves the event in the queue for the next poll.
 ## Polling and input state
 
 - Start a poll even when the queue is empty. A successful `begin_poll()`
-  clears `pressed`, `released` and `press_count` once. Held buttons and keys
-  and the last pointer coordinates carry into the new poll. The completed
-  snapshot stays available through repeated reads and draws until the next poll.
+  clears `pressed`, `released`, `press_count`, key repeats, unread keys and
+  characters, gamepad presses, pointer motion, wheel movement and dropped files
+  once. A tap becomes a hold or ends, and a swipe ends. Held buttons and keys,
+  gamepad axes, touch contacts, the last pointer coordinates and the
+  [input settings](input.md#rules-for-every-call) carry into the new poll. The
+  completed snapshot stays available through repeated reads and draws until the
+  next poll.
 - `draw_frame` needs a completed poll. Before the first `end_poll()` and
   during a poll it returns `.FAILED` with a diagnostic. The rejected call
   leaves the SDL queue, the snapshot and any current frame alone. Events
@@ -92,15 +96,22 @@ leaves the event in the queue for the next poll.
 - Forward each event once, as you read it. Mrknlib borrows the event pointer
   through the call. Reuse the SDL event buffer after the call and your
   own processing. Copy any SDL event data you need beyond its SDL lifetime.
-- Mrknlib updates its keyboard and mouse-button state, absolute pointer
-  position and close flag. An event for another window leaves that state alone.
-  `SDL_EVENT_QUIT` is a process-wide close request. Handle wheel and relative
-  motion, controller events and events for other windows in your host loop.
+- Mrknlib updates its keyboard, text, mouse, wheel, dropped file,
+  [gamepad](gamepads.md) and [touch](gestures.md) state and its close flag. The
+  [input guide](input.md) lists the calls that read the first five. An event for
+  another window leaves that state alone. `SDL_EVENT_QUIT` is a process-wide
+  close request. Handle events for other windows in your host loop.
+- Forward the gamepad added, removed and remapped events with the button and
+  axis events. Mrknlib opens and closes its own reference to each pad, so your
+  host can open the same pad for itself.
+- Keep the timestamp of touch and mouse events. Gestures measure time with it.
 - The three adapter calls return `false` for a closed or ordinary window.
   A nested `begin_poll()` returns `false` and preserves the active poll.
   `forward_event` and `end_poll()` require an active poll, and
   `forward_event(null)` returns `false`. A `true` result from `forward_event`
   also covers events that leave mrknlib state alone.
+- Play [recorded events](recording.md) after `end_poll()`. They change the completed
+  snapshot. `play_input_event` and `start_recording_input` are refused during a poll.
 - Leave `poll_events()` out of the host loop. If called with a host-managed
   window, it returns without draining SDL or clearing the snapshot. Closing
   the window ends any active poll. A reopened window needs its own completed
@@ -112,10 +123,11 @@ leaves the event in the queue for the next poll.
 
 The host owns SDL initialization for its own subsystems and calls `SDL_Quit()`
 at shutdown. Open the mrknlib window after any SDL setup your host needs.
-Mrknlib takes one SDL video reference for its window even if the host already
-has video initialized. Explicitly call `close_window()` before releasing your
-SDL subsystems or calling `SDL_Quit()`. In host mode mrknlib releases its
-video reference and leaves the host's references with the host. This allows
+Mrknlib takes one SDL video reference and one SDL gamepad reference for its
+window even if the host already started both. Explicitly call `close_window()`
+before releasing your SDL subsystems or calling `SDL_Quit()`. In host mode
+mrknlib closes its gamepads, releases its two references and leaves the host's
+references with the host. This allows
 closing and reopening the mrknlib window while the host's audio and gamepad
 subsystems stay active. [SDL_Init](https://wiki.libsdl.org/SDL3/SDL_Init)
 

@@ -1,6 +1,6 @@
 # Images, textures, and colors
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Both renderers](../../../verification/scenarios/drawing.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Image guide](../../../modules/mrknlib/pixels.md) · [Color guide](../../../modules/mrknlib/colors.md) · [Both renderers](../../../verification/scenarios/drawing.md)
 
 [R2](../Release-2.md) plans PNG and JPEG file loading and per-draw mesh filtering.
 R4 covers the wider image and texture API. Image text targets R5. Cubemaps target R6.
@@ -8,7 +8,7 @@ These checks describe expected results for parity review.
 
 A CPU image owns editable pixels. A Jai `Texture` refers to GPU storage.
 [Shapes](Shapes.md) and `draw_text` draw into a window or render target.
-Neither edits a CPU image.
+Neither edits a CPU image. The calls that start with `paint_` do.
 
 ## CPU image input and output
 
@@ -17,18 +17,18 @@ Both file and memory loads preserve dimensions, orientation, and alpha. Truncate
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadImage` | Missing | R4 | Decode a file into CPU pixels. `load_texture` returns a GPU handle. |
-| `LoadImageRaw` | Missing | R4 | Skip a header and read pixels using the supplied size and format. |
-| `LoadImageAnim` | Missing | R4 | Decode the ordered frames of an animated file and return the frame count. |
-| `LoadImageAnimFromMemory` | Missing | R4 | Decode animation frames from encoded bytes and report their count. |
-| `LoadImageFromMemory` | Missing | R4 | Decode a byte buffer using its file type. |
+| `LoadImage` | Mapped | R4 | `load_image(path)` decodes PNG, JPEG, BMP, QOI, PNM, GIF, TGA, PSD, PIC, HDR and DDS files. The content decides the format. |
+| `LoadImageRaw` | Mapped | R4 | `load_raw_image(path, width, height, format, header_size)` returns an error if the header and pixels do not fit the file. |
+| `LoadImageAnim` | Mapped | R4 | `load_image_animation(path)` returns one image per frame and the delays in seconds. A still file gives one frame. |
+| `LoadImageAnimFromMemory` | Mapped | R4 | `decode_image_animation(bytes, file_type)` does the same for bytes in memory. |
+| `LoadImageFromMemory` | Mapped | R4 | `decode_image(bytes, file_type)` needs the type only for TGA. |
 | `LoadImageFromTexture` | Missing | R4 | Read a GPU texture into a CPU image. Current fixtures rely on backend readback outside the public API. |
 | `LoadImageFromScreen` | Missing | R4 | Capture the current screen pixels as a CPU image. |
-| `IsImageValid` | Missing | R4 | Check the pixel storage, dimensions, format, and mip level count. |
-| `UnloadImage` | Missing | R4 | Free the CPU storage for the image. |
-| `ExportImage` | Missing | R4 | Encode an image to a file and report write failures. |
-| `ExportImageToMemory` | Missing | R4 | Return encoded bytes and their length with a defined release operation. |
-| `ExportImageAsCode` | Missing | R4 | Write source code containing the image bytes and metadata. |
+| `IsImageValid` | Mapped | R4 | `image_is_valid(image)` checks the size, format, mip levels and pixel count. |
+| `UnloadImage` | Mapped | R4 | `release_image(*image)` frees the pixels with the allocator that made them and resets the image. |
+| `ExportImage` | Mapped | R4 | `export_image(path, image)` writes PNG, BMP, TGA, JPEG, QOI or raw bytes and reports failures. |
+| `ExportImageToMemory` | Mapped | R4 | `encode_image(image, file_type)` returns owned bytes in every format that `export_image` writes. |
+| `ExportImageAsCode` | Mapped | R4 | `export_image_code(path, image, name)` writes a Jai constant with every mip level. |
 
 ## Image generation
 
@@ -37,14 +37,14 @@ The first row begins with two pixels of the first color, then two of the second.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GenImageColor` | Missing | R4 | Fill every pixel of a new image with one RGBA value. |
-| `GenImageGradientLinear` | Missing | R4 | Blend two colors along a direction in degrees, with zero pointing vertically. |
-| `GenImageGradientRadial` | Missing | R4 | Vary the blend by distance from the center and the requested density. |
-| `GenImageGradientSquare` | Missing | R4 | Form square bands of color with an adjustable transition density. |
-| `GenImageChecked` | Missing | R4 | Alternate two colors in cells of the specified width and height. |
-| `GenImageWhiteNoise` | Missing | R4 | Distribute black and white pixels using the supplied noise factor. |
-| `GenImagePerlinNoise` | Missing | R4 | Generate Perlin noise with a scale and separate horizontal and vertical offsets. |
-| `GenImageCellular` | Missing | R4 | Generate a cellular pattern whose cell size depends on the tile size. |
+| `GenImageColor` | Mapped | R4 | `create_image(width, height, color)` fills every pixel. It also takes a format and mip levels. |
+| `GenImageGradientLinear` | Mapped | R4 | `gradient_image(width, height, angle, start, end)` takes radians, with zero from top to bottom. |
+| `GenImageGradientRadial` | Mapped | R4 | `radial_gradient_image(width, height, solid_share, inner, outer)` fades from the center to the shorter side. |
+| `GenImageGradientSquare` | Mapped | R4 | `square_gradient_image(width, height, solid_share, inner, outer)` fades in square bands. |
+| `GenImageChecked` | Mapped | R4 | `checked_image(width, height, cell_width, cell_height, first, second)` alternates two colors. |
+| `GenImageWhiteNoise` | Mapped | R4 | `white_noise_image(width, height, white_share)` draws from `random_value` or a passed generator. |
+| `GenImagePerlinNoise` | Mapped | R4 | `perlin_noise_image(width, height, scale, offset_x, offset_y)` gives raylib's pattern. |
+| `GenImageCellular` | Mapped | R4 | `cellular_image(width, height, cell_size)` draws its points from `random_value` or a passed generator. |
 | `GenImageText` | Missing | R5 | Map text data to grayscale pixels in an image of the requested dimensions. |
 
 ## Copies, formats, and alpha
@@ -54,18 +54,18 @@ The original still measures 3 by 3. Premultiplying RGBA (255, 0, 0, 85) gives (8
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageCopy` | Missing | R4 | Duplicate the image so edits and release leave the original intact. |
-| `ImageFromImage` | Missing | R4 | Copy a rectangular region into a separate image. |
-| `ImageFromChannel` | Missing | R4 | Extract a selected channel as a grayscale image. |
+| `ImageCopy` | Mapped | R4 | `copy_image(image)` returns independent pixels with every mip level. |
+| `ImageFromImage` | Mapped | R4 | `image_region(image, rectangle)` returns an independent copy of a region inside the image. |
+| `ImageFromChannel` | Mapped | R4 | `image_from_channel(image, .RED)` returns an 8-bit gray image. A missing alpha is opaque. |
 | `ImageText` | Missing | R5 | Rasterize text in the default font into a new image. |
 | `ImageTextEx` | Missing | R5 | Rasterize a chosen font with size, spacing, and tint into a new image. |
-| `ImageFormat` | Missing | R4 | Convert the stored pixels and update the format. |
-| `ImageToPOT` | Missing | R4 | Pad each dimension to a power of two with the chosen fill color. |
-| `ImageCrop` | Missing | R4 | Keep the selected rectangle and update the image dimensions. |
-| `ImageAlphaCrop` | Missing | R4 | Trim the outer rows and columns that fail the alpha threshold. |
-| `ImageAlphaClear` | Missing | R4 | Replace pixels that fail the alpha threshold with the supplied color. |
-| `ImageAlphaMask` | Missing | R4 | Use another image as the source of opacity. |
-| `ImageAlphaPremultiply` | Missing | R4 | Multiply RGB by alpha while preserving the alpha channel. |
+| `ImageFormat` | Mapped | R4 | `convert_image(*image, format)` converts between the 13 uncompressed formats and keeps every stored mip level. Compressed pixels give an error. |
+| `ImageToPOT` | Mapped | R4 | `pad_to_power_of_two(*image, fill)` adds pixels on the right and bottom. |
+| `ImageCrop` | Mapped | R4 | `crop_image(*image, rectangle)` clips the rectangle to the image and keeps that part. |
+| `ImageAlphaCrop` | Mapped | R4 | `trim_transparent(*image, threshold)` cuts to the pixels above the alpha threshold. |
+| `ImageAlphaClear` | Mapped | R4 | `clear_transparent(*image, color, threshold)` overwrites pixels at or below the alpha threshold. |
+| `ImageAlphaMask` | Mapped | R4 | `mask_alpha(*image, mask)` sets alpha from the brightness of an image of the same size. |
+| `ImageAlphaPremultiply` | Mapped | R4 | `premultiply_alpha(*image)` multiplies red, green and blue by alpha. |
 
 ## Filtering, resizing, and rotation
 
@@ -74,18 +74,18 @@ with the original top-left pixel at the top right. The reverse turn restores eve
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageBlurGaussian` | Missing | R4 | Approximate a Gaussian blur with box filters at the chosen blur size. |
-| `ImageKernelConvolution` | Missing | R4 | Filter pixels with a caller-supplied square kernel. |
-| `ImageResize` | Missing | R4 | Resample the image to the requested dimensions with bicubic filtering. |
-| `ImageResizeNN` | Missing | R4 | Resize by selecting the nearest source pixel for each output pixel. |
-| `ImageResizeCanvas` | Missing | R4 | Move the image by an offset, clip excess pixels, and fill newly exposed space. |
-| `ImageMipmaps` | Missing | R4 | Build the smaller image levels in CPU storage down to 1 by 1. |
-| `ImageDither` | Missing | R4 | Diffuse quantization error with Floyd-Steinberg dithering at the requested channel depths. |
-| `ImageFlipVertical` | Missing | R4 | Reverse the row order. |
-| `ImageFlipHorizontal` | Missing | R4 | Reverse the pixel order within each row. |
-| `ImageRotate` | Missing | R4 | Rotate by an angle in degrees and adjust the output bounds. |
-| `ImageRotateCW` | Missing | R4 | Rotate the pixels a quarter turn clockwise. |
-| `ImageRotateCCW` | Missing | R4 | Rotate the pixels a quarter turn counterclockwise. |
+| `ImageBlurGaussian` | Mapped | R4 | `blur_image(*image, radius)` applies four box filters each way, weighted by alpha. |
+| `ImageKernelConvolution` | Mapped | R4 | `convolve_image(*image, kernel)` applies a square kernel to all four channels. |
+| `ImageResize` | Mapped | R4 | `resize_image(*image, width, height)` grows with Catmull-Rom and shrinks with Mitchell. |
+| `ImageResizeNN` | Mapped | R4 | `resize_image(*image, width, height, .NEAREST)` copies the nearest source pixels. |
+| `ImageResizeCanvas` | Mapped | R4 | `resize_canvas(*image, width, height, x, y, fill)` moves the image on a new canvas and clips it. |
+| `ImageMipmaps` | Mapped | R4 | `build_mip_levels(*image)` replaces the smaller levels down to 1 by 1. |
+| `ImageDither` | Mapped | R4 | `dither_image(*image, format)` diffuses errors to `R5G6B5`, `R5G5B5A1` or `R4G4B4A4`. Other targets give an error. |
+| `ImageFlipVertical` | Mapped | R4 | `flip_image(*image, .TOP_BOTTOM)` reverses the rows. |
+| `ImageFlipHorizontal` | Mapped | R4 | `flip_image(*image, .LEFT_RIGHT)` reverses each row. |
+| `ImageRotate` | Mapped | R4 | `rotate_image(*image, clockwise_angle)` takes radians and grows the image to hold the result. |
+| `ImageRotateCW` | Mapped | R4 | `turn_image(*image)` turns a quarter clockwise. |
+| `ImageRotateCCW` | Mapped | R4 | `turn_image(*image, -1)` turns a quarter counterclockwise. |
 
 ## Color edits and inspection
 
@@ -94,18 +94,18 @@ the palette holds two colors. The pixel array still holds three entries in the o
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageColorTint` | Missing | R4 | Multiply each pixel by the tint and store the result. |
-| `ImageColorInvert` | Missing | R4 | Invert the RGB channels without changing opacity. |
-| `ImageColorGrayscale` | Missing | R4 | Reduce each color to a grayscale value. |
-| `ImageColorContrast` | Missing | R4 | Adjust image contrast on a scale from -100 to 100. |
-| `ImageColorBrightness` | Missing | R4 | Adjust brightness by a signed amount from -255 to 255. |
-| `ImageColorReplace` | Missing | R4 | Replace only pixels that match the selected color. |
-| `LoadImageColors` | Missing | R4 | Return an RGBA array with one entry per pixel in image order. |
-| `LoadImagePalette` | Missing | R4 | Return distinct colors up to the supplied limit and report the count. |
-| `UnloadImageColors` | Missing | R4 | Free the extracted pixel array independently of the image. |
-| `UnloadImagePalette` | Missing | R4 | Free the palette independently of the source image. |
-| `GetImageAlphaBorder` | Missing | R4 | Report the bounds of pixels above the alpha threshold without cropping. |
-| `GetImageColor` | Missing | R4 | Read a single pixel at the given image coordinates as RGBA. |
+| `ImageColorTint` | Mapped | R4 | `tint_image(*image, tint)` multiplies every channel by the tint. |
+| `ImageColorInvert` | Mapped | R4 | `invert_image(*image)` inverts red, green and blue. |
+| `ImageColorGrayscale` | Mapped | R4 | `convert_image(*image, .GRAY8)` reduces each color to its brightness. |
+| `ImageColorContrast` | Mapped | R4 | `adjust_image_contrast(*image, amount)` takes -1 to 1, which is raylib's value divided by 100. |
+| `ImageColorBrightness` | Mapped | R4 | A loop over `image_row`, `read_pixels` and `write_pixels` adds the steps. The [guide](../../../modules/mrknlib/image-editing.md#change-the-pixels) gives it. `adjust_image_brightness(*image, amount)` matches `ColorBrightness` instead. |
+| `ImageColorReplace` | Mapped | R4 | `replace_image_color(*image, color, replacement)` changes only exact matches and keeps the format. |
+| `LoadImageColors` | Mapped | R4 | `image_colors(image)` returns an owned `[] Color` with one entry per pixel. |
+| `LoadImagePalette` | Mapped | R4 | `image_palette(image, limit)` returns the distinct visible colors in order and reports whether the palette is complete. |
+| `UnloadImageColors` | Mapped | R4 | `array_free(colors)` from `Basic` frees the array. |
+| `UnloadImagePalette` | Mapped | R4 | `array_free(palette)` from `Basic` frees the array. |
+| `GetImageAlphaBorder` | Mapped | R4 | `image_alpha_border(image, threshold)` returns the rectangle of visible pixels, or an error if there are none. |
+| `GetImageColor` | Mapped | R4 | `read_pixel(image, x, y)` returns the color and `ok`. A position outside gives `false`. |
 
 ## CPU pixels, lines, and triangles
 
@@ -114,18 +114,18 @@ All four pixels in the middle row change. Both neighboring rows keep their origi
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageClearBackground` | Missing | R4 | Overwrite the entire image with one background color. |
-| `ImageDrawPixel` | Missing | R4 | Write one pixel at integer coordinates within the image. |
-| `ImageDrawPixelV` | Missing | R4 | Convert a vector position to a pixel location before writing. |
-| `ImageDrawLine` | Missing | R4 | Rasterize a thin segment between integer endpoints and clip at the image bounds. |
-| `ImageDrawLineV` | Missing | R4 | Rasterize a thin segment with vector endpoints. |
-| `ImageDrawLineEx` | Missing | R4 | Draw a segment with a specified width in pixels. |
-| `ImageDrawLineStrip` | Missing | R4 | Connect adjacent points in order without closing the path. |
-| `ImageDrawTriangle` | Missing | R4 | Fill the pixels inside a triangle with one color. |
-| `ImageDrawTriangleGradient` | Missing | R4 | Interpolate the three vertex colors across the covered pixels. |
-| `ImageDrawTriangleLines` | Missing | R4 | Draw the three edges and leave the interior untouched. |
-| `ImageDrawTriangleFan` | Missing | R4 | Fill adjoining triangles with the first point as their common vertex. |
-| `ImageDrawTriangleStrip` | Missing | R4 | Fill triangles formed by successive triples of points. |
+| `ImageClearBackground` | Mapped | R4 | `clear_image(*image, color)` fills every pixel in all 13 uncompressed formats. |
+| `ImageDrawPixel` | Mapped | R4 | `paint_pixel(*image, x, y, color)` leaves out a position outside the image. |
+| `ImageDrawPixelV` | Mapped | R4 | `paint_pixel(*image, position, color)` drops the fractions. |
+| `ImageDrawLine` | Mapped | R4 | `paint_line(*image, start, end, color)` paints both ends and clips a line of any length. |
+| `ImageDrawLineV` | Mapped | R4 | `paint_line(*image, start, end, color)` rounds both ends to the nearest pixel. |
+| `ImageDrawLineEx` | Mapped | R4 | `paint_line(*image, start, end, color, thickness = 3)` takes the width in pixels. |
+| `ImageDrawLineStrip` | Mapped | R4 | `paint_line_strip(*image, points, color)` connects the points and does not close the path. |
+| `ImageDrawTriangle` | Mapped | R4 | `paint_triangle(*image, a, b, c, color)` includes the edges and accepts either corner order. |
+| `ImageDrawTriangleGradient` | Mapped | R4 | `paint_triangle(*image, a, b, c, a_color, b_color, c_color)` gives each corner its exact color. |
+| `ImageDrawTriangleLines` | Mapped | R4 | `paint_triangle_lines(*image, a, b, c, color)` leaves the interior unchanged. |
+| `ImageDrawTriangleFan` | Mapped | R4 | `paint_triangle_fan(*image, points, color)` shares the first point. |
+| `ImageDrawTriangleStrip` | Mapped | R4 | `paint_triangle_strip(*image, points, color)` fills each three successive points. |
 
 ## CPU rectangles and circles
 
@@ -134,30 +134,32 @@ The border takes the stroke color and the center remains transparent.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageDrawRectangle` | Missing | R4 | Fill an integer rectangle clipped to the image. |
-| `ImageDrawRectangleV` | Missing | R4 | Fill a rectangle given position and size vectors. |
-| `ImageDrawRectangleRec` | Missing | R4 | Fill a rectangle given its bounds as one value. |
-| `ImageDrawRectanglePro` | Missing | R4 | Rotate the filled rectangle around a local pivot before rasterizing it. |
-| `ImageDrawRectangleLines` | Missing | R4 | Outline a rectangle at integer coordinates with a thin border. |
-| `ImageDrawRectangleLinesEx` | Missing | R4 | Draw a border with the requested pixel thickness. |
-| `ImageDrawRectangleGradientEx` | Missing | R4 | Blend four colors assigned to the corners in counterclockwise order. |
-| `ImageDrawCircle` | Missing | R4 | Fill a disk with an integer center and radius. |
-| `ImageDrawCircleV` | Missing | R4 | Fill a disk given its center as a vector. |
-| `ImageDrawCircleLines` | Missing | R4 | Draw the perimeter at an integer center and radius. |
-| `ImageDrawCircleLinesV` | Missing | R4 | Draw a thin circular outline around a vector center. |
-| `ImageDrawCircleGradient` | Missing | R4 | Blend colors from the center of the disk to its edge. |
+| `ImageDrawRectangle` | Mapped | R4 | `paint_rectangle(*image, .{x, y, width, height}, color)` clips at every edge. |
+| `ImageDrawRectangleV` | Mapped | R4 | `paint_rectangle(*image, .{position.x, position.y, size.x, size.y}, color)` drops the fractions. A negative fraction cuts the size as in `ImageDrawRectangleRec`. |
+| `ImageDrawRectangleRec` | Mapped | R4 | `paint_rectangle(*image, rectangle, color)` drops the fractions of the position and size. |
+| `ImageDrawRectanglePro` | Mapped | R4 | `paint_rectangle(*image, rectangle, color, radians, origin)` covers the pixels whose centers are inside. |
+| `ImageDrawRectangleLines` | Mapped | R4 | `paint_rectangle_lines(*image, rectangle, color)` paints a border of one pixel. |
+| `ImageDrawRectangleLinesEx` | Mapped | R4 | `paint_rectangle_lines(*image, rectangle, color, thickness = 2)` keeps the border inside the rectangle. |
+| `ImageDrawRectangleGradientEx` | Mapped | R4 | `paint_rectangle(*image, rectangle, top_left, bottom_left, bottom_right, top_right)` keeps raylib's color order. |
+| `ImageDrawCircle` | Mapped | R4 | `paint_circle(*image, center, radius, color)` covers the same pixels as raylib. |
+| `ImageDrawCircleV` | Mapped | R4 | `paint_circle(*image, center, radius, color)` drops the fractions of the center. |
+| `ImageDrawCircleLines` | Mapped | R4 | `paint_circle_lines(*image, center, radius, color)` covers the same pixels as raylib. |
+| `ImageDrawCircleLinesV` | Mapped | R4 | `paint_circle_lines(*image, center, radius, color)` drops the fractions of the center. |
+| `ImageDrawCircleGradient` | Mapped | R4 | `paint_circle(*image, center, radius, inner, outer)` blends from the center to the edge. |
 
 ## CPU image and text composition
 
 A check rotates a horizontal pair of opaque cells from a bordered atlas by a quarter turn.
 The cells form a column in the destination. The border color stays out of the result.
+The [painting guide](../../../modules/mrknlib/image-painting.md) lists the differences from raylib.
+The [painting checks](../../../verification/scenarios/image-painting.md) cover these cases and compare every call with raylib.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageDrawImage` | Missing | R4 | Composite a tinted image at an integer destination position. |
-| `ImageDrawImageEx` | Missing | R4 | Scale, rotate, and tint the full source image before composition. |
-| `ImageDrawImageRec` | Missing | R4 | Copy a tinted source rectangle to a destination position with clipping. |
-| `ImageDrawImagePro` | Missing | R4 | Fit the tinted source region to a destination rectangle and rotate it around a pivot. |
+| `ImageDrawImage` | Mapped | R4 | `paint_image(*image, source, .{x, y}, tint)` blends with straight alpha between any uncompressed formats. |
+| `ImageDrawImageEx` | Mapped | R4 | `paint_image(*image, source, position, tint, scale, radians)` takes the nearest source pixel. |
+| `ImageDrawImageRec` | Mapped | R4 | `paint_image(*image, source, region, .{x, y, region.width, region.height}, tint)` clips the region and the destination. |
+| `ImageDrawImagePro` | Mapped | R4 | `paint_image(*image, source, region, destination, tint, radians, origin)` fits, turns and tints a region with the nearest source pixels. [`paint_smoothed`](../../../modules/mrknlib/image-painting.md#images) smooths a scaled region, as raylib does. |
 | `ImageDrawText` | Missing | R5 | Write default-font glyphs into existing pixels at an integer position. |
 | `ImageDrawTextEx` | Missing | R5 | Write glyphs from the selected font with a specified size, spacing, and tint. |
 | `ImageDrawTextPro` | Missing | R5 | Rotate the text around a local origin when blending glyphs into the image. |
@@ -211,24 +213,24 @@ Its pivot lands at (100, 95). No magenta border texels appear.
 
 A packing check converts RGBA (18, 52, 86, 120) to `0x12345678` and back.
 A tightly packed 3 by 2 RGBA8 image needs 24 bytes. The Jai `Color` type stores four bytes.
-Drawing with tint or alpha does not return a computed color to the caller.
+The [color checks](../../../verification/scenarios/colors.md) and [pixel checks](../../../verification/scenarios/pixels.md) compare both with raylib.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ColorIsEqual` | Missing | R4 | Compare all four color channels, including alpha. |
-| `Fade` | Missing | R4 | Return a color with opacity set by a fraction from 0 to 1. |
-| `ColorToInt` | Missing | R4 | Pack RGBA into an integer with red in the highest byte. |
-| `ColorNormalize` | Missing | R4 | Return four floating-point channels in the range 0 to 1. |
-| `ColorFromNormalized` | Missing | R4 | Convert four normalized channels back to RGBA bytes. |
-| `ColorToHSV` | Missing | R4 | Return hue in degrees and normalized saturation and value. |
-| `ColorFromHSV` | Missing | R4 | Convert a hue angle, saturation, and value to an RGB color. |
-| `ColorTint` | Missing | R4 | Multiply the channels of two colors and return the resulting color. |
-| `ColorBrightness` | Missing | R4 | Adjust brightness by a factor from -1 to 1. |
-| `ColorContrast` | Missing | R4 | Adjust contrast by a factor from -1 to 1. |
-| `ColorAlpha` | Missing | R4 | Return the input RGB with alpha derived from a normalized value. |
-| `ColorAlphaBlend` | Missing | R4 | Tint the source and blend it over the destination using alpha. |
-| `ColorLerp` | Missing | R4 | Interpolate between two RGBA colors by a fraction. |
-| `GetColor` | Missing | R4 | Unpack a hexadecimal RGBA value with alpha in the lowest byte. |
-| `GetPixelColor` | Missing | R4 | Decode a pixel from the specified memory format into RGBA. |
-| `SetPixelColor` | Missing | R4 | Encode an RGBA color at the destination in the selected format. |
-| `GetPixelDataSize` | Missing | R4 | Compute the byte count for the given dimensions and pixel format, including compressed blocks. |
+| `ColorIsEqual` | Mapped | R4 | `a == b` compares all four channels. |
+| `Fade` | Mapped | R4 | `with_alpha(color, alpha)` sets the opacity from 0 to 1. |
+| `ColorToInt` | Mapped | R4 | `color_to_hex(color)` returns a `u32` with red in the highest byte. |
+| `ColorNormalize` | Mapped | R4 | `color_to_vec4(color)` returns channels from 0 to 1. |
+| `ColorFromNormalized` | Mapped | R4 | `color_from_vec4(channels)` clamps and rounds to the nearest byte. |
+| `ColorToHSV` | Mapped | R4 | `color_to_hsv(color)` returns hue in degrees, saturation and value. |
+| `ColorFromHSV` | Mapped | R4 | `color_from_hsv(hue, saturation, value)` takes degrees and wraps any hue. |
+| `ColorTint` | Mapped | R4 | `tint_color(color, tint)` multiplies the channels. |
+| `ColorBrightness` | Mapped | R4 | `adjust_brightness(color, amount)` takes -1 to 1. |
+| `ColorContrast` | Mapped | R4 | `adjust_contrast(color, amount)` takes -1 to 1. |
+| `ColorAlpha` | Mapped | R4 | `with_alpha(color, alpha)` sets the opacity from 0 to 1. |
+| `ColorAlphaBlend` | Mapped | R4 | `blend_colors(tint_color(source, tint), destination)` blends by the source alpha. |
+| `ColorLerp` | Mapped | R4 | `lerp(start, end, amount)` stops at both ends. |
+| `GetColor` | Mapped | R4 | `color_from_hex(0x12345678)` reads red from the highest byte. |
+| `GetPixelColor` | Mapped | R4 | `read_pixel(bytes, format)` returns the color and `ok`. `read_pixels` reads many. |
+| `SetPixelColor` | Mapped | R4 | `write_pixel(bytes, format, color)` writes every uncompressed format. `write_pixels` writes many. |
+| `GetPixelDataSize` | Mapped | R4 | `pixel_data_size(width, height, format)` counts whole blocks and reports a size above the limit. |

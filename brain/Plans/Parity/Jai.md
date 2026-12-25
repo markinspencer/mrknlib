@@ -283,6 +283,19 @@ official Jai distribution remains unverified. Compare available decoders
 against the [image format scenario](../../../verification/scenarios/image-formats.md)
 and preserve the public pixels, size limits, cleanup and diagnostics.
 
+The CPU calls for R3 and R4 add these private dependencies. Each stays behind
+a mrknlib call with its own fixture, so another library can replace it without
+a change for callers.
+
+| Current use | What to isolate and recheck |
+| --- | --- |
+| `Extensions/Deflate`, `Base64` and `Extensions/Digest` serve [the codecs](../../../modules/mrknlib/codecs.jai). | Exchange data with an independent decoder. Check known digests, damaged input and size limits with the [codec scenario](../../../verification/scenarios/codecs.md). |
+| `Extensions/File`, `File`, `File_Utilities`, `Windows` and `Windows_Utf8` serve [file contents](../../../modules/mrknlib/files.jai), [paths](../../../modules/mrknlib/paths.jai) and [directories](../../../modules/mrknlib/directories.jai). | Check non-ASCII and long paths, replacement of an existing file, links and refused access with the [file](../../../verification/scenarios/files.md) and [path](../../../verification/scenarios/paths.md) scenarios. |
+| `PCG` and `Hash_Table` serve [random values](../../../modules/mrknlib/random.jai). | Check that a seed repeats its sequence and that ranges stay even. A different generator changes the values after a seed. |
+| `Reflection` serves [input recordings](../../../modules/mrknlib/recording.jai). | Check that saved event names load again and that unknown names are refused with the [recording scenario](../../../verification/scenarios/recording.md). |
+| `Extensions/Image` also decodes and encodes PNG, JPEG, BMP, GIF, QOI and PNM for the [image files](../../../modules/mrknlib/image_files.jai). | Repeat the damaged file, refused memory and size limit checks of the [image file scenario](../../../verification/scenarios/image-files.md). The size checks in front of it depend on how much memory its decoders use. |
+| `Color_Interpolation` and `Float16` serve [colors](../../../modules/mrknlib/colors.jai) and [pixel formats](../../../modules/mrknlib/pixels.jai). | Compare hue conversions and half floats with raylib and with values worked out by hand. |
+
 To repeat the scan, run `git grep -n '#import' -- 'modules/mrknlib/*.jai'` from the project root. Exclude local mrknlib imports. Check examples and verification callers as part of the later migration.
 
 ## How to resolve a row

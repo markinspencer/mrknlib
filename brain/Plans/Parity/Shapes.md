@@ -128,11 +128,11 @@ At `t = 0.5`, the curve passes through (2, 2).
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetSplinePointLinear` | Missing | R4 | Interpolate two positions at a fraction of the segment. |
-| `GetSplinePointBasis` | Missing | R4 | Evaluate one B-spline span at the given parameter. |
-| `GetSplinePointCatmullRom` | Missing | R4 | Evaluate the Catmull-Rom segment between the middle two points. |
-| `GetSplinePointBezierQuadratic` | Missing | R4 | Return the point on a quadratic Bezier at the given parameter. |
-| `GetSplinePointBezierCubic` | Missing | R4 | Return the point on a cubic Bezier at the given parameter. |
+| `GetSplinePointLinear` | Mapped | R4 | `lerp(start, end, amount)` returns the point and continues past either end. |
+| `GetSplinePointBasis` | Mapped | R4 | `b_spline_point(first, second, third, fourth, amount)` evaluates one span. |
+| `GetSplinePointCatmullRom` | Mapped | R4 | `catmull_rom_point(before, start, end, after, amount)` runs from the second point to the third. |
+| `GetSplinePointBezierQuadratic` | Mapped | R4 | `quadratic_bezier_point(start, control, end, amount)` returns the point on the curve. |
+| `GetSplinePointBezierCubic` | Mapped | R4 | `cubic_bezier_point(start, start_control, end_control, end, amount)` returns the point on the curve. |
 
 ## Collision tests
 
@@ -141,14 +141,14 @@ The overlap starts at (3, 2) and measures 1 by 2. Moving the second rectangle to
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `CheckCollisionRecs` | Missing | R4 | Test two axis-aligned rectangles for overlap, including the edge-contact case. |
-| `CheckCollisionCircles` | Missing | R4 | Compare center distance with the sum of the radii, including tangency. |
-| `CheckCollisionCircleRec` | Missing | R4 | Test a disk against the nearest rectangle edge or corner and handle containment. |
-| `CheckCollisionCircleLine` | Missing | R4 | Test the disk against the finite segment, including both endpoints. |
-| `CheckCollisionPointRec` | Missing | R4 | Test a point against rectangle bounds, including points exactly on each edge. |
-| `CheckCollisionPointCircle` | Missing | R4 | Compare a point's distance from the center with the radius, including equality. |
-| `CheckCollisionPointTriangle` | Missing | R4 | Test triangle membership for interior points, edges, and vertices. |
-| `CheckCollisionPointLine` | Missing | R4 | Test a point against a segment with the supplied pixel threshold. |
-| `CheckCollisionPointPoly` | Missing | R4 | Determine membership in a polygon given its ordered vertices. |
-| `CheckCollisionLines` | Missing | R4 | Report whether two finite segments intersect and return the intersection point on a hit. |
-| `GetCollisionRec` | Missing | R4 | Return the overlap bounds or an empty rectangle for disjoint inputs. |
+| `CheckCollisionRecs` | Mapped | R4 | `rectangles_overlap(first, second)` is false when only edges or corners touch. |
+| `CheckCollisionCircles` | Mapped | R4 | `circles_overlap(first_center, first_radius, second_center, second_radius)` includes tangent circles. |
+| `CheckCollisionCircleRec` | Mapped | R4 | `circle_overlaps_rectangle(center, radius, rectangle)` includes contact on every side and corner. |
+| `CheckCollisionCircleLine` | Mapped | R4 | `circle_touches_segment(center, radius, start, end)` includes tangency and both ends. Equal ends act as a point. |
+| `CheckCollisionPointRec` | Mapped | R4 | `point_in_rectangle(point, rectangle)` includes the left and top edges only. |
+| `CheckCollisionPointCircle` | Mapped | R4 | `point_in_circle(point, center, radius)` includes the rim. |
+| `CheckCollisionPointTriangle` | Mapped | R4 | `point_in_triangle(point, a, b, c)` excludes edges and corners. Either winding works. |
+| `CheckCollisionPointLine` | Mapped | R4 | `point_near_segment(point, start, end, threshold)` measures across the longer axis and excludes the threshold itself. |
+| `CheckCollisionPointPoly` | Mapped | R4 | `point_in_polygon(point, vertices)` uses the even-odd rule and includes left and top edges. |
+| `CheckCollisionLines` | Mapped | R4 | `segment_intersection(first_start, first_end, second_start, second_end)` returns the point and a `bool`. It also accepts segments on one line. |
+| `GetCollisionRec` | Mapped | R4 | `rectangle_intersection(first, second)` returns the bounds and a `bool`. The bounds are zero without an overlap. |

@@ -45,9 +45,9 @@ close_window :: () {
         }
     }
     reader := window.reader;
+    release_input();
     SDL_DestroyWindow(window.handle);
     window = .{};
-    input = .{};
     SDL_QuitSubSystem(.VIDEO);
     quit_sdl_if_idle(reader);
 }
@@ -114,6 +114,7 @@ create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) 
     window.id = SDL_GetWindowID(handle);
     window.reader = reader;
     window.clock.opened_ns = timing.now_ns();
+    start_gamepads();
     return true, "";
 }
 

@@ -1,0 +1,315 @@
+Input_Event :: platform.Input_Event;
+Input_Event_Kind :: platform.Input_Event_Kind;
+
+start_recording_input :: (first_frame: s64 = 0) -> bool, string {
+    if platform.window.handle == null return false, NO_WINDOW;
+    if platform.window.reader == .HOST_POLL return false, "Call sdl_events.end_poll() before start_recording_input().";
+    if platform.recording.status == {
+        case .RUNNING; return false, "Stop the current recording before starting another.";
+        case .ENDED;   return false, "Take the recording of the closed window with stop_recording_input() first.";
+    }
+
+    platform.begin_recording(first_frame);
+    return true, "";
+}
+
+stop_recording_input :: () -> [] Input_Event {
+    return platform.take_recording();
+}
+
+play_input_event :: (event: Input_Event) -> bool, string {
+    if platform.window.handle == null return false, NO_WINDOW;
+    if platform.window.reader == .HOST_POLL return false, "Call sdl_events.end_poll() before play_input_event().";
+    if platform.recording.status == .RUNNING return false, "Stop the current recording before playing events.";
+
+    error := event_error(event);
+    if error return false, error;
+    if needs_gamepad(event.kind) && !gamepad_connected(event.source) {
+        return false, tprint("No gamepad is connected in slot %.", event.source);
+    }
+
+    platform.play_event(event);
+    return true, "";
+}
+
+save_input_events :: (path: string, events: [] Input_Event) -> bool, string {
+    for events {
+        error := event_error(it);
+        if error return false, tprint("Could not save event %. %", it_index, error);
+    }
+
+    builder: String_Builder;
+    print_to_builder(*builder, "%1%2\n", FILE_TITLE, formatInt(FILE_VERSION));
+    for events append_event(*builder, it);
+
+    text := builder_to_string(*builder);
+    defer free(text);
+    saved, error := write_text(path, text);
+    return saved, error;
+}
+
+load_input_events :: (path: string) -> [] Input_Event, string {
+    text, read_error := read_text(path);
+    if read_error return .[], read_error;
+    defer free(text);
+
+    events: [..] Input_Event;
+    rest := text;
+    line_number := 0;
+    while rest || !line_number {
+        _, line, following := split_from_left(rest, #char "\n");
+        rest = following;
+        line_number += 1;
+        line = trim_right(line, "\r");
+
+        event: Input_Event;
+        error: string;
+        if line_number == 1 error = title_error(line);
+        else if line event, error = parse_event(line);
+        else continue;
+
+        if error {
+            array_free(events);
+            return .[], tprint("Line % of % is wrong. %", line_number, path, error);
+        }
+        if line_number > 1 array_add(*events, event);
+    }
+    return events, "";
+}
+
+#scope_file
+
+#import "Basic";
+#import "Reflection";
+#import "String";
+Math :: #import "Math";
+
+platform :: #import "mrknlib/platform"(Button_State);
+
+NO_WINDOW :: "Open a window first.";
+FILE_TITLE :: "mrknlib input events ";
+FILE_VERSION :: 1;
+GESTURE_MARK :: "NO_GESTURE";
+LONGEST_SECONDS :: 1.0e9;
+MOST_NUMBER_CHARACTERS :: 100;
+LARGEST_PLAIN_INTEGER :: 1.0e15;
+LAST_CODE_POINT :: 0x10ffff;
+
+Event_Field :: enum {
+    KEY;
+    CHARACTER;
+    MOUSE_BUTTON;
+    SLOT;
+    GAMEPAD_BUTTON;
+    GAMEPAD_AXIS;
+    AXIS_POSITION;
+    FINGER;
+    X;
+    Y;
+    MOTION_X;
+    MOTION_Y;
+    GESTURE_MARK;
+}
+
+event_fields :: (kind: Input_Event_Kind) -> fields: [] Event_Field, known: bool {
+    if kind == {
+        case .KEY_DOWN; #through;
+        case .KEY_UP; #through;
+        case .KEY_REPEATED;         return Event_Field.[.KEY], true;
+        case .CHARACTER;            return Event_Field.[.CHARACTER], true;
+        case .MOUSE_BUTTON_DOWN; #through;
+        case .MOUSE_BUTTON_UP;      return Event_Field.[.MOUSE_BUTTON, .X, .Y, .GESTURE_MARK], true;
+        case .POINTER_MOVED;        return Event_Field.[.X, .Y, .MOTION_X, .MOTION_Y, .GESTURE_MARK], true;
+        case .WHEEL_MOVED;          return Event_Field.[.X, .Y], true;
+        case .GAMEPAD_CONNECTED; #through;
+        case .GAMEPAD_DISCONNECTED; return Event_Field.[.SLOT], true;
+        case .GAMEPAD_BUTTON_DOWN; #through;
+        case .GAMEPAD_BUTTON_UP;    return Event_Field.[.SLOT, .GAMEPAD_BUTTON], true;
+        case .GAMEPAD_AXIS_MOVED;   return Event_Field.[.SLOT, .GAMEPAD_AXIS, .AXIS_POSITION], true;
+        case .TOUCH_LANDED;         return Event_Field.[.FINGER, .X, .Y, .GESTURE_MARK], true;
+        case .TOUCH_MOVED; #through;
+        case .TOUCH_LIFTED;         return Event_Field.[.FINGER, .X, .Y], true;
+        case .TOUCH_CANCELED;       return Event_Field.[.FINGER], true;
+        case .POINTER_ENTERED; #through;
+        case .POINTER_LEFT; #through;
+        case .FOCUS_LOST; #through;
+        case .CLOSE_REQUESTED;      return .[], true;
+    }
+    return .[], false;
+}
+
+needs_gamepad :: (kind: Input_Event_Kind) -> bool {
+    return kind == .GAMEPAD_BUTTON_DOWN || kind == .GAMEPAD_BUTTON_UP || kind == .GAMEPAD_AXIS_MOVED;
+}
+
+event_error :: (event: Input_Event) -> string {
+    fields, known := event_fields(event.kind);
+    if !known return "Choose a kind listed in Input_Event_Kind.";
+    if !(abs(event.seconds) <= LONGEST_SECONDS) return "The time must lie within 1000000000 seconds of the start.";
+    for fields {
+        error := field_error(event, it);
+        if error return error;
+    }
+    return "";
+}
+
+field_error :: (event: Input_Event, field: Event_Field) -> string {
+    if #complete field == {
+        case .KEY;            if event.code == 0 || event.code >= platform.input.keys.count return tprint("There is no key %.", event.code);
+        case .CHARACTER;      if event.code > LAST_CODE_POINT return tprint("There is no character %.", event.code);
+        case .MOUSE_BUTTON;   if event.code == 0 || event.code >= platform.input.buttons.count return tprint("There is no mouse button %.", event.code);
+        case .SLOT;           if event.source >= MAX_GAMEPADS return tprint("There is no gamepad slot %.", event.source);
+        case .GAMEPAD_BUTTON; if event.code == 0 || event.code >= platform.GAMEPAD_BUTTON_COUNT return tprint("There is no gamepad button %.", event.code);
+        case .GAMEPAD_AXIS;   if event.code >= type_info(Gamepad_Axis).values.count return tprint("There is no gamepad axis %.", event.code);
+        case .AXIS_POSITION;
+            lowest := ifx platform.is_trigger(cast(Gamepad_Axis) event.code) then 0 else -1;
+            if !(event.x >= lowest && event.x <= 1) return tprint("The axis position must be from % to 1.", lowest);
+        case .FINGER;         if event.source == 0 || event.source > platform.LAST_CONTACT_ID return tprint("There is no finger %.", event.source);
+        case .X;              if !Math.is_finite(event.x) return "x must be finite.";
+        case .Y;              if !Math.is_finite(event.y) return "y must be finite.";
+        case .MOTION_X;       if !Math.is_finite(event.motion_x) return "motion_x must be finite.";
+        case .MOTION_Y;       if !Math.is_finite(event.motion_y) return "motion_y must be finite.";
+        case .GESTURE_MARK;
+    }
+    return "";
+}
+
+append_event :: (builder: *String_Builder, event: Input_Event) {
+    append_integer(builder, event.frame);
+    append(builder, " ");
+    append_float(builder, event.seconds);
+    append(builder, " ");
+    append(builder, enum_value_to_name(event.kind));
+    for event_fields(event.kind) append_field(builder, event, it);
+    append(builder, "\n");
+}
+
+append_field :: (builder: *String_Builder, event: Input_Event, field: Event_Field) {
+    if field == .GESTURE_MARK && !event.skips_gestures return;
+
+    append(builder, " ");
+    if #complete field == {
+        case .KEY;            append_name(builder, cast(Key) event.code);
+        case .CHARACTER;      print_to_builder(builder, "U+%", formatInt(event.code, base = 16, minimum_digits = 4));
+        case .MOUSE_BUTTON;   append_name(builder, cast(Mouse_Button) event.code);
+        case .SLOT;           append_integer(builder, event.source);
+        case .GAMEPAD_BUTTON; append_name(builder, cast(Gamepad_Button) event.code);
+        case .GAMEPAD_AXIS;   append_name(builder, cast(Gamepad_Axis) event.code);
+        case .AXIS_POSITION;  append_float(builder, event.x);
+        case .FINGER;         append_integer(builder, event.source);
+        case .X;              append_float(builder, event.x);
+        case .Y;              append_float(builder, event.y);
+        case .MOTION_X;       append_float(builder, event.motion_x);
+        case .MOTION_Y;       append_float(builder, event.motion_y);
+        case .GESTURE_MARK;   append(builder, GESTURE_MARK);
+    }
+}
+
+append_name :: (builder: *String_Builder, value: $T) {
+    name := enum_value_to_name(value);
+    if name append(builder, name);
+    else append_integer(builder, cast(s64) value);
+}
+
+append_integer :: (builder: *String_Builder, value: s64) {
+    print_to_builder(builder, "%", formatInt(value));
+}
+
+append_float :: (builder: *String_Builder, value: $T) {
+    is_plain_integer := value != 0 && abs(value) < LARGEST_PLAIN_INTEGER && cast(T) cast(s64) value == value;
+    if is_plain_integer append_integer(builder, cast(s64) value);
+    else print_to_builder(builder, "%", formatFloat(value, mode = .SHORTEST));
+}
+
+title_error :: (line: string) -> string {
+    if !begins_with(line, FILE_TITLE) return tprint("An input recording starts with \"%1%2\".", FILE_TITLE, FILE_VERSION);
+    version := slice(line, FILE_TITLE.count, line.count - FILE_TITLE.count);
+    if version != tprint("%", formatInt(FILE_VERSION)) return tprint("This library reads version %, not version %.", FILE_VERSION, version);
+    return "";
+}
+
+parse_event :: (line: string) -> Input_Event, string {
+    rest := line;
+    event: Input_Event;
+    ok: bool;
+
+    event.frame, ok = whole_integer(next_word(*rest), s64);
+    if !ok return .{}, "It must start with a frame number.";
+    event.seconds, ok = whole_float(next_word(*rest), float64);
+    if !ok return .{}, "The time in seconds must follow the frame number.";
+    kind := next_word(*rest);
+    event.kind, ok = enum_name_to_value(Input_Event_Kind, kind);
+    if !ok return .{}, tprint("\"%\" is not a kind of event.", kind);
+
+    for event_fields(event.kind) {
+        word := next_word(*rest);
+        if it == .GESTURE_MARK && !word break;
+        if !parse_field(*event, it, word) return .{}, tprint("\"%\" is not a valid %.", word, field_name(it));
+    }
+    extra := next_word(*rest);
+    if extra return .{}, tprint("\"%\" is one word too many.", extra);
+    return event, event_error(event);
+}
+
+parse_field :: (event: *Input_Event, field: Event_Field, word: string) -> bool {
+    ok: bool;
+    if #complete field == {
+        case .KEY;            event.code, ok = name_or_integer(word, Key);
+        case .CHARACTER;      if begins_with(word, "U+") event.code, ok = whole_integer(slice(word, 2, word.count - 2), u32, base = 16);
+        case .MOUSE_BUTTON;   event.code, ok = name_or_integer(word, Mouse_Button);
+        case .SLOT;           event.source, ok = whole_integer(word, u32);
+        case .GAMEPAD_BUTTON; event.code, ok = name_or_integer(word, Gamepad_Button);
+        case .GAMEPAD_AXIS;   event.code, ok = name_or_integer(word, Gamepad_Axis);
+        case .AXIS_POSITION;  event.x, ok = whole_float(word, float32);
+        case .FINGER;         event.source, ok = whole_integer(word, u32);
+        case .X;              event.x, ok = whole_float(word, float32);
+        case .Y;              event.y, ok = whole_float(word, float32);
+        case .MOTION_X;       event.motion_x, ok = whole_float(word, float32);
+        case .MOTION_Y;       event.motion_y, ok = whole_float(word, float32);
+        case .GESTURE_MARK;   ok = word == GESTURE_MARK; event.skips_gestures = ok;
+    }
+    return ok;
+}
+
+field_name :: (field: Event_Field) -> string {
+    if #complete field == {
+        case .KEY;            return "key";
+        case .CHARACTER;      return "character";
+        case .MOUSE_BUTTON;   return "mouse button";
+        case .SLOT;           return "gamepad slot";
+        case .GAMEPAD_BUTTON; return "gamepad button";
+        case .GAMEPAD_AXIS;   return "gamepad axis";
+        case .AXIS_POSITION;  return "axis position";
+        case .FINGER;         return "finger";
+        case .X;              return "x";
+        case .Y;              return "y";
+        case .MOTION_X;       return "motion_x";
+        case .MOTION_Y;       return "motion_y";
+        case .GESTURE_MARK;   return "gesture mark";
+    }
+}
+
+next_word :: (line: *string) -> string {
+    _, word, rest := split_from_left(trim_left(line.*, " "), #char " ");
+    line.* = rest;
+    return word;
+}
+
+name_or_integer :: (word: string, $T: Type) -> u32, bool {
+    value, named := enum_name_to_value(T, word);
+    if named return cast(u32) value, true;
+    code, ok := whole_integer(word, u32);
+    return code, ok;
+}
+
+whole_integer :: (word: string, $T: Type, base := 10) -> T, bool {
+    value, ok, rest := string_to_int(word, base, T);
+    return value, ok && !rest;
+}
+
+whole_float :: (word: string, $T: Type) -> T, bool {
+    if word.count > MOST_NUMBER_CHARACTERS return 0, false;
+    #if T == float32 value, ok, rest := string_to_float(word);
+    else             value, ok, rest := string_to_float64(word);
+    return value, ok && !rest;
+}

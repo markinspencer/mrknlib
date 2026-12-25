@@ -15,7 +15,7 @@ After shutdown, a second window opens at 360 by 200 in the same process.
 | --- | --- | --- | --- |
 | `InitWindow` | Partial | R3 | `open_window` creates a resizable window. Renderer startup waits for first use. |
 | `CloseWindow` | Mapped | R3 | `close_window` releases the renderer, window, and SDL video session. |
-| `WindowShouldClose` | Partial | R3 | `window_should_close` covers quit and close requests. The caller checks Escape separately. |
+| `WindowShouldClose` | Mapped | R3 | `window_should_close` covers quit and close requests and the key chosen with `set_exit_key`. No key closes the window by default. |
 | `IsWindowReady` | Partial | R3 | `open_window` reports startup success once. A later readiness query is missing. |
 | `IsWindowFullscreen` | Missing | R3 | Report whether the window occupies a fullscreen display mode. |
 | `IsWindowHidden` | Missing | R3 | Distinguish a hidden window from a visible one. |
@@ -74,17 +74,17 @@ Hiding the cursor must leave it free to cross the window boundary until the call
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `SetClipboardText` | Missing | R3 | Copy text to the system clipboard. |
-| `GetClipboardText` | Missing | R3 | Read text that another application copied. |
-| `GetClipboardImage` | Missing | R3 | Retrieve clipboard pixels as an image. |
+| `SetClipboardText` | Partial | R3 | `set_clipboard_text(text)` copies UTF-8 text. Gap: exchange with another application not observed. |
+| `GetClipboardText` | Partial | R3 | `clipboard_text()` returns owned text to release with `free(text)`. Gap: exchange with another application not observed. |
+| `GetClipboardImage` | Partial | R3 | `clipboard_image()` returns an owned image from PNG, BMP, JPEG or GIF data. Gap: exchange with another application not observed. |
 | `EnableEventWaiting` | Missing | R3 | Let the frame loop block until a new event arrives. |
 | `DisableEventWaiting` | Missing | R3 | Resume polling each frame without waiting for input. |
-| `ShowCursor` | Missing | R3 | Make a hidden pointer visible. |
-| `HideCursor` | Missing | R3 | Hide the pointer without locking its position. |
-| `IsCursorHidden` | Missing | R3 | Report the cursor's visibility state. |
-| `EnableCursor` | Missing | R3 | Release the cursor so it can move freely. |
-| `DisableCursor` | Missing | R3 | Lock the cursor for relative motion. |
-| `IsCursorOnScreen` | Missing | R3 | Detect whether the cursor is inside the window. |
+| `ShowCursor` | Partial | R3 | `set_cursor_visible(true)` shows the cursor. A locked cursor stays hidden until it is freed. Gap: the cursor on a desktop not observed. |
+| `HideCursor` | Partial | R3 | `set_cursor_visible(false)` hides the cursor and leaves it free to leave the window. Gap: the cursor leaving a desktop window not observed. |
+| `IsCursorHidden` | Mapped | R3 | `cursor_hidden()` is true for a hidden or locked cursor. |
+| `EnableCursor` | Partial | R3 | `set_cursor_locked(false)` frees the cursor and keeps the separate visible setting. Gap: pointer release on a desktop not observed. |
+| `DisableCursor` | Partial | R3 | `set_cursor_locked(true)` hides the cursor and asks SDL for relative motion. Gap: pointer confinement on a desktop not observed. |
+| `IsCursorOnScreen` | Partial | R3 | `pointer_in_window()` follows the enter and leave events of the window. Gap: a pointer leaving a desktop window not observed. |
 
 ## Frame lifetime and drawing modes
 
@@ -156,14 +156,14 @@ The inverse must recover (0, 0). A center ray through a perspective view must po
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetScreenToWorldRay` | Missing | R3 | Construct a 3D picking ray through a point on the window. |
-| `GetScreenToWorldRayEx` | Missing | R3 | Construct the picking ray using an explicit viewport size. |
-| `GetWorldToScreen` | Missing | R3 | Project a 3D point into window coordinates. |
-| `GetWorldToScreenEx` | Missing | R3 | Project a 3D point into a viewport with caller-supplied dimensions. |
-| `GetWorldToScreen2D` | Partial | R3 | `world_to_screen` handles center and zoom but lacks rotation and custom screen offsets. |
-| `GetScreenToWorld2D` | Partial | R3 | `screen_to_world` inverts center and zoom but lacks rotation and custom screen offsets. |
-| `GetCameraMatrix` | Missing | R3 | Return the 3D view matrix for a `Camera3`. |
-| `GetCameraMatrix2D` | Partial | R3 | `compose` combines 2D transforms. The caller must build the camera transform. |
+| `GetScreenToWorldRay` | Partial | R3 | `screen_to_ray(camera, position, size)` with the size from `window_size()`, for perspective views. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. See the [camera guide](../../../modules/mrknlib/cameras.md). |
+| `GetScreenToWorldRayEx` | Partial | R3 | `screen_to_ray(camera, position, size)` for perspective views. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. |
+| `GetWorldToScreen` | Partial | R3 | `project_to_screen(camera, point, size)` with the size from `window_size()`, for perspective views. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. |
+| `GetWorldToScreenEx` | Partial | R3 | `project_to_screen(camera, point, size)` for perspective views. Points behind the camera return `false`. raylib also handles `CAMERA_ORTHOGRAPHIC`. Orthographic views remain. |
+| `GetWorldToScreen2D` | Mapped | R3 | `world_to_screen(camera, point, size)`. `Camera2.offset` starts at the middle of the viewport. |
+| `GetScreenToWorld2D` | Mapped | R3 | `screen_to_world(camera, point, size)` |
+| `GetCameraMatrix` | Mapped | R3 | `camera_matrix(camera)` with a `Camera3` |
+| `GetCameraMatrix2D` | Mapped | R3 | `camera_matrix(camera, size)` with a `Camera2` |
 
 ## Frame timing and manual control
 
@@ -177,8 +177,8 @@ On a second poll with no events, a held key must stay down without another press
 | `GetTime` | Verified | R2 | `elapsed_time` returns monotonic seconds since opening the window. [#73](https://github.com/markinspencer/mrknlib/issues/73) · [#93 review](https://github.com/markinspencer/mrknlib/issues/93) |
 | `GetFPS` | Verified | R2 | `fps` uses the latest ten completed presentation intervals. [#73](https://github.com/markinspencer/mrknlib/issues/73) · [#93 review](https://github.com/markinspencer/mrknlib/issues/93) |
 | `SwapScreenBuffer` | Partial | R8 | `end_frame` combines submission and presentation. Callers cannot present separately. |
-| `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, and pointer events but omits gamepads and touch. |
-| `WaitTime` | Missing | R3 | Suspend the calling thread for a duration in seconds. |
+| `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, pointer, drop, gamepad and touch events. Gap: a real controller and a touch screen not observed. |
+| `WaitTime` | Mapped | R3 | `wait_seconds` suspends the calling thread for at least the given fraction of seconds. Zero, negative and NaN return at once. |
 
 ## Random values
 
@@ -187,10 +187,10 @@ Repeating the same calls after reseeding must reproduce that order.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `SetRandomSeed` | Missing | R3 | Start a repeatable stream of random values from a given seed. |
-| `GetRandomValue` | Missing | R3 | Draw an integer with both endpoints eligible. |
-| `LoadRandomSequence` | Missing | R3 | Draw a requested number of distinct integers from an inclusive range. |
-| `UnloadRandomSequence` | Missing | R3 | Release the storage for a sequence of random integers. |
+| `SetRandomSeed` | Mapped | R3 | `set_random_seed` repeats the same values for the same seed. The numbers differ from raylib. |
+| `GetRandomValue` | Mapped | R3 | `random_value` includes both ends in either order and covers the full `s32` range. |
+| `LoadRandomSequence` | Mapped | R3 | `random_sequence` returns distinct integers. An impossible count returns an error. |
+| `UnloadRandomSequence` | Mapped | R3 | `array_free` releases the array from `random_sequence`. |
 
 ## Application utilities
 
@@ -201,13 +201,13 @@ With the log threshold at warning, a custom log destination must receive the war
 | --- | --- | --- | --- |
 | `TakeScreenshot` | Missing | R3 | Save the displayed image in the format selected by the file extension. |
 | `SetConfigFlags` | Missing | R3 | Choose startup options before opening the window. |
-| `OpenURL` | Missing | R3 | Ask the default browser to open a supplied URL. |
-| `SetTraceLogLevel` | Missing | R3 | Suppress messages below the selected severity. |
-| `TraceLog` | Missing | R3 | Emit a formatted message with its severity. |
-| `SetTraceLogCallback` | Missing | R3 | Route library diagnostics to a caller-provided destination. |
-| `MemAlloc` | Missing | R3 | Allocate a byte buffer with a defined owner. |
-| `MemRealloc` | Missing | R3 | Resize a buffer while preserving the overlapping bytes. |
-| `MemFree` | Missing | R3 | Return the buffer to its owning allocator. |
+| `OpenURL` | Partial | R3 | `open_url(url)` accepts only `http://`, `https://` and `mailto:`. Gap: launch not observed. |
+| `SetTraceLogLevel` | Mapped | R3 | `set_trace_level` drops messages below a `Trace_Level` before formatting. |
+| `TraceLog` | Mapped | R3 | `trace_log` formats and writes a message with its level. `FATAL` ends the program with code 1 unless a callback is set. |
+| `SetTraceLogCallback` | Partial | R3 | `set_trace_callback` routes `trace_log` messages. Library diagnostics are returned as error strings and do not reach the callback. |
+| `MemAlloc` | Mapped | R3 | `NewArray(size, u8)` from `Basic` allocates zeroed bytes with `context.allocator`. |
+| `MemRealloc` | Mapped | R3 | `realloc` from `Basic` takes the old size and keeps the overlapping bytes. |
+| `MemFree` | Mapped | R3 | `array_free` from `Basic` returns the buffer to `context.allocator`. |
 
 ## File contents and callbacks
 
@@ -216,23 +216,23 @@ A text loader for a virtual path must return its supplied text even when that pa
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadFileData` | Missing | R3 | Read arbitrary bytes and report the exact length. |
-| `UnloadFileData` | Missing | R3 | Release the byte buffer returned by a file read. |
-| `SaveFileData` | Missing | R3 | Write the requested byte range and report whether the write succeeded. |
-| `ExportDataAsCode` | Missing | R3 | Export bytes as a source declaration that a program can include. |
-| `LoadFileText` | Missing | R3 | Read a file into a string and account for the C terminator when converting to Jai. |
-| `UnloadFileText` | Missing | R3 | Release the string returned by a text read. |
-| `SaveFileText` | Missing | R3 | Write a string as file contents and report write errors. |
-| `SetLoadFileDataCallback` | Missing | R3 | Let the caller supply binary content for a requested path. |
-| `SetSaveFileDataCallback` | Missing | R3 | Route binary writes to the caller's storage. |
-| `SetLoadFileTextCallback` | Missing | R3 | Let the caller supply text for a requested path. |
-| `SetSaveFileTextCallback` | Missing | R3 | Route text writes to the caller's storage. |
-| `FileRename` | Missing | R3 | Give an existing file a new name and report failure. |
-| `FileRemove` | Missing | R3 | Delete a file and report a missing or inaccessible path. |
-| `FileCopy` | Missing | R3 | Duplicate a file, creating the destination path when needed. |
-| `FileMove` | Missing | R3 | Relocate a file, creating the destination path when needed. |
-| `FileTextReplace` | Missing | R3 | Replace matching text in a file and persist the edit. |
-| `FileTextFindIndex` | Missing | R3 | Return the first match position or indicate no match. |
+| `LoadFileData` | Mapped | R3 | `read_file(path)` returns the exact bytes and an error. An empty file succeeds. |
+| `UnloadFileData` | Mapped | R3 | `array_free(data)` releases the bytes from `read_file`. |
+| `SaveFileData` | Mapped | R3 | `write_file(path, data)` replaces the file and reports failure. |
+| `ExportDataAsCode` | Mapped | R3 | `write_bytes_as_code(path, data)` writes a Jai `u8` array constant instead of a C header. |
+| `LoadFileText` | Mapped | R3 | `read_text(path)` returns a string with its length and no C terminator. Newlines stay as stored. |
+| `UnloadFileText` | Mapped | R3 | `free(text)` releases the string from `read_text`. |
+| `SaveFileText` | Mapped | R3 | `write_text(path, text)` writes the exact text and reports failure. |
+| `SetLoadFileDataCallback` | Partial | R3 | `set_read_file_callback(callback, user_data)` serves `read_file` and `copy_file_to`. [Asset loaders](../../../modules/mrknlib/files.md#supply-files-from-your-own-storage) such as `load_texture` and `load_sound` still read the disk. |
+| `SetSaveFileDataCallback` | Mapped | R3 | `set_write_file_callback(callback, user_data)` serves `write_file` and `copy_file_to`. `null` clears it. |
+| `SetLoadFileTextCallback` | Partial | R3 | `set_read_text_callback(callback, user_data)` serves `read_text` and `replace_in_file`. [Asset loaders](../../../modules/mrknlib/files.md#supply-files-from-your-own-storage) such as `load_obj` still read the disk. |
+| `SetSaveFileTextCallback` | Mapped | R3 | `set_write_text_callback(callback, user_data)` serves `write_text`, `replace_in_file` and `write_bytes_as_code`. `null` clears it. |
+| `FileRename` | Mapped | R3 | `File.file_move(old, new)` renames and returns false if `new` exists. |
+| `FileRemove` | Mapped | R3 | `File.file_delete(path)` returns false for a missing file or a directory. |
+| `FileCopy` | Mapped | R3 | `copy_file_to(source, destination)` replaces an existing file and creates missing directories. A missing source fails. |
+| `FileMove` | Mapped | R3 | `move_file_to(source, destination)` replaces an existing file and creates missing directories. |
+| `FileTextReplace` | Mapped | R3 | `replace_in_file(path, search, replacement)` saves the edit and returns the number of matches. |
+| `FileTextFindIndex` | Mapped | R3 | `String.find_index_from_left(text, search)` on the result of `read_text` returns the byte index or -1. |
 
 ## File metadata and paths
 
@@ -241,25 +241,25 @@ Changing the working directory must leave the executable directory unchanged.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `FileExists` | Missing | R3 | Check whether a file exists at a path. |
-| `DirectoryExists` | Missing | R3 | Check whether a directory exists at a path. |
-| `IsFileExtension` | Missing | R3 | Test a file name against the requested extension. |
-| `IsFileHidden` | Missing | R3 | Read the OS hidden status of a file or directory. |
-| `GetFileLength` | Missing | R3 | Return the file size in bytes. |
-| `GetFileModTime` | Missing | R3 | Report when the file was last written. |
-| `GetFileExtension` | Missing | R3 | Extract the final extension with its leading dot. |
-| `GetFileName` | Missing | R3 | Extract the last path component including the extension. |
-| `GetFileNameWithoutExt` | Missing | R3 | Extract the file name and remove its final extension. |
-| `GetDirectoryPath` | Missing | R3 | Extract the directory containing the file. |
-| `GetPrevDirectoryPath` | Missing | R3 | Find the parent of the supplied directory. |
-| `GetWorkingDirectory` | Missing | R3 | Return the directory used for relative paths. |
-| `GetApplicationDirectory` | Missing | R3 | Locate the directory containing the running executable. |
-| `MakeDirectory` | Missing | R3 | Create a directory and any missing parents. |
-| `ChangeDirectory` | Missing | R3 | Set the process working directory and report failure. |
-| `IsPathFile` | Missing | R3 | Classify a path as a file. |
-| `IsPathDirectory` | Missing | R3 | Classify a path as a directory. |
-| `IsPathAbsolute` | Missing | R3 | Distinguish absolute paths from relative paths. |
-| `IsFileNameValid` | Missing | R3 | Check a proposed file name against the host OS rules. |
+| `FileExists` | Mapped | R3 | `File_Utilities.file_exists(path)`. It is also true for a directory, as in raylib. |
+| `DirectoryExists` | Mapped | R3 | `File_Utilities.is_directory(path)` returns whether it is a directory and whether it exists. |
+| `IsFileExtension` | Mapped | R3 | `has_extension(path, "png", "jpg")` ignores ASCII letter case and accepts a leading dot. |
+| `IsFileHidden` | Mapped | R3 | `is_hidden(path)` reads the Windows attribute and reports a missing path. |
+| `GetFileLength` | Mapped | R3 | `File_Utilities.file_modtime_and_size(path)` returns the length as its second result. |
+| `GetFileModTime` | Mapped | R3 | `to_seconds(modified - APOLLO_TIME_FOR_JAN_1_1970)` gives Unix seconds from `File_Utilities.file_modtime_and_size(path)`. |
+| `GetFileExtension` | Mapped | R3 | `String.path_extension(path)` returns the extension without its dot. `tprint(".%", extension)` adds it. |
+| `GetFileName` | Mapped | R3 | `String.path_filename(path)`. |
+| `GetFileNameWithoutExt` | Mapped | R3 | `String.basename(path)`. |
+| `GetDirectoryPath` | Mapped | R3 | `String.path_strip_filename(path)` keeps the trailing separator. |
+| `GetPrevDirectoryPath` | Mapped | R3 | `parent_directory(path)` stops at a drive root or network share. |
+| `GetWorkingDirectory` | Mapped | R3 | `get_working_directory()`. Release the string with `free`. |
+| `GetApplicationDirectory` | Mapped | R3 | `String.path_strip_filename(System.get_path_of_running_executable())`. |
+| `MakeDirectory` | Mapped | R3 | `File.make_directory_if_it_does_not_exist(path, recursive = true)`. |
+| `ChangeDirectory` | Mapped | R3 | `set_working_directory(path)` returns false and changes nothing on failure. |
+| `IsPathFile` | Mapped | R3 | `directory, exists := File_Utilities.is_directory(path)`, then `exists && !directory`. |
+| `IsPathDirectory` | Mapped | R3 | `File_Utilities.is_directory(path)`. A missing path is false. |
+| `IsPathAbsolute` | Mapped | R3 | `path_is_absolute(path)` accepts drive roots and any path that starts with two separators. |
+| `IsFileNameValid` | Mapped | R3 | `file_name_is_valid(name)` also rejects device names, a trailing dot or space and names over 255 UTF-16 units. |
 
 ## Directory scans and dropped files
 
@@ -268,14 +268,14 @@ The same filter without recursion must return only `a.png`. The [unfiltered coun
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadDirectoryFiles` | Missing | R3 | List immediate file and directory paths. |
-| `LoadDirectoryFilesEx` | Missing | R3 | Filter paths by extension or entry type with optional recursion. |
-| `UnloadDirectoryFiles` | Missing | R3 | Release the directory listing and its paths. |
-| `IsFileDropped` | Missing | R3 | Report whether the window received a file drop. |
-| `LoadDroppedFiles` | Missing | R3 | Retrieve the paths delivered by the drop. |
-| `UnloadDroppedFiles` | Missing | R3 | Release the list of dropped paths. |
-| `GetDirectoryFileCount` | Missing | R3 | Count immediate files and subdirectories without descending into them. |
-| `GetDirectoryFileCountEx` | Missing | R3 | Count matching entries with optional recursion and directory inclusion. |
+| `LoadDirectoryFiles` | Mapped | R3 | `scan_directory(path, directories = true)`. |
+| `LoadDirectoryFilesEx` | Mapped | R3 | `scan_directory(path, recursive, files, directories, extensions)` covers the extension, `*.*`, `FILES*` and `DIRS*` filters. |
+| `UnloadDirectoryFiles` | Mapped | R3 | `release_paths(paths)` releases the list and its strings. |
+| `IsFileDropped` | Partial | R3 | `dropped_files().count > 0` reports a drop in the current poll. Gap: a drop from Explorer not observed. |
+| `LoadDroppedFiles` | Partial | R3 | `dropped_files()` borrows the UTF-8 paths until the next poll. Gap: a drop from Explorer not observed. |
+| `UnloadDroppedFiles` | Mapped | R3 | No call needed. The next poll or `close_window` releases the paths. |
+| `GetDirectoryFileCount` | Mapped | R3 | `paths.count` after `scan_directory(path, directories = true)`. |
+| `GetDirectoryFileCountEx` | Mapped | R3 | `paths.count` after `scan_directory` with the same filters. |
 
 ## Compression, encoding, and checksums
 
@@ -284,14 +284,14 @@ A DEFLATE stream from an independent encoder must expand to the original bytes.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `CompressData` | Missing | R3 | Produce DEFLATE data with an explicit length and ownership. |
-| `DecompressData` | Missing | R3 | Expand DEFLATE data and report the decoded length. |
-| `EncodeDataBase64` | Missing | R3 | Convert binary input to Base64 text and report its size. |
-| `DecodeDataBase64` | Missing | R3 | Decode Base64 text into bytes and return their count. |
-| `ComputeCRC32` | Missing | R3 | Return a 32-bit CRC for the supplied bytes. |
-| `ComputeMD5` | Missing | R3 | Return the 16-byte MD5 digest of the input. |
-| `ComputeSHA1` | Missing | R3 | Return the 20-byte SHA-1 digest of the input. |
-| `ComputeSHA256` | Missing | R3 | Return the 32-byte SHA-256 digest of the input. |
+| `CompressData` | Mapped | R3 | `compress_data` returns a raw DEFLATE stream owned by the caller. |
+| `DecompressData` | Mapped | R3 | `decompress_data` returns the bytes or an error. The size limit defaults to 64 MiB. |
+| `EncodeDataBase64` | Mapped | R3 | `encode_base64` returns padded text. Its count excludes a terminator. |
+| `DecodeDataBase64` | Mapped | R3 | `decode_base64` returns the bytes and rejects invalid text. |
+| `ComputeCRC32` | Mapped | R3 | `crc32` returns a `u32`. |
+| `ComputeMD5` | Mapped | R3 | `md5` returns `[16] u8` in the standard byte order. |
+| `ComputeSHA1` | Mapped | R3 | `sha1` returns `[20] u8` in the standard byte order. |
+| `ComputeSHA256` | Mapped | R3 | `sha256` returns `[32] u8` in the standard byte order. |
 
 ## Event recording and playback
 
@@ -300,14 +300,14 @@ After export and reload, playback must reproduce the first two transitions at th
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadAutomationEventList` | Missing | R3 | Read a recording from a file or create an empty event list. |
-| `UnloadAutomationEventList` | Missing | R3 | Release the storage for a recording. |
-| `ExportAutomationEventList` | Missing | R3 | Write recorded frames and events to a text file. |
-| `SetAutomationEventList` | Missing | R3 | Select the destination list for the next recording. |
-| `SetAutomationEventBaseFrame` | Missing | R3 | Set the starting frame number for recorded events. |
-| `StartAutomationEventRecording` | Missing | R3 | Begin appending events to the selected list. |
-| `StopAutomationEventRecording` | Missing | R3 | Stop appending events while keeping the recording available. |
-| `PlayAutomationEvent` | Missing | R3 | Apply one recorded event to the running application. |
+| `LoadAutomationEventList` | Mapped | R3 | `load_input_events(path)` reads the events or names the bad line. A recording makes its own list. |
+| `UnloadAutomationEventList` | Mapped | R3 | `array_free(events)`. |
+| `ExportAutomationEventList` | Mapped | R3 | `save_input_events(path, events)` writes a [text format](../../../modules/mrknlib/recording.md#files) of its own. It is not raylib's `.rae`. |
+| `SetAutomationEventList` | Mapped | R3 | The library holds the list while it records. `events := stop_recording_input()` hands it over. |
+| `SetAutomationEventBaseFrame` | Mapped | R3 | `start_recording_input(first_frame)` numbers the first poll after the start. |
+| `StartAutomationEventRecording` | Mapped | R3 | `start_recording_input()` also writes the input that is held at the start. |
+| `StopAutomationEventRecording` | Mapped | R3 | `stop_recording_input()` returns the events. `close_window` ends a recording and keeps them until then. |
+| `PlayAutomationEvent` | Partial | R3 | `play_input_event(event)` replays every input event and the close request. Gap: window maximize, minimize and resize, and the screenshot. `set_target_fps(fps)` covers the frame rate action. |
 
 ## Keyboard and text input
 
@@ -316,15 +316,15 @@ A repeat event adds no new press.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `IsKeyPressed` | Partial | R3 | `key_state` reports `pressed` for supported physical keys. The key list omits the keypad. |
-| `IsKeyPressedRepeat` | Missing | R3 | Expose repeat events that `key_state` currently ignores. |
-| `IsKeyDown` | Partial | R3 | `key_state` reports `held` for the supported subset of keys. |
-| `IsKeyReleased` | Partial | R3 | `key_state` reports `released` for the supported subset of keys. |
-| `IsKeyUp` | Partial | R3 | Negating `held` from `key_state` covers the supported subset of keys. |
-| `GetKeyPressed` | Missing | R3 | Read pending key codes in press order and signal an empty queue. |
-| `GetCharPressed` | Missing | R3 | Read committed Unicode code points in order, independently of physical keys. |
-| `GetKeyName` | Missing | R3 | Translate a key position into its name on the active keyboard layout. |
-| `SetExitKey` | Partial | R3 | The caller can check `key_state` for a chosen key. The close query has no exit-key setting. |
+| `IsKeyPressed` | Mapped | R3 | `key_state(key).pressed` covers every raylib key that Windows can send. |
+| `IsKeyPressedRepeat` | Mapped | R3 | `key_repeat_count(key) > 0` reports repeats apart from presses. |
+| `IsKeyDown` | Mapped | R3 | `key_state(key).held` reports a key that is down at the end of the poll. |
+| `IsKeyReleased` | Mapped | R3 | `key_state(key).released` reports a release during the poll. |
+| `IsKeyUp` | Mapped | R3 | `!key_state(key).held` reports a key that is up. |
+| `GetKeyPressed` | Mapped | R3 | `next_pressed_key()` returns each press in order with `ok` false at the end. The queue has no size limit. |
+| `GetCharPressed` | Partial | R3 | `next_character()` returns Unicode code points in order after one `set_text_input(true)` call. Gap: accents, emoji and input methods typed in Windows not observed. |
+| `GetKeyName` | Partial | R3 | `key_name(key)` asks SDL for the name on the active layout. Gap: a layout other than US not observed. |
+| `SetExitKey` | Mapped | R3 | `set_exit_key(key)` marks the window for closing on a press. The default is no exit key. `.NONE` turns it off. |
 
 ## Gamepads
 
@@ -333,17 +333,17 @@ Disconnecting the second must clear its held state and mark it unavailable.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `IsGamepadAvailable` | Missing | R3 | Report whether the selected controller is connected. |
-| `GetGamepadName` | Missing | R3 | Return the name of the selected controller. |
-| `IsGamepadButtonPressed` | Missing | R3 | Detect a button transition from up to down on one controller. |
-| `IsGamepadButtonDown` | Missing | R3 | Read whether a controller button remains held. |
-| `IsGamepadButtonReleased` | Missing | R3 | Detect a button transition from down to up on one controller. |
-| `IsGamepadButtonUp` | Missing | R3 | Report whether a controller button is currently up. |
-| `GetGamepadButtonPressed` | Missing | R3 | Identify the most recently pressed controller button. |
-| `GetGamepadAxisCount` | Missing | R3 | Report how many axes the selected controller exposes. |
-| `GetGamepadAxisMovement` | Missing | R3 | Read the position of a selected analog axis. |
-| `SetGamepadMappings` | Missing | R3 | Import SDL controller mappings and report the result. |
-| `SetGamepadVibration` | Missing | R3 | Set independent motor strengths for a duration in seconds. |
+| `IsGamepadAvailable` | Partial | R3 | `gamepad_connected(slot)` covers slots 0 to 7. Unplugging a pad leaves the other slots alone. Gap: a real controller not observed. |
+| `GetGamepadName` | Partial | R3 | `gamepad_name(slot)` returns SDL's name in temporary storage. An empty slot gives an empty string. Gap: a real controller not observed. |
+| `IsGamepadButtonPressed` | Partial | R3 | `gamepad_button_state(slot, button).pressed`. `press_count` counts several presses in one poll. Gap: a real controller not observed. |
+| `IsGamepadButtonDown` | Partial | R3 | `gamepad_button_state(slot, button).held`. Gap: a real controller not observed. |
+| `IsGamepadButtonReleased` | Partial | R3 | `gamepad_button_state(slot, button).released` also reports buttons held while the pad is unplugged. Gap: a real controller not observed. |
+| `IsGamepadButtonUp` | Partial | R3 | `!gamepad_button_state(slot, button).held`. Gap: a real controller not observed. |
+| `GetGamepadButtonPressed` | Partial | R3 | `next_pressed_gamepad_button()` returns every press of the poll in order with its slot. Gap: a real controller not observed. |
+| `GetGamepadAxisCount` | Partial | R3 | `gamepad_axis_count(slot)` counts which of the six named axes the pad has. Gap: a real controller not observed. |
+| `GetGamepadAxisMovement` | Partial | R3 | `gamepad_axis(slot, axis)` returns -1 to 1 for sticks and 0 to 1 for triggers. Gap: a real controller not observed. |
+| `SetGamepadMappings` | Mapped | R3 | `add_gamepad_mappings(text)` returns the number of accepted lines and an error for the first bad one. A plugged-in device becomes usable at the next poll. |
+| `SetGamepadVibration` | Partial | R3 | `vibrate_gamepad(slot, left, right, seconds)` takes strengths from 0 to 1 and up to 65.535 seconds. Gap: the motors of a real controller not observed. |
 
 ## Mouse buttons, motion, and wheel
 
@@ -352,20 +352,20 @@ A wheel event with horizontal movement 2 and vertical movement -3 must give -3 f
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `IsMouseButtonPressed` | Partial | R3 | `mouse_button_state` reports `pressed` for five of seven buttons. |
-| `IsMouseButtonDown` | Partial | R3 | `mouse_button_state` reports `held` for five of seven buttons. |
-| `IsMouseButtonReleased` | Partial | R3 | `mouse_button_state` reports `released` for five of seven buttons. |
-| `IsMouseButtonUp` | Partial | R3 | Negating `held` from `mouse_button_state` covers five of seven buttons. |
-| `GetMouseX` | Partial | R3 | `pointer_position` gives raw logical X. The caller applies offset, scale, and integer conversion. |
-| `GetMouseY` | Partial | R3 | `pointer_position` gives raw logical Y. The caller applies offset, scale, and integer conversion. |
-| `GetMousePosition` | Partial | R3 | `pointer_position` returns both logical coordinates without configurable offset or scale. |
-| `GetMouseDelta` | Partial | R3 | Comparing `pointer_position` snapshots gives displacement only while the pointer moves freely. |
-| `SetMousePosition` | Missing | R3 | Move the pointer to a requested window position. |
-| `SetMouseOffset` | Missing | R3 | Apply a configurable offset to pointer coordinates. |
-| `SetMouseScale` | Missing | R3 | Scale horizontal and vertical pointer coordinates independently. |
-| `GetMouseWheelMove` | Missing | R3 | Return the signed movement of the wheel axis with larger magnitude. |
-| `GetMouseWheelMoveV` | Missing | R3 | Report horizontal and vertical scrolling together. |
-| `SetMouseCursor` | Missing | R3 | Select the system cursor shape. |
+| `IsMouseButtonPressed` | Mapped | R3 | `mouse_button_state(button).pressed` covers the five buttons Windows reports. `MOUSE_BUTTON_FORWARD` and `MOUSE_BUTTON_BACK` have no Windows source. |
+| `IsMouseButtonDown` | Mapped | R3 | `mouse_button_state(button).held` covers the five buttons Windows reports. |
+| `IsMouseButtonReleased` | Mapped | R3 | `mouse_button_state(button).released` covers the five buttons Windows reports. |
+| `IsMouseButtonUp` | Mapped | R3 | `!mouse_button_state(button).held` covers the five buttons Windows reports. |
+| `GetMouseX` | Mapped | R3 | `x, y := pointer_position()` then `cast(s32) x`. |
+| `GetMouseY` | Mapped | R3 | `x, y := pointer_position()` then `cast(s32) y`. |
+| `GetMousePosition` | Mapped | R3 | `pointer_position()` returns both coordinates after the pointer transform. |
+| `GetMouseDelta` | Partial | R3 | `pointer_delta()` sums the motion of the poll and applies the scale. It keeps working while the cursor is locked. Gap: motion of a locked cursor on a desktop not observed. |
+| `SetMousePosition` | Partial | R3 | `set_pointer_position(x, y)` takes window units before the transform. Gap: movement of the system pointer not observed. |
+| `SetMouseOffset` | Mapped | R3 | `set_pointer_transform(offset = .{x, y})` sets the offset. One call sets both offset and scale. |
+| `SetMouseScale` | Mapped | R3 | `set_pointer_transform(scale = .{x, y})` sets the scale. One call sets both offset and scale. |
+| `GetMouseWheelMove` | Partial | R3 | `dominant_wheel_movement()` returns the signed axis with the larger magnitude. Gap: a horizontal wheel not observed. |
+| `GetMouseWheelMoveV` | Partial | R3 | `wheel_movement()` returns the sum of the poll. Right and up are positive. raylib negates the horizontal axis on Windows. Gap: a horizontal wheel not observed. |
+| `SetMouseCursor` | Partial | R3 | `set_cursor_shape(shape)` selects a `Cursor_Shape`. Gap: SDL's dummy driver cannot create system cursors, so only `.DEFAULT` was observed. |
 
 ## Touch and gestures
 
@@ -374,19 +374,19 @@ Spreading two fingers must trigger a pinch only when pinch recognition is enable
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetTouchX` | Missing | R3 | Read the horizontal position of the first active contact. |
-| `GetTouchY` | Missing | R3 | Read the vertical position of the first active contact. |
-| `GetTouchPosition` | Missing | R3 | Read window coordinates for a contact by index. |
-| `GetTouchPointId` | Missing | R3 | Identify a contact across changes to its index. |
-| `GetTouchPointCount` | Missing | R3 | Count the contacts currently touching the screen. |
-| `SetGesturesEnabled` | Missing | R3 | Select which gestures the recognizer reports. |
-| `IsGestureDetected` | Missing | R3 | Test for a specified gesture in the current input state. |
-| `GetGestureDetected` | Missing | R3 | Identify the most recent recognized gesture. |
-| `GetGestureHoldDuration` | Missing | R3 | Report the duration of a hold in seconds. |
-| `GetGestureDragVector` | Missing | R3 | Return both components of a drag displacement. |
-| `GetGestureDragAngle` | Missing | R3 | Report the direction of a drag as an angle. |
-| `GetGesturePinchVector` | Missing | R3 | Return the two components of a pinch displacement. |
-| `GetGesturePinchAngle` | Missing | R3 | Report the orientation of the two contacts in a pinch. |
+| `GetTouchX` | Partial | R3 | `cast(s32) touch_contacts()[0].x` after checking the count. The mouse is not a contact. Gap: a touch screen not observed. |
+| `GetTouchY` | Partial | R3 | `cast(s32) touch_contacts()[0].y` after checking the count. The mouse is not a contact. Gap: a touch screen not observed. |
+| `GetTouchPosition` | Partial | R3 | `touch_contacts()[index]` holds `x` and `y` in window units before the pointer transform. Gap: a touch screen not observed. |
+| `GetTouchPointId` | Partial | R3 | `touch_contacts()[index].id` stays the same until the finger lifts. Gap: a touch screen not observed. |
+| `GetTouchPointCount` | Partial | R3 | `touch_contacts().count` has no upper limit. Gap: a touch screen not observed. |
+| `SetGesturesEnabled` | Mapped | R3 | `set_enabled_gestures(gestures)` takes a combination of `Gesture` members. The default is every gesture. |
+| `IsGestureDetected` | Partial | R3 | `current_gesture().kind == .TAP`. The left mouse button makes one-finger gestures. Gap: a touch screen not observed. |
+| `GetGestureDetected` | Partial | R3 | `current_gesture().kind`. Gap: a touch screen not observed. |
+| `GetGestureHoldDuration` | Partial | R3 | `current_gesture().hold_seconds` counts from the landing. Gap: a touch screen not observed. |
+| `GetGestureDragVector` | Partial | R3 | `current_gesture().drag` is a fraction of the window size. Gap: a touch screen not observed. |
+| `GetGestureDragAngle` | Partial | R3 | `current_gesture().drag_angle` is in radians, measured in window units, during the drag and after a swipe. Gap: a touch screen not observed. |
+| `GetGesturePinchVector` | Partial | R3 | `current_gesture().pinch` goes from the first finger to the second as a fraction of the window size. Gap: a touch screen not observed. |
+| `GetGesturePinchAngle` | Partial | R3 | `current_gesture().pinch_angle` is in radians, measured in window units. Gap: a touch screen not observed. |
 
 ## Camera controls
 
@@ -395,5 +395,5 @@ The custom mode must leave the pose unchanged.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `UpdateCamera` | Missing | R3 | Update `Camera3` for free, orbital, first-person, third-person, or caller-controlled movement. |
-| `UpdateCameraPro` | Missing | R3 | Apply explicit movement, rotation, and zoom to a `Camera3` pose. |
+| `UpdateCamera` | Partial | R3 | `update_camera(*camera, mode, frame_time())` covers the keyboard, the mouse, the first gamepad and all five modes. Gap: a real controller not observed. See the [camera guide](../../../modules/mrknlib/cameras.md). |
+| `UpdateCameraPro` | Mapped | R3 | `move_camera(*camera, forward, right, up, yaw, pitch, roll, zoom)` with angles in radians |
