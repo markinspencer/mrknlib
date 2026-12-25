@@ -216,23 +216,23 @@ A text loader for a virtual path must return its supplied text even when that pa
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadFileData` | Missing | R3 | Read arbitrary bytes and report the exact length. |
-| `UnloadFileData` | Missing | R3 | Release the byte buffer returned by a file read. |
-| `SaveFileData` | Missing | R3 | Write the requested byte range and report whether the write succeeded. |
-| `ExportDataAsCode` | Missing | R3 | Export bytes as a source declaration that a program can include. |
-| `LoadFileText` | Missing | R3 | Read a file into a string and account for the C terminator when converting to Jai. |
-| `UnloadFileText` | Missing | R3 | Release the string returned by a text read. |
-| `SaveFileText` | Missing | R3 | Write a string as file contents and report write errors. |
-| `SetLoadFileDataCallback` | Missing | R3 | Let the caller supply binary content for a requested path. |
-| `SetSaveFileDataCallback` | Missing | R3 | Route binary writes to the caller's storage. |
-| `SetLoadFileTextCallback` | Missing | R3 | Let the caller supply text for a requested path. |
-| `SetSaveFileTextCallback` | Missing | R3 | Route text writes to the caller's storage. |
-| `FileRename` | Missing | R3 | Give an existing file a new name and report failure. |
-| `FileRemove` | Missing | R3 | Delete a file and report a missing or inaccessible path. |
-| `FileCopy` | Missing | R3 | Duplicate a file, creating the destination path when needed. |
-| `FileMove` | Missing | R3 | Relocate a file, creating the destination path when needed. |
-| `FileTextReplace` | Missing | R3 | Replace matching text in a file and persist the edit. |
-| `FileTextFindIndex` | Missing | R3 | Return the first match position or indicate no match. |
+| `LoadFileData` | Mapped | R3 | `read_file(path)` returns the exact bytes and an error. An empty file succeeds. |
+| `UnloadFileData` | Mapped | R3 | `array_free(data)` releases the bytes from `read_file`. |
+| `SaveFileData` | Mapped | R3 | `write_file(path, data)` replaces the file and reports failure. |
+| `ExportDataAsCode` | Mapped | R3 | `write_bytes_as_code(path, data)` writes a Jai `u8` array constant instead of a C header. |
+| `LoadFileText` | Mapped | R3 | `read_text(path)` returns a string with its length and no C terminator. Newlines stay as stored. |
+| `UnloadFileText` | Mapped | R3 | `free(text)` releases the string from `read_text`. |
+| `SaveFileText` | Mapped | R3 | `write_text(path, text)` writes the exact text and reports failure. |
+| `SetLoadFileDataCallback` | Partial | R3 | `set_read_file_callback(callback, user_data)` serves `read_file` and `copy_file_to`. [Asset loaders](../../../modules/mrknlib/files.md#supply-files-from-your-own-storage) such as `load_texture` and `load_sound` still read the disk. |
+| `SetSaveFileDataCallback` | Mapped | R3 | `set_write_file_callback(callback, user_data)` serves `write_file` and `copy_file_to`. `null` clears it. |
+| `SetLoadFileTextCallback` | Partial | R3 | `set_read_text_callback(callback, user_data)` serves `read_text` and `replace_in_file`. [Asset loaders](../../../modules/mrknlib/files.md#supply-files-from-your-own-storage) such as `load_obj` still read the disk. |
+| `SetSaveFileTextCallback` | Mapped | R3 | `set_write_text_callback(callback, user_data)` serves `write_text`, `replace_in_file` and `write_bytes_as_code`. `null` clears it. |
+| `FileRename` | Mapped | R3 | `File.file_move(old, new)` renames and returns false if `new` exists. |
+| `FileRemove` | Mapped | R3 | `File.file_delete(path)` returns false for a missing file or a directory. |
+| `FileCopy` | Mapped | R3 | `copy_file_to(source, destination)` replaces an existing file and creates missing directories. A missing source fails. |
+| `FileMove` | Mapped | R3 | `move_file_to(source, destination)` replaces an existing file and creates missing directories. |
+| `FileTextReplace` | Mapped | R3 | `replace_in_file(path, search, replacement)` saves the edit and returns the number of matches. |
+| `FileTextFindIndex` | Mapped | R3 | `String.find_index_from_left(text, search)` on the result of `read_text` returns the byte index or -1. |
 
 ## File metadata and paths
 
@@ -241,25 +241,25 @@ Changing the working directory must leave the executable directory unchanged.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `FileExists` | Missing | R3 | Check whether a file exists at a path. |
-| `DirectoryExists` | Missing | R3 | Check whether a directory exists at a path. |
-| `IsFileExtension` | Missing | R3 | Test a file name against the requested extension. |
-| `IsFileHidden` | Missing | R3 | Read the OS hidden status of a file or directory. |
-| `GetFileLength` | Missing | R3 | Return the file size in bytes. |
-| `GetFileModTime` | Missing | R3 | Report when the file was last written. |
-| `GetFileExtension` | Missing | R3 | Extract the final extension with its leading dot. |
-| `GetFileName` | Missing | R3 | Extract the last path component including the extension. |
-| `GetFileNameWithoutExt` | Missing | R3 | Extract the file name and remove its final extension. |
-| `GetDirectoryPath` | Missing | R3 | Extract the directory containing the file. |
-| `GetPrevDirectoryPath` | Missing | R3 | Find the parent of the supplied directory. |
-| `GetWorkingDirectory` | Missing | R3 | Return the directory used for relative paths. |
-| `GetApplicationDirectory` | Missing | R3 | Locate the directory containing the running executable. |
-| `MakeDirectory` | Missing | R3 | Create a directory and any missing parents. |
-| `ChangeDirectory` | Missing | R3 | Set the process working directory and report failure. |
-| `IsPathFile` | Missing | R3 | Classify a path as a file. |
-| `IsPathDirectory` | Missing | R3 | Classify a path as a directory. |
-| `IsPathAbsolute` | Missing | R3 | Distinguish absolute paths from relative paths. |
-| `IsFileNameValid` | Missing | R3 | Check a proposed file name against the host OS rules. |
+| `FileExists` | Mapped | R3 | `File_Utilities.file_exists(path)`. It is also true for a directory, as in raylib. |
+| `DirectoryExists` | Mapped | R3 | `File_Utilities.is_directory(path)` returns whether it is a directory and whether it exists. |
+| `IsFileExtension` | Mapped | R3 | `has_extension(path, "png", "jpg")` ignores ASCII letter case and accepts a leading dot. |
+| `IsFileHidden` | Mapped | R3 | `is_hidden(path)` reads the Windows attribute and reports a missing path. |
+| `GetFileLength` | Mapped | R3 | `File_Utilities.file_modtime_and_size(path)` returns the length as its second result. |
+| `GetFileModTime` | Mapped | R3 | `to_seconds(modified - APOLLO_TIME_FOR_JAN_1_1970)` gives Unix seconds from `File_Utilities.file_modtime_and_size(path)`. |
+| `GetFileExtension` | Mapped | R3 | `String.path_extension(path)` returns the extension without its dot. `tprint(".%", extension)` adds it. |
+| `GetFileName` | Mapped | R3 | `String.path_filename(path)`. |
+| `GetFileNameWithoutExt` | Mapped | R3 | `String.basename(path)`. |
+| `GetDirectoryPath` | Mapped | R3 | `String.path_strip_filename(path)` keeps the trailing separator. |
+| `GetPrevDirectoryPath` | Mapped | R3 | `parent_directory(path)` stops at a drive root or network share. |
+| `GetWorkingDirectory` | Mapped | R3 | `get_working_directory()`. Release the string with `free`. |
+| `GetApplicationDirectory` | Mapped | R3 | `String.path_strip_filename(System.get_path_of_running_executable())`. |
+| `MakeDirectory` | Mapped | R3 | `File.make_directory_if_it_does_not_exist(path, recursive = true)`. |
+| `ChangeDirectory` | Mapped | R3 | `set_working_directory(path)` returns false and changes nothing on failure. |
+| `IsPathFile` | Mapped | R3 | `directory, exists := File_Utilities.is_directory(path)`, then `exists && !directory`. |
+| `IsPathDirectory` | Mapped | R3 | `File_Utilities.is_directory(path)`. A missing path is false. |
+| `IsPathAbsolute` | Mapped | R3 | `path_is_absolute(path)` accepts drive roots and network shares. |
+| `IsFileNameValid` | Mapped | R3 | `file_name_is_valid(name)` also rejects device names, a trailing dot or space and names over 255 UTF-16 units. |
 
 ## Directory scans and dropped files
 
@@ -268,14 +268,14 @@ The same filter without recursion must return only `a.png`. The [unfiltered coun
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadDirectoryFiles` | Missing | R3 | List immediate file and directory paths. |
-| `LoadDirectoryFilesEx` | Missing | R3 | Filter paths by extension or entry type with optional recursion. |
-| `UnloadDirectoryFiles` | Missing | R3 | Release the directory listing and its paths. |
+| `LoadDirectoryFiles` | Mapped | R3 | `scan_directory(path, directories = true)`. |
+| `LoadDirectoryFilesEx` | Mapped | R3 | `scan_directory(path, recursive, files, directories, extensions)` covers the extension, `*.*`, `FILES*` and `DIRS*` filters. |
+| `UnloadDirectoryFiles` | Mapped | R3 | `release_paths(paths)` releases the list and its strings. |
 | `IsFileDropped` | Missing | R3 | Report whether the window received a file drop. |
 | `LoadDroppedFiles` | Missing | R3 | Retrieve the paths delivered by the drop. |
 | `UnloadDroppedFiles` | Missing | R3 | Release the list of dropped paths. |
-| `GetDirectoryFileCount` | Missing | R3 | Count immediate files and subdirectories without descending into them. |
-| `GetDirectoryFileCountEx` | Missing | R3 | Count matching entries with optional recursion and directory inclusion. |
+| `GetDirectoryFileCount` | Mapped | R3 | `paths.count` after `scan_directory(path, directories = true)`. |
+| `GetDirectoryFileCountEx` | Mapped | R3 | `paths.count` after `scan_directory` with the same filters. |
 
 ## Compression, encoding, and checksums
 
