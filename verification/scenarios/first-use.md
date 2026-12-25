@@ -6,7 +6,7 @@ indexed scene. Use the [frame owner exercise](#try-public-frame-ownership)
 to test early returns with explicit ownership.
 
 Use [Signal Ridge](../../examples/external/ridge/README.md) to build an external
-Vulkan project with the scoped loop, lit meshes and a measured overlay.
+3D project with the scoped loop, lit meshes and a measured overlay.
 
 ## Run your first loop
 

@@ -1,13 +1,17 @@
 # Verify the external 3D project
 
-Use a connected Windows x64 desktop at 100% display scale. Follow the
-[R2 Vulkan checklist](release-2.md) for release scope. Build
+Use a connected Windows x64 desktop at 100% display scale. Use the
+[R2 Vulkan checklist](release-2.md) for R2 and the
+[Windows checklist](windows.md) for R2b. R2b requires every step below on
+Vulkan and on Direct3D 12 at the same revision. Build
 [Signal Ridge](../../examples/external/ridge/README.md) from the public
 Jai sources in a clean project folder with a space in its name. Keep
 the build command, package contents, compiler, OS, renderer information,
-GPU and driver. Enable the [Vulkan validation and loader
-diagnostics](renderers.md#check-the-selection-and-dependencies) in the
-session that runs the application.
+GPU and driver. In the session that runs the application, enable the
+[Vulkan validation and loader
+diagnostics](renderers.md#check-the-selection-and-dependencies) or the
+[Direct3D 12 debug layer](../../modules/mrknlib/README.md#direct3d-12).
+Check that the program prints the renderer you selected.
 
 ## Inspect the packaged scene
 
@@ -41,7 +45,8 @@ Move the package and launch from a directory outside it as described in the
 Try the missing JPEG, restore it and launch successfully from the same
 location. Save the failure exit code and diagnostic and compare the
 recovered frame with the initial scene. Close this run with the window
-close button and expect exit code 0. Check the validation log through shutdown.
+close button and expect exit code 0. Check the renderer's diagnostics through
+shutdown.
 
 Have a fresh reader use the project guide to add one textured copy and
 change its sampling. Capture the added lower marker twice. It should

@@ -72,7 +72,7 @@ if error return error;
 The [standalone scene](../../examples/external/scene/main.jai) uses packaged
 paths for its texture and font and accepts an optional image path.
 [Signal Ridge](../../examples/external/ridge/README.md) loads a JPEG and PNG
-from a relocatable Vulkan package and generates its own mipmapped texture.
+from a relocatable package and generates its own mipmapped texture.
 
 ## Opening the window
 

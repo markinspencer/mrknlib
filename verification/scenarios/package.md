@@ -46,4 +46,4 @@ The same command checks the following recovery cases on each renderer.
 Check the final restored frame against the same pixel expectations.
 Follow the [first-use guide](first-use.md) for the interactive pointer and
 3D scene applications. Use the [filtering scenario](filtering.md) to verify
-missing and restored smooth shader files in a Vulkan package.
+missing and restored smooth shader files in packages for both renderers.
