@@ -4,7 +4,8 @@ Every query reads the state of the latest poll. `draw_frame` polls once per
 iteration after `open_window`. Otherwise call `poll_events()`. A host that owns
 the SDL queue polls with `sdl_events.begin_poll`, `forward_event` and `end_poll`.
 All the calls below work the same in both modes.
-[Frame loops](frames.md) · [Host events](events.md) · [Declarations](input.jai)
+[Frame loops](frames.md) · [Host events](events.md) · [Gamepads](gamepads.md) ·
+[Touch and gestures](gestures.md) · [Declarations](input.jai)
 
 ```jai
 import_dropped_images :: () {
@@ -98,6 +99,9 @@ larger magnitude and its sign. Equal magnitudes return the vertical axis.
 `false` until the first enter event.
 
 Mouse buttons are `.LEFT`, `.MIDDLE`, `.RIGHT`, `.X1` and `.X2`.
+
+A touch on a touch screen also moves the pointer and presses `.LEFT`. Read the fingers
+themselves with [`touch_contacts`](gestures.md#contacts).
 
 ## Cursor
 
