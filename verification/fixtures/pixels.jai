@@ -241,6 +241,12 @@ check_known_bytes :: () {
     print("Known bytes in % formats\n", UNCOMPRESSED.count);
 }
 
+expect_exact_gray :: (value: float32) {
+    single: [1] float32;
+    write_pixels(.{4, cast(*u8) *single}, .GRAY32F, Vec4.[.{value, value, value, 1}]);
+    require(single[0] == value, "three channels of % gave gray %", value, single[0]);
+}
+
 check_float_pixels :: () {
     wild := Vec4.[.{1.5, -0.5, FLOAT32_NAN, 0.5}, .{FLOAT32_INFINITY, -FLOAT32_INFINITY, 0, FLOAT32_NAN}];
     clamped := Color.[.{255, 0, 0, 128}, .{255, 0, 0, 0}];
@@ -273,11 +279,8 @@ check_float_pixels :: () {
     read_pixels(written, .RGBA16F, values);
     require(isnan(values[1].w), "a NaN half read as %", values[1].w);
 
-    for float32.[0.3, -7, 0.1, 1.0e-30, 3.4e38, FLOAT32_INFINITY] {
-        single: [1] float32;
-        write_pixels(.{4, cast(*u8) *single}, .GRAY32F, Vec4.[.{it, it, it, 1}]);
-        require(single[0] == it, "three channels of % gave gray %", it, single[0]);
-    }
+    for float32.[-7, 3.4e38, FLOAT32_INFINITY] expect_exact_gray(it);
+    for 0..1000 expect_exact_gray(it / 1000.0);
     print("Float pixels\n");
 }
 

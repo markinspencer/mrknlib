@@ -70,7 +70,7 @@ each value.
 | 65519 and 65520 as half floats | `7bff`, `7c00` |
 | 1 + 1/2048 and 1 + 3/2048 as half floats | `3c00`, `3c02` |
 | 1e-9 and 1e30 as half floats | `0000`, `7c00` |
-| Three equal channels such as 0.1, -7 and ∞ written to `GRAY32F` | The same value |
+| Three equal channels of -7, 3.4e38, ∞ and each thousandth from 0 to 1 written to `GRAY32F` | The same value |
 
 All 65536 values of each 16-bit packed format, of `GRAY_ALPHA8` and of
 `GRAY16F` must return unchanged after a read and a write. A half float NaN
