@@ -83,8 +83,7 @@ queue_key :: (scancode: u32, down: bool, repeat := false, id: SDL.SDL_WindowID =
 
 overwrite_temporary_storage :: () {
     reset_temporary_storage();
-    scratch := talloc(65536);
-    memset(scratch, 0xee, 65536);
+    for 1..256 memset(talloc(64), 0xee, 64);
     reset_temporary_storage();
 }
 

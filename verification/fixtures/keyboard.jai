@@ -185,7 +185,11 @@ check_text :: () {
     m.set_text_input(true);
 }
 
-check_temporary_allocator :: () {
+check_first_poll_under_temporary_allocator :: () {
+    open_fixture_window();
+    ok, error := m.set_text_input(true);
+    check(ok, "text input on: %", error);
+    reset_temporary_storage();
     queue_key(A, true);
     queue_key(A, false);
     queue_key(B, true);
@@ -197,8 +201,7 @@ check_temporary_allocator :: () {
     overwrite_temporary_storage();
     expect_keys("keys outlive temporary storage", .A, .B);
     expect_characters("characters outlive temporary storage", 0x68, 0x69);
-    queue_key(B, false);
-    poll_snapshot();
+    m.close_window();
 }
 
 check_names :: () {
@@ -238,10 +241,10 @@ session :: () {
     check_key_list();
     check_queue();
     check_text();
-    check_temporary_allocator();
     check_names();
     check_exit_key();
     m.close_window();
+    check_first_poll_under_temporary_allocator();
     left := live_allocations() - before;
     check(left == 0, "% allocations left after close", left);
     check_closed();

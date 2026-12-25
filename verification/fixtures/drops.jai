@@ -63,6 +63,12 @@ session :: () {
     poll_drops();
     expect_drops("another window, text and no window", THIRD);
 
+    m.close_window();
+    expect_drops("closed after a drop");
+    open_fixture_window();
+    expect_drops("reopened");
+
+    reset_temporary_storage();
     queue_two_paths();
     {
         push_allocator(temp);
@@ -70,11 +76,6 @@ session :: () {
     }
     overwrite_temporary_storage();
     expect_drops("paths outlive temporary storage", FIRST, SECOND);
-
-    m.close_window();
-    expect_drops("closed after a drop");
-    open_fixture_window();
-    expect_drops("reopened");
     m.close_window();
     left := live_allocations() - before;
     check(left == 0, "% allocations left after close", left);
