@@ -19,6 +19,8 @@ SOURCES = {"checker": (FIRST, 1), "every level": (FIRST, TRILINEAR_DRAW), "targe
 IMAGE, STAGED, READBACK = "TEXTURE2D 64x64", 16384, "BUFFER 16384x1"
 TEXELS = 4 * sum(4 ** level for level in range(7))
 NEAREST_MODE, LINEAR_MODE = "VK_SAMPLER_MIPMAP_MODE_NEAREST", "VK_SAMPLER_MIPMAP_MODE_LINEAR"
+STATIC, CHECKER, ODD, ONE = ("64x64", 1), ("64x64", 7), ("5x3", 3), ("1x1", 1)
+WRITTEN = {"offset": 2, "height": 4, "pitch": 5}
 
 
 def field(entry, key):
@@ -74,6 +76,27 @@ class Log:
             if self.entries[index].startswith(self.SELECT):
                 self.write(index, self.PIPELINE, self.value(plain, self.PIPELINE))
 
+    def staged(self, level, image=CHECKER):
+        return next(index for index in range(self.created(*image), len(self.entries)) if re.match(rf"TRACE level \S+ {level} ", self.entries[index]))
+
+    def write_level(self, level, key, value, image=CHECKER):
+        self.write(self.staged(level, image), rf"^TRACE level(?: \S+){{{WRITTEN[key]}}} ", value)
+
+    def write_and_copy_level(self, level, key, value, image=CHECKER):
+        self.write_level(level, key, value, image)
+        self.copy_level(level, key, value, image)
+
+    def write_extra_level(self):
+        last = self.staged(6)
+        self.entries.insert(last + 1, self.entries[last].replace(" 6 ", " 7 ", 1))
+
+    def write_nothing(self):
+        del self.entries[self.staged(0):self.staged(6) + 1]
+
+    def remove_last_level(self):
+        self.set_view(0, 6)
+        self.set_image_levels(CHECKER, 6)
+
     def release_before_wait(self, transfer):
         _, copy, released = self.staging(transfer)
         self.move(released, self.index(self.WAIT, copy))
@@ -103,10 +126,19 @@ class D3d12(Log):
     SELECT, PIPELINE = "TRACE select ", r"^TRACE select \S+ "
     DRAWS, WAIT, SUBMIT = ("TRACE vertices ", "TRACE indexed "), "TRACE complete ", "TRACE execute "
     SIZE, HALF_SIZE = " BUFFER ", f"{STAGED // 2}x1"
-    OFFSET, PITCH = 4, 7
+
+    def created(self, extent, levels):
+        return next(index for index, line in enumerate(self.entries) if re.match(rf"TRACE create \S+ TEXTURE2D {extent} ", line)
+                    and re.match(rf"TRACE image \S+ {levels} ", self.entries[index + 1]))
+
+    def resize_image(self, image, extent):
+        self.write(self.created(*image), " TEXTURE2D ", extent)
+
+    def set_image_levels(self, image, levels):
+        self.write(self.created(*image) + 1, r"^TRACE image \S+ ", levels)
 
     def image(self):
-        return next(index for index, line in enumerate(self.entries) if re.match(r"TRACE image \S+ 7 ", line))
+        return self.created(*CHECKER) + 1
 
     def set_view(self, first, levels):
         view = self.index("TRACE view ", self.image())
@@ -117,10 +149,19 @@ class D3d12(Log):
     def set_image_bytes(self, size):
         self.write(self.image(), r"^TRACE image \S+ 7 ", size)
 
-    def set_level(self, level, column, value):
-        image = self.entries[self.image()].split()[2]
-        region = next(index for index, line in enumerate(self.entries) if re.match(rf"TRACE region \S+ {image} \S+ {level} ", line))
-        self.write(region, rf"^TRACE region(?: \S+){{{column}}} ", value)
+    def copied(self, level, image=CHECKER):
+        handle = self.entries[self.created(*image)].split()[2]
+        return next(index for index, line in enumerate(self.entries) if re.match(rf"TRACE region \S+ {handle} \S+ {level} ", line))
+
+    def copy_level(self, level, key, value, image=CHECKER):
+        self.write(self.copied(level, image), rf"^TRACE region(?: \S+){{{WRITTEN[key] + 2}}} ", value)
+
+    def drop_last_copy(self):
+        del self.entries[self.copied(6)]
+
+    def repeat_upload(self):
+        first, end = self.copied(0), self.copied(6) + 1
+        self.entries[end:end] = self.entries[first:end]
 
     def staging(self, transfer):
         copy = self.index(f"TRACE {transfer} ")
@@ -191,11 +232,38 @@ class Vulkan(Log):
     def set_readback(self, **fields):
         self.set_region("vkCmdCopyImageToBuffer", 1, 0, fields)
 
-    def created_image(self):
-        return self.call("vkCreateImage", width=64, height=64, mipLevels=7)
+    def copy_level(self, level, key, value, image=CHECKER):
+        name, unit = {"offset": ("bufferOffset", 1), "height": ("height", 1), "pitch": ("bufferRowLength", 4)}[key]
+        self.set_level(level, image[1], **{name: value // unit})
+
+    def drop_last_copy(self):
+        copy = self.call("vkCmdCopyBufferToImage", regionCount=7)
+        self.set(copy, regionCount=6)
+        self.entries[copy] = re.sub(r"^\s+pRegions\[6\]:(?s:.*)", "", self.entries[copy], flags=re.MULTILINE)
+
+    def repeat_upload(self):
+        copy = self.call("vkCmdCopyBufferToImage", regionCount=7)
+        self.entries.insert(copy, self.entries[copy])
+
+    def set_region_count(self, count):
+        self.set(self.call("vkCmdCopyBufferToImage", regionCount=7), regionCount=count)
+
+    def created(self, extent, levels):
+        width, height = extent.split("x")
+        return self.call("vkCreateImage", width=width, height=height, mipLevels=levels)
+
+    def set_image(self, image, **fields):
+        self.set(self.created(*image), **fields)
+
+    def resize_image(self, image, extent):
+        width, height = extent.split("x")
+        self.set_image(image, width=width, height=height)
+
+    def set_image_levels(self, image, levels):
+        self.set_image(image, mipLevels=levels)
 
     def set_view(self, first, levels):
-        created = self.created_image()
+        created = self.created(*CHECKER)
         view = self.call("vkCreateImageView", created, image=field(self.entries[created], "pImage"))
         self.set(view, baseMipLevel=first, levelCount=levels)
 
@@ -213,7 +281,7 @@ class Vulkan(Log):
 
     def allocation(self, owner):
         if owner == "image":
-            return Allocation(self, "Image", self.created_image())
+            return Allocation(self, "Image", self.created(*CHECKER))
         return Allocation(self, "Buffer", self.staging(owner)[0])
 
     def allocate(self, owner, size=0, extra=0):
@@ -281,7 +349,7 @@ class Vulkan(Log):
         self.entries[index] = re.sub(r"\n\s+pDescriptorSets\[1\]:.*", "", self.entries[index])
         self.set(index, descriptorSetCount=1)
 
-    def blit(self, name):
+    def transfer(self, name):
         copy = self.call("vkCmdCopyBufferToImage")
         self.entries.insert(copy, self.entries[copy].replace("vkCmdCopyBufferToImage", name, 1))
 
@@ -316,6 +384,14 @@ def miscopied(image, level, *placed):
     return re.escape(f"level {level} of {image} was copied from {placed}, but ") + r"\[.*\] was written"
 
 
+def misfit(image, level, extent):
+    return re.escape(f"level {level} of {image} received {extent} texels, but its levels measure [(") + r".*\)\]"
+
+
+def misplaced(name):
+    return rf"{name} was staged in BUFFER \d+x1 at \[.*\], expected \d+ bytes at \[.*\]"
+
+
 def misread_back(*placed):
     return re.escape(f"a readback of {IMAGE} was copied to {placed}, expected (0, 64, 64, 256)")
 
@@ -329,6 +405,9 @@ VALID = [
     ("view that shows all remaining levels", lambda log: log.set_view(0, ALL_REMAINING)),
     ("unused binding before the sprite binding", lambda log: log.bind_first(SPRITE_DRAW, "target")),
     ("unused binding before the plain marker", lambda log: log.bind_before_marker()),
+    ("longer rows for a level of one row", lambda log: log.write_and_copy_level(6, "pitch", 512)),
+    ("longer rows written for a level of one row", lambda log: log.write_level(6, "pitch", 512)),
+    ("longer rows for a level of two texels", lambda log: log.write_and_copy_level(1, "pitch", 512, ODD)),
 ]
 BROKEN = [
     ("trilinear view of one level", lambda log: log.set_view(0, 1), with_levels(1)),
@@ -351,6 +430,17 @@ BROKEN = [
     ("readback buffer released before the wait", lambda log: log.release_before_wait("readback"), pending(READBACK)),
     ("readback buffer of half the size", lambda log: log.halve_readback(),
      f"a readback of {IMAGE} needs {STAGED} bytes, not BUFFER {STAGED // 2}x1"),
+    *((f"{image[0]} image created as {extent}", lambda log, image=image, extent=extent: log.resize_image(image, extent),
+       misfit(f"TEXTURE2D {extent}", 0, image[0]))
+      for image, extent in ((ONE, "2x1"), (ONE, "1x2"), (ODD, "3x5"), (ODD, "5x4"), (STATIC, "64x32"), (CHECKER, "65x64"))),
+    ("level 1 written and copied without its last row", lambda log: log.write_and_copy_level(1, "height", 31), misfit(IMAGE, 1, "32x31")),
+    ("image and view without the last level", lambda log: log.remove_last_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
+    ("last level never copied", lambda log: log.drop_last_copy(), r"an execution fills 6 of the 7 levels \[.*\]"),
+    ("every level copied twice", lambda log: log.repeat_upload(), miscopied(IMAGE, 0, 0, 64, 64, 256)),
+    ("level written but never copied", lambda log: log.write_extra_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
+    ("levels copied before any was written", lambda log: log.write_nothing(), miscopied(IMAGE, 0, 0, 64, 64, 256)),
+    ("level 1 written and copied with longer rows", lambda log: log.write_and_copy_level(1, "pitch", 512), misplaced("checker x7")),
+    ("one row written and copied with rows below its width", lambda log: log.write_and_copy_level(1, "pitch", 4, ODD), misplaced("odd x3")),
 ]
 FAILED_UPLOAD = [
     ("untouched log", None, None),
@@ -369,13 +459,17 @@ VALID_D3D12 = [
     ("image without padding", lambda log: log.set_image_bytes(TEXELS)),
     ("image with more padding", lambda log: log.set_image_bytes(8 * TEXELS)),
     ("performance hint printed later", lambda log: log.print_hint_later()),
-    ("longer row pitch for a level of one row", lambda log: log.set_level(6, log.PITCH, 512)),
+    ("longer row pitch for a level of one row", lambda log: log.copy_level(6, "pitch", 512)),
 ]
 BROKEN_D3D12 = [
     ("image one byte smaller than its texels", lambda log: log.set_image_bytes(TEXELS - 1),
      f"{IMAGE} holds {TEXELS} texel bytes in an image of {TEXELS - 1} bytes"),
-    ("level 1 copied with twice its row pitch", lambda log: log.set_level(1, log.PITCH, 512), miscopied(IMAGE, 1, 16384, 32, 32, 512)),
-    ("level 1 copied from its second row", lambda log: log.set_level(1, log.OFFSET, 16640), miscopied(IMAGE, 1, 16640, 32, 32, 256)),
+    ("level 1 copied with twice its row pitch", lambda log: log.copy_level(1, "pitch", 512), miscopied(IMAGE, 1, 16384, 32, 32, 512)),
+    ("level 1 copied from its second row", lambda log: log.copy_level(1, "offset", 16640), miscopied(IMAGE, 1, 16640, 32, 32, 256)),
+    ("image with a level that no copy fills", lambda log: log.set_image_levels(STATIC, 2),
+     re.escape("an execution fills 1 of the 2 levels [(64, 64), (32, 32)]")),
+    ("one row copied with a pitch between two alignments", lambda log: log.copy_level(6, "pitch", 260), miscopied(IMAGE, 6, 32256, 1, 1, 260)),
+    ("one row written and copied between two alignments", lambda log: log.write_and_copy_level(6, "pitch", 260), misplaced("checker x7")),
     ("sprite that reads every level", lambda log: log.read_instead(SPRITE_DRAW, "every level"), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
     ("missing performance hint", lambda log: log.print_hint(), hints(1)),
     ("performance hint printed twice", lambda log: log.print_hint(CLEAR_HINT, CLEAR_HINT), hints(1, CLEAR_HINT, CLEAR_HINT)),
@@ -451,12 +545,17 @@ BROKEN_VULKAN = [
     *((f"level 1 copied with another {key}", lambda log, key=key, value=value: log.set_level(1, **{key: value}),
        re.escape(f"a copy of level 1 has {({key: value})}")) for key, value in {
            "x": "1", "y": "1", "z": "1", "depth": "2", "baseArrayLayer": "1", "layerCount": "2"}.items()),
+    *((f"image created with another {key}", lambda log, key=key: log.set_image(CHECKER, **{key: 2}), re.escape(f"an image has {({key: '2'})}"))
+      for key in ("depth", "arrayLayers")),
+    ("call that copies fewer regions than it lists", lambda log: log.set_region_count(6), "a call copies 6 regions but lists 7"),
     ("readback with four extra texels in each row", lambda log: log.set_readback(bufferRowLength=68), misread_back(0, 64, 64, 272)),
     ("readback written past the start of its buffer", lambda log: log.set_readback(bufferOffset=4), misread_back(4, 64, 64, 256)),
     ("readback of half the rows", lambda log: log.set_readback(height=32), misread_back(0, 64, 32, 256)),
     ("readback of two layers", lambda log: log.set_readback(layerCount=2), re.escape("a copy of level 0 has {'layerCount': '2'}")),
-    *((f"level written by {name}", lambda log, name=name: log.blit(name), "a blit replaced the CPU mip reduction")
+    *((f"level written by {name}", lambda log, name=name: log.transfer(name), "a blit replaced the CPU mip reduction")
       for name in ("vkCmdBlitImage", "vkCmdBlitImage2")),
+    *((f"extra transfer by {name}", lambda log, name=name: log.transfer(name), f"the trace check cannot read {name}")
+      for name in ("vkCmdCopyBufferToImage2", "vkCmdCopyImage", "vkCmdClearColorImage", "vkCmdUpdateBuffer")),
 ]
 RENDERERS = {"vulkan": (Vulkan, VALID_VULKAN, BROKEN_VULKAN), "d3d12": (D3d12, VALID_D3D12, BROKEN_D3D12)}
 SWAPPED = {

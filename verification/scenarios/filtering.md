@@ -169,10 +169,19 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
 
 - Every level must hold the texels of a separate Python reduction of the
   source and must be copied from the place where it was written. The image
-  receives each level once.
-- Each copy must cover its whole level and use the row pitch that the rows were
-  written with. On Vulkan a row length of zero means the width of the level.
-  A level of one row may name any pitch that holds the row.
+  receives each of its levels once before the commands execute.
+- Each copy must cover its whole level. The check derives the size of a level
+  from the size that the image was created with. A draw cannot prove this. A
+  1 by 1 texture in a 2 by 1 image draws the right color, because the sample
+  clamps to the left texel.
+- Each copy must use the row pitch that the rows were written with. On Vulkan
+  a row length of zero means the width of the level. The pitch of a level with
+  one row moves no texel. That level may be written or copied with any pitch
+  that holds the row and, on Direct3D 12, is a multiple of 256 bytes.
+- On Vulkan every image must have one slice and one layer. The check reads
+  `vkCmdCopyBufferToImage` and `vkCmdCopyImageToBuffer` and rejects any other
+  transfer command. The Direct3D 12 trace prints neither array sizes nor other
+  copies.
 - A nearest or linear draw may read only level zero. A trilinear draw must
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
   and the only level of the 1 by 1 texture.
@@ -302,15 +311,16 @@ failure, and so is a check that cannot read its input.
 
 - In the live `base` and `chain` runs, the trace check must name every wrong
   draw of the first frame. The pixel check must name the first wrong floor.
-- Broken traces change view ranges, samplers, sprite textures, copy layouts,
-  image and memory sizes, offsets, release order, waits, cleanup after the
-  failed upload and warning 820.
+- Broken traces change view ranges, samplers, sprite textures, image sizes and
+  levels, written and copied layouts, memory sizes, offsets, release order,
+  waits, cleanup after the failed upload and warning 820. Some also drop or
+  repeat a copy.
 - Broken captures lack a frame of the package run or show the wrong filter.
 - Valid near misses include other driver padding, an aligned offset, two
   resources side by side in one allocation, a view of all remaining levels,
   memory freed later than its image, unused bindings, an explicit row length
-  equal to the width, a longer pitch for a level of one row and a wait for any
-  fence before a wait for all of them.
+  equal to the width, a longer pitch for a level of one row where it is written,
+  copied or both, and a wait for any fence before a wait for all of them.
 
 Expect every result to start with `ok`, followed by the reason for each
 rejected input.

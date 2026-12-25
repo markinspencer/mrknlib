@@ -81,6 +81,8 @@ SAMPLER = {
     "mipLodBias": "0", "minLod": "0", "anisotropyEnable": "0", "compareEnable": "0", "unnormalizedCoordinates": "0",
 }
 WHOLE_LEVEL = {"x": "0", "y": "0", "z": "0", "depth": "1", "baseArrayLayer": "0", "layerCount": "1"}
+SINGLE_LAYER = {"depth": "1", "arrayLayers": "1"}
+TRANSFER = re.compile(r"vkCmd(?:Blit|Clear|Copy|Fill|Resolve|Update)\w+")
 
 
 def stage(probe, output):
@@ -140,11 +142,6 @@ def place(sizes, row_alignment, level_alignment):
     return placed, end
 
 
-def same_texels(copied, written):
-    (*start, pitch), (*expected, stride) = copied, written
-    _, width, height = start
-    return start == expected and (pitch == stride or height == 1 and pitch >= width * 4)
-
 
 class Filtering(Trace):
     def __init__(self, backend):
@@ -166,9 +163,16 @@ class Filtering(Trace):
     def image(self, handle, levels, allocated, texel_bytes=4):
         serial, details, _ = self.live[handle]
         width, height = map(int, details.split()[1].split("x"))
-        held = texel_bytes * sum(max(1, width >> level) * max(1, height >> level) for level in range(int(levels)))
+        extents = [(max(1, width >> level), max(1, height >> level)) for level in range(int(levels))]
+        held = texel_bytes * sum(columns * rows for columns, rows in extents)
         require(int(allocated) >= held, f"{details} holds {held} texel bytes in an image of {allocated} bytes")
-        self.mips[serial] = int(levels), int(allocated)
+        self.mips[serial] = extents, int(allocated)
+
+    def same_texels(self, found, expected):
+        (*start, pitch), (*wanted, stride) = found, expected
+        _, width, height = wanted
+        row_alignment, _ = self.alignment
+        return start == wanted and (pitch == stride or height == 1 and pitch >= width * 4 and pitch % row_alignment == 0)
 
     def level(self, staging, index, *written):
         levels = self.staged.setdefault(self.live[staging].serial, [])
@@ -178,14 +182,17 @@ class Filtering(Trace):
     def region(self, command_list, image, staging, level, *placed):
         self.upload(command_list, image, staging)
         serial, details, _ = self.live[image]
-        written = self.staged[self.live[staging].serial]
+        written = self.staged.get(self.live[staging].serial, [])
         copied = self.copied.setdefault(serial, [])
-        placed = tuple(map(int, placed))
-        require(int(level) == len(copied) < len(written) and same_texels(placed, written[int(level)][:4]),
+        level, placed = int(level), tuple(map(int, placed))
+        require(level == len(copied) < len(written) and self.same_texels(placed, written[level][:4]),
                 f"level {level} of {details} was copied from {placed}, but {written} was written")
-        copied.append(written[int(level)])
-        levels, allocated = self.mips[serial]
-        if len(copied) == levels:
+        extents, allocated = self.mips[serial]
+        require(placed[1:3] in extents[level:level + 1],
+                f"level {level} of {details} received {placed[1]}x{placed[2]} texels, but its levels measure {extents}")
+        copied.append(written[level])
+        if len(copied) == len(extents):
+            require(copied == written, f"{details} received {copied}, but {written} was written")
             self.images[serial] = self.identify(details, copied, self.live[staging].details, allocated)
             self.recording(command_list).copies.append(self.images[serial])
 
@@ -194,7 +201,8 @@ class Filtering(Trace):
         name = "font" if details == "TEXTURE2D 96x91" else self.known.get(contents)
         require(name, f"the {len(levels)} levels of {details} hold unexpected texels")
         placed, size = place([level[:2] for level in contents], *self.alignment)
-        require([level[:4] for level in levels] == placed and staging == f"BUFFER {size}x1",
+        aligned = all(self.same_texels(level[:4], wanted) for level, wanted in zip(levels, placed))
+        require(aligned and staging == f"BUFFER {size}x1",
                 f"{name} was staged in {staging} at {levels}, expected {size} bytes at {placed}")
         logical = sum(width * height * 4 for width, height, _ in contents)
         self.sizes.append(f"{name}: {logical} texel bytes, {size} staging bytes, {allocated} image bytes")
@@ -204,18 +212,25 @@ class Filtering(Trace):
         self.upload(command_list, image, staging)
         require(level == "0", f"a readback copied level {level}")
         serial, details, _ = self.live[image]
-        (whole,), size = place([map(int, details.split()[1].split("x"))], *self.alignment)
+        extents, _ = self.mips[serial]
+        (whole,), size = place(extents[:1], *self.alignment)
         require(self.live[staging].details == f"BUFFER {size}x1",
                 f"a readback of {details} needs {size} bytes, not {self.live[staging].details}")
         placed = tuple(map(int, placed))
-        require(not placed or same_texels(placed, whole), f"a readback of {details} was copied to {placed}, expected {whole}")
+        require(not placed or self.same_texels(placed, whole), f"a readback of {details} was copied to {placed}, expected {whole}")
         self.recording(command_list).copies.append(("readback", self.images[serial]))
 
+    def execute(self, *command_lists):
+        for serial, copied in self.copied.items():
+            extents, _ = self.mips[serial]
+            require(len(copied) == len(extents), f"an execution fills {len(copied)} of the {len(extents)} levels {extents}")
+        super().execute(*command_lists)
+
     def visible(self, image, first, count):
-        present, _ = self.mips[self.live[image].serial]
-        levels = present - int(first) if int(count) == ALL_REMAINING else int(count)
+        extents, _ = self.mips[self.live[image].serial]
+        levels = len(extents) - int(first) if int(count) == ALL_REMAINING else int(count)
         require(first == "0", f"a texture view starts at level {first}")
-        require(1 <= levels <= present, f"a texture view shows {levels} levels of an image with {present}")
+        require(1 <= levels <= len(extents), f"a texture view shows {levels} levels of an image with {len(extents)}")
         return levels
 
     def view(self, handle, image, first, levels):
@@ -303,6 +318,8 @@ class Vulkan(lighting_trace.Vulkan):
 
         def regions():
             keys = "mipLevel", "bufferOffset", "width", "height", "bufferRowLength"
+            (count,), levels = values("regionCount"), values("mipLevel")
+            require(count == str(len(levels)), f"a call copies {count} regions but lists {len(levels)}")
             for level, offset, width, height, row_texels, *part in zip(*map(values, (*keys, *WHOLE_LEVEL)), strict=True):
                 part = dict(zip(WHOLE_LEVEL, part))
                 require(part == WHOLE_LEVEL, f"a copy of level {level} has {dict(part.items() - WHOLE_LEVEL.items())}")
@@ -312,6 +329,8 @@ class Vulkan(lighting_trace.Vulkan):
         super().call(name, result, body)
         kind = "image" if "Image" in name else "buffer"
         if name == "vkCreateImage":
+            shape = {key: values(key)[0] for key in SINGLE_LAYER}
+            require(shape == SINGLE_LAYER, f"an image has {dict(shape.items() - SINGLE_LAYER.items())}")
             self.images[values("pImage")[0]] = values("mipLevels")[0], TEXEL_BYTES.get(values("format")[0], 4)
         elif name.startswith(("vkGetImageMemoryRequirements", "vkGetBufferMemoryRequirements")):
             found = int(values("size")[0]), int(values("alignment")[0])
@@ -361,6 +380,7 @@ class Vulkan(lighting_trace.Vulkan):
                 trace.readback(command_list, image, staging, *region)
         else:
             require(not name.startswith("vkCmdBlitImage"), "a blit replaced the CPU mip reduction")
+            require(not TRANSFER.fullmatch(name), f"the trace check cannot read {name}")
 
 
 CHECKER = "checker x7"
