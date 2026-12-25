@@ -567,6 +567,7 @@ check_hold_time :: () {
     before_landing := SDL.SDL_GetTicksNS();
     poll_snapshot();
     after_landing := SDL.SDL_GetTicksNS();
+    play(.{kind = .POINTER_MOVED, seconds = 4990});
     play(.{kind = .TOUCH_LANDED, seconds = 5000, source = 1, x = 100, y = 120});
     SDL.SDL_Delay(30);
     before := SDL.SDL_GetTicksNS();
@@ -765,6 +766,34 @@ check_start_and_stop :: () {
     expect_kinds("a drop and another window", nothing);
     array_free(nothing);
     m.close_window();
+}
+
+check_press_after_the_end :: () {
+    open_window_without_pointer();
+    start_recording(5);
+    queue_key(xx m.Key.A, true);
+    poll_snapshot();
+    queue_key(xx m.Key.A, false);
+    poll_snapshot();
+    events := m.stop_recording_input();
+    queue_key(xx m.Key.A, true);
+    poll_snapshot();
+
+    reopen();
+    loaded := save_and_load(events);
+    label = "replayed press";
+    play_frame(loaded, 5);
+    expect_key(.A, 1, true, false);
+    label = "replayed release";
+    play_frame(loaded, 6);
+    expect_key(.A, 0, false, true);
+    label = "press after the end of the recording";
+    play_frame(loaded, 7);
+    expect_key(.A, 0, false, false);
+    check(loaded.count == 2, "% events for a press and a release", loaded.count);
+    m.close_window();
+    array_free(loaded);
+    array_free(events);
 }
 
 check_closing :: () {
@@ -992,6 +1021,7 @@ check_several_playbacks :: () {
     play_tap("a quick second tap", 2, 0.1, .DOUBLE_TAP);
     play_tap("another tap", 4, 5, .TAP);
     play_tap("the same recording again", 0, 0, .TAP);
+    play_tap("a recording shorter than a second again", 0, 0, .TAP);
     play_tap("a tap late in a recording", 2, 5, .TAP);
     play_tap("a second recording that goes on with the frame numbers", 4, 0, .TAP);
 
@@ -1106,6 +1136,7 @@ session :: () {
     check_gestures_in_progress();
     check_held_input();
     check_start_and_stop();
+    check_press_after_the_end();
     check_closing();
     check_refused_events();
     check_played_gamepads();
