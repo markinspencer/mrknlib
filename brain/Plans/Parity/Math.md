@@ -96,7 +96,7 @@ The cross product of +X and +Y is +Z. Projecting (2, 3, 0) onto +X gives (2, 0, 
 | `Vector3Reflect` | Mapped | R3 | `reflect(v, normal)` mirrors a direction about a unit normal. |
 | `Vector3Min` | Mapped | R3 | `min_components(a, b)`. |
 | `Vector3Max` | Mapped | R3 | `max_components(a, b)`. |
-| `Vector3Barycenter` | Mapped | R3 | `weights, ok := barycentric(point, a, b, c)`. A degenerate triangle gives zero and `false`. |
+| `Vector3Barycenter` | Mapped | R3 | `weights, ok := barycentric(point, a, b, c)`. A degenerate or non-finite triangle gives zero and `false`. |
 | `Vector3Unproject` | Missing | R3 | Recover world position from normalized coordinates, view and projection. |
 | `Vector3ToFloatV` | Mapped | R3 | `(cast(*[3] float32) *v).*` copies x, y and z in order. |
 | `Vector3Invert` | Mapped | R3 | `1 / v` gives the reciprocal of each component. |

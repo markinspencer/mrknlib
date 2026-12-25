@@ -262,7 +262,9 @@ barycentric :: (point: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3, bool {
 
     weight_b := (cc * pb - bc * pc) / determinant;
     weight_c := (bb * pc - bc * pb) / determinant;
-    return .{cast(float32) (1 - weight_b - weight_c), cast(float32) weight_b, cast(float32) weight_c}, true;
+    weights := Vec3.{cast(float32) (1 - weight_b - weight_c), cast(float32) weight_b, cast(float32) weight_c};
+    if !is_finite(weights) return .{}, false;
+    return weights, true;
 }
 
 apply :: (matrix: Matrix, point: Vec2) -> Vec2 {
@@ -283,6 +285,10 @@ SMALLEST_SINE_SQUARED : float64 : 1.0e-12;
 
 is_vector :: (type: Type) -> bool {
     return type == Vec2 || type == Vec3 || type == Vec4;
+}
+
+is_finite :: (v: Vec3) -> bool {
+    return Math.is_finite(v.x) && Math.is_finite(v.y) && Math.is_finite(v.z);
 }
 
 lesser :: (a: float32, b: float32) -> float32 {

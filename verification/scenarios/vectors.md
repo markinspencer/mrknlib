@@ -106,6 +106,8 @@ start, start tangent, end and end tangent.
 | Weights of (1.4, 2, 5) in (1, 1, 5), (5, 1, 5), (1, 3, 5) | (0.4, 0.1, 0.5) |
 | A triangle with sides near 1e-20 | The same weights |
 | Points on one line, and one repeated point | Zero weights and `false` |
+| A NaN or infinite point or corner, and a side of 4e38 | Zero weights and `false` |
+| The point (1e20, -1e20, 0) in a triangle with sides of 1e-20 | `false`, because the weights would be near 1e40 |
 | Rotate (1, 2, 3) by a quarter turn about (0, 0, 5) | (-2, 1, 3) |
 | Rotate (1, 2, 3) by a third of a turn about (1, 1, 1) | (3, 1, 2) |
 | Rotate (1, 2, 3) by the quaternion (0, 0, 0, 2) | (4, 8, 12) |

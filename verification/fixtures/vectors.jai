@@ -253,6 +253,19 @@ check_surfaces :: () {
     expect("barycentric line weights", weights, .{0, 0, 0});
     weights, ok = barycentric(a, a, a, a);
     expect("barycentric rejects a point", !ok);
+    for bad: float32.[FLOAT32_NAN, FLOAT32_INFINITY] {
+        weights, ok = barycentric(.{bad, 2, 5}, a, b, c);
+        expect("barycentric rejects a non-finite point", !ok);
+        expect("barycentric non-finite point weights", weights, .{0, 0, 0});
+        weights, ok = barycentric(a, a, b, .{1, bad, 5});
+        expect("barycentric rejects a non-finite corner", !ok);
+        expect("barycentric non-finite corner weights", weights, .{0, 0, 0});
+    }
+    weights, ok = barycentric(.{}, .{-2.0e38, 0, 0}, .{2.0e38, 0, 0}, .{0, 2.0e38, 0});
+    expect("barycentric rejects a side past float32", !ok);
+    expect("barycentric long side weights", weights, .{0, 0, 0});
+    _, ok = barycentric(.{1.0e20, -1.0e20, 0}, .{}, .{1.0e-20, 0, 0}, .{0, 1.0e-20, 0});
+    expect("barycentric rejects weights past float32", !ok);
     print("Surfaces and triangles\n");
 }
 
