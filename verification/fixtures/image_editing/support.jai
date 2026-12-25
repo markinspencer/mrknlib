@@ -158,3 +158,125 @@ report :: (name: string, total: Difference) {
 raylib_color :: (color: Color) -> Raylib.Color {
     return .{color.red, color.green, color.blue, color.alpha};
 }
+
+Edit_Case :: struct {
+    name: string;
+    edit: (image: *Image) -> bool, string;
+    needs_new_pixels := true;
+    keeps_levels := false;
+}
+
+check_edit_rules :: (edits: [] Edit_Case) {
+    refusals := 0;
+    for edits {
+        for format: UNCOMPRESSED check_edit_result(it, format);
+        check_borrowed_image(it);
+        check_unusable_images(it);
+        refusals += check_refused_edit(it);
+    }
+    print("% edits in % formats, % refused allocations\n", edits.count, UNCOMPRESSED.count, refusals);
+}
+
+layered_image :: (format: Pixel_Format) -> Image {
+    pixels := noise(pixel_data_size(13, 9, .RGBA8, 4));
+    defer array_free(pixels);
+    image, error := image_from_pixels(13, 9, pixels, .RGBA8, 4);
+    require(!error, "the layered image failed: %", error);
+    convert(*image, format);
+    return image;
+}
+
+check_edit_result :: (test: Edit_Case, format: Pixel_Format) {
+    maker, user := Tracker.{original = context.allocator}, Tracker.{original = context.allocator};
+    image: Image;
+    {
+        push_allocator(track, *maker);
+        image = layered_image(format);
+    }
+    push_allocator(track, *user);
+    done, error := test.edit(*image);
+    accept(tprint("% in %", test.name, format), done, error);
+    valid := image_is_valid(image);
+    require(valid, "% in % left an invalid image", test.name, format);
+    require(test.keeps_levels || image.mip_levels == 1, "% in % left % levels", test.name, format, image.mip_levels);
+    require(maker.live == 1 && user.requests == 0, "% in % left % allocations and used % of the caller's", test.name, format, maker.live, user.requests);
+    release_image(*image);
+    require(maker.live == 0, "% in % leaked", test.name, format);
+}
+
+check_borrowed_image :: (test: Edit_Case) {
+    parent := layered_image(.RGBA8);
+    defer release_image(*parent);
+    before := copy_image(parent);
+    defer release_image(*before);
+    borrowed := image_level(parent, 0);
+    done, error := test.edit(*borrowed);
+    if test.needs_new_pixels {
+        require(!done && error.count > 0, "% replaced the pixels of a borrowed image", test.name);
+        expect_same_bytes(tprint("borrowed image after a refused %", test.name), parent.pixels, before.pixels);
+        return;
+    }
+    accept(tprint("% of a borrowed image", test.name), done, error);
+    require(cast(string) parent.pixels != cast(string) before.pixels, "% did not reach the borrowed pixels", test.name);
+    start := borrowed.pixels.count;
+    expect_same_bytes(tprint("smaller levels after %", test.name), array_view(parent.pixels, start), array_view(before.pixels, start));
+}
+
+check_unusable_images :: (test: Edit_Case) {
+    tracker := Tracker.{original = context.allocator};
+    push_allocator(track, *tracker);
+    block := u8.[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    compressed, _ := image_from_pixels(5, 3, block, .DXT1_RGB);
+    untouched := compressed;
+    tracker.requests = 0;
+    done, error := test.edit(*compressed);
+    require(!done && error.count > 0 && same_fields(compressed, untouched), "% edited a compressed image", test.name);
+    expect_same_bytes(tprint("compressed image after %", test.name), compressed.pixels, block);
+    release_image(*compressed);
+
+    pixels: [24] u8;
+    valid := Image.{width = 3, height = 2, pixels = pixels, allocator = context.allocator};
+    expect_unusable(test, "an empty image", .{});
+    broken := valid; broken.width = 0; expect_unusable(test, "a width of 0", broken);
+    broken = valid; broken.height = -2; expect_unusable(test, "a negative height", broken);
+    broken = valid; broken.format = xx 0; expect_unusable(test, "format 0", broken);
+    broken = valid; broken.format = .RGBA32F; expect_unusable(test, "too few pixels", broken);
+    broken = valid; broken.mip_levels = 3; expect_unusable(test, "too many mip levels", broken);
+    broken = valid; broken.pixels.data = null; expect_unusable(test, "no pixel memory", broken);
+    require(tracker.requests == 0, "% allocated for an unusable image", test.name);
+}
+
+expect_unusable :: (test: Edit_Case, name: string, broken: Image) {
+    image := broken;
+    done, error := test.edit(*image);
+    require(!done && error.count > 0 && same_fields(image, broken), "% accepted %", test.name, name);
+}
+
+check_refused_edit :: (test: Edit_Case) -> refusals: s64 {
+    tracker := Tracker.{original = context.allocator};
+    push_allocator(track, *tracker);
+    refusals := 0;
+    while true {
+        image := layered_image(.RGBA8);
+        original := image;
+        before := copy_image(image);
+        tracker.requests = 0;
+        tracker.refused_request = refusals + 1;
+        done, error := test.edit(*image);
+        tracker.refused_request = 0;
+        if done {
+            require(tracker.requests == refusals, "% made % requests after % refusals", test.name, tracker.requests, refusals);
+        } else {
+            require(error.count > 0 && same_fields(image, original), "refusal % changed the image of %", refusals + 1, test.name);
+            expect_same_bytes(tprint("pixels after refusal % in %", refusals + 1, test.name), image.pixels, before.pixels);
+            require(tracker.live == 2, "refusal % in % left % allocations", refusals + 1, test.name, tracker.live);
+        }
+        release_image(*image);
+        release_image(*before);
+        if done break;
+        refusals += 1;
+    }
+    require(tracker.live == 0, "% left % allocations", test.name, tracker.live);
+    require(refusals > 0 || !test.needs_new_pixels, "% allocated nothing", test.name);
+    return refusals;
+}

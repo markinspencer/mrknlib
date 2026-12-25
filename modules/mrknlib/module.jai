@@ -13,6 +13,7 @@ Color :: struct {
 #load "image_code.jai";
 #load "image_clipboard.jai";
 #load "image_patterns.jai";
+#load "image_shape.jai";
 #load "gamepads.jai";
 #load "gestures.jai";
 #load "camera_controls.jai";
