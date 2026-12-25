@@ -9,6 +9,7 @@ import unittest
 from zipfile import ZipFile
 
 from compare.driver import reconstruct
+from compare.metadata import build_commands
 from compare.scenes import STARTUP_SCENES, check_startup_images
 
 
@@ -18,7 +19,8 @@ VULKAN = "modules/mrknlib/vulkan/module.jai"
 D3D12 = "modules/mrknlib/d3d12/module.jai"
 STARTUP_FILES = {
     "verification/compare/native_probe.jai", "verification/compare/native_vulkan.jai",
-    "verification/compare/native_d3d12.jai",
+    "verification/compare/native_d3d12.jai", "verification/fixtures/compare_scene.jai",
+    "verification/fixtures/compare_startup.jai",
 }
 COUNTED = {
     VULKAN: ("vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory", "vkBindBufferMemory",
@@ -116,6 +118,14 @@ class NativeCallTest(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertNotIn(name, STARTUP_FILES)
                 self.assertNotRegex(data.decode(), r"counted_|native_probe")
+
+    def test_startup_profile_builds_its_own_driver_for_each_backend(self):
+        commands = build_commands(["vulkan", "d3d12"], 3, "startup")
+        self.assertEqual(set(commands), {"shaders-vulkan.log", "startup-vulkan.log", "shaders-d3d12.log", "startup-d3d12.log"})
+        for backend in ("vulkan", "d3d12"):
+            self.assertEqual(commands[f"startup-{backend}.log"], [
+                "jaic", "verification/fixtures/compare_startup.jai", "-import_dir", "modules", "-o", "-exe",
+                f"build/startup-{backend}.exe", "-", f"mrkn_backend={backend}"])
 
 
 class StartupSceneTest(unittest.TestCase):

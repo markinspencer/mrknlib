@@ -22,17 +22,19 @@ def executable(driver, backend):
     return f"build/{driver}-{backend}.exe"
 
 
-def build_drivers(schema):
+def build_drivers(schema, profile="common"):
+    if profile != "common":
+        return (profile,)
     return ("quad", "grid", "distinct") if SCHEMAS[schema].distinct_meshes else ("quad", "grid")
 
 
-def build_commands(backends, schema=1):
+def build_commands(backends, schema=1, profile="common"):
     commands = {}
     for backend in backends:
         commands[f"shaders-{backend}.log"] = [
             "powershell.exe", "-NoProfile", "-File", "tools/build-shaders.ps1", "-Backend", backend,
         ]
-        for driver in build_drivers(schema):
+        for driver in build_drivers(schema, profile):
             commands[f"{driver}-{backend}.log"] = [
                 "jaic", f"verification/fixtures/compare_{driver}.jai", "-import_dir", "modules",
                 "-o", "-exe", executable(driver, backend), "-", f"mrkn_backend={backend}",

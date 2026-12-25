@@ -70,6 +70,13 @@ NATIVE_SOURCES = {
     "verification/compare/native_vulkan.jai": "e97fbfe2e619598b7d8f1c949bed86767f3848bf50a20d9de71e049cad80e446",
     "verification/compare/native_d3d12.jai": "9835aeed8b212d91a3e36e960b131177c96066255940bd976374ef8aa73e228a",
 }
+PROFILE_DRIVERS = {
+    "startup": {
+        FIXTURES + "compare_scene.jai": "0ebf0815e560b7fb161812fd20a9f7f3a9eb373085300fc8ba4a90c9af1b6864",
+        FIXTURES + "compare_startup.jai": "bede32d695f4d08dad5d03dd190b542e1e4d9fcf6e0d84f229ab9666886f98d6",
+        FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -181,4 +188,5 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
         modules = {name: data for name, data in (unchanged | patched).items() if name.startswith(MODULE)}
         patched |= count_native_calls(modules, native) | native
         unchanged = {name: data for name, data in unchanged.items() if name not in patched}
+        drivers |= runner_sources(archive, support, PROFILE_DRIVERS[profile])
     return PreparedSources(adapter, before, patched, drivers, unchanged, distinct_origin)
