@@ -451,20 +451,20 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
-append_mesh :: (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0, lit := false,
-                filter: Texture_Filter = .NEAREST) {
+append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0, lit := false,
+                       filter: Texture_Filter = .NEAREST) {
     backend.queue_mesh(draw.mesh_id);
     texture_id: u64;
     if texture {
         texture_id = texture.id;
         backend.queue_texture(texture_id);
     }
-    array_add(*frame.meshes, draw);
+    append_inline(*frame.meshes, draw);
     append_3d(texture_id, instances, mesh = true, lit = lit, filter = filter);
 }
 
-append_3d :: (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,
-              filter: Texture_Filter = .NEAREST) {
+append_3d :: inline (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,
+                     filter: Texture_Filter = .NEAREST) {
     first := frame.batches.count == frame.view.first_batch;
     if !first && !mesh {
         last := *frame.batches[frame.batches.count - 1];
@@ -473,7 +473,13 @@ append_3d :: (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,
             return;
         }
     }
-    array_add(*frame.batches, backend.Batch.{depth = true, clear_depth = first, mesh = mesh,
-                                             texture_id = texture_id, count = max(instances, 1),
-                                             instanced = instances > 0, lit = lit, filter = filter});
+    append_inline(*frame.batches, backend.Batch.{depth = true, clear_depth = first, mesh = mesh,
+                                                 texture_id = texture_id, count = max(instances, 1),
+                                                 instanced = instances > 0, lit = lit, filter = filter});
+}
+
+append_inline :: inline (items: *[..] $T, item: T) {
+    if items.count == items.allocated array_reserve(items, max(8, 2 * items.count));
+    items.data[items.count] = item;
+    items.count += 1;
 }
