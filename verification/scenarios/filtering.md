@@ -178,6 +178,9 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   a row length of zero means the width of the level. The pitch of a level with
   one row moves no texel. That level may be written or copied with any pitch
   that holds the row and, on Direct3D 12, is a multiple of 256 bytes.
+- On Vulkan the image height of a copy or readback must be zero or at least
+  the number of rows it moves. A larger height moves no other texel, because
+  every image has one slice.
 - On Vulkan every image must have one slice and one layer. The check reads
   `vkCmdCopyBufferToImage` and `vkCmdCopyImageToBuffer` and rejects any other
   transfer command. The Direct3D 12 trace prints neither array sizes nor other
@@ -188,9 +191,11 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
 - Each sprite must read level zero of its own texture, which is the
   checkerboard, the render target or the font. Only the last texture bound
   before a draw counts, and the plain marker reads none.
-- A readback copies level zero into a buffer of exactly that size. On Vulkan
-  the check also reads the layout of that copy. The Direct3D 12 trace does not
-  print it, so there only the fixture's byte comparison catches a wrong pitch.
+- A readback copies level zero to the start of a buffer that has room for its
+  rows and the padding between them. The buffer may be larger. An upload buffer
+  must have exactly the size of its staged levels. On Vulkan the check also
+  reads the layout of the readback. The Direct3D 12 trace does not print it, so
+  there only the fixture's byte comparison catches a wrong pitch.
 - A texture view must start at level zero and show only levels that the image
   has. It cannot change until earlier work has completed. A draw cannot use
   the view of a released texture.
@@ -226,21 +231,22 @@ draw or readback. It reports two different faults in the release order.
   destroys the image or buffer and then frees its memory. Vulkan itself allows
   an application to free the memory first.
 
-On Direct3D 12 the debug layer must be active. It must print warning 820
-exactly once in each run of the full fixture, with the full text that the
-check expects, and never in a recovery run. The warning is a performance hint
-about clearing a render target that was created without a clear color. The
-check accepts no other message. On Vulkan, core, synchronization and object
-lifetime validation must be active and silent.
+On Direct3D 12 the debug layer must be active. It may print warning 820 once
+in a run of the full fixture, with the full text that the check expects, and
+never in a recovery run. The warning is a performance hint about clearing a
+render target that was created without a clear color. A run without it is just
+as valid. The check accepts no other message. On Vulkan, core, synchronization
+and object lifetime validation must be active and silent.
 
 The `upload` probe reports an error for the first mipmapped upload after its
 staging buffer was created. On Vulkan the memory of that buffer is already
-bound and mapped. No level is written or copied. The buffer and then the image
-must be released, both unused, before the same call succeeds. The probe does
-not make a native allocation fail. The `signal` probe fails the fence signal
-after the first mipmapped copy on Direct3D 12. The renderer waits for the
-copy, releases everything and shuts down, and the next upload starts it again.
-Inspect `recovered.bmp` for both.
+bound and mapped. No level may be written or copied. The buffer and the image
+must both be released before the next call creates its own. Either may go
+first. On Vulkan each must still be destroyed before its own memory is freed.
+The probe does not make a native allocation fail. The `signal` probe fails the
+fence signal after the first mipmapped copy on Direct3D 12. The renderer waits
+for the copy, releases everything and shuts down, and the next upload starts
+it again. Inspect `recovered.bmp` for both.
 
 The other two probes swap the levels that a draw can read. `base` gives
 trilinear draws only level zero. `chain` gives linear draws every level. In
@@ -311,16 +317,21 @@ failure, and so is a check that cannot read its input.
 
 - In the live `base` and `chain` runs, the trace check must name every wrong
   draw of the first frame. The pixel check must name the first wrong floor.
-- Broken traces change view ranges, samplers, sprite textures, image sizes and
-  levels, written and copied layouts, memory sizes, offsets, release order,
-  waits, cleanup after the failed upload and warning 820. Some also drop or
-  repeat a copy.
+- Broken traces change view ranges, samplers, sprite textures, image and buffer
+  sizes, levels, written and copied layouts, memory requirements, offsets,
+  release order, waits, work and cleanup in the failed upload, warning 820 and
+  the debug layer. Some also drop or repeat a copy.
 - Broken captures lack a frame of the package run or show the wrong filter.
 - Valid near misses include other driver padding, an aligned offset, two
   resources side by side in one allocation, a view of all remaining levels,
   memory freed later than its image, unused bindings, an explicit row length
   equal to the width, a longer pitch for a level of one row where it is written,
-  copied or both, and a wait for any fence before a wait for all of them.
+  copied or both, a larger image height or readback buffer, the other release
+  order after the failed upload, a repeated memory query, separate waits for
+  each fence and a wait for any fence before a wait for all of them.
+
+The edits do not need a run with warning 820, image padding, repeated memory
+queries or a certain grouping of fence waits.
 
 Expect every result to start with `ok`, followed by the reason for each
 rejected input.

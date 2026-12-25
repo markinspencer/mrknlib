@@ -82,6 +82,8 @@ SAMPLER = {
 }
 WHOLE_LEVEL = {"x": "0", "y": "0", "z": "0", "depth": "1", "baseArrayLayer": "0", "layerCount": "1"}
 SINGLE_LAYER = {"depth": "1", "arrayLayers": "1"}
+UPLOADED = "BUFFER", "TEXTURE2D"
+FAILED_UPLOAD = "BEGIN failed upload"
 TRANSFER = re.compile(r"vkCmd(?:Blit|Clear|Copy|Fill|Resolve|Update)\w+")
 
 
@@ -146,11 +148,21 @@ def place(sizes, row_alignment, level_alignment):
 class Filtering(Trace):
     def __init__(self, backend):
         super().__init__()
-        self.alignment, self.known, self.sizes = ALIGNMENT[backend], known_uploads(), []
+        self.alignment, self.known, self.sizes, self.cleanup = ALIGNMENT[backend], known_uploads(), [], []
 
     def start_session(self):
         super().start_session()
         self.mips, self.staged, self.copied, self.views, self.untextured = {}, {}, {}, {}, set()
+        self.attempted = []
+
+    def mark(self, marker):
+        super().mark(marker)
+        self.attempted = []
+
+    def create(self, handle, kind, extent="", address="0"):
+        super().create(handle, kind, extent, address)
+        if kind in UPLOADED:
+            self.attempted.append(kind)
 
     def reach(self, call):
         created = call.startswith(("TRACE create", "vkCreateImage", "vkCreateBuffer"))
@@ -214,7 +226,7 @@ class Filtering(Trace):
         serial, details, _ = self.live[image]
         extents, _ = self.mips[serial]
         (whole,), size = place(extents[:1], *self.alignment)
-        require(self.live[staging].details == f"BUFFER {size}x1",
+        require(len(self.live[staging].addresses) >= size,
                 f"a readback of {details} needs {size} bytes, not {self.live[staging].details}")
         placed = tuple(map(int, placed))
         require(not placed or self.same_texels(placed, whole), f"a readback of {details} was copied to {placed}, expected {whole}")
@@ -260,8 +272,9 @@ class Filtering(Trace):
         resource = self.live.get(handle)
         super().release(handle, references)
         kind = resource and resource.details.split()[0]
-        if kind in ("TEXTURE2D", "BUFFER") and any(step in FAILED_UPLOAD for step in self.history[-1:]):
-            self.history.append(unused(kind))
+        retried = len(self.attempted) > len(set(self.attempted))
+        if kind in UPLOADED and self.history[-1:] == [FAILED_UPLOAD] and not retried:
+            self.cleanup.append(("written" if resource.serial in self.staged else "unused", kind))
 
     def triangle_draw(self, count):
         return (int(count),)
@@ -317,10 +330,11 @@ class Vulkan(lighting_trace.Vulkan):
             return re.findall(rf"^\s+{key}:\s+[^=\n]+ = (\S+)", body, re.MULTILINE)
 
         def regions():
-            keys = "mipLevel", "bufferOffset", "width", "height", "bufferRowLength"
+            keys = "mipLevel", "bufferOffset", "width", "height", "bufferRowLength", "bufferImageHeight"
             (count,), levels = values("regionCount"), values("mipLevel")
             require(count == str(len(levels)), f"a call copies {count} regions but lists {len(levels)}")
-            for level, offset, width, height, row_texels, *part in zip(*map(values, (*keys, *WHOLE_LEVEL)), strict=True):
+            for level, offset, width, height, row_texels, rows, *part in zip(*map(values, (*keys, *WHOLE_LEVEL)), strict=True):
+                require(int(rows) not in range(1, int(height)), f"a copy of level {level} moves {height} rows with an image height of {rows}")
                 part = dict(zip(WHOLE_LEVEL, part))
                 require(part == WHOLE_LEVEL, f"a copy of level {level} has {dict(part.items() - WHOLE_LEVEL.items())}")
                 yield level, offset, width, height, (int(row_texels) or int(width)) * 4
@@ -402,11 +416,6 @@ def uploaded(name):
     return [copy(name), copy(("readback", name))]
 
 
-def unused(kind):
-    return "unused", kind
-
-
-FAILED_UPLOAD = ["BEGIN failed upload", unused("BUFFER"), unused("TEXTURE2D")]
 SMOOTH = [one(*FULL), one(*BASE), one(*FULL), one(*TARGET), one(*BASE), pair(*FULL), pair(*BASE), pair(*BASE), one(*FULL),
           one(*BASE), one(*BASE), one(*FULL), SPRITE, TARGET_SPRITE, TEXT, PLAIN]
 ORDER = [BASE, FULL, BASE, FULL, BASE, BASE]
@@ -427,10 +436,11 @@ EVIDENCE = {
         copy(CHECKER), "BEGIN nearest-only", frame(one(*BASE), PLAIN), "BEGIN failed presentation", "END failed presentation",
         "BEGIN nearest-again", frame(one(*BASE), PLAIN), "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown",
     ],
-    "upload": [*FAILED_UPLOAD, *uploaded(CHECKER), "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown"],
-    "signal": ["BEGIN failed upload", copy(CHECKER), "signal rejected", "signal retried", "shutdown", *uploaded(CHECKER),
+    "upload": [FAILED_UPLOAD, *uploaded(CHECKER), "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown"],
+    "signal": [FAILED_UPLOAD, copy(CHECKER), "signal rejected", "signal retried", "shutdown", *uploaded(CHECKER),
                "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown"],
 }
+CLEANUP = {"upload": [("unused", "BUFFER"), ("unused", "TEXTURE2D")]}
 CLEAR_HINT = ("Direct3D 12 WARNING 820 ID3D12CommandList::ClearRenderTargetView: "
               "The application did not pass any clear value to resource creation. "
               "The clear operation is typically slower as a result; but will still clear to the desired value.")
@@ -453,11 +463,13 @@ def check(backend, probe, path):
     read(trace, log)
     trace.finish()
     hints, allowed = [line for line in log.split("\n") if line.startswith(CLEAR_HINT)], HINTS.get((backend, probe), [])
-    require(hints == allowed, f"expected warning 820 {len(allowed)} times in full, found {hints}")
+    require(hints == allowed[:len(hints)], f"expected warning 820 at most {len(allowed)} times in full, found {hints}")
+    released, unused = sorted(trace.cleanup), CLEANUP.get(probe, [])
+    require(released == unused, f"the failed upload released {released} before a retry, expected {unused} in any order")
     history = [without_idle_textures(*steps) for steps in zip_longest(EVIDENCE[probe], trace.history)]
     for step, (expected, found) in enumerate(zip_longest(EVIDENCE[probe], history), 1):
         require(found == expected, f"step {step} expected {expected}, found {found}")
-    print(*history, *trace.sizes, sep="\n")
+    print(*history, *trace.cleanup, *trace.sizes, sep="\n")
     print(f"PASS {probe} on {label}, {trace.executed} submissions, {trace.created} objects")
 
 

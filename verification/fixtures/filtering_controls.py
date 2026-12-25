@@ -8,15 +8,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-from filtering_trace import ALL_REMAINING, BASE, CLEAR_HINT, EVIDENCE, FULL, PLAIN, SPRITE, TARGET_SPRITE, TEXT, check
+from filtering_trace import (ALL_REMAINING, BASE, CLEANUP, CLEAR_HINT, EVIDENCE, FAILED_UPLOAD, FULL, PLAIN, SPRITE, TARGET_SPRITE,
+                             TEXT, UPLOADED, check)
 from solid_mesh import frame, read_log
 
 PIXELS = Path(__file__).parents[1] / "filtering.py"
-FIRST, VARIANTS, UPLOAD = "BEGIN first", "BEGIN variants", "BEGIN failed upload"
+FIRST, VARIANTS = "BEGIN first", "BEGIN variants"
 SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW, MARKER_DRAW = range(16, 20)
 LINEAR_DRAWS, TRILINEAR_DRAW, REDUCED_SPRITE_DRAW = (3, 5, 8, 10, 11, 14), 4, 39
 SOURCES = {"checker": (FIRST, 1), "every level": (FIRST, TRILINEAR_DRAW), "target": (FIRST, 7), "font": (FIRST, TEXT_DRAW), "white": (VARIANTS, 37)}
-IMAGE, STAGED, READBACK = "TEXTURE2D 64x64", 16384, "BUFFER 16384x1"
+IMAGE, STAGED, STAGING = "TEXTURE2D 64x64", 16384, r"BUFFER \d+x1"
 TEXELS = 4 * sum(4 ** level for level in range(7))
 NEAREST_MODE, LINEAR_MODE = "VK_SAMPLER_MIPMAP_MODE_NEAREST", "VK_SAMPLER_MIPMAP_MODE_LINEAR"
 STATIC, CHECKER, ODD, ONE = ("64x64", 1), ("64x64", 7), ("5x3", 3), ("1x1", 1)
@@ -101,40 +102,64 @@ class Log:
         _, copy, released = self.staging(transfer)
         self.move(released, self.index(self.WAIT, copy))
 
-    def halve_readback(self):
-        self.write(self.staging("readback")[0], self.SIZE, self.HALF_SIZE)
+    def double_readback(self):
+        self.resize("readback", 2 * int(self.value(self.staging("readback")[0], self.SIZE).removesuffix("x1")))
+
+    def change_padding(self):
+        self.set_image_bytes(2 * TEXELS if self.image_bytes() == TEXELS else TEXELS)
 
     def rename_failed(self, kind):
-        start = self.index(UPLOAD)
+        start = self.index(FAILED_UPLOAD)
         release, count, handles = self.failed(kind, start)
         for index in range(start, release + count):
             for handle in handles:
                 self.entries[index] = self.entries[index].replace(handle, f"failed-{handle}")
         return release, count
 
-    def keep_failed(self, kind):
+    def keep_failed(self, kind, until):
         release, count = self.rename_failed(kind)
-        self.move(release, self.index(self.SUBMIT, release) + 1, count)
+        self.move(release, self.index(until, release) + 1, count)
 
     def leak_failed(self, kind):
         release, count = self.rename_failed(kind)
         del self.entries[release:release + count]
+
+    def swap_failed(self):
+        start = self.index(FAILED_UPLOAD)
+        (first, count, _), (second, length, _) = sorted(self.failed(kind, start) for kind in UPLOADED)
+        self.move(first, second + length, count)
+
+    def write_failed(self):
+        release, _, handles = self.failed("BUFFER", self.index(FAILED_UPLOAD))
+        self.entries.insert(release, self.entries[self.index("TRACE level ", release)])
+        self.write(release, "^TRACE level ", self.mapped(*handles))
+
+    def copy_failed(self):
+        failed = [self.failed(kind, self.index(FAILED_UPLOAD)) for kind in UPLOADED]
+        start = self.index("TRACE level ")
+        upload = "".join(self.entries[start:self.index(self.SUBMIT, start) + 1])
+        for kind, (release, _, handles) in zip(UPLOADED, failed):
+            for handle, retried in zip(handles, self.failed(kind, release)[2]):
+                upload = upload.replace(retried, handle)
+        self.entries[min(failed)[0]:min(failed)[0]] = re.split(r"^(?=\S)", upload, flags=re.MULTILINE)
 
 
 class D3d12(Log):
     BIND, TEXTURE = "TRACE table ", r"^TRACE table \S+ "
     SELECT, PIPELINE = "TRACE select ", r"^TRACE select \S+ "
     DRAWS, WAIT, SUBMIT = ("TRACE vertices ", "TRACE indexed "), "TRACE complete ", "TRACE execute "
-    SIZE, HALF_SIZE = " BUFFER ", f"{STAGED // 2}x1"
+    SIZE = " BUFFER "
 
     def created(self, extent, levels):
         return next(index for index, line in enumerate(self.entries) if re.match(rf"TRACE create \S+ TEXTURE2D {extent} ", line)
                     and re.match(rf"TRACE image \S+ {levels} ", self.entries[index + 1]))
 
     def resize_image(self, image, extent):
+        self.set_image_bytes(8 * TEXELS, image)
         self.write(self.created(*image), " TEXTURE2D ", extent)
 
     def set_image_levels(self, image, levels):
+        self.set_image_bytes(8 * TEXELS, image)
         self.write(self.created(*image) + 1, r"^TRACE image \S+ ", levels)
 
     def image(self):
@@ -146,8 +171,14 @@ class D3d12(Log):
             view = self.index("TRACE view ", view + 1)
         self.entries[view] = self.entries[view].replace(" 0 7\n", f" {first} {levels}\n")
 
-    def set_image_bytes(self, size):
-        self.write(self.image(), r"^TRACE image \S+ 7 ", size)
+    def image_bytes(self):
+        return int(self.value(self.image(), r"^TRACE image \S+ 7 "))
+
+    def set_image_bytes(self, size, image=CHECKER):
+        self.write(self.created(*image) + 1, r"^TRACE image \S+ \d+ ", size)
+
+    def resize(self, transfer, size):
+        self.write(self.staging(transfer)[0], self.SIZE, f"{size}x1")
 
     def copied(self, level, image=CHECKER):
         handle = self.entries[self.created(*image)].split()[2]
@@ -173,20 +204,29 @@ class D3d12(Log):
         handle = self.entries[created].split()[2]
         return self.index(f"TRACE release {handle} ", created), 1, [handle]
 
+    def mapped(self, buffer):
+        return buffer
+
     def rename_failed(self, kind):
         release, count = super().rename_failed(kind)
         self.write(self.index("TRACE create failed-"), rf" {kind} \S+ ", 0)
         return release, count
 
-    def hint(self):
-        return self.index(CLEAR_HINT)
+    def print_hints(self, *lines):
+        silent = [entry for entry in self.entries if not entry.startswith(CLEAR_HINT)]
+        start = silent.index(f"{FIRST}\n")
+        self.entries = [*silent[:start], *(f"{line}\n" for line in lines), *silent[start:]]
 
-    def print_hint(self, *lines):
-        index = self.hint()
-        self.entries[index:index + 1] = [f"{line}\n" for line in lines]
+    def change_hint(self):
+        self.print_hints(*([] if f"{CLEAR_HINT}\n" in self.entries else [CLEAR_HINT]))
 
-    def print_hint_later(self):
-        self.entries.append(self.entries.pop(self.hint()))
+    def print_hint_last(self):
+        self.print_hints()
+        self.entries.append(f"{CLEAR_HINT}\n")
+
+    def disable_layer(self):
+        self.print_hints()
+        self.entries.remove("Direct3D 12 debug layer enabled.\n")
 
 
 class Allocation:
@@ -205,7 +245,7 @@ class Vulkan(Log):
     BIND, TEXTURE = "vkCmdBindDescriptorSets(", r"pDescriptorSets\[0\]:.* = "
     SELECT, PIPELINE = "vkCmdBindPipeline(", r"^\s+pipeline:.* = "
     DRAWS, WAIT, SUBMIT = ("vkCmdDraw(", "vkCmdDrawIndexed("), "vkWaitForFences(", "vkQueueSubmit("
-    SIZE, HALF_SIZE = r"^\s+size:.* = ", STAGED // 2
+    SIZE = r"^\s+size:.* = "
     SAMPLER = r"pDescriptorSets\[1\]:.* = "
 
     def matches(self, index, name, fields):
@@ -256,6 +296,7 @@ class Vulkan(Log):
         self.set(self.created(*image), **fields)
 
     def resize_image(self, image, extent):
+        self.set_image_bytes(8 * TEXELS, image)
         width, height = extent.split("x")
         self.set_image(image, width=width, height=height)
 
@@ -279,22 +320,45 @@ class Vulkan(Log):
         handle = field(self.entries[allocation.destroyed], name.lower())
         return allocation.destroyed, allocation.freed + 1 - allocation.destroyed, [handle, allocation.memory]
 
+    def mapped(self, _, memory):
+        return field(self.entries[self.call("vkMapMemory", self.index(FAILED_UPLOAD), memory=memory)], "ppData")
+
+    def free_failed_first(self, kind):
+        destroyed, count, _ = self.failed(kind, self.index(FAILED_UPLOAD))
+        self.move(destroyed + count - 1, destroyed)
+
     def allocation(self, owner):
-        if owner == "image":
-            return Allocation(self, "Image", self.created(*CHECKER))
-        return Allocation(self, "Buffer", self.staging(owner)[0])
+        if owner in ("upload", "readback"):
+            return Allocation(self, "Buffer", self.staging(owner)[0])
+        return Allocation(self, "Image", self.created(*(CHECKER if owner == "image" else owner)))
 
     def allocate(self, owner, size=0, extra=0):
         found = self.allocation(owner)
         self.set(found.allocated, allocationSize=size or found.size + extra)
 
-    def demand(self, owner, size, queries=slice(None)):
-        for index in self.allocation(owner).queries[queries]:
+    def demand(self, owner, size):
+        for index in self.allocation(owner).queries:
             self.set(index, size=size)
+
+    def query_again(self, extra):
+        found = self.allocation("image")
+        query = found.queries[-1]
+        self.entries.insert(query, self.entries[query])
+        self.set(query + 1, size=found.size + extra)
 
     def demand_and_allocate(self, owner, size):
         self.demand(owner, size)
         self.allocate(owner, size)
+
+    def image_bytes(self):
+        return self.allocation("image").size
+
+    def set_image_bytes(self, size, image=CHECKER):
+        self.demand_and_allocate(image, size)
+
+    def resize(self, transfer, size):
+        self.demand_and_allocate(transfer, size)
+        self.set(self.staging(transfer)[0], size=size)
 
     def bind_image_at(self, steps, extra):
         found = self.allocation("image")
@@ -326,16 +390,42 @@ class Vulkan(Log):
         reset = self.call("vkResetFences", self.staging("readback")[1])
         self.move(reset, self.allocation("readback").freed + 1)
 
-    def last_wait(self):
-        return self.call("vkWaitForFences", self.index("BEGIN restarted"), fenceCount=3)
+    def last_waits(self):
+        submitted = self.last(self.SUBMIT, len(self.entries))
+        return [index for index in range(submitted, len(self.entries)) if self.entries[index].startswith(self.WAIT)]
+
+    def fences(self):
+        session = self.entries[self.last("vkCreateDevice(", len(self.entries)):]
+        return [field(entry, "pFence") for entry in session if entry.startswith("vkCreateFence(")]
+
+    def wait_entry(self, fences, wait_all):
+        entry = self.entries[self.last_waits()[0]]
+        listed = "".join(f"        pFences[{index}]: const VkFence = {fence}\n" for index, fence in enumerate(fences))
+        entry = re.sub(r"(?:^\s+pFences\[\d+\]:.*\n)+", listed, entry, flags=re.MULTILINE)
+        for key, value in (("fenceCount", len(fences)), ("waitAll", wait_all)):
+            entry = re.sub(rf"(^\s+{key}:.* = )\S+", rf"\g<1>{value}", entry, flags=re.MULTILINE)
+        return entry
+
+    def replace_waits(self, *waits):
+        first, *others = self.last_waits()
+        for index in reversed(others):
+            del self.entries[index]
+        self.entries[first:first + 1] = waits
+
+    def regroup_waits(self):
+        fences = self.fences()
+        groups = [fences] if len(self.last_waits()) > 1 else [[fence] for fence in fences]
+        self.replace_waits(*(self.wait_entry(group, 1) for group in groups))
 
     def wait_for_any(self):
-        self.set(self.last_wait(), waitAll=0)
+        self.replace_waits(self.wait_entry(self.fences(), 0))
 
     def wait_for_any_first(self):
-        wait = self.last_wait()
-        self.entries.insert(wait, self.entries[wait])
-        self.set(wait, waitAll=0)
+        self.entries.insert(self.last_waits()[0], self.wait_entry(self.fences(), 0))
+
+    def wait_for_others(self):
+        submitted = field(self.entries[self.last(self.SUBMIT, len(self.entries))], "fence")
+        self.replace_waits(*(self.wait_entry([fence], 1) for fence in self.fences() if fence != submitted))
 
     def set_sampler(self, mode, **state):
         self.set(self.call("vkCreateSampler", mipmapMode=mode), **state)
@@ -396,8 +486,12 @@ def misread_back(*placed):
     return re.escape(f"a readback of {IMAGE} was copied to {placed}, expected (0, 64, 64, 256)")
 
 
-def cleanup(step, wanted, found):
-    return re.escape(f"step {step} expected {('unused', wanted)}, found {found}")
+def needs(size):
+    return f"a readback of {IMAGE} needs {STAGED} bytes, not BUFFER {size}x1"
+
+
+def cleaned_up(*found):
+    return re.escape(f"the failed upload released {list(found)} before a retry, expected {CLEANUP['upload']} in any order")
 
 
 VALID = [
@@ -408,6 +502,9 @@ VALID = [
     ("longer rows for a level of one row", lambda log: log.write_and_copy_level(6, "pitch", 512)),
     ("longer rows written for a level of one row", lambda log: log.write_level(6, "pitch", 512)),
     ("longer rows for a level of two texels", lambda log: log.write_and_copy_level(1, "pitch", 512, ODD)),
+    ("image with more padding", lambda log: log.set_image_bytes(8 * TEXELS)),
+    ("image without padding, or with it if this run has none", lambda log: log.change_padding()),
+    ("readback buffer of twice the size", lambda log: log.double_readback()),
 ]
 BROKEN = [
     ("trilinear view of one level", lambda log: log.set_view(0, 1), with_levels(1)),
@@ -426,10 +523,11 @@ BROKEN = [
     ("target sprite that keeps the checker binding", lambda log: log.keep_binding(TARGET_DRAW), misread(FIRST, {TARGET_DRAW: SPRITE})),
     ("sprites drawn by the untextured pipeline", lambda log: log.draw_sprites_without_texture(),
      misread(FIRST, dict.fromkeys((SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW), PLAIN))),
-    ("upload buffer released before the wait", lambda log: log.release_before_wait("upload"), pending(READBACK)),
-    ("readback buffer released before the wait", lambda log: log.release_before_wait("readback"), pending(READBACK)),
-    ("readback buffer of half the size", lambda log: log.halve_readback(),
-     f"a readback of {IMAGE} needs {STAGED} bytes, not BUFFER {STAGED // 2}x1"),
+    ("upload buffer released before the wait", lambda log: log.release_before_wait("upload"), pending(STAGING)),
+    ("readback buffer released before the wait", lambda log: log.release_before_wait("readback"), pending(STAGING)),
+    ("readback buffer of half the size", lambda log: log.resize("readback", STAGED // 2), needs(STAGED // 2)),
+    ("readback buffer one byte too small", lambda log: log.resize("readback", STAGED - 1), needs(STAGED - 1)),
+    ("upload buffer of twice the size", lambda log: log.resize("upload", 2 * STAGED), misplaced("checker x1")),
     *((f"{image[0]} image created as {extent}", lambda log, image=image, extent=extent: log.resize_image(image, extent),
        misfit(f"TEXTURE2D {extent}", 0, image[0]))
       for image, extent in ((ONE, "2x1"), (ONE, "1x2"), (ODD, "3x5"), (ODD, "5x4"), (STATIC, "64x32"), (CHECKER, "65x64"))),
@@ -442,23 +540,28 @@ BROKEN = [
     ("level 1 written and copied with longer rows", lambda log: log.write_and_copy_level(1, "pitch", 512), misplaced("checker x7")),
     ("one row written and copied with rows below its width", lambda log: log.write_and_copy_level(1, "pitch", 4, ODD), misplaced("odd x3")),
 ]
-FAILED_UPLOAD = [
+UNUSED_BUFFER, UNUSED_IMAGE = CLEANUP["upload"]
+UPLOAD = [
     ("untouched log", None, None),
-    ("failed buffer released after the retry", lambda log: log.keep_failed("BUFFER"), cleanup(2, "BUFFER", ("unused", "TEXTURE2D"))),
-    ("failed image released after the retry", lambda log: log.keep_failed("TEXTURE2D"), cleanup(3, "TEXTURE2D", ("copy", BASE[0]))),
+    ("failed image and buffer released in the other order", lambda log: log.swap_failed(), None),
+    ("failed buffer released after the retry", lambda log: log.keep_failed("BUFFER", log.SUBMIT), cleaned_up(UNUSED_IMAGE)),
+    ("failed image released after the retry", lambda log: log.keep_failed("TEXTURE2D", log.SUBMIT), cleaned_up(UNUSED_BUFFER)),
+    ("failed buffer released while the retry writes", lambda log: log.keep_failed("BUFFER", "TRACE level "), cleaned_up(UNUSED_IMAGE)),
+    ("failed image released while the retry writes", lambda log: log.keep_failed("TEXTURE2D", "TRACE level "), cleaned_up(UNUSED_BUFFER)),
+    ("level written before the upload failed", lambda log: log.write_failed(), cleaned_up(UNUSED_IMAGE, ("written", "BUFFER"))),
+    ("levels copied before the upload failed", lambda log: log.copy_failed(), pending(rf"(?:{STAGING}|{IMAGE})")),
     ("failed buffer never released", lambda log: log.leak_failed("BUFFER"), r"shutdown left \['BUFFER \d+x1'(?:, 'MEMORY \d+')?\]"),
     ("failed image never released", lambda log: log.leak_failed("TEXTURE2D"), rf"shutdown left \['{IMAGE}'(?:, 'MEMORY \d+')?\]"),
 ]
 
 
 def hints(expected, *found):
-    return re.escape(f"expected warning 820 {expected} times in full, found {list(found)}")
+    return re.escape(f"expected warning 820 at most {expected} times in full, found {list(found)}")
 
 
 VALID_D3D12 = [
-    ("image without padding", lambda log: log.set_image_bytes(TEXELS)),
-    ("image with more padding", lambda log: log.set_image_bytes(8 * TEXELS)),
-    ("performance hint printed later", lambda log: log.print_hint_later()),
+    ("performance hint missing, or printed if this run has none", lambda log: log.change_hint()),
+    ("performance hint printed last", lambda log: log.print_hint_last()),
     ("longer row pitch for a level of one row", lambda log: log.copy_level(6, "pitch", 512)),
 ]
 BROKEN_D3D12 = [
@@ -471,28 +574,31 @@ BROKEN_D3D12 = [
     ("one row copied with a pitch between two alignments", lambda log: log.copy_level(6, "pitch", 260), miscopied(IMAGE, 6, 32256, 1, 1, 260)),
     ("one row written and copied between two alignments", lambda log: log.write_and_copy_level(6, "pitch", 260), misplaced("checker x7")),
     ("sprite that reads every level", lambda log: log.read_instead(SPRITE_DRAW, "every level"), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
-    ("missing performance hint", lambda log: log.print_hint(), hints(1)),
-    ("performance hint printed twice", lambda log: log.print_hint(CLEAR_HINT, CLEAR_HINT), hints(1, CLEAR_HINT, CLEAR_HINT)),
-    ("performance hint with more text", lambda log: log.print_hint(f"{CLEAR_HINT} Again."), hints(1, f"{CLEAR_HINT} Again.")),
-    ("performance hint cut short", lambda log: log.print_hint(CLEAR_HINT[:-10]), re.escape(CLEAR_HINT[:-10])),
-    ("another warning", lambda log: log.print_hint(CLEAR_HINT, "Direct3D 12 WARNING 821 other"), "Direct3D 12 WARNING 821 other"),
+    ("no messages because the debug layer is off", lambda log: log.disable_layer(), "the Direct3D 12 debug layer must be active"),
+    ("performance hint printed twice", lambda log: log.print_hints(CLEAR_HINT, CLEAR_HINT), hints(1, CLEAR_HINT, CLEAR_HINT)),
+    ("performance hint with more text", lambda log: log.print_hints(f"{CLEAR_HINT} Again."), hints(1, f"{CLEAR_HINT} Again.")),
+    ("performance hint cut short", lambda log: log.print_hints(CLEAR_HINT[:-10]), re.escape(CLEAR_HINT[:-10])),
+    ("another warning", lambda log: log.print_hints(CLEAR_HINT, "Direct3D 12 WARNING 821 other"), "Direct3D 12 WARNING 821 other"),
 ]
+UPLOAD_D3D12 = [("performance hint without a target", lambda log: log.entries.append(f"{CLEAR_HINT}\n"), hints(0, CLEAR_HINT))]
 VALID_VULKAN = [
     ("allocation one byte larger than required", lambda log: log.allocate("image", extra=1)),
-    ("driver that pads images more", lambda log: log.demand_and_allocate("image", 8 * TEXELS)),
-    ("driver that pads no image", lambda log: log.demand_and_allocate("image", TEXELS)),
+    ("requirement queried once more", lambda log: log.query_again(0)),
     ("image bound at its alignment", lambda log: log.bind_image_at(1, 0)),
     ("image and buffer side by side in one allocation", lambda log: log.share_allocation(0)),
     ("memory freed later than its image", lambda log: log.free_later()),
     ("fence reset after the readback cleanup", lambda log: log.reset_fence_after_cleanup()),
-    ("wait for any of three fences before a wait for all", lambda log: log.wait_for_any_first()),
+    ("wait for any fence before the wait for all", lambda log: log.wait_for_any_first()),
+    ("separate waits for each fence, or one if this run has several", lambda log: log.regroup_waits()),
     ("trilinear sampler that stops at the last level", lambda log: log.set_sampler(LINEAR_MODE, maxLod=6)),
     ("bilinear sampler that still rounds to level 0", lambda log: log.set_sampler(NEAREST_MODE, maxLod=0.25)),
     ("bilinear sampler that blends level 0 alone", lambda log: log.set_sampler(NEAREST_MODE, mipmapMode=LINEAR_MODE)),
     ("level 1 copied with its width as row length", lambda log: log.set_level(1, bufferRowLength=32)),
     ("longer row length for a level of one row", lambda log: log.set_level(6, bufferRowLength=8)),
     ("larger image height for a level of one slice", lambda log: log.set_level(1, bufferImageHeight=40)),
+    ("image height equal to the rows of a level", lambda log: log.set_level(1, bufferImageHeight=32)),
     ("readback with its width as row length", lambda log: log.set_readback(bufferRowLength=64)),
+    ("readback with a larger image height", lambda log: log.set_readback(bufferImageHeight=80)),
 ]
 BROKEN_VULKAN = [
     ("image allocation of 1024 bytes", lambda log: log.allocate("image", 1024),
@@ -503,25 +609,26 @@ BROKEN_VULKAN = [
      f"{IMAGE} holds {TEXELS} texel bytes in an image of {TEXELS - 1} bytes"),
     ("image requirement and allocation of 1024 bytes", lambda log: log.demand_and_allocate("image", 1024),
      f"{IMAGE} holds {TEXELS} texel bytes in an image of 1024 bytes"),
-    ("requirement that changes between two queries", lambda log: log.demand("image", TEXELS, slice(1)),
+    ("requirement that changes between two queries", lambda log: log.query_again(1),
      r"the memory requirements of one image changed from \(\d+, \d+\) to \(\d+, \d+\)"),
     ("requirement smaller than the readback buffer", lambda log: log.demand("readback", STAGED - 1),
-     f"{READBACK} requires only {STAGED - 1} bytes of memory"),
+     f"{STAGING} requires only {STAGED - 1} bytes of memory"),
     ("readback allocation of 1024 bytes", lambda log: log.allocate("readback", 1024),
-     rf"{READBACK} needs \d+ bytes at byte 0 of a memory allocation of 1024"),
+     rf"{STAGING} needs \d+ bytes at byte 0 of a memory allocation of 1024"),
     ("image bound between two alignments", lambda log: log.bind_image_at(0.5, 0),
      rf"{IMAGE} starts at byte \d+ of its memory, not at a multiple of \d+"),
     ("image bound one byte past the end of its memory", lambda log: log.bind_image_at(1, -1),
      rf"{IMAGE} needs \d+ bytes at byte \d+ of a memory allocation of \d+"),
     ("image and buffer over each other in one allocation", lambda log: log.share_allocation(1),
-     rf"{READBACK} overlaps the memory of \['{IMAGE}'\]"),
+     rf"{STAGING} overlaps the memory of \['{IMAGE}'\]"),
     ("buffer bound to unknown memory", lambda log: log.bind_to_unknown("readback"),
-     f"{READBACK} was bound to memory unknown outside its lifetime"),
+     f"{STAGING} was bound to memory unknown outside its lifetime"),
     ("memory freed before its image is destroyed", lambda log: log.free_before_destroy("image"), freed_first(IMAGE)),
-    ("memory freed before its readback buffer is destroyed", lambda log: log.free_before_destroy("readback"), freed_first(READBACK)),
+    ("memory freed before its readback buffer is destroyed", lambda log: log.free_before_destroy("readback"), freed_first(STAGING)),
     ("upload memory freed before the wait", lambda log: log.free_before_wait("upload"), pending(r"MEMORY \d+")),
     ("readback memory freed before the wait", lambda log: log.free_before_wait("readback"), pending(r"MEMORY \d+")),
-    ("wait for any of three fences", lambda log: log.wait_for_any(), "commands reset before earlier work completed"),
+    ("wait for any fence", lambda log: log.wait_for_any(), "commands reset before earlier work completed"),
+    ("separate waits for every fence but the submitted one", lambda log: log.wait_for_others(), "commands reset before earlier work completed"),
     ("trilinear sampler that stops at level 2", lambda log: log.set_sampler(LINEAR_MODE, maxLod=2), with_levels(3)),
     ("trilinear sampler that stops between levels 2 and 3", lambda log: log.set_sampler(LINEAR_MODE, maxLod=2.25), with_levels(4)),
     ("trilinear sampler that stops halfway to the last level", lambda log: log.set_sampler(LINEAR_MODE, maxLod=5.5),
@@ -550,6 +657,10 @@ BROKEN_VULKAN = [
     ("call that copies fewer regions than it lists", lambda log: log.set_region_count(6), "a call copies 6 regions but lists 7"),
     ("readback with four extra texels in each row", lambda log: log.set_readback(bufferRowLength=68), misread_back(0, 64, 64, 272)),
     ("readback written past the start of its buffer", lambda log: log.set_readback(bufferOffset=4), misread_back(4, 64, 64, 256)),
+    ("level 1 copied with an image height below its rows", lambda log: log.set_level(1, bufferImageHeight=31),
+     "a copy of level 1 moves 32 rows with an image height of 31"),
+    ("readback with an image height below its rows", lambda log: log.set_readback(bufferImageHeight=63),
+     "a copy of level 0 moves 64 rows with an image height of 63"),
     ("readback of half the rows", lambda log: log.set_readback(height=32), misread_back(0, 64, 32, 256)),
     ("readback of two layers", lambda log: log.set_readback(layerCount=2), re.escape("a copy of level 0 has {'layerCount': '2'}")),
     *((f"level written by {name}", lambda log, name=name: log.transfer(name), "a blit replaced the CPU mip reduction")
@@ -557,7 +668,11 @@ BROKEN_VULKAN = [
     *((f"extra transfer by {name}", lambda log, name=name: log.transfer(name), f"the trace check cannot read {name}")
       for name in ("vkCmdCopyBufferToImage2", "vkCmdCopyImage", "vkCmdClearColorImage", "vkCmdUpdateBuffer")),
 ]
-RENDERERS = {"vulkan": (Vulkan, VALID_VULKAN, BROKEN_VULKAN), "d3d12": (D3d12, VALID_D3D12, BROKEN_D3D12)}
+UPLOAD_VULKAN = [
+    ("failed buffer destroyed after its memory", lambda log: log.free_failed_first("BUFFER"), freed_first(STAGING)),
+    ("failed image destroyed after its memory", lambda log: log.free_failed_first("TEXTURE2D"), freed_first(IMAGE)),
+]
+RENDERERS = {"vulkan": (Vulkan, VALID_VULKAN, BROKEN_VULKAN, UPLOAD_VULKAN), "d3d12": (D3d12, VALID_D3D12, BROKEN_D3D12, UPLOAD_D3D12)}
 SWAPPED = {
     "base": (with_levels(1), r"first trilinear strip at 312, 154 gave red values \[.*\]"),
     "chain": (with_levels(7, LINEAR_DRAWS), r"first linear strip at 192, 154 gave red values \[(?:(?:119|120|121)(?:, )?)+\]"),
@@ -592,10 +707,9 @@ def judge_pixels(folder, *options):
 
 
 def edited_traces(run, backend, folder):
-    renderer, valid, broken = RENDERERS[backend]
+    renderer, valid, broken, upload = RENDERERS[backend]
     frames = [*((name, edit, None) for name, edit in [*VALID, *valid]), *BROKEN, *broken]
-    hinted = [("performance hint without a target", lambda log: log.entries.append(f"{CLEAR_HINT}\n"), hints(0, CLEAR_HINT))]
-    for probe, source, cases in (("frames", "trace", frames), ("upload", "upload", FAILED_UPLOAD + hinted * (backend == "d3d12"))):
+    for probe, source, cases in (("frames", "trace", frames), ("upload", "upload", UPLOAD + upload)):
         path = run / f"{source}-{backend}/fixture.log"
         original = renderer(path).entries
         for name, edit, reason in cases:
@@ -608,7 +722,7 @@ def edited_traces(run, backend, folder):
 
 
 def swapped_runs(run, backend, folder):
-    renderer, _, _ = RENDERERS[backend]
+    renderer, *_ = RENDERERS[backend]
     for probe, (levels, pixels) in SWAPPED.items():
         captured = run / f"{probe}-{backend}"
         yield f"{probe}: live trace", levels, judge_trace(backend, "frames", renderer(captured / "fixture.log"), folder)
