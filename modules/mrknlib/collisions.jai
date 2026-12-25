@@ -80,7 +80,7 @@ point_in_triangle :: (point: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
 }
 
 point_in_polygon :: (point: Vec2, vertices: [] Vec2) -> bool {
-    if vertices.count < 3 || !is_finite(point) return false;
+    if vertices.count < 3 return false;
     inside := false;
     previous := vertices[vertices.count - 1];
     for vertex: vertices {
