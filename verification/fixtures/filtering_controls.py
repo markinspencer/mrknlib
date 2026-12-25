@@ -12,6 +12,7 @@ from filtering_trace import (ALL_REMAINING, BASE, CLEANUP, CLEAR_HINT, EVIDENCE,
                              UPLOADED, check)
 from solid_mesh import frame, read_log
 
+ROOT = Path(__file__).parents[2]
 PIXELS = Path(__file__).parents[1] / "filtering.py"
 FIRST, VARIANTS, LINEAR, RESTARTED = "BEGIN first", "BEGIN variants", "BEGIN linear", "BEGIN restarted"
 SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW, MARKER_DRAW = range(16, 20)
@@ -127,6 +128,10 @@ class Log:
     def write_out_of_order(self):
         self.move(self.staged(2), self.staged(1))
 
+    def write_submitted(self):
+        submitted = self.index(self.SUBMIT, self.staging("upload")[1])
+        self.entries.insert(submitted + 1, self.entries[self.index("TRACE level ")])
+
     def write_nothing(self):
         del self.entries[self.staged(0):self.staged(6) + 1]
 
@@ -144,13 +149,15 @@ class Log:
     def change_padding(self):
         self.set_image_bytes(2 * TEXELS if self.image_bytes() == TEXELS else TEXELS)
 
-    def rename_failed(self, kind):
-        start = self.index(FAILED_UPLOAD)
+    def relabel(self, kind, start, label):
         release, count, handles = self.failed(kind, start)
         for index in range(start, release + count):
-            for handle in handles:
-                self.entries[index] = self.entries[index].replace(handle, f"failed-{handle}")
+            for number, handle in enumerate(handles):
+                self.entries[index] = self.entries[index].replace(handle, f"{label}-{number}")
         return release, count
+
+    def rename_failed(self, kind):
+        return self.relabel(kind, self.index(FAILED_UPLOAD), "failed")
 
     def keep_failed(self, kind, until):
         release, count = self.rename_failed(kind)
@@ -171,13 +178,13 @@ class Log:
         self.write(release, "^TRACE level ", self.mapped(*handles))
 
     def copy_failed(self):
-        failed = [self.failed(kind, self.index(FAILED_UPLOAD)) for kind in UPLOADED]
         start = self.index("TRACE level ")
         upload = "".join(self.entries[start:self.index(self.SUBMIT, start) + 1])
-        for kind, (release, _, handles) in zip(UPLOADED, failed):
-            for handle, retried in zip(handles, self.failed(kind, release)[2]):
-                upload = upload.replace(retried, handle)
-        self.entries[min(failed)[0]:min(failed)[0]] = re.split(r"^(?=\S)", upload, flags=re.MULTILINE)
+        released = [self.relabel(kind, self.index(FAILED_UPLOAD), kind)[0] for kind in UPLOADED]
+        for kind, release in zip(UPLOADED, released):
+            for number, retried in enumerate(self.failed(kind, release)[2]):
+                upload = upload.replace(retried, f"{kind}-{number}")
+        self.entries[min(released):min(released)] = re.split(r"^(?=\S)", upload, flags=re.MULTILINE)
 
 
 class D3d12(Log):
@@ -230,6 +237,16 @@ class D3d12(Log):
         first, end = self.copied(0), self.copied(6) + 1
         self.entries[end:end] = self.entries[first:end]
 
+    def copy_backwards(self):
+        first, end = self.copied(0), self.copied(6) + 1
+        self.entries[first:end] = self.entries[first:end][::-1]
+
+    def reuse_staging(self):
+        later = self.index(f"{VARIANTS}\n")
+        self.relabel("BUFFER", later, "kept")
+        released, _ = self.relabel("BUFFER", self.created(*ONE), "kept")
+        del self.entries[self.index("TRACE create kept", later)], self.entries[released]
+
     def staging(self, transfer):
         copy = self.index(f"TRACE {transfer} ")
         buffer = self.entries[copy].split()[4]
@@ -276,9 +293,11 @@ class D3d12(Log):
         self.entries[heap + 1:heap + 1] = [" ".join(["TRACE view", str(slot), *view]) + "\n" for slot in range(1, int(count) + 2)]
 
     def keep_old_heap(self):
-        (_, old), (grown, _), *_ = [(index, found[1]) for index, line in enumerate(self.entries)
-                                    if (found := re.match(r"TRACE create (\S+) HEAP ", line))]
-        self.move(self.index(f"TRACE release {old} "), self.index("TRACE begin ", grown))
+        (created, old), (grown, _), *_ = [(index, found[1]) for index, line in enumerate(self.entries)
+                                          if (found := re.match(r"TRACE create (\S+) HEAP ", line))]
+        released = self.index(f"TRACE release {old} ", created)
+        self.entries[created:released + 1] = [entry.replace(old, "kept") for entry in self.entries[created:released + 1]]
+        self.move(released, self.index("TRACE begin ", grown))
 
     def set_heap_late(self):
         draw = self.draw(FIRST, NEAREST_DRAW)
@@ -294,9 +313,9 @@ class D3d12(Log):
     def mapped(self, buffer):
         return buffer
 
-    def rename_failed(self, kind):
-        release, count = super().rename_failed(kind)
-        self.write(self.index("TRACE create failed-"), rf" {kind} \S+ ", 0)
+    def relabel(self, kind, start, label):
+        release, count = super().relabel(kind, start, label)
+        self.write(self.index(f"TRACE create {label}-", start), rf" {kind} \S+ ", 0)
         return release, count
 
     def print_hints(self, *lines):
@@ -464,6 +483,14 @@ class Vulkan(Log):
         layout = self.sets(*SOURCES["font"])[1]
         self.move(self.call("vkDestroyPipelineLayout", pipelineLayout=layout), self.draw(FIRST, MARKER_DRAW))
 
+    def push_through_destroyed_layout(self):
+        draw = self.draw(RESTARTED, 1)
+        destroyed, push = self.call("vkDestroyPipelineLayout", draw), self.entries[self.last("vkCmdPushConstants(", draw)]
+        layout = field(self.entries[destroyed], "pipelineLayout")
+        self.move(destroyed, draw)
+        self.entries.insert(draw, push)
+        self.set(draw, layout=layout)
+
     def destroy_set_layout_before_write(self):
         update, held, _ = self.written(True, "sampler")
         allocated = next(index for index in reversed(range(update)) if self.matches_set(index, held))
@@ -507,6 +534,7 @@ class Vulkan(Log):
             f"        pDescriptorSets[0]: const VkDescriptorSet = {held}\n"))
 
     def upload_in_frame(self, before):
+        self.relabel("BUFFER", self.index(f"{VARIANTS}\n"), "kept")
         copy = self.last("vkCmdCopyBufferToImage(", self.draw(VARIANTS, 0))
         begun, ended, submitted = self.last(self.BEGUN, copy), self.index("vkEndCommandBuffer(", copy), self.index(self.SUBMIT, copy)
         staging = Allocation(self, "Buffer", self.call_before("vkCreateBuffer", copy, pBuffer=field(self.entries[copy], "srcBuffer")))
@@ -550,6 +578,47 @@ class Vulkan(Log):
     def repeat_upload(self):
         copy = self.call("vkCmdCopyBufferToImage", regionCount=7)
         self.entries.insert(copy, self.entries[copy])
+
+    def copy_backwards(self):
+        copy = self.call("vkCmdCopyBufferToImage", regionCount=7)
+        head, *regions = re.split(r"^(?=\s+pRegions\[\d+\]:)", self.entries[copy].rstrip("\n") + "\n", flags=re.MULTILINE)
+        ordered = (re.sub(r"pRegions\[\d+\]", f"pRegions[{number}]", region) for number, region in enumerate(reversed(regions)))
+        self.entries[copy] = "".join([head, *ordered, "\n"])
+
+    def reuse_staging(self):
+        later = self.index(f"{VARIANTS}\n")
+        self.relabel("BUFFER", later, "kept")
+        destroyed, _ = self.relabel("BUFFER", self.created(*ONE), "kept")
+        freed, created = self.call("vkFreeMemory", destroyed, memory="kept-1"), self.call("vkCreateBuffer", later)
+        self.entries[freed] = self.entries[freed].replace("vkFreeMemory(", "vkUnmapMemory(")
+        del self.entries[created:self.call("vkMapMemory", created)], self.entries[destroyed]
+
+    def present_suboptimal(self):
+        presented = self.last("vkQueuePresentKHR(", self.index("vkDestroySwapchainKHR("))
+        self.entries[presented] = self.entries[presented].replace("VK_SUCCESS (0)", "VK_SUBOPTIMAL_KHR (1000001003)", 1)
+
+    def swapchain_images(self, before):
+        shown = next(entry for entry in reversed(self.entries[:before]) if "pSwapchainImages[0]" in entry)
+        return re.findall(r"pSwapchainImages\[\d+\]:.* = (\S+)", shown)
+
+    def restart_with_swapchain_image(self):
+        ended = self.index("vkDestroyDevice(")
+        texture = field(self.entries[self.call("vkCreateImage", ended)], "pImage")
+        former = next(image for image in self.swapchain_images(ended) if image != texture)
+        exchanged = {texture: former, former: texture}
+        self.entries[ended:] = [re.sub("|".join(exchanged), lambda found: exchanged[found[0]], entry) for entry in self.entries[ended:]]
+
+    def lose_depth_with_swapchain_image(self):
+        created = self.call("vkCreateImage", self.index("vkDestroySwapchainKHR("))
+        destroyed, depth = Allocation(self, "Image", created).destroyed, field(self.entries[created], "pImage")
+        for index in range(created, destroyed + 1):
+            self.entries[index] = self.entries[index].replace(depth, self.swapchain_images(created)[0])
+        self.move(destroyed, self.index(self.SUBMIT, created) + 1)
+
+    def view_destroyed_swapchain(self):
+        created, destroyed = self.index("vkCreateImageView("), self.index("vkDestroySwapchainKHR(")
+        view = self.call("vkDestroyImageView", created, imageView=field(self.entries[created], "pView"))
+        self.entries[destroyed + 1:destroyed + 1] = [self.entries[created], self.entries[view]]
 
     def set_region_count(self, count):
         self.set(self.call("vkCmdCopyBufferToImage", regionCount=7), regionCount=count)
@@ -795,6 +864,8 @@ VALID = [
     ("image with more padding", lambda log: log.set_image_bytes(8 * TEXELS)),
     ("image without padding, or with it if this run has none", lambda log: log.change_padding()),
     ("readback buffer of twice the size", lambda log: log.double_readback()),
+    ("levels copied from the smallest to the largest", lambda log: log.copy_backwards()),
+    ("idle staging buffer written and copied again", lambda log: log.reuse_staging()),
 ]
 BROKEN = [
     ("trilinear view of one level", lambda log: log.set_view(0, 1), with_levels(1)),
@@ -839,6 +910,8 @@ BROKEN = [
     ("every level copied twice", lambda log: log.repeat_upload(), miscopied(IMAGE, 0, 0, 64, 64, 256)),
     ("level written with other texels", lambda log: log.write_level(1, "digest", 0), f"the 7 levels of {IMAGE} hold unexpected texels"),
     ("levels written in another order", lambda log: log.write_out_of_order(), "level 2 was written after 1 levels"),
+    ("level written again before its copy completed", lambda log: log.write_submitted(),
+     "a staging buffer changed before earlier work completed"),
     ("level written but never copied", lambda log: log.write_extra_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
     ("levels copied before any was written", lambda log: log.write_nothing(), miscopied(IMAGE, 0, 0, 64, 64, 256)),
     ("level 1 written and copied with longer rows", lambda log: log.write_and_copy_level(1, "pitch", 512), misplaced("checker x7")),
@@ -938,6 +1011,9 @@ VALID_VULKAN = [
     ("layouts, samplers, views and pipelines destroyed last", lambda log: log.destroy_last()),
     ("descriptor pool reset before it is destroyed", lambda log: log.reset_pool()),
     ("idle device in place of the last fence", lambda log: log.wait_for_idle_device()),
+    ("texture with the handle of a destroyed swapchain image", lambda log: log.restart_with_swapchain_image()),
+    ("suboptimal frame before the swapchain is replaced", lambda log: log.present_suboptimal()),
+    ("sampler zeros printed with a fraction", lambda log: log.set_sampler(LINEAR_MODE, mipLodBias="0.0", minLod="0.0")),
 ]
 BROKEN_VULKAN = [
     ("image allocation of 1024 bytes", lambda log: log.allocate("image", 1024),
@@ -961,6 +1037,8 @@ BROKEN_VULKAN = [
     *((f"staging buffer {name}", lambda log, steps=steps: log.map_staging_at(*steps),
        r"mesh data was written to \w+, which maps the start of no live buffer")
       for name, steps in (("mapped past its start", (0, 1)), ("mapped before its start", (1, 0)))),
+    ("level written through a pointer that no call filled", lambda log: log.write(log.index("TRACE level "), "^TRACE level ", "1_0000_0000"),
+     "the trace check cannot read a write through 1_0000_0000, which no vkMapMemory call filled"),
     ("image and buffer over each other in one allocation", lambda log: log.share_allocation(1),
      rf"{STAGING} overlaps the memory of \['{IMAGE}'\]"),
     ("image bound to memory twice", lambda log: log.repeat_call("vkBindImageMemory"), r"TEXTURE2D \d+x\d+ was bound to memory twice"),
@@ -1007,12 +1085,17 @@ BROKEN_VULKAN = [
      re.escape("draw 0 in restarted (smooth) has no sampler")),
     ("depth view destroyed before the wait", lambda log: log.destroy_early("depth view"), pending("VIEW")),
     ("depth image destroyed before the wait", lambda log: log.destroy_early("depth image"), pending("TEXTURE2D 384x256")),
+    ("depth image with a swapchain handle destroyed before the wait", lambda log: log.lose_depth_with_swapchain_image(),
+     pending("TEXTURE2D 320x192")),
+    ("view of a destroyed swapchain image", lambda log: log.view_destroyed_swapchain(), r"\w+ was used outside its lifetime"),
     ("sampler destroyed twice", lambda log: log.repeat_call("vkDestroySampler"), r"vkDestroySampler destroyed unknown \w+"),
     ("descriptor set freed before the wait", lambda log: log.free_set(True), pending("DESCRIPTOR SET")),
     *((f"{kind} never destroyed", lambda log, kind=kind: log.leak(kind), left(details)) for kind, details in BOUND.items() if "pool" not in kind),
     *((f"{kind} never destroyed", lambda log, kind=kind: log.leak(kind), r"shutdown left \['POOL'(?:, 'DESCRIPTOR SET')+\]")
       for kind in BOUND if "pool" in kind),
     ("pipeline layout destroyed while it is recorded", lambda log: log.destroy_layout_while_recording(),
+     "a pipeline layout was destroyed while a command list that uses it was recorded"),
+    ("layout of push constants destroyed while it is recorded", lambda log: log.push_through_destroyed_layout(),
      "a pipeline layout was destroyed while a command list that uses it was recorded"),
     ("set layout destroyed before its set is written", lambda log: log.destroy_set_layout_before_write(),
      "a descriptor set changed after its layout was destroyed"),
@@ -1052,6 +1135,8 @@ BROKEN_VULKAN = [
     ("readback of two layers", lambda log: log.set_readback(layerCount=2), re.escape("a copy of level 0 has {'layerCount': '2'}")),
     *((f"level written by {name}", lambda log, name=name: log.transfer(name), "a blit replaced the CPU mip reduction")
       for name in ("vkCmdBlitImage", "vkCmdBlitImage2")),
+    *((f"memory bound by {name}2", lambda log, name=name: log.rename(name, f"{name}2"), f"the trace check cannot read {name}2")
+      for name in ("vkBindImageMemory", "vkBindBufferMemory")),
     *((f"extra transfer by {name}", lambda log, name=name: log.transfer(name), f"the trace check cannot read {name}")
       for name in ("vkCmdCopyBufferToImage2", "vkCmdCopyImage", "vkCmdClearColorImage", "vkCmdUpdateBuffer")),
 ]
@@ -1060,6 +1145,12 @@ UPLOAD_VULKAN = [
     ("failed image destroyed after its memory", lambda log: log.free_failed_first("TEXTURE2D"), freed_first(IMAGE)),
 ]
 RENDERERS = {"vulkan": (Vulkan, VALID_VULKAN, BROKEN_VULKAN, UPLOAD_VULKAN), "d3d12": (D3d12, VALID_D3D12, BROKEN_D3D12, UPLOAD_D3D12)}
+COPIES = {"ID3D12GraphicsCommandList_CopyBufferRegion": "to, 0, from, 0, 104", "ID3D12GraphicsCommandList_CopyResource": "to, from"}
+COPY_BUFFER = """
+copy_buffer :: (commands: *ID3D12GraphicsCommandList, to: *ID3D12Resource, from: *ID3D12Resource) {{
+    {}(commands, {});
+}}
+"""
 SWAPPED = {
     "base": (with_levels(1), r"first trilinear strip at 312, 154 gave red values \[.*\]"),
     "chain": (with_levels(7, LINEAR_DRAWS), r"first linear strip at 192, 154 gave red values \[(?:(?:119|120|121)(?:, )?)+\]"),
@@ -1128,11 +1219,23 @@ def edited_frames(run, backend, folder):
     yield "upload pixels: judged as a package run", "missing frame nearest-only", judge_pixels(captured, "--recovery", "package")
 
 
+def staged_modules(run, backend, folder):
+    for name, arguments in COPIES.items() if backend == "d3d12" else ():
+        tree = folder / name
+        for part in "modules", "verification/fixtures":
+            shutil.copytree(ROOT / part, tree / part)
+        with (tree / "modules/mrknlib/d3d12/module.jai").open("a", encoding="utf-8") as module:
+            module.write(COPY_BUFFER.format(name, arguments))
+        command = [sys.executable, "-B", tree / "verification/fixtures/filtering_trace.py", "stage", "trace", tree / "staged"]
+        result = subprocess.run(command, capture_output=True, text=True)
+        yield f"stage: {name}", f"the trace check cannot read {name}", result.stderr.strip() if result.returncode else "PASS"
+
+
 def main(run):
     judged = wrong = 0
     with tempfile.TemporaryDirectory() as folder:
         for backend in RENDERERS:
-            for judge in edited_traces, swapped_runs, edited_frames:
+            for judge in edited_traces, swapped_runs, edited_frames, staged_modules:
                 for name, reason, found in judge(run, backend, Path(folder)):
                     correct = found == "PASS" if reason is None else re.fullmatch(f"FAIL (?:{reason})", found)
                     judged += 1

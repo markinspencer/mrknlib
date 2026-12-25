@@ -87,11 +87,16 @@ UPLOADED = "BUFFER", "TEXTURE2D"
 FAILED_UPLOAD = "BEGIN failed upload"
 PLAIN_DRAW, NEAREST, SMOOTH, LIT_SMOOTH = "plain", "nearest", "smooth", "lit smooth"
 STATIC = "static sampler"
-UNREAD = re.compile(r"vkCmd(?:(?:Blit|Clear|Copy|Fill|Resolve|Update)\w+|BeginRendering\w*)|vk(?!Get)\w*Descriptor\w*")
+UNREAD = re.compile(r"vkCmd(?:(?:Blit|Clear|Copy|Fill|Resolve|Update)\w+|BeginRendering\w*)|vk(?!Get)\w*Descriptor\w*|"
+                    r"vk(?:Bind(?:Image|Buffer)|Map)Memory2\w*")
+UNPRINTED = re.compile(r"\bID3D12GraphicsCommandList\d*_(?:\w*Copy(?!TextureRegion\b)|Resolve)\w+")
 REPORTED = lighting_trace.MUST_SUCCEED | {"vkQueuePresentKHR"}
 
 
 def stage(probe, output):
+    source = (solid_mesh.ROOT / "modules" / solid_mesh.D3D12).read_text(encoding="utf-8")
+    unprinted = UNPRINTED.search(source)
+    require(not unprinted, unprinted and f"the trace check cannot read {unprinted.group()}")
     d3d12, vulkan = PROBES[probe]
     solid_mesh.stage(output, D3D12 + d3d12, lighting_trace.UPLOAD + VULKAN + vulkan)
 
@@ -176,7 +181,7 @@ class Filtering(Trace):
 
     def start_session(self):
         super().start_session()
-        self.mips, self.staged, self.copied, self.views, self.slots = {}, {}, {}, {}, {}
+        self.mips, self.staged, self.copied, self.views, self.slots, self.swapchains = {}, {}, {}, {}, {}, {}
         self.samplers = {STATIC: Sampler({}, True, ALL_REMAINING)}
         self.attempted = []
 
@@ -240,7 +245,11 @@ class Filtering(Trace):
         return start == wanted and (pitch == stride or height == 1 and pitch >= width * 4 and pitch % row_alignment == 0)
 
     def level(self, staging, index, *written):
-        levels = self.staged.setdefault(self.resource(staging).serial, [])
+        serial = self.resource(staging).serial
+        require(self.idle(staging), "a staging buffer changed before earlier work completed")
+        if index == "0" and staging in self.last_use:
+            self.staged[serial] = []
+        levels = self.staged.setdefault(serial, [])
         require(int(index) == len(levels), f"level {index} was written after {len(levels)} levels")
         levels.append(tuple(map(int, written)))
 
@@ -248,18 +257,19 @@ class Filtering(Trace):
         self.upload(command_list, image, staging)
         serial, details, _ = self.live[image]
         written = self.staged.get(self.live[staging].serial, [])
-        copied = self.copied.setdefault(serial, [])
+        copied = self.copied.setdefault(serial, {})
         level, placed = int(level), tuple(map(int, placed))
-        require(level == len(copied) < len(written) and self.same_texels(placed, written[level][:4]),
+        require(level not in copied and level < len(written) and self.same_texels(placed, written[level][:4]),
                 f"level {level} of {details} was copied from {placed}, but {written} was written")
         extents = self.extents(image)
         require(placed[1:3] in extents[level:level + 1],
                 f"level {level} of {details} received {placed[1]}x{placed[2]} texels, but its levels measure {extents}")
-        copied.append(written[level])
+        copied[level] = written[level]
         if len(copied) == len(extents):
-            require(copied == written, f"{details} received {copied}, but {written} was written")
+            received = [copied[number] for number in sorted(copied)]
+            require(received == written, f"{details} received {received}, but {written} was written")
             recording = self.recording(command_list)
-            name = self.identify(details, copied, self.live[staging].details, self.mips[serial][1])
+            name = self.identify(details, received, self.live[staging].details, self.mips[serial][1])
             recording.filled[serial] = len(recording.draws), name
             recording.copies.append(name)
 
@@ -429,7 +439,7 @@ class Set(NamedTuple):
 class Vulkan(lighting_trace.Vulkan):
     def __init__(self, trace):
         super().__init__(trace)
-        self.images, self.requirements, self.placed, self.starts, self.objects, self.swapchain = {}, {}, {}, {}, {}, set()
+        self.images, self.requirements, self.placed, self.starts, self.objects = {}, {}, {}, {}, {}
 
     def call(self, name, result, body):
         require(not name.startswith("vkCmdBlitImage"), "a blit replaced the CPU mip reduction")
@@ -511,7 +521,7 @@ class Vulkan(lighting_trace.Vulkan):
 
     def unbind(self, key, call):
         handle = self.destroy(key, call)
-        for state in self.memory, self.requirements, self.placed:
+        for state in self.memory, self.requirements, self.placed, self.images:
             state.pop(handle, None)
 
     def vkMapMemory(self, call):
@@ -520,7 +530,8 @@ class Vulkan(lighting_trace.Vulkan):
 
     def write(self, event, address, *values):
         pointer = f"{int(address.replace('_', ''), 16):016X}"
-        memory, start = self.mapped.get(pointer), self.starts.get(pointer)
+        require(pointer in self.mapped, f"the trace check cannot read a write through {address}, which no vkMapMemory call filled")
+        memory, start = self.mapped[pointer], self.starts[pointer]
         buffers = [buffer for buffer, held in self.memory.items() if held == memory and self.placed[buffer][0] == start]
         require(buffers, f"mesh data was written to {address}, which maps the start of no live buffer")
         for buffer in buffers:
@@ -533,18 +544,26 @@ class Vulkan(lighting_trace.Vulkan):
         require(not held, f"the renderer freed memory before it destroyed {held}")
 
     def vkGetSwapchainImagesKHR(self, call):
-        self.swapchain.update(call.every(r"pSwapchainImages\[\d+\]"))
+        self.trace.swapchains.setdefault(call.one("swapchain"), set()).update(call.every(r"pSwapchainImages\[\d+\]"))
+
+    def vkDestroySwapchainKHR(self, call):
+        self.trace.swapchains.pop(call.one("swapchain"), None)
+
+    def vkQueuePresentKHR(self, call):
+        shown = call.result.startswith(("VK_SUCCESS", "VK_SUBOPTIMAL_KHR"))
+        self.trace.present("0" if shown else call.result)
 
     def vkCreateImageView(self, call):
         image, first, count = map(call.one, ("image", "baseMipLevel", "levelCount"))
         view = self.create("VIEW", "pView", call)
-        if image not in self.swapchain:
+        if image in self.images or image not in chain(*self.trace.swapchains.values()):
             self.trace.views[view] = self.trace.shown(image, first, count)
 
     def vkCreateSampler(self, call):
-        wrong = {key: call.one(key) for key in SAMPLER}.items() - SAMPLER.items()
+        found = {key: call.one(key) for key in SAMPLER}
+        wrong = {key: value for key, value in found.items() if value != SAMPLER[key] and (SAMPLER[key] != "0" or float(value))}
         blended, largest = call.one("mipmapMode") == "VK_SAMPLER_MIPMAP_MODE_LINEAR", float(call.one("maxLod"))
-        self.trace.samplers[self.create("SAMPLER", "pSampler", call)] = Sampler(dict(wrong), blended, largest)
+        self.trace.samplers[self.create("SAMPLER", "pSampler", call)] = Sampler(wrong, blended, largest)
 
     def vkCreateDescriptorSetLayout(self, call):
         require(not call.every(r"pImmutableSamplers\[\d+\]"), "the trace check cannot read immutable samplers")
@@ -612,6 +631,11 @@ class Vulkan(lighting_trace.Vulkan):
             require(whole == ("0", "1"), "the trace check cannot read arrays of descriptors")
             written[binding] = tuple(self.allocation(write.one(key)) if part in kind else None
                                      for part, key in (("IMAGE", "imageView"), ("SAMPLER", "sampler")))
+
+    def vkCmdPushConstants(self, call):
+        layout = call.one("layout")
+        self.object(layout)
+        self.trace.recording(call.one("commandBuffer")).layouts.add(layout)
 
     def vkCmdBindDescriptorSets(self, call):
         command_list, layout, first = call.one("commandBuffer"), call.one("layout"), int(call.one("firstSet"))

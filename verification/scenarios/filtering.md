@@ -171,7 +171,8 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
 
 - Every level must hold the texels of a separate Python reduction of the
   source and must be copied from the place where it was written. The image
-  receives each of its levels once before the commands execute.
+  receives each of its levels once, in any order, before the commands execute.
+  A staging buffer may be written again after its copy completed, not before.
 - Each copy must cover its whole level. The check derives the size of a level
   from the size that the image was created with. A draw cannot prove this. A
   1 by 1 texture in a 2 by 1 image draws the right color, because the sample
@@ -185,8 +186,9 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   every image has one slice.
 - On Vulkan every image must have one slice and one layer. The check reads
   `vkCmdCopyBufferToImage` and `vkCmdCopyImageToBuffer` and rejects any other
-  transfer command. The Direct3D 12 trace prints neither array sizes nor other
-  copies.
+  transfer command. The Direct3D 12 trace prints no array sizes and no copy
+  other than `CopyTextureRegion`. `stage` therefore refuses a Direct3D 12
+  module that calls another copy command or a resolve command.
 - A nearest or linear draw may read only level zero. A trilinear draw must
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
   and the only level of the 1 by 1 texture.
@@ -219,13 +221,17 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   `maxLod` must reach the last level of the view. A limit of 5.5 on seven
   levels would always mix level five into the smallest one.
 - Every resource must finish its last use before release, and none may remain
-  at shutdown. This covers images, buffers and pipelines on both renderers,
-  descriptor heaps on Direct3D 12, and memory, views, samplers, descriptor
-  pools and sets, set and pipeline layouts and framebuffers on Vulkan. After
-  the wait they may go in any order, except that an image or buffer goes before
-  its memory. A wait on several fences for any one of them completes none.
+  at shutdown. This covers images, buffers and pipelines on both renderers, the
+  heap for texture descriptors on Direct3D 12, and memory, views, samplers,
+  descriptor pools and sets and framebuffers on Vulkan. After the wait they may
+  go in any order, except that an image or buffer goes before its memory. A
+  wait on several fences for any one of them completes none.
+- Vulkan layouts need no wait. A set layout must outlive the last write to its
+  sets. A pipeline layout must outlive the recording of every command buffer
+  that binds sets or pushes constants through it. None may remain at shutdown.
 - A Vulkan call that returns an error has no effect. What it should have
-  created, bound or allocated cannot be used.
+  created, bound or allocated cannot be used. A presentation may return
+  `VK_SUBOPTIMAL_KHR`, because the frame still reaches the window.
 
 The check prints the texel, staging and image sizes of each upload. Direct3D
 12 aligns staged rows to 256 bytes and levels to 512 bytes. Vulkan packs
@@ -242,9 +248,13 @@ only that an image has room for all its texels.
 On Vulkan, each image and buffer must also fit into its memory allocation at
 the offset and alignment that the driver asks for, without overlapping
 another. Memory must be mapped where its buffer starts, so that the levels are
-written to the bytes that the copy reads. The check follows that memory through
-the last use of an upload, draw or readback. It reports two different faults in
-the release order.
+written to the bytes that the copy reads. The trace names the pointer that
+`vkMapMemory` filled, not the address in it. The check cannot read a write
+through any other pointer. Vulkan also allows one mapping to serve several
+buffers. A renderer that does so needs an extension of the check.
+
+The check follows the memory through the last use of an upload, draw or
+readback. It reports two different faults in the release order.
 
 - `released MEMORY ... before its last use completed` means that the GPU may
   still read or write the memory.
@@ -284,7 +294,7 @@ A trace pass and a pixel pass prove different things. Both are required.
 | Depth | Nothing. It reads no depth state. | The late draws that lose the depth tie in `first.bmp` and `variants.bmp`. |
 | Sampler isolation | For each draw, the texture and the levels that its descriptors allow. On Vulkan also the filter, address and level settings of the sampler in effect. No pipeline serves two kinds of draw. | Which filter the shader applies. Each panel, floor and level probe has its own expected color. |
 | Native work | The order, vertex or index count and instance count of every draw, and one mesh buffer behind the vertices and indices of a mesh. The texels, placement and coverage of every mesh texture level. | That the draws reach the right place with the right tint, light and transform. On Direct3D 12, the row pitch of a readback. |
-| Lifetime | Use, then wait, then release for every object listed above, no leak at shutdown, and the cleanup of a failed upload before the retry. | The validation or debug layer reports image layout, synchronization and object errors. It must be active and silent. |
+| Lifetime | The release rules above for the objects that they name, no leak of these at shutdown, and the cleanup of a failed upload before the retry. | The validation or debug layer reports image layout, synchronization and object errors. It must be active and silent. |
 
 A renderer that switches from nearest to linear fails the trace check if a
 pipeline then serves both kinds. A linear draw and a nearest draw can both read
@@ -294,10 +304,10 @@ and floors must therefore match exactly in the captures.
 On both renderers the trace leaves these questions open.
 
 - Which shader a pipeline uses. The trace check accepts a pipeline built with
-  the wrong shader and another pipeline of the same kind. On Direct3D 12 it can
-  also accept two kinds that exchange all of their pipelines. Only pixels show
-  these. Vulkan prints the size of a shader but not its code, and the smooth
-  mesh shader and the sprite shader have the same size.
+  the wrong shader and another pipeline of the same kind. It can also accept
+  two kinds that exchange all of their pipelines. Only pixels show these.
+  Vulkan prints the size of a shader but not its code, and the smooth mesh
+  shader and the sprite shader have the same size.
 - Shader constants, vertex offsets, index types, the instance data that a draw
   reads, image and view formats, and whether the target was drawn before it was
   read.
@@ -311,26 +321,40 @@ The Direct3D 12 trace also does not print these.
 
 - Root signatures, static samplers and root constants. The check relies on root
   signature 1.0 and one static sampler that reads every level of a view.
-- The array size of an image, the footprint of a readback, copies other than
-  texture uploads and readbacks, and render target and depth bindings. The byte
-  comparison catches a wrong readback. An image with unused layers would pass.
+- The array size of an image, the footprint of a readback, a `CopyTextureRegion`
+  call that is no upload or readback, and render target and depth bindings. The
+  byte comparison catches a wrong readback. Pixels catch a copy that changes
+  what a draw reads. An image with unused layers would pass.
 - The heap that a descriptor was written to. The check rejects a write while no
   heap exists. While only one exists, it also rejects writes to more slots than
-  that heap has. Any other descriptor in a wrong place passes if no draw reads
-  it.
+  that heap has. While two exist, it counts a write for both, so it accepts a
+  draw through the heap that lacks the descriptor. The debug layer reports a
+  table that lies outside the bound heap. Pixels show a draw that reads an empty
+  slot of the bound heap. Any other descriptor in a wrong place passes if no
+  draw reads it.
+- The heaps for render target and depth descriptors. A leaked heap keeps a
+  reference to the device, and the check requires none at shutdown. Commands
+  copy these descriptors when they are recorded. The debug layer reports a
+  heap that is released before that.
 - The name of a released object. A second release of a dead object looks like
   the release of an object that the check does not follow.
 
-On Vulkan the check does not follow the lifetime of swapchain images. It
-expects a different handle value for every live object, which Vulkan does not
-promise. It recognizes only `vkWaitForFences`, `vkQueueWaitIdle` and
-`vkDeviceWaitIdle` as the end of work. It refuses descriptor copies, arrays,
-templates and pushes, immutable samplers, `vkCmdBindDescriptorSets2`, dynamic
-rendering and a pipeline with several textures or samplers.
+On Vulkan the check follows swapchain images only until their swapchain is
+destroyed. It does not check that work on them has completed. The renderer
+destroys their framebuffers and views first, and the check requires those to
+outlive the work. The check expects a different handle value for every live
+object, which Vulkan does not promise. The value may return after its object
+was destroyed. The check recognizes only `vkWaitForFences`, `vkQueueWaitIdle`
+and `vkDeviceWaitIdle` as the end of work. It refuses `vkBindImageMemory2`,
+`vkBindBufferMemory2`, `vkMapMemory2`, descriptor copies, arrays, templates and
+pushes, immutable samplers, `vkCmdBindDescriptorSets2`, dynamic rendering and a
+pipeline with several textures or samplers.
 
-`the trace check cannot read` means that the check needs an extension, not that
-the renderer is wrong. The same is true when a renderer selects the filter
-inside one pipeline.
+This check follows the calls of the current renderer. A rejection after a
+renderer change is a reason to investigate and may mean that the check needs an
+extension. `the trace check cannot read` always means that, not that the
+renderer is wrong. The same is true when a renderer selects the filter inside
+one pipeline.
 
 ## Exercise shader package failure
 
@@ -400,12 +424,16 @@ failure, and so is a check that cannot read its input.
 - Broken traces change view ranges, samplers, sprite textures, image and buffer
   sizes, levels, written and copied layouts, memory requirements, bound and
   mapped offsets, release order, waits, work and cleanup in the failed upload,
-  warning 820 and the debug layer. Some also drop or repeat a copy.
+  warning 820 and the debug layer. Some also drop or repeat a copy, write a
+  staging buffer before its copy completed or write through an unknown pointer.
 - Other broken traces give a marker, sprite or mesh the pipeline of another
   kind, leave a smooth draw without a sampler, bind for compute or through an
   incompatible layout, and write a descriptor while it is in use, before its
   heap exists, beyond the size of the heap or never. They also destroy objects
-  before their draw, frame or wait, or leak them.
+  before their draw, frame or wait, or leak them. One early release is a depth
+  image with the handle of a destroyed swapchain image.
+- `stage` must refuse a copy of the Direct3D 12 module that calls
+  `CopyBufferRegion` or `CopyResource`.
 - Broken captures lack a frame of the package run or show the wrong filter.
 - Valid near misses include other driver padding, an aligned offset, two
   resources side by side in one allocation, a view of all remaining levels,
@@ -413,7 +441,10 @@ failure, and so is a check that cannot read its input.
   equal to the width, a longer pitch for a level of one row where it is written,
   copied or both, a larger image height or readback buffer, the other release
   order after the failed upload, a repeated memory query, separate waits for
-  each fence and a wait for any fence before a wait for all of them.
+  each fence and a wait for any fence before a wait for all of them. Others copy
+  the levels in reverse, write and copy an idle staging buffer again, give a
+  texture the handle of a destroyed swapchain image, print a zero as `0.0` or
+  return `VK_SUBOPTIMAL_KHR` for the last frame before a resize.
 - Further near misses split a Vulkan binding in either order, keep a compatible
   one, add a compute binding, share one layout between pipelines, write two
   descriptors in one call, record an upload in the frame that reads it, retry a
