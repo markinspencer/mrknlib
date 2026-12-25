@@ -17,7 +17,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Camera3D`, `Camera` | Partial | R6 | `Camera3` covers perspective views. Verify orthographic views and angle conversion. |
 | `FilePathList`, `AutomationEvent`, `AutomationEventList` | Partial | R3 | `scan_directory` returns the paths as `[] string` until `release_paths`. `dropped_files` lends them until the next poll. The automation event types remain. Record and replay events in frame order. |
 | `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | Partial | R3 | `Trace_Callback` receives `trace_log` messages. `Read_File_Callback`, `Write_File_Callback`, `Read_Text_Callback` and `Write_Text_Callback` round-trip binary and text content and report declined access. Library diagnostics do not reach the trace callback and asset loaders still read the disk. |
-| `Rectangle`, `NPatchInfo` | Partial | R4 | `draw_rectangle` takes four scalars. `Sprite_Source` covers integer regions. Check fractional bounds, flipping and patch borders. |
+| `Rectangle`, `NPatchInfo` | Partial | R4 | `Rectangle` holds fractional bounds for the collision tests. `draw_rectangle` still takes four scalars and `Sprite_Source` covers integer regions. Drawing from a `Rectangle`, flipping and patch borders remain. |
 | `Image` | Missing | R4 | Mutate a CPU image independently of its uploaded texture. Check copies, mip levels and release. |
 | `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | Partial | R4 | `Texture` supports uploads and 2D targets. Check formats, dimensions, mip counts, attachments and invalidation. |
 | `TextureCubemap` | Missing | R6 | Sample each labeled face along the expected axis. |
