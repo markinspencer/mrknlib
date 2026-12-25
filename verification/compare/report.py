@@ -1,9 +1,36 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from math import ceil
 from statistics import median
 
 from .evidence import (BLOCKS, DISTINCT_DIRECTIONS, DISTINCT_HANDLES, DISTINCT_INTERVALS, LIVE_MESHES,
                        REUSED_SLOT, distribution, require, summarize)
+
+
+RULES = {
+    "original": (
+        ("regression", "slower", "changed"),
+        ("inconclusive", "unstable"),
+        ("inconclusive", "above"),
+        ("inconclusive", "faster", "uneven"),
+        ("improvement", "faster", "gain"),
+    ),
+    "comparison": (
+        ("regression", "slower"),
+        ("inconclusive", "unstable"),
+        ("inconclusive", "above"),
+        ("no-slowdown", "always faster", "uneven"),
+        ("inconclusive", "faster", "uneven"),
+        ("improvement", "faster"),
+    ),
+    "qualification": (
+        ("repeated-difference", "slower"),
+        ("repeated-difference", "faster"),
+        ("inconclusive", "unstable"),
+        ("inconclusive", "above"),
+        ("inconclusive", "below"),
+    ),
+}
+ALWAYS_BLOCKING = ("regression", "repeated-difference")
 
 
 def required_metrics(launch, name, stats, measured):
@@ -36,9 +63,15 @@ def measurements_by_metric(measurements):
             })
             for metric, value in required_metrics(launch, name, stats, measured):
                 key = launch.backend, launch.mode, name, metric
-                groups[key][launch.block, launch.pair, launch.side] = value
+                lane = launch.block, launch.pair, launch.side
+                require(lane not in groups[key], f"{launch.log}: duplicate metric key {'/'.join(key)}")
+                groups[key][lane] = value
 
     return groups, records
+
+
+def nearest_rank_p80(differences):
+    return sorted(differences)[ceil(len(differences) * 0.80) - 1]
 
 
 def calibrate(measurements):
@@ -48,13 +81,13 @@ def calibrate(measurements):
     for key, values in groups.items():
         pair_ids = sorted(pair for _, pair, side in values if side == "baseline")
         controls = [values["calibration", pair, "baseline"] for pair in pair_ids]
-        deviations = sorted(abs(values["calibration", pair, "calibration"] - baseline)
-                            for pair, baseline in zip(pair_ids, controls))
-        noise = deviations[ceil(len(deviations) * 0.80) - 1]
+        deviations = [abs(values["calibration", pair, "calibration"] - baseline)
+                      for pair, baseline in zip(pair_ids, controls)]
+        noise = nearest_rank_p80(deviations)
         central = median(controls)
         floor = max(0.05, central * 0.05)
         limits["/".join(key)] = {
-            "noise_ms": noise, "max_control_deviation_ms": deviations[-1],
+            "noise_ms": noise, "max_control_deviation_ms": max(deviations),
             "floor_ms": floor, "limit_ms": max(noise, floor),
             "calibration_unstable": noise > max(0.25, 0.20 * central),
         }
@@ -62,8 +95,56 @@ def calibrate(measurements):
     return limits
 
 
-def grade(measurements, limits, allow_gain, same_revision=False):
+def require_pinned(keys, pinned):
+    for problem, names in (("missing", pinned.keys() - keys), ("unexpected", keys - pinned.keys())):
+        require(not names, f"{len(names)} {problem} metric keys, starting with {min(names, default=None)}")
+
+
+def long_frames(measurements):
+    counts = defaultdict(Counter)
+    for launch, measured in measurements.items():
+        if launch.mode != "normal":
+            continue
+        numerator, denominator = map(int, measured.device[6].split("/"))
+        for name, case in measured.cases.items():
+            counts[launch.backend, name][f"{launch.block}/{launch.side}"] += sum(
+                2 * frame["frame"] * numerator > 3 * measured.frequency * denominator for frame in case.rows)
+    rows = []
+    for (backend, name), frames in counts.items():
+        excess = [frames[f"{block}/candidate"] > frames[f"{block}/baseline"] for block in BLOCKS[1:]]
+        result = "regression" if all(excess) else "inconclusive" if any(excess) else "within-band"
+        rows.append({"backend": backend, "mode": "normal", "case": name, "metric": "long_frames",
+                     "result": result, "blocks": any(excess), "frames": dict(frames)})
+    return rows
+
+
+def withhold_gains(decisions):
+    for row in decisions:
+        if row["result"] == "improvement":
+            row["result"] = "faster-in-both-blocks"
+
+
+def paired_findings(blocks, limit):
+    def shifted(block, sign):
+        beyond = [sign * delta > limit for delta in block]
+        return sign * median(block) > limit and sum(beyond) * 5 >= 4 * len(block)
+
+    return {
+        "above": any(median(block) > limit for block in blocks),
+        "below": any(median(block) < -limit for block in blocks),
+        "slower": all(shifted(block, 1) for block in blocks),
+        "faster": all(shifted(block, -1) for block in blocks),
+        "always faster": all(max(block) < -limit for block in blocks),
+        "uneven": any(max(block) > 0 or max(block) - min(block) > max(4 * limit, abs(median(block)))
+                      for block in blocks),
+    }
+
+
+def grade(measurements, limits, allow_gain, same_revision=False, pinned=None):
     groups, records = measurements_by_metric(measurements)
+    profile = "original" if pinned is None else "qualification" if same_revision else "comparison"
+    if pinned is not None:
+        require_pinned({"/".join(key) for key in groups}, pinned)
     decisions = []
     for (backend, mode, name, metric), values in groups.items():
         pair_ids = sorted({pair for _, pair, _ in values})
@@ -72,42 +153,47 @@ def grade(measurements, limits, allow_gain, same_revision=False):
             for block, side in zip(BLOCKS, ("calibration", "candidate", "candidate"))
         }
         band = limits["/".join((backend, mode, name, metric))]
-        limit = band["limit_ms"]
-        checks = [deltas[block] for block in BLOCKS[1:]]
-        beyond = [median(block) > limit and sum(delta > limit for delta in block) * 5 >= 4 * len(block)
-                  for block in checks]
-        quicker = [median(block) < -limit and sum(delta < -limit for delta in block) * 5 >= 4 * len(block)
-                   for block in checks]
-        consistent = [max(block) <= 0 and max(block) - min(block) <= max(4 * limit, abs(median(block)))
-                      for block in checks]
-        if all(beyond):
-            result = "inconclusive" if same_revision else "regression"
-        elif band["calibration_unstable"] or any(beyond) or any(median(block) > limit for block in checks):
-            result = "inconclusive"
-        elif all(quicker) and not all(consistent):
-            result = "inconclusive"
-        elif all(quicker) and allow_gain:
-            result = "improvement"
-        else:
-            result = "within-band"
+        findings = {
+            **paired_findings([deltas[block] for block in BLOCKS[1:]], band["limit_ms"]),
+            "changed": not same_revision, "gain": allow_gain, "unstable": band["calibration_unstable"],
+        }
+        result = next((result for result, *needed in RULES[profile] if all(findings[name] for name in needed)),
+                      "within-band")
         summaries = {
             f"{block}/{side}": distribution([value for (phase, _, lane), value in values.items()
                                              if (phase, lane) == (block, side)])
             for block, side in dict.fromkeys((block, side) for block, _, side in values)
         }
-        decisions.append({
+        row = {
             "backend": backend, "mode": mode, "case": name, "metric": metric, "result": result,
             **band,
             "paired_deltas_ms": deltas, "launch_statistic_distributions_ms": summaries,
-        })
+        }
+        if pinned is not None:
+            uncertainty_blocks = pinned["/".join((backend, mode, name, metric))]
+            row["blocks"] = result in ALWAYS_BLOCKING or result == "inconclusive" and uncertainty_blocks
+        if profile == "qualification":
+            row["noise_by_block_ms"] = {
+                block: nearest_rank_p80([abs(delta) for delta in samples]) for block, samples in deltas.items()}
+        decisions.append(row)
 
     require(decisions, "no comparison metrics")
-    statuses = {row["result"] for row in decisions}
+    blocking, policy = decisions, {}
+    if pinned is not None:
+        frames = long_frames(measurements)
+        blocking = [row for row in (*decisions, *frames) if row["blocks"]]
+        policy = {
+            "profile": profile, "long_frames": frames,
+            "reported_only": sum(row["result"] == "inconclusive" and not row["blocks"] for row in decisions),
+            "blocking": [{field: row[field] for field in ("backend", "mode", "case", "metric", "result")}
+                         for row in blocking],
+        }
+    statuses = {row["result"] for row in blocking}
     verdict = next((status for status in ("regression", "inconclusive") if status in statuses), "pass")
+    if profile == "qualification" and blocking:
+        verdict = "rejected"
     if verdict != "pass":
-        for row in decisions:
-            if row["result"] == "improvement":
-                row["result"] = "faster-in-both-blocks"
+        withhold_gains(decisions)
     additional = defaultdict(list)
     for row in records:
         for name, interval in row["milliseconds"].items():
@@ -120,7 +206,8 @@ def grade(measurements, limits, allow_gain, same_revision=False):
             "missing_intervals": {"d3d12.acquire": "DXGI has no separate acquire call",
                                   "all.gpu_duration": "GPU timestamps are unavailable",
                                   "normal.drain": "normal presentation has no explicit per-frame drain",
-                                  "throughput.drain": "see final_drain_ticks for the only timed explicit drain"}}
+                                  "throughput.drain": "see final_drain_ticks for the only timed explicit drain"},
+            **policy}
 
 
 def contrast_samples(measurements):
@@ -144,10 +231,9 @@ def contrast_limits(measurements):
     groups = contrast_samples({launch: run for launch, run in measurements.items() if launch.block == "calibration"})
     limits = {}
     for key, values in groups.items():
-        differences = sorted(abs(values["calibration", pair, "calibration"] - baseline)
-                             for (_, pair, side), baseline in values.items() if side == "baseline")
-        limits["/".join(key)] = {"p80_ms": differences[ceil(len(differences) * 0.80) - 1],
-                                 "max_ms": differences[-1]}
+        differences = [abs(values["calibration", pair, "calibration"] - baseline)
+                       for (_, pair, side), baseline in values.items() if side == "baseline"]
+        limits["/".join(key)] = {"p80_ms": nearest_rank_p80(differences), "max_ms": max(differences)}
     return limits
 
 
@@ -179,6 +265,29 @@ def verify_matches(measurements):
     return inputs
 
 
+def policy_section(report):
+    lines = [
+        f"## M12 {report['profile']}", "",
+        *[f"{side.capitalize()} build `{identity}`." for side, identity in report["build_identities"].items()],
+        f"{len(report['decisions'])} metrics checked. {len(report['blocking'])} findings block acceptance. "
+        f"{report['reported_only']} uncertain metrics are reported only and support no gain claim.",
+    ]
+    if report["profile"] == "qualification":
+        rejected = {row["backend"] for row in report["blocking"]}
+        lines += [f"{backend} control {'rejected' if backend in rejected else 'accepted'}."
+                  for backend in report["plan"]["backends"]]
+    if report["blocking"]:
+        lines += ["", "| Backend | Mode | Workload | Metric | Blocking result |", "| --- | --- | --- | --- | --- |",
+                  *["| " + " | ".join(row.values()) + " |" for row in report["blocking"]]]
+    slow = [row for row in report["long_frames"] if any(row["frames"].values())]
+    if report["long_frames"]:
+        lines += ["", "Normal frames longer than 1.5 refresh periods, by block and side. These CPU intervals "
+                      "cannot show whether the display missed a refresh.", "",
+                  *([f"- {row['backend']} {row['case']}. {row['frames']}. {row['result']}." for row in slow]
+                    or ["- None."])]
+    return [*lines, ""]
+
+
 def readable_report(report):
     lines = [f"# Comparison {report['verdict']}", ""]
     if "reason" in report:
@@ -194,6 +303,7 @@ def readable_report(report):
         f"{plan['pairs']} pairs per block across calibration, comparison and repeat.",
         "Smoke run. Release evidence requires the full sample plan." if plan["smoke"] else "",
         "",
+        *(policy_section(report) if "profile" in report else []),
         "All values are milliseconds. Each cell gives the median of the launch statistic "
         "and its minimum and maximum across launches. Outliers remain in the raw logs.",
         "",
@@ -207,8 +317,9 @@ def readable_report(report):
             for side in ("baseline", "candidate"):
                 values = stats[f"{block}/{side}"]
                 cells.append(f"{values['median']:.4f} [{values['min']:.4f}, {values['max']:.4f}]")
+        reported_only = row["result"] == "inconclusive" and not row.get("blocks", True)
         fields = [row["backend"], row["mode"], row["case"], row["metric"], *cells,
-                  f"{row['limit_ms']:.4f}", row["result"]]
+                  f"{row['limit_ms']:.4f}", row["result"] + " (reported only)" * reported_only]
         lines.append("| " + " | ".join(fields) + " |")
     lines.extend(["", "## Additional CPU intervals", "",
                   "Per-launch median, p95, p99, spread and raw sample counts are in report.json.", "",

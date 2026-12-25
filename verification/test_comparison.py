@@ -11,7 +11,8 @@ from zipfile import ZipFile
 
 from compare.driver import reconstruct
 from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE, digest
-from compare.evidence import Case, Launch, Measurement, distribution, launches, read_launch, summarize, workloads
+from compare.evidence import (Case, Launch, Measurement, distribution, launches, pinned_metrics, read_launch, summarize,
+                              workloads)
 from compare.metadata import build_artifacts, build_commands, validate_build_metadata
 from compare.report import calibrate, grade
 from compare.runner import archive_shader_manifests, checked_launch, validate_host, validate_plan, verify_build
@@ -55,6 +56,20 @@ COMPLETE_SHADERS = {
     "d3d12": dxil_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering"),
 }
 ORDINARY_DXIL = dxil_files(ORDINARY_STAGES, "defaults", "effects")
+
+
+ORDINARY_CASES = {
+    *(f"quad-{count}-{view}-{path}" for count in (100, 1000, 10000) for view in ("full", "sparse")
+      for path in ("reference", "instanced", "culled")),
+    *(f"quad-{count}-full-{path}" for count in (1023, 1024, 1025) for path in ("instanced", "culled")),
+    "small", "large", "upload",
+}
+DISTINCT_CASES = {f"distinct-{count}-{direction}" for count in (1, 100, 1000) for direction in ("forward", "reverse")}
+PINNED_FILE = Path(__file__).resolve().with_name("compare") / "m12-metrics.tsv"
+M12_PLAN = {"schema": 4, "run_id": "c" * 32, "baseline": "a" * 40, "candidate": "b" * 40,
+            "backends": ["vulkan", "d3d12"], "smoke": False, "pairs": 10, "warmup": 15, "samples": 100,
+            "full_reason": "Release check",
+            "metrics_sha256": "e14c8e339ea50fbbaeee92ff84d5fb1d5a501a3ae4634091ef4b8d4b4d911c1d"}
 
 
 def build_files(backend, shaders):
@@ -191,6 +206,16 @@ class BenchmarkCommandTest(unittest.TestCase):
                     "backends": ["vulkan", "d3d12"], "pairs": 5, "warmup": 15, "samples": 100,
                 })
 
+    def test_ten_pair_full_runs_use_the_m12_profile_and_identical_revisions_qualify_the_method(self):
+        candidate = self.commit("modules/mrknlib/frame.jai")
+        reason = "Compare the storage reference."
+        for baseline, profile in ((self.baseline, "M12 comparison"), (candidate, "M12 qualification")):
+            with self.subTest(profile=profile):
+                self.assertEqual(self.preview("--full-reason", reason, "--pairs", "10", baseline=baseline), {
+                    "decision": "full", "reason": reason, "baseline": baseline, "candidate": candidate,
+                    "backends": ["vulkan", "d3d12"], "pairs": 10, "warmup": 15, "samples": 100, "profile": profile,
+                })
+
     def test_invalid_launch_options_fail_before_preview_or_execution(self):
         self.commit("modules/mrknlib/frame.jai")
         for flags, message in (
@@ -204,6 +229,9 @@ class BenchmarkCommandTest(unittest.TestCase):
             (("--full-reason", "Release check", "--samples", "99"), "at least 100 samples"),
             (("--full-reason", "Release check", "--warmup", "14"), "at least 15 warmups"),
             (("--full-reason", "Release check", "--backend", "vulkan"), "needs both backends"),
+            (("--full-reason", "Release check", "--pairs", "10", "--backend", "vulkan"), "needs both backends"),
+            (("--full-reason", "Release check", "--pairs", "10", "--samples", "101"), "exactly 10 pairs"),
+            (("--full-reason", "Release check", "--pairs", "10", "--warmup", "16"), "exactly 10 pairs"),
             (("--smoke", "--samples", "0"), "out-of-range plan samples"),
             (("--renderer-change", "--pairs", "6"), "automatic smoke is limited"),
             (("--renderer-change", "--samples", "100", "--warmup", "15"), "automatic smoke is limited"),
@@ -477,22 +505,41 @@ class BenchmarkPlanTest(unittest.TestCase):
     def test_only_recognized_schema_versions_are_accepted(self):
         for schema in (1, 2, 3):
             validate_plan({**self.plan, "schema": schema})
-        for schema in (0, 4, "3", 3.0, True, None):
+        validate_plan(M12_PLAN)
+        for schema in (0, 5, "3", 3.0, True, None):
             with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
                 validate_plan({**self.plan, "schema": schema})
 
+    def test_m12_plans_reject_other_sampling_and_a_missing_key_list(self):
+        for fault, change in (
+            ("five pairs", {"pairs": 5}), ("eleven pairs", {"pairs": 11}), ("more samples", {"samples": 200}),
+            ("longer warmup", {"warmup": 30}), ("smoke", {"smoke": True}), ("one backend", {"backends": ["vulkan"]}),
+            ("other keys", {"metrics_sha256": "0" * 64}), ("no keys", {"metrics_sha256": None}),
+        ):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                validate_plan({**M12_PLAN, **change})
+        with self.assertRaises(ValueError):
+            validate_plan({name: value for name, value in M12_PLAN.items() if name != "full_reason"})
+
+    def test_m12_blocks_run_ten_alternating_pairs_with_the_order_reversed_in_the_repeat(self):
+        first_side = {}
+        for launch in launches(M12_PLAN):
+            if launch.block != "checks" and launch.selection == "small":
+                first_side.setdefault((launch.block, launch.backend, launch.mode), {}).setdefault(launch.pair, launch.side)
+        alternating = {"calibration": ["baseline", "calibration"], "comparison": ["baseline", "candidate"],
+                       "repeat": ["candidate", "baseline"]}
+        self.assertEqual(len(first_side), 3 * 2 * 3)
+        for (block, backend, mode), sides in first_side.items():
+            self.assertEqual([sides[pair] for pair in range(1, 11)], alternating[block] * 5, (block, backend, mode))
+
     def test_schema_1_runs_only_the_original_27_workloads_on_both_backends(self):
-        original = {f"quad-{count}-{view}-{path}" for count in (100, 1000, 10000) for view in ("full", "sparse")
-                    for path in ("reference", "instanced", "culled")}
-        original |= {f"quad-{count}-full-{path}" for count in (1023, 1024, 1025) for path in ("instanced", "culled")}
-        original |= {"small", "large", "upload"}
         scheduled = {}
         for launch in launches({**self.plan, "schema": 1}):
             key = launch.backend, launch.mode, launch.block, launch.pair, launch.side
             scheduled.setdefault(key, []).extend(workloads(launch.selection, launch.reverse, launch.mode == "check"))
         self.assertEqual(len(scheduled), 2 * 2 + 2 * 3 * 3 * 5 * 2)
         for key, names in scheduled.items():
-            self.assertEqual((len(names), set(names)), (27, original), key)
+            self.assertEqual((len(names), set(names)), (27, ORDINARY_CASES), key)
 
     def test_schema_3_runs_all_33_workloads_in_every_timed_mode_on_both_backends(self):
         measured = {}
@@ -501,10 +548,9 @@ class BenchmarkPlanTest(unittest.TestCase):
                 key = launch.backend, launch.mode, launch.block, launch.pair, launch.side
                 measured.setdefault(key, []).extend(workloads(launch.selection, launch.reverse))
         self.assertEqual(len(measured), 2 * 3 * 3 * 5 * 2)
-        distinct = {f"distinct-{count}-{direction}" for count in (1, 100, 1000) for direction in ("forward", "reverse")}
         for key, names in measured.items():
             self.assertEqual((len(names), len(set(names))), (33, 33), key)
-            self.assertEqual({name for name in names if name.startswith("distinct-")}, distinct, key)
+            self.assertEqual({name for name in names if name.startswith("distinct-")}, DISTINCT_CASES, key)
 
     def test_schema_3_requires_a_distinct_build_for_each_backend(self):
         backends = self.plan["backends"]
@@ -987,6 +1033,20 @@ class DistinctClockTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, f"{case} frame 1: invalid native clock boundaries"):
                         self.read(tied, backend, "check", 2)
 
+    def test_schema_4_rejects_missing_samples_and_changed_work_in_timed_launches(self):
+        for backend in ("vulkan", "d3d12"):
+            log = self.log(backend, "serialized")
+            self.assertEqual(len(self.read(log, backend, "serialized", 4).cases), 6)
+            frame = next(i for i, row in enumerate(log) if row.startswith("FRAME\t"))
+            fewer_indices = self.edit(log, "distinct-100-forward", "FRAME",
+                                      lambda fields: [*fields[:11], int(fields[11]) - 6, *fields[12:]])
+            for fault, changed, reason in (
+                ("missing sample", log[:frame] + log[frame + 1:], "expected FRAME"),
+                ("changed work", fewer_indices, "distinct-100-forward frame 1: wrong native indexed work"),
+            ):
+                with self.subTest(backend=backend, fault=fault), self.assertRaisesRegex(ValueError, reason):
+                    self.read(changed, backend, "serialized", 4)
+
     def test_timed_modes_reject_equal_validation_ticks_in_schemas_2_and_3(self):
         for backend in ("vulkan", "d3d12"):
             for mode in ("normal", "serialized", "throughput"):
@@ -1192,6 +1252,250 @@ class BenchmarkVerdictTest(unittest.TestCase):
         report = self.verdict({"comparison": block, "repeat": block})
         self.assertEqual(report["verdict"], "inconclusive")
         self.assertNotIn("improvement", {result["result"] for result in report["decisions"]})
+
+
+def statistics_of(*intervals):
+    return {f"{interval}.{stat}" for interval in intervals for stat in ("median", "p95", "p99")}
+
+
+def m12_keys():
+    metrics = {"normal": statistics_of("cpu", "frame"), "serialized": statistics_of("cpu", "completed_frame"),
+               "throughput": statistics_of("cpu") | {"completed_ms_per_frame"}}
+    uncertainty = {"normal": {"frame.p95", "frame.p99"}, "serialized": {"completed_frame.median", "cpu.median"},
+                   "throughput": {"completed_ms_per_frame"}}
+    keys = {f"{backend}/{mode}/{case}/{metric}": metric in uncertainty[mode]
+            for backend in ("vulkan", "d3d12") for mode in metrics for case in ORDINARY_CASES | DISTINCT_CASES
+            for metric in metrics[mode]}
+    for backend in ("vulkan", "d3d12"):
+        keys[f"{backend}/normal/upload/upload_ms"] = False
+        for mode in metrics:
+            for case in DISTINCT_CASES:
+                for metric in statistics_of("mesh_validation", "recording"):
+                    keys[f"{backend}/{mode}/{case}/{metric}"] = (mode, metric) == ("serialized", "recording.median")
+    return keys
+
+
+class PinnedMetricsTest(unittest.TestCase):
+    def test_the_pinned_file_holds_the_approved_1274_metrics_and_342_uncertainty_checks(self):
+        keys = m12_keys()
+        self.assertEqual((len(keys), sum(keys.values())), (1274, 342))
+        self.assertEqual({mode: sum(blocks for key, blocks in keys.items() if f"/{mode}/" in key)
+                          for mode in ("normal", "serialized", "throughput")},
+                         {"normal": 132, "serialized": 144, "throughput": 66})
+        self.assertEqual(pinned_metrics(PINNED_FILE), keys)
+
+    def test_an_edited_key_list_is_rejected(self):
+        lines = PINNED_FILE.read_text(encoding="utf-8").splitlines()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "metrics.tsv"
+            for fault, changed in (
+                ("added", [*lines, "vulkan/normal/new/cpu.median\treported"]), ("missing", lines[1:]),
+                ("substituted", ["vulkan/normal/new/cpu.median\treported", *lines[1:]]),
+                ("duplicate", [lines[0], *lines]),
+                ("other role", [line.replace("\tblocks", "\treported") for line in lines]),
+            ):
+                path.write_text("\n".join([*changed, ""]), encoding="utf-8")
+                with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "changed M12 metric keys"):
+                    pinned_metrics(path)
+
+
+class M12VerdictTest(unittest.TestCase):
+    blocks = ("comparison", "repeat")
+    every_frame = range(100)
+
+    def evidence(self, scope, *changes, refresh="60/1"):
+        runs, unchanged = {}, {}
+        for launch in launches(M12_PLAN):
+            if launch.mode == "check" or not f"{launch.backend}/{launch.mode}/".startswith(scope):
+                continue
+            cases = {}
+            for name in workloads(launch.selection, launch.reverse):
+                wanted = [(interval, ms, frames) for where, interval, ms, frames in changes if where(launch, name)]
+                kind = launch.backend, launch.mode, launch.selection == "distinct"
+                if wanted or kind not in unchanged:
+                    case = self.case(*kind, wanted)
+                    if not wanted:
+                        unchanged[kind] = case
+                cases[name] = case if wanted else unchanged[kind]
+            runs[launch] = Measurement(("Test GPU", "", "2", "1", "1000000", "1", refresh), 1_000_000,
+                                       (0, 0, 0, 500), (200, 300), cases)
+        return runs
+
+    @staticmethod
+    def case(backend, mode, distinct, changes):
+        rows = []
+        for number in range(100):
+            row = {"cpu": 1000, "slot": 10, "blocked": 0, "acquire": -1 if backend == "d3d12" else 20, "submit": 50,
+                   "present": 300, "drain": 40, "foreground": True, "frame": 16_667 if mode == "normal" else 3000}
+            if distinct:
+                row.update(mesh_validation=100, recording=200)
+            for interval, ms, frames in changes:
+                if number in frames:
+                    row[interval] += round(ms * 1000)
+                    if mode != "normal" and interval != "frame":
+                        row["frame"] += round(ms * 1000)
+            row["completed_frame"] = row["frame"] + row["drain"]
+            rows.append(row)
+        return Case("fixed", rows, sum(row["frame"] for row in rows) + 40, 40)
+
+    @staticmethod
+    def on(case, side="candidate", blocks=blocks, pairs=range(1, 11)):
+        return lambda launch, name: (name == case and launch.side == side and launch.pair in pairs
+                                     and launch.block in (("calibration",) if side == "calibration" else blocks))
+
+    def graded(self, scope, *changes, refresh="60/1", same_revision=False, edit=None):
+        runs = self.evidence(scope, *changes, refresh=refresh)
+        if edit:
+            edit(runs)
+        pinned = {key: blocks for key, blocks in pinned_metrics(PINNED_FILE).items() if key.startswith(scope)}
+        return grade(runs, calibrate(runs), allow_gain=not same_revision, same_revision=same_revision, pinned=pinned)
+
+    def assert_blocked(self, report, verdict, expected):
+        self.assertEqual(report["verdict"], verdict)
+        self.assertEqual({(row["backend"], row["mode"], row["case"], row["metric"]): row["result"]
+                          for row in report["blocking"]}, expected)
+
+    def results(self, report, case):
+        return {row["metric"]: row["result"] for row in report["decisions"] if row["case"] == case}
+
+    def test_unchanged_work_passes_every_metric_on_both_backends(self):
+        report = self.graded("")
+        self.assert_blocked(report, "pass", {})
+        self.assertEqual({"/".join(row[field] for field in ("backend", "mode", "case", "metric")): row["result"]
+                          for row in report["decisions"]}, dict.fromkeys(m12_keys(), "within-band"))
+
+    def test_a_cpu_delay_hidden_by_paced_frames_is_a_regression(self):
+        report = self.graded("vulkan/normal/", (lambda launch, name: launch.side == "candidate", "cpu", 3,
+                                                self.every_frame))
+        self.assert_blocked(report, "regression", {
+            ("vulkan", "normal", case, metric): "regression"
+            for case in ORDINARY_CASES | DISTINCT_CASES for metric in statistics_of("cpu")})
+        self.assertEqual({m12_keys()["/".join(list(row.values())[:4])] for row in report["blocking"]}, {False})
+
+    def test_a_delay_in_the_slowest_serialized_frames_is_a_regression(self):
+        report = self.graded("d3d12/serialized/", (self.on("small"), "cpu", 5, range(90, 100)))
+        self.assert_blocked(report, "regression", {
+            ("d3d12", "serialized", "small", metric): "regression"
+            for metric in ("cpu.p95", "cpu.p99", "completed_frame.p95", "completed_frame.p99")})
+
+    def test_one_long_frame_per_launch_blocks_although_every_metric_stays_within_its_band(self):
+        slow = (self.on("large"), "frame", 10, [50])
+        report = self.graded("d3d12/normal/", slow)
+        self.assert_blocked(report, "regression", {("d3d12", "normal", "large", "long_frames"): "regression"})
+        self.assertEqual({row["result"] for row in report["decisions"]}, {"within-band"})
+        frames = next(row["frames"] for row in report["long_frames"] if row["case"] == "large")
+        self.assertEqual((frames["comparison/baseline"], frames["comparison/candidate"], frames["repeat/candidate"]),
+                         (0, 10, 10))
+        one_block = (self.on("large", blocks=("repeat",), pairs=[4]), "frame", 10, [50])
+        self.assert_blocked(self.graded("d3d12/normal/", one_block), "inconclusive",
+                            {("d3d12", "normal", "large", "long_frames"): "inconclusive"})
+        as_slow_before = (self.on("large", side="baseline"), "frame", 10, [50])
+        self.assert_blocked(self.graded("d3d12/normal/", slow, as_slow_before), "pass", {})
+
+    def test_long_frames_exceed_one_and_a_half_refresh_periods_at_the_recorded_rate(self):
+        for refresh, added_ms, verdict in (("60/1", 25 - 16.667, "pass"), ("60/1", 25.001 - 16.667, "regression"),
+                                           ("50/1", 30 - 16.667, "pass"), ("50/1", 30.001 - 16.667, "regression")):
+            with self.subTest(refresh=refresh, added_ms=added_ms):
+                report = self.graded("vulkan/normal/", (self.on("small"), "frame", added_ms, [0]), refresh=refresh)
+                self.assertEqual(report["verdict"], verdict)
+
+    def test_a_repeated_slowdown_outside_the_uncertainty_checks_blocks_despite_an_unstable_control(self):
+        report = self.graded("d3d12/throughput/",
+                             (self.on("distinct-100-forward", side="calibration"), "recording", 2, range(97, 100)),
+                             (self.on("distinct-100-forward"), "recording", 4, range(97, 100)))
+        slow = next(row for row in report["decisions"]
+                    if (row["case"], row["metric"]) == ("distinct-100-forward", "recording.p99"))
+        self.assertTrue(slow["calibration_unstable"])
+        self.assert_blocked(report, "regression",
+                            {("d3d12", "throughput", "distinct-100-forward", "recording.p99"): "regression"})
+
+    def test_a_slowdown_repeats_when_eight_of_ten_pairs_exceed_the_limit_in_both_blocks(self):
+        medians = {("vulkan", "serialized", "small", metric): "inconclusive"
+                   for metric in ("cpu.median", "completed_frame.median")}
+        for pairs, verdict, blocking in (
+            (range(1, 9), "regression", {("vulkan", "serialized", "small", metric): "regression"
+                                         for metric in statistics_of("cpu", "completed_frame")}),
+            (range(1, 8), "inconclusive", medians),
+        ):
+            with self.subTest(pairs=len(pairs)):
+                report = self.graded("vulkan/serialized/", (self.on("small", pairs=pairs), "cpu", 1, self.every_frame))
+                self.assert_blocked(report, verdict, blocking)
+
+    def test_an_unstable_control_blocks_only_the_uncertainty_checks(self):
+        report = self.graded("vulkan/serialized/", (self.on("small", side="calibration"), "cpu", 2, self.every_frame))
+        self.assertEqual(self.results(report, "small"),
+                         dict.fromkeys(statistics_of("cpu", "completed_frame"), "inconclusive"))
+        self.assert_blocked(report, "inconclusive", {("vulkan", "serialized", "small", metric): "inconclusive"
+                                                     for metric in ("cpu.median", "completed_frame.median")})
+
+    def test_uncertainty_elsewhere_is_reported_without_blocking_or_claiming_a_gain(self):
+        report = self.graded("vulkan/normal/",
+                             (self.on("small", side="calibration", pairs=(1, 2, 3)), "cpu", 2, self.every_frame),
+                             (self.on("small"), "cpu", -0.9, self.every_frame),
+                             (self.on("large", blocks=("repeat",)), "cpu", 1, self.every_frame))
+        self.assert_blocked(report, "pass", {})
+        for case in ("small", "large"):
+            results = self.results(report, case)
+            self.assertEqual({results[metric] for metric in statistics_of("cpu")}, {"inconclusive"})
+
+    def test_a_gain_of_uneven_size_shows_no_slowdown_but_a_contradictory_pair_stays_uncertain(self):
+        key = ("d3d12", "throughput", "small", "completed_ms_per_frame")
+        steady = [(self.on("small"), "frame", -1, self.every_frame)]
+        uneven = [(self.on("small", pairs=[pair]), "frame", -0.24 * pair, self.every_frame) for pair in range(1, 11)]
+        contradictory = [(self.on("small", pairs=range(1, 10)), "frame", -1, self.every_frame),
+                         (self.on("small", pairs=[10]), "frame", 0.05, self.every_frame)]
+        for changes, result, verdict in ((steady, "improvement", "pass"), (uneven, "no-slowdown", "pass"),
+                                         (contradictory, "inconclusive", "inconclusive")):
+            with self.subTest(result=result):
+                report = self.graded("d3d12/throughput/", *changes)
+                self.assertEqual(self.results(report, "small")["completed_ms_per_frame"], result)
+                self.assert_blocked(report, verdict, {key: result} if verdict != "pass" else {})
+
+    def test_same_source_controls_reject_differences_in_either_direction(self):
+        everywhere = statistics_of("cpu", "completed_frame")
+        medians = ("cpu.median", "completed_frame.median")
+        for fault, changes, expected in (
+            ("candidate build slower", [(self.on("small"), "cpu", 1, self.every_frame)],
+             dict.fromkeys(everywhere, "repeated-difference")),
+            ("candidate build faster", [(self.on("small"), "cpu", -0.5, self.every_frame)],
+             dict.fromkeys(everywhere, "repeated-difference")),
+            ("candidate build faster only in the tail",
+             [(lambda launch, name: name == "small" and launch.side != "candidate", "cpu", 1, range(90, 100))],
+             dict.fromkeys(everywhere - set(medians), "repeated-difference")),
+            ("one block below its band", [(self.on("small", blocks=("repeat",)), "cpu", -0.5, self.every_frame)],
+             dict.fromkeys(medians, "inconclusive")),
+            ("one block above its band", [(self.on("small", blocks=("comparison",)), "cpu", 0.5, self.every_frame)],
+             dict.fromkeys(medians, "inconclusive")),
+            ("unstable control", [(self.on("small", side="calibration"), "cpu", 2, self.every_frame)],
+             dict.fromkeys(medians, "inconclusive")),
+        ):
+            with self.subTest(fault=fault):
+                report = self.graded("d3d12/serialized/", *changes, same_revision=True)
+                self.assert_blocked(report, "rejected", {("d3d12", "serialized", "small", metric): result
+                                                         for metric, result in expected.items()})
+        accepted = self.graded("d3d12/serialized/", same_revision=True)
+        self.assert_blocked(accepted, "pass", {})
+
+    def test_changed_metric_keys_are_rejected(self):
+        def rename(run, old, new):
+            run.cases[new] = run.cases.pop(old)
+
+        def each(selection, change):
+            def edit(runs):
+                for launch, run in runs.items():
+                    if launch.selection == selection:
+                        change(run)
+            return edit
+
+        for fault, edit, reason in (
+            ("missing", each("small", lambda run: run.cases.clear()), "6 missing metric keys"),
+            ("added", each("small", lambda run: run.cases.update(tiny=run.cases["small"])), "6 unexpected metric keys"),
+            ("substituted", each("small", lambda run: rename(run, "small", "tiny")), "6 missing metric keys"),
+            ("duplicate", each("large", lambda run: run.cases.update(small=run.cases["large"])),
+             "duplicate metric key vulkan/serialized/small/cpu.median"),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, reason):
+                self.graded("vulkan/serialized/", edit=edit)
 
 
 if __name__ == "__main__":

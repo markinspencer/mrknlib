@@ -36,13 +36,17 @@ class Schema:
     distinct_meshes: bool
     equal_check_validation: bool
     d3d12_check_diagnostics: bool
+    m12_policy: bool = False
 
 
 SCHEMAS = {
     1: Schema(distinct_meshes=False, equal_check_validation=False, d3d12_check_diagnostics=False),
     2: Schema(distinct_meshes=True, equal_check_validation=False, d3d12_check_diagnostics=False),
     3: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True),
+    4: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True, m12_policy=True),
 }
+M12_METRICS = "verification/compare/m12-metrics.tsv"
+M12_METRICS_HASH = "e14c8e339ea50fbbaeee92ff84d5fb1d5a501a3ae4634091ef4b8d4b4d911c1d"
 
 
 @dataclass(frozen=True)
@@ -162,6 +166,12 @@ def launches(plan):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def pinned_metrics(path):
+    text = path.read_text(encoding="utf-8")
+    require(sha256(text.encode()).hexdigest() == M12_METRICS_HASH, f"changed M12 metric keys in {path.name}")
+    return {key: role == "blocks" for key, role in (line.split("\t") for line in text.splitlines())}
 
 
 def rgb_digest(path, size):

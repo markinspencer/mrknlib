@@ -13,12 +13,14 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from .driver import reconstruct
-from .evidence import BACKENDS, BLOCKS, SCHEMAS, launches, read_launch, receipt_times, require
+from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, SCHEMAS, launches, pinned_metrics, read_launch,
+                       receipt_times, require)
 from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side, executable,
                        has_offset_timestamp, has_text, launch_command, positive_int, validate_build_metadata,
                        validate_host_settings, validate_launch_command, validate_matching_runtime)
-from .report import calibrate, contrast_limits, distinct_report, grade, readable_report, verify_matches
+from .report import (calibrate, contrast_limits, distinct_report, grade, readable_report, require_pinned,
+                     verify_matches)
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
@@ -35,6 +37,7 @@ TIMING_PATHS = (
 )
 SMOKE_SETTINGS = {"pairs": 5, "warmup": 2, "samples": 3}
 FULL_SETTINGS = {"pairs": 5, "warmup": 15, "samples": 100}
+M12_SETTINGS = {"pairs": 10, "warmup": 15, "samples": 100}
 HOST_QUERY = r"""
 $ErrorActionPreference = 'Stop'
 [ordered]@{
@@ -51,8 +54,14 @@ def dump(path, value):
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def load(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+def unique_names(entries):
+    result = dict(entries)
+    require(len(result) == len(entries), "duplicate names in a JSON record")
+    return result
+
+
+def load(path, unique=False):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_names if unique else None)
 
 
 def git(repo, *args):
@@ -236,18 +245,18 @@ def environment():
     return env
 
 
-def collect(root, plan, launch, records, build_record, env):
+def collect(root, source, plan, launch, records, build_record, env):
     path = root / launch.log
     path.parent.mkdir(parents=True, exist_ok=True)
     output = root / launch.images
     if launch.mode == "check":
         output.mkdir(parents=True, exist_ok=True)
-    stage = root / build_side(launch) / "source"
+    stage = source / build_side(launch) / "source"
     binary = executable(launch.driver, launch.backend)
     binary_hash = build_record["artifacts"][launch.backend][binary]
     require(digest(stage / binary) == binary_hash, f"{launch.log}: stale executable")
     nonce = uuid4().hex
-    args = launch_command(root, plan, launch, nonce)
+    args = launch_command(source, plan, launch, nonce)
     started = time.perf_counter_ns()
     with path.open("wb") as log, subprocess.Popen(args, cwd=stage, env=env, stdout=log,
                                                   stderr=subprocess.STDOUT) as proc:
@@ -287,11 +296,23 @@ def checked_launch(root, plan, launch, receipt, record, oracle, original_root=No
         raise ValueError(f"{launch.log}: {error}") from error
 
 
+def plan_metrics(plan):
+    if not SCHEMAS[plan["schema"]].m12_policy:
+        return None
+    return pinned_metrics(SUPPORT / M12_METRICS)
+
+
 def replay(root):
     plan = load(root / "plan.json")
     validate_plan(plan)
     oracle = load(root / "rgb-hashes.json")
     require(digest(root / "rgb-hashes.json") == digest(SUPPORT / "verification/compare/rgb-hashes.json"), "wrong image oracle")
+    builds = read_builds(root, plan)
+    runs, calibration = read_timings(root, plan, builds, oracle)
+    return report_runs(plan, builds, runs, calibration, verify_matches(runs))
+
+
+def read_builds(root, plan):
     builds, adapters = {}, {}
     for side in ("baseline", "candidate"):
         builds[side] = load(root / side / "build.json")
@@ -300,9 +321,16 @@ def replay(root):
     validate_matching_runtime(builds, plan["backends"])
     adapter_labels = plan.get("driver_adapters", adapters if plan["schema"] == 1 else None)
     require(adapter_labels == adapters, "reviewed driver labels differ from the plan")
+    if SCHEMAS[plan["schema"]].m12_policy:
+        require(builds["baseline"]["identity"] != builds["candidate"]["identity"],
+                "both sides use one build. The M12 profile needs two independent clean builds")
+    return builds
+
+
+def read_timings(root, plan, builds, oracle):
     snapshots = validate_host(root, plan)
-    block_end = dict(zip(("checks", *BLOCKS), list(snapshots.values())[1:]))
-    calibration = load(root / "calibration.json")
+    block_end = dict(zip(snapshots, list(snapshots.values())[1:]))
+    calibration = load(root / "calibration.json", unique=SCHEMAS[plan["schema"]].m12_policy)
     require(isinstance(calibration, dict) and calibration.get("run_id") == plan["run_id"]
             and positive_int(calibration.get("published_ns")) and
             snapshots["calibration"] < calibration["published_ns"] <= snapshots["comparison"],
@@ -332,16 +360,21 @@ def replay(root):
         runs[launch] = checked_launch(root, plan, launch, receipt, builds[build_side(launch)], oracle, original_root)
         if original_root is None:
             original_root = validate_launch_command(plan, launch, receipt)
-    inputs = verify_matches(runs)
+    return runs, calibration
+
+
+def report_runs(plan, builds, runs, calibration, inputs):
     require(calibration.get("limits") == calibrate(runs), "calibration bands differ from the saved controls")
     same_revision = plan["baseline"] == plan["candidate"]
     result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
-                   same_revision=same_revision)
+                   same_revision=same_revision, pinned=plan_metrics(plan))
     if SCHEMAS[plan["schema"]].distinct_meshes:
         noise = contrast_limits(runs)
         require(noise and calibration.get("distinct_limits") == noise, "distinct calibration bands differ from the saved controls")
         result["distinct_meshes"] = distinct_report(runs, noise)
     result.update(plan=plan, inputs=inputs, launches=len(runs), build_revisions={side: builds[side]["revision"] for side in builds})
+    if SCHEMAS[plan["schema"]].m12_policy:
+        result["build_identities"] = {side: builds[side]["identity"] for side in builds}
     return result
 
 
@@ -354,6 +387,8 @@ def validate_plan(plan):
     require(isinstance(plan.get("smoke"), bool), "invalid smoke profile flag")
     for name, minimum, maximum in (("pairs", 5, 20), ("warmup", 1, 1000), ("samples", 1, 2000)):
         require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
+    if SCHEMAS[plan["schema"]].m12_policy:
+        validate_m12_plan(plan)
     require(plan["smoke"] or (plan["backends"] == [*BACKENDS]
             and plan["warmup"] >= FULL_SETTINGS["warmup"] and plan["samples"] >= FULL_SETTINGS["samples"]),
             "release comparison needs both backends, at least 15 warmups and at least 100 samples")
@@ -361,19 +396,31 @@ def validate_plan(plan):
         require(not plan["smoke"] and has_text(plan["full_reason"]), "invalid full comparison reason")
 
 
-def execute(root, plan, repo):
+def validate_m12_plan(plan):
+    require(not plan["smoke"] and "full_reason" in plan
+            and all(plan[name] == value for name, value in M12_SETTINGS.items()),
+            "the M12 profile needs exactly 10 pairs, 15 warmups, 100 samples and a full comparison reason")
+    require(plan.get("metrics_sha256") == M12_METRICS_HASH, "the plan does not pin the M12 metric keys")
+
+
+def start(root, plan):
     validate_plan(plan)
     require(sys.platform == "win32", "missing Windows desktop and GPU")
     root.mkdir(parents=True)
     dump(root / "plan.json", plan)
-    (root / "rgb-hashes.json").write_bytes((SUPPORT / "verification/compare/rgb-hashes.json").read_bytes())
-    oracle = load(root / "rgb-hashes.json")
     env = environment()
     jacket = subprocess.check_output(["jaic", "--version"]).decode().strip()
     require(has_text(jacket), "missing Jacket compiler version")
     dump(root / "host.json", {"run_id": plan["run_id"], "started": clock(), "initial": host(), "python": sys.version,
                              "jacket": jacket,
                              "timing_environment": {"VK_LOADER_LAYERS_DISABLE": env["VK_LOADER_LAYERS_DISABLE"]}})
+    return env
+
+
+def execute(root, plan, repo):
+    env = start(root, plan)
+    (root / "rgb-hashes.json").write_bytes((SUPPORT / "verification/compare/rgb-hashes.json").read_bytes())
+    oracle = load(root / "rgb-hashes.json")
     prepared = {side: prepare_build(root, repo, side, plan[side], plan["smoke"], plan["schema"])
                 for side in ("baseline", "candidate")}
     plan["driver_adapters"] = {side: sources.adapter for side, (_, sources) in prepared.items()}
@@ -383,6 +430,11 @@ def execute(root, plan, repo):
     builds = {side: compile_build(root, side, record, sources, plan["backends"], plan["smoke"], plan["schema"])
               for side, (record, sources) in prepared.items()}
     validate_matching_runtime(builds, plan["backends"])
+    return run_launches(root, root, plan, builds, oracle, env)
+
+
+def run_launches(root, source, plan, builds, oracle, env):
+    pinned = plan_metrics(plan)
     runs = {}
     phase = None
     for launch in launches(plan):
@@ -391,6 +443,8 @@ def execute(root, plan, repo):
                 verify_matches(runs)
             if phase == "calibration":
                 calibration = {"run_id": plan["run_id"], "limits": calibrate(runs)}
+                if pinned is not None:
+                    require_pinned(calibration["limits"].keys(), pinned)
                 if SCHEMAS[plan["schema"]].distinct_meshes:
                     calibration["distinct_limits"] = contrast_limits(runs)
                 dump(root / "calibration.json", {**calibration, "published_ns": time.perf_counter_ns()})
@@ -398,8 +452,8 @@ def execute(root, plan, repo):
             print(f"Running {phase}", flush=True)
             host_snapshot(root, phase, plan)
         record = builds[build_side(launch)]
-        receipt = collect(root, plan, launch, root / "launches.jsonl", record, env)
-        runs[launch] = checked_launch(root, plan, launch, receipt, record, oracle, root)
+        receipt = collect(root, source, plan, launch, root / "launches.jsonl", record, env)
+        runs[launch] = checked_launch(root, plan, launch, receipt, record, oracle, source)
     host_snapshot(root, "finish", plan)
     return replay(root)
 
@@ -413,7 +467,14 @@ def print_report(report, root):
     if report["plan"]["smoke"]:
         print("Smoke sample plan. Release evidence requires the full sample plan.")
     print(f"{report['launches']} launches across {', '.join(report['plan']['backends'])}")
-    findings = [row for row in report["decisions"] if row["result"] in ("regression", "inconclusive")]
+    if "profile" in report:
+        print(f"{len(report['blocking'])} findings block acceptance. "
+              f"{report['reported_only']} uncertain metrics are reported only.")
+    for row in report.get("long_frames", []):
+        if row["blocks"]:
+            print(f"{row['result']} {row['backend']} normal {row['case']} long frames {row['frames']}")
+    findings = [row for row in report["decisions"]
+                if row.get("blocks", row["result"] in ("regression", "inconclusive"))]
     for row in findings[:15]:
         print(f"{row['result']} {row['backend']} {row['mode']} {row['case']} {row['metric']} "
               f"(limit {row['limit_ms']:.4f} ms, paired deviations {row['paired_deltas_ms']})")
@@ -432,9 +493,12 @@ def comparison_plan(repo, args):
     for name, default in defaults.items():
         value = getattr(args, name)
         settings[name] = default if value is None else value
-    plan = {"schema": 3, "run_id": uuid4().hex, **settings, "smoke": smoke}
+    m12 = not smoke and settings["pairs"] == M12_SETTINGS["pairs"]
+    plan = {"schema": 4 if m12 else 3, "run_id": uuid4().hex, **settings, "smoke": smoke}
     if not smoke:
         plan["full_reason"] = args.full_reason
+    if m12:
+        plan["metrics_sha256"] = M12_METRICS_HASH
     validate_plan(plan)
 
     if not smoke:
@@ -457,7 +521,10 @@ def comparison_plan(repo, args):
                 decision, reason = "skip", "No renderer or benchmark input changed."
             elif not args.smoke:
                 reason = "Renderer or benchmark input changed."
-    return {"decision": decision, "reason": reason, **settings}, plan
+    preview = {"decision": decision, "reason": reason, **settings}
+    if SCHEMAS[plan["schema"]].m12_policy:
+        preview["profile"] = "M12 " + ("qualification" if plan["baseline"] == plan["candidate"] else "comparison")
+    return preview, plan
 
 
 def main(argv):
@@ -484,15 +551,15 @@ def main(argv):
             parser.error("--replay takes only the run directory")
     elif not all((args.baseline, args.candidate, args.output)):
         parser.error("provide BASELINE CANDIDATE OUTPUT or --replay OUTPUT")
-    elif args.full_reason is not None:
+    elif args.full_reason is None and not (args.smoke or args.renderer_change):
+        parser.error("full comparisons now require --full-reason TEXT. Use --renderer-change or --smoke for a short check")
+    if args.full_reason is not None:
         if args.renderer_change:
             parser.error("cannot combine --full-reason with --renderer-change")
         args.full_reason = args.full_reason.strip()
         if (len(args.full_reason.splitlines()) != 1 or args.full_reason.casefold() == "<reason>"
                 or not any(character.isalnum() for character in args.full_reason)):
             parser.error("--full-reason needs a meaningful reason on one line")
-    elif not (args.smoke or args.renderer_change):
-        parser.error("full comparisons now require --full-reason TEXT. Use --renderer-change or --smoke for a short check")
 
     root = (args.replay or args.output).resolve()
     fresh = not root.exists() and not args.replay
@@ -519,4 +586,4 @@ def main(argv):
     print_report(report, root)
     if args.replay:
         print(json.dumps(report, allow_nan=False))
-    return {"pass": 0, "skipped": 0, "regression": 1, "invalid": 2, "inconclusive": 3}[report["verdict"]]
+    return {"pass": 0, "skipped": 0, "regression": 1, "invalid": 2, "inconclusive": 3, "rejected": 3}[report["verdict"]]
