@@ -14,12 +14,13 @@ from zipfile import ZipFile
 from compare.driver import reconstruct
 from compare.evidence import Launch
 from compare.instrument import digest
-from compare.metadata import build_artifacts, build_commands, build_side, launch_command
+from compare.metadata import build_artifacts, build_commands, build_side, launch_binary, launch_command
 from compare.native import check_startup_draws, check_startup_work
 from compare.report import readable_report
 from compare.runner import confirmation_plan, prepared_sources, replay, validate_plan
 from compare.scenes import STARTUP_SCENES, check_startup_images
 from compare.startup import (Startup, read_startup_launch, require_quiet, startup_bands, startup_launches, startup_report)
+from test_comparison import save_build
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,11 +138,12 @@ class NativeCallTest(unittest.TestCase):
                 f"build/startup-{backend}.exe", "-", f"mrkn_backend={backend}"])
 
 
-def write_bmp(path, image):
-    pixels = bytearray(1280 * 720 * 4)
+def write_bmp(path, image, size=(1280, 720)):
+    width, height = size
+    pixels = bytearray(width * height * 4)
     pixels[0::4], pixels[1::4], pixels[2::4] = image[2::3], image[1::3], image[0::3]
     header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
-    path.write_bytes(header + struct.pack("<IiiHHIIiiII", 40, 1280, -720, 1, 32, 0, len(pixels), 0, 0, 0, 0) + pixels)
+    path.write_bytes(header + struct.pack("<IiiHHIIiiII", 40, width, -height, 1, 32, 0, len(pixels), 0, 0, 0, 0) + pixels)
 
 
 class StartupSceneTest(unittest.TestCase):
@@ -637,87 +639,71 @@ class StartupVerdictTest(unittest.TestCase):
             require_quiet(PLAN, self.graded(load=busy(2.0, range(4, 9)))[1])
 
 
+HOST = {"os": {"Version": "10.0.26200", "OSArchitecture": "64-bit"},
+        "cpu": [{"Name": "CPU", "NumberOfCores": 8, "NumberOfLogicalProcessors": 8, "LoadPercentage": 5}],
+        "gpu": [{"Name": "GPU", "DriverVersion": "1.2", "CurrentHorizontalResolution": 1920,
+                 "CurrentVerticalResolution": 1080, "CurrentRefreshRate": 60}],
+        "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"}
+
+
+def save_json(path, value):
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+def save_builds(root, plan):
+    sources = {**checkout_sources(), "tools/build-shaders.ps1": "shader build", "shaders/mesh.hlsl": "shader"}
+    artifacts = {backend: build_artifacts(backend, 4, profile=plan["profile"]) for backend in plan["backends"]}
+    return {side: save_build(root, side, plan, f"{plan[side]}-{number * 32}", sources, artifacts)[1]
+            for side, number in (("baseline", "0"), ("candidate", "1"))}
+
+
+def save_run(root, source, plan, builds, slots, save, published, begin=10**12, stopped=False):
+    plan = {**plan, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+    save_json(root / "plan.json", plan)
+    shutil.copyfile(ROOT / "verification/compare/rgb-hashes.json", root / "rgb-hashes.json")
+    run, utc = {"run_id": plan["run_id"]}, "2026-12-01T13:00:00+00:00"
+    save_json(root / "host.json", {**run, "python": "3.12", "jacket": "0.47.0", "started": utc, "initial": HOST,
+                                   "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}})
+    receipts, phases = [], {}
+    for number, launch in enumerate(slots):
+        started = begin + number * 2 * 10**9
+        phases.setdefault(launch.block, started - 1000)
+        build, nonce = builds[build_side(launch)], f"{started:032x}"
+        receipts.append({**save(plan, launch, build["identity"], nonce, started),
+                         "binary_sha256": build["artifacts"][launch.backend][launch_binary(plan, launch)],
+                         "command": launch_command(source, plan, launch, nonce)})
+    (root / "launches.jsonl").write_text("".join(json.dumps(receipt) + "\n" for receipt in receipts), encoding="utf-8")
+    if stopped:
+        return
+    phases["finish"] = begin + len(receipts) * 2 * 10**9
+    for phase, taken in phases.items():
+        save_json(root / f"{phase}-host.json", {**run, "utc": utc, "host": HOST, "monotonic_ns": taken})
+    save_json(root / "calibration.json", {**run, "published_ns": phases["comparison"], **published})
+
+
 class StartupRunTest(unittest.TestCase):
-    host = {"os": {"Version": "10.0.26200", "OSArchitecture": "64-bit"},
-            "cpu": [{"Name": "CPU", "NumberOfCores": 8, "NumberOfLogicalProcessors": 8, "LoadPercentage": 5}],
-            "gpu": [{"Name": "GPU", "DriverVersion": "1.2", "CurrentHorizontalResolution": 1920,
-                     "CurrentVerticalResolution": 1080, "CurrentRefreshRate": 60}],
-            "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"}
     delay = (1.0, 2.5, *(1.0,) * 14)
 
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve() / "original"
 
-    @staticmethod
-    def write(path, value):
-        path.write_text(json.dumps(value), encoding="utf-8")
-
-    def save_build(self, side, plan, number):
-        stage = self.root / side / "source"
-        stage.mkdir(parents=True)
-        archived, identity = stage.with_name("source.zip"), f"{plan[side]}-{number * 32}"
-        builder = "tools/build-shaders.ps1"
-        with ZipFile(archived, "w") as archive:
-            archive.comment = plan[side].encode()
-            for name, source in {**checkout_sources(), builder: "shader build", "shaders/mesh.hlsl": "shader"}.items():
-                archive.writestr(name, source)
-        with ZipFile(archived) as archive:
-            prepared = prepared_sources(archive, plan, side, identity)
-            archive.extractall(stage)
-        artifacts = {backend: build_artifacts(backend, 4, profile="startup") for backend in plan["backends"]}
-        for name, data in {**prepared.patched, **prepared.drivers,
-                           **{name: name.encode() for names in artifacts.values() for name in names}}.items():
-            (stage / name).parent.mkdir(parents=True, exist_ok=True)
-            (stage / name).write_bytes(data)
-        commands = build_commands(plan["backends"], 4, "startup")
-        for name in commands:
-            (self.root / side / name).write_text("built", encoding="utf-8")
-        record = {
-            "identity": identity, "revision": plan[side], "archive_sha256": digest(archived), "driver_origin": prepared.origin,
-            "sources": {"before": prepared.before, "after": {name: digest(stage / name) for name in prepared.patched}},
-            "drivers": {name: digest(stage / name) for name in prepared.drivers}, "commands": commands,
-            "build_logs": {name: digest(self.root / side / name) for name in commands},
-            "artifacts": {backend: {name: digest(stage / name) for name in names} for backend, names in artifacts.items()},
-        }
-        self.write(self.root / side / "build.json", record)
-        return record
-
     def save_run(self, plan, builds, root=None, begin=10**12, frame_ms=lambda launch: EVEN_FRAMES, stop=None):
         root = root or self.root
-        plan = {**plan, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
-        self.write(root / "plan.json", plan)
-        shutil.copyfile(ROOT / "verification/compare/rgb-hashes.json", root / "rgb-hashes.json")
-        run, utc = {"run_id": plan["run_id"]}, "2026-12-01T13:00:00+00:00"
-        self.write(root / "host.json", {**run, "python": "3.12", "jacket": "0.47.0", "started": utc, "initial": self.host,
-                                        "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}})
-        receipts, phases = [], {}
-        for number, launch in enumerate([*startup_launches(plan)][:stop]):
-            started = begin + number * 2 * 10**9
-            phases.setdefault(launch.block, started - 1000)
-            build = builds[build_side(launch)]
-            rows = startup_rows(launch, build["identity"], f"{started:032x}", started // 100 + 12 * SECOND // 10, frame_ms(launch),
-                                {"1": dict(indexed_draws=-1)} if launch.mode == "check" and launch.side == "candidate" and stop else None)
+
+        def save(plan, launch, identity, nonce, started):
+            lost = {"1": dict(indexed_draws=-1)} if launch.mode == "check" and launch.side == "candidate" and stop else None
+            rows = startup_rows(launch, identity, nonce, started // 100 + 12 * SECOND // 10, frame_ms(launch), lost)
             if launch.mode == "check" and not (root / launch.images / f"{launch.selection}-1.bmp").is_file():
                 save_images(root / launch.images, launch.selection)
-            receipts.append({**save_launch(root, plan, launch, rows, started),
-                             "binary_sha256": build["artifacts"][launch.backend][f"build/startup-{launch.backend}.exe"],
-                             "command": launch_command(self.root, plan, launch, f"{started:032x}")})
-        (root / "launches.jsonl").write_text("".join(json.dumps(receipt) + "\n" for receipt in receipts), encoding="utf-8")
-        if stop:
-            return
-        phases["finish"] = begin + len(receipts) * 2 * 10**9
-        for phase, taken in phases.items():
-            self.write(root / f"{phase}-host.json", {**run, "utc": utc, "host": self.host, "monotonic_ns": taken})
-        still = {"median_ms": 0.0, "p80_ms": 0.0, "resolves": True}
-        self.write(root / "calibration.json", {**run, "published_ns": phases["comparison"], "controls": {
-            f"{backend}/{name}/{interval}": still for backend in plan["backends"] for name in plan["workloads"]
-            for interval in ("creation", "frame_1", "frame_16")}})
+            return save_launch(root, plan, launch, rows, started)
 
-    def save_builds(self, plan):
-        return {side: self.save_build(side, plan, number) for side, number in (("baseline", "0"), ("candidate", "1"))}
+        still = {"median_ms": 0.0, "p80_ms": 0.0, "resolves": True}
+        save_run(root, self.root, plan, builds, [*startup_launches(plan)][:stop], save, {"controls": {
+            f"{backend}/{name}/{interval}": still for backend in plan["backends"] for name in plan["workloads"]
+            for interval in ("creation", "frame_1", "frame_16")}}, begin, stopped=stop is not None)
 
     def test_a_delay_control_is_found_in_a_moved_copy_and_never_counts_as_a_release_run(self):
-        self.save_run(CONTROL_PLAN, self.save_builds(CONTROL_PLAN),
+        self.save_run(CONTROL_PLAN, save_builds(self.root, CONTROL_PLAN),
                       frame_ms=lambda launch: self.delay if launch.side == "candidate" else EVEN_FRAMES)
         report = replay(self.root)
         self.assertEqual((report["verdict"], report["launches"]), ("regression", 244))
@@ -729,22 +715,23 @@ class StartupRunTest(unittest.TestCase):
         self.assertEqual(replay(moved), report)
 
         plan = json.loads((moved / "plan.json").read_text(encoding="utf-8"))
-        self.write(moved / "plan.json", {**plan, "control": "missing-mesh"})
+        save_json(moved / "plan.json", {**plan, "control": "missing-mesh"})
         with self.assertRaisesRegex(ValueError, "candidate: staged source differs"):
             replay(moved)
-        self.write(moved / "plan.json", {name: value for name, value in plan.items() if name != "control"})
+        save_json(moved / "plan.json", {name: value for name, value in plan.items() if name != "control"})
         with self.assertRaisesRegex(ValueError, "Only a control uses --smoke"):
             replay(moved)
 
     def test_a_changed_control_and_a_busy_computer_invalidate_a_complete_run(self):
-        self.save_run(CONTROL_PLAN, self.save_builds(CONTROL_PLAN))
+        self.save_run(CONTROL_PLAN, save_builds(self.root, CONTROL_PLAN))
         published = json.loads((self.root / "calibration.json").read_text(encoding="utf-8"))
-        changed = json.loads(json.dumps(published))
-        changed["controls"]["vulkan/burst-lit/frame_16"]["resolves"] = False
-        self.write(self.root / "calibration.json", changed)
-        with self.assertRaisesRegex(ValueError, "the published controls differ from the saved launches"):
-            replay(self.root)
-        self.write(self.root / "calibration.json", published)
+        for field in ("resolves", "median_ms"):
+            changed = json.loads(json.dumps(published))
+            changed["controls"]["vulkan/burst-lit/frame_16"][field] = False
+            save_json(self.root / "calibration.json", changed)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "the published controls differ from the saved launches"):
+                replay(self.root)
+        save_json(self.root / "calibration.json", published)
 
         path = self.root / "launches.jsonl"
         path.write_text(path.read_text(encoding="utf-8").replace(f'"busy": {2 * SECOND}', f'"busy": {4 * SECOND}'), encoding="utf-8")
@@ -756,14 +743,14 @@ class StartupRunTest(unittest.TestCase):
         for number, (plan, verdict) in enumerate(((CONTROL_PLAN, "undetected"), ({**PLAN, "limits": proposed}, "unapproved"))):
             with self.subTest(verdict=verdict):
                 self.root = self.root.with_name(f"run-{number}")
-                self.save_run(plan, self.save_builds(plan))
+                self.save_run(plan, save_builds(self.root, plan))
                 result = subprocess.run([sys.executable, "-B", ROOT / "verification/benchmark.py", "compare", "--replay", self.root],
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 3, result.stdout[-2000:] + result.stderr)
                 self.assertTrue(result.stdout.startswith(f"{verdict.upper()}: "), result.stdout[:200])
 
     def test_a_stopped_run_replays_to_the_launch_that_stopped_it(self):
-        builds = self.save_builds(CONTROL_PLAN)
+        builds = save_builds(self.root, CONTROL_PLAN)
         self.save_run(CONTROL_PLAN, builds, stop=3)
         with self.assertRaisesRegex(ValueError, "logs/checks/vulkan/check/1-candidate-burst-unlit.tsv: frame 1: 7 native indexed_draws"):
             replay(self.root)
@@ -772,7 +759,7 @@ class StartupRunTest(unittest.TestCase):
             replay(self.root)
 
     def test_one_failed_block_can_be_confirmed_once_for_all_workloads_of_that_backend(self):
-        builds = self.save_builds(PLAN)
+        builds = save_builds(self.root, PLAN)
 
         def slow_in_one_block(launch):
             slow = (launch.block, launch.backend, launch.side, launch.selection) == ("repeat", "d3d12", "candidate", "burst-lit")
@@ -794,6 +781,10 @@ class StartupRunTest(unittest.TestCase):
         self.assertEqual(confirmed["confirmation"]["shows"], "pass")
         self.assertEqual(confirmed["confirmation"]["findings"], [
             {"case": "burst-lit", "metric": "frame_16", "original": "inconclusive", "confirmation": "within-budget"}])
+
+        root.with_name("d3d12-serialized").mkdir()
+        with self.assertRaisesRegex(ValueError, "unexpected entries in confirmations: d3d12-serialized"):
+            replay(root)
 
 
 class StartupControlTest(unittest.TestCase):
