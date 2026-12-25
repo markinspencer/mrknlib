@@ -135,10 +135,11 @@ The dummy driver replaces these parts of Windows. Record each result separately.
 
 1. Copy `café` from this library to another program and back.
 2. Hide the cursor and move the pointer out of the window. It must appear outside.
-   `pointer_in_window()` must be false there and true after returning.
+   `pointer_in_window()` must be false there and true after returning. Show the cursor again.
+   It must reappear over the window.
 3. Lock the cursor. It must stay in the window and `pointer_delta()` must keep changing.
    Switch to another window with Alt and Tab. The pointer must be free there and locked
-   again after returning.
+   again after returning. Free the cursor. It must be able to leave the window.
 4. Close the window while the cursor is hidden and locked. The cursor must be normal.
 5. Show each `Cursor_Shape`, then the default.
 6. Move the pointer with `set_pointer_position`.
