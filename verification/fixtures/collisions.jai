@@ -1,0 +1,566 @@
+#import "Basic";
+#import "Math";
+#import "Random";
+#import "mrknlib";
+Raylib :: #import "Extensions/Raylib";
+
+LARGEST : float32 : 3.4028235e38;
+SMALLEST : float32 : 0h00000001;
+
+expect :: (name: string, condition: bool) {
+    if condition return;
+    print("FAIL %\n", name);
+    exit(1);
+}
+
+expect_point :: (name: string, actual: Vec2, hit: bool, expected: Vec2) {
+    if hit && actual.x == expected.x && actual.y == expected.y return;
+    print("FAIL % expected %, got % %\n", name, expected, actual, hit);
+    exit(1);
+}
+
+expect_no_point :: (name: string, actual: Vec2, hit: bool) {
+    if !hit && actual.x == 0 && actual.y == 0 return;
+    print("FAIL % expected no point, got % %\n", name, actual, hit);
+    exit(1);
+}
+
+expect_rectangle :: (name: string, actual: Rectangle, hit: bool, expected: Rectangle) {
+    if hit && same_rectangle(actual, expected) return;
+    print("FAIL % expected %, got % %\n", name, expected, actual, hit);
+    exit(1);
+}
+
+expect_no_rectangle :: (name: string, actual: Rectangle, hit: bool) {
+    if !hit && same_rectangle(actual, .{0, 0, 0, 0}) return;
+    print("FAIL % expected no rectangle, got % %\n", name, actual, hit);
+    exit(1);
+}
+
+same_rectangle :: (a: Rectangle, b: Rectangle) -> bool {
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+
+check_rectangles :: () {
+    expect("Rectangle defaults", same_rectangle(.{}, .{0, 0, 0, 0}));
+
+    room := Rectangle.{2, 10, 4, 3};
+    expect("point inside a rectangle", point_in_rectangle(.{3, 11}, room));
+    expect("point on the left edge", point_in_rectangle(.{2, 11}, room));
+    expect("point on the top edge", point_in_rectangle(.{3, 10}, room));
+    expect("point on the top left corner", point_in_rectangle(.{2, 10}, room));
+    expect("point just inside the far corner", point_in_rectangle(.{5.999, 12.999}, room));
+    expect("point on the right edge", !point_in_rectangle(.{6, 11}, room));
+    expect("point on the bottom edge", !point_in_rectangle(.{3, 13}, room));
+    expect("point left of a rectangle", !point_in_rectangle(.{1.999, 11}, room));
+    expect("point above a rectangle", !point_in_rectangle(.{3, 9.999}, room));
+
+    box := Rectangle.{0, 0, 4, 4};
+    shared, hit := rectangle_intersection(box, .{3, 2, 4, 4});
+    expect("example overlap", rectangles_overlap(box, .{3, 2, 4, 4}));
+    expect_rectangle("example intersection", shared, hit, .{3, 2, 1, 2});
+    for Rectangle.[.{5, 2, 4, 4}, .{4, 0, 4, 4}, .{-4, 0, 4, 4}, .{0, 4, 4, 4}, .{0, -4, 4, 4}, .{4, 4, 4, 4}, .{0, 9, 4, 4}] {
+        expect("rectangles that touch or miss", !rectangles_overlap(box, it));
+        shared, hit = rectangle_intersection(box, it);
+        expect_no_rectangle("intersection of rectangles that touch or miss", shared, hit);
+    }
+    Neighbor :: struct { other, expected: Rectangle; }
+    for Neighbor.[.{.{3.75, 0, 4, 4}, .{3.75, 0, 0.25, 4}}, .{.{-3.75, 0, 4, 4}, .{0, 0, 0.25, 4}},
+                  .{.{0, 3.75, 4, 4}, .{0, 3.75, 4, 0.25}}, .{.{0, -3.75, 4, 4}, .{0, 0, 4, 0.25}},
+                  .{.{1, 2, 2, 1}, .{1, 2, 2, 1}}, .{.{-1, -2, 9, 8}, .{0, 0, 4, 4}},
+                  .{.{1, -5, 2, 20}, .{1, 0, 2, 4}}] {
+        expect("rectangles that share an area", rectangles_overlap(box, it.other));
+        shared, hit = rectangle_intersection(box, it.other);
+        expect_rectangle("intersection of rectangles that share an area", shared, hit, it.expected);
+        shared, hit = rectangle_intersection(it.other, box);
+        expect_rectangle("intersection in the other order", shared, hit, it.expected);
+    }
+
+    expect("empty rectangle strictly inside", rectangles_overlap(box, .{2, 2, 0, 0}));
+    expect("empty rectangle on the edge", !rectangles_overlap(box, .{0, 2, 0, 0}));
+    shared, hit = rectangle_intersection(box, .{2, 2, 0, 0});
+    expect_no_rectangle("intersection with an empty rectangle", shared, hit);
+    expect("point in an empty rectangle", !point_in_rectangle(.{2, 2}, .{2, 2, 0, 0}));
+    for Rectangle.[.{3, 1, -2, 2}, .{1, 3, 2, -2}] {
+        expect("point in a negative rectangle", !point_in_rectangle(.{2, 2}, it));
+        expect("overlap with a negative rectangle", !rectangles_overlap(box, it));
+        expect("overlap from a negative rectangle", !rectangles_overlap(it, box));
+        shared, hit = rectangle_intersection(box, it);
+        expect_no_rectangle("intersection with a negative rectangle", shared, hit);
+        expect("circle on a negative rectangle", !circle_overlaps_rectangle(.{2, 2}, 1, it));
+    }
+
+    tile := Rectangle.{0.1, 0.1, 0.3, 0.3};
+    next := Rectangle.{tile.x + tile.width, 0.1, 0.3, 0.3};
+    below := Rectangle.{0.1, tile.y + tile.height, 0.3, 0.3};
+    expect("tile laid to the right", !rectangles_overlap(tile, next));
+    expect("tile laid below", !rectangles_overlap(tile, below));
+    expect("shared edge belongs to the next tile", !point_in_rectangle(.{next.x, 0.2}, tile) && point_in_rectangle(.{next.x, 0.2}, next));
+
+    far := Rectangle.{3.0e38, 3.0e38, 3.0e38, 3.0e38};
+    expect("point in a rectangle past the float32 range", point_in_rectangle(.{3.2e38, 3.2e38}, far));
+    shared, hit = rectangle_intersection(far, far);
+    expect_rectangle("rectangle past the float32 range", shared, hit, far);
+    wide := Rectangle.{-8.507062e37, -8.507062e37, LARGEST, LARGEST};
+    shared, hit = rectangle_intersection(wide, wide);
+    expect_rectangle("largest rectangle", shared, hit, wide);
+    print("Rectangles\n");
+}
+
+check_circles :: () {
+    center := Vec2.{10, 20};
+    expect("point at the center", point_in_circle(center, center, 5));
+    expect("point on the rim", point_in_circle(.{13, 24}, center, 5));
+    expect("point on the left of the rim", point_in_circle(.{5, 20}, center, 5));
+    expect("point past the rim", !point_in_circle(.{13, 24.001}, center, 5));
+    expect("point past the rim along x", !point_in_circle(.{15.001, 20}, center, 5));
+    expect("point on an empty circle", point_in_circle(center, center, 0));
+    expect("point beside an empty circle", !point_in_circle(.{10, 20.001}, center, 0));
+    expect("point in a negative circle", !point_in_circle(center, center, -5));
+    expect("decimal point on the rim", point_in_circle(.{0.3, 0.4}, .{0, 0}, 0.5));
+
+    expect("circles touching along a diagonal", circles_overlap(center, 2, .{13, 24}, 3));
+    expect("circles just apart", !circles_overlap(center, 2, .{13, 24}, 2.999));
+    expect("circle inside a circle", circles_overlap(center, 9, .{11, 20}, 1));
+    expect("points as circles", circles_overlap(center, 0, center, 0));
+    expect("negative first circle", !circles_overlap(center, -1, .{11, 20}, 4));
+    expect("negative second circle", !circles_overlap(.{11, 20}, 4, center, -1));
+
+    for scale: float32.[1.0e-30, 1.0e30] {
+        expect("point inside at an extreme scale", point_in_circle(Vec2.{2, 4} * scale, .{}, 5 * scale));
+        expect("point outside at an extreme scale", !point_in_circle(Vec2.{4, 4} * scale, .{}, 5 * scale));
+        expect("circles apart at an extreme scale", !circles_overlap(.{}, 2 * scale, Vec2.{4, 4} * scale, 3 * scale));
+        expect("circles overlapping at an extreme scale", circles_overlap(.{}, 2 * scale, Vec2.{2, 4} * scale, 3 * scale));
+    }
+    expect("circles across the float32 range", circles_overlap(.{-3.0e38, 0}, 3.0e38, .{3.0e38, 0}, 3.1e38));
+    expect("circles apart across the float32 range", !circles_overlap(.{-3.0e38, 0}, 2.0e38, .{3.0e38, 0}, 3.0e38));
+
+    room := Rectangle.{2, 10, 4, 6};
+    expect("circle inside a rectangle", circle_overlaps_rectangle(.{4, 12}, 0.5, room));
+    expect("circle around a rectangle", circle_overlaps_rectangle(.{4, 12}, 50, room));
+    for Vec2.[.{-3, 12}, .{11, 12}, .{4, 5}, .{4, 21}, .{-1, 6}, .{9, 6}, .{-1, 20}, .{9, 20}] {
+        expect("circle touching a side or corner", circle_overlaps_rectangle(it, 5, room));
+        expect("circle short of a side or corner", !circle_overlaps_rectangle(it, 4.999, room));
+    }
+    expect("circle in the corner of the bounds", !circle_overlaps_rectangle(.{-2, 6}, 5, room));
+    expect("empty circle on the far corner", circle_overlaps_rectangle(.{6, 16}, 0, room));
+    expect("empty circle past the far edge", !circle_overlaps_rectangle(.{6.001, 16}, 0, room));
+    expect("circle touching an empty rectangle", circle_overlaps_rectangle(.{0, 0}, 5, .{3, 4, 0, 0}));
+    expect("negative circle on a rectangle", !circle_overlaps_rectangle(.{4, 12}, -1, room));
+
+    distant := Rectangle.{16777216, 0, 6, 2};
+    expect("circle touching a distant left edge", circle_overlaps_rectangle(.{16777214, 1}, 2, distant));
+    expect("circle one unit short of a distant right edge", !circle_overlaps_rectangle(.{16777226, 1}, 3, distant));
+    expect("circle past the float32 range", circle_overlaps_rectangle(.{-3.0e38, 0}, 3.4e38, .{1.0e37, 0, 3.0e38, 1}));
+    print("Circles\n");
+}
+
+check_near_segments :: () {
+    start, end := Vec2.{0, 0}, Vec2.{8, 6};
+    expect("circle touching a slope", circle_touches_segment(.{1, 7}, 5, start, end));
+    expect("circle short of a slope", !circle_touches_segment(.{1, 7}, 4.999, start, end));
+    expect("circle touching a slope at a third", circle_touches_segment(.{1, 3}, 2, .{-6, -3}, .{0, 5}));
+    expect("circle over a segment", circle_touches_segment(.{4, 3}, 1, start, end));
+    expect("circle around a segment", circle_touches_segment(.{4, 3}, 50, start, end));
+    expect("circle touching the start", circle_touches_segment(.{-3, -4}, 5, start, end));
+    expect("circle short of the start", !circle_touches_segment(.{-3, -4}, 4.999, start, end));
+    expect("circle touching the end", circle_touches_segment(.{11, 10}, 5, start, end));
+    expect("circle short of the end", !circle_touches_segment(.{11, 10}, 4.999, start, end));
+    expect("circle on the line past the end", !circle_touches_segment(.{16, 12}, 9.999, start, end));
+    expect("empty circle on a segment", circle_touches_segment(.{4, 3}, 0, start, end));
+    expect("negative circle on a segment", !circle_touches_segment(.{4, 3}, -1, start, end));
+    expect("circle touching a point", circle_touches_segment(.{3, 4}, 5, start, start));
+    expect("circle short of a point", !circle_touches_segment(.{3, 4}, 4.999, start, start));
+    expect("circle on the end of a tiny segment", circle_touches_segment(.{3.0e-8, 0}, 1.0e-8, start, .{2.0e-8, 0}));
+    expect("circle short of a huge segment", !circle_touches_segment(.{0, 4.0e30}, 3.0e30, .{-1.0e30, 0}, .{1.0e30, 0}));
+
+    left, right := Vec2.{2, 5}, Vec2.{8, 5};
+    for reversed: 0..1 {
+        expect("point on a flat segment", point_near_segment(.{4, 5}, left, right, 0.5));
+        expect("point beside a flat segment", point_near_segment(.{4, 6.5}, left, right, 2));
+        expect("point at the threshold below", !point_near_segment(.{4, 7}, left, right, 2));
+        expect("point at the threshold above", !point_near_segment(.{4, 3}, left, right, 2));
+        expect("point beside the first end", point_near_segment(.{2, 6}, left, right, 2));
+        expect("point beside the second end", point_near_segment(.{8, 6}, left, right, 2));
+        expect("point past the first end", !point_near_segment(.{1.999, 5}, left, right, 2));
+        expect("point past the second end", !point_near_segment(.{8.001, 5}, left, right, 2));
+        left, right = right, left;
+    }
+    top, bottom := Vec2.{5, 2}, Vec2.{5, 8};
+    for reversed: 0..1 {
+        expect("point beside an upright segment", point_near_segment(.{6.5, 2}, top, bottom, 2));
+        expect("point at the threshold of an upright segment", !point_near_segment(.{7, 4}, top, bottom, 2));
+        expect("point above an upright segment", !point_near_segment(.{5, 1.999}, top, bottom, 2));
+        expect("point below an upright segment", !point_near_segment(.{5, 8.001}, top, bottom, 2));
+        top, bottom = bottom, top;
+    }
+    expect("shallow slope at the vertical threshold", !point_near_segment(.{4, 4}, .{0, 0}, .{8, 4}, 2));
+    expect("shallow slope inside the vertical threshold", point_near_segment(.{4, 4}, .{0, 0}, .{8, 4}, 2.001));
+    expect("steep slope at the horizontal threshold", !point_near_segment(.{4, 4}, .{0, 0}, .{4, 8}, 2));
+    expect("steep slope inside the horizontal threshold", point_near_segment(.{4, 4}, .{0, 0}, .{4, 8}, 2.001));
+    expect("zero threshold", !point_near_segment(.{4, 5}, left, right, 0));
+    expect("negative threshold", !point_near_segment(left, left, left, -2));
+    expect("point on a point", point_near_segment(left, left, left, 1));
+    expect("point near a point", point_near_segment(.{3, 4}, .{0, 0}, .{0, 0}, 5.001));
+    expect("point at the threshold of a point", !point_near_segment(.{3, 4}, .{0, 0}, .{0, 0}, 5));
+    print("Near segments\n");
+}
+
+check_segment_intersections :: () {
+    Crossing :: struct { first_start, first_end, second_start, second_end, expected: Vec2; }
+    for Crossing.[.{.{0, 0}, .{8, 4}, .{2, 5}, .{6, -1}, .{4, 2}},
+                  .{.{0, 0}, .{8, 4}, .{0, 0}, .{1, -5}, .{0, 0}},
+                  .{.{0, 0}, .{8, 4}, .{8, 4}, .{9, -5}, .{8, 4}},
+                  .{.{0, 0}, .{8, 4}, .{4, 2}, .{4, 9}, .{4, 2}},
+                  .{.{0, 0}, .{8, 4}, .{4, 9}, .{4, 2}, .{4, 2}},
+                  .{.{0, 0}, .{8, 4}, .{8, 4}, .{16, 8}, .{8, 4}},
+                  .{.{0, 0}, .{8, 4}, .{4, 2}, .{16, 8}, .{4, 2}},
+                  .{.{0, 0}, .{8, 4}, .{16, 8}, .{4, 2}, .{4, 2}},
+                  .{.{0, 0}, .{8, 4}, .{6, 3}, .{2, 1}, .{2, 1}},
+                  .{.{2, 1}, .{6, 3}, .{0, 0}, .{8, 4}, .{2, 1}},
+                  .{.{0, 3}, .{8, 3}, .{5, 3}, .{9, 3}, .{5, 3}},
+                  .{.{3, 0}, .{3, 8}, .{3, -9}, .{3, 5}, .{3, 0}},
+                  .{.{0, 0}, .{8, 4}, .{4, 2}, .{4, 2}, .{4, 2}},
+                  .{.{4, 2}, .{4, 2}, .{0, 0}, .{8, 4}, .{4, 2}},
+                  .{.{4, 2}, .{4, 2}, .{4, 2}, .{4, 2}, .{4, 2}},
+                  .{.{0, 0}, .{0.0002, 0.0002}, .{0, 0.0002}, .{0.0002, 0}, .{0.0001, 0.0001}},
+                  .{.{0.1, 0.7}, .{1000.3, 0.9}, .{-77.7, 5000.1}, .{1000.3, 0.9}, .{1000.3, 0.9}}] {
+        point, hit := segment_intersection(it.first_start, it.first_end, it.second_start, it.second_end);
+        expect_point("segments that meet", point, hit, it.expected);
+    }
+    point, hit := segment_intersection(.{8, 4}, .{0, 0}, .{2, 1}, .{6, 3});
+    expect_point("shared stretch from the other end", point, hit, .{6, 3});
+    point, hit = segment_intersection(.{-3.0e38, -3.0e38}, .{3.0e38, 3.0e38}, .{-3.0e38, 3.0e38}, .{3.0e38, -3.0e38});
+    expect_point("segments across the float32 range", point, hit, .{0, 0});
+
+    Miss :: struct { first_start, first_end, second_start, second_end: Vec2; }
+    for Miss.[.{.{0, 0}, .{8, 4}, .{9, 0}, .{9, 9}},
+              .{.{0, 0}, .{8, 4}, .{-1, 9}, .{-1, -9}},
+              .{.{0, 0}, .{8, 4}, .{4, 2.001}, .{4, 9}},
+              .{.{0, 0}, .{8, 4}, .{4, 9}, .{4, 2.001}},
+              .{.{0, 0}, .{8, 4}, .{0, 1}, .{8, 5}},
+              .{.{0, 0}, .{8, 4}, .{10, 5}, .{16, 8}},
+              .{.{0, 3}, .{8, 3}, .{8.001, 3}, .{9, 3}},
+              .{.{3, 0}, .{3, 8}, .{3, 8.001}, .{3, 9}},
+              .{.{0, 0}, .{8, 4}, .{5, 2}, .{5, 2}},
+              .{.{5, 2}, .{5, 2}, .{0, 0}, .{8, 4}},
+              .{.{4, 2}, .{4, 2}, .{4, 3}, .{4, 3}},
+              .{.{4, 2}, .{4, 2}, .{5, 2}, .{5, 2}}] {
+        point, hit = segment_intersection(it.first_start, it.first_end, it.second_start, it.second_end);
+        expect_no_point("segments apart", point, hit);
+    }
+    print("Segment intersections\n");
+}
+
+check_triangles :: () {
+    a, b, c := Vec2.{0, 0}, Vec2.{8, 0}, Vec2.{0, 4};
+    for winding: 0..1 {
+        expect("point inside a triangle", point_in_triangle(.{2, 1}, a, b, c));
+        for Vec2.[.{4, 0}, .{4, 2}, .{0, 2}, a, b, c]
+            expect("point on an edge or corner", !point_in_triangle(it, a, b, c));
+        for Vec2.[.{4, 0.001}, .{3.999, 2}, .{0.001, 2}]
+            expect("point just inside an edge", point_in_triangle(it, a, b, c));
+        for Vec2.[.{4, -1}, .{5, 2}, .{-1, 2}, .{9, 0}, .{0, 5}]
+            expect("point outside a triangle", !point_in_triangle(it, a, b, c));
+        b, c = c, b;
+    }
+    expect("edge that raylib reports as inside", !point_in_triangle(.{3, 0}, .{3, -1}, .{3, 5}, .{-4, 5}));
+    expect("point on a flat triangle", !point_in_triangle(.{2, 2}, .{0, 0}, .{3, 3}, .{6, 6}));
+    expect("point beside a flat triangle", !point_in_triangle(.{2, 3}, .{0, 0}, .{3, 3}, .{6, 6}));
+    expect("triangle with a repeated corner", !point_in_triangle(.{2, 1}, .{0, 0}, .{4, 2}, .{4, 2}));
+    expect("triangle with one corner", !point_in_triangle(.{2, 1}, .{2, 1}, .{2, 1}, .{2, 1}));
+    for scale: float32.[1.0e-30, 1.0e30] {
+        expect("point inside at an extreme scale", point_in_triangle(Vec2.{2, 1} * scale, a * scale, b * scale, c * scale));
+        expect("point outside at an extreme scale", !point_in_triangle(Vec2.{6, 3} * scale, a * scale, b * scale, c * scale));
+    }
+    print("Triangles\n");
+}
+
+check_polygons :: () {
+    square := Vec2.[.{0, 0}, .{4, 0}, .{4, 4}, .{0, 4}];
+    backwards := Vec2.[.{0, 4}, .{4, 4}, .{4, 0}, .{0, 0}];
+    closed := Vec2.[.{0, 0}, .{4, 0}, .{4, 4}, .{0, 4}, .{0, 0}];
+    for vertices: ([] Vec2).[square, backwards, closed] {
+        for Vec2.[.{2, 2}, .{0, 2}, .{2, 0}, .{0, 0}]
+            expect("point inside a square or on its left or top", point_in_polygon(it, vertices));
+        for Vec2.[.{4, 2}, .{2, 4}, .{4, 0}, .{4, 4}, .{0, 4}, .{-1, 2}, .{5, 2}, .{2, -1}, .{2, 5}, .{-1, 0}, .{-1, 4}]
+            expect("point outside a square or on its right or bottom", !point_in_polygon(it, vertices));
+    }
+
+    diamond := Vec2.[.{0, -4}, .{4, 0}, .{0, 4}, .{-4, 0}];
+    expect("point level with two corners", point_in_polygon(.{0, 0}, diamond));
+    expect("left corner", point_in_polygon(.{-4, 0}, diamond));
+    expect("right corner", !point_in_polygon(.{4, 0}, diamond));
+    for Vec2.[.{-5, 0}, .{5, 0}, .{-5, -4}, .{5, -4}, .{-5, 4}, .{5, 4}]
+        expect("point outside and level with a corner", !point_in_polygon(it, diamond));
+
+    notched := Vec2.[.{0, 0}, .{6, 0}, .{6, 6}, .{4, 6}, .{4, 2}, .{2, 2}, .{2, 6}, .{0, 6}];
+    expect("point in the left arm", point_in_polygon(.{1, 4}, notched));
+    expect("point in the right arm", point_in_polygon(.{5, 4}, notched));
+    expect("point in the notch", !point_in_polygon(.{3, 4}, notched));
+    expect("point left of an edge on its level", !point_in_polygon(.{-1, 2}, notched));
+    expect("point in the left arm level with an edge", point_in_polygon(.{1, 2}, notched));
+    expect("point in the right arm level with an edge", point_in_polygon(.{5, 2}, notched));
+
+    star := Vec2.[.{0, -10}, .{6, 8}, .{-10, -3}, .{10, -3}, .{-6, 8}];
+    expect("point in the tip of a star", point_in_polygon(.{0, -8}, star));
+    expect("point in the twice enclosed center", !point_in_polygon(.{0, 0}, star));
+
+    upper := Vec2.[.{0.1, 0.1}, .{0.9, 0.3}, .{0.9, -0.5}];
+    lower := Vec2.[.{0.9, 0.3}, .{0.1, 0.1}, .{0.1, 0.9}];
+    for 1..99 {
+        point := lerp(upper[0], upper[1], it / 100.0);
+        expect("shared slope belongs to one polygon", point_in_polygon(point, upper) != point_in_polygon(point, lower));
+    }
+
+    none: [] Vec2;
+    expect("no vertices", !point_in_polygon(.{0, 0}, none));
+    expect("two vertices", !point_in_polygon(.{0, 1}, Vec2.[.{0, 0}, .{0, 2}]));
+    expect("three vertices on a line", !point_in_polygon(.{1, 1}, Vec2.[.{0, 0}, .{2, 2}, .{4, 4}]));
+    expect("polygon across the float32 range", point_in_polygon(.{1, 1}, Vec2.[.{-3.0e38, -3.0e38}, .{3.0e38, -3.0e38}, .{0, 3.0e38}]));
+    print("Polygons\n");
+}
+
+check_unusable_numbers :: () {
+    Probe :: struct {
+        name: string;
+        hit: [] float32;
+        test: (v: [] float32) -> bool;
+    }
+    probes := Probe.[
+        .{"point_in_rectangle", .[1, 1, 0, 0, 4, 4], (v: [] float32) -> bool {
+            return point_in_rectangle(.{v[0], v[1]}, .{v[2], v[3], v[4], v[5]});
+        }},
+        .{"rectangles_overlap", .[0, 0, 4, 4, 3, 2, 4, 4], (v: [] float32) -> bool {
+            return rectangles_overlap(.{v[0], v[1], v[2], v[3]}, .{v[4], v[5], v[6], v[7]});
+        }},
+        .{"rectangle_intersection", .[0, 0, 4, 4, 3, 2, 4, 4], (v: [] float32) -> bool {
+            shared, hit := rectangle_intersection(.{v[0], v[1], v[2], v[3]}, .{v[4], v[5], v[6], v[7]});
+            return hit || !same_rectangle(shared, .{});
+        }},
+        .{"point_in_circle", .[1, 1, 0, 0, 5], (v: [] float32) -> bool {
+            return point_in_circle(.{v[0], v[1]}, .{v[2], v[3]}, v[4]);
+        }},
+        .{"circles_overlap", .[1, 1, 3, 0, 0, 5], (v: [] float32) -> bool {
+            return circles_overlap(.{v[0], v[1]}, v[2], .{v[3], v[4]}, v[5]);
+        }},
+        .{"circle_overlaps_rectangle", .[1, 1, 3, 0, 0, 4, 4], (v: [] float32) -> bool {
+            return circle_overlaps_rectangle(.{v[0], v[1]}, v[2], .{v[3], v[4], v[5], v[6]});
+        }},
+        .{"circle_touches_segment", .[1, 1, 3, 0, 0, 4, 4], (v: [] float32) -> bool {
+            return circle_touches_segment(.{v[0], v[1]}, v[2], .{v[3], v[4]}, .{v[5], v[6]});
+        }},
+        .{"point_near_segment", .[1, 1, 0, 0, 4, 4, 2], (v: [] float32) -> bool {
+            return point_near_segment(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, v[6]);
+        }},
+        .{"point_in_triangle", .[1, 1, 0, 0, 8, 0, 0, 8], (v: [] float32) -> bool {
+            return point_in_triangle(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]});
+        }},
+        .{"point_in_polygon", .[1, 1, 0, 0, 8, 0, 8, 8, 0, 8], (v: [] float32) -> bool {
+            return point_in_polygon(.{v[0], v[1]}, Vec2.[.{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]}, .{v[8], v[9]}]);
+        }},
+        .{"segment_intersection", .[0, 0, 4, 4, 0, 4, 4, 0], (v: [] float32) -> bool {
+            point, hit := segment_intersection(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]});
+            return hit || point.x != 0 || point.y != 0;
+        }},
+    ];
+    for probe: probes {
+        expect(tprint("% hits before a number is replaced", probe.name), probe.test(probe.hit));
+        for * probe.hit for bad: float32.[FLOAT32_NAN, FLOAT32_INFINITY, -FLOAT32_INFINITY] {
+            usable := it.*;
+            it.* = bad;
+            expect(tprint("% with % in place %", probe.name, bad, it_index), !probe.test(probe.hit));
+            it.* = usable;
+        }
+    }
+
+    extremes := float32.[0, 1, -1, 3, SMALLEST, -SMALLEST, 1.0e-20, 1.0e20, -1.0e20, 2.0e38, -2.0e38, LARGEST, -LARGEST];
+    rectangle_hits, point_hits: int;
+    for 1..200000 {
+        v: [8] float32;
+        for * v it.* = extremes[random_get() % extremes.count];
+        shared, overlaps := rectangle_intersection(.{v[0], v[1], abs(v[2]), abs(v[3])}, .{v[4], v[5], abs(v[6]), abs(v[7])});
+        if overlaps {
+            rectangle_hits += 1;
+            expect("finite x", is_finite(shared.x));
+            expect("finite y", is_finite(shared.y));
+            expect("finite positive width", is_finite(shared.width) && shared.width > 0);
+            expect("finite positive height", is_finite(shared.height) && shared.height > 0);
+        }
+        point, meets := segment_intersection(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]});
+        if meets {
+            point_hits += 1;
+            expect("finite point x", is_finite(point.x));
+            expect("finite point y", is_finite(point.y));
+        }
+    }
+    expect("extreme rectangles overlap", rectangle_hits > 1000);
+    expect("extreme segments meet", point_hits > 1000);
+    print("Unusable and extreme numbers\n");
+}
+
+Case :: struct {
+    point: Vec2;
+    radius, other_radius: float32;
+    first, second: Rectangle;
+    vertices: [5] Vec2;
+    threshold: s32;
+}
+
+Spacing :: enum {
+    RANDOM;
+    QUARTERS;
+    TENTHS;
+}
+
+random_coordinate :: (spacing: Spacing) -> float32 {
+    if spacing == .RANDOM return random_get_within_range(-100, 100);
+    steps := cast(s64) (random_get() % 25) - 12;
+    return cast(float32) (steps / ifx spacing == .QUARTERS then 4.0 else 10.0);
+}
+
+random_point :: (spacing: Spacing) -> Vec2 {
+    return .{random_coordinate(spacing), random_coordinate(spacing)};
+}
+
+random_rectangle :: (spacing: Spacing) -> Rectangle {
+    return .{random_coordinate(spacing), random_coordinate(spacing),
+             abs(random_coordinate(spacing)), abs(random_coordinate(spacing))};
+}
+
+random_case :: (spacing: Spacing) -> Case {
+    result: Case;
+    result.point = random_point(spacing);
+    result.radius = abs(random_coordinate(spacing));
+    result.other_radius = abs(random_coordinate(spacing));
+    result.first = random_rectangle(spacing);
+    result.second = random_rectangle(spacing);
+    for * result.vertices it.* = random_point(spacing);
+    result.threshold = cast(s32) (random_get() % 5);
+    return result;
+}
+
+to_raylib :: (v: Vec2) -> Raylib.Vector2 { return .{v.x, v.y}; }
+to_raylib :: (r: Rectangle) -> Raylib.Rectangle { return .{r.x, r.y, r.width, r.height}; }
+
+Comparison :: struct {
+    name: string;
+    ours, theirs: (c: Case) -> bool;
+    exact_on_quarters := true;
+    comparable: (c: Case) -> bool;
+}
+
+has_length :: (c: Case) -> bool {
+    return c.vertices[0].x != c.vertices[1].x || c.vertices[0].y != c.vertices[1].y;
+}
+
+is_not_parallel :: (c: Case) -> bool {
+    first_x := cast(float64) c.vertices[0].x - c.point.x;
+    first_y := cast(float64) c.vertices[0].y - c.point.y;
+    second_x := cast(float64) c.vertices[2].x - c.vertices[1].x;
+    second_y := cast(float64) c.vertices[2].y - c.vertices[1].y;
+    return abs(first_x * second_y - first_y * second_x) > 0.000001;
+}
+
+COMPARISONS :: Comparison.[
+    .{name = "point_in_rectangle",
+      ours = (c: Case) -> bool { return point_in_rectangle(c.point, c.first); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointRec(to_raylib(c.point), to_raylib(c.first)); }},
+    .{name = "rectangles_overlap",
+      ours = (c: Case) -> bool { return rectangles_overlap(c.first, c.second); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionRecs(to_raylib(c.first), to_raylib(c.second)); }},
+    .{name = "point_in_circle",
+      ours = (c: Case) -> bool { return point_in_circle(c.point, c.vertices[0], c.radius); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointCircle(to_raylib(c.point), to_raylib(c.vertices[0]), c.radius); }},
+    .{name = "circles_overlap",
+      ours = (c: Case) -> bool { return circles_overlap(c.point, c.radius, c.vertices[0], c.other_radius); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionCircles(to_raylib(c.point), c.radius, to_raylib(c.vertices[0]), c.other_radius); }},
+    .{name = "circle_overlaps_rectangle",
+      ours = (c: Case) -> bool { return circle_overlaps_rectangle(c.point, c.radius, c.first); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionCircleRec(to_raylib(c.point), c.radius, to_raylib(c.first)); }},
+    .{name = "circle_touches_segment", exact_on_quarters = false,
+      ours = (c: Case) -> bool { return circle_touches_segment(c.point, c.radius, c.vertices[0], c.vertices[1]); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionCircleLine(to_raylib(c.point), c.radius, to_raylib(c.vertices[0]), to_raylib(c.vertices[1])); }},
+    .{name = "point_near_segment", comparable = has_length,
+      ours = (c: Case) -> bool { return point_near_segment(c.point, c.vertices[0], c.vertices[1], cast(float32) c.threshold); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointLine(to_raylib(c.point), to_raylib(c.vertices[0]), to_raylib(c.vertices[1]), c.threshold); }},
+    .{name = "point_in_triangle", exact_on_quarters = false,
+      ours = (c: Case) -> bool { return point_in_triangle(c.point, c.vertices[0], c.vertices[1], c.vertices[2]); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointTriangle(to_raylib(c.point), to_raylib(c.vertices[0]), to_raylib(c.vertices[1]), to_raylib(c.vertices[2])); }},
+    .{name = "point_in_polygon",
+      ours = (c: Case) -> bool { return point_in_polygon(c.point, c.vertices); },
+      theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointPoly(to_raylib(c.point), cast(*Raylib.Vector2) c.vertices.data, 5); }},
+    .{name = "segment_intersection", comparable = is_not_parallel,
+      ours = (c: Case) -> bool { _, hit := segment_intersection(c.point, c.vertices[0], c.vertices[1], c.vertices[2]); return hit; },
+      theirs = (c: Case) -> bool {
+          point: Raylib.Vector2;
+          return Raylib.CheckCollisionLines(to_raylib(c.point), to_raylib(c.vertices[0]), to_raylib(c.vertices[1]), to_raylib(c.vertices[2]), *point);
+      }},
+];
+
+raylib_agrees_nearby :: (comparison: Comparison, c: Case, answer: bool) -> bool {
+    for step: 0..719 {
+        nudge := rotate(Vec2.{0.0001, 0}, TAU * step / 720);
+        moved := c;
+        moved.point = c.point + nudge;
+        if answer moved.radius = c.radius + 0.0002;
+        moved.vertices[0] = c.vertices[0] + rotate(nudge, TAU / 4);
+        moved.first.x = c.first.x - nudge.x;
+        moved.first.y = c.first.y - nudge.y;
+        if comparison.theirs(moved) == answer return true;
+    }
+    return false;
+}
+
+compare_values :: (c: Case) {
+    theirs := Raylib.GetCollisionRec(to_raylib(c.first), to_raylib(c.second));
+    ours, overlaps := rectangle_intersection(c.first, c.second);
+    expect("raylib overlap found", overlaps == (theirs.width > 0 && theirs.height > 0));
+    expect("raylib overlap bounds", same_rectangle(ours, .{theirs.x, theirs.y, theirs.width, theirs.height}));
+
+    point: Raylib.Vector2;
+    if !is_not_parallel(c) return;
+    if !Raylib.CheckCollisionLines(to_raylib(c.point), to_raylib(c.vertices[0]), to_raylib(c.vertices[1]), to_raylib(c.vertices[2]), *point) return;
+    shared, meets := segment_intersection(c.point, c.vertices[0], c.vertices[1], c.vertices[2]);
+    if meets expect("raylib intersection point", nearly_equal(shared, .{point.x, point.y}, 0.0001));
+}
+
+compare_with_raylib :: (spacing: Spacing) {
+    hits, differences: [COMPARISONS.count] int;
+    for 1..200000 {
+        c := random_case(spacing);
+        compare_values(c);
+        for comparison: COMPARISONS {
+            if comparison.comparable && !comparison.comparable(c) continue;
+            ours := comparison.ours(c);
+            hits[it_index] += cast(int) ours;
+            if ours == comparison.theirs(c) continue;
+            differences[it_index] += 1;
+            if spacing == .QUARTERS && comparison.exact_on_quarters || !raylib_agrees_nearby(comparison, c, ours) {
+                print("FAIL % differs from raylib with % %\n", comparison.name, ours, c);
+                exit(1);
+            }
+        }
+    }
+    print("raylib with % input:", spacing);
+    for comparison: COMPARISONS {
+        expect(tprint("% hits", comparison.name), hits[it_index] > 500);
+        print(" % %/%", comparison.name, differences[it_index], hits[it_index]);
+    }
+    print("\n");
+}
+
+main :: () {
+    random_seed(20261225);
+    check_rectangles();
+    check_circles();
+    check_near_segments();
+    check_segment_intersections();
+    check_triangles();
+    check_polygons();
+    check_unusable_numbers();
+    compare_with_raylib(.RANDOM);
+    compare_with_raylib(.QUARTERS);
+    compare_with_raylib(.TENTHS);
+    print("PASS collisions\n");
+}
