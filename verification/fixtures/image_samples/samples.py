@@ -1,4 +1,5 @@
 import io
+import itertools
 import struct
 import sys
 import zlib
@@ -412,9 +413,10 @@ def psd_samples():
             expected, tolerance=1, pillow=False)
 
 
-def hdr(rows, encode):
+def hdr(rows, *encoders):
     header = b"#?RADIANCE\n# note\nEXPOSURE=2\nFORMAT=32-bit_rle_rgbe\n\n"
-    return header + f"-Y {len(rows)} +X {len(rows[0])}\n".encode() + b"".join(encode(row) for row in rows)
+    body = b"".join(encode(row) for row, encode in zip(rows, itertools.cycle(encoders)))
+    return header + f"-Y {len(rows)} +X {len(rows[0])}\n".encode() + body
 
 
 def hdr_flat(row):
@@ -432,9 +434,10 @@ def hdr_samples():
     small = [[bytes((128, 64, 32, 129)), bytes((200, 0, 1, 140)), bytes((9, 9, 9, 0))],
              [bytes((255, 254, 253, 100)), bytes((128, 128, 128, 137)), bytes((1, 2, 3, 136))]]
     wide = [[bytes((255 - x * 9 if x > 3 else 200, y * 50, x * x, 126 + y * 3)) for x in range(WIDTH)] for y in range(HEIGHT)]
-    for name, rows, encode in ("small", small, hdr_flat), ("flat", wide, hdr_flat), ("with runs", wide, hdr_runs):
+    for name, rows, *encoders in (("small", small, hdr_flat), ("flat", wide, hdr_flat), ("with runs", wide, hdr_runs),
+                                  ("with runs in some rows", wide, hdr_flat, hdr_runs, hdr_runs)):
         values = [value * 2.0 ** (pixel[3] - 136) if pixel[3] else 0.0 for row in rows for pixel in row for value in pixel[:3]]
-        add(f"hdr {name}", "hdr", (len(rows[0]), len(rows)), "RGB32F", hdr(rows, encode),
+        add(f"hdr {name}", "hdr", (len(rows[0]), len(rows)), "RGB32F", hdr(rows, *encoders),
             struct.pack(f"<{len(values)}f", *values), pillow=False)
 
 

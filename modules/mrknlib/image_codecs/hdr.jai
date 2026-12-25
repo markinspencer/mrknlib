@@ -6,8 +6,7 @@ decode_hdr :: (bytes: [] u8) -> Image, error: string {
     if size_error return .{}, size_error;
 
     can_have_runs := width >= LEAST_HDR_RUN_WIDTH && width <= MOST_HDR_RUN_WIDTH;
-    has_runs := can_have_runs && remaining_bytes(reader) >= 4 && starts_hdr_run_row(bytes, reader.at);
-    smallest_row := ifx has_runs then 4 + 4 * 2 * divide_up(width, MOST_HDR_RUN) else width * 4;
+    smallest_row := ifx can_have_runs then 4 + 4 * 2 * divide_up(width, MOST_HDR_RUN) else width * 4;
     if remaining_bytes(reader) < height * smallest_row return .{}, HDR_CUT_SHORT;
 
     row := allocate_bytes(width * 4);
@@ -17,6 +16,7 @@ decode_hdr :: (bytes: [] u8) -> Image, error: string {
     if error return .{}, error;
     values := cast(*float32) image.pixels.data;
     for y: 0..height-1 {
+        has_runs := can_have_runs && starts_hdr_run_row(reader);
         row_error := ifx has_runs then read_hdr_run_row(*reader, row, width) else read_hdr_flat_row(*reader, row);
         if row_error {
             release_image(*image);
@@ -92,8 +92,10 @@ read_hdr_header :: (reader: *Byte_Reader) -> width: s64, height: s64, error: str
     return width, height, "";
 }
 
-starts_hdr_run_row :: (bytes: [] u8, at: s64) -> bool {
-    return bytes[at] == 2 && bytes[at + 1] == 2 && bytes[at + 2] < 128;
+starts_hdr_run_row :: (reader: Byte_Reader) -> bool {
+    if remaining_bytes(reader) < 4 return false;
+    start := reader.bytes.data + reader.at;
+    return start[0] == 2 && start[1] == 2 && start[2] < 128;
 }
 
 read_hdr_flat_row :: (reader: *Byte_Reader, row: [] u8) -> error: string {

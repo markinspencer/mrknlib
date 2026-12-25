@@ -51,7 +51,7 @@ The [guide](../../modules/mrknlib/image-files.md) defines each call.
 
 ## Know the sample files
 
-[samples.py](../fixtures/image_samples/samples.py) builds 120 small files and
+[samples.py](../fixtures/image_samples/samples.py) builds 121 small files and
 their expected pixels in Python, without Jai code. Most pictures are 9 by 5
 and look different after any flip or channel swap. Pillow reads most files
 back, and the script stops if it disagrees. To repeat it, install Pillow
@@ -68,7 +68,7 @@ file `samples.jai` must not change.
 | GIF | 8 | See the next table | Written by hand |
 | TGA | 26 | Gray, gray with alpha, 16, 24 and 32 bits, palettes, wide indices, all four corners, each with and without runs | Calculated |
 | PSD | 6 | 8 and 16 bits, alpha over white, an extra channel, each with and without runs | Calculated, alpha within 1 |
-| HDR | 3 | Flat and run-length rows, values from 0 to 3200 | Calculated |
+| HDR | 4 | Flat rows, run-length rows and both in one file, values from 0 to 3200 | Calculated |
 | PIC | 5 | Raw, pure and mixed runs, alpha in its own packet, a missing channel | Calculated |
 | DDS | 18 | 565, 1555, 555, 4444, 24 and 32 bits in both orders, DXT1, DXT3 and DXT5, with and without levels | Calculated, blocks unchanged |
 
@@ -115,7 +115,7 @@ stb, and for progressive JPEG, HDR and PIC as well.
 | Input | Expected |
 | --- | --- |
 | Each sample cut at every length | An error, no image and no memory left |
-| Each bit of each sample flipped | An error or a valid image, no memory left. Observed 84437 errors and 121139 images. |
+| Each bit of each sample flipped | An error or a valid image, no memory left. Observed 85018 errors and 122262 images. |
 | Sizes of 0, the largest value, over `MAX_IMAGE_BYTES`, and within it but without the data, also in files of 20 to 413 bytes | An error after requests below 1 MiB |
 | A GIF whose three frames need more than `MAX_IMAGE_BYTES` | An error before the frames are allocated |
 | PNG with 16-bit channels, interlaced, very wide, very tall, in chunks of 1, 8 and 100 bytes and with 131073 empty chunks, progressive JPEG with 1, 3 and 4 components, reduced colors, very wide and very tall, BMP with and without alpha, QOI, most of 1 to 2 million pixels | The image decodes in the memory of its largest single request, which stays within the limit per pixel in the fixture |

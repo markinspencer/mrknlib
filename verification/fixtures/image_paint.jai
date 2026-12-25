@@ -348,6 +348,8 @@ check_circles :: () {
     paint_circle_lines(*image, .{3, 1}, 0, GREEN);
     paint_circle(*image, .{2, 1}, -1, BLUE);
     paint_circle_lines(*image, .{2, 1}, -1, BLUE);
+    paint_circle(*image, .{2, 1}, -0.5, BLUE);
+    paint_circle_lines(*image, .{2, 1}, -0.5, BLUE);
     paint_circle(*image, .{2, 1}, 0, BLUE, BLUE);
     paint_circle(*image, .{2, 1}, -4, BLUE, BLUE);
     expect_picture("circles without a radius", *image, ".....", ".R.G.", ".....");

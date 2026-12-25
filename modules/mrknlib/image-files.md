@@ -156,6 +156,8 @@ An allocator that then refuses a smaller request still ends the program.
   palette reads as the first color. Here it is an error.
 - raylib refuses a 16-bit PSD with run lengths or gives it wrong pixels. The colors of partly
   transparent PSD pixels can differ by 1, because raylib drops the fraction.
+- raylib gives wrong pixels for an HDR file in which only some rows have runs.
+  Here each row can have runs or not.
 - raylib does not read P2 and P3 files, and does not scale PNM values with a
   maximum below 255.
 - raylib swaps red and blue in a 24-bit DDS file stored the usual way, and in

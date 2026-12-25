@@ -157,6 +157,9 @@ The shape and effect fixtures run 24 edits through the same checks.
   stored in the image.
 - A borrowed level must be changed in place, with its smaller neighbors
   untouched, or give an error and stay the same.
+- A crop to the whole image, a trim without a transparent edge, a full turn, a
+  rotation by 0 and a resize to the same size must succeed on a borrowed image,
+  leave one level in it and change no byte of its parent.
 - A compressed image, an empty image, bad sizes, an unknown format, a wrong
   pixel count, too many levels and a null pointer must fail without an
   allocation or a change.

@@ -140,6 +140,7 @@ paint_circle :: (image: *Image, center: Vec2, radius: float32, color: Color) -> 
     if !all_finite(center) || !Math.is_finite(radius) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
+    if radius < 0 return true, "";
     middle := whole(center);
     whole_radius := whole(radius);
     first, end := visible(middle.y - whole_radius, middle.y + whole_radius + 1, canvas.height);
@@ -173,6 +174,7 @@ paint_circle_lines :: (image: *Image, center: Vec2, radius: float32, color: Colo
     if !all_finite(center) || !Math.is_finite(radius) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
+    if radius < 0 return true, "";
     middle := whole(center);
     whole_radius := whole(radius);
     first, end := visible(middle.y - whole_radius, middle.y + whole_radius + 1, canvas.height);

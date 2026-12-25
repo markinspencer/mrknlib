@@ -118,8 +118,8 @@ on screen.
   fills it.
 - **Turned rectangles** cover the pixels whose centers are inside. A center on
   the left or top edge is inside, and on the right or bottom edge outside.
-- **Circles** drop the fractions of the center and the radius. A radius of 0
-  is one pixel.
+- **Circles** drop the fractions of the center and the radius. A radius from 0
+  to below 1 is one pixel. A negative radius paints nothing.
 
 Gradients cover the pixels below.
 

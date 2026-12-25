@@ -44,7 +44,9 @@ This prints `3 by 4, first pixel {220, 156, 174, 255}`.
   pixels](#change-the-pixels) also work on an image that borrows its pixels,
   such as an `image_level`. Their working memory then comes from
   `context.allocator`. `dither_image`, `mask_alpha` with a change of format
-  and the other edits need new pixels and return an error.
+  and the other edits need new pixels and return an error. A crop, a trim, a
+  turn, a rotation or a resize that changes nothing succeeds and only drops
+  the smaller levels from your `Image`.
 - Angles are radians.
 
 ## Generate

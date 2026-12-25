@@ -532,6 +532,31 @@ check_mip_levels :: () {
     print("Mip levels\n");
 }
 
+check_borrowed_images_without_a_change :: () {
+    parent := ramp(8, 6);
+    done, error := build_mip_levels(*parent);
+    accept("levels of the parent", done, error);
+    before := copy_image(parent);
+    edits := Edit_Case.[
+        .{name = "cropping to the whole image", edit = whole_crop_case},
+        .{name = "trimming a visible image", edit = visible_trim_case},
+        .{name = "a full turn", edit = full_turn_case},
+        .{name = "a rotation by nothing", edit = zero_rotation_case},
+        .{name = "a resize to the same size", edit = same_size_case},
+    ];
+    for edits {
+        borrowed := parent;
+        borrowed.allocator = .{};
+        done, error = it.edit(*borrowed);
+        accept(it.name, done, error);
+        require(borrowed.mip_levels == 1 && borrowed.width == 8 && borrowed.height == 6, "% gave %", it.name, borrowed);
+        expect_same_bytes(it.name, parent.pixels, before.pixels);
+    }
+    release_image(*parent);
+    release_image(*before);
+    print("Borrowed images without a change\n");
+}
+
 check_values_in_every_format :: () {
     for UNCOMPRESSED {
         image := image_of_grays(2, 1, .[0, 1], it);
@@ -701,6 +726,11 @@ check_raylib_resizes :: () {
     report("ImageMipmaps", levels);
 }
 
+whole_crop_case :: (image: *Image) -> bool, string { done, error := crop_image(image, .{0, 0, 8, 6}); return done, error; }
+visible_trim_case :: (image: *Image) -> bool, string { done, error := trim_transparent(image); return done, error; }
+full_turn_case :: (image: *Image) -> bool, string { done, error := turn_image(image, 4); return done, error; }
+zero_rotation_case :: (image: *Image) -> bool, string { done, error := rotate_image(image, 0); return done, error; }
+same_size_case :: (image: *Image) -> bool, string { done, error := resize_image(image, 8, 6); return done, error; }
 crop_case :: (image: *Image) -> bool, string { done, error := crop_image(image, .{2, 1, 7, 5}); return done, error; }
 canvas_case :: (image: *Image) -> bool, string { done, error := resize_canvas(image, 20, 5, 3, -2, RED); return done, error; }
 same_canvas_case :: (image: *Image) -> bool, string { done, error := resize_canvas(image, 13, 9, 1, 1, RED); return done, error; }
@@ -730,6 +760,7 @@ main :: () {
     check_resizes();
     check_float_resizes();
     check_mip_levels();
+    check_borrowed_images_without_a_change();
     check_values_in_every_format();
     check_edit_rules(Edit_Case.[
         .{name = "cropping", edit = crop_case},

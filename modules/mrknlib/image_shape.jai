@@ -234,6 +234,7 @@ vec4_pixels :: (image: Image) -> [] Vec4 {
 }
 
 allocate :: ($T: Type, count: s64) -> [] T, error: string {
+    if count > S64_MAX / size_of(T) return .[], NO_MEMORY;
     memory := cast(*T) alloc(count * size_of(T));
     if !memory return .[], NO_MEMORY;
     return .{count, memory}, "";
