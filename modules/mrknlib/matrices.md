@@ -116,7 +116,7 @@ and does not compile.
 ## Failures
 
 Calls that return `ok` give a usable default with `false`. NaN and infinite
-inputs always give `false`.
+inputs give `false`. `decompose_matrix` ignores them in the last row.
 
 | Call | Returns `false` for | Default |
 | --- | --- | --- |
