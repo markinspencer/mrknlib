@@ -1,6 +1,7 @@
 #module_parameters(BUTTON_STATE: Type);
 
 #load "gamepads.jai";
+#load "gestures.jai";
 
 Window_State :: struct {
     handle: *SDL_Window;
@@ -40,6 +41,11 @@ Input_State :: struct {
     gamepads_started: bool;
     gamepads: [MAX_GAMEPADS] Gamepad;
     pressed_gamepad_buttons: Code_Queue;
+
+    contacts: [..] Touch_Contact;
+    fingers: [..] Finger;
+    last_contact_id: u32;
+    gestures: Gesture_Tracker;
 }
 
 input: Input_State;
@@ -91,6 +97,7 @@ clear_poll_state :: () {
     input.motion_x, input.motion_y = 0;
     input.wheel_x, input.wheel_y = 0;
     release_dropped_files();
+    begin_gesture_poll();
 }
 
 release_input :: () {
@@ -105,6 +112,8 @@ release_input :: () {
     array_free(input.pressed_keys.codes);
     array_free(input.characters.codes);
     array_free(input.pressed_gamepad_buttons.codes);
+    array_free(input.contacts);
+    array_free(input.fingers);
     input = .{};
 }
 
@@ -148,6 +157,7 @@ record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
             if code < input.buttons.count set_held(*input.buttons[code], event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
             input.x = event.button.x;
             input.y = event.button.y;
+            record_mouse_press(*event.button);
 
         case SDL_EVENT_MOUSE_MOTION;
             if event.motion.windowID != id return;
@@ -155,6 +165,7 @@ record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
             input.y = event.motion.y;
             input.motion_x += event.motion.xrel;
             input.motion_y += event.motion.yrel;
+            record_mouse_drag(*event.motion);
 
         case SDL_EVENT_MOUSE_WHEEL;
             if belongs_to_window(event.wheel.windowID, id) record_wheel(*event.wheel);
@@ -168,6 +179,7 @@ record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
             for *state: input.keys set_held(state, false);
             for *state: input.buttons set_held(state, false);
             for 0..MAX_GAMEPADS - 1 release_gamepad_buttons(it);
+            release_contacts();
 
         case SDL_EVENT_DROP_FILE;
             if belongs_to_window(event.drop.windowID, id) record_dropped_file(event.drop.data);
@@ -182,6 +194,11 @@ record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
 
         case SDL_EVENT_GAMEPAD_AXIS_MOTION;
             record_gamepad_axis(*event.gaxis);
+
+        case SDL_EVENT_FINGER_DOWN;     begin_contact(*event.tfinger);
+        case SDL_EVENT_FINGER_MOTION;   move_contact(*event.tfinger);
+        case SDL_EVENT_FINGER_UP;       lift_contact(*event.tfinger);
+        case SDL_EVENT_FINGER_CANCELED; cancel_contact(*event.tfinger);
     }
 }
 
