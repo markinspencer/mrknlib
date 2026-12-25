@@ -31,6 +31,11 @@ RULES = {
     ),
 }
 ALWAYS_BLOCKING = ("regression", "repeated-difference")
+NEXT_STEPS = {
+    "pass": "The original uncertainty stays open until an explanation and an independent review clear it.",
+    "inconclusive": "A second inconclusive result goes to the maintainer.",
+    "regression": "Fix the repeated slowdown before any further run.",
+}
 
 
 def required_metrics(launch, name, stats, measured):
@@ -210,6 +215,18 @@ def grade(measurements, limits, allow_gain, same_revision=False, pinned=None):
             **policy}
 
 
+def confirmation_report(report, original_run, findings):
+    results = {(row["case"], row["metric"]): row["result"] for row in (*report["decisions"], *report["long_frames"])}
+    shows = report["verdict"]
+    if shows == "pass":
+        withhold_gains(report["decisions"])
+    return {**report, "verdict": "inconclusive" if shows == "pass" else shows, "confirmation": {
+        "original_run": original_run, "backend": findings[0]["backend"], "mode": findings[0]["mode"],
+        "shows": shows, "next_step": NEXT_STEPS[shows],
+        "findings": [{"case": row["case"], "metric": row["metric"], "original": row["result"],
+                      "confirmation": results[row["case"], row["metric"]]} for row in findings]}}
+
+
 def contrast_samples(measurements):
     groups = defaultdict(dict)
     for launch, measured in measurements.items():
@@ -253,9 +270,9 @@ def distinct_report(measurements, noise):
     return {"live_allocations": LIVE_MESHES, "reused_allocation_position": REUSED_SLOT, "contrasts": contrasts}
 
 
-def verify_matches(measurements):
+def verify_matches(*evidence):
     inputs, devices = {}, {}
-    for launch, measured in measurements.items():
+    for launch, measured in (entry for measurements in evidence for entry in measurements.items()):
         key = launch.backend, "paced" if launch.mode in ("check", "normal") else "unpaced", launch.selection
         require(devices.setdefault(key, measured.device) == measured.device,
                 f"{launch.log}: device, display or presentation settings changed")
@@ -276,6 +293,8 @@ def policy_section(report):
         rejected = {row["backend"] for row in report["blocking"]}
         lines += [f"{backend} control {'rejected' if backend in rejected else 'accepted'}."
                   for backend in report["plan"]["backends"]]
+    if "confirmation" in report:
+        lines += confirmation_lines(report["confirmation"])
     if report["blocking"]:
         lines += ["", "| Backend | Mode | Workload | Metric | Blocking result |", "| --- | --- | --- | --- | --- |",
                   *["| " + " | ".join(row.values()) + " |" for row in report["blocking"]]]
@@ -286,6 +305,15 @@ def policy_section(report):
                   *([f"- {row['backend']} {row['case']}. {row['frames']}. {row['result']}." for row in slow]
                     or ["- None."])]
     return [*lines, ""]
+
+
+def confirmation_lines(confirmation):
+    return [
+        f"Confirmation of run `{confirmation['original_run']}` for {confirmation['backend']} {confirmation['mode']}.",
+        f"It shows {confirmation['shows']}. {confirmation['next_step']}",
+        *[f"- {row['case']} {row['metric']} was {row['original']}, now {row['confirmation']}."
+          for row in confirmation["findings"]],
+    ]
 
 
 def readable_report(report):

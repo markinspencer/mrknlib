@@ -13,14 +13,14 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from .driver import reconstruct
-from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, SCHEMAS, launches, pinned_metrics, read_launch,
-                       receipt_times, require)
+from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, SCHEMAS, is_confirmation, launches,
+                       pinned_metrics, read_launch, receipt_times, require)
 from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side, executable,
                        has_offset_timestamp, has_text, launch_command, positive_int, validate_build_metadata,
                        validate_host_settings, validate_launch_command, validate_matching_runtime)
-from .report import (calibrate, contrast_limits, distinct_report, grade, readable_report, require_pinned,
-                     verify_matches)
+from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
+                     require_pinned, verify_matches)
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
@@ -95,7 +95,8 @@ def validate_host(root, plan):
             "wrong timing diagnostics environment")
     initial = validate_host_settings(metadata.get("initial"), "initial host")
     snapshots = {}
-    for phase in ("checks", *BLOCKS, "finish"):
+    checks = () if is_confirmation(plan) else ("checks",)
+    for phase in (*checks, *BLOCKS, "finish"):
         snapshot = load(root / f"{phase}-host.json")
         require(isinstance(snapshot, dict) and snapshot.get("run_id") == plan["run_id"], f"{phase}: mismatched host record")
         require(validate_host_settings(snapshot.get("host"), phase) == initial,
@@ -299,17 +300,28 @@ def checked_launch(root, plan, launch, receipt, record, oracle, original_root=No
 def plan_metrics(plan):
     if not SCHEMAS[plan["schema"]].m12_policy:
         return None
-    return pinned_metrics(SUPPORT / M12_METRICS)
+    pinned = pinned_metrics(SUPPORT / M12_METRICS)
+    if is_confirmation(plan):
+        scope = f"{plan['backends'][0]}/{plan['confirms']['mode']}/"
+        pinned = {key: blocks for key, blocks in pinned.items() if key.startswith(scope)}
+    return pinned
 
 
 def replay(root):
     plan = load(root / "plan.json")
     validate_plan(plan)
+    if is_confirmation(plan):
+        return replay_confirmation(root, plan)
+    report, _ = read_run(root, plan)
+    return report
+
+
+def read_run(root, plan):
     oracle = load(root / "rgb-hashes.json")
     require(digest(root / "rgb-hashes.json") == digest(SUPPORT / "verification/compare/rgb-hashes.json"), "wrong image oracle")
     builds = read_builds(root, plan)
     runs, calibration = read_timings(root, plan, builds, oracle)
-    return report_runs(plan, builds, runs, calibration, verify_matches(runs))
+    return report_runs(plan, builds, runs, calibration, verify_matches(runs)), runs
 
 
 def read_builds(root, plan):
@@ -378,6 +390,57 @@ def report_runs(plan, builds, runs, calibration, inputs):
     return result
 
 
+def confirmation_root(original, backend, mode):
+    return original / "confirmations" / f"{backend}-{mode}"
+
+
+def confirmation_plan(original, original_plan, backend, mode, run_id, reason):
+    evidence = {name: digest(original / name) for name in ("plan.json", "calibration.json", "launches.jsonl")}
+    return {**original_plan, "run_id": run_id, "backends": [backend], "full_reason": reason,
+            "confirms": {"run_id": original_plan["run_id"], "mode": mode, "sha256": evidence}}
+
+
+def load_original_plan(original):
+    plan = load(original / "plan.json")
+    validate_plan(plan)
+    require(SCHEMAS[plan["schema"]].m12_policy and not is_confirmation(plan) and plan["baseline"] != plan["candidate"],
+            "a confirmation needs the original complete M12 comparison of two revisions")
+    return plan
+
+
+def unresolved(report, backend, mode):
+    require(report["verdict"] == "inconclusive",
+            f"the original comparison is {report['verdict']}. Only an inconclusive one can be confirmed")
+    rows = [row for row in report["blocking"] if (row["backend"], row["mode"]) == (backend, mode)]
+    require(rows, f"{backend} {mode} has no blocking uncertainty to confirm")
+    return rows
+
+
+def host_settings(root):
+    return validate_host_settings(load(root / "host.json")["initial"], "initial host")
+
+
+def launch_nonces(root):
+    return {json.loads(line)["nonce"] for line in (root / "launches.jsonl").read_text(encoding="utf-8").splitlines()}
+
+
+def replay_confirmation(root, plan):
+    (backend,), mode, original = plan["backends"], plan["confirms"]["mode"], root.parent.parent
+    require(root == confirmation_root(original, backend, mode),
+            f"a confirmation belongs in its original run at confirmations/{backend}-{mode}, once per API and mode")
+    source_plan = load_original_plan(original)
+    require(plan == confirmation_plan(original, source_plan, backend, mode, plan["run_id"], plan["full_reason"]),
+            "the confirmation does not match the evidence, revisions, inputs or rules of its original run")
+    require(launch_nonces(root).isdisjoint(launch_nonces(original)), "the confirmation reuses launches of its original run")
+    builds = {side: load(original / side / "build.json") for side in ("baseline", "candidate")}
+    runs, calibration = read_timings(root, plan, builds, {})
+    before, original_runs = read_run(original, source_plan)
+    findings = unresolved(before, backend, mode)
+    require(host_settings(root) == host_settings(original), "the confirmation ran on a different host or display setup")
+    report = report_runs(plan, builds, runs, calibration, verify_matches(original_runs, runs))
+    return confirmation_report(report, source_plan["run_id"], findings)
+
+
 def validate_plan(plan):
     require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] in SCHEMAS
             and plan.get("backends") in ([*BACKENDS], ["vulkan"], ["d3d12"]),
@@ -389,7 +452,7 @@ def validate_plan(plan):
         require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
     if SCHEMAS[plan["schema"]].m12_policy:
         validate_m12_plan(plan)
-    require(plan["smoke"] or (plan["backends"] == [*BACKENDS]
+    require(plan["smoke"] or ((plan["backends"] == [*BACKENDS] or is_confirmation(plan))
             and plan["warmup"] >= FULL_SETTINGS["warmup"] and plan["samples"] >= FULL_SETTINGS["samples"]),
             "release comparison needs both backends, at least 15 warmups and at least 100 samples")
     if "full_reason" in plan:
@@ -401,6 +464,9 @@ def validate_m12_plan(plan):
             and all(plan[name] == value for name, value in M12_SETTINGS.items()),
             "the M12 profile needs exactly 10 pairs, 15 warmups, 100 samples and a full comparison reason")
     require(plan.get("metrics_sha256") == M12_METRICS_HASH, "the plan does not pin the M12 metric keys")
+    if "confirms" in plan:
+        require(isinstance(plan["confirms"], dict) and plan["confirms"].get("mode") in MODES and len(plan["backends"]) == 1,
+                "a confirmation covers one backend and one mode of its original run")
 
 
 def start(root, plan):
@@ -431,6 +497,13 @@ def execute(root, plan, repo):
               for side, (record, sources) in prepared.items()}
     validate_matching_runtime(builds, plan["backends"])
     return run_launches(root, root, plan, builds, oracle, env)
+
+
+def execute_confirmation(root, plan):
+    env = start(root, plan)
+    original = root.parent.parent
+    builds = {side: load(original / side / "build.json") for side in ("baseline", "candidate")}
+    return run_launches(root, original, plan, builds, {}, env)
 
 
 def run_launches(root, source, plan, builds, oracle, env):
@@ -470,6 +543,10 @@ def print_report(report, root):
     if "profile" in report:
         print(f"{len(report['blocking'])} findings block acceptance. "
               f"{report['reported_only']} uncertain metrics are reported only.")
+    if "confirmation" in report:
+        confirmation = report["confirmation"]
+        print(f"Confirmation of {confirmation['original_run']} for {confirmation['backend']} {confirmation['mode']} "
+              f"shows {confirmation['shows']}. {confirmation['next_step']}")
     for row in report.get("long_frames", []):
         if row["blocks"]:
             print(f"{row['result']} {row['backend']} normal {row['case']} long frames {row['frames']}")
@@ -527,12 +604,27 @@ def comparison_plan(repo, args):
     return preview, plan
 
 
+def prepare_confirmation(original, backend, mode, reason):
+    source_plan = load_original_plan(original)
+    report, _ = read_run(original, source_plan)
+    findings = unresolved(report, backend, mode)
+    require(validate_host_settings(host(), "initial host") == host_settings(original),
+            "this host or display setup differs from the original run")
+    plan = confirmation_plan(original, source_plan, backend, mode, uuid4().hex, reason)
+    validate_plan(plan)
+    return {"decision": "confirmation", "reason": reason, "original_run": source_plan["run_id"],
+            "backend": backend, "mode": mode, **M12_SETTINGS, "findings": findings}, plan
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Compare matched Windows renderer benchmarks across two revisions.")
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
     parser.add_argument("output", nargs="?", type=Path)
     parser.add_argument("--replay", type=Path, help="recompute a verdict from saved evidence without using the GPU")
+    parser.add_argument("--confirm", type=Path, metavar="RUN",
+                        help="repeat calibration and both blocks once for one --backend and --mode of an inconclusive M12 run")
+    parser.add_argument("--mode", choices=MODES, help="mode to repeat with --confirm")
     parser.add_argument("--dry-run", action="store_true", help="print the comparison decision as JSON without running it")
     parser.add_argument("--pairs", type=int)
     parser.add_argument("--warmup", type=int)
@@ -546,9 +638,16 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.replay:
         operands_or_flags = (args.baseline, args.candidate, args.output, args.dry_run, args.renderer_change, args.smoke)
-        launch_settings = (args.full_reason, args.backend, args.pairs, args.warmup, args.samples)
+        launch_settings = (args.full_reason, args.backend, args.pairs, args.warmup, args.samples, args.confirm, args.mode)
         if any(operands_or_flags) or any(value is not None for value in launch_settings):
             parser.error("--replay takes only the run directory")
+    elif args.confirm:
+        extra = (args.baseline, args.pairs, args.warmup, args.samples)
+        if (any(value is not None for value in extra) or args.renderer_change or args.smoke
+                or None in (args.backend, args.mode, args.full_reason)):
+            parser.error("--confirm RUN takes --backend, --mode and --full-reason, with an optional --dry-run")
+    elif args.mode:
+        parser.error("--mode needs --confirm")
     elif not all((args.baseline, args.candidate, args.output)):
         parser.error("provide BASELINE CANDIDATE OUTPUT or --replay OUTPUT")
     elif args.full_reason is None and not (args.smoke or args.renderer_change):
@@ -561,11 +660,22 @@ def main(argv):
                 or not any(character.isalnum() for character in args.full_reason)):
             parser.error("--full-reason needs a meaningful reason on one line")
 
-    root = (args.replay or args.output).resolve()
+    if args.confirm:
+        original = args.confirm.resolve()
+        root = confirmation_root(original, args.backend, args.mode)
+    else:
+        root = (args.replay or args.output).resolve()
     fresh = not root.exists() and not args.replay
     try:
         if args.replay:
             report = replay(root)
+        elif args.confirm:
+            require(fresh, f"{args.backend} {args.mode} already has its one confirmation")
+            preview, plan = prepare_confirmation(original, args.backend, args.mode, args.full_reason)
+            if args.dry_run:
+                print(json.dumps(preview, allow_nan=False))
+                return 0
+            report = execute_confirmation(root, plan)
         else:
             require(fresh, "output directory already exists. Specify a fresh output directory.")
             repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))

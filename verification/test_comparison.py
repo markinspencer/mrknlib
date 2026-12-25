@@ -14,8 +14,9 @@ from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE, digest
 from compare.evidence import (Case, Launch, Measurement, distribution, launches, pinned_metrics, read_launch, summarize,
                               workloads)
 from compare.metadata import build_artifacts, build_commands, validate_build_metadata
-from compare.report import calibrate, grade
-from compare.runner import archive_shader_manifests, checked_launch, validate_host, validate_plan, verify_build
+from compare.report import calibrate, confirmation_report, grade
+from compare.runner import (archive_shader_manifests, checked_launch, confirmation_plan, replay, validate_host,
+                            validate_plan, verify_build)
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -216,6 +217,16 @@ class BenchmarkCommandTest(unittest.TestCase):
                     "backends": ["vulkan", "d3d12"], "pairs": 10, "warmup": 15, "samples": 100, "profile": profile,
                 })
 
+    def test_only_one_confirmation_per_backend_and_mode_can_start(self):
+        (self.output / "confirmations/d3d12-normal").mkdir(parents=True)
+        for extra in ((), ("--dry-run",)):
+            result = subprocess.run(
+                [sys.executable, "-B", self.script, "compare", "--confirm", self.output, "--backend", "d3d12",
+                 "--mode", "normal", "--full-reason", "Repeat the uncertain blocks", *extra],
+                cwd=self.checkout, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("d3d12 normal already has its one confirmation", result.stdout)
+
     def test_invalid_launch_options_fail_before_preview_or_execution(self):
         self.commit("modules/mrknlib/frame.jai")
         for flags, message in (
@@ -232,6 +243,8 @@ class BenchmarkCommandTest(unittest.TestCase):
             (("--full-reason", "Release check", "--pairs", "10", "--backend", "vulkan"), "needs both backends"),
             (("--full-reason", "Release check", "--pairs", "10", "--samples", "101"), "exactly 10 pairs"),
             (("--full-reason", "Release check", "--pairs", "10", "--warmup", "16"), "exactly 10 pairs"),
+            (("--full-reason", "Release check", "--pairs", "10", "--mode", "normal"), "--mode needs --confirm"),
+            (("--full-reason", "Release check", "--confirm", "earlier"), "--confirm RUN takes"),
             (("--smoke", "--samples", "0"), "out-of-range plan samples"),
             (("--renderer-change", "--pairs", "6"), "automatic smoke is limited"),
             (("--renderer-change", "--samples", "100", "--warmup", "15"), "automatic smoke is limited"),
@@ -510,11 +523,16 @@ class BenchmarkPlanTest(unittest.TestCase):
             with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
                 validate_plan({**self.plan, "schema": schema})
 
-    def test_m12_plans_reject_other_sampling_and_a_missing_key_list(self):
+    def test_m12_plans_reject_other_sampling_a_missing_key_list_and_unscoped_confirmations(self):
+        link = {"run_id": "d" * 32, "mode": "normal", "sha256": {}}
+        validate_plan({**M12_PLAN, "backends": ["d3d12"], "confirms": link})
         for fault, change in (
             ("five pairs", {"pairs": 5}), ("eleven pairs", {"pairs": 11}), ("more samples", {"samples": 200}),
             ("longer warmup", {"warmup": 30}), ("smoke", {"smoke": True}), ("one backend", {"backends": ["vulkan"]}),
             ("other keys", {"metrics_sha256": "0" * 64}), ("no keys", {"metrics_sha256": None}),
+            ("confirmation of both backends", {"confirms": link}),
+            ("confirmation of no known mode", {"backends": ["d3d12"], "confirms": {**link, "mode": "check"}}),
+            ("confirmation with five pairs", {"backends": ["d3d12"], "confirms": link, "pairs": 5}),
         ):
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 validate_plan({**M12_PLAN, **change})
@@ -1496,6 +1514,103 @@ class M12VerdictTest(unittest.TestCase):
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, reason):
                 self.graded("vulkan/serialized/", edit=edit)
+
+    def test_a_confirmation_never_clears_the_original_uncertainty(self):
+        findings = [{"backend": "vulkan", "mode": "normal", "case": case, "metric": metric, "result": "inconclusive"}
+                    for case, metric in (("small", "frame.p99"), ("large", "long_frames"))]
+        faster = (self.on("small"), "cpu", -0.5, self.every_frame)
+        slower = (self.on("small"), "frame", 3, self.every_frame)
+        for changes, shows, verdict, frame in (((faster,), "pass", "inconclusive", "within-band"),
+                                               ((slower,), "regression", "regression", "regression")):
+            with self.subTest(shows=shows):
+                report = confirmation_report(self.graded("vulkan/normal/", *changes), "d" * 32, findings)
+                self.assertEqual((report["verdict"], report["confirmation"]["shows"]), (verdict, shows))
+                self.assertEqual([(row["case"], row["metric"], row["original"], row["confirmation"])
+                                  for row in report["confirmation"]["findings"]],
+                                 [("small", "frame.p99", "inconclusive", frame),
+                                  ("large", "long_frames", "inconclusive", "within-band")])
+                self.assertNotIn("improvement", {row["result"] for row in report["decisions"]})
+
+
+class ConfirmationEvidenceTest(unittest.TestCase):
+    host = {"os": {"Version": "10.0.26200", "OSArchitecture": "64-bit"},
+            "cpu": [{"Name": "CPU", "NumberOfCores": 8, "NumberOfLogicalProcessors": 8, "LoadPercentage": 5}],
+            "gpu": [{"Name": "GPU", "DriverVersion": "1.2", "CurrentHorizontalResolution": 1920,
+                     "CurrentVerticalResolution": 1080, "CurrentRefreshRate": 60}],
+            "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"}
+
+    def setUp(self):
+        self.original = Path(self.enterContext(TemporaryDirectory())).resolve() / "original"
+        self.root = self.original / "confirmations/d3d12-serialized"
+        self.root.mkdir(parents=True)
+        plan = {**M12_PLAN, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+        self.write(self.original / "plan.json", plan)
+        self.write(self.original / "calibration.json", {})
+        self.receipts(self.original, [{"nonce": "e" * 32}])
+        for side in ("baseline", "candidate"):
+            (self.original / side).mkdir()
+            self.write(self.original / side / "build.json", {})
+        self.plan = confirmation_plan(self.original, plan, "d3d12", "serialized", "f" * 32, "Repeat the blocks")
+        self.complete(self.root, self.plan)
+
+    @staticmethod
+    def write(path, value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    @staticmethod
+    def receipts(root, receipts):
+        (root / "launches.jsonl").write_text("".join(json.dumps(row) + "\n" for row in receipts), encoding="utf-8")
+
+    def complete(self, root, plan):
+        run = {"run_id": plan["run_id"]}
+        utc = "2026-12-01T13:00:00+00:00"
+        self.write(root / "plan.json", plan)
+        self.write(root / "host.json", {**run, "python": "3.12", "jacket": "0.47.0", "started": utc, "initial": self.host,
+                                        "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}})
+        for number, phase in enumerate(("calibration", "comparison", "repeat", "finish")):
+            self.write(root / f"{phase}-host.json",
+                       {**run, "utc": utc, "host": self.host, "monotonic_ns": 1 + 1_000_000 * number})
+        self.write(root / "calibration.json", {**run, "published_ns": 900_000, "limits": {}})
+        self.schedule = [{"log": launch.log, "nonce": f"{number:032x}", "started_ns": 10 * number, "finished_ns": 10 * number + 5}
+                         for number, launch in enumerate(launches(plan), 1)]
+        self.receipts(root, self.schedule)
+
+    def rejected(self, reason, root=None):
+        with self.assertRaisesRegex(ValueError, reason):
+            replay(root or self.root)
+
+    def test_a_partial_confirmation_is_rejected(self):
+        self.assertEqual(len(self.schedule), 3 * 10 * 2 * 5)
+        self.receipts(self.root, self.schedule[:-1])
+        self.rejected("missing or extra launches: expected 300, got 299")
+
+    def test_chosen_pairs_cannot_replace_the_scheduled_ones(self):
+        second = [row for row in self.schedule if row["log"].startswith("logs/calibration/d3d12/serialized/2-")]
+        self.receipts(self.root, [{**row, "log": other["log"]} for row, other in zip(self.schedule, second)]
+                      + self.schedule[len(second):])
+        self.rejected("missing or out-of-order launch receipt")
+
+    def test_a_second_confirmation_beside_the_first_is_rejected(self):
+        second = self.root.with_name("d3d12-serialized-2")
+        second.mkdir()
+        self.complete(second, {**self.plan, "run_id": "9" * 32})
+        self.rejected("confirmations/d3d12-serialized, once per API and mode", second)
+
+    def test_a_confirmation_cannot_reuse_original_launches(self):
+        self.receipts(self.root, [{**self.schedule[0], "nonce": "e" * 32}, *self.schedule[1:]])
+        self.rejected("reuses launches of its original run")
+
+    def test_a_confirmation_stays_linked_to_unchanged_original_evidence_and_rules(self):
+        self.write(self.root / "plan.json", {**self.plan, "candidate": "9" * 40})
+        self.rejected("does not match the evidence, revisions, inputs or rules")
+        self.write(self.root / "plan.json", self.plan)
+        self.receipts(self.original, [{"nonce": "8" * 32}])
+        self.rejected("does not match the evidence, revisions, inputs or rules")
+
+    def test_repeated_names_in_the_published_limits_are_rejected(self):
+        (self.root / "calibration.json").write_text(
+            '{"run_id": "%s", "published_ns": 900000, "limits": {"a": 1, "a": 1}}' % self.plan["run_id"], encoding="utf-8")
+        self.rejected("duplicate names")
 
 
 if __name__ == "__main__":

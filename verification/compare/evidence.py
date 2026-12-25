@@ -144,16 +144,24 @@ class Launch:
         return {"quads": "quad", "distinct": "distinct"}.get(self.selection, "grid")
 
 
+def is_confirmation(plan):
+    return SCHEMAS[plan.get("schema", 1)].m12_policy and "confirms" in plan
+
+
 def launches(plan):
     backends = plan["backends"]
     selections = (*SELECTIONS, "distinct") if SCHEMAS[plan.get("schema", 1)].distinct_meshes else SELECTIONS
-    for side in ("baseline", "candidate"):
-        for backend in backends:
-            for selection in selections:
-                yield Launch("checks", backend, "check", 1, side, selection)
+    modes = MODES
+    if is_confirmation(plan):
+        modes = (plan["confirms"]["mode"],)
+    else:
+        for side in ("baseline", "candidate"):
+            for backend in backends:
+                for selection in selections:
+                    yield Launch("checks", backend, "check", 1, side, selection)
     for block in BLOCKS:
         for backend in backends:
-            for mode in MODES:
+            for mode in modes:
                 for pair in range(1, plan["pairs"] + 1):
                     baseline, candidate = (("baseline", "calibration") if block == "calibration"
                                            else ("baseline", "candidate"))
