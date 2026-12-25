@@ -106,6 +106,8 @@ Save the client image and close the window with Escape or its close button.
 In a disposable copy of the [example](../../examples/scope.jai), move the
 rectangle draw and its error check above `end_3d()`. Rebuild and run.
 Expect exit code 1 and `Call end_3d() before draw_rectangle().` in the log.
+This copy exits before its first frame ends. It creates no renderer, so expect
+no Vulkan validation or Direct3D 12 debug layer output.
 
 For the reader check, give the misplaced version and the
 [public API guide](../../modules/mrknlib/README.md#2d-drawing-scopes)
