@@ -175,21 +175,26 @@ times, so those allow 0.0005.
 
 ## Check the controls
 
-Key steps use half a second, so 5.4 units per second gives 2.7. A 3-4-5 turn
-takes 21.450037 seconds of an arrow key or 214.50037 units of pointer motion.
+Key steps use half a second, so 5.4 units per second gives 2.7. Each key stays
+down for three polls and must move the same step in each. A 3-4-5 turn takes
+21.450037 seconds of an arrow key or 214.50037 units of pointer motion. The
+leaning camera has up (0.6, 0.8, 0).
 
 | Input | Expected |
 | --- | --- |
 | W from (0, 3, 4) toward the origin | (0, -1.62, -2.16) in `.FREE`, (0, 0, -2.7) in `.FIRST_PERSON` and `.THIRD_PERSON` |
 | D, A | ±2.7 along X |
 | Space, left Ctrl | ±2.7 along Y in `.FREE`, nothing in the other two |
+| Space on the leaning camera | (1.62, 2.16, 0) in `.FREE` |
 | Right arrow, or motion to the right | Target (3, 0, 1), or position (-3, 0, 4) in `.THIRD_PERSON` |
 | E, Q | Up (±0.6, 0.8, 0) |
+| Up arrow and E together | Target (0, 3, 1), up (0.48, 0.872, -0.096) |
 | Quarter turn of the pointer with W held | Moves along the new view |
 | Middle button with motion (700, -2) | `.FREE` moves 1 right and 1 up. Other modes look. |
+| The same on the leaning camera | (1.4, 0.2, 0) in `.FREE` |
 | Wheel up 2, down 1.5, right 3 with up 1 | Distance 3, 6.5 and 2 in `.FREE`, `.ORBITAL` and `.THIRD_PERSON` |
 | Keypad minus, plus | Distance 7 and 3 once per press |
-| `.ORBITAL` for π seconds | (5, 0, 0) |
+| `.ORBITAL` for π seconds | (5, 0, 0), or (5, 0, 2) from (0, -5, 2) with Z up |
 | `.CUSTOM` with any input | No change |
 
 An idle camera, bad cameras and NaN, infinite or overflowing `seconds` must

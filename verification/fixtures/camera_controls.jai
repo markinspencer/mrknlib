@@ -7,6 +7,7 @@ Camera3 :: m.Camera3;
 Mode :: m.Camera_Mode;
 
 FACING_ORIGIN :: Camera3.{position = .{0, 0, 5}, target = .{0, 0, 0}};
+LEANING :: Camera3.{position = .{0, 0, 5}, target = .{0, 0, 0}, up = .{0.6, 0.8, 0}};
 LOOKING_DOWN :: Camera3.{position = .{0, 3, 4}, target = .{0, 0, 0}};
 UNEVEN :: Camera3.{position = .{0.1, 1000, 7}, target = .{3.3, 0.1, -2}, up = .{0.3, 0.9, 0.1}};
 ALL_MODES :: Mode.[.CUSTOM, .FREE, .ORBITAL, .FIRST_PERSON, .THIRD_PERSON];
@@ -72,8 +73,12 @@ expect_untouched :: (name: string, mode: Mode, seconds: float64, before: Camera3
 
 expect_step :: (keys: .. m.Key, mode: Mode, before: Camera3, step: Vec3) {
     set_keys(true, keys);
-    expect_update(tprint("%", keys), mode, HALF_SECOND, before, before.position + step, before.target + step);
+    for poll: 1..3 {
+        expect_update(tprint("% held for % polls", keys, poll), mode, HALF_SECOND, before, before.position + step, before.target + step, before.up);
+        poll_snapshot();
+    }
     set_keys(false, keys);
+    expect_untouched(tprint("% let go", keys), mode, HALF_SECOND, UNEVEN);
 }
 
 check_movement_keys :: () {
@@ -94,12 +99,10 @@ check_movement_keys :: () {
     expect_step(.SPACE, mode = .FREE, before = LOOKING_DOWN, step = .{0, 2.7, 0});
     expect_step(.LEFT_CTRL, mode = .FREE, before = LOOKING_DOWN, step = .{0, -2.7, 0});
 
-    leaning := FACING_ORIGIN;
-    leaning.up = .{0.6, 0.8, 0};
-    set_keys(true, .[.D]);
-    expect_update("D while leaning", .FREE, HALF_SECOND, leaning, .{2.16, -1.62, 5}, .{2.16, -1.62, 0}, leaning.up);
-    expect_update("D while leaning", .FIRST_PERSON, HALF_SECOND, leaning, .{2.7, 0, 5}, .{2.7, 0, 0}, leaning.up);
-    set_keys(false, .[.D]);
+    expect_step(.D, mode = .FREE, before = LEANING, step = .{2.16, -1.62, 0});
+    expect_step(.D, mode = .FIRST_PERSON, before = LEANING, step = .{2.7, 0, 0});
+    expect_step(.SPACE, mode = .FREE, before = LEANING, step = .{1.62, 2.16, 0});
+    expect_step(.LEFT_CTRL, mode = .FREE, before = LEANING, step = .{-1.62, -2.16, 0});
 }
 
 expect_look :: (name: string, seconds: float64, eye: Vec3, target: Vec3) {
@@ -123,6 +126,9 @@ check_turn_keys :: () {
         for KEYBOARD_MODES expect_update(tprint("%", lean.key), it, SECONDS_TO_TURN_3_4_5, FACING_ORIGIN, .{0, 0, 5}, .{}, lean.up);
         set_keys(false, .[lean.key]);
     }
+    set_keys(true, .[.UP, .E]);
+    expect_update("E leans around the new view", .FREE, SECONDS_TO_TURN_3_4_5, FACING_ORIGIN, .{0, 0, 5}, .{0, 3, 1}, .{0.48, 0.872, -0.096});
+    set_keys(false, .[.UP, .E]);
 
     set_keys(true, .[.UP]);
     expect_look("UP at the limit", 100, .{0, -4.9999975, 0.005}, .{0, 4.9999975, 4.995});
@@ -161,6 +167,7 @@ check_pan :: () {
     queue_motion(700, -2);
     poll_snapshot();
     expect_update("pan right and up", .FREE, HALF_SECOND, LOOKING_DOWN, .{1, 4, 4}, .{1, 1, 0});
+    expect_update("pan while leaning", .FREE, HALF_SECOND, LEANING, .{1.4, 0.2, 5}, .{1.4, 0.2, 0}, LEANING.up);
     queue_motion(-1, 900);
     poll_snapshot();
     expect_update("pan left and down", .FREE, HALF_SECOND, LOOKING_DOWN, .{-1, 2, 4}, .{-1, -1, 0});
@@ -217,6 +224,8 @@ check_zoom :: () {
 check_fixed_modes :: () {
     expect_update("orbit", .ORBITAL, PI, FACING_ORIGIN, .{5, 0, 0}, .{});
     expect_update("orbit keeps its height", .ORBITAL, PI, LOOKING_DOWN, .{4, 3, 0}, .{});
+    z_up := Camera3.{position = .{0, -5, 2}, target = .{0, 0, 2}, up = .{0, 0, 1}};
+    expect_update("orbit with Z up", .ORBITAL, PI, z_up, .{5, 0, 2}, .{0, 0, 2}, z_up.up);
 
     keys := m.Key.[.W, .A, .SPACE, .UP, .RIGHT, .E];
     queue_motion(40, 30);
