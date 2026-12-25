@@ -5,8 +5,13 @@
 #load "image_samples/checks.jai";
 Stb :: #import "stb_image";
 
-RAYLIB_TYPES :: string.["png", "bmp", "qoi", "gif", "dds"];
-UNSUPPORTED_BY_STB :: string.["pnm gray text", "pnm color text", "jpeg color progressive", "jpeg gray progressive"];
+OTHER_TYPES :: string.["png", "bmp", "qoi", "gif", "dds", "hdr", "pic"];
+OTHER_IN_STB :: string.[
+    "pnm gray text", "pnm color text", "jpeg color progressive", "jpeg gray progressive",
+    "tga rgb from the right", "tga rgb with runs from the right", "tga rgba from the bottom right",
+    "tga rgba with runs from the bottom right", "tga palette that starts at 3", "tga palette with runs that starts at 3",
+    "psd rgb 16 bit with runs",
+];
 
 Decoded :: struct {
     width: s32;
@@ -32,7 +37,7 @@ compare_with_stb :: (sample: Image_Sample) {
     defer Stb.stbi_image_free(reference.pixels.data);
 
     require(reference.pixels.data != null, "stb did not decode %: %", sample.name, to_string(Stb.stbi_failure_reason()));
-    require(reference.width == image.width && reference.height == image.height && reference.channels == bytes_per_pixel(image.format),
+    require(reference.width == image.width && reference.height == image.height && reference.pixels.count == image.pixels.count,
         "% is % by % % and stb gives % by % with % channels", sample.name, image.width, image.height, image.format,
         reference.width, reference.height, reference.channels);
     worst := largest_difference(image.pixels, reference.pixels);
@@ -42,7 +47,7 @@ compare_with_stb :: (sample: Image_Sample) {
 check_samples :: () {
     compared := 0;
     for IMAGE_SAMPLES {
-        if array_find(RAYLIB_TYPES, it.file_type) || array_find(UNSUPPORTED_BY_STB, it.name) continue;
+        if array_find(OTHER_TYPES, it.file_type) || array_find(OTHER_IN_STB, it.name) continue;
         compare_with_stb(it);
         compared += 1;
     }

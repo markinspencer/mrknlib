@@ -1,7 +1,7 @@
 decode_gif_image :: (bytes: [] u8) -> Image, error: string {
     layout, unreadable := read_gif_layout(bytes);
     if unreadable return .{}, unreadable;
-    frames, delays, error := decode_gif_frames(array_view(bytes, 0, layout.first_frame_end), 1);
+    frames, delays, error := decode_gif_frames(array_view(bytes, 0, layout.first_frame_end), layout, 1);
     if error return .{}, error;
     defer array_free(frames);
     defer array_free(delays);
@@ -14,7 +14,7 @@ decode_gif_animation :: (bytes: [] u8) -> frames: [] Image, delays: [] float32, 
     if layout.frame_count * layout.frame_size > MAX_ANIMATION_BYTES {
         return .[], .[], tprint("The frames of an animation can hold at most % bytes.", MAX_ANIMATION_BYTES);
     }
-    frames, delays, error := decode_gif_frames(bytes, layout.frame_count);
+    frames, delays, error := decode_gif_frames(bytes, layout, layout.frame_count);
     return frames, delays, error;
 }
 
@@ -31,11 +31,13 @@ GIF_EXTENSION :: 0x21;
 GIF_FRAME :: 0x2c;
 GIF_END :: 0x3b;
 MOST_GIF_PIXELS_PER_BYTE :: 4096 * 8 / 3;
+MOST_BYTES_PER_LISTED_FRAME :: 512;
 GIF_CUT_SHORT :: "The GIF data is cut short.";
 
 Gif_Layout :: struct {
     frame_size: s64;
     frame_count: s64;
+    largest_frame: s64;
     first_frame_end: s64;
 }
 
@@ -87,12 +89,17 @@ read_gif_layout :: (bytes: [] u8) -> Gif_Layout, error: string {
         }
         at = pixels_end;
         layout.frame_count += 1;
+        layout.largest_frame = max(layout.largest_frame, pixel_count);
         if layout.frame_count == 1 layout.first_frame_end = at;
     }
     return .{}, GIF_CUT_SHORT;
 }
 
-decode_gif_frames :: (bytes: [] u8, frame_count: s64) -> frames: [] Image, delays: [] float32, error: string {
+decode_gif_frames :: (bytes: [] u8, layout: Gif_Layout, frame_count: s64) -> frames: [] Image, delays: [] float32, error: string {
+    frame_lists := frame_count * MOST_BYTES_PER_LISTED_FRAME;
+    working_memory := (frame_count + 2) * layout.frame_size + layout.largest_frame + frame_lists;
+    if !has_memory(working_memory + SMALL_ALLOCATIONS) return .[], .[], OUT_OF_MEMORY;
+
     limits := Codec.Gif_Limits.{max_frames = frame_count, max_bytes = S64_MAX, max_pixels = S64_MAX};
     animation, failure := Codec.decode_gif(bytes, limits);
     if failure.kind != .NONE return .[], .[], tprint("Could not decode the GIF data: %.", failure.message);

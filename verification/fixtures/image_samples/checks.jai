@@ -34,6 +34,33 @@ count_allocations :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory
     return original.proc(mode, size, old_size, old_memory, original.data);
 }
 
+Memory_Budget :: struct {
+    original: Allocator;
+    limit: s64;
+    used: s64;
+}
+
+spend_budget :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    LABEL :: 16;
+    budget := cast(*Memory_Budget) data;
+    if mode != .ALLOCATE && mode != .RESIZE && mode != .FREE return null;
+    label := ifx old_memory then cast(*s64) (cast(*u8) old_memory - LABEL) else null;
+    memory: *u8;
+    if mode != .FREE {
+        if budget.used + size > budget.limit return null;
+        memory = alloc(size + LABEL, budget.original);
+        (cast(*s64) memory).* = size;
+        memory += LABEL;
+        budget.used += size;
+        if label memcpy(memory, old_memory, min(size, label.*));
+    }
+    if label {
+        budget.used -= label.*;
+        free(label, budget.original);
+    }
+    return memory;
+}
+
 from_hex :: (text: string) -> [] u8 {
     digit :: (character: u8) -> u8 {
         return ifx character <= #char "9" then character - #char "0" else character - #char "a" + 10;

@@ -16,8 +16,12 @@ encode_jpeg :: (image: Image) -> [] u8, error: string {
         }
     }
     write_bits(*output, 0x7f, 7);
-    array_add(*output.bytes, 0xff, 0xd9);
-    return output.bytes, "";
+    append(*output, 0xff, 0xd9);
+    if output.is_out_of_memory {
+        free(output.bytes.data);
+        return .[], OUT_OF_MEMORY;
+    }
+    return array_view(output.bytes, 0, output.count), "";
 }
 
 #scope_file
@@ -27,6 +31,7 @@ Math :: #import "Math";
 
 MOST_JPEG_EDGE :: 65535;
 QUALITY :: 90;
+FIRST_OUTPUT_SIZE :: 4096;
 END_OF_BLOCK :: 0x00;
 SIXTEEN_ZEROS :: 0xf0;
 
@@ -47,7 +52,9 @@ Tables :: struct {
 }
 
 Output :: struct {
-    bytes: [..] u8;
+    bytes: [] u8;
+    count: s64;
+    is_out_of_memory: bool;
     pending: u64;
     pending_bits: s64;
 }
@@ -157,25 +164,44 @@ table_of :: (channel: s64) -> s64 {
     return ifx channel == 0 then 0 else 1;
 }
 
+append :: (output: *Output, values: ..u8) {
+    if output.count + values.count > output.bytes.count grow(output, values.count);
+    if output.is_out_of_memory return;
+    memcpy(output.bytes.data + output.count, values.data, values.count);
+    output.count += values.count;
+}
+
+grow :: (output: *Output, extra: s64) {
+    if output.is_out_of_memory return;
+    larger := allocate_bytes(max(2 * output.bytes.count, output.count + extra, FIRST_OUTPUT_SIZE));
+    if !larger {
+        output.is_out_of_memory = true;
+        return;
+    }
+    memcpy(larger.data, output.bytes.data, output.count);
+    free(output.bytes.data);
+    output.bytes = larger;
+}
+
 write_headers :: (output: *Output, image: Image, channels: s64) {
-    array_add(*output.bytes, 0xff, 0xd8);
+    append(output, 0xff, 0xd8);
     start_segment(output, 0xe0, 14);
     append_text(output, "JFIF");
-    array_add(*output.bytes, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0);
+    append(output, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0);
 
     last_table := table_of(channels - 1);
     for id: 0..last_table {
         start_segment(output, 0xdb, 65);
-        array_add(*output.bytes, cast(u8) id);
-        for ZIGZAG array_add(*output.bytes, TABLES[id].steps[it]);
+        append(output, cast(u8) id);
+        for ZIGZAG append(output, TABLES[id].steps[it]);
     }
 
     start_segment(output, 0xc0, 6 + 3 * channels);
-    array_add(*output.bytes, 8);
+    append(output, 8);
     append_big16(output, image.height);
     append_big16(output, image.width);
-    array_add(*output.bytes, cast(u8) channels);
-    for 0..channels-1 array_add(*output.bytes, cast(u8) (it + 1), 0x11, cast(u8) table_of(it));
+    append(output, cast(u8) channels);
+    for 0..channels-1 append(output, cast(u8) (it + 1), 0x11, cast(u8) table_of(it));
 
     write_code_table(output, 0x00, LUMINANCE_DC);
     write_code_table(output, 0x10, LUMINANCE_AC);
@@ -185,29 +211,29 @@ write_headers :: (output: *Output, image: Image, channels: s64) {
     }
 
     start_segment(output, 0xda, 4 + 2 * channels);
-    array_add(*output.bytes, cast(u8) channels);
-    for 0..channels-1 array_add(*output.bytes, cast(u8) (it + 1), cast(u8) (table_of(it) * 0x11));
-    array_add(*output.bytes, 0, 63, 0);
+    append(output, cast(u8) channels);
+    for 0..channels-1 append(output, cast(u8) (it + 1), cast(u8) (table_of(it) * 0x11));
+    append(output, 0, 63, 0);
 }
 
 write_code_table :: (output: *Output, id: u8, table: Code_Table) {
     start_segment(output, 0xc4, 1 + table.lengths.count + table.symbols.count);
-    array_add(*output.bytes, id);
-    array_add(*output.bytes, ..table.lengths);
-    array_add(*output.bytes, ..table.symbols);
+    append(output, id);
+    append(output, ..table.lengths);
+    append(output, ..table.symbols);
 }
 
 start_segment :: (output: *Output, marker: u8, size: s64) {
-    array_add(*output.bytes, 0xff, marker);
+    append(output, 0xff, marker);
     append_big16(output, size + 2);
 }
 
 append_big16 :: (output: *Output, value: s64) {
-    array_add(*output.bytes, cast,trunc(u8) (value >> 8), cast,trunc(u8) value);
+    append(output, cast,trunc(u8) (value >> 8), cast,trunc(u8) value);
 }
 
 append_text :: (output: *Output, text: string) {
-    array_add(*output.bytes, ..cast([] u8) text);
+    append(output, ..cast([] u8) text);
 }
 
 read_blocks :: (image: Image, left: s32, top: s32, blocks: *[3][64] float32) {
@@ -298,7 +324,7 @@ write_bits :: (output: *Output, bits: u32, count: s64) {
     while output.pending_bits >= 8 {
         output.pending_bits -= 8;
         byte := cast,trunc(u8) (output.pending >> output.pending_bits);
-        array_add(*output.bytes, byte);
-        if byte == 0xff array_add(*output.bytes, 0);
+        append(output, byte);
+        if byte == 0xff append(output, 0);
     }
 }

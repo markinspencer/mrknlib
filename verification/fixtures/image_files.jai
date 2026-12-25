@@ -155,6 +155,26 @@ check_hostile_sizes :: () {
     animation, animation_error := decode_image_animation(with_bytes(gif, 6, "0050a050"), "gif");
     expect_error("GIF frames above the limit", animation_error, "at most 2147483647");
     require(!animation.frames.data && live_allocations == before && largest_request < 1 << 20, "GIF frames above the limit used memory");
+    tga := sample_named("tga rgb").bytes;
+    expect_refused("huge TGA", with_bytes(tga, 12, "ffffffff"), "tga", "2147483647");
+    expect_refused("long TGA", with_bytes(tga, 12, "00400040"), "tga", "cut short");
+    expect_refused("long TGA with runs", with_bytes(sample_named("tga rgb with runs").bytes, 12, "00400040"), "tga", "cut short");
+    expect_refused("TGA index outside the palette", with_bytes(sample_named("tga palette").bytes, 5, "0300"), "tga", "outside the palette");
+    expect_refused("interleaved TGA", with_bytes(tga, 17, "40"), "tga", "Interleaved");
+    expect_refused("TGA without a type", from_hex(tga), "", "do not start like");
+    psd := sample_named("psd rgb").bytes;
+    expect_refused("huge PSD", with_bytes(psd, 14, "ffffffffffffffff"), "psd", "30000");
+    expect_refused("long PSD", with_bytes(psd, 14, "00004e2000004e20"), "psd", "cut short");
+    expect_refused("long PSD with runs", with_bytes(sample_named("psd rgb with runs").bytes, 14, "00004e2000004e20"), "psd", "cut short");
+    expect_refused("PSD in CMYK", with_bytes(psd, 24, "0004"), "psd", "RGB mode");
+    expect_refused("PSD with a huge section", with_bytes(psd, 26, "ffffffff"), "psd", "cut short");
+    pic := sample_named("pic rgb with mixed runs").bytes;
+    expect_refused("huge PIC", with_bytes(pic, 92, "ffffffff"), "pic", "2147483647");
+    expect_refused("long PIC", with_bytes(pic, 92, "40004000"), "pic", "cut short");
+    expect_refused("huge HDR", cast([] u8) "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 99999 +X 99999\n0", "hdr", "2147483647");
+    expect_refused("long HDR", cast([] u8) "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 9999 +X 9999\n\x02\x02\x27\x0f", "hdr", "cut short");
+    expect_refused("overflowing HDR", cast([] u8) "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 99999999999999999999\n0", "hdr", "top left");
+    expect_refused("HDR in XYZ", cast([] u8) "#?RADIANCE\nFORMAT=32-bit_rle_xyze\n\n-Y 1 +X 1\n0000", "hdr", "RGBE");
     masks := decode_image(with_bytes(sample_named("bmp 16 bit 565").bytes, 54, "ffffffffffffffffffffffff"), "bmp");
     require(!masks.pixels.data, "a BMP with 32-bit masks for 16-bit pixels gave an image");
     jpeg := sample_named("jpeg gray");
@@ -165,6 +185,71 @@ check_hostile_sizes :: () {
     expect_refused("long PGM", cast([] u8) "P2 40000 40000 255\n0", "pgm", "PNM");
     expect_refused("overflowing PGM", cast([] u8) "P5 99999999999999999999 1 255\n0", "pgm", "PNM");
     print("Hostile sizes\n");
+}
+
+check_budgets_for_samples :: () {
+    refusals := 0;
+    for sample: IMAGE_SAMPLES {
+        bytes := from_hex(sample.bytes);
+        defer array_free(bytes);
+        limit := 0;
+        while true {
+            budget := Memory_Budget.{context.allocator, limit, 0};
+            push_allocator(spend_budget, *budget);
+            animation, error := decode_image_animation(bytes, sample.file_type);
+            if !error {
+                require(animation.frames.count == sample.frames, "% in % bytes has % frames", sample.name, limit, animation.frames.count);
+                release_image_animation(*animation);
+                require(budget.used == 0, "% leaked % bytes", sample.name, budget.used);
+                break;
+            }
+            require(!animation.frames.data && budget.used == 0, "% kept % bytes of %", sample.name, budget.used, limit);
+            require(contains(error, "memory"), "% in % bytes gave the error %", sample.name, limit, error);
+            require(limit < 2 << 20, "% does not decode in % bytes", sample.name, limit);
+            limit += ifx limit < 8000 then 24 else 50000;
+            refusals += 1;
+            reset_temporary_storage();
+        }
+    }
+    print("Memory budgets for samples, % refusals\n", refusals);
+}
+
+check_budgets_for_large_images :: () {
+    WIDTH :: 301;
+    HEIGHT :: 203;
+    MOST :: (1 << 20) + 40 * WIDTH * HEIGHT;
+    for format: Pixel_Format.[.GRAY8, .RGBA8, .RGB32F] {
+        image := noise_image(WIDTH, HEIGHT, format);
+        defer release_image(*image);
+        for file_type: string.["png", "bmp", "qoi", "tga", "jpg", "raw"] {
+            whole, whole_error := encode_image(image, file_type);
+            defer array_free(whole);
+            require(!whole_error, "% did not encode as %", format, file_type);
+            has_encoded, has_decoded := false;
+            limit := 0;
+            while !has_encoded || !has_decoded {
+                budget := Memory_Budget.{context.allocator, limit, 0};
+                push_allocator(spend_budget, *budget);
+                bytes, error := encode_image(image, file_type);
+                require((bytes.data != null) == !error && (!error || contains(error, "memory")), "% as % in % bytes: %", format, file_type, limit, error);
+                if bytes {
+                    has_encoded = true;
+                    require(cast(string) bytes == cast(string) whole, "% as % differs in % bytes", format, file_type, limit);
+                }
+                array_free(bytes);
+
+                decoded, decode_error := decode_image(whole, file_type);
+                has_decoded = has_decoded || file_type == "raw" || !decode_error;
+                require(!decode_error || file_type == "raw" || contains(decode_error, "memory"), "a % of % in % bytes: %", file_type, format, limit, decode_error);
+                release_image(*decoded);
+                require(budget.used == 0, "% as % left % bytes", format, file_type, budget.used);
+                require(limit < MOST, "% as % does not fit in % bytes", format, file_type, limit);
+                limit += 30011;
+                reset_temporary_storage();
+            }
+        }
+    }
+    print("Memory budgets for large images\n");
 }
 
 check_types :: () {
@@ -220,16 +305,21 @@ check_encoded_corners :: () {
     print("PNG from 13 formats\n");
 }
 
+noise_image :: (width: s32, height: s32, format: Pixel_Format) -> Image {
+    image := create_image(width, height, format = format);
+    seed: u32 = 12345;
+    for * image.pixels {
+        seed = seed * 1664525 + 1013904223;
+        flat_area := it_index % 97 > 40;
+        it.* = ifx flat_area then cast(u8) (it_index / 97 % 7) else cast,trunc(u8) (seed >> 27);
+    }
+    return image;
+}
+
 check_lossless_encoders :: () {
     for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8] {
-        image := create_image(67, 41, format = format);
+        image := noise_image(67, 41, format);
         defer release_image(*image);
-        seed: u32 = 12345;
-        for * image.pixels {
-            seed = seed * 1664525 + 1013904223;
-            flat_area := it_index % 97 > 40;
-            it.* = ifx flat_area then cast(u8) (it_index / 97 % 7) else cast,trunc(u8) (seed >> 27);
-        }
         for file_type: string.["png", ".BMP", "qoi"] {
             bytes, error := encode_image(image, file_type);
             require(!error, "% did not encode as %: %", format, file_type, error);
@@ -458,6 +548,8 @@ main :: () {
     check_samples();
     check_every_damage();
     check_hostile_sizes();
+    check_budgets_for_samples();
+    check_budgets_for_large_images();
     check_types();
     check_encoded_corners();
     check_lossless_encoders();

@@ -3,20 +3,28 @@ export_image_code :: (path: string, image: Image, name: string) -> bool, error: 
     if !valid return false, invalid;
     if !can_name_constant(name) return false, tprint("\"%\" is not a valid name for a Jai constant.", name);
 
-    source: String_Builder;
-    print_to_builder(*source, "% :: Library.Image.{width = %, height = %, format = .%, mip_levels = %, pixels = .[",
+    start := tprint("% :: Library.Image.{width = %, height = %, format = .%, mip_levels = %, pixels = .[",
         name, image.width, image.height, image.format, image.mip_levels);
-    for image.pixels {
-        append(*source, ifx it_index % BYTES_PER_LINE == 0 then "\n    " else " ");
-        append(*source, "0x");
-        append(*source, HEX_DIGITS[it >> 4]);
-        append(*source, HEX_DIGITS[it & 15]);
-        append(*source, #char ",");
-    }
-    append(*source, "\n]};\n\n#scope_file\n\nLibrary :: #import \"mrknlib\";\n");
+    line_count := (image.pixels.count + BYTES_PER_LINE - 1) / BYTES_PER_LINE;
+    size := start.count + image.pixels.count * 6 + line_count * 4 + SOURCE_END.count;
+    text := string.{size, alloc(size)};
+    if !text.data return false, "There is not enough memory for the source text.";
+    defer free(text.data);
 
-    text := builder_to_string(*source);
-    defer free(text);
+    end := text.data;
+    write :: (end: **u8, part: string) {
+        memcpy(end.*, part.data, part.count);
+        end.* += part.count;
+    }
+    write(*end, start);
+    for image.pixels {
+        write(*end, ifx it_index % BYTES_PER_LINE == 0 then "\n    0x" else " 0x");
+        end[0] = HEX_DIGITS[it >> 4];
+        end[1] = HEX_DIGITS[it & 15];
+        end[2] = #char ",";
+        end += 3;
+    }
+    write(*end, SOURCE_END);
     written, error := write_text(path, text);
     return written, error;
 }
@@ -25,6 +33,7 @@ export_image_code :: (path: string, image: Image, name: string) -> bool, error: 
 
 #import "Basic";
 
+SOURCE_END :: "\n]};\n\n#scope_file\n\nLibrary :: #import \"mrknlib\";\n";
 BYTES_PER_LINE :: 16;
 HEX_DIGITS :: "0123456789abcdef";
 RESERVED_NAMES :: string.[

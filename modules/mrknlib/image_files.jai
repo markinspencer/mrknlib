@@ -38,8 +38,11 @@ decode_image :: (bytes: [] u8, file_type: string = "") -> Image, error: string {
         case .QOI;  return codecs.decode_qoi(bytes);
         case .PNM;  return codecs.decode_pnm(bytes);
         case .GIF;  return codecs.decode_gif_image(bytes);
+        case .PSD;  return codecs.decode_psd(bytes);
+        case .PIC;  return codecs.decode_pic(bytes);
+        case .HDR;  return codecs.decode_hdr(bytes);
     }
-    return .{}, "This image format cannot be read.";
+    return codecs.decode_tga(bytes);
 }
 
 load_image_animation :: (path: string) -> Image_Animation, error: string {
@@ -62,9 +65,16 @@ decode_image_animation :: (bytes: [] u8, file_type: string = "") -> Image_Animat
     still: Image;
     still, error = decode_image(bytes, file_type);
     if error return .{}, error;
-    animation.frames = NewArray(1, Image);
-    animation.delays = NewArray(1, float32);
+    animation.frames = .{1, alloc(size_of(Image))};
+    animation.delays = .{1, alloc(size_of(float32))};
+    if !animation.frames.data || !animation.delays.data {
+        release_image(*still);
+        free(animation.frames.data);
+        free(animation.delays.data);
+        return .{}, codecs.OUT_OF_MEMORY;
+    }
     animation.frames[0] = still;
+    animation.delays[0] = 0;
     return animation, "";
 }
 
@@ -89,7 +99,12 @@ encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
     level := image_level(image, 0);
 
     type := type_named(file_type);
-    if type == .RAW return array_copy(level.pixels), "";
+    if type == .RAW {
+        raw := codecs.allocate_bytes(level.pixels.count);
+        if !raw return .[], codecs.OUT_OF_MEMORY;
+        memcpy(raw.data, level.pixels.data, raw.count);
+        return raw, "";
+    }
     if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi or raw.", file_type);
     if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as raw bytes.";
 
@@ -110,7 +125,11 @@ encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
 
 #import "Basic";
 String :: #import "String";
-codecs :: #import "mrknlib/image_codecs"(Image, Pixel_Format, create_image, pixel_data_size);
+codecs :: #import "mrknlib/image_codecs"(Image, Pixel_Format, create_blank_image, release_image, pixel_data_size);
+
+create_blank_image :: (width: s32, height: s32, format: Pixel_Format) -> Image, error: string {
+    return create_image(width, height, BLANK, format);
+}
 
 File_Type :: enum {
     UNKNOWN;
@@ -120,6 +139,9 @@ File_Type :: enum {
     QOI;
     PNM;
     GIF;
+    PSD;
+    PIC;
+    HDR;
     TGA;
     RAW;
 }
@@ -137,13 +159,14 @@ Extension :: struct {
 SIGNATURES :: Signature.[
     .{"\x89PNG\r\n\x1a\n", .PNG}, .{"\xff\xd8\xff", .JPEG}, .{"BM", .BMP}, .{"qoif", .QOI},
     .{"P2", .PNM}, .{"P3", .PNM}, .{"P5", .PNM}, .{"P6", .PNM},
-    .{"GIF87a", .GIF}, .{"GIF89a", .GIF},
+    .{"GIF87a", .GIF}, .{"GIF89a", .GIF}, .{"8BPS", .PSD}, .{"\x53\x80\xf6\x34", .PIC},
+    .{"#?RADIANCE\n", .HDR}, .{"#?RGBE\n", .HDR},
 ];
 
 EXTENSIONS :: Extension.[
     .{"png", .PNG}, .{"jpg", .JPEG}, .{"jpeg", .JPEG}, .{"bmp", .BMP}, .{"qoi", .QOI},
     .{"pnm", .PNM}, .{"pgm", .PNM}, .{"ppm", .PNM}, .{"tga", .TGA}, .{"raw", .RAW},
-    .{"gif", .GIF},
+    .{"gif", .GIF}, .{"psd", .PSD}, .{"pic", .PIC}, .{"hdr", .HDR},
 ];
 
 WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];

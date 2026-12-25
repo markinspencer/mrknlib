@@ -52,13 +52,18 @@ BMP_HEADERS_SIZE :: 14 + 40;
 BMP_CORE_HEADER_SIZE :: 12;
 PNG_HEADER_END :: 33;
 MOST_JPEG_PIXELS_PER_BYTE :: 1024;
+MOST_EDGE_PADDING :: 64;
+MOST_WORKING_BYTES_PER_PIXEL :: 9;
 
 decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := false) -> Image, error: string {
     options := Codec.Decode_Options.{format = file_format, max_pixels = ANY_SIZE};
     info, header_failure := Codec.read_image_info(bytes, options);
     if header_failure.kind != .NONE return .{}, describe(file_format, header_failure);
-    _, size_error := pixel_data_size(info.width, info.height, decoded_format(bytes, info));
+    size, size_error := pixel_data_size(info.width, info.height, decoded_format(bytes, info));
     if size_error return .{}, size_error;
+    padded_pixels := (cast(s64) info.width + MOST_EDGE_PADDING) * (info.height + MOST_EDGE_PADDING);
+    working_memory := size + MOST_WORKING_BYTES_PER_PIXEL * padded_pixels + 4 * bytes.count;
+    if !has_memory(working_memory + SMALL_ALLOCATIONS) return .{}, OUT_OF_MEMORY;
 
     picture: Codec.Image;
     failure: Codec.Image_Error;
@@ -78,6 +83,11 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
 }
 
 encode :: (image: Image, file_format: Codec.Image_File_Format) -> [] u8, error: string {
+    size := image.pixels.count;
+    pixel_count := cast(s64) image.width * image.height;
+    working_memory := ifx file_format == .PNG then 5 * size + image.height else size + 10 * pixel_count;
+    if !has_memory(working_memory + SMALL_ALLOCATIONS) return .[], OUT_OF_MEMORY;
+
     picture := Codec.Image.{image.width, image.height, codec_format(image.format), image.pixels};
     bytes, failure := Codec.encode_image(picture, file_format);
     if failure.kind != .NONE return .[], tprint("Could not encode % data: %.", file_format, failure.message);

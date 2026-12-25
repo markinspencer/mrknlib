@@ -300,6 +300,180 @@ def gif_samples():
         [value for index in indices for value in (index * 16, 255 - index * 9, index * index, 255)], delays=(0,))
 
 
+def packets(values, most):
+    at = 0
+    while at < len(values):
+        end = at + 1
+        while end < len(values) and values[end] == values[at] and end - at < most:
+            end += 1
+        if end - at > 1:
+            yield True, values[at:end]
+            at = end
+            continue
+        while end < len(values) and end - at < most and (end + 1 == len(values) or values[end] != values[end + 1]):
+            end += 1
+        yield False, values[at:end]
+        at = end
+
+
+def runs_picture():
+    rows = picture()
+    return [[rows[y][0 if x < 4 else x if x < 7 else 7] for x in range(WIDTH)] for y in (0, 0, 2, 3, 4)]
+
+
+def tga(kind, bits, rows, descriptor=0, palette=b"", first=0, entry_bits=0, note=b""):
+    height, width = len(rows), len(rows[0])
+    entries = len(palette) * 8 // entry_bits if entry_bits else 0
+    header = struct.pack("<BBBHHBHHHHBB", len(note), 1 if palette else 0, kind, first, entries, entry_bits, 0, 0, width,
+                         height, bits, descriptor)
+    if not descriptor & 0x20:
+        rows = rows[::-1]
+    if descriptor & 0x10:
+        rows = [row[::-1] for row in rows]
+    values = [value for row in rows for value in row]
+    if kind & 8:
+        body = b"".join(bytes([127 + len(group)]) + group[0] if run else bytes([len(group) - 1]) + b"".join(group)
+                        for run, group in packets(values, 128))
+    else:
+        body = b"".join(values)
+    return header + note + palette + body
+
+
+def tga_samples():
+    size = (WIDTH, HEIGHT)
+    BOTTOM, TOP, RIGHT = 0, 0x20, 0x10
+    for look, rows, kind in ("", picture(), 0), (" with runs", runs_picture(), 8):
+        gray = [[bytes(pixel[:1]) for pixel in row] for row in rows]
+        gray_alpha = [[bytes((pixel[0], pixel[3])) for pixel in row] for row in rows]
+        bgr = [[bytes(pixel[2::-1]) for pixel in row] for row in rows]
+        bgra = [[bytes((*pixel[2::-1], pixel[3])) for pixel in row] for row in rows]
+        fields = [[tuple(value >> 3 for value in pixel[:3]) for pixel in row] for row in rows]
+        packed = [[struct.pack("<H", r << 10 | g << 5 | b) for r, g, b in row] for row in fields]
+        scaled = [value * 255 // 31 for row in fields for pixel in row for value in pixel]
+        flat_gray = [pixel[0] for row in rows for pixel in row]
+        add(f"tga gray{look}", "tga", size, "GRAY8", tga(3 | kind, 8, gray, BOTTOM, note=b"a note"), flat_gray)
+        add(f"tga gray{look} from the top", "tga", size, "GRAY8", tga(3 | kind, 8, gray, TOP), flat_gray)
+        add(f"tga gray alpha{look}", "tga", size, "GRAY_ALPHA8", tga(3 | kind, 16, gray_alpha, TOP | 8),
+            [value for row in rows for pixel in row for value in (pixel[0], pixel[3])])
+        add(f"tga rgb{look}", "tga", size, "RGB8", tga(2 | kind, 24, bgr, BOTTOM), flat(rows, 3))
+        add(f"tga rgb{look} from the top", "tga", size, "RGB8", tga(2 | kind, 24, bgr, TOP), flat(rows, 3))
+        add(f"tga rgb{look} from the right", "tga", size, "RGB8", tga(2 | kind, 24, bgr, TOP | RIGHT), flat(rows, 3),
+            pillow=False)
+        add(f"tga rgba{look}", "tga", size, "RGBA8", tga(2 | kind, 32, bgra, BOTTOM | 8), flat(rows, 4))
+        add(f"tga rgba{look} from the bottom right", "tga", size, "RGBA8", tga(2 | kind, 32, bgra, RIGHT | 8), flat(rows, 4),
+            pillow=False)
+        add(f"tga 16 bit{look}", "tga", size, "RGB8", tga(2 | kind, 16, packed, BOTTOM), scaled, pillow=False)
+
+        colors = sorted({pixel for row in rows for pixel in row})
+        for suffix, first, index_size in ("", 0, 1), (" that starts at 3", 3, 1), (" and wide indices", 0, 2):
+            indices = [[(colors.index(pixel) + first).to_bytes(index_size, "little") for pixel in row] for row in rows]
+            palette = b"".join(bytes(color[2::-1]) for color in colors)
+            add(f"tga palette{look}{suffix}", "tga", size, "RGB8",
+                tga(1 | kind, index_size * 8, indices, TOP, palette, first, 24), flat(rows, 3), pillow=not suffix)
+        indices = [[bytes([colors.index(pixel)]) for pixel in row] for row in rows]
+        palette = b"".join(bytes((*color[2::-1], color[3])) for color in colors)
+        add(f"tga palette with alpha{look}", "tga", size, "RGBA8", tga(1 | kind, 8, indices, TOP, palette, 0, 32),
+            flat(rows, 4), pillow=False)
+
+
+def psd(channels, depth, size, compressed=False):
+    width, height = size
+    header = b"8BPS" + struct.pack(">H6xHIIHH", 1, len(channels), height, width, depth, 3)
+    resource = b"8BIM" + struct.pack(">HHI", 1057, 0, 4) + b"info"
+    layers = bytes(8)
+    sections = b"".join(struct.pack(">I", len(part)) + part for part in (b"", resource, layers))
+    lines = []
+    for plane in channels:
+        for y in range(height):
+            row = plane[y * width:(y + 1) * width]
+            lines.append(b"".join(struct.pack(">H", value * 256 + 201) for value in row) if depth == 16 else bytes(row))
+    if not compressed:
+        return header + sections + b"\0\0" + b"".join(lines)
+    coded = [b"".join(bytes([257 - len(group)]) + group[:1] if run else bytes([len(group) - 1]) + group
+                      for run, group in packets(line, 128)) for line in lines]
+    return header + sections + b"\0\1" + b"".join(struct.pack(">H", len(line)) for line in coded) + b"".join(coded)
+
+
+def psd_samples():
+    size = (WIDTH, HEIGHT)
+    for look, rows in ("", picture()), (" with runs", runs_picture()):
+        packed = look != ""
+        planes = [[pixel[channel] for row in rows for pixel in row] for channel in range(4)]
+        opaque = [value for row in rows for pixel in row for value in (*pixel[:3], 255)]
+        add(f"psd rgb{look}", "psd", size, "RGBA8", psd(planes[:3], 8, size, packed), opaque)
+        add(f"psd rgb 16 bit{look}", "psd", size, "RGBA8", psd(planes[:3], 16, size, packed), opaque, pillow=False)
+        on_white = [[round((color * alpha + 255 * (255 - alpha)) / 255) for color, alpha in zip(plane, planes[3])]
+                    for plane in planes[:3]]
+        expected = []
+        for *color, alpha in zip(*on_white, planes[3]):
+            restored = [min(max(round(255 + (value - 255) * 255 / alpha), 0), 255) if alpha else value for value in color]
+            expected += [*restored, alpha]
+        add(f"psd rgba{look} and a mask", "psd", size, "RGBA8", psd([*on_white, planes[3], planes[1]], 8, size, packed),
+            expected, tolerance=1, pillow=False)
+
+
+def hdr(rows, encode):
+    header = b"#?RADIANCE\n# note\nEXPOSURE=2\nFORMAT=32-bit_rle_rgbe\n\n"
+    return header + f"-Y {len(rows)} +X {len(rows[0])}\n".encode() + b"".join(encode(row) for row in rows)
+
+
+def hdr_flat(row):
+    return b"".join(row)
+
+
+def hdr_runs(row):
+    planes = [bytes(pixel[channel] for pixel in row) for channel in range(4)]
+    return struct.pack(">HH", 0x0202, len(row)) + b"".join(
+        bytes([128 + len(group)]) + group[:1] if run else bytes([len(group)]) + group
+        for plane in planes for run, group in packets(plane, 127))
+
+
+def hdr_samples():
+    small = [[bytes((128, 64, 32, 129)), bytes((200, 0, 1, 140)), bytes((9, 9, 9, 0))],
+             [bytes((255, 254, 253, 100)), bytes((128, 128, 128, 137)), bytes((1, 2, 3, 136))]]
+    wide = [[bytes((255 - x * 9 if x > 3 else 200, y * 50, x * x, 126 + y * 3)) for x in range(WIDTH)] for y in range(HEIGHT)]
+    for name, rows, encode in ("small", small, hdr_flat), ("flat", wide, hdr_flat), ("with runs", wide, hdr_runs):
+        values = [value * 2.0 ** (pixel[3] - 136) if pixel[3] else 0.0 for row in rows for pixel in row for value in pixel[:3]]
+        add(f"hdr {name}", "hdr", (len(rows[0]), len(rows)), "RGB32F", hdr(rows, encode),
+            struct.pack(f"<{len(values)}f", *values), pillow=False)
+
+
+def pic(rows, channel_packets):
+    size = struct.pack(">HH", len(rows[0]), len(rows))
+    header = bytes.fromhex("5380f634") + struct.pack(">f", 3.5) + b"note".ljust(80, b"\0") + b"PICT" + size
+    header += struct.pack(">fHH", 1, 3, 0)
+    for index, (compression, channels) in enumerate(channel_packets):
+        header += bytes((index + 1 < len(channel_packets), 8, compression, channels))
+    body = b""
+    for row in rows:
+        for compression, channels in channel_packets:
+            values = [bytes(value for at, value in enumerate(pixel) if channels & 0x80 >> at) for pixel in row]
+            if compression == 0:
+                body += b"".join(values)
+            for run, group in packets(values, 128) if compression else ():
+                if compression == 1:
+                    body += b"".join(b"\1" + value for value in group) if not run else bytes([len(group)]) + group[0]
+                elif not run:
+                    body += bytes([len(group) - 1]) + b"".join(group)
+                elif len(group) > 3:
+                    body += b"\x80" + struct.pack(">H", len(group)) + group[0]
+                else:
+                    body += bytes([127 + len(group)]) + group[0]
+    return header + body
+
+
+def pic_samples():
+    size = (WIDTH, HEIGHT)
+    rows = runs_picture()
+    add("pic rgb", "pic", size, "RGB8", pic(rows, [(0, 0xE0)]), flat(rows, 3), pillow=False)
+    add("pic rgb with runs", "pic", size, "RGB8", pic(rows, [(1, 0xE0)]), flat(rows, 3), pillow=False)
+    add("pic rgb with mixed runs", "pic", size, "RGB8", pic(rows, [(2, 0xE0)]), flat(rows, 3), pillow=False)
+    add("pic rgba in packets", "pic", size, "RGBA8", pic(rows, [(2, 0xC0), (0, 0x20), (1, 0x10)]), flat(rows, 4),
+        pillow=False)
+    add("pic red and blue", "pic", size, "RGB8", pic(rows, [(0, 0xA0)]),
+        [value for row in rows for pixel in row for value in (pixel[0], 255, pixel[2])], pillow=False)
+
+
 def write_jai(path):
     lines = ["IMAGE_SAMPLES :: Image_Sample.["]
     for name, file_type, width, height, pixel_format, data, pixels, tolerance, frames, delays in SAMPLES:
@@ -314,5 +488,9 @@ jpeg_samples()
 qoi_samples()
 pnm_samples()
 gif_samples()
+tga_samples()
+psd_samples()
+hdr_samples()
+pic_samples()
 write_jai(Path(__file__).with_name("samples.jai"))
 print(f"PASS {len(SAMPLES)} samples, {sum(len(sample[5]) for sample in SAMPLES)} bytes")
