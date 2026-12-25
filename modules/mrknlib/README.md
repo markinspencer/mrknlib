@@ -31,9 +31,9 @@ Both renderers can [clear a window](#clearing-and-presenting-a-frame)
 without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
-subdirectory contains its own `defaults.sha256` and `effects.sha256`.
-The Vulkan subdirectory also contains `lighting.sha256` for directional
-mesh lighting and `filtering.sha256` for smooth mesh sampling.
+subdirectory contains its own `defaults.sha256`, `effects.sha256` and
+`lighting.sha256`. The last covers directional mesh lighting. Vulkan also
+reads `filtering.sha256` for smooth mesh sampling.
 A missing, stale or wrong-format input makes `end_frame(owner)` report the backend
 and file.
 
@@ -1266,8 +1266,8 @@ for submission counts and timings.
 
 ### Directional lighting
 
-On Vulkan, use [directional mesh lighting](lighting.md) to draw an indexed
-mesh with authored normals and one world-space light. Draw one material
+Use [directional mesh lighting](lighting.md) to draw an indexed mesh with
+authored normals and one world-space light. Draw one material
 in a scalar call or submit copies with the same light and texture. The
 [standalone example](../../examples/external/lighting/main.jai) uses the
 same positions, UVs and indices in its lit and unlit modes.

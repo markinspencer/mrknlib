@@ -49,6 +49,27 @@ Batch :: struct {
 
 Texture_Filter :: draw_renderer_types.Texture_Filter;
 
+copy_mesh_vertices :: (mapped: *void, vertices: [] u8, lit: bool) {
+    if !lit {
+        memcpy(mapped, vertices.data, vertices.count);
+        return;
+    }
+    provided: [] [8] float32 = .{vertices.count / size_of([8] float32), xx vertices.data};
+    output := cast(*[8] float32) mapped;
+    for vertex, index: provided {
+        x: float64 = vertex[5];
+        y: float64 = vertex[6];
+        z: float64 = vertex[7];
+        length := draw_math.sqrt(x*x + y*y + z*z);
+        normalized := vertex;
+        normalized[5] = xx (x / length);
+        normalized[6] = xx (y / length);
+        normalized[7] = xx (z / length);
+        output[index] = normalized;
+    }
+}
+
 #scope_file
 
+draw_math :: #import "Math";
 draw_renderer_types :: #import "mrknlib/renderer_types";

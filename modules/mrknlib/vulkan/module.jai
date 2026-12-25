@@ -85,11 +85,7 @@ upload_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
         destroy_resource(mesh);
         return 0, error;
     }
-    memcpy(mesh.storage.mapped, vertices.data, vertex_bytes);
-    if lit {
-        packed: [] [8] float32 = .{vertex_bytes / size_of([8] float32), xx mesh.storage.mapped};
-        normalize_mesh_normals(packed);
-    }
+    copy_mesh_vertices(mesh.storage.mapped, vertices, lit);
     memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);
     vkUnmapMemory(renderer.device, mesh.storage.memory);
     mesh.storage.mapped = null;
@@ -233,7 +229,6 @@ shutdown :: () -> string {
 
 #import "Basic";
 #import "Vulkan";
-Math :: #import "Math";
 renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
@@ -828,18 +823,6 @@ pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
         *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
     return ifx texture.framebuffer then *group.sampled_target else *group.textured;
-}
-
-normalize_mesh_normals :: (vertices: [] [8] float32) {
-    for *vertex: vertices {
-        x: float64 = vertex.*[5];
-        y: float64 = vertex.*[6];
-        z: float64 = vertex.*[7];
-        length := Math.sqrt(x*x + y*y + z*z);
-        vertex.*[5] = xx (x / length);
-        vertex.*[6] = xx (y / length);
-        vertex.*[7] = xx (z / length);
-    }
 }
 
 prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data,

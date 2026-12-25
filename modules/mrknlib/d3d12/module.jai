@@ -2,7 +2,8 @@
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
-            meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{}) -> bool, string, s64 {
+            meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{},
+            lit_instances: [] Lit_Mesh_Data = .{}) -> bool, string, s64 {
     if renderer.retiring {
         error := shutdown();
         if error return false, error, 0;
@@ -47,7 +48,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     views: Vertex_Views;
     if has_draws {
         error = prepare_bindings();
-        if !error error = prepare_vertices(*views, rectangles, triangles, instances);
+        if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances);
         if error return false, shutdown_after_error(error), 0;
     }
     native_draws: s64;
@@ -168,11 +169,23 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
 
 create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                 vertices: [] [5] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
+    bytes: [] u8 = .{vertices.count * size_of([5] float32), xx vertices.data};
+    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = false);
+}
+
+create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                    vertices: [] [8] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
+    bytes: [] u8 = .{vertices.count * size_of([8] float32), xx vertices.data};
+    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = true);
+}
+
+upload_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                vertices: [] u8, indices: [] u32, bounds: [3] float32, lit: bool) -> u64, string {
     if last_mesh_id == 0xffffffffffffffff return 0, "No more mesh IDs are available.";
     error := prepare_resources(window, drawable_width, drawable_height);
     if error return 0, error;
 
-    vertex_bytes := vertices.count * size_of([5] float32);
+    vertex_bytes := vertices.count;
     index_bytes := indices.count * size_of(u32);
     storage: *ID3D12Resource;
     storage, error = create_buffer(xx (vertex_bytes + index_bytes), .UPLOAD);
@@ -183,7 +196,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
         if hr < 0 {
             error = failure("Map mesh upload", hr);
         } else {
-            memcpy(mapped, vertices.data, vertex_bytes);
+            copy_mesh_vertices(mapped, vertices, lit);
             memcpy(cast(*u8) mapped + vertex_bytes, indices.data, index_bytes);
             ID3D12Resource_Unmap(storage, 0, null);
         }
@@ -197,17 +210,19 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     mesh := mesh_slot();
     address := ID3D12Resource_GetGPUVirtualAddress(storage);
     mesh.storage = storage;
-    mesh.vertices = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = size_of([5] float32)};
+    stride: u32 = ifx lit then size_of([8] float32) else size_of([5] float32);
+    mesh.vertices = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = stride};
     mesh.indices = .{BufferLocation = address + cast(u64) vertex_bytes, SizeInBytes = xx index_bytes, Format = .R32_UINT};
     mesh.bounds = bounds;
+    mesh.lit = lit;
     last_mesh_id += 1;
     mesh.id = last_mesh_id;
     return mesh.id, "";
 }
 
-mesh_bounds :: (id: u64) -> [3] float32, bool {
+mesh_bounds :: (id: u64, lit := false) -> [3] float32, bool {
     mesh := find_mesh(id);
-    if !mesh return .{}, false;
+    if !mesh || mesh.lit != lit return .{}, false;
     return mesh.bounds, true;
 }
 
@@ -216,9 +231,9 @@ queue_mesh :: (id: u64) {
     if mesh mesh.queued_id = id;
 }
 
-release_mesh :: (id: u64) -> bool {
+release_mesh :: (id: u64, lit := false) -> bool {
     mesh := find_mesh(id);
-    if !mesh return false;
+    if !mesh || mesh.lit != lit return false;
     mesh.id = 0;
     if !mesh.queued_id && renderer.work == .IDLE destroy_mesh(mesh);
     return true;
@@ -321,7 +336,7 @@ Renderer :: struct {
         solid, sprite: *ID3D12PipelineState;
     };
     triangle_pipeline: *ID3D12PipelineState;
-    mesh_pipelines: [2] *ID3D12PipelineState;
+    mesh_pipelines: [3] *ID3D12PipelineState;
     vertices: *ID3D12Resource;
     vertex_capacity: s64;
 }
@@ -626,17 +641,24 @@ create_root_signature :: () -> string {
     return "";
 }
 
-load_shader :: (name: string, effect := false) -> D3D12_SHADER_BYTECODE, string {
-    bytes, error := shader_files.load(.D3D12, name, effect);
+load_shader :: (name: string, effect := false, lit := false) -> D3D12_SHADER_BYTECODE, string {
+    bytes, error := shader_files.load(.D3D12, name, effect, lit);
     if error return .{}, error;
     return .{bytes.data, xx bytes.count}, "";
 }
 
 pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
-    if batch.mesh return *renderer.mesh_pipelines[cast(int) batch.instanced];
+    if batch.mesh return *renderer.mesh_pipelines[ifx batch.lit then 2 else cast(int) batch.instanced];
     if batch.depth return *renderer.triangle_pipeline;
     pair := *renderer.pipelines[cast(int) batch.effect.active];
     return ifx batch.texture_id then *pair.sprite else *pair.solid;
+}
+
+instance_element :: (index: u32, format: DXGI_FORMAT, offset: s64) -> D3D12_INPUT_ELEMENT_DESC {
+    return .{
+        SemanticName = "INSTANCE", SemanticIndex = index, Format = format, InputSlot = 1,
+        AlignedByteOffset = xx offset, InputSlotClass = .PER_INSTANCE_DATA, InstanceDataStepRate = 1
+    };
 }
 
 create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
@@ -644,17 +666,18 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     effect := batch.effect.active;
     suffix := ifx effect then ".effect" else "";
     if batch.depth name = ifx batch.mesh then "mesh" else "triangle";
-    vertex_name := ifx batch.instanced then "instances" else name;
+    if batch.lit name = "lit_mesh";
+    vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
     vertex_file := tprint("%.vert", vertex_name);
     pixel_file := tprint("%%.frag", name, suffix);
-    vertex, error := load_shader(vertex_file);
+    vertex, error := load_shader(vertex_file, lit = batch.lit);
     if error return error;
     defer SDL.SDL_free(vertex.pShaderBytecode);
-    pixel, reason := load_shader(pixel_file, effect);
+    pixel, reason := load_shader(pixel_file, effect, batch.lit);
     if reason return reason;
     defer SDL.SDL_free(pixel.pShaderBytecode);
 
-    elements: [7] D3D12_INPUT_ELEMENT_DESC;
+    elements: [12] D3D12_INPUT_ELEMENT_DESC;
     desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC = .{
         pRootSignature = renderer.root, VS = vertex, PS = pixel, SampleMask = 0xffffffff,
         RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, DepthClipEnable = 1},
@@ -684,16 +707,17 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
             elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32_FLOAT};
             elements[1] = .{SemanticName = "TEXCOORD", Format = .R32G32_FLOAT, AlignedByteOffset = size_of([3] float32)};
             if batch.instanced {
-                desc.InputLayout.NumElements = elements.count;
-                for i: 0..4 {
-                    elements[2+i] = .{
-                        SemanticName = "INSTANCE", SemanticIndex = xx i, Format = .R32G32B32A32_FLOAT,
-                        InputSlot = 1, AlignedByteOffset = xx (i * size_of([4] float32)),
-                        InputSlotClass = .PER_INSTANCE_DATA, InstanceDataStepRate = 1
-                    };
-                }
+                desc.InputLayout.NumElements = 7;
+                for i: 0..3 elements[2+i] = instance_element(xx i, .R32G32B32A32_FLOAT, i * size_of([4] float32));
+                elements[6] = instance_element(0, .R32G32B32A32_FLOAT, offset_of(Mesh_Data, "tint"));
                 elements[6].SemanticName = "COLOR";
-                elements[6].SemanticIndex = 0;
+            }
+            if batch.lit {
+                desc.InputLayout.NumElements = elements.count;
+                elements[7] = .{SemanticName = "NORMAL", Format = .R32G32B32_FLOAT, AlignedByteOffset = size_of([5] float32)};
+                normals :: offset_of(Lit_Mesh_Data, "normal");
+                for i: 0..2 elements[8+i] = instance_element(xx (4+i), .R32G32B32_FLOAT, normals + i * size_of([3] float32));
+                elements[11] = instance_element(7, .R32G32B32A32_FLOAT, offset_of(Lit_Mesh_Data, "light"));
             }
         } else {
             elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32A32_FLOAT, AlignedByteOffset = offset_of(Vertex_3D, "position")};
@@ -707,16 +731,18 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
 }
 
 Vertex_Views :: struct {
-    rectangles, triangles, instances: D3D12_VERTEX_BUFFER_VIEW;
+    rectangles, triangles, instances, lit_instances: D3D12_VERTEX_BUFFER_VIEW;
 }
 
 prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: [] Triangle,
-                     instances: [] Mesh_Data) -> string {
+                     instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data) -> string {
     using renderer;
     rectangle_bytes := rectangles.count * size_of(Rectangle);
     triangle_bytes := triangles.count * size_of(Triangle);
     instance_bytes := instances.count * size_of(Mesh_Data);
-    bytes := rectangle_bytes + triangle_bytes + instance_bytes;
+    lit_offset := rectangle_bytes + triangle_bytes + instance_bytes;
+    lit_bytes := lit_instances.count * size_of(Lit_Mesh_Data);
+    bytes := lit_offset + lit_bytes;
     if !bytes return "";
     if bytes > 0xffffffff return "Too many vertices for one Direct3D 12 frame.";
     if bytes > vertex_capacity {
@@ -734,6 +760,7 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     if rectangle_bytes memcpy(base, rectangles.data, rectangle_bytes);
     if triangle_bytes memcpy(base + rectangle_bytes, triangles.data, triangle_bytes);
     if instance_bytes memcpy(base + rectangle_bytes + triangle_bytes, instances.data, instance_bytes);
+    if lit_bytes memcpy(base + lit_offset, lit_instances.data, lit_bytes);
     written: D3D12_RANGE = .{End = xx bytes};
     ID3D12Resource_Unmap(vertices, 0, *written);
     address := ID3D12Resource_GetGPUVirtualAddress(vertices);
@@ -742,6 +769,8 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     views.triangles = .{address, xx triangle_bytes, size_of(Vertex_3D)};
     address += xx triangle_bytes;
     views.instances = .{address, xx instance_bytes, size_of(Mesh_Data)};
+    address += xx instance_bytes;
+    views.lit_instances = .{address, xx lit_bytes, size_of(Lit_Mesh_Data)};
     return "";
 }
 
@@ -822,7 +851,8 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, EFFECT, 4, batch.effect.parameters.data, 0);
         }
         if batch.mesh {
-            draw_mesh(*mesh_draws[next_mesh], batch, *views.instances, native_draws);
+            instance_view := ifx batch.lit then *views.lit_instances else *views.instances;
+            draw_mesh(*mesh_draws[next_mesh], batch, instance_view, native_draws);
             next_mesh += 1;
             continue;
         }
@@ -1099,6 +1129,7 @@ Mesh_Buffer :: struct {
     vertices: D3D12_VERTEX_BUFFER_VIEW;
     indices: D3D12_INDEX_BUFFER_VIEW;
     bounds: [3] float32;
+    lit: bool;
 }
 
 last_mesh_id: u64;

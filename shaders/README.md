@@ -74,8 +74,8 @@ folder to the same folder beside the executable and keep the file names.
 | `filtering.sha256` | `mesh.filtered.frag`, `lit_mesh.filtered.frag` | Smooth mesh filtering |
 | `effects.sha256` | `rectangle.effect.frag`, `sprite.effect.frag` | Effect scopes |
 
-The Direct3D 12 renderer does not support lit meshes or smooth filtering yet,
-so it does not read the lighting and filtering sets.
+The Direct3D 12 renderer does not support smooth filtering yet, so it does
+not read the filtering set.
 
 To build a package from another project, run the script by its full path.
 A relative `-OutputDirectory` starts at your working directory. This example
@@ -133,9 +133,23 @@ uses perspective interpolation for the UV and normal, and flat values
 for tint and light. The fragment variants share [the texel lookup](mesh_texture.hlsli).
 DXC numbers the locations in declaration order, so keep that order in the HLSL.
 
+Direct3D 12 reads the same records. Input slot 0 has a 32-byte stride
+with `POSITION`, `TEXCOORD0` and `NORMAL0` at bytes 0, 12 and 20. Slot 1
+advances by 132 bytes per instance.
+
+| Input | Byte offset | Direct3D 12 format | Value |
+| --- | --- | --- | --- |
+| `INSTANCE0` to `INSTANCE3` | 0, 16, 32, 48 | `DXGI_FORMAT_R32G32B32A32_FLOAT` | Clip columns |
+| `COLOR0` | 64 | `DXGI_FORMAT_R32G32B32A32_FLOAT` | Tint |
+| `INSTANCE4` to `INSTANCE6` | 80, 92, 104 | `DXGI_FORMAT_R32G32B32_FLOAT` | Normal transform columns |
+| `INSTANCE7` | 116 | `DXGI_FORMAT_R32G32B32A32_FLOAT` | Scaled light direction and ambient |
+
+The upload buffer holds lit records after the unlit instances. The lit
+pixel shader uses `t0` and `b1` like the unlit mesh pixel shader.
+
 Each build writes `lighting.sha256` with the vertex and fragment digests in
-that order. Vulkan verifies both files when creating a lit pipeline. Unlit
-draws can still use Vulkan packages with only the original ordinary
+that order. Either renderer verifies both files when creating a lit pipeline.
+Unlit draws can still use packages with only the original ordinary
 and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
 
 ## Smooth mesh filtering

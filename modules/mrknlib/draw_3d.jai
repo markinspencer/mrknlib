@@ -42,21 +42,17 @@ create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string {
 }
 
 create_lit_mesh :: (vertices: [] Lit_Mesh_Vertex, indices: [] u32) -> Lit_Mesh, string {
-    #if graphics.D3D12 {
-        return .{}, LIGHTING_NEEDS_VULKAN;
-    } else {
-        bounds, error := validate_mesh(vertices, indices);
-        if error return .{}, error;
+    bounds, error := validate_mesh(vertices, indices);
+    if error return .{}, error;
 
-        #assert size_of(Lit_Mesh_Vertex) == size_of([8] float32);
-        #assert offset_of(Lit_Mesh_Vertex, "uv") == size_of([3] float32);
-        #assert offset_of(Lit_Mesh_Vertex, "normal") == size_of([5] float32);
-        packed: [] [8] float32 = .{vertices.count, xx vertices.data};
-        width, height := drawable_size();
-        window.stop_renderer = backend.shutdown;
-        id, upload_error := backend.create_lit_mesh(window.handle, width, height, packed, indices, bounds);
-        return .{id}, upload_error;
-    }
+    #assert size_of(Lit_Mesh_Vertex) == size_of([8] float32);
+    #assert offset_of(Lit_Mesh_Vertex, "uv") == size_of([3] float32);
+    #assert offset_of(Lit_Mesh_Vertex, "normal") == size_of([5] float32);
+    packed: [] [8] float32 = .{vertices.count, xx vertices.data};
+    width, height := drawable_size();
+    window.stop_renderer = backend.shutdown;
+    id, upload_error := backend.create_lit_mesh(window.handle, width, height, packed, indices, bounds);
+    return .{id}, upload_error;
 }
 
 release_mesh :: (mesh: Mesh) -> bool {
@@ -64,8 +60,7 @@ release_mesh :: (mesh: Mesh) -> bool {
 }
 
 release_lit_mesh :: (mesh: Lit_Mesh) -> bool {
-    #if graphics.D3D12 return false;
-    else return window.handle != null && backend.release_mesh(mesh.id, lit = true);
+    return window.handle != null && backend.release_mesh(mesh.id, lit = true);
 }
 
 begin_3d :: (camera: Camera3) -> bool, string {
@@ -208,8 +203,6 @@ using graphics;
 platform :: #import "mrknlib/platform"(Button_State);
 using platform;
 
-LIGHTING_NEEDS_VULKAN :: "Directional mesh lighting needs Vulkan.";
-
 validate_mesh :: (vertices: [] $Vertex, indices: [] u32) -> [3] float32, string {
     if window.handle == null return .{}, "Open a window before creating a mesh.";
     if !vertices.data || vertices.count <= 0 || vertices.count > 0x1000000 {
@@ -345,39 +338,35 @@ capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Ins
 capture_lit_instances :: (mesh: Lit_Mesh, texture: *Texture, lighting: Directional_Light,
                           instances: [] Mesh_Instance, cull: bool, call: string,
                           filter: Texture_Filter = .NEAREST) -> bool, string {
-    #if graphics.D3D12 {
-        return false, LIGHTING_NEEDS_VULKAN;
-    } else {
-        bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter, lit = true);
-        if error return false, error;
-        light, light_error := light_data(lighting);
-        if light_error return false, light_error;
-        if !instances.count return true, "";
-        if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
+    bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter, lit = true);
+    if error return false, error;
+    light, light_error := light_data(lighting);
+    if light_error return false, light_error;
+    if !instances.count return true, "";
+    if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
 
-        LIMIT :: 0x40000000 / size_of(backend.Lit_Mesh_Data);
-        if instances.count > LIMIT - frame.lit_instances.count return false, "Lit mesh instance data cannot exceed 1 GiB per frame.";
-        total := frame.lit_instances.count + instances.count;
-        if total > frame.lit_instances.allocated {
-            array_reserve(*frame.lit_instances, min(LIMIT, max(total, 2 * frame.lit_instances.allocated)));
-        }
-        next := frame.lit_instances.data + frame.lit_instances.count;
-        count: s64;
-        for *instance: instances {
-            draw := next + count;
-            maximum, projection_error := project_mesh(*draw.mesh, bounds, instance.transform, instance.tint);
-            if projection_error return false, projection_error;
-            normal_error := project_normals(*draw.normal, instance.transform);
-            if normal_error return false, normal_error;
-            if cull && outside_view(draw.mesh.clip[3], maximum) continue;
-            draw.light = light;
-            count += 1;
-        }
-        if !count return true, "";
-        frame.lit_instances.count += count;
-        append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, lit = true, filter = filter);
-        return true, "";
+    LIMIT :: 0x40000000 / size_of(backend.Lit_Mesh_Data);
+    if instances.count > LIMIT - frame.lit_instances.count return false, "Lit mesh instance data cannot exceed 1 GiB per frame.";
+    total := frame.lit_instances.count + instances.count;
+    if total > frame.lit_instances.allocated {
+        array_reserve(*frame.lit_instances, min(LIMIT, max(total, 2 * frame.lit_instances.allocated)));
     }
+    next := frame.lit_instances.data + frame.lit_instances.count;
+    count: s64;
+    for *instance: instances {
+        draw := next + count;
+        maximum, projection_error := project_mesh(*draw.mesh, bounds, instance.transform, instance.tint);
+        if projection_error return false, projection_error;
+        normal_error := project_normals(*draw.normal, instance.transform);
+        if normal_error return false, normal_error;
+        if cull && outside_view(draw.mesh.clip[3], maximum) continue;
+        draw.light = light;
+        count += 1;
+    }
+    if !count return true, "";
+    frame.lit_instances.count += count;
+    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, lit = true, filter = filter);
+    return true, "";
 }
 
 light_data :: (lighting: Directional_Light) -> [4] float32, string {
@@ -417,10 +406,7 @@ project_normals :: (normal: *[3] [3] float32, transform: Transform3) -> string {
 
 mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, filter: Texture_Filter, lit := false) -> [3] float32, string {
     if !frame.view.active return .{}, tprint("Call begin_3d() before %().", call);
-    bounds: [3] float32;
-    live: bool;
-    #if graphics.D3D12 bounds, live = backend.mesh_bounds(id);
-    else bounds, live = backend.mesh_bounds(id, lit);
+    bounds, live := backend.mesh_bounds(id, lit);
     if !live return .{}, tprint("Provide a live mesh to %().", call);
     if !texture return bounds, "";
     width, _, ready := backend.texture_size(texture.id);

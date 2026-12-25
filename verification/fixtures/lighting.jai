@@ -16,6 +16,12 @@ SMALL :: m.Transform3.{x_axis = .{0.35, 0, 0}, y_axis = .{0, 0.35, 0}, offset = 
 SMALL_LOW :: m.Transform3.{x_axis = .{0.35, 0, 0}, y_axis = .{0, 0.35, 0}, offset = .{2, -1.8, -4}};
 OFFSCREEN :: m.Mesh_Instance.{transform = .{offset = .{100, 0, -4}}};
 SMALL_TINT :: m.Color.{80, 180, 220, 255};
+WHITE_TEXEL :: u8.[255, 255, 255, 255];
+BASE_COLOR :: m.Color.{200, 80, 80, 255};
+BANKED_LIGHT :: m.Directional_Light.{direction = .{0, 1, 1}, intensity = 0.75, ambient = 0.25};
+SHADOW_LIGHT :: m.Directional_Light.{intensity = 0.7, ambient = 0.3};
+SHADOW_TINT :: m.Color.{203, 203, 203, 255};
+WRONG :: m.Color.{255, 0, 255, 255};
 
 Draw_Mode :: enum { SCALAR; GROUPED; CULLED; }
 marker: u8 = 10;
@@ -137,6 +143,7 @@ draw_scene :: (mesh: m.Lit_Mesh, texture: m.Texture, mode: Draw_Mode) {
 }
 
 reject_uploads :: () {
+    print("BEGIN rejected uploads\n");
     vertices := surface();
     vertices[vertices.count-1].normal = .{};
     mesh, error := m.create_lit_mesh(vertices, INDICES);
@@ -147,9 +154,19 @@ reject_uploads :: () {
     rejected(mesh.id != 0, error, "normals must be finite and nonzero");
     mesh, error = m.create_lit_mesh(vertices, u32.[0, 1, 99]);
     rejected(mesh.id != 0, error, "index outside");
+    print("END rejected uploads\n");
 }
 
-reject_draws :: (mesh: m.Lit_Mesh, texture: m.Texture) {
+reject_draws :: (mesh: m.Lit_Mesh, unlit: m.Mesh, texture: m.Texture) {
+    {
+        ok, error := m.draw_lit_mesh(m.Lit_Mesh.{id = unlit.id});
+        rejected(ok, error, "live mesh");
+    }
+    {
+        ok, error := m.draw_mesh(m.Mesh.{id = mesh.id});
+        rejected(ok, error, "live mesh");
+    }
+    check(!m.release_lit_mesh(.{id = unlit.id}) && !m.release_mesh(.{id = mesh.id}), "reject release through the wrong handle type");
     {
         ok, error := m.draw_lit_mesh(mesh, lighting = .{direction = .{}});
         rejected(ok, error, "Light direction");
@@ -191,18 +208,102 @@ split_scene :: (mesh: m.Lit_Mesh, texture: m.Texture, cull: bool) {
     }
 }
 
+uneven_surface :: () -> m.Lit_Mesh {
+    vertices := surface();
+    for *vertex, i: vertices {
+        scale: float32 = ifx i % 2 then 1.0e30 else 1.0e-30;
+        vertex.normal = .{vertex.normal.x * scale, vertex.normal.y * scale, vertex.normal.z * scale};
+    }
+    provided := vertices;
+    mesh, error := m.create_lit_mesh(vertices, INDICES);
+    check(mesh.id != 0 && !error, error);
+    check(memcmp(*vertices, *provided, size_of(type_of(vertices))) == 0, "upload keeps the caller's vertices");
+    return mesh;
+}
+
+patch :: (indices: [] u32) -> m.Lit_Mesh {
+    normal := m.Vec3.{0.6, 0, 0.8};
+    vertices := V.[
+        .{.{-1, -0.5, 0}, .{0, 1}, normal}, .{.{1, -0.5, 0}, .{1, 1}, normal},
+        .{.{ 1,  0.5, 0}, .{1, 0}, normal}, .{.{-1, 0.5, 0}, .{0, 0}, normal}
+    ];
+    mesh, error := m.create_lit_mesh(vertices, indices);
+    check(mesh.id != 0 && !error, error);
+    return mesh;
+}
+
+banked :: (x: float32, y: float32, degrees: float32, mirrored: bool) -> m.Transform3 {
+    angle := degrees * math.PI / 180;
+    cosine := math.cos(angle);
+    sine := math.sin(angle);
+    side: float32 = ifx mirrored then -1 else 1;
+    return .{x_axis = .{side * cosine, side * sine, 0}, y_axis = .{-sine, cosine, 0}, offset = .{x, y, -4}};
+}
+
+banked_scene :: (texture: m.Texture) {
+    reversed := patch(u32.[0, 2, 1, 0, 3, 2]);
+    ordinary := patch(u32.[0, 1, 2, 0, 2, 3]);
+    {
+        ok, error := m.draw_lit_mesh(reversed, texture, BANKED_LIGHT, banked(-2, 1.5, 30, mirrored = true), BASE_COLOR);
+        checked(ok, error);
+    }
+    {
+        ok, error := m.draw_lit_mesh(reversed, texture, BANKED_LIGHT, banked(2, 1.5, -30, mirrored = true), BASE_COLOR);
+        checked(ok, error);
+    }
+    {
+        ok, error := m.draw_lit_mesh(ordinary, texture, BANKED_LIGHT, banked(-2, -1.5, 30, mirrored = true), BASE_COLOR);
+        checked(ok, error);
+    }
+    {
+        ok, error := m.draw_lit_mesh(reversed, texture, BANKED_LIGHT, banked(2, -1.5, -30, mirrored = false), BASE_COLOR);
+        checked(ok, error);
+    }
+    check(m.release_lit_mesh(reversed) && m.release_lit_mesh(ordinary), "release queued patches");
+}
+
+copy_at :: (x: float32, y: float32, tint: m.Color, distance: float32 = 4) -> m.Mesh_Instance {
+    scale := distance / 4;
+    return .{.{x_axis = .{0.35 * scale, 0, 0}, y_axis = .{0, 0.35 * scale, 0},
+               offset = .{x * scale, y * scale, -distance}}, tint};
+}
+
+interleaved_scene :: (mesh: m.Lit_Mesh, unlit: m.Mesh, texture: m.Texture) {
+    {
+        ok, error := m.draw_mesh_instances(unlit, texture, m.Mesh_Instance.[
+            copy_at(-2, 2.5, .{240, 80, 80, 255}), copy_at(2, 2.5, .{80, 240, 80, 255})]);
+        checked(ok, error);
+    }
+    {
+        ok, error := m.draw_lit_mesh_instances(mesh, texture, m.Mesh_Instance.[
+            copy_at(-2, 1, .{80, 80, 240, 255}), copy_at(2, 1, .{240, 240, 80, 255})], LIGHT);
+        checked(ok, error);
+    }
+    {
+        ok, error := m.draw_mesh_instances(unlit, texture, m.Mesh_Instance.[copy_at(-2, -0.5, .{80, 240, 240, 255})]);
+        checked(ok, error);
+    }
+    {
+        ok, error := m.draw_lit_mesh_instances(mesh, texture, m.Mesh_Instance.[
+            copy_at(2, -0.5, .{240, 80, 240, 255}), copy_at(2, 1, WRONG),
+            copy_at(-2, -0.5, WRONG, distance = 5)], LIGHT);
+        checked(ok, error);
+    }
+}
+
 lighting :: (out: string) {
     reject_uploads();
+    check(!m.renderer_info().active, "rejected uploads must not start the renderer");
     mesh, error := lit_surface();
     check(mesh.id != 0 && !error, error);
     unlit, unlit_error := unlit_surface();
     check(unlit.id != 0 && !unlit_error, unlit_error);
     texture, texture_error := m.create_texture(1, 1, TEXEL);
     check(texture.id != 0 && !texture_error, texture_error);
-    check_renderer(.VULKAN, m.renderer_info());
+    check_renderer(DRAWING_RENDERER, m.renderer_info());
 
     owner := begin();
-    reject_draws(mesh, texture);
+    reject_draws(mesh, unlit, texture);
     draw_scene(mesh, texture, .SCALAR);
     present(owner, out, "scalar", 5, overlay = true);
     owner = begin();
@@ -260,45 +361,95 @@ lighting :: (out: string) {
         checked(ok, error);
     }
     present(owner, out, "defaults", 2);
+
+    white, white_error := m.create_texture(1, 1, WHITE_TEXEL);
+    check(white.id != 0 && !white_error, white_error);
+    owner = begin();
+    banked_scene(white);
+    present(owner, out, "banked", 5);
+    owner = begin();
+    {
+        ok, error := m.draw_lit_mesh(replacement, white, SHADOW_LIGHT, BASE_POSE, SHADOW_TINT);
+        checked(ok, error);
+    }
+    present(owner, out, "shadow", 2);
+    owner = begin();
+    interleaved_scene(replacement, unlit, white);
+    present(owner, out, "interleaved", 5);
     check(m.release_lit_mesh(replacement), "release lit mesh after submission");
     check(m.release_mesh(unlit), "release unlit mesh after submission");
+
+    reject_uploads();
+    recovered := uneven_surface();
+    owner = begin();
+    {
+        ok, error := m.draw_lit_mesh(recovered, white, LIGHT, BASE_POSE, BASE_COLOR);
+        checked(ok, error);
+    }
+    present(owner, out, "recovered", 2);
+    check(m.release_lit_mesh(recovered) && m.release_texture(white), "release recovered resources");
 }
 
-unsupported :: (out: string) {
-    vertices := surface();
-    mesh, error := m.create_lit_mesh(vertices, INDICES);
-    rejected(mesh.id != 0, error, "Directional mesh lighting needs Vulkan");
-    check(!m.renderer_info().active, "unsupported create must not initialize a renderer");
-
+recovery :: (out: string, diagnostic: string, held: string) {
+    mesh, error := lit_surface();
+    check(mesh.id != 0 && !error, error);
+    unlit, unlit_error := unlit_surface();
+    check(unlit.id != 0 && !unlit_error, unlit_error);
+    check_renderer(DRAWING_RENDERER, m.renderer_info());
     owner := begin();
-    unsupported_mesh: m.Lit_Mesh;
     {
-        ok, error := m.draw_lit_mesh(unsupported_mesh);
-        rejected(ok, error, "Directional mesh lighting needs Vulkan");
+        ok, error := m.draw_lit_mesh(mesh, lighting = LIGHT, transform = BASE_POSE, tint = BASE_COLOR);
+        checked(ok, error);
     }
     {
-        ok, error := m.draw_lit_mesh_instances(unsupported_mesh, m.Mesh_Instance.[.{}]);
-        rejected(ok, error, "Directional mesh lighting needs Vulkan");
+        ok, error := m.end_3d();
+        checked(ok, error);
     }
+    print("BEGIN failed presentation\n");
     {
-        ok, error := m.draw_lit_mesh_instances_in_view(unsupported_mesh, m.Mesh_Instance.[.{}]);
-        rejected(ok, error, "Directional mesh lighting needs Vulkan");
+        ok, error := m.end_frame(owner);
+        print("END failed presentation\n");
+        rejected(ok, error, diagnostic);
     }
-    present(owner, out, "unsupported", 1);
-    check_renderer(.D3D12, m.renderer_info());
+    check(m.frame_stats().native_draws == 0, "failed presentation recorded no draws");
+
+    if held {
+        owner = begin();
+        {
+            ok, error := m.draw_mesh(unlit, transform = BASE_POSE, tint = BASE_COLOR);
+            checked(ok, error);
+        }
+        present(owner, out, "unlit-only", 2);
+        check(Win.MoveFileExA(temp_c_string(tprint("%.held", held)), temp_c_string(held), Win.MOVEFILE_REPLACE_EXISTING) != 0,
+              "restore the shader package");
+    } else {
+        check(!m.renderer_info().active, "failed upload reset the renderer");
+        stale := mesh;
+        mesh, error = lit_surface();
+        check(mesh.id != 0 && mesh.id != stale.id && !error, error);
+        check(!m.release_lit_mesh(stale) && !m.release_mesh(unlit), "reset invalidated both meshes");
+    }
+
+    owner = begin();
+    {
+        ok, error := m.draw_lit_mesh(mesh, lighting = LIGHT, transform = BASE_POSE, tint = BASE_COLOR);
+        checked(ok, error);
+    }
+    present(owner, out, "recovered", 2);
+    check(m.release_lit_mesh(mesh), "release recovered lit mesh");
 }
 
 main :: () {
     args := get_command_line_arguments();
     defer free(args.data);
-    check(args.count == 2, "usage: lighting.exe OUTPUT_DIRECTORY");
+    check(args.count >= 2 && args.count <= 4, "usage: lighting.exe OUTPUT_DIRECTORY [EXPECTED_ERROR [HELD_FILE_WITHOUT_SUFFIX]]");
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     {
         ok, error := m.open_window(TITLE, SIZE, SIZE);
         checked(ok, error);
     }
-    if DRAWING_RENDERER == .VULKAN lighting(args[1]);
-    else unsupported(args[1]);
+    if args.count == 2 lighting(args[1]);
+    else recovery(args[1], args[2], ifx args.count == 4 then args[3] else "");
     m.close_window();
     check(!m.renderer_info().active && m.window_should_close(), "window and renderer close");
     print("PASS % lighting fixture\n", renderer_protocol_backend(DRAWING_RENDERER));
