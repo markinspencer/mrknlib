@@ -3,12 +3,13 @@ Gamepad_Button :: platform.Gamepad_Button;
 Gamepad_Axis :: platform.Gamepad_Axis;
 
 gamepad_connected :: (slot: s64) -> bool {
-    return gamepad_handle(slot) != null;
+    return is_slot(slot) && platform.gamepad_is_connected(platform.input.gamepads[slot]);
 }
 
 gamepad_name :: (slot: s64) -> string {
+    if !gamepad_connected(slot) return "";
     handle := gamepad_handle(slot);
-    if !handle return "";
+    if !handle return "Played gamepad";
     return copy_string(to_string(SDL_GetGamepadName(handle)),, temp);
 }
 
@@ -29,8 +30,9 @@ gamepad_axis :: (slot: s64, axis: Gamepad_Axis) -> float32 {
 }
 
 gamepad_axis_count :: (slot: s64) -> s64 {
+    if !gamepad_connected(slot) return 0;
     handle := gamepad_handle(slot);
-    if !handle return 0;
+    if !handle return SDL_GAMEPAD_AXIS_COUNT;
 
     count := 0;
     for 0..SDL_GAMEPAD_AXIS_COUNT - 1 if SDL_GamepadHasAxis(handle, cast(SDL_GamepadAxis) it) count += 1;
@@ -42,8 +44,7 @@ vibrate_gamepad :: (slot: s64, left: float32, right: float32, seconds: float32) 
     for float32.[left, right, seconds] {
         if !Math.is_finite(it) || it < 0 return false, "Vibration needs finite strengths and seconds of at least 0.";
     }
-    handle := gamepad_handle(slot);
-    if !handle return false, tprint("No gamepad is connected in slot %.", slot);
+    if !gamepad_connected(slot) return false, tprint("No gamepad is connected in slot %.", slot);
 
     low := motor_strength(left);
     high := motor_strength(right);
@@ -51,6 +52,11 @@ vibrate_gamepad :: (slot: s64, left: float32, right: float32, seconds: float32) 
     if seconds > 0 milliseconds = cast(u32) max(min(seconds, MAX_VIBRATION_SECONDS) * 1000, 1);
     else low, high = 0;
 
+    handle := gamepad_handle(slot);
+    if !handle {
+        if !low && !high return true, "";
+        return false, tprint("The played gamepad in slot % has no motors.", slot);
+    }
     if SDL_RumbleGamepad(handle, low, high, milliseconds) return true, "";
     return false, tprint("Could not vibrate the gamepad (%).", to_string(SDL_GetError()));
 }

@@ -2,6 +2,7 @@
 
 #load "gamepads.jai";
 #load "gestures.jai";
+#load "recording.jai";
 
 Window_State :: struct {
     handle: *SDL_Window;
@@ -46,6 +47,7 @@ Input_State :: struct {
     fingers: [..] Finger;
     last_contact_id: u32;
     gestures: Gesture_Tracker;
+    playback: Playback;
 }
 
 input: Input_State;
@@ -79,6 +81,17 @@ set_held :: (state: *BUTTON_STATE, down: bool) {
     }
 }
 
+Moment :: struct {
+    event_ns: s64;
+    clock_ns: s64;
+    playback: u32;
+}
+
+live_moment :: (timestamp_ns: u64) -> Moment {
+    ns := cast,trunc(s64) timestamp_ns;
+    return .{event_ns = ns, clock_ns = ns};
+}
+
 Event_Reader :: enum {
     LIBRARY;
     HOST_IDLE;
@@ -98,9 +111,11 @@ clear_poll_state :: () {
     input.wheel_x, input.wheel_y = 0;
     release_dropped_files();
     begin_gesture_poll();
+    begin_recorded_frame();
 }
 
 release_input :: () {
+    end_recording();
     if input.text_enabled SDL_StopTextInput(window.handle);
     if input.cursor_locked SDL_SetWindowRelativeMouseMode(window.handle, false);
     if input.cursor_hidden SDL_ShowCursor();
@@ -120,9 +135,59 @@ release_input :: () {
 apply_event :: (event: *SDL_Event) {
     if event.type == SDL_EVENT_QUIT ||
         (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == window.id) {
-        window.close_requested = true;
+        change_input(.{kind = .CLOSE_REQUESTED}, live_moment(event.common.timestamp));
     } else {
-        record_input_event(event, window.id);
+        translate_event(event, window.id, live_moment(event.common.timestamp));
+    }
+}
+
+change_input :: (change: Input_Event, at: Moment) {
+    record_change(change, at);
+    if change.kind == {
+        case .KEY_DOWN;     press_key(change.code);
+        case .KEY_UP;       set_held(*input.keys[change.code], false);
+        case .KEY_REPEATED; if input.keys[change.code].held input.key_repeats[change.code] += 1;
+        case .CHARACTER;    add_code(*input.characters, change.code);
+
+        case .MOUSE_BUTTON_DOWN; #through;
+        case .MOUSE_BUTTON_UP;
+            set_held(*input.buttons[change.code], change.kind == .MOUSE_BUTTON_DOWN);
+            place_pointer(change);
+            change_mouse_gesture(change, at);
+
+        case .POINTER_MOVED;
+            place_pointer(change);
+            input.motion_x += change.motion_x;
+            input.motion_y += change.motion_y;
+            move_mouse_gesture(change, at);
+
+        case .WHEEL_MOVED;
+            input.wheel_x += change.x;
+            input.wheel_y += change.y;
+
+        case .POINTER_ENTERED; input.pointer_inside = true;
+        case .POINTER_LEFT;    input.pointer_inside = false;
+
+        case .FOCUS_LOST;
+            for *state: input.keys set_held(state, false);
+            for *state: input.buttons set_held(state, false);
+            for *gamepad: input.gamepads release_gamepad_buttons(gamepad);
+            release_contacts();
+
+        case .GAMEPAD_CONNECTED; #through;
+        case .GAMEPAD_DISCONNECTED;
+            rest_gamepad(*input.gamepads[change.source]);
+
+        case .GAMEPAD_BUTTON_DOWN; press_gamepad_button(change.source, change.code);
+        case .GAMEPAD_BUTTON_UP;   set_held(*input.gamepads[change.source].buttons[change.code], false);
+        case .GAMEPAD_AXIS_MOVED;  input.gamepads[change.source].axes[change.code] = change.x;
+
+        case .TOUCH_LANDED;   add_contact(change, at);
+        case .TOUCH_MOVED;    move_contact(change, at);
+        case .TOUCH_LIFTED;   lift_contact(change, at);
+        case .TOUCH_CANCELED; cancel_contact(change);
+
+        case .CLOSE_REQUESTED; window.close_requested = true;
     }
 }
 
@@ -141,64 +206,50 @@ clear_edges :: (states: [] BUTTON_STATE) {
     }
 }
 
-record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
+translate_event :: (event: *SDL_Event, id: SDL_WindowID, at: Moment) {
     if event.type == {
         case SDL_EVENT_KEY_DOWN; #through;
         case SDL_EVENT_KEY_UP;
-            if event.key.windowID == id record_key(*event.key, event.type == SDL_EVENT_KEY_DOWN);
+            if event.key.windowID == id translate_key(*event.key, at);
 
         case SDL_EVENT_TEXT_INPUT;
-            if belongs_to_window(event.text.windowID, id) record_text(event.text.text);
+            if belongs_to_window(event.text.windowID, id) translate_text(event.text.text, at);
 
         case SDL_EVENT_MOUSE_BUTTON_DOWN; #through;
         case SDL_EVENT_MOUSE_BUTTON_UP;
-            if event.button.windowID != id return;
-            code := event.button.button;
-            if code < input.buttons.count set_held(*input.buttons[code], event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-            input.x = event.button.x;
-            input.y = event.button.y;
-            record_mouse_press(*event.button);
+            if event.button.windowID == id translate_mouse_button(*event.button, at);
 
         case SDL_EVENT_MOUSE_MOTION;
-            if event.motion.windowID != id return;
-            input.x = event.motion.x;
-            input.y = event.motion.y;
-            input.motion_x += event.motion.xrel;
-            input.motion_y += event.motion.yrel;
-            record_mouse_drag(*event.motion);
+            motion := *event.motion;
+            if motion.windowID != id return;
+            change_input(.{kind = .POINTER_MOVED, x = motion.x, y = motion.y, motion_x = motion.xrel, motion_y = motion.yrel,
+                           skips_gestures = motion.which == SDL_TOUCH_MOUSEID}, at);
 
         case SDL_EVENT_MOUSE_WHEEL;
-            if belongs_to_window(event.wheel.windowID, id) record_wheel(*event.wheel);
+            if belongs_to_window(event.wheel.windowID, id) translate_wheel(*event.wheel, at);
 
-        case SDL_EVENT_WINDOW_MOUSE_ENTER; #through;
-        case SDL_EVENT_WINDOW_MOUSE_LEAVE;
-            if event.window.windowID == id input.pointer_inside = event.type == SDL_EVENT_WINDOW_MOUSE_ENTER;
-
-        case SDL_EVENT_WINDOW_FOCUS_LOST;
-            if event.window.windowID != id return;
-            for *state: input.keys set_held(state, false);
-            for *state: input.buttons set_held(state, false);
-            for 0..MAX_GAMEPADS - 1 release_gamepad_buttons(it);
-            release_contacts();
+        case SDL_EVENT_WINDOW_MOUSE_ENTER; if event.window.windowID == id change_input(.{kind = .POINTER_ENTERED}, at);
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE; if event.window.windowID == id change_input(.{kind = .POINTER_LEFT}, at);
+        case SDL_EVENT_WINDOW_FOCUS_LOST;  if event.window.windowID == id change_input(.{kind = .FOCUS_LOST}, at);
 
         case SDL_EVENT_DROP_FILE;
             if belongs_to_window(event.drop.windowID, id) record_dropped_file(event.drop.data);
 
-        case SDL_EVENT_GAMEPAD_ADDED;    connect_gamepad(event.gdevice.which);
-        case SDL_EVENT_GAMEPAD_REMOVED;  disconnect_gamepad(event.gdevice.which);
-        case SDL_EVENT_GAMEPAD_REMAPPED; remap_gamepad(event.gdevice.which);
+        case SDL_EVENT_GAMEPAD_ADDED;    connect_gamepad(event.gdevice.which, at);
+        case SDL_EVENT_GAMEPAD_REMOVED;  disconnect_gamepad(event.gdevice.which, at);
+        case SDL_EVENT_GAMEPAD_REMAPPED; remap_gamepad(event.gdevice.which, at);
 
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN; #through;
         case SDL_EVENT_GAMEPAD_BUTTON_UP;
-            record_gamepad_button(*event.gbutton);
+            translate_gamepad_button(*event.gbutton, at);
 
         case SDL_EVENT_GAMEPAD_AXIS_MOTION;
-            record_gamepad_axis(*event.gaxis);
+            translate_gamepad_axis(*event.gaxis, at);
 
-        case SDL_EVENT_FINGER_DOWN;     begin_contact(*event.tfinger);
-        case SDL_EVENT_FINGER_MOTION;   move_contact(*event.tfinger);
-        case SDL_EVENT_FINGER_UP;       lift_contact(*event.tfinger);
-        case SDL_EVENT_FINGER_CANCELED; cancel_contact(*event.tfinger);
+        case SDL_EVENT_FINGER_DOWN;     translate_landing(*event.tfinger, at);
+        case SDL_EVENT_FINGER_MOTION;   translate_finger(*event.tfinger, .TOUCH_MOVED, at);
+        case SDL_EVENT_FINGER_UP;       translate_finger(*event.tfinger, .TOUCH_LIFTED, at);
+        case SDL_EVENT_FINGER_CANCELED; translate_finger(*event.tfinger, .TOUCH_CANCELED, at);
     }
 }
 
@@ -206,34 +257,50 @@ belongs_to_window :: (event_window: SDL_WindowID, id: SDL_WindowID) -> bool {
     return event_window == id || event_window == 0;
 }
 
-record_key :: (event: *SDL_KeyboardEvent, down: bool) {
+translate_key :: (event: *SDL_KeyboardEvent, at: Moment) {
     code := cast(u32) event.scancode;
     if code == 0 || code >= input.keys.count return;
 
-    state := *input.keys[code];
-    if event.repeat {
-        if state.held input.key_repeats[code] += 1;
-        return;
-    }
-    already_held := state.held;
-    set_held(state, down);
-    if down && !already_held {
-        add_code(*input.pressed_keys, code);
-        if code == input.exit_key window.close_requested = true;
-    }
+    kind := Input_Event_Kind.KEY_UP;
+    if event.repeat kind = .KEY_REPEATED;
+    else if event.type == SDL_EVENT_KEY_DOWN kind = .KEY_DOWN;
+    change_input(.{kind = kind, code = code}, at);
 }
 
-record_text :: (utf8: *u8) {
+translate_text :: (utf8: *u8, at: Moment) {
     if !input.text_enabled || utf8 == null return;
 
     remaining := to_string(utf8);
-    while remaining add_code(*input.characters, utf8_next_character(*remaining));
+    while remaining change_input(.{kind = .CHARACTER, code = utf8_next_character(*remaining)}, at);
 }
 
-record_wheel :: (event: *SDL_MouseWheelEvent) {
+translate_mouse_button :: (event: *SDL_MouseButtonEvent, at: Moment) {
+    change := Input_Event.{code = event.button, x = event.x, y = event.y, skips_gestures = event.which == SDL_TOUCH_MOUSEID};
+    if change.code == 0 || change.code >= input.buttons.count {
+        change = .{kind = .POINTER_MOVED, x = event.x, y = event.y, skips_gestures = true};
+    } else {
+        change.kind = ifx event.type == SDL_EVENT_MOUSE_BUTTON_DOWN then .MOUSE_BUTTON_DOWN else .MOUSE_BUTTON_UP;
+    }
+    change_input(change, at);
+}
+
+translate_wheel :: (event: *SDL_MouseWheelEvent, at: Moment) {
     direction: float32 = ifx event.direction == .FLIPPED then -1 else 1;
-    input.wheel_x += event.x * direction;
-    input.wheel_y += event.y * direction;
+    change_input(.{kind = .WHEEL_MOVED, x = event.x * direction, y = event.y * direction}, at);
+}
+
+press_key :: (code: u32) {
+    state := *input.keys[code];
+    if state.held return;
+
+    set_held(state, true);
+    add_code(*input.pressed_keys, code);
+    if code == input.exit_key window.close_requested = true;
+}
+
+place_pointer :: (change: Input_Event) {
+    input.x = change.x;
+    input.y = change.y;
 }
 
 record_dropped_file :: (path: *u8) {

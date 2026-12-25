@@ -6,6 +6,7 @@ Touch_Contact :: struct {
 Finger :: struct {
     device: SDL_TouchID;
     id: SDL_FingerID;
+    played: bool;
 }
 
 Gesture :: enum_flags u32 {
@@ -36,9 +37,11 @@ Gesture_Tracker :: struct {
     window_size: Point = .{1, 1};
 
     touching: bool;
-    pressed_ns: u64;
-    hold_ns: u64;
-    poll_ns: u64;
+    pressed_ns: s64;
+    moved_ns: s64;
+    hold_ns: s64;
+    poll_ns: s64;
+    playback: u32;
 
     second_tap: bool;
     tapped: bool;
@@ -47,7 +50,7 @@ Gesture_Tracker :: struct {
 
 begin_gesture_poll :: () {
     tracker := *input.gestures;
-    tracker.poll_ns = SDL_GetTicksNS();
+    tracker.poll_ns = cast(s64) SDL_GetTicksNS();
     if tracker.kind & TAPS {
         tracker.kind = ifx tracker.touching then .HOLD else .NONE;
     } else if tracker.kind & SWIPES {
@@ -55,61 +58,65 @@ begin_gesture_poll :: () {
     }
 }
 
-begin_contact :: (event: *SDL_TouchFingerEvent) {
+translate_landing :: (event: *SDL_TouchFingerEvent, at: Moment) {
     if event.windowID != window.id || is_emulated_touch(event.touchID) return;
 
-    if !input.contacts.data {
-        input.contacts.allocator = context.default_allocator;
-        input.fingers.allocator = context.default_allocator;
-    }
-    input.last_contact_id += 1;
-    contact := Touch_Contact.{id = input.last_contact_id};
-    place_contact(*contact, event);
-    array_add(*input.contacts, contact);
-    array_add(*input.fingers, .{event.touchID, event.fingerID});
+    landing := finger_change(event, .TOUCH_LANDED, input.last_contact_id + 1);
+    land_finger(.{device = event.touchID, id = event.fingerID}, landing, at);
+}
 
+translate_finger :: (event: *SDL_TouchFingerEvent, kind: Input_Event_Kind, at: Moment) {
+    index := find_finger(.{device = event.touchID, id = event.fingerID});
+    if index >= 0 change_input(finger_change(event, kind, input.contacts[index].id), at);
+}
+
+land_finger :: (finger: Finger, landing: Input_Event, at: Moment) {
+    if !input.fingers.data input.fingers.allocator = context.default_allocator;
+    array_add(*input.fingers, finger);
+    change_input(landing, at);
+}
+
+find_finger :: (finger: Finger) -> s64 {
+    for input.fingers if it.device == finger.device && it.id == finger.id && it.played == finger.played return it_index;
+    return -1;
+}
+
+add_contact :: (change: Input_Event, at: Moment) {
+    if !input.contacts.data input.contacts.allocator = context.default_allocator;
+    array_add(*input.contacts, .{change.source, change.x, change.y});
+    input.last_contact_id = change.source;
     input.gestures.mouse_held = false;
-    press_gesture(input.contacts, event.timestamp);
+    if !change.skips_gestures press_gesture(input.contacts, at);
 }
 
-move_contact :: (event: *SDL_TouchFingerEvent) {
-    index := find_contact(event);
-    if index < 0 return;
-
-    place_contact(*input.contacts[index], event);
-    move_gesture(input.contacts, event.timestamp);
+move_contact :: (change: Input_Event, at: Moment) {
+    place_contact(change);
+    move_gesture(input.contacts, at);
 }
 
-lift_contact :: (event: *SDL_TouchFingerEvent) {
-    index := find_contact(event);
-    if index < 0 return;
-
-    place_contact(*input.contacts[index], event);
-    lift_gesture(input.contacts, event.timestamp);
+lift_contact :: (change: Input_Event, at: Moment) {
+    index := place_contact(change);
+    lift_gesture(input.contacts, at);
     remove_contact(index);
 }
 
-cancel_contact :: (event: *SDL_TouchFingerEvent) {
-    index := find_contact(event);
-    if index < 0 return;
-
+cancel_contact :: (change: Input_Event) {
     end_gesture();
-    remove_contact(index);
+    remove_contact(find_contact(change.source));
 }
 
-record_mouse_press :: (event: *SDL_MouseButtonEvent) {
-    if event.button != SDL_BUTTON_LEFT || event.which == SDL_TOUCH_MOUSEID || input.contacts.count return;
-    down := event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+change_mouse_gesture :: (change: Input_Event, at: Moment) {
+    if change.code != SDL_BUTTON_LEFT || change.skips_gestures || input.contacts.count return;
+    down := change.kind == .MOUSE_BUTTON_DOWN;
     if down == input.gestures.mouse_held return;
 
     input.gestures.mouse_held = down;
     update := ifx down then press_gesture else lift_gesture;
-    update(.[.{x = event.x, y = event.y}], event.timestamp);
+    update(.[.{x = change.x, y = change.y}], at);
 }
 
-record_mouse_drag :: (event: *SDL_MouseMotionEvent) {
-    if !input.gestures.mouse_held || event.which == SDL_TOUCH_MOUSEID return;
-    move_gesture(.[.{x = event.x, y = event.y}], event.timestamp);
+move_mouse_gesture :: (change: Input_Event, at: Moment) {
+    if input.gestures.mouse_held && !change.skips_gestures move_gesture(.[.{x = change.x, y = change.y}], at);
 }
 
 release_contacts :: () {
@@ -130,8 +137,8 @@ angle_between :: (from: Point, to: Point) -> float32 {
     return ifx angle >= TAU then 0 else angle;
 }
 
-seconds_between :: (from_ns: u64, to_ns: u64) -> float64 {
-    return cast(float64) (cast(s64) to_ns - cast(s64) from_ns) / 1000000000;
+seconds_between :: (from_ns: s64, to_ns: s64) -> float64 {
+    return cast(float64) (to_ns - from_ns) / 1000000000;
 }
 
 #scope_file
@@ -153,15 +160,23 @@ is_emulated_touch :: (device: SDL_TouchID) -> bool {
     return device == SDL_MOUSE_TOUCHID || device == SDL_PEN_TOUCHID;
 }
 
-find_contact :: (event: *SDL_TouchFingerEvent) -> s64 {
-    for input.fingers if it.device == event.touchID && it.id == event.fingerID return it_index;
+finger_change :: (event: *SDL_TouchFingerEvent, kind: Input_Event_Kind, contact: u32) -> Input_Event {
+    if kind == .TOUCH_CANCELED return .{kind = kind, source = contact};
+    size := window_extent();
+    return .{kind = kind, source = contact, x = event.x * size.x, y = event.y * size.y};
+}
+
+find_contact :: (id: u32) -> s64 {
+    for input.contacts if it.id == id return it_index;
     return -1;
 }
 
-place_contact :: (contact: *Touch_Contact, event: *SDL_TouchFingerEvent) {
-    size := window_extent();
-    contact.x = event.x * size.x;
-    contact.y = event.y * size.y;
+place_contact :: (change: Input_Event) -> s64 {
+    index := find_contact(change.source);
+    contact := *input.contacts[index];
+    contact.x = change.x;
+    contact.y = change.y;
+    return index;
 }
 
 window_extent :: () -> Point {
@@ -175,17 +190,18 @@ remove_contact :: (index: s64) {
     array_ordered_remove_by_index(*input.fingers, index);
 }
 
-press_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
+press_gesture :: (contacts: [] Touch_Contact, at: Moment) {
     tracker := *input.gestures;
     previous := tracker.start[0];
-    since_press := seconds_between(tracker.pressed_ns, now_ns);
-    follows_tap := tracker.tapped;
+    since_press := seconds_between(tracker.pressed_ns, at.event_ns);
+    follows_tap := tracker.tapped && tracker.playback == at.playback;
 
     track_points(contacts);
     tracker.start = tracker.current;
     tracker.points = contacts.count;
-    tracker.pressed_ns = now_ns;
-    tracker.hold_ns = now_ns;
+    tracker.pressed_ns = at.event_ns;
+    tracker.hold_ns = at.clock_ns;
+    tracker.playback = at.playback;
     tracker.touching = true;
     tracker.tapped = false;
     tracker.second_tap = false;
@@ -202,13 +218,14 @@ press_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
     }
 }
 
-move_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
+move_gesture :: (contacts: [] Touch_Contact, at: Moment) {
     tracker := *input.gestures;
     if tracker.kind == .NONE return;
 
     track_points(contacts);
+    tracker.moved_ns = at.event_ns;
     if contacts.count == 1 {
-        if tracker.kind & (TAPS | .HOLD) && seconds_between(tracker.pressed_ns, now_ns) > DRAG_SECONDS tracker.kind = .DRAG;
+        if tracker.kind & (TAPS | .HOLD) && seconds_between(tracker.pressed_ns, at.event_ns) > DRAG_SECONDS tracker.kind = .DRAG;
         return;
     }
 
@@ -219,11 +236,11 @@ move_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
         tracker.kind = ifx closer then .PINCH_IN else .PINCH_OUT;
     } else if tracker.kind != .HOLD {
         tracker.kind = .HOLD;
-        tracker.hold_ns = now_ns;
+        tracker.hold_ns = at.clock_ns;
     }
 }
 
-lift_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
+lift_gesture :: (contacts: [] Touch_Contact, at: Moment) {
     tracker := *input.gestures;
     if contacts.count != 1 || tracker.kind == .NONE {
         end_gesture();
@@ -238,7 +255,7 @@ lift_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
     }
 
     travelled := distance(tracker.start[0], tracker.current[0]);
-    if travelled > 0 && travelled > SWIPE_SPEED * seconds_between(tracker.pressed_ns, now_ns) {
+    if travelled > 0 && travelled > SWIPE_SPEED * seconds_between(tracker.pressed_ns, at.event_ns) {
         tracker.kind = swipe_direction(angle_between(tracker.start[0], tracker.current[0]));
         return;
     }
