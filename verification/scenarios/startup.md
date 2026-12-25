@@ -134,7 +134,7 @@ python -B verification/benchmark.py compare $baseline $baseline $run --profile s
 | `repeated-mesh` | The first mesh is also drawn in the eighth place | Exit 2, `7 different mesh allocations, expected 8` |
 | `late-mesh` | The eighth mesh appears in frame 2 | Exit 2, `frame 1: 7 native indexed_draws, expected 8` |
 | `recurring-upload` | One mesh is created again in every later frame | Exit 2, `frame 2: 1 native allocations, expected 0` |
-| `late-upload` | Frame 3 uploads a texture | Exit 2, `frame 3:` with an unexpected native call |
+| `late-upload` | Frame 3 uploads a texture | Exit 2, `frame 3: 1 native copies with 0 buffer bytes` |
 | `mapped-mesh` | Mesh memory stays mapped | Exit 2, `8 maps and 0 unmaps` |
 
 The delay needs all timed launches because no single launch shows it. The other faults end the run at the
