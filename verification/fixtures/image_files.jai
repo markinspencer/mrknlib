@@ -152,8 +152,30 @@ png_of_zeros :: (width: s64, height: s64, depth: u8, color_type: u8, interlaced:
     return png_with_header(bytes, width, height, depth, color_type, interlaced);
 }
 
-progressive_jpeg_of_zeros :: (blocks_across: s64, components: u8) -> [] u8 {
-    size := blocks_across * 8;
+png_in_small_chunks :: (png: [] u8, chunk_size: s64) -> [] u8 {
+    BEFORE_DATA :: 33;
+    END_CHUNK :: 12;
+    PNG_DATA :: "IDAT";
+    data := array_view(png, BEFORE_DATA + 8, png.count - BEFORE_DATA - 12 - END_CHUNK);
+    chunk_count := (data.count + chunk_size - 1) / chunk_size;
+    result := NewArray(BEFORE_DATA + data.count + 12 * chunk_count + END_CHUNK, u8,, temp);
+    memcpy(result.data, png.data, BEFORE_DATA);
+    at := BEFORE_DATA;
+    for 0..chunk_count - 1 {
+        size := min(chunk_size, data.count - it * chunk_size);
+        put_big32(result, at, size);
+        memcpy(result.data + at + 4, PNG_DATA.data, 4);
+        memcpy(result.data + at + 8, data.data + it * chunk_size, size);
+        put_big32(result, at + 8 + size, crc32(array_view(result, at + 4, 4 + size)));
+        at += 12 + size;
+    }
+    memcpy(result.data + at, png.data + png.count - END_CHUNK, END_CHUNK);
+    return result;
+}
+
+progressive_jpeg_of_zeros :: (units_across: s64, units_down: s64, components: u8, first_across: u8 = 1, first_down: u8 = 1) -> [] u8 {
+    width := units_across * 8 * first_across;
+    height := units_down * 8 * first_down;
     builder: String_Builder;
     builder.allocator = temp;
     hex :: (builder: *String_Builder, text: string) {
@@ -164,14 +186,15 @@ progressive_jpeg_of_zeros :: (blocks_across: s64, components: u8) -> [] u8 {
     hex(*builder, "ffc200");
     append(*builder, 8 + 3 * components);
     hex(*builder, "08");
-    append(*builder, cast,trunc(u8) (size >> 8));
-    append(*builder, cast,trunc(u8) size);
-    append(*builder, cast,trunc(u8) (size >> 8));
-    append(*builder, cast,trunc(u8) size);
+    append(*builder, cast,trunc(u8) (height >> 8));
+    append(*builder, cast,trunc(u8) height);
+    append(*builder, cast,trunc(u8) (width >> 8));
+    append(*builder, cast,trunc(u8) width);
     append(*builder, components);
     for 1..components {
         append(*builder, cast(u8) it);
-        hex(*builder, "1100");
+        append(*builder, ifx it == 1 then (first_across << 4) | first_down else 0x11);
+        hex(*builder, "00");
     }
     ONE_CODE_OF_ONE_BIT :: "ffc40014000100000000000000000000000000000000";
     hex(*builder, ONE_CODE_OF_ONE_BIT);
@@ -183,7 +206,7 @@ progressive_jpeg_of_zeros :: (blocks_across: s64, components: u8) -> [] u8 {
         hex(*builder, "00");
     }
     hex(*builder, "000000");
-    bits := blocks_across * blocks_across * components;
+    bits := units_across * units_down * (first_across * first_down + components - 1);
     for 1..bits / 8 hex(*builder, "00");
     hex(*builder, "ffd9");
     return cast([] u8) builder_to_string(*builder,, temp);
@@ -206,6 +229,7 @@ check_hostile_sizes :: () {
     expect_refused("wide PNG of 33 bytes", png_with_header(png_header, S32_MAX, 1, 1, 0), "png", "too short");
     expect_refused("PNG header without pixels", png_with_header(png_header, 20000, 20000, 8, 6), "png", "too short");
     expect_refused("PNG with too few bits", png_with_header(png_bytes, 20000, 20000, 1, 0), "png", "too short");
+    expect_refused("PNG with too few bytes for 16-bit channels", png_with_header(png_bytes, 200, 200, 16, 6), "png", "too short");
     qoi := sample_named("qoi rgba").bytes;
     expect_refused("huge QOI", with_bytes(qoi, 4, "ffffffffffffffff"), "qoi", "QOI");
     expect_refused("long QOI", with_bytes(qoi, 4, "0000400000004000"), "qoi", "QOI");
@@ -294,11 +318,26 @@ check_first_requests :: () {
     expect_within_first_request("interlaced PNG", png_of_zeros(1000, 1000, 16, 6, true, interlaced_rows), "png", 13);
     expect_within_first_request("PNG with 16 bits", png_of_zeros(1000, 1000, 16, 6, false, 1000 * 8001), "png", 13);
     expect_within_first_request("tall PNG", png_of_zeros(1, 2_000_000, 8, 0, false, 2 * 2_000_000), "png", 8);
-    expect_within_first_request("tall interlaced PNG", png_of_zeros(1, 2_000_000, 1, 0, true, 2 * 2_000_000), "png", 8);
+    interlaced_rows = 2 * (3 * 250_000 + 2 * 500_000 + 2 * 1_000_000);
+    expect_within_first_request("tall interlaced PNG", png_of_zeros(5, 2_000_000, 1, 0, true, interlaced_rows), "png", 3);
     expect_within_first_request("wide PNG", png_of_zeros(2_000_000, 1, 8, 0, false, 2_000_001), "png", 8);
-    expect_within_first_request("gray JPEG", progressive_jpeg_of_zeros(176, 1), "jpg", 5);
-    expect_within_first_request("JPEG with 3 components", progressive_jpeg_of_zeros(176, 3), "jpg", 14);
-    expect_within_first_request("JPEG with 4 components", progressive_jpeg_of_zeros(176, 4), "jpg", 17);
+    expect_within_first_request("wide interlaced PNG", png_of_zeros(1_000_000, 1, 16, 6, true, 8 * 1_000_000 + 4), "png", 25);
+    expect_within_first_request("JPEG with 1 component", progressive_jpeg_of_zeros(176, 176, 1), "jpg", 5);
+    expect_within_first_request("JPEG with 3 components", progressive_jpeg_of_zeros(176, 176, 3), "jpg", 13);
+    expect_within_first_request("JPEG with 4 components", progressive_jpeg_of_zeros(176, 176, 4), "jpg", 16);
+    expect_within_first_request("JPEG with a quarter of the colors", progressive_jpeg_of_zeros(88, 88, 3, 2, 2), "jpg", 8);
+    expect_within_first_request("wide JPEG with colors for 4 by 1 pixels", progressive_jpeg_of_zeros(2044, 1, 3, 4, 1), "jpg", 9);
+    expect_within_first_request("tall JPEG with colors for 1 by 4 pixels", progressive_jpeg_of_zeros(1, 2044, 3, 1, 4), "jpg", 9);
+    expect_within_first_request("wide JPEG", progressive_jpeg_of_zeros(8188, 1, 3), "jpg", 14);
+    expect_within_first_request("tall JPEG", progressive_jpeg_of_zeros(1, 8188, 3), "jpg", 14);
+    noise := noise_image(500, 300, .RGBA8);
+    defer release_image(*noise);
+    noisy_png := encode_image(noise, "png");
+    defer array_free(noisy_png);
+    for chunk_size: s64.[1, 8, 100] {
+        name := tprint("PNG in chunks of % bytes", chunk_size);
+        expect_within_first_request(name, png_in_small_chunks(noisy_png, chunk_size), "png", 300);
+    }
     image := create_image(1000, 2000, format = .RGBA8);
     defer release_image(*image);
     for file_type: string.["bmp", "qoi"] {

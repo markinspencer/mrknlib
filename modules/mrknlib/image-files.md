@@ -141,8 +141,8 @@ An allocator that then refuses a smaller request still ends the program.
 - raylib 6.2 leaves out JPEG, TGA, PSD, HDR, PIC and PNM unless you build it
   with their switches. Here they are always included.
 - A GIF without its end mark loads in raylib. Here it counts as cut. raylib
-  also loads frames with too few or too many pixels, frames without the code
-  that ends them, and stray bytes between blocks. Here each is an error.
+  also loads frames with too few or too many pixels, and stops without an error
+  at a stray byte after the first frame. Here each is an error.
 - `LoadImageAnim` puts all frames in one buffer and drops the delays.
 - For a GIF frame to be cleared, raylib restores the pixels from before the
   frame. Here the area becomes transparent, as in web browsers. For a frame
