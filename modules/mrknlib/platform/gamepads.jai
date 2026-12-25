@@ -49,7 +49,7 @@ stop_gamepads :: () {
 
 connect_gamepad :: (id: SDL_JoystickID) {
     if find_gamepad(id) >= 0 return;
-    slot := find_gamepad(0);
+    slot := free_slot();
     if slot < 0 return;
 
     handle := SDL_OpenGamepad(id);
@@ -120,7 +120,12 @@ take_gamepad_press :: () -> s64, Gamepad_Button, bool {
 TRIGGER_PRESS_POINT: float32 : 0.55;
 
 find_gamepad :: (id: SDL_JoystickID) -> s64 {
-    for input.gamepads if it.id == id return it_index;
+    for input.gamepads if it.handle && it.id == id return it_index;
+    return -1;
+}
+
+free_slot :: () -> s64 {
+    for input.gamepads if !it.handle return it_index;
     return -1;
 }
 

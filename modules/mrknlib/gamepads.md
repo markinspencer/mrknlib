@@ -101,9 +101,10 @@ one pad.
   0 to 1. A larger value counts as 1.
 - SDL stops the motors after `seconds`. The longest time is 65.535 seconds, and a larger
   value counts as that. Call again to go on longer.
-- Two strengths of 0, or 0 seconds, stop the motors.
-- NaN, infinity and negative values are refused. So are an empty slot and a pad without
-  motors. A refused call changes nothing.
+- Two strengths of 0, or 0 seconds, stop the motors. This also succeeds for a pad without
+  motors.
+- NaN, infinity and negative values are refused. So are an empty slot and any other call
+  for a pad without motors. A refused call changes nothing.
 
 ## Mappings
 

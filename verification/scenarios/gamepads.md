@@ -74,6 +74,7 @@ virtual values 3276 and 3277. Expect no press at the first and one press at the 
 | Slots -1, 0, 7, 8 and 1000000 without a pad | Not connected, no name, no buttons, axes 0 |
 | Unplug slot 0 with A held, a trigger pulled and a stick pushed | Released in that poll, axes 0, slot 1 unchanged |
 | Plug in a third pad | Slot 0, at rest |
+| A button and an axis event with gamepad id 0 | Slot 0 stays empty and at rest |
 | Nine pads | Eight slots filled |
 | Unplug slot 3 and plug in another | Slot 3 |
 | A pad already present at open, with and without its added event waiting | Slot 0 before the first poll, slot 1 empty |

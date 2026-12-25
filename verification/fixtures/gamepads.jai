@@ -351,6 +351,19 @@ check_unplugging :: () {
     expect_empty("all unplugged", 1);
 }
 
+check_events_without_a_gamepad :: () {
+    event: SDL.SDL_Event;
+    event.type = SDL.SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    queue_event(event);
+    event = .{};
+    event.type = SDL.SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    event.gaxis.value = 32767;
+    queue_event(event);
+    poll_snapshot();
+    expect_empty("events that name no gamepad", 0);
+    expect_presses("events that name no gamepad");
+}
+
 check_slot_limit :: () {
     pads: [9] Virtual_Pad;
     for *pads it.* = plug_in("One of many");
@@ -559,6 +572,7 @@ session :: () {
     check_trigger_buttons();
     check_press_order();
     check_unplugging();
+    check_events_without_a_gamepad();
     check_slot_limit();
     check_focus();
     check_vibration();
