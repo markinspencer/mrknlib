@@ -118,6 +118,7 @@ and the camera looks along -Z, as with `look_at_matrix`.
 ## Move a camera yourself
 
 ```jai
+seconds := cast(float32) frame_time();
 move_camera(*camera, forward = 3 * seconds, yaw = 0.5 * seconds);
 ```
 
@@ -201,10 +202,11 @@ as it was if:
 - raylib accepts every camera and size. A zoom of zero gives NaN from
   `GetScreenToWorld2D`. A target at the camera gives a view matrix of zeros.
 - raylib works in `float32`. A million units from the origin,
-  `GetWorldToScreenEx` was wrong by up to 0.6 pixels in a 200 by 100 viewport.
+  `GetWorldToScreenEx` can be wrong by more than half a pixel in a 200 by 100
+  viewport.
 - Its ray directions also lose accuracy because they pass through a projection
   with its own near and far distances. With the defaults of 0.05 and 4000,
-  components in the checks were off by up to 0.0001.
+  components in the checks were off by about 0.0001.
 - `UpdateCameraPro` takes degrees and can change a camera when every amount is
   zero, through rounding. `move_camera` leaves it alone unless its pitch is
   past the limit.
