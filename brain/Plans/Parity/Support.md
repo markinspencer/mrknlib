@@ -12,7 +12,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | --- | --- | --- | --- |
 | `Color` | Mapped | R2 | `Color` carries red, green, blue and alpha bytes. Check explicit transparency and the opaque default. |
 | `Vector2`, `Vector3` | Mapped | R3 | `Vec2` and `Vec3` carry floating-point coordinates. Test axis order through transforms. |
-| `Vector4`, `Quaternion`, `Matrix`, `float3`, `float16` | Mapped | R3 | `Vec4`, `Quaternion` and `Matrix` hold the values. `(cast(*[3] float32) *v).*` and `(cast(*[16] float32) *matrix).*` give the packed floats. |
+| `Vector4`, `Quaternion`, `Matrix`, `float3`, `float16` | Mapped | R3 | `Vec4`, `Quaternion` and `Matrix` hold the values. `(cast(*[3] float32) *v).*` and `(cast(*[16] float32) *matrix).*` give the packed floats. The [matrix guide](../../../modules/mrknlib/matrices.md) lists the operations. |
 | `Camera2D` | Partial | R3 | `Camera2` has center and zoom. Add offset and rotation and test picking after a resize. |
 | `Camera3D`, `Camera` | Partial | R6 | `Camera3` covers perspective views. Verify orthographic views and angle conversion. |
 | `FilePathList`, `AutomationEvent`, `AutomationEventList` | Partial | R3 | `scan_directory` returns the paths as `[] string` until `release_paths`. `dropped_files` lends them until the next poll. The automation event types remain. Record and replay events in frame order. |

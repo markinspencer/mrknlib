@@ -97,7 +97,7 @@ The cross product of +X and +Y is +Z. Projecting (2, 3, 0) onto +X gives (2, 0, 
 | `Vector3Min` | Mapped | R3 | `min_components(a, b)`. |
 | `Vector3Max` | Mapped | R3 | `max_components(a, b)`. |
 | `Vector3Barycenter` | Mapped | R3 | `weights, ok := barycentric(point, a, b, c)`. A degenerate triangle, a non-finite input or an overflow gives zero and `false`. |
-| `Vector3Unproject` | Missing | R3 | Recover world position from normalized coordinates, view and projection. |
+| `Vector3Unproject` | Mapped | R3 | `world, ok := unproject(point, projection, view)`. A singular matrix or a point at infinity gives zero and `false`. |
 | `Vector3ToFloatV` | Mapped | R3 | `(cast(*[3] float32) *v).*` copies x, y and z in order. |
 | `Vector3Invert` | Mapped | R3 | `1 / v` gives the reciprocal of each component. |
 | `Vector3Clamp` | Mapped | R3 | `clamp_components(v, low, high)` bounds each component. |
@@ -140,27 +140,27 @@ A scale of (2, 3, 4) has determinant 24. Translating after scaling must move the
 
 | raymath | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `MatrixDeterminant` | Missing | R3 | Signed determinant of a 4×4 matrix. |
-| `MatrixTrace` | Missing | R3 | Sum all four diagonal elements. |
-| `MatrixTranspose` | Missing | R3 | Exchange rows and columns. |
-| `MatrixInvert` | Partial | R3 | `inverse` handles invertible `Transform2` values only. |
-| `MatrixIdentity` | Partial | R3 | `Transform3.{}` is an identity basis with zero translation. General 4×4 support remains. |
-| `MatrixAdd` | Missing | R3 | Add matching entries. |
-| `MatrixSubtract` | Missing | R3 | Subtract matching entries. |
-| `MatrixMultiply` | Partial | R3 | `compose` covers 2D affine transforms only. Verify order on a 4×4 product. |
-| `MatrixMultiplyValue` | Missing | R3 | Scale all 16 entries by one scalar. |
-| `MatrixTranslate` | Partial | R3 | `Transform3.offset` carries a translation. Expose a matrix form. |
-| `MatrixRotate` | Missing | R3 | Build an arbitrary-axis rotation. |
-| `MatrixRotateX` | Missing | R3 | Build a turn around X. |
-| `MatrixRotateY` | Missing | R3 | Build a turn around Y. |
-| `MatrixRotateZ` | Partial | R3 | `rotation` turns in the XY plane. Add the 4×4 equivalent. |
-| `MatrixRotateXYZ` | Missing | R3 | Combine Euler angles in XYZ order. |
-| `MatrixRotateZYX` | Missing | R3 | Combine Euler angles in ZYX order. |
-| `MatrixScale` | Partial | R3 | `scaling` covers XY only. Preserve independent Z scale. |
-| `MatrixFrustum` | Missing | R3 | Off-center perspective projection from six bounds. |
-| `MatrixPerspective` | Missing | R3 | Construct a public perspective matrix for field of view, aspect and clip planes. |
-| `MatrixOrtho` | Missing | R3 | Orthographic projection from six bounds. |
-| `MatrixLookAt` | Missing | R3 | Return the view matrix for an eye, target and up direction. |
+| `MatrixDeterminant` | Mapped | R3 | `determinant(matrix)` is signed and uses `float64` inside. |
+| `MatrixTrace` | Mapped | R3 | `trace(matrix)` sums all four diagonal entries. |
+| `MatrixTranspose` | Mapped | R3 | `transpose(matrix)` exchanges rows and columns. |
+| `MatrixInvert` | Mapped | R3 | `result, ok := inverse_matrix(matrix)`. A singular or non-finite matrix gives the identity and `false`. |
+| `MatrixIdentity` | Mapped | R3 | `Matrix.{}` is the identity. |
+| `MatrixAdd` | Mapped | R3 | `a + b` adds matching entries. |
+| `MatrixSubtract` | Mapped | R3 | `a - b` subtracts matching entries. |
+| `MatrixMultiply` | Mapped | R3 | `b * a`. The Jai product applies its right operand first, so the operands swap. |
+| `MatrixMultiplyValue` | Mapped | R3 | `matrix * scalar` scales all 16 entries. |
+| `MatrixTranslate` | Mapped | R3 | `translation_matrix(offset)`. |
+| `MatrixRotate` | Mapped | R3 | `rotation_matrix(axis, radians)` accepts an axis of any length. A zero axis gives the identity. |
+| `MatrixRotateX` | Mapped | R3 | `rotation_matrix(.{1, 0, 0}, radians)`. |
+| `MatrixRotateY` | Mapped | R3 | `rotation_matrix(.{0, 1, 0}, radians)`. |
+| `MatrixRotateZ` | Mapped | R3 | `rotation_matrix(.{0, 0, 1}, radians)`. |
+| `MatrixRotateXYZ` | Mapped | R3 | `rotation_matrix(x_axis, a.x) * rotation_matrix(y_axis, a.y) * rotation_matrix(z_axis, a.z)` turns about Z first. |
+| `MatrixRotateZYX` | Mapped | R3 | `rotation_matrix(rotation_from_euler(angles))` turns about X first. |
+| `MatrixScale` | Mapped | R3 | `scaling_matrix(factors)` scales each axis on its own. |
+| `MatrixFrustum` | Mapped | R3 | `result, ok := frustum_matrix(left, right, bottom, top, near, far)`. Empty bounds give the identity and `false`. |
+| `MatrixPerspective` | Mapped | R3 | `result, ok := perspective_matrix(fov_y, aspect, near, far)` with the field of view in radians and depth from -1 to 1. |
+| `MatrixOrtho` | Mapped | R3 | `result, ok := orthographic_matrix(left, right, bottom, top, near, far)`. |
+| `MatrixLookAt` | Mapped | R3 | `result, ok := look_at_matrix(eye, target, up)`. A view without a direction gives the identity and `false`. |
 | `MatrixToFloatV` | Mapped | R3 | `(cast(*[16] float32) *matrix).*` copies the columns in the reference order. |
 
 ## Quaternions
@@ -169,30 +169,30 @@ A right-handed quarter turn around +Z takes +X to +Y. Verify endpoints and midpo
 
 | raymath | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `QuaternionAdd` | Missing | R3 | Add matching components. |
-| `QuaternionAddValue` | Missing | R3 | Add the same scalar to each component. |
-| `QuaternionSubtract` | Missing | R3 | Subtract matching components. |
-| `QuaternionSubtractValue` | Missing | R3 | Subtract one scalar from each component. |
-| `QuaternionIdentity` | Missing | R3 | Unit rotation with scalar component 1. |
-| `QuaternionLength` | Missing | R3 | Magnitude of all four components. |
-| `QuaternionNormalize` | Missing | R3 | Return a unit quaternion. |
-| `QuaternionInvert` | Missing | R3 | Return the multiplicative inverse, including nonunit inputs. |
-| `QuaternionMultiply` | Missing | R3 | Compose rotations in the stated product order. |
-| `QuaternionScale` | Missing | R3 | Scale all four components by a scalar. |
-| `QuaternionDivide` | Missing | R3 | Divide matching components independently. |
-| `QuaternionLerp` | Missing | R3 | Linear blend of four components. |
-| `QuaternionNlerp` | Missing | R3 | Normalized linear blend. |
-| `QuaternionSlerp` | Missing | R3 | Spherical blend including nearby and opposite signs. |
-| `QuaternionCubicHermiteSpline` | Missing | R3 | Interpolate with incoming and outgoing tangents and normalize the result. |
-| `QuaternionFromVector3ToVector3` | Missing | R3 | Rotation taking one direction to another. |
-| `QuaternionFromMatrix` | Missing | R3 | Recover rotation from a matrix. |
-| `QuaternionToMatrix` | Missing | R3 | Convert a rotation to a 4×4 matrix. |
-| `QuaternionFromAxisAngle` | Missing | R3 | Build a rotation from a unit axis and angle. |
-| `QuaternionToAxisAngle` | Missing | R3 | Extract an axis and angle, including the identity case. |
-| `QuaternionFromEuler` | Missing | R3 | Convert pitch, yaw and roll to a rotation. |
-| `QuaternionToEuler` | Missing | R3 | Extract angles in the documented convention. |
-| `QuaternionTransform` | Missing | R3 | Apply a 4×4 matrix to the four components. |
-| `QuaternionEquals` | Missing | R3 | Compare within tolerance, treating a quaternion and its negation as equivalent. |
+| `QuaternionAdd` | Mapped | R3 | `a + b` adds matching components. |
+| `QuaternionAddValue` | Mapped | R3 | `q + scalar` adds to each component. |
+| `QuaternionSubtract` | Mapped | R3 | `a - b` subtracts matching components. |
+| `QuaternionSubtractValue` | Mapped | R3 | `q - scalar` subtracts from each component. |
+| `QuaternionIdentity` | Mapped | R3 | `Quaternion.{}` is the identity. |
+| `QuaternionLength` | Mapped | R3 | `length(q)`. |
+| `QuaternionNormalize` | Mapped | R3 | `normalize(q)` returns a unit quaternion. Zero stays zero. |
+| `QuaternionInvert` | Mapped | R3 | `result, ok := inverse_rotation(q)` handles any length. Zero gives the identity and `false`. |
+| `QuaternionMultiply` | Mapped | R3 | `a * b` applies `b` first, in the same operand order as the reference. |
+| `QuaternionScale` | Mapped | R3 | `q * scalar` or `scalar * q`. |
+| `QuaternionDivide` | Mapped | R3 | `a / b` divides matching components. |
+| `QuaternionLerp` | Mapped | R3 | `lerp(start, end, amount)` blends the four components. |
+| `QuaternionNlerp` | Mapped | R3 | `normalize(lerp(start, end, amount))`. |
+| `QuaternionSlerp` | Mapped | R3 | `slerp(start, end, amount)` takes the shorter path at a constant rate for nearby and opposite-signed inputs. |
+| `QuaternionCubicHermiteSpline` | Mapped | R3 | `cubic_hermite(start, start_tangent, end, end_tangent, amount)` returns a unit quaternion. |
+| `QuaternionFromVector3ToVector3` | Mapped | R3 | `rotation_between(from, to)`. Opposite directions give a half turn and a zero vector gives the identity. |
+| `QuaternionFromMatrix` | Mapped | R3 | `_, rotation := decompose_matrix(matrix)` also ignores scale. |
+| `QuaternionToMatrix` | Mapped | R3 | `rotation_matrix(q)`. |
+| `QuaternionFromAxisAngle` | Mapped | R3 | `rotation_about(axis, radians)` accepts an axis of any length. |
+| `QuaternionToAxisAngle` | Mapped | R3 | `axis, radians := axis_angle(q)`. The identity gives +X and 0. |
+| `QuaternionFromEuler` | Mapped | R3 | `rotation_from_euler(.{pitch, yaw, roll})` turns about X, then Y, then Z. |
+| `QuaternionToEuler` | Mapped | R3 | `euler_angles(q)` returns X, Y and Z. At a pole X is 0 and Z holds the rest. |
+| `QuaternionTransform` | Mapped | R3 | `apply(matrix, v)` maps the four components of a `Vec4`. |
+| `QuaternionEquals` | Mapped | R3 | `nearly_equal(a, b)` treats `q` and `-q` as equal. |
 
 ## Composition and decomposition
 
@@ -200,5 +200,5 @@ Rotate and translate a nonuniformly scaled model. The rebuilt matrix must send a
 
 | raymath | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `MatrixCompose` | Missing | R3 | Construct a matrix from translation, quaternion and scale. |
-| `MatrixDecompose` | Missing | R3 | Recover translation, orientation and signed scale from a matrix. |
+| `MatrixCompose` | Mapped | R3 | `compose_matrix(translation, rotation, scale)`. |
+| `MatrixDecompose` | Mapped | R3 | `translation, rotation, scale, ok := decompose_matrix(matrix)` rebuilds reflections and zero scales. Shear is dropped. |
