@@ -479,6 +479,33 @@ check_mip_levels :: () {
     print("Mip levels\n");
 }
 
+check_values_in_every_format :: () {
+    for UNCOMPRESSED {
+        image := image_of_grays(2, 1, .[0, 1], it);
+        resize_image(*image, 4, 1);
+        expect_grays_in_format("a grown edge", image, .[-0.0703125, 0.203125, 0.796875, 1.0703125]);
+        release_image(*image);
+        image = image_of_grays(1, 2, .[0, 1], it);
+        resize_image(*image, 1, 4);
+        expect_grays_in_format("a grown vertical edge", image, .[-0.0703125, 0.203125, 0.796875, 1.0703125]);
+        release_image(*image);
+        image = image_of_grays(3, 2, .[0, 0.2, 0.4, 0.6, 0.8, 1], it);
+        resize_image(*image, 2, 3, .NEAREST);
+        expect_grays_in_format("a nearest resize", image, .[0, 0.2, 0, 0.2, 0.6, 0.8]);
+        release_image(*image);
+        image = image_of_grays(2, 2, .[0, 1, 0, 1], it);
+        rotate_image(*image, PI / 6);
+        expect_grays_in_format("a rotated edge", image, .[0, 0.6830127, 0.3169873, 1]);
+        release_image(*image);
+        image = image_of_grays(4, 1, .[0, 1, 0, 0], it);
+        build_mip_levels(*image);
+        level := image_level(image, 1);
+        expect_grays_in_format("a mip level", level, .[0.3910590, 0.1280382]);
+        release_image(*image);
+    }
+    print("Values in every format\n");
+}
+
 check_raylib_moves :: () {
     moves, borders: Difference;
     fill := Color.{255, 0, 255, 255};
@@ -648,6 +675,7 @@ main :: () {
     check_resizes();
     check_float_resizes();
     check_mip_levels();
+    check_values_in_every_format();
     check_edit_rules(Edit_Case.[
         .{name = "cropping", edit = crop_case},
         .{name = "a new canvas", edit = canvas_case},

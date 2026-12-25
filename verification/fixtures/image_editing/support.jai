@@ -280,3 +280,37 @@ check_refused_edit :: (test: Edit_Case) -> refusals: s64 {
     require(refusals > 0 || !test.needs_new_pixels, "% allocated nothing", test.name);
     return refusals;
 }
+
+LINEAR_FLOATS :: Pixel_Format.[.GRAY32F, .RGB32F, .RGBA32F, .GRAY16F, .RGB16F, .RGBA16F];
+
+grays_to_values :: (grays: [] float32, alpha: float32 = 1) -> [] Vec4 {
+    values := NewArray(grays.count, Vec4,, temp);
+    for * values it.* = .{grays[it_index], grays[it_index], grays[it_index], alpha};
+    return values;
+}
+
+image_of_grays :: (width: s32, height: s32, grays: [] float32, format: Pixel_Format) -> Image {
+    image, error := create_image(width, height, BLANK, format);
+    require(!error, "a % image failed: %", format, error);
+    write_pixels(image.pixels, format, grays_to_values(grays));
+    return image;
+}
+
+expect_grays_in_format :: (name: string, image: Image, grays: [] float32, alpha: float32 = 1) {
+    wanted := grays_to_values(grays, alpha);
+    if !array_find(LINEAR_FLOATS, image.format) {
+        encoded: [128] u8;
+        write_pixels(encoded, image.format, wanted);
+        expect_same_bytes(tprint("% in %", name, image.format), image.pixels, array_view(encoded, 0, grays.count * bytes_per_pixel(image.format)));
+        return;
+    }
+    values: [16] Vec4;
+    view := array_view(values, 0, grays.count);
+    read_pixels(image.pixels, image.format, view);
+    has_alpha := image.format == .RGBA32F || image.format == .RGBA16F;
+    for view {
+        opacity := ifx has_alpha then alpha else 1;
+        close := abs(it.x - grays[it_index]) < 0.001 && it.y == it.x && it.z == it.x && abs(it.w - opacity) < 0.001;
+        require(close, "% in % pixel % is % instead of %", name, image.format, it_index, it, grays[it_index]);
+    }
+}
