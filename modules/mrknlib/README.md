@@ -7,7 +7,21 @@ owns SDL video and drains the event queue. Applications with an SDL loop
 can use [host-managed events](events.md). [Text measurement](#measuring-text),
 [2D transforms](#2d-transforms), the [2D camera](#2d-camera),
 [static OBJ loading](#static-obj-models), and [optional audio](#optional-audio)
-work without an open window.
+work without an open window. So do the math, file and image calls in the
+[separate guides](#guides).
+
+## Guides
+
+| Topic | Guides |
+| --- | --- |
+| Window and loop | [Frame loops](frames.md), [timing](timing.md), [host events](events.md), [waiting](wait.md) |
+| Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md) |
+| Math | [Vectors and scalars](vectors.md), [matrices and quaternions](matrices.md), [cameras and picking](cameras.md) |
+| 2D geometry | [Rectangles and collisions](collisions.md), [splines](splines.md) |
+| Images and color | [Images in memory](pixels.md), [colors](colors.md), [texture files](images.md) |
+| Text and lighting | [Fonts](fonts.md), [directional light](lighting.md) |
+| Files and data | [File contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md) |
+| Utilities | [Random values](random.md), [trace messages](trace.md) |
 
 ## Choose a renderer
 
@@ -125,16 +139,14 @@ draws. Apply `press_count` once per poll, outside the drawing block.
 | `mouse_button_state(.LEFT)` | The `Button_State` for a mouse button. |
 | `pointer_position()` | Two `float32` coordinates in logical window units. |
 
-Key names follow US physical positions. Letters run from `.A` through
-`.Z`, and number-row keys are `._1` through `._9` and `._0`. Other keys are
-`.ENTER`, `.ESCAPE`, `.BACKSPACE`, `.TAB`, `.SPACE`, `.F1` through `.F12`,
-`.INSERT`, `.HOME`, `.PAGE_UP`, `.DELETE`, `.END`, `.PAGE_DOWN`,
-`.RIGHT`, `.LEFT`, `.DOWN`, `.UP`, and `.LEFT_CTRL`, `.LEFT_SHIFT`,
-`.LEFT_ALT`, `.LEFT_GUI`, `.RIGHT_CTRL`, `.RIGHT_SHIFT`, `.RIGHT_ALT`,
-`.RIGHT_GUI`. Mouse buttons are `.LEFT`, `.MIDDLE`, `.RIGHT`, `.X1` and
-`.X2`. See [Key and Mouse_Button](input.jai) for the declarations.
-Check `key_state(.ESCAPE).pressed` to exit on a press. Escape alone leaves the
-window open.
+The [input guide](input.md) covers the other queries, typed text, the wheel,
+the cursor, dropped files and the clipboard. [Gamepads](gamepads.md) and
+[touch](gestures.md) have their own guides.
+
+Letters run from `.A` through `.Z`, and number-row keys are `._1` through
+`._9` and `._0`. See [Key and Mouse_Button](input.jai) for every name.
+Escape alone leaves the window open. Call `set_exit_key(.ESCAPE)` once after
+opening the window to close on that key.
 
 - `pressed` is true if the key or button went down at least once during this poll.
 - `press_count` is the number of transitions from up to down during this poll.
@@ -150,10 +162,13 @@ releases every held key and button.
 
 The last motion or mouse button event sets the pointer position. The origin
 is the top left of the client area. X increases to the right and Y increases
-downward. The position starts at `0, 0`. Closing the window clears all
-input, including the pointer position.
+downward. The position starts at `0, 0`. `set_pointer_transform()` adds an
+offset and a scale to later results. Closing the window clears all input,
+including the pointer position and the transform.
 
-See the [input checks](../../verification/scenarios/input.md) for a complete fixture.
+See the [input checks](../../verification/scenarios/input.md) for a complete
+fixture and the [console checks](../../verification/scenarios/dummy-input.md)
+for the rest of the input calls.
 
 ## Closing the window
 
@@ -940,7 +955,10 @@ and repeated composition can increase the error.
 `Camera2` holds a world-space `center: Vec2` and a `zoom: float32` in
 logical units per world unit. The defaults are `(0, 0)` and `1`. The
 camera center maps to the middle of the viewport. In both coordinate
-systems, X increases to the right and Y increases down.
+systems, X increases to the right and Y increases down. `rotation` turns
+the view and `offset` moves the center away from the middle. Both default
+to zero, as in this section. The [camera guide](cameras.md#2d-camera)
+covers them, camera matrices and the change from raylib's top-left offset.
 
 | Call | Result |
 | --- | --- |
@@ -982,7 +1000,8 @@ successful round trip cannot recover that lost precision.
 
 The [3D example](../../examples/camera3.jai) uses a perspective camera
 to draw opaque triangles in the window. It draws a 2D cross over the
-finished view.
+finished view. To pick objects under the pointer or move the camera from
+input, see the [camera guide](cameras.md#3d-camera).
 
 | Call | Result |
 | --- | --- |

@@ -56,6 +56,23 @@ Run the [2D transform checks](scenarios/transforms.md) after changes to
 point mapping, composition order, or inversion. These checks run in the
 terminal without opening a window.
 
+Run the matching console checks after changes to the CPU calls. None of
+them shows a window.
+
+| Change | Scenario |
+| --- | --- |
+| Vectors, scalars | [Vectors](scenarios/vectors.md) |
+| Matrices, quaternions | [Matrices](scenarios/matrices.md) |
+| Camera conversions, picking rays, camera movement | [Camera math](scenarios/camera-math.md) |
+| Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
+| Curves | [Splines](scenarios/splines.md) |
+| Colors | [Colors](scenarios/colors.md) |
+| CPU images, pixel formats | [Pixels](scenarios/pixels.md) |
+| File contents | [Files](scenarios/files.md) |
+| Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
+| Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
+| Random values, trace messages, waiting | [Random](scenarios/random.md), [trace](scenarios/trace.md), [wait](scenarios/wait.md) |
+
 Run the [2D camera checks](scenarios/camera.md) on Windows after changes
 to camera conversion, pointer coordinates, viewport sizing, or the camera
 example. Compare marker positions and colors before and after resizing.
@@ -197,6 +214,14 @@ desktop and checks recovery from failed startup in the same process.
 Run the [input scenario](scenarios/input.md) on Windows after changes to
 event handling, input queries, or pointer coordinates. It checks key and
 button transitions, focus loss, and clicks before and after resizing.
+
+Run the [console input checks](scenarios/dummy-input.md) for the key queue,
+typed text, the wheel, the cursor, dropped files and the clipboard. Run the
+[gamepad checks](scenarios/gamepads.md) and the [touch and gesture
+checks](scenarios/gestures.md) after changes to those devices. They use
+SDL's `dummy` driver and leave the desktop, the real clipboard and real
+controllers alone. Each scenario lists the steps that still need a person
+and real hardware.
 
 ## Check the task board
 
