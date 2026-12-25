@@ -68,6 +68,9 @@ them shows a window.
 | Curves | [Splines](scenarios/splines.md) |
 | Colors | [Colors](scenarios/colors.md) |
 | CPU images, pixel formats | [Pixels](scenarios/pixels.md) |
+| Loading, decoding and exporting images | [Image files](scenarios/image-files.md) |
+| Generating and editing images | [Image editing](scenarios/image-editing.md) |
+| Painting into images | [Image painting](scenarios/image-painting.md) |
 | File contents | [Files](scenarios/files.md) |
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
@@ -218,7 +221,8 @@ button transitions, focus loss, and clicks before and after resizing.
 Run the [console input checks](scenarios/dummy-input.md) for the key queue,
 typed text, the wheel, the cursor, dropped files and the clipboard. Run the
 [gamepad checks](scenarios/gamepads.md) and the [touch and gesture
-checks](scenarios/gestures.md) after changes to those devices. They use
+checks](scenarios/gestures.md) after changes to those devices. Run the
+[recording checks](scenarios/recording.md) after any change to input events. They use
 SDL's `dummy` driver and leave the desktop, the real clipboard and real
 controllers alone. Each scenario lists the steps that still need a person
 and real hardware.

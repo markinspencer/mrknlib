@@ -15,10 +15,10 @@ work without an open window. So do the math, file and image calls in the
 | Topic | Guides |
 | --- | --- |
 | Window and loop | [Frame loops](frames.md), [timing](timing.md), [host events](events.md), [waiting](wait.md) |
-| Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md) |
+| Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
 | Math | [Vectors and scalars](vectors.md), [matrices and quaternions](matrices.md), [cameras and picking](cameras.md) |
 | 2D geometry | [Rectangles and collisions](collisions.md), [splines](splines.md) |
-| Images and color | [Images in memory](pixels.md), [colors](colors.md), [texture files](images.md) |
+| Images and color | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [colors](colors.md), [textures from files](images.md) |
 | Text and lighting | [Fonts](fonts.md), [directional light](lighting.md) |
 | Files and data | [File contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md) |
 | Utilities | [Random values](random.md), [trace messages](trace.md) |

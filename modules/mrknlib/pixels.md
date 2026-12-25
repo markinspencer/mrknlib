@@ -214,4 +214,5 @@ image has more colors than `limit`.
   gives no result to tell a full palette from a cut one. A limit of 0 writes
   outside its array. Here it returns an empty palette.
 
+[Image files](image-files.md) · [Generating and editing](image-editing.md) · [Painting](image-painting.md) ·
 [Color guide](colors.md) · [Image scenario](../../verification/scenarios/pixels.md)
