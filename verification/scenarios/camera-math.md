@@ -190,6 +190,12 @@ leaning camera has up (0.6, 0.8, 0).
 | E, Q | Up (±0.6, 0.8, 0) |
 | Up arrow and E together | Target (0, 3, 1), up (0.48, 0.872, -0.096) |
 | Quarter turn of the pointer with W held | Moves along the new view |
+| Left stick at 0.25 or full, up, down, left and right | The same steps as W, S, A and D |
+| Left stick just under 0.25 | No change |
+| Right stick full for 1.787503 seconds, or half for twice as long | The same turns as the arrow keys |
+| Quarter turn of the right stick with the left stick up | Moves along the new view |
+| W with the right stick | Moves along the old view, then turns |
+| Sticks of the second pad, or of a pad that was unplugged | No change |
 | Middle button with motion (700, -2) | `.FREE` moves 1 right and 1 up. Other modes look. |
 | The same on the leaning camera | (1.4, 0.2, 0) in `.FREE` |
 | Wheel up 2, down 1.5, right 3 with up 1 | Distance 3, 6.5 and 2 in `.FREE`, `.ORBITAL` and `.THIRD_PERSON` |
@@ -204,5 +210,9 @@ Without a window, raylib still accepts mouse, wheel and keypad input through
 `PlayAutomationEvent`. The program sends nine inputs to both libraries and
 compares 810 updates across all five modes within 0.00001. raylib reports no
 frame time without a window, so the hand values above cover the timed keys.
+
+raylib turns by the right stick without looking at the time. The program sets
+16 stick positions on a virtual pad, gives `update_camera` 1/60 of a second and
+compares 1152 more updates in the four modes that do not orbit.
 
 The whole list runs with `poll_events` and again from a host event loop.

@@ -145,7 +145,7 @@ it leans mostly toward X, and otherwise Y. "Mostly" means more than 0.7071 of
 its length. The step keeps its full length when you look down. A camera that
 looks straight along the ignored coordinate does not move forward.
 
-## Move a camera from the keyboard and mouse
+## Move a camera from the keyboard, mouse and gamepad
 
 ```jai
 update_camera(*camera, .FIRST_PERSON, frame_time());
@@ -161,7 +161,9 @@ the pointer cannot leave the window.
 | Space, left Ctrl | 5.4 units per second along `up` | Yes | | | |
 | Arrow keys | Look, 0.03 radians per second | In place | In place | Around the target | |
 | Q, E | Lean left or right, 0.03 radians per second | Yes | Yes | Yes | |
+| Left stick of gamepad 0 | 5.4 units per second once pushed past 0.25 | Along the view | Along the ground | Along the ground | |
 | Pointer motion | Look, 0.003 radians per unit | In place | In place | Around the target | |
+| Right stick of gamepad 0 | Look, up to 0.36 radians per second | In place | In place | Around the target | |
 | Middle button and motion | Pan, 2 units per second at any pointer speed | Yes | Looks | Looks | |
 | Wheel | 1 unit per step, up is closer | Yes | | Yes | Yes |
 | Keypad plus, minus | 2 units closer or away per press | Yes | | Yes | Yes |
@@ -172,6 +174,10 @@ the pointer cannot leave the window.
 Pointer motion does not depend on `seconds`. It comes from `pointer_delta()`,
 so the scale from `set_pointer_transform` changes the look speed. Opposite keys
 held together cancel.
+
+W and the left stick together move at twice the speed. The right stick has no
+dead zone, so a worn stick can turn the view slowly. Only the pad in
+[slot 0](gamepads.md#slots) counts.
 
 ## Failures
 
@@ -212,7 +218,9 @@ as it was if:
   past the limit.
 - raylib compares `up` with 0.7071 without scaling it to length 1. With an `up`
   of (0, 0, 0.5) it treats Y as height.
-- `UpdateCamera` also reads the first gamepad. `update_camera` does not yet.
+- `UpdateCamera` turns by up to 0.006 radians per frame for the right stick, so
+  the view turns faster at a higher frame rate. `update_camera` turns by 0.36
+  radians per second, which is the same at 60 frames per second.
 - raylib can zoom onto the target and lose the view direction for good.
 - `Camera3` has no orthographic projection yet.
 

@@ -44,6 +44,9 @@ MOVE_SPEED  : float64 : 5.4;
 TURN_SPEED  : float64 : 0.03;
 PAN_SPEED   : float64 : 2;
 ORBIT_SPEED : float64 : 0.5;
+STICK_TURN_SPEED : float64 : 0.36;
+STICK_PRESS_POINT : float32 : 0.25;
+FIRST_GAMEPAD :: 0;
 RADIANS_PER_POINTER_UNIT : float32 : 0.003;
 KEYPAD_ZOOM : float32 : 2;
 CLOSEST_TARGET : float32 : 0.001;
@@ -68,15 +71,25 @@ apply_controls :: (camera: *Camera3, mode: Camera_Mode, seconds: float64) {
     }
 
     step := scaled(MOVE_SPEED, seconds);
-    forward := forward_axis(camera.*);
-    right := right_axis(camera.*);
-    if mode != .FREE {
-        forward = along_ground(camera.*, forward);
-        right = along_ground(camera.*, right);
-    }
-    shift(camera, forward, held(.W, .S) * step);
-    shift(camera, right, held(.D, .A) * step);
+    walk(camera, mode, held(.W, .S) * step, held(.D, .A) * step);
+
+    stick_turn := scaled(STICK_TURN_SPEED, seconds);
+    turn_left(camera, -gamepad_axis(FIRST_GAMEPAD, .RIGHT_X) * stick_turn, around_target);
+    turn_up(camera, -gamepad_axis(FIRST_GAMEPAD, .RIGHT_Y) * stick_turn, around_target);
+    walk(camera, mode, -pushed(.LEFT_Y) * step, pushed(.LEFT_X) * step);
+
     if mode == .FREE shift(camera, normalize(camera.up), held(.SPACE, .LEFT_CTRL) * step);
+}
+
+walk :: (camera: *Camera3, mode: Camera_Mode, forward: float32, right: float32) {
+    ahead := forward_axis(camera.*);
+    aside := right_axis(camera.*);
+    if mode != .FREE {
+        ahead = along_ground(camera.*, ahead);
+        aside = along_ground(camera.*, aside);
+    }
+    shift(camera, ahead, forward);
+    shift(camera, aside, right);
 }
 
 held :: (positive: Key, negative: Key) -> float32 {
@@ -84,6 +97,11 @@ held :: (positive: Key, negative: Key) -> float32 {
     if key_state(positive).held amount += 1;
     if key_state(negative).held amount -= 1;
     return amount;
+}
+
+pushed :: (axis: Gamepad_Axis) -> float32 {
+    position := gamepad_axis(FIRST_GAMEPAD, axis);
+    return ifx Math.abs(position) >= STICK_PRESS_POINT then sign(position) else 0;
 }
 
 sign :: (value: float32) -> float32 {

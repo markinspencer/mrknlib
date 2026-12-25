@@ -395,5 +395,5 @@ The custom mode must leave the pose unchanged.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `UpdateCamera` | Partial | R3 | `update_camera(*camera, mode, frame_time())` covers the keyboard, the mouse and all five modes. Gamepad movement remains. See the [camera guide](../../../modules/mrknlib/cameras.md). |
+| `UpdateCamera` | Partial | R3 | `update_camera(*camera, mode, frame_time())` covers the keyboard, the mouse, the first gamepad and all five modes. Gap: a real controller not observed. See the [camera guide](../../../modules/mrknlib/cameras.md). |
 | `UpdateCameraPro` | Mapped | R3 | `move_camera(*camera, forward, right, up, yaw, pitch, roll, zoom)` with angles in radians |

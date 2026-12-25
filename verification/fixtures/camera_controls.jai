@@ -1,4 +1,5 @@
 #load "dummy_input.jai";
+#load "virtual_gamepads.jai";
 #import "Math";
 Raylib :: #import "Extensions/Raylib";
 
@@ -19,6 +20,14 @@ SECONDS_TO_TURN_3_4_5 :: 21.450037;
 POINTER_3_4_5 : float32 : 214.50037;
 POINTER_QUARTER_TURN : float32 : 523.59878;
 MIDDLE_BUTTON :: 2;
+
+SECONDS_TO_STICK_3_4_5 :: 1.78750308;
+SECONDS_TO_STICK_QUARTER_TURN :: 4.36332313;
+STICK_Y :: 1;
+LOOK_X :: 2;
+LOOK_Y :: 3;
+FAINT :: 8191;
+FIRM :: 8192;
 
 queue_motion :: (dx: float32, dy: float32) {
     event: SDL.SDL_Event;
@@ -182,6 +191,73 @@ check_pan :: () {
     poll_snapshot();
 }
 
+push_stick :: (pad: Virtual_Pad, axis: s32, raw: s64) {
+    set_axis(pad, axis, raw);
+    poll_snapshot();
+}
+
+expect_stick_step :: (pad: Virtual_Pad, axis: s32, raw: s64, mode: Mode, before: Camera3, step: Vec3) {
+    push_stick(pad, axis, raw);
+    expect_update(tprint("stick axis % at %", axis, raw), mode, HALF_SECOND, before, before.position + step, before.target + step, before.up);
+    push_stick(pad, axis, 0);
+}
+
+check_sticks :: () {
+    pad := plug_in("First pad");
+    poll_snapshot();
+    for ALL_MODES if it != .ORBITAL expect_untouched("sticks at rest", it, HALF_SECOND, UNEVEN);
+
+    push_stick(pad, LOOK_X, MOST);
+    expect_look("right stick right", SECONDS_TO_STICK_3_4_5, .{-3, 0, 4}, .{3, 0, 1});
+    for FIXED_MODES expect_untouched("right stick right", it, 0, UNEVEN);
+    push_stick(pad, LOOK_X, LEAST / 2);
+    expect_look("right stick half left", 2 * SECONDS_TO_STICK_3_4_5, .{3, 0, 4}, .{-3, 0, 1});
+    push_stick(pad, LOOK_X, 0);
+    push_stick(pad, LOOK_Y, MOST);
+    expect_look("right stick down", SECONDS_TO_STICK_3_4_5, .{0, 3, 4}, .{0, -3, 1});
+    push_stick(pad, LOOK_Y, LEAST);
+    expect_look("right stick up", SECONDS_TO_STICK_3_4_5, .{0, -3, 4}, .{0, 3, 1});
+    push_stick(pad, LOOK_Y, 0);
+
+    for amount: s64.[FIRM, MOST] {
+        expect_stick_step(pad, STICK_Y, -amount, .FREE, LOOKING_DOWN, .{0, -1.62, -2.16});
+        expect_stick_step(pad, STICK_Y, amount, .FREE, LOOKING_DOWN, .{0, 1.62, 2.16});
+        expect_stick_step(pad, STICK_X, amount, .FREE, LEANING, .{2.16, -1.62, 0});
+        for Mode.[.FIRST_PERSON, .THIRD_PERSON] {
+            expect_stick_step(pad, STICK_Y, -amount, it, LOOKING_DOWN, .{0, 0, -2.7});
+            expect_stick_step(pad, STICK_Y, amount, it, LOOKING_DOWN, .{0, 0, 2.7});
+            expect_stick_step(pad, STICK_X, -amount, it, LEANING, .{-2.7, 0, 0});
+            expect_stick_step(pad, STICK_X, amount, it, LEANING, .{2.7, 0, 0});
+        }
+    }
+    for axis: s32.[STICK_X, STICK_Y] for raw: s64.[-FAINT, FAINT] {
+        for KEYBOARD_MODES expect_stick_step(pad, axis, raw, it, LOOKING_DOWN, .{});
+    }
+    push_stick(pad, STICK_Y, LEAST);
+    expect_untouched("left stick up", .CUSTOM, HALF_SECOND, UNEVEN);
+    expect_update("left stick up", .ORBITAL, PI, FACING_ORIGIN, .{5, 0, 0}, .{});
+
+    push_stick(pad, LOOK_X, MOST);
+    expect_update("the stick turns before it moves", .FREE, SECONDS_TO_STICK_QUARTER_TURN, FACING_ORIGIN,
+                  .{23.561945, 0, 5}, .{28.561945, 0, 5}, tolerance = 0.00003);
+    push_stick(pad, STICK_Y, 0);
+    set_keys(true, .[.W]);
+    expect_update("keys move before the stick turns", .FREE, SECONDS_TO_STICK_3_4_5, FACING_ORIGIN,
+                  .{0, 0, -4.6525166}, .{3, 0, -8.6525166}, tolerance = 0.00001);
+    set_keys(false, .[.W]);
+    push_stick(pad, LOOK_X, 0);
+
+    second := plug_in("Second pad");
+    push_stick(second, STICK_Y, LEAST);
+    push_stick(second, LOOK_X, MOST);
+    for KEYBOARD_MODES expect_untouched("only the first pad moves the camera", it, HALF_SECOND, UNEVEN);
+    unplug(*second);
+    push_stick(pad, STICK_Y, LEAST);
+    unplug(*pad);
+    poll_snapshot();
+    for KEYBOARD_MODES expect_untouched("the pad is gone", it, HALF_SECOND, UNEVEN);
+}
+
 expect_distance :: (name: string, z: float32) {
     for Mode.[.FREE, .ORBITAL, .THIRD_PERSON] expect_update(name, it, 0, FACING_ORIGIN, .{0, 0, z}, .{});
     for Mode.[.FIRST_PERSON, .CUSTOM] expect_untouched(name, it, 0, UNEVEN);
@@ -262,12 +338,23 @@ play :: (type: u32, first: s32, second: s32 = 0) {
     Raylib.PlayAutomationEvent(event);
 }
 
+play_stick :: (axis: s32, raw: s64) {
+    event := Raylib.AutomationEvent.{type = INPUT_GAMEPAD_AXIS_MOTION};
+    event.params[1] = axis;
+    event.params[2] = cast(s32) raw;
+    Raylib.PlayAutomationEvent(event);
+}
+
 INPUT_KEY_UP :: 1;
 INPUT_KEY_DOWN :: 2;
 INPUT_MOUSE_BUTTON_UP :: 5;
 INPUT_MOUSE_BUTTON_DOWN :: 6;
 INPUT_MOUSE_POSITION :: 7;
 INPUT_MOUSE_WHEEL_MOTION :: 8;
+INPUT_GAMEPAD_CONNECT :: 9;
+INPUT_GAMEPAD_DISCONNECT :: 10;
+INPUT_GAMEPAD_AXIS_MOTION :: 13;
+RAYLIB_STICK_FRAME :: 1.0 / 60;
 
 Reference_Input :: struct {
     motion, wheel: m.Vec2;
@@ -295,32 +382,56 @@ send :: (input: Reference_Input, down: bool) {
     poll_snapshot();
 }
 
+compared, moved: s64;
+
+compare_views :: (input: string, seconds: float64) {
+    vec3 :: (v: Raylib.Vector3) -> Vec3 { return .{v.x, v.y, v.z}; }
+    for eye: Vec3.[.{0, 0, 5}, .{4, 2, 1}, .{-3, 12, 7}] for target: Vec3.[.{1, 2, -3}, .{6, -1, 2}]
+    for up: Vec3.[.{0, 1, 0}, .{0, 0, 1}, .{0.6, 0.8, 0}] for mode: ALL_MODES {
+        if seconds != 0 && mode == .ORBITAL continue;
+        camera := Camera3.{position = eye, target = target, up = up};
+        before := camera;
+        reference := Raylib.Camera3D.{position = .{eye.x, eye.y, eye.z}, target = .{target.x, target.y, target.z},
+                                      up = .{up.x, up.y, up.z}, fovy = 60, projection = Raylib.CAMERA_PERSPECTIVE};
+        m.update_camera(*camera, mode, seconds);
+        Raylib.UpdateCamera(*reference, cast(s32) mode);
+        check(near(camera.position, vec3(reference.position), 0.00001) && near(camera.target, vec3(reference.target), 0.00001) &&
+            near(camera.up, vec3(reference.up), 0.00001), "UpdateCamera % in % from %: % is not %", input, mode, before, camera, reference);
+        compared += 1;
+        if memcmp(*camera, *before, size_of(Camera3)) != 0 moved += 1;
+    }
+}
+
 check_raylib :: () {
     Raylib.SetTraceLogLevel(Raylib.LOG_NONE);
     Raylib.SetMouseScale(1, 1);
     check(Raylib.GetFrameTime() == 0, "raylib reports no frame time without a window");
+    compared, moved = 0;
 
-    vec3 :: (v: Raylib.Vector3) -> Vec3 { return .{v.x, v.y, v.z}; }
-    compared, moved: s64;
     for input: Reference_Input.[.{motion = .{40, -25}}, .{motion = .{-300, 700}}, .{motion = .{20, 10}, middle = true},
                                 .{wheel = .{0, 2}}, .{wheel = .{-3, 1}}, .{wheel = .{0, 90}, farther = true},
                                 .{closer = true}, .{farther = true}, .{motion = .{11, 7}, wheel = .{0, -4}, closer = true, farther = true}] {
         send(input, true);
-        for eye: Vec3.[.{0, 0, 5}, .{4, 2, 1}, .{-3, 12, 7}] for target: Vec3.[.{1, 2, -3}, .{6, -1, 2}]
-        for up: Vec3.[.{0, 1, 0}, .{0, 0, 1}, .{0.6, 0.8, 0}] for mode: ALL_MODES {
-            camera := Camera3.{position = eye, target = target, up = up};
-            before := camera;
-            reference := Raylib.Camera3D.{position = .{eye.x, eye.y, eye.z}, target = .{target.x, target.y, target.z},
-                                          up = .{up.x, up.y, up.z}, fovy = 60, projection = Raylib.CAMERA_PERSPECTIVE};
-            m.update_camera(*camera, mode, 0);
-            Raylib.UpdateCamera(*reference, cast(s32) mode);
-            check(near(camera.position, vec3(reference.position), 0.00001) && near(camera.target, vec3(reference.target), 0.00001) &&
-                near(camera.up, vec3(reference.up), 0.00001), "UpdateCamera % in % from %: % is not %", input, mode, before, camera, reference);
-            compared += 1;
-            if memcmp(*camera, *before, size_of(Camera3)) != 0 moved += 1;
-        }
+        compare_views(tprint("%", input), 0);
         send(input, false);
     }
+
+    play(INPUT_MOUSE_POSITION, 0, 0);
+    play(INPUT_MOUSE_WHEEL_MOTION, 0, 0);
+    pad := plug_in("Compared pad");
+    play(INPUT_GAMEPAD_CONNECT, 0);
+    for x: s64.[LEAST, -3000, 0, 16384] for y: s64.[LEAST, 0, 700, 24576] {
+        set_axis(pad, LOOK_X, x);
+        push_stick(pad, LOOK_Y, y);
+        play_stick(LOOK_X, x);
+        play_stick(LOOK_Y, y);
+        compare_views(tprint("right stick (%, %)", x, y), RAYLIB_STICK_FRAME);
+    }
+    play_stick(LOOK_X, 0);
+    play_stick(LOOK_Y, 0);
+    play(INPUT_GAMEPAD_DISCONNECT, 0);
+    unplug(*pad);
+    poll_snapshot();
     check(moved > compared / 2, "only % of % reference updates moved the camera", moved, compared);
     if !host_events print("raylib, % updates\n", compared);
 }
@@ -332,6 +443,7 @@ session :: () {
     check_turn_keys();
     check_pointer();
     check_pan();
+    check_sticks();
     check_zoom();
     check_fixed_modes();
     check_unusable();
