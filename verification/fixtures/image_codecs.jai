@@ -1,0 +1,150 @@
+#import "Basic";
+#import "Math";
+#import "String";
+#import "mrknlib";
+#load "image_samples/checks.jai";
+Stb :: #import "stb_image";
+
+RAYLIB_TYPES :: string.["png", "bmp", "qoi", "gif", "dds"];
+UNSUPPORTED_BY_STB :: string.["pnm gray text", "pnm color text", "jpeg color progressive", "jpeg gray progressive"];
+
+Decoded :: struct {
+    width: s32;
+    height: s32;
+    channels: s32;
+    pixels: [] u8;
+}
+
+stb_decode :: (bytes: [] u8) -> Decoded {
+    decoded: Decoded;
+    using decoded;
+    pixels.data = Stb.stbi_load_from_memory(bytes.data, cast(s32) bytes.count, *width, *height, *channels, 0);
+    if pixels.data pixels.count = cast(s64) width * height * channels;
+    return decoded;
+}
+
+compare_with_stb :: (sample: Image_Sample) {
+    bytes := from_hex(sample.bytes);
+    defer array_free(bytes);
+    image := decode_image(bytes, sample.file_type);
+    defer release_image(*image);
+    reference := stb_decode(bytes);
+    defer Stb.stbi_image_free(reference.pixels.data);
+
+    require(reference.pixels.data != null, "stb did not decode %: %", sample.name, to_string(Stb.stbi_failure_reason()));
+    require(reference.width == image.width && reference.height == image.height && reference.channels == bytes_per_pixel(image.format),
+        "% is % by % % and stb gives % by % with % channels", sample.name, image.width, image.height, image.format,
+        reference.width, reference.height, reference.channels);
+    worst := largest_difference(image.pixels, reference.pixels);
+    require(worst <= sample.tolerance, "% differs from stb by %", sample.name, worst);
+}
+
+check_samples :: () {
+    compared := 0;
+    for IMAGE_SAMPLES {
+        if array_find(RAYLIB_TYPES, it.file_type) || array_find(UNSUPPORTED_BY_STB, it.name) continue;
+        compare_with_stb(it);
+        compared += 1;
+    }
+    print("% samples compared with stb\n", compared);
+}
+
+Picture :: enum {
+    SMOOTH;
+    NOISE;
+    CHECKS;
+}
+
+paint :: (picture: Picture, x: s32, y: s32, seed: *u32) -> Color {
+    if picture == {
+        case .SMOOTH;
+            return .{cast(u8) (20 + x * 2), cast(u8) (240 - y * 5), cast(u8) (40 + x + y), cast(u8) (255 - x)};
+        case .CHECKS;
+            return ifx (x + y) & 1 then YELLOW else BLACK;
+    }
+    seed.* = seed.* * 1664525 + 1013904223;
+    return .{cast,trunc(u8) (seed.* >> 24), cast,trunc(u8) (seed.* >> 16), cast,trunc(u8) (seed.* >> 8), 255};
+}
+
+painted_image :: (picture: Picture, width: s32, height: s32, format: Pixel_Format) -> Image {
+    image := create_image(width, height, format = format);
+    seed: u32 = 7;
+    for y: 0..height-1 for x: 0..width-1 {
+        write_pixel(array_view(image_row(image, y), x * bytes_per_pixel(format)), format, paint(picture, x, y, *seed));
+    }
+    return image;
+}
+
+mean_difference :: (a: [] u8, b: [] u8) -> float64 {
+    total: s64;
+    for a total += abs(cast(s64) it - b[it_index]);
+    return total / cast(float64) a.count;
+}
+
+check_jpeg_encoder :: () {
+    Limit :: struct { picture: Picture; most: s64; mean: float64; }
+    for limit: Limit.[.{.SMOOTH, 4, 1}, .{.NOISE, 40, 7}, .{.CHECKS, 30, 3}] {
+        for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8, .RGB32F] {
+            image := painted_image(limit.picture, 83, 37, format);
+            defer release_image(*image);
+            bytes, error := encode_image(image, "jpg");
+            defer array_free(bytes);
+            require(!error, "% did not encode as JPEG: %", format, error);
+            decoded := stb_decode(bytes);
+            defer Stb.stbi_image_free(decoded.pixels.data);
+            is_gray := format == .GRAY8 || format == .GRAY_ALPHA8;
+            require(decoded.width == 83 && decoded.height == 37 && decoded.channels == ifx is_gray then 1 else 3,
+                "stb reads the JPEG of % as % by % with % channels", format, decoded.width, decoded.height, decoded.channels);
+            convert_image(*image, ifx is_gray then Pixel_Format.GRAY8 else .RGB8);
+            most := largest_difference(decoded.pixels, image.pixels);
+            mean := mean_difference(decoded.pixels, image.pixels);
+            require(most <= limit.most && mean <= limit.mean, "the JPEG of % % is off by % and % on average",
+                limit.picture, format, most, mean);
+        }
+    }
+    print("JPEG encoder\n");
+}
+
+check_tga_encoder :: () {
+    for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8] {
+        image := painted_image(.NOISE, 13, 7, format);
+        defer release_image(*image);
+        bytes, error := encode_image(image, "tga");
+        defer array_free(bytes);
+        require(!error, "% did not encode as TGA: %", format, error);
+        decoded := stb_decode(bytes);
+        defer Stb.stbi_image_free(decoded.pixels.data);
+        require(decoded.width == 13 && decoded.height == 7 && decoded.channels == bytes_per_pixel(format),
+            "stb reads the TGA of % as % by % with % channels", format, decoded.width, decoded.height, decoded.channels);
+        require(largest_difference(decoded.pixels, image.pixels) == 0, "the TGA of % has other pixels", format);
+    }
+    print("TGA encoder\n");
+}
+
+check_edge_limits :: () {
+    for file_type: string.["jpg", "tga"] {
+        for long: s32.[65535, 65536] {
+            image := create_image(long, 1, SKYBLUE, .RGB8);
+            defer release_image(*image);
+            bytes, error := encode_image(image, file_type);
+            defer array_free(bytes);
+            require((long == 65535) == (error == ""), "% pixels in a % file gave \"%\"", long, file_type, error);
+            if error continue;
+            decoded := stb_decode(bytes);
+            require(decoded.width == 65535 && decoded.height == 1, "a % file with 65535 pixels has %", file_type, decoded.width);
+            Stb.stbi_image_free(decoded.pixels.data);
+        }
+    }
+    print("Edge limits\n");
+}
+
+main :: () {
+    original := context.allocator;
+    context.allocator = .{count_allocations, *original};
+    check_samples();
+    check_jpeg_encoder();
+    check_tga_encoder();
+    check_edge_limits();
+    require(live_allocations == 0, "% allocations are left", live_allocations);
+    print("PASS image codecs\n");
+}

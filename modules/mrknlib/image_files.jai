@@ -1,0 +1,150 @@
+load_image :: (path: string) -> Image, error: string {
+    bytes, unreadable := read_file(path);
+    if unreadable return .{}, unreadable;
+    defer array_free(bytes);
+
+    image, error := decode_image(bytes, extension_of(path));
+    if error return .{}, tprint("Could not load %. %", path, error);
+    return image, "";
+}
+
+load_raw_image :: (path: string, width: s32, height: s32, format: Pixel_Format, header_size: s64 = 0) -> Image, error: string {
+    size, size_error := pixel_data_size(width, height, format);
+    if size_error return .{}, size_error;
+    if header_size < 0 return .{}, "The header size must be zero or more.";
+    bytes, unreadable := read_file(path);
+    if unreadable return .{}, unreadable;
+    defer array_free(bytes);
+
+    if bytes.count - header_size < size {
+        return .{}, tprint("Could not load %. It has % bytes and the header and pixels need more.", path, bytes.count);
+    }
+    image, error := image_from_pixels(width, height, array_view(bytes, header_size, size), format);
+    return image, error;
+}
+
+decode_image :: (bytes: [] u8, file_type: string = "") -> Image, error: string {
+    type, unknown := detect_type(bytes, file_type);
+    if unknown return .{}, unknown;
+    if type == {
+        case .PNG;  return codecs.decode_png(bytes);
+        case .JPEG; return codecs.decode_jpeg(bytes);
+        case .BMP;  return codecs.decode_bmp(bytes);
+        case .QOI;  return codecs.decode_qoi(bytes);
+        case .PNM;  return codecs.decode_pnm(bytes);
+    }
+    return .{}, "This image format cannot be read.";
+}
+
+export_image :: (path: string, image: Image) -> bool, error: string {
+    bytes, error := encode_image(image, extension_of(path));
+    if error return false, tprint("Could not export %. %", path, error);
+    defer array_free(bytes);
+    written, unwritable := write_file(path, bytes);
+    return written, unwritable;
+}
+
+encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
+    valid, invalid := image_is_valid(image);
+    if !valid return .[], invalid;
+    level := image_level(image, 0);
+
+    type := type_named(file_type);
+    if type == .RAW return array_copy(level.pixels), "";
+    if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi or raw.", file_type);
+    if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as raw bytes.";
+
+    wanted := byte_format(image.format);
+    if type == .JPEG && wanted == .GRAY_ALPHA8 wanted = .GRAY8;
+    if type == .JPEG && wanted == .RGBA8 wanted = .RGB8;
+    if wanted == image.format return encode_bytes(level, type);
+
+    converted, copy_error := copy_image(level);
+    if copy_error return .[], copy_error;
+    defer release_image(*converted);
+    changed, convert_error := convert_image(*converted, wanted);
+    if !changed return .[], convert_error;
+    return encode_bytes(converted, type);
+}
+
+#scope_file
+
+#import "Basic";
+String :: #import "String";
+codecs :: #import "mrknlib/image_codecs"(Image, Pixel_Format, create_image, pixel_data_size);
+
+File_Type :: enum {
+    UNKNOWN;
+    PNG;
+    JPEG;
+    BMP;
+    QOI;
+    PNM;
+    TGA;
+    RAW;
+}
+
+Signature :: struct {
+    start: string;
+    type: File_Type;
+}
+
+Extension :: struct {
+    name: string;
+    type: File_Type;
+}
+
+SIGNATURES :: Signature.[
+    .{"\x89PNG\r\n\x1a\n", .PNG}, .{"\xff\xd8\xff", .JPEG}, .{"BM", .BMP}, .{"qoif", .QOI},
+    .{"P2", .PNM}, .{"P3", .PNM}, .{"P5", .PNM}, .{"P6", .PNM},
+];
+
+EXTENSIONS :: Extension.[
+    .{"png", .PNG}, .{"jpg", .JPEG}, .{"jpeg", .JPEG}, .{"bmp", .BMP}, .{"qoi", .QOI},
+    .{"pnm", .PNM}, .{"pgm", .PNM}, .{"ppm", .PNM}, .{"tga", .TGA}, .{"raw", .RAW},
+];
+
+WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];
+
+extension_of :: (path: string) -> string {
+    extension, found := String.path_extension(path);
+    return ifx found then extension else "";
+}
+
+type_named :: (file_type: string) -> File_Type {
+    name := file_type;
+    if String.begins_with(name, ".") name = String.slice(name, 1, name.count - 1);
+    for EXTENSIONS if String.equal_nocase(it.name, name) return it.type;
+    return .UNKNOWN;
+}
+
+detect_type :: (bytes: [] u8, file_type: string) -> File_Type, error: string {
+    if !bytes return .UNKNOWN, "It has no bytes.";
+    for SIGNATURES if String.begins_with(cast(string) bytes, it.start) return it.type, "";
+    if type_named(file_type) == .TGA return .TGA, "";
+    return .UNKNOWN, "The bytes do not start like a known image file.";
+}
+
+byte_format :: (format: Pixel_Format) -> Pixel_Format {
+    if format == {
+        case .GRAY8;       #through;
+        case .GRAY16F;     #through;
+        case .GRAY32F;     return .GRAY8;
+        case .GRAY_ALPHA8; return .GRAY_ALPHA8;
+        case .RGB8;        #through;
+        case .R5G6B5;      #through;
+        case .RGB16F;      #through;
+        case .RGB32F;      return .RGB8;
+    }
+    return .RGBA8;
+}
+
+encode_bytes :: (image: Image, type: File_Type) -> [] u8, error: string {
+    if type == {
+        case .PNG;  return codecs.encode_png(image);
+        case .BMP;  return codecs.encode_bmp(image);
+        case .QOI;  return codecs.encode_qoi(image);
+        case .TGA;  return codecs.encode_tga(image);
+    }
+    return codecs.encode_jpeg(image);
+}
