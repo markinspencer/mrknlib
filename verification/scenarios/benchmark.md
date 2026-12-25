@@ -23,7 +23,7 @@ and [run the M12 profile](#run-the-m12-profile). Schema 4 implements section A o
 A qualification run on the comparison host must pass on both APIs before a comparison can certify R2b.
 The existing defaults and archived verdicts below remain valid for their original profiles.
 
-Apply section B separately to startup, including the 20-pair trials. Follow sections C and D
+Apply section B separately to startup with the [startup profile](startup.md). Follow sections C and D
 for the direct comparisons and host. Keep the sustained lit grid in the focused scripts.
 Preserve the 33 common workloads and run them on both APIs.
 

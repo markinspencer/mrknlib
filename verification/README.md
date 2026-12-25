@@ -164,6 +164,10 @@ before measuring CPU submission and frame times. Check
 [distinct mesh handles](scenarios/benchmark.md#compare-scenes-with-distinct-meshes)
 for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 
+Run the [startup comparison](scenarios/startup.md) on Windows after changes to
+mesh creation, mesh storage or the first frames that draw a mesh. Check that all
+three startup intervals stay within their limits on both backends.
+
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the
 decoded samples and compare the two frames drawn without audio output.
