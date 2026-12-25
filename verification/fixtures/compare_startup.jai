@@ -1,4 +1,5 @@
 #load "compare_scene.jai";
+#load "compare_settle.jai";
 
 FRAMES :: 16;
 BURST :: 8;
@@ -26,14 +27,11 @@ burst_pose :: (index: s64) -> mrknlib.Transform3 {
     return .{.{SCALE, 0, 0}, .{0, SCALE, 0}, .{0, 0, SCALE}, .{x, y, -280}};
 }
 
-settle_before_first_clock :: () -> s64, mrknlib.Native_Work {
-    wait := compare_drain();
-    return wait.finish, native_work();
-}
-
 main :: () {
     config := compare_config();
     check(config.warmup == 1 && config.count == FRAMES, "startup needs one primer frame and 16 samples");
+    check(config.mode == "check" || config.mode == "serialized", "startup needs the check or the serialized mode");
+    mrknlib.bench_state().unpaced = true;
     workload: Startup_Workload;
     for WORKLOADS if it.name == config.selection workload = it;
     check(workload.meshes > 0, "unknown startup workload");
@@ -51,7 +49,6 @@ main :: () {
     title := compare_open(config);
     texture, error := mrknlib.create_texture(3, 2, source.pixels);
     check(texture.id && !error, error);
-    compare_device();
 
     poses: [BURST] mrknlib.Transform3;
     if workload.meshes == BURST for *pose, i: poses pose.* = burst_pose(i);
@@ -59,12 +56,13 @@ main :: () {
     meshes: [BURST] Scene_Mesh;
     for *mesh: meshes mesh.* = primer;
     scene := Scene.{.{workload.meshes, meshes.data}, .{workload.meshes, poses.data}, texture};
-    scene_frame(scene, frame_background(PRIMER_MARKER), serialized = false);
+    scene_frame(scene, frame_background(PRIMER_MARKER), serialized = true);
 
     samples: [FRAMES] Compare_Frame;
     created_work: mrknlib.Native_Work;
     works: [FRAMES] mrknlib.Native_Work;
-    primed, primed_work := settle_before_first_clock();
+    settled := settle(title, scene, frame_background(PRIMER_MARKER));
+    primed_work := native_work();
     start := ticks();
     for *mesh: scene.meshes mesh.* = create_scene_mesh(input);
     created := ticks();
@@ -79,8 +77,11 @@ main :: () {
             save_scene(title, tprint("%/%-%.bmp", config.output, workload.name, number), WIDTH, HEIGHT, marker);
         }
     }
+    check(uncovered(settled.window), "keep the whole comparison window uncovered through frame 16");
 
-    print("START\t%\t%\t%\n", primed, start, created);
+    compare_device();
+    write_settled(settled);
+    print("START\t%\t%\n", start, created);
     compare_case(workload.name, fingerprint, ifx inspect then 2 else 0);
     write_case(start, .{finish = samples[FRAMES - 1].wait.finish}, samples);
     write_native("primed", primed_work);

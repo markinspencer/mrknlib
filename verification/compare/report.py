@@ -319,6 +319,37 @@ def confirmation_lines(confirmation):
     ]
 
 
+def startup_section(report):
+    plan = report["plan"]
+    load = plan["outside_load"]
+    lines = [
+        *([f"The candidate contains the {plan['control']} fault. This run is never release evidence.", ""]
+          if "control" in plan else []),
+        *[f"- The {size} limit of {limit['ms']:g} ms is {'approved' if limit['approved'] else 'only proposed'}."
+          for size, limit in plan["limits"].items()],
+        f"- Other processes used at most {report['outside_load_cores']:.2f} cores on average over "
+        f"{load['launches']} launches in a row. The limit is {load['cores']:.2f}.",
+        "",
+        "Each interval starts at the first creation call. The control compares one binary with itself.",
+        "",
+        "| Backend | Workload | Interval | Baseline | Control median | Control p80 | Quarter of limit | Limit "
+        "| Limit in 60 Hz frames | Limit / baseline | Control |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for row in report["decisions"]:
+        cost, control, limit = row["launch_statistic_distributions_ms"]["calibration/baseline"], row["control"], row["limit_ms"]
+        fields = [row["backend"], row["case"], row["metric"], f"{cost['median']:.3f} [{cost['min']:.3f}, {cost['max']:.3f}]",
+                  f"{control['median_ms']:+.3f}", f"{control['p80_ms']:.3f}", f"{limit / 4:.3f}", f"{limit:g}",
+                  f"{limit * 60 / 1000:.0%}", f"{limit / cost['median']:.0%}",
+                  "resolves" if control["resolves"] else "unresolved"]
+        lines.append("| " + " | ".join(fields) + " |")
+    lines += ["", "Native memory of the measured meshes in bytes, one row for each different launch result.", "",
+              "| Backend | Workload | Build | Mesh data | Resident | Temporary peak | Copies | Copied |",
+              "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+              *["| " + " | ".join(map(str, row.values())) + " |" for row in report["storage"]]]
+    return [*lines, ""]
+
+
 def readable_report(report):
     lines = [f"# Comparison {report['verdict']}", ""]
     if "reason" in report:
@@ -335,6 +366,7 @@ def readable_report(report):
         "Smoke run. Release evidence requires the full sample plan." if plan["smoke"] else "",
         "",
         *(policy_section(report) if "profile" in report else []),
+        *(startup_section(report) if report.get("profile") == "startup" else []),
         "All values are milliseconds. Each cell gives the median of the launch statistic "
         "and its minimum and maximum across launches. Outliers remain in the raw logs.",
         "",

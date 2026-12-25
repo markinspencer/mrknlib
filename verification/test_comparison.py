@@ -284,6 +284,43 @@ class BenchmarkCommandTest(unittest.TestCase):
                     "backends": ["vulkan", "d3d12"], "pairs": 10, "warmup": 15, "samples": 100, "profile": profile,
                 })
 
+    def test_a_startup_run_states_its_limits_with_their_approval_before_it_starts(self):
+        candidate = self.commit("modules/mrknlib/frame.jai")
+        startup = "--profile", "startup", "--approved-limit", "burst=1"
+        workloads = ["burst-unlit", "burst-lit", "small-unlit", "small-lit", "large-unlit", "large-lit"]
+        common = {"baseline": self.baseline, "candidate": candidate, "profile": "startup", "pairs": 20, "warmup": 1,
+                  "samples": 16, "outside_load": {"cores": 2.0, "launches": 10}}
+        burst = {"ms": 1.0, "approved": True}
+        self.assertEqual(self.preview(*startup, "--full-reason", "Check startup", "--proposed-limit", "small=0.5",
+                                      "--proposed-limit", "large=16.7"), {
+            **common, "decision": "full", "reason": "Check startup", "full_reason": "Check startup", "smoke": False,
+            "backends": ["vulkan", "d3d12"], "workloads": workloads,
+            "limits": {"burst": burst, "small": {"ms": 0.5, "approved": False}, "large": {"ms": 16.7, "approved": False}}})
+        self.assertEqual(self.preview(*startup, "--smoke", "--control", "mapped-mesh", "--backend", "d3d12"), {
+            **common, "decision": "control", "reason": "Check that the mapped-mesh control is found.", "smoke": True,
+            "control": "mapped-mesh", "backends": ["d3d12"], "workloads": workloads[:2], "limits": {"burst": burst}})
+
+    def test_invalid_startup_options_fail_before_preview_or_execution(self):
+        limits = "--approved-limit", "burst=1", "--approved-limit", "small=0.5", "--approved-limit", "large=16.7"
+        full = "--profile", "startup", "--full-reason", "Check startup"
+        for flags, message in (
+            (("--smoke", "--approved-limit", "burst=1"), "need --profile startup"),
+            (("--smoke", "--control", "late-mesh"), "need --profile startup"),
+            ((*full, *limits[:4]), "for each of burst, large, small"),
+            ((*full, *limits, "--proposed-limit", "burst=1"), "more than one limit for burst"),
+            ((*full, *limits[:4], "--proposed-limit", "large=nan"), "for each of burst, large, small"),
+            ((*full, *limits, "--pairs", "19"), "exactly 20 pairs"),
+            ((*full, *limits, "--backend", "vulkan"), "needs both backends"),
+            ((*full, "--control", "late-mesh", *limits[:2]), "needs --smoke"),
+            (("--profile", "startup", "--smoke", *limits), "Only a control uses --smoke"),
+            (("--profile", "startup", "--renderer-change", *limits), "no automatic selection"),
+        ):
+            with self.subTest(flags=flags):
+                result = self.compare(*flags)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
+                self.assertFalse(self.output.exists())
+
     def test_only_one_confirmation_per_backend_and_mode_can_start(self):
         (self.output / "confirmations/d3d12-normal").mkdir(parents=True)
         for extra in ((), ("--dry-run",)):

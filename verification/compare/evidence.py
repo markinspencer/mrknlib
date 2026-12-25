@@ -156,6 +156,18 @@ def is_confirmation(plan):
     return SCHEMAS[plan.get("schema", 1)].m12_policy and "confirms" in plan
 
 
+def check_launches(backends, selections):
+    for side in ("baseline", "candidate"):
+        for backend in backends:
+            for selection in selections:
+                yield Launch("checks", backend, "check", 1, side, selection)
+
+
+def block_sides(block, pair):
+    sides = "baseline", "calibration" if block == "calibration" else "candidate"
+    return sides[::-1] if (pair % 2 == 0) != (block == "repeat") else sides
+
+
 def launches(plan):
     backends = plan["backends"]
     selections = (*SELECTIONS, "distinct") if SCHEMAS[plan.get("schema", 1)].distinct_meshes else SELECTIONS
@@ -165,19 +177,13 @@ def launches(plan):
     if is_confirmation(plan):
         modes = (plan["confirms"]["mode"],)
     else:
-        for side in ("baseline", "candidate"):
-            for backend in backends:
-                for selection in selections:
-                    yield Launch("checks", backend, "check", 1, side, selection)
+        yield from check_launches(backends, selections)
     for block in BLOCKS:
         for backend in backends:
             for mode in modes:
                 for pair in range(1, plan["pairs"] + 1):
-                    baseline, candidate = (("baseline", "calibration") if block == "calibration"
-                                           else ("baseline", "candidate"))
-                    sides = (candidate, baseline) if (pair % 2 == 0) != (block == "repeat") else (baseline, candidate)
                     for selection in ordered(selections, pair % 2 == 0):
-                        for side in sides:
+                        for side in block_sides(block, pair):
                             yield Launch(block, backend, mode, pair, side, selection)
 
 
@@ -303,7 +309,7 @@ class Timeline:
         self.drains += frames if launch.serial else 1
 
 
-def read_device(log, plan, launch, receipt, build, size):
+def read_device(log, plan, launch, receipt, build, size, unpaced=False):
     header = ["3", build["identity"], receipt["nonce"], launch.mode, str(plan["warmup"]),
               str(plan["samples"]), str(receipt["pid"])]
     require(log.record("RUN", 7) == header, "stale artifact or launch identity mismatch")
@@ -316,7 +322,7 @@ def read_device(log, plan, launch, receipt, build, size):
     require(re.fullmatch(rf"{BACKENDS[launch.backend]} .+ \S+ {width}x{height}", renderer), "wrong backend, GPU, format or extent")
     expected_mode = {
         "vulkan": ("fifo", "immediate"), "d3d12": ("sync-1", "sync-0-tearing"),
-    }[launch.backend][launch.mode in ("serialized", "throughput")]
+    }[launch.backend][unpaced or launch.mode in ("serialized", "throughput")]
     require(present == expected_mode and slots == "1" and int(buffers) >= 2,
             "wrong presentation mode or frame slot count")
     if log.debug_layer:

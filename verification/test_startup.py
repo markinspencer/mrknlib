@@ -3,15 +3,23 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
 from compare.driver import reconstruct
-from compare.metadata import build_commands
+from compare.evidence import Launch
+from compare.instrument import digest
+from compare.metadata import build_artifacts, build_commands, build_side, launch_command
 from compare.native import check_startup_draws, check_startup_work
+from compare.report import readable_report
+from compare.runner import confirmation_plan, prepared_sources, replay, validate_plan
 from compare.scenes import STARTUP_SCENES, check_startup_images
+from compare.startup import (Startup, read_startup_launch, require_quiet, startup_bands, startup_launches, startup_report)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +29,7 @@ D3D12 = "modules/mrknlib/d3d12/module.jai"
 STARTUP_FILES = {
     "verification/compare/native_probe.jai", "verification/compare/native_vulkan.jai",
     "verification/compare/native_d3d12.jai", "verification/fixtures/compare_scene.jai",
-    "verification/fixtures/compare_startup.jai",
+    "verification/fixtures/compare_settle.jai", "verification/fixtures/compare_startup.jai",
 }
 COUNTED = {
     VULKAN: ("vkGetPhysicalDeviceMemoryProperties", "vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory",
@@ -129,6 +137,13 @@ class NativeCallTest(unittest.TestCase):
                 f"build/startup-{backend}.exe", "-", f"mrkn_backend={backend}"])
 
 
+def write_bmp(path, image):
+    pixels = bytearray(1280 * 720 * 4)
+    pixels[0::4], pixels[1::4], pixels[2::4] = image[2::3], image[1::3], image[0::3]
+    header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
+    path.write_bytes(header + struct.pack("<IiiHHIIiiII", 40, 1280, -720, 1, 32, 0, len(pixels), 0, 0, 0, 0) + pixels)
+
+
 class StartupSceneTest(unittest.TestCase):
     first, last = (12, 93, 221), (13, 93, 221)
     unlit = ((221, 65, 46), (28, 175, 117), (44, 105, 231), (67, 46, 98), (253, 205, 54), (31, 194, 205))
@@ -139,12 +154,7 @@ class StartupSceneTest(unittest.TestCase):
     def pixel(image, x, y):
         return tuple(image[3 * (y * 1280 + x):][:3])
 
-    @staticmethod
-    def write_bmp(path, image):
-        pixels = bytearray(1280 * 720 * 4)
-        pixels[0::4], pixels[1::4], pixels[2::4] = image[2::3], image[1::3], image[0::3]
-        header = struct.pack("<2sIHHI", b"BM", 54 + len(pixels), 0, 0, 54)
-        path.write_bytes(header + struct.pack("<IiiHHIIiiII", 40, 1280, -720, 1, 32, 0, len(pixels), 0, 0, 0, 0) + pixels)
+    write_bmp = staticmethod(write_bmp)
 
     def test_burst_fills_eight_separate_regions_with_the_texture_and_marker(self):
         for name, colors in (("burst-unlit", self.unlit), ("burst-lit", self.lit)):
@@ -199,33 +209,39 @@ class StartupSceneTest(unittest.TestCase):
                 check_startup_images(path, "burst-lit")
 
 
-class StartupWorkTest(unittest.TestCase):
-    fields = ("allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "maps", "unmaps", "copies",
-              "copied_buffer_bytes", "copied_image_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws",
-              "plain_draws")
-    mesh_bytes = {"small-unlit": 1071036, "small-lit": 1365264, "burst-unlit": 1071036, "burst-lit": 1365264,
-                  "large-unlit": 68175780, "large-lit": 86785872}
+NATIVE_FIELDS = (
+    "allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "maps", "unmaps", "copies",
+    "copied_buffer_bytes", "copied_image_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws", "plain_draws",
+)
+MESH_BYTES = {"small-unlit": 1071036, "small-lit": 1365264, "burst-unlit": 1071036, "burst-lit": 1365264,
+              "large-unlit": 68175780, "large-lit": 86785872}
 
-    def rows(self, name, backend, changes=None):
-        meshes = 8 if name.startswith("burst") else 1
-        memory = meshes * (self.mesh_bytes[name] + 4096)
-        frame_maps = int(name.endswith("-lit") and backend == "d3d12")
-        added = {"primed": dict(allocations=5, allocated_bytes=9_000_000, live_bytes=8_000_000, peak_bytes=8_500_000,
-                                frees=1, maps=3, unmaps=2, copies=1, pipelines=1, indexed_draws=meshes),
-                 "created": dict(allocations=meshes, allocated_bytes=memory, live_bytes=memory, maps=meshes, unmaps=meshes)}
-        for frame in range(1, 17):
-            added[str(frame)] = dict(maps=frame_maps, unmaps=frame_maps, indexed_draws=meshes,
-                                     vertex_bindings=meshes, index_bindings=meshes)
-        for stage, extra in (changes or {}).items():
-            for field, value in extra.items():
-                added[stage][field] = added[stage].get(field, 0) + value
-        totals, rows = dict.fromkeys(self.fields, 0), []
-        for stage, extra in added.items():
-            for field, value in extra.items():
-                totals[field] += value
-            totals["peak_bytes"] = max(totals["peak_bytes"], totals["live_bytes"])
-            rows.append([stage, *(str(totals[field]) for field in self.fields)])
-        return rows
+
+def native_rows(name, backend, changes=None):
+    meshes = 8 if name.startswith("burst") else 1
+    memory = meshes * (MESH_BYTES[name] + 4096)
+    frame_maps = int(name.endswith("-lit") and backend == "d3d12")
+    added = {"primed": dict(allocations=5, allocated_bytes=9_000_000, live_bytes=8_000_000, peak_bytes=8_500_000,
+                            frees=1, maps=3, unmaps=2, copies=1, pipelines=1, indexed_draws=meshes),
+             "created": dict(allocations=meshes, allocated_bytes=memory, live_bytes=memory, maps=meshes, unmaps=meshes)}
+    for frame in range(1, 17):
+        added[str(frame)] = dict(maps=frame_maps, unmaps=frame_maps, indexed_draws=meshes,
+                                 vertex_bindings=meshes, index_bindings=meshes)
+    for stage, extra in (changes or {}).items():
+        for field, value in extra.items():
+            added[stage][field] = added[stage].get(field, 0) + value
+    totals, rows = dict.fromkeys(NATIVE_FIELDS, 0), []
+    for stage, extra in added.items():
+        for field, value in extra.items():
+            totals[field] += value
+        totals["peak_bytes"] = max(totals["peak_bytes"], totals["live_bytes"])
+        rows.append([stage, *(str(totals[field]) for field in NATIVE_FIELDS)])
+    return rows
+
+
+class StartupWorkTest(unittest.TestCase):
+    mesh_bytes = MESH_BYTES
+    rows = staticmethod(native_rows)
 
     def check(self, rows, name="burst-unlit", backend="vulkan"):
         check_startup_work(rows, STARTUP_SCENES[name], backend)
@@ -274,11 +290,13 @@ class StartupWorkTest(unittest.TestCase):
                 self.check(changed)
 
 
+def draw_rows(meshes=8, offset=490380, indices=145164, size=1071040):
+    return [[str(value) for value in (frame, 5 + mesh, 5 + mesh, offset, indices, 1, "false", 3, "false", size)]
+            for frame in range(1, 17) for mesh in range(meshes)]
+
+
 class StartupDrawTest(unittest.TestCase):
-    @staticmethod
-    def rows():
-        return [[str(value) for value in (frame, 5 + mesh, 5 + mesh, 490380, 145164, 1, "false", 3, "false", 1071040)]
-                for frame in range(1, 17) for mesh in range(8)]
+    rows = staticmethod(draw_rows)
 
     def test_eight_meshes_drawn_from_their_own_memory_in_every_frame_are_accepted(self):
         check_startup_draws(self.rows(), STARTUP_SCENES["burst-unlit"])
@@ -307,6 +325,484 @@ class StartupDrawTest(unittest.TestCase):
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
                 check_startup_draws(rows, STARTUP_SCENES["burst-unlit"])
+
+
+WORKLOADS = ["burst-unlit", "burst-lit", "small-unlit", "small-lit", "large-unlit", "large-lit"]
+APPROVED = {"burst": {"ms": 1.0, "approved": True}, "small": {"ms": 0.5, "approved": True}, "large": {"ms": 16.7, "approved": True}}
+PLAN = {"schema": 4, "profile": "startup", "run_id": "c" * 32, "baseline": "a" * 40, "candidate": "b" * 40,
+        "backends": ["vulkan", "d3d12"], "smoke": False, "full_reason": "Check startup", "pairs": 20, "warmup": 1,
+        "samples": 16, "workloads": WORKLOADS, "limits": APPROVED, "outside_load": {"cores": 2.0, "launches": 10}}
+CONTROL_PLAN = {**{name: value for name, value in PLAN.items() if name != "full_reason"}, "smoke": True,
+                "backends": ["vulkan"], "workloads": ["burst-unlit", "burst-lit"], "limits": {"burst": APPROVED["burst"]},
+                "control": "frame-2-delay"}
+INPUTS = "{}:12706534349578957382:11512339679188433520"
+GRIDS = {"small": (24519, 145164, INPUTS.format("11447545346148435492:13672306412581278472")),
+         "large": (1550841, 9289740, INPUTS.format("18358945340558575469:11685777228899089250"))}
+DEVICES = {"vulkan": ("Vulkan Test GPU B8G8R8A8_UNORM 1280x720", "immediate"),
+           "d3d12": ("Direct3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM 1280x720", "sync-0-tearing")}
+SECOND = 10_000_000
+MILLISECOND = SECOND // 1000
+EVEN_FRAMES = (1.0,) * 16
+
+
+def draw_signature(indices, meshes):
+    value = 14695981039346656037
+    for number in (indices, 1) * meshes:
+        value = (value ^ number) * 1099511628211 % 2**64
+    return value
+
+
+def startup_rows(launch, identity, nonce, start, frame_ms=EVEN_FRAMES, changes=None):
+    name, inspecting = launch.selection, launch.mode == "check"
+    vertices, indices, inputs = GRIDS["large" if name.startswith("large") else "small"]
+    meshes, primers = 8 if name.startswith("burst") else 1, 700
+    renderer, presentation = DEVICES[launch.backend]
+    signature = draw_signature(indices, meshes) if inspecting else 14695981039346656037
+    created = start + 2 * MILLISECOND
+    rows = [["RUN", 3, identity, nonce, launch.mode, 1, 16, 42],
+            ["DEVICE", renderer, presentation, 3, 1, SECOND, 1, "60/1"],
+            ["SETTLE", start - SECOND, start - 5 * MILLISECOND, start - 2, primers, 1000, 320, 180, 1600, 900],
+            ["START", start, created],
+            ["CASE", name, inputs, 2 if inspecting else 0]]
+    clock, sent = created, 1 + primers
+    for number, duration in enumerate(frame_ms, 1):
+        first, clock, sent = clock, clock + round(duration * MILLISECOND), sent + 1
+        rows += [["FRAME", number, 50, 20, 1, 0, 0 if launch.backend == "vulkan" else -1, 5, 10, clock - first - 50,
+                  meshes, meshes, meshes * indices, signature, sent, sent, sent, "false"],
+                 ["CLOCK", first, first + 10, first + 30, first + 50, first + 50, clock],
+                 ["API", first + 1, first + 9, first + 11, first + 29, first + 31, first + 49, inputs.split(":")[3]]]
+    rows.append(["END", clock - start, 0, sent, sent, sent, start, clock, 0, 0])
+    rows += [["NATIVE", *row] for row in native_rows(name, launch.backend, changes)]
+    if inspecting:
+        size = MESH_BYTES[name]
+        rows += [["DRAW", *row] for row in draw_rows(meshes, size - 4 * indices, indices, size)]
+    return [*rows, ["MEMORY", 200, 300], ["PASS"]]
+
+
+def save_images(directory, name):
+    directory.mkdir(parents=True, exist_ok=True)
+    for frame, background in ((1, (12, 93, 221)), (16, (13, 93, 221))):
+        write_bmp(directory / f"{name}-{frame}.bmp", STARTUP_SCENES[name].image(background))
+
+
+def save_launch(root, plan, launch, rows, started):
+    path = root / launch.log
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join("\t".join(map(str, row)) + "\n" for row in rows), encoding="utf-8")
+    nonce = rows[0][3]
+    return {"log": launch.log, "pid": 42, "nonce": nonce, "exit": 0, "binary_sha256": "built",
+            "started_ns": started, "finished_ns": started + 1_500_000_000, "log_sha256": digest(path),
+            "command": launch_command(root, plan, launch, nonce), "cpu_100ns": {"busy": 2 * SECOND, "own": SECOND // 2}}
+
+
+class StartupLogTest(unittest.TestCase):
+    timed = Launch("comparison", "vulkan", "serialized", 3, "candidate", "burst-unlit")
+    check = Launch("checks", "d3d12", "check", 1, "candidate", "burst-lit")
+    started = 10**12
+    start = started // 100 + 12 * SECOND // 10
+
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def rows(self, launch=timed, **options):
+        return startup_rows(launch, "clean-build", "a9", self.start, **options)
+
+    def read(self, rows, launch=timed, **receipt):
+        saved = {**save_launch(self.root, PLAN, launch, rows, self.started), **receipt}
+        return read_startup_launch(self.root, PLAN, launch, saved, {"identity": "clean-build"}, {})
+
+    @staticmethod
+    def edited(rows, label, column, value, number=1):
+        position = [index for index, row in enumerate(rows) if row[0] == label][number - 1]
+        changed = [[*row] for row in rows]
+        changed[position][column] = value
+        return changed
+
+    def test_every_interval_starts_at_the_first_creation_call(self):
+        run = self.read(self.rows(frame_ms=(1.5, 3.0, *(1.0,) * 14)))
+        self.assertEqual({name: round(value, 6) for name, value in run.intervals.items()},
+                         {"creation": 2.0, "frame_1": 3.5, "frame_16": 20.5})
+        self.assertEqual([round(value, 6) for value in run.frames], [1.5, 3.0, *(1.0,) * 14])
+        self.assertAlmostEqual(run.outside_cores, 1.0)
+
+    def test_memory_and_transfers_after_the_primer_are_reported(self):
+        size = 8 * 1071036
+        resident = size + 8 * 4096
+        copied = {"created": dict(peak_bytes=resident + 500_000, copies=8, copied_buffer_bytes=size)}
+        for changes, temporary, copies, transferred in ((None, 0, 0, 0), (copied, 1_000_000, 8, size)):
+            with self.subTest(copies=copies):
+                self.assertEqual(self.read(self.rows(changes=changes)).storage, {
+                    "mesh_bytes": size, "resident_bytes": resident, "temporary_bytes": temporary, "copies": copies,
+                    "copied_bytes": transferred})
+
+    def test_incomplete_or_misplaced_startup_evidence_is_rejected(self):
+        rows = self.rows()
+        frame_16 = [index for index, row in enumerate(rows) if row[0] == "FRAME"][15]
+        created = rows[3][2]
+        for fault, changed, message in (
+            ("frame 16 missing", rows[:frame_16] + rows[frame_16 + 3:], "expected FRAME with 17 fields, got END"),
+            ("creation returns after frame 1 starts", self.edited(rows, "START", 2, created + 1), "frame 1 started before the last creation call"),
+            ("creation starts inside the block", self.edited(rows, "START", 1, self.start + 10), "does not span the first creation call"),
+            ("primer ends after the start", self.edited(rows, "SETTLE", 2, self.start + 1), "did not follow the settled primer frames"),
+            ("start before it is due", self.edited(rows, "SETTLE", 3, self.start + 1), "did not follow the settled primer frames"),
+            ("no primer frames", self.edited(rows, "SETTLE", 4, 0), "did not follow the settled primer frames"),
+            ("settled before the process started", self.edited(rows, "SETTLE", 1, self.started // 100 - 1), "did not follow the settled primer frames"),
+            ("primer frame not counted", self.edited(rows, "SETTLE", 4, 699), "missing or unexpected native submission"),
+            ("native work of frame 7 missing", [row for row in rows if row[:2] != ["NATIVE", "7"]], "native work stages"),
+            ("texture copied in frame 3", self.rows(changes={"3": dict(copies=1, copied_image_bytes=24)}), "frame 3: 1 native copies"),
+            ("seven draws in frame 2", self.rows(changes={"2": dict(indexed_draws=-1)}), "frame 2: 7 native indexed_draws, expected 8"),
+            ("other mesh", self.edited(rows, "CASE", 2, GRIDS["large"][2]), "changed scene inputs or camera"),
+            ("paced presentation", self.edited(rows, "DEVICE", 2, "fifo"), "wrong presentation mode"),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
+                self.read(changed)
+
+    def test_timings_and_processor_times_belong_to_the_receipt_of_the_launch(self):
+        with self.assertRaisesRegex(ValueError, "outside launch receipt QPC bounds"):
+            self.read(self.rows(), finished_ns=self.started + 1_215_000_000)
+        for times in (None, {"busy": 5}, {"busy": 5, "own": -1}, {"busy": 5.0, "own": 1}):
+            with self.subTest(times=times), self.assertRaisesRegex(ValueError, "missing or invalid processor times"):
+                self.read(self.rows(), cpu_100ns=times)
+
+    def test_the_untimed_check_names_every_failed_check_and_no_passing_one(self):
+        images = self.root / self.check.images
+        save_images(images, "burst-lit")
+        rows = self.rows(self.check)
+        self.read(rows, self.check)
+
+        eighth = [index for index, row in enumerate(rows) if row[0] == "DRAW"][7]
+        repeated = [[*row] for row in rows]
+        repeated[eighth][2:4] = repeated[eighth - 7][2:4]
+        with self.assertRaisesRegex(ValueError, "^frame 1: 7 different mesh allocations, expected 8$"):
+            self.read(repeated, self.check)
+        mapped = [[*row] for row in rows]
+        mapped[eighth][7] = "true"
+        with self.assertRaisesRegex(ValueError, "^frame 1: allocation 12 is mapped while drawn$"):
+            self.read(mapped, self.check)
+
+        late = self.rows(self.check, changes={"1": dict(indexed_draws=-1)})
+        write_bmp(images / "burst-lit-1.bmp", STARTUP_SCENES["burst-lit"].image((13, 93, 221)))
+        with self.assertRaisesRegex(ValueError, "7 native indexed_draws.*7 draws, expected 8.*burst-lit-1.bmp differs"):
+            self.read(late[:eighth] + late[eighth + 1:], self.check)
+
+
+class StartupPlanTest(unittest.TestCase):
+    def test_a_run_needs_the_exact_samples_every_limit_and_the_load_rule(self):
+        validate_plan(PLAN)
+        validate_plan(CONTROL_PLAN)
+        burst = APPROVED["burst"]
+        for fault, plan in (
+            ("19 pairs", {**PLAN, "pairs": 19}), ("15 frames", {**PLAN, "samples": 15}), ("2 warmups", {**PLAN, "warmup": 2}),
+            ("one backend", {**PLAN, "backends": ["vulkan"]}), ("no reason", {**PLAN, "full_reason": " "}),
+            ("smoke without a control", {**PLAN, "smoke": True}), ("five workloads", {**PLAN, "workloads": WORKLOADS[:5]}),
+            ("no limit for large", {**PLAN, "limits": {size: APPROVED[size] for size in ("burst", "small")}}),
+            ("limit without approval state", {**PLAN, "limits": {**APPROVED, "small": {"ms": 0.5}}}),
+            ("zero limit", {**PLAN, "limits": {**APPROVED, "small": {"ms": 0.0, "approved": True}}}),
+            ("endless limit", {**PLAN, "limits": {**APPROVED, "small": {"ms": float("inf"), "approved": True}}}),
+            ("higher load limit", {**PLAN, "outside_load": {"cores": 4.0, "launches": 10}}),
+            ("no load limit", {name: value for name, value in PLAN.items() if name != "outside_load"}),
+            ("schema 3", {**PLAN, "schema": 3}),
+            ("unknown control", {**CONTROL_PLAN, "control": "none"}), ("control as a full run", {**CONTROL_PLAN, "smoke": False}),
+            ("control with a release reason", {**CONTROL_PLAN, "full_reason": "Release check"}),
+            ("control on every size", {**CONTROL_PLAN, "workloads": WORKLOADS, "limits": APPROVED}),
+            ("limit of an unused size", {**CONTROL_PLAN, "limits": {"burst": burst, "small": APPROVED["small"]}}),
+        ):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                validate_plan(plan)
+
+    def test_twenty_pairs_of_a_workload_run_together_with_the_order_reversed_in_the_repeat(self):
+        schedule = [*startup_launches(PLAN)]
+        self.assertEqual(len(schedule), 1464)
+        self.assertEqual([launch.mode for launch in schedule[:24]], ["check"] * 24)
+        first = {"calibration": ["baseline", "calibration"], "comparison": ["baseline", "candidate"], "repeat": ["candidate", "baseline"]}
+        groups = [schedule[start:start + 40] for start in range(24, 1464, 40)]
+        self.assertEqual([(group[0].block, group[0].backend, group[0].selection) for group in groups],
+                         [(block, backend, name) for block in first for backend in ("vulkan", "d3d12") for name in WORKLOADS])
+        for group in groups:
+            with self.subTest(block=group[0].block, workload=group[0].selection):
+                self.assertEqual({(launch.block, launch.backend, launch.mode, launch.selection) for launch in group},
+                                 {(group[0].block, group[0].backend, "serialized", group[0].selection)})
+                self.assertEqual([launch.pair for launch in group[::2]], [*range(1, 21)])
+                self.assertEqual([launch.side for launch in group[::2]], first[group[0].block] * 10)
+                self.assertEqual([launch.side for launch in group[1::2]], first[group[0].block][::-1] * 10)
+
+
+class StartupVerdictTest(unittest.TestCase):
+    cost = {"creation": 8.0, "frame_1": 16.0, "frame_16": 64.0}
+
+    def graded(self, plan=PLAN, load=lambda launch: 0.5, **added):
+        runs = {}
+        for launch in startup_launches(plan):
+            extra = added.get(f"{launch.block}_{launch.side}", lambda launch, interval: 0)
+            intervals = {name: value + extra(launch, name) for name, value in self.cost.items()}
+            runs[launch] = Startup((), SECOND, (), (200, 300), {}, intervals, [1.0] * 16, {"copies": 0}, 700, 1000, load(launch))
+        return startup_report(plan, runs, startup_bands(plan, runs)), runs
+
+    @staticmethod
+    def on(case, interval, *deltas):
+        ordered = [delta for count, delta in deltas for _ in range(count)]
+        return lambda launch, name: ordered[launch.pair - 1] if (launch.selection, name) == (case, interval) else 0
+
+    def result(self, report, case, interval, backend="vulkan"):
+        (row,) = [row for row in report["decisions"] if (row["backend"], row["case"], row["metric"]) == (backend, case, interval)]
+        return row["result"]
+
+    def test_unchanged_startup_passes_all_36_decisions_and_keeps_every_frame_time(self):
+        report, _ = self.graded()
+        self.assertEqual(report["verdict"], "pass")
+        self.assertEqual({(row["backend"], row["case"], row["metric"]) for row in report["decisions"]},
+                         {(backend, name, interval) for backend in ("vulkan", "d3d12") for name in WORKLOADS for interval in self.cost})
+        self.assertEqual([row["result"] for row in report["decisions"]], ["within-budget"] * 36)
+        self.assertEqual({len(row["completed_frame_ms"]) for row in report["launch_statistics"]}, {16})
+        self.assertEqual(len(report["launch_statistics"]), 1440)
+
+    def test_a_control_resolves_up_to_a_quarter_of_the_limit_and_below_it_in_16_of_20_pairs(self):
+        for fault, deltas, resolves in (
+            ("median at a quarter", ((20, 0.25),), True), ("median above a quarter", ((20, 0.26),), False),
+            ("faster than a quarter", ((20, -0.26),), False),
+            ("four outliers", ((16, 0), (4, 5)), True), ("fifth difference at the limit", ((15, 0), (5, 1)), False),
+            ("fifth difference below the limit", ((15, 0), (5, -0.99)), True),
+        ):
+            with self.subTest(control=fault):
+                report, _ = self.graded(calibration_calibration=self.on("burst-lit", "frame_16", *deltas))
+                self.assertEqual(self.result(report, "burst-lit", "frame_16"), "within-budget" if resolves else "unresolved")
+                self.assertEqual(report["verdict"], "pass" if resolves else "inconclusive")
+
+    def test_a_block_passes_with_its_median_and_16_of_20_increases_within_the_limit(self):
+        for fault, deltas, passes in (
+            ("exactly at the limit", ((20, 1),), True), ("above the limit", ((20, 1.01),), False),
+            ("four slow pairs", ((16, 0), (4, 9)), True), ("five slow pairs", ((15, 0), (5, 9)), False),
+            ("faster", ((20, -9),), True),
+        ):
+            block = self.on("burst-unlit", "creation", *deltas)
+            with self.subTest(block=fault):
+                both, _ = self.graded(comparison_candidate=block, repeat_candidate=block)
+                self.assertEqual((self.result(both, "burst-unlit", "creation"), both["verdict"]),
+                                 ("within-budget", "pass") if passes else ("over-budget", "regression"))
+                one, _ = self.graded(repeat_candidate=block)
+                self.assertEqual((self.result(one, "burst-unlit", "creation"), one["verdict"]),
+                                 ("within-budget", "pass") if passes else ("inconclusive", "inconclusive"))
+
+    def test_each_mesh_size_has_its_own_limit(self):
+        def slower(launch, name):
+            return 0.75
+
+        report, _ = self.graded(comparison_candidate=slower, repeat_candidate=slower)
+        self.assertEqual({(row["case"], row["result"]) for row in report["decisions"]},
+                         {(name, "over-budget" if name.startswith("small") else "within-budget") for name in WORKLOADS})
+
+    def test_a_cost_hidden_behind_a_fast_first_frame_fails_at_frame_16(self):
+        def slower(launch, name):
+            return 1.5 * (name == "frame_16" and launch.selection == "burst-unlit")
+
+        report, _ = self.graded(comparison_candidate=slower, repeat_candidate=slower)
+        self.assertEqual([self.result(report, "burst-unlit", interval) for interval in self.cost],
+                         ["within-budget", "within-budget", "over-budget"])
+        self.assertEqual(report["verdict"], "regression")
+
+    def test_results_under_a_proposed_limit_are_never_accepted(self):
+        plan = {**PLAN, "limits": {**APPROVED, "small": {"ms": 0.5, "approved": False}, "large": {"ms": 16.7, "approved": False}}}
+
+        def slower(launch, name):
+            return 0.75
+
+        for added, small, large in (({}, "within-proposed-limit", "within-proposed-limit"),
+                                    (dict(comparison_candidate=slower, repeat_candidate=slower), "over-proposed-limit", "within-proposed-limit")):
+            with self.subTest(small=small):
+                report, _ = self.graded(plan, **added)
+                self.assertEqual({(row["case"].split("-")[0], row["result"], row["blocks"]) for row in report["decisions"]},
+                                 {("burst", "within-budget", False), ("small", small, True), ("large", large, True)})
+                self.assertEqual((report["verdict"], len(report["blocking"])), ("unapproved", 24))
+
+    def test_two_builds_of_one_revision_are_rejected_instead_of_called_slower(self):
+        slow = self.on("burst-lit", "frame_1", (20, 2))
+        report, _ = self.graded({**PLAN, "candidate": PLAN["baseline"]}, comparison_candidate=slow, repeat_candidate=slow)
+        self.assertEqual(report["verdict"], "rejected")
+
+    def test_a_control_that_finds_nothing_never_passes(self):
+        report, _ = self.graded(CONTROL_PLAN)
+        self.assertEqual({row["result"] for row in report["decisions"]}, {"within-budget"})
+        self.assertEqual(report["verdict"], "undetected")
+
+    def test_other_processes_invalidate_the_whole_run_at_two_cores_over_ten_launches(self):
+        def busy(cores, pairs):
+            block = "repeat", "d3d12", "small-lit"
+            return lambda launch: cores * ((launch.block, launch.backend, launch.selection) == block and launch.pair in pairs)
+
+        for fault, load in (("two very busy launches", busy(9.9, (4,))), ("just below", busy(1.99, range(1, 21))),
+                            ("only during untimed checks", lambda launch: 8 * (launch.mode == "check"))):
+            with self.subTest(load=fault):
+                require_quiet(PLAN, self.graded(load=load)[1])
+        with self.assertRaisesRegex(ValueError, "2.00 cores on average over 10 launches in a row.*The whole run is invalid"):
+            require_quiet(PLAN, self.graded(load=busy(2.0, range(6, 11)))[1])
+
+
+class StartupRunTest(unittest.TestCase):
+    host = {"os": {"Version": "10.0.26200", "OSArchitecture": "64-bit"},
+            "cpu": [{"Name": "CPU", "NumberOfCores": 8, "NumberOfLogicalProcessors": 8, "LoadPercentage": 5}],
+            "gpu": [{"Name": "GPU", "DriverVersion": "1.2", "CurrentHorizontalResolution": 1920,
+                     "CurrentVerticalResolution": 1080, "CurrentRefreshRate": 60}],
+            "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"}
+    delay = (1.0, 2.5, *(1.0,) * 14)
+
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve() / "original"
+
+    @staticmethod
+    def write(path, value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    def save_build(self, side, plan, number):
+        stage = self.root / side / "source"
+        stage.mkdir(parents=True)
+        archived, identity = stage.with_name("source.zip"), f"{plan[side]}-{number * 32}"
+        builder = "tools/build-shaders.ps1"
+        with ZipFile(archived, "w") as archive:
+            archive.comment = plan[side].encode()
+            for name, source in {**checkout_sources(), builder: "shader build", "shaders/mesh.hlsl": "shader"}.items():
+                archive.writestr(name, source)
+        with ZipFile(archived) as archive:
+            prepared = prepared_sources(archive, plan, side, identity)
+            archive.extractall(stage)
+        artifacts = {backend: build_artifacts(backend, 4, profile="startup") for backend in plan["backends"]}
+        for name, data in {**prepared.patched, **prepared.drivers,
+                           **{name: name.encode() for names in artifacts.values() for name in names}}.items():
+            (stage / name).parent.mkdir(parents=True, exist_ok=True)
+            (stage / name).write_bytes(data)
+        commands = build_commands(plan["backends"], 4, "startup")
+        for name in commands:
+            (self.root / side / name).write_text("built", encoding="utf-8")
+        record = {
+            "identity": identity, "revision": plan[side], "archive_sha256": digest(archived), "driver_origin": prepared.origin,
+            "sources": {"before": prepared.before, "after": {name: digest(stage / name) for name in prepared.patched}},
+            "drivers": {name: digest(stage / name) for name in prepared.drivers}, "commands": commands,
+            "build_logs": {name: digest(self.root / side / name) for name in commands},
+            "artifacts": {backend: {name: digest(stage / name) for name in names} for backend, names in artifacts.items()},
+        }
+        self.write(self.root / side / "build.json", record)
+        return record
+
+    def save_run(self, plan, builds, root=None, begin=10**12, frame_ms=lambda launch: EVEN_FRAMES, stop=None):
+        root = root or self.root
+        plan = {**plan, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+        self.write(root / "plan.json", plan)
+        shutil.copyfile(ROOT / "verification/compare/rgb-hashes.json", root / "rgb-hashes.json")
+        run, utc = {"run_id": plan["run_id"]}, "2026-12-01T13:00:00+00:00"
+        self.write(root / "host.json", {**run, "python": "3.12", "jacket": "0.47.0", "started": utc, "initial": self.host,
+                                        "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}})
+        receipts, phases = [], {}
+        for number, launch in enumerate([*startup_launches(plan)][:stop]):
+            started = begin + number * 2 * 10**9
+            phases.setdefault(launch.block, started - 1000)
+            build = builds[build_side(launch)]
+            rows = startup_rows(launch, build["identity"], f"{started:032x}", started // 100 + 12 * SECOND // 10, frame_ms(launch),
+                                {"1": dict(indexed_draws=-1)} if launch.mode == "check" and launch.side == "candidate" and stop else None)
+            if launch.mode == "check" and not (root / launch.images / f"{launch.selection}-1.bmp").is_file():
+                save_images(root / launch.images, launch.selection)
+            receipts.append({**save_launch(root, plan, launch, rows, started),
+                             "binary_sha256": build["artifacts"][launch.backend][f"build/startup-{launch.backend}.exe"],
+                             "command": launch_command(self.root, plan, launch, f"{started:032x}")})
+        (root / "launches.jsonl").write_text("".join(json.dumps(receipt) + "\n" for receipt in receipts), encoding="utf-8")
+        if stop:
+            return
+        phases["finish"] = begin + len(receipts) * 2 * 10**9
+        for phase, taken in phases.items():
+            self.write(root / f"{phase}-host.json", {**run, "utc": utc, "host": self.host, "monotonic_ns": taken})
+        still = {"median_ms": 0.0, "p80_ms": 0.0, "resolves": True}
+        self.write(root / "calibration.json", {**run, "published_ns": phases["comparison"], "controls": {
+            f"{backend}/{name}/{interval}": still for backend in plan["backends"] for name in plan["workloads"]
+            for interval in ("creation", "frame_1", "frame_16")}})
+
+    def save_builds(self, plan):
+        return {side: self.save_build(side, plan, number) for side, number in (("baseline", "0"), ("candidate", "1"))}
+
+    def test_a_delay_control_is_found_in_a_moved_copy_and_never_counts_as_a_release_run(self):
+        self.save_run(CONTROL_PLAN, self.save_builds(CONTROL_PLAN),
+                      frame_ms=lambda launch: self.delay if launch.side == "candidate" else EVEN_FRAMES)
+        report = replay(self.root)
+        self.assertEqual((report["verdict"], report["launches"]), ("regression", 244))
+        self.assertEqual({(row["metric"], row["result"]) for row in report["decisions"]},
+                         {("creation", "within-budget"), ("frame_1", "within-budget"), ("frame_16", "over-budget")})
+        self.assertIn("The candidate contains the frame-2-delay fault. This run is never release evidence.", readable_report(report))
+
+        moved = self.root.rename(self.root.with_name("moved"))
+        self.assertEqual(replay(moved), report)
+
+        plan = json.loads((moved / "plan.json").read_text(encoding="utf-8"))
+        self.write(moved / "plan.json", {**plan, "control": "missing-mesh"})
+        with self.assertRaisesRegex(ValueError, "candidate: staged source differs"):
+            replay(moved)
+        self.write(moved / "plan.json", {name: value for name, value in plan.items() if name != "control"})
+        with self.assertRaisesRegex(ValueError, "Only a control uses --smoke"):
+            replay(moved)
+
+    def test_a_missed_fault_and_unapproved_limits_never_exit_as_a_pass(self):
+        proposed = {size: {**limit, "approved": size == "burst"} for size, limit in APPROVED.items()}
+        for number, (plan, verdict) in enumerate(((CONTROL_PLAN, "undetected"), ({**PLAN, "limits": proposed}, "unapproved"))):
+            with self.subTest(verdict=verdict):
+                self.root = self.root.with_name(f"run-{number}")
+                self.save_run(plan, self.save_builds(plan))
+                result = subprocess.run([sys.executable, "-B", ROOT / "verification/benchmark.py", "compare", "--replay", self.root],
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 3, result.stdout[-2000:] + result.stderr)
+                self.assertTrue(result.stdout.startswith(f"{verdict.upper()}: "), result.stdout[:200])
+
+    def test_a_stopped_run_replays_to_the_launch_that_stopped_it(self):
+        builds = self.save_builds(CONTROL_PLAN)
+        self.save_run(CONTROL_PLAN, builds, stop=3)
+        with self.assertRaisesRegex(ValueError, "logs/checks/vulkan/check/1-candidate-burst-unlit.tsv: frame 1: 7 native indexed_draws"):
+            replay(self.root)
+        self.save_run(CONTROL_PLAN, builds, stop=2)
+        with self.assertRaisesRegex(ValueError, "the run stopped after 2 of 244 launches"):
+            replay(self.root)
+
+    def test_one_failed_block_can_be_confirmed_once_for_all_workloads_of_that_backend(self):
+        builds = self.save_builds(PLAN)
+
+        def slow_in_one_block(launch):
+            slow = (launch.block, launch.backend, launch.side, launch.selection) == ("repeat", "d3d12", "candidate", "burst-lit")
+            return self.delay if slow else EVEN_FRAMES
+
+        self.save_run(PLAN, builds, frame_ms=slow_in_one_block)
+        report = replay(self.root)
+        self.assertEqual((report["verdict"], report["launches"]), ("inconclusive", 1464))
+        self.assertEqual(report["blocking"], [{"backend": "d3d12", "mode": "startup", "case": "burst-lit", "metric": "frame_16",
+                                               "result": "inconclusive"}])
+
+        original = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
+        root = self.root / "confirmations/d3d12-startup"
+        root.mkdir(parents=True)
+        plan = confirmation_plan(self.root, original, "d3d12", "startup", "f" * 32, "Repeat the uncertain block")
+        self.save_run(plan, builds, root, begin=10**13)
+        confirmed = replay(root)
+        self.assertEqual((confirmed["verdict"], confirmed["launches"]), ("inconclusive", 720))
+        self.assertEqual(confirmed["confirmation"]["shows"], "pass")
+        self.assertEqual(confirmed["confirmation"]["findings"], [
+            {"case": "burst-lit", "metric": "frame_16", "original": "inconclusive", "confirmation": "within-budget"}])
+
+
+class StartupControlTest(unittest.TestCase):
+    driver = "verification/fixtures/compare_startup.jai"
+
+    def test_each_fault_is_built_into_the_candidate_only(self):
+        data = BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.comment = REVISION.encode()
+            for name, source in checkout_sources().items():
+                archive.writestr(name, source)
+            plan = {**PLAN, "baseline": REVISION, "candidate": REVISION}
+            identity = f"{REVISION}-{'b' * 32}"
+            clean = prepared_sources(archive, plan, "candidate", identity)
+            self.assertEqual(prepared_sources(archive, {**plan, "control": "missing-mesh"}, "baseline", identity), clean)
+            for name, files in (
+                ("frame-2-delay", {self.driver}), ("missing-mesh", {self.driver}), ("repeated-mesh", {self.driver}),
+                ("late-mesh", {self.driver}), ("recurring-upload", {self.driver}), ("late-upload", {self.driver}),
+                ("mapped-mesh", {VULKAN, D3D12}),
+            ):
+                with self.subTest(control=name):
+                    prepared = prepared_sources(archive, {**plan, "control": name}, "candidate", identity)
+                    before, after = clean.patched | clean.drivers, prepared.patched | prepared.drivers
+                    self.assertEqual({path for path in after if after[path] != before[path]}, files)
 
 
 if __name__ == "__main__":

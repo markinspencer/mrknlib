@@ -74,7 +74,8 @@ NATIVE_SOURCES = {
 PROFILE_DRIVERS = {
     "startup": {
         FIXTURES + "compare_scene.jai": "3189c358505cb94e1dc1f91a903aa1476742d9f16566caffea7b88cf26892b98",
-        FIXTURES + "compare_startup.jai": "1224c7c171a61a373e5b125edd5a2375d27206d3bbaa859d616bfc5be091a056",
+        FIXTURES + "compare_settle.jai": "3e4a2de70d18a3f51a62fb847f7022249c518e6beaa140c70f4f60f439e3f6f0",
+        FIXTURES + "compare_startup.jai": "8a211b96b83f095e33b23b7b75c59ce12dd57de18f0dfb096833f040357d5e84",
         FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
     },
     "focused": {

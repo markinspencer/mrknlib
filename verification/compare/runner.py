@@ -21,8 +21,11 @@ from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side,
                        has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, same_json,
                        validate_build_metadata, validate_host_settings, validate_launch_command, validate_matching_runtime)
+from .load import busy_time, process_time
 from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
                      require_pinned, verify_matches)
+from .startup import (CONTROLS, MODE as STARTUP_MODE, inject_control, plan_fields, read_startup_launch, require_quiet,
+                      startup_bands, startup_launches, startup_report, validate_startup_plan)
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
@@ -124,8 +127,9 @@ def command(args, cwd, log, env=None):
 
 
 def prepared_sources(archive, plan, side, identity):
-    return reconstruct(archive, SUPPORT, plan[side], identity, plan["smoke"], plan["schema"], plan_profile(plan),
-                       plan.get("placement", {}).get(side, "host"))
+    prepared = reconstruct(archive, SUPPORT, plan[side], identity, plan["smoke"], plan["schema"], plan_profile(plan),
+                           plan.get("placement", {}).get(side, "host"))
+    return inject_control(prepared, plan["control"]) if side == "candidate" and "control" in plan else prepared
 
 
 def prepare_build(root, repo, side, plan):
@@ -270,6 +274,8 @@ def collect(root, source, plan, launch, records, build_record, env):
     require(digest(stage / binary) == binary_hash, f"{launch.log}: stale executable")
     nonce = uuid4().hex
     args = launch_command(source, plan, launch, nonce)
+    load_limited = "outside_load" in plan
+    busy = busy_time() if load_limited else 0
     started = time.perf_counter_ns()
     with path.open("wb") as log, subprocess.Popen(args, cwd=stage, env=env, stdout=log,
                                                   stderr=subprocess.STDOUT) as proc:
@@ -280,10 +286,11 @@ def collect(root, source, plan, launch, records, build_record, env):
             proc.wait()
             raise ValueError(f"{launch.log}: timed out waiting for renderer or requested presentation mode") from None
     finished = time.perf_counter_ns()
+    processors = {"cpu_100ns": {"busy": busy_time() - busy, "own": process_time(proc)}} if load_limited else {}
     receipt = {"log": launch.log, "pid": proc.pid, "nonce": nonce, "exit": code,
                "binary_sha256": binary_hash, "started_ns": started, "finished_ns": finished,
                "log_sha256": digest(path),
-               "command": args}
+               "command": args, **processors}
     with records.open("a", encoding="utf-8") as file:
         file.write(json.dumps(receipt) + "\n")
     if code:
@@ -350,7 +357,24 @@ def read_builds(root, plan):
     return builds
 
 
+def saved_receipts(root):
+    return (root / "launches.jsonl").read_text(encoding="utf-8").splitlines()
+
+
+def reject_stopped_run(root, plan, builds, oracle):
+    profile = PROFILES[plan_profile(plan)]
+    slots, receipts = list(profile.launches(plan)), saved_receipts(root)
+    if len(receipts) >= len(slots):
+        return
+    profile.check_runs(plan, {
+        launch: checked_launch(root, plan, launch, json.loads(payload), builds[build_side(launch)], oracle)
+        for launch, payload in zip(slots, receipts)})
+    raise ValueError(f"the run stopped after {len(receipts)} of {len(slots)} launches")
+
+
 def read_timings(root, plan, builds, oracle):
+    if plan_profile(plan) != "common":
+        reject_stopped_run(root, plan, builds, oracle)
     snapshots = validate_host(root, plan)
     block_end = dict(zip(snapshots, list(snapshots.values())[1:]))
     calibration = load(root / "calibration.json", unique=SCHEMAS[plan["schema"]].m12_policy)
@@ -358,8 +382,9 @@ def read_timings(root, plan, builds, oracle):
             and positive_int(calibration.get("published_ns")) and
             snapshots["calibration"] < calibration["published_ns"] <= snapshots["comparison"],
             "calibration was not published before the candidate timings")
-    slots = list(launches(plan))
-    receipts = (root / "launches.jsonl").read_text(encoding="utf-8").splitlines()
+    profile = PROFILES[plan_profile(plan)]
+    slots = list(profile.launches(plan))
+    receipts = saved_receipts(root)
     require(len(receipts) == len(slots), f"missing or extra launches: expected {len(slots)}, got {len(receipts)}")
     runs, seen = {}, set()
     original_root = None
@@ -383,6 +408,7 @@ def read_timings(root, plan, builds, oracle):
         runs[launch] = checked_launch(root, plan, launch, receipt, builds[build_side(launch)], oracle, original_root)
         if original_root is None:
             original_root = validate_launch_command(plan, launch, receipt)
+    profile.check_runs(plan, runs)
     return runs, calibration
 
 
@@ -430,9 +456,10 @@ def confirmation_plan(original, original_plan, backend, mode, run_id, reason):
 def load_original_plan(original):
     plan = load(original / "plan.json", unique=True)
     validate_plan(plan)
-    require(SCHEMAS[plan["schema"]].m12_policy and not is_confirmation(plan) and plan["baseline"] != plan["candidate"],
+    require(SCHEMAS[plan["schema"]].m12_policy and not is_confirmation(plan) and not plan["smoke"]
+            and plan["baseline"] != plan["candidate"],
             "a confirmation needs the original complete M12 comparison of two revisions")
-    folders = {f"{backend}-{mode}" for backend in BACKENDS for mode in MODES}
+    folders = {f"{backend}-{mode}" for backend in plan["backends"] for mode in PROFILES[plan_profile(plan)].modes}
     unexpected = sorted(path.name for path in original.glob("confirmations/*") if path.name not in folders or not path.is_dir())
     require(not unexpected, f"unexpected entries in confirmations: {', '.join(unexpected)}")
     return plan
@@ -441,7 +468,8 @@ def load_original_plan(original):
 def unresolved(report, backend, mode):
     require(report["verdict"] == "inconclusive",
             f"the original comparison is {report['verdict']}. Only an inconclusive one can be confirmed")
-    rows = [row for row in report["blocking"] if (row["backend"], row["mode"]) == (backend, mode)]
+    rows = [row for row in report["blocking"]
+            if (row["backend"], row["mode"], row["result"]) == (backend, mode, "inconclusive")]
     require(rows, f"{backend} {mode} has no blocking uncertainty to confirm")
     return rows
 
@@ -542,14 +570,15 @@ def execute_confirmation(root, plan):
 
 
 def run_launches(root, source, plan, builds, oracle, env):
+    profile = PROFILES[plan_profile(plan)]
     runs = {}
     phase = None
-    for launch in launches(plan):
+    for launch in profile.launches(plan):
         if launch.block != phase:
             if runs:
                 verify_matches(runs)
             if phase == "calibration":
-                bands = PROFILES[plan_profile(plan)].bands(plan, runs)
+                bands = profile.bands(plan, runs)
                 dump(root / "calibration.json", {"run_id": plan["run_id"], **bands, "published_ns": time.perf_counter_ns()})
             phase = launch.block
             print(f"Running {phase}", flush=True)
@@ -557,6 +586,7 @@ def run_launches(root, source, plan, builds, oracle, env):
         record = builds[build_side(launch)]
         receipt = collect(root, source, plan, launch, root / "launches.jsonl", record, env)
         runs[launch] = checked_launch(root, plan, launch, receipt, record, oracle, source)
+        profile.check_runs(plan, runs)
     host_snapshot(root, "finish", plan)
     return replay(root)
 
@@ -569,6 +599,8 @@ def print_report(report, root):
         return
     if report["plan"]["smoke"]:
         print("Smoke sample plan. Release evidence requires the full sample plan.")
+    if "control" in report["plan"]:
+        print(f"The candidate contains the {report['plan']['control']} fault.")
     print(f"{report['launches']} launches across {', '.join(report['plan']['backends'])}")
     if "profile" in report:
         print(f"{len(report['blocking'])} findings block acceptance. "
@@ -589,14 +621,27 @@ def print_report(report, root):
         print(f"See report.json for all {len(findings)} findings.")
 
 
-def common_plan(repo, args):
-    smoke = args.full_reason is None
-    defaults = SMOKE_SETTINGS if smoke else FULL_SETTINGS
-    settings = {
+def compared_revisions(repo, args):
+    return {
         "baseline": git(repo, "rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}"),
         "candidate": git(repo, "rev-parse", "--verify", "--end-of-options", args.candidate + "^{commit}"),
         "backends": [args.backend] if args.backend else [*BACKENDS],
     }
+
+
+def startup_plan(repo, args):
+    require(not args.renderer_change, "the startup profile has no automatic selection. Give --full-reason or a --control with --smoke")
+    settings = {**compared_revisions(repo, args), **plan_fields(args)}
+    plan = {"schema": 4, "run_id": uuid4().hex, **settings}
+    validate_plan(plan)
+    reason = plan.get("full_reason") or f"Check that the {plan['control']} control is found."
+    return {"decision": "control" if "control" in plan else "full", "reason": reason, **settings}, plan
+
+
+def common_plan(repo, args):
+    smoke = args.full_reason is None
+    defaults = SMOKE_SETTINGS if smoke else FULL_SETTINGS
+    settings = compared_revisions(repo, args)
     for name, default in defaults.items():
         value = getattr(args, name)
         settings[name] = default if value is None else value
@@ -641,9 +686,16 @@ class Profile:
     bands: Callable
     report: Callable
     validate_plan: Callable | None = None
+    launches: Callable = launches
+    check_runs: Callable = lambda plan, runs: None
+    modes: tuple[str, ...] = MODES
 
 
-PROFILES = {"common": Profile(common_plan, read_launch, common_bands, common_report)}
+PROFILES = {
+    "common": Profile(common_plan, read_launch, common_bands, common_report),
+    "startup": Profile(startup_plan, read_startup_launch, startup_bands, startup_report, validate_startup_plan,
+                       startup_launches, require_quiet, modes=(STARTUP_MODE,)),
+}
 
 
 def prepare_confirmation(original, backend, mode, reason):
@@ -655,7 +707,7 @@ def prepare_confirmation(original, backend, mode, reason):
     plan = confirmation_plan(original, source_plan, backend, mode, uuid4().hex, reason)
     validate_plan(plan)
     return {"decision": "confirmation", "reason": reason, "original_run": source_plan["run_id"],
-            "backend": backend, "mode": mode, **M12_SETTINGS, "findings": findings}, plan
+            "backend": backend, "mode": mode, **{name: plan[name] for name in M12_SETTINGS}, "findings": findings}, plan
 
 
 def main(argv):
@@ -666,9 +718,14 @@ def main(argv):
     parser.add_argument("--replay", type=Path, help="recompute a verdict from saved evidence without using the GPU")
     parser.add_argument("--confirm", type=Path, metavar="RUN",
                         help="repeat calibration and both blocks once for one --backend and --mode of an inconclusive M12 run")
-    parser.add_argument("--mode", choices=MODES, help="mode to repeat with --confirm")
+    parser.add_argument("--mode", choices=(*MODES, STARTUP_MODE), help="mode to repeat with --confirm")
     parser.add_argument("--dry-run", action="store_true", help="print the comparison decision as JSON without running it")
     parser.add_argument("--profile", choices=PROFILES, help="workloads and acceptance rules, common by default")
+    parser.add_argument("--approved-limit", action="append", metavar="SIZE=MS",
+                        help="startup limit for burst, small or large that the maintainer approved")
+    parser.add_argument("--proposed-limit", action="append", metavar="SIZE=MS",
+                        help="startup limit without approval. Its results cannot be accepted")
+    parser.add_argument("--control", choices=CONTROLS, help="build this known fault into the candidate of a startup --smoke run")
     parser.add_argument("--pairs", type=int)
     parser.add_argument("--warmup", type=int)
     parser.add_argument("--samples", type=int)
@@ -679,6 +736,8 @@ def main(argv):
     parser.add_argument("--renderer-change", action="store_true",
                         help="run a short smoke comparison only when renderer or benchmark inputs differ")
     args = parser.parse_args(argv)
+    if args.profile != "startup" and any((args.approved_limit, args.proposed_limit, args.control)):
+        parser.error("--approved-limit, --proposed-limit and --control need --profile startup")
     if args.replay:
         operands_or_flags = (args.baseline, args.candidate, args.output, args.dry_run, args.renderer_change, args.smoke)
         launch_settings = (args.full_reason, args.profile, args.backend, args.pairs, args.warmup, args.samples,
@@ -740,4 +799,5 @@ def main(argv):
     print_report(report, root)
     if args.replay:
         print(json.dumps(report, allow_nan=False))
-    return {"pass": 0, "skipped": 0, "regression": 1, "invalid": 2, "inconclusive": 3, "rejected": 3}[report["verdict"]]
+    return {"pass": 0, "skipped": 0, "regression": 1, "invalid": 2, "inconclusive": 3, "rejected": 3,
+            "unapproved": 3, "undetected": 3}[report["verdict"]]
