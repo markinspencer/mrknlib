@@ -8,7 +8,7 @@ These checks describe expected results for parity review.
 
 A CPU image owns editable pixels. A Jai `Texture` refers to GPU storage.
 [Shapes](Shapes.md) and `draw_text` draw into a window or render target.
-Neither edits a CPU image.
+Neither edits a CPU image. The calls that start with `paint_` do.
 
 ## CPU image input and output
 
@@ -114,18 +114,18 @@ All four pixels in the middle row change. Both neighboring rows keep their origi
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageClearBackground` | Missing | R4 | Overwrite the entire image with one background color. |
-| `ImageDrawPixel` | Missing | R4 | Write one pixel at integer coordinates within the image. |
-| `ImageDrawPixelV` | Missing | R4 | Convert a vector position to a pixel location before writing. |
-| `ImageDrawLine` | Missing | R4 | Rasterize a thin segment between integer endpoints and clip at the image bounds. |
-| `ImageDrawLineV` | Missing | R4 | Rasterize a thin segment with vector endpoints. |
-| `ImageDrawLineEx` | Missing | R4 | Draw a segment with a specified width in pixels. |
-| `ImageDrawLineStrip` | Missing | R4 | Connect adjacent points in order without closing the path. |
-| `ImageDrawTriangle` | Missing | R4 | Fill the pixels inside a triangle with one color. |
-| `ImageDrawTriangleGradient` | Missing | R4 | Interpolate the three vertex colors across the covered pixels. |
-| `ImageDrawTriangleLines` | Missing | R4 | Draw the three edges and leave the interior untouched. |
-| `ImageDrawTriangleFan` | Missing | R4 | Fill adjoining triangles with the first point as their common vertex. |
-| `ImageDrawTriangleStrip` | Missing | R4 | Fill triangles formed by successive triples of points. |
+| `ImageClearBackground` | Mapped | R4 | `clear_image(*image, color)` fills every pixel in all 13 uncompressed formats. |
+| `ImageDrawPixel` | Mapped | R4 | `paint_pixel(*image, x, y, color)` leaves out a position outside the image. |
+| `ImageDrawPixelV` | Mapped | R4 | `paint_pixel(*image, position, color)` drops the fractions. |
+| `ImageDrawLine` | Mapped | R4 | `paint_line(*image, start, end, color)` paints both ends and clips a line of any length. |
+| `ImageDrawLineV` | Mapped | R4 | `paint_line(*image, start, end, color)` rounds both ends to the nearest pixel. |
+| `ImageDrawLineEx` | Mapped | R4 | `paint_line(*image, start, end, color, thickness = 3)` takes the width in pixels. |
+| `ImageDrawLineStrip` | Mapped | R4 | `paint_line_strip(*image, points, color)` connects the points and does not close the path. |
+| `ImageDrawTriangle` | Mapped | R4 | `paint_triangle(*image, a, b, c, color)` includes the edges and accepts either corner order. |
+| `ImageDrawTriangleGradient` | Mapped | R4 | `paint_triangle(*image, a, b, c, a_color, b_color, c_color)` gives each corner its exact color. |
+| `ImageDrawTriangleLines` | Mapped | R4 | `paint_triangle_lines(*image, a, b, c, color)` leaves the interior unchanged. |
+| `ImageDrawTriangleFan` | Mapped | R4 | `paint_triangle_fan(*image, points, color)` shares the first point. |
+| `ImageDrawTriangleStrip` | Mapped | R4 | `paint_triangle_strip(*image, points, color)` fills each three successive points. |
 
 ## CPU rectangles and circles
 
@@ -134,30 +134,32 @@ The border takes the stroke color and the center remains transparent.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageDrawRectangle` | Missing | R4 | Fill an integer rectangle clipped to the image. |
-| `ImageDrawRectangleV` | Missing | R4 | Fill a rectangle given position and size vectors. |
-| `ImageDrawRectangleRec` | Missing | R4 | Fill a rectangle given its bounds as one value. |
-| `ImageDrawRectanglePro` | Missing | R4 | Rotate the filled rectangle around a local pivot before rasterizing it. |
-| `ImageDrawRectangleLines` | Missing | R4 | Outline a rectangle at integer coordinates with a thin border. |
-| `ImageDrawRectangleLinesEx` | Missing | R4 | Draw a border with the requested pixel thickness. |
-| `ImageDrawRectangleGradientEx` | Missing | R4 | Blend four colors assigned to the corners in counterclockwise order. |
-| `ImageDrawCircle` | Missing | R4 | Fill a disk with an integer center and radius. |
-| `ImageDrawCircleV` | Missing | R4 | Fill a disk given its center as a vector. |
-| `ImageDrawCircleLines` | Missing | R4 | Draw the perimeter at an integer center and radius. |
-| `ImageDrawCircleLinesV` | Missing | R4 | Draw a thin circular outline around a vector center. |
-| `ImageDrawCircleGradient` | Missing | R4 | Blend colors from the center of the disk to its edge. |
+| `ImageDrawRectangle` | Mapped | R4 | `paint_rectangle(*image, .{x, y, width, height}, color)` clips at every edge. |
+| `ImageDrawRectangleV` | Mapped | R4 | `paint_rectangle(*image, .{position.x, position.y, size.x, size.y}, color)` fills the same pixels. |
+| `ImageDrawRectangleRec` | Mapped | R4 | `paint_rectangle(*image, rectangle, color)` drops the fractions of the position and size. |
+| `ImageDrawRectanglePro` | Mapped | R4 | `paint_rectangle(*image, rectangle, color, radians, origin)` covers the pixels whose centers are inside. |
+| `ImageDrawRectangleLines` | Mapped | R4 | `paint_rectangle_lines(*image, rectangle, color)` paints a border of one pixel. |
+| `ImageDrawRectangleLinesEx` | Mapped | R4 | `paint_rectangle_lines(*image, rectangle, color, thickness = 2)` keeps the border inside the rectangle. |
+| `ImageDrawRectangleGradientEx` | Mapped | R4 | `paint_rectangle(*image, rectangle, top_left, bottom_left, bottom_right, top_right)` keeps raylib's color order. |
+| `ImageDrawCircle` | Mapped | R4 | `paint_circle(*image, center, radius, color)` covers the same pixels as raylib. |
+| `ImageDrawCircleV` | Mapped | R4 | `paint_circle(*image, center, radius, color)` drops the fractions of the center. |
+| `ImageDrawCircleLines` | Mapped | R4 | `paint_circle_lines(*image, center, radius, color)` covers the same pixels as raylib. |
+| `ImageDrawCircleLinesV` | Mapped | R4 | `paint_circle_lines(*image, center, radius, color)` drops the fractions of the center. |
+| `ImageDrawCircleGradient` | Mapped | R4 | `paint_circle(*image, center, radius, inner, outer)` blends from the center to the edge. |
 
 ## CPU image and text composition
 
 A check rotates a horizontal pair of opaque cells from a bordered atlas by a quarter turn.
 The cells form a column in the destination. The border color stays out of the result.
+The [painting guide](../../../modules/mrknlib/image-painting.md) lists the differences from raylib.
+The [painting checks](../../../verification/scenarios/image-painting.md) cover these cases and compare every call with raylib.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageDrawImage` | Missing | R4 | Composite a tinted image at an integer destination position. |
-| `ImageDrawImageEx` | Missing | R4 | Scale, rotate, and tint the full source image before composition. |
-| `ImageDrawImageRec` | Missing | R4 | Copy a tinted source rectangle to a destination position with clipping. |
-| `ImageDrawImagePro` | Missing | R4 | Fit the tinted source region to a destination rectangle and rotate it around a pivot. |
+| `ImageDrawImage` | Mapped | R4 | `paint_image(*image, source, .{x, y}, tint)` blends with straight alpha between any uncompressed formats. |
+| `ImageDrawImageEx` | Mapped | R4 | `paint_image(*image, source, position, tint, scale, radians)` takes the nearest source pixel. |
+| `ImageDrawImageRec` | Mapped | R4 | `paint_image(*image, source, region, .{x, y, region.width, region.height}, tint)` clips the region and the destination. |
+| `ImageDrawImagePro` | Partial | R4 | `paint_image(*image, source, region, destination, tint, radians, origin)` fits, turns and tints a region. It takes the nearest source pixel. raylib smooths a scaled region. |
 | `ImageDrawText` | Missing | R5 | Write default-font glyphs into existing pixels at an integer position. |
 | `ImageDrawTextEx` | Missing | R5 | Write glyphs from the selected font with a specified size, spacing, and tint. |
 | `ImageDrawTextPro` | Missing | R5 | Rotate the text around a local origin when blending glyphs into the image. |
