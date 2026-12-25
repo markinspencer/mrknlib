@@ -4,7 +4,7 @@ import sys
 import zlib
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageSequence
 
 WIDTH, HEIGHT = 9, 5
 SAMPLES = []
@@ -19,7 +19,7 @@ def add(name, file_type, size, pixel_format, data, pixels, tolerance=0, pillow=T
 def check_with_pillow(name, data, size, pixel_format, pixels, tolerance):
     picture = Image.open(io.BytesIO(data))
     mode = {"GRAY8": "L", "GRAY_ALPHA8": "LA", "RGB8": "RGB", "RGBA8": "RGBA"}[pixel_format]
-    decoded = picture.convert(mode).tobytes()
+    decoded = b"".join(frame.convert(mode).tobytes() for frame in ImageSequence.Iterator(picture))
     worst = max((abs(a - b) for a, b in zip(decoded, pixels)), default=0)
     if picture.size != size or len(decoded) != len(pixels) or worst > tolerance:
         sys.exit(f"FAIL Pillow reads {name} differently: {picture.size} {picture.mode} off by {worst}")
@@ -217,6 +217,89 @@ def pnm_samples():
     add("pnm gray 16 bit", "pgm", (2, 1), "GRAY8", b"P5 2 1 65535\n\x80\x80\xff\xff", [128, 255], pillow=False)
 
 
+GIF_COLORS = {"A": (250, 10, 20, 255), "B": (30, 240, 40, 255), "C": (50, 60, 230, 255), "D": (200, 190, 5, 255),
+              ".": (0, 0, 0, 0)}
+
+
+def gif_blocks(indices):
+    CLEAR, END = 4, 5
+    codes = []
+    for at in range(0, len(indices), 2):
+        codes += [CLEAR, *indices[at:at + 2]]
+    bits = "".join(format(code, "03b") for code in reversed([*codes, CLEAR, END]))
+    packed = int(bits, 2).to_bytes((len(bits) + 7) // 8, "little")
+    pieces = [packed[at:at + 5] for at in range(0, len(packed), 5)]
+    return b"\x02" + b"".join(bytes([len(piece)]) + piece for piece in pieces) + b"\0"
+
+
+def gif_frame(left, top, rows, delay=0, disposal=0, clear=None, palette=None, interlaced=False):
+    order = list(range(len(rows)))
+    if interlaced:
+        order = [*order[0::8], *order[4::8], *order[2::4], *order[1::2]]
+    letters = "".join(rows[row] for row in order)
+    names = palette or "ABCD"
+    control = b"\x21\xf9\x04" + struct.pack("<BHBB", disposal << 2 | (clear is not None), delay,
+                                              names.index(clear) if clear else 0, 0)
+    flags = (0x81 if palette else 0) | (0x40 if interlaced else 0)
+    local = bytes(value for name in palette or "" for value in GIF_COLORS[name][:3])
+    return (control + struct.pack("<BHHHHB", 0x2C, left, top, len(rows[0]), len(rows), flags) + local
+            + gif_blocks([names.index(letter) for letter in letters]))
+
+
+def gif(size, frames, background=0):
+    palette = bytes(value for name in "ABCD" for value in GIF_COLORS[name][:3])
+    loop = b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
+    note = b"\x21\xfe\x04note\x00"
+    return b"GIF89a" + struct.pack("<HHBBB", *size, 0x81, background, 0) + palette + loop + note + b"".join(frames) + b";"
+
+
+def gif_samples():
+    def sample(name, size, frames, screens, delays, background=0, pillow=True):
+        pixels = [value for screen in screens for row in screen for letter in row for value in GIF_COLORS[letter]]
+        add(name, "gif", size, "RGBA8", gif(size, frames, background), pixels, pillow=pillow, frames=len(screens),
+            delays=delays)
+
+    first = ["ABCD", "BBCC", "DCBA"]
+    sample("gif kept frames", (4, 3), [
+        gif_frame(0, 0, first, delay=5, disposal=1),
+        gif_frame(1, 1, ["AD", "DA"], delay=120, disposal=1, clear="D"),
+        gif_frame(3, 0, ["B", "B", "C"], delay=0),
+    ], [first, ["ABCD", "BACC", "DCAA"], ["ABCB", "BACB", "DCAC"]], [0.05, 1.2, 0])
+    sample("gif cleared frames", (4, 3), [
+        gif_frame(0, 0, first, delay=10, disposal=1),
+        gif_frame(1, 1, ["AD", "DA"], delay=20, disposal=2),
+        gif_frame(0, 2, ["BB"], delay=30, disposal=1),
+    ], [first, ["ABCD", "BADC", "DDAA"], ["ABCD", "B..C", "BB.A"]], [0.1, 0.2, 0.3], pillow=False)
+    sample("gif restored frames", (4, 3), [
+        gif_frame(0, 0, first, delay=10, disposal=1),
+        gif_frame(1, 1, ["AD", "DA"], delay=20, disposal=3),
+        gif_frame(0, 2, ["BB"], delay=30, disposal=1),
+    ], [first, ["ABCD", "BADC", "DDAA"], ["ABCD", "BBCC", "BBBA"]], [0.1, 0.2, 0.3])
+    sample("gif partial first frame", (4, 3), [
+        gif_frame(1, 1, ["AD", "DA"], delay=7, clear="A"),
+        gif_frame(2, 2, ["CC"], delay=8),
+    ], [["....", "..D.", ".D.."], ["....", "..D.", ".DCC"]], [0.07, 0.08], pillow=False)
+    sample("gif frame past the edge", (4, 3), [
+        gif_frame(0, 0, first, delay=1), gif_frame(3, 2, ["CD", "BB"], delay=2),
+    ], [first, ["ABCD", "BBCC", "DCBC"]], [0.01, 0.02], pillow=False)
+    sample("gif background color", (4, 3), [gif_frame(1, 1, ["AD", "DA"])], [["....", ".AD.", ".DA."]], [0],
+           background=2, pillow=False)
+    rows = ["ABC", "BCD", "CDA", "DAB", "AAB", "BBC", "CCD", "DDA", "ACA", "BDB", "CAC"]
+    sample("gif interlaced", (3, 11), [gif_frame(0, 0, rows, palette="DCBA", interlaced=True)], [rows], [0])
+
+    noise = Image.new("P", (48, 40))
+    noise.putpalette([value for index in range(16) for value in (index * 16, 255 - index * 9, index * index)])
+    seed, indices = 1, []
+    for _ in range(48 * 40):
+        seed = (seed * 1103515245 + 12345) % 2 ** 31
+        indices.append(seed >> 20 & 15)
+    noise.putdata(indices)
+    stream = io.BytesIO()
+    noise.save(stream, "GIF")
+    add("gif noise", "gif", noise.size, "RGBA8", stream.getvalue(),
+        [value for index in indices for value in (index * 16, 255 - index * 9, index * index, 255)], delays=(0,))
+
+
 def write_jai(path):
     lines = ["IMAGE_SAMPLES :: Image_Sample.["]
     for name, file_type, width, height, pixel_format, data, pixels, tolerance, frames, delays in SAMPLES:
@@ -230,5 +313,6 @@ bmp_samples()
 jpeg_samples()
 qoi_samples()
 pnm_samples()
+gif_samples()
 write_jai(Path(__file__).with_name("samples.jai"))
 print(f"PASS {len(SAMPLES)} samples, {sum(len(sample[5]) for sample in SAMPLES)} bytes")

@@ -64,19 +64,37 @@ largest_difference :: (a: [] u8, b: [] u8) -> s64 {
     return worst;
 }
 
+check_picture :: (sample: Image_Sample, image: Image, pixels: [] u8, frame: s64) {
+    require(image.width == sample.width && image.height == sample.height && image.format == sample.format && image.mip_levels == 1,
+        "% frame % is % by % % with % levels", sample.name, frame, image.width, image.height, image.format, image.mip_levels);
+    require(image.pixels.count == pixels.count, "% frame % has % bytes instead of %", sample.name, frame, image.pixels.count, pixels.count);
+    worst := largest_difference(image.pixels, pixels);
+    require(worst <= sample.tolerance, "% frame % is off by %:\n%\nexpected\n%", sample.name, frame, worst, image.pixels, pixels);
+}
+
 check_sample :: (sample: Image_Sample) {
     bytes, pixels := from_hex(sample.bytes), from_hex(sample.pixels);
     defer array_free(bytes);
     defer array_free(pixels);
+    frame_size := pixels.count / sample.frames;
     for file_type: string.[sample.file_type, tprint(".%", to_upper_copy(sample.file_type,, temp))] {
         image, error := decode_image(place_before_guard_page(bytes), file_type);
-        defer release_image(*image);
         require(!error, "% did not decode: %", sample.name, error);
-        require(image.width == sample.width && image.height == sample.height && image.format == sample.format && image.mip_levels == 1,
-            "% is % by % % with % levels", sample.name, image.width, image.height, image.format, image.mip_levels);
-        require(image.pixels.count == pixels.count, "% has % bytes instead of %", sample.name, image.pixels.count, pixels.count);
-        worst := largest_difference(image.pixels, pixels);
-        require(worst <= sample.tolerance, "% is off by %:\n%\nexpected\n%", sample.name, worst, image.pixels, pixels);
+        check_picture(sample, image, array_view(pixels, 0, frame_size), 0);
+        release_image(*image);
+
+        animation, animation_error := decode_image_animation(place_before_guard_page(bytes), file_type);
+        require(!animation_error, "% did not decode as an animation: %", sample.name, animation_error);
+        require(animation.frames.count == sample.frames && animation.delays.count == sample.frames, "% has % frames and % delays",
+            sample.name, animation.frames.count, animation.delays.count);
+        for animation.frames {
+            check_picture(sample, it, array_view(pixels, it_index * frame_size, frame_size), it_index);
+            delay := ifx sample.delays then sample.delays[it_index] else 0;
+            require(abs(animation.delays[it_index] - delay) < 0.0001, "% frame % lasts % seconds", sample.name, it_index,
+                animation.delays[it_index]);
+        }
+        release_image_animation(*animation);
+        require(!animation.frames.data && !animation.delays.data, "a released animation keeps its frames");
     }
 }
 
@@ -92,6 +110,9 @@ check_damage :: (sample: Image_Sample) -> accepted: s64, refused: s64 {
         image, error := decode_image(place_before_guard_page(array_view(bytes, 0, size)), sample.file_type);
         require(error && !image.pixels.data, "% cut to % of % bytes gave an image", sample.name, size, bytes.count);
         require(live_allocations == before, "% cut to % bytes leaked", sample.name, size);
+        animation, animation_error := decode_image_animation(place_before_guard_page(array_view(bytes, 0, size)), sample.file_type);
+        require(animation_error && !animation.frames.data && live_allocations == before, "% cut to % bytes gave an animation",
+            sample.name, size);
         reset_temporary_storage();
     }
 
@@ -106,6 +127,12 @@ check_damage :: (sample: Image_Sample) -> accepted: s64, refused: s64 {
             accepted += 1;
             require(image_is_valid(image), "% with byte % damaged gave an invalid image", sample.name, index);
             release_image(*image);
+        }
+        if sample.frames > 1 {
+            animation, animation_error := decode_image_animation(damaged, sample.file_type);
+            require(!animation_error == (animation.frames.count > 0), "% with byte % damaged has % frames and the error \"%\"",
+                sample.name, index, animation.frames.count, animation_error);
+            release_image_animation(*animation);
         }
         require(live_allocations == before, "% with byte % damaged leaked", sample.name, index);
         reset_temporary_storage();

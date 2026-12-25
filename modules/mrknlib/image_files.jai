@@ -1,3 +1,8 @@
+Image_Animation :: struct {
+    frames: [] Image;
+    delays: [] float32;
+}
+
 load_image :: (path: string) -> Image, error: string {
     bytes, unreadable := read_file(path);
     if unreadable return .{}, unreadable;
@@ -32,8 +37,42 @@ decode_image :: (bytes: [] u8, file_type: string = "") -> Image, error: string {
         case .BMP;  return codecs.decode_bmp(bytes);
         case .QOI;  return codecs.decode_qoi(bytes);
         case .PNM;  return codecs.decode_pnm(bytes);
+        case .GIF;  return codecs.decode_gif_image(bytes);
     }
     return .{}, "This image format cannot be read.";
+}
+
+load_image_animation :: (path: string) -> Image_Animation, error: string {
+    bytes, unreadable := read_file(path);
+    if unreadable return .{}, unreadable;
+    defer array_free(bytes);
+
+    animation, error := decode_image_animation(bytes, extension_of(path));
+    if error return .{}, tprint("Could not load %. %", path, error);
+    return animation, "";
+}
+
+decode_image_animation :: (bytes: [] u8, file_type: string = "") -> Image_Animation, error: string {
+    animation: Image_Animation;
+    error: string;
+    if detect_type(bytes, file_type) == .GIF {
+        animation.frames, animation.delays, error = codecs.decode_gif_animation(bytes);
+        return animation, error;
+    }
+    still: Image;
+    still, error = decode_image(bytes, file_type);
+    if error return .{}, error;
+    animation.frames = NewArray(1, Image);
+    animation.delays = NewArray(1, float32);
+    animation.frames[0] = still;
+    return animation, "";
+}
+
+release_image_animation :: (animation: *Image_Animation) {
+    for * animation.frames release_image(it);
+    array_free(animation.frames);
+    array_free(animation.delays);
+    animation.* = .{};
 }
 
 export_image :: (path: string, image: Image) -> bool, error: string {
@@ -80,6 +119,7 @@ File_Type :: enum {
     BMP;
     QOI;
     PNM;
+    GIF;
     TGA;
     RAW;
 }
@@ -97,11 +137,13 @@ Extension :: struct {
 SIGNATURES :: Signature.[
     .{"\x89PNG\r\n\x1a\n", .PNG}, .{"\xff\xd8\xff", .JPEG}, .{"BM", .BMP}, .{"qoif", .QOI},
     .{"P2", .PNM}, .{"P3", .PNM}, .{"P5", .PNM}, .{"P6", .PNM},
+    .{"GIF87a", .GIF}, .{"GIF89a", .GIF},
 ];
 
 EXTENSIONS :: Extension.[
     .{"png", .PNG}, .{"jpg", .JPEG}, .{"jpeg", .JPEG}, .{"bmp", .BMP}, .{"qoi", .QOI},
     .{"pnm", .PNM}, .{"pgm", .PNM}, .{"ppm", .PNM}, .{"tga", .TGA}, .{"raw", .RAW},
+    .{"gif", .GIF},
 ];
 
 WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];

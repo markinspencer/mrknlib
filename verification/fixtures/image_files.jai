@@ -7,7 +7,9 @@ Raylib :: #import "Extensions/Raylib";
 File :: #import "File";
 Temporary :: #import "Extensions/File";
 
-RAYLIB_TYPES :: string.["png", "bmp", "qoi"];
+RAYLIB_TYPES :: string.["png", "bmp", "qoi", "gif"];
+OTHER_IN_RAYLIB :: string.["gif cleared frames", "gif restored frames", "gif background color",
+    "gif frame past the edge"];
 
 NON_ASCII_NAME :: "caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC.png";
 
@@ -75,12 +77,30 @@ compare_with_raylib :: (sample: Image_Sample) {
     require(worst <= sample.tolerance, "% differs from raylib by %", sample.name, worst);
 }
 
+compare_animation_with_raylib :: (sample: Image_Sample) {
+    bytes := from_hex(sample.bytes);
+    defer array_free(bytes);
+    animation := decode_image_animation(bytes, sample.file_type);
+    defer release_image_animation(*animation);
+    count: s32;
+    reference := Raylib.LoadImageAnimFromMemory(temp_c_string(tprint(".%", sample.file_type)), bytes.data, cast(s32) bytes.count, *count);
+    defer Raylib.UnloadImage(reference);
+    require(count == animation.frames.count, "% has % frames and raylib gives %", sample.name, animation.frames.count, count);
+    frame := reference;
+    for animation.frames {
+        worst := largest_difference(it.pixels, raylib_pixels(frame));
+        require(worst <= sample.tolerance, "% frame % differs from raylib by %", sample.name, it_index, worst);
+        frame.data += it.pixels.count;
+    }
+}
+
 check_samples :: () {
     compared := 0;
     for IMAGE_SAMPLES {
         check_sample(it);
-        if !array_find(RAYLIB_TYPES, it.file_type) continue;
+        if !array_find(RAYLIB_TYPES, it.file_type) || array_find(OTHER_IN_RAYLIB, it.name) continue;
         compare_with_raylib(it);
+        compare_animation_with_raylib(it);
         compared += 1;
     }
     print("% samples, % compared with raylib\n", IMAGE_SAMPLES.count, compared);
@@ -124,6 +144,17 @@ check_hostile_sizes :: () {
     expect_refused("tall BMP", with_bytes(bmp, 18, "0010000000100000"), "bmp", "BMP");
     expect_refused("run-length encoded BMP", with_bytes(sample_named("bmp palette 8 bit").bytes, 30, "01000000"), "bmp",
         "Run-length encoded");
+    gif := sample_named("gif kept frames").bytes;
+    expect_refused("huge GIF", with_bytes(gif, 6, "ffffffff"), "gif", "2147483647");
+    expect_refused("empty GIF", with_bytes(gif, 6, "00000000"), "gif", "width and height");
+    first_frame := find_index_from_left(gif, "2c00000000040003") / 2;
+    expect_refused("huge GIF frame", with_bytes(gif, first_frame + 5, "ffffffff"), "gif", "too short");
+    expect_refused("GIF without frames", from_hex(tprint("%%", slice(gif, 0, 25 * 2), "3b")), "gif", "no frames");
+    before := live_allocations;
+    largest_request = 0;
+    animation, animation_error := decode_image_animation(with_bytes(gif, 6, "0050a050"), "gif");
+    expect_error("GIF frames above the limit", animation_error, "at most 2147483647");
+    require(!animation.frames.data && live_allocations == before && largest_request < 1 << 20, "GIF frames above the limit used memory");
     masks := decode_image(with_bytes(sample_named("bmp 16 bit 565").bytes, 54, "ffffffffffffffffffffffff"), "bmp");
     require(!masks.pixels.data, "a BMP with 32-bit masks for 16-bit pixels gave an image");
     jpeg := sample_named("jpeg gray");
@@ -286,6 +317,18 @@ check_files :: () {
     require(!load_error && loaded.width == 3, "a PNG named .jpg did not load: %", load_error);
     release_image(*loaded);
 
+    moving := sample_named("gif kept frames");
+    gif := from_hex(moving.bytes);
+    defer array_free(gif);
+    place("moving.gif", gif);
+    animation, animation_error := load_image_animation(in_folder("moving.gif"));
+    require(!animation_error && animation.frames.count == 3 && animation.frames[2].width == 4, "an animation did not load: %", animation_error);
+    release_image_animation(*animation);
+    animation, animation_error = load_image_animation(in_folder("UPPER.PNG"));
+    require(!animation_error && animation.frames.count == 1 && animation.delays[0] == 0, "a still file has % frames", animation.frames.count);
+    expect_bytes("a still file as an animation", animation.frames[0].pixels, CORNERS_RGBA);
+    release_image_animation(*animation);
+
     place("empty.png", .[]);
     place("notes.txt", cast([] u8) "hello");
     place("cut.png", array_view(png, 0, png.count - 1));
@@ -295,6 +338,9 @@ check_files :: () {
         require(!failed.pixels.data, "\"%\" gave an image", it.name);
         expect_error(it.name, error, it.reason);
     }
+    animation, animation_error = load_image_animation(in_folder("missing.gif"));
+    require(!animation.frames.data, "a missing file gave an animation");
+    expect_error("a missing animation", animation_error, "Could not read");
     _, named := load_image(in_folder("cut.png"));
     expect_error("a damaged file", named, "cut.png");
 
