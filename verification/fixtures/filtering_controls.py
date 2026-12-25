@@ -8,20 +8,21 @@ import sys
 import tempfile
 from pathlib import Path
 
-from filtering_trace import (ALL_REMAINING, BASE, CLEANUP, CLEAR_HINT, EVIDENCE, FAILED_UPLOAD, FULL, PLAIN, SPRITE, TARGET_SPRITE,
-                             TEXT, UPLOADED, check)
+from filtering_trace import (ALL_REMAINING, BASE, CLEANUP, CLEAR_HINT, EVIDENCE, FAILED_UPLOAD, FULL, KINDS, SPRITE, TARGET_SPRITE, TEXT,
+                             UPLOADED, check)
 from solid_mesh import frame, read_log
 
 PIXELS = Path(__file__).parents[1] / "filtering.py"
-FIRST, VARIANTS = "BEGIN first", "BEGIN variants"
+FIRST, VARIANTS, LINEAR, RESTARTED = "BEGIN first", "BEGIN variants", "BEGIN linear", "BEGIN restarted"
 SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW, MARKER_DRAW = range(16, 20)
-LINEAR_DRAWS, TRILINEAR_DRAW, REDUCED_SPRITE_DRAW = (3, 5, 8, 10, 11, 14), 4, 39
+NEAREST_DRAW, REPEATED_DRAW, LATER_NEAREST_DRAW = 1, 2, 13
+LINEAR_DRAWS, TRILINEAR_DRAW, LIT_DRAW, REDUCED_SPRITE_DRAW = (3, 5, 8, 10, 11, 14), 4, 5, 39
 SOURCES = {"checker": (FIRST, 1), "every level": (FIRST, TRILINEAR_DRAW), "target": (FIRST, 7), "font": (FIRST, TEXT_DRAW), "white": (VARIANTS, 37)}
 IMAGE, STAGED, STAGING = "TEXTURE2D 64x64", 16384, r"BUFFER \d+x1"
 TEXELS = 4 * sum(4 ** level for level in range(7))
 NEAREST_MODE, LINEAR_MODE = "VK_SAMPLER_MIPMAP_MODE_NEAREST", "VK_SAMPLER_MIPMAP_MODE_LINEAR"
 STATIC, CHECKER, ODD, ONE = ("64x64", 1), ("64x64", 7), ("5x3", 3), ("1x1", 1)
-WRITTEN = {"offset": 2, "height": 4, "pitch": 5}
+WRITTEN = {"offset": 2, "height": 4, "pitch": 5, "digest": 6}
 
 
 def field(entry, key):
@@ -57,25 +58,57 @@ class Log:
         return [index for index in range(start, len(self.entries)) if self.entries[index].startswith(self.DRAWS)][position]
 
     def binding(self, marker, position):
-        return self.last(self.BIND, self.draw(marker, position))
+        return self.entries[self.last(self.BIND, self.draw(marker, position))]
+
+    def redraw(self, start, marker, position, state, restored):
+        draw = self.draw(marker, position)
+        previous = self.draw(marker, position - 1) if position else self.index(f"{marker}\n")
+        kept = [entry for entry in self.entries[previous + 1:draw] if not entry.startswith(start)]
+        self.entries[previous + 1:draw + 1] = [*kept, *state, self.entries[draw], restored]
+
+    def rebind(self, position, *binds, marker=FIRST):
+        self.redraw(self.BIND, marker, position, binds, self.binding(marker, position))
+
+    def draw_like(self, position, other):
+        selected, wanted = (self.entries[self.last(self.SELECT, self.draw(FIRST, number))] for number in (position, other))
+        self.redraw(self.SELECT, FIRST, position, [wanted], selected)
 
     def read_instead(self, position, name, marker=FIRST):
-        self.write(self.binding(marker, position), self.TEXTURE, self.value(self.binding(*SOURCES[name]), self.TEXTURE))
+        self.rebind(position, self.binding(*SOURCES[name]), marker=marker)
 
     def bind_first(self, position, name):
-        self.entries.insert(self.binding(FIRST, position), self.entries[self.binding(*SOURCES[name])])
-
-    def bind_before_marker(self):
-        self.entries.insert(self.draw(FIRST, MARKER_DRAW), self.entries[self.binding(*SOURCES["target"])])
-
-    def keep_binding(self, position):
-        del self.entries[self.binding(FIRST, position)]
+        self.rebind(position, self.binding(*SOURCES[name]), self.binding(FIRST, position))
 
     def draw_sprites_without_texture(self):
-        plain, first = (self.last(self.SELECT, self.draw(FIRST, position)) for position in (0, SPRITE_DRAW))
-        for index in range(first, self.draw(FIRST, TEXT_DRAW)):
-            if self.entries[index].startswith(self.SELECT):
-                self.write(index, self.PIPELINE, self.value(plain, self.PIPELINE))
+        for position in SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW:
+            self.draw_like(position, 0)
+
+    def destroy_early(self, kind):
+        self.move(self.destroyed(kind), self.last(self.SUBMIT, len(self.entries)) + 1)
+
+    def destroy_before_frame(self, kind):
+        self.move(self.destroyed(kind), self.last(self.BEGUN, self.last(self.SUBMIT, len(self.entries))))
+
+    def leak(self, kind):
+        del self.entries[self.destroyed(kind)]
+
+    def repeat(self, index):
+        self.entries.insert(index, self.entries[index])
+
+    def drop_draw(self):
+        del self.entries[self.draw(FIRST, MARKER_DRAW)]
+
+    def draw_one_triangle(self):
+        self.count_indices(3)
+        mesh = self.last("TRACE indices ", len(self.entries))
+        self.entries[mesh] = re.sub(r"\[.*\]", "[0, 1, 2]", self.entries[mesh])
+
+    def create_while_rejecting(self):
+        end = self.index("END rejected uploads")
+        self.move(end, self.index(self.CREATED, end) + 1)
+
+    def drop_result(self):
+        self.entries = [entry for entry in self.entries if not entry.startswith("PASS ")]
 
     def staged(self, level, image=CHECKER):
         return next(index for index in range(self.created(*image), len(self.entries)) if re.match(rf"TRACE level \S+ {level} ", self.entries[index]))
@@ -90,6 +123,9 @@ class Log:
     def write_extra_level(self):
         last = self.staged(6)
         self.entries.insert(last + 1, self.entries[last].replace(" 6 ", " 7 ", 1))
+
+    def write_out_of_order(self):
+        self.move(self.staged(2), self.staged(1))
 
     def write_nothing(self):
         del self.entries[self.staged(0):self.staged(6) + 1]
@@ -145,9 +181,9 @@ class Log:
 
 
 class D3d12(Log):
-    BIND, TEXTURE = "TRACE table ", r"^TRACE table \S+ "
-    SELECT, PIPELINE = "TRACE select ", r"^TRACE select \S+ "
+    BIND, SELECT = "TRACE table ", "TRACE select "
     DRAWS, WAIT, SUBMIT = ("TRACE vertices ", "TRACE indexed "), "TRACE complete ", "TRACE execute "
+    BEGUN, CREATED = "TRACE begin ", "TRACE create "
     SIZE = " BUFFER "
 
     def created(self, extent, levels):
@@ -199,6 +235,57 @@ class D3d12(Log):
         buffer = self.entries[copy].split()[4]
         return self.last(f"TRACE create {buffer} ", copy), copy, self.index(f"TRACE release {buffer} ", copy)
 
+    def destroyed(self, kind):
+        slot = self.binding(RESTARTED, 0).split()[-1]
+        named = {"pipeline": r"TRACE pipeline (\S+)", "heap": r"TRACE create (\S+) HEAP ", "texture": rf"TRACE view {slot} (\S+)"}[kind]
+        index, handle = [(index, found[1]) for index, line in enumerate(self.entries) if (found := re.match(named, line))][-1]
+        return self.index(f"TRACE release {handle} ", index)
+
+    def count_indices(self, count):
+        self.write(self.draw(RESTARTED, 0), r"^TRACE indexed \S+ ", count)
+
+    def read_back_level(self):
+        self.write(self.index("TRACE readback "), r"^TRACE readback(?: \S+){3} ", 1)
+
+    def described(self, marker, position, used=True):
+        submitted, slot = self.index(self.SUBMIT, self.draw(marker, position)), self.binding(marker, position).split()[-1]
+        view = next(index for index in reversed(range(submitted)) if self.entries[index].startswith("TRACE view ")
+                    and (self.entries[index].split()[2] == slot) == used)
+        return submitted, view
+
+    def describe_late(self):
+        _, view = self.described(FIRST, TRILINEAR_DRAW)
+        self.move(view, self.draw(FIRST, TRILINEAR_DRAW) + 1)
+
+    def describe_never(self):
+        del self.entries[self.described(FIRST, TRILINEAR_DRAW)[1]]
+
+    def describe_again(self, used):
+        submitted, view = self.described(LINEAR, 0, used)
+        self.entries.insert(submitted + 1, self.entries[view])
+
+    def describe_before_heap(self):
+        heap = next(index for index, line in enumerate(self.entries) if re.match(r"TRACE create \S+ HEAP ", line))
+        self.move(self.index("TRACE view ", heap), heap)
+
+    def fill_heap(self, room):
+        heap = next(index for index, line in enumerate(self.entries) if re.match(r"TRACE create \S+ HEAP ", line))
+        *created, count = self.entries[heap].split()
+        _, _, _, *view = self.entries[self.index("TRACE view ", heap)].split()
+        self.entries[heap] = " ".join([*created, str(int(count) * 2 + 1) if room else count]) + "\n"
+        self.entries[heap + 1:heap + 1] = [" ".join(["TRACE view", str(slot), *view]) + "\n" for slot in range(1, int(count) + 2)]
+
+    def keep_old_heap(self):
+        (_, old), (grown, _), *_ = [(index, found[1]) for index, line in enumerate(self.entries)
+                                    if (found := re.match(r"TRACE create (\S+) HEAP ", line))]
+        self.move(self.index(f"TRACE release {old} "), self.index("TRACE begin ", grown))
+
+    def set_heap_late(self):
+        draw = self.draw(FIRST, NEAREST_DRAW)
+        heap = [found[1] for entry in self.entries[:draw] if (found := re.match(r"TRACE create (\S+) HEAP ", entry))][-1]
+        used = next(index for index in reversed(range(draw)) if re.match(rf"TRACE use \S+ {heap}\n", self.entries[index]))
+        self.move(used, draw)
+
     def failed(self, kind, start):
         created = next(index for index in range(start, len(self.entries)) if re.match(rf"TRACE create \S+ {kind} ", self.entries[index]))
         handle = self.entries[created].split()[2]
@@ -242,11 +329,10 @@ class Allocation:
 
 
 class Vulkan(Log):
-    BIND, TEXTURE = "vkCmdBindDescriptorSets(", r"pDescriptorSets\[0\]:.* = "
-    SELECT, PIPELINE = "vkCmdBindPipeline(", r"^\s+pipeline:.* = "
+    BIND, SELECT = "vkCmdBindDescriptorSets(", "vkCmdBindPipeline("
     DRAWS, WAIT, SUBMIT = ("vkCmdDraw(", "vkCmdDrawIndexed("), "vkWaitForFences(", "vkQueueSubmit("
+    BEGUN, CREATED = "vkBeginCommandBuffer(", ("vkCreateImage(", "vkCreateBuffer(")
     SIZE = r"^\s+size:.* = "
-    SAMPLER = r"pDescriptorSets\[1\]:.* = "
 
     def matches(self, index, name, fields):
         return self.entries[index].startswith(f"{name}(") and all(field(self.entries[index], key) == str(value) for key, value in fields.items())
@@ -260,6 +346,186 @@ class Vulkan(Log):
     def set(self, index, **fields):
         for key, value in fields.items():
             self.write(index, rf"^\s+{key}:.* = ", value)
+
+    def listing(self, entry, key, kind, handles, **fields):
+        listed = "".join(f"        {key}[{index}]: const {kind} = {handle}\n" for index, handle in enumerate(handles))
+        entry = re.sub(rf"(?:^\s+{key}\[\d+\]:.*\n)+", listed, entry, flags=re.MULTILINE)
+        for name, value in fields.items():
+            entry = re.sub(rf"(^\s+{name}:.* = )\S+", rf"\g<1>{value}", entry, flags=re.MULTILINE)
+        return entry
+
+    def sets(self, marker, position):
+        found = {}
+        for entry in reversed(self.entries[self.index(f"{marker}\n"):self.draw(marker, position)]):
+            if entry.startswith(self.BIND):
+                for index, handle in enumerate(re.findall(r"pDescriptorSets\[\d+\]:.* = (\S+)", entry), int(field(entry, "firstSet"))):
+                    found.setdefault(index, (handle, field(entry, "layout")))
+        return [handle for _, (handle, _) in sorted(found.items())], found[max(found)][1]
+
+    def bind(self, first, *handles, layout=None, point="GRAPHICS"):
+        entry = self.entries[self.index(self.BIND)]
+        return self.listing(entry, "pDescriptorSets", "VkDescriptorSet", handles, descriptorSetCount=len(handles), firstSet=first,
+                            layout=layout or self.smooth_layout(), pipelineBindPoint=f"VK_PIPELINE_BIND_POINT_{point}")
+
+    def smooth_layout(self):
+        return field(self.entries[self.call("vkCreatePipelineLayout", setLayoutCount=2)], "pPipelineLayout")
+
+    def binding(self, marker, position):
+        handles, layout = self.sets(marker, position)
+        return self.bind(0, *handles, layout=layout)
+
+    def read_instead(self, position, name, marker=FIRST):
+        (texture, *_), _ = self.sets(*SOURCES[name])
+        (_, *sampler), layout = self.sets(marker, position)
+        self.rebind(position, self.bind(0, texture, *sampler, layout=layout), marker=marker)
+
+    def swap_sampler(self):
+        (texture, _), _ = self.sets(FIRST, TRILINEAR_DRAW)
+        (_, sampler), _ = self.sets(FIRST, LINEAR_DRAWS[0])
+        self.rebind(TRILINEAR_DRAW, self.bind(0, texture, sampler))
+
+    def bind_apart(self, position, *order):
+        handles, _ = self.sets(FIRST, position)
+        self.rebind(position, *(self.bind(index, handles[index]) for index in order))
+
+    def bind_for_compute(self, position, own):
+        handles, _ = self.sets(FIRST, position)
+        others, _ = self.sets(*SOURCES["target"])
+        self.rebind(position, *([self.bind(0, *handles)] if own else []), self.bind(0, *(others if own else handles), point="COMPUTE"))
+
+    def bind_without_sampler(self):
+        handles, _ = self.sets(LINEAR, 0)
+        self.rebind(0, self.bind(0, handles[0]), marker=LINEAR)
+
+    def bind_sampler_as_texture(self):
+        handles, _ = self.sets(FIRST, TRILINEAR_DRAW)
+        self.rebind(TRILINEAR_DRAW, self.bind(0, *reversed(handles)))
+
+    def bind_through_another_layout(self, changes, binds):
+        created, known = self.call("vkCreatePipelineLayout", setLayoutCount=2), self.smooth_layout()
+        destroyed = self.call("vkDestroyPipelineLayout", created, pipelineLayout=known)
+        for index in destroyed, created:
+            self.entries.insert(index + 1, self.entries[index].replace(known, "other"))
+        for key, changed in changes.items():
+            self.set(created + 1, **{key: changed(self.entries[created])})
+        handles, _ = self.sets(FIRST, TRILINEAR_DRAW)
+        self.rebind(TRILINEAR_DRAW, *(self.bind(first, *map(handles.__getitem__, chosen), layout=layout) for first, chosen, layout in binds))
+
+    def share_layout(self):
+        shared, layout = self.call("vkCreatePipelineLayout", setLayoutCount=2), self.smooth_layout()
+        for index in range(shared, self.call("vkDestroyPipelineLayout", shared, pipelineLayout=layout)):
+            entry = self.entries[index]
+            if entry.startswith("vkCreateGraphicsPipelines(") and layout != field(entry, "layout"):
+                self.set(index, layout=layout)
+
+    def written(self, index, key):
+        mesh = self.last("vkCmdDrawIndexed(", len(self.entries))
+        handles, _ = self.sets(self.entries[self.last("BEGIN ", mesh)].strip(), 0)
+        update = next(at for at in reversed(range(mesh))
+                      if self.entries[at].startswith("vkUpdateDescriptorSets(") and handles[index] in self.entries[at])
+        write = re.search(rf"dstSet:.* = {handles[index]}\n(?s:.*?)^\s+{key}:.* = (\S+)", self.entries[update], re.MULTILINE)
+        return update, handles[index], write[1]
+
+    def destroyed(self, kind):
+        end = len(self.entries)
+        if kind in ("pipeline", "framebuffer"):
+            command = {"pipeline": self.SELECT, "framebuffer": "vkCmdBeginRenderPass("}[kind]
+            key, handle = kind, field(self.entries[self.last(command, self.last("vkCmdDrawIndexed(", end))], kind)
+        elif kind == "depth view":
+            framebuffer = field(self.entries[self.destroyed("framebuffer")], "framebuffer")
+            created = self.entries[self.call_before("vkCreateFramebuffer", end, pFramebuffer=framebuffer)]
+            key, handle = "imageView", field(created, r"pAttachments\[1\]")
+        elif kind in ("texture", "depth image"):
+            view = field(self.entries[self.destroyed({"texture": "view", "depth image": "depth view"}[kind])], "imageView")
+            key, handle = "image", field(self.entries[self.call_before("vkCreateImageView", end, pView=view)], "image")
+        elif kind in ("view", "sampler"):
+            key = {"view": "imageView", "sampler": "sampler"}[kind]
+            handle = self.written(kind == "sampler", key)[2]
+        else:
+            _, held, _ = self.written(kind == "sampler pool", "dstBinding")
+            allocated = next(index for index in reversed(range(end)) if self.matches_set(index, held))
+            key, handle = "descriptorPool", field(self.entries[allocated], "descriptorPool")
+        name = f"vkDestroy{key[0].upper()}{key[1:]}"
+        return self.call(name, self.last(self.SUBMIT, end), **{key: handle})
+
+    def matches_set(self, index, handle):
+        return self.entries[index].startswith("vkAllocateDescriptorSets(") and f" = {handle}\n" in self.entries[index]
+
+    def destroy_before_draw(self, kind):
+        self.move(self.destroyed(kind), self.last("vkCmdDrawIndexed(", len(self.entries)))
+
+    def destroy_last(self):
+        end = self.last("vkDestroyDevice(", len(self.entries))
+        for name in "DescriptorSetLayout", "Sampler", "ImageView", "Pipeline":
+            for index in [at for at in range(self.last(self.SUBMIT, end), end) if self.entries[at].startswith(f"vkDestroy{name}(")][::-1]:
+                self.move(index, end)
+
+    def destroy_layout_while_recording(self):
+        layout = self.sets(*SOURCES["font"])[1]
+        self.move(self.call("vkDestroyPipelineLayout", pipelineLayout=layout), self.draw(FIRST, MARKER_DRAW))
+
+    def destroy_set_layout_before_write(self):
+        update, held, _ = self.written(True, "sampler")
+        allocated = next(index for index in reversed(range(update)) if self.matches_set(index, held))
+        layout = field(self.entries[allocated], r"pSetLayouts\[0\]")
+        self.move(self.call("vkDestroyDescriptorSetLayout", update, descriptorSetLayout=layout), allocated + 1)
+
+    def write_again(self):
+        update, _, _ = self.written(False, "imageView")
+        self.entries.insert(self.last(self.SUBMIT, len(self.entries)) + 1, self.entries[update])
+
+    def write_as(self, kind):
+        self.set(self.written(True, "sampler")[0], descriptorType=kind)
+
+    def set_write(self, **fields):
+        self.set(self.written(False, "imageView")[0], **fields)
+
+    def make_sampler_immutable(self):
+        created = next(index for index, entry in enumerate(self.entries) if entry.startswith("vkCreateDescriptorSetLayout(")
+                       and "= VK_DESCRIPTOR_TYPE_SAMPLER " in entry)
+        self.entries[created] = self.entries[created].replace("\n", "\n    pImmutableSamplers[0]: const VkSampler = 1\n", 1)
+
+    def batch_writes(self, order):
+        first, second = [index for index, entry in enumerate(self.entries) if entry.startswith("vkUpdateDescriptorSets(")][:2]
+        chunk = r"^ +pDescriptorWrites\[0\]:(?s:.*?)^ +pTexelBufferView:.*\n"
+        writes = [re.search(chunk, self.entries[index], re.MULTILINE)[0] for index in (first, second)][::order]
+        both = "".join(write.replace("pDescriptorWrites[0]", f"pDescriptorWrites[{number}]") for number, write in enumerate(writes))
+        self.entries[second] = self.entries[second].replace(writes[::order][1], both)
+        self.set(second, descriptorWriteCount=2)
+        del self.entries[first]
+
+    def reset_pool(self):
+        destroyed = self.destroyed("texture pool")
+        self.entries.insert(destroyed, self.entries[destroyed].replace("vkDestroyDescriptorPool(", "vkResetDescriptorPool("))
+
+    def free_set(self, early):
+        destroyed, (_, held, _) = self.destroyed("texture pool"), self.written(False, "imageView")
+        pool = field(self.entries[destroyed], "descriptorPool")
+        self.entries.insert(self.last(self.SUBMIT, destroyed) + 1 if early else destroyed, (
+            "vkFreeDescriptorSets(device, descriptorPool, descriptorSetCount, pDescriptorSets) returns VkResult VK_SUCCESS (0):\n"
+            f"    descriptorPool: VkDescriptorPool = {pool}\n    descriptorSetCount: uint32_t = 1\n"
+            f"        pDescriptorSets[0]: const VkDescriptorSet = {held}\n"))
+
+    def upload_in_frame(self, before):
+        copy = self.last("vkCmdCopyBufferToImage(", self.draw(VARIANTS, 0))
+        begun, ended, submitted = self.last(self.BEGUN, copy), self.index("vkEndCommandBuffer(", copy), self.index(self.SUBMIT, copy)
+        staging = Allocation(self, "Buffer", self.call_before("vkCreateBuffer", copy, pBuffer=field(self.entries[copy], "srcBuffer")))
+        waited = self.index("vkResetFences(", self.index(self.SUBMIT, submitted + 1))
+        self.move(staging.freed, waited)
+        self.move(staging.destroyed, waited - 1)
+        commands = self.entries[begun + 1:ended]
+        del self.entries[begun:submitted + 1]
+        place = self.index(before, self.index(self.BEGUN, begun))
+        self.entries[place:place] = commands
+
+    def fail(self, name, retried):
+        index = self.call(name)
+        failed = self.entries[index].replace("VK_SUCCESS (0)", "VK_ERROR_OUT_OF_DEVICE_MEMORY (-2)", 1)
+        self.entries[index:index + (not retried)] = [failed]
+
+    def wait_for_idle_device(self):
+        device = field(self.entries[self.last_waits()[0]], "device")
+        self.replace_waits(f"vkDeviceWaitIdle(device) returns VkResult VK_SUCCESS (0):\n    device: VkDevice = {device}\n")
 
     def set_region(self, command, regions, region, fields):
         copy = self.call(command, regionCount=regions)
@@ -366,6 +632,12 @@ class Vulkan(Log):
         self.set(found.allocated, allocationSize=found.size + offset + extra)
         self.set(found.bound, memoryOffset=offset)
 
+    def map_staging_at(self, bound, mapped):
+        found = self.allocation("upload")
+        self.set(found.allocated, allocationSize=found.size + found.alignment)
+        self.set(found.bound, memoryOffset=found.alignment * bound)
+        self.set(self.call("vkMapMemory", found.allocated, memory=found.memory), offset=found.alignment * mapped)
+
     def share_allocation(self, overlap):
         image, buffer = self.allocation("image"), self.allocation("readback")
         start = (-(-image.size // buffer.alignment) - overlap) * buffer.alignment
@@ -430,14 +702,22 @@ class Vulkan(Log):
     def set_sampler(self, mode, **state):
         self.set(self.call("vkCreateSampler", mipmapMode=mode), **state)
 
-    def swap_sampler(self):
-        linear, trilinear = (self.binding(FIRST, position) for position in (LINEAR_DRAWS[0], TRILINEAR_DRAW))
-        self.write(trilinear, self.SAMPLER, self.value(linear, self.SAMPLER))
+    def count_indices(self, count):
+        self.set(self.draw(RESTARTED, 0), indexCount=count)
 
-    def bind_without_sampler(self):
-        index = self.binding(FIRST, LINEAR_DRAWS[0])
-        self.entries[index] = re.sub(r"\n\s+pDescriptorSets\[1\]:.*", "", self.entries[index])
-        self.set(index, descriptorSetCount=1)
+    def read_back_level(self):
+        self.set_readback(mipLevel=1)
+
+    def repeat_call(self, name):
+        self.repeat(self.last(f"{name}(", len(self.entries)))
+
+    def drop_queries(self):
+        for index in reversed(self.allocation("image").queries):
+            del self.entries[index]
+
+    def rename(self, name, other):
+        index = self.index(f"{name}(")
+        self.entries[index] = self.entries[index].replace(name, other, 1)
 
     def transfer(self, name):
         copy = self.call("vkCmdCopyBufferToImage")
@@ -454,6 +734,15 @@ def misread(marker, changes):
     step, draws = presented(marker)
     found = [changes.get(position, draw) for position, draw in enumerate(draws)]
     return re.escape(f"step {step} expected {frame(*draws)}, found {frame(*found)}")
+
+
+def borrowed(position, other):
+    kinds = KINDS["frames"][0]
+    return re.escape(f"draw {position} in first ({kinds[position]}) uses the pipeline of draw {other} in first ({kinds[other]})")
+
+
+def left(*kinds):
+    return "shutdown left " + re.escape(str(list(kinds)))
 
 
 def with_levels(levels, positions=()):
@@ -498,7 +787,8 @@ VALID = [
     ("untouched log", None),
     ("view that shows all remaining levels", lambda log: log.set_view(0, ALL_REMAINING)),
     ("unused binding before the sprite binding", lambda log: log.bind_first(SPRITE_DRAW, "target")),
-    ("unused binding before the plain marker", lambda log: log.bind_before_marker()),
+    ("unused binding before the plain marker", lambda log: log.bind_first(MARKER_DRAW, "target")),
+    ("draw that keeps an equal binding", lambda log: log.rebind(REPEATED_DRAW)),
     ("longer rows for a level of one row", lambda log: log.write_and_copy_level(6, "pitch", 512)),
     ("longer rows written for a level of one row", lambda log: log.write_level(6, "pitch", 512)),
     ("longer rows for a level of two texels", lambda log: log.write_and_copy_level(1, "pitch", 512, ODD)),
@@ -519,10 +809,22 @@ BROKEN = [
     ("text that reads the checker", lambda log: log.read_instead(TEXT_DRAW, "checker"), misread(FIRST, {TEXT_DRAW: SPRITE})),
     ("reduced sprite that reads the white texture", lambda log: log.read_instead(REDUCED_SPRITE_DRAW, "white", VARIANTS),
      misread(VARIANTS, {REDUCED_SPRITE_DRAW: (6, "white x1", 1)})),
-    ("checker sprite that keeps the trilinear binding", lambda log: log.keep_binding(SPRITE_DRAW), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
-    ("target sprite that keeps the checker binding", lambda log: log.keep_binding(TARGET_DRAW), misread(FIRST, {TARGET_DRAW: SPRITE})),
-    ("sprites drawn by the untextured pipeline", lambda log: log.draw_sprites_without_texture(),
-     misread(FIRST, dict.fromkeys((SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW), PLAIN))),
+    ("target sprite that keeps the checker binding", lambda log: log.rebind(TARGET_DRAW), misread(FIRST, {TARGET_DRAW: SPRITE})),
+    ("sprites drawn by the untextured pipeline", lambda log: log.draw_sprites_without_texture(), borrowed(SPRITE_DRAW, 0)),
+    ("marker drawn by the sprite pipeline", lambda log: log.draw_like(MARKER_DRAW, SPRITE_DRAW), borrowed(MARKER_DRAW, SPRITE_DRAW)),
+    ("linear draw with the nearest pipeline", lambda log: log.draw_like(LINEAR_DRAWS[0], NEAREST_DRAW), borrowed(LINEAR_DRAWS[0], NEAREST_DRAW)),
+    ("later nearest draw with the linear pipeline", lambda log: log.draw_like(LATER_NEAREST_DRAW, LINEAR_DRAWS[0]),
+     borrowed(LATER_NEAREST_DRAW, LINEAR_DRAWS[0])),
+    ("lit draw with the unlit pipeline", lambda log: log.draw_like(LIT_DRAW, LINEAR_DRAWS[0]), borrowed(LIT_DRAW, LINEAR_DRAWS[0])),
+    ("draw missing", lambda log: log.drop_draw(), "first has 19 draws, expected 20"),
+    ("extra draw", lambda log: log.repeat(log.draw(FIRST, MARKER_DRAW)), "first has 21 draws, expected 20"),
+    ("mesh of one triangle", lambda log: log.draw_one_triangle(), "expected six indices, got 3"),
+    ("texture destroyed before the wait", lambda log: log.destroy_early("texture"), pending("TEXTURE2D 1x1")),
+    ("texture destroyed before its frame", lambda log: log.destroy_before_frame("texture"),
+     r"(?:draw 0 in restarted \(smooth\) reads a view of a released texture|\w+ was used outside its lifetime)"),
+    ("pipeline destroyed before the wait", lambda log: log.destroy_early("pipeline"), pending("PIPELINE")),
+    ("pipeline destroyed before its frame", lambda log: log.destroy_before_frame("pipeline"), r"\w+ was used outside its lifetime"),
+    ("pipeline never destroyed", lambda log: log.leak("pipeline"), left("PIPELINE")),
     ("upload buffer released before the wait", lambda log: log.release_before_wait("upload"), pending(STAGING)),
     ("readback buffer released before the wait", lambda log: log.release_before_wait("readback"), pending(STAGING)),
     ("readback buffer of half the size", lambda log: log.resize("readback", STAGED // 2), needs(STAGED // 2)),
@@ -535,10 +837,15 @@ BROKEN = [
     ("image and view without the last level", lambda log: log.remove_last_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
     ("last level never copied", lambda log: log.drop_last_copy(), r"an execution fills 6 of the 7 levels \[.*\]"),
     ("every level copied twice", lambda log: log.repeat_upload(), miscopied(IMAGE, 0, 0, 64, 64, 256)),
+    ("level written with other texels", lambda log: log.write_level(1, "digest", 0), f"the 7 levels of {IMAGE} hold unexpected texels"),
+    ("levels written in another order", lambda log: log.write_out_of_order(), "level 2 was written after 1 levels"),
     ("level written but never copied", lambda log: log.write_extra_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
     ("levels copied before any was written", lambda log: log.write_nothing(), miscopied(IMAGE, 0, 0, 64, 64, 256)),
     ("level 1 written and copied with longer rows", lambda log: log.write_and_copy_level(1, "pitch", 512), misplaced("checker x7")),
     ("one row written and copied with rows below its width", lambda log: log.write_and_copy_level(1, "pitch", 4, ODD), misplaced("odd x3")),
+    ("readback of level 1", lambda log: log.read_back_level(), "a readback copied level 1"),
+    ("resource created by a rejected upload", lambda log: log.create_while_rejecting(), r"a rejected upload reached (?:TRACE create|vkCreate).*"),
+    ("fixture that never passes", lambda log: log.drop_result(), "the fixture must pass"),
 ]
 UNUSED_BUFFER, UNUSED_IMAGE = CLEANUP["upload"]
 UPLOAD = [
@@ -559,10 +866,17 @@ def hints(expected, *found):
     return re.escape(f"expected warning 820 at most {expected} times in full, found {list(found)}")
 
 
+CONSTANTS = {"size": lambda layout: int(field(layout, "size")) + 4}
+SAMPLER_FIRST = {r"pSetLayouts\[0\]": lambda layout: field(layout, r"pSetLayouts\[1\]")}
+BOUND = {"view": "VIEW", "sampler": "SAMPLER", "texture pool": "DESCRIPTOR SET", "sampler pool": "DESCRIPTOR SET", "framebuffer": "FRAMEBUFFER"}
 VALID_D3D12 = [
     ("performance hint missing, or printed if this run has none", lambda log: log.change_hint()),
     ("performance hint printed last", lambda log: log.print_hint_last()),
     ("longer row pitch for a level of one row", lambda log: log.copy_level(6, "pitch", 512)),
+    ("descriptor written after its draw was recorded", lambda log: log.describe_late()),
+    ("larger heap filled before the old one is released", lambda log: log.keep_old_heap()),
+    ("unused descriptors written to a larger heap", lambda log: log.fill_heap(True)),
+    ("unused descriptor written again before the wait", lambda log: log.describe_again(False)),
 ]
 BROKEN_D3D12 = [
     ("image one byte smaller than its texels", lambda log: log.set_image_bytes(TEXELS - 1),
@@ -574,6 +888,14 @@ BROKEN_D3D12 = [
     ("one row copied with a pitch between two alignments", lambda log: log.copy_level(6, "pitch", 260), miscopied(IMAGE, 6, 32256, 1, 1, 260)),
     ("one row written and copied between two alignments", lambda log: log.write_and_copy_level(6, "pitch", 260), misplaced("checker x7")),
     ("sprite that reads every level", lambda log: log.read_instead(SPRITE_DRAW, "every level"), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
+    ("checker sprite that keeps the trilinear binding", lambda log: log.rebind(SPRITE_DRAW), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
+    ("descriptor never written", lambda log: log.describe_never(), re.escape("draw 4 in first (smooth) reads no live texture view")),
+    ("descriptor written again before the wait", lambda log: log.describe_again(True), "a texture view changed before earlier work completed"),
+    ("descriptor written before its heap exists", lambda log: log.describe_before_heap(), "a texture view was written without a descriptor heap"),
+    ("more descriptors written than the heap holds", lambda log: log.fill_heap(False), r"HEAP (\d+) received texture views in (?!\1 )\d+ slots"),
+    ("table set before its heap", lambda log: log.set_heap_late(), "an indexed draw has no texture"),
+    ("heap released before the wait", lambda log: log.destroy_early("heap"), pending(r"HEAP \d+")),
+    ("heap never released", lambda log: log.leak("heap"), r"shutdown left \['HEAP \d+'\]"),
     ("no messages because the debug layer is off", lambda log: log.disable_layer(), "the Direct3D 12 debug layer must be active"),
     ("performance hint printed twice", lambda log: log.print_hints(CLEAR_HINT, CLEAR_HINT), hints(1, CLEAR_HINT, CLEAR_HINT)),
     ("performance hint with more text", lambda log: log.print_hints(f"{CLEAR_HINT} Again."), hints(1, f"{CLEAR_HINT} Again.")),
@@ -585,6 +907,7 @@ VALID_VULKAN = [
     ("allocation one byte larger than required", lambda log: log.allocate("image", extra=1)),
     ("requirement queried once more", lambda log: log.query_again(0)),
     ("image bound at its alignment", lambda log: log.bind_image_at(1, 0)),
+    ("staging buffer bound and mapped at its alignment", lambda log: log.map_staging_at(1, 1)),
     ("image and buffer side by side in one allocation", lambda log: log.share_allocation(0)),
     ("memory freed later than its image", lambda log: log.free_later()),
     ("fence reset after the readback cleanup", lambda log: log.reset_fence_after_cleanup()),
@@ -599,6 +922,22 @@ VALID_VULKAN = [
     ("image height equal to the rows of a level", lambda log: log.set_level(1, bufferImageHeight=32)),
     ("readback with its width as row length", lambda log: log.set_readback(bufferRowLength=64)),
     ("readback with a larger image height", lambda log: log.set_readback(bufferImageHeight=80)),
+    ("checker sprite that keeps the trilinear binding", lambda log: log.rebind(SPRITE_DRAW)),
+    ("texture bound before its sampler", lambda log: log.bind_apart(TRILINEAR_DRAW, 0, 1)),
+    ("sampler bound before its texture", lambda log: log.bind_apart(TRILINEAR_DRAW, 1, 0)),
+    ("sampler bound beside a kept texture", lambda log: log.bind_apart(TRILINEAR_DRAW, 1)),
+    ("compute binding after the graphics binding", lambda log: log.bind_for_compute(TRILINEAR_DRAW, True)),
+    ("binding replaced through the layout of its pipeline",
+     lambda log: log.bind_through_another_layout(CONSTANTS, [(0, (0, 1), "other"), (0, (0, 1), None)])),
+    ("upload recorded in the frame that reads it", lambda log: log.upload_in_frame("vkCmdBeginRenderPass(")),
+    ("descriptor set freed before its pool", lambda log: log.free_set(False)),
+    ("one layout for every textured mesh pipeline", lambda log: log.share_layout()),
+    ("two descriptors written by one call", lambda log: log.batch_writes(1)),
+    ("two descriptors written by one call in the other order", lambda log: log.batch_writes(-1)),
+    ("descriptor sets allocated after a failure", lambda log: log.fail("vkAllocateDescriptorSets", True)),
+    ("layouts, samplers, views and pipelines destroyed last", lambda log: log.destroy_last()),
+    ("descriptor pool reset before it is destroyed", lambda log: log.reset_pool()),
+    ("idle device in place of the last fence", lambda log: log.wait_for_idle_device()),
 ]
 BROKEN_VULKAN = [
     ("image allocation of 1024 bytes", lambda log: log.allocate("image", 1024),
@@ -619,8 +958,13 @@ BROKEN_VULKAN = [
      rf"{IMAGE} starts at byte \d+ of its memory, not at a multiple of \d+"),
     ("image bound one byte past the end of its memory", lambda log: log.bind_image_at(1, -1),
      rf"{IMAGE} needs \d+ bytes at byte \d+ of a memory allocation of \d+"),
+    *((f"staging buffer {name}", lambda log, steps=steps: log.map_staging_at(*steps),
+       r"mesh data was written to \w+, which maps the start of no live buffer")
+      for name, steps in (("mapped past its start", (0, 1)), ("mapped before its start", (1, 0)))),
     ("image and buffer over each other in one allocation", lambda log: log.share_allocation(1),
      rf"{STAGING} overlaps the memory of \['{IMAGE}'\]"),
+    ("image bound to memory twice", lambda log: log.repeat_call("vkBindImageMemory"), r"TEXTURE2D \d+x\d+ was bound to memory twice"),
+    ("image bound without its requirements", lambda log: log.drop_queries(), f"{IMAGE} was bound without its memory requirements"),
     ("buffer bound to unknown memory", lambda log: log.bind_to_unknown("readback"),
      f"{STAGING} was bound to memory unknown outside its lifetime"),
     ("memory freed before its image is destroyed", lambda log: log.free_before_destroy("image"), freed_first(IMAGE)),
@@ -639,8 +983,51 @@ BROKEN_VULKAN = [
     ("bilinear sampler that rounds to level 1", lambda log: log.set_sampler(NEAREST_MODE, maxLod=0.5),
      "a sampler reads 2 levels without blending them"),
     ("trilinear draw with the bilinear sampler", lambda log: log.swap_sampler(), misread(FIRST, {TRILINEAR_DRAW: (*BASE, 1)})),
-    ("linear draw without its sampler", lambda log: log.bind_without_sampler(),
-     "a draw binds 1 texture and sampler sets from set 0, but its layout has 2"),
+    ("trilinear draw that keeps the bilinear sampler", lambda log: log.bind_apart(TRILINEAR_DRAW, 0),
+     misread(FIRST, {TRILINEAR_DRAW: (*BASE, 1)})),
+    ("trilinear binding for compute alone", lambda log: log.bind_for_compute(TRILINEAR_DRAW, False),
+     misread(FIRST, {TRILINEAR_DRAW: (*BASE, 1)})),
+    ("linear draw without its sampler", lambda log: log.bind_without_sampler(), re.escape("draw 0 in linear (smooth) has no sampler")),
+    ("sampler bound in place of the texture", lambda log: log.bind_sampler_as_texture(),
+     "set 0 of a layout was bound to a set with other bindings"),
+    *((f"{name} bound through an incompatible layout", lambda log, binds=binds: log.bind_through_another_layout(CONSTANTS, binds),
+       "an indexed draw has no texture") for name, binds in {
+           "texture and sampler": [(0, (0, 1), "other")], "texture alone": [(0, (0, 1), None), (0, (0,), "other")],
+           "sampler alone": [(0, (0, 1), None), (1, (1,), "other")]}.items()),
+    ("sampler lost to a layout with another first set",
+     lambda log: log.bind_through_another_layout(SAMPLER_FIRST, [(0, (0, 1), None), (0, (1,), "other"), (0, (0,), None)]),
+     re.escape("draw 4 in first (smooth) has no sampler")),
+    ("upload recorded after the draw that reads it", lambda log: log.upload_in_frame("vkEndCommandBuffer("),
+     "TEXTURE2D 1x1 was read before its upload"),
+    *((f"{kind} destroyed before the wait", lambda log, kind=kind: log.destroy_early(kind), pending(details)) for kind, details in BOUND.items()),
+    *((f"{kind} destroyed before its draw", lambda log, kind=kind: log.destroy_before_draw(kind), pending(details))
+      for kind, details in BOUND.items() if kind != "framebuffer"),
+    ("view destroyed before its frame", lambda log: log.destroy_before_frame("view"), "an indexed draw has no texture"),
+    ("sampler destroyed before its frame", lambda log: log.destroy_before_frame("sampler"),
+     re.escape("draw 0 in restarted (smooth) has no sampler")),
+    ("depth view destroyed before the wait", lambda log: log.destroy_early("depth view"), pending("VIEW")),
+    ("depth image destroyed before the wait", lambda log: log.destroy_early("depth image"), pending("TEXTURE2D 384x256")),
+    ("sampler destroyed twice", lambda log: log.repeat_call("vkDestroySampler"), r"vkDestroySampler destroyed unknown \w+"),
+    ("descriptor set freed before the wait", lambda log: log.free_set(True), pending("DESCRIPTOR SET")),
+    *((f"{kind} never destroyed", lambda log, kind=kind: log.leak(kind), left(details)) for kind, details in BOUND.items() if "pool" not in kind),
+    *((f"{kind} never destroyed", lambda log, kind=kind: log.leak(kind), r"shutdown left \['POOL'(?:, 'DESCRIPTOR SET')+\]")
+      for kind in BOUND if "pool" in kind),
+    ("pipeline layout destroyed while it is recorded", lambda log: log.destroy_layout_while_recording(),
+     "a pipeline layout was destroyed while a command list that uses it was recorded"),
+    ("set layout destroyed before its set is written", lambda log: log.destroy_set_layout_before_write(),
+     "a descriptor set changed after its layout was destroyed"),
+    ("descriptor written again before the wait", lambda log: log.write_again(), "a descriptor set changed before earlier work completed"),
+    ("sampler written as an image", lambda log: log.write_as("VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE"),
+     "a VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE was written to binding 0 of a set with {'0': 'VK_DESCRIPTOR_TYPE_SAMPLER'}"),
+    ("descriptors copied from another set", lambda log: log.set_write(descriptorCopyCount=1), "the trace check cannot read descriptor copies"),
+    ("descriptor written past its binding", lambda log: log.set_write(dstArrayElement=1), "the trace check cannot read arrays of descriptors"),
+    ("descriptor written by a template", lambda log: log.rename("vkUpdateDescriptorSets", "vkUpdateDescriptorSetWithTemplate"),
+     "the trace check cannot read vkUpdateDescriptorSetWithTemplate"),
+    ("sampler fixed in its set layout", lambda log: log.make_sampler_immutable(), "the trace check cannot read immutable samplers"),
+    ("descriptor sets never allocated after a failure", lambda log: log.fail("vkAllocateDescriptorSets", False),
+     r"\w+ was used outside its lifetime"),
+    ("image never bound after a failure", lambda log: log.fail("vkBindImageMemory", False),
+     r"TEXTURE2D \d+x\d+ was used before it had memory"),
     *((f"trilinear sampler with another {key}", lambda log, key=key, value=value: log.set_sampler(LINEAR_MODE, **{key: value}),
        re.escape(f"a sampler has {({key: value})}")) for key, value in {
            "magFilter": "VK_FILTER_NEAREST", "minFilter": "VK_FILTER_NEAREST", "mipLodBias": "1", "minLod": "1", "anisotropyEnable": "1",
@@ -654,7 +1041,7 @@ BROKEN_VULKAN = [
            "x": "1", "y": "1", "z": "1", "depth": "2", "baseArrayLayer": "1", "layerCount": "2"}.items()),
     *((f"image created with another {key}", lambda log, key=key: log.set_image(CHECKER, **{key: 2}), re.escape(f"an image has {({key: '2'})}"))
       for key in ("depth", "arrayLayers")),
-    ("call that copies fewer regions than it lists", lambda log: log.set_region_count(6), "a call copies 6 regions but lists 7"),
+    ("call that copies fewer regions than it lists", lambda log: log.set_region_count(6), "vkCmdCopyBufferToImage counts 6 pRegions but lists 7"),
     ("readback with four extra texels in each row", lambda log: log.set_readback(bufferRowLength=68), misread_back(0, 64, 64, 272)),
     ("readback written past the start of its buffer", lambda log: log.set_readback(bufferOffset=4), misread_back(4, 64, 64, 256)),
     ("level 1 copied with an image height below its rows", lambda log: log.set_level(1, bufferImageHeight=31),
