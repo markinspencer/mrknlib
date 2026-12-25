@@ -423,10 +423,13 @@ before resizing the buffers or closing the window.
 A frame fails if Direct3D 12 cannot resize the buffers, record or present
 the frame, or wait for the GPU. `end_frame(owner)` or `present_clear()`
 then returns `false` with a diagnostic. The renderer shuts down without
-retrying the frame, and the window stays open. `renderer_info().active` is
-false, and every texture, render target and mesh handle is invalid. Target
-contents are lost, including writes submitted in the failed frame. Create
-the resources again in the same window, then draw a new frame.
+retrying the frame, and the window stays open. If the GPU wait during
+shutdown fails without device loss, the renderer
+[retries the shutdown later](#closing-the-window). Either way,
+`renderer_info().active` is false, and every texture, render target and mesh
+handle is invalid. Target contents are lost, including writes submitted in
+the failed frame. Create the resources again in the same window, then draw
+a new frame.
 
 Drawing uses Shader Model 6.0. The renderer checks each DXIL container
 and manifest entry when it first needs the corresponding pipeline.
@@ -471,9 +474,11 @@ thread. You can upload before the first frame. Both calls return a
 zeroed `Texture` and a diagnostic valid until you reset temporary storage.
 You can change or free the input as soon as the call returns.
 
-On Direct3D 12, a failed upload can also shut down the renderer and
-invalidate every texture, render target and mesh. If
-`renderer_info().active` is false after the failure, create them all again.
+A failed upload can also shut down the renderer and invalidate every
+texture, render target and mesh. This happens if the device is lost or the
+wait for earlier GPU work fails. On Direct3D 12 it also happens if the copy
+commands cannot be recorded, submitted or signaled. If a draw call then
+reports that an older texture or mesh is not live, create all of them again.
 
 The texture origin is the top left. X increases to the right and Y
 increases downward. Storage is linear RGBA8 UNORM. Uploads preserve

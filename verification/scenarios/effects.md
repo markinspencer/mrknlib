@@ -226,8 +226,9 @@ function Test-EffectFrames([string]$name, [string]$mode, [string]$folder = $pack
         $log = Join-Path $output.FullName 'scene.log'
         & "$folder\effect-$build.exe" $output.FullName @options > $log 2>&1
         if ($LASTEXITCODE) { throw "Check $log" }
+        if (!(Select-String -LiteralPath $log -Pattern '^PASS Direct3D 12 effects$')) { throw "No PASS line in $log" }
         if (!(Select-String -LiteralPath $log -Pattern '^Direct3D 12 debug layer enabled\.$')) { throw "Inactive debug layer in $log" }
-        if (Select-String -LiteralPath $log -Pattern '^Direct3D 12 (CORRUPTION|ERROR|WARNING) ') { throw "Direct3D 12 message in $log" }
+        if (Select-String -LiteralPath $log -Pattern '^Direct3D 12 (CORRUPTION|ERROR|WARNING|INFO|MESSAGE) ') { throw "Direct3D 12 message in $log" }
         $stops = @(Select-String -LiteralPath $log -Pattern '^Direct3D 12 shutdown fence (\d+)/(\d+), device references (\d+)$')
         if (!$stops) { throw "No shutdown record in $log" }
         foreach ($stop in $stops) {
@@ -247,9 +248,10 @@ function Test-EffectFrames([string]$name, [string]$mode, [string]$folder = $pack
     $expected = if ($mode -eq 'missing') { '2' } else { '3,3,8,6,2' }
     if ($draws -or ($counts -join ',') -ne $expected) { throw "Unexpected draws $counts" }
     $first = Join-Path $run.FullName "$name-check"
-    foreach ($image in Get-ChildItem -LiteralPath $first -Filter *.bmp) {
-        $copy = Join-Path $run.FullName "$name-traced\$($image.Name)"
-        if ((Get-FileHash -ErrorAction Stop -LiteralPath $image.FullName).Hash -ne
+    $images = if ($mode -eq 'missing') { 'plain.bmp' } else { 'warm.bmp', 'cool.bmp', 'layers-ref.bmp', 'layers.bmp', 'plain.bmp' }
+    foreach ($image in $images) {
+        $copy = Join-Path $run.FullName "$name-traced\$image"
+        if ((Get-FileHash -ErrorAction Stop -LiteralPath "$first\$image").Hash -ne
             (Get-FileHash -ErrorAction Stop -LiteralPath $copy).Hash) { throw "Traced image differs in $name" }
     }
     if ($mode -ne 'missing') {
