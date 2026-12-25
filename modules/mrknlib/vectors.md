@@ -146,6 +146,7 @@ Operators and unqualified names come from `mrknlib`.
 | `QuaternionUnitX`, `QuaternionZeros`, `QuaternionOnes` | `Quaternion.{}`, `Quaternion.{w = 0}`, `Quaternion.{1, 1, 1, 1}` |
 | `MatrixUnit` | `Matrix.{}` |
 
-`Vector3Unproject` and the matrix and quaternion functions are not covered here.
+The [matrix guide](matrices.md) covers `Vector3Unproject` and the matrix and
+quaternion functions.
 
 See the [vector scenario](../../verification/scenarios/vectors.md) for the checks.
