@@ -45,14 +45,14 @@ circle_overlaps_rectangle :: (center: Vec2, radius: float32, rectangle: Rectangl
 
 circle_touches_segment :: (center: Vec2, radius: float32, start: Vec2, end: Vec2) -> bool {
     if !is_valid_circle(center, radius) || !is_finite(start) || !is_finite(end) return false;
-    path := rounded_offset(start, end);
-    to_center := rounded_offset(start, center);
+    path := offset(start, end);
+    to_center := offset(start, center);
     length_squared := dot(path, path);
     progress := dot(to_center, path);
-    if progress <= 0 return within_reach(to_center, radius);
+    if progress <= 0 return within_reach(rounded_offset(start, center), radius);
     if progress >= length_squared return within_reach(rounded_offset(end, center), radius);
-    area := cross(path, to_center);
-    return area * area <= cast(float64) radius * radius * length_squared;
+    distance := cross(path, to_center) / Math.sqrt(length_squared);
+    return within_reach(.{rounded(distance), 0}, radius);
 }
 
 point_near_segment :: (point: Vec2, start: Vec2, end: Vec2, threshold: float32) -> bool {

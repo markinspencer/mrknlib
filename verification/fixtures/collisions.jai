@@ -172,6 +172,10 @@ check_near_segments :: () {
     expect("circle touching a point", circle_touches_segment(.{3, 4}, 5, start, start));
     expect("circle short of a point", !circle_touches_segment(.{3, 4}, 4.999, start, start));
     expect("circle on the end of a tiny segment", circle_touches_segment(.{3.0e-8, 0}, 1.0e-8, start, .{2.0e-8, 0}));
+    expect("circle touching a decimal segment", circle_touches_segment(.{0.5, 0.8}, 0.7, .{0.1, 0.1}, .{0.9, 0.1}));
+    expect("circle on a long segment", circle_touches_segment(.{16777215, 0}, 0, .{-1, 0}, .{16777216, 0}));
+    expect("circle on a long slope", circle_touches_segment(.{16777119, 172960}, 0, .{-1, 0}, .{16777216, 172961}));
+    expect("circle on a long reversed segment", circle_touches_segment(.{16777215, 0}, 0, .{16777216, 0}, .{-1, 0}));
     expect("circle short of a huge segment", !circle_touches_segment(.{0, 4.0e30}, 3.0e30, .{-1.0e30, 0}, .{1.0e30, 0}));
 
     left, right := Vec2.{2, 5}, Vec2.{8, 5};

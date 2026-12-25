@@ -112,11 +112,11 @@ follows the same rule. A tile placed at `x + width` therefore touches its
 neighbor without overlapping it. From 16777216 upwards `float32` skips odd
 numbers, so a width of 1 can round away.
 
-Circle tests also round distances to `float32`. `circle_touches_segment` and
-`point_near_segment` round the distance from the segment's start. A gap of about one part in ten
-million can go either way. Values such as 0.1 have no exact `float32` form, so
-a contact written in decimals can go either way too. Leave a small margin if
-it matters.
+Circle tests also round distances to `float32`. `point_near_segment` rounds the
+distances from the segment's start. A gap of about one part in ten million of
+such a distance can go either way. Values such as 0.1 have no exact `float32`
+form, so a contact written in decimals can go either way too. Leave a small
+margin if it matters.
 
 Large and small coordinates do not overflow. Triangle, polygon and
 segment tests use `float64` inside.

@@ -62,6 +62,9 @@ The point checks use (2, 10, 4, 3).
 | Center (1, 3), segment (-6, -3) to (0, 5), radius 2 | Touches. The cross product is 20 and the length is 10. |
 | Centers (-3, -4) and (11, 10), radius 5 | Touch the ends. 4.999 misses. |
 | Center (16, 12), radius 9.999 | Misses past the end |
+| Center (0.5, 0.8), segment (0.1, 0.1) to (0.9, 0.1), radius 0.7 | Touches |
+| Center (16777215, 0), segment (-1, 0) to (16777216, 0) in both directions, radius 0 | Touches |
+| Center (16777119, 172960), segment (-1, 0) to (16777216, 172961), radius 0 | Touches. The center is 172960 steps of (97, 1) from the start. |
 | Threshold 2 on (2, 5) to (8, 5) in both directions | (4, 6.5) hits. (4, 7) and (4, 3) miss. |
 | The same past an end | (2, 6) and (8, 6) hit. (1.999, 5) and (8.001, 5) miss. |
 | Point (4, 4), segment (0, 0) to (8, 4) | Exactly 2 below, so 2 misses and 2.001 hits |
@@ -125,7 +128,7 @@ contacts. Each output line gives the differences and hits for each test.
 
 On 2026-12-25 with Jacket 0.47.0 the random run had no differences. Quarters
 had 11 for `circle_touches_segment` and 20 for `point_in_triangle`. Tenths had
-887, 66, 14, 260, 543 and 448 for `circle_overlaps_rectangle`,
+887, 62, 14, 260, 543 and 448 for `circle_overlaps_rectangle`,
 `circle_touches_segment`, `point_near_segment`, `point_in_triangle`,
 `point_in_polygon` and `segment_intersection`.
 
