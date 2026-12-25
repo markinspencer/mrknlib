@@ -18,6 +18,7 @@ Color :: struct {
 #load "vectors.jai";
 #load "matrices.jai";
 #load "quaternions.jai";
+#load "collisions.jai";
 #load "window.jai";
 #load "input.jai";
 #load "frame.jai";
