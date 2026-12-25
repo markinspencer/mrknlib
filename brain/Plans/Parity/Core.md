@@ -187,10 +187,10 @@ Repeating the same calls after reseeding must reproduce that order.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `SetRandomSeed` | Missing | R3 | Start a repeatable stream of random values from a given seed. |
-| `GetRandomValue` | Missing | R3 | Draw an integer with both endpoints eligible. |
-| `LoadRandomSequence` | Missing | R3 | Draw a requested number of distinct integers from an inclusive range. |
-| `UnloadRandomSequence` | Missing | R3 | Release the storage for a sequence of random integers. |
+| `SetRandomSeed` | Mapped | R3 | `set_random_seed` repeats the same values for the same seed. The numbers differ from raylib. |
+| `GetRandomValue` | Mapped | R3 | `random_value` includes both ends in either order and covers the full `s32` range. |
+| `LoadRandomSequence` | Mapped | R3 | `random_sequence` returns distinct integers. An impossible count returns an error. |
+| `UnloadRandomSequence` | Mapped | R3 | `array_free` releases the array from `random_sequence`. |
 
 ## Application utilities
 
