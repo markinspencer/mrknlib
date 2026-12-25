@@ -332,6 +332,51 @@ half_hidden :: (width: s32, height: s32) -> Image {
     return image;
 }
 
+Hiding_Edit :: struct {
+    name: string;
+    apply: (image: *Image);
+}
+
+check_hidden_colors_without_a_value :: () {
+    edits := Hiding_Edit.[
+        .{"resizing", (image: *Image) { resize_image(image, 5, 5); }},
+        .{"rotating", (image: *Image) { rotate_image(image, 0.3); }},
+        .{"blurring", (image: *Image) { blur_image(image, 1); }},
+        .{"mip levels", (image: *Image) { build_mip_levels(image); }},
+    ];
+    HIDDEN_PIXEL :: 27;
+    for format: Pixel_Format.[.RGBA32F, .RGBA16F] for bad: float32.[FLOAT32_INFINITY, FLOAT32_NAN] for edits {
+        image := create_image(8, 8, WHITE, format);
+        defer release_image(*image);
+        pixel_size := bytes_per_pixel(format);
+        write_pixels(array_view(image.pixels, HIDDEN_PIXEL * pixel_size, pixel_size), format, Vec4.[.{bad, bad, bad, 0}]);
+
+        it.apply(*image);
+        pixels := NewArray(image.pixels.count / pixel_size, Vec4,, temp);
+        read_pixels(image.pixels, format, pixels);
+        for pixel: pixels if pixel.w > 0 {
+            is_white := abs(pixel.x - 1) < 0.001 && abs(pixel.y - 1) < 0.001 && abs(pixel.z - 1) < 0.001;
+            require(is_white, "% % with a hidden % shows %", it.name, format, bad, pixel);
+        }
+    }
+    print("Hidden colors without a value\n");
+}
+
+check_far_pixels :: () {
+    LENGTH :: 8_500_001;
+    ANGLE_WITHOUT_EFFECT :: 0.00000001;
+    for is_tall: bool.[false, true] {
+        image := create_image(xx ifx is_tall then 1 else LENGTH, xx ifx is_tall then LENGTH else 1, format = .GRAY8);
+        for * image.pixels it.* = ifx it_index & 1 then 200 else 20;
+        done, error := rotate_image(*image, ANGLE_WITHOUT_EFFECT);
+        accept("rotation of a long image", done, error);
+        require(image.pixels.count == LENGTH, "a long image became % by %", image.width, image.height);
+        for image.pixels require(it == ifx it_index & 1 then 200 else 20, "pixel % of a long image is %", it_index, it);
+        release_image(*image);
+    }
+    print("Far pixels\n");
+}
+
 expect_only_red :: (name: string, image: Image) {
     colors := image_colors(image);
     partly := 0;
@@ -680,6 +725,8 @@ main :: () {
     check_quarter_rotations();
     check_ramp_rotations();
     check_rotation_edges();
+    check_hidden_colors_without_a_value();
+    check_far_pixels();
     check_resizes();
     check_float_resizes();
     check_mip_levels();

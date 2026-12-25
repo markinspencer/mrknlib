@@ -352,11 +352,11 @@ draw_rotated :: (source: Image, target: Image, sine: float64, cosine: float64) -
     read_pixels(source.pixels, source.format, texels);
     for * texels it.* = premultiplied(it.*);
     for y: 0..target.height - 1 {
-        down := y + 0.5 - target.height / 2.0;
+        down := cast(float64) y + 0.5 - cast(float64) target.height / 2;
         for * row {
-            across := it_index + 0.5 - target.width / 2.0;
-            source_x := across * cosine + down * sine + source.width / 2.0;
-            source_y := down * cosine - across * sine + source.height / 2.0;
+            across := cast(float64) it_index + 0.5 - cast(float64) target.width / 2;
+            source_x := across * cosine + down * sine + cast(float64) source.width / 2;
+            source_y := down * cosine - across * sine + cast(float64) source.height / 2;
             inside := source_x >= 0 && source_x < source.width && source_y >= 0 && source_y < source.height;
             it.* = ifx inside then straight_alpha(blend_texels(colors, source_x - 0.5, source_y - 0.5)) else .{0, 0, 0, 0};
         }
@@ -382,6 +382,7 @@ weighted :: (value: Vec4, weight: float32) -> Vec4 {
 
 premultiplied :: (color: Vec4) -> Vec4 {
     if color.w == 1 return color;
+    if color.w == 0 return .{0, 0, 0, 0};
     return .{color.x * color.w, color.y * color.w, color.z * color.w, color.w};
 }
 
@@ -471,7 +472,7 @@ make_filter :: (source: s64, target: s64) -> Axis_Filter, error: string {
     memset(weights.data, 0, weights.count * size_of(float64));
 
     for * ranges {
-        center := (it_index + 0.5) / scale - 0.5;
+        center := (cast(float64) it_index + 0.5) / scale - 0.5;
         lowest := cast(s64) Math.ceil(center - reach);
         highest := cast(s64) Math.floor(center + reach);
         first := max(lowest, 0);

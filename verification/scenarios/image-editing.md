@@ -93,6 +93,11 @@ The Catmull-Rom and Mitchell formulas give these exact weights.
   1 by 1 and for 1 by N and N by 1.
 - Red next to clear blue must stay red in every pixel that can be seen after
   growing, shrinking and rotating.
+- A white float image with one clear pixel of infinity or NaN must stay white in
+  every pixel that can be seen after resizing, rotating, blurring and in every
+  mip level.
+- Pixels of 20 and 200 in turn, 8,500,001 in a row or a column, must not change
+  when they are rotated by 0.00000001.
 - A NaN must stay within the reach of the filter. It must not cross to other
   rows or columns of an axis that keeps its size.
 - A rotated ramp `10 + 2x + 3y` must be within 0.51 of the exact plane, taken

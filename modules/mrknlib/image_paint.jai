@@ -396,8 +396,8 @@ color_at :: (blend: Radial_Blend, x: s64) -> Vec4 {
 }
 
 distance :: (blend: Radial_Blend, x: s64) -> float64 {
-    across := x + 0.5 - blend.center.x;
-    down := blend.y + 0.5 - blend.center.y;
+    across := cast(float64) x + 0.5 - blend.center.x;
+    down := cast(float64) blend.y + 0.5 - blend.center.y;
     return Math.sqrt(across * across + down * down);
 }
 
@@ -543,8 +543,8 @@ turned_range :: (placement: Placement, center: float64, x_factor: float64, y_fac
 }
 
 inside_position :: (placement: Placement, x: s64, y: s64) -> Point {
-    across := x + 0.5 - placement.pivot.x;
-    down := y + 0.5 - placement.pivot.y;
+    across := cast(float64) x + 0.5 - placement.pivot.x;
+    down := cast(float64) y + 0.5 - placement.pivot.y;
     return .{
         across * placement.cosine + down * placement.sine + placement.origin.x,
         down * placement.cosine - across * placement.sine + placement.origin.y

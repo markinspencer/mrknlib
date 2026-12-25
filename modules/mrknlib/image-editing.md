@@ -205,7 +205,8 @@ transparent. Convert to a format without alpha to see the result. Call
 ## Limits
 
 An image can hold `MAX_IMAGE_BYTES`. Rotation and blur also need the image to
-fit that limit as `RGBA32F`, which allows 134217727 pixels. A NaN or infinite
+fit that limit as `RGBA32F`, which allows 134217727 pixels. For mip levels the
+second level must fit it. A NaN or infinite
 pixel in a float format affects only the pixels within reach of the filter.
 
 ## Differences from raylib
@@ -220,7 +221,7 @@ pixel in a float format affects only the pixels within reach of the filter.
   which breaks formats with more than 8 bits per channel or packed channels.
 - raylib lets hidden colors bleed when it resizes `GRAY_ALPHA8`.
 - `ImageResizeNN` adds up a rounded step. In images wider or higher than 256
-  pixels many columns and rows come from the next source pixel.
+  pixels some columns and rows can come from the next source pixel.
 - `ImageMipmaps` blanks smaller levels that were already stored. Other raylib
   edits keep a level count that no longer matches the pixels.
 - `ImageColorReplace` changes gray float formats and formats with alpha to
