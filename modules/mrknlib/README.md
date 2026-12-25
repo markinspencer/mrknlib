@@ -471,6 +471,10 @@ thread. You can upload before the first frame. Both calls return a
 zeroed `Texture` and a diagnostic valid until you reset temporary storage.
 You can change or free the input as soon as the call returns.
 
+On Direct3D 12, a failed upload can also shut down the renderer and
+invalidate every texture, render target and mesh. If
+`renderer_info().active` is false after the failure, create them all again.
+
 The texture origin is the top left. X increases to the right and Y
 increases downward. Storage is linear RGBA8 UNORM. Uploads preserve
 the channel bytes without gamma conversion or alpha premultiplication.
