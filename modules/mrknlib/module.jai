@@ -11,6 +11,7 @@ Color :: struct {
 #load "random.jai";
 #load "trace.jai";
 #load "codecs.jai";
+#load "wait.jai";
 #load "window.jai";
 #load "input.jai";
 #load "frame.jai";

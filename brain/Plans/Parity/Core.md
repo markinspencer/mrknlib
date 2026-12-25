@@ -178,7 +178,7 @@ On a second poll with no events, a held key must stay down without another press
 | `GetFPS` | Mapped | R2 | `fps` uses the latest ten completed presentation intervals. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
 | `SwapScreenBuffer` | Partial | R8 | `end_frame` combines submission and presentation. Callers cannot present separately. |
 | `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, and pointer events but omits gamepads and touch. |
-| `WaitTime` | Missing | R3 | Suspend the calling thread for a duration in seconds. |
+| `WaitTime` | Mapped | R3 | `wait_seconds` suspends the calling thread for at least the given fraction of seconds. Zero, negative and NaN return at once. |
 
 ## Random values
 
