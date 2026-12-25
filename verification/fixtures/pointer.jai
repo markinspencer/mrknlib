@@ -123,6 +123,11 @@ check_motion :: () {
     expect_pointer("identity", 17, 23, 7, 3);
     poll_snapshot();
     expect_pointer("no motion", 17, 23, 0, 0);
+
+    queue_motion(-2.75, 10.75, 0, 0);
+    poll_snapshot();
+    x, y := m.pointer_position();
+    check(cast(s32) x == -2 && cast(s32) y == 10, "whole coordinates round toward zero");
 }
 
 check_warp :: () {
