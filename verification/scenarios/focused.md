@@ -1,0 +1,161 @@
+# Compare R2 features and mesh placement on Windows
+
+Use this guide for the features that the [graphics benchmark](benchmark.md) does not draw.
+It covers three focused comparisons and one experiment with the memory of the mesh.
+
+| Run | API | Baseline | Workloads | Launches | Time |
+| --- | --- | --- | --- | ---: | ---: |
+| F1 | Vulkan | #70, `5f35e98` | All nine features | 1,638 | 35 min |
+| F2 | Direct3D 12 | #93, `f2acce6` | All nine features | 1,638 | 30 min |
+| F3 | Direct3D 12 | #70, `5f35e98` | `caller-motion`, `caller-scene-white` | 364 | 7 min |
+| Placement | Both | The same revision | `grid-unlit`, `grid-tiled` | 496 | 8 min |
+
+The times are estimates from short runs on the R2 host. They include both builds.
+`5f35e98` cannot draw the other features on Direct3D 12. F3 therefore draws only the two callers that it supports.
+
+| Workload | Content |
+| --- | --- |
+| `caller-motion` | Sprite and text of the external timing example |
+| `caller-scene` | Solid quad, textured quad, four copies and text of the external scene example |
+| `caller-scene-white` | The same scene with an explicit white texture |
+| `matched-lit`, `matched-unlit` | 1,025 copies of one mesh in two draws, with and without light |
+| `nearest`, `linear`, `trilinear` | Three copies of a floor with each texture filter |
+| `grid-lit`, `grid-unlit` | One draw of the large grid with 9,289,740 indices, with and without light |
+| `grid-tiled` | 64 copies of the small grid. It has almost the same triangle count and 64 times less mesh data |
+
+## Prepare the desktop
+
+Follow the [comparison setup](benchmark.md#compare-revisions).
+Start the command from a terminal that has the focus. Windows lets only the active program pass the focus on.
+A run that starts in the background stops in its first normal launch with `Missing foreground presentation`.
+Leave the computer alone until the command finishes.
+
+## Run a focused comparison
+
+Give the baseline from the table. The command refuses another baseline or API.
+
+```powershell
+$baseline = '5f35e98644538c5605a997f8dac5d232e8dcb4ba'
+$candidate = (git rev-parse HEAD)
+$run = "verification/runs/focused-F1-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B verification/benchmark.py compare $baseline $candidate $run --profile focused --run F1 --full-reason "Compare the R2 features with the last R2 revision" --dry-run
+```
+
+Check the preview, then remove `--dry-run`. For F2 use `f2acce6beb6f5f2b6fe2103635ef2cbc980af16f` as the baseline.
+
+A full run has exactly 10 pairs, 15 warmups and 100 samples in normal, serialized and throughput mode.
+It first checks both builds without timing. That check compares every pixel of two frames and every native draw.
+Then it times calibration and two blocks.
+
+Replay a saved run without a GPU. The folder may be moved.
+
+```powershell
+python -B verification/benchmark.py compare --replay $run
+```
+
+## Read a focused result
+
+The [rules of the M12 profile](benchmark.md#run-the-m12-profile) decide. A slowdown that repeats in both blocks
+blocks on every metric. Uncertainty blocks only on five metrics of each workload.
+
+| Mode | Uncertainty blocks on |
+| --- | --- |
+| Normal | `frame.p95`, `frame.p99` |
+| Serialized | `completed_frame.median`, `cpu.median` |
+| Throughput | `completed_ms_per_frame` |
+
+F1 and F2 have 144 metrics each, 45 of them with this extra check. F3 has 32 and 10.
+The keys are fixed in [focused-metrics.tsv](../compare/focused-metrics.tsv). A missing or extra key makes the run invalid.
+
+If the renderer sources of both F2 revisions are equal, F2 shows only the noise of the method.
+It still records the cost of each feature.
+
+An inconclusive F1, F2 or F3 can be [confirmed once](benchmark.md#confirm-an-inconclusive-result) for its API and mode.
+
+### Costs of optional features
+
+`report.md` ends with one table for each build. It states the API, the side and the revision.
+Rows with `minus` give the extra cost of a feature. The runner subtracts two launches of the same pair and side.
+
+- `matched-lit minus matched-unlit` and `grid-lit minus grid-unlit` show the cost of light.
+- `linear minus nearest` and `trilinear minus nearest` show the cost of a filter.
+
+Draw time, creation time, memory, copied bytes and pipelines have separate columns.
+`trilinear` needs a texture with mipmaps, so its creation time and memory differ too.
+These costs never change the verdict. They tell a caller what a feature costs.
+
+## Run the placement experiment
+
+It answers one question. Does the large grid spend its frame time on moving mesh data to the GPU?
+
+```powershell
+$revision = (git rev-parse HEAD)
+$run = "verification/runs/placement-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B verification/benchmark.py compare $revision $revision $run --profile placement --full-reason "Test whether mesh transfer limits the large grid" --dry-run
+```
+
+Both sides use the same revision and get separate builds. The baseline draws from host memory, as the renderer does today.
+The candidate copies each mesh once into device memory before it draws. Calibration compares host with host.
+The plan, both builds and every launch record name the placement.
+The untimed check rejects a side that draws from the wrong kind of memory.
+
+The run has serialized and throughput launches. It has 80 metrics, 12 of them with the extra check for uncertainty.
+
+### Bus counter
+
+Eight separate launches with 1,500 frames read the NVIDIA counter for data that the GPU receives.
+They run after the untimed checks and before the first timed launch, so the counter never runs during a timed launch.
+Every sample is saved next to the log as `.bus.json`. Only samples inside the measured frames count.
+
+**The counter shows only high or near idle.** On the R2 host it reads about 1.6 times what the bus can carry.
+Never use it as a rate or a byte count. The limit between the two levels is a median of 1 GB/s.
+
+`unavailable` means that nothing is known about the bus. The report gives the reason, such as a missing NVIDIA library,
+a counter on another GPU or no sample inside the frames. It never means idle.
+
+### What each result means
+
+The large grid decides, with the serialized `completed_frame.median`.
+
+| Device against host | Bus with host memory | Bus with device memory | Conclusion for this API |
+| --- | --- | --- | --- |
+| Faster | High | Near idle | Mesh transfer limits the frame. Keep host memory as the reference and start #57 |
+| Faster | Unavailable on either side | | Placement matters. Transfer is the likely cause but was not measured |
+| Faster | Any other pair of levels | | Contradiction. Check the memory kind and the counter before any claim |
+| No difference | High | Any | Data moves but does not limit the frame. This API cannot show the gain of #58 |
+| No difference | Near idle | Any | Data is not read again each frame. This API cannot show the gain of #58 |
+| No difference | Unavailable | Any | The bus was not measured. This API cannot show the gain of #58 |
+| Slower | Any | Any | No conclusion. Look for the wrong memory, eviction or a power state |
+| Undecided | Any | Any | No conclusion. Find the cause and repeat the whole experiment |
+
+- One API with a clear limit is enough for #58. The other API then has to pass the regression and startup checks.
+- If neither API shows one, ask the maintainer before #57.
+- `grid-tiled` explains the result and does not decide it. If only the large grid gets faster, the amount of
+  different mesh data matters. If both get faster, small meshes that are drawn often will gain too.
+
+The verdict and the exit code still follow the M12 rules for all 80 metrics. A blocking finding withholds every gain,
+even if the large grid is clearly faster. The report then says that no gain is accepted yet.
+This experiment has no confirmation, because `--confirm` needs two revisions.
+
+The runner does not record memory types, heap sizes or memory budgets. Save them once with the run.
+Use `vulkaninfoSDK --json` for Vulkan and `IDXGIAdapter3::QueryVideoMemoryInfo` for Direct3D 12.
+
+## Check that everything works
+
+`--smoke` replaces `--full-reason` and runs 5 pairs with 2 warmups and 3 samples. A placement smoke can use one `--backend`.
+A smoke is never evidence for a cost or a gain, so its report withholds gains and gives no conclusion about placement.
+It is often inconclusive.
+
+Run the smokes after a change to the focused driver, the native counters, the placement sources or these profiles.
+Each of these faults has to end with exit 2.
+
+| Fault | Message |
+| --- | --- |
+| Baseline or API of another run | `F1 needs the baseline 5f35e98…` or `F1 runs on vulkan` |
+| No reason for a full run | `needs --full-reason` |
+| A metric is missing or extra | `missing metric keys` or `unexpected metric keys` |
+| A draw or an upload is missing or extra | `wrong native indexed work`, `native indexed_draws` or `live mesh allocations` |
+| Swapped placement in the plan | `needs a host baseline and a device candidate` |
+| Wrong placement in a build or a launch record | `names a different mesh placement` or `the receipt names host memory` |
+| Mesh in the wrong memory | `the device side draws from host memory` |
+| Changed or lost bus samples | `missing or changed bus samples` |

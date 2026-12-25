@@ -24,7 +24,7 @@ A qualification run on the comparison host must pass on both APIs before a compa
 The existing defaults and archived verdicts below remain valid for their original profiles.
 
 Apply section B separately to startup with the [startup profile](startup.md). Follow sections C and D
-for the direct comparisons and host. Keep the sustained lit grid in the focused scripts.
+for the direct comparisons and host. Draw the sustained lit grid in the [focused comparisons](focused.md).
 Preserve the 33 common workloads and run them on both APIs.
 
 Use a clean Windows x64 desktop at 100% scale. Keep the display, refresh

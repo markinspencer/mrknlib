@@ -168,6 +168,10 @@ Run the [startup comparison](scenarios/startup.md) on Windows after changes to
 mesh creation, mesh storage or the first frames that draw a mesh. Check that all
 three startup intervals stay within their limits on both backends.
 
+Run the [focused comparisons](scenarios/focused.md) on Windows after changes to
+lighting, texture filters, the external examples or mesh storage. The same guide
+covers the experiment that compares host and device memory for meshes.
+
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the
 decoded samples and compare the two frames drawn without audio output.
