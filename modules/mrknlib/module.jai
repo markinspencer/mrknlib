@@ -15,6 +15,7 @@ Color :: struct {
 #load "files.jai";
 #load "paths.jai";
 #load "directories.jai";
+#load "vectors.jai";
 #load "window.jai";
 #load "input.jai";
 #load "frame.jai";
