@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 import json
 from pathlib import PureWindowsPath
@@ -22,9 +23,13 @@ def executable(driver, backend):
     return f"build/{driver}-{backend}.exe"
 
 
+def profile_driver(profile):
+    return "focused" if profile == "placement" else profile
+
+
 def build_drivers(schema, profile="common"):
     if profile != "common":
-        return (profile,)
+        return (profile_driver(profile),)
     return ("quad", "grid", "distinct") if SCHEMAS[schema].distinct_meshes else ("quad", "grid")
 
 
@@ -146,10 +151,17 @@ def build_side(launch):
 
 def launch_binary(plan, launch):
     profile = plan_profile(plan)
-    return executable(launch.driver if profile == "common" else profile, launch.backend)
+    return executable(launch.driver if profile == "common" else profile_driver(profile), launch.backend)
+
+
+def driven(plan, launch):
+    if launch.mode != "bus":
+        return plan, launch
+    return {**plan, "samples": plan["bus"]["samples"]}, replace(launch, mode="throughput")
 
 
 def launch_command(root, plan, launch, nonce):
+    plan, launch = driven(plan, launch)
     binary = root / build_side(launch) / "source" / launch_binary(plan, launch)
     return [str(binary), launch.mode, str(plan["warmup"]), str(plan["samples"]), nonce,
             str(root / launch.images), launch.selection, "reverse" if launch.reverse else "forward"]

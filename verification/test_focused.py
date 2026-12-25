@@ -1,4 +1,5 @@
 from dataclasses import replace
+from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
@@ -8,25 +9,29 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from compare.bus import Bus, bus_log, read_bus, record_bus
 from compare.evidence import Case, Launch, launches
 from compare.focused import (RUNS, WORKLOADS, FocusedLaunch, focused_bands, focused_report, focused_section, launch_costs,
                              opt_in_costs, pinned_metrics, read_focused_launch)
-from compare.metadata import build_commands
+from compare.metadata import build_commands, build_side
 from compare.native import mesh_draws
-from compare.placement import bus_level, check_placement, check_plan, conclusion
+from compare.placement import (PlacementLaunch, check_placement, placement_launches, placement_report, placement_section)
 from compare.runner import confirmation_plan, replay, validate_plan
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
-from test_startup import (D3D12, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_launch,
+from test_startup import (D3D12, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_json, save_launch,
                           save_run, staged, write_bmp)
 
 
 FIRST, LATER = (12, 93, 221), (13, 93, 221)
 PLAN = {"schema": 4, "profile": "focused", "run_id": "c" * 32, "baseline": "5f35e98644538c5605a997f8dac5d232e8dcb4ba",
         "candidate": "b" * 40, "backends": ["vulkan"], "smoke": False, "full_reason": "Check the features", "pairs": 10,
-        "warmup": 15, "samples": 100, "run": "F1", "metrics_sha256": "c5cce3f473730bc59f3b0dba061fadac57bf312e18a6d08c1449c4d4ee97ca5c",
+        "warmup": 15, "samples": 100, "run": "F1", "metrics_sha256": "7ef1917b5c7b1586117d18bf88a92cfb924b7cb2f1d6a2c495218bc6fa3c9254",
         "workloads": ["caller-motion", "caller-scene", "matched-lit", "matched-unlit", "nearest", "linear", "trilinear",
                       "grid-lit", "grid-unlit"]}
 CALLERS = {**PLAN, "run": "F3", "backends": ["d3d12"], "workloads": ["caller-motion", "caller-scene-white"]}
+PLACEMENT = {**{name: value for name, value in PLAN.items() if name != "run"}, "profile": "placement", "baseline": "b" * 40,
+             "backends": ["vulkan", "d3d12"], "workloads": ["grid-unlit", "grid-tiled"],
+             "placement": {"baseline": "host", "candidate": "device"}, "bus": {"samples": 1500}}
 
 
 def smoke(plan):
@@ -45,6 +50,13 @@ class MetricListTest(unittest.TestCase):
                 ("serialized", "completed_frame.median"), ("throughput", "completed_ms_per_frame")}
     features = {"caller-motion", "caller-scene", "matched-lit", "matched-unlit", "nearest", "linear", "trilinear",
                 "grid-lit", "grid-unlit"}
+
+    def test_the_placement_experiment_lists_two_grids_without_normal_mode_on_both_backends(self):
+        self.assertEqual(pinned_metrics("placement"), {
+            f"{backend}/{mode}/{name}/{metric}": (mode, metric) in self.blocking
+            for backend in ("vulkan", "d3d12") for mode in ("serialized", "throughput")
+            for name in ("grid-unlit", "grid-tiled") for metric in self.metrics[mode]})
+        self.assertEqual(sum(pinned_metrics("placement").values()), 12)
 
     def test_each_run_lists_every_metric_of_its_workloads_and_blocks_on_five(self):
         for run, backend, names, total, blocked in (
@@ -215,7 +227,8 @@ def drawn(frame, count, instances, size, allocation=3, device_local="false"):
 
 def focused_rows(plan, launch, identity, nonce, start, cost=(0.02, 0.2), changes=None, draws=None, device_local="false"):
     extent, indices, batches, plain, mesh_bytes, _ = SCENES[launch.selection]
-    checking, mode, samples = launch.mode == "check", launch.mode, plan["samples"]
+    checking, bus = launch.mode == "check", launch.mode == "bus"
+    mode, samples = ("throughput", 1500) if bus else (launch.mode, plan["samples"])
     serial, frames, fingerprint = mode in ("check", "serialized"), 2 if checking else samples, WORKLOADS[launch.selection].work.fingerprint
     signature = EMPTY_HASH
     for number in (number for instances in batches * checking for number in (indices, instances)):
@@ -371,14 +384,39 @@ class FocusedPlanTest(unittest.TestCase):
             ("99 samples", {**PLAN, "samples": 99}, "exactly 10 pairs, 15 warmup, 100 samples"),
             ("long smoke", {**smoke(PLAN), "samples": 100}, "exactly 5 pairs, 2 warmup, 3 samples"),
             ("other metric keys", {**PLAN, "metrics_sha256": "0" * 64}, "does not pin the focused metric keys"),
-            ("device memory", {**PLAN, "placement": {"baseline": "host", "candidate": "device"}}, "changes no mesh placement"),
+            ("device memory", {**PLAN, "placement": PLACEMENT["placement"]}, "changes no mesh placement"),
             ("confirmed check", {**PLAN, "confirms": {"mode": "check"}}, "covers one mode"),
             ("schema 3", {**PLAN, "schema": 3}, "unrecognized comparison plan"),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
                 validate_plan(plan)
 
-    def test_a_run_checks_both_builds_and_then_times_every_pair_in_three_modes(self):
+    def test_the_placement_experiment_compares_host_with_device_memory_on_one_revision(self):
+        validate_plan(PLACEMENT)
+        validate_plan({**smoke(PLACEMENT), "backends": ["d3d12"]})
+        for fault, plan, message in (
+            ("labels swapped", {**PLACEMENT, "placement": {"baseline": "device", "candidate": "host"}}, "needs a host baseline and a device"),
+            ("host on both sides", {**PLACEMENT, "placement": {"baseline": "host", "candidate": "host"}}, "needs a host baseline"),
+            ("no labels", {name: value for name, value in PLACEMENT.items() if name != "placement"}, "needs a host baseline"),
+            ("two revisions", {**PLACEMENT, "candidate": "a" * 40}, "compares one revision with itself"),
+            ("one API", {**PLACEMENT, "backends": ["vulkan"]}, "needs both backends"),
+            ("one grid", {**PLACEMENT, "workloads": ["grid-unlit"]}, "draws grid-unlit and grid-tiled"),
+            ("short bus runs", {**PLACEMENT, "bus": {"samples": 100}}, "samples the bus over 1500 frames"),
+            ("no reason", {name: value for name, value in PLACEMENT.items() if name != "full_reason"}, "needs --full-reason"),
+            ("confirmation", {**PLACEMENT, "confirms": {"mode": "serialized"}}, "has no confirmation"),
+            ("5 pairs", {**PLACEMENT, "pairs": 5}, "exactly 10 pairs"),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
+                validate_plan(plan)
+
+    def test_bus_runs_come_between_the_checks_and_the_timed_launches(self):
+        schedule = [*placement_launches(PLACEMENT)]
+        self.assertEqual(len(schedule), 496)
+        self.assertEqual([(launch.block, launch.mode) for launch in schedule[:16]], [("checks", "check")] * 8 + [("checks", "bus")] * 8)
+        self.assertEqual({(launch.backend, launch.side, launch.selection) for launch in schedule[8:16]},
+                         {*product(("vulkan", "d3d12"), ("baseline", "candidate"), ("grid-unlit", "grid-tiled"))})
+        self.assertEqual({(launch.block, launch.mode) for launch in schedule[16:]},
+                         {*product(("calibration", "comparison", "repeat"), ("serialized", "throughput"))})
         self.assertEqual([len([*launches(plan)]) for plan in (PLAN, CALLERS)], [1638, 364])
 
 
@@ -548,13 +586,6 @@ class PlacementTest(unittest.TestCase):
             with self.subTest(module=path), self.assertRaises(ValueError):
                 staged({**self.sources, path: self.sources[path].replace(anchor, "")}, profile="focused", placement="device")
 
-    def test_only_a_host_baseline_and_a_device_candidate_are_compared(self):
-        check_plan({"baseline": "host", "candidate": "device"})
-        for sides in ({"baseline": "host", "candidate": "host"}, {"baseline": "device", "candidate": "device"},
-                      {"baseline": "device", "candidate": "host"}, None):
-            with self.subTest(sides=sides), self.assertRaisesRegex(ValueError, "host baseline and a device candidate"):
-                check_plan(sides)
-
     def test_each_side_must_draw_from_its_own_memory(self):
         check_placement(self.drawn("false"), "host")
         check_placement(self.drawn("true"), "device")
@@ -567,19 +598,102 @@ class PlacementTest(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 check_placement(draws, placement)
 
-    def test_the_bus_counter_only_separates_high_from_idle(self):
-        self.assertEqual([bus_level(rates) for rates in ([17.1, 18.4, 20.3], [4.1], [0.015, 0.067, 0.0], [])],
-                         ["high", "high", "idle", None])
+    def report(self, result, host, device, blocked=False):
+        slower = {"faster": -0.2, "slower": 0.2, "no difference": 0.0}
 
-    def test_conclusions_need_the_right_evidence(self):
+        def cost(launch):
+            changed = launch.side == "candidate" and launch.selection == "grid-unlit"
+            uneven = blocked and launch.backend == "vulkan" and (launch.block, launch.side, launch.selection) == (
+                "repeat", "candidate", "grid-tiled")
+            return 0.02 + 0.1 * uneven, 0.5 + slower[result] * changed
+
+        def run(launch, cost):
+            level = {"baseline": host, "candidate": device}[launch.side] if launch.mode == "bus" else None
+            bus = Bus(level, None if level else "nvml.dll is missing", 9, 7) if launch.mode == "bus" else None
+            return PlacementLaunch(**vars(measured(launch, cost)), bus=bus)
+
+        return graded(PLACEMENT, placement_launches(PLACEMENT), placement_report, cost, run)
+
+    def test_conclusions_need_a_clear_timing_and_the_right_bus_levels(self):
         for result, host, device, words in (
-            ("faster", "high", "idle", "Mesh transfer limits the frame"), ("faster", None, None, "Placement matters"),
-            ("faster", "high", "high", "Contradiction"), ("faster", "idle", "idle", "Contradiction"),
-            ("no difference", "high", "idle", "does not limit the frame"), ("no difference", "idle", "idle", "not read again"),
-            ("no difference", None, None, "not measured"), ("slower", "high", "idle", "No conclusion"),
+            ("faster", "high", "near idle", "Mesh transfer limits the frame"), ("faster", None, None, "Transfer is the likely cause but"),
+            ("faster", "high", None, "Transfer is the likely cause but"), ("faster", "high", "high", "Contradiction"),
+            ("faster", "near idle", "near idle", "Contradiction"), ("no difference", "high", "near idle", "does not limit the frame"),
+            ("no difference", "near idle", "near idle", "not read again"), ("no difference", None, "near idle", "The bus was not measured"),
+            ("slower", "high", "near idle", "No conclusion. Look for the wrong memory"),
         ):
             with self.subTest(result=result, host=host, device=device):
-                self.assertIn(words, conclusion(result, host, device))
+                report = self.report(result, host, device)
+                self.assertEqual([(row["backend"], row["device_against_host"]) for row in report["placement"] if "conclusion" in row],
+                                 [("vulkan", result), ("d3d12", result)])
+                for row in report["placement"]:
+                    self.assertIn(words if row["case"] == "grid-unlit" else "", row.get("conclusion", ""))
+                self.assertEqual({row["device_against_host"] for row in report["placement"] if row["case"] == "grid-tiled"}, {"no difference"})
+
+    def test_an_unavailable_counter_never_reads_as_an_idle_one(self):
+        section = placement_section(self.report("faster", None, "near idle"))
+        self.assertEqual(section.count("| unavailable, nvml.dll is missing | near idle, 7 samples |"), 4)
+        self.assertNotIn("Mesh transfer limits the frame", section)
+
+    def test_a_gain_is_not_accepted_while_another_metric_blocks(self):
+        report = self.report("faster", "high", "near idle", blocked=True)
+        self.assertEqual(report["verdict"], "inconclusive")
+        self.assertNotIn("improvement", {row["result"] for row in report["decisions"]})
+        self.assertIn("The verdict is inconclusive, so no gain is accepted yet.", placement_section(report))
+
+
+class BusTest(unittest.TestCase):
+    launch = Launch("checks", "vulkan", "bus", 1, "baseline", "grid-unlit")
+    receipt = {"started_ns": 1000, "finished_ns": 900_000}
+
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.path = self.root / bus_log(self.launch)
+        self.path.parent.mkdir(parents=True)
+
+    def read(self, samples, gpu="Test GPU", unavailable=None, **receipt):
+        save_json(self.path, {"gpu": gpu, "unavailable": unavailable, "samples": samples})
+        run = measured(self.launch)
+        run.cases["grid-unlit"].rows = [{"started": 1000, "finished": 3000}, {"started": 3000, "finished": 5000}]
+        saved = {**self.receipt, "bus_sha256": sha256(self.path.read_bytes()).hexdigest(), **receipt}
+        return read_bus(self.root, self.launch, saved, run)
+
+    def test_only_samples_inside_the_measured_frames_count(self):
+        before, inside, after = [2_000, 99_000, 5], [100_000, 300_000, 17_000_000], [400_000, 500_001, 5]
+        self.assertEqual(self.read([before, inside, after]), Bus("high", None, 3, 1))
+        self.assertEqual(self.read([[100_000, 200_000, 67_000], [200_000, 500_000, 15_000]]), Bus("near idle", None, 2, 2))
+
+    def test_a_counter_that_read_nothing_useful_is_unavailable(self):
+        inside = [[100_000, 300_000, 15_000]]
+        for fault, options, reason in (
+            ("library missing", dict(samples=[], gpu=None, unavailable="nvml.dll is missing"), "nvml.dll is missing"),
+            ("counter failed later", dict(samples=inside, unavailable="nvmlDeviceGetPcieThroughput returned 3"), "returned 3"),
+            ("another GPU", dict(samples=inside, gpu="Other GPU"), "the counter reads Other GPU"),
+            ("sampled too early", dict(samples=[[2_000, 99_000, 15_000]]), "no sample falls inside the measured frames"),
+        ):
+            with self.subTest(fault=fault):
+                bus = self.read(**options)
+                self.assertIsNone(bus.level)
+                self.assertIn(reason, bus.reason)
+
+    def test_changed_or_impossible_samples_are_rejected(self):
+        for fault, samples, receipt, message in (
+            ("changed later", [[100_000, 300_000, 5]], {"bus_sha256": "0" * 64}, "missing or changed bus samples"),
+            ("not in the receipt", [[100_000, 300_000, 5]], {"bus_sha256": None}, "missing or changed bus samples"),
+            ("overlapping", [[100_000, 300_000, 5], [200_000, 400_000, 5]], {}, "out of order or outside the launch"),
+            ("after the launch", [[100_000, 900_001, 5]], {}, "out of order or outside the launch"),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
+                self.read(samples, **receipt)
+
+    def test_a_missing_library_is_recorded_with_its_reason(self):
+        receipt = {}
+        with patch("compare.bus.ctypes.WinDLL", side_effect=FileNotFoundError("Could not find module 'nvml.dll'")):
+            with record_bus(self.path, receipt):
+                pass
+        self.assertEqual(json.loads(self.path.read_text(encoding="utf-8")),
+                         {"gpu": None, "unavailable": "Could not find module 'nvml.dll'", "samples": []})
+        self.assertEqual(receipt, {"bus_sha256": sha256(self.path.read_bytes()).hexdigest()})
 
 
 class SavedRunTest(unittest.TestCase):
@@ -591,16 +705,46 @@ class SavedRunTest(unittest.TestCase):
 
         def save(plan, launch, identity, nonce, started):
             start = started // 100 + 12 * SECOND // 10
-            rows = focused_rows(plan, launch, identity, nonce, start, cost(launch))
+            placement = plan.get("placement", {}).get(build_side(launch))
+            moved = dict(allocations=1, frees=1, copies=1, copied_buffer_bytes=SCENES[launch.selection][4])
+            rows = focused_rows(plan, launch, identity, nonce, start, (0.02, 0.1) if launch.mode == "bus" else cost(launch),
+                                {"uploaded": moved} if placement == "device" else None,
+                                device_local="true" if placement == "device" else "false")
             if launch.mode == "check":
                 save_scene(root / launch.images, launch.selection)
-            return save_launch(root, plan, launch, rows, started)
+            receipt = save_launch(root, plan, launch, rows, started)
+            if placement:
+                receipt["placement"] = placement
+            if launch.mode == "bus":
+                rate = 18_000_000 if placement == "host" else 15_000
+                save_json(root / bus_log(launch), {"gpu": "Test GPU", "unavailable": None,
+                                                   "samples": [[start * 100 + 1000, start * 100 + 21_000_000, rate]]})
+                receipt["bus_sha256"] = sha256((root / bus_log(launch)).read_bytes()).hexdigest()
+            return receipt
 
         steady = {"noise_ms": 0.0, "max_control_deviation_ms": 0.0, "floor_ms": 0.05, "limit_ms": 0.05, "calibration_unstable": False}
-        modes = (plan["confirms"]["mode"],) if "confirms" in plan else MetricListTest.metrics
+        modes = (plan["confirms"]["mode"],) if "confirms" in plan else [*MetricListTest.metrics][plan["profile"] == "placement":]
         save_run(root, self.root, plan, builds, schedule, save, {"limits": {
             f"{backend}/{mode}/{name}/{metric}": steady for backend in plan["backends"] for mode in modes
             for name in plan["workloads"] for metric in MetricListTest.metrics[mode]}}, begin)
+
+    @staticmethod
+    def edit(path, change):
+        value = json.loads(path.read_text(encoding="utf-8"))
+        change(value)
+        save_json(path, value)
+
+    def edit_receipt(self, mode, side, change):
+        path = self.root / "launches.jsonl"
+        receipts = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        found = next(receipt for receipt in receipts if f"/{mode}/1-{side}-grid-unlit" in receipt["log"])
+        change(found)
+        path.write_text("".join(json.dumps(receipt) + "\n" for receipt in receipts), encoding="utf-8")
+        return self.root / found["log"]
+
+    def rejects(self, message):
+        with self.assertRaisesRegex(ValueError, message):
+            replay(self.root)
 
     def test_a_slower_caller_ends_a_moved_run_with_exit_1_and_its_name(self):
         plan = smoke(CALLERS)
@@ -634,6 +778,39 @@ class SavedRunTest(unittest.TestCase):
         self.save_run(plan, builds, launches(plan), root, begin=10**13)
         confirmed = replay(root)
         self.assertEqual((confirmed["verdict"], confirmed["launches"], confirmed["confirmation"]["shows"]), ("inconclusive", 120, "pass"))
+
+    def test_a_placement_run_rejects_every_wrong_label_and_changed_bus_samples(self):
+        plan = {**smoke(PLACEMENT), "backends": ["vulkan"]}
+        self.save_run(plan, save_builds(self.root, plan), placement_launches(plan))
+        report = replay(self.root)
+        self.assertEqual((report["verdict"], report["launches"]), ("pass", 128))
+        self.assertEqual([(row["case"], row["placement"], row["level"], row["measured_samples"]) for row in report["bus"]], [
+            ("grid-unlit", "host", "high", 1), ("grid-tiled", "host", "high", 1),
+            ("grid-unlit", "device", "near idle", 1), ("grid-tiled", "device", "near idle", 1)])
+        self.assertIn("A smoke run only shows that the experiment works.", placement_section(report))
+
+        build = self.root / "candidate/build.json"
+        self.edit(build, lambda record: record.update(placement="host"))
+        self.rejects("candidate: the build names a different mesh placement")
+        self.edit(build, lambda record: record.update(placement="device"))
+
+        self.edit_receipt("serialized", "candidate", lambda receipt: receipt.update(placement="host"))
+        self.rejects("1-candidate-grid-unlit.tsv: the receipt names host memory, expected device")
+        self.edit_receipt("serialized", "candidate", lambda receipt: receipt.update(placement="device"))
+
+        log = self.edit_receipt("bus", "baseline", lambda receipt: None)
+        samples = log.with_name(log.stem + ".bus.json")
+        saved = samples.read_bytes()
+        samples.write_bytes(saved.replace(b"18000000", b"15000"))
+        self.rejects("1-baseline-grid-unlit.tsv: missing or changed bus samples")
+        samples.unlink()
+        self.rejects("1-baseline-grid-unlit.tsv: .*bus.json")
+        samples.write_bytes(saved)
+
+        log = self.edit_receipt("check", "candidate", lambda receipt: None)
+        log.write_text(log.read_text(encoding="utf-8").replace("\ttrue\t68175780", "\tfalse\t68175780"), encoding="utf-8")
+        self.edit_receipt("check", "candidate", lambda receipt: receipt.update(log_sha256=sha256(log.read_bytes()).hexdigest()))
+        self.rejects("1-candidate-grid-unlit.tsv: frame 1: the device side draws from host memory")
 
 
 if __name__ == "__main__":

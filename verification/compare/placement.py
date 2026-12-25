@@ -1,10 +1,18 @@
-from statistics import median
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 
-from .evidence import require
+from .bus import Bus, bus_log, read_bus, record_bus
+from .evidence import BACKENDS, check_launches, launches, require
+from .focused import FocusedLaunch, check_sampling, paired_report, read_focused_launch, sampling_fields
 from .instrument import MODULE, patch_source
+from .metadata import build_side
 
 
 PLACEMENTS = {"baseline": "host", "candidate": "device"}
+GRIDS = ("grid-unlit", "grid-tiled")
+MODES = ("serialized", "throughput")
+BUS = {"samples": 1500}
+OUTCOMES = {"improvement": "faster", "faster-in-both-blocks": "faster", "within-band": "no difference", "regression": "slower"}
 PLACE_SOURCES = {backend: f"verification/compare/place_{backend}.jai" for backend in ("vulkan", "d3d12")}
 PATCHES = {
     "vulkan": (
@@ -26,7 +34,6 @@ PATCHES = {
 """),
     ),
 }
-BUSY_GIGABYTES_PER_SECOND = 1
 
 
 def place_meshes(modules, support):
@@ -49,22 +56,103 @@ def check_placement(draws, placement):
                     f"frame {frame}: the {placement} side draws from {'device' if mesh.device_local else 'host'} memory")
 
 
-def bus_level(gigabytes_per_second):
-    if not gigabytes_per_second:
-        return None
-    return "high" if median(gigabytes_per_second) >= BUSY_GIGABYTES_PER_SECOND else "idle"
+def placement_fields(args):
+    return {**sampling_fields(args, GRIDS), "placement": PLACEMENTS, "bus": BUS}
 
 
-def conclusion(result, host_bus, device_bus):
-    if result == "slower":
+def validate_placement_plan(plan):
+    require(plan["baseline"] == plan["candidate"], "the placement experiment compares one revision with itself")
+    require(plan["smoke"] or plan["backends"] == [*BACKENDS], "a full placement run needs both backends")
+    check_plan(plan.get("placement"))
+    require(plan.get("workloads") == [*GRIDS] and plan.get("bus") == BUS,
+            f"the placement experiment draws {' and '.join(GRIDS)} and samples the bus over {BUS['samples']} frames")
+    require(plan.keys().isdisjoint(("run", "confirms", "control")), "the placement experiment has no confirmation and no control")
+    check_sampling(plan)
+
+
+def placement_launches(plan):
+    checks = [*check_launches(plan["backends"], plan["workloads"])]
+    yield from checks
+    yield from (replace(launch, mode="bus") for launch in checks)
+    yield from (launch for launch in launches(plan) if launch.mode in MODES)
+
+
+@contextmanager
+def watch_placement(root, plan, launch):
+    receipt = {"placement": plan["placement"][build_side(launch)]}
+    if launch.mode != "bus":
+        yield receipt
+        return
+    with record_bus(root / bus_log(launch), receipt):
+        yield receipt
+
+
+@dataclass
+class PlacementLaunch(FocusedLaunch):
+    bus: Bus | None
+
+
+def read_placement_launch(root, plan, launch, receipt, build, oracle):
+    placement = plan["placement"][build_side(launch)]
+    require(receipt.get("placement") == placement, f"the receipt names {receipt.get('placement')} memory, expected {placement}")
+    run = read_focused_launch(root, plan, launch, receipt, build, oracle)
+    if launch.mode == "check":
+        check_placement(run.draws, placement)
+    return PlacementLaunch(**vars(run), bus=read_bus(root, launch, receipt, run) if launch.mode == "bus" else None)
+
+
+def conclusion(outcome, host_bus, device_bus):
+    if outcome == "smoke":
+        return "No conclusion. A smoke run only shows that the experiment works."
+    if outcome == "undecided":
+        return "No conclusion. The timing is not clear enough. Find the cause and repeat the whole experiment."
+    if outcome == "slower":
         return "No conclusion. Look for the wrong memory, eviction or a power state."
-    if result == "no difference":
+    if outcome == "no difference":
         return {"high": "Mesh data moves but does not limit the frame. This API cannot show the gain.",
-                "idle": "Mesh data is not read again each frame. This API cannot show the gain.",
+                "near idle": "Mesh data is not read again each frame. This API cannot show the gain.",
                 None: "The bus was not measured. This API cannot show the gain."}[host_bus]
-    require(result == "faster", f"unknown placement result {result!r}")
+    require(outcome == "faster", f"unknown placement outcome {outcome!r}")
     if host_bus is None or device_bus is None:
         return "Placement matters. Transfer is the likely cause but was not measured."
-    if (host_bus, device_bus) == ("high", "idle"):
+    if (host_bus, device_bus) == ("high", "near idle"):
         return "Mesh transfer limits the frame on this API."
     return "Contradiction. Check the memory kind and the bus counter before any claim."
+
+
+def placement_report(plan, runs, calibration):
+    report = paired_report(plan, {launch: run for launch, run in runs.items() if launch.block != "checks"}, calibration,
+                           same_revision=False)
+    buses = {(launch.backend, launch.selection, plan["placement"][launch.side]): run.bus
+             for launch, run in runs.items() if launch.mode == "bus"}
+    results = {(row["backend"], row["case"]): row["result"] for row in report["decisions"]
+               if (row["mode"], row["metric"]) == ("serialized", "completed_frame.median")}
+    report["bus"] = [{"backend": backend, "case": case, "placement": placement, "level": bus.level or "unavailable",
+                      "reason": bus.reason, "samples": bus.samples, "measured_samples": bus.measured}
+                     for (backend, case, placement), bus in buses.items()]
+    report["placement"] = []
+    for (backend, case), result in results.items():
+        outcome = "smoke" if plan["smoke"] else OUTCOMES.get(result, "undecided")
+        levels = [buses[backend, case, placement].level for placement in ("host", "device")]
+        report["placement"].append({"backend": backend, "case": case, "device_against_host": outcome, "result": result,
+                                    **({"conclusion": conclusion(outcome, *levels)} if case == GRIDS[0] else {})})
+    return report
+
+
+def placement_section(report):
+    levels = {(row["backend"], row["case"], row["placement"]):
+              f"unavailable, {row['reason']}" if row["reason"] else f"{row['level']}, {row['measured_samples']} samples"
+              for row in report["bus"]}
+    lines = ["", "## Placement of the mesh", "",
+             "The baseline draws from host memory and the candidate from device memory. The outcome is the serialized "
+             "`completed_frame.median`. The bus counter only separates high from near idle. It gives no rate.", "",
+             "| Backend | Workload | Device against host | Bus with host memory | Bus with device memory |",
+             "| --- | --- | --- | --- | --- |"]
+    for row in report["placement"]:
+        cells = [row["backend"], row["case"], row["device_against_host"],
+                 *(levels[row["backend"], row["case"], placement] for placement in ("host", "device"))]
+        lines.append("| " + " | ".join(cells) + " |")
+    lines += ["", *[f"- {row['backend']}. {row['conclusion']}" for row in report["placement"] if "conclusion" in row]]
+    if not report["plan"]["smoke"] and report["verdict"] != "pass":
+        lines.append(f"- The verdict is {report['verdict']}, so no gain is accepted yet. Clear the blocking findings first.")
+    return "\n".join([*lines, ""])

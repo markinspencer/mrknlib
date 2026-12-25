@@ -6,14 +6,14 @@ from pathlib import Path
 
 from .evidence import (MODES, Case, LaunchLog, Measurement, Work, distribution, is_confirmation, read_device, read_end,
                        read_fingerprint, read_footer, read_frames, read_setup, require, require_log_digest, summarize)
-from .metadata import build_side, has_text, same_json
+from .metadata import build_side, driven, has_text, same_json
 from .native import WORK_FIELDS, added_work, mesh_draws, native_work, require_work
 from .report import calibrate, grade, require_pinned, withhold_gains
 from .scenes import check_focused_images
 
 
 METRICS = Path(__file__).with_name("focused-metrics.tsv")
-METRICS_HASH = "c5cce3f473730bc59f3b0dba061fadac57bf312e18a6d08c1449c4d4ee97ca5c"
+METRICS_HASH = "7ef1917b5c7b1586117d18bf88a92cfb924b7cb2f1d6a2c495218bc6fa3c9254"
 FULL = {"pairs": 10, "warmup": 15, "samples": 100}
 SMOKE = {"pairs": 5, "warmup": 2, "samples": 3}
 STAGES = ("ready", "textured", "uploaded", "warm", "measured")
@@ -83,7 +83,7 @@ def pinned_metrics(run):
 
 
 def plan_metrics(plan):
-    pinned = pinned_metrics(plan["run"])
+    pinned = pinned_metrics(plan.get("run", plan["profile"]))
     modes = (plan["confirms"]["mode"],) if is_confirmation(plan) else MODES
     scopes = tuple(f"{backend}/{mode}/" for backend in plan["backends"] for mode in modes)
     return {key: blocks for key, blocks in pinned.items() if key.startswith(scopes)}
@@ -132,6 +132,7 @@ class FocusedLaunch(Measurement):
 def read_focused_launch(root, plan, launch, receipt, build, oracle):
     raw_log = Path(root, launch.log).read_bytes()
     require_log_digest(plan, receipt, raw_log)
+    plan, launch = driven(plan, launch)
     name, scene, work = launch.selection, WORKLOADS[launch.selection], WORKLOADS[launch.selection].work
     log = LaunchLog(raw_log.decode("utf-8-sig").splitlines(), launch, plan["schema"])
     count = CHECK_FRAMES if log.inspecting else plan["samples"]

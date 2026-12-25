@@ -1,5 +1,6 @@
 import argparse
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -24,6 +25,8 @@ from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_
                        has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, same_json,
                        validate_build_metadata, validate_host_settings, validate_launch_command, validate_matching_runtime)
 from .load import busy_time, process_time
+from .placement import (placement_fields, placement_launches, placement_report, placement_section, read_placement_launch,
+                        validate_placement_plan, watch_placement)
 from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
                      require_pinned, verify_matches)
 from .startup import (CONTROLS, MODE as STARTUP_MODE, inject_control, plan_fields, read_startup_launch, require_quiet,
@@ -162,6 +165,8 @@ def prepare_build(root, repo, side, plan):
         "commands": {},
         "artifacts": {},
     }
+    if "placement" in plan:
+        record["placement"] = plan["placement"][side]
     return record, prepared
 
 
@@ -225,6 +230,7 @@ def verify_build(root, side, plan, record):
     require(isinstance(record, dict) and record.get("revision") == revision
             and isinstance(record.get("identity"), str) and record["identity"].startswith(revision + "-"),
             f"{side}: missing or stale build revision")
+    require(record.get("placement") == plan.get("placement", {}).get(side), f"{side}: the build names a different mesh placement")
     destination = root / side
     stage = destination / "source"
     archive = destination / "source.zip"
@@ -279,8 +285,9 @@ def collect(root, source, plan, launch, records, build_record, env):
     load_limited = "outside_load" in plan
     busy = busy_time() if load_limited else 0
     started = time.perf_counter_ns()
-    with path.open("wb") as log, subprocess.Popen(args, cwd=stage, env=env, stdout=log,
-                                                  stderr=subprocess.STDOUT) as proc:
+    watch = PROFILES[plan_profile(plan)].watch
+    with watch(root, plan, launch) as watched, path.open("wb") as log, subprocess.Popen(
+            args, cwd=stage, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
         try:
             code = proc.wait(timeout=300)
         except subprocess.TimeoutExpired:
@@ -292,7 +299,7 @@ def collect(root, source, plan, launch, records, build_record, env):
     receipt = {"log": launch.log, "pid": proc.pid, "nonce": nonce, "exit": code,
                "binary_sha256": binary_hash, "started_ns": started, "finished_ns": finished,
                "log_sha256": digest(path),
-               "command": args, **processors}
+               "command": args, **processors, **watched}
     with records.open("a", encoding="utf-8") as file:
         file.write(json.dumps(receipt) + "\n")
     if code:
@@ -701,6 +708,7 @@ class Profile:
     validate_plan: Callable | None = None
     launches: Callable = launches
     check_runs: Callable = lambda plan, runs: None
+    watch: Callable = lambda root, plan, launch: nullcontext({})
     section: Callable = lambda report: ""
     modes: tuple[str, ...] = MODES
 
@@ -711,6 +719,8 @@ PROFILES = {
                        startup_launches, require_quiet, modes=(STARTUP_MODE,)),
     "focused": Profile(profile_plan(focused_fields), read_focused_launch, focused_bands, focused_report, validate_focused_plan,
                        section=focused_section),
+    "placement": Profile(profile_plan(placement_fields), read_placement_launch, focused_bands, placement_report,
+                         validate_placement_plan, placement_launches, watch=watch_placement, section=placement_section),
 }
 
 
