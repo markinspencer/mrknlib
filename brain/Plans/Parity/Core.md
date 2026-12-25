@@ -76,7 +76,7 @@ Hiding the cursor must leave it free to cross the window boundary until the call
 | --- | --- | --- | --- |
 | `SetClipboardText` | Partial | R3 | `set_clipboard_text(text)` copies UTF-8 text. Gap: exchange with another application not observed. |
 | `GetClipboardText` | Partial | R3 | `clipboard_text()` returns owned text to release with `free(text)`. Gap: exchange with another application not observed. |
-| `GetClipboardImage` | Missing | R3 | Retrieve clipboard pixels as an image. |
+| `GetClipboardImage` | Partial | R3 | `clipboard_image()` returns an owned image from PNG, BMP, JPEG or GIF data. Gap: exchange with another application not observed. |
 | `EnableEventWaiting` | Missing | R3 | Let the frame loop block until a new event arrives. |
 | `DisableEventWaiting` | Missing | R3 | Resume polling each frame without waiting for input. |
 | `ShowCursor` | Partial | R3 | `set_cursor_visible(true)` shows the cursor. A locked cursor stays hidden until it is freed. Gap: the cursor on a desktop not observed. |

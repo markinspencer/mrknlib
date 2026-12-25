@@ -17,18 +17,18 @@ Both file and memory loads preserve dimensions, orientation, and alpha. Truncate
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadImage` | Missing | R4 | Decode a file into CPU pixels. `load_texture` returns a GPU handle. |
-| `LoadImageRaw` | Missing | R4 | Skip a header and read pixels using the supplied size and format. |
-| `LoadImageAnim` | Missing | R4 | Decode the ordered frames of an animated file and return the frame count. |
-| `LoadImageAnimFromMemory` | Missing | R4 | Decode animation frames from encoded bytes and report their count. |
-| `LoadImageFromMemory` | Missing | R4 | Decode a byte buffer using its file type. |
+| `LoadImage` | Mapped | R4 | `load_image(path)` decodes PNG, JPEG, BMP, QOI, PNM, GIF, TGA, PSD, PIC, HDR and DDS files. The content decides the format. |
+| `LoadImageRaw` | Mapped | R4 | `load_raw_image(path, width, height, format, header_size)` returns an error if the header and pixels do not fit the file. |
+| `LoadImageAnim` | Mapped | R4 | `load_image_animation(path)` returns one image per frame and the delays in seconds. A still file gives one frame. |
+| `LoadImageAnimFromMemory` | Mapped | R4 | `decode_image_animation(bytes, file_type)` does the same for bytes in memory. |
+| `LoadImageFromMemory` | Mapped | R4 | `decode_image(bytes, file_type)` needs the type only for TGA. |
 | `LoadImageFromTexture` | Missing | R4 | Read a GPU texture into a CPU image. Current fixtures rely on backend readback outside the public API. |
 | `LoadImageFromScreen` | Missing | R4 | Capture the current screen pixels as a CPU image. |
 | `IsImageValid` | Mapped | R4 | `image_is_valid(image)` checks the size, format, mip levels and pixel count. |
 | `UnloadImage` | Mapped | R4 | `release_image(*image)` frees the pixels with the allocator that made them and resets the image. |
-| `ExportImage` | Missing | R4 | Encode an image to a file and report write failures. |
-| `ExportImageToMemory` | Missing | R4 | Return encoded bytes and their length with a defined release operation. |
-| `ExportImageAsCode` | Missing | R4 | Write source code containing the image bytes and metadata. |
+| `ExportImage` | Mapped | R4 | `export_image(path, image)` writes PNG, BMP, TGA, JPEG, QOI or raw bytes and reports failures. |
+| `ExportImageToMemory` | Mapped | R4 | `encode_image(image, file_type)` returns owned bytes in every format that `export_image` writes. |
+| `ExportImageAsCode` | Mapped | R4 | `export_image_code(path, image, name)` writes a Jai constant with every mip level. |
 
 ## Image generation
 

@@ -138,18 +138,18 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 
 | Format switch | Default | Coverage | Target | Required case |
 | --- | --- | --- | --- |
-| `PNG` | On | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover RGBA8 with transparency. Palette conversion, other encodings, and memory input remain to be verified. |
-| `BMP` | On | Partial | R4 | Existing 24-bit and 32-bit uncompressed subset, row padding and orientation |
-| `TGA` | Off | Missing | R4 | Origin and run-length encoding |
-| `JPG` | Off | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover baseline 4:4:4 color with bounded loss. Grayscale, other encodings, and memory input remain to be verified. |
-| `GIF` | On | Missing | R4 | Compare [file and memory loads](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtextures.c#L337-L408) for frame count, order and RGBA pixels including transparency. The reference discards delays. |
-| `QOI` | On | Missing | R4 | Exact channel reconstruction |
+| `PNG` | On | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover every color type, bit depth, transparency and interlacing, and export. |
+| `BMP` | On | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover 1 to 32 bits, padding, both row orders and export. Run lengths are refused, as in raylib. |
+| `TGA` | Off | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover gray, color and palettes, origins, run lengths and export. |
+| `JPG` | Off | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover baseline and progressive gray and color, and export, with bounded loss. |
+| `GIF` | On | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover frame count, order, disposal, transparency and delays. Cleared and restored frames differ from raylib. |
+| `QOI` | On | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover exact RGB and RGBA pixels and export. |
 | `PEP` | Off | Missing | R4 | Match the optional decoder with a known fixture |
-| `PSD` | Off | Missing | R4 | Composite pixels and alpha |
-| `DDS` | On | Missing | R4 | Compressed levels and block sizes |
-| `HDR` | Off | Missing | R4 | Intensity above the normalized range |
-| `PIC` | Off | Missing | R4 | Channel layout and scanline count |
-| `PNM` | Off | Missing | R4 | Gray and RGB images |
+| `PSD` | Off | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover the merged RGB picture with alpha at 8 and 16 bits. |
+| `DDS` | On | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover DXT1, DXT3 and DXT5 blocks, 16, 24 and 32-bit color, and mip levels. |
+| `HDR` | Off | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover flat and run-length rows with values up to 3200. |
+| `PIC` | Off | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover raw and run-length channel packets. |
+| `PNM` | Off | Mapped | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover gray and RGB as text and bytes. |
 | `KTX` | Off | Missing | R4 | Orientation and mip layout |
 | `ASTC` | Off | Missing | R4 | Block dimensions and edge blocks |
 | `PKM` | Off | Missing | R4 | Padded texture extent |
