@@ -34,6 +34,8 @@ Equal steps of `amount` do not give equal distances along a curve.
 
 A NaN or infinite input carries through to the result. `lerp` can miss
 `end` by a rounding error at 1. Set the last point yourself if it must match.
+`lerp` also overflows when the distance between its ends is past the `float32`
+limit. raylib does not.
 
 ## raylib to Jai
 
