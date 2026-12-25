@@ -144,7 +144,9 @@ Use `vulkaninfoSDK --json` for Vulkan and `IDXGIAdapter3::QueryVideoMemoryInfo` 
 
 `--smoke` replaces `--full-reason` and runs 5 pairs with 2 warmups and 3 samples. A placement smoke can use one `--backend`.
 A smoke is never evidence for a cost or a gain, so its report withholds gains and gives no conclusion about placement.
-It is often inconclusive.
+It is often inconclusive. It can even report a regression in `long_frames` between equal renderers.
+On Direct3D 12 the second measured frame of a smoke is often long, probably because the presentation queue is still
+filling. A full run with 15 warmups did not show it.
 
 Run the smokes after a change to the focused driver, the native counters, the placement sources or these profiles.
 Each of these faults has to end with exit 2.
