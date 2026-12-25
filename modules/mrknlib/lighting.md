@@ -109,14 +109,16 @@ Depth testing and texture coordinate handling follow the
 - A release with `release_lit_mesh(mesh)` invalidates all copies of the
   handle immediately, including for further draws in the current frame.
   Previously queued draws keep their data until cancellation or completion.
-- The shaders are loaded on the first lit presentation. Keep the
-  `lit_mesh.vert` and `lit_mesh.frag` modules and `lighting.sha256` together
-  with the other shader files. Vulkan reads `.spv` modules from `shaders`.
-  Direct3D 12 reads `.dxil` modules from `dxil`. A missing or altered file
-  makes `end_frame(owner)` name it and draw nothing. The mesh stays valid.
-  Unlit meshes still draw. Restore the file to draw lit meshes again.
-- A `.LINEAR` or `.TRILINEAR` lit draw also needs `lit_mesh.filtered.frag`
-  and `filtering.sha256`. Nearest lit draws work without them.
+- The renderer loads shaders on the first presentation that uses them.
+  A nearest lit draw loads `lit_mesh.vert` and `lit_mesh.frag` and checks both
+  against `lighting.sha256`. A `.LINEAR` or `.TRILINEAR` lit draw checks
+  `lit_mesh.vert` against `lighting.sha256` and `lit_mesh.filtered.frag`
+  against `filtering.sha256`. It does not load `lit_mesh.frag`.
+- Keep all the [package files](../../shaders/README.md#package-files) together.
+  Vulkan reads `.spv` modules from `shaders`. Direct3D 12 reads `.dxil`
+  modules from `dxil`. If a file that the draw needs is missing or altered,
+  `end_frame(owner)` names it and draws nothing. The mesh stays valid, and
+  nearest unlit meshes still draw. Restore the file to draw lit meshes again.
 
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
 sample colors, instances, depth and resource ownership.

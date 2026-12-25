@@ -69,10 +69,25 @@ folder to the same folder beside the executable and keep the file names.
 
 | Manifest | Modules in digest order | Used by |
 | --- | --- | --- |
-| `defaults.sha256` | `rectangle.vert`, `rectangle.frag`, `sprite.vert`, `sprite.frag`, `triangle.vert`, `triangle.frag`, `mesh.vert`, `instances.vert`, `mesh.frag` | Shapes, sprites, text, triangles and meshes |
+| `defaults.sha256` | `rectangle.vert`, `rectangle.frag`, `sprite.vert`, `sprite.frag`, `triangle.vert`, `triangle.frag`, `mesh.vert`, `instances.vert`, `mesh.frag` | Shapes, sprites, text, triangles and unlit meshes |
 | `lighting.sha256` | `lit_mesh.vert`, `lit_mesh.frag` | Directional lighting |
 | `filtering.sha256` | `mesh.filtered.frag`, `lit_mesh.filtered.frag` | Smooth mesh filtering |
 | `effects.sha256` | `rectangle.effect.frag`, `sprite.effect.frag` | Effect scopes |
+
+Each mesh draw loads one vertex module and one fragment module. This table
+lists them under the manifest that verifies them. A smooth draw uses `.LINEAR`
+or `.TRILINEAR`.
+
+| Mesh draw | `defaults.sha256` | `lighting.sha256` | `filtering.sha256` |
+| --- | --- | --- | --- |
+| Nearest unlit | `mesh.vert`, `mesh.frag` | None | None |
+| Smooth unlit | `mesh.vert` | None | `mesh.filtered.frag` |
+| Nearest lit | None | `lit_mesh.vert`, `lit_mesh.frag` | None |
+| Smooth lit | None | `lit_mesh.vert` | `lit_mesh.filtered.frag` |
+
+Unlit instance draws load `instances.vert` instead of `mesh.vert`. The renderer
+checks each loaded module against its own digest and ignores the modules that
+the draw does not load. It rejects a manifest that does not have its full length.
 
 To build a package from another project, run the script by its full path.
 A relative `-OutputDirectory` starts at your working directory. This example
@@ -147,8 +162,10 @@ The upload buffer holds lit records after the unlit instances. The lit
 pixel shader uses `t0` and `b1` like the unlit mesh pixel shader.
 
 Each build writes `lighting.sha256` with the vertex and fragment digests in
-that order. Either renderer verifies both files when creating a lit pipeline.
-Unlit draws can still use packages with only the original ordinary
+that order. A nearest lit draw loads and checks both modules. A smooth lit
+draw loads `lit_mesh.filtered.frag` instead of `lit_mesh.frag`.
+[Package files](#package-files) lists the modules for each draw.
+Nearest unlit draws can still use packages with only the original ordinary
 and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
 
 ## Smooth mesh filtering
@@ -164,8 +181,10 @@ same static sampler for both modes and changes the view at `t0`. The linear
 view contains only level zero. The trilinear view contains every level.
 
 `filtering.sha256` contains two binary SHA-256 digests in the order
-`mesh.filtered.frag`, then `lit_mesh.filtered.frag`. These modules
-are required by smooth draws. Rebuild old packages to use those draws.
+`mesh.filtered.frag`, then `lit_mesh.filtered.frag`. A smooth draw loads
+one of these modules instead of `mesh.frag` or `lit_mesh.frag`. Its vertex
+module comes from the [ordinary or lighting set](#package-files).
+Rebuild old packages to use smooth draws.
 See the [mesh filter contract](../modules/mrknlib/README.md#choose-a-texture-filter).
 
 ## Custom color effect

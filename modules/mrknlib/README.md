@@ -420,6 +420,14 @@ skip presentation. The renderer waits on a queue fence before it reuses
 vertex storage, descriptors or the command allocator. It also waits
 before resizing the buffers or closing the window.
 
+A frame fails if Direct3D 12 cannot resize the buffers, record or present
+the frame, or wait for the GPU. `end_frame(owner)` or `present_clear()`
+then returns `false` with a diagnostic. The renderer shuts down without
+retrying the frame, and the window stays open. `renderer_info().active` is
+false, and every texture, render target and mesh handle is invalid. Target
+contents are lost, including writes submitted in the failed frame. Create
+the resources again in the same window, then draw a new frame.
+
 Drawing uses Shader Model 6.0. The renderer checks each DXIL container
 and manifest entry when it first needs the corresponding pipeline.
 
