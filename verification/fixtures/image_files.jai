@@ -120,10 +120,73 @@ check_every_damage :: () {
 }
 
 with_bytes :: (hex: string, at: s64, change: string) -> [] u8 {
-    bytes := from_hex(hex);
-    patch := from_hex(change);
+    bytes := from_hex(hex,, temp);
+    patch := from_hex(change,, temp);
     for patch bytes[at + it_index] = it;
     return bytes;
+}
+
+put_big32 :: (bytes: [] u8, at: s64, value: s64) {
+    for 0..3 bytes[at + it] = cast,trunc(u8) (value >> (24 - 8 * it));
+}
+
+png_with_header :: (png: [] u8, width: s64, height: s64, depth: u8, color_type: u8, interlaced := false) -> [] u8 {
+    HEADER :: 12;
+    HEADER_END :: 29;
+    bytes := array_copy(png,, temp);
+    put_big32(bytes, 16, width);
+    put_big32(bytes, 20, height);
+    bytes[24] = depth;
+    bytes[25] = color_type;
+    bytes[28] = xx interlaced;
+    put_big32(bytes, HEADER_END, crc32(array_view(bytes, HEADER, HEADER_END - HEADER)));
+    return bytes;
+}
+
+png_of_zeros :: (width: s64, height: s64, depth: u8, color_type: u8, interlaced: bool, unfiltered_size: s64) -> [] u8 {
+    image := create_image(xx (unfiltered_size - 1), 1, format = .GRAY8);
+    defer release_image(*image);
+    bytes, error := encode_image(image, "png");
+    require(!error, "% zeros did not encode: %", unfiltered_size, error);
+    defer array_free(bytes);
+    return png_with_header(bytes, width, height, depth, color_type, interlaced);
+}
+
+progressive_jpeg_of_zeros :: (blocks_across: s64, components: u8) -> [] u8 {
+    size := blocks_across * 8;
+    builder: String_Builder;
+    builder.allocator = temp;
+    hex :: (builder: *String_Builder, text: string) {
+        append(builder, cast(string) from_hex(text,, temp));
+    }
+    hex(*builder, "ffd8ffdb004300");
+    for 1..64 hex(*builder, "01");
+    hex(*builder, "ffc200");
+    append(*builder, 8 + 3 * components);
+    hex(*builder, "08");
+    append(*builder, cast,trunc(u8) (size >> 8));
+    append(*builder, cast,trunc(u8) size);
+    append(*builder, cast,trunc(u8) (size >> 8));
+    append(*builder, cast,trunc(u8) size);
+    append(*builder, components);
+    for 1..components {
+        append(*builder, cast(u8) it);
+        hex(*builder, "1100");
+    }
+    ONE_CODE_OF_ONE_BIT :: "ffc40014000100000000000000000000000000000000";
+    hex(*builder, ONE_CODE_OF_ONE_BIT);
+    hex(*builder, "ffda00");
+    append(*builder, 6 + 2 * components);
+    append(*builder, components);
+    for 1..components {
+        append(*builder, cast(u8) it);
+        hex(*builder, "00");
+    }
+    hex(*builder, "000000");
+    bits := blocks_across * blocks_across * components;
+    for 1..bits / 8 hex(*builder, "00");
+    hex(*builder, "ffd9");
+    return cast([] u8) builder_to_string(*builder,, temp);
 }
 
 sample_named :: (name: string) -> Image_Sample {
@@ -133,17 +196,23 @@ sample_named :: (name: string) -> Image_Sample {
 }
 
 check_hostile_sizes :: () {
-    push_allocator(temp);
     png := sample_named("png rgba").bytes;
     expect_refused("huge PNG", with_bytes(png, 16, "7fffffff7fffffff080600000014c90b66"), "png", "PNG");
     expect_refused("PNG above the limit", with_bytes(png, 16, "00009c4000009c400806000000510c0e05"), "png", "2147483647");
     expect_refused("PNG without enough data", with_bytes(png, 16, "00004e2000004e200806000000e3704639"), "png", "too short");
+    png_bytes := from_hex(png,, temp);
+    png_header := array_view(png_bytes, 0, 33);
+    expect_refused("tall PNG of 33 bytes", png_with_header(png_header, 1, S32_MAX, 1, 0), "png", "too short");
+    expect_refused("wide PNG of 33 bytes", png_with_header(png_header, S32_MAX, 1, 1, 0), "png", "too short");
+    expect_refused("PNG header without pixels", png_with_header(png_header, 20000, 20000, 8, 6), "png", "too short");
+    expect_refused("PNG with too few bits", png_with_header(png_bytes, 20000, 20000, 1, 0), "png", "too short");
     qoi := sample_named("qoi rgba").bytes;
     expect_refused("huge QOI", with_bytes(qoi, 4, "ffffffffffffffff"), "qoi", "QOI");
     expect_refused("long QOI", with_bytes(qoi, 4, "0000400000004000"), "qoi", "QOI");
     bmp := sample_named("bmp 24 bit").bytes;
     expect_refused("huge BMP", with_bytes(bmp, 18, "ffffff7fffffff7f"), "bmp", "BMP");
     expect_refused("lowest BMP height", with_bytes(bmp, 18, "0900000000000080"), "bmp", "BMP");
+    expect_refused("BMP of two colors", with_bytes(sample_named("bmp palette 1 bit").bytes, 18, "204e0000204e0000"), "bmp", "BMP");
     expect_refused("tall BMP", with_bytes(bmp, 18, "0010000000100000"), "bmp", "BMP");
     expect_refused("run-length encoded BMP", with_bytes(sample_named("bmp palette 8 bit").bytes, 30, "01000000"), "bmp",
         "Run-length encoded");
@@ -152,7 +221,7 @@ check_hostile_sizes :: () {
     expect_refused("empty GIF", with_bytes(gif, 6, "00000000"), "gif", "width and height");
     first_frame := find_index_from_left(gif, "2c00000000040003") / 2;
     expect_refused("huge GIF frame", with_bytes(gif, first_frame + 5, "ffffffff"), "gif", "too short");
-    expect_refused("GIF without frames", from_hex(tprint("%%", slice(gif, 0, 25 * 2), "3b")), "gif", "no frames");
+    expect_refused("GIF without frames", from_hex(tprint("%%", slice(gif, 0, 25 * 2), "3b"),, temp), "gif", "no frames");
     before := live_allocations;
     largest_request = 0;
     animation, animation_error := decode_image_animation(with_bytes(gif, 6, "0050a050"), "gif");
@@ -164,7 +233,7 @@ check_hostile_sizes :: () {
     expect_refused("long TGA with runs", with_bytes(sample_named("tga rgb with runs").bytes, 12, "00400040"), "tga", "cut short");
     expect_refused("TGA index outside the palette", with_bytes(sample_named("tga palette").bytes, 5, "0300"), "tga", "outside the palette");
     expect_refused("interleaved TGA", with_bytes(tga, 17, "40"), "tga", "Interleaved");
-    expect_refused("TGA without a type", from_hex(tga), "", "do not start like");
+    expect_refused("TGA without a type", from_hex(tga,, temp), "", "do not start like");
     psd := sample_named("psd rgb").bytes;
     expect_refused("huge PSD", with_bytes(psd, 14, "ffffffffffffffff"), "psd", "30000");
     expect_refused("long PSD", with_bytes(psd, 14, "00004e2000004e20"), "psd", "cut short");
@@ -188,6 +257,7 @@ check_hostile_sizes :: () {
     expect_refused("DDS with another header", with_bytes(sample_named("dds dxt5 with 1 levels").bytes, 84, "44583130"), "dds", "DXT1");
     cube, cube_error := decode_image(with_bytes(dds, 112, "00fe0000"), "dds");
     require(!cube_error && cube.width == 6, "the first face of a DDS cube did not decode: %", cube_error);
+    release_image(*cube);
     masks := decode_image(with_bytes(sample_named("bmp 16 bit 565").bytes, 54, "ffffffffffffffffffffffff"), "bmp");
     require(!masks.pixels.data, "a BMP with 32-bit masks for 16-bit pixels gave an image");
     jpeg := sample_named("jpeg gray");
@@ -196,8 +266,56 @@ check_hostile_sizes :: () {
     expect_refused("JPEG without enough data", with_bytes(jpeg.bytes, frame + 5, "40004000"), "jpg", "too short");
     expect_refused("huge PGM", cast([] u8) "P5 999999999 999999999 255\n0", "pgm", "PNM");
     expect_refused("long PGM", cast([] u8) "P2 40000 40000 255\n0", "pgm", "PNM");
+    expect_refused("short PGM", cast([] u8) "P5 30000 30000 255\n0", "pgm", "PNM");
+    expect_refused("short PPM", cast([] u8) "P6 20000 20000 255\n0", "ppm", "PNM");
     expect_refused("overflowing PGM", cast([] u8) "P5 99999999999999999999 1 255\n0", "pgm", "PNM");
     print("Hostile sizes\n");
+}
+
+expect_within_first_request :: (name: string, bytes: [] u8, file_type: string, most_per_pixel: s64) {
+    largest_request = 0;
+    image, error := decode_image(bytes, file_type);
+    require(!error, "% did not decode: %", name, error);
+    request := largest_request;
+    pixel_count := cast(s64) image.width * image.height;
+    require(request <= most_per_pixel * pixel_count + (1 << 20), "% asked for % bytes for % pixels", name, request, pixel_count);
+    release_image(*image);
+
+    budget := Memory_Budget.{context.allocator, request, 0};
+    push_allocator(spend_budget, *budget);
+    image, error = decode_image(bytes, file_type);
+    require(!error, "% did not decode in the % bytes it asked for: %", name, request, error);
+    release_image(*image);
+    require(budget.used == 0, "% left % bytes", name, budget.used);
+}
+
+check_first_requests :: () {
+    interlaced_rows := 1000 * 1000 * 8 + 1875;
+    expect_within_first_request("interlaced PNG", png_of_zeros(1000, 1000, 16, 6, true, interlaced_rows), "png", 13);
+    expect_within_first_request("PNG with 16 bits", png_of_zeros(1000, 1000, 16, 6, false, 1000 * 8001), "png", 13);
+    expect_within_first_request("tall PNG", png_of_zeros(1, 2_000_000, 8, 0, false, 2 * 2_000_000), "png", 8);
+    expect_within_first_request("tall interlaced PNG", png_of_zeros(1, 2_000_000, 1, 0, true, 2 * 2_000_000), "png", 8);
+    expect_within_first_request("wide PNG", png_of_zeros(2_000_000, 1, 8, 0, false, 2_000_001), "png", 8);
+    expect_within_first_request("gray JPEG", progressive_jpeg_of_zeros(176, 1), "jpg", 5);
+    expect_within_first_request("JPEG with 3 components", progressive_jpeg_of_zeros(176, 3), "jpg", 14);
+    expect_within_first_request("JPEG with 4 components", progressive_jpeg_of_zeros(176, 4), "jpg", 17);
+    image := create_image(1000, 2000, format = .RGBA8);
+    defer release_image(*image);
+    for file_type: string.["bmp", "qoi"] {
+        bytes := encode_image(image, file_type);
+        defer array_free(bytes);
+        expect_within_first_request(file_type, bytes, file_type, 8);
+    }
+    rows := create_image(4000, 500, format = .RGB8);
+    defer release_image(*rows);
+    bmp := encode_image(rows, "bmp");
+    defer array_free(bmp);
+    WIDTH_FOR_32_BITS :: 4000 * 24 / 32;
+    bmp[18] = cast,trunc(u8) WIDTH_FOR_32_BITS;
+    bmp[19] = WIDTH_FOR_32_BITS >> 8;
+    bmp[28] = 32;
+    expect_within_first_request("BMP without an alpha mask", bmp, "bmp", 8);
+    print("Memory within the first request\n");
 }
 
 check_budgets_for_samples :: () {
@@ -561,6 +679,7 @@ main :: () {
     check_samples();
     check_every_damage();
     check_hostile_sizes();
+    check_first_requests();
     check_budgets_for_samples();
     check_budgets_for_large_images();
     check_types();

@@ -100,7 +100,7 @@ result or none:
 | DDS 555, 24-bit in the usual order, 32-bit red first, 32-bit without alpha | raylib gives 565, swapped colors twice and nothing |
 | DXT levels after the first | raylib reserves too little memory to read them safely |
 | TGA from the right or with a palette that starts at 3 | stb gives a mirror image and wrong colors |
-| 16-bit PSD with runs, P2 and P3 | stb refuses them |
+| 16-bit PSD with runs, P2 and P3 | stb refuses them or gives wrong pixels |
 | Progressive JPEG, HDR and PIC | Jacket's copy differs at block edges, adds half a step and has no PIC |
 
 The bundled raylib cannot read JPEG, TGA, PSD, HDR, PIC and PNM. To see what
@@ -116,8 +116,9 @@ stb, and for progressive JPEG, HDR and PIC as well.
 | --- | --- |
 | Each sample cut at every length | An error, no image and no memory left |
 | Each bit of each sample flipped | An error or a valid image, no memory left. Observed 84437 errors and 121139 images. |
-| Sizes of 0, the largest value, over `MAX_IMAGE_BYTES`, and within it but without the data | An error after requests below 1 MiB |
+| Sizes of 0, the largest value, over `MAX_IMAGE_BYTES`, and within it but without the data, also in files of 14 to 70 bytes | An error after requests below 1 MiB |
 | A GIF whose three frames need more than `MAX_IMAGE_BYTES` | An error before the frames are allocated |
+| PNG with 16-bit channels, interlaced, 1 pixel wide and 1 pixel high, progressive JPEG with 1, 3 and 4 components, BMP with and without alpha, QOI, each of about 2 million pixels | The image decodes in the memory of its largest single request, which stays within the limit per pixel in the fixture |
 | Allocators limited to every step from 0 bytes up to enough | An error about memory or the full image, nothing left |
 | Empty input, text, unknown types and a PNG with the wrong type | An error, and the PNG still loads |
 

@@ -49,7 +49,7 @@ file type `"tga"`. A file type may start with a dot and may use capitals.
 | --- | --- | --- |
 | PNG | `GRAY8`, `GRAY_ALPHA8`, `RGB8` or `RGBA8` | Every color type, bit depth and interlacing. A 16-bit channel keeps its high byte. |
 | JPEG | `GRAY8` or `RGB8` | Baseline and progressive |
-| BMP | `RGB8` or `RGBA8` | 1, 4, 8, 16, 24 and 32 bits without run lengths, in both row orders. A 32-bit file whose alpha is 0 everywhere is opaque. |
+| BMP | `RGB8` or `RGBA8` | 1, 4, 8, 16, 24 and 32 bits without run lengths, in both row orders. A 32-bit file that names no alpha channel is opaque if its fourth byte is 0 everywhere. |
 | QOI | `RGB8` or `RGBA8` | All |
 | PNM | `GRAY8` or `RGB8` | P2, P3, P5 and P6. Values are scaled to 0 to 255. |
 | GIF | `RGBA8` | The first frame, or every frame as an animation |
@@ -121,9 +121,11 @@ Files are read and written through the [file callbacks](files.md), so an
 image can come from a package.
 
 A damaged file is an error, not a crash. The size in a header is compared
-with the amount of data before memory is allocated. A file cut at any point
-is refused. PNG has checksums, so any changed byte that matters is refused.
-In other formats a changed byte can give wrong pixels.
+with the amount of data before memory is allocated, so a few bytes cannot
+ask for a large image. Only a GIF may hold small frames on a large empty
+area. A file cut at any point is refused. PNG has checksums, so any changed
+byte that matters is refused. In other formats a changed byte can give wrong
+pixels.
 
 An image can hold at most `MAX_IMAGE_BYTES`, and so can all frames of an
 animation together. A read or write needs extra memory while it runs. For
@@ -138,7 +140,9 @@ An allocator that then refuses a smaller request still ends the program.
   the content always decides.
 - raylib 6.2 leaves out JPEG, TGA, PSD, HDR, PIC and PNM unless you build it
   with their switches. Here they are always included.
-- A GIF without its end mark loads in raylib. Here it counts as cut.
+- A GIF without its end mark loads in raylib. Here it counts as cut. raylib
+  also loads frames with too few or too many pixels, frames without the code
+  that ends them, and stray bytes between blocks. Here each is an error.
 - `LoadImageAnim` puts all frames in one buffer and drops the delays.
 - For a GIF frame to be cleared, raylib restores the pixels from before the
   frame. Here the area becomes transparent, as in web browsers. For a frame
@@ -150,7 +154,7 @@ An allocator that then refuses a smaller request still ends the program.
 - raylib reads a TGA stored from the right as a mirror image, and a palette
   that does not start at 0 with the wrong colors. An index outside the
   palette reads as the first color. Here it is an error.
-- raylib refuses run lengths in a 16-bit PSD. The colors of partly
+- raylib refuses a 16-bit PSD with run lengths or gives it wrong pixels. The colors of partly
   transparent PSD pixels can differ by 1, because raylib drops the fraction.
 - raylib does not read P2 and P3 files, and does not scale PNM values with a
   maximum below 255.

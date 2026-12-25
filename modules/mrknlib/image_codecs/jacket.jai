@@ -4,10 +4,6 @@ decode_png :: (bytes: [] u8) -> Image, error: string {
 
 decode_jpeg :: (bytes: [] u8) -> Image, error: string {
     if !jpeg_reaches_end(bytes) return .{}, "The JPEG data is cut short.";
-    info := Codec.read_image_info(bytes, .{format = .JPEG, max_pixels = ANY_SIZE});
-    if cast(s64) info.width * info.height > bytes.count * MOST_JPEG_PIXELS_PER_BYTE {
-        return .{}, "The JPEG data is too short for the size of the image.";
-    }
     return decode(bytes, .JPEG);
 }
 
@@ -51,9 +47,9 @@ ANY_SIZE :: 0x7fff_ffff;
 BMP_HEADERS_SIZE :: 14 + 40;
 BMP_CORE_HEADER_SIZE :: 12;
 PNG_HEADER_END :: 33;
+MOST_INFLATED_BYTES_PER_BYTE :: 1032;
 MOST_JPEG_PIXELS_PER_BYTE :: 1024;
-MOST_EDGE_PADDING :: 64;
-MOST_WORKING_BYTES_PER_PIXEL :: 9;
+MOST_QOI_PIXELS_PER_BYTE :: 62;
 
 decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := false) -> Image, error: string {
     options := Codec.Decode_Options.{format = file_format, max_pixels = ANY_SIZE};
@@ -61,9 +57,10 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
     if header_failure.kind != .NONE return .{}, describe(file_format, header_failure);
     size, size_error := pixel_data_size(info.width, info.height, decoded_format(bytes, info));
     if size_error return .{}, size_error;
-    padded_pixels := (cast(s64) info.width + MOST_EDGE_PADDING) * (info.height + MOST_EDGE_PADDING);
-    working_memory := size + MOST_WORKING_BYTES_PER_PIXEL * padded_pixels + 4 * bytes.count;
-    if !has_memory(working_memory + SMALL_ALLOCATIONS) return .{}, OUT_OF_MEMORY;
+    if bytes.count < fewest_bytes(bytes, info) {
+        return .{}, tprint("The % data is too short for the size of the image.", file_format);
+    }
+    if !has_memory(size + working_memory(bytes, info) + SMALL_ALLOCATIONS) return .{}, OUT_OF_MEMORY;
 
     picture: Codec.Image;
     failure: Codec.Image_Error;
@@ -80,6 +77,48 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
         pixels = picture.pixels,
         allocator = context.allocator
     }, "";
+}
+
+fewest_bytes :: (bytes: [] u8, info: Codec.Image_Info) -> s64 {
+    pixel_count := cast(s64) info.width * info.height;
+    if info.format == {
+        case .PNG;  return info.height * png_row_size(bytes, info) / MOST_INFLATED_BYTES_PER_BYTE;
+        case .JPEG; return pixel_count / MOST_JPEG_PIXELS_PER_BYTE;
+        case .QOI;  return pixel_count / MOST_QOI_PIXELS_PER_BYTE;
+        case .BMP;  return pixel_count * bmp_bits_per_pixel(bytes) / 8;
+    }
+    return pixel_count * info.channels;
+}
+
+working_memory :: (bytes: [] u8, info: Codec.Image_Info) -> s64 {
+    width, height := cast(s64) info.width, cast(s64) info.height;
+    if info.format == {
+        case .PNG;
+            MOST_EXTRA_BYTES_PER_INTERLACED_ROW :: 3;
+            MOST_BYTES_PER_PIXEL :: 4;
+            row_size := png_row_size(bytes, info);
+            unfiltered := height * (row_size + MOST_EXTRA_BYTES_PER_INTERLACED_ROW);
+            return bytes.count + unfiltered + row_size + width * MOST_BYTES_PER_PIXEL;
+        case .JPEG;
+            BYTES_PER_SAMPLE_AND_COEFFICIENT :: 3;
+            MOST_PADDING :: 64;
+            return BYTES_PER_SAMPLE_AND_COEFFICIENT * info.channels * (width + MOST_PADDING) * (height + MOST_PADDING);
+        case .BMP;
+            BYTES_PER_PIXEL_BEFORE_ALPHA :: 3;
+            return BYTES_PER_PIXEL_BEFORE_ALPHA * width * height;
+    }
+    return 0;
+}
+
+png_row_size :: (bytes: [] u8, info: Codec.Image_Info) -> s64 {
+    BIT_DEPTH :: 24;
+    FILTER_SIZE :: 1;
+    return FILTER_SIZE + (cast(s64) info.width * info.channels * bytes[BIT_DEPTH] + 7) / 8;
+}
+
+bmp_bits_per_pixel :: (bytes: [] u8) -> s64 {
+    has_core_header := little32(bytes, 14) == BMP_CORE_HEADER_SIZE;
+    return little16(bytes, ifx has_core_header then 24 else 28);
 }
 
 encode :: (image: Image, file_format: Codec.Image_File_Format) -> [] u8, error: string {
