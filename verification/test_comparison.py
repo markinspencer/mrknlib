@@ -2,21 +2,23 @@ from hashlib import sha256
 import json
 from pathlib import Path, PureWindowsPath
 import re
+import shutil
 import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from compare.driver import reconstruct
 from compare.instrument import FRAME_OWNER_SIGNATURES, FRAME_SOURCE, digest
 from compare.evidence import (Case, Launch, Measurement, distribution, launches, pinned_metrics, read_launch, summarize,
                               workloads)
-from compare.metadata import build_artifacts, build_commands, validate_build_metadata
-from compare.report import calibrate, confirmation_report, grade
-from compare.runner import (archive_shader_manifests, checked_launch, confirmation_plan, replay, validate_host,
-                            validate_plan, verify_build)
+from compare.metadata import build_artifacts, build_commands, build_side, launch_command, validate_build_metadata
+from compare.report import calibrate, confirmation_report, contrast_limits, grade
+from compare.runner import (archive_shader_manifests, checked_launch, confirmation_plan, read_builds, replay,
+                            validate_host, validate_plan, verify_build)
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -35,6 +37,7 @@ PASS
 """
 
 
+WORKSPACE = Path(__file__).resolve().parents[1]
 BUILDER = "tools/build-shaders.ps1"
 ORDINARY_STAGES = (
     "rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag", "triangle.vert", "triangle.frag",
@@ -75,6 +78,56 @@ M12_PLAN = {"schema": 4, "run_id": "c" * 32, "baseline": "a" * 40, "candidate": 
 
 def build_files(backend, shaders):
     return {"build/SDL3.dll", f"build/quad-{backend}.exe", f"build/grid-{backend}.exe", *shaders}
+
+
+def current_sources():
+    names = (*BenchmarkAdapterTest.bundle, BUILDER, "shaders/tint.hlsl",
+             "verification/fixtures/compare_distinct.jai", "verification/compare/distinct_probe.jai",
+             *(path.relative_to(WORKSPACE).as_posix() for path in (WORKSPACE / "modules/mrknlib").rglob("*.jai")))
+    return {name: (WORKSPACE / name).read_text(encoding="utf-8") for name in sorted(names)}
+
+
+def save_sources(root, side, revision, identity, sources, schema=1):
+    stage = root / side / "source"
+    stage.mkdir(parents=True)
+    archived = stage.parent / "source.zip"
+    with ZipFile(archived, "w") as archive:
+        archive.comment = revision.encode()
+        for name, source in sources.items():
+            archive.writestr(name, source)
+    with ZipFile(archived) as archive:
+        prepared = reconstruct(archive, WORKSPACE, revision, identity, smoke=False, schema=schema)
+        archive.extractall(stage)
+    for name, contents in (prepared.patched | prepared.drivers).items():
+        path = stage / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents)
+    return stage, prepared
+
+
+def save_build(root, side, revision, identity, sources, schema=1):
+    stage, prepared = save_sources(root, side, revision, identity, sources, schema)
+    artifacts = {backend: build_files(backend, shaders) for backend, shaders in COMPLETE_SHADERS.items()}
+    if schema > 1:
+        for backend, names in artifacts.items():
+            names.add(f"build/distinct-{backend}.exe")
+    for name in set().union(*artifacts.values()):
+        path = stage / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"built {name}".encode())
+    commands = build_commands([*COMPLETE_SHADERS], schema)
+    for name in commands:
+        (root / side / name).write_text(f"log {name}", encoding="utf-8")
+    record = {
+        "identity": identity, "revision": revision, "commands": commands,
+        "archive_sha256": digest(root / side / "source.zip"), "driver_origin": prepared.origin,
+        "sources": {"before": prepared.before, "after": {name: digest(stage / name) for name in prepared.patched}},
+        "drivers": {name: digest(stage / name) for name in prepared.drivers},
+        "build_logs": {name: digest(root / side / name) for name in commands},
+        "artifacts": {backend: {name: digest(stage / name) for name in names} for backend, names in artifacts.items()},
+    }
+    (root / side / "build.json").write_text(json.dumps(record), encoding="utf-8")
+    return stage, record
 
 
 class BenchmarkCommandTest(unittest.TestCase):
@@ -310,20 +363,6 @@ class BenchmarkAdapterTest(unittest.TestCase):
             for name, source in contents.items():
                 archive.writestr(name, source)
 
-    def materialize(self, root, contents):
-        stage = root / "candidate/source"
-        stage.mkdir(parents=True)
-        archived = stage.parent / "source.zip"
-        self.archive(archived, contents)
-        with ZipFile(archived) as archive:
-            prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False)
-            archive.extractall(stage)
-        for name, contents in (prepared.patched | prepared.drivers).items():
-            path = stage / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(contents)
-        return stage, prepared
-
     def test_supported_driver_bundles_require_the_reviewed_smoke_profile(self):
         original = self.contents("legacy")
         named = {**original, self.grid: original[self.grid].replace(
@@ -367,7 +406,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
     def test_staged_driver_and_probe_must_match_reviewed_sources(self):
         with TemporaryDirectory() as directory:
-            stage, prepared = self.materialize(Path(directory), self.contents())
+            stage, prepared = save_sources(Path(directory), "candidate", self.revision, self.identity, self.contents())
             for name, mutate in (
                 (self.quad, lambda source: source.replace(
                     b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {", 1)),
@@ -394,23 +433,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
         backends = [*COMPLETE_SHADERS]
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            stage, prepared = self.materialize(root, sources)
-            (stage / "build/shaders").mkdir(parents=True)
-            (stage / "build/dxil").mkdir()
-            artifacts = {backend: build_files(backend, shaders) for backend, shaders in COMPLETE_SHADERS.items()}
-            for name in set().union(*artifacts.values()):
-                (stage / name).write_bytes(f"built {name}".encode())
-            commands = build_commands(backends)
-            for name in commands:
-                (root / "candidate" / name).write_text(f"log {name}", encoding="utf-8")
-            record = {
-                "identity": self.identity, "revision": self.revision, "commands": commands,
-                "archive_sha256": digest(root / "candidate/source.zip"), "driver_origin": prepared.origin,
-                "sources": {"before": prepared.before, "after": {name: digest(stage / name) for name in prepared.patched}},
-                "drivers": {name: digest(stage / name) for name in prepared.drivers},
-                "build_logs": {name: digest(root / "candidate" / name) for name in commands},
-                "artifacts": {backend: {name: digest(stage / name) for name in names} for backend, names in artifacts.items()},
-            }
+            stage, record = save_build(root, "candidate", self.revision, self.identity, sources)
 
             def verify():
                 verify_build(root, "candidate", self.revision, record, backends)
@@ -428,6 +451,20 @@ class BenchmarkAdapterTest(unittest.TestCase):
                         verify()
                     (stage / name).write_bytes(original)
             verify()
+
+    def test_an_m12_run_needs_two_independent_builds(self):
+        plan = {**M12_PLAN, "baseline": self.revision, "candidate": self.revision,
+                "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+        identities = {side: f"{self.revision}-{digit * 32}" for side, digit in (("baseline", "1"), ("candidate", "2"))}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for side, identity in identities.items():
+                save_build(root, side, self.revision, identity, current_sources(), 4)
+            self.assertEqual({side: build["identity"] for side, build in read_builds(root, plan).items()}, identities)
+            shutil.rmtree(root / "candidate")
+            shutil.copytree(root / "baseline", root / "candidate")
+            with self.assertRaisesRegex(ValueError, "both sides use one build"):
+                read_builds(root, plan)
 
     def test_distinct_workload_rejects_downgrading_or_changing_the_probe(self):
         driver_path = "verification/fixtures/compare_distinct.jai"
@@ -458,7 +495,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 new = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
                 self.assertEqual(new.drivers[driver_path], typed_driver.encode())
                 self.assertEqual(new.distinct_origin, "revision")
-                with self.assertRaisesRegex(ValueError, "require comparison schema 2 or 3"):
+                with self.assertRaisesRegex(ValueError, "require comparison schema 2 or later"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=1)
             self.archive(path, typed)
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
@@ -538,6 +575,14 @@ class BenchmarkPlanTest(unittest.TestCase):
                 validate_plan({**M12_PLAN, **change})
         with self.assertRaises(ValueError):
             validate_plan({name: value for name, value in M12_PLAN.items() if name != "full_reason"})
+
+    def test_an_m12_plan_cannot_pass_as_an_older_schema(self):
+        unmarked = {name: value for name, value in M12_PLAN.items() if name != "metrics_sha256"}
+        for schema in (1, 2, 3):
+            validate_plan({**unmarked, "schema": schema})
+            for field, value in (("metrics_sha256", M12_PLAN["metrics_sha256"]), ("confirms", {"mode": "normal"})):
+                with self.subTest(schema=schema, field=field), self.assertRaisesRegex(ValueError, "need schema 4"):
+                    validate_plan({**unmarked, "schema": schema, field: value})
 
     def test_m12_blocks_run_ten_alternating_pairs_with_the_order_reversed_in_the_repeat(self):
         first_side = {}
@@ -925,12 +970,7 @@ class DistinctClockTest(unittest.TestCase):
                       "small-1.bmp": sha256(bytes(cls.reference) * (1280 * 720)).hexdigest(),
                       "small-9.bmp": sha256(bytes(cls.background) * (1280 * 720)).hexdigest()}
         solid = {color: cls.bmp(800, 600, color) for color in (cls.clear, cls.background, cls.reference)}
-        replacement = bytearray(solid[cls.background])
-        for y in range(9, 15):
-            for x in range(7, 13):
-                color = (((0, 116, 161), (156, 116, 0)), ((156, 116, 161), (156, 0, 161)))[y >= 12][x >= 10]
-                at = 54 + (y * 800 + x) * 4
-                replacement[at:at + 3] = bytes(reversed(color))
+        replacement = cls.replacement()
         names = [f"distinct-{count}-{direction}" for count, direction in cls.schedules]
         for backend in ("vulkan", "d3d12"):
             images = cls.root / "images/baseline" / backend
@@ -947,6 +987,16 @@ class DistinctClockTest(unittest.TestCase):
         header = struct.pack("<2sIIIIiiHHIIiiII", b"BM", 54 + width * height * 4, 0, 54, 40, width, -height, 1, 32,
                              0, 0, 0, 0, 0, 0)
         return header + bytes((*reversed(color), 255)) * (width * height)
+
+    @classmethod
+    def replacement(cls):
+        image = bytearray(cls.bmp(800, 600, cls.background))
+        for y in range(9, 15):
+            for x in range(7, 13):
+                color = (((0, 116, 161), (156, 116, 0)), ((156, 116, 161), (156, 0, 161)))[y >= 12][x >= 10]
+                at = 54 + (y * 800 + x) * 4
+                image[at:at + 3] = bytes(reversed(color))
+        return bytes(image)
 
     def grid_check(self, backend):
         renderer, presentation, acquire = {
@@ -1562,6 +1612,76 @@ class M12VerdictTest(unittest.TestCase):
                 self.assertNotIn("improvement", json.dumps(report))
 
 
+def drawn_meshes(name):
+    if name.endswith("-clear"):
+        return []
+    if name == "distinct-replacement":
+        return [1001]
+    if name == "distinct-pending":
+        return [*range(1, 1001)]
+    _, count, direction = name.split("-")
+    slots = DistinctClockTest.slots[int(count)]
+    return (slots if direction == "forward" else slots[::-1]) * (1000 // int(count))
+
+
+def saved_log(launch, identity, nonce, tick, cpu, refresh):
+    checking, waits = launch.mode == "check", launch.mode in ("check", "serialized")
+    paced, distinct = launch.mode in ("check", "normal"), launch.selection == "distinct"
+    renderer, presentations, acquire = {
+        "vulkan": ("Vulkan Test GPU B8G8R8A8_UNORM", ("immediate", "fifo"), 2),
+        "d3d12": ("Direct3D 12 Test GPU DXGI_FORMAT_R8G8B8A8_UNORM", ("sync-0-tearing", "sync-1"), -1),
+    }[launch.backend]
+    uploads = {"distinct": 1000, "upload": 8}.get(launch.selection, 1)
+    mesh_bytes = {"small": 1071036, "large": 68175780, "upload": 1071036}.get(launch.selection, 104)
+    cases = workloads(launch.selection, launch.reverse, checking)
+    width, height = next(iter(cases.values())).size
+    rows = [("RUN", 3, identity, nonce, launch.mode, 15, 1, 42),
+            ("DEVICE", f"{renderer} {width}x{height}", presentations[paced], 2, 1, 1_000_000, 1, refresh),
+            ("SETUP", 10, 20, 30, 40, uploads, mesh_bytes * uploads)]
+    if distinct and checking:
+        rows.append(("ALLOCATED", *range(1, 1001)))
+    submitted = drains = 0
+    for name, work in cases.items():
+        view = 7316689863972460639 if "-sparse-" in name else 2187787880115451023
+        inputs = work.fingerprint or f"173:{view}:1:2:3:4"
+        camera = inputs.split(":")[1 if launch.selection in ("quads", "distinct") else 3]
+        images = len(work.images) if checking else 0
+        draws, instances = len(work.instance_batches), sum(work.instance_batches)
+        rows.append(("CASE", name, inputs, images))
+        if not checking:
+            submitted += 15
+            drains += 15 if waits else 1
+        began, encoded = tick, []
+        for number in range(1, (images or 1) + 1):
+            submitted += 1
+            drains += waits
+            start, queued = tick + 10, tick + 10 + cpu
+            shown = start + 16_667 if paced else queued + 2000
+            waited = (shown + 1, shown + 41) if waits else (0, 0)
+            rows += [
+                ("FRAME", number, shown - start, cpu, 1, 0, acquire, 3, 4, waited[1] - waited[0], draws, instances,
+                 work.indices * instances, work.signature if checking else 14695981039346656037, submitted,
+                 submitted if waits else submitted - 1, drains, "true"),
+                ("CLOCK", start, start, queued, shown, *waited),
+                ("API", start, start, start, queued, queued, shown, camera),
+            ]
+            encoded.append(("ENCODE", queued + 10, queued + 110, queued + 200, queued + 400))
+            tick = max(shown, waited[1]) + 10
+        drains += not waits
+        ended, drain, *final_wait = {"normal": (tick, 0, tick + 1, tick + 9),
+                                     "throughput": (tick + 40, 40, tick, tick + 40)}.get(launch.mode, (tick, 0, 0, 0))
+        rows.append(("END", ended - began, drain, submitted, submitted, drains, began, ended, *final_wait))
+        if distinct:
+            rows += encoded
+            if checking:
+                rows.append(("MESHES", *drawn_meshes(name)))
+            if name == "distinct-pending":
+                rows.append(("RETIRED", 1, 1001))
+        tick = ended + 20
+    rows += [("MEMORY", 200, 300), ("PASS",)]
+    return "".join("\t".join(map(str, row)) + "\n" for row in rows)
+
+
 class ConfirmationEvidenceTest(unittest.TestCase):
     host = {"os": {"Version": "10.0.26200", "OSArchitecture": "64-bit"},
             "cpu": [{"Name": "CPU", "NumberOfCores": 8, "NumberOfLogicalProcessors": 8, "LoadPercentage": 5}],
@@ -1569,78 +1689,198 @@ class ConfirmationEvidenceTest(unittest.TestCase):
                      "CurrentVerticalResolution": 1080, "CurrentRefreshRate": 60}],
             "power": "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"}
 
-    def setUp(self):
-        self.original = Path(self.enterContext(TemporaryDirectory())).resolve() / "original"
-        self.root = self.original / "confirmations/d3d12-serialized"
-        self.root.mkdir(parents=True)
-        plan = {**M12_PLAN, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
-        self.write(self.original / "plan.json", plan)
-        self.write(self.original / "calibration.json", {})
-        self.receipts(self.original, [{"nonce": "e" * 32}])
-        for side in ("baseline", "candidate"):
-            (self.original / side).mkdir()
-            self.write(self.original / side / "build.json", {})
-        self.plan = confirmation_plan(self.original, plan, "d3d12", "serialized", "f" * 32, "Repeat the blocks")
-        self.complete(self.root, self.plan)
+    @classmethod
+    def setUpClass(cls):
+        directory = Path(cls.enterClassContext(TemporaryDirectory())).resolve()
+        cls.original = directory / "original"
+        cls.confirmation = cls.original / "confirmations/d3d12-serialized"
+        support = directory / "support"
+        shutil.copytree(WORKSPACE / "verification/compare", support / "verification/compare",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        cls.enterClassContext(patch("compare.runner.SUPPORT", support))
+        for settings in ("M12_SETTINGS", "FULL_SETTINGS"):
+            cls.enterClassContext(patch.dict(f"compare.runner.{settings}", samples=1))
+        oracle = cls.save_images(directory)
+        for owner in (cls.original, support / "verification/compare"):
+            cls.write(owner / "rgb-hashes.json", oracle)
+        sources = current_sources()
+        cls.builds = {side: save_build(cls.original, side, M12_PLAN[side], f"{M12_PLAN[side]}-{digit * 32}", sources, 4)[1]
+                      for side, digit in (("baseline", "1"), ("candidate", "2"))}
+        cls.plan = {**M12_PLAN, "samples": 1, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+        cls.save_run(cls.original, cls.plan, 1, "2026-12-01T10:00:00+00:00", "2026-12-01T14:00:00+00:00")
+        cls.confirm("d3d12", "serialized", 3000)
 
     @staticmethod
     def write(path, value):
         path.write_text(json.dumps(value), encoding="utf-8")
 
-    @staticmethod
-    def receipts(root, receipts):
-        (root / "launches.jsonl").write_text("".join(json.dumps(row) + "\n" for row in receipts), encoding="utf-8")
+    @classmethod
+    def save_images(cls, directory):
+        color = DistinctClockTest.reference
+        pictures = {"clear": DistinctClockTest.bmp(800, 600, DistinctClockTest.clear),
+                    "replacement": DistinctClockTest.replacement(),
+                    (800, 600): DistinctClockTest.bmp(800, 600, color), (1280, 720): DistinctClockTest.bmp(1280, 720, color)}
+        for number, (kind, contents) in enumerate(pictures.items()):
+            pictures[kind] = directory / f"{number}.bmp"
+            pictures[kind].write_bytes(contents)
+        hashes = {size: sha256(bytes(color) * (size[0] * size[1])).hexdigest() for size in ((800, 600), (1280, 720))}
+        oracle = {}
+        for launch in launches(M12_PLAN):
+            if launch.mode != "check":
+                continue
+            images = cls.original / launch.images
+            images.mkdir(parents=True, exist_ok=True)
+            for work in workloads(launch.selection, launch.reverse, True).values():
+                for file, expected in work.images:
+                    kind = {"clear.bmp": "clear", "replacement.bmp": "replacement"}.get(file.split("-")[-1], work.size)
+                    (images / file).hardlink_to(pictures[kind])
+                    if expected.endswith(".bmp"):
+                        oracle[expected] = hashes[work.size]
+        return oracle
 
-    def complete(self, root, plan):
+    @classmethod
+    def confirm(cls, backend, mode, clock, refresh="60/1"):
+        plan = confirmation_plan(cls.original, cls.plan, backend, mode, f"{clock:032x}", "Repeat the blocks")
+        root = cls.original / "confirmations" / f"{backend}-{mode}"
+        cls.save_run(root, plan, clock, "2026-12-02T09:00:00+00:00", "2026-12-02T10:00:00+00:00", refresh)
+        return root
+
+    @classmethod
+    def save_run(cls, root, plan, clock, started, finished, refresh="60/1"):
+        root.mkdir(parents=True, exist_ok=True)
         run = {"run_id": plan["run_id"]}
-        utc = "2026-12-01T13:00:00+00:00"
-        self.write(root / "plan.json", plan)
-        self.write(root / "host.json", {**run, "python": "3.12", "jacket": "0.47.0", "started": utc, "initial": self.host,
-                                        "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}})
-        for number, phase in enumerate(("calibration", "comparison", "repeat", "finish")):
-            self.write(root / f"{phase}-host.json",
-                       {**run, "utc": utc, "host": self.host, "monotonic_ns": 1 + 1_000_000 * number})
-        self.write(root / "calibration.json", {**run, "published_ns": 900_000, "limits": {}})
-        self.schedule = [{"log": launch.log, "nonce": f"{number:032x}", "started_ns": 10 * number, "finished_ns": 10 * number + 5}
-                         for number, launch in enumerate(launches(plan), 1)]
-        self.receipts(root, self.schedule)
+        cls.write(root / "plan.json", plan)
+        cls.write(root / "host.json", {**run, "python": "3.12", "jacket": "0.47.0", "started": started, "initial": cls.host,
+                                       "timing_environment": {"VK_LOADER_LAYERS_DISABLE": "~all~"}})
 
-    def rejected(self, reason, root=None):
-        with self.assertRaisesRegex(ValueError, reason):
-            replay(root or self.root)
+        def snapshot(phase):
+            cls.write(root / f"{phase}-host.json",
+                      {**run, "utc": finished, "host": cls.host, "monotonic_ns": clock * 1_000_000_000})
 
-    def test_a_partial_confirmation_is_rejected(self):
-        self.assertEqual(len(self.schedule), 3 * 10 * 2 * 5)
-        self.receipts(self.root, self.schedule[:-1])
-        self.rejected("missing or extra launches: expected 300, got 299")
+        receipts, controls, block = [], {}, None
+        for launch in launches(plan):
+            if launch.block != block:
+                if block == "calibration":
+                    cls.write(root / "calibration.json", {
+                        **run, "published_ns": clock * 1_000_000_000, "limits": calibrate(controls),
+                        "distinct_limits": contrast_limits(controls)})
+                    clock += 1
+                block = launch.block
+                snapshot(block)
+                clock += 1
+            build, nonce = cls.builds[build_side(launch)], f"{clock:032x}"
+            slower = "confirms" not in plan and (launch.block, launch.mode, launch.side, launch.selection) == (
+                "repeat", "serialized", "candidate", "small")
+            log = saved_log(launch, build["identity"], nonce, clock * 1_000_000 + 1000, 2000 if slower else 1000, refresh)
+            path = root / launch.log
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(log.encode())
+            receipt = {
+                "log": launch.log, "pid": 42, "nonce": nonce, "exit": 0, "log_sha256": digest(path),
+                "binary_sha256": build["artifacts"][launch.backend][f"build/{launch.driver}-{launch.backend}.exe"],
+                "started_ns": clock * 1_000_000_000, "finished_ns": clock * 1_000_000_000 + 900_000_000,
+                "command": launch_command(cls.original, plan, launch, nonce),
+            }
+            if block == "calibration":
+                controls[launch] = read_launch(root, plan, launch, receipt, build, {})
+            receipts.append(json.dumps(receipt))
+            clock += 1
+        snapshot("finish")
+        (root / "launches.jsonl").write_text("\n".join([*receipts, ""]), encoding="utf-8", newline="\n")
 
-    def test_chosen_pairs_cannot_replace_the_scheduled_ones(self):
-        second = [row for row in self.schedule if row["log"].startswith("logs/calibration/d3d12/serialized/2-")]
-        self.receipts(self.root, [{**row, "log": other["log"]} for row, other in zip(self.schedule, second)]
-                      + self.schedule[len(second):])
-        self.rejected("missing or out-of-order launch receipt")
+    def swap(self, before, after):
+        def change(text):
+            self.assertIn(before, text)
+            return text.replace(before, after, 1)
+        return change
 
-    def test_a_second_confirmation_beside_the_first_is_rejected(self):
-        second = self.root.with_name("d3d12-serialized-2")
-        second.mkdir()
-        self.complete(second, {**self.plan, "run_id": "9" * 32})
-        self.rejected("confirmations/d3d12-serialized, once per API and mode", second)
+    def assert_rejected(self, reason, changes):
+        saved = {path: path.read_bytes() for path in changes}
+        try:
+            for path, change in changes.items():
+                path.write_bytes(change(saved[path].decode()).encode())
+            with self.assertRaisesRegex(ValueError, reason):
+                replay(self.confirmation)
+        finally:
+            for path, contents in saved.items():
+                path.write_bytes(contents)
 
-    def test_a_confirmation_cannot_reuse_original_launches(self):
-        self.receipts(self.root, [{**self.schedule[0], "nonce": "e" * 32}, *self.schedule[1:]])
-        self.rejected("reuses launches of its original run")
+    def test_a_clean_confirmation_shows_a_pass_and_stays_inconclusive(self):
+        report = replay(self.confirmation)
+        self.assertEqual((report["verdict"], report["launches"]), ("inconclusive", 300))
+        confirmation = report["confirmation"]
+        self.assertEqual([confirmation[field] for field in ("original_run", "backend", "mode", "shows")],
+                         [self.plan["run_id"], "d3d12", "serialized", "pass"])
+        self.assertCountEqual(confirmation["findings"], [
+            {"case": "small", "metric": metric, "original": "inconclusive", "confirmation": "within-band"}
+            for metric in ("cpu.median", "completed_frame.median")])
 
-    def test_a_confirmation_stays_linked_to_unchanged_original_evidence_and_rules(self):
-        self.write(self.root / "plan.json", {**self.plan, "candidate": "9" * 40})
-        self.rejected("does not match the evidence, revisions, inputs or rules")
-        self.write(self.root / "plan.json", self.plan)
-        self.receipts(self.original, [{"nonce": "8" * 32}])
-        self.rejected("does not match the evidence, revisions, inputs or rules")
+    def test_partial_chosen_and_reused_launches_are_rejected(self):
+        receipts = self.confirmation / "launches.jsonl"
+        original = (self.original / "launches.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+        first = next(line for line in original if '"logs/calibration/d3d12/serialized/1-baseline-quads.tsv"' in line)
+        for fault, change, reason in (
+            ("last launch missing", lambda lines: lines[:-1], "expected 300, got 299"),
+            ("second pair in place of the first", lambda lines: [*lines[10:20], *lines[10:]],
+             "missing or out-of-order launch receipt"),
+            ("launch of the original run", lambda lines: [first, *lines[1:]], "reuses launches of its original run"),
+        ):
+            with self.subTest(fault=fault):
+                self.assert_rejected(reason, {receipts: lambda text: "".join(change(text.splitlines(keepends=True)))})
 
-    def test_repeated_names_in_the_published_limits_are_rejected(self):
-        (self.root / "calibration.json").write_text(
-            '{"run_id": "%s", "published_ns": 900000, "limits": {"a": 1, "a": 1}}' % self.plan["run_id"], encoding="utf-8")
-        self.rejected("duplicate names")
+    def test_a_confirmation_stays_linked_to_the_unchanged_original_run(self):
+        build, record = self.original / "baseline", self.builds["baseline"]
+        log, shader, edited = "shaders-vulkan.log", "build/shaders/mesh.vert.spv", sha256(b"edited").hexdigest()
+        for fault, changes in (
+            ("another candidate", {self.confirmation / "plan.json": self.swap("b" * 40, "9" * 40)}),
+            ("another compiler", {self.original / "host.json": self.swap("0.47.0", "0.48.0")}),
+            *((f"another {phase} time", {self.original / f"{phase}-host.json": self.swap("T14:00", "T15:00")})
+              for phase in ("checks", "calibration", "comparison", "repeat", "finish")),
+            ("another build log", {build / log: lambda _: "edited",
+                                   build / "build.json": self.swap(record["build_logs"][log], edited)}),
+            ("another shader", {build / "source" / shader: lambda _: "edited",
+                                build / "build.json": self.swap(record["artifacts"]["vulkan"][shader], edited)}),
+        ):
+            with self.subTest(fault=fault):
+                self.assert_rejected("does not match the evidence, revisions, inputs or rules", changes)
+
+    def test_a_confirmation_follows_its_original_run_on_the_same_host_and_device(self):
+        phases = ("host", "calibration-host", "comparison-host", "repeat-host", "finish-host")
+        self.assert_rejected("different host or display setup", {
+            self.confirmation / f"{phase}.json": self.swap('"DriverVersion": "1.2"', '"DriverVersion": "1.3"')
+            for phase in phases})
+        self.assert_rejected("started before its original run finished",
+                             {self.confirmation / "host.json": self.swap("2026-12-02T09", "2026-12-01T13")})
+        root = self.confirm("vulkan", "serialized", 9000, refresh="59/1")
+        self.addCleanup(shutil.rmtree, root)
+        with self.assertRaisesRegex(ValueError, "device, display or presentation settings changed"):
+            replay(root)
+
+    def test_only_one_confirmation_of_a_blocking_uncertainty_counts(self):
+        second = self.confirmation.with_name("d3d12-serialized-2")
+        shutil.copytree(self.confirmation, second)
+        try:
+            for root, reason in ((second, "confirmations/d3d12-serialized, once per API and mode"),
+                                 (self.confirmation, "unexpected entries in confirmations: d3d12-serialized-2")):
+                with self.subTest(root=root.name), self.assertRaisesRegex(ValueError, reason):
+                    replay(root)
+        finally:
+            shutil.rmtree(second)
+        certain = self.confirm("d3d12", "normal", 9000)
+        self.addCleanup(shutil.rmtree, certain)
+        with self.assertRaisesRegex(ValueError, "d3d12 normal has no blocking uncertainty to confirm"):
+            replay(certain)
+
+    def test_ambiguous_json_is_rejected(self):
+        plan, calibration = self.confirmation / "plan.json", self.confirmation / "calibration.json"
+        for fault, changes, reason in (
+            ("repeated plan field", {plan: self.swap('"pairs": 10', '"pairs": 5, "pairs": 10')}, "duplicate names"),
+            ("repeated limits", {calibration: self.swap('"limits": {', '"limits": {}, "limits": {')}, "duplicate names"),
+            ("number as a flag", {calibration: self.swap('"calibration_unstable": false', '"calibration_unstable": 0')},
+             "calibration bands differ from the saved controls"),
+        ):
+            with self.subTest(fault=fault):
+                self.assert_rejected(reason, changes)
 
 
 if __name__ == "__main__":

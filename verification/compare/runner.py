@@ -38,6 +38,11 @@ TIMING_PATHS = (
 SMOKE_SETTINGS = {"pairs": 5, "warmup": 2, "samples": 3}
 FULL_SETTINGS = {"pairs": 5, "warmup": 15, "samples": 100}
 M12_SETTINGS = {"pairs": 10, "warmup": 15, "samples": 100}
+CONFIRMED_EVIDENCE = (
+    "plan.json", "calibration.json", "launches.jsonl", "host.json",
+    *(f"{phase}-host.json" for phase in ("checks", *BLOCKS, "finish")),
+    "baseline/build.json", "candidate/build.json",
+)
 HOST_QUERY = r"""
 $ErrorActionPreference = 'Stop'
 [ordered]@{
@@ -308,11 +313,11 @@ def plan_metrics(plan):
 
 
 def replay(root):
-    plan = load(root / "plan.json")
+    plan = load(root / "plan.json", unique=True)
     validate_plan(plan)
     if is_confirmation(plan):
         return replay_confirmation(root, plan)
-    report, _ = read_run(root, plan)
+    report, *_ = read_run(root, plan)
     return report
 
 
@@ -321,7 +326,7 @@ def read_run(root, plan):
     require(digest(root / "rgb-hashes.json") == digest(SUPPORT / "verification/compare/rgb-hashes.json"), "wrong image oracle")
     builds = read_builds(root, plan)
     runs, calibration = read_timings(root, plan, builds, oracle)
-    return report_runs(plan, builds, runs, calibration, verify_matches(runs)), runs
+    return report_runs(plan, builds, runs, calibration, verify_matches(runs)), builds, runs
 
 
 def read_builds(root, plan):
@@ -376,9 +381,11 @@ def read_timings(root, plan, builds, oracle):
 
 
 def report_runs(plan, builds, runs, calibration, inputs):
-    require(calibration.get("limits") == calibrate(runs), "calibration bands differ from the saved controls")
+    limits = calibration.get("limits")
+    require(limits == calibrate(runs) and all(type(band["calibration_unstable"]) is bool for band in limits.values()),
+            "calibration bands differ from the saved controls")
     same_revision = plan["baseline"] == plan["candidate"]
-    result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
+    result = grade(runs, limits, allow_gain=not plan["smoke"] and not same_revision,
                    same_revision=same_revision, pinned=plan_metrics(plan))
     if SCHEMAS[plan["schema"]].distinct_meshes:
         noise = contrast_limits(runs)
@@ -395,16 +402,19 @@ def confirmation_root(original, backend, mode):
 
 
 def confirmation_plan(original, original_plan, backend, mode, run_id, reason):
-    evidence = {name: digest(original / name) for name in ("plan.json", "calibration.json", "launches.jsonl")}
+    evidence = {name: digest(original / name) for name in CONFIRMED_EVIDENCE}
     return {**original_plan, "run_id": run_id, "backends": [backend], "full_reason": reason,
             "confirms": {"run_id": original_plan["run_id"], "mode": mode, "sha256": evidence}}
 
 
 def load_original_plan(original):
-    plan = load(original / "plan.json")
+    plan = load(original / "plan.json", unique=True)
     validate_plan(plan)
     require(SCHEMAS[plan["schema"]].m12_policy and not is_confirmation(plan) and plan["baseline"] != plan["candidate"],
             "a confirmation needs the original complete M12 comparison of two revisions")
+    unexpected = ({path.name for path in original.glob("confirmations/*")}
+                  - {f"{backend}-{mode}" for backend in BACKENDS for mode in MODES})
+    require(not unexpected, f"unexpected entries in confirmations: {', '.join(sorted(unexpected))}")
     return plan
 
 
@@ -432,11 +442,13 @@ def replay_confirmation(root, plan):
     require(plan == confirmation_plan(original, source_plan, backend, mode, plan["run_id"], plan["full_reason"]),
             "the confirmation does not match the evidence, revisions, inputs or rules of its original run")
     require(launch_nonces(root).isdisjoint(launch_nonces(original)), "the confirmation reuses launches of its original run")
-    builds = {side: load(original / side / "build.json") for side in ("baseline", "candidate")}
-    runs, calibration = read_timings(root, plan, builds, {})
-    before, original_runs = read_run(original, source_plan)
+    before, builds, original_runs = read_run(original, source_plan)
     findings = unresolved(before, backend, mode)
+    runs, calibration = read_timings(root, plan, builds, {})
     require(host_settings(root) == host_settings(original), "the confirmation ran on a different host or display setup")
+    started, finished = load(root / "host.json")["started"], load(original / "finish-host.json")["utc"]
+    require(datetime.fromisoformat(started) >= datetime.fromisoformat(finished),
+            "the confirmation started before its original run finished")
     report = report_runs(plan, builds, runs, calibration, verify_matches(original_runs, runs))
     return confirmation_report(report, source_plan["run_id"], findings)
 
@@ -452,6 +464,8 @@ def validate_plan(plan):
         require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
     if SCHEMAS[plan["schema"]].m12_policy:
         validate_m12_plan(plan)
+    else:
+        require(not plan.keys() & {"metrics_sha256", "confirms"}, "M12 plan fields need schema 4")
     require(plan["smoke"] or ((plan["backends"] == [*BACKENDS] or is_confirmation(plan))
             and plan["warmup"] >= FULL_SETTINGS["warmup"] and plan["samples"] >= FULL_SETTINGS["samples"]),
             "release comparison needs both backends, at least 15 warmups and at least 100 samples")
@@ -606,7 +620,7 @@ def comparison_plan(repo, args):
 
 def prepare_confirmation(original, backend, mode, reason):
     source_plan = load_original_plan(original)
-    report, _ = read_run(original, source_plan)
+    report, *_ = read_run(original, source_plan)
     findings = unresolved(report, backend, mode)
     require(validate_host_settings(host(), "initial host") == host_settings(original),
             "this host or display setup differs from the original run")
