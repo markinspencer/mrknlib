@@ -177,7 +177,7 @@ On a second poll with no events, a held key must stay down without another press
 | `GetTime` | Mapped | R2 | `elapsed_time` returns monotonic seconds since opening the window. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
 | `GetFPS` | Mapped | R2 | `fps` uses the latest ten completed presentation intervals. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
 | `SwapScreenBuffer` | Partial | R8 | `end_frame` combines submission and presentation. Callers cannot present separately. |
-| `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, and pointer events but omits gamepads and touch. |
+| `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, pointer, drop, gamepad and touch events. Gap: a real controller and a touch screen not observed. |
 | `WaitTime` | Mapped | R3 | `wait_seconds` suspends the calling thread for at least the given fraction of seconds. Zero, negative and NaN return at once. |
 
 ## Random values
@@ -333,17 +333,17 @@ Disconnecting the second must clear its held state and mark it unavailable.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `IsGamepadAvailable` | Missing | R3 | Report whether the selected controller is connected. |
-| `GetGamepadName` | Missing | R3 | Return the name of the selected controller. |
-| `IsGamepadButtonPressed` | Missing | R3 | Detect a button transition from up to down on one controller. |
-| `IsGamepadButtonDown` | Missing | R3 | Read whether a controller button remains held. |
-| `IsGamepadButtonReleased` | Missing | R3 | Detect a button transition from down to up on one controller. |
-| `IsGamepadButtonUp` | Missing | R3 | Report whether a controller button is currently up. |
-| `GetGamepadButtonPressed` | Missing | R3 | Identify the most recently pressed controller button. |
-| `GetGamepadAxisCount` | Missing | R3 | Report how many axes the selected controller exposes. |
-| `GetGamepadAxisMovement` | Missing | R3 | Read the position of a selected analog axis. |
-| `SetGamepadMappings` | Missing | R3 | Import SDL controller mappings and report the result. |
-| `SetGamepadVibration` | Missing | R3 | Set independent motor strengths for a duration in seconds. |
+| `IsGamepadAvailable` | Partial | R3 | `gamepad_connected(slot)` covers slots 0 to 7. Unplugging a pad leaves the other slots alone. Gap: a real controller not observed. |
+| `GetGamepadName` | Partial | R3 | `gamepad_name(slot)` returns SDL's name in temporary storage. An empty slot gives an empty string. Gap: a real controller not observed. |
+| `IsGamepadButtonPressed` | Partial | R3 | `gamepad_button_state(slot, button).pressed`. `press_count` counts several presses in one poll. Gap: a real controller not observed. |
+| `IsGamepadButtonDown` | Partial | R3 | `gamepad_button_state(slot, button).held`. Gap: a real controller not observed. |
+| `IsGamepadButtonReleased` | Partial | R3 | `gamepad_button_state(slot, button).released` also reports buttons held while the pad is unplugged. Gap: a real controller not observed. |
+| `IsGamepadButtonUp` | Partial | R3 | `!gamepad_button_state(slot, button).held`. Gap: a real controller not observed. |
+| `GetGamepadButtonPressed` | Partial | R3 | `next_pressed_gamepad_button()` returns every press of the poll in order with its slot. Gap: a real controller not observed. |
+| `GetGamepadAxisCount` | Partial | R3 | `gamepad_axis_count(slot)` counts which of the six named axes the pad has. Gap: a real controller not observed. |
+| `GetGamepadAxisMovement` | Partial | R3 | `gamepad_axis(slot, axis)` returns -1 to 1 for sticks and 0 to 1 for triggers. Gap: a real controller not observed. |
+| `SetGamepadMappings` | Mapped | R3 | `add_gamepad_mappings(text)` returns the number of accepted lines and an error for the first bad one. A plugged-in device becomes usable at the next poll. |
+| `SetGamepadVibration` | Partial | R3 | `vibrate_gamepad(slot, left, right, seconds)` takes strengths from 0 to 1 and up to 65.535 seconds. Gap: the motors of a real controller not observed. |
 
 ## Mouse buttons, motion, and wheel
 
@@ -374,19 +374,19 @@ Spreading two fingers must trigger a pinch only when pinch recognition is enable
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GetTouchX` | Missing | R3 | Read the horizontal position of the first active contact. |
-| `GetTouchY` | Missing | R3 | Read the vertical position of the first active contact. |
-| `GetTouchPosition` | Missing | R3 | Read window coordinates for a contact by index. |
-| `GetTouchPointId` | Missing | R3 | Identify a contact across changes to its index. |
-| `GetTouchPointCount` | Missing | R3 | Count the contacts currently touching the screen. |
-| `SetGesturesEnabled` | Missing | R3 | Select which gestures the recognizer reports. |
-| `IsGestureDetected` | Missing | R3 | Test for a specified gesture in the current input state. |
-| `GetGestureDetected` | Missing | R3 | Identify the most recent recognized gesture. |
-| `GetGestureHoldDuration` | Missing | R3 | Report the duration of a hold in seconds. |
-| `GetGestureDragVector` | Missing | R3 | Return both components of a drag displacement. |
-| `GetGestureDragAngle` | Missing | R3 | Report the direction of a drag as an angle. |
-| `GetGesturePinchVector` | Missing | R3 | Return the two components of a pinch displacement. |
-| `GetGesturePinchAngle` | Missing | R3 | Report the orientation of the two contacts in a pinch. |
+| `GetTouchX` | Partial | R3 | `cast(s32) touch_contacts()[0].x` after checking the count. The mouse is not a contact. Gap: a touch screen not observed. |
+| `GetTouchY` | Partial | R3 | `cast(s32) touch_contacts()[0].y` after checking the count. The mouse is not a contact. Gap: a touch screen not observed. |
+| `GetTouchPosition` | Partial | R3 | `touch_contacts()[index]` holds `x` and `y` in window units before the pointer transform. Gap: a touch screen not observed. |
+| `GetTouchPointId` | Partial | R3 | `touch_contacts()[index].id` stays the same until the finger lifts. Gap: a touch screen not observed. |
+| `GetTouchPointCount` | Partial | R3 | `touch_contacts().count` has no upper limit. Gap: a touch screen not observed. |
+| `SetGesturesEnabled` | Mapped | R3 | `set_enabled_gestures(gestures)` takes a combination of `Gesture` members. The default is every gesture. |
+| `IsGestureDetected` | Partial | R3 | `current_gesture().kind == .TAP`. The left mouse button makes one-finger gestures. Gap: a touch screen not observed. |
+| `GetGestureDetected` | Partial | R3 | `current_gesture().kind`. Gap: a touch screen not observed. |
+| `GetGestureHoldDuration` | Partial | R3 | `current_gesture().hold_seconds` counts from the landing. Gap: a touch screen not observed. |
+| `GetGestureDragVector` | Partial | R3 | `current_gesture().drag` is a fraction of the window size. Gap: a touch screen not observed. |
+| `GetGestureDragAngle` | Partial | R3 | `current_gesture().drag_angle` is in radians, measured in window units, during the drag and after a swipe. Gap: a touch screen not observed. |
+| `GetGesturePinchVector` | Partial | R3 | `current_gesture().pinch` goes from the first finger to the second as a fraction of the window size. Gap: a touch screen not observed. |
+| `GetGesturePinchAngle` | Partial | R3 | `current_gesture().pinch_angle` is in radians, measured in window units. Gap: a touch screen not observed. |
 
 ## Camera controls
 
