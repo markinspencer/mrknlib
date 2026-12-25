@@ -1,8 +1,8 @@
 # Keyboard, mouse, clipboard and dropped files
 
-Every query reads the state of the latest poll. `draw_frame` polls once per
-iteration after `open_window`. Otherwise call `poll_events()`. A host that owns
-the SDL queue polls with `sdl_events.begin_poll`, `forward_event` and `end_poll`.
+Every query reads the state of the latest poll and of the [recorded events](recording.md)
+played after it. `draw_frame` polls once per iteration after `open_window`.
+Otherwise call `poll_events()`. A host that owns the SDL queue polls with `sdl_events.begin_poll`, `forward_event` and `end_poll`.
 All the calls below work the same in both modes.
 [Frame loops](frames.md) · [Host events](events.md) · [Gamepads](gamepads.md) ·
 [Touch and gestures](gestures.md) · [Declarations](input.jai)
@@ -28,7 +28,7 @@ procedure.
 
 - A value for the current poll goes back to zero or empty at the next poll. That
   covers presses, releases, repeats, both queues, motion, the wheel and dropped files.
-- A held value stays until an event or a call changes it. That covers held keys and
+- A held value stays until a live or played event or a call changes it. That covers held keys and
   buttons, the pointer position and the settings below.
 - Settings need an open window and return to their defaults when it closes. The
   defaults are no exit key, no pointer transform, text input off and a visible, free

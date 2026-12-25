@@ -31,6 +31,8 @@ join_players :: () {
 - A new pad takes the lowest free slot. Unplugging a pad leaves the others where they are.
 - An empty slot, and a number outside 0 to 7, reads as not connected with an empty name,
   no buttons and every axis at 0. Nothing needs a range check first.
+- A [played connection](recording.md#gamepads) fills its slot without a device. `gamepad_name`
+  then returns `Played gamepad`.
 - A ninth pad is ignored. Unplug it and plug it in again once a slot is free.
 - The slots start empty after `open_window` if gamepad support cannot start. The window
   still opens, and the reason goes to Jai's `log_error`.

@@ -57,7 +57,8 @@ both contacts and the mouse sees such a touch twice.
 
 Distances are fractions of the window, so 0.03 is 3 percent of its width along x and 3
 percent of its height along y. Times come from the timestamps of the SDL events, so a slow
-frame does not change a double tap, a drag or a swipe. The fourth tap in a quick row is the
+frame does not change a double tap, a drag or a swipe. A [played event](recording.md#gestures)
+brings its recorded time. The fourth tap in a quick row is the
 second double tap.
 
 A swipe goes right within 30 degrees of the right direction and left within 30 degrees of

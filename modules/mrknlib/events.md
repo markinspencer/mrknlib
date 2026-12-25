@@ -110,6 +110,8 @@ leaves the event in the queue for the next poll.
   `forward_event` and `end_poll()` require an active poll, and
   `forward_event(null)` returns `false`. A `true` result from `forward_event`
   also covers events that leave mrknlib state alone.
+- Play [recorded events](recording.md) after `end_poll()`. They change the completed
+  snapshot. `play_input_event` and `start_recording_input` are refused during a poll.
 - Leave `poll_events()` out of the host loop. If called with a host-managed
   window, it returns without draining SDL or clearing the snapshot. Closing
   the window ends any active poll. A reopened window needs its own completed
