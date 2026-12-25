@@ -80,9 +80,12 @@ leaves the event in the queue for the next poll.
 ## Polling and input state
 
 - Start a poll even when the queue is empty. A successful `begin_poll()`
-  clears `pressed`, `released` and `press_count` once. Held buttons and keys
-  and the last pointer coordinates carry into the new poll. The completed
-  snapshot stays available through repeated reads and draws until the next poll.
+  clears `pressed`, `released`, `press_count`, key repeats, unread keys and
+  characters, pointer motion, wheel movement and dropped files once. Held
+  buttons and keys, the last pointer coordinates and the
+  [input settings](input.md#rules-for-every-call) carry into the new poll. The
+  completed snapshot stays available through repeated reads and draws until the
+  next poll.
 - `draw_frame` needs a completed poll. Before the first `end_poll()` and
   during a poll it returns `.FAILED` with a diagnostic. The rejected call
   leaves the SDL queue, the snapshot and any current frame alone. Events
@@ -92,10 +95,11 @@ leaves the event in the queue for the next poll.
 - Forward each event once, as you read it. Mrknlib borrows the event pointer
   through the call. Reuse the SDL event buffer after the call and your
   own processing. Copy any SDL event data you need beyond its SDL lifetime.
-- Mrknlib updates its keyboard and mouse-button state, absolute pointer
-  position and close flag. An event for another window leaves that state alone.
-  `SDL_EVENT_QUIT` is a process-wide close request. Handle wheel and relative
-  motion, controller events and events for other windows in your host loop.
+- Mrknlib updates its keyboard, text, mouse, wheel and dropped file state and
+  its close flag. The [input guide](input.md) lists the calls that read them.
+  An event for another window leaves that state alone. `SDL_EVENT_QUIT` is a
+  process-wide close request. Handle controller events and events for other
+  windows in your host loop.
 - The three adapter calls return `false` for a closed or ordinary window.
   A nested `begin_poll()` returns `false` and preserves the active poll.
   `forward_event` and `end_poll()` require an active poll, and

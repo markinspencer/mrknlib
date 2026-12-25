@@ -15,7 +15,7 @@ After shutdown, a second window opens at 360 by 200 in the same process.
 | --- | --- | --- | --- |
 | `InitWindow` | Partial | R3 | `open_window` creates a resizable window. Renderer startup waits for first use. |
 | `CloseWindow` | Mapped | R3 | `close_window` releases the renderer, window, and SDL video session. |
-| `WindowShouldClose` | Partial | R3 | `window_should_close` covers quit and close requests. The caller checks Escape separately. |
+| `WindowShouldClose` | Mapped | R3 | `window_should_close` covers quit and close requests and the key chosen with `set_exit_key`. No key closes the window by default. |
 | `IsWindowReady` | Partial | R3 | `open_window` reports startup success once. A later readiness query is missing. |
 | `IsWindowFullscreen` | Missing | R3 | Report whether the window occupies a fullscreen display mode. |
 | `IsWindowHidden` | Missing | R3 | Distinguish a hidden window from a visible one. |
