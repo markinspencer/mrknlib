@@ -421,6 +421,14 @@ check_float_resizes :: () {
     for 0..79 if it % 20 require(values[it] == 7.5, "value % of a float image is %", it, values[it]);
     release_image(*image);
 
+    image = create_image(2, 3, WHITE, .GRAY32F);
+    values = cast(*float32) image.pixels.data;
+    values[0] = FLOAT32_NAN;
+    resize_image(*image, 4, 3);
+    values = cast(*float32) image.pixels.data;
+    for 4..11 require(values[it] == 1, "a bad row reached value % when only the width grew: %", it, values[it]);
+    release_image(*image);
+
     image = create_image(2, 1, BLANK, .GRAY32F);
     values = cast(*float32) image.pixels.data;
     values[0] = -4;

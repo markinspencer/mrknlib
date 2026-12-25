@@ -14,7 +14,7 @@ image_region :: (image: Image, rectangle: Rectangle) -> Image, error: string {
     whole := Rectangle.{Math.floor(rectangle.x), Math.floor(rectangle.y), Math.floor(rectangle.width), Math.floor(rectangle.height)};
     area, outside := pixel_area(image, whole);
     if outside return .{}, outside;
-    if whole.x < 0 || whole.y < 0 || area.width < whole.width || area.height < whole.height {
+    if area.width < whole.width || area.height < whole.height {
         return .{}, "The rectangle reaches outside the image. Use crop_image() to clip it.";
     }
 
