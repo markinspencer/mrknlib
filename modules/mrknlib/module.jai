@@ -11,6 +11,7 @@ Color :: struct {
 #load "recording.jai";
 #load "image_files.jai";
 #load "image_code.jai";
+#load "image_clipboard.jai";
 #load "gamepads.jai";
 #load "gestures.jai";
 #load "camera_controls.jai";

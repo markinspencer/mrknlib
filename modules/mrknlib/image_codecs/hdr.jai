@@ -2,7 +2,7 @@ decode_hdr :: (bytes: [] u8) -> Image, error: string {
     reader := Byte_Reader.{bytes = bytes};
     width, height, header_error := read_hdr_header(*reader);
     if header_error return .{}, header_error;
-    size, size_error := pixel_data_size(xx width, xx height, Pixel_Format.RGB32F);
+    _, size_error := pixel_data_size(xx width, xx height, Pixel_Format.RGB32F);
     if size_error return .{}, size_error;
 
     can_have_runs := width >= LEAST_HDR_RUN_WIDTH && width <= MOST_HDR_RUN_WIDTH;
