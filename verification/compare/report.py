@@ -20,7 +20,7 @@ RULES = {
         ("inconclusive", "above"),
         ("no-slowdown", "always faster", "uneven"),
         ("inconclusive", "faster", "uneven"),
-        ("improvement", "faster"),
+        ("improvement", "faster", "gain"),
     ),
     "qualification": (
         ("repeated-difference", "slower"),
@@ -105,7 +105,11 @@ def require_pinned(keys, pinned):
         require(not names, f"{len(names)} {problem} metric keys, starting with {min(names, default=None)}")
 
 
-def long_frames(measurements):
+def first_match(profile, findings):
+    return next((result for result, *needed in RULES[profile] if all(findings[name] for name in needed)), "within-band")
+
+
+def long_frames(measurements, profile):
     counts = defaultdict(Counter)
     for launch, measured in measurements.items():
         if launch.mode != "normal":
@@ -116,10 +120,10 @@ def long_frames(measurements):
                 2 * frame["frame"] * numerator > 3 * measured.frequency * denominator for frame in case.rows)
     rows = []
     for (backend, name), frames in counts.items():
-        excess = [frames[f"{block}/candidate"] > frames[f"{block}/baseline"] for block in BLOCKS[1:]]
-        result = "regression" if all(excess) else "inconclusive" if any(excess) else "within-band"
+        excess = [[frames[f"{block}/candidate"] - frames[f"{block}/baseline"]] for block in BLOCKS[1:]]
+        result = first_match(profile, {**paired_findings(excess, 0), "unstable": False, "gain": False})
         rows.append({"backend": backend, "mode": "normal", "case": name, "metric": "long_frames",
-                     "result": result, "blocks": any(excess), "frames": dict(frames)})
+                     "result": result, "blocks": result != "within-band", "frames": dict(frames)})
     return rows
 
 
@@ -162,8 +166,7 @@ def grade(measurements, limits, allow_gain, same_revision=False, pinned=None):
             **paired_findings([deltas[block] for block in BLOCKS[1:]], band["limit_ms"]),
             "changed": not same_revision, "gain": allow_gain, "unstable": band["calibration_unstable"],
         }
-        result = next((result for result, *needed in RULES[profile] if all(findings[name] for name in needed)),
-                      "within-band")
+        result = first_match(profile, findings)
         summaries = {
             f"{block}/{side}": distribution([value for (phase, _, lane), value in values.items()
                                              if (phase, lane) == (block, side)])
@@ -185,7 +188,7 @@ def grade(measurements, limits, allow_gain, same_revision=False, pinned=None):
     require(decisions, "no comparison metrics")
     blocking, policy = decisions, {}
     if pinned is not None:
-        frames = long_frames(measurements)
+        frames = long_frames(measurements, profile)
         blocking = [row for row in (*decisions, *frames) if row["blocks"]]
         policy = {
             "profile": profile, "long_frames": frames,
@@ -216,10 +219,10 @@ def grade(measurements, limits, allow_gain, same_revision=False, pinned=None):
 
 
 def confirmation_report(report, original_run, findings):
-    results = {(row["case"], row["metric"]): row["result"] for row in (*report["decisions"], *report["long_frames"])}
     shows = report["verdict"]
     if shows == "pass":
         withhold_gains(report["decisions"])
+    results = {(row["case"], row["metric"]): row["result"] for row in (*report["decisions"], *report["long_frames"])}
     return {**report, "verdict": "inconclusive" if shows == "pass" else shows, "confirmation": {
         "original_run": original_run, "backend": findings[0]["backend"], "mode": findings[0]["mode"],
         "shows": shows, "next_step": NEXT_STEPS[shows],

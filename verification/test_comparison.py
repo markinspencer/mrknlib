@@ -1409,10 +1409,33 @@ class M12VerdictTest(unittest.TestCase):
                             {("d3d12", "normal", "large", "long_frames"): "inconclusive"})
         as_slow_before = (self.on("large", side="baseline"), "frame", 10, [50])
         self.assert_blocked(self.graded("d3d12/normal/", slow, as_slow_before), "pass", {})
+        fewer = self.graded("d3d12/normal/", as_slow_before)
+        self.assert_blocked(fewer, "pass", {})
+        self.assertEqual({row["result"] for row in fewer["long_frames"]}, {"within-band"})
+
+    def test_same_source_controls_reject_more_long_frames_in_either_build(self):
+        def slow(side, blocks=self.blocks):
+            return self.on("large", side=side, blocks=blocks), "frame", 10, [50]
+
+        for fault, changes, result in (
+            ("second build", [slow("candidate")], "repeated-difference"),
+            ("first build", [slow("baseline")], "repeated-difference"),
+            ("second build in one block", [slow("candidate", ("comparison",))], "inconclusive"),
+            ("first build in one block", [slow("baseline", ("repeat",))], "inconclusive"),
+            ("each build in one block", [slow("candidate", ("comparison",)), slow("baseline", ("repeat",))], "inconclusive"),
+        ):
+            with self.subTest(fault=fault):
+                self.assert_blocked(self.graded("d3d12/normal/", *changes, same_revision=True), "rejected",
+                                    {("d3d12", "normal", "large", "long_frames"): result})
+        both = self.graded("d3d12/normal/", slow("candidate"), slow("baseline"), same_revision=True)
+        self.assert_blocked(both, "pass", {})
 
     def test_long_frames_exceed_one_and_a_half_refresh_periods_at_the_recorded_rate(self):
-        for refresh, added_ms, verdict in (("60/1", 25 - 16.667, "pass"), ("60/1", 25.001 - 16.667, "regression"),
-                                           ("50/1", 30 - 16.667, "pass"), ("50/1", 30.001 - 16.667, "regression")):
+        for refresh, added_ms, verdict in (
+            ("60/1", 25 - 16.667, "pass"), ("60/1", 25.001 - 16.667, "regression"),
+            ("50/1", 30 - 16.667, "pass"), ("50/1", 30.001 - 16.667, "regression"),
+            ("60000/1001", 25.025 - 16.667, "pass"), ("60000/1001", 25.026 - 16.667, "regression"),
+        ):
             with self.subTest(refresh=refresh, added_ms=added_ms):
                 report = self.graded("vulkan/normal/", (self.on("small"), "frame", added_ms, [0]), refresh=refresh)
                 self.assertEqual(report["verdict"], verdict)
@@ -1456,15 +1479,22 @@ class M12VerdictTest(unittest.TestCase):
             results = self.results(report, case)
             self.assertEqual({results[metric] for metric in statistics_of("cpu")}, {"inconclusive"})
 
-    def test_a_gain_of_uneven_size_shows_no_slowdown_but_a_contradictory_pair_stays_uncertain(self):
+    def test_an_uneven_gain_shows_no_slowdown_only_with_a_stable_control_and_a_gain_in_every_pair(self):
         key = ("d3d12", "throughput", "small", "completed_ms_per_frame")
         steady = [(self.on("small"), "frame", -1, self.every_frame)]
         uneven = [(self.on("small", pairs=[pair]), "frame", -0.24 * pair, self.every_frame) for pair in range(1, 11)]
         contradictory = [(self.on("small", pairs=range(1, 10)), "frame", -1, self.every_frame),
                          (self.on("small", pairs=[10]), "frame", 0.05, self.every_frame)]
-        for changes, result, verdict in ((steady, "improvement", "pass"), (uneven, "no-slowdown", "pass"),
-                                         (contradictory, "inconclusive", "inconclusive")):
-            with self.subTest(result=result):
+        unstable = [(self.on("small", side="calibration"), "frame", 0.7, self.every_frame),
+                    (self.on("small", side="baseline"), "frame", 10, self.every_frame),
+                    *((self.on("small", pairs=[pair]), "frame", 10 - 0.9 * pair, self.every_frame) for pair in range(1, 11))]
+        for case, changes, result, verdict in (
+            ("steady gain", steady, "improvement", "pass"), ("uneven gain", uneven, "no-slowdown", "pass"),
+            ("slower pair", contradictory, "inconclusive", "inconclusive"),
+            ("unchanged pair", uneven[1:], "inconclusive", "inconclusive"),
+            ("unstable control", unstable, "inconclusive", "inconclusive"),
+        ):
+            with self.subTest(case=case):
                 report = self.graded("d3d12/throughput/", *changes)
                 self.assertEqual(self.results(report, "small")["completed_ms_per_frame"], result)
                 self.assert_blocked(report, verdict, {key: result} if verdict != "pass" else {})
@@ -1518,9 +1548,9 @@ class M12VerdictTest(unittest.TestCase):
     def test_a_confirmation_never_clears_the_original_uncertainty(self):
         findings = [{"backend": "vulkan", "mode": "normal", "case": case, "metric": metric, "result": "inconclusive"}
                     for case, metric in (("small", "frame.p99"), ("large", "long_frames"))]
-        faster = (self.on("small"), "cpu", -0.5, self.every_frame)
+        faster = (self.on("small"), "frame", -3, self.every_frame)
         slower = (self.on("small"), "frame", 3, self.every_frame)
-        for changes, shows, verdict, frame in (((faster,), "pass", "inconclusive", "within-band"),
+        for changes, shows, verdict, frame in (((faster,), "pass", "inconclusive", "faster-in-both-blocks"),
                                                ((slower,), "regression", "regression", "regression")):
             with self.subTest(shows=shows):
                 report = confirmation_report(self.graded("vulkan/normal/", *changes), "d" * 32, findings)
@@ -1529,7 +1559,7 @@ class M12VerdictTest(unittest.TestCase):
                                   for row in report["confirmation"]["findings"]],
                                  [("small", "frame.p99", "inconclusive", frame),
                                   ("large", "long_frames", "inconclusive", "within-band")])
-                self.assertNotIn("improvement", {row["result"] for row in report["decisions"]})
+                self.assertNotIn("improvement", json.dumps(report))
 
 
 class ConfirmationEvidenceTest(unittest.TestCase):
