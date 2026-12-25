@@ -2,6 +2,7 @@
 
 #load "byte_order.jai";
 #load "byte_reader.jai";
+#load "dds.jai";
 #load "gif.jai";
 #load "hdr.jai";
 #load "jacket.jai";

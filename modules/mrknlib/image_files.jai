@@ -41,6 +41,7 @@ decode_image :: (bytes: [] u8, file_type: string = "") -> Image, error: string {
         case .PSD;  return codecs.decode_psd(bytes);
         case .PIC;  return codecs.decode_pic(bytes);
         case .HDR;  return codecs.decode_hdr(bytes);
+        case .DDS;  return codecs.decode_dds(bytes);
     }
     return codecs.decode_tga(bytes);
 }
@@ -142,6 +143,7 @@ File_Type :: enum {
     PSD;
     PIC;
     HDR;
+    DDS;
     TGA;
     RAW;
 }
@@ -160,13 +162,13 @@ SIGNATURES :: Signature.[
     .{"\x89PNG\r\n\x1a\n", .PNG}, .{"\xff\xd8\xff", .JPEG}, .{"BM", .BMP}, .{"qoif", .QOI},
     .{"P2", .PNM}, .{"P3", .PNM}, .{"P5", .PNM}, .{"P6", .PNM},
     .{"GIF87a", .GIF}, .{"GIF89a", .GIF}, .{"8BPS", .PSD}, .{"\x53\x80\xf6\x34", .PIC},
-    .{"#?RADIANCE\n", .HDR}, .{"#?RGBE\n", .HDR},
+    .{"#?RADIANCE\n", .HDR}, .{"#?RGBE\n", .HDR}, .{"DDS ", .DDS},
 ];
 
 EXTENSIONS :: Extension.[
     .{"png", .PNG}, .{"jpg", .JPEG}, .{"jpeg", .JPEG}, .{"bmp", .BMP}, .{"qoi", .QOI},
     .{"pnm", .PNM}, .{"pgm", .PNM}, .{"ppm", .PNM}, .{"tga", .TGA}, .{"raw", .RAW},
-    .{"gif", .GIF}, .{"psd", .PSD}, .{"pic", .PIC}, .{"hdr", .HDR},
+    .{"gif", .GIF}, .{"psd", .PSD}, .{"pic", .PIC}, .{"hdr", .HDR}, .{"dds", .DDS},
 ];
 
 WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];

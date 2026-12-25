@@ -10,10 +10,10 @@ WIDTH, HEIGHT = 9, 5
 SAMPLES = []
 
 
-def add(name, file_type, size, pixel_format, data, pixels, tolerance=0, pillow=True, frames=1, delays=()):
+def add(name, file_type, size, pixel_format, data, pixels, tolerance=0, pillow=True, frames=1, delays=(), levels=1):
     if pillow:
         check_with_pillow(name, data, size, pixel_format, pixels, tolerance)
-    SAMPLES.append((name, file_type, *size, pixel_format, data, bytes(pixels), tolerance, frames, delays))
+    SAMPLES.append((name, file_type, *size, pixel_format, data, bytes(pixels), tolerance, levels, frames, delays))
 
 
 def check_with_pillow(name, data, size, pixel_format, pixels, tolerance):
@@ -474,10 +474,71 @@ def pic_samples():
         [value for row in rows for pixel in row for value in (pixel[0], 255, pixel[2])], pillow=False)
 
 
+def dds(size, layout, levels, body, caps2=0):
+    flags, code, bits, *masks = layout
+    header = struct.pack("<7I", 124, 0x21007, size[1], size[0], len(body[0]), 0, levels) + bytes(44)
+    header += struct.pack("<II4s5I", 32, flags, code, bits, *masks) + struct.pack("<5I", 0x1000, caps2, 0, 0, 0)
+    return b"DDS " + header + b"".join(body)
+
+
+def dds_samples():
+    COLOR, ALPHA, CODE = 0x40, 0x1, 0x4
+    sizes = [(6, 4), (3, 2), (1, 1)]
+    pictures = [[pixel for row in picture(*size) for pixel in row] for size in sizes]
+
+    def color(name, pixel_format, layout, store, keep, levels=1, pillow=False):
+        stored = [b"".join(store(*pixel) for pixel in pixels) for pixels in pictures[:levels]]
+        kept = b"".join(keep(*pixel) for pixels in pictures[:levels] for pixel in pixels)
+        add(f"dds {name}", "dds", sizes[0], pixel_format, dds(sizes[0], layout, levels, stored), kept, pillow=pillow,
+            levels=levels)
+
+    def fields(*parts):
+        value = 0
+        for part, bits in parts:
+            value = value << bits | part >> 8 - bits
+        return struct.pack("<H", value)
+
+    color("565", "R5G6B5", (COLOR, b"", 16, 0xF800, 0x7E0, 0x1F, 0),
+          lambda r, g, b, a: fields((r, 5), (g, 6), (b, 5)), lambda r, g, b, a: fields((r, 5), (g, 6), (b, 5)), levels=3)
+    color("1555", "R5G5B5A1", (COLOR | ALPHA, b"", 16, 0x7C00, 0x3E0, 0x1F, 0x8000),
+          lambda r, g, b, a: fields((a, 1), (r, 5), (g, 5), (b, 5)),
+          lambda r, g, b, a: fields((r, 5), (g, 5), (b, 5), (a, 1)), levels=3)
+    color("555", "R5G5B5A1", (COLOR, b"", 16, 0x7C00, 0x3E0, 0x1F, 0),
+          lambda r, g, b, a: fields((0, 1), (r, 5), (g, 5), (b, 5)),
+          lambda r, g, b, a: fields((r, 5), (g, 5), (b, 5), (255, 1)))
+    color("4444", "R4G4B4A4", (COLOR | ALPHA, b"", 16, 0xF00, 0xF0, 0xF, 0xF000),
+          lambda r, g, b, a: fields((a, 4), (r, 4), (g, 4), (b, 4)),
+          lambda r, g, b, a: fields((r, 4), (g, 4), (b, 4), (a, 4)))
+    red_first, blue_first = (0xFF, 0xFF00, 0xFF0000), (0xFF0000, 0xFF00, 0xFF)
+    color("bgr", "RGB8", (COLOR, b"", 24, *blue_first, 0), lambda r, g, b, a: bytes((b, g, r)),
+          lambda r, g, b, a: bytes((r, g, b)), pillow=True)
+    color("rgb", "RGB8", (COLOR, b"", 24, *red_first, 0), lambda r, g, b, a: bytes((r, g, b)),
+          lambda r, g, b, a: bytes((r, g, b)), pillow=True)
+    color("bgra", "RGBA8", (COLOR | ALPHA, b"", 32, *blue_first, 0xFF000000), lambda r, g, b, a: bytes((b, g, r, a)),
+          lambda r, g, b, a: bytes((r, g, b, a)), levels=3)
+    color("bgra without levels", "RGBA8", (COLOR | ALPHA, b"", 32, *blue_first, 0xFF000000),
+          lambda r, g, b, a: bytes((b, g, r, a)), lambda r, g, b, a: bytes((r, g, b, a)), pillow=True)
+    color("rgba", "RGBA8", (COLOR | ALPHA, b"", 32, *red_first, 0xFF000000), lambda r, g, b, a: bytes((r, g, b, a)),
+          lambda r, g, b, a: bytes((r, g, b, a)), pillow=True)
+    color("bgrx", "RGBA8", (COLOR, b"", 32, *blue_first, 0), lambda r, g, b, a: bytes((b, g, r, 9)),
+          lambda r, g, b, a: bytes((r, g, b, 255)))
+
+    for name, flags, code, block, pixel_format in (
+        ("dxt1", CODE, b"DXT1", 8, "DXT1_RGB"), ("dxt1 with alpha", CODE | ALPHA, b"DXT1", 8, "DXT1_RGBA"),
+        ("dxt3", CODE, b"DXT3", 16, "DXT3_RGBA"), ("dxt5", CODE, b"DXT5", 16, "DXT5_RGBA"),
+    ):
+        blocks = [bytes((index * 37 + block + seed) % 256 for index in range(count * block))
+                  for seed, count in enumerate((2, 1, 1, 1))]
+        for levels in 1, 4:
+            add(f"dds {name} with {levels} levels", "dds", (8, 4), pixel_format,
+                dds((8, 4), (flags, code, 0, 0, 0, 0, 0), levels, blocks[:levels]), b"".join(blocks[:levels]),
+                pillow=False, levels=levels)
+
+
 def write_jai(path):
     lines = ["IMAGE_SAMPLES :: Image_Sample.["]
-    for name, file_type, width, height, pixel_format, data, pixels, tolerance, frames, delays in SAMPLES:
-        lines.append(f'    .{{"{name}", "{file_type}", {width}, {height}, .{pixel_format}, {tolerance}, {frames}, '
+    for name, file_type, width, height, pixel_format, data, pixels, tolerance, levels, frames, delays in SAMPLES:
+        lines.append(f'    .{{"{name}", "{file_type}", {width}, {height}, .{pixel_format}, {tolerance}, {levels}, {frames}, '
                      f'.[{", ".join(map(str, delays))}],\n        "{data.hex()}",\n        "{pixels.hex()}"}},')
     path.write_text("\n".join(lines) + "\n];\n", newline="\n")
 
@@ -492,5 +553,6 @@ tga_samples()
 psd_samples()
 hdr_samples()
 pic_samples()
+dds_samples()
 write_jai(Path(__file__).with_name("samples.jai"))
 print(f"PASS {len(SAMPLES)} samples, {sum(len(sample[5]) for sample in SAMPLES)} bytes")

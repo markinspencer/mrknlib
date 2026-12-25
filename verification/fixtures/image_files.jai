@@ -7,9 +7,9 @@ Raylib :: #import "Extensions/Raylib";
 File :: #import "File";
 Temporary :: #import "Extensions/File";
 
-RAYLIB_TYPES :: string.["png", "bmp", "qoi", "gif"];
+RAYLIB_TYPES :: string.["png", "bmp", "qoi", "gif", "dds"];
 OTHER_IN_RAYLIB :: string.["gif cleared frames", "gif restored frames", "gif background color",
-    "gif frame past the edge"];
+    "gif frame past the edge", "dds 555", "dds bgr", "dds rgba", "dds bgrx"];
 
 NON_ASCII_NAME :: "caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC.png";
 
@@ -58,7 +58,9 @@ raylib_decode :: (bytes: [] u8, file_type: string) -> Raylib.Image {
 }
 
 raylib_pixels :: (image: Raylib.Image) -> [] u8 {
-    return .{pixel_data_size(image.width, image.height, xx image.format, image.mipmaps), image.data};
+    format: Pixel_Format = xx image.format;
+    stores_every_level := bytes_per_pixel(format) != 0;
+    return .{pixel_data_size(image.width, image.height, format, ifx stores_every_level then image.mipmaps else 1), image.data};
 }
 
 compare_with_raylib :: (sample: Image_Sample) {
@@ -70,10 +72,11 @@ compare_with_raylib :: (sample: Image_Sample) {
     defer Raylib.UnloadImage(reference);
 
     require(reference.data != null, "raylib did not decode %", sample.name);
-    require(reference.width == image.width && reference.height == image.height && reference.format == xx image.format,
+    require(reference.width == image.width && reference.height == image.height && reference.format == xx image.format
+        && reference.mipmaps == image.mip_levels,
         "% is % by % % and raylib gives % by % %", sample.name, image.width, image.height, image.format,
         reference.width, reference.height, reference.format);
-    worst := largest_difference(image.pixels, raylib_pixels(reference));
+    worst := largest_difference(raylib_pixels(reference), image.pixels);
     require(worst <= sample.tolerance, "% differs from raylib by %", sample.name, worst);
 }
 
@@ -88,7 +91,7 @@ compare_animation_with_raylib :: (sample: Image_Sample) {
     require(count == animation.frames.count, "% has % frames and raylib gives %", sample.name, animation.frames.count, count);
     frame := reference;
     for animation.frames {
-        worst := largest_difference(it.pixels, raylib_pixels(frame));
+        worst := largest_difference(raylib_pixels(frame), it.pixels);
         require(worst <= sample.tolerance, "% frame % differs from raylib by %", sample.name, it_index, worst);
         frame.data += it.pixels.count;
     }
@@ -175,6 +178,16 @@ check_hostile_sizes :: () {
     expect_refused("long HDR", cast([] u8) "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 9999 +X 9999\n\x02\x02\x27\x0f", "hdr", "cut short");
     expect_refused("overflowing HDR", cast([] u8) "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 99999999999999999999\n0", "hdr", "top left");
     expect_refused("HDR in XYZ", cast([] u8) "#?RADIANCE\nFORMAT=32-bit_rle_xyze\n\n-Y 1 +X 1\n0000", "hdr", "RGBE");
+    dds := sample_named("dds bgra").bytes;
+    expect_refused("huge DDS", with_bytes(dds, 12, "ffffffffffffffff"), "dds", "impossible size");
+    expect_refused("DDS above the limit", with_bytes(dds, 12, "0000010000000100"), "dds", "2147483647");
+    expect_refused("long DDS", with_bytes(dds, 12, "0040000000400000"), "dds", "cut short");
+    expect_refused("DDS with too many levels", with_bytes(dds, 28, "ffffffff"), "dds", "impossible size");
+    expect_refused("DDS with a level below one pixel", with_bytes(dds, 28, "04000000"), "dds", "level");
+    expect_refused("DDS volume", with_bytes(dds, 112, "00002000"), "dds", "volume");
+    expect_refused("DDS with another header", with_bytes(sample_named("dds dxt5 with 1 levels").bytes, 84, "44583130"), "dds", "DXT1");
+    cube, cube_error := decode_image(with_bytes(dds, 112, "00fe0000"), "dds");
+    require(!cube_error && cube.width == 6, "the first face of a DDS cube did not decode: %", cube_error);
     masks := decode_image(with_bytes(sample_named("bmp 16 bit 565").bytes, 54, "ffffffffffffffffffffffff"), "bmp");
     require(!masks.pixels.data, "a BMP with 32-bit masks for 16-bit pixels gave an image");
     jpeg := sample_named("jpeg gray");

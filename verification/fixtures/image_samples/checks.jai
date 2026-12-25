@@ -7,6 +7,7 @@ Image_Sample :: struct {
     height: s32;
     format: Pixel_Format;
     tolerance: s64;
+    levels: s32;
     frames: s64;
     delays: [] float32;
     bytes: string;
@@ -92,7 +93,7 @@ largest_difference :: (a: [] u8, b: [] u8) -> s64 {
 }
 
 check_picture :: (sample: Image_Sample, image: Image, pixels: [] u8, frame: s64) {
-    require(image.width == sample.width && image.height == sample.height && image.format == sample.format && image.mip_levels == 1,
+    require(image.width == sample.width && image.height == sample.height && image.format == sample.format && image.mip_levels == sample.levels,
         "% frame % is % by % % with % levels", sample.name, frame, image.width, image.height, image.format, image.mip_levels);
     require(image.pixels.count == pixels.count, "% frame % has % bytes instead of %", sample.name, frame, image.pixels.count, pixels.count);
     worst := largest_difference(image.pixels, pixels);
