@@ -1,4 +1,5 @@
 import argparse
+import math
 import re
 from functools import partial
 from itertools import chain, zip_longest
@@ -72,6 +73,13 @@ PROBES = {
     "signal": ([*solid_mesh.signal_fault(1)[:2], before(STAGED, FAULT.format("", "solid_signal_faults = 1;"))], []),
 }
 ALIGNMENT = {"d3d12": (256, 512), "vulkan": (4, 4)}
+ALL_REMAINING = 4294967295
+TEXEL_BYTES = {"VK_FORMAT_D16_UNORM": 2}
+SAMPLER = {
+    "magFilter": "VK_FILTER_LINEAR", "minFilter": "VK_FILTER_LINEAR",
+    "addressModeU": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE", "addressModeV": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE",
+    "mipLodBias": "0", "minLod": "0", "anisotropyEnable": "0", "compareEnable": "0", "unnormalizedCoordinates": "0",
+}
 
 
 def stage(probe, output):
@@ -138,7 +146,7 @@ class Filtering(Trace):
 
     def start_session(self):
         super().start_session()
-        self.mips, self.staged, self.copied, self.views = {}, {}, {}, {}
+        self.mips, self.staged, self.copied, self.views, self.untextured = {}, {}, {}, {}, set()
 
     def reach(self, call):
         created = call.startswith(("TRACE create", "vkCreateImage", "vkCreateBuffer"))
@@ -148,8 +156,12 @@ class Filtering(Trace):
         self.use(command_list, image)
         self.use(command_list, staging)
 
-    def image(self, handle, levels, allocated):
-        self.mips[self.live[handle].serial] = int(levels), int(allocated)
+    def image(self, handle, levels, allocated, texel_bytes=4):
+        serial, details, _ = self.live[handle]
+        width, height = map(int, details.split()[1].split("x"))
+        held = texel_bytes * sum(max(1, width >> level) * max(1, height >> level) for level in range(int(levels)))
+        require(int(allocated) >= held, f"{details} holds {held} texel bytes in an image of {allocated} bytes")
+        self.mips[serial] = int(levels), int(allocated)
 
     def level(self, staging, index, *written):
         levels = self.staged.setdefault(self.live[staging].serial, [])
@@ -184,12 +196,22 @@ class Filtering(Trace):
     def readback(self, command_list, image, staging, level):
         self.upload(command_list, image, staging)
         require(level == "0", f"a readback copied level {level}")
-        self.recording(command_list).copies.append(("readback", self.images[self.live[image].serial]))
+        serial, details, _ = self.live[image]
+        _, size = place([map(int, details.split()[1].split("x"))], *self.alignment)
+        require(self.live[staging].details == f"BUFFER {size}x1",
+                f"a readback of {details} needs {size} bytes, not {self.live[staging].details}")
+        self.recording(command_list).copies.append(("readback", self.images[serial]))
+
+    def visible(self, image, first, count):
+        present, _ = self.mips[self.live[image].serial]
+        levels = present - int(first) if int(count) == ALL_REMAINING else int(count)
+        require(first == "0", f"a texture view starts at level {first}")
+        require(1 <= levels <= present, f"a texture view shows {levels} levels of an image with {present}")
+        return levels
 
     def view(self, handle, image, first, levels):
         require(all(work.complete for work in self.submissions), "a texture view changed before earlier work completed")
-        require(first == "0", f"a texture view starts at level {first}")
-        self.views[handle] = self.live[image].serial, image, int(levels)
+        self.views[handle] = self.live[image].serial, image, self.visible(image, first, levels)
 
     def table(self, command_list, handle):
         serial, image, levels = self.views[handle]
@@ -210,50 +232,126 @@ class Filtering(Trace):
         require(count == "6", f"expected six indices, got {count}")
         return *image, instances
 
+    def release(self, handle, references):
+        resource = self.live.get(handle)
+        super().release(handle, references)
+        kind = resource and resource.details.split()[0]
+        if kind in ("TEXTURE2D", "BUFFER") and any(step in FAILED_UPLOAD for step in self.history[-1:]):
+            self.history.append(unused(kind))
+
     def triangle_draw(self, count):
-        return int(count)
+        return (int(count),)
+
+    def pipeline(self, handle, *elements):
+        super().pipeline(handle, *elements)
+        self.untextured.discard(handle)
+
+    def vertices(self, command_list, *counts):
+        super().vertices(command_list, *counts)
+        recording = self.recording(command_list)
+        if not recording.bound:
+            self.untextured.add(recording.pipeline)
+        elif recording.pipeline not in self.untextured:
+            recording.draws[-1] += recording.bound
 
 
 class Vulkan(lighting_trace.Vulkan):
     def __init__(self, trace):
         super().__init__(trace)
-        self.levels, self.samplers = {}, {}
+        self.images, self.requirements, self.placed = {}, {}, {}
+        self.ranges, self.shown, self.samplers, self.layouts = {}, {}, {}, {}
+
+    def bind(self, resource, memory, offset):
+        live = self.trace.live
+        require(memory in live, f"{live[resource].details} was bound to memory {memory} outside its lifetime")
+        details, capacity = live[resource].details, int(live[memory].details.split()[1])
+        size, alignment = self.requirements[resource]
+        require(size >= len(live[resource].addresses), f"{details} requires only {size} bytes of memory")
+        require(offset % alignment == 0, f"{details} starts at byte {offset} of its memory, not at a multiple of {alignment}")
+        require(offset + size <= capacity, f"{details} needs {size} bytes at byte {offset} of a memory allocation of {capacity}")
+        shared = [live[other].details for other, (start, end) in self.placed.items()
+                  if self.memory[other] == self.memory[resource] and start < offset + size and offset < end]
+        require(not shared, f"{details} overlaps the memory of {shared}")
+        self.placed[resource] = offset, offset + size
+        return size
+
+    def free(self, memory):
+        held = [self.trace.live[resource].details for resource, allocation in self.memory.items() if allocation == memory]
+        require(not held, f"the renderer freed memory before it destroyed {held}")
+
+    def sampled(self, shown, sampler=None):
+        blended, smallest = self.samplers[sampler] if sampler else (False, 0)
+        levels = min(shown, 1 + (math.ceil(smallest) if blended else math.floor(smallest + 0.5)))
+        require(blended or levels == 1, f"a sampler reads {levels} levels without blending them")
+        return levels
 
     def call(self, name, result, body):
-        super().call(name, result, body)
         trace = self.trace
 
         def values(key):
             return re.findall(rf"^\s+{key}:\s+[^=\n]+ = (\S+)", body, re.MULTILINE)
 
+        freed = self.allocation(values("memory")[0]) if name == "vkFreeMemory" else None
+        super().call(name, result, body)
+        kind = "image" if "Image" in name else "buffer"
         if name == "vkCreateImage":
-            self.levels[values("pImage")[0]] = values("mipLevels")[0]
-        elif name == "vkBindImageMemory":
-            image, memory = values("image")[0], values("memory")[0]
-            trace.image(image, self.levels[image], trace.live[memory].details.split()[1])
+            self.images[values("pImage")[0]] = values("mipLevels")[0], TEXEL_BYTES.get(values("format")[0], 4)
+        elif name.startswith(("vkGetImageMemoryRequirements", "vkGetBufferMemoryRequirements")):
+            found = int(values("size")[0]), int(values("alignment")[0])
+            known = self.requirements.setdefault(values(kind)[0], found)
+            require(found == known, f"the memory requirements of one {kind} changed from {known} to {found}")
+        elif name in ("vkBindImageMemory", "vkBindBufferMemory"):
+            resource = values(kind)[0]
+            size = self.bind(resource, values("memory")[0], int(values("memoryOffset")[0]))
+            if kind == "image":
+                levels, texel_bytes = self.images[resource]
+                trace.image(resource, levels, size, texel_bytes)
+        elif name == "vkFreeMemory":
+            self.free(freed)
+        elif name in ("vkDestroyImage", "vkDestroyBuffer"):
+            for state in self.memory, self.requirements, self.placed:
+                state.pop(values(kind)[0], None)
+        elif name == "vkCreateImageView":
+            self.ranges[values("pView")[0]] = values("baseMipLevel")[0], values("levelCount")[0]
+        elif name == "vkCreatePipelineLayout":
+            self.layouts[values("pPipelineLayout")[0]] = values("setLayoutCount")[0]
         elif name == "vkCreateSampler":
-            self.samplers[values("pSampler")[0]] = float(values("maxLod")[0])
+            state = {key: values(key)[0] for key in SAMPLER}
+            require(state == SAMPLER, f"a sampler has {dict(state.items() - SAMPLER.items())}")
+            blended = values("mipmapMode") == ["VK_SAMPLER_MIPMAP_MODE_LINEAR"]
+            self.samplers[values("pSampler")[0]] = blended, float(values("maxLod")[0])
         elif name == "vkUpdateDescriptorSets" and values("descriptorType") == ["VK_DESCRIPTOR_TYPE_SAMPLER"]:
             self.samplers[values("dstSet")[0]] = self.samplers[values("sampler")[0]]
+        elif name == "vkUpdateDescriptorSets":
+            view = values("imageView")[0]
+            image, _ = self.views[view]
+            self.shown[values("dstSet")[0]] = trace.visible(image, *self.ranges[view])
         elif name == "vkCmdBindDescriptorSets":
             texture, *sampler = values(r"pDescriptorSets\[\d+\]")
+            first, wanted = values("firstSet")[0], self.layouts[values("layout")[0]]
+            require(first == "0" and wanted == str(1 + len(sampler)),
+                    f"a draw binds {1 + len(sampler)} texture and sampler sets from set {first}, but its layout has {wanted}")
             image, _ = self.sets[texture][1]
-            smallest = self.samplers[sampler[0]] if sampler else 0
-            trace.sample(values("commandBuffer")[0], image, min(int(self.levels[image]), int(smallest) + 1))
+            trace.sample(values("commandBuffer")[0], image, self.sampled(self.shown[texture], *sampler))
         elif name == "vkCmdCopyBufferToImage":
             regions = zip(*map(values, ("mipLevel", "bufferOffset", "width", "height")), strict=True)
             for level, offset, width, height in regions:
                 trace.region(*(values(key)[0] for key in ("commandBuffer", "dstImage", "srcBuffer")),
                              level, offset, width, height, int(width) * 4)
         elif name == "vkCmdCopyImageToBuffer":
-            trace.readback(*(values(key)[0] for key in ("commandBuffer", "srcImage", "dstBuffer", "mipLevel")))
+            command_list, image, staging, level = (values(key)[0] for key in ("commandBuffer", "srcImage", "dstBuffer", "mipLevel"))
+            self.use(command_list, image)
+            self.use(command_list, staging)
+            trace.readback(command_list, image, staging, level)
         else:
-            require(name != "vkCmdBlitImage", "a blit replaced the CPU mip reduction")
+            require(not name.startswith("vkCmdBlitImage"), "a blit replaced the CPU mip reduction")
 
 
 CHECKER = "checker x7"
 BASE, FULL = (CHECKER, 1), (CHECKER, 7)
 TARGET, WHITE = ("target", 1), ("white x1", 1)
+PLAIN = (6,)
+SPRITE, TARGET_SPRITE, TEXT = (6, *BASE), (6, *TARGET), (6, "font", 1)
 
 
 def one(*draw):
@@ -268,33 +366,47 @@ def uploaded(name):
     return [copy(name), copy(("readback", name))]
 
 
+def unused(kind):
+    return "unused", kind
+
+
+FAILED_UPLOAD = ["BEGIN failed upload", unused("BUFFER"), unused("TEXTURE2D")]
 SMOOTH = [one(*FULL), one(*BASE), one(*FULL), one(*TARGET), one(*BASE), pair(*FULL), pair(*BASE), pair(*BASE), one(*FULL),
-          one(*BASE), one(*BASE), one(*FULL), 6, 6, 6, 6]
+          one(*BASE), one(*BASE), one(*FULL), SPRITE, TARGET_SPRITE, TEXT, PLAIN]
 ORDER = [BASE, FULL, BASE, FULL, BASE, BASE]
 VARIANTS = [(*view, instances) for instances in (1, 2, 1, 1, 2, 1) for view in ORDER]
 EVIDENCE = {
     "frames": [
         copy("checker x1"), *uploaded(CHECKER), "BEGIN rejected uploads", "END rejected uploads", *uploaded("odd x3"), copy("one x1"),
-        copy("font"), "BEGIN first", frame(6, one(*BASE), one(*BASE), one(*BASE), *SMOOTH),
+        copy("font"), "BEGIN first", frame(PLAIN, one(*BASE), one(*BASE), one(*BASE), *SMOOTH),
         "BEGIN alternate", frame(one(*BASE), one(*BASE), one(*BASE), *SMOOTH),
-        "BEGIN variants", copy("white x1"), frame(*VARIANTS, one(*BASE), one(*WHITE), one(*FULL), 6, 6),
+        "BEGIN variants", copy("white x1"), frame(*VARIANTS, one(*BASE), one(*WHITE), one(*FULL), SPRITE, PLAIN),
         "BEGIN levels", frame(*[one(*FULL)] * 3, *[one("odd x3", 3)] * 4, one("one x1", 1), one(*BASE),
-                              one(*TARGET), one(*TARGET), one("checker x1", 1), 6),
-        "BEGIN nearest", frame((*BASE, 3), 6), "BEGIN linear", frame((*BASE, 3), 6), "BEGIN trilinear", frame((*FULL, 3), 6),
-        copy(CHECKER), "BEGIN resized", frame(one(*BASE), 6), "shutdown",
-        copy("restarted x1"), "BEGIN restarted", frame(one("restarted x1", 1), 6), "shutdown",
+                              one(*TARGET), one(*TARGET), one("checker x1", 1), PLAIN),
+        "BEGIN nearest", frame((*BASE, 3), PLAIN), "BEGIN linear", frame((*BASE, 3), PLAIN), "BEGIN trilinear", frame((*FULL, 3), PLAIN),
+        copy(CHECKER), "BEGIN resized", frame(one(*BASE), PLAIN), "shutdown",
+        copy("restarted x1"), "BEGIN restarted", frame(one("restarted x1", 1), PLAIN), "shutdown",
     ],
     "package": [
-        copy(CHECKER), "BEGIN nearest-only", frame(one(*BASE), 6), "BEGIN failed presentation", "END failed presentation",
-        "BEGIN nearest-again", frame(one(*BASE), 6), "BEGIN recovered", frame(one(*BASE), one(*FULL), 6), "shutdown",
+        copy(CHECKER), "BEGIN nearest-only", frame(one(*BASE), PLAIN), "BEGIN failed presentation", "END failed presentation",
+        "BEGIN nearest-again", frame(one(*BASE), PLAIN), "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown",
     ],
-    "upload": ["BEGIN failed upload", *uploaded(CHECKER), "BEGIN recovered", frame(one(*BASE), one(*FULL), 6), "shutdown"],
+    "upload": [*FAILED_UPLOAD, *uploaded(CHECKER), "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown"],
     "signal": ["BEGIN failed upload", copy(CHECKER), "signal rejected", "signal retried", "shutdown", *uploaded(CHECKER),
-               "BEGIN recovered", frame(one(*BASE), one(*FULL), 6), "shutdown"],
+               "BEGIN recovered", frame(one(*BASE), one(*FULL), PLAIN), "shutdown"],
 }
 CLEAR_HINT = ("Direct3D 12 WARNING 820 ID3D12CommandList::ClearRenderTargetView: "
-              "The application did not pass any clear value to resource creation.")
+              "The application did not pass any clear value to resource creation. "
+              "The clear operation is typically slower as a result; but will still clear to the desired value.")
+HINTS = {("d3d12", "frames"): [CLEAR_HINT]}
 READERS = {"d3d12": ("Direct3D 12", partial(read_d3d12, accepted=CLEAR_HINT)), "vulkan": ("Vulkan", partial(read_vulkan, reader=Vulkan))}
+
+
+def without_idle_textures(expected, found):
+    match expected, found:
+        case ("frame", wanted), ("frame", draws) if len(wanted) == len(draws):
+            return frame(*[PLAIN if plan == PLAIN == draw[:1] else draw for plan, draw in zip(wanted, draws)])
+    return found
 
 
 def check(backend, probe, path):
@@ -304,9 +416,12 @@ def check(backend, probe, path):
     trace = Filtering(backend)
     read(trace, log)
     trace.finish()
-    for step, (expected, found) in enumerate(zip_longest(EVIDENCE[probe], trace.history), 1):
+    hints, allowed = [line for line in log.split("\n") if line.startswith(CLEAR_HINT)], HINTS.get((backend, probe), [])
+    require(hints == allowed, f"expected warning 820 {len(allowed)} times in full, found {hints}")
+    history = [without_idle_textures(*steps) for steps in zip_longest(EVIDENCE[probe], trace.history)]
+    for step, (expected, found) in enumerate(zip_longest(EVIDENCE[probe], history), 1):
         require(found == expected, f"step {step} expected {expected}, found {found}")
-    print(*trace.history, *trace.sizes, sep="\n")
+    print(*history, *trace.sizes, sep="\n")
     print(f"PASS {probe} on {label}, {trace.executed} submissions, {trace.created} objects")
 
 

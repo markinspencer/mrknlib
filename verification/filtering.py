@@ -8,13 +8,17 @@ LEFT = (0, 16, 40)
 RIGHT = (240, 16, 40)
 HALF = (120, 16, 40)
 LIT_HALF = (60, 8, 20)
+RECOVERY = {"package": ("nearest-only", "nearest-again"), "upload": ()}
 
 
 class Frame:
     def __init__(self, folder, name, width=384, height=256):
         self.name = name
         self.width = width
-        data = (folder / f"{name}.bmp").read_bytes()
+        path = folder / f"{name}.bmp"
+        if not path.is_file():
+            raise ValueError(f"missing frame {name}")
+        data = path.read_bytes()
         offset, = struct.unpack_from("<I", data, 10)
         header = struct.unpack_from("<iiHHI", data, 18)
         if data[:2] != b"BM" or header != (width, -height, 1, 32, 0):
@@ -118,13 +122,12 @@ def check_captures(folder, workloads=False):
     Frame(folder, "restarted").expect(88, 55, (203, 71, 31), 1)
 
 
-def check_recovery(folder):
-    for name in ("nearest-only", "nearest-again"):
-        if (folder / f"{name}.bmp").exists():
-            frame = Frame(folder, name)
-            frame.expect(84, 55, LEFT)
-            frame.expect(88, 55, RIGHT)
-            frame.expect(256, 55, BACKGROUND)
+def check_recovery(folder, probe):
+    for name in RECOVERY[probe]:
+        frame = Frame(folder, name)
+        frame.expect(84, 55, LEFT)
+        frame.expect(88, 55, RIGHT)
+        frame.expect(256, 55, BACKGROUND)
     frame = Frame(folder, "recovered")
     frame.expect(84, 55, LEFT, 1)
     frame.expect(88, 55, HALF, 1)
@@ -135,10 +138,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Check mesh filtering captures from either Windows renderer.")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--workloads", action="store_true", help="also compare the standalone scenes")
-    parser.add_argument("--recovery", action="store_true", help="check a recovery run")
+    parser.add_argument("--recovery", choices=RECOVERY, help="check the frames of a recovery run instead")
     args = parser.parse_args()
     if args.recovery:
-        check_recovery(args.folder)
+        check_recovery(args.folder, args.recovery)
     else:
         check_captures(args.folder, args.workloads)
     print("PASS mesh filtering captures")

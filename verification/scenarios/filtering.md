@@ -136,7 +136,8 @@ one expected history of uploads, sampled levels, draws and shutdowns. It
 follows allocations, submissions and waits with the
 [lighting trace readers](lighting.md#trace-native-work-and-recover-from-a-failed-upload).
 `stage` copies `modules` to a disposable folder and prints a digest of every
-level as the upload stages it.
+level as the upload stages it. The [last section](#test-the-checks) judges
+the `base` and `chain` runs.
 
 ```powershell
 foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
@@ -144,11 +145,10 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
     & $python -B verification/fixtures/filtering_trace.py stage $probe $modules
     if ($LASTEXITCODE) { throw "Staging $probe failed" }
     $history, $arguments, $recovery = switch ($probe) {
-        'upload' { 'upload', @('upload', 'mip upload probe'), @('--recovery') }
-        'signal' { 'signal', @('upload', 'Signal probe'), @('--recovery') }
+        'upload' { 'upload', @('upload', 'mip upload probe'), @('--recovery', 'upload') }
+        'signal' { 'signal', @('upload', 'Signal probe'), @('--recovery', 'upload') }
         default { 'frames', @(), @() }
     }
-    $swapped = $probe -in 'base', 'chain'
     $backends = if ($probe -eq 'signal') { , 'd3d12' } else { 'vulkan', 'd3d12' }
     foreach ($backend in $backends) {
         $package = (New-Item -ItemType Directory "$run/$probe-$backend").FullName
@@ -158,10 +158,11 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
         Copy-Item "$run/$backend/$shaders" -Destination $package -Recurse
         & "$package/filtering.exe" $package @arguments > "$package/fixture.log" 2>&1
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
+        if ($probe -in 'base', 'chain') { continue }
         & $python -B verification/fixtures/filtering_trace.py check $backend $history "$package/fixture.log"
-        if (($LASTEXITCODE -ne 0) -ne $swapped) { throw "The $backend $probe trace is misjudged" }
+        if ($LASTEXITCODE) { throw "The $backend $probe trace is wrong" }
         & $python -B verification/filtering.py $package @recovery
-        if (($LASTEXITCODE -ne 0) -ne $swapped) { throw "The $backend $probe pixels are misjudged" }
+        if ($LASTEXITCODE) { throw "The $backend $probe pixels are wrong" }
     }
 }
 ```
@@ -171,17 +172,24 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   receives each level once.
 - A nearest or linear draw may read only level zero. A trilinear draw must
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
-  and the only level of the 1 by 1 texture. Sprites and text sample no
-  smaller level.
-- A readback copies level zero.
-- A texture view cannot change until earlier work has completed. A draw
-  cannot use the view of a released texture.
+  and the only level of the 1 by 1 texture.
+- Each sprite must read level zero of its own texture, which is the
+  checkerboard, the render target or the font. Only the last texture bound
+  before a draw counts, and the plain marker reads none.
+- A readback copies level zero into a buffer of exactly that size.
+- A texture view must start at level zero and show only levels that the image
+  has. It cannot change until earlier work has completed. A draw cannot use
+  the view of a released texture.
+- On Vulkan the levels that a draw can read also depend on its sampler. Both
+  samplers must filter linearly, clamp to the edge and leave the level of
+  detail unchanged. The one that reads several levels must blend them.
 - Every resource must finish its last use before release. A wait on several
   fences for any one of them completes none. No objects may remain.
 
 The check prints the texel, staging and image sizes of each upload. Direct3D
 12 aligns staged rows to 256 bytes and levels to 512 bytes. Vulkan packs
-them. The driver chooses the image size, which includes its own padding.
+them. The driver chooses the image size and its padding. The check requires
+only that an image has room for all its texels.
 
 | Upload | Texel bytes | Vulkan staging bytes | Direct3D 12 staging bytes |
 | --- | --- | --- | --- |
@@ -190,20 +198,36 @@ them. The driver chooses the image size, which includes its own padding.
 | 5 by 3, three levels | 72 | 72 | 1,540 |
 | 1 by 1, one level | 4 | 4 | 4 |
 
-On Direct3D 12 the debug layer must be active. The check accepts only
-warning 820, a performance hint about clearing a render target that was
-created without a clear color. On Vulkan, core, synchronization and object
+On Vulkan, each image and buffer must also fit into its memory allocation at
+the offset and alignment that the driver asks for, without overlapping
+another. The check follows that memory through the last use of an upload,
+draw or readback. It reports two different faults in the release order.
+
+- `released MEMORY ... before its last use completed` means that the GPU may
+  still read or write the memory.
+- `the renderer freed memory before it destroyed ...` means that no work was
+  pending, but the order differs from this project's rule. The renderer waits,
+  destroys the image or buffer and then frees its memory. Vulkan itself allows
+  an application to free the memory first.
+
+On Direct3D 12 the debug layer must be active. It must print warning 820
+exactly once in each run of the full fixture, with the full text that the
+check expects, and never in a recovery run. The warning is a performance hint
+about clearing a render target that was created without a clear color. The
+check accepts no other message. On Vulkan, core, synchronization and object
 lifetime validation must be active and silent.
 
-The `upload` probe fails the staging allocation of the first mipmapped
-upload. The renderer keeps running, and the same call then succeeds. The
-`signal` probe fails the fence signal after the first mipmapped copy on
-Direct3D 12. The renderer waits for the copy, releases everything and shuts
-down, and the next upload starts it again. Inspect `recovered.bmp` for both.
+The `upload` probe reports an error for the first mipmapped upload after its
+staging buffer was created. On Vulkan the memory of that buffer is already
+bound and mapped. No level is written or copied. The buffer and then the image
+must be released, both unused, before the same call succeeds. The probe does
+not make a native allocation fail. The `signal` probe fails the fence signal
+after the first mipmapped copy on Direct3D 12. The renderer waits for the
+copy, releases everything and shuts down, and the next upload starts it again.
+Inspect `recovered.bmp` for both.
 
 The other two probes swap the levels that a draw can read. `base` gives
-trilinear draws only level zero. `chain` gives linear draws every level. The
-trace check and the pixel check must both reject each of them. In
+trilinear draws only level zero. `chain` gives linear draws every level. In
 `first.bmp` the two smooth floors look alike in each swapped run.
 
 ## Exercise shader package failure
@@ -232,7 +256,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
         & $python -B verification/fixtures/filtering_trace.py check $backend package "$package/fixture.log"
         if ($LASTEXITCODE) { throw "The $name trace is wrong on $backend" }
-        & $python -B verification/filtering.py $package --recovery
+        & $python -B verification/filtering.py $package --recovery package
         if ($LASTEXITCODE) { throw "The $name pixels are wrong on $backend" }
     }
     $older = (New-Item -ItemType Directory "$run/older-$backend").FullName
@@ -251,10 +275,37 @@ foreach ($backend in 'vulkan', 'd3d12') {
 
 A nearest frame must present first. The first smooth presentation must name
 the faulty file and submit no draws. The fixture then draws another nearest
-frame, restores the file and draws the smooth meshes in the same window.
-Inspect `nearest-only.bmp`, `nearest-again.bmp` and `recovered.bmp`. The
-older package has none of the three smooth files. It must still draw the
-nearest scene, and the linear scene after a rebuild.
+frame, restores the file and draws the smooth meshes in the same window. All
+three captures must exist. Inspect `nearest-only.bmp`, `nearest-again.bmp`
+and `recovered.bmp`. The older package has none of the three smooth files. It
+must still draw the nearest scene, and the linear scene after a rebuild.
+
+## Test the checks
+
+Judge the swapped runs and edited copies of the traces and captures above.
+
+```powershell
+& $python -B verification/fixtures/filtering_controls.py $run
+if ($LASTEXITCODE) { throw 'A check misjudged an input' }
+```
+
+The [controls](../fixtures/filtering_controls.py) give a specific reason for
+every input that a check must reject. A rejection for another reason is a
+failure, and so is a check that cannot read its input.
+
+- In the live `base` and `chain` runs, the trace check must name every wrong
+  draw of the first frame. The pixel check must name the first wrong floor.
+- Broken traces change view ranges, samplers, sprite textures, image and
+  memory sizes, offsets, release order, waits, cleanup after the failed upload
+  and warning 820.
+- Broken captures lack a frame of the package run or show the wrong filter.
+- Valid near misses include other driver padding, an aligned offset, two
+  resources side by side in one allocation, a view of all remaining levels,
+  memory freed later than its image, unused bindings and a wait for any fence
+  before a wait for all of them.
+
+Expect every result to start with `ok`, followed by the reason for each
+rejected input.
 
 Preserve hardware, toolchain, traces and captures. Close the PowerShell
 session to clear the diagnostic settings. [R2b](../../brain/Plans/Release-2b.md)
