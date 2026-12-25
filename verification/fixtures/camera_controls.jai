@@ -125,14 +125,20 @@ check_turn_keys :: () {
     for Turn.[.{.RIGHT, .{-3, 0, 4}, .{3, 0, 1}}, .{.LEFT, .{3, 0, 4}, .{-3, 0, 1}},
               .{.UP, .{0, -3, 4}, .{0, 3, 1}}, .{.DOWN, .{0, 3, 4}, .{0, -3, 1}}] {
         set_keys(true, .[it.key]);
-        expect_look(tprint("%", it.key), SECONDS_TO_TURN_3_4_5, it.eye, it.target);
+        for poll: 1..2 {
+            expect_look(tprint("% held for % polls", it.key, poll), SECONDS_TO_TURN_3_4_5, it.eye, it.target);
+            poll_snapshot();
+        }
         set_keys(false, .[it.key]);
     }
 
     Lean :: struct { key: m.Key; up: Vec3; }
     for lean: Lean.[.{.E, .{0.6, 0.8, 0}}, .{.Q, .{-0.6, 0.8, 0}}] {
         set_keys(true, .[lean.key]);
-        for KEYBOARD_MODES expect_update(tprint("%", lean.key), it, SECONDS_TO_TURN_3_4_5, FACING_ORIGIN, .{0, 0, 5}, .{}, lean.up);
+        for poll: 1..2 {
+            for KEYBOARD_MODES expect_update(tprint("% held for % polls", lean.key, poll), it, SECONDS_TO_TURN_3_4_5, FACING_ORIGIN, .{0, 0, 5}, .{}, lean.up);
+            poll_snapshot();
+        }
         set_keys(false, .[lean.key]);
     }
     set_keys(true, .[.UP, .E]);
@@ -217,6 +223,9 @@ check_sticks :: () {
     expect_look("right stick down", SECONDS_TO_STICK_3_4_5, .{0, 3, 4}, .{0, -3, 1});
     push_stick(pad, LOOK_Y, LEAST);
     expect_look("right stick up", SECONDS_TO_STICK_3_4_5, .{0, -3, 4}, .{0, 3, 1});
+    expect_look("right stick up at the limit", 100, .{0, -4.9999975, 0.005}, .{0, 4.9999975, 4.995});
+    push_stick(pad, LOOK_Y, MOST);
+    expect_look("right stick down at the limit", 100, .{0, 4.9999975, 0.005}, .{0, -4.9999975, 4.995});
     push_stick(pad, LOOK_Y, 0);
 
     for amount: s64.[FIRM, MOST] {
@@ -229,6 +238,12 @@ check_sticks :: () {
             expect_stick_step(pad, STICK_X, -amount, it, LEANING, .{-2.7, 0, 0});
             expect_stick_step(pad, STICK_X, amount, it, LEANING, .{2.7, 0, 0});
         }
+    }
+    Beside :: struct { key: m.Key; step: Vec3; }
+    for Beside.[.{.W, .{0, -3.24, -4.32}}, .{.S, .{}}, .{.SPACE, .{0, 1.08, -2.16}}, .{.LEFT_CTRL, .{0, -4.32, -2.16}}] {
+        set_keys(true, .[it.key]);
+        expect_stick_step(pad, STICK_Y, LEAST, .FREE, LOOKING_DOWN, it.step);
+        set_keys(false, .[it.key]);
     }
     for axis: s32.[STICK_X, STICK_Y] for raw: s64.[-FAINT, FAINT] {
         for KEYBOARD_MODES expect_stick_step(pad, axis, raw, it, LOOKING_DOWN, .{});
