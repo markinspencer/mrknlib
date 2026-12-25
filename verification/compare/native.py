@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from itertools import pairwise
 import re
 
@@ -15,6 +16,7 @@ Native_Work :: backend.Native_Work;
 bench_native :: () -> #type *backend.Native_State {
     return *backend.native;
 }
+bench_device_local :: backend.native_device_local;
 """
 NATIVE_NAME = re.compile(
     r"\b(?:PFN_)?vk[A-Z]\w*"
@@ -36,7 +38,7 @@ REVIEWED_CALLS = {
         vkDestroyShaderModule vkDestroySwapchainKHR vkEndCommandBuffer vkEnumerateDeviceExtensionProperties
         vkEnumerateInstanceExtensionProperties vkEnumeratePhysicalDevices vkGetBufferMemoryRequirements vkGetDeviceQueue
         vkGetImageMemoryRequirements vkGetPhysicalDeviceFeatures2 vkGetPhysicalDeviceFormatProperties
-        vkGetPhysicalDeviceImageFormatProperties vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
+        vkGetPhysicalDeviceImageFormatProperties vkGetPhysicalDeviceProperties
         vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceSurfaceCapabilitiesKHR
         vkGetPhysicalDeviceSurfaceFormatsKHR vkGetPhysicalDeviceSurfacePresentModesKHR vkGetPhysicalDeviceSurfaceSupportKHR
         vkGetSwapchainImagesKHR vkQueuePresentKHR vkQueueSubmit vkResetCommandBuffer vkResetFences vkUpdateDescriptorSets
@@ -92,21 +94,43 @@ def count_native_calls(modules, support):
 
 WORK_FIELDS = (
     "allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "maps", "unmaps", "copies",
-    "copied_buffer_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws", "plain_draws",
+    "copied_buffer_bytes", "copied_image_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws", "plain_draws",
 )
 STARTUP_FRAMES = 16
 STAGES = ("primed", "created", *map(str, range(1, STARTUP_FRAMES + 1)))
 
 
+@dataclass(frozen=True)
+class MeshDraw:
+    allocation: int
+    kind: int
+    device_local: bool
+    indices: int
+    instances: int
+
+
+def native_work(rows, stages):
+    require(tuple(row[0] for row in rows) == stages, "missing, extra or reordered native work stages")
+    return [dict(zip(WORK_FIELDS, map(int, row[1:]), strict=True)) for row in rows]
+
+
+def added_work(before, after):
+    return {field: after[field] - before[field] for field in WORK_FIELDS}
+
+
+def require_work(where, added, expected):
+    for field, value in expected.items():
+        require(added[field] == value, f"{where}: {added[field]} native {field}, expected {value}")
+
+
 def check_startup_work(rows, scene, backend):
-    require(tuple(row[0] for row in rows) == STAGES, "missing, extra or reordered native work stages")
-    works = [dict(zip(WORK_FIELDS, map(int, row[1:]), strict=True)) for row in rows]
+    works = native_work(rows, STAGES)
     primed, created, *_ = works
     static_bytes = scene.meshes * scene.mesh_bytes
     frame_maps = int(scene.lit and backend == "d3d12")
     for stage, (before, after) in zip(STAGES[1:], pairwise(works)):
         where = "creation" if stage == "created" else f"frame {stage}"
-        added = {field: after[field] - before[field] for field in WORK_FIELDS}
+        added = added_work(before, after)
         copied = after["copied_buffer_bytes"] - primed["copied_buffer_bytes"]
         require(not added["copies"] or (stage in ("created", "1") and copied == static_bytes),
                 f"{where}: {added['copies']} native copies with {added['copied_buffer_bytes']} buffer bytes")
@@ -118,28 +142,35 @@ def check_startup_work(rows, scene, backend):
         else:
             expected = {"allocations": 0, "frees": 0, "live_bytes": 0, "maps": frame_maps, "unmaps": frame_maps,
                         "pipelines": 0, "indexed_draws": scene.meshes, "plain_draws": 0}
-        for field, value in expected.items():
-            require(added[field] == value, f"{where}: {added[field]} native {field}, expected {value}")
+        require_work(where, added, expected)
     writes = {created[field] - primed[field] for field in ("maps", "unmaps")}
     require(works[2]["copies"] > primed["copies"] or writes == {scene.meshes},
             f"creation: {created['maps'] - primed['maps']} maps and {created['unmaps'] - primed['unmaps']} unmaps "
             f"for {scene.meshes} meshes without a copy")
 
 
-def check_startup_draws(rows, scene):
+def mesh_draws(rows, mesh_bytes):
     frames = {}
     for row in rows:
         frame, vertices, indices, offset, count, instances = map(int, row[:6])
-        mapped, kind, size = row[6], *map(int, row[7:])
+        mapped, kind, device_local, size = row[6], int(row[7]), row[8], int(row[9])
         where = f"frame {frame}"
-        require((count, instances) == (scene.indices, 1), f"{where}: drew {count} indices and {instances} instances")
         require(vertices >= 0 and vertices == indices,
                 f"{where}: vertices from allocation {vertices} and indices from allocation {indices}")
-        require(size >= scene.mesh_bytes and offset + 4 * count <= size, f"{where}: mesh data exceeds its allocation")
+        require(size >= mesh_bytes and offset + 4 * count <= size, f"{where}: mesh data exceeds its allocation")
         require(mapped == "false", f"{where}: allocation {vertices} is mapped while drawn")
-        frames.setdefault(frame, []).append((vertices, kind))
+        require(device_local in ("true", "false"), f"{where}: unknown memory of allocation {vertices}")
+        frames.setdefault(frame, []).append(MeshDraw(vertices, kind, device_local == "true", count, instances))
+    return frames
+
+
+def check_startup_draws(rows, scene):
+    frames = mesh_draws(rows, scene.mesh_bytes)
     require([*frames] == [*range(1, STARTUP_FRAMES + 1)], "missing or reordered native draw frames")
     for frame, meshes in frames.items():
+        for mesh in meshes:
+            require((mesh.indices, mesh.instances) == (scene.indices, 1),
+                    f"frame {frame}: drew {mesh.indices} indices and {mesh.instances} instances")
         require(len(meshes) == scene.meshes, f"frame {frame}: {len(meshes)} draws, expected {scene.meshes}")
         require(len(set(meshes)) == scene.meshes,
                 f"frame {frame}: {len(set(meshes))} different mesh allocations, expected {scene.meshes}")

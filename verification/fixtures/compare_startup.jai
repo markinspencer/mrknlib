@@ -76,7 +76,7 @@ main :: () {
         sample.* = scene_frame(scene, frame_background(marker), serialized = true);
         works[i] = native_work();
         if inspect && (number == 1 || number == FRAMES) {
-            save_scene(title, tprint("%/%-%.bmp", config.output, workload.name, number), marker);
+            save_scene(title, tprint("%/%-%.bmp", config.output, workload.name, number), WIDTH, HEIGHT, marker);
         }
     }
 

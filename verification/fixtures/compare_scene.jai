@@ -40,6 +40,11 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
+accept :: (action: Code) #expand {
+    ok, error := #insert action;
+    check(ok && !error, error);
+}
+
 ticks :: () -> s64 {
     now: s64;
     check(Win.QueryPerformanceCounter(*now) != 0, "read performance counter");
@@ -50,8 +55,8 @@ frame_background :: (marker: u8) -> mrknlib.Color {
     return .{marker, 93, 221, 255};
 }
 
-save_scene :: (title: string, path: string, marker: u8) {
-    check(capture.save_frame(title, path, WIDTH, HEIGHT, marker), tprint("capture %", path));
+save_scene :: (title: string, path: string, width: s32, height: s32, marker: u8) {
+    check(capture.save_frame(title, path, width, height, marker), tprint("capture %", path));
 }
 
 mesh_input :: (vertices: [] mrknlib.Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {
@@ -77,33 +82,47 @@ release_scene_mesh :: (mesh: Scene_Mesh) {
     check(released, "release scene mesh");
 }
 
-scene_frame :: (scene: Scene, background: mrknlib.Color, serialized: bool) -> Compare_Frame {
+draw :: (scene: Scene) {
+    accept(#code mrknlib.begin_3d(CAMERA));
+    for mesh, i: scene.meshes {
+        if mesh.lit accept(#code mrknlib.draw_lit_mesh(mesh.lit_mesh, scene.texture, SURFACE_LIGHT, scene.poses[i]));
+        else accept(#code mrknlib.draw_mesh(mesh.unlit_mesh, scene.texture, scene.poses[i]));
+    }
+    accept(#code mrknlib.end_3d());
+}
+
+scene_frame :: (scene: $Drawn_Scene, background: mrknlib.Color, serialized: bool) -> Compare_Frame {
     reset_temporary_storage();
     mrknlib.poll_events();
     check(!mrknlib.window_should_close(), "window closed during run");
-    mrknlib.bench_state().frame = .{};
+    probe := mrknlib.bench_state();
+    probe.frame = .{};
+    before := native_work();
 
     start := ticks();
     frame, error := mrknlib.begin_frame(background);
     check(frame.status == .READY && !error, error);
     cpu_start := ticks();
-    ok: bool;
-    ok, error = mrknlib.begin_3d(CAMERA);
-    check(ok && !error, error);
-    for mesh, i: scene.meshes {
-        if mesh.lit ok, error = mrknlib.draw_lit_mesh(mesh.lit_mesh, scene.texture, SURFACE_LIGHT, scene.poses[i]);
-        else ok, error = mrknlib.draw_mesh(mesh.unlit_mesh, scene.texture, scene.poses[i]);
-        check(ok && !error, error);
-    }
-    ok, error = mrknlib.end_3d();
+    draw(scene);
     cpu_end := ticks();
-    check(ok && !error, error);
+    ok: bool;
     ok, error = mrknlib.end_frame(frame);
     finish := ticks();
     check(ok && !error, error);
 
-    compare_clock = .{start, cpu_start, cpu_end, finish};
-    return record_frame(finish - start, cpu_end - cpu_start, serialized);
+    sample := Compare_Frame.{frame = finish - start, cpu = cpu_end - cpu_start, foreground = foreground(),
+                             native = probe.frame, clock = .{start, cpu_start, cpu_end, finish}};
+    if serialized {
+        sample.wait = compare_drain();
+        sample.drain = sample.wait.finish - sample.wait.start;
+    }
+    after := native_work();
+    drawn := after.indexed_draws - before.indexed_draws + after.plain_draws - before.plain_draws;
+    check(drawn == mrknlib.frame_stats().native_draws, "native draws disagree with frame counters");
+    sample.submitted = probe.submitted;
+    sample.completed = probe.completed;
+    sample.drains = probe.drains;
+    return sample;
 }
 
 native_work :: () -> mrknlib.Native_Work {
@@ -111,9 +130,9 @@ native_work :: () -> mrknlib.Native_Work {
 }
 
 write_native :: (stage: string, work: mrknlib.Native_Work) {
-    print("NATIVE\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\n", stage,
+    print("NATIVE\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\n", stage,
           work.allocations, work.allocated_bytes, work.frees, work.live_bytes, work.peak_bytes,
-          work.maps, work.unmaps, work.copies, work.copied_buffer_bytes, work.pipelines,
+          work.maps, work.unmaps, work.copies, work.copied_buffer_bytes, work.copied_image_bytes, work.pipelines,
           work.vertex_bindings, work.index_bindings, work.indexed_draws, work.plain_draws);
 }
 
@@ -122,11 +141,13 @@ write_native_draws :: () {
     for i: 0..native.draw_count - 1 {
         draw := native.draws[i];
         kind, bytes := -1;
+        device_local: bool;
         if draw.vertices >= 0 {
             kind = native.allocations[draw.vertices].kind;
             bytes = native.allocations[draw.vertices].bytes;
+            device_local = mrknlib.bench_device_local(kind);
         }
-        print("DRAW\t%\t%\t%\t%\t%\t%\t%\t%\t%\n", draw.frame, draw.vertices, draw.indices, draw.index_offset,
-              draw.index_count, draw.instances, draw.mapped, kind, bytes);
+        print("DRAW\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\n", draw.frame, draw.vertices, draw.indices, draw.index_offset,
+              draw.index_count, draw.instances, draw.mapped, kind, device_local, bytes);
     }
 }

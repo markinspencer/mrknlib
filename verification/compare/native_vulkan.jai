@@ -38,13 +38,13 @@ counted_vkCmdCopyBuffer :: (commands: VkCommandBuffer, source: VkBuffer, target:
 
 counted_vkCmdCopyBufferToImage :: (commands: VkCommandBuffer, source: VkBuffer, target: VkImage, layout: VkImageLayout,
                                    count: u32, regions: *VkBufferImageCopy) {
-    native.work.copies += 1;
+    native_image_copied(count, regions);
     vkCmdCopyBufferToImage(commands, source, target, layout, count, regions);
 }
 
 counted_vkCmdCopyImageToBuffer :: (commands: VkCommandBuffer, source: VkImage, layout: VkImageLayout, target: VkBuffer,
                                    count: u32, regions: *VkBufferImageCopy) {
-    native.work.copies += 1;
+    native_image_copied(count, regions);
     vkCmdCopyImageToBuffer(commands, source, layout, target, count, regions);
 }
 
@@ -80,6 +80,26 @@ counted_vkCmdDrawIndexed :: (commands: VkCommandBuffer, count: u32, instances: u
                              first_instance: u32) {
     native_drawn(count, instances);
     vkCmdDrawIndexed(commands, count, instances, first_index, base_vertex, first_instance);
+}
+
+native_image_copied :: (count: u32, regions: *VkBufferImageCopy) {
+    RGBA_BYTES :: 4;
+    native.work.copies += 1;
+    for 0..cast(s64) count - 1 {
+        extent := regions[it].imageExtent;
+        native.work.copied_image_bytes += cast(s64) extent.width * extent.height * extent.depth * RGBA_BYTES;
+    }
+}
+
+native_memory: VkPhysicalDeviceMemoryProperties;
+
+counted_vkGetPhysicalDeviceMemoryProperties :: (physical: VkPhysicalDevice, properties: *VkPhysicalDeviceMemoryProperties) {
+    vkGetPhysicalDeviceMemoryProperties(physical, properties);
+    native_memory = properties.*;
+}
+
+native_device_local :: (kind: s64) -> bool {
+    return (native_memory.memoryTypes[kind].propertyFlags & .DEVICE_LOCAL_BIT) != 0;
 }
 
 native_buffer_index :: (buffer: VkBuffer) -> s64 {

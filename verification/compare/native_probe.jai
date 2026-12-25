@@ -1,6 +1,6 @@
 Native_Work :: struct {
     allocations, allocated_bytes, frees, live_bytes, peak_bytes: s64;
-    maps, unmaps, copies, copied_buffer_bytes, pipelines: s64;
+    maps, unmaps, copies, copied_buffer_bytes, copied_image_bytes, pipelines: s64;
     vertex_bindings, index_bindings, indexed_draws, plain_draws: s64;
 }
 

@@ -24,8 +24,8 @@ STARTUP_FILES = {
     "verification/fixtures/compare_startup.jai",
 }
 COUNTED = {
-    VULKAN: ("vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory", "vkBindBufferMemory",
-             "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkCreateGraphicsPipelines",
+    VULKAN: ("vkGetPhysicalDeviceMemoryProperties", "vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory",
+             "vkBindBufferMemory", "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkCreateGraphicsPipelines",
              "vkCmdBindVertexBuffers", "vkCmdBindIndexBuffer", "vkCmdDraw", "vkCmdDrawIndexed"),
     D3D12: ("ID3D12Device_CreateCommittedResource", "IUnknown_Release", "ID3D12Resource_Map", "ID3D12Resource_Unmap",
             "ID3D12GraphicsCommandList_CopyTextureRegion", "ID3D12Device_CreateGraphicsPipelineState",
@@ -201,7 +201,8 @@ class StartupSceneTest(unittest.TestCase):
 
 class StartupWorkTest(unittest.TestCase):
     fields = ("allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "maps", "unmaps", "copies",
-              "copied_buffer_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws", "plain_draws")
+              "copied_buffer_bytes", "copied_image_bytes", "pipelines", "vertex_bindings", "index_bindings", "indexed_draws",
+              "plain_draws")
     mesh_bytes = {"small-unlit": 1071036, "small-lit": 1365264, "burst-unlit": 1071036, "burst-lit": 1365264,
                   "large-unlit": 68175780, "large-lit": 86785872}
 
@@ -276,7 +277,7 @@ class StartupWorkTest(unittest.TestCase):
 class StartupDrawTest(unittest.TestCase):
     @staticmethod
     def rows():
-        return [[str(value) for value in (frame, 5 + mesh, 5 + mesh, 490380, 145164, 1, "false", 3, 1071040)]
+        return [[str(value) for value in (frame, 5 + mesh, 5 + mesh, 490380, 145164, 1, "false", 3, "false", 1071040)]
                 for frame in range(1, 17) for mesh in range(8)]
 
     def test_eight_meshes_drawn_from_their_own_memory_in_every_frame_are_accepted(self):
@@ -286,7 +287,8 @@ class StartupDrawTest(unittest.TestCase):
         frame_3 = 2 * 8
 
         def edit(row, **fields):
-            columns = ("frame", "vertices", "indices", "offset", "count", "instances", "mapped", "kind", "bytes")
+            columns = ("frame", "vertices", "indices", "offset", "count", "instances", "mapped", "kind", "device_local",
+                       "bytes")
             rows = self.rows()
             for field, value in fields.items():
                 rows[row][columns.index(field)] = str(value)

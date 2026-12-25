@@ -41,7 +41,11 @@ counted_ID3D12GraphicsCommandList_CopyBufferRegion :: (commands: *ID3D12Graphics
 
 counted_ID3D12GraphicsCommandList_CopyTextureRegion :: (commands: *ID3D12GraphicsCommandList, target: *D3D12_TEXTURE_COPY_LOCATION,
                                                         x: u32, y: u32, z: u32, source: *D3D12_TEXTURE_COPY_LOCATION, box: *D3D12_BOX) {
+    RGBA_BYTES :: 4;
+    buffer := ifx source.Type == .PLACED_FOOTPRINT then source else target;
+    footprint := buffer.PlacedFootprint.Footprint;
     native.work.copies += 1;
+    native.work.copied_image_bytes += cast(s64) footprint.Width * footprint.Height * footprint.Depth * RGBA_BYTES;
     ID3D12GraphicsCommandList_CopyTextureRegion(commands, target, x, y, z, source, box);
 }
 
@@ -77,6 +81,10 @@ counted_ID3D12GraphicsCommandList_DrawIndexedInstanced :: (commands: *ID3D12Grap
                                                            first_index: u32, base_vertex: s32, first_instance: u32) {
     native_drawn(count, instances);
     ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, count, instances, first_index, base_vertex, first_instance);
+}
+
+native_device_local :: (kind: s64) -> bool {
+    return kind == xx D3D12_HEAP_TYPE.DEFAULT;
 }
 
 native_address_index :: (address: u64) -> s64 {
