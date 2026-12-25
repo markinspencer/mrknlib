@@ -144,15 +144,16 @@ Image sizes vary from 1 by 1 to 40 by 40. Coordinates run past every edge.
 | `ImageDrawCircleGradient` | 8385612 channels | 1402018 are 1 higher. 9 pixels with a center on the edge are left out. |
 | Four shapes in each format | 5200 images | The same pixels. 28445 gray values are 1 higher. |
 | `ImageDrawImage`, `ImageDrawImageRec`, `ImageDrawImagePro`, opaque | 50000 images | None. At negative fractions raylib gets the position without its fraction, because it cuts a column or row more. |
-| `ImageDrawImage` with alpha and tint over opaque pixels | 8508664 channels | 235014 differ by at most 2 |
-| `ImageDrawImageEx` | 10000 images, 411317 pixels | None |
+| `ImageDrawImage` with alpha and tint over opaque pixels | 8514756 channels | 234278 differ by at most 2 |
+| `ImageDrawImageEx` | 10000 images, 412326 pixels | None |
 | `ImageDrawImagePro`, clipped and scaled in one color | 5000 images | None |
 | `ImageDrawImagePro`, scaled region that may reach past the source, against `paint_smoothed` in the guide | 2000 images | -1 to 1. raylib gets the destination without its fractions. |
-| `ImageDrawImage` between formats | 13 sources, 7 targets | 8-bit channels -1 to 3, packed channels one step |
+| `ImageDrawImage` between formats | 13 sources, 7 targets | 8-bit channels -1 to 2, packed channels one step |
 
 raylib drops the fraction where this library rounds, so its values are lower.
-It does so several times when it turns a half float into gray, which gives
-the 3. Blending divides by 256 instead of 255, which gives the 2.
+It does so several times when it turns a half float into gray. Other random
+colors can give 3 there, and the fixture allows it. Blending divides by 256
+instead of 255, which gives the 2.
 
 The fixture gives `ImageDrawLineEx` negative whole coordinates as n - 0.6,
 because raylib moves n itself to n + 1. The first scaled comparison uses one

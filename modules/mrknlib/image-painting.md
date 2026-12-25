@@ -144,9 +144,10 @@ turn.
 
 `paint_image` with a region copies part of the source into a destination
 rectangle and drops the fractions of both. The part of the region outside the
-source is cut off, and the rest fills the whole destination. The destination
-keeps its size at a negative position, unlike a solid rectangle. It turns
-around `origin` in the same way as a rectangle.
+source is cut off first, and the rest fills the whole destination. A region
+from x = -0.5 with a width of 2 takes one column. The destination keeps its
+size at a negative position, unlike a solid rectangle. It turns around
+`origin` in the same way as a rectangle.
 
 Each pixel takes the nearest source pixel to its center. Scaled images have
 sharp edges, and scaling down skips pixels. For a smooth result, copy the

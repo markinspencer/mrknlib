@@ -224,7 +224,8 @@ mrknlib input events 1
 - Each line holds the frame, the seconds, the kind and the fields of that kind in the order of
   the table. `NO_GESTURE` at the end stands for `skips_gestures`.
 - Names are the names in Jai. A key without a name is its number.
-- Every number comes back with the same bits. A number can have up to 100 characters. Fields that the kind does not use are not saved.
+- Every number comes back with the same bits. A number with a fraction can have up to 100
+  characters. Fields that the kind does not use are not saved.
 - Windows and Unix line endings, blank lines and a missing last line ending are fine.
 - A bad line gives an error with its line number and no events. An event that
   `play_input_event` would refuse for its numbers is not saved, and the file stays as it was.
