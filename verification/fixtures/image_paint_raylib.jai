@@ -499,6 +499,150 @@ read_back :: (color: Color, format: Pixel_Format) -> Color {
     return read_pixel(bytes, format);
 }
 
+picture :: (width: s64, height: s64, translucent: bool, format: Pixel_Format = .RGBA8) -> ours: Image, theirs: Raylib.Image {
+    image := create_image(cast(s32) width, cast(s32) height, format = format);
+    for y: 0..image.height-1 for x: 0..image.width-1 {
+        color := random_color();
+        if !translucent color.alpha = 255;
+        write_pixel(array_view(image.pixels, (y * image.width + x) * bytes_per_pixel(format)), format, color);
+    }
+    return image, .{data = image.pixels.data, width = image.width, height = image.height, mipmaps = 1, format = xx format};
+}
+
+compare_whole_images :: () {
+    for 1..10000 {
+        source, their_source := picture(random_from(1, 30), random_from(1, 30), false);
+        pair := random_pair("paint_image");
+        position := random_position(-35, 45);
+        accepted(pair, paint_image(*pair.ours, source, position));
+        Raylib.ImageDrawImage(*pair.theirs, their_source, xx position.x, xx position.y, Raylib.WHITE);
+        finish_equal(*pair, position);
+
+        pair = random_pair("paint_image with a region");
+        left, top := random_below(source.width), random_below(source.height);
+        region := Rectangle.{cast(float32) left, cast(float32) top,
+            random_whole(1, source.width - left), random_whole(1, source.height - top)};
+        accepted(pair, paint_image(*pair.ours, source, region, .{position.x, position.y, region.width, region.height}));
+        Raylib.ImageDrawImageRec(*pair.theirs, their_source, their_rectangle(region), their_vector(position), Raylib.WHITE);
+        finish_equal(*pair, region, position);
+
+        pair = random_pair("paint_image with a pivot and no angle");
+        origin := random_position(-20, 20);
+        destination := Rectangle.{position.x, position.y, region.width, region.height};
+        accepted(pair, paint_image(*pair.ours, source, region, destination, origin = origin));
+        Raylib.ImageDrawImagePro(*pair.theirs, their_source, their_rectangle(region), their_rectangle(destination),
+            their_vector(origin), 0, Raylib.WHITE);
+        finish_equal(*pair, region, position, origin);
+
+        pair = begin("paint_image with a region and fractions", 91, 91);
+        position = .{random_fraction(0, 60), random_fraction(0, 60)};
+        accepted(pair, paint_image(*pair.ours, source, region, .{position.x, position.y, region.width, region.height}));
+        Raylib.ImageDrawImageRec(*pair.theirs, their_source, their_rectangle(region), their_vector(position), Raylib.WHITE);
+        finish_equal(*pair, region, position);
+        release_image(*source);
+    }
+
+    steps: Steps;
+    for 1..5000 {
+        source, their_source := picture(random_from(1, 30), random_from(1, 30), true);
+        pair := random_pair("paint_image with a tint");
+        position := random_position(-20, 30);
+        tint := random_color();
+        accepted(pair, paint_image(*pair.ours, source, position, tint));
+        Raylib.ImageDrawImage(*pair.theirs, their_source, xx position.x, xx position.y, their_color(tint));
+        for y: 0..pair.ours.height-1 for x: 0..pair.ours.width-1 {
+            add_steps(*steps, our_pixel(pair, x, y), their_pixel(pair, x, y));
+        }
+        finish(*pair);
+        release_image(*source);
+    }
+    require(steps.lowest >= -2 && steps.highest <= 2, "tinted images differ by % to % steps", steps.lowest, steps.highest);
+    print("Images 40000 equal, tinted % channels, % differ by % to % steps\n", steps.channels, steps.changed, steps.lowest, steps.highest);
+}
+
+compare_turned_images :: () {
+    on_edge, painted := 0, 0;
+    for 1..10000 {
+        source, their_source := picture(random_from(1, 30), random_from(1, 30), false);
+        pair := random_pair("paint_image with a scale and an angle");
+        position := Vec2.{random_fraction(-20, 50), random_fraction(-20, 50)};
+        scale := random_fraction(-3, 3);
+        degrees := random_fraction(-400, 400);
+        if it % 4 == 0 {
+            position = random_position(-20, 50);
+            degrees = 90.0 * random_whole(-5, 5);
+            scale = random_whole(1, 4);
+        }
+        if scale == 0 scale = 1;
+        radians := degrees * PI / 180;
+        accepted(pair, paint_image(*pair.ours, source, position, WHITE, scale, radians));
+        Raylib.ImageDrawImageEx(*pair.theirs, their_source, their_vector(position), degrees, scale, Raylib.WHITE);
+        for y: 0..pair.ours.height-1 for x: 0..pair.ours.width-1 {
+            ours, theirs := our_pixel(pair, x, y), their_pixel(pair, x, y);
+            if ours != PAPER painted += 1;
+            if ours == theirs continue;
+            on_edge += 1;
+            across, down := x + 0.5 - cast(float64) position.x, y + 0.5 - cast(float64) position.y;
+            column := (across * cos(radians) + down * sin(radians)) / scale;
+            row := (down * cos(radians) - across * sin(radians)) / scale;
+            nearest_edge := min(abs(column - floor(column + 0.5)), abs(row - floor(row + 0.5)));
+            require(nearest_edge * abs(scale) < 0.0001, "an image scaled by % and turned by % at % is % instead of % at %, %",
+                scale, degrees, position, ours, theirs, x, y);
+        }
+        finish(*pair);
+        release_image(*source);
+    }
+    print("Turned images % pixels, % differ with a center between two source pixels\n", painted, on_edge);
+}
+
+compare_fitted_images :: () {
+    for 1..5000 {
+        source, their_source := picture(random_from(1, 30), random_from(1, 30), false);
+        clear_image(*source, GREEN);
+        pair := random_pair("paint_image fitted to a destination");
+        region := Rectangle.{random_whole(-10, 25), random_whole(-10, 25), random_whole(1, 40), random_whole(1, 40)};
+        reaches_source := region.x + region.width > 0 && region.x < source.width &&
+            region.y + region.height > 0 && region.y < source.height;
+        destination := Rectangle.{random_whole(-20, 40), random_whole(-20, 40), random_whole(1, 50), random_whole(1, 50)};
+        accepted(pair, paint_image(*pair.ours, source, region, destination));
+        if reaches_source Raylib.ImageDrawImagePro(*pair.theirs, their_source, their_rectangle(region),
+            their_rectangle(destination), .{}, 0, Raylib.WHITE);
+        finish_equal(*pair, region, destination);
+        release_image(*source);
+    }
+    print("Fitted images 5000 cover the same pixels\n");
+}
+
+compare_image_formats :: () {
+    bytes, packed: Steps;
+    for source_format: FORMATS for format: FORMATS {
+        ignored_by_raylib := format >= .GRAY32F;
+        if ignored_by_raylib continue;
+        is_packed := format == .R5G6B5 || format == .R5G5B5A1 || format == .R4G4B4A4;
+        steps := ifx is_packed then *packed else *bytes;
+        for 1..20 {
+            source, their_source := picture(9, 7, true, source_format);
+            pair := begin("paint_image between formats", 12, 9, format);
+            accepted(pair, paint_image(*pair.ours, source, .{2, 1}));
+            Raylib.ImageDrawImage(*pair.theirs, their_source, 2, 1, Raylib.WHITE);
+            for y: 0..pair.ours.height-1 for x: 0..pair.ours.width-1 {
+                ours, theirs := our_pixel(pair, x, y), their_pixel(pair, x, y);
+                add_steps(steps, ours, theirs);
+                one_step: Steps;
+                add_steps(*one_step, ours, theirs);
+                limit := ifx format == .R4G4B4A4 then 17 else 9;
+                if is_packed require(one_step.lowest >= -limit && one_step.highest <= limit,
+                    "% on % is % instead of %", source_format, format, ours, theirs);
+            }
+            finish(*pair);
+            release_image(*source);
+        }
+    }
+    require(bytes.lowest >= -2 && bytes.highest <= 3, "images in 8-bit formats differ by % to % steps", bytes.lowest, bytes.highest);
+    print("Image formats % of % 8-bit channels differ by % to %, % of % packed channels by one step\n",
+        bytes.changed, bytes.channels, bytes.lowest, bytes.highest, packed.changed, packed.channels);
+}
+
 main :: () {
     Raylib.SetTraceLogLevel(xx 7);
     compare_pixels();
@@ -510,5 +654,9 @@ main :: () {
     compare_rectangle_gradients();
     compare_circles();
     compare_formats();
+    compare_whole_images();
+    compare_turned_images();
+    compare_fitted_images();
+    compare_image_formats();
     print("PASS image_paint_raylib\n");
 }

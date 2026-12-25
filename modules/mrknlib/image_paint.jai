@@ -188,6 +188,41 @@ paint_circle_lines :: (image: *Image, center: Vec2, radius: float32, color: Colo
     return true, "";
 }
 
+paint_image :: (image: *Image, source: Image, position: Vec2, tint: Color = WHITE, scale: float32 = 1,
+                radians: float32 = 0) -> bool, error: string {
+    if !all_finite(position) || !Math.is_finite(scale) || !Math.is_finite(radians) return false, NOT_FINITE;
+    size := Math.abs(cast(float64) scale);
+    placement := Placement.{pivot = exact(position), width = source.width * size, height = source.height * size};
+    placement.cosine, placement.sine = turn(radians);
+    if scale < 0 {
+        placement.cosine = -placement.cosine;
+        placement.sine = -placement.sine;
+    }
+    return composite(image, source, .{0, 0, source.width, source.height}, placement, tint);
+}
+
+paint_image :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle, tint: Color = WHITE,
+                radians: float32 = 0, origin: Vec2 = .{}) -> bool, error: string {
+    if !all_finite(region) || !all_finite(destination) || !all_finite(origin) || !Math.is_finite(radians) {
+        return false, NOT_FINITE;
+    }
+    if region.width < 0 || region.height < 0 || destination.width < 0 || destination.height < 0 {
+        return false, "The region and destination of an image need a width and height of zero or more.";
+    }
+    first_column, end_column := whole_range(region.x, region.width);
+    first_row, end_row := whole_range(region.y, region.height);
+    cells: Cells;
+    cells.left, cells.right = visible(first_column, end_column, source.width);
+    cells.top, cells.bottom = visible(first_row, end_row, source.height);
+    left, right := whole_range(destination.x, destination.width);
+    top, bottom := whole_range(destination.y, destination.height);
+
+    placement := Placement.{pivot = .{left + origin.x, top + origin.y}, origin = exact(origin),
+                            width = right - left, height = bottom - top};
+    placement.cosine, placement.sine = turn(radians);
+    return composite(image, source, cells, placement, tint);
+}
+
 #scope_file
 
 #import "Basic";
@@ -241,6 +276,10 @@ Placement :: struct {
     width, height: float64;
     cosine: float64 = 1;
     sine: float64;
+}
+
+Cells :: struct {
+    left, top, right, bottom: s64;
 }
 
 all_finite :: (points: ..Vec2) -> bool {
@@ -515,4 +554,89 @@ inside_position :: (placement: Placement, x: s64, y: s64) -> Point {
 covers :: (placement: Placement, x: s64, y: s64) -> bool {
     inside := inside_position(placement, x, y);
     return inside.x >= 0 && inside.x < placement.width && inside.y >= 0 && inside.y < placement.height;
+}
+
+composite :: (image: *Image, source: Image, cells: Cells, placement: Placement, tint: Color) -> bool, error: string {
+    target, target_error := first_level(image.*);
+    if target_error return false, target_error;
+    level, source_error := first_level(source);
+    if source_error return false, source_error;
+
+    region := cells;
+    is_visible := region.left < region.right && region.top < region.bottom;
+    if is_visible && share_memory(level.pixels, target.pixels) {
+        copy, copy_error := cut_out(level, region);
+        if copy_error return false, copy_error;
+        level = copy;
+        region = .{0, 0, copy.width, copy.height};
+    }
+    defer release_image(*level);
+
+    canvas := open_canvas(image);
+    if is_visible blend_cells(canvas, level, region, placement, color_to_vec4(tint));
+    return true, "";
+}
+
+share_memory :: (a: [] u8, b: [] u8) -> bool {
+    return a.data < b.data + b.count && b.data < a.data + a.count;
+}
+
+cut_out :: (image: Image, region: Cells) -> Image, error: string {
+    width, height := cast(s32) (region.right - region.left), cast(s32) (region.bottom - region.top);
+    piece, error := create_image(width, height, BLANK, image.format);
+    if error return .{}, error;
+    pixel_size := bytes_per_pixel(image.format);
+    row_size := width * pixel_size;
+    for y: 0..height-1 {
+        from := ((region.top + y) * image.width + region.left) * pixel_size;
+        memcpy(piece.pixels.data + y * row_size, image.pixels.data + from, row_size);
+    }
+    return piece, "";
+}
+
+blend_cells :: (canvas: Canvas, source: Image, region: Cells, placement: Placement, tint: Vec4) {
+    sampled, tops, bottoms: [SPAN] Vec4 = ---;
+    pixel_size := bytes_per_pixel(source.format);
+    columns, rows := region.right - region.left, region.bottom - region.top;
+    first, end := placement_rows(placement, canvas.height);
+    for y: first..end-1 {
+        left, right := placement_row(placement, y, canvas.width);
+        while left < right {
+            count := min(SPAN, right - left);
+            bytes: [] u8 = .{count * pixel_size, cast(*u8) sampled.data};
+            for 0..count-1 {
+                inside := inside_position(placement, left + it, y);
+                x := region.left + cell_at(inside.x, placement.width, columns);
+                row := region.top + cell_at(inside.y, placement.height, rows);
+                from := (row * source.width + x) * pixel_size;
+                memcpy(bytes.data + it * pixel_size, source.pixels.data + from, pixel_size);
+            }
+            read_pixels(bytes, source.format, array_view(tops, 0, count));
+            pixels := pixel_run(canvas, left, y, count);
+            read_pixels(pixels, canvas.format, array_view(bottoms, 0, count));
+            for 0..count-1 bottoms[it] = over(tops[it] * tint, bottoms[it]);
+            write_pixels(pixels, canvas.format, array_view(bottoms, 0, count));
+            left += count;
+        }
+    }
+}
+
+cell_at :: (position: float64, size: float64, cells: s64) -> s64 {
+    return min(cast,trunc(s64) (position * cells / size), cells - 1);
+}
+
+over :: (top: Vec4, bottom: Vec4) -> Vec4 {
+    top_alpha := opacity(top.w);
+    if top_alpha == 0 return bottom;
+    bottom_weight := opacity(bottom.w) * (1 - top_alpha);
+    if bottom_weight == 0 return .{top.x, top.y, top.z, top_alpha};
+    alpha := top_alpha + bottom_weight;
+    blended := (top * top_alpha + bottom * bottom_weight) / alpha;
+    blended.w = alpha;
+    return blended;
+}
+
+opacity :: (alpha: float32) -> float32 {
+    if !(alpha > 0) return 0;
+    return min(alpha, 1.0);
 }
