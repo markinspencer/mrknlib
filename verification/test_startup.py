@@ -634,7 +634,7 @@ class StartupVerdictTest(unittest.TestCase):
             with self.subTest(load=fault):
                 require_quiet(PLAN, self.graded(load=load)[1])
         with self.assertRaisesRegex(ValueError, "2.00 cores on average over 10 launches in a row.*The whole run is invalid"):
-            require_quiet(PLAN, self.graded(load=busy(2.0, range(6, 11)))[1])
+            require_quiet(PLAN, self.graded(load=busy(2.0, range(4, 9)))[1])
 
 
 class StartupRunTest(unittest.TestCase):
@@ -735,6 +735,21 @@ class StartupRunTest(unittest.TestCase):
         self.write(moved / "plan.json", {name: value for name, value in plan.items() if name != "control"})
         with self.assertRaisesRegex(ValueError, "Only a control uses --smoke"):
             replay(moved)
+
+    def test_a_changed_control_and_a_busy_computer_invalidate_a_complete_run(self):
+        self.save_run(CONTROL_PLAN, self.save_builds(CONTROL_PLAN))
+        published = json.loads((self.root / "calibration.json").read_text(encoding="utf-8"))
+        changed = json.loads(json.dumps(published))
+        changed["controls"]["vulkan/burst-lit/frame_16"]["resolves"] = False
+        self.write(self.root / "calibration.json", changed)
+        with self.assertRaisesRegex(ValueError, "the published controls differ from the saved launches"):
+            replay(self.root)
+        self.write(self.root / "calibration.json", published)
+
+        path = self.root / "launches.jsonl"
+        path.write_text(path.read_text(encoding="utf-8").replace(f'"busy": {2 * SECOND}', f'"busy": {4 * SECOND}'), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "other processes used 2.33 cores .* The whole run is invalid"):
+            replay(self.root)
 
     def test_a_missed_fault_and_unapproved_limits_never_exit_as_a_pass(self):
         proposed = {size: {**limit, "approved": size == "burst"} for size, limit in APPROVED.items()}
