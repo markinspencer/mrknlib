@@ -45,9 +45,9 @@ close_window :: () {
         }
     }
     reader := window.reader;
+    release_input();
     SDL_DestroyWindow(window.handle);
     window = .{};
-    input = .{};
     SDL_QuitSubSystem(.VIDEO);
     quit_sdl_if_idle(reader);
 }

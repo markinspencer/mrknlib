@@ -3,7 +3,7 @@
 begin_poll :: () -> bool {
     if platform.window.reader != .HOST_IDLE && platform.window.reader != .HOST_READY return false;
 
-    platform.clear_input_edges();
+    platform.clear_poll_state();
     platform.window.reader = .HOST_POLL;
     return true;
 }
