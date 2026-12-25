@@ -8,7 +8,10 @@ from unittest.mock import patch
 from compare.evidence import Case, Measurement
 from compare.focused import RUNS, WORKLOADS, FocusedLaunch, launch_costs, opt_in_costs, pinned_metrics, read_focused
 from compare.metadata import build_commands
+from compare.native import mesh_draws
+from compare.placement import bus_level, check_placement, check_plan, conclusion
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
+from test_startup import D3D12, ROOT, VULKAN, checkout_sources, staged
 
 
 FIRST, SECOND = (12, 93, 221), (13, 93, 221)
@@ -307,6 +310,86 @@ class FocusedDriverTest(unittest.TestCase):
     def test_the_focused_profile_builds_one_driver_for_each_backend(self):
         self.assertEqual(set(build_commands(["vulkan", "d3d12"], 3, "focused")),
                          {"shaders-vulkan.log", "focused-vulkan.log", "shaders-d3d12.log", "focused-d3d12.log"})
+
+
+class PlacementTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sources = checkout_sources()
+
+    @staticmethod
+    def drawn(device_local):
+        return mesh_draws([[str(value) for value in (frame, 4, 4, 49626912, 9289740, 1, "false", 1, device_local, 86785872)]
+                           for frame in (1, 2)], 86785872)
+
+    def test_the_device_side_differs_from_the_host_side_only_in_mesh_placement(self):
+        host = staged(self.sources, profile="focused")
+        device = staged(self.sources, profile="focused", placement="device")
+        self.assertEqual((host.drivers, host.unchanged), (device.drivers, device.unchanged))
+        changed = {name for name in host.patched if host.patched[name] != device.patched[name]}
+        self.assertEqual(changed, {VULKAN, D3D12})
+        for path, copy in ((VULKAN, "counted_vkCmdCopyBuffer"), (D3D12, "counted_ID3D12GraphicsCommandList_CopyBufferRegion")):
+            before, after = host.patched[path].decode(), device.patched[path].decode()
+            with self.subTest(module=path):
+                self.assertNotIn("place_mesh", before)
+                self.assertEqual(after.count("place_mesh(*mesh.storage)") + after.count("place_mesh(storage, "), 1)
+                self.assertEqual(after.count(f"{copy}("), 1)
+
+    def test_changed_focused_drivers_or_placement_sources_are_rejected(self):
+        files = ("verification/fixtures/compare_focused.jai", "verification/fixtures/lighting_scene.jai",
+                 "verification/compare/place_vulkan.jai", "verification/compare/place_d3d12.jai")
+        older = {name: source for name, source in self.sources.items() if name not in files}
+        with TemporaryDirectory() as directory:
+            support = Path(directory)
+            for name, source in self.sources.items():
+                (support / name).parent.mkdir(parents=True, exist_ok=True)
+                (support / name).write_text(source, encoding="utf-8")
+            staged(older, support, "focused", "device")
+            for name in files:
+                with self.subTest(file=name):
+                    (support / name).write_text(self.sources[name] + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"unreviewed runner source: {name}"):
+                        staged(older, support, "focused", "device")
+                    (support / name).write_text(self.sources[name], encoding="utf-8")
+
+    def test_a_moved_upload_stops_the_build(self):
+        for path, anchor in ((VULKAN, "    mesh.storage.mapped = null;\n"),
+                             (D3D12, "            ID3D12Resource_Unmap(storage, 0, null);\n")):
+            with self.subTest(module=path), self.assertRaises(ValueError):
+                staged({**self.sources, path: self.sources[path].replace(anchor, "")}, profile="focused", placement="device")
+
+    def test_only_a_host_baseline_and_a_device_candidate_are_compared(self):
+        check_plan({"baseline": "host", "candidate": "device"})
+        for sides in ({"baseline": "host", "candidate": "host"}, {"baseline": "device", "candidate": "device"},
+                      {"baseline": "device", "candidate": "host"}, None):
+            with self.subTest(sides=sides), self.assertRaisesRegex(ValueError, "host baseline and a device candidate"):
+                check_plan(sides)
+
+    def test_each_side_must_draw_from_its_own_memory(self):
+        check_placement(self.drawn("false"), "host")
+        check_placement(self.drawn("true"), "device")
+        for placement, draws, message in (
+            ("device", self.drawn("false"), "frame 1: the device side draws from host memory"),
+            ("host", self.drawn("true"), "frame 1: the host side draws from device memory"),
+            ("device", {**self.drawn("true"), 2: self.drawn("false")[2]}, "frame 2: the device side draws from host memory"),
+            ("device", {}, "no traced draws"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                check_placement(draws, placement)
+
+    def test_the_bus_counter_only_separates_high_from_idle(self):
+        self.assertEqual([bus_level(rates) for rates in ([17.1, 18.4, 20.3], [4.1], [0.015, 0.067, 0.0], [])],
+                         ["high", "high", "idle", None])
+
+    def test_conclusions_need_the_right_evidence(self):
+        for result, host, device, words in (
+            ("faster", "high", "idle", "Mesh transfer limits the frame"), ("faster", None, None, "Placement matters"),
+            ("faster", "high", "high", "Contradiction"), ("faster", "idle", "idle", "Contradiction"),
+            ("no difference", "high", "idle", "does not limit the frame"), ("no difference", "idle", "idle", "not read again"),
+            ("no difference", None, None, "not measured"), ("slower", "high", "idle", "No conclusion"),
+        ):
+            with self.subTest(result=result, host=host, device=device):
+                self.assertIn(words, conclusion(result, host, device))
 
 
 if __name__ == "__main__":

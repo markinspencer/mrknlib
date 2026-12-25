@@ -40,13 +40,13 @@ def checkout_sources():
     return {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in files}
 
 
-def staged(sources, support=ROOT, profile="startup"):
+def staged(sources, support=ROOT, profile="startup", placement="host"):
     data = BytesIO()
     with ZipFile(data, "w") as archive:
         archive.comment = REVISION.encode()
         for name, source in sources.items():
             archive.writestr(name, source)
-        return reconstruct(archive, support, REVISION, f"{REVISION}-{'b' * 32}", False, 3, profile)
+        return reconstruct(archive, support, REVISION, f"{REVISION}-{'b' * 32}", False, 3, profile, placement)
 
 
 class NativeCallTest(unittest.TestCase):

@@ -5,6 +5,7 @@ import re
 from .evidence import SCHEMAS, require
 from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources, patch_source
 from .native import count_native_calls
+from .placement import PLACE_SOURCES, place_meshes
 
 
 FIXTURES = "verification/fixtures/"
@@ -83,6 +84,10 @@ PROFILE_DRIVERS = {
         FIXTURES + "lighting_scene.jai": "a0790f86f9f7711512c75f26fa7813324051e570be817f648ae58b63192bcb43",
     },
 }
+PLACE_HASHES = {
+    PLACE_SOURCES["vulkan"]: "1b6f3d931571a329544724d10e477dc2c028590c04bcf4909f52e20a76f29bdc",
+    PLACE_SOURCES["d3d12"]: "2661c59b2bf1323c043cddff3ca6d2c08d0cb9a631d497899143a7ba345d04f8",
+}
 
 
 @dataclass(frozen=True)
@@ -130,7 +135,7 @@ def runner_sources(archive, support, reviewed):
     return sources
 
 
-def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="common"):
+def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="common", placement="host"):
     names = archive.namelist()
     require(len(names) == len(set(names)), "duplicate paths in the source archive")
     require(archive.comment == revision.encode("ascii"), "source archive revision mismatch")
@@ -192,6 +197,9 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
         require(adapter == FRAME_OWNER, f"{profile} workloads need the {FRAME_OWNER} API, found the {adapter} adapter")
         native = runner_sources(archive, support, NATIVE_SOURCES)
         modules = {name: data for name, data in (unchanged | patched).items() if name.startswith(MODULE)}
+        require(placement in ("host", "device"), f"unknown mesh placement {placement!r}")
+        if placement == "device":
+            modules |= place_meshes(modules, runner_sources(archive, support, PLACE_HASHES))
         patched |= count_native_calls(modules, native) | native
         unchanged = {name: data for name, data in unchanged.items() if name not in patched}
         drivers |= runner_sources(archive, support, PROFILE_DRIVERS[profile])
