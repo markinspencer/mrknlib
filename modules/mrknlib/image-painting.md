@@ -145,7 +145,8 @@ turn.
 `paint_image` with a region copies part of the source into a destination
 rectangle and drops the fractions of both. The part of the region outside the
 source is cut off, and the rest fills the whole destination. The destination
-turns around `origin` in the same way as a rectangle.
+keeps its size at a negative position, unlike a solid rectangle. It turns
+around `origin` in the same way as a rectangle.
 
 Each pixel takes the nearest source pixel to its center. Scaled images have
 sharp edges, and scaling down skips pixels. For a smooth result, copy the
@@ -153,12 +154,13 @@ region and [resize it](image-editing.md#change-the-shape) first:
 
 ```jai
 paint_smoothed :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle) -> bool, string {
-    piece, error := image_region(source, region);
+    inside := rectangle_intersection(region, .{0, 0, xx source.width, xx source.height});
+    piece, error := image_region(source, inside);
     if error return false, error;
     defer release_image(*piece);
     resized, resize_error := resize_image(*piece, cast(s32) destination.width, cast(s32) destination.height);
     if !resized return false, resize_error;
-    painted, paint_error := paint_image(image, piece, .{destination.x, destination.y});
+    painted, paint_error := paint_image(image, piece, .{0, 0, xx piece.width, xx piece.height}, destination);
     return painted, paint_error;
 }
 ```
@@ -179,14 +181,20 @@ frees the copy before it returns.
 - `ImageDrawLine` leaves its path when a line is longer than 32767 pixels.
   From (0, 0) to (40000, 35000) it paints only the first pixel in a 6 by 4
   image.
-- `ImageDrawLineEx` paints nothing for a line of one point, and one pixel
-  for a thickness of 0.
+- `ImageDrawLineEx` paints nothing for a line of one point, and a line one
+  pixel wide for a thickness of 0.
 - `ImageDrawTriangle` drops the fractions of edge lengths. Four triangles
   around (3.7, 5.3) in a square of 8 leave a hole, and other pixels land
   outside their triangle.
 - `ImageDrawRectangleRec` cuts a rectangle with a fraction short when it
   reaches past the right or bottom. (0.5, 0.5, 9, 9) misses the last column
-  and row of a 6 by 4 image. The same happens to an image at such a position.
+  and row of a 6 by 4 image. The same happens to an image at such a position,
+  and to an image at a negative fraction. At x = -0.5 it loses its last column.
+- `ImageDrawRectangleV` drops the fractions of a negative position before it
+  cuts the rectangle. From x = -1.5 with a width of 5 it paints 4 columns. Here
+  it is 3, as with `ImageDrawRectangleRec`.
+- With fractions, `ImageDrawRectangleLinesEx` can paint the right border one
+  column outside the top one. Here the border is closed.
 - An empty rectangle paints one pixel in raylib.
 - A border of raylib leaves the rectangle when it is too thick. With a
   thickness of 5 on a 3 by 3 rectangle it covers 8 rows.
@@ -196,8 +204,9 @@ frees the copy before it returns.
   above](#images). `ImageDrawImageEx` takes the nearest pixel, and so do both
   forms of `paint_image`.
 - `ImageDrawImagePro` crashes for a region with a negative width.
-- `ImageDrawImagePro`, `ImageDrawImageRec` and `ImageDrawImage` ignore the tint
-  of an opaque source format, and paint nothing into the float formats.
+- `ImageDrawImagePro`, `ImageDrawImageRec` and `ImageDrawImage` ignore the color
+  of an opaque tint if the source format has no alpha. They paint into a float
+  format only from the same format without alpha.
 - `ColorAlphaBlend` in raylib divides by 256 instead of 255 and wraps for
   faint colors. Over opaque pixels its result is within 2 of the one here.
 - raylib paints solid shapes into the first mip level only. An image reaches

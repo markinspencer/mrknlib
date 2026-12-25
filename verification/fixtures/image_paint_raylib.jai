@@ -512,6 +512,10 @@ picture :: (width: s64, height: s64, translucent: bool, format: Pixel_Format = .
     return image, .{data = image.pixels.data, width = image.width, height = image.height, mipmaps = 1, format = xx format};
 }
 
+without_fraction :: (position: Vec2) -> Vec2 {
+    return .{cast(float32) cast(s64) position.x, cast(float32) cast(s64) position.y};
+}
+
 compare_whole_images :: () {
     for 1..10000 {
         source, their_source := picture(random_from(1, 30), random_from(1, 30), false);
@@ -542,6 +546,12 @@ compare_whole_images :: () {
         accepted(pair, paint_image(*pair.ours, source, region, .{position.x, position.y, region.width, region.height}));
         Raylib.ImageDrawImageRec(*pair.theirs, their_source, their_rectangle(region), their_vector(position), Raylib.WHITE);
         finish_equal(*pair, region, position);
+
+        pair = random_pair("paint_image with a region before the first pixel");
+        position = .{random_fraction(-30, 0), random_fraction(-30, 0)};
+        accepted(pair, paint_image(*pair.ours, source, region, .{position.x, position.y, region.width, region.height}));
+        Raylib.ImageDrawImageRec(*pair.theirs, their_source, their_rectangle(region), their_vector(without_fraction(position)), Raylib.WHITE);
+        finish_equal(*pair, region, position);
         release_image(*source);
     }
 
@@ -560,7 +570,7 @@ compare_whole_images :: () {
         release_image(*source);
     }
     require(steps.lowest >= -2 && steps.highest <= 2, "tinted images differ by % to % steps", steps.lowest, steps.highest);
-    print("Images 40000 equal, tinted % channels, % differ by % to % steps\n", steps.channels, steps.changed, steps.lowest, steps.highest);
+    print("Images 50000 equal, tinted % channels, % differ by % to % steps\n", steps.channels, steps.changed, steps.lowest, steps.highest);
 }
 
 compare_turned_images :: () {
@@ -617,12 +627,13 @@ compare_fitted_images :: () {
 }
 
 paint_smoothed :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle) -> bool, string {
-    piece, error := image_region(source, region);
+    inside := rectangle_intersection(region, .{0, 0, xx source.width, xx source.height});
+    piece, error := image_region(source, inside);
     if error return false, error;
     defer release_image(*piece);
     resized, resize_error := resize_image(*piece, cast(s32) destination.width, cast(s32) destination.height);
     if !resized return false, resize_error;
-    painted, paint_error := paint_image(image, piece, .{destination.x, destination.y});
+    painted, paint_error := paint_image(image, piece, .{0, 0, xx piece.width, xx piece.height}, destination);
     return painted, paint_error;
 }
 
@@ -632,11 +643,16 @@ compare_smoothed_images :: () {
         source, their_source := picture(random_from(2, 30), random_from(2, 30), false);
         pair := random_pair("a smoothed region");
         x, y := random_below(source.width), random_below(source.height);
-        region := Rectangle.{cast(float32) x, cast(float32) y,
-                             random_whole(1, source.width - x), random_whole(1, source.height - y)};
-        destination := Rectangle.{random_whole(-20, 40), random_whole(-20, 40), random_whole(1, 50), random_whole(1, 50)};
+        left, top := random_from(-10, x), random_from(-10, y);
+        region := Rectangle.{cast(float32) left, cast(float32) top,
+                             random_whole(x - left + 1, 40), random_whole(y - top + 1, 40)};
+        position := Vec2.{random_fraction(-20, 40), random_fraction(-20, 40)};
+        destination := Rectangle.{position.x, position.y, random_fraction(1, 50), random_fraction(1, 50)};
         accepted(pair, paint_smoothed(*pair.ours, source, region, destination));
-        Raylib.ImageDrawImagePro(*pair.theirs, their_source, their_rectangle(region), their_rectangle(destination), .{}, 0, Raylib.WHITE);
+        whole := without_fraction(position);
+        size := without_fraction(.{destination.width, destination.height});
+        Raylib.ImageDrawImagePro(*pair.theirs, their_source, their_rectangle(region),
+            .{whole.x, whole.y, size.x, size.y}, .{}, 0, Raylib.WHITE);
         for row: 0..pair.ours.height-1 for column: 0..pair.ours.width-1 {
             add_steps(*steps, our_pixel(pair, column, row), their_pixel(pair, column, row));
         }

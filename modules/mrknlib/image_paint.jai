@@ -214,11 +214,8 @@ paint_image :: (image: *Image, source: Image, region: Rectangle, destination: Re
     cells: Cells;
     cells.left, cells.right = visible(first_column, end_column, source.width);
     cells.top, cells.bottom = visible(first_row, end_row, source.height);
-    left, right := whole_range(destination.x, destination.width);
-    top, bottom := whole_range(destination.y, destination.height);
-
-    placement := Placement.{pivot = .{left + origin.x, top + origin.y}, origin = exact(origin),
-                            width = right - left, height = bottom - top};
+    placement := Placement.{pivot = .{whole(destination.x) + origin.x, whole(destination.y) + origin.y}, origin = exact(origin),
+                            width = whole(destination.width), height = whole(destination.height)};
     placement.cosine, placement.sine = turn(radians);
     return composite(image, source, cells, placement, tint);
 }

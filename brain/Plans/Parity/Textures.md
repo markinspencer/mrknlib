@@ -135,7 +135,7 @@ The border takes the stroke color and the center remains transparent.
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `ImageDrawRectangle` | Mapped | R4 | `paint_rectangle(*image, .{x, y, width, height}, color)` clips at every edge. |
-| `ImageDrawRectangleV` | Mapped | R4 | `paint_rectangle(*image, .{position.x, position.y, size.x, size.y}, color)` fills the same pixels. |
+| `ImageDrawRectangleV` | Mapped | R4 | `paint_rectangle(*image, .{position.x, position.y, size.x, size.y}, color)` drops the fractions. A negative fraction cuts the size as in `ImageDrawRectangleRec`. |
 | `ImageDrawRectangleRec` | Mapped | R4 | `paint_rectangle(*image, rectangle, color)` drops the fractions of the position and size. |
 | `ImageDrawRectanglePro` | Mapped | R4 | `paint_rectangle(*image, rectangle, color, radians, origin)` covers the pixels whose centers are inside. |
 | `ImageDrawRectangleLines` | Mapped | R4 | `paint_rectangle_lines(*image, rectangle, color)` paints a border of one pixel. |

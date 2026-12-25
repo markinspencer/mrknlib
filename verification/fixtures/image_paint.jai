@@ -487,6 +487,9 @@ check_image_placement :: () {
     paint_image(*image, wide, .{-1, 0, 2, 1}, .{0, 0, 2, 1});
     paint_image(*image, wide, .{3, -4, 9, 5}, .{3, 0, 3, 2});
     expect_picture("regions partly outside the source", *image, "RR.WWW", "...WWW");
+    image = canvas(5, 2);
+    paint_image(*image, wide, .{0, 0, 4, 2}, .{-1.75, -0.5, 4.5, 2.5});
+    expect_picture("region at a fraction before the first pixel", *image, "GBW..", "BGR..");
     image = canvas(6, 6);
     paint_image(*image, source, .{0, 0, 2, 2}, .{2, 2, 4, 2}, radians = PI / 2, origin = .{2, 1});
     expect_picture("region turned around its middle", *image,
@@ -544,14 +547,14 @@ check_blending :: () {
     require(packed[0] == 0x8410 && packed[1] == 0, "half white over black in R5G6B5 is % %", packed[0], packed[1]);
     release_image(*image);
 
-    bright := canvas(3, 1, .RGBA32F);
-    write_pixels(bright.pixels, .RGBA32F, Vec4.[.{4, 0.25, -1, 1}, .{4, 0, 0, 0.5}, .{7, 7, 7, 0}]);
-    image = canvas(3, 1, .RGBA32F);
-    write_pixels(image.pixels, .RGBA32F, Vec4.[.{FLOAT32_INFINITY, 0, 0, 1}, .{0, 2, 0, 1}, .{0.1, 0.2, 0.3, 0.4}]);
+    bright := canvas(4, 1, .RGBA32F);
+    write_pixels(bright.pixels, .RGBA32F, Vec4.[.{4, 0.25, -1, 1}, .{4, 0, 0, 0.5}, .{7, 7, 7, 0}, .{7, 7, 7, FLOAT32_NAN}]);
+    image = canvas(4, 1, .RGBA32F);
+    write_pixels(image.pixels, .RGBA32F, Vec4.[.{FLOAT32_INFINITY, 0, 0, 1}, .{0, 2, 0, 1}, .{0.1, 0.2, 0.3, 0.4}, .{0.1, 0.2, 0.3, 0.4}]);
     paint_image(*image, bright, .{0, 0});
     release_image(*bright);
     values := cast(*Vec4) image.pixels.data;
-    expected := Vec4.[.{4, 0.25, -1, 1}, .{2, 1, 0, 1}, .{0.1, 0.2, 0.3, 0.4}];
+    expected := Vec4.[.{4, 0.25, -1, 1}, .{2, 1, 0, 1}, .{0.1, 0.2, 0.3, 0.4}, .{0.1, 0.2, 0.3, 0.4}];
     for expected require(memcmp(*values[it_index], *it, size_of(Vec4)) == 0, "float pixel % is %", it_index, values[it_index]);
     release_image(*image);
 

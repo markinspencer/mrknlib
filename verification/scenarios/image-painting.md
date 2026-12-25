@@ -90,6 +90,7 @@ The source is 2 wide and 3 high with six colors, `RG`, `BW`, `YK`.
 | Twice the size | `RRGG.` `RRGG.` `BBWW.` `BBWW.` `YYKK.` `YYKK.` |
 | `RGBW` over `WBGR` at half the size | `BR.` `...` |
 | Region (-1, 0, 2, 1) of the same source into 2 by 1 | `RR` |
+| The same source into (-1.75, -0.5, 4.5, 2.5) | `GBW..` `BGR..` |
 
 An atlas check copies two cells from inside a border and turns them by a
 quarter. No border color may appear.
@@ -104,6 +105,7 @@ quarter. No border color may appear.
 | (255, 255, 255, 128) | Black in `R5G6B5` | `0x8410` |
 | (4, 0.25, -1, 1) as floats | (∞, 0, 0, 1) in `RGBA32F` | (4, 0.25, -1, 1) |
 | (4, 0, 0, 0.5) as floats | (0, 2, 0, 1) in `RGBA32F` | (2, 1, 0, 1) |
+| (7, 7, 7, 0) and (7, 7, 7, NaN) as floats | (0.1, 0.2, 0.3, 0.4) in `RGBA32F` | (0.1, 0.2, 0.3, 0.4) |
 
 A sweep of all 256 source opacities over 256 pixels with opacities 0 to 255
 must stay within half a step of the exact fraction. A shape with alpha 128
@@ -141,11 +143,11 @@ Image sizes vary from 1 by 1 to 40 by 40. Coordinates run past every edge.
 | `ImageDrawCircle`, `ImageDrawCircleV`, `ImageDrawCircleLines`, `ImageDrawCircleLinesV` | Each radius from 0 to 300, 20000 random circles | None |
 | `ImageDrawCircleGradient` | 8385612 channels | 1402018 are 1 higher. 9 pixels with a center on the edge are left out. |
 | Four shapes in each format | 5200 images | The same pixels. 28445 gray values are 1 higher. |
-| `ImageDrawImage`, `ImageDrawImageRec`, `ImageDrawImagePro`, opaque | 40000 images | None |
+| `ImageDrawImage`, `ImageDrawImageRec`, `ImageDrawImagePro`, opaque | 50000 images | None. At negative fractions raylib gets the position without its fraction, because it cuts a column or row more. |
 | `ImageDrawImage` with alpha and tint over opaque pixels | 8508664 channels | 235014 differ by at most 2 |
 | `ImageDrawImageEx` | 10000 images, 411317 pixels | None |
 | `ImageDrawImagePro`, clipped and scaled in one color | 5000 images | None |
-| `ImageDrawImagePro`, scaled region, against `paint_smoothed` in the guide | 2000 images | -1 to 1 |
+| `ImageDrawImagePro`, scaled region that may reach past the source, against `paint_smoothed` in the guide | 2000 images | -1 to 1. raylib gets the destination without its fractions. |
 | `ImageDrawImage` between formats | 13 sources, 7 targets | 8-bit channels -1 to 3, packed channels one step |
 
 raylib drops the fraction where this library rounds, so its values are lower.
