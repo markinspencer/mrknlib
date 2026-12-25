@@ -74,17 +74,17 @@ Hiding the cursor must leave it free to cross the window boundary until the call
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `SetClipboardText` | Missing | R3 | Copy text to the system clipboard. |
-| `GetClipboardText` | Missing | R3 | Read text that another application copied. |
+| `SetClipboardText` | Partial | R3 | `set_clipboard_text(text)` copies UTF-8 text. Gap: exchange with another application not observed. |
+| `GetClipboardText` | Partial | R3 | `clipboard_text()` returns owned text to release with `free(text)`. Gap: exchange with another application not observed. |
 | `GetClipboardImage` | Missing | R3 | Retrieve clipboard pixels as an image. |
 | `EnableEventWaiting` | Missing | R3 | Let the frame loop block until a new event arrives. |
 | `DisableEventWaiting` | Missing | R3 | Resume polling each frame without waiting for input. |
-| `ShowCursor` | Missing | R3 | Make a hidden pointer visible. |
-| `HideCursor` | Missing | R3 | Hide the pointer without locking its position. |
-| `IsCursorHidden` | Missing | R3 | Report the cursor's visibility state. |
-| `EnableCursor` | Missing | R3 | Release the cursor so it can move freely. |
-| `DisableCursor` | Missing | R3 | Lock the cursor for relative motion. |
-| `IsCursorOnScreen` | Missing | R3 | Detect whether the cursor is inside the window. |
+| `ShowCursor` | Mapped | R3 | `set_cursor_visible(true)` shows the cursor. A locked cursor stays hidden until it is freed. |
+| `HideCursor` | Mapped | R3 | `set_cursor_visible(false)` hides the cursor and leaves it free to leave the window. |
+| `IsCursorHidden` | Mapped | R3 | `cursor_hidden()` is true for a hidden or locked cursor. |
+| `EnableCursor` | Partial | R3 | `set_cursor_locked(false)` frees the cursor and keeps the separate visible setting. Gap: pointer release on a desktop not observed. |
+| `DisableCursor` | Partial | R3 | `set_cursor_locked(true)` hides the cursor and asks SDL for relative motion. Gap: pointer confinement on a desktop not observed. |
+| `IsCursorOnScreen` | Mapped | R3 | `pointer_in_window()` follows the enter and leave events of the window. |
 
 ## Frame lifetime and drawing modes
 
@@ -201,7 +201,7 @@ With the log threshold at warning, a custom log destination must receive the war
 | --- | --- | --- | --- |
 | `TakeScreenshot` | Missing | R3 | Save the displayed image in the format selected by the file extension. |
 | `SetConfigFlags` | Missing | R3 | Choose startup options before opening the window. |
-| `OpenURL` | Missing | R3 | Ask the default browser to open a supplied URL. |
+| `OpenURL` | Partial | R3 | `open_url(url)` accepts only `http://`, `https://` and `mailto:`. Gap: launch not observed. |
 | `SetTraceLogLevel` | Mapped | R3 | `set_trace_level` drops messages below a `Trace_Level` before formatting. |
 | `TraceLog` | Mapped | R3 | `trace_log` formats and writes a message with its level. `FATAL` ends the program with code 1 unless a callback is set. |
 | `SetTraceLogCallback` | Partial | R3 | `set_trace_callback` routes `trace_log` messages. Library diagnostics are returned as error strings and do not reach the callback. |
@@ -271,9 +271,9 @@ The same filter without recursion must return only `a.png`. The [unfiltered coun
 | `LoadDirectoryFiles` | Mapped | R3 | `scan_directory(path, directories = true)`. |
 | `LoadDirectoryFilesEx` | Mapped | R3 | `scan_directory(path, recursive, files, directories, extensions)` covers the extension, `*.*`, `FILES*` and `DIRS*` filters. |
 | `UnloadDirectoryFiles` | Mapped | R3 | `release_paths(paths)` releases the list and its strings. |
-| `IsFileDropped` | Missing | R3 | Report whether the window received a file drop. |
-| `LoadDroppedFiles` | Missing | R3 | Retrieve the paths delivered by the drop. |
-| `UnloadDroppedFiles` | Missing | R3 | Release the list of dropped paths. |
+| `IsFileDropped` | Mapped | R3 | `dropped_files().count > 0` reports a drop in the current poll. |
+| `LoadDroppedFiles` | Mapped | R3 | `dropped_files()` borrows the UTF-8 paths until the next poll. |
+| `UnloadDroppedFiles` | Mapped | R3 | No call needed. The next poll or `close_window` releases the paths. |
 | `GetDirectoryFileCount` | Mapped | R3 | `paths.count` after `scan_directory(path, directories = true)`. |
 | `GetDirectoryFileCountEx` | Mapped | R3 | `paths.count` after `scan_directory` with the same filters. |
 
@@ -316,15 +316,15 @@ A repeat event adds no new press.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `IsKeyPressed` | Partial | R3 | `key_state` reports `pressed` for supported physical keys. The key list omits the keypad. |
-| `IsKeyPressedRepeat` | Missing | R3 | Expose repeat events that `key_state` currently ignores. |
-| `IsKeyDown` | Partial | R3 | `key_state` reports `held` for the supported subset of keys. |
-| `IsKeyReleased` | Partial | R3 | `key_state` reports `released` for the supported subset of keys. |
-| `IsKeyUp` | Partial | R3 | Negating `held` from `key_state` covers the supported subset of keys. |
-| `GetKeyPressed` | Missing | R3 | Read pending key codes in press order and signal an empty queue. |
-| `GetCharPressed` | Missing | R3 | Read committed Unicode code points in order, independently of physical keys. |
-| `GetKeyName` | Missing | R3 | Translate a key position into its name on the active keyboard layout. |
-| `SetExitKey` | Partial | R3 | The caller can check `key_state` for a chosen key. The close query has no exit-key setting. |
+| `IsKeyPressed` | Mapped | R3 | `key_state(key).pressed` covers every raylib key that Windows can send. |
+| `IsKeyPressedRepeat` | Mapped | R3 | `key_repeat_count(key) > 0` reports repeats apart from presses. |
+| `IsKeyDown` | Mapped | R3 | `key_state(key).held` reports a key that is down at the end of the poll. |
+| `IsKeyReleased` | Mapped | R3 | `key_state(key).released` reports a release during the poll. |
+| `IsKeyUp` | Mapped | R3 | `!key_state(key).held` reports a key that is up. |
+| `GetKeyPressed` | Mapped | R3 | `next_pressed_key()` returns each press in order with `ok` false at the end. The queue has no size limit. |
+| `GetCharPressed` | Mapped | R3 | `next_character()` returns Unicode code points in order after one `set_text_input(true)` call. |
+| `GetKeyName` | Partial | R3 | `key_name(key)` asks SDL for the name on the active layout. Gap: a layout other than US not observed. |
+| `SetExitKey` | Mapped | R3 | `set_exit_key(key)` marks the window for closing on a press. The default is no exit key. `.NONE` turns it off. |
 
 ## Gamepads
 
@@ -352,20 +352,20 @@ A wheel event with horizontal movement 2 and vertical movement -3 must give -3 f
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `IsMouseButtonPressed` | Partial | R3 | `mouse_button_state` reports `pressed` for five of seven buttons. |
-| `IsMouseButtonDown` | Partial | R3 | `mouse_button_state` reports `held` for five of seven buttons. |
-| `IsMouseButtonReleased` | Partial | R3 | `mouse_button_state` reports `released` for five of seven buttons. |
-| `IsMouseButtonUp` | Partial | R3 | Negating `held` from `mouse_button_state` covers five of seven buttons. |
-| `GetMouseX` | Partial | R3 | `pointer_position` gives raw logical X. The caller applies offset, scale, and integer conversion. |
-| `GetMouseY` | Partial | R3 | `pointer_position` gives raw logical Y. The caller applies offset, scale, and integer conversion. |
-| `GetMousePosition` | Partial | R3 | `pointer_position` returns both logical coordinates without configurable offset or scale. |
-| `GetMouseDelta` | Partial | R3 | Comparing `pointer_position` snapshots gives displacement only while the pointer moves freely. |
-| `SetMousePosition` | Missing | R3 | Move the pointer to a requested window position. |
-| `SetMouseOffset` | Missing | R3 | Apply a configurable offset to pointer coordinates. |
-| `SetMouseScale` | Missing | R3 | Scale horizontal and vertical pointer coordinates independently. |
-| `GetMouseWheelMove` | Missing | R3 | Return the signed movement of the wheel axis with larger magnitude. |
-| `GetMouseWheelMoveV` | Missing | R3 | Report horizontal and vertical scrolling together. |
-| `SetMouseCursor` | Missing | R3 | Select the system cursor shape. |
+| `IsMouseButtonPressed` | Mapped | R3 | `mouse_button_state(button).pressed` covers the five buttons Windows reports. `MOUSE_BUTTON_FORWARD` and `MOUSE_BUTTON_BACK` have no Windows source. |
+| `IsMouseButtonDown` | Mapped | R3 | `mouse_button_state(button).held` covers the five buttons Windows reports. |
+| `IsMouseButtonReleased` | Mapped | R3 | `mouse_button_state(button).released` covers the five buttons Windows reports. |
+| `IsMouseButtonUp` | Mapped | R3 | `!mouse_button_state(button).held` covers the five buttons Windows reports. |
+| `GetMouseX` | Mapped | R3 | `x, y := pointer_position()` then `cast(s32) x`. |
+| `GetMouseY` | Mapped | R3 | `x, y := pointer_position()` then `cast(s32) y`. |
+| `GetMousePosition` | Mapped | R3 | `pointer_position()` returns both coordinates after the pointer transform. |
+| `GetMouseDelta` | Mapped | R3 | `pointer_delta()` sums the motion of the poll and applies the scale. It keeps working while the cursor is locked. |
+| `SetMousePosition` | Partial | R3 | `set_pointer_position(x, y)` takes window units before the transform. Gap: movement of the system pointer not observed. |
+| `SetMouseOffset` | Mapped | R3 | `set_pointer_transform(offset = .{x, y})` sets the offset. One call sets both offset and scale. |
+| `SetMouseScale` | Mapped | R3 | `set_pointer_transform(scale = .{x, y})` sets the scale. One call sets both offset and scale. |
+| `GetMouseWheelMove` | Mapped | R3 | `dominant_wheel_movement()` returns the signed axis with the larger magnitude. |
+| `GetMouseWheelMoveV` | Mapped | R3 | `wheel_movement()` returns the sum of the poll. Right and up are positive. raylib negates the horizontal axis on Windows. |
+| `SetMouseCursor` | Partial | R3 | `set_cursor_shape(shape)` selects a `Cursor_Shape`. Gap: SDL's dummy driver cannot create system cursors, so only `.DEFAULT` was observed. |
 
 ## Touch and gestures
 

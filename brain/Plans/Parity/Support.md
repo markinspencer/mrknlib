@@ -39,9 +39,9 @@ Each link identifies the complete member list in the pinned header. Include comb
 | --- | ---: | --- | --- | --- |
 | [`ConfigFlags`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L555) | 16 | Partial | R3 | Window creation fixes some options. Exercise each requested state and combination. |
 | [`TraceLogLevel`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L576) | 8 | Mapped | R3 | `Trace_Level` has all eight members. The [trace check](../../../verification/scenarios/trace.md) covers each threshold and the callback. |
-| [`KeyboardKey`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L589) | 110 | Partial | R3 | Compare the public `Key` set with each key, including keypad and modifiers. |
-| [`MouseButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L712) | 7 | Partial | R3 | Check all seven buttons including forward and back. |
-| [`MouseCursor`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L723) | 11 | Missing | R3 | Switch icons and restore the default. |
+| [`KeyboardKey`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L589) | 110 | Partial | R3 | `Key` names 109 members, with `.NONE` for `KEY_NULL`. Gap: the Android key `KEY_MENU` has no Windows source. |
+| [`MouseButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L712) | 7 | Partial | R3 | `Mouse_Button` names five members. Gap: `MOUSE_BUTTON_FORWARD` and `MOUSE_BUTTON_BACK` have no Windows source in SDL or in raylib. |
+| [`MouseCursor`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L723) | 11 | Partial | R3 | `Cursor_Shape` has ten shapes. `.DEFAULT` covers `MOUSE_CURSOR_ARROW`. Gap: creation of the other nine not observed. |
 | [`GamepadButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L738) | 18 | Missing | R3 | Verify button positions across device changes. |
 | [`GamepadAxis`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L760) | 6 | Missing | R3 | Check axis sign, range, resting position and triggers. |
 | [`MaterialMapIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L770) | 11 | Missing | R6 | Give each material slot a different test image. |
