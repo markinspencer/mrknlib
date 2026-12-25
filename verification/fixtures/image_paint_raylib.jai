@@ -616,6 +616,37 @@ compare_fitted_images :: () {
     print("Fitted images 5000 cover the same pixels\n");
 }
 
+paint_smoothed :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle) -> bool, string {
+    piece, error := image_region(source, region);
+    if error return false, error;
+    defer release_image(*piece);
+    resized, resize_error := resize_image(*piece, cast(s32) destination.width, cast(s32) destination.height);
+    if !resized return false, resize_error;
+    painted, paint_error := paint_image(image, piece, .{destination.x, destination.y});
+    return painted, paint_error;
+}
+
+compare_smoothed_images :: () {
+    steps: Steps;
+    for 1..2000 {
+        source, their_source := picture(random_from(2, 30), random_from(2, 30), false);
+        pair := random_pair("a smoothed region");
+        x, y := random_below(source.width), random_below(source.height);
+        region := Rectangle.{cast(float32) x, cast(float32) y,
+                             random_whole(1, source.width - x), random_whole(1, source.height - y)};
+        destination := Rectangle.{random_whole(-20, 40), random_whole(-20, 40), random_whole(1, 50), random_whole(1, 50)};
+        accepted(pair, paint_smoothed(*pair.ours, source, region, destination));
+        Raylib.ImageDrawImagePro(*pair.theirs, their_source, their_rectangle(region), their_rectangle(destination), .{}, 0, Raylib.WHITE);
+        for row: 0..pair.ours.height-1 for column: 0..pair.ours.width-1 {
+            add_steps(*steps, our_pixel(pair, column, row), their_pixel(pair, column, row));
+        }
+        finish(*pair);
+        release_image(*source);
+    }
+    require(steps.lowest >= -1 && steps.highest <= 1, "smoothed regions differ by % to % steps", steps.lowest, steps.highest);
+    print("Smoothed regions 2000, % of % channels differ by one step\n", steps.changed, steps.channels);
+}
+
 compare_image_formats :: () {
     bytes, packed: Steps;
     for source_format: FORMATS for format: FORMATS {
@@ -660,6 +691,7 @@ main :: () {
     compare_whole_images();
     compare_turned_images();
     compare_fitted_images();
+    compare_smoothed_images();
     compare_image_formats();
     print("PASS image_paint_raylib\n");
 }

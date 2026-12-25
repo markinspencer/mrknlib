@@ -145,6 +145,7 @@ Image sizes vary from 1 by 1 to 40 by 40. Coordinates run past every edge.
 | `ImageDrawImage` with alpha and tint over opaque pixels | 8508664 channels | 235014 differ by at most 2 |
 | `ImageDrawImageEx` | 10000 images, 411317 pixels | None |
 | `ImageDrawImagePro`, clipped and scaled in one color | 5000 images | None |
+| `ImageDrawImagePro`, scaled region, against `paint_smoothed` in the guide | 2000 images | -1 to 1 |
 | `ImageDrawImage` between formats | 13 sources, 7 targets | 8-bit channels -1 to 3, packed channels one step |
 
 raylib drops the fraction where this library rounds, so its values are lower.
@@ -152,8 +153,8 @@ It does so several times when it turns a half float into gray, which gives
 the 3. Blending divides by 256 instead of 255, which gives the 2.
 
 The fixture gives `ImageDrawLineEx` negative whole coordinates as n - 0.6,
-because raylib moves n itself to n + 1. The scaled comparison uses one color,
-because raylib smooths scaled images.
+because raylib moves n itself to n + 1. The first scaled comparison uses one
+color, because raylib smooths scaled images and `paint_image` does not.
 
 Save the revision, Jacket version, output, and exit codes in the
 [run folder](../README.md#add-a-product-scenario). After the programs exit,

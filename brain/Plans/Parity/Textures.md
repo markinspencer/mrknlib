@@ -159,7 +159,7 @@ The [painting checks](../../../verification/scenarios/image-painting.md) cover t
 | `ImageDrawImage` | Mapped | R4 | `paint_image(*image, source, .{x, y}, tint)` blends with straight alpha between any uncompressed formats. |
 | `ImageDrawImageEx` | Mapped | R4 | `paint_image(*image, source, position, tint, scale, radians)` takes the nearest source pixel. |
 | `ImageDrawImageRec` | Mapped | R4 | `paint_image(*image, source, region, .{x, y, region.width, region.height}, tint)` clips the region and the destination. |
-| `ImageDrawImagePro` | Partial | R4 | `paint_image(*image, source, region, destination, tint, radians, origin)` fits, turns and tints a region. It takes the nearest source pixel. raylib smooths a scaled region. |
+| `ImageDrawImagePro` | Mapped | R4 | `paint_image(*image, source, region, destination, tint, radians, origin)` fits, turns and tints a region with the nearest source pixels. [`paint_smoothed`](../../../modules/mrknlib/image-painting.md#images) smooths a scaled region, as raylib does. |
 | `ImageDrawText` | Missing | R5 | Write default-font glyphs into existing pixels at an integer position. |
 | `ImageDrawTextEx` | Missing | R5 | Write glyphs from the selected font with a specified size, spacing, and tint. |
 | `ImageDrawTextPro` | Missing | R5 | Rotate the text around a local origin when blending glyphs into the image. |

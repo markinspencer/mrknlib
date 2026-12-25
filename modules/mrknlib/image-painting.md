@@ -148,7 +148,20 @@ source is cut off, and the rest fills the whole destination. The destination
 turns around `origin` in the same way as a rectangle.
 
 Each pixel takes the nearest source pixel to its center. Scaled images have
-sharp edges, and scaling down skips pixels.
+sharp edges, and scaling down skips pixels. For a smooth result, copy the
+region and [resize it](image-editing.md#change-the-shape) first:
+
+```jai
+paint_smoothed :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle) -> bool, string {
+    piece, error := image_region(source, region);
+    if error return false, error;
+    defer release_image(*piece);
+    resized, resize_error := resize_image(*piece, cast(s32) destination.width, cast(s32) destination.height);
+    if !resized return false, resize_error;
+    painted, paint_error := paint_image(image, piece, .{destination.x, destination.y});
+    return painted, paint_error;
+}
+```
 
 The source may be the image itself, one of its levels, or another image that
 shares its memory. The result is the same as painting from a copy. When the
@@ -179,8 +192,9 @@ frees the copy before it returns.
   thickness of 5 on a 3 by 3 rectangle it covers 8 rows.
 - `ImageDrawImagePro` ignores the angle and the origin. Here they work as in
   `ImageDrawRectanglePro`.
-- `ImageDrawImagePro` smooths a scaled image. `ImageDrawImageEx` takes the
-  nearest pixel, and so do both forms here.
+- `ImageDrawImagePro` smooths a scaled image, as `paint_smoothed` [does
+  above](#images). `ImageDrawImageEx` takes the nearest pixel, and so do both
+  forms of `paint_image`.
 - `ImageDrawImagePro` crashes for a region with a negative width.
 - `ImageDrawImagePro`, `ImageDrawImageRec` and `ImageDrawImage` ignore the tint
   of an opaque source format, and paint nothing into the float formats.
@@ -189,4 +203,4 @@ frees the copy before it returns.
 - raylib paints solid shapes into the first mip level only. An image reaches
   the smaller levels only if both images have some.
 
-[Image guide](pixels.md) · [Color guide](colors.md) · [Painting scenario](../../verification/scenarios/image-painting.md)
+[Image guide](pixels.md) · [Editing guide](image-editing.md) · [Color guide](colors.md) · [Painting scenario](../../verification/scenarios/image-painting.md)
