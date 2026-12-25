@@ -111,6 +111,10 @@ check_inverse :: () {
     result, ok = inverse_matrix(.{.{1, 0, 1, 0}, .{0, 1, 0, 0}, .{1, 0, 4097.0 / 4096, 0}, .{0, 0, 0, 1}});
     expect("inverse accepts nearly parallel columns", ok);
     expect("nearly parallel inverse", result, .{.{4097, 0, -4096, 0}, .{0, 1, 0, 0}, .{-4096, 0, 4096, 0}, .{0, 0, 0, 1}});
+    result, ok = inverse_matrix(.{.{8388608, 0, 8388609, 0}, .{0, 1, 0, 0}, .{8388607, 0, 8388608, 0}, .{0, 0, 0, 1}});
+    expect("inverse accepts large neighboring entries", ok);
+    expect("large neighboring entries inverse", result,
+        .{.{8388608, 0, -8388609, 0}, .{0, 1, 0, 0}, .{-8388607, 0, 8388608, 0}, .{0, 0, 0, 1}});
     for scale: float32.[1.0e-24, 1.0e24] {
         result, ok = inverse_matrix(scaling_matrix(.{scale, scale, scale}));
         expect("inverse accepts an extreme scale", ok);

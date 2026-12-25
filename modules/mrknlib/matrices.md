@@ -54,9 +54,10 @@ port `QuaternionMultiply`.
 
 `decompose_matrix` reads the last row as (0, 0, 0, 1) and drops shear. For
 any product of translation, rotation and scale, `compose_matrix` rebuilds the
-matrix from the parts. A reflected matrix has several valid answers. This one
-makes all three scales negative, as raymath does. An axis with scale zero gets
-a direction that completes the rotation.
+matrix from the parts. Nonzero scales must be between about 1e-37 and 1e38. A
+reflected matrix has several valid answers. This one makes all three scales
+negative, as raymath does. An axis with scale zero gets a direction that
+completes the rotation.
 
 ## Projections and views
 

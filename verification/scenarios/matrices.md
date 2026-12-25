@@ -71,6 +71,7 @@ with ones on both diagonals, so its determinant is 1. Its inverse has columns
 | Determinant of the dense matrix after swapping two columns | -1 |
 | Determinant of the scale (2e-38, 4e19, 1e19) | 8. The last two factors overflow `float32` on their own. |
 | Inverse of columns (1, 0, 1, 0), (0, 1, 0, 0), (1, 0, 4097/4096, 0), (0, 0, 0, 1) | (4097, 0, -4096, 0), (0, 1, 0, 0), (-4096, 0, 4096, 0), (0, 0, 0, 1) |
+| Inverse of columns (8388608, 0, 8388609, 0), (0, 1, 0, 0), (8388607, 0, 8388608, 0), (0, 0, 0, 1). The determinant is 2⁴⁶ - (2⁴⁶ - 1) = 1. | (8388608, 0, -8388609, 0), (0, 1, 0, 0), (-8388607, 0, 8388608, 0), (0, 0, 0, 1) |
 | Inverse of uniform scales s = 1e-24 and 1e24 | (s, -s, 2s) maps to (1, -1, 2) |
 
 Expect the identity and `false` for each of these inputs:
@@ -140,7 +141,7 @@ component under either sign, and the inverse rotation.
 | --- | --- |
 | `slerp` from the identity to a quarter turn about Z by 1/3 | A 30 degree turn, (0, 0, sin 15°, cos 15°) |
 | The same with the end negated, or with other lengths | The same turn |
-| `slerp` from the identity to a 20 degree turn by 0.25 | (0, 0, sin 2.5°, cos 2.5°). A normalized linear blend gives 0.043575 for z instead of 0.043619. |
+| `slerp` from the identity to a 20 degree turn by 0.25 | (0, 0, sin 2.5°, cos 2.5°). A normalized linear blend gives 0.043536 for z instead of 0.043619. |
 | `slerp` past the end, by 2 to a 30 degree turn | (0, 0, sin 30°, cos 30°) |
 | `slerp` between equal rotations, with equal and opposite signs | The same rotation |
 | Cubic from (0, 0, 0, 1) to (0, 12, 0, 0) with tangents (8, 0, 0, 0) and (0, 0, -120, 0) at 0.25 | (36, 60, 180, 27) / 195 |
