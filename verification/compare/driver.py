@@ -4,6 +4,7 @@ import re
 
 from .evidence import SCHEMAS, require
 from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources, patch_source
+from .native import count_native_calls
 
 
 FIXTURES = "verification/fixtures/"
@@ -64,6 +65,11 @@ REVIEWED = {
     DELAYED: {**POSITIONAL, "large_mesh.jai": "204bca35ec2855199577f726929f735b6f9bfcb70edf3e3fb00da3a3215075b1"},
 }
 REVISION_DISTINCT = {TYPED: TYPED_DISTINCT, FRAME_OWNER: OWNER_DISTINCT}
+NATIVE_SOURCES = {
+    "verification/compare/native_probe.jai": "c65b3673459acbac52d50508ca2f6206790c3e8a4ee5b241520eba8185cf4106",
+    "verification/compare/native_vulkan.jai": "e97fbfe2e619598b7d8f1c949bed86767f3848bf50a20d9de71e049cad80e446",
+    "verification/compare/native_d3d12.jai": "9835aeed8b212d91a3e36e960b131177c96066255940bd976374ef8aa73e228a",
+}
 
 
 @dataclass(frozen=True)
@@ -101,7 +107,17 @@ def identify(fingerprints, smoke):
     return adapter
 
 
-def reconstruct(archive, support, revision, identity, smoke, schema=1):
+def runner_sources(archive, support, reviewed):
+    sources = {}
+    for path, expected in reviewed.items():
+        sources[path] = (support / path).read_text(encoding="utf-8").encode()
+        require(sha256(sources[path]).hexdigest() == expected, f"unreviewed runner source: {path}")
+        require(path not in archive.namelist() or archive.read(path) == sources[path],
+                f"source archive differs from the runner: {path}")
+    return sources
+
+
+def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="common"):
     names = archive.namelist()
     require(len(names) == len(set(names)), "duplicate paths in the source archive")
     require(archive.comment == revision.encode("ascii"), "source archive revision mismatch")
@@ -159,4 +175,10 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1):
             patched[FIXTURES + old] = files[old]
     files[IDENTITY] = f'BENCH_IDENTITY :: "{identity}";\n'.encode()
     drivers = {FIXTURES + name: data for name, data in files.items()} | distinct
+    if profile != "common":
+        require(adapter == FRAME_OWNER, f"{profile} workloads need the {FRAME_OWNER} API, found the {adapter} adapter")
+        native = runner_sources(archive, support, NATIVE_SOURCES)
+        modules = {name: data for name, data in (unchanged | patched).items() if name.startswith(MODULE)}
+        patched |= count_native_calls(modules, native) | native
+        unchanged = {name: data for name, data in unchanged.items() if name not in patched}
     return PreparedSources(adapter, before, patched, drivers, unchanged, distinct_origin)

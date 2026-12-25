@@ -1,14 +1,121 @@
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
+import re
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
+from compare.driver import reconstruct
 from compare.scenes import STARTUP_SCENES, check_startup_images
 
 
 ROOT = Path(__file__).resolve().parents[1]
+REVISION = "a" * 40
+VULKAN = "modules/mrknlib/vulkan/module.jai"
+D3D12 = "modules/mrknlib/d3d12/module.jai"
+STARTUP_FILES = {
+    "verification/compare/native_probe.jai", "verification/compare/native_vulkan.jai",
+    "verification/compare/native_d3d12.jai",
+}
+COUNTED = {
+    VULKAN: ("vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory", "vkBindBufferMemory",
+             "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkCreateGraphicsPipelines",
+             "vkCmdBindVertexBuffers", "vkCmdBindIndexBuffer", "vkCmdDraw", "vkCmdDrawIndexed"),
+    D3D12: ("ID3D12Device_CreateCommittedResource", "IUnknown_Release", "ID3D12Resource_Map", "ID3D12Resource_Unmap",
+            "ID3D12GraphicsCommandList_CopyTextureRegion", "ID3D12Device_CreateGraphicsPipelineState",
+            "ID3D12GraphicsCommandList_IASetVertexBuffers", "ID3D12GraphicsCommandList_IASetIndexBuffer",
+            "ID3D12GraphicsCommandList_DrawInstanced", "ID3D12GraphicsCommandList_DrawIndexedInstanced"),
+}
+
+
+def checkout_sources():
+    files = (path for folder in ("modules/mrknlib", "verification/compare", "verification/fixtures")
+             for path in (ROOT / folder).rglob("*.jai") if "legacy" not in path.parts)
+    return {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in files}
+
+
+def staged(sources, support=ROOT, profile="startup"):
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.comment = REVISION.encode()
+        for name, source in sources.items():
+            archive.writestr(name, source)
+        return reconstruct(archive, support, REVISION, f"{REVISION}-{'b' * 32}", False, 3, profile)
+
+
+class NativeCallTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sources = checkout_sources()
+
+    def test_an_uncounted_native_call_stops_the_build_and_is_named(self):
+        for path, line, name in (
+            (VULKAN, "vkCmdCopyBuffer2(commands, *copy);", "vkCmdCopyBuffer2"),
+            (VULKAN, "vkFlushMappedMemoryRanges(device, 1, *range);", "vkFlushMappedMemoryRanges"),
+            (VULKAN, "copy: PFN_vkCmdCopyBuffer;", "PFN_vkCmdCopyBuffer"),
+            (VULKAN, "copy :: (list: *void) #foreign vulkan;", "copy"),
+            (D3D12, "ID3D12GraphicsCommandList_CopyTiles(commands, image);", "ID3D12GraphicsCommandList_CopyTiles"),
+            (D3D12, "upload := ID3D12GraphicsCommandList_CopyResource;", "ID3D12GraphicsCommandList_CopyResource"),
+            (D3D12, "list.vtable.CopyResource(list, target, source);", ".vtable.CopyResource"),
+            (D3D12, "CopyResource: #type (*List, *void, *void) #cpp_method;", "CopyResource"),
+            ("modules/mrknlib/vulkan/staging.jai", "vkCmdCopyImage(commands, *copy);", "vkCmdCopyImage"),
+            ("modules/mrknlib/draw_data.jai", "vkCmdCopyBuffer(commands, a, b, 1, *region);", "vkCmdCopyBuffer"),
+        ):
+            with self.subTest(call=line):
+                changed = {**self.sources, path: f"{self.sources.get(path, '')}\n{line}\n"}
+                with self.assertRaisesRegex(ValueError, f"{path}: unreviewed native calls: {re.escape(name)}\\."):
+                    staged(changed)
+
+    def test_no_memory_copy_pipeline_binding_or_draw_call_bypasses_its_counter(self):
+        prepared = staged(self.sources)
+        for path, names in COUNTED.items():
+            source = prepared.patched[path].decode()
+            for name in names:
+                with self.subTest(call=name):
+                    self.assertIn(f"counted_{name}(", source)
+                    self.assertNotRegex(source, rf"\b{name}\b")
+
+    def test_an_added_buffer_copy_is_counted_wherever_it_is_called(self):
+        for path, name in ((VULKAN, "vkCmdCopyBuffer"), (D3D12, "ID3D12GraphicsCommandList_CopyBufferRegion")):
+            with self.subTest(call=name):
+                new = path.replace("module.jai", "staging.jai")
+                prepared = staged({**self.sources, new: f"copy := {name};\n{name}(commands);\n"})
+                self.assertEqual(prepared.patched[new].decode(), f"copy := counted_{name};\ncounted_{name}(commands);\n")
+
+    def test_changed_counters_or_startup_drivers_are_rejected(self):
+        with TemporaryDirectory() as directory:
+            support = Path(directory)
+            for name, source in self.sources.items():
+                (support / name).parent.mkdir(parents=True, exist_ok=True)
+                (support / name).write_text(source, encoding="utf-8")
+            older = {name: source for name, source in self.sources.items() if name not in STARTUP_FILES}
+            staged(older, support)
+            for name in sorted(STARTUP_FILES):
+                changed = self.sources[name] + "\n"
+                with self.subTest(changed_in="runner", file=name):
+                    (support / name).write_text(changed, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"unreviewed runner source: {name}"):
+                        staged(older, support)
+                    (support / name).write_text(self.sources[name], encoding="utf-8")
+                with self.subTest(changed_in="revision", file=name):
+                    with self.assertRaisesRegex(ValueError, f"source archive differs from the runner: {name}"):
+                        staged({**self.sources, name: changed})
+
+    def test_an_older_revision_runs_the_same_startup_drivers_and_counters(self):
+        older = {name: source for name, source in self.sources.items() if name not in STARTUP_FILES}
+        self.assertEqual(staged(older), staged(self.sources))
+
+    def test_common_profile_measures_the_same_sources_with_and_without_startup_files(self):
+        older = {name: source for name, source in self.sources.items() if name not in STARTUP_FILES}
+        common = staged(self.sources, profile="common")
+        self.assertEqual(common, staged(older, profile="common"))
+        for name, data in (common.patched | common.drivers).items():
+            with self.subTest(file=name):
+                self.assertNotIn(name, STARTUP_FILES)
+                self.assertNotRegex(data.decode(), r"counted_|native_probe")
 
 
 class StartupSceneTest(unittest.TestCase):
