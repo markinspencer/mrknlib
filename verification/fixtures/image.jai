@@ -9,6 +9,7 @@ Tracker :: struct {
     live: s64;
     requests: s64;
     refuse: bool;
+    refused_request: s64;
 }
 
 Pair :: struct {
@@ -49,7 +50,7 @@ track :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, dat
     tracker := cast(*Tracker) data;
     if mode == .ALLOCATE || mode == .RESIZE {
         tracker.requests += 1;
-        if tracker.refuse return null;
+        if tracker.refuse || tracker.requests == tracker.refused_request return null;
     }
     makes_memory := mode == .ALLOCATE || (mode == .RESIZE && !old_memory);
     if makes_memory tracker.live += 1;
@@ -182,6 +183,36 @@ check_failed_allocations :: () {
     release_image(*image);
     require(tracker.live == 0, "% allocations are left after refusals", tracker.live);
     print("Failed allocations\n");
+}
+
+check_palette_allocations :: () {
+    tracker := Tracker.{original = context.allocator};
+    push_allocator(track, *tracker);
+    image := create_image(100, 3);
+    colors: [] Color = .{300, cast(*Color) image.pixels.data};
+    for * colors it.* = .{cast,trunc(u8) it_index, cast(u8) (it_index / 256), 9, 255};
+
+    refusals := 0;
+    while true {
+        before := tracker.live;
+        tracker.requests = 0;
+        tracker.refused_request = refusals + 1;
+        palette, complete, error := image_palette(image, 1000);
+        tracker.refused_request = 0;
+        if !error {
+            require(complete && palette.count == 300, "the palette has % colors", palette.count);
+            for palette require(it == colors[it_index], "palette color % is %", it_index, it);
+            array_free(palette);
+            break;
+        }
+        require(!palette && !complete, "refused allocation % gave % colors", refusals + 1, palette.count);
+        require(tracker.live == before, "refused allocation % left % allocations", refusals + 1, tracker.live - before);
+        refusals += 1;
+    }
+    require(refusals >= 3, "a palette made only % allocations", refusals);
+    release_image(*image);
+    require(tracker.live == 0, "% allocations are left after refused palettes", tracker.live);
+    print("Refused palettes, % allocations\n", refusals);
 }
 
 expect_unusable :: (name: string, broken: Image) {
@@ -675,6 +706,7 @@ main :: () {
     check_ownership();
     check_allocation_counts();
     check_failed_allocations();
+    check_palette_allocations();
     check_invalid_images();
     check_compressed_images();
     check_pixels_and_rows();

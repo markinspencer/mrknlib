@@ -112,7 +112,9 @@ The image fixture counts allocations.
 - Releasing twice, and releasing an empty image, must do nothing.
 - Changing a copy or its source must leave the other unchanged.
 - If the allocator returns null, the calls must return an error. A refused
-  conversion must leave the same fields and bytes.
+  conversion must leave the same fields and bytes. For a palette of 300 colors
+  the check refuses each allocation in turn. Every one must give an error and
+  no colors, and leave no memory behind.
 - An empty image, zero and negative edges, a huge size, unknown formats, too
   few and too many pixels, wrong level counts and a null pointer must fail in
   every call. Invalid sizes must not reach the allocator.

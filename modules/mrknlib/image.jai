@@ -147,25 +147,37 @@ image_palette :: (image: Image, limit: s64) -> [] Color, complete: bool, error: 
     if error return .[], false, error;
     defer array_free(colors);
 
-    palette: [..] Color;
-    seen: Table(u32, bool);
-    defer deinit(*seen);
+    seen: Color_Set;
+    defer array_free(seen.keys);
+    count := 0;
+    complete := true;
     for colors {
-        key := color_to_hex(it);
-        if !it.alpha || table_contains(*seen, key) continue;
-        if palette.count == limit return palette, false, "";
-        table_add(*seen, key, true);
-        array_add(*palette, it);
+        if !it.alpha continue;
+        added, unstored := add_color(*seen, it);
+        if unstored return .[], false, unstored;
+        if !added continue;
+        if count == limit {
+            complete = false;
+            break;
+        }
+        colors[count] = it;
+        count += 1;
     }
-    return palette, true, "";
+    if !count return .[], complete, "";
+
+    memory, refused := allocate_bytes(count * size_of(Color));
+    if refused return .[], false, refused;
+    memcpy(memory.data, colors.data, memory.count);
+    return .{count, cast(*Color) memory.data}, complete, "";
 }
 
 #scope_file
 
 #import "Basic";
-#import "Hash_Table";
 
 SPAN :: 256;
+LEAST_SET_KEYS :: 64;
+HASH_FACTOR : u64 : 0x9e37_79b9_7f4a_7c15;
 COMPRESSED :: "Compressed pixels can be copied and measured but not filled, read or converted.";
 
 allocate_bytes :: (size: s64) -> [] u8, error: string {
@@ -178,6 +190,43 @@ allocate_image :: (width: s32, height: s32, format: Pixel_Format, mip_levels: s3
     pixels, error := allocate_bytes(size);
     if error return .{}, error;
     return .{width, height, format, mip_levels, pixels, context.allocator}, "";
+}
+
+Color_Set :: struct {
+    keys: [] u32;
+    count: s64;
+}
+
+add_color :: (set: *Color_Set, visible: Color) -> added: bool, error: string {
+    if 2 * set.count >= set.keys.count {
+        error := grow(set);
+        if error return false, error;
+    }
+    key := color_to_hex(visible);
+    slot := slot_of(set.keys, key);
+    if slot.* return false, "";
+    slot.* = key;
+    set.count += 1;
+    return true, "";
+}
+
+grow :: (set: *Color_Set) -> error: string {
+    smaller := set.keys;
+    count := max(2 * smaller.count, LEAST_SET_KEYS);
+    memory, error := allocate_bytes(count * size_of(u32));
+    if error return error;
+    memset(memory.data, 0, memory.count);
+    set.keys = .{count, cast(*u32) memory.data};
+    for smaller if it slot_of(set.keys, it).* = it;
+    array_free(smaller);
+    return "";
+}
+
+slot_of :: (keys: [] u32, key: u32) -> *u32 {
+    mask := keys.count - 1;
+    index := (cast(s64) ((key * HASH_FACTOR) >> 32)) & mask;
+    while keys[index] && keys[index] != key index = (index + 1) & mask;
+    return *keys[index];
 }
 
 channel_of :: (color: Color, channel: Color_Channel) -> u8 {
