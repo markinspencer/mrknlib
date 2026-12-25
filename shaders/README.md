@@ -74,9 +74,6 @@ folder to the same folder beside the executable and keep the file names.
 | `filtering.sha256` | `mesh.filtered.frag`, `lit_mesh.filtered.frag` | Smooth mesh filtering |
 | `effects.sha256` | `rectangle.effect.frag`, `sprite.effect.frag` | Effect scopes |
 
-The Direct3D 12 renderer does not support smooth filtering yet, so it does
-not read the filtering set.
-
 To build a package from another project, run the script by its full path.
 A relative `-OutputDirectory` starts at your working directory. This example
 writes `dist\dxil`.
@@ -112,7 +109,9 @@ first two for the drawable size. Single meshes use all twenty for the
 transform and tint. Parameter 1 holds the four effect constants at
 pixel `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
 selects a single shader resource view at `t0`. The renderer binds the
-image before each sprite or mesh batch and uses `Texture2D.Load` without a sampler.
+image before each sprite or mesh batch. A static sampler at pixel `s0`
+clamps to the image edge and blends between texels and levels. Only the
+filtered mesh shaders use it. The other shaders use `Texture2D.Load`.
 
 Each backend writes `defaults.sha256` in its shader directory with nine
 32-byte binary SHA-256 digests in the ordinary module order above.
@@ -154,12 +153,15 @@ and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
 
 ## Smooth mesh filtering
 
-The Vulkan filtered fragments use the ordinary sampled image at set 0,
-binding 0 and a sampler at set 1, binding 0. They sample with implicit
-LOD. The linear sampler uses level zero. The trilinear sampler blends
-between levels of the bound image. Both clamp to the image edge. The
-filtered stages use the existing vertex modules, varying locations and
-target alpha specialization.
+The filtered fragments sample with implicit LOD and clamp to the image
+edge. They use the existing vertex modules and varying locations, and
+convert target alpha like the ordinary fragments.
+
+Vulkan binds the ordinary sampled image at set 0, binding 0 and a sampler
+at set 1, binding 0. The linear sampler uses level zero. The trilinear
+sampler blends between levels of the bound image. Direct3D 12 uses the
+same static sampler for both modes and changes the view at `t0`. The linear
+view contains only level zero. The trilinear view contains every level.
 
 `filtering.sha256` contains two binary SHA-256 digests in the order
 `mesh.filtered.frag`, then `lit_mesh.filtered.frag`. These modules

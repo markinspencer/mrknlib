@@ -49,6 +49,7 @@ RELEASE = r"TRACE release {0} |vkDestroyBuffer\((?:.*\n)+?\s+buffer:.* = {0}\n"
 COMMANDS = r"commandBuffer:.* = |^TRACE \w+ "
 SUBMITTED = r"pCommandBuffers\[0\]:.* = |^TRACE execute "
 STATUS = r"returns VkResult |^TRACE (?:begin|close) \S+ "
+WAIT_ALL = r"waitAll:.* = "
 SLOT = r"firstBinding:.* = |^TRACE vertex_buffers \S+ "
 BUFFER = r"pBuffers\[0\]:.* = |^TRACE vertex_buffers \S+ \d+ "
 STARTS = {"index": r"firstIndex:.* = |^TRACE indexed(?: \S+){3} ", "vertex": r"vertexOffset:.* = |^TRACE indexed(?: \S+){4} ",
@@ -243,6 +244,16 @@ def valid_histories(calls):
     ]
 
 
+def valid_on_one_renderer(backend):
+    if backend == "d3d12":
+        return []
+    several = "END camera", "vkWaitForFences"
+    return [
+        ("wait for any fence that lists one", replace(WAIT_ALL, 0, "BEGIN scalar", "vkWaitForFences")),
+        ("wait for any of three fences before a wait for all", combine(repeat(*several), replace(WAIT_ALL, 0, *several))),
+    ]
+
+
 def broken_on_one_renderer(backend, calls):
     if backend == "d3d12":
         triangles = "BEGIN grouped", calls.pipeline, calls.pipeline, calls.vertex_buffer
@@ -252,6 +263,10 @@ def broken_on_one_renderer(backend, calls):
         ]
     return [
         ("command buffer reset before its submission", reset_commands(calls), RESET_EARLY),
+        ("wait for any of three fences", replace(WAIT_ALL, 0, "END shadow", "vkWaitForFences"),
+         "commands reset before earlier work completed"),
+        ("fewer fences listed than counted", replace(r"fenceCount:.* = ", 4, "END shadow", "vkWaitForFences"),
+         "a wait for 4 fences lists 3"),
         ("submission count of zero", replace(r"submitCount:.* = ", 0, RECOVERED, calls.submit), "0 submissions with"),
         ("more vertex buffers bound than listed", replace(r"bindingCount:.* = ", 2, RECOVERED, calls.vertex_buffer),
          "binds 2 vertex buffers but lists 1"),
@@ -344,7 +359,7 @@ def main(run):
         for backend, calls in CALLS.items():
             logs = {probe: re.split(r"^(?=\S)", read_log(run / f"{probe}-{backend}/fixture.log"), flags=re.MULTILINE)
                     for probe in ("trace", *(probe for _, probe, _, _ in LIVE))}
-            valid = valid_histories(calls)
+            valid = [*valid_histories(calls), *valid_on_one_renderer(backend)]
             every_change = combine(*(edit for _, edit in valid))
             cases = [*LIVE, *((name, "trace", edit, None) for name, edit in [*valid, ("every valid change together", every_change)])]
             cases += [(f"{name} ({history})", "trace", combine(prepare, edit), reason)

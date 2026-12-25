@@ -414,12 +414,8 @@ mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, filter: Texture_F
     if !ready return .{}, "Uninitialized render target. Call begin_target() and end_target() first.";
     if filter != .NEAREST {
         if filter != .LINEAR && filter != .TRILINEAR return .{}, "Choose NEAREST, LINEAR, or TRILINEAR mesh filtering.";
-        #if graphics.D3D12 {
-            return .{}, "Linear and trilinear mesh filtering need Vulkan.";
-        } else {
-            error := backend.check_mesh_filter(texture.id, filter);
-            if error return .{}, error;
-        }
+        error := backend.check_mesh_filter(texture.id, filter);
+        if error return .{}, error;
     }
     return bounds, "";
 }

@@ -1,6 +1,5 @@
 import argparse
 from pathlib import Path
-import re
 import struct
 
 
@@ -77,17 +76,33 @@ def check_scene(frame, alternate):
         red_band(frame, center, 154, mode)
 
 
-def check_vulkan(folder, workloads=False):
+def check_variants(frame):
+    colors = {"nearest": (0, 48, 88), "linear": (60, 48, 82), "trilinear": (120, 48, 82)}
+    lit = {"nearest": (0, 24, 44), "linear": (30, 24, 41), "trilinear": (60, 24, 41)}
+    order = "nearest", "trilinear", "linear", "trilinear", "nearest", "linear"
+    for row in range(6):
+        for column, mode in enumerate(order):
+            smooth = row > 2 or mode != "nearest"
+            frame.expect(40 + 40 * column, 40 + 24 * row, (lit if row > 2 else colors)[mode], int(smooth))
+    for x, y, rgb, tolerance in (
+        (300, 40, (90, 60, 30), 0), (340, 40, colors["trilinear"], 1), (305, 93, (0, 16, 40), 0),
+        (305, 94, (240, 16, 112), 0), (320, 93, (240, 112, 40), 0), (321, 93, BACKGROUND, 0),
+    ):
+        frame.expect(x, y, rgb, tolerance)
+
+
+def check_captures(folder, workloads=False):
     check_scene(Frame(folder, "first"), alternate=False)
     check_scene(Frame(folder, "alternate"), alternate=True)
+    check_variants(Frame(folder, "variants"))
     frame = Frame(folder, "levels")
-    for x, rgb, tolerance in (
-        (28, (120, 16, 52), 1), (60, (120, 24, 64), 3), (92, (120, 32, 76), 1),
-        (124, (24, 80, 10), 1), (156, (114, 80, 50), 1), (188, (19, 83, 211), 1),
-        (220, (240, 16, 208), 1), (252, (120, 0, 120), 1), (280, (0, 0, 240), 0),
-        (312, HALF, 1), (340, BACKGROUND, 0),
+    for x, y, rgb, tolerance in (
+        (28, 46, (120, 16, 52), 1), (60, 46, (120, 24, 64), 3), (92, 46, (120, 32, 76), 1),
+        (124, 46, (24, 80, 10), 1), (156, 46, (114, 80, 50), 1), (188, 46, (19, 83, 211), 1),
+        (220, 46, (240, 16, 208), 1), (252, 46, (120, 0, 120), 1), (280, 46, (0, 0, 240), 0),
+        (312, 46, HALF, 1), (340, 46, BACKGROUND, 0), (124, 78, (204, 80, 90), 1), (156, 78, (114, 80, 50), 1),
     ):
-        frame.expect(x, 46, rgb, tolerance)
+        frame.expect(x, y, rgb, tolerance)
     for mode in ("nearest", "linear", "trilinear"):
         frame = Frame(folder, mode)
         for center in (80, 192, 304):
@@ -103,126 +118,27 @@ def check_vulkan(folder, workloads=False):
     Frame(folder, "restarted").expect(88, 55, (203, 71, 31), 1)
 
 
-def check_d3d12(folder):
-    frame = Frame(folder, "d3d12")
-    for x in (32, 88):
-        frame.expect(x - 4, 55, LEFT)
-        frame.expect(x, 55, RIGHT)
-        frame.expect(x + 4, 55, RIGHT)
-    frame.expect(144, 55, BACKGROUND)
-    frame.expect(200, 55, BACKGROUND)
-
-
-def values(block, name):
-    return re.findall(rf"^\s+{re.escape(name)}:\s+[^=\n]+ = (\S+)", block, re.MULTILINE)
-
-
-def native_frames(calls):
-    primary = [1] * 8 + [2, 2, 2, 1] + [1] * 3
-    wanted = [
-        ("first", primary, 5), ("alternate", primary, 4), ("levels", [1] * 10, 1),
-        ("nearest", [3], 1), ("linear", [3], 1), ("trilinear", [3], 1),
-        ("resized", [1], 1), ("restarted", [1], 1),
-    ]
-    actual = []
-    frame = None
-    for name, body in calls:
-        if name.startswith("BEGIN "):
-            if frame is not None:
-                raise ValueError(f"missing end marker for {frame}")
-            frame = name.removeprefix("BEGIN ")
-            indexed, flat, presents = [], 0, 0
-        elif name in ("vkCmdDrawIndexed", "vkCmdDraw", "vkQueuePresentKHR"):
-            if frame is None:
-                raise ValueError(f"unexpected native {name} outside a presented frame")
-            if name == "vkCmdDrawIndexed":
-                if values(body, "indexCount") != ["6"]:
-                    raise ValueError(f"expected a six-index panel in {frame}")
-                indexed.append(int(values(body, "instanceCount")[0]))
-            flat += name == "vkCmdDraw"
-            presents += name == "vkQueuePresentKHR"
-        elif name.startswith("END "):
-            if presents != 1:
-                raise ValueError(f"{frame} presented {presents} times")
-            actual.append((frame, indexed, flat))
-            frame = None
-    if frame is not None or actual != wanted:
-        raise ValueError(f"unexpected native draw sequence {actual}")
-    print(f"Native draws and presented frames matched {actual}")
-
-
-def native_uploads(calls):
-    wanted = [
-        ([(0, 0, 64, 64)], 16384),
-        ([(0, 0, 64, 64), (1, 16384, 32, 32), (2, 20480, 16, 16), (3, 21504, 8, 8),
-          (4, 21760, 4, 4), (5, 21824, 2, 2), (6, 21840, 1, 1)], 21844),
-        ([(0, 0, 5, 3), (1, 60, 2, 1), (2, 68, 1, 1)], 72),
-        ([(0, 0, 1, 1)], 4),
-        ([(0, 0, 96, 91)], 34944),
-        ([(0, 0, 1, 1)], 4),
-    ]
-    buffers, images, allocations, bound = {}, {}, {}, {}
-    actual = []
-    for index, (name, body) in enumerate(calls):
-        if name == "vkCreateBuffer":
-            buffers[values(body, "pBuffer")[0]] = int(values(body, "size")[0])
-        elif name == "vkCreateImage":
-            images[values(body, "pImage")[0]] = int(values(body, "mipLevels")[0])
-        elif name == "vkGetImageMemoryRequirements":
-            allocations[values(body, "image")[0]] = int(values(body, "size")[0])
-        elif name == "vkBindImageMemory":
-            bound[values(body, "image")[0]] = values(body, "memory")[0]
-        elif name == "vkCmdCopyBufferToImage":
-            image, = values(body, "dstImage")
-            buffer, = values(body, "srcBuffer")
-            regions = list(zip(*(map(int, values(body, key)) for key in ("mipLevel", "bufferOffset", "width", "height"))))
-            size = buffers[buffer]
-            if images[image] != len(regions) or allocations[image] < size:
-                raise ValueError(f"upload has incomplete image allocation {image}")
-            submit = next(body for name, body in calls[index + 1:] if name == "vkQueueSubmit")
-            fence, = values(submit, "fence")
-            following = calls[index + 1:]
-            wait = next(i for i, (name, body) in enumerate(following) if name == "vkWaitForFences" and
-                        fence in re.findall(r"pFences\[\d+\]:[^=\n]+ = (\S+)", body))
-            destroy = next(i for i, (name, body) in enumerate(following)
-                           if name == "vkDestroyImage" and values(body, "image") == [image])
-            free = next(i for i, (name, body) in enumerate(following)
-                        if name == "vkFreeMemory" and values(body, "memory") == [bound[image]])
-            if not wait < destroy < free:
-                raise ValueError(f"upload fence or image release out of order for {image}")
-            print(f"Upload {regions}, staging {size} bytes, image allocation {allocations[image]} bytes")
-            actual.append((regions, size))
-    if actual != wanted:
-        raise ValueError(f"unexpected native uploads {actual}")
-
-
-def check_native(path):
-    raw = path.read_bytes()
-    trace = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
-    trace = trace.replace("\r\n", "\n")
-    if any(trace.count(check) != 2 for check in ("  - Synchronization", "  - Object lifetime")):
-        raise ValueError("expected validation on both device lifetimes")
-    if re.search(r"(?im)^(?:Validation (?:Error|Warning):)|VUID-|SYNC-HAZARD", trace):
-        raise ValueError("Vulkan validation reported an error or warning")
-    if re.search(r"(?m)^vkCmdBlitImage", trace):
-        raise ValueError("unexpected Vulkan blit in the CPU-generated mip uploads")
-    calls = re.findall(r"^(vk\w+(?=\()|(?:BEGIN|END) [^\n]+)[^\n]*\n((?:[ \t]+[^\n]*\n)*)", trace, re.MULTILINE)
-    if sum(name == "vkDestroyInstance" for name, _ in calls) != 2:
-        raise ValueError("expected one instance destruction per lifetime")
-    native_frames(calls)
-    native_uploads(calls)
+def check_recovery(folder):
+    for name in ("nearest-only", "nearest-again"):
+        if (folder / f"{name}.bmp").exists():
+            frame = Frame(folder, name)
+            frame.expect(84, 55, LEFT)
+            frame.expect(88, 55, RIGHT)
+            frame.expect(256, 55, BACKGROUND)
+    frame = Frame(folder, "recovered")
+    frame.expect(84, 55, LEFT, 1)
+    frame.expect(88, 55, HALF, 1)
+    frame.expect(256, 55, LIT_HALF, 1)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("backend", choices=("vulkan", "d3d12"))
+    parser = argparse.ArgumentParser(description="Check mesh filtering captures from either Windows renderer.")
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--trace", type=Path)
-    parser.add_argument("--workloads", action="store_true")
+    parser.add_argument("--workloads", action="store_true", help="also compare the standalone scenes")
+    parser.add_argument("--recovery", action="store_true", help="check a recovery run")
     args = parser.parse_args()
-    if args.backend == "vulkan":
-        check_vulkan(args.folder, args.workloads)
+    if args.recovery:
+        check_recovery(args.folder)
     else:
-        check_d3d12(args.folder)
-    if args.trace:
-        check_native(args.trace)
+        check_captures(args.folder, args.workloads)
+    print("PASS mesh filtering captures")

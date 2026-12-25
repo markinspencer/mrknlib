@@ -149,8 +149,8 @@ and resource retirement.
 Run the [mesh filtering checks](scenarios/filtering.md) after changes to
 mesh samplers, mip generation, shader packages or sampled target behavior.
 Inspect texel centers, selected levels, sampler isolation and native
-uploads and draws on Vulkan. Check existing nearest drawing and
-unsupported-option diagnostics on Direct3D 12.
+uploads and draws on each affected renderer. Check nearest drawing from
+a package without the smooth shaders.
 
 Run the [frustum checks](scenarios/frustum.md) on Windows after changes
 to mesh bounds, projection, or culling. Compare the same camera path

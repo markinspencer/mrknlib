@@ -135,7 +135,7 @@ indices and the patch draws use six.
 
 Every resource must finish its last use before release. The check
 requires successful waits, one present per submitted frame and no remaining
-objects. On Direct3D 12 the debug layer must be active and silent, with
+objects. A wait for any one of several fences completes none of them. On Direct3D 12 the debug layer must be active and silent, with
 no device references at shutdown. On Vulkan, core, synchronization and
 object lifetime validation must be active and silent. Either renderer
 fails if native work appears during the rejected uploads.
@@ -179,6 +179,8 @@ from the original and from a log with every valid change below.
   before the vertices.
 - A frame uses another command list.
 - The same index data is written twice before its first use.
+- On Vulkan, a wait for any fence lists only one, or a wait for all of the
+  same fences follows it.
 
 The check must accept each valid log and reject each broken one for the
 expected reason. Expect every result to start with `ok`, followed by the

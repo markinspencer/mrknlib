@@ -1401,7 +1401,7 @@ create_device_image :: (storage: *Device_Image, info: *VkImageCreateInfo, aspect
 
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     using renderer;
-    texture.levels = ifx texture.mipmapped then mip_level_count(texture.extent) else 1;
+    texture.levels = ifx texture.mipmapped then mip_level_count(texture.extent.width, texture.extent.height) else 1;
     info: VkImageCreateInfo = .{
         sType = .IMAGE_CREATE_INFO, imageType = ._2D, format = .R8G8B8A8_UNORM, extent = texture.extent,
         mipLevels = texture.levels, arrayLayers = 1, samples = ._1_BIT, tiling = .OPTIMAL,
@@ -1477,7 +1477,7 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
             memcpy(cast(*u8) staging.mapped + y * row, pixels.data + y * pitch, row);
         }
         for level: 1..levels - 1 {
-            build_mip_level(cast(*u8) staging.mapped, *copies[level - 1], *copies[level]);
+            build_mip_level(packed_level(staging.mapped, copies[level - 1]), packed_level(staging.mapped, copies[level]));
         }
     }
 

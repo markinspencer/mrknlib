@@ -1,36 +1,45 @@
 # Verify mesh texture filtering on Windows
 
-Follow the [R2 Vulkan checklist](release-2.md) and the
-[Jacket, MSVC and renderer setup](../../README.md#build-the-standalone-consumer).
-Use a Windows x64 desktop at 100% display scale. Run from a clean checkout
-in a fresh PowerShell session. Keep the fixture visible until it closes.
+Use the [R2 Vulkan checklist](release-2.md) for R2 and the
+[Windows checklist](windows.md) for R2b. Follow the
+[Jacket, SDL3 and Vulkan setup](../../README.md#build-the-standalone-consumer)
+and enable the [Direct3D 12 debug layer](../../modules/mrknlib/README.md#direct3d-12).
+Start from the repository root in a fresh PowerShell session with a connected
+Windows x64 desktop at 100% scale. Leave each fixture visible until it closes.
 
-## Capture the Vulkan scenes
+## Capture the scenes
 
 ```powershell
-$stamp = Get-Date -Format yyyyMMdd-HHmmss
-$run = (New-Item -ItemType Directory -Path "verification/runs/filtering-$stamp" -Force).FullName
-$build = (New-Item -ItemType Directory -Path "build/filtering-$stamp" -Force).FullName
-$vk = (New-Item -ItemType Directory "$build/vulkan").FullName
-$capture = (New-Item -ItemType Directory "$run/vulkan").FullName
-$trace = Join-Path $capture 'fixture.log'
-powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend vulkan -OutputDirectory $vk
-if ($LASTEXITCODE) { throw 'Vulkan shaders failed' }
-jaic verification/fixtures/filtering.jai -import_dir modules -exe "$vk/filtering.exe"
-if ($LASTEXITCODE) { throw 'Filtering fixture build failed' }
+$python = 'verification/.venv/Scripts/python.exe'
+$run = (New-Item -ItemType Directory "verification/runs/filtering-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_DETAILED = 'true'
 $env:VK_APIDUMP_FLUSH = 'true'
-& "$vk/filtering.exe" $capture > $trace 2>&1
-if ($LASTEXITCODE) { throw "Check $trace" }
-python -B verification/filtering.py vulkan $capture --trace $trace
-if ($LASTEXITCODE) { throw 'Filtering pixel or native trace check failed' }
+$env:MRKN_D3D12_DEBUG = '1'
+foreach ($backend in 'vulkan', 'd3d12') {
+    $output = (New-Item -ItemType Directory "$run/$backend").FullName
+    powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend -OutputDirectory $output
+    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
+    jaic verification/fixtures/filtering.jai -import_dir modules -exe "$output/filtering.exe" - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
+    & "$output/filtering.exe" $output > "$output/fixture.log" 2>&1
+    if ($LASTEXITCODE) { throw "Check $output/fixture.log" }
+    foreach ($mode in 'nearest', 'linear', 'trilinear') {
+        $scene = (New-Item -ItemType Directory "$output/$mode").FullName
+        & "$output/filtering.exe" $scene $mode > "$scene/fixture.log" 2>&1
+        if ($LASTEXITCODE) { throw "Check $scene/fixture.log" }
+    }
+    & $python -B verification/filtering.py $output --workloads
+    if ($LASTEXITCODE) { throw "The $backend pixels differ from the declared oracle" }
+}
 ```
 
-Inspect the lossless captures as well as the
-[pixel and native trace check](../filtering.py).
+Both renderers draw every scene of the [fixture](../fixtures/filtering.jai)
+from the same source and must meet the same expected colors. Inspect the
+captures from both renderers as well as the [oracle](../filtering.py) output.
+
 In `first.bmp`, the four unlit panels at row 55 show default nearest,
 explicit nearest, linear and trilinear from left to right. The last
 two panels apply half-strength ambient lighting. For the four unlit
@@ -58,20 +67,27 @@ of 120 under trilinear filtering. The single-mode files
 three-copy workload with the camera shifted from Z=0 to Z=1.
 For #94, pass a single mode on the command line to run one recording
 of that workload with the same texture and three transforms.
-
-```powershell
-foreach ($mode in 'nearest', 'linear', 'trilinear') {
-    $modeCapture = (New-Item -ItemType Directory "$capture/$mode").FullName
-    & "$vk/filtering.exe" $modeCapture $mode > "$modeCapture/fixture.log" 2>&1
-    if ($LASTEXITCODE) { throw "Check $modeCapture/fixture.log" }
-}
-python -B verification/filtering.py vulkan $capture --workloads
-if ($LASTEXITCODE) { throw 'Standalone filtering scenes differ from the fixture' }
-```
-
 The comparison excludes the bottom-right 4 by 4 presentation marker
 from the standalone captures and full fixture.
 The marker identifies the presentation and differs with its frame order.
+
+In `variants.bmp` every panel shrinks the checkerboard to four base texels
+per pixel. The rows from 40 to 160 use one draw, an instanced group and a
+culled group, first unlit and then lit. The columns from 40 to 240 switch
+the same texture between nearest, trilinear, linear, trilinear, nearest and
+linear. The sample point sits a quarter texel from a texel center.
+
+| Filter | Unlit RGB | Lit RGB | Meaning |
+| --- | --- | --- | --- |
+| Nearest | (0, 48, 88) | (0, 24, 44) | The texel that contains the point. |
+| Linear | (60, 48, 82) | (30, 24, 41) | A quarter of the way to the neighboring texels at level zero. |
+| Trilinear | (120, 48, 82) | (60, 24, 41) | Level two, where the red checks average out. |
+
+Unlit nearest is exact and the rest allow one code value. A late nearest draw
+at the same depth must not replace the trilinear panel at `(80, 40)`. The
+untextured mesh at `(300, 40)` keeps its tint and the trilinear draw after it
+still reads level two. The reduced sprite at `(300, 88)` shows exact
+level-zero texels.
 
 ## Check levels, uploads, rejection and lifetime
 
@@ -79,85 +95,167 @@ The `levels.bmp` probes use horizontal footprints of 2, `sqrt(8)`
 and 4 base texels per pixel, at level-space texel centers or a clamped
 edge. Before capture the expected LODs are 1, 1.5 and 2.
 
-| X at row 46 | Expected RGB | Meaning |
+| Position | Expected RGB | Meaning |
 | --- | --- | --- |
-| 28 | (120, 16, 52) | Level 1, one code value of tolerance. |
-| 60 | (120, 24, 64) | Halfway between levels 1 and 2, three code values of tolerance for LOD rounding. |
-| 92 | (120, 32, 76) | Level 2, one code value. |
-| 124 | (24, 80, 10) | The first 2 by 1 texel of a 5 by 3 texture includes its last source row, one code value. |
-| 156 | (114, 80, 50) | The 1 by 1 level includes the remaining three source columns, one code value. |
-| 188 | (19, 83, 211) | A mip-enabled 1 by 1 clamps to its one texel, one code value. |
-| 220 | (240, 16, 208) | Bilinear coordinates outside the image clamp to the bottom-left texel, one code value. |
-| 252 and 280 | (120, 0, 120) and (0, 0, 240) | Target midpoint under linear and nearest, one and zero code values respectively. |
-| 312 and 340 | (120, 16, 40) and (17, 24, 39) | Ordinary static texture with linear filtering, and unchanged background after a rejected draw with a stale target. |
+| (28, 46) | (120, 16, 52) | Level 1, one code value of tolerance. |
+| (60, 46) | (120, 24, 64) | Halfway between levels 1 and 2, three code values of tolerance for LOD rounding. |
+| (92, 46) | (120, 32, 76) | Level 2, one code value. |
+| (124, 46) | (24, 80, 10) | The first 2 by 1 texel of a 5 by 3 texture includes its last source row, one code value. |
+| (124, 78) | (204, 80, 90) | The second 2 by 1 texel includes the last source column, one code value. |
+| (156, 46) | (114, 80, 50) | The 1 by 1 level includes the remaining three source columns, one code value. |
+| (156, 78) | (114, 80, 50) | A footprint beyond the last level still reads the 1 by 1 level, one code value. |
+| (188, 46) | (19, 83, 211) | A mip-enabled 1 by 1 clamps to its one texel, one code value. |
+| (220, 46) | (240, 16, 208) | Bilinear coordinates outside the image clamp to the bottom-left texel, one code value. |
+| (252, 46) and (280, 46) | (120, 0, 120) and (0, 0, 240) | Target midpoint under linear and nearest, one and zero code values respectively. |
+| (312, 46) and (340, 46) | (120, 16, 40) and (17, 24, 39) | Ordinary static texture with linear filtering, and unchanged background after a rejected draw with a stale target. |
 
-The fixture expects zero handles for a padded source missing one byte.
-Both complete source uploads must read back level zero byte for byte
-after the caller overwrites its originals. A trilinear draw with an
-ordinary static image or render target rejects the whole call,
+The fixture expects zero handles for a padded source missing one byte, a
+stride shorter than a row, a stride too large to address, a zero or negative
+dimension and a width beyond the device limit. None of them may create a
+native image or buffer. Both complete source uploads must read back level
+zero byte for byte after the caller overwrites its originals. A trilinear
+draw with an ordinary static image or render target rejects the whole call,
 including an empty lit group. Draw counts stay unchanged after
 rejections. The queued target and odd image still draw after release.
 The next frame waits for the submitted image work before destroying
-the resources. Cancel a filtered frame, resize to 320 by 192, then
-restart at 384 by 256. Inspect the resized and restarted captures.
+the resources. A cancelled frame queues a mipmapped texture that is released
+before the cancellation. The fixture then resizes to 320 by 192 and
+restarts at 384 by 256. Inspect the resized and restarted captures.
 The old mipmapped handle must be rejected after restart.
 
-The single-level and seven-level 64 by 64 uploads use 16,384 and 21,844
-staging bytes. The odd mip chain packs 60, 8 and 4 bytes in one upload.
-Expect one image allocation per texture, plus alignment or tiling
-padding reported by the driver. Each draw mode reuses the texture
-without another upload. The first and alternate frames issue 20
-and 19 native draws, and the level frame issues 11. Each workload,
-resized and restarted capture needs two native draws including
-the marker. Check synchronization and object lifetime validation across
-both device lifetimes. Repeat the lifetime checks across overlapping
+Each draw mode reuses the texture without another upload. The first,
+alternate, variant and level frames issue 20, 19, 41 and 13 native draws.
+Each workload, resized and restarted capture needs two native draws
+including the marker. Repeat the lifetime checks across overlapping
 frames if #79 starts.
 
-## Check an older shader package
+## Trace native work and recover from a failed upload
 
-Copy the Vulkan executable, SDL runtime and shaders to a disposable
-package. Remove its two filtered fragments and filtering manifest.
-The explicit nearest workload must still present. The linear workload
-must exit with a diagnostic naming the missing fragment. Rebuild
-into the same package and retry the linear workload.
-
-```powershell
-$older = (New-Item -ItemType Directory "$build/older").FullName
-$recovery = (New-Item -ItemType Directory "$run/recovery").FullName
-Copy-Item -LiteralPath "$vk/filtering.exe", "$vk/SDL3.dll", "$vk/shaders" -Destination $older -Recurse
-foreach ($name in 'mesh.filtered.frag.spv', 'lit_mesh.filtered.frag.spv', 'filtering.sha256') {
-    Remove-Item -LiteralPath "$older/shaders/$name"
-}
-& "$older/filtering.exe" $recovery nearest > "$recovery/nearest.log" 2>&1
-if ($LASTEXITCODE) { throw 'Nearest draw failed without the filtering set' }
-& "$older/filtering.exe" $recovery linear > "$recovery/missing.log" 2>&1
-if ($LASTEXITCODE -ne 1 -or !(Select-String 'could not load.*mesh.filtered.frag.spv' "$recovery/missing.log")) {
-    throw 'Expected missing fragment diagnostic'
-}
-powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend vulkan -OutputDirectory $older
-if ($LASTEXITCODE) { throw 'Shader rebuild failed' }
-& "$older/filtering.exe" $recovery linear > "$recovery/rebuilt.log" 2>&1
-if ($LASTEXITCODE) { throw 'Rebuilt package failed' }
-```
-
-## Check Direct3D 12 compatibility
+The [trace check](../fixtures/filtering_trace.py) compares both renderers with
+one expected history of uploads, sampled levels, draws and shutdowns. It
+follows allocations, submissions and waits with the
+[lighting trace readers](lighting.md#trace-native-work-and-recover-from-a-failed-upload).
+`stage` copies `modules` to a disposable folder and prints a digest of every
+level as the upload stages it.
 
 ```powershell
-$d3d = (New-Item -ItemType Directory "$build/d3d12").FullName
-$d3dCapture = (New-Item -ItemType Directory "$run/d3d12").FullName
-powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend d3d12 -OutputDirectory $d3d
-if ($LASTEXITCODE) { throw 'Direct3D 12 shaders failed' }
-jaic verification/fixtures/filtering.jai -import_dir modules -exe "$d3d/filtering.exe" - mrkn_backend=d3d12
-if ($LASTEXITCODE) { throw 'Direct3D 12 fixture build failed' }
-& "$d3d/filtering.exe" $d3dCapture > "$d3dCapture/fixture.log" 2>&1
-if ($LASTEXITCODE) { throw "Check $d3dCapture/fixture.log" }
-python -B verification/filtering.py d3d12 $d3dCapture
-if ($LASTEXITCODE) { throw 'Direct3D 12 pixels differ from nearest reference' }
+foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
+    $modules = "$run/$probe-modules"
+    & $python -B verification/fixtures/filtering_trace.py stage $probe $modules
+    if ($LASTEXITCODE) { throw "Staging $probe failed" }
+    $history, $arguments, $recovery = switch ($probe) {
+        'upload' { 'upload', @('upload', 'mip upload probe'), @('--recovery') }
+        'signal' { 'signal', @('upload', 'Signal probe'), @('--recovery') }
+        default { 'frames', @(), @() }
+    }
+    $swapped = $probe -in 'base', 'chain'
+    $backends = if ($probe -eq 'signal') { , 'd3d12' } else { 'vulkan', 'd3d12' }
+    foreach ($backend in $backends) {
+        $package = (New-Item -ItemType Directory "$run/$probe-$backend").FullName
+        jaic verification/fixtures/filtering.jai -import_dir $modules -exe "$package/filtering.exe" - "mrkn_backend=$backend"
+        if ($LASTEXITCODE) { throw "Building $probe for $backend failed" }
+        $shaders = if ($backend -eq 'vulkan') { 'shaders' } else { 'dxil' }
+        Copy-Item "$run/$backend/$shaders" -Destination $package -Recurse
+        & "$package/filtering.exe" $package @arguments > "$package/fixture.log" 2>&1
+        if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
+        & $python -B verification/fixtures/filtering_trace.py check $backend $history "$package/fixture.log"
+        if (($LASTEXITCODE -ne 0) -ne $swapped) { throw "The $backend $probe trace is misjudged" }
+        & $python -B verification/filtering.py $package @recovery
+        if (($LASTEXITCODE -ne 0) -ne $swapped) { throw "The $backend $probe pixels are misjudged" }
+    }
+}
 ```
 
-Expect exact default and explicit nearest panels, an immediate Vulkan
-requirement for the smooth modes and mipmapped creation, and a
-background-only region at the two rejected draws. Preserve hardware,
-toolchain, traces and captures. Close the PowerShell session to clear
-the Vulkan layer settings. [R2b](../../brain/Plans/Release-2b.md) tracks
-smooth filtering on Direct3D 12 and separate cost comparisons.
+- Every level must hold the texels of a separate Python reduction of the
+  source and must be copied from the place where it was written. The image
+  receives each level once.
+- A nearest or linear draw may read only level zero. A trilinear draw must
+  read all seven levels of the checkerboard, all three of the 5 by 3 texture
+  and the only level of the 1 by 1 texture. Sprites and text sample no
+  smaller level.
+- A readback copies level zero.
+- A texture view cannot change until earlier work has completed. A draw
+  cannot use the view of a released texture.
+- Every resource must finish its last use before release. A wait on several
+  fences for any one of them completes none. No objects may remain.
+
+The check prints the texel, staging and image sizes of each upload. Direct3D
+12 aligns staged rows to 256 bytes and levels to 512 bytes. Vulkan packs
+them. The driver chooses the image size, which includes its own padding.
+
+| Upload | Texel bytes | Vulkan staging bytes | Direct3D 12 staging bytes |
+| --- | --- | --- | --- |
+| 64 by 64, one level | 16,384 | 16,384 | 16,384 |
+| 64 by 64, seven levels | 21,844 | 21,844 | 32,260 |
+| 5 by 3, three levels | 72 | 72 | 1,540 |
+| 1 by 1, one level | 4 | 4 | 4 |
+
+On Direct3D 12 the debug layer must be active. The check accepts only
+warning 820, a performance hint about clearing a render target that was
+created without a clear color. On Vulkan, core, synchronization and object
+lifetime validation must be active and silent.
+
+The `upload` probe fails the staging allocation of the first mipmapped
+upload. The renderer keeps running, and the same call then succeeds. The
+`signal` probe fails the fence signal after the first mipmapped copy on
+Direct3D 12. The renderer waits for the copy, releases everything and shuts
+down, and the next upload starts it again. Inspect `recovered.bmp` for both.
+
+The other two probes swap the levels that a draw can read. `base` gives
+trilinear draws only level zero. `chain` gives linear draws every level. The
+trace check and the pixel check must both reject each of them. In
+`first.bmp` the two smooth floors look alike in each swapped run.
+
+## Exercise shader package failure
+
+Run each fault in its own package, built from the traced modules above.
+
+```powershell
+foreach ($backend in 'vulkan', 'd3d12') {
+    $folder, $type = if ($backend -eq 'vulkan') { 'shaders', 'spv' } else { 'dxil', 'dxil' }
+    $mesh, $lit, $manifest = "mesh.filtered.frag.$type", "lit_mesh.filtered.frag.$type", 'filtering.sha256'
+    $faults = @(
+        @('mesh-missing', $mesh, '', "could not load {0}$mesh"),
+        @('mesh-replaced', $mesh, "mesh.frag.$type", "{0}$mesh does not match {0}$manifest"),
+        @('lit-missing', $lit, '', "could not load {0}$lit"),
+        @('lit-replaced', $lit, "lit_mesh.frag.$type", "{0}$lit does not match {0}$manifest"),
+        @('manifest-missing', $manifest, '', "missing or invalid {0}$manifest for {0}$mesh")
+    )
+    foreach ($fault in $faults) {
+        $name, $file, $replacement, $diagnostic = $fault
+        $package = (New-Item -ItemType Directory "$run/$name-$backend").FullName
+        Copy-Item "$run/trace-$backend/*" -Destination $package -Recurse -Exclude *.bmp, *.log
+        $target = "$package\$folder\$file"
+        Move-Item -LiteralPath $target "$target.held"
+        if ($replacement) { Copy-Item "$package\$folder\$replacement" $target }
+        & "$package/filtering.exe" $package package ($diagnostic -f "$package\$folder/") $target > "$package/fixture.log" 2>&1
+        if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
+        & $python -B verification/fixtures/filtering_trace.py check $backend package "$package/fixture.log"
+        if ($LASTEXITCODE) { throw "The $name trace is wrong on $backend" }
+        & $python -B verification/filtering.py $package --recovery
+        if ($LASTEXITCODE) { throw "The $name pixels are wrong on $backend" }
+    }
+    $older = (New-Item -ItemType Directory "$run/older-$backend").FullName
+    Copy-Item "$run/trace-$backend/*" -Destination $older -Recurse -Exclude *.bmp, *.log
+    foreach ($file in $mesh, $lit, $manifest) { Remove-Item -LiteralPath "$older/$folder/$file" }
+    & "$older/filtering.exe" $older nearest > "$older/nearest.log" 2>&1
+    if ($LASTEXITCODE) { throw "Nearest drawing failed without the smooth shaders on $backend" }
+    & "$older/filtering.exe" $older linear > "$older/missing.log" 2>&1
+    if ($LASTEXITCODE -ne 1 -or !(Select-String "could not load.*$mesh" "$older/missing.log")) { throw "Check $older/missing.log" }
+    powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend -OutputDirectory $older
+    if ($LASTEXITCODE) { throw "Shader rebuild failed for $backend" }
+    & "$older/filtering.exe" $older linear > "$older/rebuilt.log" 2>&1
+    if ($LASTEXITCODE) { throw "Smooth drawing failed after the rebuild on $backend" }
+}
+```
+
+A nearest frame must present first. The first smooth presentation must name
+the faulty file and submit no draws. The fixture then draws another nearest
+frame, restores the file and draws the smooth meshes in the same window.
+Inspect `nearest-only.bmp`, `nearest-again.bmp` and `recovered.bmp`. The
+older package has none of the three smooth files. It must still draw the
+nearest scene, and the linear scene after a rebuild.
+
+Preserve hardware, toolchain, traces and captures. Close the PowerShell
+session to clear the diagnostic settings. [R2b](../../brain/Plans/Release-2b.md)
+tracks separate cost comparisons.

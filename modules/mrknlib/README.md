@@ -31,9 +31,9 @@ Both renderers can [clear a window](#clearing-and-presenting-a-frame)
 without shader files. To draw geometry, [build the shaders](../../shaders/README.md)
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
-subdirectory contains its own `defaults.sha256`, `effects.sha256` and
-`lighting.sha256`. The last covers directional mesh lighting. Vulkan also
-reads `filtering.sha256` for smooth mesh sampling.
+subdirectory contains its own `defaults.sha256`, `effects.sha256`,
+`lighting.sha256` and `filtering.sha256`. The last two cover directional
+mesh lighting and smooth mesh sampling.
 A missing, stale or wrong-format input makes `end_frame(owner)` report the backend
 and file.
 
@@ -489,7 +489,7 @@ uses both PNG and JPEG.
 ### Generate mipmaps
 
 Use `create_texture_with_mipmaps(width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture, string`
-on Vulkan for a static RGBA8 texture. The call takes the same base
+for a static RGBA8 texture on either renderer. The call takes the same base
 rows as `create_texture()` and rejects a missing pixel even with padded
 rows. It generates and uploads a complete mip chain in one call. The
 returned texture uses the same release procedure as any other texture.
@@ -502,11 +502,13 @@ the nearest byte, with halves rounded up. The operation averages the
 stored RGBA8 values directly, without gamma conversion or association
 with alpha. The 1 by 1 case consists of the level you supplied.
 
-Storage and staging use four bytes per texel across all levels, plus
-device padding for the image. A 64 by 64 texture grows from 16,384 to
-21,844 bytes before padding. Ordinary creation and file loading allocate
-one level. Callers with file-based images can pass decoded RGBA bytes to
-the mipmapped constructor.
+The image uses four bytes per texel across all levels, plus device
+padding. A 64 by 64 texture grows from 16,384 to 21,844 bytes before
+padding. Vulkan stages the upload without padding. Direct3D 12 pads each
+staged row to 256 bytes and starts each level at a multiple of 512 bytes.
+The same chain takes 32,260 staging bytes there. Ordinary creation and file
+loading allocate one level. Callers with file-based images can pass decoded
+RGBA bytes to the mipmapped constructor.
 
 ### Load a BMP file
 
@@ -1147,8 +1149,8 @@ Select a `Texture_Filter` per textured mesh draw. Omitted filtering uses
 | Filter | Sampling | Textures |
 | --- | --- | --- |
 | `.NEAREST` | One texel from level zero, using the UV rule above. | Static textures and initialized render targets on either renderer. |
-| `.LINEAR` | Bilinear interpolation between the four neighboring level-zero texels. | Static textures and initialized render targets on Vulkan. |
-| `.TRILINEAR` | Bilinear sampling in the two neighboring mip levels, blended by the fractional level selected from the screen-space UV footprint. Magnification uses level zero. | Static Vulkan textures from [`create_texture_with_mipmaps()`](#generate-mipmaps), including 1 by 1. |
+| `.LINEAR` | Bilinear interpolation between the four neighboring level-zero texels. | Static textures and initialized render targets on either renderer. |
+| `.TRILINEAR` | Bilinear sampling in the two neighboring mip levels, blended by the fractional level selected from the screen-space UV footprint. Magnification uses level zero. | Static textures from [`create_texture_with_mipmaps()`](#generate-mipmaps), including 1 by 1. |
 
 All modes clamp to the whole texture's outer texels. For a target,
 `.LINEAR` interpolates the stored premultiplied RGBA and then converts
@@ -1177,13 +1179,13 @@ the texture for a scalar draw, or after `instances` for a group.
 Existing procedure types still select the original overloads.
 A stored filtered procedure includes `Texture_Filter` at that position.
 
-Direct3D 12 rejects smooth modes and mipmapped creation. Vulkan rejects
-`.TRILINEAR` with a one-level ordinary texture or a render target,
-even for an empty or fully culled group. The renderer also rejects
+Both renderers reject `.TRILINEAR` with an ordinary texture or a render
+target, even for an empty or fully culled group. Vulkan also rejects
 smooth filtering if the device cannot sample RGBA8 linearly. Rejected
 draws enqueue no copies. A missing or invalid smooth shader package
-reports a file diagnostic at presentation. Rebuild the Vulkan shaders
-in the executable directory before retrying the frame.
+reports a file diagnostic at presentation and draws nothing. Nearest
+draws still work, and textures and meshes stay valid. Rebuild the shaders
+for the selected backend in the executable directory, then retry the frame.
 
 ### Draw several copies
 

@@ -1,16 +1,8 @@
+#load "../mipmaps.jai";
+
 #scope_module
 
 MAX_MIP_LEVELS :: 31;
-
-mip_level_count :: (extent: VkExtent3D) -> u32 {
-    longest := max(extent.width, extent.height);
-    levels: u32 = 1;
-    while longest > 1 {
-        longest >>= 1;
-        levels += 1;
-    }
-    return levels;
-}
 
 texture_copies :: (extent: VkExtent3D, levels: u32, copies: *VkBufferImageCopy) -> s64 {
     extent := extent;
@@ -27,27 +19,9 @@ texture_copies :: (extent: VkExtent3D, levels: u32, copies: *VkBufferImageCopy) 
     return xx offset;
 }
 
-build_mip_level :: (data: *u8, source: *VkBufferImageCopy, target: *VkBufferImageCopy) {
-    source_pixels := data + cast(s64) source.bufferOffset;
-    target_pixels := data + cast(s64) target.bufferOffset;
-    sw, sh := cast(s64) source.imageExtent.width, cast(s64) source.imageExtent.height;
-    tw, th := cast(s64) target.imageExtent.width, cast(s64) target.imageExtent.height;
-    for y: 0..th - 1 {
-        top, bottom := y * sh / th, (y + 1) * sh / th;
-        for x: 0..tw - 1 {
-            left, right := x * sw / tw, (x + 1) * sw / tw;
-            count := (right - left) * (bottom - top);
-            sum: [4] u32;
-            for sy: top..bottom - 1 {
-                for sx: left..right - 1 {
-                    pixel := source_pixels + (sy * sw + sx) * 4;
-                    for *channel, c: sum channel.* += pixel[c];
-                }
-            }
-            output := target_pixels + (y * tw + x) * 4;
-            for channel, c: sum output[c] = cast(u8) ((channel + count / 2) / count);
-        }
-    }
+packed_level :: (data: *void, copy: VkBufferImageCopy) -> Mip_Level {
+    width := cast(s64) copy.imageExtent.width;
+    return .{cast(*u8) data + cast(s64) copy.bufferOffset, width, copy.imageExtent.height, width * 4};
 }
 
 #scope_file

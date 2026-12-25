@@ -52,9 +52,8 @@ frustum. Both accept the same arguments. The renderer draws up to 1,024
 instances per native draw, with a second draw for 1,025 copies.
 
 The textured overloads accept the same [per-draw filter](README.md#choose-a-texture-filter)
-as unlit meshes. Smooth filters need Vulkan. For example, pass the
-following inside a 3D view, with `image` created by
-`create_texture_with_mipmaps()`.
+as unlit meshes. For example, pass the following inside a 3D view, with
+`image` created by `create_texture_with_mipmaps()`.
 
 ```jai
 filtered, filter_error := mrknlib.draw_lit_mesh(mesh, image, filter = .TRILINEAR,
@@ -116,8 +115,8 @@ Depth testing and texture coordinate handling follow the
   Direct3D 12 reads `.dxil` modules from `dxil`. A missing or altered file
   makes `end_frame(owner)` name it and draw nothing. The mesh stays valid.
   Unlit meshes still draw. Restore the file to draw lit meshes again.
-- On Direct3D 12, a lit draw with a `.LINEAR` or `.TRILINEAR` filter
-  returns an error. The default nearest sampling works on both renderers.
+- A `.LINEAR` or `.TRILINEAR` lit draw also needs `lit_mesh.filtered.frag`
+  and `filtering.sha256`. Nearest lit draws work without them.
 
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
 sample colors, instances, depth and resource ownership.

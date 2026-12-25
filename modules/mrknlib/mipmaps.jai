@@ -1,0 +1,39 @@
+#scope_module
+
+Mip_Level :: struct {
+    pixels: *u8;
+    width, height, stride: s64;
+}
+
+mip_level_count :: (width: u32, height: u32) -> u32 {
+    longest := max(width, height);
+    levels: u32 = 1;
+    while longest > 1 {
+        longest >>= 1;
+        levels += 1;
+    }
+    return levels;
+}
+
+build_mip_level :: (source: Mip_Level, target: Mip_Level) {
+    for y: 0..target.height - 1 {
+        top, bottom := y * source.height / target.height, (y + 1) * source.height / target.height;
+        for x: 0..target.width - 1 {
+            left, right := x * source.width / target.width, (x + 1) * source.width / target.width;
+            count := (right - left) * (bottom - top);
+            sum: [4] u32;
+            for sy: top..bottom - 1 {
+                for sx: left..right - 1 {
+                    pixel := source.pixels + sy * source.stride + sx * 4;
+                    for *channel, c: sum channel.* += pixel[c];
+                }
+            }
+            output := target.pixels + y * target.stride + x * 4;
+            for channel, c: sum output[c] = cast(u8) ((channel + count / 2) / count);
+        }
+    }
+}
+
+#scope_file
+
+#import "Basic";

@@ -125,10 +125,11 @@ class Lighting(Trace):
         require(self.history[-1:] != ["BEGIN rejected uploads"], f"a rejected upload reached {call}")
 
 
-def read_d3d12(trace, log):
-    require("\nDirect3D 12 debug layer enabled.\n" in log, "the Direct3D 12 debug layer must be active")
-    message = re.search(r"^Direct3D 12 (?:CORRUPTION|ERROR|WARNING|INFO|MESSAGE) .*", log, re.MULTILINE)
-    require(not message, message and message.group())
+def read_d3d12(trace, log, accepted=()):
+    require("Direct3D 12 debug layer enabled." in log.split("\n"), "the Direct3D 12 debug layer must be active")
+    messages = re.findall(r"^Direct3D 12 (?:CORRUPTION|ERROR|WARNING|INFO|MESSAGE) .*", log, re.MULTILINE)
+    message = next((message for message in messages if not message.startswith(accepted)), None)
+    require(not message, message)
     for line in log.split("\n"):
         if MARKER.fullmatch(line):
             trace.mark(line)
@@ -257,10 +258,13 @@ class Vulkan:
         elif name == "vkQueuePresentKHR":
             trace.present("0" if result == SUCCESS else result)
         elif name == "vkWaitForFences":
-            for key in values("pFences"):
-                if fence := self.fences.pop(key, None):
-                    trace.wait(str(fence - 1), str(fence))
-                    trace.complete(str(fence))
+            waited = values("pFences")
+            require(value("fenceCount") == str(len(waited)), f"a wait for {value('fenceCount')} fences lists {len(waited)}")
+            if len(waited) == 1 or value("waitAll") == "1":
+                completed = [self.fences.pop(key) for key in waited if key in self.fences]
+                if completed:
+                    trace.wait(str(min(completed) - 1), str(trace.fence))
+                    trace.complete(str(max(completed)))
         elif name in DESTROY:
             handle = value(DESTROY[name])
             require(handle in trace.live or not handle.strip("0") or handle == "NULL", f"{name} destroyed unknown {handle}")
@@ -272,13 +276,13 @@ class Vulkan:
             require(not UNREAD.fullmatch(name), f"the trace check cannot read {name}")
 
 
-def read_vulkan(trace, log):
+def read_vulkan(trace, log, reader=Vulkan):
     blocks = re.findall(r"Current Validation Enabled:\n((?:\s+- [^\n]+\n)+)", log)
     require(blocks and all(name in block for block in blocks for name in ("Core Checks", "Synchronization", "Object lifetime")),
             f"validation blocks {blocks}")
     problem = re.search(r"Validation (?:Error|Warning|Performance Warning):.*|VUID-\S+|SYNC-HAZARD\S*|UNASSIGNED-\S+", log)
     require(not problem, problem and problem.group())
-    renderer = Vulkan(trace)
+    renderer = reader(trace)
     for marker, *call in CALL.findall(log):
         if marker.startswith("TRACE "):
             trace.reach(marker)

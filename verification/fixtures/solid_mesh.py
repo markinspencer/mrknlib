@@ -71,7 +71,7 @@ TRACE = [
     after("        heap = replacement;\n", '        print("TRACE create % HEAP %\\n", heap, count);\n'),
     after("        if images.heap ID3D12GraphicsCommandList_SetDescriptorHeaps(commands, 1, *images.heap);\n",
           "        if images.heap " + use("images.heap")),
-    after("            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, texture.binding);\n",
+    after("            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, binding);\n",
           '            print("TRACE texture % %\\n", commands, texture.image);\n'),
     after("            ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);\n",
           "            " + use("depth.image")),
