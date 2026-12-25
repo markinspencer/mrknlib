@@ -44,9 +44,10 @@ and exits with code `1`.
 ## Check the 2D camera
 
 The viewport is 520 by 320 unless the table says otherwise. Every row checks
-`world_to_screen`, `screen_to_world` and `camera_matrix`, within 0.0001. A
-quarter turn takes (x, y) to (-y, x). The 3-4-5 turn is 0.6435011 radians, with
-cosine 0.8 and sine 0.6.
+`world_to_screen`, `screen_to_world` and `camera_matrix`, within 0.0001. The
+last three rows leave out the matrix, whose `float32` numbers are too coarse
+there. A quarter turn takes (x, y) to (-y, x). The 3-4-5 turn is 0.6435011
+radians, with cosine 0.8 and sine 0.6.
 
 | Camera | World | Screen |
 | --- | --- | --- |
@@ -57,7 +58,9 @@ cosine 0.8 and sine 0.6.
 | Center (18, 4), zoom 2, quarter turn, offset (10, -20) | (0, 0), (28, 9), (18, 4) | (278, 104), (260, 160), (270, 140) |
 | The same at 640 by 360 | (0, 0), (28, 9) | (338, 124), (320, 180) |
 | Center (1, 2), zoom 5, 3-4-5 turn, offset (-7, 3), at 100 by 60 | (11, 2), (1, 12) | (83, 63), (13, 73) |
-| Center (1e24, -1e24), zoom 2, turn 0.5, offset (10, -20) | The center | (270, 140) exactly |
+| Center (1e24, -1e24), zoom 2, turn 0.5, offset (10, -20) | The center, to the screen only | (270, 140) exactly |
+| Center (1e18, 0), zoom 2, 3-4-5 turn | (1e18, 100) | (140, 320) |
+| Center (0, -1e18), zoom 2, 3-4-5 turn | (100, -1e18) | (420, 280) |
 
 For the first world point of the combined camera, the difference from the
 center is (-18, -4). It turns to (4, -18), doubles to (8, -36) and is added to

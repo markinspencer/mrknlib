@@ -27,20 +27,22 @@ world_to_screen :: (camera: Camera2, world: Vec2, size: Vec2) -> Vec2, bool {
     view, ok := view_of(camera, size);
     if !ok return .{}, false;
 
-    x, y := turn(view, world.x, world.y);
+    center := camera.center;
+    shift_x, shift_y := shift_from_turn(view.cosine, view.sine, cast(float64) world.x - center.x, cast(float64) world.y - center.y);
     return narrow_point(
-        sum_largest_first(x * view.zoom, -view.center_x * view.zoom, view.anchor_x),
-        sum_largest_first(y * view.zoom, -view.center_y * view.zoom, view.anchor_y));
+        sum_largest_first(world.x * view.zoom, -center.x * view.zoom, view.anchor_x) + shift_x * view.zoom,
+        sum_largest_first(world.y * view.zoom, -center.y * view.zoom, view.anchor_y) + shift_y * view.zoom);
 }
 
 screen_to_world :: (camera: Camera2, screen: Vec2, size: Vec2) -> Vec2, bool {
     view, ok := view_of(camera, size);
     if !ok return .{}, false;
 
-    x := sum_largest_first(screen.x, view.center_x * view.zoom, -view.anchor_x) / view.zoom;
-    y := sum_largest_first(screen.y, view.center_y * view.zoom, -view.anchor_y) / view.zoom;
-    x, y = turn_back(view, x, y);
-    return narrow_point(x, y);
+    center := camera.center;
+    shift_x, shift_y := shift_from_turn(view.cosine, -view.sine, screen.x - view.anchor_x, screen.y - view.anchor_y);
+    return narrow_point(
+        (sum_largest_first(screen.x, center.x * view.zoom, -view.anchor_x) + shift_x) / view.zoom,
+        (sum_largest_first(screen.y, center.y * view.zoom, -view.anchor_y) + shift_y) / view.zoom);
 }
 
 camera_matrix :: (camera: Camera2, size: Vec2) -> Matrix, bool {
@@ -49,8 +51,11 @@ camera_matrix :: (camera: Camera2, size: Vec2) -> Matrix, bool {
 
     cosine := cast(float32) (view.cosine * view.zoom);
     sine := cast(float32) (view.sine * view.zoom);
+    center := camera.center;
     offset: Vec2;
-    offset, ok = narrow_point(view.anchor_x - view.center_x * view.zoom, view.anchor_y - view.center_y * view.zoom);
+    offset, ok = narrow_point(
+        view.anchor_x - (center.x * view.cosine - center.y * view.sine) * view.zoom,
+        view.anchor_y - (center.x * view.sine + center.y * view.cosine) * view.zoom);
     if !ok return .{}, false;
     return .{x_axis = .{cosine, sine, 0, 0}, y_axis = .{-sine, cosine, 0, 0}, offset = .{offset.x, offset.y, 0, 1}}, true;
 }
@@ -100,7 +105,6 @@ Math :: #import "Math";
 
 View2 :: struct {
     cosine, sine, zoom: float64;
-    center_x, center_y: float64;
     anchor_x, anchor_y: float64;
 }
 
@@ -120,23 +124,17 @@ view_of :: (camera: Camera2, size: Vec2) -> View2, bool {
     if !(camera.zoom > 0) || !Math.is_finite(camera.zoom) || !is_viewport(size) return .{}, false;
 
     middle_x, middle_y := middle(size);
-    view := View2.{
+    return .{
         cosine = Math.cos(cast(float64) camera.rotation),
         sine = Math.sin(cast(float64) camera.rotation),
         zoom = camera.zoom,
         anchor_x = middle_x + camera.offset.x,
         anchor_y = middle_y + camera.offset.y
-    };
-    view.center_x, view.center_y = turn(view, camera.center.x, camera.center.y);
-    return view, true;
+    }, true;
 }
 
-turn :: (view: View2, x: float64, y: float64) -> float64, float64 {
-    return x * view.cosine - y * view.sine, x * view.sine + y * view.cosine;
-}
-
-turn_back :: (view: View2, x: float64, y: float64) -> float64, float64 {
-    return x * view.cosine + y * view.sine, y * view.cosine - x * view.sine;
+shift_from_turn :: (cosine: float64, sine: float64, x: float64, y: float64) -> float64, float64 {
+    return x * (cosine - 1) - y * sine, x * sine + y * (cosine - 1);
 }
 
 sum_largest_first :: (a: float64, b: float64, c: float64) -> float64 {

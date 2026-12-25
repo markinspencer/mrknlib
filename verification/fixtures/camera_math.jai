@@ -83,6 +83,18 @@ check_view_2d :: () {
     far := Camera2.{center = .{1.0e24, -1.0e24}, zoom = 2, rotation = 0.5, offset = .{10, -20}};
     screen, projected := world_to_screen(far, far.center, VIEWPORT);
     expect(projected && screen.x == 270 && screen.y == 140, "far center maps to %", screen);
+
+    for center: Vec2.[.{1.0e18, 0}, .{0, -1.0e18}] {
+        view := Camera2.{center = center, zoom = 2, rotation = THREE_FOUR_FIVE};
+        beside := Vec2.{ifx center.x then center.x else 100, ifx center.y then center.y else 100};
+        expected := ifx center.x then Vec2.{140, 320} else .{420, 280};
+        pixel, found := world_to_screen(view, beside, VIEWPORT);
+        expect(found, "beside a far center: world_to_screen failed");
+        expect_near("beside a far center", pixel, expected);
+        world, restored := screen_to_world(view, expected, VIEWPORT);
+        expect(restored, "beside a far center: screen_to_world failed");
+        expect_near("back beside a far center", world, beside);
+    }
     print("2D camera\n");
 }
 
