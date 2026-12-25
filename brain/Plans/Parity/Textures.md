@@ -38,13 +38,13 @@ The first row begins with two pixels of the first color, then two of the second.
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `GenImageColor` | Mapped | R4 | `create_image(width, height, color)` fills every pixel. It also takes a format and mip levels. |
-| `GenImageGradientLinear` | Missing | R4 | Blend two colors along a direction in degrees, with zero pointing vertically. |
-| `GenImageGradientRadial` | Missing | R4 | Vary the blend by distance from the center and the requested density. |
-| `GenImageGradientSquare` | Missing | R4 | Form square bands of color with an adjustable transition density. |
-| `GenImageChecked` | Missing | R4 | Alternate two colors in cells of the specified width and height. |
-| `GenImageWhiteNoise` | Missing | R4 | Distribute black and white pixels using the supplied noise factor. |
-| `GenImagePerlinNoise` | Missing | R4 | Generate Perlin noise with a scale and separate horizontal and vertical offsets. |
-| `GenImageCellular` | Missing | R4 | Generate a cellular pattern whose cell size depends on the tile size. |
+| `GenImageGradientLinear` | Mapped | R4 | `gradient_image(width, height, angle, start, end)` takes radians, with zero from top to bottom. |
+| `GenImageGradientRadial` | Mapped | R4 | `radial_gradient_image(width, height, solid_share, inner, outer)` fades from the center to the shorter side. |
+| `GenImageGradientSquare` | Mapped | R4 | `square_gradient_image(width, height, solid_share, inner, outer)` fades in square bands. |
+| `GenImageChecked` | Mapped | R4 | `checked_image(width, height, cell_width, cell_height, first, second)` alternates two colors. |
+| `GenImageWhiteNoise` | Mapped | R4 | `white_noise_image(width, height, white_share)` draws from `random_value` or a passed generator. |
+| `GenImagePerlinNoise` | Mapped | R4 | `perlin_noise_image(width, height, scale, offset_x, offset_y)` gives raylib's pattern. |
+| `GenImageCellular` | Mapped | R4 | `cellular_image(width, height, cell_size)` draws its points from `random_value` or a passed generator. |
 | `GenImageText` | Missing | R5 | Map text data to grayscale pixels in an image of the requested dimensions. |
 
 ## Copies, formats, and alpha
@@ -55,17 +55,17 @@ The original still measures 3 by 3. Premultiplying RGBA (255, 0, 0, 85) gives (8
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `ImageCopy` | Mapped | R4 | `copy_image(image)` returns independent pixels with every mip level. |
-| `ImageFromImage` | Missing | R4 | Copy a rectangular region into a separate image. |
+| `ImageFromImage` | Mapped | R4 | `image_region(image, rectangle)` returns an independent copy of a region inside the image. |
 | `ImageFromChannel` | Mapped | R4 | `image_from_channel(image, .RED)` returns an 8-bit gray image. A missing alpha is opaque. |
 | `ImageText` | Missing | R5 | Rasterize text in the default font into a new image. |
 | `ImageTextEx` | Missing | R5 | Rasterize a chosen font with size, spacing, and tint into a new image. |
 | `ImageFormat` | Mapped | R4 | `convert_image(*image, format)` converts between the 13 uncompressed formats and keeps every stored mip level. Compressed pixels give an error. |
-| `ImageToPOT` | Missing | R4 | Pad each dimension to a power of two with the chosen fill color. |
-| `ImageCrop` | Missing | R4 | Keep the selected rectangle and update the image dimensions. |
-| `ImageAlphaCrop` | Missing | R4 | Trim the outer rows and columns that fail the alpha threshold. |
-| `ImageAlphaClear` | Missing | R4 | Replace pixels that fail the alpha threshold with the supplied color. |
-| `ImageAlphaMask` | Missing | R4 | Use another image as the source of opacity. |
-| `ImageAlphaPremultiply` | Missing | R4 | Multiply RGB by alpha while preserving the alpha channel. |
+| `ImageToPOT` | Mapped | R4 | `pad_to_power_of_two(*image, fill)` adds pixels on the right and bottom. |
+| `ImageCrop` | Mapped | R4 | `crop_image(*image, rectangle)` clips the rectangle to the image and keeps that part. |
+| `ImageAlphaCrop` | Mapped | R4 | `trim_transparent(*image, threshold)` cuts to the pixels above the alpha threshold. |
+| `ImageAlphaClear` | Mapped | R4 | `clear_transparent(*image, color, threshold)` overwrites pixels at or below the alpha threshold. |
+| `ImageAlphaMask` | Mapped | R4 | `mask_alpha(*image, mask)` sets alpha from the brightness of an image of the same size. |
+| `ImageAlphaPremultiply` | Mapped | R4 | `premultiply_alpha(*image)` multiplies red, green and blue by alpha. |
 
 ## Filtering, resizing, and rotation
 
@@ -74,18 +74,18 @@ with the original top-left pixel at the top right. The reverse turn restores eve
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageBlurGaussian` | Missing | R4 | Approximate a Gaussian blur with box filters at the chosen blur size. |
-| `ImageKernelConvolution` | Missing | R4 | Filter pixels with a caller-supplied square kernel. |
-| `ImageResize` | Missing | R4 | Resample the image to the requested dimensions with bicubic filtering. |
-| `ImageResizeNN` | Missing | R4 | Resize by selecting the nearest source pixel for each output pixel. |
-| `ImageResizeCanvas` | Missing | R4 | Move the image by an offset, clip excess pixels, and fill newly exposed space. |
-| `ImageMipmaps` | Missing | R4 | Build the smaller image levels in CPU storage down to 1 by 1. |
-| `ImageDither` | Missing | R4 | Diffuse quantization error with Floyd-Steinberg dithering at the requested channel depths. |
-| `ImageFlipVertical` | Missing | R4 | Reverse the row order. |
-| `ImageFlipHorizontal` | Missing | R4 | Reverse the pixel order within each row. |
-| `ImageRotate` | Missing | R4 | Rotate by an angle in degrees and adjust the output bounds. |
-| `ImageRotateCW` | Missing | R4 | Rotate the pixels a quarter turn clockwise. |
-| `ImageRotateCCW` | Missing | R4 | Rotate the pixels a quarter turn counterclockwise. |
+| `ImageBlurGaussian` | Mapped | R4 | `blur_image(*image, radius)` applies four box filters each way, weighted by alpha. |
+| `ImageKernelConvolution` | Mapped | R4 | `convolve_image(*image, kernel)` applies a square kernel to all four channels. |
+| `ImageResize` | Mapped | R4 | `resize_image(*image, width, height)` grows with Catmull-Rom and shrinks with Mitchell. |
+| `ImageResizeNN` | Mapped | R4 | `resize_image(*image, width, height, .NEAREST)` copies the nearest source pixels. |
+| `ImageResizeCanvas` | Mapped | R4 | `resize_canvas(*image, width, height, x, y, fill)` moves the image on a new canvas and clips it. |
+| `ImageMipmaps` | Mapped | R4 | `build_mip_levels(*image)` replaces the smaller levels down to 1 by 1. |
+| `ImageDither` | Mapped | R4 | `dither_image(*image, format)` diffuses errors to `R5G6B5`, `R5G5B5A1` or `R4G4B4A4`. Other targets give an error. |
+| `ImageFlipVertical` | Mapped | R4 | `flip_image(*image, .TOP_BOTTOM)` reverses the rows. |
+| `ImageFlipHorizontal` | Mapped | R4 | `flip_image(*image, .LEFT_RIGHT)` reverses each row. |
+| `ImageRotate` | Mapped | R4 | `rotate_image(*image, clockwise_angle)` takes radians and grows the image to hold the result. |
+| `ImageRotateCW` | Mapped | R4 | `turn_image(*image)` turns a quarter clockwise. |
+| `ImageRotateCCW` | Mapped | R4 | `turn_image(*image, -1)` turns a quarter counterclockwise. |
 
 ## Color edits and inspection
 
@@ -94,17 +94,17 @@ the palette holds two colors. The pixel array still holds three entries in the o
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageColorTint` | Missing | R4 | Multiply each pixel by the tint and store the result. |
-| `ImageColorInvert` | Missing | R4 | Invert the RGB channels without changing opacity. |
-| `ImageColorGrayscale` | Missing | R4 | Reduce each color to a grayscale value. |
-| `ImageColorContrast` | Missing | R4 | Adjust image contrast on a scale from -100 to 100. |
-| `ImageColorBrightness` | Missing | R4 | Adjust brightness by a signed amount from -255 to 255. |
-| `ImageColorReplace` | Missing | R4 | Replace only pixels that match the selected color. |
+| `ImageColorTint` | Mapped | R4 | `tint_image(*image, tint)` multiplies every channel by the tint. |
+| `ImageColorInvert` | Mapped | R4 | `invert_image(*image)` inverts red, green and blue. |
+| `ImageColorGrayscale` | Mapped | R4 | `convert_image(*image, .GRAY8)` reduces each color to its brightness. |
+| `ImageColorContrast` | Mapped | R4 | `adjust_image_contrast(*image, amount)` takes -1 to 1, which is raylib's value divided by 100. |
+| `ImageColorBrightness` | Mapped | R4 | A loop over `image_row`, `read_pixels` and `write_pixels` adds the steps. The [guide](../../../modules/mrknlib/image-editing.md#change-the-pixels) gives it. `adjust_image_brightness(*image, amount)` matches `ColorBrightness` instead. |
+| `ImageColorReplace` | Mapped | R4 | `replace_image_color(*image, color, replacement)` changes only exact matches and keeps the format. |
 | `LoadImageColors` | Mapped | R4 | `image_colors(image)` returns an owned `[] Color` with one entry per pixel. |
 | `LoadImagePalette` | Mapped | R4 | `image_palette(image, limit)` returns the distinct visible colors in order and reports whether the palette is complete. |
 | `UnloadImageColors` | Mapped | R4 | `array_free(colors)` from `Basic` frees the array. |
 | `UnloadImagePalette` | Mapped | R4 | `array_free(palette)` from `Basic` frees the array. |
-| `GetImageAlphaBorder` | Missing | R4 | Report the bounds of pixels above the alpha threshold without cropping. |
+| `GetImageAlphaBorder` | Mapped | R4 | `image_alpha_border(image, threshold)` returns the rectangle of visible pixels, or an error if there are none. |
 | `GetImageColor` | Mapped | R4 | `read_pixel(image, x, y)` returns the color and `ok`. A position outside gives `false`. |
 
 ## CPU pixels, lines, and triangles
