@@ -103,7 +103,7 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
 | `ClearBackground` | Partial | R4 | `begin_frame` and `begin_target` take a clear color. A separate clear within a pass is missing. |
-| `BeginDrawing` | Mapped | R2 | `begin_frame` reports ready, skipped or failed and gives ready frames an owner. [#63](https://github.com/markinspencer/mrknlib/issues/63) |
+| `BeginDrawing` | Verified | R2 | `begin_frame` reports ready, skipped or failed and gives ready frames an owner. It always takes the clear color. [#63](https://github.com/markinspencer/mrknlib/issues/63) · [#93 review](https://github.com/markinspencer/mrknlib/issues/93) |
 | `EndDrawing` | Partial | R2 | `end_frame(owner)` submits and presents. After successful presentation it applies optional pacing. `cancel_frame(owner)` discards queued drawing. With explicit frames the caller polls separately. The scoped `draw_frame` call presents on normal block completion. It polls first for a window from `open_window` and uses the host's last completed poll for a window from `open_window_for_host_events`. [#63](https://github.com/markinspencer/mrknlib/issues/63), [#73](https://github.com/markinspencer/mrknlib/issues/73), [#97](https://github.com/markinspencer/mrknlib/issues/97), [#99](https://github.com/markinspencer/mrknlib/issues/99) |
 | `BeginMode2D` | Partial | R4 | `world_to_screen` maps individual points. A camera scope for all 2D draws is missing. |
 | `EndMode2D` | Missing | R4 | Restore screen coordinates for subsequent 2D draws. |
@@ -172,10 +172,10 @@ On a second poll with no events, a held key must stay down without another press
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `SetTargetFPS` | Mapped | R2 | `set_target_fps` adds or clears the limit for the open window. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
-| `GetFrameTime` | Mapped | R2 | `frame_time` returns seconds between ready frames. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
-| `GetTime` | Mapped | R2 | `elapsed_time` returns monotonic seconds since opening the window. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
-| `GetFPS` | Mapped | R2 | `fps` uses the latest ten completed presentation intervals. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `SetTargetFPS` | Mapped | R2 | `set_target_fps` adds or clears the limit for the open window. A call before the window opens has no effect, and closing the window clears the limit. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `GetFrameTime` | Mapped | R2 | `frame_time` returns seconds between ready frames. The value updates when a frame becomes ready, not when it is presented. A read before `begin_frame` returns the previous frame's value. [#73](https://github.com/markinspencer/mrknlib/issues/73) |
+| `GetTime` | Verified | R2 | `elapsed_time` returns monotonic seconds since opening the window. [#73](https://github.com/markinspencer/mrknlib/issues/73) · [#93 review](https://github.com/markinspencer/mrknlib/issues/93) |
+| `GetFPS` | Verified | R2 | `fps` uses the latest ten completed presentation intervals. [#73](https://github.com/markinspencer/mrknlib/issues/73) · [#93 review](https://github.com/markinspencer/mrknlib/issues/93) |
 | `SwapScreenBuffer` | Partial | R8 | `end_frame` combines submission and presentation. Callers cannot present separately. |
 | `PollInputEvents` | Partial | R3 | `poll_events` covers window, keyboard, and pointer events but omits gamepads and touch. |
 | `WaitTime` | Missing | R3 | Suspend the calling thread for a duration in seconds. |
