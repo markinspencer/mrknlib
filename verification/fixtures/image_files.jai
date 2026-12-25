@@ -152,20 +152,21 @@ png_of_zeros :: (width: s64, height: s64, depth: u8, color_type: u8, interlaced:
     return png_with_header(bytes, width, height, depth, color_type, interlaced);
 }
 
-png_in_small_chunks :: (png: [] u8, chunk_size: s64) -> [] u8 {
+png_in_small_chunks :: (png: [] u8, chunk_size: s64, empty_chunks := 0) -> [] u8 {
     BEFORE_DATA :: 33;
     END_CHUNK :: 12;
     PNG_DATA :: "IDAT";
     data := array_view(png, BEFORE_DATA + 8, png.count - BEFORE_DATA - 12 - END_CHUNK);
-    chunk_count := (data.count + chunk_size - 1) / chunk_size;
+    chunk_count := empty_chunks + (data.count + chunk_size - 1) / chunk_size;
     result := NewArray(BEFORE_DATA + data.count + 12 * chunk_count + END_CHUNK, u8,, temp);
     memcpy(result.data, png.data, BEFORE_DATA);
     at := BEFORE_DATA;
     for 0..chunk_count - 1 {
-        size := min(chunk_size, data.count - it * chunk_size);
+        start := max(it - empty_chunks, 0) * chunk_size;
+        size := ifx it < empty_chunks then 0 else min(chunk_size, data.count - start);
         put_big32(result, at, size);
         memcpy(result.data + at + 4, PNG_DATA.data, 4);
-        memcpy(result.data + at + 8, data.data + it * chunk_size, size);
+        memcpy(result.data + at + 8, data.data + start, size);
         put_big32(result, at + 8 + size, crc32(array_view(result, at + 4, 4 + size)));
         at += 12 + size;
     }
@@ -173,9 +174,10 @@ png_in_small_chunks :: (png: [] u8, chunk_size: s64) -> [] u8 {
     return result;
 }
 
-progressive_jpeg_of_zeros :: (units_across: s64, units_down: s64, components: u8, first_across: u8 = 1, first_down: u8 = 1) -> [] u8 {
-    width := units_across * 8 * first_across;
-    height := units_down * 8 * first_down;
+progressive_jpeg_of_zeros :: (units_across: s64, units_down: s64, components: u8, first_across: u8 = 1, first_down: u8 = 1,
+                              pixels_cut_off := 0) -> [] u8 {
+    width := units_across * 8 * first_across - pixels_cut_off;
+    height := units_down * 8 * first_down - pixels_cut_off;
     builder: String_Builder;
     builder.allocator = temp;
     hex :: (builder: *String_Builder, text: string) {
@@ -328,8 +330,14 @@ check_first_requests :: () {
     expect_within_first_request("JPEG with a quarter of the colors", progressive_jpeg_of_zeros(88, 88, 3, 2, 2), "jpg", 8);
     expect_within_first_request("wide JPEG with colors for 4 by 1 pixels", progressive_jpeg_of_zeros(2044, 1, 3, 4, 1), "jpg", 9);
     expect_within_first_request("tall JPEG with colors for 1 by 4 pixels", progressive_jpeg_of_zeros(1, 2044, 3, 1, 4), "jpg", 9);
-    expect_within_first_request("wide JPEG", progressive_jpeg_of_zeros(8188, 1, 3), "jpg", 14);
-    expect_within_first_request("tall JPEG", progressive_jpeg_of_zeros(1, 8188, 3), "jpg", 14);
+    expect_within_first_request("JPEG of 1 row", progressive_jpeg_of_zeros(8188, 1, 3, pixels_cut_off = 7), "jpg", 76);
+    expect_within_first_request("JPEG of 1 column", progressive_jpeg_of_zeros(1, 8188, 3, pixels_cut_off = 7), "jpg", 76);
+    LIST_LENGTH_THAT_JUST_GREW :: (1 << 17) + 1;
+    pixel := create_image(1, 1);
+    defer release_image(*pixel);
+    pixel_png := encode_image(pixel, "png");
+    defer array_free(pixel_png);
+    expect_within_first_request("PNG with empty chunks", png_in_small_chunks(pixel_png, 100, LIST_LENGTH_THAT_JUST_GREW), "png", 8 << 20);
     noise := noise_image(500, 300, .RGBA8);
     defer release_image(*noise);
     noisy_png := encode_image(noise, "png");

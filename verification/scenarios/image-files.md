@@ -116,9 +116,9 @@ stb, and for progressive JPEG, HDR and PIC as well.
 | --- | --- |
 | Each sample cut at every length | An error, no image and no memory left |
 | Each bit of each sample flipped | An error or a valid image, no memory left. Observed 84437 errors and 121139 images. |
-| Sizes of 0, the largest value, over `MAX_IMAGE_BYTES`, and within it but without the data, also in files of 20 to 194 bytes | An error after requests below 1 MiB |
+| Sizes of 0, the largest value, over `MAX_IMAGE_BYTES`, and within it but without the data, also in files of 20 to 413 bytes | An error after requests below 1 MiB |
 | A GIF whose three frames need more than `MAX_IMAGE_BYTES` | An error before the frames are allocated |
-| PNG with 16-bit channels, interlaced, very wide, very tall and in chunks of 1, 8 and 100 bytes, progressive JPEG with 1, 3 and 4 components, reduced colors, very wide and very tall, BMP with and without alpha, QOI, most of 1 to 2 million pixels | The image decodes in the memory of its largest single request, which stays within the limit per pixel in the fixture |
+| PNG with 16-bit channels, interlaced, very wide, very tall, in chunks of 1, 8 and 100 bytes and with 131073 empty chunks, progressive JPEG with 1, 3 and 4 components, reduced colors, very wide and very tall, BMP with and without alpha, QOI, most of 1 to 2 million pixels | The image decodes in the memory of its largest single request, which stays within the limit per pixel in the fixture |
 | Allocators limited to every step from 0 bytes up to enough | An error about memory or the full image, nothing left |
 | Empty input, text, unknown types and a PNG with the wrong type | An error, and the PNG still loads |
 
