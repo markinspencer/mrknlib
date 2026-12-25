@@ -268,6 +268,35 @@ check_drag :: () {
     forget_gestures();
 }
 
+check_drag_in_slow_polls :: () {
+    land(1, 1000, 100, 120);
+    slide(1, 1350, 200, 120);
+    state := poll_and_expect("landing and late move in one poll", .DRAG);
+    expect_vector("landing and late move in one poll", state.drag, state.drag_angle, 0.25, 0, 0);
+    poll_and_expect("the drag goes on", .DRAG);
+    lift(1, 1400, 200, 120);
+    poll_snapshot();
+    expect_nothing("a drag from a slow poll never ends as a swipe");
+
+    land(1, 2000, 100, 120);
+    slide(1, 2350, 200, 120);
+    lift(1, 2400, 200, 120);
+    poll_snapshot();
+    expect_nothing("a whole drag in one poll is not a swipe");
+
+    land(1, 3000, 100, 120);
+    lift(1, 3050, 100, 120);
+    land(1, 3100, 100, 120);
+    slide(1, 3401, 140, 120);
+    poll_and_expect("a double tap and a late move in one poll", .DRAG);
+    forget_gestures();
+
+    land(1, 4000, 100, 120);
+    slide(1, 4300, 140, 120);
+    poll_and_expect("landing and early move in one poll", .TAP);
+    forget_gestures();
+}
+
 swipe :: (label: string, degrees: float32, distance: float32, ms: u64, kind: m.Gesture) -> m.Gesture_State {
     radians := degrees * PI / 180;
     land(1, 1000, 200, 120);
@@ -494,6 +523,18 @@ check_mouse_events_from_touch :: () {
     forget_gestures();
 }
 
+check_resize :: () {
+    check(SDL.SDL_SetWindowSize(fixture_window, 800, 240), "widen the window");
+    land(1, 1000, 100, 120);
+    poll_snapshot();
+    expect_contacts("wide window", .{m.touch_contacts()[0].id, 200, 120});
+    slide(1, 1301, 140, 96);
+    state := poll_and_expect("wide window", .DRAG);
+    expect_vector("wide window", state.drag, state.drag_angle, 0.1, -0.1, 0.2914568);
+    check(SDL.SDL_SetWindowSize(fixture_window, 400, 240), "restore the window");
+    forget_gestures();
+}
+
 expect_hold_since :: (label: string, start_ns: u64) {
     before := SDL.SDL_GetTicksNS();
     poll_snapshot();
@@ -523,6 +564,14 @@ check_hold_time :: () {
     queue_finger(SDL.SDL_EVENT_FINGER_MOTION, 2, SDL.SDL_GetTicksNS(), 201, 120, SCREEN, fixture_id);
     SDL.SDL_Delay(20);
     expect_hold_since("a small movement keeps the time", second);
+    queue_finger(SDL.SDL_EVENT_FINGER_MOTION, 2, SDL.SDL_GetTicksNS(), 300, 120, SCREEN, fixture_id);
+    state = poll_and_expect("spread", .PINCH_OUT);
+    check(state.hold_seconds == 0, "a pinch has no hold time");
+    SDL.SDL_Delay(20);
+    returned := SDL.SDL_GetTicksNS();
+    queue_finger(SDL.SDL_EVENT_FINGER_MOTION, 2, returned, 200, 120, SCREEN, fixture_id);
+    SDL.SDL_Delay(20);
+    expect_hold_since("hold since the pinch returned", returned);
     forget_gestures();
 
     later := SDL.SDL_GetTicksNS() + 3600000000000;
@@ -541,6 +590,7 @@ session :: () {
     check_tap_and_hold();
     check_double_tap();
     check_drag();
+    check_drag_in_slow_polls();
     check_swipes();
     check_pinch();
     check_third_finger();
@@ -548,6 +598,7 @@ session :: () {
     check_enabled();
     check_mouse();
     check_mouse_events_from_touch();
+    check_resize();
     check_hold_time();
 
     m.set_enabled_gestures(.NONE);

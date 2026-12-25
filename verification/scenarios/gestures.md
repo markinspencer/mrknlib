@@ -70,10 +70,18 @@ A pointer transform is set throughout. It must not change a contact.
 | Four quick taps | Tap, double tap, tap, double tap |
 | Move at 0.3 s, then at 0.301 s | Hold, drag |
 | Lift far away after a drag | None, no swipe |
+| Land and move 0.35 s later in one poll, then lift at 0.4 s | Drag, then none |
+| Land, move at 0.35 s and lift at 0.4 s in one poll | None, no swipe |
+| A double tap and a move 0.301 s after it in one poll | Drag |
+| Land and move 0.3 s later in one poll | Tap |
 | A tap soon after a swipe, a drag, a pinch or a canceled finger | Tap |
 
 The hold time must match SDL's clock around the poll within 0.0001 s. A press with a
-timestamp in the future must read 0.
+timestamp in the future must read 0. The time must count from the second landing with two
+fingers, keep counting through a movement of 1 unit, and start again when a pinch returns.
+
+In a window widened to 800 by 240, a finger at a quarter of the width must read x 200. A
+drag of 0.1 right and 0.1 up must read atan2(24, 80), which is 0.2914568.
 
 ## Vectors and angles
 

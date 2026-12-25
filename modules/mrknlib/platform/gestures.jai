@@ -208,7 +208,7 @@ move_gesture :: (contacts: [] Touch_Contact, now_ns: u64) {
 
     track_points(contacts);
     if contacts.count == 1 {
-        if tracker.kind == .HOLD && seconds_between(tracker.pressed_ns, now_ns) > DRAG_SECONDS tracker.kind = .DRAG;
+        if tracker.kind & (TAPS | .HOLD) && seconds_between(tracker.pressed_ns, now_ns) > DRAG_SECONDS tracker.kind = .DRAG;
         return;
     }
 

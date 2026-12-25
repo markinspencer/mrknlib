@@ -47,7 +47,7 @@ both contacts and the mouse sees such a touch twice.
 
 | `kind` | When |
 | --- | --- |
-| `.TAP` | In the poll where one finger lands |
+| `.TAP` | In the poll where one finger lands, unless it already drags |
 | `.DOUBLE_TAP` | The same for a second landing less than 0.3 s after the first and less than 0.03 away |
 | `.HOLD` | From the next poll while the finger stays down, and as soon as a second finger lands |
 | `.DRAG` | When the finger moves more than 0.3 s after it landed, until it lifts |
@@ -65,7 +65,7 @@ the left direction. The rest is up or down.
 
 | Field | Value |
 | --- | --- |
-| `hold_seconds` | Time from the landing to the latest poll during `.HOLD`, else 0 |
+| `hold_seconds` | Time from the start of the hold to the latest poll during `.HOLD`, else 0 |
 | `drag` | Way from the landing to the finger as a fraction of the window, y down |
 | `drag_angle` | Direction of that way |
 | `pinch` | Way from the first finger to the second as a fraction of the window, y down |
@@ -75,7 +75,10 @@ the left direction. The rest is up or down.
   0 when `kind` is `.NONE`.
 - Angles are radians from 0 up to 2π. 0 points right and π/2 points up on the screen. They
   are measured in window units, so a 45 degree movement reads π/4 in a window of any shape.
-- With two fingers, the start and the hold time count from the landing of the second one.
+- A hold with one finger starts when it lands. A hold with two fingers starts when the
+  second one lands, and again when a pinch returns to where it started.
+- With two fingers, `.PINCH_IN` and `.PINCH_OUT` compare with the positions when the second
+  finger landed.
 - Moving two fingers side by side at one distance counts as a pinch. Rounding decides
   whether it is in or out.
 - A third finger ends the gesture. So does lifting one of two fingers. The fingers that
