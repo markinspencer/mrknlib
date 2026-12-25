@@ -392,6 +392,11 @@ check_unusable_numbers :: () {
             point_hits += 1;
             expect("finite point x", is_finite(point.x));
             expect("finite point y", is_finite(point.y));
+            for segment: 0..1 {
+                from, to := Vec2.{v[segment * 4], v[segment * 4 + 1]}, Vec2.{v[segment * 4 + 2], v[segment * 4 + 3]};
+                expect("shared x inside the bounds of a segment", min(from.x, to.x) <= point.x && point.x <= max(from.x, to.x));
+                expect("shared y inside the bounds of a segment", min(from.y, to.y) <= point.y && point.y <= max(from.y, to.y));
+            }
         }
     }
     expect("extreme rectangles overlap", rectangle_hits > 1000);

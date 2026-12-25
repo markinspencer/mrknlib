@@ -108,7 +108,8 @@ Each call starts from input that hits. The fixture replaces one number at a
 time with NaN, infinity and negative infinity. Every replacement must return
 false and a zero value. A sweep of 200,000 inputs drawn from 0, 1, 3, the
 smallest and largest `float32` and values between them checks that each
-returned component is finite.
+returned component is finite. A shared point must also lie within the bounds of
+both segments.
 
 ## Compare with raylib
 

@@ -95,6 +95,10 @@ point_in_polygon :: (point: Vec2, vertices: [] Vec2) -> bool {
 segment_intersection :: (first_start: Vec2, first_end: Vec2, second_start: Vec2, second_end: Vec2) -> Vec2, bool {
     if !is_finite(first_start) || !is_finite(first_end) return .{}, false;
     if !is_finite(second_start) || !is_finite(second_end) return .{}, false;
+    low := max_components(min_components(first_start, first_end), min_components(second_start, second_end));
+    high := min_components(max_components(first_start, first_end), max_components(second_start, second_end));
+    if low.x > high.x || low.y > high.y return .{}, false;
+
     first := offset(first_start, first_end);
     second := offset(second_start, second_end);
     first_start_side := cross(second, offset(second_start, first_start));
@@ -102,11 +106,12 @@ segment_intersection :: (first_start: Vec2, first_end: Vec2, second_start: Vec2,
     second_start_side := cross(first, offset(first_start, second_start));
     second_end_side := cross(first, offset(first_start, second_end));
     if first_start_side * first_end_side > 0 || second_start_side * second_end_side > 0 return .{}, false;
-    if first_start_side == first_end_side return nearest_shared_point(first_start, first_end, second_start, second_end);
+    if first_start_side == first_end_side return clamp_components(first_start, low, high), true;
 
     along_first := first_start_side / (first_start_side - first_end_side);
-    return .{cast(float32) (first_start.x + first.x * along_first),
-             cast(float32) (first_start.y + first.y * along_first)}, true;
+    crossing := Vec2.{cast(float32) (first_start.x + first.x * along_first),
+                      cast(float32) (first_start.y + first.y * along_first)};
+    return clamp_components(crossing, low, high), true;
 }
 
 #scope_file
@@ -180,10 +185,4 @@ is_between :: (value: float32, a: float32, b: float32) -> bool {
 
 is_left_of :: (point: Vec2, lower: Vec2, upper: Vec2) -> bool {
     return cross(offset(lower, point), offset(lower, upper)) < 0;
-}
-
-nearest_shared_point :: (first_start: Vec2, first_end: Vec2, second_start: Vec2, second_end: Vec2) -> Vec2, bool {
-    nearest := clamp_components(first_start, min_components(second_start, second_end), max_components(second_start, second_end));
-    if !is_between(nearest.x, first_start.x, first_end.x) || !is_between(nearest.y, first_start.y, first_end.y) return .{}, false;
-    return nearest, true;
 }

@@ -50,7 +50,8 @@ that opens it too must add `mrknlib :: #import "mrknlib";` and write
 
 ## Which edges count
 
-The rule differs between tests. These rules match raylib.
+The rule differs between tests. These rules match raylib, apart from a few
+contacts listed under [Differences from raylib](#differences-from-raylib).
 
 | Contact | Result |
 | --- | --- |
@@ -90,7 +91,8 @@ crosses itself, an area enclosed twice is outside.
 
 Segments on the same line intersect if they share any point. When they share a
 stretch, the result is the shared point nearest to `first_start`. A segment
-with equal ends acts as a point.
+with equal ends acts as a point. The result always lies within the bounds of
+both segments.
 
 ## Unusual input
 
