@@ -14,12 +14,12 @@ Wrapping 11 into [0, 10) gives 1. Interpolating a quarter of the way from 2 to 1
 
 | raymath | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `Clamp` | Missing | R3 | Bound a value to both endpoints. |
-| `Lerp` | Missing | R3 | Interpolate between scalars, including extrapolation. |
-| `Normalize` | Missing | R3 | Convert an interval position to a fraction. |
-| `Remap` | Missing | R3 | Convert a value between two ranges. |
-| `Wrap` | Missing | R3 | Wrap into a half-open range, including negative input. |
-| `FloatEquals` | Missing | R3 | Compare with a magnitude-dependent tolerance. |
+| `Clamp` | Mapped | R3 | `clamp(value, low, high)` from `Basic` bounds a value to both endpoints. |
+| `Lerp` | Mapped | R3 | `lerp(start, end, amount)` from `Math` interpolates and extrapolates. |
+| `Normalize` | Mapped | R3 | `inverse_lerp(value, start, end)` gives the fraction. An empty interval gives 0. |
+| `Remap` | Mapped | R3 | `remap(value, input_start, input_end, output_start, output_end)`. An empty input range gives `output_start`. |
+| `Wrap` | Mapped | R3 | `wrap(value, low, high)` handles negative input and never returns `high`. An empty range gives `low`. |
+| `FloatEquals` | Mapped | R3 | `nearly_equal(a, b)` scales its tolerance with magnitude. Equal infinities are equal. |
 
 ## Two dimensions
 
@@ -29,35 +29,35 @@ The length of (3, 4) is 5. From +X to +Y the signed vector angle is π/2. The li
 | --- | --- | --- | --- |
 | `Vector2Zero` | Mapped | R3 | `Vec2.{0, 0}` supplies the constant. |
 | `Vector2One` | Mapped | R3 | `Vec2.{1, 1}` supplies the constant. |
-| `Vector2Add` | Missing | R3 | Add matching components. |
-| `Vector2AddValue` | Missing | R3 | Add the same scalar to each component. |
-| `Vector2Subtract` | Missing | R3 | Subtract matching components. |
-| `Vector2SubtractValue` | Missing | R3 | Subtract one scalar from each component. |
-| `Vector2Length` | Missing | R3 | Euclidean length. |
-| `Vector2LengthSqr` | Missing | R3 | Squared length without taking a root. |
-| `Vector2DotProduct` | Missing | R3 | Scalar dot product. |
-| `Vector2CrossProduct` | Missing | R3 | Signed area of the parallelogram. |
-| `Vector2Distance` | Missing | R3 | Euclidean separation between two points. |
-| `Vector2DistanceSqr` | Missing | R3 | Squared separation between two points. |
-| `Vector2Angle` | Missing | R3 | Signed angle between two directions in radians. |
-| `Vector2LineAngle` | Missing | R3 | Heading from start to end with the reference Y convention. |
-| `Vector2Scale` | Missing | R3 | Scale by one scalar. |
-| `Vector2Multiply` | Missing | R3 | Multiply matching components. |
-| `Vector2Negate` | Missing | R3 | Reverse the sign of every component. |
-| `Vector2Divide` | Missing | R3 | Divide matching components. |
-| `Vector2Normalize` | Missing | R3 | Return a unit direction and handle the zero vector. |
-| `Vector2Transform` | Partial | R3 | `transform_point` takes a 2D affine transform. Verify the equivalent 4×4 matrix input. |
-| `Vector2Lerp` | Missing | R3 | Interpolate each coordinate between endpoints. |
-| `Vector2Reflect` | Missing | R3 | Reflect a direction about a unit normal. |
-| `Vector2Min` | Missing | R3 | Select the lesser value per coordinate. |
-| `Vector2Max` | Missing | R3 | Select the greater value per coordinate. |
-| `Vector2Rotate` | Mapped | R3 | `transform_point(rotation(angle), point)` rotates about the origin. |
-| `Vector2MoveTowards` | Missing | R3 | Advance by a bounded distance without passing the target. |
-| `Vector2Invert` | Missing | R3 | Reciprocal per component. |
-| `Vector2Clamp` | Missing | R3 | Bound each component independently. |
-| `Vector2ClampValue` | Missing | R3 | Limit the length while keeping the direction. |
-| `Vector2Equals` | Missing | R3 | Compare each component with a relative tolerance. |
-| `Vector2Refract` | Missing | R3 | Return the refracted direction or zero for total internal reflection. |
+| `Vector2Add` | Mapped | R3 | `a + b` adds matching components. |
+| `Vector2AddValue` | Mapped | R3 | `v + scalar` adds to each component. |
+| `Vector2Subtract` | Mapped | R3 | `a - b` subtracts matching components. |
+| `Vector2SubtractValue` | Mapped | R3 | `v - scalar` subtracts from each component. |
+| `Vector2Length` | Mapped | R3 | `length(v)`. Large and tiny components keep their length. |
+| `Vector2LengthSqr` | Mapped | R3 | `length_squared(v)`. |
+| `Vector2DotProduct` | Mapped | R3 | `dot(a, b)`. |
+| `Vector2CrossProduct` | Mapped | R3 | `cross(a, b)` gives the signed area. |
+| `Vector2Distance` | Mapped | R3 | `distance(a, b)`. |
+| `Vector2DistanceSqr` | Mapped | R3 | `distance_squared(a, b)`. |
+| `Vector2Angle` | Mapped | R3 | `signed_angle(from, to)` in radians. A zero vector gives 0. |
+| `Vector2LineAngle` | Mapped | R3 | `line_angle(start, end)` keeps the reference sign. The origin to (0, 1) gives −π/2. |
+| `Vector2Scale` | Mapped | R3 | `v * scalar` or `scalar * v`. |
+| `Vector2Multiply` | Mapped | R3 | `a * b` multiplies matching components. |
+| `Vector2Negate` | Mapped | R3 | `-v`. |
+| `Vector2Divide` | Mapped | R3 | `a / b` divides matching components. |
+| `Vector2Normalize` | Mapped | R3 | `normalize(v)` returns a unit direction. Zero stays zero. |
+| `Vector2Transform` | Mapped | R3 | `apply(matrix, point)` takes a 4×4 `Matrix`, uses z = 0 and includes translation. |
+| `Vector2Lerp` | Mapped | R3 | `lerp(start, end, amount)` interpolates and extrapolates. |
+| `Vector2Reflect` | Mapped | R3 | `reflect(v, normal)` mirrors a direction about a unit normal. |
+| `Vector2Min` | Mapped | R3 | `min_components(a, b)`. |
+| `Vector2Max` | Mapped | R3 | `max_components(a, b)`. |
+| `Vector2Rotate` | Mapped | R3 | `rotate(v, radians)` rotates about the origin. |
+| `Vector2MoveTowards` | Mapped | R3 | `move_towards(v, target, max_distance)` stops on the target. A negative distance moves away. |
+| `Vector2Invert` | Mapped | R3 | `1 / v` gives the reciprocal of each component. |
+| `Vector2Clamp` | Mapped | R3 | `clamp_components(v, low, high)` bounds each component. |
+| `Vector2ClampValue` | Mapped | R3 | `clamp_length(v, low, high)` keeps the direction. Zero stays zero. |
+| `Vector2Equals` | Mapped | R3 | `nearly_equal(a, b)` compares each component with a relative tolerance. |
+| `Vector2Refract` | Mapped | R3 | `refract(v, normal, ratio)` returns zero for total internal reflection. |
 
 ## Three dimensions
 
@@ -67,43 +67,43 @@ The cross product of +X and +Y is +Z. Projecting (2, 3, 0) onto +X gives (2, 0, 
 | --- | --- | --- | --- |
 | `Vector3Zero` | Mapped | R3 | `Vec3.{0, 0, 0}` supplies the constant. |
 | `Vector3One` | Mapped | R3 | `Vec3.{1, 1, 1}` supplies the constant. |
-| `Vector3Add` | Missing | R3 | Add matching components. |
-| `Vector3AddValue` | Missing | R3 | Add the same scalar to each component. |
-| `Vector3Subtract` | Missing | R3 | Subtract matching components. |
-| `Vector3SubtractValue` | Missing | R3 | Subtract one scalar from each component. |
-| `Vector3Scale` | Missing | R3 | Scale by one scalar. |
-| `Vector3Multiply` | Missing | R3 | Multiply matching components. |
-| `Vector3CrossProduct` | Missing | R3 | Right-handed perpendicular scaled by area. |
-| `Vector3Perpendicular` | Missing | R3 | Find a perpendicular for any nonzero axis. |
-| `Vector3Length` | Missing | R3 | Euclidean length. |
-| `Vector3LengthSqr` | Missing | R3 | Squared length without taking a root. |
-| `Vector3DotProduct` | Missing | R3 | Scalar dot product. |
-| `Vector3Distance` | Missing | R3 | Euclidean separation between two points. |
-| `Vector3DistanceSqr` | Missing | R3 | Squared separation between two points. |
-| `Vector3Angle` | Missing | R3 | Unsigned angle between directions in radians. |
-| `Vector3Negate` | Missing | R3 | Reverse the sign of every component. |
-| `Vector3Divide` | Missing | R3 | Divide matching components. |
-| `Vector3Normalize` | Missing | R3 | Return a unit direction and handle the zero vector. |
-| `Vector3Project` | Missing | R3 | Component parallel to a supplied axis. |
-| `Vector3Reject` | Missing | R3 | Component orthogonal to a supplied axis. |
-| `Vector3OrthoNormalize` | Missing | R3 | Produce two orthogonal unit directions. |
-| `Vector3Transform` | Missing | R3 | Apply a homogeneous matrix to a point including translation. |
-| `Vector3RotateByQuaternion` | Missing | R3 | Rotate a point using a quaternion. |
-| `Vector3RotateByAxisAngle` | Missing | R3 | Rotate about a supplied axis by radians. |
-| `Vector3MoveTowards` | Missing | R3 | Advance by a bounded distance without passing the target. |
-| `Vector3Lerp` | Missing | R3 | Interpolate each coordinate between endpoints. |
-| `Vector3CubicHermite` | Missing | R3 | Interpolate points with both endpoint tangents. |
-| `Vector3Reflect` | Missing | R3 | Reflect a direction about a unit normal. |
-| `Vector3Min` | Missing | R3 | Select the lesser value per coordinate. |
-| `Vector3Max` | Missing | R3 | Select the greater value per coordinate. |
-| `Vector3Barycenter` | Missing | R3 | Find the three triangle weights of a point. |
+| `Vector3Add` | Mapped | R3 | `a + b` adds matching components. |
+| `Vector3AddValue` | Mapped | R3 | `v + scalar` adds to each component. |
+| `Vector3Subtract` | Mapped | R3 | `a - b` subtracts matching components. |
+| `Vector3SubtractValue` | Mapped | R3 | `v - scalar` subtracts from each component. |
+| `Vector3Scale` | Mapped | R3 | `v * scalar` or `scalar * v`. |
+| `Vector3Multiply` | Mapped | R3 | `a * b` multiplies matching components. |
+| `Vector3CrossProduct` | Mapped | R3 | `cross(a, b)` is right-handed. |
+| `Vector3Perpendicular` | Mapped | R3 | `perpendicular(v)` crosses with the axis of the smallest component. Ties choose x, then y. |
+| `Vector3Length` | Mapped | R3 | `length(v)`. Large and tiny components keep their length. |
+| `Vector3LengthSqr` | Mapped | R3 | `length_squared(v)`. |
+| `Vector3DotProduct` | Mapped | R3 | `dot(a, b)`. |
+| `Vector3Distance` | Mapped | R3 | `distance(a, b)`. |
+| `Vector3DistanceSqr` | Mapped | R3 | `distance_squared(a, b)`. |
+| `Vector3Angle` | Mapped | R3 | `angle_between(a, b)` in radians. A zero vector gives 0. |
+| `Vector3Negate` | Mapped | R3 | `-v`. |
+| `Vector3Divide` | Mapped | R3 | `a / b` divides matching components. |
+| `Vector3Normalize` | Mapped | R3 | `normalize(v)` returns a unit direction. Zero stays zero. |
+| `Vector3Project` | Mapped | R3 | `project_onto(v, axis)`. A zero axis gives zero. |
+| `Vector3Reject` | Mapped | R3 | `reject_from(v, axis)`. A zero axis gives `v`. |
+| `Vector3OrthoNormalize` | Mapped | R3 | `first, second := orthonormalize(a, b)`. Parallel inputs give a zero second vector. |
+| `Vector3Transform` | Mapped | R3 | `apply(matrix, point)` includes translation and has no perspective divide. |
+| `Vector3RotateByQuaternion` | Mapped | R3 | `rotate(v, rotation)` takes a `Quaternion`. |
+| `Vector3RotateByAxisAngle` | Mapped | R3 | `rotate(v, axis, radians)` accepts an axis of any length. |
+| `Vector3MoveTowards` | Mapped | R3 | `move_towards(v, target, max_distance)` stops on the target. A negative distance moves away. |
+| `Vector3Lerp` | Mapped | R3 | `lerp(start, end, amount)` interpolates and extrapolates. |
+| `Vector3CubicHermite` | Mapped | R3 | `cubic_hermite(start, start_tangent, end, end_tangent, amount)`. |
+| `Vector3Reflect` | Mapped | R3 | `reflect(v, normal)` mirrors a direction about a unit normal. |
+| `Vector3Min` | Mapped | R3 | `min_components(a, b)`. |
+| `Vector3Max` | Mapped | R3 | `max_components(a, b)`. |
+| `Vector3Barycenter` | Mapped | R3 | `weights, ok := barycentric(point, a, b, c)`. A degenerate triangle gives zero and `false`. |
 | `Vector3Unproject` | Missing | R3 | Recover world position from normalized coordinates, view and projection. |
-| `Vector3ToFloatV` | Missing | R3 | Expose three floats in XYZ order. |
-| `Vector3Invert` | Missing | R3 | Reciprocal per component. |
-| `Vector3Clamp` | Missing | R3 | Bound each component independently. |
-| `Vector3ClampValue` | Missing | R3 | Limit the length while keeping the direction. |
-| `Vector3Equals` | Missing | R3 | Compare each component with a relative tolerance. |
-| `Vector3Refract` | Missing | R3 | Return the refracted direction or zero for total internal reflection. |
+| `Vector3ToFloatV` | Mapped | R3 | `(cast(*[3] float32) *v).*` copies x, y and z in order. |
+| `Vector3Invert` | Mapped | R3 | `1 / v` gives the reciprocal of each component. |
+| `Vector3Clamp` | Mapped | R3 | `clamp_components(v, low, high)` bounds each component. |
+| `Vector3ClampValue` | Mapped | R3 | `clamp_length(v, low, high)` keeps the direction. Zero stays zero. |
+| `Vector3Equals` | Mapped | R3 | `nearly_equal(a, b)` compares each component with a relative tolerance. |
+| `Vector3Refract` | Mapped | R3 | `refract(v, normal, ratio)` returns zero for total internal reflection. |
 
 ## Four dimensions
 
@@ -111,28 +111,28 @@ The squared length of (1, 2, 3, 4) is 30. Changing only the fourth coordinate fr
 
 | raymath | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `Vector4Zero` | Missing | R3 | All four components equal 0. |
-| `Vector4One` | Missing | R3 | All four components equal 1. |
-| `Vector4Add` | Missing | R3 | Add matching components. |
-| `Vector4AddValue` | Missing | R3 | Add the same scalar to each component. |
-| `Vector4Subtract` | Missing | R3 | Subtract matching components. |
-| `Vector4SubtractValue` | Missing | R3 | Subtract one scalar from each component. |
-| `Vector4Length` | Missing | R3 | Euclidean length. |
-| `Vector4LengthSqr` | Missing | R3 | Squared length without taking a root. |
-| `Vector4DotProduct` | Missing | R3 | Scalar dot product. |
-| `Vector4Distance` | Missing | R3 | Euclidean separation between two points. |
-| `Vector4DistanceSqr` | Missing | R3 | Squared separation between two points. |
-| `Vector4Scale` | Missing | R3 | Scale by one scalar. |
-| `Vector4Multiply` | Missing | R3 | Multiply matching components. |
-| `Vector4Negate` | Missing | R3 | Reverse the sign of every component. |
-| `Vector4Divide` | Missing | R3 | Divide matching components. |
-| `Vector4Normalize` | Missing | R3 | Return a unit direction and handle the zero vector. |
-| `Vector4Min` | Missing | R3 | Select the lesser value per coordinate. |
-| `Vector4Max` | Missing | R3 | Select the greater value per coordinate. |
-| `Vector4Lerp` | Missing | R3 | Interpolate each coordinate between endpoints. |
-| `Vector4MoveTowards` | Missing | R3 | Advance by a bounded distance without passing the target. |
-| `Vector4Invert` | Missing | R3 | Reciprocal per component. |
-| `Vector4Equals` | Missing | R3 | Compare each component with a relative tolerance. |
+| `Vector4Zero` | Mapped | R3 | `Vec4.{}` supplies the constant. |
+| `Vector4One` | Mapped | R3 | `Vec4.{1, 1, 1, 1}` supplies the constant. |
+| `Vector4Add` | Mapped | R3 | `a + b` adds matching components. |
+| `Vector4AddValue` | Mapped | R3 | `v + scalar` adds to each component. |
+| `Vector4Subtract` | Mapped | R3 | `a - b` subtracts matching components. |
+| `Vector4SubtractValue` | Mapped | R3 | `v - scalar` subtracts from each component. |
+| `Vector4Length` | Mapped | R3 | `length(v)`. Large and tiny components keep their length. |
+| `Vector4LengthSqr` | Mapped | R3 | `length_squared(v)`. |
+| `Vector4DotProduct` | Mapped | R3 | `dot(a, b)`. |
+| `Vector4Distance` | Mapped | R3 | `distance(a, b)`. |
+| `Vector4DistanceSqr` | Mapped | R3 | `distance_squared(a, b)`. |
+| `Vector4Scale` | Mapped | R3 | `v * scalar` or `scalar * v`. |
+| `Vector4Multiply` | Mapped | R3 | `a * b` multiplies matching components. |
+| `Vector4Negate` | Mapped | R3 | `-v`. |
+| `Vector4Divide` | Mapped | R3 | `a / b` divides matching components. |
+| `Vector4Normalize` | Mapped | R3 | `normalize(v)` returns a unit direction. Zero stays zero. |
+| `Vector4Min` | Mapped | R3 | `min_components(a, b)`. |
+| `Vector4Max` | Mapped | R3 | `max_components(a, b)`. |
+| `Vector4Lerp` | Mapped | R3 | `lerp(start, end, amount)` interpolates and extrapolates. |
+| `Vector4MoveTowards` | Mapped | R3 | `move_towards(v, target, max_distance)` stops on the target. A negative distance moves away. |
+| `Vector4Invert` | Mapped | R3 | `1 / v` gives the reciprocal of each component. |
+| `Vector4Equals` | Mapped | R3 | `nearly_equal(a, b)` compares each component with a relative tolerance. |
 
 ## Matrices
 
@@ -161,7 +161,7 @@ A scale of (2, 3, 4) has determinant 24. Translating after scaling must move the
 | `MatrixPerspective` | Missing | R3 | Construct a public perspective matrix for field of view, aspect and clip planes. |
 | `MatrixOrtho` | Missing | R3 | Orthographic projection from six bounds. |
 | `MatrixLookAt` | Missing | R3 | Return the view matrix for an eye, target and up direction. |
-| `MatrixToFloatV` | Missing | R3 | Expose all 16 elements in the reference order. |
+| `MatrixToFloatV` | Mapped | R3 | `(cast(*[16] float32) *matrix).*` copies the columns in the reference order. |
 
 ## Quaternions
 

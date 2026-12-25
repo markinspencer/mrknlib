@@ -12,7 +12,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | --- | --- | --- | --- |
 | `Color` | Mapped | R2 | `Color` carries red, green, blue and alpha bytes. Check explicit transparency and the opaque default. |
 | `Vector2`, `Vector3` | Mapped | R3 | `Vec2` and `Vec3` carry floating-point coordinates. Test axis order through transforms. |
-| `Vector4`, `Quaternion`, `Matrix`, `float3`, `float16` | Missing | R3 | Check four-component values, rotations, 4×4 layout and packed float output against [math](Math.md). |
+| `Vector4`, `Quaternion`, `Matrix`, `float3`, `float16` | Mapped | R3 | `Vec4`, `Quaternion` and `Matrix` hold the values. `(cast(*[3] float32) *v).*` and `(cast(*[16] float32) *matrix).*` give the packed floats. |
 | `Camera2D` | Partial | R3 | `Camera2` has center and zoom. Add offset and rotation and test picking after a resize. |
 | `Camera3D`, `Camera` | Partial | R6 | `Camera3` covers perspective views. Verify orthographic views and angle conversion. |
 | `FilePathList`, `AutomationEvent`, `AutomationEventList` | Partial | R3 | `scan_directory` returns the paths as `[] string` until `release_paths`. Dropped files and the automation event types remain. Record and replay events in frame order. |
@@ -67,6 +67,8 @@ R3 checks `PI`, `EPSILON`, `DEG2RAD`, `RAD2DEG`, `Vector3ToFloat` and `MatrixToF
 
 Compare the 19 [raymath constants](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raymath.h#L2820-L3147) component by component. Use `Vec2` and `Vec3` literals for the first nine. Check that `QuaternionUnitX` leaves a rotated point unchanged. Its fourth component is one. Apply `MatrixUnit` to an asymmetric point and check that all coordinates survive.
 
+The [vector guide](../../../modules/mrknlib/vectors.md#raymath-to-jai) gives the Jai form of each constant and conversion. `PI` comes from `Math`, `EPSILON` is the default tolerance of `nearly_equal`, and `DEG2RAD` and `RAD2DEG` are plain expressions. `QuaternionUnitX` is `Quaternion.{}`, `QuaternionZeros` is `Quaternion.{w = 0}` and `MatrixUnit` is `Matrix.{}`.
+
 | Constant | Type | Components in declaration order | Coverage | Target |
 | --- | --- | --- | --- | --- |
 | `Vector2Zeros` | `Vector2` | 0, 0 | Mapped | R3 |
@@ -78,16 +80,16 @@ Compare the 19 [raymath constants](https://github.com/raysan5/raylib/blob/025664
 | `Vector3UnitX` | `Vector3` | 1, 0, 0 | Mapped | R3 |
 | `Vector3UnitY` | `Vector3` | 0, 1, 0 | Mapped | R3 |
 | `Vector3UnitZ` | `Vector3` | 0, 0, 1 | Mapped | R3 |
-| `Vector4Zeros` | `Vector4` | 0, 0, 0, 0 | Missing | R3 |
-| `Vector4Ones` | `Vector4` | 1, 1, 1, 1 | Missing | R3 |
-| `Vector4UnitX` | `Vector4` | 1, 0, 0, 0 | Missing | R3 |
-| `Vector4UnitY` | `Vector4` | 0, 1, 0, 0 | Missing | R3 |
-| `Vector4UnitZ` | `Vector4` | 0, 0, 1, 0 | Missing | R3 |
-| `Vector4UnitW` | `Vector4` | 0, 0, 0, 1 | Missing | R3 |
-| `QuaternionZeros` | `Quaternion` | 0, 0, 0, 0 | Missing | R3 |
-| `QuaternionOnes` | `Quaternion` | 1, 1, 1, 1 | Missing | R3 |
-| `QuaternionUnitX` | `Quaternion` | 0, 0, 0, 1 | Missing | R3 |
-| `MatrixUnit` | `Matrix` | 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 | Missing | R3 |
+| `Vector4Zeros` | `Vector4` | 0, 0, 0, 0 | Mapped | R3 |
+| `Vector4Ones` | `Vector4` | 1, 1, 1, 1 | Mapped | R3 |
+| `Vector4UnitX` | `Vector4` | 1, 0, 0, 0 | Mapped | R3 |
+| `Vector4UnitY` | `Vector4` | 0, 1, 0, 0 | Mapped | R3 |
+| `Vector4UnitZ` | `Vector4` | 0, 0, 1, 0 | Mapped | R3 |
+| `Vector4UnitW` | `Vector4` | 0, 0, 0, 1 | Mapped | R3 |
+| `QuaternionZeros` | `Quaternion` | 0, 0, 0, 0 | Mapped | R3 |
+| `QuaternionOnes` | `Quaternion` | 1, 1, 1, 1 | Mapped | R3 |
+| `QuaternionUnitX` | `Quaternion` | 0, 0, 0, 1 | Mapped | R3 |
+| `MatrixUnit` | `Matrix` | 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 | Mapped | R3 |
 
 ## Named colors
 
