@@ -80,6 +80,7 @@ SAMPLER = {
     "addressModeU": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE", "addressModeV": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE",
     "mipLodBias": "0", "minLod": "0", "anisotropyEnable": "0", "compareEnable": "0", "unnormalizedCoordinates": "0",
 }
+WHOLE_LEVEL = {"x": "0", "y": "0", "z": "0", "depth": "1", "baseArrayLayer": "0", "layerCount": "1"}
 
 
 def stage(probe, output):
@@ -139,6 +140,12 @@ def place(sizes, row_alignment, level_alignment):
     return placed, end
 
 
+def same_texels(copied, written):
+    (*start, pitch), (*expected, stride) = copied, written
+    _, width, height = start
+    return start == expected and (pitch == stride or height == 1 and pitch >= width * 4)
+
+
 class Filtering(Trace):
     def __init__(self, backend):
         super().__init__()
@@ -174,7 +181,7 @@ class Filtering(Trace):
         written = self.staged[self.live[staging].serial]
         copied = self.copied.setdefault(serial, [])
         placed = tuple(map(int, placed))
-        require(int(level) == len(copied) < len(written) and placed == written[int(level)][:4],
+        require(int(level) == len(copied) < len(written) and same_texels(placed, written[int(level)][:4]),
                 f"level {level} of {details} was copied from {placed}, but {written} was written")
         copied.append(written[int(level)])
         levels, allocated = self.mips[serial]
@@ -193,13 +200,15 @@ class Filtering(Trace):
         self.sizes.append(f"{name}: {logical} texel bytes, {size} staging bytes, {allocated} image bytes")
         return name
 
-    def readback(self, command_list, image, staging, level):
+    def readback(self, command_list, image, staging, level, *placed):
         self.upload(command_list, image, staging)
         require(level == "0", f"a readback copied level {level}")
         serial, details, _ = self.live[image]
-        _, size = place([map(int, details.split()[1].split("x"))], *self.alignment)
+        (whole,), size = place([map(int, details.split()[1].split("x"))], *self.alignment)
         require(self.live[staging].details == f"BUFFER {size}x1",
                 f"a readback of {details} needs {size} bytes, not {self.live[staging].details}")
+        placed = tuple(map(int, placed))
+        require(not placed or same_texels(placed, whole), f"a readback of {details} was copied to {placed}, expected {whole}")
         self.recording(command_list).copies.append(("readback", self.images[serial]))
 
     def visible(self, image, first, count):
@@ -283,6 +292,7 @@ class Vulkan(lighting_trace.Vulkan):
         blended, smallest = self.samplers[sampler] if sampler else (False, 0)
         levels = min(shown, 1 + (math.ceil(smallest) if blended else math.floor(smallest + 0.5)))
         require(blended or levels == 1, f"a sampler reads {levels} levels without blending them")
+        require(levels < shown or smallest >= shown - 1, f"a sampler stops at level {smallest} and never reads level {shown - 1} alone")
         return levels
 
     def call(self, name, result, body):
@@ -290,6 +300,13 @@ class Vulkan(lighting_trace.Vulkan):
 
         def values(key):
             return re.findall(rf"^\s+{key}:\s+[^=\n]+ = (\S+)", body, re.MULTILINE)
+
+        def regions():
+            keys = "mipLevel", "bufferOffset", "width", "height", "bufferRowLength"
+            for level, offset, width, height, row_texels, *part in zip(*map(values, (*keys, *WHOLE_LEVEL)), strict=True):
+                part = dict(zip(WHOLE_LEVEL, part))
+                require(part == WHOLE_LEVEL, f"a copy of level {level} has {dict(part.items() - WHOLE_LEVEL.items())}")
+                yield level, offset, width, height, (int(row_texels) or int(width)) * 4
 
         freed = self.allocation(values("memory")[0]) if name == "vkFreeMemory" else None
         super().call(name, result, body)
@@ -334,15 +351,14 @@ class Vulkan(lighting_trace.Vulkan):
             image, _ = self.sets[texture][1]
             trace.sample(values("commandBuffer")[0], image, self.sampled(self.shown[texture], *sampler))
         elif name == "vkCmdCopyBufferToImage":
-            regions = zip(*map(values, ("mipLevel", "bufferOffset", "width", "height")), strict=True)
-            for level, offset, width, height in regions:
-                trace.region(*(values(key)[0] for key in ("commandBuffer", "dstImage", "srcBuffer")),
-                             level, offset, width, height, int(width) * 4)
+            for region in regions():
+                trace.region(*(values(key)[0] for key in ("commandBuffer", "dstImage", "srcBuffer")), *region)
         elif name == "vkCmdCopyImageToBuffer":
-            command_list, image, staging, level = (values(key)[0] for key in ("commandBuffer", "srcImage", "dstBuffer", "mipLevel"))
+            command_list, image, staging = (values(key)[0] for key in ("commandBuffer", "srcImage", "dstBuffer"))
             self.use(command_list, image)
             self.use(command_list, staging)
-            trace.readback(command_list, image, staging, level)
+            for region in regions():
+                trace.readback(command_list, image, staging, *region)
         else:
             require(not name.startswith("vkCmdBlitImage"), "a blit replaced the CPU mip reduction")
 

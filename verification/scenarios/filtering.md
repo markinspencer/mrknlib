@@ -170,19 +170,26 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
 - Every level must hold the texels of a separate Python reduction of the
   source and must be copied from the place where it was written. The image
   receives each level once.
+- Each copy must cover its whole level and use the row pitch that the rows were
+  written with. On Vulkan a row length of zero means the width of the level.
+  A level of one row may name any pitch that holds the row.
 - A nearest or linear draw may read only level zero. A trilinear draw must
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
   and the only level of the 1 by 1 texture.
 - Each sprite must read level zero of its own texture, which is the
   checkerboard, the render target or the font. Only the last texture bound
   before a draw counts, and the plain marker reads none.
-- A readback copies level zero into a buffer of exactly that size.
+- A readback copies level zero into a buffer of exactly that size. On Vulkan
+  the check also reads the layout of that copy. The Direct3D 12 trace does not
+  print it, so there only the fixture's byte comparison catches a wrong pitch.
 - A texture view must start at level zero and show only levels that the image
   has. It cannot change until earlier work has completed. A draw cannot use
   the view of a released texture.
 - On Vulkan the levels that a draw can read also depend on its sampler. Both
   samplers must filter linearly, clamp to the edge and leave the level of
-  detail unchanged. The one that reads several levels must blend them.
+  detail unchanged. The one that reads several levels must blend them. Its
+  `maxLod` must reach the last level of the view. A limit of 5.5 on seven
+  levels would always mix level five into the smallest one.
 - Every resource must finish its last use before release. A wait on several
   fences for any one of them completes none. No objects may remain.
 
@@ -295,14 +302,15 @@ failure, and so is a check that cannot read its input.
 
 - In the live `base` and `chain` runs, the trace check must name every wrong
   draw of the first frame. The pixel check must name the first wrong floor.
-- Broken traces change view ranges, samplers, sprite textures, image and
-  memory sizes, offsets, release order, waits, cleanup after the failed upload
-  and warning 820.
+- Broken traces change view ranges, samplers, sprite textures, copy layouts,
+  image and memory sizes, offsets, release order, waits, cleanup after the
+  failed upload and warning 820.
 - Broken captures lack a frame of the package run or show the wrong filter.
 - Valid near misses include other driver padding, an aligned offset, two
   resources side by side in one allocation, a view of all remaining levels,
-  memory freed later than its image, unused bindings and a wait for any fence
-  before a wait for all of them.
+  memory freed later than its image, unused bindings, an explicit row length
+  equal to the width, a longer pitch for a level of one row and a wait for any
+  fence before a wait for all of them.
 
 Expect every result to start with `ok`, followed by the reason for each
 rejected input.
