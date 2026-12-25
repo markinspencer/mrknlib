@@ -148,6 +148,10 @@ class Launch:
         return {"quads": "quad", "distinct": "distinct"}.get(self.selection, "grid")
 
 
+def plan_profile(plan):
+    return plan.get("profile", "common")
+
+
 def is_confirmation(plan):
     return SCHEMAS[plan.get("schema", 1)].m12_policy and "confirms" in plan
 
@@ -155,6 +159,8 @@ def is_confirmation(plan):
 def launches(plan):
     backends = plan["backends"]
     selections = (*SELECTIONS, "distinct") if SCHEMAS[plan.get("schema", 1)].distinct_meshes else SELECTIONS
+    if plan_profile(plan) != "common":
+        selections = plan["workloads"]
     modes = MODES
     if is_confirmation(plan):
         modes = (plan["confirms"]["mode"],)

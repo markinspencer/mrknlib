@@ -17,8 +17,8 @@ from compare.evidence import (Case, Launch, Measurement, distribution, launches,
                               workloads)
 from compare.metadata import build_artifacts, build_commands, build_side, launch_command, validate_build_metadata
 from compare.report import calibrate, confirmation_report, contrast_limits, grade
-from compare.runner import (archive_shader_manifests, checked_launch, confirmation_plan, read_builds, replay,
-                            validate_host, validate_plan, verify_build)
+from compare.runner import (archive_shader_manifests, checked_launch, confirmation_plan, prepared_sources, read_builds,
+                            replay, validate_host, validate_plan, verify_build)
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -76,8 +76,12 @@ M12_PLAN = {"schema": 4, "run_id": "c" * 32, "baseline": "a" * 40, "candidate": 
             "metrics_sha256": "e14c8e339ea50fbbaeee92ff84d5fb1d5a501a3ae4634091ef4b8d4b4d911c1d"}
 
 
-def build_files(backend, shaders):
-    return {"build/SDL3.dll", f"build/quad-{backend}.exe", f"build/grid-{backend}.exe", *shaders}
+def build_files(backend, shaders, drivers=("quad", "grid")):
+    return {"build/SDL3.dll", *(f"build/{driver}-{backend}.exe" for driver in drivers), *shaders}
+
+
+def complete_files(*drivers):
+    return {backend: build_files(backend, shaders, drivers) for backend, shaders in COMPLETE_SHADERS.items()}
 
 
 def current_sources():
@@ -87,16 +91,16 @@ def current_sources():
     return {name: (WORKSPACE / name).read_text(encoding="utf-8") for name in sorted(names)}
 
 
-def save_sources(root, side, revision, identity, sources, schema=1):
+def save_sources(root, side, plan, identity, sources):
     stage = root / side / "source"
     stage.mkdir(parents=True)
     archived = stage.parent / "source.zip"
     with ZipFile(archived, "w") as archive:
-        archive.comment = revision.encode()
+        archive.comment = plan[side].encode()
         for name, source in sources.items():
             archive.writestr(name, source)
     with ZipFile(archived) as archive:
-        prepared = reconstruct(archive, WORKSPACE, revision, identity, smoke=False, schema=schema)
+        prepared = prepared_sources(archive, plan, side, identity)
         archive.extractall(stage)
     for name, contents in (prepared.patched | prepared.drivers).items():
         path = stage / name
@@ -105,26 +109,23 @@ def save_sources(root, side, revision, identity, sources, schema=1):
     return stage, prepared
 
 
-def save_build(root, side, revision, identity, sources, schema=1):
-    stage, prepared = save_sources(root, side, revision, identity, sources, schema)
-    artifacts = {backend: build_files(backend, shaders) for backend, shaders in COMPLETE_SHADERS.items()}
-    if schema > 1:
-        for backend, names in artifacts.items():
-            names.add(f"build/distinct-{backend}.exe")
+def save_build(root, side, plan, identity, sources, artifacts):
+    stage, prepared = save_sources(root, side, plan, identity, sources)
     for name in set().union(*artifacts.values()):
         path = stage / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(f"built {name}".encode())
-    commands = build_commands([*COMPLETE_SHADERS], schema)
+    commands = build_commands(plan["backends"], plan["schema"], plan.get("profile", "common"))
     for name in commands:
         (root / side / name).write_text(f"log {name}", encoding="utf-8")
     record = {
-        "identity": identity, "revision": revision, "commands": commands,
+        "identity": identity, "revision": plan[side], "commands": commands,
         "archive_sha256": digest(root / side / "source.zip"), "driver_origin": prepared.origin,
         "sources": {"before": prepared.before, "after": {name: digest(stage / name) for name in prepared.patched}},
         "drivers": {name: digest(stage / name) for name in prepared.drivers},
         "build_logs": {name: digest(root / side / name) for name in commands},
         "artifacts": {backend: {name: digest(stage / name) for name in names} for backend, names in artifacts.items()},
+        **({"placement": plan["placement"][side]} if "placement" in plan else {}),
     }
     (root / side / "build.json").write_text(json.dumps(record), encoding="utf-8")
     return stage, record
@@ -207,6 +208,11 @@ class BenchmarkCommandTest(unittest.TestCase):
         baseline = self.baseline
         for paths in (
             ("verification/large_mesh.py",),
+            ("verification/lighting.py",),
+            ("verification/filtering.py",),
+            ("assets/fonts/6x13.bdf",),
+            ("verification/fixtures/lighting/module.jai",),
+            ("verification/fixtures/lighting_scene.jai",),
             ("verification/fixtures/compare_distinct.jai",),
             ("modules/mrknlib/new/nested/module.jai",),
             ("modules/mrknlib/window.jai",),
@@ -415,7 +421,8 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
     def test_staged_driver_and_probe_must_match_reviewed_sources(self):
         with TemporaryDirectory() as directory:
-            stage, prepared = save_sources(Path(directory), "candidate", self.revision, self.identity, self.contents())
+            plan = {"candidate": self.revision, "smoke": False, "schema": 1}
+            stage, prepared = save_sources(Path(directory), "candidate", plan, self.identity, self.contents())
             for name, mutate in (
                 (self.quad, lambda source: source.replace(
                     b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {", 1)),
@@ -436,16 +443,30 @@ class BenchmarkAdapterTest(unittest.TestCase):
                         file.write_bytes(original)
             prepared.verify(stage)
 
-    def test_saved_build_rejects_missing_or_altered_lighting_and_filtering_files(self):
-        sources = {**self.contents(), BUILDER: (self.workspace / BUILDER).read_text(encoding="utf-8"),
-                   "shaders/tint.hlsl": (self.workspace / "shaders/tint.hlsl").read_text(encoding="utf-8")}
-        backends = [*COMPLETE_SHADERS]
+    def test_saved_build_must_match_the_profile_and_mesh_placement_of_its_plan(self):
+        plan = {"candidate": self.revision, "backends": [*COMPLETE_SHADERS], "smoke": False, "schema": 4, "profile": "focused",
+                "placement": {"baseline": "host", "candidate": "device"}}
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            stage, record = save_build(root, "candidate", self.revision, self.identity, sources)
+            _, record = save_build(root, "candidate", plan, self.identity, current_sources(), complete_files("focused"))
+            verify_build(root, "candidate", plan, record)
+            for fault, change in (("host placement", {"placement": {"candidate": "host"}}), ("common profile", {"profile": "common"})):
+                with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "staged source differs"):
+                    verify_build(root, "candidate", {**plan, **change}, record)
+            del record["artifacts"]["vulkan"]["build/focused-vulkan.exe"]
+            with self.assertRaisesRegex(ValueError, "missing build artifacts: build/focused-vulkan.exe"):
+                verify_build(root, "candidate", plan, record)
+
+    def test_saved_build_rejects_missing_or_altered_lighting_and_filtering_files(self):
+        plan = {"candidate": self.revision, "backends": [*COMPLETE_SHADERS], "smoke": False, "schema": 1}
+        sources = self.contents() | {name: (self.workspace / name).read_text(encoding="utf-8")
+                                     for name in (BUILDER, "shaders/tint.hlsl")}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            stage, record = save_build(root, "candidate", plan, self.identity, sources, complete_files("quad", "grid"))
 
             def verify():
-                verify_build(root, "candidate", self.revision, record, backends)
+                verify_build(root, "candidate", plan, record)
 
             verify()
             for name in sorted(spirv_files(LIT_STAGES + FILTERED_STAGES, "lighting", "filtering")
@@ -468,7 +489,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             for side, identity in identities.items():
-                save_build(root, side, self.revision, identity, current_sources(), 4)
+                save_build(root, side, plan, identity, current_sources(), complete_files("quad", "grid", "distinct"))
             self.assertEqual({side: build["identity"] for side, build in read_builds(root, plan).items()}, identities)
             shutil.rmtree(root / "candidate")
             shutil.copytree(root / "baseline", root / "candidate")
@@ -568,6 +589,17 @@ class BenchmarkPlanTest(unittest.TestCase):
         for schema in (0, 5, "3", 3.0, True, None):
             with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
                 validate_plan({**self.plan, "schema": schema})
+        with self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
+            validate_plan({**M12_PLAN, "profile": "unknown"})
+
+    def test_a_profile_runs_only_its_workloads_with_its_own_driver(self):
+        plan = {**M12_PLAN, "backends": ["vulkan"], "profile": "focused", "workloads": ["grid-lit", "grid-unlit"]}
+        scheduled = [*launches(plan)]
+        self.assertEqual({(launch.backend, launch.selection) for launch in scheduled},
+                         {("vulkan", "grid-lit"), ("vulkan", "grid-unlit")})
+        self.assertEqual(len(scheduled), 2 * 2 + 3 * 3 * 10 * 2 * 2)
+        binaries = {Path(launch_command(Path("run"), plan, launch, "")[0]).name for launch in scheduled}
+        self.assertEqual(binaries, {"focused-vulkan.exe"})
 
     def test_m12_plans_reject_other_sampling_a_missing_key_list_and_unscoped_confirmations(self):
         link = {"run_id": "d" * 32, "mode": "normal", "sha256": {}}
@@ -1713,8 +1745,8 @@ class ConfirmationEvidenceTest(unittest.TestCase):
         oracle = cls.save_images(directory)
         for owner in (cls.original, support / "verification/compare"):
             cls.write(owner / "rgb-hashes.json", oracle)
-        sources = current_sources()
-        cls.builds = {side: save_build(cls.original, side, M12_PLAN[side], f"{M12_PLAN[side]}-{digit * 32}", sources, 4)[1]
+        sources, files = current_sources(), complete_files("quad", "grid", "distinct")
+        cls.builds = {side: save_build(cls.original, side, M12_PLAN, f"{M12_PLAN[side]}-{digit * 32}", sources, files)[1]
                       for side, digit in (("baseline", "1"), ("candidate", "2"))}
         cls.plan = {**M12_PLAN, "samples": 1, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
         cls.save_run(cls.original, cls.plan, 1, "2026-12-01T10:00:00+00:00", "2026-12-01T14:00:00+00:00")

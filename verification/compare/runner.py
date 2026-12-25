@@ -1,4 +1,6 @@
 import argparse
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -14,10 +16,10 @@ from zipfile import BadZipFile, ZipFile
 
 from .driver import reconstruct
 from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, SCHEMAS, is_confirmation, launches,
-                       pinned_metrics, read_launch, receipt_times, require)
+                       pinned_metrics, plan_profile, read_launch, receipt_times, require)
 from .instrument import MODULE, digest
-from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side, executable,
-                       has_offset_timestamp, has_text, launch_command, positive_int, same_json,
+from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side,
+                       has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, same_json,
                        validate_build_metadata, validate_host_settings, validate_launch_command, validate_matching_runtime)
 from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
                      require_pinned, verify_matches)
@@ -28,8 +30,10 @@ TIMING_PATHS = (
     MODULE, "shaders", "build", "packaging",
     ":(glob)tools/build-*", ":(glob)tools/package-*", ":(glob)**/.gitattributes", ".gitmodules",
     "verification/benchmark.py", "verification/large_mesh.py", "verification/compare",
+    "verification/lighting.py", "verification/filtering.py", "assets/fonts/6x13.bdf",
     "verification/fixtures/benchmark*.jai", "verification/fixtures/large_mesh*.jai",
     "verification/fixtures/compare_*.jai", "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
+    "verification/fixtures/lighting", "verification/fixtures/lighting_scene.jai",
     ":(exclude,glob,icase)**/*.md",
     *(f":(exclude,glob){MODULE}{name}" for name in (
         "input.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",
@@ -119,7 +123,13 @@ def command(args, cwd, log, env=None):
     require(result.returncode == 0, f"command exited {result.returncode}. See {log}")
 
 
-def prepare_build(root, repo, side, revision, smoke, schema=1):
+def prepared_sources(archive, plan, side, identity):
+    return reconstruct(archive, SUPPORT, plan[side], identity, plan["smoke"], plan["schema"], plan_profile(plan),
+                       plan.get("placement", {}).get(side, "host"))
+
+
+def prepare_build(root, repo, side, plan):
+    revision = plan[side]
     destination = root / side
     destination.mkdir()
     archive = destination / "source.zip"
@@ -128,7 +138,7 @@ def prepare_build(root, repo, side, revision, smoke, schema=1):
     identity = f"{revision}-{uuid4().hex}"
     try:
         with ZipFile(archive) as source:
-            prepared = reconstruct(source, SUPPORT, revision, identity, smoke, schema)
+            prepared = prepared_sources(source, plan, side, identity)
             source.extractall(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
@@ -147,11 +157,6 @@ def prepare_build(root, repo, side, revision, smoke, schema=1):
         "artifacts": {},
     }
     return record, prepared
-
-
-def build(root, repo, side, revision, backends, *, smoke=False, schema=1):
-    record, prepared = prepare_build(root, repo, side, revision, smoke, schema)
-    return compile_build(root, side, record, prepared, backends, smoke, schema)
 
 
 def verify_shader_sources(archive, stage):
@@ -183,7 +188,8 @@ def archive_shader_manifests(archive):
     return ARCHIVED_SHADER_MANIFESTS.get(sha256(script).hexdigest(), SHADER_MANIFESTS)
 
 
-def compile_build(root, side, record, prepared, backends, smoke, schema=1):
+def compile_build(root, side, plan, record, prepared):
+    backends, schema, profile = plan["backends"], plan["schema"], plan_profile(plan)
     destination = root / side
     stage = destination / "source"
     prepared.verify(stage)
@@ -196,19 +202,20 @@ def compile_build(root, side, record, prepared, backends, smoke, schema=1):
     require(sdl is not None, "Missing SDL3.dll on PATH")
     runtime = stage / "build/SDL3.dll"
     shutil.copyfile(sdl, runtime)
-    for name, args in build_commands(backends, schema).items():
+    for name, args in build_commands(backends, schema, profile).items():
         command(args, stage, destination / name)
         record["commands"][name] = args
     for backend in backends:
-        names = build_artifacts(backend, schema, shader_manifests)
+        names = build_artifacts(backend, schema, shader_manifests, profile)
         record["artifacts"][backend] = {name: digest(stage / name) for name in names}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
-    verify_build(root, side, record["revision"], record, backends, smoke=smoke, schema=schema)
+    verify_build(root, side, plan, record)
     return record
 
 
-def verify_build(root, side, revision, record, backends, *, smoke=False, schema=1):
+def verify_build(root, side, plan, record):
+    revision, backends = plan[side], plan["backends"]
     require(isinstance(record, dict) and record.get("revision") == revision
             and isinstance(record.get("identity"), str) and record["identity"].startswith(revision + "-"),
             f"{side}: missing or stale build revision")
@@ -218,13 +225,13 @@ def verify_build(root, side, revision, record, backends, *, smoke=False, schema=
     require(digest(archive) == record["archive_sha256"], f"{side}: stale source archive")
     try:
         with ZipFile(archive) as source:
-            prepared = reconstruct(source, SUPPORT, revision, record["identity"], smoke, schema)
+            prepared = prepared_sources(source, plan, side, record["identity"])
             verify_shader_sources(source, stage)
             shader_manifests = archive_shader_manifests(source)
         prepared.verify(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
-    validate_build_metadata(side, record, backends, schema, shader_manifests)
+    validate_build_metadata(side, record, backends, plan["schema"], shader_manifests, plan_profile(plan))
     require(prepared.before == record["sources"]["before"], f"{side}: incomplete or stale pre-instrumentation hashes")
     require(set(prepared.patched) == set(record["sources"]["after"]),
             f"{side}: incomplete or stale instrumented hashes")
@@ -258,7 +265,7 @@ def collect(root, source, plan, launch, records, build_record, env):
     if launch.mode == "check":
         output.mkdir(parents=True, exist_ok=True)
     stage = source / build_side(launch) / "source"
-    binary = executable(launch.driver, launch.backend)
+    binary = launch_binary(plan, launch)
     binary_hash = build_record["artifacts"][launch.backend][binary]
     require(digest(stage / binary) == binary_hash, f"{launch.log}: stale executable")
     nonce = uuid4().hex
@@ -294,10 +301,10 @@ def checked_launch(root, plan, launch, receipt, record, oracle, original_root=No
                 f"missing or unsuccessful launch exit status: {receipt.get('exit')!r}")
         require(positive_int(receipt.get("pid")), "missing or invalid launch PID")
         validate_launch_command(plan, launch, receipt, original_root)
-        binary = executable(launch.driver, launch.backend)
+        binary = launch_binary(plan, launch)
         require(receipt.get("binary_sha256") == record["artifacts"][launch.backend][binary],
                 "stale executable receipt")
-        return read_launch(root, plan, launch, receipt, record, oracle)
+        return PROFILES[plan_profile(plan)].read_launch(root, plan, launch, receipt, record, oracle)
     except (OSError, ValueError) as error:
         raise ValueError(f"{launch.log}: {error}") from error
 
@@ -333,8 +340,7 @@ def read_builds(root, plan):
     builds, adapters = {}, {}
     for side in ("baseline", "candidate"):
         builds[side] = load(root / side / "build.json")
-        adapters[side] = verify_build(root, side, plan[side], builds[side], plan["backends"], smoke=plan["smoke"],
-                                      schema=plan["schema"])
+        adapters[side] = verify_build(root, side, plan, builds[side])
     validate_matching_runtime(builds, plan["backends"])
     adapter_labels = plan.get("driver_adapters", adapters if plan["schema"] == 1 else None)
     require(adapter_labels == adapters, "reviewed driver labels differ from the plan")
@@ -380,7 +386,17 @@ def read_timings(root, plan, builds, oracle):
     return runs, calibration
 
 
-def report_runs(plan, builds, runs, calibration, inputs):
+def common_bands(plan, runs):
+    bands = {"limits": calibrate(runs)}
+    pinned = plan_metrics(plan)
+    if pinned is not None:
+        require_pinned(bands["limits"].keys(), pinned)
+    if SCHEMAS[plan["schema"]].distinct_meshes:
+        bands["distinct_limits"] = contrast_limits(runs)
+    return bands
+
+
+def common_report(plan, runs, calibration):
     require(same_json(calibration.get("limits"), calibrate(runs)), "calibration bands differ from the saved controls")
     same_revision = plan["baseline"] == plan["candidate"]
     result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
@@ -390,6 +406,11 @@ def report_runs(plan, builds, runs, calibration, inputs):
         require(noise and same_json(calibration.get("distinct_limits"), noise),
                 "distinct calibration bands differ from the saved controls")
         result["distinct_meshes"] = distinct_report(runs, noise)
+    return result
+
+
+def report_runs(plan, builds, runs, calibration, inputs):
+    result = PROFILES[plan_profile(plan)].report(plan, runs, calibration)
     result.update(plan=plan, inputs=inputs, launches=len(runs), build_revisions={side: builds[side]["revision"] for side in builds})
     if SCHEMAS[plan["schema"]].m12_policy:
         result["build_identities"] = {side: builds[side]["identity"] for side in builds}
@@ -454,13 +475,16 @@ def replay_confirmation(root, plan):
 
 def validate_plan(plan):
     require(isinstance(plan, dict) and type(plan.get("schema")) is int and plan["schema"] in SCHEMAS
-            and plan.get("backends") in ([*BACKENDS], ["vulkan"], ["d3d12"]),
+            and plan.get("backends") in ([*BACKENDS], ["vulkan"], ["d3d12"])
+            and (plan_profile(plan) == "common" or plan_profile(plan) in PROFILES and SCHEMAS[plan["schema"]].m12_policy),
             "unrecognized comparison plan")
     for name, pattern in (("run_id", r"[0-9a-f]{32}"), ("baseline", r"[0-9a-f]{40}"), ("candidate", r"[0-9a-f]{40}")):
         require(isinstance(plan.get(name), str) and re.fullmatch(pattern, plan[name]), f"missing or invalid plan {name}")
     require(isinstance(plan.get("smoke"), bool), "invalid smoke profile flag")
     for name, minimum, maximum in (("pairs", 5, 20), ("warmup", 1, 1000), ("samples", 1, 2000)):
         require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
+    if plan_profile(plan) != "common":
+        return PROFILES[plan["profile"]].validate_plan(plan)
     if SCHEMAS[plan["schema"]].m12_policy:
         validate_m12_plan(plan)
     else:
@@ -500,14 +524,12 @@ def execute(root, plan, repo):
     env = start(root, plan)
     (root / "rgb-hashes.json").write_bytes((SUPPORT / "verification/compare/rgb-hashes.json").read_bytes())
     oracle = load(root / "rgb-hashes.json")
-    prepared = {side: prepare_build(root, repo, side, plan[side], plan["smoke"], plan["schema"])
-                for side in ("baseline", "candidate")}
+    prepared = {side: prepare_build(root, repo, side, plan) for side in ("baseline", "candidate")}
     plan["driver_adapters"] = {side: sources.adapter for side, (_, sources) in prepared.items()}
     dump(root / "plan.json", plan)
     for side, adapter in plan["driver_adapters"].items():
         print(f"{side} workload driver: {adapter}", flush=True)
-    builds = {side: compile_build(root, side, record, sources, plan["backends"], plan["smoke"], plan["schema"])
-              for side, (record, sources) in prepared.items()}
+    builds = {side: compile_build(root, side, plan, record, sources) for side, (record, sources) in prepared.items()}
     validate_matching_runtime(builds, plan["backends"])
     return run_launches(root, root, plan, builds, oracle, env)
 
@@ -520,7 +542,6 @@ def execute_confirmation(root, plan):
 
 
 def run_launches(root, source, plan, builds, oracle, env):
-    pinned = plan_metrics(plan)
     runs = {}
     phase = None
     for launch in launches(plan):
@@ -528,12 +549,8 @@ def run_launches(root, source, plan, builds, oracle, env):
             if runs:
                 verify_matches(runs)
             if phase == "calibration":
-                calibration = {"run_id": plan["run_id"], "limits": calibrate(runs)}
-                if pinned is not None:
-                    require_pinned(calibration["limits"].keys(), pinned)
-                if SCHEMAS[plan["schema"]].distinct_meshes:
-                    calibration["distinct_limits"] = contrast_limits(runs)
-                dump(root / "calibration.json", {**calibration, "published_ns": time.perf_counter_ns()})
+                bands = PROFILES[plan_profile(plan)].bands(plan, runs)
+                dump(root / "calibration.json", {"run_id": plan["run_id"], **bands, "published_ns": time.perf_counter_ns()})
             phase = launch.block
             print(f"Running {phase}", flush=True)
             host_snapshot(root, phase, plan)
@@ -572,7 +589,7 @@ def print_report(report, root):
         print(f"See report.json for all {len(findings)} findings.")
 
 
-def comparison_plan(repo, args):
+def common_plan(repo, args):
     smoke = args.full_reason is None
     defaults = SMOKE_SETTINGS if smoke else FULL_SETTINGS
     settings = {
@@ -617,6 +634,18 @@ def comparison_plan(repo, args):
     return preview, plan
 
 
+@dataclass(frozen=True)
+class Profile:
+    plan: Callable
+    read_launch: Callable
+    bands: Callable
+    report: Callable
+    validate_plan: Callable | None = None
+
+
+PROFILES = {"common": Profile(common_plan, read_launch, common_bands, common_report)}
+
+
 def prepare_confirmation(original, backend, mode, reason):
     source_plan = load_original_plan(original)
     report, *_ = read_run(original, source_plan)
@@ -639,6 +668,7 @@ def main(argv):
                         help="repeat calibration and both blocks once for one --backend and --mode of an inconclusive M12 run")
     parser.add_argument("--mode", choices=MODES, help="mode to repeat with --confirm")
     parser.add_argument("--dry-run", action="store_true", help="print the comparison decision as JSON without running it")
+    parser.add_argument("--profile", choices=PROFILES, help="workloads and acceptance rules, common by default")
     parser.add_argument("--pairs", type=int)
     parser.add_argument("--warmup", type=int)
     parser.add_argument("--samples", type=int)
@@ -651,11 +681,12 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.replay:
         operands_or_flags = (args.baseline, args.candidate, args.output, args.dry_run, args.renderer_change, args.smoke)
-        launch_settings = (args.full_reason, args.backend, args.pairs, args.warmup, args.samples, args.confirm, args.mode)
+        launch_settings = (args.full_reason, args.profile, args.backend, args.pairs, args.warmup, args.samples,
+                           args.confirm, args.mode)
         if any(operands_or_flags) or any(value is not None for value in launch_settings):
             parser.error("--replay takes only the run directory")
     elif args.confirm:
-        extra = (args.baseline, args.pairs, args.warmup, args.samples)
+        extra = (args.baseline, args.profile, args.pairs, args.warmup, args.samples)
         if (any(value is not None for value in extra) or args.renderer_change or args.smoke
                 or None in (args.backend, args.mode, args.full_reason)):
             parser.error("--confirm RUN takes --backend, --mode and --full-reason, with an optional --dry-run")
@@ -692,7 +723,7 @@ def main(argv):
         else:
             require(fresh, "output directory already exists. Specify a fresh output directory.")
             repo = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
-            preview, plan = comparison_plan(repo, args)
+            preview, plan = PROFILES[args.profile or "common"].plan(repo, args)
             if args.dry_run:
                 print(json.dumps(preview, allow_nan=False))
                 return 0

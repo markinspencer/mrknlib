@@ -3,7 +3,7 @@ import json
 from pathlib import PureWindowsPath
 import re
 
-from .evidence import BACKENDS, SCHEMAS, require
+from .evidence import BACKENDS, SCHEMAS, plan_profile, require
 
 
 SHADER_SETS = {
@@ -53,13 +53,13 @@ def shader_artifacts(backend, manifests):
     ]
 
 
-def build_artifacts(backend, schema=1, shader_manifests=SHADER_MANIFESTS):
-    return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema)),
+def build_artifacts(backend, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common"):
+    return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema, profile)),
             *shader_artifacts(backend, shader_manifests[backend])]
 
 
-def validate_build_metadata(side, record, backends, schema=1, shader_manifests=SHADER_MANIFESTS):
-    commands = build_commands(backends, schema)
+def validate_build_metadata(side, record, backends, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common"):
+    commands = build_commands(backends, schema, profile)
     actual = record.get("commands")
     require(isinstance(actual, dict) and actual.keys() == commands.keys(),
             f"{side}: missing or extra build commands")
@@ -72,7 +72,7 @@ def validate_build_metadata(side, record, backends, schema=1, shader_manifests=S
     for backend in backends:
         inventory = artifacts[backend]
         require(isinstance(inventory, dict), f"{side} {backend}: missing build artifact inventory")
-        expected = set(build_artifacts(backend, schema, shader_manifests))
+        expected = set(build_artifacts(backend, schema, shader_manifests, profile))
         missing, extra = expected - inventory.keys(), inventory.keys() - expected
         require(not missing, f"{side} {backend}: missing build artifacts: {', '.join(sorted(missing))}")
         require(not extra, f"{side} {backend}: unexpected build artifacts: {', '.join(sorted(extra))}")
@@ -144,8 +144,13 @@ def build_side(launch):
     return "baseline" if launch.side == "calibration" else launch.side
 
 
+def launch_binary(plan, launch):
+    profile = plan_profile(plan)
+    return executable(launch.driver if profile == "common" else profile, launch.backend)
+
+
 def launch_command(root, plan, launch, nonce):
-    binary = root / build_side(launch) / "source" / executable(launch.driver, launch.backend)
+    binary = root / build_side(launch) / "source" / launch_binary(plan, launch)
     return [str(binary), launch.mode, str(plan["warmup"]), str(plan["samples"]), nonce,
             str(root / launch.images), launch.selection, "reverse" if launch.reverse else "forward"]
 
