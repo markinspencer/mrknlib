@@ -1,5 +1,7 @@
 #module_parameters(BUTTON_STATE: Type);
 
+#load "gamepads.jai";
+
 Window_State :: struct {
     handle: *SDL_Window;
     id: SDL_WindowID;
@@ -34,6 +36,10 @@ Input_State :: struct {
     cursors: [SDL_SystemCursor.COUNT] *SDL_Cursor;
 
     dropped_files: [..] string;
+
+    gamepads_started: bool;
+    gamepads: [MAX_GAMEPADS] Gamepad;
+    pressed_gamepad_buttons: Code_Queue;
 }
 
 input: Input_State;
@@ -43,12 +49,28 @@ Code_Queue :: struct {
     next: s64;
 }
 
+add_code :: (queue: *Code_Queue, code: u32) {
+    if !queue.codes.data queue.codes.allocator = context.default_allocator;
+    array_add(*queue.codes, code);
+}
+
 take_code :: (queue: *Code_Queue) -> u32, bool {
     if queue.next >= queue.codes.count return 0, false;
 
     code := queue.codes[queue.next];
     queue.next += 1;
     return code, true;
+}
+
+set_held :: (state: *BUTTON_STATE, down: bool) {
+    if state.held == down return;
+    state.held = down;
+    if down {
+        state.pressed = true;
+        state.press_count += 1;
+    } else {
+        state.released = true;
+    }
 }
 
 Event_Reader :: enum {
@@ -61,9 +83,11 @@ Event_Reader :: enum {
 clear_poll_state :: () {
     clear_edges(input.keys);
     clear_edges(input.buttons);
+    for *gamepad: input.gamepads clear_edges(gamepad.buttons);
     for *count: input.key_repeats count.* = 0;
     empty_queue(*input.pressed_keys);
     empty_queue(*input.characters);
+    empty_queue(*input.pressed_gamepad_buttons);
     input.motion_x, input.motion_y = 0;
     input.wheel_x, input.wheel_y = 0;
     release_dropped_files();
@@ -75,10 +99,12 @@ release_input :: () {
     if input.cursor_hidden SDL_ShowCursor();
     for cursor: input.cursors if cursor SDL_DestroyCursor(cursor);
 
+    stop_gamepads();
     release_dropped_files();
     array_free(input.dropped_files);
     array_free(input.pressed_keys.codes);
     array_free(input.characters.codes);
+    array_free(input.pressed_gamepad_buttons.codes);
     input = .{};
 }
 
@@ -141,9 +167,21 @@ record_input_event :: (event: *SDL_Event, id: SDL_WindowID) {
             if event.window.windowID != id return;
             for *state: input.keys set_held(state, false);
             for *state: input.buttons set_held(state, false);
+            for 0..MAX_GAMEPADS - 1 release_gamepad_buttons(it);
 
         case SDL_EVENT_DROP_FILE;
             if belongs_to_window(event.drop.windowID, id) record_dropped_file(event.drop.data);
+
+        case SDL_EVENT_GAMEPAD_ADDED;    connect_gamepad(event.gdevice.which);
+        case SDL_EVENT_GAMEPAD_REMOVED;  disconnect_gamepad(event.gdevice.which);
+        case SDL_EVENT_GAMEPAD_REMAPPED; remap_gamepad(event.gdevice.which);
+
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN; #through;
+        case SDL_EVENT_GAMEPAD_BUTTON_UP;
+            record_gamepad_button(*event.gbutton);
+
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION;
+            record_gamepad_axis(*event.gaxis);
     }
 }
 
@@ -194,23 +232,7 @@ release_dropped_files :: () {
     array_reset_keeping_memory(*input.dropped_files);
 }
 
-add_code :: (queue: *Code_Queue, code: u32) {
-    if !queue.codes.data queue.codes.allocator = context.default_allocator;
-    array_add(*queue.codes, code);
-}
-
 empty_queue :: (queue: *Code_Queue) {
     array_reset_keeping_memory(*queue.codes);
     queue.next = 0;
-}
-
-set_held :: (state: *BUTTON_STATE, down: bool) {
-    if state.held == down return;
-    state.held = down;
-    if down {
-        state.pressed = true;
-        state.press_count += 1;
-    } else {
-        state.released = true;
-    }
 }

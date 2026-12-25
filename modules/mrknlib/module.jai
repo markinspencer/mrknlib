@@ -8,6 +8,7 @@ Color :: struct {
 #load "colors.jai";
 #load "transforms.jai";
 #load "camera.jai";
+#load "gamepads.jai";
 #load "random.jai";
 #load "trace.jai";
 #load "codecs.jai";
