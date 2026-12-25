@@ -1,6 +1,6 @@
 # Images, textures, and colors
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Both renderers](../../../verification/scenarios/drawing.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Image guide](../../../modules/mrknlib/pixels.md) · [Color guide](../../../modules/mrknlib/colors.md) · [Both renderers](../../../verification/scenarios/drawing.md)
 
 [R2](../Release-2.md) plans PNG and JPEG file loading and per-draw mesh filtering.
 R4 covers the wider image and texture API. Image text targets R5. Cubemaps target R6.
@@ -24,8 +24,8 @@ Both file and memory loads preserve dimensions, orientation, and alpha. Truncate
 | `LoadImageFromMemory` | Missing | R4 | Decode a byte buffer using its file type. |
 | `LoadImageFromTexture` | Missing | R4 | Read a GPU texture into a CPU image. Current fixtures rely on backend readback outside the public API. |
 | `LoadImageFromScreen` | Missing | R4 | Capture the current screen pixels as a CPU image. |
-| `IsImageValid` | Missing | R4 | Check the pixel storage, dimensions, format, and mip level count. |
-| `UnloadImage` | Missing | R4 | Free the CPU storage for the image. |
+| `IsImageValid` | Mapped | R4 | `image_is_valid(image)` checks the size, format, mip levels and pixel count. |
+| `UnloadImage` | Mapped | R4 | `release_image(*image)` frees the pixels with the allocator that made them and resets the image. |
 | `ExportImage` | Missing | R4 | Encode an image to a file and report write failures. |
 | `ExportImageToMemory` | Missing | R4 | Return encoded bytes and their length with a defined release operation. |
 | `ExportImageAsCode` | Missing | R4 | Write source code containing the image bytes and metadata. |
@@ -37,7 +37,7 @@ The first row begins with two pixels of the first color, then two of the second.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `GenImageColor` | Missing | R4 | Fill every pixel of a new image with one RGBA value. |
+| `GenImageColor` | Mapped | R4 | `create_image(width, height, color)` fills every pixel. It also takes a format and mip levels. |
 | `GenImageGradientLinear` | Missing | R4 | Blend two colors along a direction in degrees, with zero pointing vertically. |
 | `GenImageGradientRadial` | Missing | R4 | Vary the blend by distance from the center and the requested density. |
 | `GenImageGradientSquare` | Missing | R4 | Form square bands of color with an adjustable transition density. |
@@ -54,12 +54,12 @@ The original still measures 3 by 3. Premultiplying RGBA (255, 0, 0, 85) gives (8
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ImageCopy` | Missing | R4 | Duplicate the image so edits and release leave the original intact. |
+| `ImageCopy` | Mapped | R4 | `copy_image(image)` returns independent pixels with every mip level. |
 | `ImageFromImage` | Missing | R4 | Copy a rectangular region into a separate image. |
-| `ImageFromChannel` | Missing | R4 | Extract a selected channel as a grayscale image. |
+| `ImageFromChannel` | Mapped | R4 | `image_from_channel(image, .RED)` returns an 8-bit gray image. A missing alpha is opaque. |
 | `ImageText` | Missing | R5 | Rasterize text in the default font into a new image. |
 | `ImageTextEx` | Missing | R5 | Rasterize a chosen font with size, spacing, and tint into a new image. |
-| `ImageFormat` | Missing | R4 | Convert the stored pixels and update the format. |
+| `ImageFormat` | Mapped | R4 | `convert_image(*image, format)` converts between the 13 uncompressed formats and keeps every stored mip level. Compressed pixels give an error. |
 | `ImageToPOT` | Missing | R4 | Pad each dimension to a power of two with the chosen fill color. |
 | `ImageCrop` | Missing | R4 | Keep the selected rectangle and update the image dimensions. |
 | `ImageAlphaCrop` | Missing | R4 | Trim the outer rows and columns that fail the alpha threshold. |
@@ -100,12 +100,12 @@ the palette holds two colors. The pixel array still holds three entries in the o
 | `ImageColorContrast` | Missing | R4 | Adjust image contrast on a scale from -100 to 100. |
 | `ImageColorBrightness` | Missing | R4 | Adjust brightness by a signed amount from -255 to 255. |
 | `ImageColorReplace` | Missing | R4 | Replace only pixels that match the selected color. |
-| `LoadImageColors` | Missing | R4 | Return an RGBA array with one entry per pixel in image order. |
-| `LoadImagePalette` | Missing | R4 | Return distinct colors up to the supplied limit and report the count. |
-| `UnloadImageColors` | Missing | R4 | Free the extracted pixel array independently of the image. |
-| `UnloadImagePalette` | Missing | R4 | Free the palette independently of the source image. |
+| `LoadImageColors` | Mapped | R4 | `image_colors(image)` returns an owned `[] Color` with one entry per pixel. |
+| `LoadImagePalette` | Mapped | R4 | `image_palette(image, limit)` returns the distinct visible colors in order and reports whether the palette is complete. |
+| `UnloadImageColors` | Mapped | R4 | `array_free(colors)` from `Basic` frees the array. |
+| `UnloadImagePalette` | Mapped | R4 | `array_free(palette)` from `Basic` frees the array. |
 | `GetImageAlphaBorder` | Missing | R4 | Report the bounds of pixels above the alpha threshold without cropping. |
-| `GetImageColor` | Missing | R4 | Read a single pixel at the given image coordinates as RGBA. |
+| `GetImageColor` | Mapped | R4 | `read_pixel(image, x, y)` returns the color and `ok`. A position outside gives `false`. |
 
 ## CPU pixels, lines, and triangles
 
@@ -211,24 +211,24 @@ Its pivot lands at (100, 95). No magenta border texels appear.
 
 A packing check converts RGBA (18, 52, 86, 120) to `0x12345678` and back.
 A tightly packed 3 by 2 RGBA8 image needs 24 bytes. The Jai `Color` type stores four bytes.
-Drawing with tint or alpha does not return a computed color to the caller.
+The [color checks](../../../verification/scenarios/colors.md) and [pixel checks](../../../verification/scenarios/pixels.md) compare both with raylib.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `ColorIsEqual` | Missing | R4 | Compare all four color channels, including alpha. |
-| `Fade` | Missing | R4 | Return a color with opacity set by a fraction from 0 to 1. |
-| `ColorToInt` | Missing | R4 | Pack RGBA into an integer with red in the highest byte. |
-| `ColorNormalize` | Missing | R4 | Return four floating-point channels in the range 0 to 1. |
-| `ColorFromNormalized` | Missing | R4 | Convert four normalized channels back to RGBA bytes. |
-| `ColorToHSV` | Missing | R4 | Return hue in degrees and normalized saturation and value. |
-| `ColorFromHSV` | Missing | R4 | Convert a hue angle, saturation, and value to an RGB color. |
-| `ColorTint` | Missing | R4 | Multiply the channels of two colors and return the resulting color. |
-| `ColorBrightness` | Missing | R4 | Adjust brightness by a factor from -1 to 1. |
-| `ColorContrast` | Missing | R4 | Adjust contrast by a factor from -1 to 1. |
-| `ColorAlpha` | Missing | R4 | Return the input RGB with alpha derived from a normalized value. |
-| `ColorAlphaBlend` | Missing | R4 | Tint the source and blend it over the destination using alpha. |
-| `ColorLerp` | Missing | R4 | Interpolate between two RGBA colors by a fraction. |
-| `GetColor` | Missing | R4 | Unpack a hexadecimal RGBA value with alpha in the lowest byte. |
-| `GetPixelColor` | Missing | R4 | Decode a pixel from the specified memory format into RGBA. |
-| `SetPixelColor` | Missing | R4 | Encode an RGBA color at the destination in the selected format. |
-| `GetPixelDataSize` | Missing | R4 | Compute the byte count for the given dimensions and pixel format, including compressed blocks. |
+| `ColorIsEqual` | Mapped | R4 | `a == b` compares all four channels. |
+| `Fade` | Mapped | R4 | `with_alpha(color, alpha)` sets the opacity from 0 to 1. |
+| `ColorToInt` | Mapped | R4 | `color_to_hex(color)` returns a `u32` with red in the highest byte. |
+| `ColorNormalize` | Mapped | R4 | `color_to_vec4(color)` returns channels from 0 to 1. |
+| `ColorFromNormalized` | Mapped | R4 | `color_from_vec4(channels)` clamps and rounds to the nearest byte. |
+| `ColorToHSV` | Mapped | R4 | `color_to_hsv(color)` returns hue in degrees, saturation and value. |
+| `ColorFromHSV` | Mapped | R4 | `color_from_hsv(hue, saturation, value)` takes degrees and wraps any hue. |
+| `ColorTint` | Mapped | R4 | `tint_color(color, tint)` multiplies the channels. |
+| `ColorBrightness` | Mapped | R4 | `adjust_brightness(color, amount)` takes -1 to 1. |
+| `ColorContrast` | Mapped | R4 | `adjust_contrast(color, amount)` takes -1 to 1. |
+| `ColorAlpha` | Mapped | R4 | `with_alpha(color, alpha)` sets the opacity from 0 to 1. |
+| `ColorAlphaBlend` | Mapped | R4 | `blend_colors(tint_color(source, tint), destination)` blends by the source alpha. |
+| `ColorLerp` | Mapped | R4 | `lerp(start, end, amount)` stops at both ends. |
+| `GetColor` | Mapped | R4 | `color_from_hex(0x12345678)` reads red from the highest byte. |
+| `GetPixelColor` | Mapped | R4 | `read_pixel(bytes, format)` returns the color and `ok`. `read_pixels` reads many. |
+| `SetPixelColor` | Mapped | R4 | `write_pixel(bytes, format, color)` writes every uncompressed format. `write_pixels` writes many. |
+| `GetPixelDataSize` | Mapped | R4 | `pixel_data_size(width, height, format)` counts whole blocks and reports a size above the limit. |
