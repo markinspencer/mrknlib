@@ -267,6 +267,9 @@ whose uncertainty blocks. The runner pins the SHA-256 of the list and stores it 
 before the first launch. It rejects evidence with a missing, added, renamed or repeated key.
 To change the list, add a new schema.
 
+The rules apply from top to bottom. The first match decides the result, so an unstable control
+takes precedence over a gain that varies too much.
+
 | Finding | Any of the 1,274 metrics | One of the 342 metrics |
 | --- | --- | --- |
 | The median and at least eight of ten pairs are slower than the limit in both blocks | Regression, blocks | Regression, blocks |
@@ -288,7 +291,8 @@ These CPU intervals cannot show whether the display missed a refresh.
 Pass the same revision twice to test the method itself. The runner makes two separate clean builds.
 
 ```powershell
-python -B verification/benchmark.py compare $baseline $baseline $run --pairs 10 --warmup 15 --samples 100 --full-reason "Qualify the M12 method on this host"
+$qualification = "verification/runs/m12-qualification-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B verification/benchmark.py compare $baseline $baseline $qualification --pairs 10 --warmup 15 --samples 100 --full-reason "Qualify the M12 method on this host"
 ```
 
 Calibration runs one binary twice and sets the limits. Both comparison blocks then run the two builds
@@ -296,7 +300,8 @@ against each other as fresh pairs. The verdict is `rejected` with exit 3 in thes
 
 - A difference in either direction repeats beyond the limit on any of the 1,274 metrics.
 - One of the 342 metrics has an unstable control or a block median outside its limit in either direction.
-- The long frame rule fails or is inconclusive.
+- One build has more long frames than the other. The same build having more in both blocks is a
+  repeated difference. Any other excess is inconclusive.
 
 A rejection on one API rejects the run. `build_identities` names both builds.
 `launch_statistic_distributions_ms` keeps their results apart by block and side.
@@ -315,12 +320,15 @@ python -B verification/benchmark.py compare --replay "$run/confirmations/d3d12-s
 The confirmation repeats calibration and both blocks for all 33 workloads, which takes 300 launches.
 It runs the binaries of the original run and writes to `confirmations/<backend>-<mode>` inside that run.
 Before launching, the command replays the original and compares the host settings.
-Its plan stores hashes of the original plan, limits and launch records.
+Add `--dry-run` to stop after these checks and list the findings to confirm.
+The confirmation stores hashes of the original plan, limits, launch records, host records and both `build.json` files.
 
 Replay rejects a confirmation with missing launches, chosen pairs or launches copied from the original.
-It also rejects one that is outside its folder or whose original evidence has changed.
+It also rejects one that is outside its folder, that started before the original finished
+or whose original evidence has changed. `confirmations` may hold only folders named after an API and mode.
 The command refuses to start if the folder exists, even after an interrupted attempt.
 Keep that folder and ask the maintainer.
+Replay cannot detect another confirmation that was made in a separate copy of the original run.
 
 A confirmation never clears an uncertainty. If it shows no slowdown and no blocking uncertainty,
 the verdict stays inconclusive with exit 3 until an explanation and an independent review clear the original.
