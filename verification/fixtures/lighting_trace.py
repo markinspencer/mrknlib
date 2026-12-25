@@ -1,50 +1,109 @@
 import argparse
 import re
+from collections import Counter
 from itertools import zip_longest
 from pathlib import Path
+from typing import NamedTuple
 
 import solid_mesh
-from solid_mesh import D3D12, SHUTDOWN, Trace, after, copy, frame, read_log, require
+from solid_mesh import D3D12, SHUTDOWN, VULKAN, Trace, after, copy, frame, read_log, require
 
-DRAWS = [
-    after("    ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);\n", '    print("TRACE mesh %\\n", mesh.storage);\n'),
-    after("            ID3D12GraphicsCommandList_DrawInstanced(commands, batch.count * VERTICES_PER_RECTANGLE, 1, first, 0);\n",
-          '            print("TRACE vertices %\\n", batch.count * VERTICES_PER_RECTANGLE);\n'),
-]
+TRIANGLES = 'print("TRACE vertices %\\n", batch.count * VERTICES_PER_TRIANGLE);\n'
+PROBES = {
+    D3D12: [
+        after("            memcpy(cast(*u8) mapped + vertex_bytes, indices.data, index_bytes);\n",
+              '            print("TRACE indices % % %\\n", storage, vertex_bytes, indices);\n'),
+        after("    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);\n",
+              '    print("TRACE vertex_buffer 0 %\\n", mesh.storage);\n'),
+        *[after(f"            ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *views.{name});\n",
+                '            print("TRACE vertex_buffer 0 %\\n", vertices);\n') for name in ("triangles", "rectangles")],
+        after("    ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);\n",
+              '    print("TRACE index_buffer % %\\n", mesh.storage,\n'
+              '          mesh.indices.BufferLocation - ID3D12Resource_GetGPUVirtualAddress(mesh.storage));\n'),
+        (TRIANGLES, TRIANGLES.replace("%", "% 1", 1)),
+        after("            ID3D12GraphicsCommandList_DrawInstanced(commands, batch.count * VERTICES_PER_RECTANGLE, 1, first, 0);\n",
+              '            print("TRACE vertices % 1\\n", batch.count * VERTICES_PER_RECTANGLE);\n'),
+    ],
+    VULKAN: [
+        after("    memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);\n",
+              '    print("TRACE indices % % %\\n", *mesh.storage.mapped, vertex_bytes, indices);\n'),
+    ],
+}
 MESHES = {"BUFFER 848x1": ("lit", "36"), "BUFFER 584x1": ("unlit", "36"), "BUFFER 152x1": ("patch", "6")}
+WINDINGS = {"[0, 1, 2, 0, 2, 3]": "ordinary", "[0, 2, 1, 0, 3, 2]": "reversed"}
 MARKER = re.compile(r"BEGIN .*|END (?:rejected uploads|failed presentation)")
-CALL = re.compile(r"^(?:((?:BEGIN|END) [^\n]*)|(vk\w+)\([^\n]*\) returns (?:VkResult )?([^\n]*):)\n((?:[ \t]+[^\n]*\n)*)", re.MULTILINE)
+CALL = re.compile(r"^(?:((?:BEGIN|END|TRACE) [^\n]*)|(vk\w+)\([^\n]*\) returns (?:VkResult )?([^\n]*):)\n((?:[ \t]+[^\n]*\n)*)", re.MULTILINE)
 DESTROY = {"vkDestroyImage": "image", "vkDestroyBuffer": "buffer", "vkFreeMemory": "memory", "vkDestroyDescriptorPool": "descriptorPool"}
 
 
 def stage(probe, output):
     solid_mesh.stage(probe, output)
-    path = output / D3D12
-    source = path.read_text(encoding="utf-8")
-    for anchor, replacement in DRAWS:
-        require(source.count(anchor) == 1, f"{D3D12} needs one probe anchor {anchor.strip()!r}, found {source.count(anchor)}")
-        source = source.replace(anchor, replacement)
-    path.write_text(source, encoding="utf-8")
+    for name, changes in PROBES.items():
+        path = output / name
+        source = path.read_text(encoding="utf-8")
+        for anchor, replacement in changes:
+            require(source.count(anchor) == 1, f"{name} needs one probe anchor {anchor.strip()!r}, found {source.count(anchor)}")
+            source = source.replace(anchor, replacement)
+        path.write_text(source, encoding="utf-8")
+
+
+class Mesh(NamedTuple):
+    name: str
+    count: str
+    index_offset: str = None
 
 
 class Lighting(Trace):
+    def __init__(self):
+        super().__init__()
+        self.meshes, self.allocated = {}, Counter()
+
     def create(self, handle, *details):
         super().create(handle, *details)
-        if mesh := MESHES.get(" ".join(details)):
-            self.history.append(("allocate", mesh[0]))
+        if shape := MESHES.get(" ".join(details)):
+            kind, count = shape
+            self.allocated[kind] += 1
+            mesh = Mesh(f"{kind} {self.allocated[kind]}", count)
+            self.meshes[self.created] = mesh
+            self.history.append(("allocate", mesh.name))
 
-    def mesh(self, handle):
+    def allocation(self, handle):
+        require(handle in self.live, f"{handle} is not a live mesh")
+        serial, details = self.live[handle]
+        require(serial in self.meshes, f"{details} is not a mesh")
+        return serial
+
+    def indices(self, handle, offset, *order):
+        serial = self.allocation(handle)
+        mesh = self.meshes[serial]
+        require(handle not in self.pending and handle not in self.last_use, f"the index data of {mesh.name} changed after its first use")
+        self.meshes[serial] = mesh._replace(name=WINDINGS.get(" ".join(order), mesh.name), index_offset=offset)
+
+    def reset(self, completed, submitted):
+        super().reset(completed, submitted)
+        self.recording.vertex_buffers, self.recording.index_buffer = {}, None
+
+    def vertex_buffer(self, slot, handle):
         self.use(handle)
-        self.drawn = MESHES[self.live[handle][1]]
+        self.commands().vertex_buffers[slot] = handle
+
+    def index_buffer(self, handle, offset):
+        self.use(handle)
+        mesh = self.meshes[self.allocation(handle)]
+        require(offset == mesh.index_offset, f"the index buffer of {mesh.name} starts at byte {offset}, its data at {mesh.index_offset}")
+        self.commands().index_buffer = handle, mesh
 
     def indexed(self, indices, instances):
         commands = self.commands()
-        name, count = self.drawn
-        require(indices == count, f"expected {count} indices for the {name} mesh, got {indices}")
+        require(commands.index_buffer, "an indexed draw has no index buffer in its command list")
+        handle, mesh = commands.index_buffer
+        require(handle in commands.vertex_buffers.values(), f"a draw of {mesh.name} has no vertex buffer in its command list")
+        require(indices == mesh.count, f"expected {mesh.count} indices for the {mesh.name} mesh, got {indices}")
         require(commands.bound, "an indexed draw has no texture")
-        commands.draws.append((name, int(instances), commands.bound))
+        commands.draws.append((mesh.name, int(instances), commands.bound))
 
-    def vertices(self, count):
+    def vertices(self, count, instances):
+        require(instances == "1", f"a draw of {count} vertices has {instances} instances")
         self.commands().draws.append(int(count))
 
     def reach(self, call):
@@ -69,11 +128,26 @@ def read_d3d12(trace, log):
 class Vulkan:
     def __init__(self, trace):
         self.trace = trace
-        self.memory, self.views, self.sets, self.fences = {}, {}, {}, {}
+        self.memory, self.mapped, self.views, self.sets, self.fences = {}, {}, {}, {}, {}
+
+    def allocation(self, handle):
+        return handle, self.trace.live.get(handle)
+
+    def follow(self, allocation):
+        handle, created = allocation
+        require(created and self.trace.live.get(handle) == created, f"{handle} was used after its allocation ended")
+        self.trace.use(handle)
+        return handle
 
     def use(self, handle):
         self.trace.use(handle)
-        self.trace.use(self.memory[handle])
+        self.follow(self.memory[handle])
+
+    def indices(self, address, offset, *order):
+        mapped = self.mapped.get(f"{int(address.replace('_', ''), 16):016X}")
+        for buffer, memory in self.memory.items():
+            if memory == mapped:
+                self.trace.indices(buffer, offset, *order)
 
     def call(self, name, result, body):
         trace = self.trace
@@ -88,13 +162,15 @@ class Vulkan:
         elif name == "vkAllocateMemory":
             trace.create(value("pMemory"), "MEMORY", value("allocationSize"))
         elif name in ("vkBindImageMemory", "vkBindBufferMemory"):
-            self.memory[value("image" if "Image" in name else "buffer")] = value("memory")
+            self.memory[value("image" if "Image" in name else "buffer")] = self.allocation(value("memory"))
+        elif name == "vkMapMemory":
+            self.mapped[value("ppData")] = self.allocation(value("memory"))
         elif name == "vkCreateImageView":
-            self.views[value("pView")] = value("image")
+            self.views[value("pView")] = self.allocation(value("image"))
         elif name == "vkCreateDescriptorPool":
             trace.create(value("pDescriptorPool"), "POOL")
         elif name == "vkAllocateDescriptorSets":
-            self.sets[value("pDescriptorSets[0]")] = [value("descriptorPool"), None]
+            self.sets[value("pDescriptorSets[0]")] = [self.allocation(value("descriptorPool")), (None, None)]
         elif name == "vkUpdateDescriptorSets" and value("imageView").strip("0"):
             self.sets[value("dstSet")][1] = self.views[value("imageView")]
         elif name == "vkBeginCommandBuffer":
@@ -104,19 +180,20 @@ class Vulkan:
             self.use(value("srcBuffer"))
             trace.upload(value("dstImage"), value("srcBuffer"))
         elif name == "vkCmdBindDescriptorSets":
-            pool, image = self.sets[value("pDescriptorSets[0]")]
-            trace.use(pool)
+            pool, image = map(self.follow, self.sets[value("pDescriptorSets[0]")])
             self.use(image)
             trace.texture(image)
         elif name == "vkCmdBindVertexBuffers":
             self.use(value("pBuffers[0]"))
+            trace.vertex_buffer(value("firstBinding"), value("pBuffers[0]"))
         elif name == "vkCmdBindIndexBuffer":
             self.use(value("buffer"))
-            trace.mesh(value("buffer"))
+            trace.index_buffer(value("buffer"), value("offset"))
         elif name == "vkCmdDrawIndexed":
+            require(value("firstIndex") == value("vertexOffset") == value("firstInstance") == "0", "an indexed draw starts past its first index")
             trace.indexed(value("indexCount"), value("instanceCount"))
         elif name == "vkCmdDraw":
-            trace.vertices(value("vertexCount"))
+            trace.vertices(value("vertexCount"), value("instanceCount"))
         elif name == "vkQueueSubmit":
             require(result == "VK_SUCCESS (0)", f"submission returned {result}")
             trace.execute()
@@ -147,7 +224,10 @@ def read_vulkan(trace, log):
     require(not problem, problem and problem.group())
     renderer = Vulkan(trace)
     for marker, *call in CALL.findall(log):
-        if not marker:
+        if marker.startswith("TRACE indices "):
+            trace.reach(marker)
+            renderer.indices(*marker.split(" ")[2:])
+        elif not marker:
             trace.reach(call[0])
             renderer.call(*call)
         elif MARKER.fullmatch(marker):
@@ -160,31 +240,35 @@ def one(name, image):
     return frame((name, 1, image), 6)
 
 
-LIT, UNLIT, PATCH = (("allocate", name) for name in ("lit", "unlit", "patch"))
+def allocate(name):
+    return "allocate", name
+
+
 REJECTED = ["BEGIN rejected uploads", "END rejected uploads"]
-GROUPED = frame(("lit", 1, 1), 6, ("lit", 2, 2), 12)
+GROUPED = frame(("lit 1", 1, 1), 6, ("lit 1", 2, 2), 12)
 EVIDENCE = {
     "frames": (2, [
-        *REJECTED, LIT, UNLIT, copy(1),
-        "BEGIN scalar", copy(2), frame(("lit", 1, 1), 6, ("lit", 1, 2), ("lit", 1, 2), 12),
+        *REJECTED, allocate("lit 1"), allocate("unlit 1"), copy(1),
+        "BEGIN scalar", copy(2), frame(("lit 1", 1, 1), 6, ("lit 1", 1, 2), ("lit 1", 1, 2), 12),
         "BEGIN grouped", GROUPED, "BEGIN culled", GROUPED,
-        "BEGIN unlit", one("unlit", 1),
-        "BEGIN camera", one("lit", 1), "BEGIN rotated-scaled", one("lit", 1), "BEGIN reflected", one("lit", 1),
-        "BEGIN split", frame(("lit", 1024, 1), ("lit", 1, 1), 6),
-        "BEGIN split-culled-released", frame(("lit", 2, 1), 6),
-        LIT, "BEGIN defaults", one("lit", 2), copy(3),
-        PATCH, PATCH, "BEGIN banked", frame(*[("patch", 1, 3)] * 4, 6),
-        "BEGIN shadow", one("lit", 3),
-        "BEGIN interleaved", frame(("unlit", 2, 3), ("lit", 2, 3), ("unlit", 1, 3), ("lit", 3, 3), 6),
-        *REJECTED, LIT, "BEGIN recovered", one("lit", 3), "shutdown",
+        "BEGIN unlit", one("unlit 1", 1),
+        "BEGIN camera", one("lit 1", 1), "BEGIN rotated-scaled", one("lit 1", 1), "BEGIN reflected", one("lit 1", 1),
+        "BEGIN split", frame(("lit 1", 1024, 1), ("lit 1", 1, 1), 6),
+        "BEGIN split-culled-released", frame(("lit 1", 2, 1), 6),
+        allocate("lit 2"), "BEGIN defaults", one("lit 2", 2), copy(3),
+        allocate("patch 1"), allocate("patch 2"),
+        "BEGIN banked", frame(("reversed", 1, 3), ("reversed", 1, 3), ("ordinary", 1, 3), ("reversed", 1, 3), 6),
+        "BEGIN shadow", one("lit 2", 3),
+        "BEGIN interleaved", frame(("unlit 1", 2, 3), ("lit 2", 2, 3), ("unlit 1", 1, 3), ("lit 2", 3, 3), 6),
+        *REJECTED, allocate("lit 3"), "BEGIN recovered", one("lit 3", 3), "shutdown",
     ]),
     "package": (1, [
-        LIT, UNLIT, "BEGIN failed presentation", copy(1), "END failed presentation",
-        "BEGIN unlit-only", one("unlit", 1), "BEGIN recovered", one("lit", 1), "shutdown",
+        allocate("lit 1"), allocate("unlit 1"), "BEGIN failed presentation", copy(1), "END failed presentation",
+        "BEGIN unlit-only", one("unlit 1", 1), "BEGIN recovered", one("lit 1", 1), "shutdown",
     ]),
     "upload": (2, [
-        LIT, UNLIT, "BEGIN failed presentation", copy(1), "shutdown", "END failed presentation",
-        LIT, "BEGIN recovered", copy(2), one("lit", 2), "shutdown",
+        allocate("lit 1"), allocate("unlit 1"), "BEGIN failed presentation", copy(1), "shutdown", "END failed presentation",
+        allocate("lit 2"), "BEGIN recovered", copy(2), one("lit 2", 2), "shutdown",
     ]),
 }
 READERS = {"d3d12": ("Direct3D 12", read_d3d12), "vulkan": ("Vulkan", read_vulkan)}

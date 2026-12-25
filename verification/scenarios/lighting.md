@@ -70,7 +70,8 @@ original draw count and pixels intact. The stale handle cannot draw again.
 The [trace check](../fixtures/lighting_trace.py) compares both renderers with
 one expected history of allocations, uploads, draws and shutdowns. It reads
 the API dump on Vulkan. On Direct3D 12 it reads events that `stage` adds to
-a disposable copy of `modules`.
+a disposable copy of `modules`. The dump omits buffer contents, so `stage`
+also prints the index data of each mesh on both renderers.
 
 ```powershell
 foreach ($probe in 'trace', 'upload') {
@@ -95,11 +96,22 @@ foreach ($probe in 'trace', 'upload') {
 }
 ```
 
-The check identifies each mesh by its buffer. Over the full fixture expect
-three lit buffers of 848 bytes, one unlit buffer of 584 bytes and two
-patch buffers of 152 bytes. The surface draws use 36 indices and the
-patch draws use six.
+The check follows each mesh buffer from its allocation to its release. A
+new allocation is a new mesh, even when the driver reuses a handle. Over
+the full fixture expect three lit buffers of 848 bytes, one unlit buffer
+of 584 bytes and two patch buffers of 152 bytes. The surface draws use 36
+indices and the patch draws use six.
 
+- Each indexed draw needs the vertex and index buffers of one live mesh,
+  bound earlier in the same command list. Later draws in that list can use
+  the same bindings. The index binding must start at the uploaded index data.
+- The second lit surface replaces the first, and the third replaces the
+  second. Each draw must use the current surface, even while an earlier
+  buffer is still alive.
+- The two patches differ only in index order. The banked scene draws the
+  reversed patch twice, the ordinary patch once and the reversed patch
+  again. Either patch can be allocated first.
+- Triangles and overlay rectangles draw one instance.
 - Scalar, grouped and culled scenes draw one textured and two solid lit
   instances. The scalar scene uses three draws and the others use two.
 - The split scene draws 1,024 instances, then one. Its culled
@@ -119,6 +131,25 @@ The `upload` probe reports an error after the first white image upload.
 The renderer waits for that upload, releases everything and shuts down before
 `end_frame` returns. The fixture rejects the stale meshes, uploads the
 surface again and draws it on the same window.
+
+Edit copies of the two `trace` logs to test the check itself.
+
+```powershell
+& $python -B verification/fixtures/lighting_controls.py $run
+if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
+```
+
+The [controls](../fixtures/lighting_controls.py) remove, move and replace
+mesh bindings, releases, patches, index data and instance counts.
+Each broken log starts from the original and from a log with every valid
+change below.
+
+- The first lit surface is released after the second is allocated.
+- The patches are allocated in the other order.
+- A draw keeps the binding of the previous draw, or binds the same mesh again.
+
+The check must accept each valid log and reject each broken one. Expect
+every result to start with `ok`.
 
 ## Verify the largest unlit vertex index
 
