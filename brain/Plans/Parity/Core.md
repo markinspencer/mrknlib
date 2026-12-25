@@ -300,14 +300,14 @@ After export and reload, playback must reproduce the first two transitions at th
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |
-| `LoadAutomationEventList` | Missing | R3 | Read a recording from a file or create an empty event list. |
-| `UnloadAutomationEventList` | Missing | R3 | Release the storage for a recording. |
-| `ExportAutomationEventList` | Missing | R3 | Write recorded frames and events to a text file. |
-| `SetAutomationEventList` | Missing | R3 | Select the destination list for the next recording. |
-| `SetAutomationEventBaseFrame` | Missing | R3 | Set the starting frame number for recorded events. |
-| `StartAutomationEventRecording` | Missing | R3 | Begin appending events to the selected list. |
-| `StopAutomationEventRecording` | Missing | R3 | Stop appending events while keeping the recording available. |
-| `PlayAutomationEvent` | Missing | R3 | Apply one recorded event to the running application. |
+| `LoadAutomationEventList` | Mapped | R3 | `load_input_events(path)` reads the events or names the bad line. A recording makes its own list. |
+| `UnloadAutomationEventList` | Mapped | R3 | `array_free(events)`. |
+| `ExportAutomationEventList` | Mapped | R3 | `save_input_events(path, events)` writes a [text format](../../../modules/mrknlib/recording.md#files) of its own. It is not raylib's `.rae`. |
+| `SetAutomationEventList` | Mapped | R3 | The library holds the list while it records. `events := stop_recording_input()` hands it over. |
+| `SetAutomationEventBaseFrame` | Mapped | R3 | `start_recording_input(first_frame)` numbers the first poll after the start. |
+| `StartAutomationEventRecording` | Mapped | R3 | `start_recording_input()` also writes the input that is held at the start. |
+| `StopAutomationEventRecording` | Mapped | R3 | `stop_recording_input()` returns the events. `close_window` ends a recording and keeps them until then. |
+| `PlayAutomationEvent` | Partial | R3 | `play_input_event(event)` replays every input event and the close request. Gap: window maximize, minimize and resize, and the screenshot. `set_target_fps(fps)` covers the frame rate action. |
 
 ## Keyboard and text input
 
