@@ -53,6 +53,7 @@ A pointer transform is set throughout. It must not change a contact.
 | Finger 12 is canceled | Second, fourth |
 | No events | Second, fourth |
 | Finger 9 lands on another screen | A fifth id beside the second |
+| Finger 5 lands again without lifting | A new id at the new place instead of the fourth |
 | A finger that never landed moves and lifts | No change |
 | A finger in another window, a finger SDL made from the mouse, a pen | None, and no gesture |
 | Ten fingers | Ten |

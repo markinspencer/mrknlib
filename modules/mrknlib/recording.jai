@@ -94,7 +94,6 @@ LONGEST_SECONDS :: 1.0e9;
 MOST_NUMBER_CHARACTERS :: 100;
 LARGEST_PLAIN_INTEGER :: 1.0e15;
 LAST_CODE_POINT :: 0x10ffff;
-LAST_FINGER :: 0x7fffffff;
 
 Event_Field :: enum {
     KEY;
@@ -165,7 +164,7 @@ field_error :: (event: Input_Event, field: Event_Field) -> string {
         case .AXIS_POSITION;
             lowest := ifx platform.is_trigger(cast(Gamepad_Axis) event.code) then 0 else -1;
             if !(event.x >= lowest && event.x <= 1) return tprint("The axis position must be from % to 1.", lowest);
-        case .FINGER;         if event.source == 0 || event.source > LAST_FINGER return tprint("There is no finger %.", event.source);
+        case .FINGER;         if event.source == 0 || event.source > platform.LAST_CONTACT_ID return tprint("There is no finger %.", event.source);
         case .X;              if !Math.is_finite(event.x) return "x must be finite.";
         case .Y;              if !Math.is_finite(event.y) return "y must be finite.";
         case .MOTION_X;       if !Math.is_finite(event.motion_x) return "motion_x must be finite.";

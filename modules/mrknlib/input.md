@@ -88,7 +88,7 @@ no effect on it. Read the delta while the cursor is locked, because the position
 stops at the window edge.
 
 `set_pointer_position(x, y)` moves the pointer to raw window units, before the
-transform. The move adds nothing to the delta.
+transform. The move adds nothing to the delta. A position that is not finite is ignored.
 
 `wheel_movement()` returns the summed horizontal and vertical wheel steps of the poll.
 Right and up are positive. Fractions are possible. The library undoes the reversed

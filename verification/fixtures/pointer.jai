@@ -130,12 +130,18 @@ check_motion :: () {
     check(cast(s32) x == -2 && cast(s32) y == 10, "whole coordinates round toward zero");
 }
 
+INFINITY: float32 : 0h7f800000;
+NOT_A_NUMBER: float32 : 0h7fc00000;
+
 check_warp :: () {
     m.set_pointer_transform(offset = .{1, 1}, scale = .{2, 2});
     m.set_pointer_position(100, 50);
     expect_pointer("warp", 202, 102, 0, 0);
     poll_snapshot();
     expect_pointer("warp after its event", 202, 102, 0, 0);
+    m.set_pointer_position(NOT_A_NUMBER, 10);
+    m.set_pointer_position(10, -INFINITY);
+    expect_pointer("warp to a position that is not finite", 202, 102, 0, 0);
     m.set_pointer_transform();
 }
 

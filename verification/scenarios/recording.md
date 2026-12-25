@@ -130,7 +130,19 @@ an empty slot, a time beyond the limit, and NaN or infinity in every number. Eac
 query must answer as before. The same holds during a recording, in an open host poll and
 without a window.
 
-A move, lift or cancel for a finger that is not down must succeed and change nothing.
+A move, lift or cancel for a finger that is not down must succeed and change nothing. Such an
+event with frame 0 and time 0, played between two taps at 10 s and 10.1 s, must leave the
+second one a double tap.
+
+## Played fingers
+
+| Case | Expected |
+| --- | --- |
+| Mouse press, then a finger with `skips_gestures` that moves after 0.4 s | No gesture. The contact follows the finger. |
+| Recording started after that landing, then played | The finger at its own place and no gesture |
+| One finger down, then a second with `skips_gestures` that moves | No gesture and both contacts |
+| Fingers 1 and 2147483647 played, then two live fingers | Four different ids from 1 to 2147483647. Their recording saves, loads and plays. |
+| The same finger lands twice | One contact with a new id |
 
 ## Played gamepads
 

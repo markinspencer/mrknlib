@@ -115,7 +115,7 @@ set_pointer_transform :: (offset: Vec2 = .{}, scale: Vec2 = .{1, 1}) {
 }
 
 set_pointer_position :: (x: float32, y: float32) {
-    if window.handle == null return;
+    if window.handle == null || !is_finite(x) || !is_finite(y) return;
 
     SDL_WarpMouseInWindow(window.handle, x, y);
     input.x = x;

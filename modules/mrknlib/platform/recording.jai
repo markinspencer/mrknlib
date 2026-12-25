@@ -88,7 +88,7 @@ play_event :: (event: Input_Event) {
         case .TOUCH_MOVED;    #through;
         case .TOUCH_LIFTED;   #through;
         case .TOUCH_CANCELED;
-            play_touch(event, playback_moment(event));
+            play_touch(event);
 
         case .GAMEPAD_CONNECTED; #through;
         case .GAMEPAD_DISCONNECTED;
@@ -123,19 +123,19 @@ playback_moment :: (event: Input_Event) -> Moment {
     return .{event_ns = recorded_ns + playback.clock_offset_ns, clock_ns = poll_ns, playback = playback.number};
 }
 
-play_touch :: (event: Input_Event, at: Moment) {
+play_touch :: (event: Input_Event) {
     finger := Finger.{id = event.source, played = true};
-    index := find_finger(finger);
     change := event;
-
     if event.kind == .TOUCH_LANDED {
-        if index >= 0 change_input(.{kind = .TOUCH_CANCELED, source = input.contacts[index].id}, at);
-        change.source = max(event.source, input.last_contact_id + 1);
-        land_finger(finger, change, at);
-    } else if index >= 0 {
-        change.source = input.contacts[index].id;
-        change_input(change, at);
+        change.source = free_contact_id(max(event.source, input.last_contact_id + 1));
+        land_finger(finger, change, playback_moment(event));
+        return;
     }
+
+    index := find_finger(finger);
+    if index < 0 return;
+    change.source = input.contacts[index].id;
+    change_input(change, playback_moment(event));
 }
 
 record_present_state :: () {
@@ -185,7 +185,7 @@ record_mouse_gesture :: () {
 
 record_contacts :: (now: Moment) {
     tracker := *input.gestures;
-    if tracker.kind == .NONE || tracker.points != input.contacts.count {
+    if tracker.kind == .NONE {
         for input.contacts {
             record_change(.{kind = .TOUCH_LANDED, source = it.id, x = it.x, y = it.y, skips_gestures = true}, now);
         }

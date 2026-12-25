@@ -26,12 +26,14 @@ turn_page :: (page: *s64) {
 fingers landed. There is no limit on their number.
 
 - `id` stays the same until that finger lifts. Ids start at 1 and are not reused while the
-  window is open.
+  window is open. After 2147483647 they start again at 1 and skip the ids of fingers that
+  are down.
 - `x` and `y` are logical window units with y down. The
   [pointer transform](input.md#mouse) does not change them.
 - The library owns the list. Copy what you need after the next poll or `close_window()`.
 - A finger counts when it lands in this window. A finger that the system cancels ends its
-  contact like a lifted one.
+  contact like a lifted one. A finger that lands again without lifting ends its old contact
+  and starts a new one.
 - A finger that lands and lifts within one poll never appears in the list. Its tap or
   swipe is still reported.
 - Losing focus ends every contact and the current gesture. A finger still on the screen

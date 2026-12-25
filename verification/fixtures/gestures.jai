@@ -92,6 +92,11 @@ check_contacts :: () {
     lift(9, 100, 40, 50, screen = OTHER_SCREEN);
     poll_snapshot();
     expect_contacts("other screen lifts", .{second, 220, 130}, .{fourth, 10, 20});
+    land(5, 105, 30, 40);
+    poll_snapshot();
+    fifth = m.touch_contacts()[1].id;
+    check(fifth != second && fifth != fourth, "a repeated landing gets its own id");
+    expect_contacts("a finger lands again without lifting", .{second, 220, 130}, .{fifth, 30, 40});
     lift(9, 110, 220, 130);
     lift(5, 110, 10, 20);
     poll_snapshot();

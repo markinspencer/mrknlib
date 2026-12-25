@@ -85,6 +85,9 @@ Two motions of (3, -2) and (4, 5) end at (17, 23), so the raw delta is (7, 3). P
 | (0, 0) | (0, 0) | (0, 0) | (0, 0) |
 | (3, -3) | (-1, -2) | (-20, -40) | (-7, -6) |
 
+`set_pointer_position(100, 50)` with offset (1, 1) and scale (2, 2) must give the position
+(202, 102) and no delta. A following NaN or infinite position must change nothing.
+
 | Wheel events in one poll | Sum | Dominant |
 | --- | --- | --- |
 | (2, 1) and (-0.5, -4) | (1.5, -3) | -3 |

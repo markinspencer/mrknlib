@@ -150,7 +150,7 @@ recorded times, so a double tap, drag or swipe is the same however fast the fram
   on playback.
 
 A played finger keeps its recorded `id` in a window that has not given out that id yet.
-Otherwise it gets the next free one, since ids are not reused.
+Otherwise it gets the next free one, as a [live finger](gestures.md#contacts) does.
 
 ### Gamepads
 
@@ -180,7 +180,7 @@ with a pad in slot 0, you can replay with the pad plugged in or without it.
 | `code` | `Key`, `Mouse_Button`, `Gamepad_Button`, `Gamepad_Axis` or Unicode code point, as in `code = xx m.Key.SPACE` |
 | `x`, `y` | Position in raw window units, wheel steps, or axis position in `x` |
 | `motion_x`, `motion_y` | Relative motion of the pointer |
-| `skips_gestures` | The event moves the pointer or finger and takes no part in gestures. The recorder sets it for mouse events that SDL makes from a touch. |
+| `skips_gestures` | The event moves the pointer or lands the finger without starting a gesture. A finger that lands this way also ends the current gesture. The recorder sets it for mouse events that SDL makes from a touch, and for fingers that were down without a gesture when the recording began. |
 
 | `kind` | Fields |
 | --- | --- |

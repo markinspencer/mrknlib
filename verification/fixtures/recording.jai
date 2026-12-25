@@ -1047,6 +1047,85 @@ check_several_playbacks :: () {
     m.close_window();
 }
 
+check_absent_fingers :: () {
+    for m.Input_Event_Kind.[.TOUCH_MOVED, .TOUCH_LIFTED, .TOUCH_CANCELED] {
+        label = tprint("% of an absent finger between two taps", it);
+        open_window_without_pointer();
+        poll_snapshot();
+        for tap_events(5, 10) play(it);
+        play(.{kind = it, source = 99, x = 1, y = 1});
+        play(tap_events(7, 10.1)[0]);
+        look();
+        expect_gesture(.DOUBLE_TAP);
+        m.close_window();
+    }
+}
+
+check_marked_landings :: () {
+    label = "a marked finger beside a pressed mouse button";
+    open_window_without_pointer();
+    poll_snapshot();
+    play(.{kind = .MOUSE_BUTTON_DOWN, code = 1, x = 100, y = 120});
+    play(.{kind = .TOUCH_LANDED, seconds = 0.01, source = 1, x = 250, y = 180, skips_gestures = true});
+    start_recording();
+    events := m.stop_recording_input();
+    play(.{kind = .TOUCH_MOVED, seconds = 0.4, source = 1, x = 260, y = 180});
+    look();
+    expect_gesture(.NONE);
+    expect_contacts(.{1, 260, 180});
+
+    label = "a recording that starts with a marked finger";
+    reopen();
+    poll_snapshot();
+    for events play(it);
+    look();
+    expect_gesture(.NONE);
+    expect_contacts(.{1, 250, 180});
+    array_free(events);
+
+    label = "a marked finger beside a gesture";
+    reopen();
+    poll_snapshot();
+    play(.{kind = .TOUCH_LANDED, source = 1, x = 100, y = 120});
+    play(.{kind = .TOUCH_LANDED, seconds = 0.01, source = 2, x = 250, y = 180, skips_gestures = true});
+    play(.{kind = .TOUCH_MOVED, seconds = 0.02, source = 2, x = 251, y = 180});
+    look();
+    expect_gesture(.NONE);
+    expect_contacts(.{1, 100, 120}, .{2, 251, 180});
+    m.close_window();
+}
+
+check_last_finger_id :: () {
+    LAST :: 0x7fffffff;
+    label = "fingers after the last id";
+    open_window_without_pointer();
+    poll_snapshot();
+    play(.{kind = .TOUCH_LANDED, source = 1, x = 10, y = 20});
+    play(.{kind = .TOUCH_LANDED, source = LAST, x = 30, y = 40});
+    start_recording();
+    land(1, 0, 50, 60);
+    land(2, 0, 70, 80);
+    poll_snapshot();
+    events := m.stop_recording_input();
+    look();
+    check(seen.contact_count == 4 && seen.contacts[1].id == LAST, "%: contacts %", label, seen.contacts);
+    for i: 0..3 {
+        id := seen.contacts[i].id;
+        check(id >= 1 && id <= LAST, "%: id %", label, id);
+        for i+1..3 check(seen.contacts[it].id != id, "%: id % twice", label, id);
+    }
+    loaded := save_and_load(events);
+
+    reopen();
+    poll_snapshot();
+    for loaded play(it);
+    look();
+    check(seen.contact_count == 4, "%: % contacts on playback", label, seen.contact_count);
+    array_free(events);
+    array_free(loaded);
+    m.close_window();
+}
+
 check_uneven_clocks :: () {
     label = "events with uneven times";
     open_window_without_pointer();
@@ -1142,6 +1221,9 @@ session :: () {
     check_refused_events();
     check_played_gamepads();
     check_several_playbacks();
+    check_absent_fingers();
+    check_marked_landings();
+    check_last_finger_id();
     check_uneven_clocks();
     check_allocators();
     left := live_allocations() - before;

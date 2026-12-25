@@ -3,6 +3,8 @@ Touch_Contact :: struct {
     x, y: float32;
 }
 
+LAST_CONTACT_ID :: 0x7fffffff;
+
 Finger :: struct {
     device: SDL_TouchID;
     id: SDL_FingerID;
@@ -61,7 +63,7 @@ begin_gesture_poll :: () {
 translate_landing :: (event: *SDL_TouchFingerEvent, at: Moment) {
     if event.windowID != window.id || is_emulated_touch(event.touchID) return;
 
-    landing := finger_change(event, .TOUCH_LANDED, input.last_contact_id + 1);
+    landing := finger_change(event, .TOUCH_LANDED, free_contact_id(input.last_contact_id + 1));
     land_finger(.{device = event.touchID, id = event.fingerID}, landing, at);
 }
 
@@ -71,6 +73,9 @@ translate_finger :: (event: *SDL_TouchFingerEvent, kind: Input_Event_Kind, at: M
 }
 
 land_finger :: (finger: Finger, landing: Input_Event, at: Moment) {
+    index := find_finger(finger);
+    if index >= 0 change_input(.{kind = .TOUCH_CANCELED, source = input.contacts[index].id}, at);
+
     if !input.fingers.data input.fingers.allocator = context.default_allocator;
     array_add(*input.fingers, finger);
     change_input(landing, at);
@@ -81,12 +86,21 @@ find_finger :: (finger: Finger) -> s64 {
     return -1;
 }
 
+free_contact_id :: (first: u32) -> u32 {
+    id := first;
+    while id > LAST_CONTACT_ID || find_contact(id) >= 0 {
+        id = ifx id < LAST_CONTACT_ID then id + 1 else 1;
+    }
+    return id;
+}
+
 add_contact :: (change: Input_Event, at: Moment) {
     if !input.contacts.data input.contacts.allocator = context.default_allocator;
     array_add(*input.contacts, .{change.source, change.x, change.y});
     input.last_contact_id = change.source;
     input.gestures.mouse_held = false;
-    if !change.skips_gestures press_gesture(input.contacts, at);
+    if change.skips_gestures end_gesture();
+    else press_gesture(input.contacts, at);
 }
 
 move_contact :: (change: Input_Event, at: Moment) {
