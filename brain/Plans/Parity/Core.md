@@ -79,12 +79,12 @@ Hiding the cursor must leave it free to cross the window boundary until the call
 | `GetClipboardImage` | Missing | R3 | Retrieve clipboard pixels as an image. |
 | `EnableEventWaiting` | Missing | R3 | Let the frame loop block until a new event arrives. |
 | `DisableEventWaiting` | Missing | R3 | Resume polling each frame without waiting for input. |
-| `ShowCursor` | Mapped | R3 | `set_cursor_visible(true)` shows the cursor. A locked cursor stays hidden until it is freed. |
-| `HideCursor` | Mapped | R3 | `set_cursor_visible(false)` hides the cursor and leaves it free to leave the window. |
+| `ShowCursor` | Partial | R3 | `set_cursor_visible(true)` shows the cursor. A locked cursor stays hidden until it is freed. Gap: the cursor on a desktop not observed. |
+| `HideCursor` | Partial | R3 | `set_cursor_visible(false)` hides the cursor and leaves it free to leave the window. Gap: the cursor leaving a desktop window not observed. |
 | `IsCursorHidden` | Mapped | R3 | `cursor_hidden()` is true for a hidden or locked cursor. |
 | `EnableCursor` | Partial | R3 | `set_cursor_locked(false)` frees the cursor and keeps the separate visible setting. Gap: pointer release on a desktop not observed. |
 | `DisableCursor` | Partial | R3 | `set_cursor_locked(true)` hides the cursor and asks SDL for relative motion. Gap: pointer confinement on a desktop not observed. |
-| `IsCursorOnScreen` | Mapped | R3 | `pointer_in_window()` follows the enter and leave events of the window. |
+| `IsCursorOnScreen` | Partial | R3 | `pointer_in_window()` follows the enter and leave events of the window. Gap: a pointer leaving a desktop window not observed. |
 
 ## Frame lifetime and drawing modes
 
@@ -271,8 +271,8 @@ The same filter without recursion must return only `a.png`. The [unfiltered coun
 | `LoadDirectoryFiles` | Mapped | R3 | `scan_directory(path, directories = true)`. |
 | `LoadDirectoryFilesEx` | Mapped | R3 | `scan_directory(path, recursive, files, directories, extensions)` covers the extension, `*.*`, `FILES*` and `DIRS*` filters. |
 | `UnloadDirectoryFiles` | Mapped | R3 | `release_paths(paths)` releases the list and its strings. |
-| `IsFileDropped` | Mapped | R3 | `dropped_files().count > 0` reports a drop in the current poll. |
-| `LoadDroppedFiles` | Mapped | R3 | `dropped_files()` borrows the UTF-8 paths until the next poll. |
+| `IsFileDropped` | Partial | R3 | `dropped_files().count > 0` reports a drop in the current poll. Gap: a drop from Explorer not observed. |
+| `LoadDroppedFiles` | Partial | R3 | `dropped_files()` borrows the UTF-8 paths until the next poll. Gap: a drop from Explorer not observed. |
 | `UnloadDroppedFiles` | Mapped | R3 | No call needed. The next poll or `close_window` releases the paths. |
 | `GetDirectoryFileCount` | Mapped | R3 | `paths.count` after `scan_directory(path, directories = true)`. |
 | `GetDirectoryFileCountEx` | Mapped | R3 | `paths.count` after `scan_directory` with the same filters. |
@@ -322,7 +322,7 @@ A repeat event adds no new press.
 | `IsKeyReleased` | Mapped | R3 | `key_state(key).released` reports a release during the poll. |
 | `IsKeyUp` | Mapped | R3 | `!key_state(key).held` reports a key that is up. |
 | `GetKeyPressed` | Mapped | R3 | `next_pressed_key()` returns each press in order with `ok` false at the end. The queue has no size limit. |
-| `GetCharPressed` | Mapped | R3 | `next_character()` returns Unicode code points in order after one `set_text_input(true)` call. |
+| `GetCharPressed` | Partial | R3 | `next_character()` returns Unicode code points in order after one `set_text_input(true)` call. Gap: accents, emoji and input methods typed in Windows not observed. |
 | `GetKeyName` | Partial | R3 | `key_name(key)` asks SDL for the name on the active layout. Gap: a layout other than US not observed. |
 | `SetExitKey` | Mapped | R3 | `set_exit_key(key)` marks the window for closing on a press. The default is no exit key. `.NONE` turns it off. |
 
@@ -359,12 +359,12 @@ A wheel event with horizontal movement 2 and vertical movement -3 must give -3 f
 | `GetMouseX` | Mapped | R3 | `x, y := pointer_position()` then `cast(s32) x`. |
 | `GetMouseY` | Mapped | R3 | `x, y := pointer_position()` then `cast(s32) y`. |
 | `GetMousePosition` | Mapped | R3 | `pointer_position()` returns both coordinates after the pointer transform. |
-| `GetMouseDelta` | Mapped | R3 | `pointer_delta()` sums the motion of the poll and applies the scale. It keeps working while the cursor is locked. |
+| `GetMouseDelta` | Partial | R3 | `pointer_delta()` sums the motion of the poll and applies the scale. It keeps working while the cursor is locked. Gap: motion of a locked cursor on a desktop not observed. |
 | `SetMousePosition` | Partial | R3 | `set_pointer_position(x, y)` takes window units before the transform. Gap: movement of the system pointer not observed. |
 | `SetMouseOffset` | Mapped | R3 | `set_pointer_transform(offset = .{x, y})` sets the offset. One call sets both offset and scale. |
 | `SetMouseScale` | Mapped | R3 | `set_pointer_transform(scale = .{x, y})` sets the scale. One call sets both offset and scale. |
-| `GetMouseWheelMove` | Mapped | R3 | `dominant_wheel_movement()` returns the signed axis with the larger magnitude. |
-| `GetMouseWheelMoveV` | Mapped | R3 | `wheel_movement()` returns the sum of the poll. Right and up are positive. raylib negates the horizontal axis on Windows. |
+| `GetMouseWheelMove` | Partial | R3 | `dominant_wheel_movement()` returns the signed axis with the larger magnitude. Gap: a horizontal wheel not observed. |
+| `GetMouseWheelMoveV` | Partial | R3 | `wheel_movement()` returns the sum of the poll. Right and up are positive. raylib negates the horizontal axis on Windows. Gap: a horizontal wheel not observed. |
 | `SetMouseCursor` | Partial | R3 | `set_cursor_shape(shape)` selects a `Cursor_Shape`. Gap: SDL's dummy driver cannot create system cursors, so only `.DEFAULT` was observed. |
 
 ## Touch and gestures
