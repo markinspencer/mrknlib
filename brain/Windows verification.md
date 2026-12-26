@@ -43,6 +43,7 @@ A Vulkan run without validation messages proves nothing until the loader log
 shows the layer. The library does not load it. Set `VK_ADD_LAYER_PATH` to the
 SDK `Bin` folder, `VK_INSTANCE_LAYERS` to `VK_LAYER_KHRONOS_validation` and
 `VK_LOADER_DEBUG` to `layer`. Then look for `Insert instance layer` with that
-name in stderr. On 2026-12-26 a missing path gave no error and no messages.
-Recheck with `vulkaninfoSDK.exe --summary` from the SDK. It exits 0 both ways
-and inserts the layer only when both variables are set.
+name in stderr. On 2026-12-26, `vulkaninfoSDK.exe --summary` exited 0 even when
+the requested layer was missing. Without `VK_ADD_LAYER_PATH`, stderr reported
+that the layer was not found. With the SDK path and layer request set, the
+loader logged its insertion. Recheck both cases with `VK_LOADER_DEBUG=layer`.

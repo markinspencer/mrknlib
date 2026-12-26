@@ -97,4 +97,6 @@ Stop the builds and tests of every other agent before a timed run. On the same
 host two startup trials resolved all 36 rows and still did not count. Other
 processes had used 2.29 processor cores, above the limit of 2.0 in
 `verification/compare/startup.py`. A later control failed the same way at 2.25
-and 2.69 cores. Recheck with `outside_cores` in the report of a startup run.
+and 2.69 cores. The run is invalid when outside load averages at least 2.0
+cores over ten consecutive timed launches. In `report.json`, check
+`outside_load_cores` for a completed run or `reason` for an invalid run.
