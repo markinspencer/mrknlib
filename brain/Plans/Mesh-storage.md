@@ -6,7 +6,7 @@ Show what that costs at startup and what it saves on repeated draws. Keep one fr
 ## Scope and order
 
 **This work is outside R2b.** It waits for [#80](https://github.com/markinspencer/mrknlib/issues/80)
-and requires a separate user instruction. Later library releases do not depend on it.
+and belongs to the [performance work after 3D](Roadmap.md#performance-after-3d), as the maintainer decided on 2026-12-26. Later library releases do not depend on it.
 #58 can finish only after [R4](Release-3-4.md), because it also compares with that release.
 
 The [Static mesh storage milestone](https://github.com/markinspencer/mrknlib/milestone/23) contains two tasks and no phase.
