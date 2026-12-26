@@ -230,7 +230,6 @@ def verify_build(root, side, plan, record):
     require(isinstance(record, dict) and record.get("revision") == revision
             and isinstance(record.get("identity"), str) and record["identity"].startswith(revision + "-"),
             f"{side}: missing or stale build revision")
-    require(record.get("placement") == plan.get("placement", {}).get(side), f"{side}: the build names a different mesh placement")
     destination = root / side
     stage = destination / "source"
     archive = destination / "source.zip"
@@ -243,6 +242,7 @@ def verify_build(root, side, plan, record):
         prepared.verify(stage)
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
+    require(record.get("placement") == plan.get("placement", {}).get(side), f"{side}: the build names a different mesh placement")
     validate_build_metadata(side, record, backends, plan["schema"], shader_manifests, plan_profile(plan))
     require(prepared.before == record["sources"]["before"], f"{side}: incomplete or stale pre-instrumentation hashes")
     require(set(prepared.patched) == set(record["sources"]["after"]),
