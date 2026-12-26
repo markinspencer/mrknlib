@@ -106,13 +106,12 @@ def read_placement_launch(root, plan, launch, receipt, build, oracle):
     return PlacementLaunch(**vars(run), bus=read_bus(root, launch, receipt, run) if launch.mode == "bus" else None)
 
 
-def conclusion(outcome, host_bus, device_bus):
+def conclusion(outcome, host_bus, device_bus, verdict, blocking):
     if outcome == "smoke":
         return "No conclusion. A smoke run only shows that the experiment works."
-    if outcome == "undecided":
-        return "No conclusion. The timing is not clear enough. Find the cause and repeat the whole experiment."
-    if outcome == "slower":
-        return "No conclusion. Look for the wrong memory, eviction or a power state."
+    if verdict != "pass":
+        cause = "Look for the wrong memory, eviction or a power state." if outcome == "slower" else "Find the cause."
+        return f"No conclusion. The verdict is {verdict}, findings that block: {blocking}. {cause} Then repeat the whole experiment."
     if outcome == "no difference":
         return {"high": "Mesh data moves but does not limit the frame. This API cannot show the gain.",
                 "near idle": "Mesh data is not read again each frame. This API cannot show the gain.",
@@ -138,9 +137,11 @@ def placement_report(plan, runs, calibration):
     report["placement"] = []
     for (backend, case), result in results.items():
         outcome = "smoke" if plan["smoke"] else OUTCOMES.get(result, "undecided")
-        levels = [buses[backend, case, placement].level for placement in ("host", "device")]
-        report["placement"].append({"backend": backend, "case": case, "device_against_host": outcome, "result": result,
-                                    **({"conclusion": conclusion(outcome, *levels)} if case == GRIDS[0] else {})})
+        row = {"backend": backend, "case": case, "device_against_host": outcome, "result": result}
+        if case == GRIDS[0]:
+            levels = [buses[backend, case, placement].level for placement in ("host", "device")]
+            row["conclusion"] = conclusion(outcome, *levels, report["verdict"], len(report["blocking"]))
+        report["placement"].append(row)
     return report
 
 
@@ -158,6 +159,4 @@ def placement_section(report):
                  *(levels[row["backend"], row["case"], placement] for placement in ("host", "device"))]
         lines.append("| " + " | ".join(cells) + " |")
     lines += ["", *[f"- {row['backend']}. {row['conclusion']}" for row in report["placement"] if "conclusion" in row]]
-    if not report["plan"]["smoke"] and report["verdict"] != "pass":
-        lines.append(f"- The verdict is {report['verdict']}, so no gain is accepted yet. Clear the blocking findings first.")
     return "\n".join([*lines, ""])

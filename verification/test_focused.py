@@ -749,7 +749,7 @@ class PlacementTest(unittest.TestCase):
             ("faster", "high", None, "Transfer is the likely cause but"), ("faster", "high", "high", "Contradiction"),
             ("faster", "near idle", "near idle", "Contradiction"), ("no difference", "high", "near idle", "does not limit the frame"),
             ("no difference", "near idle", "near idle", "not read again"), ("no difference", None, "near idle", "The bus was not measured"),
-            ("slower", "high", "near idle", "No conclusion. Look for the wrong memory"),
+            ("slower", "high", "near idle", "Look for the wrong memory"),
         ):
             with self.subTest(result=result, host=host, device=device):
                 report = self.report(result, host, device)
@@ -767,11 +767,14 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual(section.count("| unavailable, nvml.dll is missing | near idle, 7 samples |"), 4)
         self.assertNotIn("Mesh transfer limits the frame", section)
 
-    def test_a_gain_is_not_accepted_while_another_metric_blocks(self):
+    def test_nothing_is_concluded_about_the_bottleneck_while_another_metric_blocks(self):
         report = self.report("faster", "high", "near idle", blocked=True)
         self.assertEqual(report["verdict"], "inconclusive")
         self.assertNotIn("improvement", {row["result"] for row in report["decisions"]})
-        self.assertIn("The verdict is inconclusive, so no gain is accepted yet.", placement_section(report))
+        self.assertEqual({row["device_against_host"] for row in report["placement"] if row["case"] == "grid-unlit"}, {"undecided"})
+        section, blocking = placement_section(report), len(report["blocking"])
+        self.assertEqual(section.count(f"No conclusion. The verdict is inconclusive, findings that block: {blocking}. Find the cause."), 2)
+        self.assertNotRegex(section, "limits the frame|likely cause|cannot show the gain|Contradiction")
 
 
 class BusTest(unittest.TestCase):
