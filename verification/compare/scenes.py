@@ -20,6 +20,9 @@ FRAME_BACKGROUNDS = {1: (12, 93, 221), 16: (13, 93, 221)}
 
 
 class Exact:
+    def image(self, background):
+        return filled(self.size, background, self.rectangles())
+
     def check(self, path, background):
         expected = sha256(self.image(background)).hexdigest()
         require(rgb_digest(path, self.size) == expected, f"{path.name} differs from the expected scene")
@@ -84,9 +87,6 @@ class Scene(Exact):
     def mesh_bytes(self):
         return GRIDS[self.grid].vertices * (32 if self.lit else 20) + 4 * self.indices
 
-    def image(self, background):
-        return filled(self.size, background, self.rectangles())
-
     def rectangles(self):
         for pose in self.poses:
             for surface in GRID_SURFACES:
@@ -113,10 +113,7 @@ def check_startup_images(directory, name):
 @dataclass(frozen=True)
 class Caller(Exact):
     size: tuple[int, int]
-    rectangles: tuple
-
-    def image(self, background):
-        return filled(self.size, background, self.rectangles)
+    rectangles: Callable
 
 
 def text_rectangles(text, left, top, scale, color):
@@ -143,8 +140,8 @@ def mosaic_quad(x, y, scale, texels):
                  for row, colors in enumerate(texels) for column, color in enumerate(colors))
 
 
-MOTION = Caller((320, 144), ((20, 32, 75, 87, (255, 203, 0)), *text_rectangles("30 FPS", 16, 16, 2, (245, 245, 245))))
-MOSAIC = Caller((640, 360), (
+MOTION = Caller((320, 144), lambda: ((20, 32, 75, 87, (255, 203, 0)), *text_rectangles("30 FPS", 16, 16, 2, (245, 245, 245))))
+MOSAIC = Caller((640, 360), lambda: (
     *mosaic_quad(-2, 0, 1, ((MINT,),)), *mosaic_quad(0, 0, 1, TILE),
     *(rectangle for y in (0.4, -0.4) for x in (1.6, 2.4) for rectangle in mosaic_quad(x, y, 0.44, TILE)),
     *text_rectangles("Scroll to zoom", 236, 16, 2, (255, 255, 255))))

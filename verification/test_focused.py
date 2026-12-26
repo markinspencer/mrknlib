@@ -3,6 +3,7 @@ from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -883,6 +884,19 @@ class SavedRunTest(unittest.TestCase):
         log.write_text(log.read_text(encoding="utf-8").replace("\ttrue\t68175780", "\tfalse\t68175780"), encoding="utf-8")
         self.edit_receipt("check", "candidate", lambda receipt: receipt.update(log_sha256=sha256(log.read_bytes()).hexdigest()))
         self.rejects("1-candidate-grid-unlit.tsv: frame 1: the device side draws from host memory")
+
+
+class StandaloneTest(unittest.TestCase):
+    def test_the_command_explains_itself_in_a_copy_with_only_the_verification_folder(self):
+        with TemporaryDirectory() as directory:
+            copy = Path(directory) / "verification"
+            for folder in ("compare", "fixtures"):
+                shutil.copytree(ROOT / "verification" / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__", ".build"))
+            for path in (ROOT / "verification").glob("*.py"):
+                shutil.copyfile(path, copy / path.name)
+            result = subprocess.run([sys.executable, "-B", copy / "benchmark.py", "compare", "--help"], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertIn("--profile", result.stdout)
 
 
 if __name__ == "__main__":
