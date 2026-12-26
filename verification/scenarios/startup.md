@@ -1,7 +1,8 @@
 # Measure the cost of the first mesh draws on Windows
 
 Use this profile to decide whether a change to mesh storage makes startup too slow.
-It implements [section B of the R2b plan](../../brain/Plans/Release-2b.md#b-how-much-extra-startup-work-is-acceptable).
+It implements the [startup costs of the storage plan](../../brain/Plans/Mesh-storage.md#startup-costs).
+**The profile is not qualified yet. [#57](https://github.com/markinspencer/mrknlib/issues/57) does that before any storage change.**
 The [graphics benchmark](benchmark.md) covers all later frames.
 
 Each launch creates one large mesh, one small mesh or a burst of eight small meshes, lit or unlit.
@@ -62,7 +63,7 @@ Otherwise the frames of step 4 could pass the start time.
 
 ## Know the rule for other processes
 
-**This rule is an addition to section B of the plan.** Section B does not limit the load of other processes.
+**This rule is an addition to the plan.** The plan does not limit the load of other processes.
 
 The runner records the processor time of the whole system and of the launch itself. The difference is the outside load.
 If the outside load averages 2.0 cores or more over ten timed launches in a row, the whole run is invalid with exit 2.

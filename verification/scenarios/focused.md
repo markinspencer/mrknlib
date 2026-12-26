@@ -100,6 +100,7 @@ These costs never change the verdict. They tell a caller what a feature costs.
 ## Run the placement experiment
 
 It answers one question. Does the large grid spend its frame time on moving mesh data to the GPU?
+**This profile is not qualified yet. [#57](https://github.com/markinspencer/mrknlib/issues/57) does that before any storage change.**
 
 ```powershell
 $revision = (git rev-parse HEAD)
@@ -132,13 +133,13 @@ a counter on another GPU or no sample inside the frames. It never means idle.
 ### What each result means
 
 The report draws a conclusion only if the verdict is `pass`. While anything blocks, it says `No conclusion` with the
-verdict and the number of blocking findings. Do not start #57 from such a run. Find the cause and repeat the whole experiment.
+verdict and the number of blocking findings. Do not change mesh storage after such a run. Find the cause and repeat the whole experiment.
 
 In a passing run the large grid decides, with the serialized `completed_frame.median`.
 
 | Device against host | Bus with host memory | Bus with device memory | Conclusion for this API |
 | --- | --- | --- | --- |
-| Faster | High | Near idle | Mesh transfer limits the frame. Keep host memory as the reference and start #57 |
+| Faster | High | Near idle | Mesh transfer limits the frame. Keep host memory as the reference and start staging |
 | Faster | Unavailable on either side | | Placement matters. Transfer is the likely cause but was not measured |
 | Faster | Any other pair of levels | | Contradiction. Check the memory kind and the counter before any claim |
 | Not slower | Any | Any | No conclusion. Every pair is faster, but the gain is too uneven to count |
@@ -150,7 +151,7 @@ If the device side is slower, the verdict is a regression. Look for the wrong me
 `Not slower` stands for the M12 result `no-slowdown`. The run can still pass, but it shows no limit for this API.
 
 - One API with a clear limit is enough for #58. The other API then has to pass the regression and startup checks.
-- If neither API shows one, ask the maintainer before #57.
+- If neither API shows one, ask the maintainer before any storage change.
 - `grid-tiled` explains the result and does not decide it. If only the large grid gets faster, the amount of
   different mesh data matters. If both get faster, small meshes that are drawn often will gain too.
 

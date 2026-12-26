@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | [R1 · Windows foundation](Backlog.md) | Draw, handle input, play short sounds and switch renderers at build time. | [Windows review passed](https://github.com/markinspencer/mrknlib/issues/42) on `761be08`. This establishes a baseline for later work. |
 | [R2 · First project](Release-2.md) | Build a relocatable project, time a sprite in a short caller-owned loop, load PNG and JPEG, use a default font or TrueType, and draw lit meshes. | A fresh reader moves the package, repairs a bad draw and checks actual output on Windows x64 with Vulkan. |
-| [R2b · Direct3D 12 and performance](Release-2b.md) | Use the same project on both renderers. Draw scoped frames with host-managed events. Keep static meshes in GPU-local memory. | Verify both event modes and renderers, compare startup and sustained drawing, and review frame pacing independently. |
+| [R2b · Direct3D 12 and performance](Release-2b.md) | Use the same project on both renderers. Draw scoped frames with host-managed events. | Verify both event modes and renderers, compare drawing times with R2, and review frame pacing independently. |
 | [R3 · Core](Parity/Core.md) and [math](Parity/Math.md) | Control windows and monitors, process keyboard, mouse, gamepad, touch and gestures, use files and utilities, and work with vectors, matrices, cameras and quaternions. | Replay an input sequence across resize and focus changes. Round-trip a file, handle an invalid path and verify a projected point against a known camera. Check each math operation with independent inputs. |
 | [R4 · Shapes](Parity/Shapes.md) and [images](Parity/Textures.md) | Draw and collide 2D shapes, edit pixels, use atlases, blend, clip and apply shaders and render targets. | Compare CPU image pixels and rendered output with fixed references. Test rotated sprites, borders, touching shapes, texture updates, custom uniforms and restoration of drawing state. |
 | [R5 · Text](Parity/Text.md) | Load fonts from files and memory, manage glyphs, draw and measure Unicode text and use text utilities. | Compare known glyph positions, line breaks and fallback. Test invalid sequences, glyph atlases and text drawn into CPU images as well as windows. |
@@ -35,7 +35,7 @@
 | [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | To plan | v0.7.0 |
 | [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | To plan | v1.0.0 |
 
-These are version targets. A review or a closed milestone grants no permission to tag or publish a release. Reserve v1.0.0 for verified Windows parity and a stable public API. Keep setup and conditional frame overlap outside the release totals.
+These are version targets. A review or a closed milestone grants no permission to tag or publish a release. Reserve v1.0.0 for verified Windows parity and a stable public API. Keep setup, [static mesh storage](Mesh-storage.md) and conditional frame overlap outside the release totals.
 
 ## How work moves between releases
 
@@ -51,4 +51,4 @@ Choose the public behavior first. Keep the common case short, make mistakes diag
 
 Move code out of `window.jai` where ownership is clear. Keep window and input handling separate from asset loading, math, text and drawing. Share public behavior across private renderers. Keep the public import stable as files move.
 
-Preserve existing Direct3D 12 behavior in R2. Complete the remaining backend work, full performance comparisons and GPU-local static meshes in R2b. [Overlapping frames](Release-2.md#conditional-frame-overlap) need separate evidence and authorization. Neither a new renderer nor a game is a prerequisite for the next library release.
+Preserve existing Direct3D 12 behavior in R2. Complete the remaining backend work and full performance comparisons in R2b. [GPU-local static meshes](Mesh-storage.md) and [overlapping frames](Release-2.md#conditional-frame-overlap) need separate evidence and authorization. Neither a new renderer nor a game is a prerequisite for the next library release.

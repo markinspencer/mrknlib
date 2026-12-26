@@ -23,8 +23,9 @@ and [run the M12 profile](#run-the-m12-profile). Schema 4 implements section A o
 A qualification run on the comparison host must pass on both APIs before a comparison can certify R2b.
 The existing defaults and archived verdicts below remain valid for their original profiles.
 
-Apply section B separately to startup with the [startup profile](startup.md). Follow sections C and D
-for the direct comparisons and host. Draw the sustained lit grid in the [focused comparisons](focused.md).
+Follow sections C and D for the direct comparisons and host. The [startup profile](startup.md) belongs to
+[static mesh storage](../../brain/Plans/Mesh-storage.md#startup-costs).
+Draw the sustained lit grid in the [focused comparisons](focused.md).
 Preserve the 33 common workloads and run them on both APIs.
 
 Use a clean Windows x64 desktop at 100% scale. Keep the display, refresh
@@ -258,7 +259,7 @@ Two different revisions give a comparison.
 
 ```powershell
 $run = "verification/runs/m12-$(Get-Date -Format yyyyMMdd-HHmmss)"
-python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10 --warmup 15 --samples 100 --full-reason "Compare the storage reference with M11"
+python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10 --warmup 15 --samples 100 --full-reason "Compare the reference with the last R2 revision"
 ```
 
 The run makes 1,820 launches. Add `--dry-run` to see the profile first.

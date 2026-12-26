@@ -19,11 +19,14 @@ from the checkout root unless the scenario changes folders.
 
 ## Compare renderer performance
 
+Run the functional checks below on both APIs first. No new full comparison is due if no
+renderer, shader, scene or driver source changed since the accepted #94 comparisons with #70.
+Check that from the sources under [section C](../../brain/Plans/Release-2b.md#c-which-revisions-need-a-full-comparison).
+
+If one changed, compare the candidate with #70 again on both APIs and repeat the [focused runs](focused.md).
 Use the [M12 comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy)
-and the [profile qualified by #94](benchmark.md#compare-revisions) on both APIs.
-Run each comparison directly against M10, M11 and #70. Include #94 unless the #58
-evidence still matches exactly. Check post-#58 runtime changes against #58 too.
-For each run, set `$baseline` to that reference and record the reason in #100 first.
+and the [profile qualified by #94](benchmark.md#compare-revisions).
+Set `$baseline` to #70 and record the reason in #100 first.
 
 ```powershell
 $candidate = (git rev-parse HEAD)
@@ -32,11 +35,9 @@ python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10
 if ($LASTEXITCODE) { throw "Release comparison failed. See $run/report.md" }
 ```
 
-Block acceptance on invalid evidence, unresolved required checks or a regression
-outside section B's measured storage exception. Apply section A's confirmation rules.
-Repeat the focused caller, lighting, filtering and sustained lit-grid comparisons.
-Verify the startup budgets separately. Keep all diagnostics and raw samples.
-A skip, preview or smoke result cannot satisfy this check. Keep the rendered
+Block acceptance on invalid evidence, unresolved required checks or a regression.
+Apply section A's confirmation rules. Keep all diagnostics and raw samples.
+A skip, preview or smoke result cannot replace a comparison that is due. Keep the rendered
 images, native work records, calibration and comparison reports. Include the
 quad, grid, upload and [distinct-handle](benchmark.md#compare-scenes-with-distinct-meshes)
 cases. For ordinary development use [automatic selection](benchmark.md#compare-revisions).

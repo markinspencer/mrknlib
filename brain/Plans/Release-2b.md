@@ -2,7 +2,7 @@
 
 Run the [R2 project](Release-2.md) from the same Jai source on both Windows renderers.
 Let applications that own the SDL event queue use the same scoped `draw_frame` as other callers.
-Keep one frame slot. Show what GPU-local static meshes cost at startup and save on repeated draws.
+Keep one frame slot. Static meshes stay in host memory, as in R2. [GPU-local storage](Mesh-storage.md) is separate work.
 
 ## Scope and order
 
@@ -10,7 +10,7 @@ Keep one frame slot. Show what GPU-local static meshes cost at startup and save 
 [#70](https://github.com/markinspencer/mrknlib/issues/70) accepted Windows x64 Vulkan at
 `5f35e98`. The reflection landed at `bd0bca7`.
 
-The [M12 milestone](https://github.com/markinspencer/mrknlib/milestone/22) contains eight tasks.
+The [M12 milestone](https://github.com/markinspencer/mrknlib/milestone/22) contains six tasks.
 Each task waits for the preceding one to pass. Keep #80 as the sole M12 phase review.
 
 | Order | Task | Required result |
@@ -18,14 +18,12 @@ Each task waits for the preceding one to pass. Keep #80 as the sole M12 phase re
 | 0 | [#98](https://github.com/markinspencer/mrknlib/issues/98) after #70 | Restorable evidence, working validation layers and reliable untimed checks |
 | 1 | [#99](https://github.com/markinspencer/mrknlib/issues/99) | Scoped drawing with host events, one SDL reader and safe frame cleanup on both APIs |
 | 2 | [#93](https://github.com/markinspencer/mrknlib/issues/93) | Reviewed parity, lighting and standalone shader packaging on both APIs |
-| 3 | [#94](https://github.com/markinspencer/mrknlib/issues/94) | Qualified comparison method and frozen pre-storage reference |
-| 4 | [#57](https://github.com/markinspencer/mrknlib/issues/57) | Bounded staging exercised before changing defaults |
-| 5 | [#58](https://github.com/markinspencer/mrknlib/issues/58) | Verified placement, startup cost and sustained gain |
-| 6 | [#100](https://github.com/markinspencer/mrknlib/issues/100) | One clean Windows candidate with complete evidence and fixes rechecked |
-| 7 | [#80](https://github.com/markinspencer/mrknlib/issues/80) | Fresh independent verdict, parity recount and M12 reflection |
+| 3 | [#94](https://github.com/markinspencer/mrknlib/issues/94) | Qualified comparison method, reviewed costs and frozen reference |
+| 4 | [#100](https://github.com/markinspencer/mrknlib/issues/100) | One clean Windows candidate with complete evidence and fixes rechecked |
+| 5 | [#80](https://github.com/markinspencer/mrknlib/issues/80) | Fresh independent verdict, parity recount and M12 reflection |
 
-Sections A through D amend the [comparison rules](Release-2.md#performance-comparisons) for M12 only.
-#94 must qualify the method and obtain approval for individual mesh budgets before #57.
+Sections A through D amend the [comparison rules](Release-2.md#performance-comparisons) for M12.
+#94 must qualify the method before its comparison with #70 counts.
 Keep archived verdicts and the separate overlap rules unchanged.
 
 ## M12 comparison policy
@@ -33,7 +31,7 @@ Keep archived verdicts and the separate overlap rules unchanged.
 ### A. Which timing results block acceptance?
 
 **Keep the regression check on all 1,274 metrics.** A repeated slowdown on either API blocks acceptance,
-even with an unstable control. Section B defines the only exception, for measured storage costs.
+even with an unstable control.
 Keep every sample, outlier and distribution. Missing data, invalid timing, mismatched work, incorrect
 pixels and unsafe resource use always block acceptance.
 
@@ -82,7 +80,7 @@ if it exceeds both 0.25 ms and 20% of the baseline median.
 2. For the 342 checks, an unstable control or a block median above the limit is inconclusive unless a regression already blocks.
    Preserve the existing consistency and spread tests for gains. For distinct revisions with stable controls,
    if every pair in both blocks beats the limit but the spread test fails, record no slowdown and withhold the gain.
-   Keep other inconclusive results in the subset blocking. Never count an unproven gain toward #58.
+   Keep other inconclusive results in the subset blocking.
 3. For a blocking inconclusive result, diagnose the cause. Allow one confirmation per affected API and mode.
    Repeat calibration and both blocks for all its workloads on the same binaries and host.
    Link both attempts to the original complete two-API run. Keep identical inputs and sampling rules. Reject isolated partial runs and cherry-picked pairs.
@@ -91,31 +89,9 @@ if it exceeds both 0.25 ms and 20% of the baseline median.
 
 ### B. How much extra startup work is acceptable?
 
-Keep the original normal-mode `upload_ms` measurement. It times eight small mesh creations and releases seven
-before drawing. At #94, apply A's repeated regression rule against #70.
-The direct comparisons with M10 and M11 run once, in #100.
-Three of the eight archived upload controls were unstable. Test startup separately before granting a storage exception.
-
-**Burst budget.** Allow up to 1 ms extra per burst of eight small meshes on each API.
-That is about 6% of one 60 Hz frame. At #94, use measured costs and noise to propose separate limits
-for individual small and large meshes. Obtain maintainer approval for those limits before #57.
-Do not widen a budget to absorb measurement noise.
-
-- Run separate serialized launches for lit and unlit bursts and each individual size. Start with assets and
-  shaders ready. Do not warm up the meshes. Draw all eight burst meshes in distinct visible regions from frame one.
-  Verify every native identity, indexed draw, pixel expectation and completion fence outside timing.
-- Time from the first creation call to creation return, completion of frame 1 and completion of frame 16.
-  Retain each frame time and inspect transfers across all 16 frames. This covers the usual 15-frame warmup.
-  Reject unexplained later transfers or recurring static uploads even when faster draws mask their cost.
-- Trial 20 alternating pairs for calibration and 20 per block for these short launches. For each interval,
-  API, size and mesh type, require the absolute median control delta within one quarter of the budget
-  and the 80th percentile of absolute control differences below the budget. An unresolved control blocks the decision.
-  In each block require the median and at least 16 of 20 paired increases within budget.
-  Two failed blocks reject the change. Use A's confirmation rule for a single failed block.
-- Compare storage changes directly with #94. Allow a repeated `upload_ms` increase only when traces
-  attribute it to the storage change, both paced block medians of paired increases stay within the burst budget and all
-  serialized checks pass. Keep the original slowdown visible. Report startup, peak temporary and resident
-  bytes, native transfers and how many draws recover the cost, if measurable.
+None beyond the limits in A. Keep the original normal-mode `upload_ms` measurement. It times eight small mesh
+creations and releases seven before drawing. Apply A's repeated regression rule to it as to any other metric.
+Startup budgets and the startup profile belong to [static mesh storage](Mesh-storage.md#startup-costs).
 
 ### C. Which revisions need a full comparison?
 
@@ -123,28 +99,27 @@ Run each comparison directly on both APIs. Never add differences across revision
 
 | Candidate | Full comparisons | Purpose |
 | --- | --- | --- |
-| #94 pre-storage | #70 `5f35e98` | Detect regressions since R2 before storage changes |
-| #57 | #94 if the default path changes or equivalence is uncertain | Isolate staging. Always measure forced staging separately. |
-| #58 | #94, plus #57 if its default path changed or equivalence is uncertain | Isolate placement and the combined storage change |
-| #100 clean Windows candidate | M10 `c93256c`, M11 `ef22599` and #70 again. Include #94 unless the #58 evidence still matches exactly. | Check cumulative cost and confirm storage gains |
+| #94 reference | #70 `5f35e98` | Detect regressions since R2 |
+| #100 clean Windows candidate | #70 again, only if a source named below changed | Confirm the accepted result |
 
-The M10 and M11 comparisons run once, at #100. The maintainer moved them from #94 on 2026-12-25.
-Accept that a slowdown older than #70 appears only after the storage changes and that a storage gain can partly hide it.
-If #100 finds a slowdown against M10 or M11, compare the pinned #94 build with that revision to separate older causes.
+#100 needs no new full comparison if no renderer, shader, scene or driver source changed since the accepted
+#94 comparisons with #70. Check that from the sources. A selector skip alone cannot establish it.
+If one changed, compare the final candidate with #70 again and repeat the focused runs.
+
+**Accepted gap.** A slowdown between M10 and #70 stays unknown until the
+[storage work](Mesh-storage.md#revisions-to-compare) compares with M10 and M11.
 
 Use the matching driver and shaders for each revision. Run the common unlit suite on both APIs even at #70.
-Document the source, build and trace evidence for any unchanged default. A selector skip alone cannot establish that.
-Reuse measurements only for identical revisions, binaries, inputs, settings and host when fresh evidence is optional.
-Compare any post-#58 runtime changes with the accepted GPU-local build too. Keep independent large-mesh
-reproductions at #94 and #80. Record unsupported historical feature combinations explicitly.
+Reuse any other measurement only for identical revisions, binaries, inputs, settings and host when fresh evidence
+is optional. Record unsupported historical feature combinations explicitly.
 
 The four archived runs took 73.85 to 74.46 minutes each, from the first `started_ns` to the last
 `finished_ns` in `launches.jsonl`. Ten pairs increase the common suite from 920 to 1,820 launches.
-Budget roughly 15 foreground hours for the minimum six runs, assuming twice the historical duration per run.
-That covers one same-source trial, one #94 comparison, one #58 comparison and three final comparisons.
+Budget roughly 5 foreground hours for the minimum two runs, assuming twice the historical duration per run.
+That covers one same-source trial and the #94 comparison with #70.
 Measure the trial before scheduling the rest. Extra builds, focused checks, confirmations and reviews add time.
 
-If #94 finds a regression inherited from R2, preserve the historical verdict and block #57.
+If #94 finds a regression inherited from R2, preserve the historical verdict and keep #94 open.
 Trace the change, reopen affected work if its evidence no longer holds and track the remedy.
 Obtain approval for any scope change. Recheck the fix and freeze a fresh reference before proceeding.
 
@@ -179,7 +154,7 @@ Disable tracing, validation and debug layers for timing. Smoke checks cannot est
 - [ ] Check `d3d12SDKLayers.dll` and run the
   [diagnostic probe](../../verification/scenarios/renderers.md#inspect-diagnostics) with `MRKN_D3D12_DEBUG=1`.
   Require `Direct3D 12 debug layer enabled`, the intended adapter, matched fences and clean shutdown.
-  Repeat with the layer active during #99, #93, #57, #58 and final functional checks. Require clean resource-state,
+  Repeat with the layer active during #99, #93 and final functional checks. Require clean resource-state,
   lifetime and leak diagnostics through shutdown. Missing diagnostics block these steps. Check Vulkan validation too.
 - [ ] Reproduce #69's `distinct.tsv` line 143, where validation started and ended on tick `37152534585788`.
   In `verification/compare/evidence.py`, allow equal validation ticks only for new untimed checks.
@@ -248,7 +223,7 @@ Disable tracing, validation and debug layers for timing. Smoke checks cannot est
   `GetTime`, `GetFPS`, `GetFontDefault` and all 26 [named colors](Parity/Support.md#named-colors).
   Keep `EndDrawing` Partial. Recount functions separately from colors. Freeze the reviewed #93 source for #94.
 
-### 3. #94 · Qualify and freeze the pre-storage reference
+### 3. #94 · Qualify the method and freeze the reference
 
 - [ ] In `verification/compare` and the benchmark guide, version the approved policy and retain legacy replay.
   Pin the exact 1,274 metric keys and 342-key subset independently of the runner. Reject added, missing,
@@ -261,9 +236,6 @@ Disable tracing, validation and debug layers for timing. Smoke checks cannot est
   Require both APIs to pass before accepting the method. Verify the injected delay and earlier #63 slowdown still fail,
   and that changed work, malformed evidence and missing samples are rejected.
   Reproduce #63's unresolved cases on the current build and document the outcome.
-- [ ] Qualify B's startup procedure before #57. Inject a frame 2 delay that exceeds the cumulative budget
-  through frame 16 in both blocks. Require rejection even with a fast first frame.
-  Verify missing meshes and hidden upload work are detected.
 - [ ] Keep the full runner on both APIs. Add reviewed, replayable paired scripts under `verification` for
   #66 callers, the [#67 matched lit and unlit scenes](../../verification/scenarios/lighting.md#preserve-the-comparison-inputs)
   and [#82 filtering](../../verification/scenarios/filtering.md). Compare each mode with itself across revisions.
@@ -273,62 +245,30 @@ Disable tracing, validation and debug layers for timing. Smoke checks cannot est
   For features available only on Vulkan at #70, compare Vulkan directly against #70 with these scripts.
   Use the reviewed #93 port as the first Direct3D 12 reference for those features. Measure the incremental
   cost against unlit and nearest on that API. Require independent review of those costs before freezing #94.
-  Compare both APIs against #94 after storage changes.
 - [ ] Add a sustained lit variant of the [large textured grid](../../verification/scenarios/large-mesh.md)
   to those focused scripts. Keep the common 33 workloads, 1,274 metrics and 342 checks unchanged.
   Reuse the grid's 1,550,841 vertices and 9,289,740 indices. Supply fixed normals and pin the light.
   Upload once and issue one indexed draw per frame. Check the expected lit pixels and trace the upload and draws.
-  Record sustained results separately from B's startup costs. Apply the same focused comparison rules and references
-  above. Freeze the lit inputs and results per API for #58.
-- [ ] Complete the pre-storage runs in section C. Prove or refute a bandwidth bottleneck with actual heap placement,
-  transfer counters or a controlled placement experiment and matched small and large grids.
-  Payload divided by CPU completion time cannot identify bus traffic. If no bottleneck is demonstrated,
-  resolve the host choice before starting #57. Have a fresh reviewer reproduce the large-mesh comparison
-  on both APIs and inspect tails and placement. Pin the accepted #94 source, binaries and evidence separately from #93.
+  Record sustained results separately from upload costs. Apply the same focused comparison rules and references
+  above. Freeze the lit inputs and results per API.
+- [ ] Complete the comparison with #70 in section C. Resolve inherited regressions and blocking uncertainty.
+  Then freeze the reference. Pin the accepted #94 source, binaries and evidence separately from #93.
 
-### 4. #57 · Stage immutable mesh uploads
-
-- [ ] In both backend modules, stage vertex and index data for `Mesh` and `Lit_Mesh`.
-  Normalize normals in CPU staging memory before copying. Avoid reads from mapped video memory.
-  Force staging even on mappable devices through a recorded build option. Pin it per side in the plan,
-  build records and every launch receipt. Clear inherited `MRKN_*` overrides for timings. Reject a forced build
-  substituted for a default during replay. On Vulkan, trace the copy into a device-local buffer and verify
-  visibility to vertex and index reads. On Direct3D 12, trace the upload to DEFAULT and the transition out of `COPY_DEST`.
-- [ ] Extend mesh, lighting and transfer fixtures. Overwrite caller arrays on return. Check the first draw,
-  asymmetric pixels, index order and lighting. Cross capacity boundaries, interleave textures and test large meshes.
-  Force allocation and copy failures. Reject partial handles. Wait for copy completion before reusing staging space.
-  Protect pending work through release before first use, shutdown and restart.
-  Measure the costs in section B and reconcile upload counts against traces.
-
-### 5. #58 · Select GPU-local storage by default
-
-- [ ] Use Vulkan device-local and Direct3D 12 DEFAULT storage for both mesh types. Record actual flags,
-  heap types and bound ranges. Exercise forced staging and any direct path. Normalize lit normals on the CPU
-  before any direct write. Keep transient data separate. Check memory pressure, fallback or useful failure,
-  stale handles, queued release, replacement and resize. Verify identical output and no recurring static upload.
-- [ ] Run the checks in B and C on both APIs. Require an `improvement` against #94 on the original unlit large grid's serialized
-  `completed_frame.median` in both blocks on each API with a demonstrated bandwidth bottleneck.
-  Require at least one such API. The other must pass every applicable regression and startup check.
-  Report each API separately. Check small meshes, startup, memory and paced tails.
-- [ ] Recheck the focused lit and filtered workloads. Compare the sustained lit grid directly with #94's lit grid
-  on each API under A's rules. Hold geometry, lighting, texture, camera and draw count fixed across revisions.
-  Verify matching images and no recurring static transfers. Report lit results separately from the unlit gain.
-
-### 6. #100 · Verify the Windows candidate
+### 4. #100 · Verify the Windows candidate
 
 - [ ] Run the [full Windows checklist](../../verification/scenarios/windows.md), #99 and #93 functional checks
-  on both APIs at one clean revision. Repeat #94's focused workloads, the startup checks and the final comparisons in C.
-  Trace placement, copies and retirement during queued release, cancellation, failed submission and resize.
+  on both APIs at one clean revision first. Trace copies and retirement during queued release, cancellation,
+  failed submission and resize. Then check under section C whether a new comparison with #70 is due.
 - [ ] Locate remaining stalls in submission, acquisition, waiting or presentation. Reproduce each suspected
   stall in an independent block. Fix failures through the owning task. Rebuild and repeat affected checks,
   refresh the evidence manifest and obtain fresh review before handing the exact candidate to #80.
 
-### 7. #80 · Review the release independently
+### 5. #80 · Review the release independently
 
 - [ ] A fresh read-only reviewer independently builds the external project, exercises #97 and #68 alongside
-  explicit frames, runs the scoped host example and reproduces the large-mesh comparison on both APIs.
+  explicit frames and runs the scoped host example on both APIs.
   Check that one poll can drive two draws without repeating a gameplay action. Inspect the sustained lit-grid evidence.
-  Inspect actual frames, native work, placement, tails, calibration and the cumulative reports.
+  Inspect actual frames, native work, tails, calibration and the comparison reports.
   Recount the [pinned inventory](Parity/Audit.md) and verify evidence behind each promotion.
   R2 handed off 765 functions with zero Verified. Count the palette separately.
 - [ ] Record a verdict on the exact candidate, supported combinations, limitations and evidence for or against
@@ -336,7 +276,7 @@ Disable tracing, validation and debug layers for timing. Smoke checks cannot est
   After a pass, the coordinator records the verdict and [M12 reflection](../../tools/workflow.md#reflect-at-the-end-of-a-phase)
   before closing #80. Stop at the release decision.
 
-Keep [#79](https://github.com/markinspencer/mrknlib/issues/79) outside R2b. Recheck #97, #68 and #99 there.
-Keep #59 and #60 as prerequisites. Require a persistent reproduced stall after #80 and separate
+Keep [static mesh storage](Mesh-storage.md) and [#79](https://github.com/markinspencer/mrknlib/issues/79) outside R2b. Recheck #97, #68 and #99 in #79.
+Keep #59 and #60 as its prerequisites. Require a persistent reproduced stall after #80 and separate
 [overlap authorization](Release-2.md#conditional-frame-overlap). Leave texture API expansion to R4 and materials to R6.
 Game work and publication require separate authorization.

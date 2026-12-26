@@ -8,7 +8,7 @@ For package paths, timing, images and fonts, start with the [Jai reuse audit](Pa
 
 ## Scope and order
 
-The [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12) covers **24 tickets**. Follow M10 → M11 → M13. The [R2b milestone](https://github.com/markinspencer/mrknlib/milestone/22) retains the M12 label and follows #70. Planning records #52, #71 and #96 and conditional frame overlap stay outside both releases.
+The [R2 milestone](https://github.com/markinspencer/mrknlib/milestone/12) covers **24 tickets**. Follow M10 → M11 → M13. The [R2b milestone](https://github.com/markinspencer/mrknlib/milestone/22) retains the M12 label and follows #70. Planning records #52, #71 and #96, [static mesh storage](Mesh-storage.md) and conditional frame overlap stay outside both releases.
 
 Use the [R2 checklist](../../verification/scenarios/release-2.md) for all remaining R2 tasks. Keep the evidence from completed work, including #53, #55 and both renderers. For #63 and #76, preserve queued commits, review findings and prior captures. Resolve functional failures and verify the integrated candidate. Record incomplete or inconclusive comparisons explicitly and transfer timing follow-up to #94. No full comparison or repeat is due for R2.
 
@@ -43,7 +43,7 @@ Preserve one public import during #78. Then work on the package, renderer data, 
 - [#77 Diagnose drawing in the wrong scope](https://github.com/markinspencer/mrknlib/issues/77)
 - [#66 Review the external developer workflow](https://github.com/markinspencer/mrknlib/issues/66) **Independent review**
 
-The [M12 storage and pacing work](Release-2b.md#scope-and-order) follows the Vulkan release. #81 requires #66 and can proceed with the existing storage path.
+The [M12 Direct3D 12 and comparison work](Release-2b.md#scope-and-order) follows the Vulkan release. [Static mesh storage](Mesh-storage.md) comes after M12. #81 requires #66 and can proceed with the existing storage path.
 
 ### M13 Mesh drawing and release verification
 
@@ -88,26 +88,24 @@ Run each reference program on its recorded revision. Run the equivalent current 
 
 ## Performance comparisons
 
-R2 preserves the M10 and M11 references and the #70 build. For M12 only, the
+R2 preserves the M10 and M11 references and the #70 build. For M12 and static mesh storage, the
 [R2b comparison policy](Release-2b.md#m12-comparison-policy) takes precedence over the baseline,
 sampling, uncertainty and upload rules below. Keep the original rules for the separately authorized overlap investigation.
 
-- Compare #94 and the clean #100 candidate directly with #70 on both APIs.
-  The direct comparisons with M10 and M11 run once, in #100.
-  Compare #58 with #94. Include #57 against #94 and #58 against #57 if #57 changes defaults or equivalence is uncertain.
-  Follow section C for reuse and any later runtime changes.
+- Compare #94 directly with #70 on both APIs. Section C decides whether #100 repeats that comparison.
 - Use ten alternating pairs per full block. Check all 1,274 metrics for repeated regressions.
-  Apply section A to blocking uncertainty, long frames and confirmations. Section B defines the only storage exception
-  and separate startup trials. Qualify the method on section D's host before storage work.
+  Apply section A to blocking uncertainty, long frames and confirmations. Qualify the method on section D's host first.
+- Static mesh storage adds [startup budgets](Mesh-storage.md#startup-costs) and
+  [its own references](Mesh-storage.md#revisions-to-compare). The direct comparisons with M10 and M11 run once, there.
 
 #54 proves the command on the existing workloads. #72 adds the distinct-handle scenes and repeats the comparison. #56 reviews the complete M10 baseline. Retain all workloads in later runs.
 
-1. Use a known revision for the initial controls. After each phase review, retain its baseline. Compare storage changes against the reviewed M10 and M11 baselines, the #70 R2 release where supported and the two-backend pre-storage reference from #94. Document unsupported combinations and use the corresponding measured build for each backend. Compare each change against its immediate predecessor as well. Build the matching driver for each revision. Hold the workload, inputs, timing boundaries and completed work constant. Reject comparisons that change the work. Record source and binary identities, compiler flags, driver, GPU, display, focus, load, resolution, presentation settings, frames in flight, scene and input hashes.
+1. Use a known revision for the initial controls. After each phase review, retain its baseline. Compare the R2b work against the #70 R2 release where supported and the finished storage work against the reviewed M10 and M11 baselines too. Document unsupported combinations and use the corresponding measured build for each backend. Compare each change against its immediate predecessor as well. Build the matching driver for each revision. Hold the workload, inputs, timing boundaries and completed work constant. Reject comparisons that change the work. Record source and binary identities, compiler flags, driver, GPU, display, focus, load, resolution, presentation settings, frames in flight, scene and input hashes.
 2. Check images and submitted work outside timing. Include the original full and sparse quad cases, large static geometry, a burst of uploads and, from #72 onward, the distinct-handle scenes. Keep startup, peak memory and transfers separate from steady rendering. Turn off tracing and validation during timing.
 3. Alternate baseline and candidate for at least five paired launches per backend and mode. Warm up each run. Fix and publish sample counts in advance. Keep per-frame samples, errors and outliers. Report the median and range of per-run medians, p95 and p99. Record CPU submission, slot wait, acquisition, presentation and whole-frame intervals separately. Label unavailable measurements.
 4. Measure normal foreground presentation, serialized completed frames and sustained throughput separately. For the last mode, include the final completion wait in total elapsed time. Never insert a per-frame drain into the overlap test. A fence wait measures time blocked on the CPU. GPU duration needs GPU timestamps.
 5. Before benchmarking a change, calibrate a noise band from repeated same-revision pairs. Publish the calculation and limits for each metric. Hold them fixed for the candidate. Reject mismatched work or missing evidence. Repeat a suspected regression in an independent block. A repeated slowdown beyond the band in a required metric blocks acceptance. Resolve unstable results before claiming a gain.
-6. Require a reproducible large-mesh improvement on a host with a demonstrated bandwidth problem. Keep one slot in R2. For a later overlap trial require better completed throughput or paced frame times beyond noise, with no regression in paced p95 or p99, correctness or the agreed queue bound. Record the memory and latency tradeoff. Do not assert input-to-display latency from CPU timings.
+6. For static mesh storage, require a reproducible large-mesh improvement on a host with a demonstrated bandwidth problem. Keep one slot in R2. For a later overlap trial require better completed throughput or paced frame times beyond noise, with no regression in paced p95 or p99, correctness or the agreed queue bound. Record the memory and latency tradeoff. Do not assert input-to-display latency from CPU timings.
 
 ## Release decision
 

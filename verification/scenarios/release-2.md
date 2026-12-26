@@ -111,6 +111,6 @@ applicable feature checks.
   outstanding measurements to #94. Smoke and partial runs cannot establish a
   performance claim.
 
-Full historical comparisons, repeated measurements, both-renderer release
-verification and GPU placement evidence remain required in R2b. Neither
-review publishes a release.
+Full historical comparisons, repeated measurements and both-renderer release
+verification remain required in R2b. GPU placement evidence belongs to
+[static mesh storage](../../brain/Plans/Mesh-storage.md). Neither review publishes a release.

@@ -87,7 +87,7 @@ The local experiment changed static mesh placement in disposable copies. Each ro
 
 The original paths waited about 6.18 ms per frame. The experiment used mappable device-local memory on Vulkan and copied into a DEFAULT heap on Direct3D 12. A frozen frame on each backend matched its original in all 921,600 RGB pixels with 77 native draws. The evidence supports a placement problem on that host. It does not establish a portable speedup. The later paced trials ran separately under changing desktop load and showed worse p99 intervals. #53 and #54 must reproduce the problem with public data and matched runs.
 
-The [Vulkan staging guide](https://docs.vulkan.org/tutorial/latest/04_Vertex_buffers/02_Staging_buffer.html) describes the copy needed when local memory cannot be mapped. [Direct3D 12 heap guidance](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_heap_type) distinguishes repeated GPU reads from upload use. #57 and #58 apply those choices to immutable meshes. Keep frequently changing data separate.
+The [Vulkan staging guide](https://docs.vulkan.org/tutorial/latest/04_Vertex_buffers/02_Staging_buffer.html) describes the copy needed when local memory cannot be mapped. [Direct3D 12 heap guidance](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_heap_type) distinguishes repeated GPU reads from upload use. [#57 and #58](Mesh-storage.md) apply those choices to immutable meshes. Keep frequently changing data separate.
 
 ## Where frame overlap can go wrong
 

@@ -105,8 +105,8 @@ each backend. For possible renderer impact, use the [revision comparison](scenar
 with `--renderer-change` to select a smoke run or skip timing. Reserve full
 measurements for the [documented reasons](../brain/Benchmark%20verification.md).
 For R2b, use the [M12 comparison policy](../brain/Plans/Release-2b.md#m12-comparison-policy).
-#94 must qualify the new profile before storage changes. Keep acceptance open for
-invalid evidence, blocking uncertainty or regressions outside the bounded storage exception.
+#94 must qualify the new profile before its comparison with #70 counts. Keep
+acceptance open for invalid evidence, blocking uncertainty or regressions.
 Retain diagnostic uncertainty and original replay verdicts.
 
 Run the [solid mesh checks](scenarios/solid-mesh.md) after changes to mesh
@@ -164,13 +164,16 @@ before measuring CPU submission and frame times. Check
 [distinct mesh handles](scenarios/benchmark.md#compare-scenes-with-distinct-meshes)
 for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 
-Run the [startup comparison](scenarios/startup.md) on Windows after changes to
-mesh creation, mesh storage or the first frames that draw a mesh. Check that all
-three startup intervals stay within their limits on both backends.
+The [startup comparison](scenarios/startup.md) is not qualified yet. Once
+[#57](https://github.com/markinspencer/mrknlib/issues/57) has done that, run it on
+Windows after changes to mesh creation, mesh storage or the first frames that
+draw a mesh. Check that all three startup intervals stay within their limits on
+both backends.
 
 Run the [focused comparisons](scenarios/focused.md) on Windows after changes to
 lighting, texture filters, the external examples or mesh storage. The same guide
-covers the experiment that compares host and device memory for meshes.
+covers the experiment that compares host and device memory for meshes, which is
+not qualified yet.
 
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the

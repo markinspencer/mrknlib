@@ -14,7 +14,7 @@ The first-use guide should show a short caller-owned loop with automatic polling
 
 Release 2 adds an independent project test. Add a moving sprite, label and 3D view using the public guide and its simple loop by default. Check both loop paths at release review. Recover from a missing file or misplaced draw without restarting. Move the package and run it on Windows x64 with Vulkan. [R2 acceptance](../../verification/scenarios/release-2.md) includes functional frame timing, rendering, safety, documentation and independent review. Keep existing Direct3D 12 support and report any missing coverage explicitly.
 
-[Release 2b](Release-2b.md) finishes new Direct3D 12 behavior, verifies the same public examples on both renderers and measures GPU memory and frame pacing. Reserve full performance comparisons and performance claims for that milestone. A Vulkan result alone cannot establish two-backend parity.
+[Release 2b](Release-2b.md) finishes new Direct3D 12 behavior, verifies the same public examples on both renderers and measures frame times and pacing. Reserve full performance comparisons and performance claims for that milestone. A Vulkan result alone cannot establish two-backend parity.
 
 ## What parity means
 
