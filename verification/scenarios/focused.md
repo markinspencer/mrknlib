@@ -29,6 +29,7 @@ Follow the [comparison setup](benchmark.md#compare-revisions).
 Start the command from a terminal that has the focus. Windows lets only the active program pass the focus on.
 A run that starts in the background stops in its first normal launch with `Missing foreground presentation`.
 Leave the computer alone until the command finishes.
+The runner [redraws a corner of the desktop](benchmark.md#redraw-the-desktop-during-paced-launches) during F1, F2 and F3.
 
 ## Run a focused comparison
 

@@ -286,6 +286,39 @@ These CPU intervals cannot show whether the display missed a refresh.
 
 `blocking` in `report.json` lists every result that prevents a pass. The run passes only if the list is empty.
 
+### Redraw the desktop during paced launches
+
+Launches in `normal` mode wait for the display. On the comparison host, 12 to 44 percent of their frames returned
+more than 1.2 ms early or late when nothing else on the desktop changed. With a small rectangle redrawn at every refresh,
+it was 0 to 7 percent. So the runner draws such a rectangle itself.
+
+The cause is not proven. The clock of the GPU drops while the desktop is still, and that is a credible part of it.
+The same alternation also occurs at higher clocks. A changed presentation path or driver queue could
+shift the CPU return times too. Nothing shows that the desktop skipped a composition.
+
+The runner starts [one helper](../compare/redraw_window.py) for each schema 4 run that contains `normal` launches,
+including focused runs and confirmations of that mode. The helper puts a rectangle of 100 by 100 pixels
+into a corner of the primary display. It draws only while the launch in `normal` mode owns the foreground window.
+Startup and placement runs, the other modes and schemas 1 to 3 do not use it.
+
+Leave that corner free. The run ends as invalid if one of these things happens.
+
+- Another window covers the rectangle, the display settings change, a drawing call fails or the helper ends.
+- The redraws do not reach from before the first measured frame until after the last one.
+- One pause is longer than 4.5 refresh periods.
+- A launch misses more than three redraws, or more than one in 100 if it has over 400.
+- The desktop was redrawn during a launch in another mode.
+
+One failed launch ends the run. Do not repeat or replace it. Find the cause and start a new run.
+
+`redraw.json` holds the run ID, the hash and settings of the helper, the rectangle, the display and one entry
+for each launch. `redraw.ticks` holds the time of every redraw. Replay applies the same rules to them.
+A schema 4 run with `normal` launches but without this record is invalid.
+
+Compare paced times only within one run. Never compare them with a run that was recorded without the helper.
+A slowdown may stay hidden if it appears only with a still or irregular desktop, at low GPU clocks
+or while frames wait for the display. The rules cover the measured frames, not the uploads before them.
+
 ### Qualify the method on one revision
 
 Pass the same revision twice to test the method itself. The runner makes two separate clean builds.
