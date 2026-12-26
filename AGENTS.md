@@ -11,7 +11,8 @@ merge into `main`. New Direct3D 12 work waits for #110. Work on the preview bran
 passes the [preview checks](brain/Plans/Release-3-4.md#preview-first-full-checks-after)
 first. The rules below for closing tickets, for releases and for `main` stay the same.
 Finish [R2b](brain/Plans/Release-2b.md) with #100 and #80 beside this work.
-Static mesh storage and frame overlap still need separate authorization.
+Once the 2D interface is finished, [3D follows on the same path](brain/Plans/Roadmap.md#what-comes-after-2d),
+then the performance work with static mesh storage. Frame overlap still needs separate authorization.
 
 ## Local conventions
 

@@ -17,8 +17,8 @@ What Direct3D 12 can do today keeps working. A new drawing call returns a clear 
 **On the morning of Sunday 2026-12-27 someone can write simple 2D games like Snake and Breakout on Vulkan,
 and does not have to change that code later.**
 
-For that, the calls of #103 to #107 and event waiting and screenshots from #108 work in a simple implementation.
-Text and sound keep what works today. The preview has its own branch, separate from `main`.
+For that, the calls of the [interface note](API-2D.md) work in a simple implementation. Their names and behavior are
+raylib's. The preview has its own branch, separate from `main`.
 A feature counts as working there when all of this holds:
 
 - An [independent reviewer](../../AGENTS.md#subagent-delegation) checked its calls once.
@@ -28,8 +28,8 @@ A feature counts as working there when all of this holds:
 
 Never present something as working that crashes or draws wrongly.
 
-After that morning come custom shaders, the [full checks](#full-checks-per-ticket), edge cases and performance,
-then Direct3D 12. The preview closes no ticket and gets no release tag.
+After that morning come custom shaders, then [3D on the same path](Roadmap.md#what-comes-after-2d) with the [full checks](#full-checks-per-ticket)
+of 2D beside it, then performance and Direct3D 12. The preview closes no ticket and gets no release tag.
 
 ### Branches
 
@@ -45,18 +45,18 @@ The preview branch is `2d-preview`. It exists only locally.
 
 ## Work packages until Sunday morning
 
-Two complete proposals were compared. The [interface](API-2D.md) follows the first, because it keeps all existing calls.
-The order of work follows the second.
+The [interface](API-2D.md) follows raylib. Existing calls change first, so that games written after that stay valid.
 
 Three writers work at a time. Each package has its own files, so only the packages with a renderer step wait for each other.
 
 | Package | Writer | Content | Files | Expected | Seen on the screen |
 | --- | --- | --- | --- | --- | --- |
 | Base | Coordinator, 3 | #101 as the first commit of #103, empty files with their `#load` lines | `module.jai` | 30 min | An existing scene |
-| Games | 2 | Snake and Breakout with today's calls | `examples/snake.jai`, `examples/bricks.jai` | 45 min | Both are played from start to end |
+| Games | 2 | Snake and Breakout with the calls of #101, to find defects early | `examples/snake.jai`, `examples/bricks.jai` | 45 min | Both are played from start to end |
 | #103 fixes | 3 | The findings of the #101 review | `image_files`, `image_effects`, `collisions`, `platform/gestures`, guides | 2 h, review 25 min | Not needed. The inputs of the review give the results. |
-| #104 | 1 | Signatures, the common Direct3D 12 error, one camera function for all 2D points | [Interface note](API-2D.md), `render_state`, `draw_2d.jai` | 45 min | Existing scenes unchanged |
-| #105 passes | 1 | Camera, blending, clipping, clearing, kept targets, shape texture | `frame.jai`, `draw_data.jai`, `font.jai`, scope checks in `draw_3d.jai`, `render_state`, `vulkan` | 5 h, review 45 min | A turned camera with text, clipped additive overlap, a trail in a target |
+| #104 base | 1 | The common Direct3D 12 error, one camera function for all 2D points | `render_state`, `draw_2d.jai`, `font.jai` | 30 min | Existing scenes unchanged |
+| #104 names | 1 and 2 | Every existing 2D call in raylib's shape. Writer 1 changes the module, writer 2 all callers and guides. | [Interface note](API-2D.md), `modules/mrknlib`, `examples`, `verification/fixtures` | 90 min, review 25 min | Existing scenes unchanged, raylib's Snake and Breakout are played |
+| #105 passes | 1 | Camera, blending, clipping, clearing, kept targets, shapes texture | `frame.jai`, `draw_data.jai`, `font.jai`, scope checks in `draw_3d.jai`, `render_state`, `vulkan` | 5 h, review 45 min | A turned camera with text, clipped additive overlap, a trail in a target |
 | #105 shapes | 2 | All shapes as quads over the existing path | `shapes.jai` | 3 h, review 30 min | Every shape at half alpha without gaps or darker joins |
 | #107 and event waiting | 3 | Window calls, monitors, event waiting | `window.jai`, `monitors.jai`, `platform`, `input.jai` | 5 h, review 40 min | Every state, both monitors and back |
 | #106 images | 1 | Texture queries, conversion, formats, updates, mip levels, reading back | `textures.jai`, `vulkan` | 3 h, review 30 min | A changed tile, everything else unchanged |
@@ -64,7 +64,8 @@ Three writers work at a time. Each package has its own files, so only the packag
 | #108 capture | 1 | Reading the screen, screenshots | `capture.jai`, `vulkan` | 75 min, review 20 min | The PNG equals the window |
 | Joint check | Fresh agent | All scenes on one commit, validation until exit, Direct3D 12 build | None | 90 min | Everything above |
 
-**Order.** Start with the base and the games. Then the #103 fixes, #104 and the shapes run side by side.
+**Order.** Start with the base and the games. Then the #103 fixes and #104 run side by side. The shapes follow #104.
+CPU images, colors, gamepads and files get raylib's names in a second pass of #104 beside the renderer steps.
 #107 follows the #103 fixes, and event waiting gets its own #108 branch after it. The renderer steps run one after the other: #104, passes, images, the shader part of the
 sprites, capture. Writer 1 owns all of them, with the samplers, the batch keys, the choice of pipelines and the shader
 packages. The part of the sprites without a renderer step runs beside them.
@@ -102,7 +103,7 @@ replace that with a way that costs ordinary frames nothing. The calls stay the s
 | 1 | The [work packages](#work-packages-until-sunday-morning) of the preview |
 | 2 | #109 right after the preview, beside the full checks of #103 to #107 |
 | 3 | The rest of #108 and the release checks |
-| 4 | #110, also called R4b |
+| 4 | #110, also called R4b, [after the 3D preview](Roadmap.md#performance-after-3d) |
 
 **Only one ticket at a time edits the Vulkan backend.** #105, #106, #109 and the capture of #108 take turns. Vertical sync
 and multisampling in #107 need the backend too, so they follow after the preview.
@@ -133,10 +134,9 @@ shader data types with #109. #108 settles the keys and mouse buttons that have n
 The lock covers window, input, files, math, 2D camera, shapes, sprites, images, textures, targets, blending,
 clipping, and the text and sound calls. 3D stays outside. The lock does not define shader calls. #109 only adds new ones.
 
-1. **Existing calls stay as they are.** New work gets new calls. The [interface note](API-2D.md) lists them with their
-   rules and names [the one change before the lock](API-2D.md#the-one-change-before-the-lock).
-2. Only #103 brings other breaks, the documented ones of #101 in `Camera2`, `Key` and `Rectangle`.
-   Its guides show how to change the callers.
+1. **The calls get raylib's shape first.** The [interface note](API-2D.md) states the rules and lists the calls and changes.
+2. #104 changes every existing call that the lock covers, with all examples, checks and guides. The breaks of #101 in `Camera2`,
+   `Key` and `Rectangle` belong to that change. A table shows old and new calls.
 3. Each drawing call has a design that Vulkan and Direct3D 12 can both carry out.
 4. #104 locks the calls after the review and after they compile in the module. The work behind them goes on.
    A call that is not built yet returns an error that says so. A query without an error result returns its empty value.
@@ -189,17 +189,18 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
 
 ## Expected dates
 
-These are expectations of 2026-12-26, not promises. The clock times assume a start at 09:30.
+These are expectations of 2026-12-26, not promises. Development started at 08:46.
 
 | Result | Expected |
 | --- | --- |
-| Snake and Breakout run, games can be written | 2026-12-26, about 11:00 |
+| Raylib's names are in, Snake and Breakout run, games can be written | 2026-12-26, about 13:00 |
 | The fixes of #103 are in the preview | About 12:30 |
-| Camera, blending, clipping and all shapes | About 17:00 |
-| Windows, monitors, event waiting and texture updates | About 21:00 |
-| Sprite regions, sampling, screenshots and the joint check | 2026-12-27, about 02:00 |
-| 2D preview on Vulkan with locked calls | 2026-12-27, 08:00, with the time since 02:00 as reserve for one failed round |
+| Camera, blending, clipping and all shapes | About 18:00 |
+| Windows, monitors, event waiting and texture updates | About 22:00 |
+| Nine-patch, filter, wrap, screenshots and the joint check | 2026-12-27, about 03:00 |
+| 2D preview on Vulkan with locked calls | 2026-12-27, 08:00, with the time since 03:00 as reserve for one failed round |
 | Custom shaders, full checks and fixes | From 2026-12-27 on |
 | 2D drawing on Vulkan complete | 2026-12-30 to 2027-01-01 |
 | R3 | 2026-12-30 to 2026-12-31 |
 | R4 with shaders | First week of January 2027 |
+| 3D | Starts once the 2D interface is finished. Its dates follow with its call list. |

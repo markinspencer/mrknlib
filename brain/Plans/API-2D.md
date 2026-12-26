@@ -2,261 +2,418 @@
 
 [Release 3 and Release 4](Release-3-4.md) · [Module guide](../../modules/mrknlib/README.md) · [Feature tracker](Parity.md)
 
-This note lists the new calls for 2D programs and the rules they follow. [#104](https://github.com/markinspencer/mrknlib/issues/104) locks them.
-Existing calls stay as their [guides](../../modules/mrknlib/README.md) describe them.
+**The public interface of mrknlib is a Jai version of raylib's.** Someone who knows raylib recognizes the calls and can translate a
+program almost line by line. [raylib 6.2](Parity.md#reference-versions) decides names, parameters, their order, units, defaults and behavior.
+The maintainer decided this on 2026-12-26. Existing calls change for it before [the lock](Release-3-4.md#how-the-lock-works).
 
-**The new calls are designed and type-checked. They are not built yet.** Nothing here has run or been seen on the screen.
-An independent review approved the interface with changes, which this note contains.
-#104 locks the calls once they compile in the module.
+**The calls below are designed and type-checked, not built yet.** Until [#104](https://github.com/markinspencer/mrknlib/issues/104) has changed the module, its
+[guides](../../modules/mrknlib/README.md) describe the calls that work. raylib's own Snake, translated line by line, and a texture program with every
+kind of drawing call type-check against this list. Nothing here has run or been seen on the screen.
 
-112 example and fixture programs give the same type-check result with and without the new calls on both renderers.
+## Naming
 
-## The one change before the lock
+1. **Procedures** have raylib's name in snake_case. `InitWindow` is `init_window`, `BeginMode2D` is `begin_mode_2d` and
+   `CheckCollisionCircleRec` is `check_collision_circle_rec`.
+2. **The endings `V`, `Rec`, `Ex` and `Pro` disappear** where they only mark another set of parameters. All sets share the plain name.
+   `draw_texture` covers `DrawTexture`, `DrawTextureV`, `DrawTextureEx`, `DrawTextureRec` and `DrawTexturePro`. Endings with a meaning
+   stay, as in `draw_rectangle_gradient_v` (vertical) or `check_collision_point_rec`. `get_mouse_wheel_move_v` stays because only its result differs.
+3. **Types** keep raylib's name, such as `Vector2`, `Texture2D` and `NPatchInfo`. Option lists drop the prefix of their members. `KEY_SPACE` is
+   `.SPACE`, `TEXTURE_FILTER_BILINEAR` is `.BILINEAR` and `FLAG_WINDOW_RESIZABLE` is `.WINDOW_RESIZABLE`.
+4. **Parameters** keep raylib's order. Pixel positions that are `int` in raylib are `s32`. A pointer with a count is a slice and a C string
+   is a `string`.
 
-`draw_rectangle` gets a second form that takes a `Rectangle`. That breaks only code that stores the call in a variable
-without a type, because two calls then have that name. Name the type of the call you want:
+## What differs because it is Jai
+
+- A call that can fail also returns the reason. Ignoring it is allowed, so raylib code carries over. The first result is then what
+  raylib returns, or `false`. A rejected draw queues nothing. The text stays valid until the temporary storage is reset.
+- `tint` is `WHITE` when it is left out in `draw_texture` and `draw_texture_npatch`.
+- `set_config_flags` returns nothing. `init_window` reports a flag that does not work yet.
+- `Font`, `Sound`, `Texture2D` and `RenderTexture2D` may get more of raylib's fields later. Never write them as a literal by position.
+- `check_collision_lines` returns the point instead of writing through a pointer.
+- Resources with an `unload_` call are freed with it. Free other owned memory with Jai's own calls.
+- Call `reset_temporary_storage()` once in each pass of the main loop when the program builds texts with `tprint`. The library never resets it,
+  because that would free the program's own data.
+- An operation that Jai's own modules already offer gets no second name, such as paths, text formatting and most of raymath.
+- `Vector2`, `Vector3`, `Vector4` and `Quaternion` are the types of Jai's `Math` module, with its operators and procedures such as
+  `length`, `dot` and `lerp`. A program can import `Math` and mrknlib side by side. `get_time` is the clock of Jai's `Basic`, so both modules can be
+  open. It counts from `init_window`, or from an earlier call of that clock, and keeps running when another window opens.
+- `set_blend_factors` and `set_blend_factors_separate` come from raylib's `rlgl`. Call them before `begin_blend_mode` with `.CUSTOM` or
+  `.CUSTOM_SEPARATE`.
+
+## Where mrknlib keeps its own behavior
+
+- Pictures drawn into a target stand upright. raylib programs flip them with a negative height, which is not needed here.
+- The alpha stored in a target follows the usual rule for layers. raylib multiplies it twice. On the window both look the same.
+- Drawing always uses the full resolution of the screen. `.WINDOW_HIGHDPI` changes nothing.
+- `draw_frame`, `begin_frame`, `end_frame`, `cancel_frame` and `init_window_for_host_events` stay for programs that handle errors for each frame or read
+  the events themselves. `begin_drawing` and `end_drawing` are the normal way.
+- Collisions are stricter than raylib's with invalid numbers and more exact at extreme sizes. Overlapping segments on one line intersect, and a line with
+  equal ends acts as a point. raylib reports neither.
+- These extras have no counterpart in raylib: `key_state` and `mouse_button_state` count presses exactly, `measure_text_lines` returns baselines, the line
+  count and missing glyphs, `set_text_input` turns typed text off, `package_asset_path` finds the files of a program, `renderer_info`,
+  `renderer_description` and `frame_stats` describe the renderer.
+- A drawing call that Direct3D 12 cannot carry out yet returns one common error there, until [#110](https://github.com/markinspencer/mrknlib/issues/110).
+
+## What changes in existing calls
+
+| Before | From #104 on |
+| --- | --- |
+| Angles in radians | Degrees in drawing calls, `Camera2D.rotation`, image rotation and gestures. Pure math stays in radians, as in raymath. |
+| The window can be resized | Fixed size. Call `set_config_flags(.WINDOW_RESIZABLE)` before `init_window` to allow it. |
+| No exit key | Escape closes the window. `set_exit_key(.NULL)` turns that off. |
+| `Camera2` with `center` and an offset from the middle | `Camera2D` with `target` and an offset from the top left corner |
+| `key_state(key).pressed` | `is_key_pressed(key)`, `is_key_down`, `is_key_released` and `is_key_up` |
+| `draw_sprite` with a whole-number source | `draw_texture` with raylib's sets of parameters, fractions and negative sizes that mirror |
+| `begin_target(target, color)` clears | `begin_texture_mode(target)` keeps the contents. `clear_background` clears. |
+| Text by a whole-number scale | Text by `font_size`, also between whole steps |
+| A filter for each draw | `set_texture_filter` and `set_texture_wrap` for each texture |
+| `font_size` of a TrueType font counts pixels per em | It is the height from ascent to descent. |
+| `play_sound` returns a voice and sounds overlap | `play_sound(sound)` starts that sound again. `load_sound_alias` gives a second one that plays at the same time. |
+
+`begin_drawing` starts a frame. `end_drawing` presents it, waits for the target frame rate and reads the events. Draws return `true` and draw nothing
+while the window is minimized, and the pause does not count in the next `get_frame_time`. Closing the window ends an open frame. A program that ignores every result must not crash.
+
+## Types
+
+`Image` and `PixelFormat` keep the content they have today, with the names of raylib.
 
 ```jai
-draw: (float32, float32, float32, float32, Color) -> bool, string = draw_rectangle;
+Vector2 :: Math.Vector2;
+Vector3 :: Math.Vector3;
+Vector4 :: Math.Vector4;
+Quaternion :: Math.Quaternion;
+Rectangle :: struct { x: float32; y: float32; width: float32; height: float32; }
+Color :: struct { r: u8; g: u8; b: u8; a: u8 = 255; }
+Camera2D :: struct { offset: Vector2; target: Vector2; rotation: float32; zoom: float32 = 1; }
+Texture2D :: struct { id: u64; width: s32; height: s32; mipmaps: s32 = 1; format: PixelFormat = .UNCOMPRESSED_R8G8B8A8; }
+RenderTexture2D :: struct { id: u64; texture: Texture2D; }
+NPatchInfo :: struct { source: Rectangle; left: s32; top: s32; right: s32; bottom: s32; layout: NPatchLayout; }
+Font :: struct { id: u64; base_size: s32; }
+AudioStream :: struct { id: u64; sample_rate: u32; sample_size: u32; channels: u32; }
+Sound :: struct { stream: AudioStream; frame_count: u32; }
 ```
 
-After #104 every new operation gets a name of its own.
+## Window, monitors, clipboard and cursor
 
-## Rules
-
-1. **Promise.** Locked calls keep their name, parameters, defaults, results and struct fields. Later work adds new calls.
-   Enums may gain values at the end. An `if #complete` over such an enum then needs the new case.
-2. **Errors.** A rejected draw queues nothing and returns a reason. The text stays valid until the temporary storage is reset.
-   A clipped or invisible draw succeeds. A failed presentation can already have stored draws in targets.
-   - Infinite numbers and numbers that are not a number are an error in new calls. Existing calls treat them as before, and
-     `draw_rectangle` with a `Rectangle` treats them like its first form.
-   - A query reports a missing value as its signature shows, with an empty value, an `ok` result or an error text.
-     `texture_info` returns an error only for a handle that is not valid. A valid target without contents has `readable = false`.
-   - On Direct3D 12 a new drawing call returns one common error before it changes anything. `draw_rectangle` with a
-     `Rectangle`, shapes and the camera may work there if they need no backend change.
-3. **Scopes.** Only one scope of each kind is open at a time. Opening a second one is an error. Its end call restores the
-   default. An unclosed scope discards the frame. A 3D view cannot start inside one of these scopes.
-   If nested scopes ever come, they get push and pop calls of their own.
-4. **Camera.** `begin_2d` moves, turns and scales every 2D draw, including text. Widths and radii scale with the zoom.
-5. **Clip.** The area uses drawing units, or texels in a target, and ignores the camera. `clear_background` respects the
-   clip and ignores camera, blend and effect.
-6. **Targets.** `render_size` gives the pixels of the window or of the active target.
-   - `begin_target` and `resume_target` start without camera, blend, clip or effect. `end_target` restores the outer ones.
-     If one of them is still open inside the target, `end_target` fails and changes nothing.
-   - A new or resized target cannot be sampled or read. The first `resume_target` on it clears it to transparent.
-     Every later resume keeps the contents, including earlier draws of the same frame.
-   - The active target cannot be sampled, also not as the shape texture.
-   - A canceled frame leaves the contents of earlier frames alone. Resizing keeps the format.
-   - Clears and ordinary `ALPHA` draws into a transparent target store colors multiplied by alpha, as today.
-     Other modes write their equation directly and can leave color values above alpha.
-   - Filtering works on the stored values. Sampling and `read_texture` then divide the color by alpha and return black where
-     alpha is zero. Normalized formats such as `RGBA8` are clamped. Uploaded textures stay straight.
-7. **Blending.** Colors passed to draws stay straight. The table is the behavior of mrknlib.
-
-   | Mode | Color | Alpha |
-   | --- | --- | --- |
-   | `ALPHA` | Source times its alpha, over | Over |
-   | `ADDITIVE` | Source times its alpha, plus destination | Sum |
-   | `MULTIPLIED` | Source times destination, plus destination times one minus source alpha | Unchanged |
-   | `ADD_COLORS` | Source plus destination | Sum |
-   | `SUBTRACT_COLORS` | Source minus destination | Unchanged |
-   | `PREMULTIPLIED` | Source as given, over | Over |
-
-   - The alpha of three modes differs from raylib. raylib multiplies the source alpha by itself in `ALPHA` and `ADDITIVE`
-     and subtracts the destination alpha in `SUBTRACT_COLORS`. `begin_custom_blend` gives raylib's exact equations.
-   - `PREMULTIPLIED` expects colors that are already multiplied by alpha.
-   - `begin_custom_blend` combines the drawn color with the stored destination. `MIN` and `MAX` ignore the factors.
-     A combination that the renderer does not support is an error, and the scope does not open.
-8. **Shapes.** Angles are in radians and run clockwise on the screen from `start_angle` to `end_angle`. `segments = 0`
-   chooses the number. Triangles accept both windings.
-   - The outline of a closed shape grows inward from its edge and fills the shape when the hole closes. Negative thickness
-     is an error in the new outline calls. `draw_circle_outline` stays unchanged. Strips and splines are centered on
-     their path, as `draw_line` is.
-   - Neighboring strokes cover each pixel of their join once. Strokes that cross elsewhere can overlap. Joins are mitered
-     up to four times the half width and beveled after that.
-   - Edges without length are skipped after a curve is evaluated. Repeated points of splines and triangle strips count.
-     Fewer points than a shape needs is an error.
-   - A radial gradient differs by at most 2 of 255 steps from the exact value.
-   - `draw_pixel` covers the unit square at the floored position.
-   - `set_shape_texture` borrows the texture until another one is set. Shapes are plain white again after a call without
-     arguments, after the texture is released and after the window closes.
-9. **Splines.** One span takes 2, 4, 4, 3 or 4 points in the order of `Spline_Kind`. Each further span adds 1, 1, 1, 2
-   or 3 points. Other counts are an error, also where raylib ignores the incomplete rest.
-10. **Sprite regions.** `source` is in texels, `destination` in drawing units and `origin` in destination units.
-    The size of `destination` counts without its sign, and `origin` lands on its `x` and `y`. A negative source width or
-    height mirrors that axis in place. `draw_sprite` and its integer source stay as they are.
-11. **Sampling.** The wrap mode applies only to an axis on which the source reaches outside the texture.
-    - For a source on whole texels, nearest and linear reads of the full-size level stay inside the source on each axis.
-    - For fractional edges the coordinate stops half a texel inside. A side shorter than one texel uses its middle.
-    - Neighbors in an atlas can mix at fractional edges, with mip levels and with anisotropy.
-    - `TRILINEAR` and `anisotropy` above 1 need mip levels, otherwise the draw returns an error.
-12. **Textures.** `texture_from_image` copies any uncompressed image and converts it to RGBA8. Use it after `load_image` for
-    files that `load_texture` does not read. `update_texture` works between frames, keeps the handle and rebuilds existing
-    mip levels. Targets come in `RGBA8` and `RGBA16F`.
-    - `read_texture` returns straight colors from the top row down. Free that image with `release_image`.
-    - `read_screen` and `take_screenshot` use the last presented frame and fail before the first one. That frame survives a
-      failed presentation and is gone when the window opens again.
-    - `take_screenshot` chooses the format by the file extension, as `export_image` does.
-13. **Window.** Both existing open calls stay. `DEFAULT_WINDOW_FLAGS` describes what they do. An option that is not built
-    yet returns an error and changes nothing. `set_window_flags(0, disable = .MINIMIZED | .MAXIMIZED)` restores the window.
-    - `FOCUSED` only reports a state. `NO_FOCUS_ON_SHOW` opens the window without taking the focus. `ALWAYS_RUN` concerns
-      minimized windows. The existing open calls keep skipping frames there.
-    - `native_window` lends the `HWND` until the window closes, or returns null.
-    - `window_resized` holds for one poll. Monitor numbers start at zero and stay valid until the displays change.
-      Free a monitor name after use. A physical size of zero means unknown.
-14. **Event waiting.** It is off by default and fails when the host reads the events. The first poll after switching it on
-    returns at once. Later polls sleep until an event comes, handle it once and empty the queue. A poll never sleeps while a
-    close is pending. Switching it off or opening a new window resets it.
-15. **Limits.** The [last section](#not-covered-yet) names what these calls leave out.
-
-## Camera, blending, clipping and targets
-
-These calls belong to [#105](https://github.com/markinspencer/mrknlib/issues/105). The [module guide](../../modules/mrknlib/README.md#2d-camera) describes `Camera2`.
+New calls belong to [#107](https://github.com/markinspencer/mrknlib/issues/107), event waiting to [#108](https://github.com/markinspencer/mrknlib/issues/108).
 
 ```jai
-Blend_Mode :: enum u8 { ALPHA; ADDITIVE; MULTIPLIED; ADD_COLORS; SUBTRACT_COLORS; PREMULTIPLIED; }
-Blend_Factor :: enum u8 {
-    ZERO; ONE;
-    SOURCE_COLOR; ONE_MINUS_SOURCE_COLOR; DESTINATION_COLOR; ONE_MINUS_DESTINATION_COLOR;
-    SOURCE_ALPHA; ONE_MINUS_SOURCE_ALPHA; DESTINATION_ALPHA; ONE_MINUS_DESTINATION_ALPHA;
-    CONSTANT_COLOR; ONE_MINUS_CONSTANT_COLOR; CONSTANT_ALPHA; ONE_MINUS_CONSTANT_ALPHA;
-    SOURCE_ALPHA_SATURATE;
+ConfigFlags :: enum_flags u32 {
+    FULLSCREEN_MODE :: 0x2; WINDOW_RESIZABLE :: 0x4; WINDOW_UNDECORATED :: 0x8; WINDOW_TRANSPARENT :: 0x10;
+    MSAA_4X_HINT :: 0x20; VSYNC_HINT :: 0x40; WINDOW_HIDDEN :: 0x80; WINDOW_ALWAYS_RUN :: 0x100;
+    WINDOW_MINIMIZED :: 0x200; WINDOW_MAXIMIZED :: 0x400; WINDOW_UNFOCUSED :: 0x800; WINDOW_TOPMOST :: 0x1000;
+    WINDOW_HIGHDPI :: 0x2000; WINDOW_MOUSE_PASSTHROUGH :: 0x4000; BORDERLESS_WINDOWED_MODE :: 0x8000; INTERLACED_HINT :: 0x1_0000;
 }
-Blend_Operation :: enum u8 { ADD; SUBTRACT; REVERSE_SUBTRACT; MIN; MAX; }
-Blend_Equation :: struct { source: Blend_Factor; destination: Blend_Factor; operation: Blend_Operation; }
-
-begin_2d :: (camera: Camera2) -> bool, string;
-end_2d :: () -> bool, string;
-begin_blend :: (mode: Blend_Mode) -> bool, string;
-begin_custom_blend :: (color: Blend_Equation, alpha: Blend_Equation, constant: Color = BLANK) -> bool, string;
-end_blend :: () -> bool, string;
-begin_clip :: (area: Rectangle) -> bool, string;
-end_clip :: () -> bool, string;
-clear_background :: (color: Color) -> bool, string;
-resume_target :: (target: Texture) -> bool, string;
-render_size :: () -> width: s32, height: s32;
-```
-
-**Covers in raylib:** `BeginMode2D`, `EndMode2D`, `BeginBlendMode`, `EndBlendMode`, `BeginScissorMode`, `EndScissorMode`, `ClearBackground`, `BeginTextureMode`, `GetRenderWidth`, `GetRenderHeight`.
-
-## Shapes
-
-These calls belong to [#105](https://github.com/markinspencer/mrknlib/issues/105). The existing `draw_rectangle`, `draw_line`, `draw_circle` and `draw_circle_outline` stay.
-
-```jai
-draw_rectangle :: (rectangle: Rectangle, color: Color, rotation: float32 = 0, origin: Vec2 = .{}) -> bool, string;
-draw_rectangle_gradient :: (rectangle: Rectangle, top_left: Color, bottom_left: Color, bottom_right: Color, top_right: Color) -> bool, string;
-draw_rectangle_outline :: (rectangle: Rectangle, thickness: float32, color: Color) -> bool, string;
-draw_rounded_rectangle :: (rectangle: Rectangle, roundness: float32, color: Color, segments: s32 = 0) -> bool, string;
-draw_rounded_rectangle_outline :: (rectangle: Rectangle, roundness: float32, thickness: float32, color: Color, segments: s32 = 0) -> bool, string;
-draw_pixel :: (position: Vec2, color: Color) -> bool, string;
-draw_line_strip :: (points: [] Vec2, thickness: float32, color: Color, closed: bool = false) -> bool, string;
-draw_dashed_line :: (start: Vec2, end: Vec2, thickness: float32, dash: float32, gap: float32, color: Color) -> bool, string;
-draw_eased_line :: (start: Vec2, end: Vec2, thickness: float32, color: Color) -> bool, string;
-draw_triangle :: (a: Vec2, b: Vec2, c: Vec2, color: Color) -> bool, string;
-draw_triangle_gradient :: (a: Vec2, b: Vec2, c: Vec2, a_color: Color, b_color: Color, c_color: Color) -> bool, string;
-draw_triangle_outline :: (a: Vec2, b: Vec2, c: Vec2, thickness: float32, color: Color) -> bool, string;
-draw_triangle_fan :: (points: [] Vec2, color: Color) -> bool, string;
-draw_triangle_strip :: (points: [] Vec2, color: Color) -> bool, string;
-draw_polygon :: (center: Vec2, sides: s32, radius: float32, color: Color, rotation: float32 = 0) -> bool, string;
-draw_polygon_outline :: (center: Vec2, sides: s32, radius: float32, thickness: float32, color: Color, rotation: float32 = 0) -> bool, string;
-draw_circle_gradient :: (center: Vec2, radius: float32, inner: Color, outer: Color) -> bool, string;
-draw_circle_sector :: (center: Vec2, radius: float32, start_angle: float32, end_angle: float32, color: Color, segments: s32 = 0) -> bool, string;
-draw_circle_sector_outline :: (center: Vec2, radius: float32, start_angle: float32, end_angle: float32, thickness: float32, color: Color, segments: s32 = 0) -> bool, string;
-draw_ellipse :: (center: Vec2, radii: Vec2, color: Color) -> bool, string;
-draw_ellipse_outline :: (center: Vec2, radii: Vec2, thickness: float32, color: Color) -> bool, string;
-draw_ring :: (center: Vec2, inner_radius: float32, outer_radius: float32, start_angle: float32, end_angle: float32, color: Color, segments: s32 = 0) -> bool, string;
-draw_ring_outline :: (center: Vec2, inner_radius: float32, outer_radius: float32, start_angle: float32, end_angle: float32, thickness: float32, color: Color, segments: s32 = 0) -> bool, string;
-Spline_Kind :: enum u8 { LINEAR; BASIS; CATMULL_ROM; QUADRATIC_BEZIER; CUBIC_BEZIER; }
-draw_spline :: (points: [] Vec2, kind: Spline_Kind, thickness: float32, color: Color) -> bool, string;
-set_shape_texture :: (texture: Texture = .{}, source: Rectangle = .{}) -> bool, string;
-shape_texture :: () -> Texture, Rectangle;
-```
-
-**Covers in raylib:** `DrawPixel`, `DrawPixelV`, `DrawLineStrip`, `DrawLineBezier`, `DrawLineDashed`, `DrawTriangle`, `DrawTriangleGradient`, `DrawTriangleLines`, `DrawTriangleLinesEx`, `DrawTriangleFan`, `DrawTriangleStrip`, `DrawRectanglePro`, `DrawRectangleGradientV`, `DrawRectangleGradientH`, `DrawRectangleGradientEx`, `DrawRectangleLines`, `DrawRectangleLinesEx`, `DrawRectangleRounded`, `DrawRectangleRoundedLines`, `DrawRectangleRoundedLinesEx`, `DrawPoly`, `DrawPolyLines`, `DrawPolyLinesEx`, `DrawCircleGradient`, `DrawCircleSector`, `DrawCircleSectorLines`, `DrawCircleSectorLinesEx`, `DrawEllipse`, `DrawEllipseV`, `DrawEllipseLines`, `DrawEllipseLinesV`, `DrawEllipseLinesEx`, `DrawRing`, `DrawRingLines`, `DrawRingLinesEx`, `DrawSplineLinear`, `DrawSplineBasis`, `DrawSplineCatmullRom`, `DrawSplineBezierQuadratic`, `DrawSplineBezierCubic`, `DrawSplineSegmentLinear`, `DrawSplineSegmentBasis`, `DrawSplineSegmentCatmullRom`, `DrawSplineSegmentBezierQuadratic`, `DrawSplineSegmentBezierCubic`, `SetShapesTexture`, `GetShapesTexture`, `GetShapesTextureRectangle`.
-
-`DrawLine` and `DrawLineV` use the existing `draw_line`.
-
-## Sprites, textures and reading back
-
-These calls belong to [#106](https://github.com/markinspencer/mrknlib/issues/106), `take_screenshot` to [#108](https://github.com/markinspencer/mrknlib/issues/108).
-
-```jai
-Texture_Wrap :: enum u8 { CLAMP; REPEAT; MIRROR_REPEAT; MIRROR_CLAMP; }
-Sampling :: struct { filter: Texture_Filter; wrap_x: Texture_Wrap; wrap_y: Texture_Wrap; anisotropy: s32 = 1; }
-Patch_Layout :: enum u8 { NINE; THREE_HORIZONTAL; THREE_VERTICAL; }
-Patch :: struct { source: Rectangle; left: s32; top: s32; right: s32; bottom: s32; layout: Patch_Layout; }
-Texture_Info :: struct { width: s32; height: s32; mip_levels: s32; format: Pixel_Format; is_target: bool; readable: bool; }
-draw_sprite_region :: (texture: Texture, source: Rectangle, destination: Rectangle, origin: Vec2 = .{}, rotation: float32 = 0, tint: Color = WHITE, sampling: Sampling = .{}) -> bool, string;
-draw_patch :: (texture: Texture, patch: Patch, destination: Rectangle, origin: Vec2 = .{}, rotation: float32 = 0, tint: Color = WHITE, sampling: Sampling = .{}) -> bool, string;
-texture_info :: (texture: Texture) -> Texture_Info, error: string;
-texture_from_image :: (image: Image) -> Texture, string;
-create_render_target_with_format :: (width: s32, height: s32, format: Pixel_Format) -> Texture, string;
-update_texture :: (texture: Texture, image: Image, region: Sprite_Source = .{}) -> bool, string;
-generate_texture_mipmaps :: (texture: Texture) -> bool, string;
-read_texture :: (texture: Texture) -> Image, error: string;
-read_screen :: () -> Image, error: string;
-take_screenshot :: (path: string) -> bool, string;
-```
-
-**Covers in raylib:** `DrawTextureEx`, `DrawTextureRec`, `DrawTexturePro`, `DrawTextureNPatch`, `SetTextureFilter`, `SetTextureWrap`, `IsTextureValid`, `IsRenderTextureValid`, `LoadTexture`, `LoadTextureFromImage`, `LoadRenderTextureEx`, `UpdateTexture`, `UpdateTextureRec`, `GenTextureMipmaps`, `LoadImageFromTexture`, `LoadImageFromScreen`, `TakeScreenshot`.
-
-## Window and monitors
-
-These calls belong to [#107](https://github.com/markinspencer/mrknlib/issues/107).
-
-```jai
-Window_Flags :: enum_flags u32 {
-    RESIZABLE; HIGH_DPI; VSYNC; FULLSCREEN; BORDERLESS_FULLSCREEN; UNDECORATED; HIDDEN; MINIMIZED; MAXIMIZED;
-    FOCUSED; NO_FOCUS_ON_SHOW; ALWAYS_ON_TOP; CLICK_THROUGH; ALWAYS_RUN; TRANSPARENT; MSAA_4X; INTERLACED;
-}
-DEFAULT_WINDOW_FLAGS :: Window_Flags.RESIZABLE | .HIGH_DPI | .VSYNC;
-Monitor_Info :: struct { x: s32; y: s32; width: s32; height: s32; width_mm: s32; height_mm: s32; refresh_rate: float32; }
-open_window_with_flags :: (title: string, width: s32, height: s32, flags: Window_Flags, host_events: bool = false) -> bool, string;
-window_is_open :: () -> bool;
-window_resized :: () -> bool;
-window_flags :: () -> Window_Flags;
-set_window_flags :: (enable: Window_Flags, disable: Window_Flags = 0) -> bool, string;
-set_window_icon :: (images: ..Image) -> bool, string;
+set_config_flags :: (flags: ConfigFlags);
+init_window :: (width: s32, height: s32, title: string) -> bool, string;
+init_window_for_host_events :: (width: s32, height: s32, title: string) -> bool, string;
+close_window :: ();
+window_should_close :: () -> bool;
+is_window_ready :: () -> bool;
+is_window_fullscreen :: () -> bool;
+is_window_hidden :: () -> bool;
+is_window_minimized :: () -> bool;
+is_window_maximized :: () -> bool;
+is_window_focused :: () -> bool;
+is_window_resized :: () -> bool;
+is_window_state :: (flag: ConfigFlags) -> bool;
+set_window_state :: (flags: ConfigFlags) -> bool, string;
+clear_window_state :: (flags: ConfigFlags) -> bool, string;
+toggle_fullscreen :: () -> bool, string;
+toggle_borderless_windowed :: () -> bool, string;
+maximize_window :: () -> bool, string;
+minimize_window :: () -> bool, string;
+restore_window :: () -> bool, string;
+set_window_icon :: (image: Image) -> bool, string;
+set_window_icons :: (images: [] Image) -> bool, string;
 set_window_title :: (title: string) -> bool, string;
 set_window_position :: (x: s32, y: s32) -> bool, string;
-set_window_monitor :: (index: s32) -> bool, string;
-set_window_size :: (width: s32, height: s32) -> bool, string;
+set_window_monitor :: (monitor: s32) -> bool, string;
 set_window_min_size :: (width: s32, height: s32) -> bool, string;
 set_window_max_size :: (width: s32, height: s32) -> bool, string;
+set_window_size :: (width: s32, height: s32) -> bool, string;
 set_window_opacity :: (opacity: float32) -> bool, string;
-focus_window :: () -> bool, string;
-native_window :: () -> *void;
-window_position :: () -> x: s32, y: s32, ok: bool;
-window_scale :: () -> Vec2, bool;
-monitor_count :: () -> s32;
-current_monitor :: () -> index: s32, ok: bool;
-monitor_info :: (index: s32) -> Monitor_Info, error: string;
-monitor_name :: (index: s32) -> string, error: string;
+set_window_focused :: () -> bool, string;
+get_window_handle :: () -> *void;
+get_screen_width :: () -> s32;
+get_screen_height :: () -> s32;
+get_render_width :: () -> s32;
+get_render_height :: () -> s32;
+get_monitor_count :: () -> s32;
+get_current_monitor :: () -> s32;
+get_monitor_position :: (monitor: s32) -> Vector2;
+get_monitor_width :: (monitor: s32) -> s32;
+get_monitor_height :: (monitor: s32) -> s32;
+get_monitor_physical_width :: (monitor: s32) -> s32;
+get_monitor_physical_height :: (monitor: s32) -> s32;
+get_monitor_refresh_rate :: (monitor: s32) -> s32;
+get_window_position :: () -> Vector2;
+get_window_scale_dpi :: () -> Vector2;
+get_monitor_name :: (monitor: s32) -> string;
+set_clipboard_text :: (text: string) -> bool, string;
+get_clipboard_text :: () -> string, string;
+get_clipboard_image :: () -> Image, string;
+enable_event_waiting :: () -> bool, string;
+disable_event_waiting :: ();
+show_cursor :: () -> bool, string;
+hide_cursor :: () -> bool, string;
+is_cursor_hidden :: () -> bool;
+enable_cursor :: () -> bool, string;
+disable_cursor :: () -> bool, string;
+is_cursor_on_screen :: () -> bool;
 ```
 
-**Covers in raylib:** `InitWindow`, `SetConfigFlags`, `IsWindowReady`, `IsWindowFullscreen`, `IsWindowHidden`, `IsWindowMinimized`, `IsWindowMaximized`, `IsWindowFocused`, `IsWindowResized`, `IsWindowState`, `SetWindowState`, `ClearWindowState`, `ToggleFullscreen`, `ToggleBorderlessWindowed`, `MaximizeWindow`, `MinimizeWindow`, `RestoreWindow`, `SetWindowIcon`, `SetWindowIcons`, `SetWindowTitle`, `SetWindowPosition`, `SetWindowMonitor`, `SetWindowMinSize`, `SetWindowMaxSize`, `SetWindowSize`, `SetWindowOpacity`, `SetWindowFocused`, `GetWindowHandle`, `GetWindowPosition`, `GetWindowScaleDPI`, `GetMonitorCount`, `GetCurrentMonitor`, `GetMonitorPosition`, `GetMonitorWidth`, `GetMonitorHeight`, `GetMonitorPhysicalWidth`, `GetMonitorPhysicalHeight`, `GetMonitorRefreshRate`, `GetMonitorName`.
+## Frame, camera, blending, clipping and targets
 
-## Event waiting
-
-This call belongs to [#108](https://github.com/markinspencer/mrknlib/issues/108).
+New calls belong to [#105](https://github.com/markinspencer/mrknlib/issues/105).
 
 ```jai
-set_event_waiting :: (enabled: bool) -> bool, string;
+begin_drawing :: () -> bool, string;
+end_drawing :: () -> bool, string;
+clear_background :: (color: Color) -> bool, string;
+begin_mode_2d :: (camera: Camera2D) -> bool, string;
+end_mode_2d :: () -> bool, string;
+begin_texture_mode :: (target: RenderTexture2D) -> bool, string;
+end_texture_mode :: () -> bool, string;
+BlendMode :: enum s32 { ALPHA; ADDITIVE; MULTIPLIED; ADD_COLORS; SUBTRACT_COLORS; ALPHA_PREMULTIPLY; CUSTOM; CUSTOM_SEPARATE; }
+BlendFactor :: enum s32 {
+    ZERO :: 0; ONE :: 1; SRC_COLOR :: 0x0300; ONE_MINUS_SRC_COLOR; SRC_ALPHA; ONE_MINUS_SRC_ALPHA; DST_ALPHA; ONE_MINUS_DST_ALPHA;
+    DST_COLOR; ONE_MINUS_DST_COLOR; SRC_ALPHA_SATURATE; CONSTANT_COLOR :: 0x8001; ONE_MINUS_CONSTANT_COLOR; CONSTANT_ALPHA;
+    ONE_MINUS_CONSTANT_ALPHA;
+}
+BlendEquation :: enum s32 { ADD :: 0x8006; MIN; MAX; SUBTRACT :: 0x800A; REVERSE_SUBTRACT; }
+begin_blend_mode :: (mode: BlendMode) -> bool, string;
+end_blend_mode :: () -> bool, string;
+set_blend_factors :: (source: BlendFactor, destination: BlendFactor, equation: BlendEquation) -> bool, string;
+set_blend_factors_separate :: (source_rgb: BlendFactor, destination_rgb: BlendFactor, source_alpha: BlendFactor, destination_alpha: BlendFactor, equation_rgb: BlendEquation, equation_alpha: BlendEquation) -> bool, string;
+begin_scissor_mode :: (x: s32, y: s32, width: s32, height: s32) -> bool, string;
+end_scissor_mode :: () -> bool, string;
+get_world_to_screen_2d :: (position: Vector2, camera: Camera2D) -> Vector2;
+get_screen_to_world_2d :: (position: Vector2, camera: Camera2D) -> Vector2;
 ```
 
-**Covers in raylib:** `EnableEventWaiting`, `DisableEventWaiting`.
+## Timing and random values
+
+These calls exist since #101 under other names.
+
+```jai
+set_target_fps :: (fps: s32);
+get_frame_time :: () -> float32;
+get_time :: Basic.seconds_since_init;
+get_fps :: () -> s32;
+wait_time :: (seconds: float64);
+set_random_seed :: (seed: u32);
+get_random_value :: (min: s32, max: s32) -> s32;
+```
+
+## Keyboard and mouse
+
+These calls exist since #101 under other names. `KeyboardKey` has the members of raylib. `poll_input_events` is for programs that draw
+with `draw_frame` or `begin_frame`. Gamepads, touch and gestures follow the same rules.
+
+```jai
+poll_input_events :: ();
+is_key_pressed :: (key: KeyboardKey) -> bool;
+is_key_pressed_repeat :: (key: KeyboardKey) -> bool;
+is_key_down :: (key: KeyboardKey) -> bool;
+is_key_released :: (key: KeyboardKey) -> bool;
+is_key_up :: (key: KeyboardKey) -> bool;
+get_key_pressed :: () -> KeyboardKey;
+get_char_pressed :: () -> u32;
+get_key_name :: (key: KeyboardKey) -> string;
+set_exit_key :: (key: KeyboardKey);
+MouseButton :: enum u8 { LEFT; RIGHT; MIDDLE; SIDE; EXTRA; FORWARD; BACK; }
+MouseCursor :: enum u8 { DEFAULT; ARROW; IBEAM; CROSSHAIR; POINTING_HAND; RESIZE_EW; RESIZE_NS; RESIZE_NWSE; RESIZE_NESW; RESIZE_ALL; NOT_ALLOWED; }
+is_mouse_button_pressed :: (button: MouseButton) -> bool;
+is_mouse_button_down :: (button: MouseButton) -> bool;
+is_mouse_button_released :: (button: MouseButton) -> bool;
+is_mouse_button_up :: (button: MouseButton) -> bool;
+get_mouse_x :: () -> s32;
+get_mouse_y :: () -> s32;
+get_mouse_position :: () -> Vector2;
+get_mouse_delta :: () -> Vector2;
+set_mouse_position :: (x: s32, y: s32);
+set_mouse_offset :: (offset_x: s32, offset_y: s32);
+set_mouse_scale :: (scale_x: float32, scale_y: float32);
+get_mouse_wheel_move :: () -> float32;
+get_mouse_wheel_move_v :: () -> Vector2;
+set_mouse_cursor :: (cursor: MouseCursor) -> bool, string;
+```
+
+## Shapes and splines
+
+New calls belong to [#105](https://github.com/markinspencer/mrknlib/issues/105).
+
+```jai
+set_shapes_texture :: (texture: Texture2D, source: Rectangle) -> bool, string;
+get_shapes_texture :: () -> Texture2D;
+get_shapes_texture_rectangle :: () -> Rectangle;
+draw_pixel :: (x: s32, y: s32, color: Color) -> bool, string;
+draw_pixel :: (position: Vector2, color: Color) -> bool, string;
+draw_line :: (start_x: s32, start_y: s32, end_x: s32, end_y: s32, color: Color) -> bool, string;
+draw_line :: (start: Vector2, end: Vector2, color: Color) -> bool, string;
+draw_line :: (start: Vector2, end: Vector2, thick: float32, color: Color) -> bool, string;
+draw_line_strip :: (points: [] Vector2, color: Color) -> bool, string;
+draw_line_bezier :: (start: Vector2, end: Vector2, thick: float32, color: Color) -> bool, string;
+draw_line_dashed :: (start: Vector2, end: Vector2, dash_size: s32, space_size: s32, color: Color) -> bool, string;
+draw_triangle :: (v1: Vector2, v2: Vector2, v3: Vector2, color: Color) -> bool, string;
+draw_triangle_gradient :: (v1: Vector2, v2: Vector2, v3: Vector2, c1: Color, c2: Color, c3: Color) -> bool, string;
+draw_triangle_lines :: (v1: Vector2, v2: Vector2, v3: Vector2, color: Color) -> bool, string;
+draw_triangle_lines :: (v1: Vector2, v2: Vector2, v3: Vector2, thick: float32, color: Color) -> bool, string;
+draw_triangle_fan :: (points: [] Vector2, color: Color) -> bool, string;
+draw_triangle_strip :: (points: [] Vector2, color: Color) -> bool, string;
+draw_rectangle :: (x: s32, y: s32, width: s32, height: s32, color: Color) -> bool, string;
+draw_rectangle :: (position: Vector2, size: Vector2, color: Color) -> bool, string;
+draw_rectangle :: (rec: Rectangle, color: Color) -> bool, string;
+draw_rectangle :: (rec: Rectangle, origin: Vector2, rotation: float32, color: Color) -> bool, string;
+draw_rectangle_gradient_v :: (x: s32, y: s32, width: s32, height: s32, top: Color, bottom: Color) -> bool, string;
+draw_rectangle_gradient_h :: (x: s32, y: s32, width: s32, height: s32, left: Color, right: Color) -> bool, string;
+draw_rectangle_gradient :: (rec: Rectangle, top_left: Color, bottom_left: Color, bottom_right: Color, top_right: Color) -> bool, string;
+draw_rectangle_lines :: (x: s32, y: s32, width: s32, height: s32, color: Color) -> bool, string;
+draw_rectangle_lines :: (rec: Rectangle, thick: float32, color: Color) -> bool, string;
+draw_rectangle_rounded :: (rec: Rectangle, roundness: float32, segments: s32, color: Color) -> bool, string;
+draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s32, color: Color) -> bool, string;
+draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s32, thick: float32, color: Color) -> bool, string;
+draw_poly :: (center: Vector2, sides: s32, radius: float32, rotation: float32, color: Color) -> bool, string;
+draw_poly_lines :: (center: Vector2, sides: s32, radius: float32, rotation: float32, color: Color) -> bool, string;
+draw_poly_lines :: (center: Vector2, sides: s32, radius: float32, rotation: float32, thick: float32, color: Color) -> bool, string;
+draw_circle :: (center_x: s32, center_y: s32, radius: float32, color: Color) -> bool, string;
+draw_circle :: (center: Vector2, radius: float32, color: Color) -> bool, string;
+draw_circle_gradient :: (center: Vector2, radius: float32, inner: Color, outer: Color) -> bool, string;
+draw_circle_sector :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32, segments: s32, color: Color) -> bool, string;
+draw_circle_sector_lines :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32, segments: s32, color: Color) -> bool, string;
+draw_circle_sector_lines :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32, segments: s32, thick: float32, color: Color) -> bool, string;
+draw_circle_lines :: (center_x: s32, center_y: s32, radius: float32, color: Color) -> bool, string;
+draw_circle_lines :: (center: Vector2, radius: float32, color: Color) -> bool, string;
+draw_circle_lines :: (center: Vector2, radius: float32, thick: float32, color: Color) -> bool, string;
+draw_ellipse :: (center_x: s32, center_y: s32, radius_h: float32, radius_v: float32, color: Color) -> bool, string;
+draw_ellipse :: (center: Vector2, radius_h: float32, radius_v: float32, color: Color) -> bool, string;
+draw_ellipse_lines :: (center_x: s32, center_y: s32, radius_h: float32, radius_v: float32, color: Color) -> bool, string;
+draw_ellipse_lines :: (center: Vector2, radius_h: float32, radius_v: float32, color: Color) -> bool, string;
+draw_ellipse_lines :: (center: Vector2, radius_h: float32, radius_v: float32, thick: float32, color: Color) -> bool, string;
+draw_ring :: (center: Vector2, inner_radius: float32, outer_radius: float32, start_angle: float32, end_angle: float32, segments: s32, color: Color) -> bool, string;
+draw_ring_lines :: (center: Vector2, inner_radius: float32, outer_radius: float32, start_angle: float32, end_angle: float32, segments: s32, color: Color) -> bool, string;
+draw_ring_lines :: (center: Vector2, inner_radius: float32, outer_radius: float32, start_angle: float32, end_angle: float32, segments: s32, thick: float32, color: Color) -> bool, string;
+draw_spline_linear :: (points: [] Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_basis :: (points: [] Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_catmull_rom :: (points: [] Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_bezier_quadratic :: (points: [] Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_bezier_cubic :: (points: [] Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_segment_linear :: (p1: Vector2, p2: Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_segment_basis :: (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_segment_catmull_rom :: (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_segment_bezier_quadratic :: (p1: Vector2, c2: Vector2, p3: Vector2, thick: float32, color: Color) -> bool, string;
+draw_spline_segment_bezier_cubic :: (p1: Vector2, c2: Vector2, c3: Vector2, p4: Vector2, thick: float32, color: Color) -> bool, string;
+get_spline_point_linear :: (start: Vector2, end: Vector2, t: float32) -> Vector2;
+get_spline_point_basis :: (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, t: float32) -> Vector2;
+get_spline_point_catmull_rom :: (p1: Vector2, p2: Vector2, p3: Vector2, p4: Vector2, t: float32) -> Vector2;
+get_spline_point_bezier_quadratic :: (p1: Vector2, c2: Vector2, p3: Vector2, t: float32) -> Vector2;
+get_spline_point_bezier_cubic :: (p1: Vector2, c2: Vector2, c3: Vector2, p4: Vector2, t: float32) -> Vector2;
+```
+
+## Collisions
+
+These calls exist since #101 under other names.
+
+```jai
+check_collision_recs :: (rec1: Rectangle, rec2: Rectangle) -> bool;
+check_collision_circles :: (center1: Vector2, radius1: float32, center2: Vector2, radius2: float32) -> bool;
+check_collision_circle_rec :: (center: Vector2, radius: float32, rec: Rectangle) -> bool;
+check_collision_circle_line :: (center: Vector2, radius: float32, p1: Vector2, p2: Vector2) -> bool;
+check_collision_point_rec :: (point: Vector2, rec: Rectangle) -> bool;
+check_collision_point_circle :: (point: Vector2, center: Vector2, radius: float32) -> bool;
+check_collision_point_triangle :: (point: Vector2, p1: Vector2, p2: Vector2, p3: Vector2) -> bool;
+check_collision_point_line :: (point: Vector2, p1: Vector2, p2: Vector2, threshold: s32) -> bool;
+check_collision_point_line :: (point: Vector2, p1: Vector2, p2: Vector2, threshold: float32) -> bool;
+check_collision_point_poly :: (point: Vector2, points: [] Vector2) -> bool;
+check_collision_lines :: (start1: Vector2, end1: Vector2, start2: Vector2, end2: Vector2) -> hit: bool, point: Vector2;
+get_collision_rec :: (rec1: Rectangle, rec2: Rectangle) -> Rectangle;
+```
+
+## Textures and reading back
+
+New calls belong to [#106](https://github.com/markinspencer/mrknlib/issues/106). `load_image_from_screen` and `take_screenshot` belong to [#108](https://github.com/markinspencer/mrknlib/issues/108).
+
+```jai
+TextureFilter :: enum u8 { POINT; BILINEAR; TRILINEAR; ANISOTROPIC_4X; ANISOTROPIC_8X; ANISOTROPIC_16X; }
+TextureWrap :: enum u8 { REPEAT; CLAMP; MIRROR_REPEAT; MIRROR_CLAMP; }
+NPatchLayout :: enum s32 { NINE_PATCH; THREE_PATCH_VERTICAL; THREE_PATCH_HORIZONTAL; }
+load_texture :: (file_name: string) -> Texture2D, string;
+load_texture_from_image :: (image: Image) -> Texture2D, string;
+load_render_texture :: (width: s32, height: s32) -> RenderTexture2D, string;
+load_render_texture :: (width: s32, height: s32, format: PixelFormat) -> RenderTexture2D, string;
+is_texture_valid :: (texture: Texture2D) -> bool;
+is_render_texture_valid :: (target: RenderTexture2D) -> bool;
+unload_texture :: (texture: Texture2D) -> bool, string;
+unload_render_texture :: (target: RenderTexture2D) -> bool, string;
+update_texture :: (texture: Texture2D, pixels: [] u8) -> bool, string;
+update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, string;
+gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string;
+set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, string;
+set_texture_wrap :: (texture: Texture2D, wrap: TextureWrap) -> bool, string;
+draw_texture :: (texture: Texture2D, x: s32, y: s32, tint: Color = WHITE) -> bool, string;
+draw_texture :: (texture: Texture2D, position: Vector2, tint: Color = WHITE) -> bool, string;
+draw_texture :: (texture: Texture2D, position: Vector2, rotation: float32, scale: float32, tint: Color = WHITE) -> bool, string;
+draw_texture :: (texture: Texture2D, source: Rectangle, position: Vector2, tint: Color = WHITE) -> bool, string;
+draw_texture :: (texture: Texture2D, source: Rectangle, dest: Rectangle, origin: Vector2, rotation: float32, tint: Color = WHITE) -> bool, string;
+draw_texture_npatch :: (texture: Texture2D, info: NPatchInfo, dest: Rectangle, origin: Vector2, rotation: float32, tint: Color = WHITE) -> bool, string;
+load_image_from_texture :: (texture: Texture2D) -> Image, string;
+load_image_from_screen :: () -> Image, string;
+take_screenshot :: (file_name: string) -> bool, string;
+```
+
+## Text
+
+A game needs these calls now. R5 adds the rest of raylib's text calls.
+
+```jai
+get_font_default :: () -> Font;
+load_font :: (file_name: string) -> Font, string;
+load_font :: (file_name: string, font_size: s32) -> Font, string;
+is_font_valid :: (font: Font) -> bool;
+unload_font :: (font: Font) -> bool, string;
+draw_fps :: (x: s32, y: s32) -> bool, string;
+draw_text :: (text: string, x: s32, y: s32, font_size: s32, color: Color) -> bool, string;
+draw_text :: (font: Font, text: string, position: Vector2, font_size: float32, spacing: float32, tint: Color) -> bool, string;
+draw_text :: (font: Font, text: string, position: Vector2, origin: Vector2, rotation: float32, font_size: float32, spacing: float32, tint: Color) -> bool, string;
+measure_text :: (text: string, font_size: s32) -> s32;
+measure_text :: (font: Font, text: string, font_size: float32, spacing: float32) -> Vector2;
+```
+
+## Sound
+
+A game needs these calls now. R7 adds the rest of raylib's audio calls.
+
+```jai
+init_audio_device :: () -> bool, string;
+close_audio_device :: ();
+is_audio_device_ready :: () -> bool;
+set_master_volume :: (volume: float32) -> bool, string;
+get_master_volume :: () -> float32;
+load_sound :: (file_name: string) -> Sound, string;
+load_sound_alias :: (source: Sound) -> Sound, string;
+is_sound_valid :: (sound: Sound) -> bool;
+unload_sound :: (sound: Sound) -> bool, string;
+unload_sound_alias :: (alias: Sound) -> bool, string;
+play_sound :: (sound: Sound) -> bool, string;
+stop_sound :: (sound: Sound) -> bool, string;
+is_sound_playing :: (sound: Sound) -> bool;
+set_sound_volume :: (sound: Sound, volume: float32) -> bool, string;
+```
 
 ## Not covered yet
 
 | Missing | Where it goes |
 | --- | --- |
-| Custom shaders | [#109](https://github.com/markinspencer/mrknlib/issues/109), only as new calls |
+| CPU images, colors, gamepads, touch, gestures, files, recordings, random sequences and the matrix of a 2D camera under raylib's names | #104, right after the calls above. The rules are the same. |
+| Opening links, trace messages, compression, Base64 and checksums | #104 with the files |
+| Presenting by hand with `SwapScreenBuffer` | R8 |
+| `depth` of a target, and `texture`, `recs` and `glyphs` of a font | #106 and R5, as further fields |
+| Custom shaders | [#109](https://github.com/markinspencer/mrknlib/issues/109), with raylib's calls |
 | Vertical sync off, multisampling, transparent and interlaced windows | #107 after the preview. Their flags return an error until then. |
-| Wrap modes and anisotropy for meshes | #106 after the preview |
-| Compressed DDS uploads, native formats and supplied mip levels on the GPU | #106 after the preview |
-| Other target formats and depth | #106 after the preview |
+| Compressed files on the GPU, native formats, supplied mip levels, other target formats and depth | #106 after the preview |
 | Alignment and diagonal coverage of thin lines, compared with raylib | #105 after the preview |
-| A filter for text and fractional text sizes | R5, as new calls |
-| Pausing, pitch and pan of sounds | R7, as new calls |
+| The other text calls | R5 |
+| 3D calls | R6. Until then they keep their present names. |
+| Pausing, pitch, pan, music and streams | R7 |
 | The new drawing calls on Direct3D 12 | [#110](https://github.com/markinspencer/mrknlib/issues/110) |

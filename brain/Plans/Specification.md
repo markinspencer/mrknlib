@@ -19,10 +19,11 @@ Release 2 adds an independent project test. Add a moving sprite, label and 3D vi
 ## What parity means
 
 - The [pinned inventory](Parity.md) covers every public function in `raylib.h` and `raymath.h` at the 6.2 release. The [supporting contracts](Parity/Support.md) cover values, options, callbacks, file formats and the data those functions consume or return.
-- Match behavior. One Jai call with named arguments can cover several reference calls. Each variant still needs evidence, including defaults, units, valid inputs, ownership and errors. A documented native Jai operation can qualify on the same terms.
+- Give the public calls [the shape of raylib's](API-2D.md#naming): its names in snake_case, its parameters, order, units and defaults. One Jai call can cover several reference calls that differ only in their parameters.
+- Match behavior. Each variant still needs evidence, including defaults, units, valid inputs, ownership and errors. A documented native Jai operation can qualify on the same terms.
 - Preserve one `mrknlib` import. Use Jai values and explicit cleanup. Keep the ordinary path independent of SDL types and native graphics objects. Advanced controls need a documented equivalent, even if the renderer uses another mechanism.
 - Use the same drawing source on Vulkan and Direct3D 12. A selectable backend may change the build. It must never silently substitute the other renderer. A call that a renderer cannot carry out yet returns a clear error.
-- Keep earlier behavior available as the API evolves. The roadmap says [which calls stay stable](Roadmap.md#which-calls-stay-stable). An intentional syntax change includes a migration example and updated callers, tests and documentation. An unimplemented option stays open.
+- Existing calls change to raylib's shape before the [lock of the 2D calls](Release-3-4.md#how-the-lock-works), and 3D calls in R6. After its lock an area keeps earlier behavior available. The roadmap says [which calls stay stable](Roadmap.md#which-calls-stay-stable). An intentional syntax change includes a migration example and updated callers, tests and documentation. An unimplemented option stays open.
 - Start with Windows x64. The reference covers the public library and math API. This comparison excludes the C binary interface, C++ overload syntax, direct OpenGL bindings in rlgl, separate libraries such as raygui and other operating systems. Public shader, stereo, input and platform capabilities in `raylib.h` remain in scope.
 
 ## Official Jai and the temporary compiler
@@ -31,7 +32,7 @@ Release 2 adds an independent project test. Add a moving sprite, label and 3D vi
 
 ### Before implementing a capability
 
-Use the [Jai library audit](Parity/Jai.md) and the [source register](Parity/Jai-sources.md). Prefer an official operation when it meets the documented behavior. A native expression or overload may serve several rows. Avoid duplicating a function just to match its C name. Adapt differences in units, layout, lifetime or errors once at the boundary. Keep the remaining behavior in mrknlib.
+Use the [Jai library audit](Parity/Jai.md) and the [source register](Parity/Jai-sources.md). Prefer an official operation when it meets the documented behavior. A native expression or overload may serve several rows. Avoid duplicating an operation of Jai's own modules just to match a C name. Adapt differences in units, layout, lifetime or errors once at the boundary. Keep the remaining behavior in mrknlib.
 
 An official language rule can settle syntax. Module availability requires the relevant distribution or a versioned first-party declaration. Confirm actual behavior with that compiler. Historical demos, tutorials and results from Jacket can suggest tests. They cannot close an official compatibility check, justify a promised speedup or prove that Jai lacks a feature.
 

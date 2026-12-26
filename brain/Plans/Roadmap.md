@@ -13,14 +13,54 @@
 | [R2b · Direct3D 12 and performance](Release-2b.md) | Use the same project on both renderers. Draw scoped frames with host-managed events. | Verify both event modes and renderers, compare drawing times with R2, and review frame pacing independently. |
 | [R3 · Core](Parity/Core.md) and [math](Parity/Math.md) | Control windows and monitors, process keyboard, mouse, gamepad, touch and gestures, use files and utilities, and work with vectors, matrices, cameras and quaternions. | Replay an input sequence across resize and focus changes. Round-trip a file, handle an invalid path and verify a projected point against a known camera. Check each math operation with independent inputs. Tests with physical controllers and touch screens are [#102](https://github.com/markinspencer/mrknlib/issues/102), outside R3. |
 | [R4 · Shapes](Parity/Shapes.md) and [images](Parity/Textures.md) | Draw and collide 2D shapes, edit pixels, use atlases, blend, clip and apply shaders and render targets. | Compare CPU image pixels and rendered output with fixed references. Test rotated sprites, borders, touching shapes, texture updates, custom uniforms and restoration of drawing state on Vulkan. |
+| [R6 · 3D](Parity/Models.md) | Build or load meshes, use materials, animate skeletons, pick objects and run 3D collision queries. | Compare known bone poses at fixed times and a ray hit at a known distance. Render a textured model into a target, sample it in a second view and verify depth and an overlay. |
 | [R4b · Direct3D 12 for R4](https://github.com/markinspencer/mrknlib/issues/110) | Use the same 2D calls on Direct3D 12. | Every R4 drawing check passes there with the same expected pixels. |
 | [R5 · Text](Parity/Text.md) | Load fonts from files and memory, manage glyphs, draw and measure Unicode text and use text utilities. | Compare known glyph positions, line breaks and fallback. Test invalid sequences, glyph atlases and text drawn into CPU images as well as windows. |
-| [R6 · 3D](Parity/Models.md) | Build or load meshes, use materials, animate skeletons, pick objects and run 3D collision queries. | Compare known bone poses at fixed times and a ray hit at a known distance. Render a textured model into a target, sample it in a second view and verify depth and an overlay. |
 | [R7 · Audio](Parity/Audio.md) | Load and edit waves, stream music, mix sounds and use audio callbacks. | Capture a known mix across seek, pause, buffer boundaries and shutdown. Verify duration, channels, device failure and restart while drawing continues. |
 | [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
 | R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
 
-R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) lists the new calls.
+R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) gives the 2D calls the shape of raylib's.
+
+## What comes after 2D
+
+The maintainer chose this order on 2026-12-26. First everything works, with calls that stay. Then it gets fast.
+
+| Step | Result |
+| --- | --- |
+| 1 | The [2D preview](Release-3-4.md#preview-first-full-checks-after) works on Vulkan. |
+| 2 | The 2D interface is finished: its calls are [locked](Release-3-4.md#how-the-lock-works), and #109 has added custom shaders. |
+| 3 | 3D (R6) takes the same path. The full checks and fixes for 2D run beside it and bring the tickets to `main`. |
+| 4 | [Performance](#performance-after-3d) for 2D and 3D together, and the new drawing calls on Direct3D 12 |
+
+Text (R5) and audio (R7) follow after that. The calls a 2D game needs from both are part of step 1.
+R6 keeps its number although it comes before R5. Settle both versions when their tags are approved.
+
+### The path for 3D
+
+1. **Write the interface first.** A note like the [one for 2D](API-2D.md) lists all calls of [R6](Parity/Models.md), the 3D cameras and `Matrix` in
+   raylib's shape. raylib's own 3D examples, translated line by line, must type-check against it on both renderers. Show the list to the maintainer
+   before the module changes.
+2. **Change the existing 3D calls to it**, with all examples, checks and guides, before anything new is built.
+3. **Build a simple implementation on Vulkan** in packages with separate files: shapes and lines, meshes and their generators, models and
+   materials with their file formats, animation, billboards, picking and collisions, shaders and cube maps in 3D. Existing Direct3D 12 behavior stays.
+   A new call returns the common error there.
+4. **See each package on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after), on a preview branch of its own that
+   starts from the 2D preview.
+5. **Prove it with small programs**, such as a first-person room and a viewer for an animated model.
+6. **Lock the 3D calls.** Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
+   performance work changes no call.
+
+Turn these steps into tickets and packages with times once the call list exists.
+
+### Performance after 3D
+
+- Samplers instead of texel reads for filter and wrap
+- [Static mesh storage](Mesh-storage.md) with #57 and #58, and the long timing comparison with R2b
+- Whatever the measurements of the finished 2D and 3D calls show
+- The new drawing of R4 on Direct3D 12 with [#110](https://github.com/markinspencer/mrknlib/issues/110), and a ticket like it for 3D
+
+The full checks for 3D run beside it. Frame overlap (#79) stays separate. It needs a proven stall and its own authorization.
 
 ## GitHub milestones and versions
 
@@ -44,11 +84,11 @@ Reserve v1.0.0 for verified Windows parity and a stable public API. R4b has no m
 
 ## Which calls stay stable
 
-Once the [interface for 2D work is locked](Release-3-4.md#how-the-lock-works), its areas only get additions. R5 only adds to text and R7 only adds to sound. A later break needs the maintainer's approval and a serious reason. 3D may change until R6. The whole interface is stable at `v1.0.0`.
+Once the [interface for 2D work is locked](Release-3-4.md#how-the-lock-works), its areas only get additions. R5 only adds to text and R7 only adds to sound. Both follow raylib's names, and R6 brings the 3D calls to them. A later break needs the maintainer's approval and a serious reason. 3D may change until [its own lock](#the-path-for-3d) in R6. The whole interface is stable at `v1.0.0`.
 
 ## How work moves between releases
 
-1. Start only the release the user authorizes. R3 and R4 are authorized. Follow [their order](Release-3-4.md#order-of-the-tickets) and finish [R2b](Release-2b.md#scope-and-order) beside them. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
+1. Start only the release the user authorizes. R3 and R4 are authorized, and R6 follows as soon as the [2D interface is finished](#what-comes-after-2d). Follow [their order](Release-3-4.md#order-of-the-tickets) and finish [R2b](Release-2b.md#scope-and-order) beside them. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
 3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Use the [Vulkan release checklist](../../verification/scenarios/release-2.md) for R2. R2b uses the [full Windows checklist](../../verification/scenarios/windows.md) on both renderers. R3 and R4 use the [checks of their plan](Release-3-4.md#full-checks-per-ticket). Run the affected checks for every release. Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.
@@ -60,4 +100,4 @@ Choose the public behavior first. Keep the common case short, make mistakes diag
 
 Move code out of `window.jai` where ownership is clear. Keep window and input handling separate from asset loading, math, text and drawing. Share public behavior across private renderers. Keep the public import stable as files move.
 
-Start new 2D work on [Vulkan](Release-3-4.md#vulkan-first) and preserve existing Direct3D 12 behavior. [GPU-local static meshes](Mesh-storage.md) and [overlapping frames](Release-2.md#conditional-frame-overlap) need separate evidence and authorization. Neither a new renderer nor a game is a prerequisite for the next library release.
+Start new 2D and 3D work on [Vulkan](Release-3-4.md#vulkan-first) and preserve existing Direct3D 12 behavior. [GPU-local static meshes](Mesh-storage.md) belong to the [performance work after 3D](#performance-after-3d). [Overlapping frames](Release-2.md#conditional-frame-overlap) need separate evidence and authorization. Neither a new renderer nor a game is a prerequisite for the next library release.
