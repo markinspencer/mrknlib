@@ -17,8 +17,8 @@ from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, S
                        pinned_metrics, read_launch, receipt_times, require)
 from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side, executable,
-                       has_offset_timestamp, has_text, launch_command, positive_int, validate_build_metadata,
-                       validate_host_settings, validate_launch_command, validate_matching_runtime)
+                       has_offset_timestamp, has_text, launch_command, positive_int, same_json,
+                       validate_build_metadata, validate_host_settings, validate_launch_command, validate_matching_runtime)
 from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
                      require_pinned, verify_matches)
 
@@ -381,15 +381,14 @@ def read_timings(root, plan, builds, oracle):
 
 
 def report_runs(plan, builds, runs, calibration, inputs):
-    limits = calibration.get("limits")
-    require(limits == calibrate(runs) and all(type(band["calibration_unstable"]) is bool for band in limits.values()),
-            "calibration bands differ from the saved controls")
+    require(same_json(calibration.get("limits"), calibrate(runs)), "calibration bands differ from the saved controls")
     same_revision = plan["baseline"] == plan["candidate"]
-    result = grade(runs, limits, allow_gain=not plan["smoke"] and not same_revision,
+    result = grade(runs, calibration["limits"], allow_gain=not plan["smoke"] and not same_revision,
                    same_revision=same_revision, pinned=plan_metrics(plan))
     if SCHEMAS[plan["schema"]].distinct_meshes:
         noise = contrast_limits(runs)
-        require(noise and calibration.get("distinct_limits") == noise, "distinct calibration bands differ from the saved controls")
+        require(noise and same_json(calibration.get("distinct_limits"), noise),
+                "distinct calibration bands differ from the saved controls")
         result["distinct_meshes"] = distinct_report(runs, noise)
     result.update(plan=plan, inputs=inputs, launches=len(runs), build_revisions={side: builds[side]["revision"] for side in builds})
     if SCHEMAS[plan["schema"]].m12_policy:
@@ -412,9 +411,9 @@ def load_original_plan(original):
     validate_plan(plan)
     require(SCHEMAS[plan["schema"]].m12_policy and not is_confirmation(plan) and plan["baseline"] != plan["candidate"],
             "a confirmation needs the original complete M12 comparison of two revisions")
-    unexpected = ({path.name for path in original.glob("confirmations/*")}
-                  - {f"{backend}-{mode}" for backend in BACKENDS for mode in MODES})
-    require(not unexpected, f"unexpected entries in confirmations: {', '.join(sorted(unexpected))}")
+    folders = {f"{backend}-{mode}" for backend in BACKENDS for mode in MODES}
+    unexpected = sorted(path.name for path in original.glob("confirmations/*") if path.name not in folders or not path.is_dir())
+    require(not unexpected, f"unexpected entries in confirmations: {', '.join(unexpected)}")
     return plan
 
 

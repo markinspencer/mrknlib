@@ -1856,6 +1856,13 @@ class ConfirmationEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "device, display or presentation settings changed"):
             replay(root)
 
+    def test_a_file_among_the_confirmations_is_rejected(self):
+        stray = self.confirmation.with_name("vulkan-normal")
+        stray.touch()
+        self.addCleanup(stray.unlink)
+        with self.assertRaisesRegex(ValueError, "unexpected entries in confirmations: vulkan-normal"):
+            replay(self.confirmation)
+
     def test_only_one_confirmation_of_a_blocking_uncertainty_counts(self):
         second = self.confirmation.with_name("d3d12-serialized-2")
         shutil.copytree(self.confirmation, second)
@@ -1878,6 +1885,10 @@ class ConfirmationEvidenceTest(unittest.TestCase):
             ("repeated limits", {calibration: self.swap('"limits": {', '"limits": {}, "limits": {')}, "duplicate names"),
             ("number as a flag", {calibration: self.swap('"calibration_unstable": false', '"calibration_unstable": 0')},
              "calibration bands differ from the saved controls"),
+            ("flag as a limit", {calibration: self.swap('"noise_ms": 0.0', '"noise_ms": false')},
+             "calibration bands differ from the saved controls"),
+            ("flag as a distinct limit", {calibration: self.swap('"p80_ms": 0.0', '"p80_ms": false')},
+             "distinct calibration bands differ from the saved controls"),
         ):
             with self.subTest(fault=fault):
                 self.assert_rejected(reason, changes)

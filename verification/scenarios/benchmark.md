@@ -329,6 +329,7 @@ or whose original evidence has changed. `confirmations` may hold only folders na
 The command refuses to start if the folder exists, even after an interrupted attempt.
 Keep that folder and ask the maintainer.
 Replay cannot detect another confirmation that was made in a separate copy of the original run.
+These checks find mistakes and later changes. They are no protection against someone who edits the evidence on purpose.
 
 A confirmation never clears an uncertainty. If it shows no slowdown and no blocking uncertainty,
 the verdict stays inconclusive with exit 3 until an explanation and an independent review clear the original.

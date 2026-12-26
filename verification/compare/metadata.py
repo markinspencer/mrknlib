@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from pathlib import PureWindowsPath
 import re
 
@@ -88,6 +89,10 @@ def has_text(value):
 
 def positive_int(value):
     return type(value) is int and value > 0
+
+
+def same_json(saved, expected):
+    return json.dumps(saved, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
 def has_offset_timestamp(value):
