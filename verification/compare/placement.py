@@ -13,7 +13,7 @@ PLACEMENTS = {"baseline": "host", "candidate": "device"}
 GRIDS = ("grid-unlit", "grid-tiled")
 MODES = ("serialized", "throughput")
 BUS = {"samples": 1500}
-OUTCOMES = {"improvement": "faster", "within-band": "no difference", "regression": "slower"}
+OUTCOMES = {"improvement": "faster", "no-slowdown": "not slower", "within-band": "no difference", "regression": "slower"}
 HEAPS = {"host": 2, "device": 1}
 PLACE_SOURCES = {backend: f"verification/compare/place_{backend}.jai" for backend in ("vulkan", "d3d12")}
 PATCHES = {
@@ -116,6 +116,8 @@ def conclusion(outcome, host_bus, device_bus, verdict, blocking):
         return {"high": "Mesh data moves but does not limit the frame. This API cannot show the gain.",
                 "near idle": "Mesh data is not read again each frame. This API cannot show the gain.",
                 None: "The bus was not measured. This API cannot show the gain."}[host_bus]
+    if outcome == "not slower":
+        return "No conclusion. The device side is faster in every pair, but the gain is too uneven to count."
     require(outcome == "faster", f"unknown placement outcome {outcome!r}")
     if host_bus is None or device_bus is None:
         return "Placement matters. Transfer is the likely cause but was not measured."

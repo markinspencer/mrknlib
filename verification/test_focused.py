@@ -18,7 +18,7 @@ from compare.focused import (RUNS, WORKLOADS, FocusedLaunch, focused_bands, focu
 from compare.metadata import build_commands, build_side
 from compare.native import mesh_draws
 from compare.placement import (PlacementLaunch, check_placement, placement_launches, placement_report, placement_section)
-from compare.runner import confirmation_plan, replay, validate_plan
+from compare.runner import confirmation_plan, replay, validate_plan, written_report
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
 from test_comparison import save_redraw
 from test_startup import (D3D12, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_json, save_launch,
@@ -980,6 +980,29 @@ class SavedRunTest(unittest.TestCase):
         root.with_name("vulkan-serialized").mkdir()
         with self.assertRaisesRegex(ValueError, "unexpected entries in confirmations: vulkan-serialized"):
             replay(root)
+
+    def test_an_uneven_gain_passes_without_a_conclusion_for_its_api(self):
+        def cost(launch):
+            if (launch.mode, launch.side, launch.selection) != ("serialized", "candidate", "grid-unlit"):
+                return 0.02, 0.6
+            return 0.02, 0.15 if (launch.backend, launch.pair) == ("vulkan", 7) else 0.5
+
+        self.save_run(PLACEMENT, save_builds(self.root, PLACEMENT), placement_launches(PLACEMENT), cost=cost)
+        result = subprocess.run([sys.executable, "-B", ROOT / "verification/benchmark.py", "compare", "--replay", self.root],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr)
+        report = json.loads(result.stdout.splitlines()[-1])
+        self.assertEqual((report["verdict"], report["blocking"], report["launches"]), ("pass", [], 496))
+        conclusions = {
+            "vulkan": "No conclusion. The device side is faster in every pair, but the gain is too uneven to count.",
+            "d3d12": "Mesh transfer limits the frame on this API."}
+        self.assertEqual({row["backend"]: (row["result"], row["conclusion"]) for row in report["placement"] if "conclusion" in row},
+                         {"vulkan": ("no-slowdown", conclusions["vulkan"]), "d3d12": ("improvement", conclusions["d3d12"])})
+        readable = written_report(report)
+        self.assertTrue(readable.startswith("# Comparison pass\n"))
+        self.assertIn("| vulkan | grid-unlit | not slower | high, 1 samples | near idle, 1 samples |", readable)
+        for backend, conclusion in conclusions.items():
+            self.assertIn(f"\n- {backend}. {conclusion}\n", readable)
 
     def test_a_placement_run_rejects_every_wrong_label_and_changed_bus_samples(self):
         plan = {**smoke(PLACEMENT), "backends": ["vulkan"]}
