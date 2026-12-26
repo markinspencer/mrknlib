@@ -18,6 +18,7 @@ from compare.native import mesh_draws
 from compare.placement import (PlacementLaunch, check_placement, placement_launches, placement_report, placement_section)
 from compare.runner import confirmation_plan, replay, validate_plan
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
+from test_comparison import save_redraw
 from test_startup import (D3D12, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_json, save_launch,
                           save_run, staged, write_bmp)
 
@@ -730,6 +731,8 @@ class SavedRunTest(unittest.TestCase):
         save_run(root, self.root, plan, builds, schedule, save, {"limits": {
             f"{backend}/{mode}/{name}/{metric}": steady for backend in plan["backends"] for mode in modes
             for name in plan["workloads"] for metric in MetricListTest.metrics[mode]}}, begin)
+        if "normal" in modes:
+            save_redraw(root, plan)
 
     @staticmethod
     def edit(path, change):

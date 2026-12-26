@@ -27,6 +27,7 @@ from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_
 from .load import busy_time, process_time
 from .placement import (placement_fields, placement_launches, placement_report, placement_section, read_placement_launch,
                         validate_placement_plan, watch_placement)
+from .redraw import RECORD, check_record, followed, read_record, redrawing
 from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
                      require_pinned, verify_matches)
 from .startup import (CONTROLS, MODE as STARTUP_MODE, inject_control, plan_fields, read_startup_launch, require_quiet,
@@ -270,7 +271,7 @@ def environment():
     return env
 
 
-def collect(root, source, plan, launch, records, build_record, env):
+def collect(root, source, plan, launch, records, build_record, env, desktop=None):
     path = root / launch.log
     path.parent.mkdir(parents=True, exist_ok=True)
     output = root / launch.images
@@ -287,7 +288,7 @@ def collect(root, source, plan, launch, records, build_record, env):
     started = time.perf_counter_ns()
     watch = PROFILES[plan_profile(plan)].watch
     with watch(root, plan, launch) as watched, path.open("wb") as log, subprocess.Popen(
-            args, cwd=stage, env=env, stdout=log, stderr=subprocess.STDOUT) as proc:
+            args, cwd=stage, env=env, stdout=log, stderr=subprocess.STDOUT) as proc, followed(desktop, launch, proc):
         try:
             code = proc.wait(timeout=300)
         except subprocess.TimeoutExpired:
@@ -335,9 +336,16 @@ def plan_metrics(plan):
     return pinned
 
 
+def needs_redraw(plan):
+    return SCHEMAS[plan["schema"]].m12_policy and any(
+        launch.mode == "normal" for launch in PROFILES[plan_profile(plan)].launches(plan))
+
+
 def replay(root):
     plan = load(root / "plan.json", unique=True)
     validate_plan(plan)
+    if needs_redraw(plan):
+        read_record(root, plan)
     if is_confirmation(plan):
         return replay_confirmation(root, plan)
     report, *_ = read_run(root, plan)
@@ -417,6 +425,8 @@ def read_timings(root, plan, builds, oracle):
         runs[launch] = checked_launch(root, plan, launch, receipt, builds[build_side(launch)], oracle, original_root)
         if original_root is None:
             original_root = validate_launch_command(plan, launch, receipt)
+    if needs_redraw(plan):
+        check_record(root, plan, [json.loads(payload) for payload in receipts], runs)
     profile.check_runs(plan, runs)
     return runs, calibration
 
@@ -457,7 +467,8 @@ def confirmation_root(original, backend, mode):
 
 
 def confirmation_plan(original, original_plan, backend, mode, run_id, reason):
-    evidence = {name: digest(original / name) for name in CONFIRMED_EVIDENCE}
+    names = (*CONFIRMED_EVIDENCE, RECORD) if (original / RECORD).is_file() else CONFIRMED_EVIDENCE
+    evidence = {name: digest(original / name) for name in names}
     return {**original_plan, "run_id": run_id, "backends": [backend], "full_reason": reason,
             "confirms": {"run_id": original_plan["run_id"], "mode": mode, "sha256": evidence}}
 
@@ -579,6 +590,12 @@ def execute_confirmation(root, plan):
 
 
 def run_launches(root, source, plan, builds, oracle, env):
+    with redrawing(root, plan) if needs_redraw(plan) else nullcontext() as desktop:
+        measure_launches(root, source, plan, builds, oracle, env, desktop)
+    return replay(root)
+
+
+def measure_launches(root, source, plan, builds, oracle, env, desktop):
     profile = PROFILES[plan_profile(plan)]
     runs = {}
     phase = None
@@ -593,11 +610,12 @@ def run_launches(root, source, plan, builds, oracle, env):
             print(f"Running {phase}", flush=True)
             host_snapshot(root, phase, plan)
         record = builds[build_side(launch)]
-        receipt = collect(root, source, plan, launch, root / "launches.jsonl", record, env)
+        receipt = collect(root, source, plan, launch, root / "launches.jsonl", record, env, desktop)
         runs[launch] = checked_launch(root, plan, launch, receipt, record, oracle, source)
+        if desktop and launch.mode == "normal":
+            desktop.check(launch, receipt, runs[launch])
         profile.check_runs(plan, runs)
     host_snapshot(root, "finish", plan)
-    return replay(root)
 
 
 def print_report(report, root):

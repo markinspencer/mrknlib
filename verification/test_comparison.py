@@ -1,3 +1,4 @@
+from array import array
 from hashlib import sha256
 import json
 from pathlib import Path, PureWindowsPath
@@ -62,6 +63,7 @@ COMPLETE_SHADERS = {
 ORDINARY_DXIL = dxil_files(ORDINARY_STAGES, "defaults", "effects")
 
 
+REFRESH_NS = 10**9 // 60
 ORDINARY_CASES = {
     *(f"quad-{count}-{view}-{path}" for count in (100, 1000, 10000) for view in ("full", "sparse")
       for path in ("reference", "instanced", "culled")),
@@ -129,6 +131,19 @@ def save_build(root, side, plan, identity, sources, artifacts):
     }
     (root / side / "build.json").write_text(json.dumps(record), encoding="utf-8")
     return stage, record
+
+
+def save_redraw(root, plan):
+    receipts = map(json.loads, (root / "launches.jsonl").read_text(encoding="utf-8").splitlines())
+    ticks, entries = array("q"), []
+    for receipt in (receipt for receipt in receipts if "/normal/" in receipt["log"]):
+        drawn_at = range(receipt["started_ns"] + 1, receipt["finished_ns"], REFRESH_NS)
+        ticks.extend(drawn_at)
+        entries.append({"log": receipt["log"], "process": receipt["pid"], "ticks": len(drawn_at), "benchmark_window": [0, 500, 1080, 1300]})
+    (root / "redraw.ticks").write_bytes(ticks.tobytes())
+    (root / "redraw.json").write_text(json.dumps({
+        "run_id": plan["run_id"], "ready": {"rectangle": [10, 1762, 110, 1862], "display": {"refresh_hz": 60}}, "launches": entries,
+        "stopped": {"ticks": len(ticks), "sha256": sha256(ticks.tobytes()).hexdigest()}, "error": None}), encoding="utf-8")
 
 
 class BenchmarkCommandTest(unittest.TestCase):
@@ -1866,6 +1881,8 @@ class ConfirmationEvidenceTest(unittest.TestCase):
             clock += 1
         snapshot("finish")
         (root / "launches.jsonl").write_text("\n".join([*receipts, ""]), encoding="utf-8", newline="\n")
+        if "confirms" not in plan or plan["confirms"]["mode"] == "normal":
+            save_redraw(root, plan)
 
     def swap(self, before, after):
         def change(text):
@@ -1913,6 +1930,7 @@ class ConfirmationEvidenceTest(unittest.TestCase):
         for fault, changes in (
             ("another candidate", {self.confirmation / "plan.json": self.swap("b" * 40, "9" * 40)}),
             ("another compiler", {self.original / "host.json": self.swap("0.47.0", "0.48.0")}),
+            ("another redraw record", {self.original / "redraw.json": self.swap('"refresh_hz": 60', '"refresh_hz": 60.5')}),
             *((f"another {phase} time", {self.original / f"{phase}-host.json": self.swap("T14:00", "T15:00")})
               for phase in ("checks", "calibration", "comparison", "repeat", "finish")),
             ("another build log of the baseline", {
