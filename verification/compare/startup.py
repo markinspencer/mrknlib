@@ -238,7 +238,7 @@ def decide(control, blocks, limit):
 def startup_verdict(plan, rows):
     results = {row["result"] for row in rows if row["approved"]}
     verdict = ("regression" if "over-budget" in results else "inconclusive" if results - {"within-budget"}
-               else "pass" if is_confirmation(plan) or all(row["approved"] for row in rows) else "unapproved")
+               else "pass" if all(row["approved"] for row in rows) else "unapproved")
     if "control" in plan:
         return "undetected" if verdict in ("pass", "unapproved") else verdict
     same_revision = plan["baseline"] == plan["candidate"]

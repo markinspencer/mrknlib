@@ -850,7 +850,7 @@ class StartupRunTest(unittest.TestCase):
         self.save_run(plan, builds, root, begin=10**13)
         confirmed = replay(root)
         self.assertEqual((confirmed["verdict"], confirmed["launches"]), ("inconclusive", 720))
-        self.assertEqual(confirmed["confirmation"]["shows"], "pass")
+        self.assertEqual(confirmed["confirmation"]["shows"], "unapproved")
         self.assertEqual(confirmed["confirmation"]["findings"], [
             {"case": "burst-lit", "metric": "frame_16", "original": "inconclusive", "confirmation": "within-budget"}])
 

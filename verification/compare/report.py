@@ -33,6 +33,7 @@ RULES = {
 ALWAYS_BLOCKING = ("regression", "repeated-difference")
 NEXT_STEPS = {
     "pass": "The original uncertainty stays open until an explanation and an independent review clear it.",
+    "unapproved": "The original uncertainty stays open. The proposed limits need an approval and a new run.",
     "inconclusive": "A second inconclusive result goes to the maintainer.",
     "regression": "Fix the repeated slowdown before any further run.",
 }
@@ -223,7 +224,7 @@ def confirmation_report(report, original_run, findings):
     if shows == "pass":
         withhold_gains(report["decisions"])
     results = {(row["case"], row["metric"]): row["result"] for row in (*report["decisions"], *report["long_frames"])}
-    return {**report, "verdict": "inconclusive" if shows == "pass" else shows, "confirmation": {
+    return {**report, "verdict": "inconclusive" if shows in ("pass", "unapproved") else shows, "confirmation": {
         "original_run": original_run, "backend": findings[0]["backend"], "mode": findings[0]["mode"],
         "shows": shows, "next_step": NEXT_STEPS[shows],
         "findings": [{"case": row["case"], "metric": row["metric"], "original": row["result"],

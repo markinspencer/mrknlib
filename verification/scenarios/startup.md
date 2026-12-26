@@ -125,6 +125,7 @@ python -B verification/benchmark.py compare --confirm $run --backend d3d12 --mod
 
 The confirmation repeats calibration and both blocks for all six workloads in 720 launches.
 It follows the [rules of the M12 profile](benchmark.md#confirm-an-inconclusive-result) and never clears the original result.
+While a limit is only proposed, it shows `unapproved` at best.
 An unresolved control cannot be confirmed. Improve the conditions and make a new run.
 
 ## Check that faults are found
