@@ -757,8 +757,8 @@ class StartupRunTest(unittest.TestCase):
 
         limits = plan["limits"] | plan["proposed_limits"]
         save_run(root, self.root, plan, builds, [*startup_launches(plan)][:stop], save, {"controls": {
-            f"{backend}/{name}/{interval}": {"limit_ms": limits[name.split("-")[0]], "median_ms": 0.0, "p80_ms": 0.0,
-                                             "resolves": True}
+            f"{backend}/{name}/{interval}": {"limit_ms": limits[name.split("-")[0]], "approved": name.startswith("burst"),
+                                             "median_ms": 0.0, "p80_ms": 0.0, "resolves": True}
             for backend in plan["backends"] for name in plan["workloads"]
             for interval in ("creation", "frame_1", "frame_16")}}, begin, stopped=stop is not None)
 
@@ -820,6 +820,13 @@ class StartupRunTest(unittest.TestCase):
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 3, result.stdout[-2000:] + result.stderr)
                 self.assertTrue(result.stdout.startswith(f"{verdict.upper()}: "), result.stdout[:200])
+
+        with patch.dict(APPROVED_LIMITS, SMALL_AND_LARGE):
+            self.assertEqual(replay(self.root)["verdict"], "unapproved")
+            saved = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
+            save_json(self.root / "plan.json", {**saved, "limits": BURST | SMALL_AND_LARGE, "proposed_limits": {}})
+            with self.assertRaisesRegex(ValueError, "the published controls differ from the saved launches"):
+                replay(self.root)
 
     def test_a_stopped_run_replays_to_the_launch_that_stopped_it(self):
         builds = save_builds(self.root, CONTROL_PLAN)

@@ -219,7 +219,8 @@ def startup_bands(plan, runs):
     for key, samples in startup_samples(runs).items():
         deltas, limit = differences(samples, "calibration"), exact_limit(plan, key[1])
         center, spread = median(deltas), nearest_rank_p80([abs(delta) for delta in deltas])
-        controls["/".join(key)] = {"limit_ms": float(limit), "median_ms": float(center), "p80_ms": float(spread),
+        controls["/".join(key)] = {"limit_ms": float(limit), "approved": mesh_size(key[1]) in plan["limits"],
+                                   "median_ms": float(center), "p80_ms": float(spread),
                                    "resolves": abs(center) <= limit / 4 and spread < limit}
     return {"controls": controls}
 
@@ -251,7 +252,7 @@ def startup_report(plan, runs, calibration):
     decisions = []
     for (backend, workload, interval), samples in startup_samples(runs).items():
         control = bands["controls"][f"{backend}/{workload}/{interval}"]
-        limit, approved = exact_limit(plan, workload), mesh_size(workload) in plan["limits"]
+        limit, approved = exact_limit(plan, workload), control["approved"]
         deltas = {block: differences(samples, block) for block in BLOCKS}
         result = decide(control, [deltas[block] for block in BLOCKS[1:]], limit)
         if not approved:
