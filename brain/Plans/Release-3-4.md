@@ -65,13 +65,13 @@ Three writers work at a time. Each package has its own files, so only the packag
 | Joint check | Fresh agent | All scenes on one commit, validation until exit, Direct3D 12 build | None | 90 min | Everything above |
 
 **Order.** Start with the base and the games. Then the #103 fixes, #104 and the shapes run side by side.
-#107 follows the #103 fixes. The renderer steps run one after the other: #104, passes, images, the shader part of the
+#107 follows the #103 fixes, and event waiting gets its own #108 branch after it. The renderer steps run one after the other: #104, passes, images, the shader part of the
 sprites, capture. Writer 1 owns all of them, with the samplers, the batch keys, the choice of pipelines and the shader
 packages. The part of the sprites without a renderer step runs beside them.
 
-**Reviews.** Writers 1 and 2 use a model of one vendor and writer 3 one of another. Writer 3 stops its own work to review
-packages of writers 1 and 2. A fresh agent reviews the packages of writer 3 while writer 1 or 2 pauses.
-#104 and the games share one review of about 25 minutes, and the review of the #103 fixes includes the base.
+**Reviews.** Each package needs one fresh, read-only reviewer from another model vendor than its writer. A writer pauses to
+free the slot. The fallback to the same vendor does not apply to the preview. #104 and the games may share one review of
+about 25 minutes, and the review of the #103 fixes includes the base.
 
 **Filter and wrap** start in the pixel shader with four texel reads. Trilinear and anisotropic sampling use a sampler.
 
@@ -86,7 +86,7 @@ replace that with a way that costs ordinary frames nothing. The calls stay the s
 ### What the renderer packages must check
 
 - Draw a good frame after a failed call, after a canceled frame, after a resize, and after closing and reopening the window.
-- A half transparent draw in a target is multiplied by alpha once. Straight (243, 81, 54, 85) is stored as (81, 27, 18, 85).
+- A translucent draw in a target is multiplied by alpha once. Straight (243, 81, 54, 85) is stored as (81, 27, 18, 85).
 - The camera moves draws before they are tested for visibility, also letters and circles.
 - Filter, wrap, blend and clip are part of the batch comparison.
 - An empty batch does not count as a target switch, and a filtered sprite is not treated as a mesh.
@@ -119,7 +119,7 @@ GitHub does not block every step of this order. Follow the table when you choose
 | [#107](https://github.com/markinspencer/mrknlib/issues/107) | R3 | Window state, size, position, limits, icons and fullscreen, monitors, startup options, readiness and the size of the active target | 41 |
 | [#108](https://github.com/markinspencer/mrknlib/issues/108) | R3 | Event waiting and screenshots for the preview. Later what 2D does not need: picking with orthographic cameras, asset loading through the file callbacks, trace messages, playback of window events, and desktop checks of the clipboard, cursor, dropped files, links, typed text and key names. | 27 |
 | [#109](https://github.com/markinspencer/mrknlib/issues/109) | R4 | New calls for shaders from files and from source, typed values by name, a second texture and safe release | 9 |
-| [#110](https://github.com/markinspencer/mrknlib/issues/110) | R4b | The drawing of #105, #106 and #109 on Direct3D 12, without a change to any public call | |
+| [#110](https://github.com/markinspencer/mrknlib/issues/110) | R4b | The drawing of #105, #106 and #109 on Direct3D 12, and the work there that the window options of #107 and the screenshots of #108 need, without a change to any public call | |
 
 The numbers count the functions that the parity tables of #101 list as Missing or Partial. 26 more functions of R3
 wait for [physical devices](#what-waits). #103 reviews the functions that #101 lists as Mapped.
@@ -139,7 +139,7 @@ clipping, and the text and sound calls. 3D stays outside. The lock does not defi
    Its guides show how to change the callers.
 3. Each drawing call has a design that Vulkan and Direct3D 12 can both carry out.
 4. #104 locks the calls after the review and after they compile in the module. The work behind them goes on.
-   A call that is not built yet returns an error that says so.
+   A call that is not built yet returns an error that says so. A query without an error result returns its empty value.
 5. If a full check shows that a locked call cannot stay as it is, the maintainer decides.
 
 After that, the [promise in the roadmap](Roadmap.md#which-calls-stay-stable) applies.
@@ -160,7 +160,7 @@ A ticket closes only with these checks. They stay on purpose, because without th
 | --- | --- |
 | #103 | Review the results, the interface, the parity rows and the handling of damaged files. Check input, cursor, clipboard and images on the desktop. |
 | #104 | A program that uses every call compiles. A reader who knows only the module guides and the interface note writes a small 2D program. |
-| #105 | Check the pixels of each shape and blend mode, of clipping and of a rotated and zoomed camera. The drawing state returns to its default after each scope and after a failed call. Existing scenes keep their pixels and draw counts. |
+| #105 | Check the pixels of each shape and blend mode, of clipping and of a rotated and zoomed camera. A rejected call keeps the open scopes and earlier draws. Ending a scope restores its documented state, and ending a target restores the outer scopes. Existing scenes keep their pixels and draw counts. |
 | #106 | Check drawn and read back pixels at edges, borders and flips. Updating or releasing a texture leaves queued draws alone. Ordinary frames copy nothing more than before. |
 | #107 | Confirm each call with an independent Windows query, on two monitors where it matters. Existing drawing continues on both renderers after resize, fullscreen, minimize, restore and a move to the other monitor. |
 | #108 | Replay an input sequence across resize and focus changes. Every Core and Math row has evidence or names its accepted gap. |
@@ -181,7 +181,7 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
 ## What waits
 
 - **Physical devices.** Controllers, touch screens and horizontal wheels are [#102](https://github.com/markinspencer/mrknlib/issues/102),
-  outside R3 and R4. R8 needs the results or an accepted gap.
+  outside R3 and R4. R8 requires the results. Missing hardware or evidence leaves the affected work open.
 - **Five file formats.** PEP, KTX, ASTC, PKM and PVR move to R8. raylib switches them off by default.
 - **The long timing comparison after R4.** It runs with the [static mesh storage](Mesh-storage.md#revisions-to-compare).
   Until then only the quick checks can show a slowdown since R2b.

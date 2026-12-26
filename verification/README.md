@@ -9,7 +9,7 @@ properties it examines. Each runnable product feature needs its own evidence.
 For R3 and R4, follow the [checks of their plan](../brain/Plans/Release-3-4.md#full-checks-per-ticket).
 A new 2D check needs rendered output on Vulkan with validation active. Until #110,
 Direct3D 12 needs a build, a short check of the existing scenes and a clear error from
-each new drawing call. Where a guide asks for both renderers, that covers what Direct3D 12
+each unsupported new drawing call. Inspect the output of new calls that already work through shared code. Where a guide asks for both renderers, that covers what Direct3D 12
 can already draw. R2b uses the [full Windows checklist](scenarios/windows.md) with both
 renderers on the same revision.
 For a change to one feature, choose the relevant checks below.
