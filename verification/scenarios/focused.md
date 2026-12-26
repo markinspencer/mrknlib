@@ -48,6 +48,11 @@ A full run has exactly 10 pairs, 15 warmups and 100 samples in normal, serialize
 It first checks both builds without timing. That check compares every pixel of two frames and every native draw.
 Then it times calibration and two blocks.
 
+Every launch counts its native allocations, maps, copies, bytes and draws in each stage, warmup included.
+Only the known uploads, the writes of each frame and one copy of the mesh before measuring may appear.
+Every launch also records which memory the mesh is drawn from. Timed launches trace that in their last warmup frame.
+The counters cover every Jai file below `modules/`. A module that loads a file from another place stops the build.
+
 Replay a saved run without a GPU. The folder may be moved.
 
 ```powershell
@@ -98,9 +103,10 @@ python -B verification/benchmark.py compare $revision $revision $run --profile p
 Both sides use the same revision and get separate builds. The baseline draws from host memory, as the renderer does today.
 The candidate copies each mesh once into device memory before it draws. Calibration compares host with host.
 The plan, both builds and every launch record name the placement.
-The untimed check rejects a side that draws from the wrong kind of memory.
+Every launch is rejected if it draws from the wrong kind of memory. The same happens if the host side copies the mesh
+or the device side does not copy it exactly once.
 
-The run has serialized and throughput launches. It has 80 metrics, 12 of them with the extra check for uncertainty.
+The run has serialized and throughput launches. It has 40 metrics, 12 of them with the extra check for uncertainty.
 
 ### Bus counter
 
@@ -116,7 +122,10 @@ a counter on another GPU or no sample inside the frames. It never means idle.
 
 ### What each result means
 
-The large grid decides, with the serialized `completed_frame.median`.
+The report draws a conclusion only if the verdict is `pass`. While anything blocks, it says `No conclusion` with the
+verdict and the number of blocking findings. Do not start #57 from such a run. Find the cause and repeat the whole experiment.
+
+In a passing run the large grid decides, with the serialized `completed_frame.median`.
 
 | Device against host | Bus with host memory | Bus with device memory | Conclusion for this API |
 | --- | --- | --- | --- |
@@ -126,16 +135,16 @@ The large grid decides, with the serialized `completed_frame.median`.
 | No difference | High | Any | Data moves but does not limit the frame. This API cannot show the gain of #58 |
 | No difference | Near idle | Any | Data is not read again each frame. This API cannot show the gain of #58 |
 | No difference | Unavailable | Any | The bus was not measured. This API cannot show the gain of #58 |
-| Slower | Any | Any | No conclusion. Look for the wrong memory, eviction or a power state |
-| Undecided | Any | Any | No conclusion. Find the cause and repeat the whole experiment |
+
+If the device side is slower, the verdict is a regression. Look for the wrong memory, eviction or a power state.
 
 - One API with a clear limit is enough for #58. The other API then has to pass the regression and startup checks.
 - If neither API shows one, ask the maintainer before #57.
 - `grid-tiled` explains the result and does not decide it. If only the large grid gets faster, the amount of
   different mesh data matters. If both get faster, small meshes that are drawn often will gain too.
 
-The verdict and the exit code still follow the M12 rules for all 80 metrics. A blocking finding withholds every gain,
-even if the large grid is clearly faster. The report then says that no gain is accepted yet.
+The verdict and the exit code follow the M12 rules for all 40 metrics. A blocking finding withholds every gain,
+even if the large grid is clearly faster.
 This experiment has no confirmation, because `--confirm` needs two revisions.
 
 The runner does not record memory types, heap sizes or memory budgets. Save them once with the run.
@@ -157,8 +166,13 @@ Each of these faults has to end with exit 2.
 | Baseline or API of another run | `F1 needs the baseline 5f35e98…` or `F1 runs on vulkan` |
 | No reason for a full run | `needs --full-reason` |
 | A metric is missing or extra | `missing metric keys` or `unexpected metric keys` |
-| A draw or an upload is missing or extra | `wrong native indexed work`, `native indexed_draws` or `live mesh allocations` |
+| A draw is missing or extra | `wrong native indexed work` or `native indexed_draws` |
+| An upload is missing or extra, warmup included | `native maps`, `native copies` or `native copied_image_bytes` with the stage |
+| Native counts and bytes do not fit together | `native counts and bytes contradict each other` |
+| A module loads a file that is not counted | `which the native counters do not cover` |
 | Swapped placement in the plan | `needs a host baseline and a device candidate` |
 | Wrong placement in a build or a launch record | `names a different mesh placement` or `the receipt names host memory` |
-| Mesh in the wrong memory | `the device side draws from host memory` |
+| Mesh in the wrong memory | `the device side draws from host memory` or `contradicts device memory` |
+| Mesh copied on the host side or not copied on the device side | `side copied` |
 | Changed or lost bus samples | `missing or changed bus samples` |
+| Negative or invalid bus samples | `bus samples are not unsigned counter readings` |
