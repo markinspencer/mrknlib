@@ -10,7 +10,7 @@ from .instrument import MODULE, WINDOW_SOURCE, patch_source
 NATIVE_PROBE = "verification/compare/native_probe.jai"
 WRAPPERS = {backend: f"verification/compare/native_{backend}.jai" for backend in ("vulkan", "d3d12")}
 MODULES = "modules/"
-LOADED_SOURCE = re.compile(r'#(load|import)\b([^"\n;]*)"([^"\n]+)"')
+LOADED_SOURCE = re.compile(r'#(load|import)\b([^";]*)"([^"\n]+)"')
 PROBE_LOAD = '#load "../../../verification/compare/probe.jai";'
 NATIVE_EXPORT = b"""
 #scope_export

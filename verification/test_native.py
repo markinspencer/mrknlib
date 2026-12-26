@@ -40,6 +40,9 @@ class CoveredSourceTest(unittest.TestCase):
             ('#import,file "../../../upload.jai";', "../../../upload.jai"),
             ('#import,dir "../../../upload";', "../../../upload"),
             ('Upload :: #import "../verification/upload";', "../verification/upload"),
+            ('#load\n    "../../../verification/upload.jai";', "../../../verification/upload.jai"),
+            ('#load(\n    "../../../verification/upload.jai");', "../../../verification/upload.jai"),
+            ('#import,file\n\n\t"../../../upload.jai";', "../../../upload.jai"),
         ):
             with self.subTest(line=line):
                 message = f"{VULKAN}: loads {name}, which the native counters do not cover"
