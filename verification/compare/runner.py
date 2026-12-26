@@ -514,6 +514,8 @@ def replay_confirmation(root, plan):
     findings = unresolved(before, backend, mode)
     runs, calibration = read_timings(root, plan, builds, {})
     require(host_settings(root) == host_settings(original), "the confirmation ran on a different host or display setup")
+    require(not needs_redraw(plan) or read_record(root, plan)["ready"] == read_record(original, source_plan)["ready"],
+            "the confirmation redrew the desktop on another display or in another corner")
     started, finished = load(root / "host.json")["started"], load(original / "finish-host.json")["utc"]
     require(datetime.fromisoformat(started) >= datetime.fromisoformat(finished),
             "the confirmation started before its original run finished")

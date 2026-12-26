@@ -263,8 +263,7 @@ def serve(log, commands):
         elif command["command"] == "release":
             say("released", **followed)
         else:
-            say("stopped", ticks=total, sha256=digest.hexdigest())
-            return
+            return {"ticks": total, "sha256": digest.hexdigest()}
     raise Lost("the runner ended without stopping the helper")
 
 
@@ -275,7 +274,8 @@ def main(path):
         need(user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(PER_MONITOR_AWARE)) and
              kernel32.SetThreadPriority(kernel32.GetCurrentThread(), HIGHEST_PRIORITY), "cannot prepare the drawing thread")
         with open(path, "xb") as log:
-            serve(log, commands)
+            stopped = serve(log, commands)
+        say("stopped", **stopped)
     except (Lost, OSError) as error:
         say("failed", reason=str(error))
         return 1

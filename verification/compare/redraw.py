@@ -16,15 +16,24 @@ from .evidence import receipt_times, require
 
 HELPER = Path(__file__).with_name("redraw_window.py")
 RECORD, TICKS, ERRORS = "redraw.json", "redraw.ticks", "redraw.log"
+RECTANGLE_SIZE = 100
 ANSWER_SECONDS = 15
 NEW_PROCESS_GROUP = 0x200
+RECORD_FIELDS = {"run_id", "helper_sha256", "python", "ready", "launches", "stopped", "exit", "error"}
+LAUNCH_FIELDS = {"log", "process", "ticks", "benchmark_window"}
+READY_FIELDS = {"rectangle", "colors", "display"}
+DISPLAY_FIELDS = {"name", "area", "work_area", "width", "height", "refresh_hz", "orientation", "bits_per_pixel"}
+
+
+def helper_digest():
+    return sha256(HELPER.read_text(encoding="utf-8").encode()).hexdigest()
 
 
 class Redraw:
     def __init__(self, root, plan):
         self.root = root
-        self.record = {"run_id": plan["run_id"], "helper_sha256": sha256(HELPER.read_bytes()).hexdigest(), "python": sys.version,
-                       "ready": None, "launches": [], "stopped": None, "error": None}
+        self.record = {"run_id": plan["run_id"], "helper_sha256": helper_digest(), "python": sys.version,
+                       "ready": None, "launches": [], "stopped": None, "exit": None, "error": None}
         self.answers = Queue()
         with (root / ERRORS).open("wb") as errors:
             self.process = subprocess.Popen([sys.executable, "-I", "-B", str(HELPER), str(root / TICKS)], stdin=subprocess.PIPE,
@@ -33,9 +42,11 @@ class Redraw:
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
-        for line in self.process.stdout:
-            self.answers.put(json.loads(line))
-        self.answers.put({"event": "failed", "reason": "the process ended"})
+        with self.process.stdout as lines:
+            for line in lines:
+                self.answers.put(json.loads(line))
+        code = self.process.wait()
+        self.answers.put({"event": "ended", "exit": code, "reason": f"the process ended with exit {code}"})
 
     def tell(self, **command):
         with suppress(OSError):
@@ -75,16 +86,18 @@ class Redraw:
 
     def stop(self):
         self.tell(command="stop")
-        self.record["stopped"] = self.answer("stopped")
-        self.process.wait(ANSWER_SECONDS)
+        stopped, ended = self.answer("stopped"), self.answer("ended")
+        if ended["exit"]:
+            self.fail(ended["reason"])
+        self.record["stopped"] = stopped
 
     def end(self):
         if not self.record["stopped"] and self.process.poll() is None:
-            with suppress(ValueError, subprocess.TimeoutExpired):
+            with suppress(ValueError):
                 self.stop()
         if self.process.poll() is None:
             self.process.kill()
-            self.process.wait()
+        self.record["exit"] = self.process.wait()
         with suppress(OSError):
             self.process.stdin.close()
         (self.root / RECORD).write_text(json.dumps(self.record, indent=2) + "\n", encoding="utf-8")
@@ -113,6 +126,10 @@ def apart(first, second):
     return first[2] <= second[0] or second[2] <= first[0] or first[3] <= second[1] or second[3] <= first[1]
 
 
+def inside(rectangle, area):
+    return area[0] <= rectangle[0] < rectangle[2] <= area[2] and area[1] <= rectangle[1] < rectangle[3] <= area[3]
+
+
 def check_steps(ticks, first, last, refreshes_per_tick):
     before, after = bisect_right(ticks, first) - 1, bisect_left(ticks, last)
     require(before >= 0 and after < len(ticks), "the desktop was not redrawn from before the first measured frame until after the last one")
@@ -134,7 +151,10 @@ def check_launch(ready, entry, ticks, launch, receipt, measurement):
         rows = [row for case in measurement.cases.values() for row in case.rows]
         check_steps([tick * measurement.frequency // 10**9 for tick in ticks], rows[0]["started"], rows[-1]["finished"],
                     Fraction(numerator, denominator * measurement.frequency))
-        require(apart(entry["benchmark_window"], ready["rectangle"]), "the benchmark window covered the redrawn rectangle")
+        left, top, right, bottom = window = entry["benchmark_window"]
+        middle = (left + right) // 2, (top + bottom) // 2
+        require(inside((*middle, middle[0] + 1, middle[1] + 1), ready["display"]["area"]), "the benchmark window was on another display")
+        require(apart(window, ready["rectangle"]), "the benchmark window covered the redrawn rectangle")
     except ValueError as error:
         raise ValueError(f"{launch.log}: {error}") from error
 
@@ -142,9 +162,17 @@ def check_launch(ready, entry, ticks, launch, receipt, measurement):
 def read_record(root, plan):
     require((root / RECORD).is_file(), f"missing redraw record {RECORD}. Nothing shows that the desktop was redrawn during the normal launches")
     record = json.loads((root / RECORD).read_text(encoding="utf-8"))
+    require(record.keys() == RECORD_FIELDS and all(entry.keys() == LAUNCH_FIELDS for entry in record["launches"]),
+            "incomplete redraw record")
     require(record["run_id"] == plan["run_id"], "the redraw record belongs to another run")
     require(record["error"] is None, f"redraw helper: {record['error']}")
-    require(record["ready"] and record["stopped"], "the redraw helper did not start and stop in order")
+    require(record["ready"] and record["stopped"] and record["exit"] == 0, "the redraw helper did not start and stop in order")
+    require(record["helper_sha256"] == helper_digest(), "the redraw helper is not the one of this runner")
+    ready = record["ready"]
+    require(ready.keys() == READY_FIELDS and ready["display"].keys() == DISPLAY_FIELDS, "incomplete redraw condition")
+    left, top, right, bottom = rectangle = ready["rectangle"]
+    require(right - left == bottom - top == RECTANGLE_SIZE and inside(rectangle, ready["display"]["work_area"]),
+            "the redrawn rectangle has another size or lies outside the work area")
     return record
 
 

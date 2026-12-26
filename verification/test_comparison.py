@@ -141,9 +141,13 @@ def save_redraw(root, plan):
         ticks.extend(drawn_at)
         entries.append({"log": receipt["log"], "process": receipt["pid"], "ticks": len(drawn_at), "benchmark_window": [0, 500, 1080, 1300]})
     (root / "redraw.ticks").write_bytes(ticks.tobytes())
+    helper = (Path(__file__).parent / "compare/redraw_window.py").read_text(encoding="utf-8")
+    ready = {"rectangle": [10, 1762, 110, 1862], "colors": [0x202020, 0x222222], "display": {
+        "name": "Test display", "area": [0, 0, 1080, 1920], "work_area": [0, 0, 1080, 1872], "width": 1080, "height": 1920,
+        "refresh_hz": 60, "orientation": 1, "bits_per_pixel": 32}}
     (root / "redraw.json").write_text(json.dumps({
-        "run_id": plan["run_id"], "ready": {"rectangle": [10, 1762, 110, 1862], "display": {"refresh_hz": 60}}, "launches": entries,
-        "stopped": {"ticks": len(ticks), "sha256": sha256(ticks.tobytes()).hexdigest()}, "error": None}), encoding="utf-8")
+        "run_id": plan["run_id"], "helper_sha256": sha256(helper.encode()).hexdigest(), "python": "3.12", "ready": ready, "launches": entries,
+        "stopped": {"ticks": len(ticks), "sha256": sha256(ticks.tobytes()).hexdigest()}, "exit": 0, "error": None}), encoding="utf-8")
 
 
 class BenchmarkCommandTest(unittest.TestCase):
