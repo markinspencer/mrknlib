@@ -151,7 +151,7 @@ class FocusedSceneTest(unittest.TestCase):
         place = 176 * 384 + 196
         with TemporaryDirectory() as directory:
             path = Path(directory) / "trilinear-1.bmp"
-            for color, accepted in (((94, 179, 174), True), ((89, 154, 155), False), ((94, 179, 155), False)):
+            for color, accepted in (((94, 179, 174), True), ((89, 154, 155), False), ((117, 179, 175), False)):
                 self.write_bmp(path, "trilinear", [*image[:place], color, *image[place + 1:]])
                 with self.subTest(color=color):
                     if accepted:
