@@ -100,11 +100,32 @@ Run each comparison directly on both APIs. Never add differences across revision
 | Candidate | Full comparisons | Purpose |
 | --- | --- | --- |
 | #94 reference | #70 `5f35e98` | Detect regressions since R2 |
-| #100 clean Windows candidate | #70 again, only if a source named below changed | Confirm the accepted result |
+| #100 clean Windows candidate | #70 again, only if a timing source changed | Confirm the accepted result |
 
-#100 needs no new full comparison if no renderer, shader, scene or driver source changed since the accepted
-#94 comparisons with #70. Check that from the sources. A selector skip alone cannot establish it.
-If one changed, compare the final candidate with #70 again and repeat the focused runs.
+These #94 runs are accepted.
+
+| Run | APIs | Baseline | Candidate |
+| --- | --- | --- | --- |
+| Common comparison | Both | #70 `5f35e98` | `436ef6e` |
+| F1 | Vulkan | #70 `5f35e98` | `9f94bbf` |
+| F2 | Direct3D 12 | #93 `f2acce6` | `9f94bbf` |
+| F3 | Direct3D 12 | #70 `5f35e98` | `9f94bbf` |
+
+**#100 needs no new full comparison if no timing source changed between `9f94bbf` and the final candidate.**
+The timing sources are
+
+- every path in `TIMING_PATHS` in [runner.py](../../verification/compare/runner.py),
+- `input.jai`, `audio.jai`, `sdl_events/module.jai` and `wave/module.jai` in `modules/mrknlib`. Every measured
+  program contains them, but `TIMING_PATHS` leaves them out. A selector skip alone is therefore not enough.
+
+The [Windows checklist](../../verification/scenarios/windows.md#compare-renderer-performance) has the commands.
+The `build.json` files of the accepted runs hold the hashes of the module and driver sources that were built.
+They do not list the shader sources, the shader build script or the font. `TIMING_PATHS` covers those.
+`9f94bbf` is the starting point for the common comparison too. The comparison tool changed after `436ef6e`,
+but not the programs or the launches of that run.
+
+If a timing source changed, repeat the common comparison with #70 and the runs F1, F2 and F3 with the baselines above.
+The placement experiment is not one of them.
 
 **Accepted gap.** A slowdown between M10 and #70 stays unknown until the
 [storage work](Mesh-storage.md#revisions-to-compare) compares with M10 and M11.

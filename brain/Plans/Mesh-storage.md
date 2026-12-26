@@ -68,7 +68,7 @@ Freeze a fresh one if the renderer changed since.
 
 R2b does not compare with M10 or M11, so a slowdown older than #70 appears only here and a storage gain can partly
 hide it. If the finished work is slower than M10 or M11, compare the pinned #94 build with that revision before
-assigning a cause.
+assigning a cause. Compare any later runtime change with the accepted GPU-local build too.
 
 Document the source, build and trace evidence for any unchanged default. A selector skip alone cannot establish that.
 Compare both APIs with the reference in the [focused workloads](../../verification/scenarios/focused.md) too.
@@ -76,8 +76,9 @@ Never count an unproven gain toward #58.
 
 ## Acceptance by task
 
-Follow the [evidence rules of R2b](Release-2b.md#acceptance-by-task). Require the active Direct3D 12 debug layer
-and Vulkan validation outside timing.
+Follow the [evidence rules of R2b](Release-2b.md#acceptance-by-task). Run the functional checks of both tasks with the
+Direct3D 12 debug layer and Vulkan validation active. Require clean resource-state, lifetime and leak diagnostics
+through shutdown. Missing diagnostics block these steps.
 
 ### 1. #57 · Stage immutable mesh uploads
 
@@ -111,12 +112,15 @@ Finish the first four checks before any storage change.
 - [ ] Use Vulkan device-local and Direct3D 12 DEFAULT storage for both mesh types. Record actual flags,
   heap types and bound ranges. Exercise forced staging and any direct path. Normalize lit normals on the CPU
   before any direct write. Keep transient data separate. Check memory pressure, fallback or useful failure,
-  stale handles, queued release, replacement and resize. Verify identical output and no recurring static upload.
+  stale handles and replacement. Trace placement, copies and retirement during queued release, cancellation,
+  failed submission and resize. Verify identical output and no recurring static upload.
 - [ ] Run the checks of the [comparison policy](#comparison-policy) on both APIs. Require an `improvement` against
   the reference on the original unlit large grid's serialized `completed_frame.median` in both blocks
   on each API with a demonstrated bandwidth limit.
   Require at least one such API. The other must pass every applicable regression and startup check.
   Report each API separately. Check small meshes, startup, memory and paced tails.
+- [ ] Have a fresh reviewer reproduce the large-mesh comparison on both APIs with the finished storage change
+  and inspect tails and placement.
 - [ ] Recheck the focused lit and filtered workloads. Compare the sustained lit grid directly with the reference
   on each API under section A's rules. Hold geometry, lighting, texture, camera and draw count fixed across revisions.
   Verify matching images and no recurring static transfers. Report lit results separately from the unlit gain.

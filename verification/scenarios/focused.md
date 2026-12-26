@@ -161,7 +161,8 @@ This experiment has no confirmation, because `--confirm` needs two revisions.
 
 The runner records the memory type or heap type of each traced draw and whether it is device-local.
 It does not record the full table of memory types, the heap sizes or the memory budgets. Save them once with the run.
-Use `vulkaninfoSDK --json` for Vulkan and `IDXGIAdapter3::QueryVideoMemoryInfo` for Direct3D 12.
+Use the text output of `vulkaninfoSDK` for Vulkan, because `--json` leaves out the heaps and memory types.
+Use `IDXGIAdapter3::QueryVideoMemoryInfo` for Direct3D 12.
 Then compare the recorded types with that table by hand.
 
 ## Check that everything works

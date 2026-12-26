@@ -19,17 +19,26 @@ from the checkout root unless the scenario changes folders.
 
 ## Compare renderer performance
 
-Run the functional checks below on both APIs first. No new full comparison is due if no
-renderer, shader, scene or driver source changed since the accepted #94 comparisons with #70.
-Check that from the sources under [section C](../../brain/Plans/Release-2b.md#c-which-revisions-need-a-full-comparison).
-
-If one changed, compare the candidate with #70 again on both APIs and repeat the [focused runs](focused.md).
-Use the [M12 comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy)
-and the [profile qualified by #94](benchmark.md#compare-revisions).
-Set `$baseline` to #70 and record the reason in #100 first.
+Run the functional checks below on both APIs first. Then check whether a timing source changed since the
+[accepted #94 runs](../../brain/Plans/Release-2b.md#c-which-revisions-need-a-full-comparison).
 
 ```powershell
 $candidate = (git rev-parse HEAD)
+$left_out = 'input.jai', 'audio.jai', 'sdl_events/module.jai', 'wave/module.jai' | ForEach-Object { "modules/mrknlib/$_" }
+python -B verification/benchmark.py compare 9f94bbf $candidate verification/runs/source-check --renderer-change --dry-run
+git diff --no-renames --name-only 9f94bbf $candidate -- $left_out
+```
+
+No new full comparison is due if the first command prints `"decision": "skip"` and the second prints nothing.
+Record both outputs in #100. In every other case repeat the common comparison with #70 on both APIs.
+Also repeat [F1, F2 and F3](focused.md#run-a-focused-comparison). F2 keeps #93 `f2acce6` as its baseline.
+The placement experiment is not part of this check.
+
+Use the [M12 comparison policy](../../brain/Plans/Release-2b.md#m12-comparison-policy)
+and the [profile qualified by #94](benchmark.md#compare-revisions). Record the reason in #100 first.
+
+```powershell
+$baseline = '5f35e98644538c5605a997f8dac5d232e8dcb4ba'
 $run = "verification/runs/release-$(Get-Date -Format yyyyMMdd-HHmmss)"
 python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10 --warmup 15 --samples 100 --full-reason "Windows release candidate against $baseline"
 if ($LASTEXITCODE) { throw "Release comparison failed. See $run/report.md" }
