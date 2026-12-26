@@ -68,8 +68,9 @@ The runner records the processor time of the whole system and of the launch itse
 If the outside load averages 2.0 cores or more over ten timed launches in a row, the whole run is invalid with exit 2.
 The limit is part of `plan.json`.
 
-Windows counts processor time in steps of 15.6 ms. A launch may therefore seem to use up to one step more than
-the whole system. That counts as no outside load. A larger excess is impossible and also makes the run invalid.
+Windows counts processor time in steps of 15.6 ms. A launch may therefore seem to use more than the whole system.
+The runner accepts an excess of up to one step and counts it as no outside load. A larger excess makes the run invalid.
+This tolerance is a rule of the runner. It does not prove that every accepted reading is possible.
 
 The runner never drops or repeats single launches.
 Keep an invalid run, find the busy program and start again in a new folder.
@@ -102,8 +103,9 @@ The 16th smallest of its 20 absolute differences must also be below the limit.
 | `rejected` | Two builds of one revision differ, or their control is unresolved | 3 |
 
 When the maintainer approves a proposed limit, add it to `APPROVED_LIMITS` in one commit. Then make a new run.
-A saved run keeps the limits it started with. Replay rejects a plan with another approved limit and
-a proposed limit that differs from the calibration.
+A saved run keeps the limits it started with. The calibration records each limit and whether it was approved at that time.
+Replay rejects a plan with another approved limit and a plan that differs from the calibration in either of the two.
+A run with a proposed limit therefore never becomes a `pass` after the approval.
 
 The report also gives the memory and copies of the measured meshes. It counts native calls from the last
 frame with the square through frame 16. The temporary peak is the memory above the final amount.
