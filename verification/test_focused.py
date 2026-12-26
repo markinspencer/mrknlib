@@ -765,22 +765,55 @@ class SavedRunTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout[-2000:] + result.stderr)
         self.assertIn("regression d3d12 serialized caller-motion cpu.median", result.stdout)
 
-    def test_an_uncertain_mode_can_be_confirmed_once_and_stays_open(self):
+    def test_a_flag_in_place_of_a_zero_band_is_rejected(self):
+        plan = smoke(CALLERS)
+        self.save_run(plan, save_builds(self.root, plan), launches(plan))
+        self.assertEqual(replay(self.root)["verdict"], "pass")
+        self.edit(self.root / "calibration.json", lambda saved: saved["limits"]["d3d12/normal/caller-motion/cpu.median"].update(
+            noise_ms=False))
+        self.rejects("calibration bands differ from the saved controls")
+
+    def save_confirmation(self):
         builds = save_builds(self.root, CALLERS)
         slower = lambda launch: (0.02, 0.2 + 0.1 * (
             (launch.block, launch.side, launch.mode, launch.selection) == ("repeat", "candidate", "serialized", "caller-scene-white")))
         self.save_run(CALLERS, builds, launches(CALLERS), cost=slower)
-        report = replay(self.root)
-        self.assertEqual((report["verdict"], report["launches"]), ("inconclusive", 364))
-        self.assertEqual([(row["case"], row["metric"]) for row in report["blocking"]], [("caller-scene-white", "completed_frame.median")])
-
         root = self.root / "confirmations/d3d12-serialized"
         root.mkdir(parents=True)
         original = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
         plan = confirmation_plan(self.root, original, "d3d12", "serialized", "f" * 32, "Repeat the uncertain mode")
         self.save_run(plan, builds, launches(plan), root, begin=10**13)
+        return root
+
+    def test_an_uncertain_mode_can_be_confirmed_once_and_stays_open(self):
+        root = self.save_confirmation()
+        report = replay(self.root)
+        self.assertEqual((report["verdict"], report["launches"]), ("inconclusive", 364))
+        self.assertEqual([(row["case"], row["metric"]) for row in report["blocking"]], [("caller-scene-white", "completed_frame.median")])
         confirmed = replay(root)
         self.assertEqual((confirmed["verdict"], confirmed["launches"], confirmed["confirmation"]["shows"]), ("inconclusive", 120, "pass"))
+
+    def test_a_confirmation_belongs_to_its_unchanged_earlier_run_on_the_same_host(self):
+        root = self.save_confirmation()
+        replay(root)
+        another_driver = lambda record: record.get("initial", record.get("host"))["gpu"][0].update(DriverVersion="1.3")
+        for fault, changes, reason in (
+            ("another compiler", {self.root / "host.json": lambda record: record.update(jacket="0.48.0")},
+             "does not match the evidence, revisions, inputs or rules"),
+            ("early start", {root / "host.json": lambda record: record.update(started="2026-12-01T12:59:59+00:00")},
+             "started before its original run finished"),
+            ("another driver", dict.fromkeys(root.glob("*host.json"), another_driver), "different host or display setup"),
+        ):
+            saved = {path: path.read_bytes() for path in changes}
+            for path, change in changes.items():
+                self.edit(path, change)
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, reason):
+                replay(root)
+            for path, contents in saved.items():
+                path.write_bytes(contents)
+        root.with_name("vulkan-serialized").mkdir()
+        with self.assertRaisesRegex(ValueError, "unexpected entries in confirmations: vulkan-serialized"):
+            replay(root)
 
     def test_a_placement_run_rejects_every_wrong_label_and_changed_bus_samples(self):
         plan = {**smoke(PLACEMENT), "backends": ["vulkan"]}
