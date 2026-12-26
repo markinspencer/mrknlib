@@ -21,7 +21,7 @@ For that, the calls of #103 to #107 and event waiting and screenshots from #108 
 Text and sound keep what works today. The preview has its own branch, separate from `main`.
 A feature counts as working there when all of this holds:
 
-- A model of another vendor than the writer's reviewed its calls once.
+- An [independent reviewer](../../AGENTS.md#subagent-delegation) checked its calls once.
 - It was seen on the screen with the expected result.
 - Vulkan validation is clean for it.
 - The existing scenes still draw.
@@ -29,22 +29,74 @@ A feature counts as working there when all of this holds:
 Never present something as working that crashes or draws wrongly.
 
 After that morning come custom shaders, the [full checks](#full-checks-per-ticket), edge cases and performance,
-then Direct3D 12. `main` gets each part after its full checks. The preview closes no ticket and gets no release tag.
+then Direct3D 12. The preview closes no ticket and gets no release tag.
+
+### Branches
+
+The preview branch is `2d-preview`. It exists only locally.
+
+- #103 is dispatched from `main` as usual. Its first commit brings #101 as one squashed commit, and its fixes follow.
+  The preview starts from that first commit.
+- Every other package gets a local branch from the preview branch, in its own worktree. Use one ticket per branch and
+  the normal commit format. Skip the dispatch queue, because GitHub still blocks these tickets.
+- The coordinator adds each reviewed package to the preview branch.
+- A part reaches `main` only through the normal workflow with dispatch, lint, full checks and queue.
+  Until then `main` takes no library work.
 
 ## Work packages until Sunday morning
+
+Two complete proposals were compared. The [interface](API-2D.md) follows the first, because it keeps all existing calls.
+The order of work follows the second.
+
+Three writers work at a time. Each package has its own files, so only the packages with a renderer step wait for each other.
+
+| Package | Writer | Content | Files | Expected | Seen on the screen |
+| --- | --- | --- | --- | --- | --- |
+| Base | Coordinator, 3 | #101 as the first commit of #103, empty files with their `#load` lines | `module.jai` | 30 min | An existing scene |
+| Games | 2 | Snake and Breakout with today's calls | `examples/snake.jai`, `examples/bricks.jai` | 45 min | Both are played from start to end |
+| #103 fixes | 3 | The findings of the #101 review | `image_files`, `image_effects`, `collisions`, `platform/gestures`, guides | 2 h, review 25 min | Not needed. The inputs of the review give the results. |
+| #104 | 1 | Signatures, the common Direct3D 12 error, one camera function for all 2D points | [Interface note](API-2D.md), `render_state`, `draw_2d.jai` | 45 min | Existing scenes unchanged |
+| #105 passes | 1 | Camera, blending, clipping, clearing, kept targets, shape texture | `frame.jai`, `draw_data.jai`, `render_state`, `vulkan` | 5 h, review 45 min | A turned camera with text, clipped additive overlap, a trail in a target |
+| #105 shapes | 2 | All shapes as quads over the existing path | `shapes.jai` | 3 h, review 30 min | Every shape at half alpha without gaps or darker joins |
+| #107 and event waiting | 3 | Window calls, monitors, event waiting | `window.jai`, `monitors.jai`, `platform`, `input.jai` | 5 h, review 40 min | Every state, both monitors and back |
+| #106 images | 1 | Texture queries, conversion, formats, updates, mip levels, reading back | `textures.jai`, `vulkan` | 3 h, review 30 min | A changed tile, everything else unchanged |
+| #106 sprites | 2 | Regions, flips, patches, filter and wrap | `regions.jai`, sprite shaders | 3 h, review 30 min | A flipped letter, patch corners, repeat and mirror |
+| #108 capture | 1 | Reading the screen, screenshots | `capture.jai`, `vulkan` | 75 min, review 20 min | The PNG equals the window |
+| Joint check | Fresh agent | All scenes on one commit, validation until exit, Direct3D 12 build | None | 90 min | Everything above |
+
+**Order.** Start with the base and the games. Then the #103 fixes, #104 and the shapes run side by side.
+#107 follows the #103 fixes. The renderer steps run one after the other: #104, passes, images, the shader part of the
+sprites, capture.
+
+**Reviews.** Writers 1 and 2 use a model of one vendor and writer 3 one of another. Writer 3 stops its own work to review
+packages of writers 1 and 2. A fresh agent reviews the packages of writer 3 while writer 1 or 2 pauses.
+
+**Filter and wrap** start in the pixel shader with four texel reads. Trilinear and anisotropic sampling use a sampler.
+
+**Dropped first when time runs out:** `RGBA16F` targets, anisotropy, `TRILINEAR` for sprites, physical monitor size and
+the shape texture. A dropped call keeps its signature and returns an error that says so.
+
+### What the renderer packages must check
+
+- Draw a good frame after a failed call, after a canceled frame, after a resize, and after closing and reopening the window.
+- A half transparent draw in a target is multiplied by alpha once. Straight (243, 81, 54, 85) is stored as (81, 27, 18, 85).
+- The camera moves draws before they are tested for visibility, also letters and circles.
+- Filter, wrap, blend and clip are part of the batch comparison.
+- Reading back and mip levels use the pixel size of the format, not always four bytes.
+- A window pass that resumes after a target loads its contents from the right layout.
+- Event waiting counts the wake-ups with a time limit, so that a hang fails.
 
 ## Order of the tickets
 
 | Step | Work |
 | --- | --- |
-| 1 | #103 and #104, with the Vulkan base of #105 beside them |
-| 2 | #105, #106 and #107, with event waiting and screenshots from #108. The preview ends here. |
-| 3 | #109 right after the preview, beside the full checks of #103 to #107 |
-| 4 | The rest of #108 and the release checks |
-| 5 | #110, also called R4b |
+| 1 | The [work packages](#work-packages-until-sunday-morning) of the preview |
+| 2 | #109 right after the preview, beside the full checks of #103 to #107 |
+| 3 | The rest of #108 and the release checks |
+| 4 | #110, also called R4b |
 
-**Only one ticket at a time edits the Vulkan backend.** #105, #106 and #109 take turns. Vertical sync and multisampling
-in #107 need the backend too, so they wait for a free turn.
+**Only one ticket at a time edits the Vulkan backend.** #105, #106, #109 and the capture of #108 take turns. Vertical sync
+and multisampling in #107 need the backend too, so they follow after the preview.
 GitHub does not block every step of this order. Follow the table when you choose the next ticket.
 
 ## Tickets
@@ -52,12 +104,12 @@ GitHub does not block every step of this order. Follow the table when you choose
 | Ticket | Release | Content | Open functions |
 | --- | --- | --- | ---: |
 | [#103](https://github.com/markinspencer/mrknlib/issues/103) | R3 | Merge #101: files, paths, codecs, math, collisions, splines, input, recordings, cameras, colors and CPU images | |
-| [#104](https://github.com/markinspencer/mrknlib/issues/104) | R4 | [Lock the interface](#how-the-lock-works) | |
+| [#104](https://github.com/markinspencer/mrknlib/issues/104) | R4 | [Lock the interface](#how-the-lock-works) in the [interface note](API-2D.md) | |
 | [#105](https://github.com/markinspencer/mrknlib/issues/105) | R4 | Colored and textured triangles as the base, all shapes, a 2D camera scope, blending with custom factors, clipping, clearing inside a pass and targets that keep their contents | 58 |
 | [#106](https://github.com/markinspencer/mrknlib/issues/106) | R4 | Texture updates, reading back textures and the screen, validity queries, image and target formats, filter and wrap modes, mip levels, fractional and flipped source regions, three-patch and nine-patch | 16 |
 | [#107](https://github.com/markinspencer/mrknlib/issues/107) | R3 | Window state, size, position, limits, icons and fullscreen, monitors, startup options, readiness and the size of the active target | 41 |
 | [#108](https://github.com/markinspencer/mrknlib/issues/108) | R3 | Event waiting and screenshots for the preview. Later what 2D does not need: picking with orthographic cameras, asset loading through the file callbacks, trace messages, playback of window events, and desktop checks of the clipboard, cursor, dropped files, links, typed text and key names. | 27 |
-| [#109](https://github.com/markinspencer/mrknlib/issues/109) | R4 | Shaders from files and from source, typed values by name, a second texture and safe release | 9 |
+| [#109](https://github.com/markinspencer/mrknlib/issues/109) | R4 | New calls for shaders from files and from source, typed values by name, a second texture and safe release | 9 |
 | [#110](https://github.com/markinspencer/mrknlib/issues/110) | R4b | The drawing of #105, #106 and #109 on Direct3D 12, without a change to any public call | |
 
 The numbers count the functions that the parity tables of #101 list as Missing or Partial. 26 more functions of R3
@@ -70,16 +122,15 @@ shader data types with #109. #108 settles the keys and mouse buttons that have n
 ## How the lock works
 
 The lock covers window, input, files, math, 2D camera, shapes, sprites, images, textures, targets, blending,
-clipping, and the text and sound calls. Custom shaders are added to it with #109. 3D stays outside.
+clipping, and the text and sound calls. 3D stays outside. The lock does not define shader calls. #109 only adds new ones.
 
-**The shape of the interface stays as the [API review](API-review.md) and the [specification](Specification.md#what-parity-means) describe it.**
-An existing call keeps its name, parameters and defaults, unless a change now avoids a break later.
-
-1. #104 lists every call in one document with its Jai signature, defaults, errors, ownership and the raylib functions it covers.
-2. Every remaining breaking change happens in this one step. The examples and guides change with it, and a table shows each old call beside the new one.
-3. Each drawing call gets a design that Vulkan and Direct3D 12 can both carry out.
-4. The calls are locked once they are reviewed. The work behind them goes on. A call that is not built yet returns an
-   error that says so.
+1. **Existing calls stay as they are.** New work gets new calls. The [interface note](API-2D.md) lists them with their
+   rules and names the one place where existing code can break.
+2. Only #103 brings other breaks, the documented ones of #101 in `Camera2`, `Key` and `Rectangle`.
+   Its guides show how to change the callers.
+3. Each drawing call has a design that Vulkan and Direct3D 12 can both carry out.
+4. #104 locks the calls after the review and after they compile in the module. The work behind them goes on.
+   A call that is not built yet returns an error that says so.
 5. If a full check shows that a locked call cannot stay as it is, the maintainer decides.
 
 After that, the [promise in the roadmap](Roadmap.md#which-calls-stay-stable) applies.
@@ -88,7 +139,7 @@ After that, the [promise in the roadmap](Roadmap.md#which-calls-stay-stable) app
 
 A ticket closes only with these checks. They stay on purpose, because without them the lock would mean little.
 
-- A model of another vendor than the writer's reviews the exact commit of every change independently.
+- An [independent reviewer](../../AGENTS.md#subagent-delegation) checks the exact commit of every change.
 - Inspect the rendered output on Vulkan with validation active. Compare it with values that come from the requirement,
   and look at it on the screen.
 - Before each merge into `main`, Direct3D 12 builds and passes a short check of the existing scenes. Run the
@@ -99,7 +150,7 @@ A ticket closes only with these checks. They stay on purpose, because without th
 | Ticket | Also required |
 | --- | --- |
 | #103 | Review the results, the interface, the parity rows and the handling of damaged files. Check input, cursor, clipboard and images on the desktop. |
-| #104 | A program that uses every call compiles. A reader who knows only the document writes a small 2D program. |
+| #104 | A program that uses every call compiles. A reader who knows only the module guides and the interface note writes a small 2D program. |
 | #105 | Check the pixels of each shape and blend mode, of clipping and of a rotated and zoomed camera. The drawing state returns to its default after each scope and after a failed call. Existing scenes keep their pixels and draw counts. |
 | #106 | Check drawn and read back pixels at edges, borders and flips. Updating or releasing a texture leaves queued draws alone. Ordinary frames copy nothing more than before. |
 | #107 | Confirm each call with an independent Windows query, on two monitors where it matters. Existing drawing continues on both renderers after resize, fullscreen, minimize, restore and a move to the other monitor. |
@@ -129,12 +180,17 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
 
 ## Expected dates
 
-These are expectations of 2026-12-26, not promises.
+These are expectations of 2026-12-26, not promises. The clock times assume a start at 09:30.
 
 | Result | Expected |
 | --- | --- |
-| 2D preview on Vulkan with locked calls | Sunday 2026-12-27 in the morning, tight |
-| Custom shaders, full checks and fixes | From Sunday 2026-12-27 on |
+| Snake and Breakout run, games can be written | 2026-12-26, about 11:00 |
+| The fixes of #103 are in the preview | About 12:30 |
+| Camera, blending, clipping and all shapes | About 17:00 |
+| Windows, monitors, event waiting and texture updates | About 21:00 |
+| Sprite regions, sampling, screenshots and the joint check | 2026-12-27, about 02:00 |
+| 2D preview on Vulkan with locked calls | 2026-12-27, 08:00, with the time since 02:00 as reserve for one failed round |
+| Custom shaders, full checks and fixes | From 2026-12-27 on |
 | 2D drawing on Vulkan complete | 2026-12-30 to 2027-01-01 |
 | R3 | 2026-12-30 to 2026-12-31 |
 | R4 with shaders | First week of January 2027 |

@@ -141,7 +141,8 @@ Prefer repeatable verification commands over duplicate investigations.
 
 For every project review, including documentation, request a fresh, read-only
 independent reviewer who did not implement the change and runs a model of
-another vendor than the writer's. A worker, explorer or implementer
+another vendor than the writer's. If no other vendor is available, a fresh agent
+of the same vendor may review, and the review says so. A worker, explorer or implementer
 cannot provide the independent verdict. If no independent agent can provide
 that review, follow the [human review fallback](#verify-and-review-before-completion).
 

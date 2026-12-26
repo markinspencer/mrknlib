@@ -9,8 +9,10 @@ Keep one frame slot. Static meshes stay in host memory, as in R2. [GPU-local sto
 **#98, #99, #93 and #94 are complete.** #100 and #80 run when the PC and an agent are free.
 R2b and the [2D work of R3 and R4](Release-3-4.md) do not wait for each other.
 
-The R2b candidate is `18672ec` or a later commit without library changes after it.
-Later library work on `main` is not part of R2b.
+The R2b candidate is `18672ec` or a later commit without library changes after it. Only a fix that #100 needs may move it.
+Such a fix goes on `main` directly after `18672ec`, because `main` takes no other library work before the
+[full checks](Release-3-4.md#full-checks-per-ticket). If later library work is already there, use a branch from the candidate.
+Later library work is not part of R2b.
 
 [#70](https://github.com/markinspencer/mrknlib/issues/70) accepted Windows x64 Vulkan at
 `5f35e98`. The reflection landed at `bd0bca7`.

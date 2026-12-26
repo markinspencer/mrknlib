@@ -55,8 +55,8 @@ Follow GitHub prerequisites even when phase numbers are out of order.
 [R4](https://github.com/markinspencer/mrknlib/milestone/17) run side by side in the
 [order of their plan](../brain/Plans/Release-3-4.md#order-of-the-tickets). GitHub does not
 block every step of it, so list only the tickets that are due in a scope file.
-The [preview branch](../brain/Plans/Release-3-4.md#preview-first-full-checks-after) stays
-outside the queue. Its work enters `main` through the queue after the full checks.
+Packages for the preview use [local branches](../brain/Plans/Release-3-4.md#branches) without
+dispatch and queue. Their work reaches `main` only through the normal steps below.
 Keep completed evidence, active claims and their receipts. When main advances,
 prepare the queued SHAs again and review the new combined candidate.
 
