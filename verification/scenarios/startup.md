@@ -85,6 +85,7 @@ Keep an invalid run, find the busy program and start again in a new folder.
 | `within-proposed-limit`, `over-proposed-limit` | The limit has no approval yet | Yes |
 
 A block passes if its median increase and at least 16 of its 20 increases are within the limit.
+An increase of exactly the limit passes. The runner compares exact clock ticks and rounds only the reported numbers.
 The control resolves a limit if its median difference is at most a quarter of the limit in either direction.
 The 16th smallest of its 20 absolute differences must also be below the limit.
 

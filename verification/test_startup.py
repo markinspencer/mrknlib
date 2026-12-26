@@ -1,3 +1,4 @@
+from fractions import Fraction
 from hashlib import sha256
 from io import BytesIO
 from itertools import pairwise
@@ -358,13 +359,13 @@ def draw_signature(indices, meshes):
     return value
 
 
-def startup_rows(launch, identity, nonce, start, frame_ms=EVEN_FRAMES, changes=None):
+def startup_rows(launch, identity, nonce, start, frame_ms=EVEN_FRAMES, changes=None, creation=2 * MILLISECOND):
     name, inspecting = launch.selection, launch.mode == "check"
     vertices, indices, inputs = GRIDS["large" if name.startswith("large") else "small"]
     meshes, primers = 8 if name.startswith("burst") else 1, 700
     renderer, presentation = DEVICES[launch.backend]
     signature = draw_signature(indices, meshes) if inspecting else 14695981039346656037
-    created = start + 2 * MILLISECOND
+    created = start + creation
     rows = [["RUN", 3, identity, nonce, launch.mode, 1, 16, 42],
             ["DEVICE", renderer, presentation, 3, 1, SECOND, 1, "60/1"],
             ["SETTLE", start - SECOND, start - 5 * MILLISECOND, start - 2, primers, 1000, 320, 180, 1600, 900],
@@ -426,10 +427,22 @@ class StartupLogTest(unittest.TestCase):
 
     def test_every_interval_starts_at_the_first_creation_call(self):
         run = self.read(self.rows(frame_ms=(1.5, 3.0, *(1.0,) * 14)))
-        self.assertEqual({name: round(value, 6) for name, value in run.intervals.items()},
-                         {"creation": 2.0, "frame_1": 3.5, "frame_16": 20.5})
+        self.assertEqual(run.intervals, {"creation": 2.0, "frame_1": 3.5, "frame_16": 20.5})
         self.assertEqual([round(value, 6) for value in run.frames], [1.5, 3.0, *(1.0,) * 14])
         self.assertAlmostEqual(run.outside_cores, 1.0)
+
+    def test_one_clock_tick_decides_at_the_limit_of_every_interval(self):
+        read = {ticks: self.read(self.rows(creation=20_008 + ticks)) for ticks in (0, 9_999, 10_000, 10_001)}
+        for side, pairs, ticks, result in (
+            ("candidate", 20, 10_000, "within-budget"), ("candidate", 20, 10_001, "over-budget"),
+            ("calibration", 5, 9_999, "within-budget"), ("calibration", 5, 10_000, "unresolved"),
+        ):
+            with self.subTest(slower=side, pairs=pairs, ticks=ticks):
+                runs = {launch: read[ticks if launch.side == side and launch.pair <= pairs else 0]
+                        for launch in startup_launches(CONTROL_PLAN)}
+                report = startup_report(CONTROL_PLAN, runs, startup_bands(CONTROL_PLAN, runs))
+                self.assertEqual({row["metric"]: row["result"] for row in report["decisions"] if row["case"] == "burst-lit"},
+                                 {"creation": result, "frame_1": result, "frame_16": result})
 
     def test_memory_and_transfers_after_the_primer_are_reported(self):
         size = 8 * 1071036
@@ -545,13 +558,13 @@ class StartupPlanTest(unittest.TestCase):
 
 
 class StartupVerdictTest(unittest.TestCase):
-    cost = {"creation": 8.0, "frame_1": 16.0, "frame_16": 64.0}
+    cost = {"creation": 8, "frame_1": 16, "frame_16": 64}
 
     def graded(self, plan=PLAN, load=lambda launch: 0.5, **added):
         runs = {}
         for launch in startup_launches(plan):
             extra = added.get(f"{launch.block}_{launch.side}", lambda launch, interval: 0)
-            intervals = {name: value + extra(launch, name) for name, value in self.cost.items()}
+            intervals = {name: value + Fraction(str(extra(launch, name))) for name, value in self.cost.items()}
             runs[launch] = Startup((), SECOND, (), (200, 300), {}, intervals, [1.0] * 16, {"copies": 0}, 700, 1000, load(launch))
         return startup_report(plan, runs, startup_bands(plan, runs)), runs
 
@@ -600,13 +613,15 @@ class StartupVerdictTest(unittest.TestCase):
                 self.assertEqual((self.result(one, "burst-unlit", "creation"), one["verdict"]),
                                  ("within-budget", "pass") if passes else ("inconclusive", "inconclusive"))
 
-    def test_each_mesh_size_has_its_own_limit(self):
-        def slower(launch, name):
-            return 0.75
+    def test_each_mesh_size_passes_at_its_own_limit_and_fails_one_clock_tick_above(self):
+        for slowest, result in (({"burst": 1, "small": 0.5, "large": 16.7}, "within-budget"),
+                                ({"burst": 1.0001, "small": 0.5001, "large": 16.7001}, "over-budget")):
+            def slower(launch, name):
+                return slowest[launch.selection.split("-")[0]]
 
-        report, _ = self.graded(comparison_candidate=slower, repeat_candidate=slower)
-        self.assertEqual({(row["case"], row["result"]) for row in report["decisions"]},
-                         {(name, "over-budget" if name.startswith("small") else "within-budget") for name in WORKLOADS})
+            with self.subTest(slower=slowest):
+                report, _ = self.graded(comparison_candidate=slower, repeat_candidate=slower)
+                self.assertEqual([row["result"] for row in report["decisions"]], [result] * 36)
 
     def test_a_cost_hidden_behind_a_fast_first_frame_fails_at_frame_16(self):
         def slower(launch, name):

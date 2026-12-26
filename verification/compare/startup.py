@@ -1,5 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from math import isfinite
 from pathlib import Path
 from statistics import median
@@ -93,7 +94,7 @@ def startup_launches(plan):
 
 @dataclass
 class Startup(Measurement):
-    intervals: dict[str, float]
+    intervals: dict[str, Fraction]
     frames: list[float]
     storage: dict[str, int]
     primers: int
@@ -153,10 +154,9 @@ def read_startup_launch(root, plan, launch, receipt, build, oracle):
     memory = read_footer(log, timeline.submitted + TEXTURE_UPLOADS)
 
     ends = {"creation": created, "frame_1": frames[0]["finished"], f"frame_{STARTUP_FRAMES}": frames[-1]["finished"]}
-    scale = 1000 / frequency
     return Startup(device, frequency, (), memory, {name: Case(fingerprint, frames, total, drain)},
-                   intervals={interval: (end - start) * scale for interval, end in ends.items()},
-                   frames=[frame["completed_frame"] * scale for frame in frames],
+                   intervals={interval: Fraction(1000 * (end - start), frequency) for interval, end in ends.items()},
+                   frames=[frame["completed_frame"] * 1000 / frequency for frame in frames],
                    storage=mesh_storage(scene, native), primers=primers, zeroed_pages=zeroed_pages,
                    outside_cores=outside_cores(receipt))
 
@@ -190,13 +190,17 @@ def differences(samples, block):
             for (phase, pair, lane), value in sorted(samples.items()) if (phase, lane) == (block, side)]
 
 
+def exact_limit(plan, workload):
+    return Fraction(str(plan["limits"][mesh_size(workload)]["ms"]))
+
+
 def startup_bands(plan, runs):
     controls = {}
     for key, samples in startup_samples(runs).items():
-        deltas = differences(samples, "calibration")
-        limit = plan["limits"][mesh_size(key[1])]["ms"]
+        deltas, limit = differences(samples, "calibration"), exact_limit(plan, key[1])
         center, spread = median(deltas), nearest_rank_p80([abs(delta) for delta in deltas])
-        controls["/".join(key)] = {"median_ms": center, "p80_ms": spread, "resolves": abs(center) <= limit / 4 and spread < limit}
+        controls["/".join(key)] = {"median_ms": float(center), "p80_ms": float(spread),
+                                   "resolves": abs(center) <= limit / 4 and spread < limit}
     return {"controls": controls}
 
 
@@ -227,18 +231,18 @@ def startup_report(plan, runs, calibration):
     decisions = []
     for (backend, workload, interval), samples in startup_samples(runs).items():
         control = bands["controls"][f"{backend}/{workload}/{interval}"]
-        limit = plan["limits"][mesh_size(workload)]
+        limit, approved = exact_limit(plan, workload), plan["limits"][mesh_size(workload)]["approved"]
         deltas = {block: differences(samples, block) for block in BLOCKS}
-        result = decide(control, [deltas[block] for block in BLOCKS[1:]], limit["ms"])
-        if not limit["approved"]:
+        result = decide(control, [deltas[block] for block in BLOCKS[1:]], limit)
+        if not approved:
             result = UNAPPROVED.get(result, result)
         lanes = defaultdict(list)
         for (block, _, side), value in samples.items():
-            lanes[f"{block}/{side}"].append(value)
+            lanes[f"{block}/{side}"].append(float(value))
         decisions.append({
             "backend": backend, "mode": MODE, "case": workload, "metric": interval, "result": result,
-            "blocks": result != "within-budget", "limit_ms": limit["ms"], "approved": limit["approved"],
-            "control": control, "paired_deltas_ms": deltas,
+            "blocks": result != "within-budget", "limit_ms": float(limit), "approved": approved,
+            "control": control, "paired_deltas_ms": {block: [*map(float, values)] for block, values in deltas.items()},
             "launch_statistic_distributions_ms": {lane: distribution(values) for lane, values in lanes.items()},
         })
     storage = dict.fromkeys((launch.backend, launch.selection, build_side(launch), *run.storage.items())
@@ -253,7 +257,8 @@ def startup_report(plan, runs, calibration):
                     for backend, workload, side, *sizes in storage],
         "launch_statistics": [{
             "backend": launch.backend, "mode": MODE, "case": launch.selection, "block": launch.block, "pair": launch.pair,
-            "side": launch.side, "log": launch.log, "milliseconds": run.intervals, "completed_frame_ms": run.frames,
+            "side": launch.side, "log": launch.log, "completed_frame_ms": run.frames,
+            "milliseconds": {interval: float(value) for interval, value in run.intervals.items()},
             "primer_frames": run.primers, "zeroed_pages": run.zeroed_pages, "outside_cores": run.outside_cores,
             "working_set_bytes": run.memory,
         } for launch, run in timed(runs).items()],
