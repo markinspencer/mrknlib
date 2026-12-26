@@ -145,7 +145,8 @@ def read_startup_launch(root, plan, launch, receipt, build, oracle):
     timeline.warm_up(launch, plan["warmup"] + primers)
     work = Work(scene.indices, (1,) * scene.meshes, (), scene.size)
     frames = read_frames(log, launch, name, work, plan["samples"], fingerprint.split(":")[3], timeline)
-    require(start <= created <= frames[0]["started"], f"{name}: frame 1 started before the last creation call returned")
+    require(start < created, f"{name}: the last creation call did not return after the start")
+    require(created <= frames[0]["started"], f"{name}: frame 1 started before the last creation call returned")
     total, drain = read_end(log, launch, name, frames, timeline)
     require(start + total == frames[-1]["finished"],
             f"{name}: the measured block does not span the first creation call to completion of the last frame")

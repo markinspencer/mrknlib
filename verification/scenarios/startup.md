@@ -62,8 +62,13 @@ Otherwise the frames of step 4 could pass the start time.
 **This rule is an addition to section B of the plan.** Section B does not limit the load of other processes.
 
 The runner records the processor time of the whole system and of the launch itself. The difference is the outside load.
-If it averages 2.0 cores or more over ten timed launches in a row, the whole run is invalid with exit 2.
-The limit is part of `plan.json`. The runner never drops or repeats single launches.
+If the outside load averages 2.0 cores or more over ten timed launches in a row, the whole run is invalid with exit 2.
+The limit is part of `plan.json`.
+
+Windows counts processor time in steps of 15.6 ms. A launch may therefore seem to use up to one step more than
+the whole system. That counts as no outside load. A larger excess is impossible and also makes the run invalid.
+
+The runner never drops or repeats single launches.
 Keep an invalid run, find the busy program and start again in a new folder.
 
 ## Read the result

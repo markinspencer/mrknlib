@@ -447,6 +447,8 @@ class StartupLogTest(unittest.TestCase):
         created = rows[3][2]
         for fault, changed, message in (
             ("frame 16 missing", rows[:frame_16] + rows[frame_16 + 3:], "expected FRAME with 17 fields, got END"),
+            ("creation takes no time", self.edited(rows, "START", 2, self.start), "creation call did not return after the start"),
+            ("creation returns before the start", self.edited(rows, "START", 2, self.start - 1), "creation call did not return after the start"),
             ("creation returns after frame 1 starts", self.edited(rows, "START", 2, created + 1), "frame 1 started before the last creation call"),
             ("creation starts inside the block", self.edited(rows, "START", 1, self.start + 10), "does not span the first creation call"),
             ("primer ends after the start", self.edited(rows, "SETTLE", 2, self.start + 1), "did not follow the settled primer frames"),
@@ -468,6 +470,15 @@ class StartupLogTest(unittest.TestCase):
             self.read(self.rows(), finished_ns=self.started + 1_215_000_000)
         for times in (None, {"busy": 5}, {"busy": 5, "own": -1}, {"busy": 5.0, "own": 1}):
             with self.subTest(times=times), self.assertRaisesRegex(ValueError, "missing or invalid processor times"):
+                self.read(self.rows(), cpu_100ns=times)
+
+    def test_a_launch_busier_than_the_system_counts_as_no_outside_load_within_one_clock_step(self):
+        for excess in (0, 156_250):
+            with self.subTest(excess=excess):
+                run = self.read(self.rows(), cpu_100ns={"busy": SECOND - excess, "own": SECOND})
+                self.assertEqual(run.outside_cores, 0)
+        for times in ({"busy": SECOND - 2 * 156_250, "own": SECOND}, {"busy": 0, "own": 3 * SECOND}):
+            with self.subTest(times=times), self.assertRaisesRegex(ValueError, "more processor time than the whole system"):
                 self.read(self.rows(), cpu_100ns=times)
 
     def test_the_untimed_check_names_every_failed_check_and_no_passing_one(self):
@@ -738,8 +749,18 @@ class StartupRunTest(unittest.TestCase):
         save_json(self.root / "calibration.json", published)
 
         path = self.root / "launches.jsonl"
-        path.write_text(path.read_text(encoding="utf-8").replace(f'"busy": {2 * SECOND}', f'"busy": {4 * SECOND}'), encoding="utf-8")
+        receipts = path.read_text(encoding="utf-8")
+        path.write_text(receipts.replace(f'"busy": {2 * SECOND}', f'"busy": {4 * SECOND}'), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "other processes used 2.33 cores .* The whole run is invalid"):
+            replay(self.root)
+
+        masked = [json.loads(line) for line in receipts.splitlines()]
+        timed = [receipt for receipt in masked if "/serialized/" in receipt["log"]]
+        for receipt in timed[:9]:
+            receipt["cpu_100ns"] = {"busy": 39_500_000, "own": 5_000_000}
+        timed[9]["cpu_100ns"] = {"busy": 0, "own": 30_000_000}
+        path.write_text("".join(json.dumps(receipt) + "\n" for receipt in masked), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "more processor time than the whole system"):
             replay(self.root)
 
     def test_a_missed_fault_and_unapproved_limits_never_exit_as_a_pass(self):

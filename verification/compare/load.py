@@ -4,6 +4,9 @@ from ctypes import wintypes
 from .evidence import receipt_times, require
 
 
+CLOCK_STEP_100NS = 156_250
+
+
 def processor_times(query, *process):
     times = [wintypes.FILETIME() for _ in range(4 if process else 3)]
     require(getattr(ctypes.WinDLL("kernel32"), query)(*process, *map(ctypes.byref, times)), f"cannot read {query}")
@@ -25,4 +28,6 @@ def outside_cores(receipt):
     times = receipt.get("cpu_100ns")
     require(isinstance(times, dict) and all(type(times.get(name)) is int and times[name] >= 0 for name in ("busy", "own")),
             "missing or invalid processor times")
-    return 100 * (times["busy"] - times["own"]) / (finished - started)
+    outside = times["busy"] - times["own"]
+    require(outside >= -CLOCK_STEP_100NS, "the launch used more processor time than the whole system")
+    return 100 * max(outside, 0) / (finished - started)
