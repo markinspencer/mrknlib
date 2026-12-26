@@ -38,3 +38,11 @@ Before sending SDL input, confirm the owned window is foreground. When
 `draw_frame` polls internally, do not add a manual poll. Double polling lost
 a key edge on both APIs. Retry missed focus and preserve the evidence of the
 miss.
+
+A Vulkan run without validation messages proves nothing until the loader log
+shows the layer. The library does not load it. Set `VK_ADD_LAYER_PATH` to the
+SDK `Bin` folder, `VK_INSTANCE_LAYERS` to `VK_LAYER_KHRONOS_validation` and
+`VK_LOADER_DEBUG` to `layer`. Then look for `Insert instance layer` with that
+name in stderr. On 2026-12-26 a missing path gave no error and no messages.
+Recheck with `vulkaninfoSDK.exe --summary` from the SDK. It exits 0 both ways
+and inserts the layer only when both variables are set.

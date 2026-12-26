@@ -78,3 +78,23 @@ equal. Read the raw row and report together to distinguish invalid clock
 samples from valid work. Retain the invalid verdict and verify candidate
 images and counters separately. This does not waive timing requirements.
 R2 does not retry full comparisons.
+
+## Before a long run
+
+Measure the noise of a short paced session first. On 2026-12-25 the first
+same-source run of M12 took 2 hours 28 minutes and failed on two paced
+`frame.p95` rows. Median noise of that metric over 30 workloads was 0.87 ms on
+Vulkan and 1.63 ms on Direct3D 12, against 0.13 to 0.39 ms in archived runs of
+the same host. Two sessions of ten minutes with five pairs measured 0.15 and
+0.16 ms once the
+[desktop was redrawn](../verification/scenarios/benchmark.md#redraw-the-desktop-during-paced-launches).
+They could have come before the long run.
+
+Allow two and a half hours for each comparison with ten pairs per block on
+both APIs, 1,820 launches on 2026-12-26. The same-source run comes on top.
+
+Stop the builds and tests of every other agent before a timed run. On the same
+host two startup trials resolved all 36 rows and still did not count. Other
+processes had used 2.29 processor cores, above the limit of 2.0 in
+`verification/compare/startup.py`. A later control failed the same way at 2.25
+and 2.69 cores. Recheck with `outside_cores` in the report of a startup run.
