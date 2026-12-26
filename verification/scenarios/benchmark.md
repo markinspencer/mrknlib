@@ -303,7 +303,8 @@ Startup and placement runs, the other modes and schemas 1 to 3 do not use it.
 
 Leave that corner free. The run ends as invalid if one of these things happens.
 
-- Another window covers the rectangle, the display settings change, a drawing call fails or the helper ends.
+- Another window covers the rectangle, the display settings change, a drawing call fails or the helper ends early.
+- The helper does not close its file, confirm the stop and end with exit 0.
 - The redraws do not reach from before the first measured frame until after the last one.
 - One pause is longer than 4.5 refresh periods.
 - A launch misses more than three redraws, or more than one in 100 if it has over 400.
@@ -312,7 +313,10 @@ Leave that corner free. The run ends as invalid if one of these things happens.
 One failed launch ends the run. Do not repeat or replace it. Find the cause and start a new run.
 
 `redraw.json` holds the run ID, the hash and settings of the helper, the rectangle, the display and one entry
-for each launch. `redraw.ticks` holds the time of every redraw. Replay applies the same rules to them.
+for each launch. It keeps the exit code of the helper and the reason of a failure. `redraw.ticks` holds the time
+of every redraw. Replay applies the same rules to them. It also checks the place of the rectangle and of each
+benchmark window. It accepts only the helper file of its own runner, so replay a run with the revision that made it.
+A confirmation must redraw the same corner of the same display as its original run.
 A schema 4 run with `normal` launches but without this record is invalid.
 
 Compare paced times only within one run. Never compare them with a run that was recorded without the helper.
