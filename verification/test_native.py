@@ -1,7 +1,9 @@
 import re
 import unittest
 
-from test_startup import D3D12, VULKAN, checkout_sources, staged
+from compare.native import check_startup_draws, check_startup_work
+from compare.scenes import STARTUP_SCENES
+from test_startup import D3D12, VULKAN, checkout_sources, draw_rows, native_rows, staged
 
 
 class CoveredSourceTest(unittest.TestCase):
@@ -50,6 +52,60 @@ class CoveredSourceTest(unittest.TestCase):
             with self.subTest(line=line):
                 prepared = staged(self.added({path: "area :: (w: int, h: int) -> int { return w * h; }\n"}, line=line))
                 self.assertIn(path, prepared.unchanged)
+
+
+class StartupRecordTest(unittest.TestCase):
+    size = 1071036
+
+    def rejects_work(self, message, changes, backend="vulkan"):
+        with self.assertRaisesRegex(ValueError, message):
+            check_startup_work(native_rows("small-unlit", backend, changes), STARTUP_SCENES["small-unlit"], backend)
+
+    def test_copy_counts_and_bytes_must_agree_in_every_frame(self):
+        copied = dict(copies=1, copied_buffer_bytes=self.size)
+        for fault, changes, message in (
+            ("texture copied in frame 1 after the mesh", {"created": copied, "1": dict(copies=1, copied_image_bytes=24)}, "frame 1: 1 native copies"),
+            ("texture copied with the mesh", {"1": copied | dict(copied_image_bytes=24)}, "frame 1: 1 native copies"),
+            ("bytes without a copy in frame 2", {"2": dict(copied_buffer_bytes=self.size)}, "frame 2: 0 native copies"),
+            ("bytes without a copy in frame 1", {"1": dict(copied_buffer_bytes=self.size)}, "frame 1: native counts and bytes contradict"),
+            ("mesh copied in frame 16", {"16": copied}, "frame 16: 1 native copies"),
+            ("copied once and taken back", {"1": copied, "2": {field: -value for field, value in copied.items()}}, "frame 2: -1 native copies"),
+        ):
+            with self.subTest(fault=fault):
+                self.rejects_work(message, changes)
+
+    def test_allocation_counts_and_bytes_must_agree(self):
+        for fault, changes, message in (
+            ("bytes without an allocation", {"3": dict(allocated_bytes=64)}, "frame 3: native counts and bytes contradict"),
+            ("bindings go back", {"3": dict(index_bindings=-2)}, "frame 3: a native counter went back"),
+        ):
+            with self.subTest(fault=fault):
+                self.rejects_work(message, changes)
+
+    def test_a_draw_must_name_one_allocation_with_fixed_memory_and_index_data_after_the_vertices(self):
+        def edited(number, **fields):
+            columns = ("frame", "vertices", "indices", "offset", "count", "instances", "mapped", "kind", "device_local", "bytes")
+            rows = draw_rows()
+            for row in rows if number is None else rows[number:number + 1]:
+                for field, value in fields.items():
+                    row[columns.index(field)] = str(value)
+            return rows
+
+        shared = draw_rows()
+        for row in shared:
+            if row[1] == "12":
+                row[1:3], row[7] = ["5", "5"], "4"
+        for fault, rows, message in (
+            ("two meshes share an allocation with two kinds", shared, "frame 1: allocation 5 changed its memory kind or size"),
+            ("another kind from frame 2 on", edited(8, kind=4), "frame 2: allocation 5 changed its memory kind or size"),
+            ("another size in frame 16", edited(120, bytes=1071044), "frame 16: allocation 5 changed its memory kind or size"),
+            ("indices at the start", edited(None, offset=0), "frame 1: index data starts inside the vertex data"),
+            ("indices before the memory", edited(None, offset=-1), "frame 1: index data starts inside the vertex data"),
+            ("indices one byte early", edited(9, offset=490379), "frame 2: index data starts inside the vertex data"),
+            ("eighth draw incomplete", edited(7, count=145161), "frame 1: drew 145161 indices and 1 instances"),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
+                check_startup_draws(rows, STARTUP_SCENES["burst-unlit"])
 
 
 if __name__ == "__main__":

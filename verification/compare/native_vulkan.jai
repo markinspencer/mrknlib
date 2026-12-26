@@ -87,7 +87,8 @@ native_image_copied :: (count: u32, regions: *VkBufferImageCopy) {
     native.work.copies += 1;
     for 0..cast(s64) count - 1 {
         extent := regions[it].imageExtent;
-        native.work.copied_image_bytes += cast(s64) extent.width * extent.height * extent.depth * RGBA_BYTES;
+        layers := regions[it].imageSubresource.layerCount;
+        native.work.copied_image_bytes += cast(s64) extent.width * extent.height * extent.depth * layers * RGBA_BYTES;
     }
 }
 

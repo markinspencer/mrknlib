@@ -6,13 +6,15 @@ from .evidence import BACKENDS, check_launches, launches, require
 from .focused import FocusedLaunch, check_sampling, paired_report, read_focused_launch, sampling_fields
 from .instrument import MODULE, patch_source
 from .metadata import build_side
+from .native import added_work
 
 
 PLACEMENTS = {"baseline": "host", "candidate": "device"}
 GRIDS = ("grid-unlit", "grid-tiled")
 MODES = ("serialized", "throughput")
 BUS = {"samples": 1500}
-OUTCOMES = {"improvement": "faster", "faster-in-both-blocks": "faster", "within-band": "no difference", "regression": "slower"}
+OUTCOMES = {"improvement": "faster", "within-band": "no difference", "regression": "slower"}
+HEAPS = {"host": 2, "device": 1}
 PLACE_SOURCES = {backend: f"verification/compare/place_{backend}.jai" for backend in ("vulkan", "d3d12")}
 PATCHES = {
     "vulkan": (
@@ -48,12 +50,15 @@ def check_plan(sides):
     require(sides == PLACEMENTS, f"placement needs a host baseline and a device candidate, got {sides}")
 
 
-def check_placement(draws, placement):
+def check_placement(draws, placement, backend, copied_bytes):
     require(draws, "no traced draws to prove where the mesh is")
     for frame, meshes in draws.items():
         for mesh in meshes:
             require(mesh.device_local == (placement == "device"),
                     f"frame {frame}: the {placement} side draws from {'device' if mesh.device_local else 'host'} memory")
+            require(backend != "d3d12" or mesh.kind == HEAPS[placement],
+                    f"frame {frame}: heap type {mesh.kind} contradicts {placement} memory")
+    require(bool(copied_bytes) == (placement == "device"), f"the {placement} side copied {copied_bytes} mesh bytes")
 
 
 def placement_fields(args):
@@ -96,8 +101,8 @@ def read_placement_launch(root, plan, launch, receipt, build, oracle):
     placement = plan["placement"][build_side(launch)]
     require(receipt.get("placement") == placement, f"the receipt names {receipt.get('placement')} memory, expected {placement}")
     run = read_focused_launch(root, plan, launch, receipt, build, oracle)
-    if launch.mode == "check":
-        check_placement(run.draws, placement)
+    _, textured, _, warm, _ = run.works
+    check_placement(run.draws, placement, launch.backend, added_work(textured, warm)["copied_buffer_bytes"])
     return PlacementLaunch(**vars(run), bus=read_bus(root, launch, receipt, run) if launch.mode == "bus" else None)
 
 

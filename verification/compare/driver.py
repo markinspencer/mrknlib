@@ -68,8 +68,8 @@ REVIEWED = {
 REVISION_DISTINCT = {TYPED: TYPED_DISTINCT, FRAME_OWNER: OWNER_DISTINCT}
 NATIVE_SOURCES = {
     "verification/compare/native_probe.jai": "0ab9ee4f5de99c1316be4e5bb2215d573a7698e8623868273b9f96a3ed2c24e3",
-    "verification/compare/native_vulkan.jai": "83034b54a0035e2ba465722e48e05abf471aca5407feca6179461544b11dddec",
-    "verification/compare/native_d3d12.jai": "57e0bb57b68227e0e92e41327db48fe8f9b477c824467baa7077e7ed4cb1ffe1",
+    "verification/compare/native_vulkan.jai": "87c4ba298e862ed1a268c9cd1e0bbc2b5b208134127770a12c2785346dac1230",
+    "verification/compare/native_d3d12.jai": "7615745b047d50b5f101eaf3d95626589d592ef3bbb04352b66c9577cd60c7ee",
 }
 PROFILE_DRIVERS = {
     "startup": {
@@ -80,7 +80,7 @@ PROFILE_DRIVERS = {
     },
     "focused": {
         FIXTURES + "compare_scene.jai": "3189c358505cb94e1dc1f91a903aa1476742d9f16566caffea7b88cf26892b98",
-        FIXTURES + "compare_focused.jai": "16655b1c85f8af908d9aff43755952a5192265e069d42539ba165aa7ba41ed38",
+        FIXTURES + "compare_focused.jai": "b511f0b2d19c6135dd19e15aac423a15aaf7180478564a1434671c0844d21dfb",
         FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
         FIXTURES + "lighting_scene.jai": "a0790f86f9f7711512c75f26fa7813324051e570be817f648ae58b63192bcb43",
     },

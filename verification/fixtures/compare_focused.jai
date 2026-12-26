@@ -264,7 +264,11 @@ main :: () {
     write_setup(generation, window, texture, upload);
     compare_case(config.selection, fingerprint, ifx inspect then CHECK_FRAMES else 0);
 
-    for 1..config.warmup scene_frame(scene, frame_background(FRAME_MARKER), serialized);
+    for 1..config.warmup {
+        m.bench_native().traced_frame = ifx !inspect && it == config.warmup then 1 else 0;
+        scene_frame(scene, frame_background(FRAME_MARKER), serialized);
+    }
+    m.bench_native().traced_frame = 0;
     if !serialized compare_drain();
     warm := native_work();
     samples := NewArray(ifx inspect then CHECK_FRAMES else config.count, Compare_Frame);

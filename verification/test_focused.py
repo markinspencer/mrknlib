@@ -218,36 +218,77 @@ WORK = ("allocations", "allocated_bytes", "frees", "live_bytes", "peak_bytes", "
 EMPTY_HASH = 14695981039346656037
 
 
-def native_totals(name, backend, warmup, frames, changes=None):
+TEXTURES = {"caller-scene": (1, 16), "caller-scene-white": (1, 16), "nearest": (1, 16_384), "linear": (1, 16_384),
+            "trilinear": (7, 21_844), "grid-lit": (1, 24), "grid-unlit": (1, 24), "grid-tiled": (1, 24)}
+FILTERS = ("nearest", "linear", "trilinear")
+WARM_UP = {
+    "caller-motion": dict(allocations=3, frees=1, maps=(2, 1), copies=1, copied_image_bytes=34_944),
+    "caller-scene": dict(allocations=6, frees=2, maps=(3, 2), copies=2, copied_image_bytes=34_948),
+    "caller-scene-white": dict(allocations=4, frees=1, maps=(2, 1), copies=1, copied_image_bytes=34_944),
+    "grid-unlit": dict(allocations=1, maps=(0, 0)),
+}
+FINGERPRINTS = {
+    "caller-motion": "14695981039346656037:14695981039346656037:5029019287359347734:11573569732163983077:14695981039346656037:15633443997133789019",
+    "caller-scene": "49195470569060965:16112794849697168423:4799636711859583870:18366599519270895379:1401758886085342077:15633443997133789019",
+    "caller-scene-white": "49195470569060965:16112794849697168423:4799636711859583870:18366599519270895379:1401758886085342077:15633443997133789019",
+    "matched-lit": "12739978059703238604:3176039697334075277:1838177847698775285:4544311560480648454:3446600717115005845:9713174640155239666",
+    "matched-unlit": "12943992339681834520:3176039697334075277:1838177847698775285:4544311560480648454:3446600717115005845:9713174640155239666",
+    **dict.fromkeys(FILTERS, "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019"),
+    "grid-lit": "7714451786437396004:11685777228899089250:12706534349578957382:11512339679188433520:14695981039346656037:9866944709001416874",
+    "grid-unlit": "18358945340558575469:11685777228899089250:12706534349578957382:11512339679188433520:14695981039346656037:9866944709001416874",
+    "grid-tiled": "11447545346148435492:13672306412581278472:12706534349578957382:11512339679188433520:171667911391378829:9866944709001416874",
+}
+PAGE = 65_536
+
+
+def native_totals(name, backend, warmup, frames, changes=None, checking=False):
     _, _, batches, plain, mesh_bytes, frame_maps = SCENES[name]
-    mesh, maps = int(mesh_bytes > 0), frames * frame_maps * (backend == "d3d12")
+    d3d12, mesh, (levels, texture_bytes) = backend == "d3d12", int(mesh_bytes > 0), TEXTURES.get(name, (1, 4))
+    warm = dict(WARM_UP.get(name, dict(allocations=2, maps=(1, 0))))
+    warm["maps"] = warm["maps"][d3d12] + warmup * frame_maps * d3d12
     added = {
-        "ready": dict(allocations=2, allocated_bytes=70_000, live_bytes=70_000, maps=1, copies=1, copied_image_bytes=4),
-        "textured": dict(allocations=1, allocated_bytes=65_536, live_bytes=65_536, copies=1, copied_image_bytes=24),
+        "ready": dict(allocations=5, frees=3, maps=2, copies=8 if d3d12 else 2, copied_image_bytes=21_848)
+                 if checking and name in FILTERS else dict(allocations=3, frees=2, maps=1, copies=1, copied_image_bytes=4),
+        "textured": dict(allocations=3, frees=2, maps=1, copies=levels if d3d12 else 1, copied_image_bytes=texture_bytes),
         "uploaded": dict(allocations=mesh, allocated_bytes=mesh_bytes, live_bytes=mesh_bytes, maps=mesh, unmaps=mesh),
-        "warm": dict(allocations=2, allocated_bytes=4_000_000, live_bytes=4_000_000, pipelines=1,
-                     indexed_draws=warmup * len(batches), plain_draws=warmup * plain),
-        "measured": dict(maps=maps, unmaps=maps, indexed_draws=frames * len(batches), plain_draws=frames * plain),
+        "warm": warm | dict(pipelines=1),
+        "measured": dict(maps=frames * frame_maps * d3d12),
     }
+    for stage, count in (("warm", warmup), ("measured", frames)):
+        added[stage] |= dict(vertex_bindings=count, index_bindings=count * mesh, indexed_draws=count * len(batches), plain_draws=count * plain)
+    for work in added.values():
+        work.setdefault("allocated_bytes", PAGE * work.get("allocations", 0))
+        work.setdefault("live_bytes", PAGE * (work.get("allocations", 0) - work.get("frees", 0)))
+        if d3d12:
+            work["unmaps"] = work["maps"]
     for stage, extra in (changes or {}).items():
         for field, value in extra.items():
             added[stage][field] = added[stage].get(field, 0) + value
     totals, stages = dict.fromkeys(WORK, 0), {}
     for stage, extra in added.items():
         totals = {field: value + extra.get(field, 0) for field, value in totals.items()}
-        stages[stage] = totals
+        stages[stage] = totals = totals | {"peak_bytes": totals["allocated_bytes"]}
     return stages
 
 
-def drawn(frame, count, instances, size, allocation=3, device_local="false"):
-    return ["DRAW", frame, allocation, allocation, size - 4 * count, count, instances, "false", 3, device_local, size]
+def copied(mesh_bytes, **changes):
+    return dict(allocations=1, allocated_bytes=mesh_bytes, frees=1, copies=1, copied_buffer_bytes=mesh_bytes) | changes
 
 
-def focused_rows(plan, launch, identity, nonce, start, cost=(0.02, 0.2), changes=None, draws=None, device_local="false"):
+def deferred(mesh_bytes):
+    return (dict(allocations=1, allocated_bytes=mesh_bytes, live_bytes=mesh_bytes),
+            dict(frees=1, live_bytes=-mesh_bytes, copies=1, copied_buffer_bytes=mesh_bytes))
+
+
+def drawn(frame, count, instances, size, allocation=3, device_local="false", kind=3):
+    return ["DRAW", frame, allocation, allocation, size - 4 * count, count, instances, "false", kind, device_local, size]
+
+
+def focused_rows(plan, launch, identity, nonce, start, cost=(0.02, 0.2), changes=None, draws=None, device_local="false", fence=None):
     extent, indices, batches, plain, mesh_bytes, _ = SCENES[launch.selection]
     checking, bus = launch.mode == "check", launch.mode == "bus"
     mode, samples = ("throughput", 1500) if bus else (launch.mode, plan["samples"])
-    serial, frames, fingerprint = mode in ("check", "serialized"), 2 if checking else samples, WORKLOADS[launch.selection].work.fingerprint
+    serial, frames, fingerprint = mode in ("check", "serialized"), 2 if checking else samples, FINGERPRINTS[launch.selection]
     signature = EMPTY_HASH
     for number in (number for instances in batches * checking for number in (indices, instances)):
         signature = (signature ^ number) * 1099511628211 % 2**64
@@ -272,10 +313,16 @@ def focused_rows(plan, launch, identity, nonce, start, cost=(0.02, 0.2), changes
     waited = (0, 0) if serial else (clock, clock + 100)
     rows.append(["END", drained - start, drained - clock, sent, sent, sent if serial else 2, start, drained, *waited])
     rows += [["NATIVE", stage, *work.values()]
-             for stage, work in native_totals(launch.selection, launch.backend, plan["warmup"], frames, changes).items()]
-    if draws is None and checking:
-        draws = [drawn(frame, indices, instances, mesh_bytes, device_local=device_local) for frame in (1, 2) for instances in batches]
-    return [*rows, *(draws or ()), ["MEMORY", 200, 300], ["PASS"]]
+             for stage, work in native_totals(launch.selection, launch.backend, plan["warmup"], frames, changes, checking).items()]
+    if draws is None:
+        kind = {"vulkan": (3, 1), "d3d12": (2, 1)}[launch.backend][device_local == "true"]
+        draws = [drawn(frame, indices, instances, mesh_bytes, device_local=device_local, kind=kind)
+                 for frame in range(1, 2 + checking) for instances in batches]
+    if fence:
+        rows[1:1] = [["Direct3D 12 debug layer enabled."],
+                     [f"Direct3D 12 Test GPU RGBA8_UNORM {extent} buffers 3, RTV stride 32, completed fence 0"]]
+    shutdown = [[f"Direct3D 12 shutdown fence {fence}, device references 0"]] if fence else []
+    return [*rows, *draws, ["MEMORY", 200, 300], *shutdown, ["PASS"]]
 
 
 def save_scene(directory, name):
@@ -322,31 +369,76 @@ class FocusedReaderTest(unittest.TestCase):
         (images / "caller-scene-white-2.bmp").write_bytes((images / "caller-scene-white-1.bmp").read_bytes())
         self.rejects("caller-scene-white-2.bmp differs from the expected scene", rows, launch)
 
-    def test_wrong_draws_are_rejected(self):
+    def test_a_filter_check_uploads_a_second_checker_with_mipmaps(self):
+        for backend in ("vulkan", "d3d12"):
+            launch = replace(self.checked, backend=backend, selection="nearest")
+            for frame, image in enumerate(FocusedSceneTest.drawn("nearest"), 1):
+                path = self.root / launch.images / f"nearest-{frame}.bmp"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                FocusedSceneTest.write_bmp(path, "nearest", image)
+            with self.subTest(backend=backend):
+                self.read(self.rows(launch), launch)
+                self.rejects("setup: 21844 native copied_image_bytes, expected 21848",
+                             self.rows(launch, changes={"ready": dict(copied_image_bytes=-4)}), launch)
+
+    def test_a_debug_check_ends_at_the_fence_of_its_frames_and_uploads(self):
+        for name, changes, fence in (("caller-scene-white", None, 7), ("caller-motion", None, 7), ("caller-scene", None, 8),
+                                     ("caller-scene-white", {"uploaded": copied(104)}, 8)):
+            launch = replace(self.checked, backend="d3d12", selection=name)
+            save_scene(self.root / launch.images, name)
+            with self.subTest(workload=name, copied=bool(changes)):
+                self.read(self.rows(launch, changes=changes, fence=f"{fence}/{fence}"), launch)
+                for reached in ("0/0", "bogus/bogus", f"{fence - 1}/{fence}", f"{fence + 1}/{fence + 1}"):
+                    self.rejects(f"expected .*shutdown fence {fence}/{fence}, .* got .*fence {reached}",
+                                 self.rows(launch, changes=changes, fence=reached), launch)
+
+    def test_wrong_draws_are_rejected_in_checks_and_timed_launches(self):
         copies = lambda count, rest: [drawn(frame, 36, n, 848) for frame in (1, 2) for n in (count, rest)]
         grid = lambda frame, **options: drawn(frame, 9289740, size=LIT_GRID, **{"instances": 1, **options})
-        for fault, name, draws, message in (
-            ("one copy lost", "matched-lit", copies(1023, 1), r"frame 1: drew \[\(36, 1023\), \(36, 1\)\]"),
-            ("all copies in one batch", "matched-lit", copies(1024, 0), r"frame 1: drew \[\(36, 1024\), \(36, 0\)\]"),
-            ("grid drawn twice as instances", "grid-lit", [grid(1, instances=2), grid(2)], r"frame 1: drew \[\(9289740, 2\)\]"),
-            ("second frame not traced", "grid-lit", [grid(1)], "expected DRAW with 10 fields, got MEMORY"),
-            ("grid moved in frame 2", "grid-lit", [grid(1), grid(2, allocation=9)], "the mesh moved to another allocation"),
+        moved = grid(1)
+        moved[4] -= 4
+        for fault, launch, name, draws, message in (
+            ("one copy lost", self.checked, "matched-lit", copies(1023, 1), r"frame 1: drew \[\(36, 1023\), \(36, 1\)\]"),
+            ("all copies in one batch", self.checked, "matched-lit", copies(1024, 0), r"frame 1: drew \[\(36, 1024\), \(36, 0\)\]"),
+            ("grid drawn twice as instances", self.checked, "grid-lit", [grid(1, instances=2), grid(2)], r"frame 1: drew \[\(9289740, 2\)\]"),
+            ("second frame not traced", self.checked, "grid-lit", [grid(1)], "expected DRAW with 10 fields, got MEMORY"),
+            ("grid moved in frame 2", self.checked, "grid-lit", [grid(1), grid(2, allocation=9)], "the mesh moved to another allocation"),
+            ("nothing traced", self.timed, "grid-lit", [], "expected DRAW with 10 fields, got MEMORY"),
+            ("two frames traced", self.timed, "grid-lit", [grid(1), grid(2)], "expected MEMORY with 2 fields, got DRAW"),
+            ("another frame traced", self.timed, "grid-lit", [grid(2)], "missing or extra native draw frames"),
+            ("indices overlap the vertices", self.timed, "grid-lit", [moved], "frame 1: index data starts inside the vertex data"),
         ):
-            launch = replace(self.checked, selection=name)
+            launch = replace(launch, selection=name)
             with self.subTest(fault=fault):
                 self.rejects(message, self.rows(launch, draws=draws), launch)
 
-    def test_a_second_upload_or_other_new_work_is_rejected(self):
+    def test_an_upload_missing_from_or_added_to_any_stage_is_rejected(self):
         upload = dict(allocations=1, allocated_bytes=LIT_GRID, live_bytes=LIT_GRID, maps=1, unmaps=1)
-        copy = dict(copies=1, copied_buffer_bytes=LIT_GRID)
+        write, texture = dict(maps=1, unmaps=1), dict(copies=1, copied_image_bytes=24)
+        waiting, arrived = deferred(LIT_GRID)
         for fault, changes, message in (
-            ("grid uploaded twice", {"uploaded": upload}, "creation: 2 live mesh allocations, expected 1"),
-            ("grid written twice", {"uploaded": dict(maps=1, unmaps=1)}, "creation: 2 native maps, expected 1"),
-            ("grid copied again in the warm-up", {"uploaded": copy, "warm": copy}, "creation: 173571744 copied bytes"),
+            ("white texture lost", {"ready": dict(copies=-1, copied_image_bytes=-4)}, "setup: 0 native copies, expected 1"),
+            ("extra texture in the setup", {"ready": texture}, "setup: 2 native copies, expected 1"),
+            ("texture lost", {"textured": dict(copies=-1, copied_image_bytes=-24)}, "texture: 0 native copies, expected 1"),
+            ("half of the texture", {"textured": dict(copied_image_bytes=-12)}, "texture: 12 native copied_image_bytes, expected 24"),
+            ("grid uploaded twice", {"uploaded": upload}, "creation: 2 native allocations, expected 1"),
+            ("grid written twice", {"uploaded": write}, "creation: 2 native maps, expected 1"),
+            ("texture copied with the grid", {"uploaded": texture}, "creation: 1 native copies, expected 0"),
+            ("unlit grid created", {"uploaded": dict(allocated_bytes=GRID - LIT_GRID, live_bytes=GRID - LIT_GRID)}, "creation: 68175780 live bytes"),
+            ("grid written in both warmup frames", {"warm": dict(maps=2, unmaps=2)}, "warm-up: 4 native maps, expected 2"),
+            ("grid uploaded in the warmup", {"warm": upload}, "warm-up: 4 native allocations, expected 3"),
+            ("grid copied in both warmup frames", {"uploaded": waiting, "warm": arrived | dict(copies=2, copied_buffer_bytes=2 * LIT_GRID)},
+             "warm-up: 2 native copies, expected 1"),
+            ("grid copied at creation and in the warmup", {stage: copied(LIT_GRID) for stage in ("uploaded", "warm")},
+             "warm-up: 5 native allocations, expected 4"),
+            ("half of the grid copied", {"uploaded": copied(LIT_GRID, copied_buffer_bytes=LIT_GRID // 2)}, "creation: 43392936 native copied_buffer_bytes"),
+            ("texture copied in the warmup", {"warm": texture}, "warm-up: 1 native copies, expected 0"),
+            ("bytes without a copy in the warmup", {"warm": dict(copied_image_bytes=24)}, "warm-up: 24 native copied_image_bytes, expected 0"),
+            ("grid bound twice in one warmup frame", {"warm": dict(index_bindings=1)}, "warm-up: 3 native index_bindings in 2 frames"),
             ("grid uploaded while measuring", {"measured": upload}, "frames: 1 native allocations, expected 0"),
-            ("grid rewritten while measuring", {"measured": dict(maps=1, unmaps=1)}, "frames: 1 native maps, expected 0"),
-            ("grid copied while measuring", {"measured": copy}, "frames: 1 native copies, expected 0"),
-            ("unlit grid created", {"uploaded": dict(live_bytes=GRID - LIT_GRID)}, "creation: 68175780 live bytes"),
+            ("grid rewritten while measuring", {"measured": write}, "frames: 1 native maps, expected 0"),
+            ("grid copied while measuring", {"measured": dict(copies=1, copied_buffer_bytes=LIT_GRID)}, "frames: 1 native copies, expected 0"),
+            ("bytes without a copy while measuring", {"measured": dict(copied_buffer_bytes=104)}, "frames: 104 native copied_buffer_bytes, expected 0"),
             ("pipeline built while measuring", {"measured": dict(pipelines=1)}, "frames: 1 native pipelines, expected 0"),
             ("frame without the grid", {"measured": dict(indexed_draws=-1)}, "frames: 2 native indexed_draws, expected 3"),
             ("extra text", {"measured": dict(plain_draws=1)}, "frames: 1 native plain_draws, expected 0"),
@@ -354,8 +446,27 @@ class FocusedReaderTest(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.rejects(message, self.rows(changes=changes))
 
+    def test_mipmaps_need_every_level_and_no_later_copies(self):
+        for backend, copies in (("vulkan", 1), ("d3d12", 7)):
+            launch = replace(self.timed, backend=backend, selection="trilinear")
+            for fault, changes, message in (
+                ("level zero only", {"textured": dict(copied_image_bytes=16_384 - 21_844)}, "texture: 16384 native copied_image_bytes, expected 21844"),
+                ("no copy", {"textured": dict(copies=-copies, copied_image_bytes=-21_844)}, f"texture: 0 native copies, expected {copies}"),
+                ("copied again in 15 frames", {"warm": dict(copies=15, copied_image_bytes=15 * 16_384)}, "warm-up: 15 native copies, expected 0"),
+            ):
+                with self.subTest(backend=backend, fault=fault):
+                    self.rejects(message, self.rows(launch, changes=changes), launch)
+
     def test_one_copy_of_the_mesh_to_other_memory_is_accepted_before_measuring(self):
-        self.read(self.rows(changes={"uploaded": dict(allocations=1, frees=1, copies=1, copied_buffer_bytes=LIT_GRID)}))
+        size = LIT_GRID
+        for backend, (copied_in, changes) in product(("vulkan", "d3d12"), {
+            "creation": {"uploaded": copied(size)},
+            "creation, released later": {"uploaded": copied(size, frees=0, live_bytes=size), "warm": dict(frees=1, live_bytes=-size)},
+            "the first frame": dict(zip(("uploaded", "warm"), deferred(size))),
+        }.items()):
+            launch = replace(self.timed, backend=backend)
+            with self.subTest(backend=backend, copied_in=copied_in):
+                self.read(self.rows(launch, changes=changes), launch)
 
     def test_wrong_records_inputs_and_uploads_are_rejected(self):
         def edited(label, column, value):
@@ -363,15 +474,15 @@ class FocusedReaderTest(unittest.TestCase):
             next(row for row in rows if row[0] == label)[column] = value
             return rows
 
-        rows, trace = self.rows(), drawn(1, 9289740, 1, LIT_GRID)
+        rows, inputs = self.rows(), FINGERPRINTS["grid-lit"].split(":")
         for fault, changed, message in (
             ("second upload in the setup", edited("SETUP", 5, 2), "wrong setup or mesh upload count and bytes"),
             ("unlit grid in the setup", edited("SETUP", 6, GRID), "wrong setup or mesh upload count and bytes"),
-            ("another camera", edited("CASE", 2, "1:2:3:4:5:6"), "grid-lit: changed scene inputs or camera"),
+            *((f"another {part}", edited("CASE", 2, ":".join([*inputs[:i], "1", *inputs[i + 1:]])), "grid-lit: changed scene inputs or camera")
+              for i, part in enumerate(("vertex buffer", "index buffer", "texture", "camera", "list of copies", "light"))),
             ("another workload", edited("CASE", 1, "grid-unlit"), "wrong workload"),
             ("two draws in a frame", edited("FRAME", 10, 2), "grid-lit frame 1: wrong native indexed work"),
-            ("stage missing", [row for row in rows if row[:2] != ["NATIVE", "warm"]], "expected NATIVE with 16 fields, got MEMORY"),
-            ("draws traced while timing", [*rows[:-2], trace, *rows[-2:]], "expected MEMORY with 2 fields, got DRAW"),
+            ("stage missing", [row for row in rows if row[:2] != ["NATIVE", "warm"]], "expected NATIVE with 16 fields, got DRAW"),
             ("log cut short", rows[:-2], "missing MEMORY record"),
         ):
             with self.subTest(fault=fault):
@@ -564,9 +675,9 @@ class PlacementTest(unittest.TestCase):
         cls.sources = checkout_sources()
 
     @staticmethod
-    def drawn(device_local):
-        return mesh_draws([[str(value) for value in (frame, 4, 4, 49626912, 9289740, 1, "false", 1, device_local, 86785872)]
-                           for frame in (1, 2)], 86785872)
+    def drawn(device_local, kind):
+        return mesh_draws([[str(value) for value in (frame, 4, 4, 49626912, 9289740, 1, "false", kind, device_local, 86785872)]
+                           for frame in (1, 2)], 86785872, 49626912)
 
     def test_the_device_side_differs_from_the_host_side_only_in_mesh_placement(self):
         host = staged(self.sources, profile="focused")
@@ -574,12 +685,6 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual((host.drivers, host.unchanged), (device.drivers, device.unchanged))
         changed = {name for name in host.patched if host.patched[name] != device.patched[name]}
         self.assertEqual(changed, {VULKAN, D3D12})
-        for path, copy in ((VULKAN, "counted_vkCmdCopyBuffer"), (D3D12, "counted_ID3D12GraphicsCommandList_CopyBufferRegion")):
-            before, after = host.patched[path].decode(), device.patched[path].decode()
-            with self.subTest(module=path):
-                self.assertNotIn("place_mesh", before)
-                self.assertEqual(after.count("place_mesh(*mesh.storage)") + after.count("place_mesh(storage, "), 1)
-                self.assertEqual(after.count(f"{copy}("), 1)
 
     def test_changed_focused_drivers_or_placement_sources_are_rejected(self):
         files = ("verification/fixtures/compare_focused.jai", "verification/fixtures/lighting_scene.jai",
@@ -604,17 +709,23 @@ class PlacementTest(unittest.TestCase):
             with self.subTest(module=path), self.assertRaises(ValueError):
                 staged({**self.sources, path: self.sources[path].replace(anchor, "")}, profile="focused", placement="device")
 
-    def test_each_side_must_draw_from_its_own_memory(self):
-        check_placement(self.drawn("false"), "host")
-        check_placement(self.drawn("true"), "device")
-        for placement, draws, message in (
-            ("device", self.drawn("false"), "frame 1: the device side draws from host memory"),
-            ("host", self.drawn("true"), "frame 1: the host side draws from device memory"),
-            ("device", {**self.drawn("true"), 2: self.drawn("false")[2]}, "frame 2: the device side draws from host memory"),
-            ("device", {}, "no traced draws"),
+    def test_each_side_must_draw_from_its_own_memory_after_its_own_upload(self):
+        size = 86785872
+        memory = {("vulkan", "host"): ("false", 3), ("vulkan", "device"): ("true", 1), ("d3d12", "host"): ("false", 2), ("d3d12", "device"): ("true", 1)}
+        for (backend, placement), record in memory.items():
+            check_placement(self.drawn(*record), placement, backend, size * (placement == "device"))
+        for backend, placement, draws, moved, message in (
+            ("vulkan", "device", self.drawn("false", 3), size, "frame 1: the device side draws from host memory"),
+            ("vulkan", "host", self.drawn("true", 1), 0, "frame 1: the host side draws from device memory"),
+            ("vulkan", "device", {**self.drawn("true", 1), 2: self.drawn("false", 3)[2]}, size, "frame 2: the device side draws from host memory"),
+            ("d3d12", "device", self.drawn("true", 2), size, "frame 1: heap type 2 contradicts device memory"),
+            ("d3d12", "host", self.drawn("false", 1), 0, "frame 1: heap type 1 contradicts host memory"),
+            ("d3d12", "device", self.drawn("true", 1), 0, "the device side copied 0 mesh bytes"),
+            ("vulkan", "host", self.drawn("false", 3), size, "the host side copied 86785872 mesh bytes"),
+            ("vulkan", "device", {}, size, "no traced draws"),
         ):
-            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
-                check_placement(draws, placement)
+            with self.subTest(backend=backend, message=message), self.assertRaisesRegex(ValueError, message):
+                check_placement(draws, placement, backend, moved)
 
     def report(self, result, host, device, blocked=False):
         slower = {"faster": -0.2, "slower": 0.2, "no difference": 0.0}
@@ -759,7 +870,7 @@ class SavedRunTest(unittest.TestCase):
         def save(plan, launch, identity, nonce, started):
             start = started // 100 + 12 * SECOND // 10
             placement = plan.get("placement", {}).get(build_side(launch))
-            moved = dict(allocations=1, frees=1, copies=1, copied_buffer_bytes=SCENES[launch.selection][4])
+            moved = copied(SCENES[launch.selection][4])
             rows = focused_rows(plan, launch, identity, nonce, start, (0.02, 0.1) if launch.mode == "bus" else cost(launch),
                                 {"uploaded": moved} if placement == "device" else None,
                                 device_local="true" if placement == "device" else "false")
@@ -895,10 +1006,20 @@ class SavedRunTest(unittest.TestCase):
         self.rejects("1-baseline-grid-unlit.tsv: .*bus.json")
         samples.write_bytes(saved)
 
-        log = self.edit_receipt("check", "candidate", lambda receipt: None)
-        log.write_text(log.read_text(encoding="utf-8").replace("\ttrue\t68175780", "\tfalse\t68175780"), encoding="utf-8")
-        self.edit_receipt("check", "candidate", lambda receipt: receipt.update(log_sha256=sha256(log.read_bytes()).hexdigest()))
-        self.rejects("1-candidate-grid-unlit.tsv: frame 1: the device side draws from host memory")
+        for mode in ("check", "serialized", "throughput", "bus"):
+            log = self.edit_receipt(mode, "candidate", lambda receipt: None)
+            saved = log.read_text(encoding="utf-8")
+            for old, new, message in (
+                ("\t1\ttrue\t68175780", "\t3\tfalse\t68175780", "frame 1: the device side draws from host memory"),
+                ("\t68175780\t", "\t0\t", "creation: 2 native allocations, expected 1"),
+            ):
+                self.assertIn(old, saved)
+                log.write_text(saved.replace(old, new), encoding="utf-8")
+                self.edit_receipt(mode, "candidate", lambda receipt: receipt.update(log_sha256=sha256(log.read_bytes()).hexdigest()))
+                with self.subTest(mode=mode, message=message):
+                    self.rejects(f"1-candidate-grid-unlit.tsv: .*{message}")
+            log.write_text(saved, encoding="utf-8")
+            self.edit_receipt(mode, "candidate", lambda receipt: receipt.update(log_sha256=sha256(log.read_bytes()).hexdigest()))
 
 
 class StandaloneTest(unittest.TestCase):

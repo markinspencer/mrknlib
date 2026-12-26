@@ -422,13 +422,12 @@ def read_end(log, launch, name, samples, timeline):
     return total, drain
 
 
-def read_footer(log, fence=None):
+def read_footer(log, fence):
     memory = tuple(map(int, log.record("MEMORY", 2)))
     require(0 < memory[0] <= memory[1] < 2**64, "invalid working set")
     if log.debug_layer:
         shutdown = next(log.rows, "end of log")
-        reached = fence or shutdown.partition("/")[0].rpartition(" ")[2]
-        expected = f"Direct3D 12 shutdown fence {reached}/{reached}, device references 0"
+        expected = f"Direct3D 12 shutdown fence {fence}/{fence}, device references 0"
         require(shutdown == expected, f"expected {expected!r}, got {shutdown!r}")
     log.record("PASS", 0)
     require(next(log.rows, None) is None, "unexpected evidence after PASS")

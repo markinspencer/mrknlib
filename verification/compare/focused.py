@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import pairwise
@@ -7,7 +7,7 @@ from pathlib import Path
 from .evidence import (MODES, Case, LaunchLog, Measurement, Work, distribution, is_confirmation, read_device, read_end,
                        read_fingerprint, read_footer, read_frames, read_setup, require, require_log_digest, summarize)
 from .metadata import build_side, driven, has_text, same_json
-from .native import WORK_FIELDS, added_work, mesh_draws, native_work, require_work
+from .native import WORK_FIELDS, added_work, mesh_draws, native_work, require_consistent, require_work
 from .report import calibrate, grade, require_pinned, withhold_gains
 from .scenes import check_focused_images
 
@@ -28,34 +28,47 @@ COST_COLUMNS = {
 }
 
 
+WHITE, FONT_ATLAS = (4,), (4 * 96 * 91,)
+CHECKER = tuple(4 * (64 >> level) ** 2 for level in range(7))
+COUNTED = ("allocations", "frees", "maps", "unmaps", "copies", "copied_buffer_bytes", "copied_image_bytes", "indexed_draws", "plain_draws")
+
+
 @dataclass(frozen=True)
 class Focused:
     work: Work
     mesh_bytes: int
+    texture: tuple[int, ...]
     lit: bool = False
     plain_draws: int = 0
+    drawn_textures: tuple[tuple[int, ...], ...] = ()
 
-    def maps_per_frame(self, backend):
-        writes_transient_data = self.lit or self.plain_draws or any(count > 1 for count in self.work.instance_batches)
-        return int(backend == "d3d12" and bool(writes_transient_data))
+    @property
+    def writes_per_frame(self):
+        return int(bool(self.lit or self.plain_draws or any(count > 1 for count in self.work.instance_batches)))
+
+    def draws(self, frames):
+        return Counter(indexed_draws=frames * len(self.work.instance_batches), plain_draws=frames * self.plain_draws)
+
+    def reference_textures(self, inspecting):
+        return (CHECKER,) if inspecting and self.texture[0] == CHECKER[0] else ()
 
 
-def focused(indices, batches, size, fingerprint, mesh_bytes, **options):
-    return Focused(Work(indices, batches, (), size, fingerprint), mesh_bytes, **options)
+def focused(indices, batches, size, fingerprint, mesh_bytes, texture, **options):
+    return Focused(Work(indices, batches, (), size, fingerprint), mesh_bytes, texture, **options)
 
 
 WORKLOADS = {
-    "caller-motion": focused(0, (), (320, 144), "14695981039346656037:14695981039346656037:5029019287359347734:11573569732163983077:14695981039346656037:15633443997133789019", 0, plain_draws=2),
-    "caller-scene": focused(6, (1, 1, 4), (640, 360), "49195470569060965:16112794849697168423:4799636711859583870:18366599519270895379:1401758886085342077:15633443997133789019", 104, plain_draws=1),
-    "caller-scene-white": focused(6, (1, 1, 4), (640, 360), "49195470569060965:16112794849697168423:4799636711859583870:18366599519270895379:1401758886085342077:15633443997133789019", 104, plain_draws=1),
-    "matched-lit": focused(36, (1024, 1), (800, 600), "12739978059703238604:3176039697334075277:1838177847698775285:4544311560480648454:3446600717115005845:9713174640155239666", 848, lit=True),
-    "matched-unlit": focused(36, (1024, 1), (800, 600), "12943992339681834520:3176039697334075277:1838177847698775285:4544311560480648454:3446600717115005845:9713174640155239666", 584),
-    "nearest": focused(6, (3,), (384, 256), "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019", 104),
-    "linear": focused(6, (3,), (384, 256), "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019", 104),
-    "trilinear": focused(6, (3,), (384, 256), "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019", 104),
-    "grid-lit": focused(9289740, (1,), (1280, 720), "7714451786437396004:11685777228899089250:12706534349578957382:11512339679188433520:14695981039346656037:9866944709001416874", 86785872, lit=True),
-    "grid-unlit": focused(9289740, (1,), (1280, 720), "18358945340558575469:11685777228899089250:12706534349578957382:11512339679188433520:14695981039346656037:9866944709001416874", 68175780),
-    "grid-tiled": focused(145164, (64,), (1280, 720), "11447545346148435492:13672306412581278472:12706534349578957382:11512339679188433520:171667911391378829:9866944709001416874", 1071036),
+    "caller-motion": focused(0, (), (320, 144), "14695981039346656037:14695981039346656037:5029019287359347734:11573569732163983077:14695981039346656037:15633443997133789019", 0, WHITE, drawn_textures=(FONT_ATLAS,), plain_draws=2),
+    "caller-scene": focused(6, (1, 1, 4), (640, 360), "49195470569060965:16112794849697168423:4799636711859583870:18366599519270895379:1401758886085342077:15633443997133789019", 104, (16,), drawn_textures=(FONT_ATLAS, WHITE), plain_draws=1),
+    "caller-scene-white": focused(6, (1, 1, 4), (640, 360), "49195470569060965:16112794849697168423:4799636711859583870:18366599519270895379:1401758886085342077:15633443997133789019", 104, (16,), drawn_textures=(FONT_ATLAS,), plain_draws=1),
+    "matched-lit": focused(36, (1024, 1), (800, 600), "12739978059703238604:3176039697334075277:1838177847698775285:4544311560480648454:3446600717115005845:9713174640155239666", 848, (4,), lit=True),
+    "matched-unlit": focused(36, (1024, 1), (800, 600), "12943992339681834520:3176039697334075277:1838177847698775285:4544311560480648454:3446600717115005845:9713174640155239666", 584, (4,)),
+    "nearest": focused(6, (3,), (384, 256), "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019", 104, CHECKER[:1]),
+    "linear": focused(6, (3,), (384, 256), "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019", 104, CHECKER[:1]),
+    "trilinear": focused(6, (3,), (384, 256), "15353713418824209749:16112794849697168423:13780361195829568293:16157540036692939359:15945428268011294596:15633443997133789019", 104, CHECKER),
+    "grid-lit": focused(9289740, (1,), (1280, 720), "7714451786437396004:11685777228899089250:12706534349578957382:11512339679188433520:14695981039346656037:9866944709001416874", 86785872, (24,), lit=True),
+    "grid-unlit": focused(9289740, (1,), (1280, 720), "18358945340558575469:11685777228899089250:12706534349578957382:11512339679188433520:14695981039346656037:9866944709001416874", 68175780, (24,)),
+    "grid-tiled": focused(145164, (64,), (1280, 720), "11447545346148435492:13672306412581278472:12706534349578957382:11512339679188433520:171667911391378829:9866944709001416874", 1071036, (24,)),
 }
 
 
@@ -145,41 +158,54 @@ def read_focused_launch(root, plan, launch, receipt, build, oracle):
     frames = read_frames(log, launch, name, work, count, fingerprint.split(":")[3], timeline, has_view=scene.mesh_bytes > 0)
     total, drain = read_end(log, launch, name, frames, timeline)
     works = native_work([log.record("NATIVE", 1 + len(WORK_FIELDS)) for _ in STAGES], STAGES)
-    check_work(works, scene, launch.backend, plan["warmup"], count)
-    draws = {}
+    check_work(works, scene, launch.backend, plan["warmup"], count, log.inspecting)
+    traced = CHECK_FRAMES if log.inspecting else 1
+    draws = check_draws([log.record("DRAW", 10) for _ in range(traced * len(work.instance_batches))], scene, traced)
     if log.inspecting:
-        draws = check_draws([log.record("DRAW", 10) for _ in range(CHECK_FRAMES * len(work.instance_batches))], scene)
         check_focused_images(Path(root, launch.images), name)
-    memory = read_footer(log)
+    textures = (WHITE, *scene.reference_textures(log.inspecting), scene.texture, *scene.drawn_textures)
+    memory = read_footer(log, timeline.submitted + len(textures) + added_work(works[1], works[2])["copies"])
     return FocusedLaunch(device, frequency, setup, memory, {name: Case(fingerprint, frames, total, drain)}, works, draws)
 
 
-def check_work(works, scene, backend, warmup, frames):
-    _, textured, uploaded, warm, measured = works
-    creation = added_work(textured, uploaded)
-    copied = warm["copied_buffer_bytes"] - textured["copied_buffer_bytes"]
-    meshes = int(scene.mesh_bytes > 0)
-    live = creation["allocations"] - creation["frees"]
-    require(live == meshes, f"creation: {live} live mesh allocations, expected {meshes}")
-    require(creation["live_bytes"] >= scene.mesh_bytes,
-            f"creation: {creation['live_bytes']} live bytes for {scene.mesh_bytes} mesh bytes")
-    if copied:
-        require(copied == scene.mesh_bytes, f"creation: {copied} copied bytes for {scene.mesh_bytes} mesh bytes")
-    else:
-        require_work("creation", creation, {"allocations": meshes, "maps": meshes, "unmaps": meshes, "copies": 0})
-    require_work("creation", creation, {"pipelines": 0, "indexed_draws": 0, "plain_draws": 0})
-    for where, before, after, count in (("warm-up", uploaded, warm, warmup), ("frames", warm, measured, frames)):
-        require_work(where, added_work(before, after), {
-            "indexed_draws": count * len(scene.work.instance_batches), "plain_draws": count * scene.plain_draws})
-    maps = frames * scene.maps_per_frame(backend)
-    require_work("frames", added_work(warm, measured), {
-        "allocations": 0, "frees": 0, "copies": 0, "pipelines": 0, "maps": maps, "unmaps": maps})
+def upload_work(textures, backend):
+    count = len(textures)
+    return Counter(allocations=2 * count, frees=count, maps=count, copied_image_bytes=sum(map(sum, textures)),
+                   copies=sum(map(len, textures)) if backend == "d3d12" else count)
 
 
-def check_draws(rows, scene):
-    draws = mesh_draws(rows, scene.mesh_bytes)
+def check_work(works, scene, backend, warmup, frames, inspecting):
+    ready, textured, uploaded, warm, measured = works
+    meshes, writes = int(scene.mesh_bytes > 0), scene.writes_per_frame
+    created, warmed = added_work(textured, uploaded), added_work(textured, warm)
+    copied = min(int(warmed["copied_buffer_bytes"] > 0), meshes)
+    early, freed = min(created["copies"], copied), min(created["frees"], copied)
+    target, mesh = Counter(allocations=1, frees=1), Counter(allocations=meshes + copied, maps=meshes, unmaps=meshes)
+    dynamic = Counter(allocations=meshes + writes, maps=writes * (warmup if backend == "d3d12" else 1))
+    for where, before, after, expected in (
+        ("setup", dict.fromkeys(WORK_FIELDS, 0), ready, target + upload_work((WHITE, *scene.reference_textures(inspecting)), backend)),
+        ("texture", ready, textured, target + upload_work((scene.texture,), backend)),
+        ("creation", textured, uploaded, mesh + Counter(frees=freed, copies=early, copied_buffer_bytes=early * scene.mesh_bytes)),
+        ("warm-up", textured, warm, mesh + dynamic + upload_work(scene.drawn_textures, backend) + scene.draws(warmup)
+         + Counter(frees=copied, copies=copied, copied_buffer_bytes=copied * scene.mesh_bytes)),
+        ("frames", warm, measured, scene.draws(frames) + Counter(maps=writes * frames * (backend == "d3d12"))),
+    ):
+        added = added_work(before, after)
+        if backend == "d3d12":
+            expected["unmaps"] = expected["maps"]
+        require_work(where, added, {field: expected[field] for field in COUNTED})
+        require(where == "warm-up" or not added["pipelines"], f"{where}: {added['pipelines']} native pipelines, expected 0")
+        require_consistent(where, added, after)
+    for field in ("vertex_bindings", "index_bindings"):
+        require(warmed[field] * frames == added[field] * warmup,
+                f"warm-up: {warmed[field]} native {field} in {warmup} frames, but {added[field]} in {frames} measured frames")
+    require(created["live_bytes"] >= scene.mesh_bytes, f"creation: {created['live_bytes']} live bytes for {scene.mesh_bytes} mesh bytes")
+
+
+def check_draws(rows, scene, traced):
+    draws = mesh_draws(rows, scene.mesh_bytes, scene.mesh_bytes - 4 * scene.work.indices)
     expected = [(scene.work.indices, instances) for instances in scene.work.instance_batches]
-    require([*draws] == [*range(1, CHECK_FRAMES + 1)] * bool(expected), "missing or extra native draw frames")
+    require([*draws] == [*range(1, traced + 1)] * bool(expected), "missing or extra native draw frames")
     for frame, meshes in draws.items():
         drawn = [(mesh.indices, mesh.instances) for mesh in meshes]
         require(drawn == expected, f"frame {frame}: drew {drawn} indices and instances, expected {expected}")

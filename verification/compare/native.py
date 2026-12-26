@@ -135,6 +135,16 @@ def require_work(where, added, expected):
         require(added[field] == value, f"{where}: {added[field]} native {field}, expected {value}")
 
 
+def require_consistent(where, added, after):
+    require(all(value >= 0 for field, value in added.items() if field != "live_bytes"), f"{where}: a native counter went back")
+    require(bool(added["copies"]) == bool(added["copied_buffer_bytes"] + added["copied_image_bytes"])
+            and bool(added["allocations"]) == bool(added["allocated_bytes"])
+            and bool(added["frees"]) == (added["live_bytes"] < added["allocated_bytes"])
+            and added["live_bytes"] <= added["allocated_bytes"],
+            f"{where}: native counts and bytes contradict each other")
+    require(after["peak_bytes"] >= after["live_bytes"], f"{where}: live bytes exceed the peak")
+
+
 def check_startup_work(rows, scene, backend):
     works = native_work(rows, STAGES)
     primed, created, *_ = works
@@ -144,9 +154,9 @@ def check_startup_work(rows, scene, backend):
         where = "creation" if stage == "created" else f"frame {stage}"
         added = added_work(before, after)
         copied = after["copied_buffer_bytes"] - primed["copied_buffer_bytes"]
-        require(not added["copies"] or (stage in ("created", "1") and copied == static_bytes),
+        moved = added["copies"] or added["copied_buffer_bytes"] or added["copied_image_bytes"]
+        require(not moved or (stage in ("created", "1") and copied == static_bytes and not added["copied_image_bytes"]),
                 f"{where}: {added['copies']} native copies with {added['copied_buffer_bytes']} buffer bytes")
-        require(after["peak_bytes"] >= after["live_bytes"], f"{where}: live bytes exceed the peak")
         if stage == "created":
             expected = {"allocations": scene.meshes, "frees": 0, "pipelines": 0, "indexed_draws": 0, "plain_draws": 0}
             require(added["allocated_bytes"] == added["live_bytes"] >= static_bytes,
@@ -155,14 +165,15 @@ def check_startup_work(rows, scene, backend):
             expected = {"allocations": 0, "frees": 0, "live_bytes": 0, "maps": frame_maps, "unmaps": frame_maps,
                         "pipelines": 0, "indexed_draws": scene.meshes, "plain_draws": 0}
         require_work(where, added, expected)
+        require_consistent(where, added, after)
     writes = {created[field] - primed[field] for field in ("maps", "unmaps")}
     require(works[2]["copies"] > primed["copies"] or writes == {scene.meshes},
             f"creation: {created['maps'] - primed['maps']} maps and {created['unmaps'] - primed['unmaps']} unmaps "
             f"for {scene.meshes} meshes without a copy")
 
 
-def mesh_draws(rows, mesh_bytes):
-    frames = {}
+def mesh_draws(rows, mesh_bytes, vertex_bytes):
+    frames, memory = {}, {}
     for row in rows:
         frame, vertices, indices, offset, count, instances = map(int, row[:6])
         mapped, kind, device_local, size = row[6], int(row[7]), row[8], int(row[9])
@@ -170,20 +181,24 @@ def mesh_draws(rows, mesh_bytes):
         require(vertices >= 0 and vertices == indices,
                 f"{where}: vertices from allocation {vertices} and indices from allocation {indices}")
         require(size >= mesh_bytes and offset + 4 * count <= size, f"{where}: mesh data exceeds its allocation")
+        require(offset >= vertex_bytes, f"{where}: index data starts inside the vertex data")
         require(mapped == "false", f"{where}: allocation {vertices} is mapped while drawn")
         require(device_local in ("true", "false"), f"{where}: unknown memory of allocation {vertices}")
+        require(memory.setdefault(vertices, (kind, device_local, size)) == (kind, device_local, size),
+                f"{where}: allocation {vertices} changed its memory kind or size")
         frames.setdefault(frame, []).append(MeshDraw(vertices, kind, device_local == "true", count, instances))
     return frames
 
 
 def check_startup_draws(rows, scene):
-    frames = mesh_draws(rows, scene.mesh_bytes)
+    frames = mesh_draws(rows, scene.mesh_bytes, scene.mesh_bytes - 4 * scene.indices)
     require([*frames] == [*range(1, STARTUP_FRAMES + 1)], "missing or reordered native draw frames")
     for frame, meshes in frames.items():
         for mesh in meshes:
             require((mesh.indices, mesh.instances) == (scene.indices, 1),
                     f"frame {frame}: drew {mesh.indices} indices and {mesh.instances} instances")
         require(len(meshes) == scene.meshes, f"frame {frame}: {len(meshes)} draws, expected {scene.meshes}")
-        require(len(set(meshes)) == scene.meshes,
-                f"frame {frame}: {len(set(meshes))} different mesh allocations, expected {scene.meshes}")
+        different = len({mesh.allocation for mesh in meshes})
+        require(different == scene.meshes,
+                f"frame {frame}: {different} different mesh allocations, expected {scene.meshes}")
         require(set(meshes) == set(frames[1]), f"frame {frame}: mesh allocations changed after frame 1")
