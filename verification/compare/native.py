@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from itertools import pairwise
+from posixpath import dirname, normpath
 import re
 
 from .evidence import require
@@ -8,6 +9,8 @@ from .instrument import MODULE, WINDOW_SOURCE, patch_source
 
 NATIVE_PROBE = "verification/compare/native_probe.jai"
 WRAPPERS = {backend: f"verification/compare/native_{backend}.jai" for backend in ("vulkan", "d3d12")}
+MODULES = "modules/"
+LOADED_SOURCE = re.compile(r'#(load|import)\b([^"\n;]*)"([^"\n]+)"')
 PROBE_LOAD = '#load "../../../verification/compare/probe.jai";'
 NATIVE_EXPORT = b"""
 #scope_export
@@ -67,6 +70,15 @@ REVIEWED_CALLS = {
         ClearStoredMessages EnableDebugLayer GetMessage GetNumStoredMessagesAllowedByRetrievalFilter
     """.split()),
 }
+
+
+def require_covered_sources(modules):
+    for path, data in modules.items():
+        for kind, options, name in LOADED_SOURCE.findall(data.decode()):
+            named = kind == "import" and "," not in options
+            source = normpath(f"{MODULES if named else dirname(path)}/{name}")
+            require(source in modules or f"{source}/module.jai" in modules or (named and source.startswith(MODULES)),
+                    f"{path}: loads {name}, which the native counters do not cover")
 
 
 def count_native_calls(modules, support):

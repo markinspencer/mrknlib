@@ -4,7 +4,7 @@ import re
 
 from .evidence import SCHEMAS, require
 from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources, patch_source
-from .native import count_native_calls
+from .native import MODULES, count_native_calls, require_covered_sources
 from .placement import PLACE_SOURCES, place_meshes
 
 
@@ -198,11 +198,13 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
     if profile != "common":
         require(adapter == FRAME_OWNER, f"{profile} workloads need the {FRAME_OWNER} API, found the {adapter} adapter")
         native = runner_sources(archive, support, NATIVE_SOURCES)
-        modules = {name: data for name, data in (unchanged | patched).items() if name.startswith(MODULE)}
+        sources = {name: archive.read(name) for name in sorted(names) if name.startswith(MODULES) and name.endswith(".jai")}
+        require_covered_sources(sources)
+        modules = sources | {name: data for name, data in patched.items() if name.startswith(MODULE)}
         require(placement in ("host", "device"), f"unknown mesh placement {placement!r}")
         if placement == "device":
             modules |= place_meshes(modules, runner_sources(archive, support, PLACE_HASHES))
         patched |= count_native_calls(modules, native) | native
-        unchanged = {name: data for name, data in unchanged.items() if name not in patched}
+        unchanged = {name: data for name, data in sources.items() if name not in patched}
         drivers |= runner_sources(archive, support, PROFILE_DRIVERS[profile])
     return PreparedSources(adapter, before, patched, drivers, unchanged, distinct_origin)
