@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import pairwise
 from math import ceil, floor, hypot, log2, pi, sqrt, tan
 from pathlib import Path
 
@@ -161,17 +162,28 @@ class Sampled:
         for y in range(height):
             for x in range(width):
                 color = frame.pixel(x, y)
-                require(any(all(low <= channel <= high for low, channel, high in zip(lowest, color, highest))
-                            for lowest, highest in self.accepted(x, y, background)),
+                require(any(blends(color, *blend) for blend in self.accepted(x, y, background)),
                         f"{path.name} differs from the expected scene at ({x}, {y}), {color}")
 
     def accepted(self, x, y, background):
         for dx, dy in SAMPLES:
-            yield self.sample(x + 0.5 + dx, y + 0.5 + dy) or (background, background)
+            yield from self.sample(x + 0.5 + dx, y + 0.5 + dy) or (within(background, 0),)
 
 
 def within(color, tolerance):
-    return tuple(channel - tolerance for channel in color), tuple(channel + tolerance for channel in color)
+    return color, color, tolerance
+
+
+def blends(color, start, end, tolerance):
+    lowest, highest = 0, 1
+    for channel, first, last in zip(color, start, end):
+        if first == last:
+            if abs(channel - first) > tolerance:
+                return False
+        else:
+            weights = sorted((channel + error - first) / (last - first) for error in (-tolerance, tolerance))
+            lowest, highest = max(lowest, weights[0]), min(highest, weights[1])
+    return lowest <= highest
 
 
 @dataclass(frozen=True)
@@ -202,9 +214,9 @@ def matched_copies(lit):
             along = (ray_x * near - left) / (right - left - ray_x * (far - near))
             if 0 <= along <= 1 and abs(ray_y * (near + along * (far - near)) - 5 * row) <= 1:
                 if not lit:
-                    return within(TINTED_TEXEL, 0)
+                    return within(TINTED_TEXEL, 0),
                 across, toward = ((1 - along) * a + along * b for a, b in zip(*strip.normals))
-                return within(shaded(TINTED_TEXEL, toward / hypot(across, toward)), 1)
+                return within(shaded(TINTED_TEXEL, toward / hypot(across, toward)), 1),
         return None
     return Sampled((800, 600), sample)
 
@@ -251,12 +263,17 @@ def detail_range(x, y, center):
     return (min(max(log2(scale), 0), len(LEVELS) - 1) for scale in (smallest, largest))
 
 
-def trilinear_texels(x, y, center, u, v):
+def trilinear_texel(detail, u, v):
+    level = min(floor(detail), len(LEVELS) - 2)
+    near, far = smooth_texel(level, u, v), smooth_texel(level + 1, u, v)
+    return tuple(a + (b - a) * (detail - level) for a, b in zip(near, far))
+
+
+def trilinear_blends(x, y, center, u, v):
     lowest, highest = detail_range(x, y, center)
-    for detail in {lowest, highest, *range(ceil(lowest), floor(highest) + 1)}:
-        level = min(floor(detail), len(LEVELS) - 2)
-        near, far = smooth_texel(level, u, v), smooth_texel(level + 1, u, v)
-        yield tuple(a + (b - a) * (detail - level) for a, b in zip(near, far))
+    details = sorted({lowest, highest, *range(ceil(lowest), floor(highest) + 1)})
+    colors = [trilinear_texel(detail, u, v) for detail in details]
+    return [(start, end, WEIGHT_ERROR) for start, end in pairwise(colors)] or [within(colors[0], WEIGHT_ERROR)]
 
 
 def filtered_floor(mode):
@@ -268,10 +285,8 @@ def filtered_floor(mode):
             if not 0 <= u <= 64:
                 continue
             if mode == "nearest":
-                return within(LEVELS[0][min(max(floor(v), 0), 63)][min(floor(u), 63)], 0)
-            colors = [smooth_texel(0, u, v)] if mode == "linear" else list(trilinear_texels(x, y, center, u, v))
-            return (tuple(min(channel) - WEIGHT_ERROR for channel in zip(*colors)),
-                    tuple(max(channel) + WEIGHT_ERROR for channel in zip(*colors)))
+                return within(LEVELS[0][min(max(floor(v), 0), 63)][min(floor(u), 63)], 0),
+            return [within(smooth_texel(0, u, v), WEIGHT_ERROR)] if mode == "linear" else trilinear_blends(x, y, center, u, v)
         return None
     return Sampled((384, 256), sample)
 

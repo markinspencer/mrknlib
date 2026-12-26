@@ -84,8 +84,8 @@ class FocusedSceneTest(unittest.TestCase):
     @staticmethod
     def drawn(name):
         width, height = FOCUSED_SCENES[name].size
-        ranges = [FOCUSED_SCENES[name].sample(x + 0.5, y + 0.5) for y in range(height) for x in range(width)]
-        middles = [colors and tuple(round((low + high) / 2) for low, high in zip(*colors)) for colors in ranges]
+        samples = [FOCUSED_SCENES[name].sample(x + 0.5, y + 0.5) for y in range(height) for x in range(width)]
+        middles = [blends and tuple(round((start + end) / 2) for start, end in zip(*blends[0][:2])) for blends in samples]
         return [[color or background for color in middles] for background in (FIRST, LATER)]
 
     def exact(self, name, points, background=FIRST):
@@ -132,18 +132,33 @@ class FocusedSceneTest(unittest.TestCase):
             level = 0.25 + 0.75 * cosine
             expected = tuple(round(channel * level) for channel in self.base)
             with self.subTest(x=x):
-                self.assertEqual(lit.sample(x + 0.5, 300.5), (tuple(c - 1 for c in expected), tuple(c + 1 for c in expected)))
-                self.assertEqual(unlit.sample(x + 0.5, 300.5), (self.base, self.base))
+                self.assertEqual([*lit.sample(x + 0.5, 300.5)], [(expected, expected, 1)])
+                self.assertEqual([*unlit.sample(x + 0.5, 300.5)], [(self.base, self.base, 0)])
         for x, y in ((400, 309), (391, 300), (0, 10), (799, 589)):
             self.assertIsNone(lit.sample(x + 0.5, y + 0.5))
 
     def test_filters_match_their_definition_where_the_checker_shrinks(self):
         for center in (82, 192, 302):
-            red = {mode: [FOCUSED_SCENES[mode].sample(x + 0.5, 154.5) for x in range(center - 4, center + 5)]
+            red = {mode: [color[0] for x in range(center - 4, center + 5)
+                          for *ends, _ in FOCUSED_SCENES[mode].sample(x + 0.5, 154.5) for color in ends]
                    for mode in ("nearest", "linear", "trilinear")}
-            self.assertEqual({(low[0], high[0]) for low, high in red["nearest"]}, {(0, 0), (240, 240)})
-            self.assertTrue(any(0 < low[0] and high[0] < 240 for low, high in red["linear"]))
-            self.assertTrue(all(117 < low[0] <= 120 <= high[0] < 123 for low, high in red["trilinear"]))
+            self.assertEqual({*red["nearest"]}, {0, 240})
+            self.assertTrue(any(2 < value < 238 for value in red["linear"]))
+            self.assertTrue(all(119 < value < 121 for value in red["trilinear"]))
+
+    def test_one_blend_of_two_mipmaps_must_explain_all_channels(self):
+        image, _ = self.drawn("trilinear")
+        place = 176 * 384 + 196
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "trilinear-1.bmp"
+            for color, accepted in (((94, 179, 174), True), ((89, 154, 155), False), ((94, 179, 155), False)):
+                self.write_bmp(path, "trilinear", [*image[:place], color, *image[place + 1:]])
+                with self.subTest(color=color):
+                    if accepted:
+                        FOCUSED_SCENES["trilinear"].check(path, FIRST)
+                    else:
+                        with self.assertRaisesRegex(ValueError, r"trilinear-1.bmp differs from the expected scene at \(196, 176\)"):
+                            FOCUSED_SCENES["trilinear"].check(path, FIRST)
 
     def test_each_filter_rejects_the_images_of_the_other_two(self):
         images = {mode: self.drawn(mode) for mode in ("nearest", "linear", "trilinear")}
