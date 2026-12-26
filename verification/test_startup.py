@@ -11,6 +11,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from compare.driver import reconstruct
@@ -21,7 +22,8 @@ from compare.native import check_startup_draws, check_startup_work
 from compare.report import readable_report
 from compare.runner import confirmation_plan, prepared_sources, replay, validate_plan
 from compare.scenes import STARTUP_SCENES, check_startup_images
-from compare.startup import (Startup, read_startup_launch, require_quiet, startup_bands, startup_launches, startup_report)
+from compare.startup import (APPROVED_LIMITS, Startup, read_startup_launch, require_quiet, startup_bands, startup_launches,
+                             startup_report)
 from fixtures.startup_controls import CONTROLS, DRIVER
 from test_comparison import save_build
 
@@ -335,12 +337,14 @@ class StartupDrawTest(unittest.TestCase):
 
 
 WORKLOADS = ["burst-unlit", "burst-lit", "small-unlit", "small-lit", "large-unlit", "large-lit"]
-APPROVED = {"burst": {"ms": 1.0, "approved": True}, "small": {"ms": 0.5, "approved": True}, "large": {"ms": 16.7, "approved": True}}
+BURST, SMALL_AND_LARGE = {"burst": 1.0}, {"small": 0.5, "large": 16.7}
 PLAN = {"schema": 4, "profile": "startup", "run_id": "c" * 32, "baseline": "a" * 40, "candidate": "b" * 40,
         "backends": ["vulkan", "d3d12"], "smoke": False, "full_reason": "Check startup", "pairs": 20, "warmup": 1,
-        "samples": 16, "workloads": WORKLOADS, "limits": APPROVED, "outside_load": {"cores": 2.0, "launches": 10}}
+        "samples": 16, "workloads": WORKLOADS, "limits": BURST, "proposed_limits": SMALL_AND_LARGE,
+        "outside_load": {"cores": 2.0, "launches": 10}}
+APPROVED_PLAN = {**PLAN, "limits": BURST | SMALL_AND_LARGE, "proposed_limits": {}}
 CONTROL_PLAN = {**{name: value for name, value in PLAN.items() if name != "full_reason"}, "smoke": True,
-                "backends": ["vulkan"], "workloads": ["burst-unlit", "burst-lit"], "limits": {"burst": APPROVED["burst"]},
+                "backends": ["vulkan"], "workloads": ["burst-unlit", "burst-lit"], "proposed_limits": {},
                 "control": "frame-2-delay"}
 INPUTS = "{}:12706534349578957382:11512339679188433520"
 GRIDS = {"small": (24519, 145164, INPUTS.format("11447545346148435492:13672306412581278472")),
@@ -520,25 +524,45 @@ class StartupPlanTest(unittest.TestCase):
     def test_a_run_needs_the_exact_samples_every_limit_and_the_load_rule(self):
         validate_plan(PLAN)
         validate_plan(CONTROL_PLAN)
-        burst = APPROVED["burst"]
         for fault, plan in (
             ("19 pairs", {**PLAN, "pairs": 19}), ("15 frames", {**PLAN, "samples": 15}), ("2 warmups", {**PLAN, "warmup": 2}),
             ("one backend", {**PLAN, "backends": ["vulkan"]}), ("no reason", {**PLAN, "full_reason": " "}),
             ("smoke without a control", {**PLAN, "smoke": True}), ("five workloads", {**PLAN, "workloads": WORKLOADS[:5]}),
-            ("no limit for large", {**PLAN, "limits": {size: APPROVED[size] for size in ("burst", "small")}}),
-            ("limit without approval state", {**PLAN, "limits": {**APPROVED, "small": {"ms": 0.5}}}),
-            ("zero limit", {**PLAN, "limits": {**APPROVED, "small": {"ms": 0.0, "approved": True}}}),
-            ("endless limit", {**PLAN, "limits": {**APPROVED, "small": {"ms": float("inf"), "approved": True}}}),
+            ("no limit for large", {**PLAN, "proposed_limits": {"small": 0.5}}),
+            ("no proposed limits", {name: value for name, value in PLAN.items() if name != "proposed_limits"}),
+            ("zero limit", {**PLAN, "proposed_limits": {"small": 0.0, "large": 16.7}}),
+            ("endless limit", {**PLAN, "proposed_limits": {"small": float("inf"), "large": 16.7}}),
+            ("limit as text", {**PLAN, "proposed_limits": {"small": "0.5", "large": 16.7}}),
             ("higher load limit", {**PLAN, "outside_load": {"cores": 4.0, "launches": 10}}),
             ("no load limit", {name: value for name, value in PLAN.items() if name != "outside_load"}),
             ("schema 3", {**PLAN, "schema": 3}),
             ("unknown control", {**CONTROL_PLAN, "control": "none"}), ("control as a full run", {**CONTROL_PLAN, "smoke": False}),
             ("control with a release reason", {**CONTROL_PLAN, "full_reason": "Release check"}),
-            ("control on every size", {**CONTROL_PLAN, "workloads": WORKLOADS, "limits": APPROVED}),
-            ("limit of an unused size", {**CONTROL_PLAN, "limits": {"burst": burst, "small": APPROVED["small"]}}),
+            ("control on every size", {**CONTROL_PLAN, "workloads": WORKLOADS, "proposed_limits": SMALL_AND_LARGE}),
+            ("limit of an unused size", {**CONTROL_PLAN, "proposed_limits": {"small": 0.5}}),
         ):
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 validate_plan(plan)
+
+    def test_only_the_source_approves_a_limit(self):
+        for fault, limits, proposed in (
+            ("2 ms burst", {"burst": 2.0}, SMALL_AND_LARGE), ("true as 1 ms", {"burst": True}, SMALL_AND_LARGE),
+            ("proposed burst", {}, {"burst": 1.0, **SMALL_AND_LARGE}), ("burst in both", BURST, {"burst": 1.0, **SMALL_AND_LARGE}),
+            ("claimed approval of small", {**BURST, "small": 0.5}, {"large": 16.7}),
+            ("claimed approval beside the proposal", {**BURST, "small": 0.5}, SMALL_AND_LARGE),
+            ("approval flag", {"burst": {"ms": 1.0, "approved": True}}, SMALL_AND_LARGE),
+        ):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                validate_plan({**PLAN, "limits": limits, "proposed_limits": proposed})
+
+    def test_an_approval_in_the_source_accepts_new_plans_and_keeps_older_proposals_unapproved(self):
+        with self.assertRaises(ValueError):
+            validate_plan(APPROVED_PLAN)
+        with patch.dict(APPROVED_LIMITS, SMALL_AND_LARGE):
+            validate_plan(APPROVED_PLAN)
+            validate_plan(PLAN)
+            with self.assertRaises(ValueError):
+                validate_plan({**APPROVED_PLAN, "proposed_limits": {"small": 0.5}})
 
     def test_twenty_pairs_of_a_workload_run_together_with_the_order_reversed_in_the_repeat(self):
         schedule = [*startup_launches(PLAN)]
@@ -560,7 +584,7 @@ class StartupPlanTest(unittest.TestCase):
 class StartupVerdictTest(unittest.TestCase):
     cost = {"creation": 8, "frame_1": 16, "frame_16": 64}
 
-    def graded(self, plan=PLAN, load=lambda launch: 0.5, **added):
+    def graded(self, plan=APPROVED_PLAN, load=lambda launch: 0.5, **added):
         runs = {}
         for launch in startup_launches(plan):
             extra = added.get(f"{launch.block}_{launch.side}", lambda launch, interval: 0)
@@ -633,22 +657,26 @@ class StartupVerdictTest(unittest.TestCase):
         self.assertEqual(report["verdict"], "regression")
 
     def test_results_under_a_proposed_limit_are_never_accepted(self):
-        plan = {**PLAN, "limits": {**APPROVED, "small": {"ms": 0.5, "approved": False}, "large": {"ms": 16.7, "approved": False}}}
-
         def slower(launch, name):
             return 0.75
 
         for added, small, large in (({}, "within-proposed-limit", "within-proposed-limit"),
                                     (dict(comparison_candidate=slower, repeat_candidate=slower), "over-proposed-limit", "within-proposed-limit")):
             with self.subTest(small=small):
-                report, _ = self.graded(plan, **added)
+                report, _ = self.graded(PLAN, **added)
                 self.assertEqual({(row["case"].split("-")[0], row["result"], row["blocks"]) for row in report["decisions"]},
                                  {("burst", "within-budget", False), ("small", small, True), ("large", large, True)})
                 self.assertEqual((report["verdict"], len(report["blocking"])), ("unapproved", 24))
 
+    def test_a_proposed_limit_changed_after_the_run_is_rejected(self):
+        _, runs = self.graded(PLAN)
+        changed = {**PLAN, "proposed_limits": {**SMALL_AND_LARGE, "small": 5.0}}
+        with self.assertRaisesRegex(ValueError, "the published controls differ from the saved launches"):
+            startup_report(changed, runs, startup_bands(PLAN, runs))
+
     def test_two_builds_of_one_revision_are_rejected_instead_of_called_slower(self):
         slow = self.on("burst-lit", "frame_1", (20, 2))
-        report, _ = self.graded({**PLAN, "candidate": PLAN["baseline"]}, comparison_candidate=slow, repeat_candidate=slow)
+        report, _ = self.graded({**APPROVED_PLAN, "candidate": PLAN["baseline"]}, comparison_candidate=slow, repeat_candidate=slow)
         self.assertEqual(report["verdict"], "rejected")
 
     def test_a_control_that_finds_nothing_never_passes(self):
@@ -727,9 +755,11 @@ class StartupRunTest(unittest.TestCase):
                 save_images(root / launch.images, launch.selection)
             return save_launch(root, plan, launch, rows, started)
 
-        still = {"median_ms": 0.0, "p80_ms": 0.0, "resolves": True}
+        limits = plan["limits"] | plan["proposed_limits"]
         save_run(root, self.root, plan, builds, [*startup_launches(plan)][:stop], save, {"controls": {
-            f"{backend}/{name}/{interval}": still for backend in plan["backends"] for name in plan["workloads"]
+            f"{backend}/{name}/{interval}": {"limit_ms": limits[name.split("-")[0]], "median_ms": 0.0, "p80_ms": 0.0,
+                                             "resolves": True}
+            for backend in plan["backends"] for name in plan["workloads"]
             for interval in ("creation", "frame_1", "frame_16")}}, begin, stopped=stop is not None)
 
     def test_a_delay_control_is_found_in_a_moved_copy_and_never_counts_as_a_release_run(self):
@@ -747,6 +777,9 @@ class StartupRunTest(unittest.TestCase):
         plan = json.loads((moved / "plan.json").read_text(encoding="utf-8"))
         save_json(moved / "plan.json", {**plan, "control": "missing-mesh"})
         with self.assertRaisesRegex(ValueError, "candidate: staged source differs"):
+            replay(moved)
+        save_json(moved / "plan.json", {**plan, "limits": {"burst": 2.0}})
+        with self.assertRaisesRegex(ValueError, "the plan claims other approved limits than the source"):
             replay(moved)
         save_json(moved / "plan.json", {name: value for name, value in plan.items() if name != "control"})
         with self.assertRaisesRegex(ValueError, "Only a control uses --smoke"):
@@ -779,8 +812,7 @@ class StartupRunTest(unittest.TestCase):
             replay(self.root)
 
     def test_a_missed_fault_and_unapproved_limits_never_exit_as_a_pass(self):
-        proposed = {size: {**limit, "approved": size == "burst"} for size, limit in APPROVED.items()}
-        for number, (plan, verdict) in enumerate(((CONTROL_PLAN, "undetected"), ({**PLAN, "limits": proposed}, "unapproved"))):
+        for number, (plan, verdict) in enumerate(((CONTROL_PLAN, "undetected"), (PLAN, "unapproved"))):
             with self.subTest(verdict=verdict):
                 self.root = self.root.with_name(f"run-{number}")
                 self.save_run(plan, save_builds(self.root, plan))
@@ -808,8 +840,8 @@ class StartupRunTest(unittest.TestCase):
         self.save_run(PLAN, builds, frame_ms=slow_in_one_block)
         report = replay(self.root)
         self.assertEqual((report["verdict"], report["launches"]), ("inconclusive", 1464))
-        self.assertEqual(report["blocking"], [{"backend": "d3d12", "mode": "startup", "case": "burst-lit", "metric": "frame_16",
-                                               "result": "inconclusive"}])
+        self.assertEqual([row for row in report["blocking"] if row["result"] != "within-proposed-limit"], [
+            {"backend": "d3d12", "mode": "startup", "case": "burst-lit", "metric": "frame_16", "result": "inconclusive"}])
 
         original = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
         root = self.root / "confirmations/d3d12-startup"

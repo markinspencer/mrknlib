@@ -772,10 +772,8 @@ def main(argv):
     parser.add_argument("--dry-run", action="store_true", help="print the comparison decision as JSON without running it")
     parser.add_argument("--profile", choices=PROFILES, help="workloads and acceptance rules, common by default")
     parser.add_argument("--run", choices=RUNS, help="run of the focused profile, with its own backend and baseline")
-    parser.add_argument("--approved-limit", action="append", metavar="SIZE=MS",
-                        help="startup limit for burst, small or large that the maintainer approved")
     parser.add_argument("--proposed-limit", action="append", metavar="SIZE=MS",
-                        help="startup limit without approval. Its results cannot be accepted")
+                        help="startup limit for small or large without approval. Its results cannot be accepted")
     parser.add_argument("--control", choices=CONTROLS, help="build this known fault into the candidate of a startup --smoke run")
     parser.add_argument("--pairs", type=int)
     parser.add_argument("--warmup", type=int)
@@ -787,8 +785,8 @@ def main(argv):
     parser.add_argument("--renderer-change", action="store_true",
                         help="run a short smoke comparison only when renderer or benchmark inputs differ")
     args = parser.parse_args(argv)
-    if args.profile != "startup" and any((args.approved_limit, args.proposed_limit, args.control)):
-        parser.error("--approved-limit, --proposed-limit and --control need --profile startup")
+    if args.profile != "startup" and any((args.proposed_limit, args.control)):
+        parser.error("--proposed-limit and --control need --profile startup")
     if (args.run is None) == (args.profile == "focused"):
         parser.error(f"--profile focused and --run {'|'.join(RUNS)} belong together")
     if args.replay:

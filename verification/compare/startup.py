@@ -20,6 +20,8 @@ from .scenes import STARTUP_SCENES, check_startup_images
 
 MODE = "startup"
 SETTINGS = {"pairs": 20, "warmup": 1, "samples": STARTUP_FRAMES}
+APPROVED_LIMITS = {"burst": 1.0}
+PROPOSABLE_SIZES = {"small", "large"}
 OUTSIDE_LOAD = {"cores": 2.0, "launches": 10}
 CONTROL_WORKLOADS = [name for name in STARTUP_SCENES if name.startswith("burst")]
 UNAPPROVED = {"within-budget": "within-proposed-limit", "over-budget": "over-proposed-limit"}
@@ -29,16 +31,26 @@ def mesh_size(workload):
     return workload.partition("-")[0]
 
 
-def plan_fields(args):
+def approved_limits(sizes):
+    return {size: limit for size, limit in APPROVED_LIMITS.items() if size in sizes}
+
+
+def read_proposed_limits(entries):
     limits = {}
-    for approved, entries in ((True, args.approved_limit), (False, args.proposed_limit)):
-        for entry in entries or ():
-            size, _, value = entry.partition("=")
-            require(size not in limits, f"more than one limit for {size}")
-            limits[size] = {"ms": float(value), "approved": approved}
+    for entry in entries:
+        size, _, value = entry.partition("=")
+        require(size not in limits, f"more than one limit for {size}")
+        require(size not in APPROVED_LIMITS, f"the {size} limit is approved and cannot be proposed again")
+        limits[size] = float(value)
+    return limits
+
+
+def plan_fields(args):
     settings = {name: value if getattr(args, name) is None else getattr(args, name) for name, value in SETTINGS.items()}
-    fields = {"profile": "startup", **settings, "smoke": args.smoke, "limits": limits, "outside_load": OUTSIDE_LOAD,
-              "workloads": CONTROL_WORKLOADS if args.control else [*STARTUP_SCENES]}
+    workloads = CONTROL_WORKLOADS if args.control else [*STARTUP_SCENES]
+    fields = {"profile": "startup", **settings, "smoke": args.smoke, "limits": approved_limits(set(map(mesh_size, workloads))),
+              "proposed_limits": read_proposed_limits(args.proposed_limit or ()), "outside_load": OUTSIDE_LOAD,
+              "workloads": workloads}
     if args.control:
         fields["control"] = args.control
     if args.full_reason:
@@ -46,9 +58,19 @@ def plan_fields(args):
     return fields
 
 
-def is_limit(limit):
-    return (isinstance(limit, dict) and limit.keys() == {"ms", "approved"} and type(limit["approved"]) is bool
-            and type(limit["ms"]) is float and isfinite(limit["ms"]) and limit["ms"] > 0)
+def is_limit(value):
+    return type(value) is float and isfinite(value) and value > 0
+
+
+def validate_limits(plan):
+    sizes = set(map(mesh_size, plan["workloads"]))
+    approved, proposed = plan.get("limits"), plan.get("proposed_limits")
+    require(isinstance(approved, dict) and same_json(approved, approved_limits(approved)),
+            "the plan claims other approved limits than the source")
+    require(isinstance(proposed, dict) and proposed.keys() <= PROPOSABLE_SIZES and all(map(is_limit, proposed.values()))
+            and approved.keys().isdisjoint(proposed) and approved.keys() | proposed.keys() == sizes,
+            f"the plan needs exactly one limit for each of {', '.join(sorted(sizes))}. "
+            f"Only {' and '.join(sorted(PROPOSABLE_SIZES))} can be proposed with --proposed-limit")
 
 
 def validate_startup_plan(plan):
@@ -66,10 +88,7 @@ def validate_startup_plan(plan):
                     "a startup confirmation covers one backend of its original run")
         else:
             require(plan["backends"] == [*BACKENDS], "a startup comparison needs both backends")
-    sizes = {mesh_size(name) for name in plan["workloads"]}
-    limits = plan.get("limits")
-    require(isinstance(limits, dict) and limits.keys() == sizes and all(map(is_limit, limits.values())),
-            f"give one --approved-limit or --proposed-limit for each of {', '.join(sorted(sizes))}")
+    validate_limits(plan)
     require(plan.get("outside_load") == OUTSIDE_LOAD, "the plan does not state the limit for other processes")
 
 
@@ -191,7 +210,8 @@ def differences(samples, block):
 
 
 def exact_limit(plan, workload):
-    return Fraction(str(plan["limits"][mesh_size(workload)]["ms"]))
+    limits = plan["limits"] | plan["proposed_limits"]
+    return Fraction(str(limits[mesh_size(workload)]))
 
 
 def startup_bands(plan, runs):
@@ -199,7 +219,7 @@ def startup_bands(plan, runs):
     for key, samples in startup_samples(runs).items():
         deltas, limit = differences(samples, "calibration"), exact_limit(plan, key[1])
         center, spread = median(deltas), nearest_rank_p80([abs(delta) for delta in deltas])
-        controls["/".join(key)] = {"median_ms": float(center), "p80_ms": float(spread),
+        controls["/".join(key)] = {"limit_ms": float(limit), "median_ms": float(center), "p80_ms": float(spread),
                                    "resolves": abs(center) <= limit / 4 and spread < limit}
     return {"controls": controls}
 
@@ -231,7 +251,7 @@ def startup_report(plan, runs, calibration):
     decisions = []
     for (backend, workload, interval), samples in startup_samples(runs).items():
         control = bands["controls"][f"{backend}/{workload}/{interval}"]
-        limit, approved = exact_limit(plan, workload), plan["limits"][mesh_size(workload)]["approved"]
+        limit, approved = exact_limit(plan, workload), mesh_size(workload) in plan["limits"]
         deltas = {block: differences(samples, block) for block in BLOCKS}
         result = decide(control, [deltas[block] for block in BLOCKS[1:]], limit)
         if not approved:

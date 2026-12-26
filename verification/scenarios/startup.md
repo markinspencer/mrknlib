@@ -16,19 +16,22 @@ All meshes are visible from frame 1. Three intervals start at the first creation
 Follow the [comparison setup](benchmark.md#compare-revisions). The profile has three more conditions.
 
 - One monitor needs a work area that fits a window with 1280 by 720 pixels of content.
-- Nothing may cover that window. An overlay or a window that stays on top ends the run.
+- Nothing may cover that window. Turn off overlays and windows that stay on top.
+  The launch looks for them at 16 by 9 points and only at three moments.
+  It can miss a cover that is small or shows up for a short time.
 - Close programs that use the processor. Leave the computer alone until the command finishes.
 
 ## Run the comparison
 
-State one limit for each mesh size. Use `--approved-limit` only for a limit that the maintainer approved.
-So far that is 1 ms for the burst. State every other limit with `--proposed-limit`.
+Each mesh size has one limit. Limits that the maintainer approved are fixed in `APPROVED_LIMITS` in
+[startup.py](../compare/startup.py). So far that is 1 ms for the burst on both backends. No option changes it.
+Propose the limits for `small` and `large` with `--proposed-limit`. A run with a proposed limit never ends as `pass`.
 
 ```powershell
 $baseline = '<reviewed baseline commit>'
 $candidate = (git rev-parse HEAD)
 $run = "verification/runs/startup-$(Get-Date -Format yyyyMMdd-HHmmss)"
-$limits = '--approved-limit', 'burst=1', '--proposed-limit', 'small=0.5', '--proposed-limit', 'large=16.7'
+$limits = '--proposed-limit', 'small=0.5', '--proposed-limit', 'large=16.7'
 python -B verification/benchmark.py compare $baseline $candidate $run --profile startup @limits --full-reason "Compare startup with the storage reference" --dry-run
 ```
 
@@ -50,7 +53,7 @@ Every launch prepares in the same way on both sides.
 4. Wait for the desktop composition once. Then draw the square for 60 refreshes at 60 Hz plus 5 ms.
 5. Stop drawing 4 ms before that time is over and wait for the exact moment.
 
-The launch checks for a covering window again before the start and after frame 16.
+The launch looks for a covering window in step 2, again before the start and after frame 16.
 A failed condition ends the run with exit 2 and names the launch.
 
 The warmup setting is 1 for the frame in step 1. The log counts the frames of step 4 separately.
@@ -98,7 +101,9 @@ The 16th smallest of its 20 absolute differences must also be below the limit.
 | `unapproved` | Only decisions with proposed limits are open | 3 |
 | `rejected` | Two builds of one revision differ, or their control is unresolved | 3 |
 
-To approve a proposed limit later, make a new run. Never edit the plan of a saved run.
+When the maintainer approves a proposed limit, add it to `APPROVED_LIMITS` in one commit. Then make a new run.
+A saved run keeps the limits it started with. Replay rejects a plan with another approved limit and
+a proposed limit that differs from the calibration.
 
 The report also gives the memory and copies of the measured meshes. It counts native calls from the last
 frame with the square through frame 16. The temporary peak is the memory above the final amount.
@@ -130,7 +135,7 @@ Run every control on both backends after a change to the startup driver, the nat
 ```powershell
 $control = 'missing-mesh'
 $run = "verification/runs/startup-$control-$(Get-Date -Format yyyyMMdd-HHmmss)"
-python -B verification/benchmark.py compare $baseline $baseline $run --profile startup --smoke --control $control --backend vulkan --approved-limit burst=1
+python -B verification/benchmark.py compare $baseline $baseline $run --profile startup --smoke --control $control --backend vulkan
 ```
 
 | Control | Fault in the candidate | Expected result |

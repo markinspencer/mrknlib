@@ -325,8 +325,9 @@ def startup_section(report):
     lines = [
         *([f"The candidate contains the {plan['control']} fault. This run is never release evidence.", ""]
           if "control" in plan else []),
-        *[f"- The {size} limit of {limit['ms']:g} ms is {'approved' if limit['approved'] else 'only proposed'}."
-          for size, limit in plan["limits"].items()],
+        *[f"- The {size} limit of {limit:g} ms is {state}."
+          for state, limits in (("approved", plan["limits"]), ("only proposed", plan["proposed_limits"]))
+          for size, limit in limits.items()],
         f"- Other processes used at most {report['outside_load_cores']:.2f} cores on average over "
         f"{load['launches']} launches in a row. The limit is {load['cores']:.2f}.",
         "",
