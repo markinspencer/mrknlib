@@ -92,7 +92,8 @@ if it exceeds both 0.25 ms and 20% of the baseline median.
 ### B. How much extra startup work is acceptable?
 
 Keep the original normal-mode `upload_ms` measurement. It times eight small mesh creations and releases seven
-before drawing. At #94, apply A's repeated regression rule against each historical reference.
+before drawing. At #94, apply A's repeated regression rule against #70.
+The direct comparisons with M10 and M11 run once, in #100.
 Three of the eight archived upload controls were unstable. Test startup separately before granting a storage exception.
 
 **Burst budget.** Allow up to 1 ms extra per burst of eight small meshes on each API.
@@ -122,10 +123,14 @@ Run each comparison directly on both APIs. Never add differences across revision
 
 | Candidate | Full comparisons | Purpose |
 | --- | --- | --- |
-| #94 pre-storage | M10 `c93256c`, M11 `ef22599`, #70 `5f35e98` | Detect regressions before storage changes |
+| #94 pre-storage | #70 `5f35e98` | Detect regressions since R2 before storage changes |
 | #57 | #94 if the default path changes or equivalence is uncertain | Isolate staging. Always measure forced staging separately. |
 | #58 | #94, plus #57 if its default path changed or equivalence is uncertain | Isolate placement and the combined storage change |
-| Clean Windows candidate | M10, M11 and #70 again. Include #94 unless the #58 evidence still matches exactly. | Check cumulative cost and confirm storage gains |
+| #100 clean Windows candidate | M10 `c93256c`, M11 `ef22599` and #70 again. Include #94 unless the #58 evidence still matches exactly. | Check cumulative cost and confirm storage gains |
+
+The M10 and M11 comparisons run once, at #100. The maintainer moved them from #94 on 2026-12-25.
+Accept that a slowdown older than #70 appears only after the storage changes and that a storage gain can partly hide it.
+If #100 finds a slowdown against M10 or M11, compare the pinned #94 build with that revision to separate older causes.
 
 Use the matching driver and shaders for each revision. Run the common unlit suite on both APIs even at #70.
 Document the source, build and trace evidence for any unchanged default. A selector skip alone cannot establish that.
@@ -135,8 +140,8 @@ reproductions at #94 and #80. Record unsupported historical feature combinations
 
 The four archived runs took 73.85 to 74.46 minutes each, from the first `started_ns` to the last
 `finished_ns` in `launches.jsonl`. Ten pairs increase the common suite from 920 to 1,820 launches.
-Budget roughly 20 foreground hours for the minimum eight runs, assuming twice the historical duration per run.
-That covers one same-source trial, three #94 comparisons, one #58 comparison and three final comparisons.
+Budget roughly 15 foreground hours for the minimum six runs, assuming twice the historical duration per run.
+That covers one same-source trial, one #94 comparison, one #58 comparison and three final comparisons.
 Measure the trial before scheduling the rest. Extra builds, focused checks, confirmations and reviews add time.
 
 If #94 finds a regression inherited from R2, preserve the historical verdict and block #57.

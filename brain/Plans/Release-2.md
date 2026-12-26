@@ -92,7 +92,8 @@ R2 preserves the M10 and M11 references and the #70 build. For M12 only, the
 [R2b comparison policy](Release-2b.md#m12-comparison-policy) takes precedence over the baseline,
 sampling, uncertainty and upload rules below. Keep the original rules for the separately authorized overlap investigation.
 
-- Compare #94 and the clean #100 candidate directly with M10, M11 and #70 on both APIs.
+- Compare #94 and the clean #100 candidate directly with #70 on both APIs.
+  The direct comparisons with M10 and M11 run once, in #100.
   Compare #58 with #94. Include #57 against #94 and #58 against #57 if #57 changes defaults or equivalence is uncertain.
   Follow section C for reuse and any later runtime changes.
 - Use ten alternating pairs per full block. Check all 1,274 metrics for repeated regressions.
