@@ -28,6 +28,8 @@ After #104 every new operation gets a name of its own.
    Enums may gain values at the end. An `if #complete` over such an enum then needs the new case.
 2. **Errors.** A rejected draw queues nothing and returns a reason. The text stays valid until the temporary storage is reset.
    A clipped or invisible draw succeeds. A failed presentation can already have stored draws in targets.
+   - Infinite numbers and numbers that are not a number are an error in new calls. Existing calls treat them as before, and
+     `draw_rectangle` with a `Rectangle` treats them like its first form.
    - A query reports a missing value as its signature shows, with an empty value, an `ok` result or an error text.
      `texture_info` returns an error only for a handle that is not valid. A valid target without contents has `readable = false`.
    - On Direct3D 12 a new drawing call returns one common error before it changes anything. `draw_rectangle` with a
@@ -76,6 +78,8 @@ After #104 every new operation gets a name of its own.
      Fewer points than a shape needs is an error.
    - A radial gradient differs by at most 2 of 255 steps from the exact value.
    - `draw_pixel` covers the unit square at the floored position.
+   - `set_shape_texture` borrows the texture until another one is set. Shapes are plain white again after a call without
+     arguments, after the texture is released and after the window closes.
 9. **Splines.** One span takes 2, 4, 4, 3 or 4 points in the order of `Spline_Kind`. Each further span adds 1, 1, 1, 2
    or 3 points. Other counts are an error, also where raylib ignores the incomplete rest.
 10. **Sprite regions.** `source` is in texels, `destination` in drawing units and `origin` in destination units.

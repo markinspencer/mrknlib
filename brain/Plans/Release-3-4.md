@@ -71,12 +71,17 @@ packages. The part of the sprites without a renderer step runs beside them.
 
 **Reviews.** Writers 1 and 2 use a model of one vendor and writer 3 one of another. Writer 3 stops its own work to review
 packages of writers 1 and 2. A fresh agent reviews the packages of writer 3 while writer 1 or 2 pauses.
+#104 and the games share one review of about 25 minutes, and the review of the #103 fixes includes the base.
 
 **Filter and wrap** start in the pixel shader with four texel reads. Trilinear and anisotropic sampling use a sampler.
 
 **Dropped first when time runs out:** `RGBA16F` targets, anisotropy, `TRILINEAR` for sprites, physical monitor size and
 the shape texture. A dropped call keeps its signature and returns an error that says so.
-The interface note lists what [stays partial after the preview](API-2D.md#not-covered-yet).
+The interface note lists what [stays partial after the preview](API-2D.md#not-covered-yet). Those parts belong to the same
+tickets and are finished before they close.
+
+**Reading the screen** may copy every presented frame on the graphics card in the preview. The full checks of #106 and #108
+replace that with a way that costs ordinary frames nothing. The calls stay the same.
 
 ### What the renderer packages must check
 
