@@ -2,7 +2,7 @@
 
 **765 reference functions.** The table tracks current coverage. The planning comparison against the library at `f8eecb8` found 31 mapped calls or expressions, 85 partial matches and 649 gaps. The [Release 1 review](https://github.com/markinspencer/mrknlib/issues/42) verifies the existing library under its own requirements.
 
-[Product goal](Specification.md) · [Roadmap](Roadmap.md) · [Release 2 work](Release-2.md) · [Recount the inventory](Parity/Audit.md)
+[Product goal](Specification.md) · [Roadmap](Roadmap.md) · [Release 3 and 4 work](Release-3-4.md) · [Recount the inventory](Parity/Audit.md)
 
 ## What Jai might supply
 
@@ -49,13 +49,13 @@ Coverage describes reference behavior. The [task board](https://github.com/marki
 | R5 | 64 | 58 text operations and six image text operations. |
 | R6 | 79 | Five core 3D or shader operations, one cubemap loader and 73 model operations. |
 | R7 | 66 | All sound, music, stream and processor operations. |
-| R8 | 5 | Four stereo operations and separate buffer presentation. Recheck the entire inventory at the final review. |
+| R8 | 5 | Four stereo operations and separate buffer presentation. Also the formats PEP, KTX, ASTC, PKM and PVR. Recheck the entire inventory at the final review. |
 
 ## Record a result
 
 1. Link the implementation ticket from the relevant row. Name the public Jai call, arguments or documented recipe. Preserve the reference name and the remaining gap when only a subset works.
 2. Add a small standalone example and a repeatable check with independent expected output, an edge case and a failure that the check detects. Use the group's suggested example where applicable.
-3. Link the review record in the last cell. Include the revision, compiler and module versions, commands, fixtures, expected and observed results, limitations and reviewer. Inspect rendered output on Vulkan and Direct3D 12. Use the actual public result for nonvisual behavior, such as a time interval, transformed point or captured audio.
+3. Link the review record in the last cell. Include the revision, compiler and module versions, commands, fixtures, expected and observed results, limitations and reviewer. Inspect rendered output on Vulkan and Direct3D 12. New R4 drawing gets its Direct3D 12 part [with #110](Release-3-4.md#release-checks). Use the actual public result for nonvisual behavior, such as a time interval, transformed point or captured audio.
 4. Mark the row Verified only after the entire behavior passes. Reopen stale rows when code or evidence changes. Refresh the totals and run the [inventory check](Parity/Audit.md). Review linked evidence separately.
 5. At R8, require all 765 rows and every supporting contract on the same reviewed Windows candidate. Missing devices or untested variants leave the corresponding work open. A future raylib release needs a separate comparison.
 

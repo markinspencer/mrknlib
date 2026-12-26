@@ -4,13 +4,14 @@ Limit changes to repository preparation until the user authorizes library or gam
 
 ## Current release scope
 
-For R2, follow the [Windows Vulkan checklist](verification/scenarios/release-2.md)
-for M11 and M13, including work already in review. Keep all planned features,
-existing Direct3D 12 code and evidence. Inspect any backend actually changed.
-Defer new Direct3D 12 development and full comparisons, including repeats, to
-[R2b](brain/Plans/Release-2b.md). Do not wait on a timing run for R2 acceptance.
-The two-backend Windows release check applies again in R2b. #66 precedes
-#81. Stop R2 at #70 and start R2b only when authorized.
+R3 and R4 are authorized. Follow [their plan](brain/Plans/Release-3-4.md) for the
+order, the interface lock and the checks. Build new 2D work on Vulkan first.
+Existing Direct3D 12 behavior must still build and pass a short check before each
+merge into `main`. New Direct3D 12 work waits for #110. Work on the preview branch
+passes the [preview checks](brain/Plans/Release-3-4.md#preview-first-full-checks-after)
+first. The rules below for closing tickets, for releases and for `main` stay the same.
+Finish [R2b](brain/Plans/Release-2b.md) with #100 and #80 beside this work.
+Static mesh storage and frame overlap still need separate authorization.
 
 ## Local conventions
 
@@ -139,8 +140,8 @@ back to the coordinator. Preserve the required checks on each affected backend.
 Prefer repeatable verification commands over duplicate investigations.
 
 For every project review, including documentation, request a fresh, read-only
-independent reviewer who did not implement the change (preferring a different
-model vendor from the writer when available). A worker, explorer or implementer
+independent reviewer who did not implement the change and runs a model of
+another vendor than the writer's. A worker, explorer or implementer
 cannot provide the independent verdict. If no independent agent can provide
 that review, follow the [human review fallback](#verify-and-review-before-completion).
 
@@ -186,8 +187,9 @@ GPU timings one at a time.
    only the exact merged worker branches. Keep the clean checkouts for reuse.
 3. For an authorized push, inspect every outgoing commit, including earlier local work.
    Push `main` to the existing `origin/main` only if all outgoing work is complete, verified
-   and in scope. Never force a push or send other branches or tags. Compare the verified
-   SHA with `git ls-remote origin refs/heads/main` and report the observed tip.
+   and in scope. Never force a push or send other branches. Send only tags that
+   the [roadmap](brain/Plans/Roadmap.md#github-milestones-and-versions) approves.
+   Compare the verified SHA with `git ls-remote origin refs/heads/main` and report the observed tip.
 
 After an interruption, inspect `git status`, merge state and history. Resume only missing
 steps. Check the remote before retrying a push. Skip the retry if the remote contains

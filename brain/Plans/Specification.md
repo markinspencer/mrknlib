@@ -14,15 +14,15 @@ The first-use guide should show a short caller-owned loop with automatic polling
 
 Release 2 adds an independent project test. Add a moving sprite, label and 3D view using the public guide and its simple loop by default. Check both loop paths at release review. Recover from a missing file or misplaced draw without restarting. Move the package and run it on Windows x64 with Vulkan. [R2 acceptance](../../verification/scenarios/release-2.md) includes functional frame timing, rendering, safety, documentation and independent review. Keep existing Direct3D 12 support and report any missing coverage explicitly.
 
-[Release 2b](Release-2b.md) finishes new Direct3D 12 behavior, verifies the same public examples on both renderers and measures frame times and pacing. Reserve full performance comparisons and performance claims for that milestone. A Vulkan result alone cannot establish two-backend parity.
+[Release 2b](Release-2b.md) brings the R2 features to Direct3D 12, verifies the same public examples on both renderers and measures frame times and pacing. Reserve full performance comparisons and performance claims for that milestone and for [static mesh storage](Mesh-storage.md). New 2D work after R2 starts [on Vulkan](Release-3-4.md#vulkan-first). A Vulkan result alone cannot establish two-backend parity.
 
 ## What parity means
 
 - The [pinned inventory](Parity.md) covers every public function in `raylib.h` and `raymath.h` at the 6.2 release. The [supporting contracts](Parity/Support.md) cover values, options, callbacks, file formats and the data those functions consume or return.
 - Match behavior. One Jai call with named arguments can cover several reference calls. Each variant still needs evidence, including defaults, units, valid inputs, ownership and errors. A documented native Jai operation can qualify on the same terms.
 - Preserve one `mrknlib` import. Use Jai values and explicit cleanup. Keep the ordinary path independent of SDL types and native graphics objects. Advanced controls need a documented equivalent, even if the renderer uses another mechanism.
-- Use the same drawing source on Vulkan and Direct3D 12. A selectable backend may change the build. It must never silently substitute the other renderer.
-- Keep earlier behavior available as the API evolves. An intentional syntax change includes a migration example and updated callers, tests and documentation. An unimplemented option stays open.
+- Use the same drawing source on Vulkan and Direct3D 12. A selectable backend may change the build. It must never silently substitute the other renderer. A call that a renderer cannot carry out yet returns a clear error.
+- Keep earlier behavior available as the API evolves. The roadmap says [which calls stay stable](Roadmap.md#which-calls-stay-stable). An intentional syntax change includes a migration example and updated callers, tests and documentation. An unimplemented option stays open.
 - Start with Windows x64. The reference covers the public library and math API. This comparison excludes the C binary interface, C++ overload syntax, direct OpenGL bindings in rlgl, separate libraries such as raygui and other operating systems. Public shader, stereo, input and platform capabilities in `raylib.h` remain in scope.
 
 ## Official Jai and the temporary compiler

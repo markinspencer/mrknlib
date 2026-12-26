@@ -37,10 +37,11 @@ Exercise a final phase with a reason for having no new lesson. Confirm it
 closes without changing memory. Ordinary tasks, reviews without a phase
 and historical completions must still work.
 
-### R2 milestone order
+### Release milestones and phases
 
 Use the disposable issue fixture. Accept M10, M11 and M13 for
-`R2 · First Project` and M12 for `R2b · Direct3D 12 and Performance`.
+`R2 · First Project`, M12 for `R2b · Direct3D 12 and Performance`,
+M14 for `R3 · Core and Math` and M15 for `R4 · Shapes and Images`.
 Reject M12 on R2, M13 on R2b, and missing or duplicate phases. A review
 in R2b must still require reflection. Check that #66 unlocks #81 without
 #80 and that #93 stays blocked while #70 is open. Use fixture equivalents

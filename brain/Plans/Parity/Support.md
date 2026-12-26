@@ -128,7 +128,7 @@ and inspect all swatches on both renderers. [#93 review](https://github.com/mark
 
 Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The default column describes the pinned raylib build settings. No row promises that the reference can export every format it reads. Check each supported direction, memory input, encoded variants and animation where applicable. A switch alone is insufficient evidence.
 
-- For images, use an asymmetric pattern with known alpha and orientation. Compare exact lossless pixels. Set tolerances for lossy formats first. R2 adds PNG and JPEG file loading. R4 covers the full image contract.
+- For images, use an asymmetric pattern with known alpha and orientation. Compare exact lossless pixels. Set tolerances for lossy formats first. R2 adds PNG and JPEG file loading. R4 covers the rest of the image contract except the formats that target R8.
 - For fonts, compare a measured label, its baseline and fallback glyph. R2 adds file-based TrueType. R5 covers the remaining font operations.
 - For models, use known faces, winding, material assignments and animated poses. Include linked and embedded resources where supported.
 - For audio, check decoded channel order, pitch, duration and end-of-stream behavior. State any codec delay and tolerances before comparison.
@@ -142,16 +142,16 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `JPG` | Off | Partial | R4 | [File texture checks](../../../verification/scenarios/image-formats.md) cover baseline 4:4:4 color with bounded loss. Grayscale, other encodings, and memory input remain to be verified. |
 | `GIF` | On | Missing | R4 | Compare [file and memory loads](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtextures.c#L337-L408) for frame count, order and RGBA pixels including transparency. The reference discards delays. |
 | `QOI` | On | Missing | R4 | Exact channel reconstruction |
-| `PEP` | Off | Missing | R4 | Match the optional decoder with a known fixture |
+| `PEP` | Off | Missing | R8 | Match the optional decoder with a known fixture |
 | `PSD` | Off | Missing | R4 | Composite pixels and alpha |
 | `DDS` | On | Missing | R4 | Compressed levels and block sizes |
 | `HDR` | Off | Missing | R4 | Intensity above the normalized range |
 | `PIC` | Off | Missing | R4 | Channel layout and scanline count |
 | `PNM` | Off | Missing | R4 | Gray and RGB images |
-| `KTX` | Off | Missing | R4 | Orientation and mip layout |
-| `ASTC` | Off | Missing | R4 | Block dimensions and edge blocks |
-| `PKM` | Off | Missing | R4 | Padded texture extent |
-| `PVR` | Off | Missing | R4 | Levels and alpha layout |
+| `KTX` | Off | Missing | R8 | Orientation and mip layout |
+| `ASTC` | Off | Missing | R8 | Block dimensions and edge blocks |
+| `PKM` | Off | Missing | R8 | Padded texture extent |
+| `PVR` | Off | Missing | R8 | Levels and alpha layout |
 | `TTF` | On | Partial | R5 | [TrueType file checks](../../../verification/scenarios/truetype.md) cover a fixed Unicode face at two sizes with grayscale masks, metrics and failure recovery. Memory input, explicit glyph selection and other TrueType variants remain open. |
 | `FNT` | On | Missing | R5 | Descriptor and atlas pairing |
 | `BDF` | Off | Partial | R5 | Existing BDF subset, glyph metrics and unsupported records |

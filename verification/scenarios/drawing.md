@@ -1,5 +1,8 @@
 # Compare 2D drawing on Windows
 
+These scenes already draw on both renderers. Check new 2D drawing
+[on Vulkan first](../../brain/Plans/Release-3-4.md#vulkan-first).
+
 Use one Windows x64 desktop at 100% scale. Start in a disposable
 checkout with [Jacket, SDL3 and the graphics tools](../../README.md#set-up-window-and-graphics-tools).
 Run the [renderer checks](renderers.md) first. Keep the same adapter

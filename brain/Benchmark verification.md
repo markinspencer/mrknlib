@@ -4,7 +4,8 @@ For [R2](../verification/scenarios/release-2.md), verify Vulkan behavior and
 frame timing. Use focused checks and optional Vulkan smoke runs. Defer all
 full runs, repeat blocks and performance claims to
 [R2b](Plans/Release-2b.md). Keep existing reports with their original verdicts.
-An unusable slowdown or resource failure still blocks R2.
+An unusable slowdown or resource failure still blocks R2. R4 ends
+[without a full run](Plans/Release-3-4.md#what-waits).
 
 When a full comparison is in scope, first name the performance question
 or requirement it answers. During iteration, run focused correctness checks.

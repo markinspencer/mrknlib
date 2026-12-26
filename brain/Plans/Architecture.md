@@ -75,5 +75,5 @@ M1 tests whether compatible draws combine and preserve pixels. M7 tests whether 
 ## Decisions to revisit with evidence
 
 - #4 inventories the Windows Jai toolchain, bindings, SDK versions and dependency distribution constraints. The [Jai note](../Jai%20toolchain.md) records only an earlier Windows initialization check.
-- #13 evaluates the example's readability, ordering and lifetime model before adding features. Do not lock in function names or a universal backend abstraction early.
+- #13 evaluates the example's readability, ordering and lifetime model before adding features. Do not lock in a universal backend abstraction early. The [interface lock](Release-3-4.md#how-the-lock-works) fixes the calls for 2D work.
 - #34 determines which optimizations to retain. #42 summarizes any concrete reason to expose lower-level access in a later release. Expanding the public contract needs a separate user decision.

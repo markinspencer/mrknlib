@@ -6,10 +6,12 @@ covers task tracking, the [parallel Git workflow](../tools/workflow.md), review
 and recovery. A workspace check proves only those
 properties it examines. Each runnable product feature needs its own evidence.
 
-For R2, follow the [Windows Vulkan checklist](scenarios/release-2.md).
-Inspect existing behavior on any backend the change affects. R2b uses
-the [full Windows checklist](scenarios/windows.md) with Vulkan and
-Direct3D 12 on the same revision and full performance comparisons.
+For R3 and R4, follow the [checks of their plan](../brain/Plans/Release-3-4.md#full-checks-per-ticket).
+A new 2D check needs rendered output on Vulkan with validation active. Until #110,
+Direct3D 12 needs a build, a short check of the existing scenes and a clear error from
+each new drawing call. Where a guide asks for both renderers, that covers what Direct3D 12
+can already draw. R2b uses the [full Windows checklist](scenarios/windows.md) with both
+renderers on the same revision.
 For a change to one feature, choose the relevant checks below.
 
 Run the [package scenario](scenarios/package.md) after changes to standalone
@@ -105,7 +107,7 @@ each backend. For possible renderer impact, use the [revision comparison](scenar
 with `--renderer-change` to select a smoke run or skip timing. Reserve full
 measurements for the [documented reasons](../brain/Benchmark%20verification.md).
 For R2b, use the [M12 comparison policy](../brain/Plans/Release-2b.md#m12-comparison-policy).
-#94 must qualify the new profile before its comparison with #70 counts. Keep
+R4 ends [without a long timing comparison](../brain/Plans/Release-3-4.md#what-waits). Keep
 acceptance open for invalid evidence, blocking uncertainty or regressions.
 Retain diagnostic uncertainty and original replay verdicts.
 

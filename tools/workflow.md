@@ -34,7 +34,7 @@ prefix or leading zeros. Use `#54` in issue descriptions and commit subjects.
 When a worker branch is active, `owner` shows the branch and `assignees`
 lists any GitHub users who also hold a claim.
 Check the [milestones](https://github.com/markinspencer/mrknlib/milestones) and
-[release scope](../brain/Plans/Release-2.md) before assigning work.
+[release scope](../brain/Plans/Roadmap.md) before assigning work.
 
 ## Issue labels
 
@@ -45,24 +45,27 @@ Use the following labels for accepted work.
 | --- | --- |
 | Type | Pick one of `type: feature`, `type: bug`, `type: review`, `type: infrastructure` or `type: documentation`. Keep `type: question` for discussion. |
 | Priority | Choose `priority: high`, `priority: normal` or `priority: low`. |
-| Phase | Use one per release task. R1 uses `phase: M1` through `phase: M9`. R2 uses `phase: M10`, `phase: M11` and `phase: M13`. R2b uses `phase: M12`. Omit it for setup and conditional work. |
+| Phase | Use one per release task. R1 uses `phase: M1` through `phase: M9`. R2 uses `phase: M10`, `phase: M11` and `phase: M13`. R2b uses `phase: M12`, R3 `phase: M14` and R4 `phase: M15`. Omit it for setup, conditional work and tasks without a release, such as #102 and #110. |
 | Area and backend | Add relevant labels such as `area: textures`, `backend: vulkan` or `backend: d3d12`. |
 | Tracking | Add `task` to a validated assignment. Contributor reports stay outside scheduling until a maintainer accepts the work. |
 
 Use one GitHub milestone per [planned release](../brain/Plans/Roadmap.md).
 Follow GitHub prerequisites even when phase numbers are out of order.
-For [R2](https://github.com/markinspencer/mrknlib/milestone/12) run M10 → M11 → M13.
-Use the [Vulkan checklist](../verification/scenarios/release-2.md) and start #81
-after #66. #70 finishes R2. Keep completed evidence, active claims and their
-receipts. When main advances, prepare the queued SHAs again and review the
-new combined candidate.
+[R3](https://github.com/markinspencer/mrknlib/milestone/16) and
+[R4](https://github.com/markinspencer/mrknlib/milestone/17) run side by side in the
+[order of their plan](../brain/Plans/Release-3-4.md#order-of-the-tickets). GitHub does not
+block every step of it, so list only the tickets that are due in a scope file.
+The [preview branch](../brain/Plans/Release-3-4.md#preview-first-full-checks-after) stays
+outside the queue. Its work enters `main` through the queue after the full checks.
+Keep completed evidence, active claims and their receipts. When main advances,
+prepare the queued SHAs again and review the new combined candidate.
 
-[Release 2b](https://github.com/markinspencer/mrknlib/milestone/22) follows #70
-and separate authorization. M12 runs #98 → #99 → #93 → #94 → #100 → #80.
-#100 verifies the Windows candidate and coordinates fixes. #80 is the independent read-only phase review.
+[Release 2b](https://github.com/markinspencer/mrknlib/milestone/22) ends with #100 → #80
+and runs beside R3 and R4. #100 verifies the Windows candidate and coordinates fixes.
+#80 is the independent read-only phase review.
 Use the [R2b plan](../brain/Plans/Release-2b.md) for both-backend checks,
 full comparisons and independent final review. Reflect after each phase,
-including #70 and #80. [Static mesh storage](../brain/Plans/Mesh-storage.md)
+including #80. [Static mesh storage](../brain/Plans/Mesh-storage.md)
 and frame overlap each need separate authorization.
 
 | Workflow status | GitHub state | Status label |

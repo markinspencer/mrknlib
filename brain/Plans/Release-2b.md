@@ -6,7 +6,12 @@ Keep one frame slot. Static meshes stay in host memory, as in R2. [GPU-local sto
 
 ## Scope and order
 
-**Approved plan. Starting R2b requires a separate user instruction.**
+**#98, #99, #93 and #94 are complete.** #100 and #80 run when the PC and an agent are free.
+R2b and the [2D work of R3 and R4](Release-3-4.md) do not wait for each other.
+
+The R2b candidate is `18672ec` or a later commit without library changes after it.
+Later library work on `main` is not part of R2b.
+
 [#70](https://github.com/markinspencer/mrknlib/issues/70) accepted Windows x64 Vulkan at
 `5f35e98`. The reflection landed at `bd0bca7`.
 
@@ -295,9 +300,9 @@ Disable tracing, validation and debug layers for timing. Smoke checks cannot est
 - [ ] Record a verdict on the exact candidate, supported combinations, limitations and evidence for or against
   further frame scheduling work. Return failures to verification for fixes and fresh review.
   After a pass, the coordinator records the verdict and [M12 reflection](../../tools/workflow.md#reflect-at-the-end-of-a-phase)
-  before closing #80. Stop at the release decision.
+  before closing #80. Then the [approved tag](Roadmap.md#github-milestones-and-versions) can follow.
 
 Keep [static mesh storage](Mesh-storage.md) and [#79](https://github.com/markinspencer/mrknlib/issues/79) outside R2b. Recheck #97, #68 and #99 in #79.
 Keep #59 and #60 as its prerequisites. Require a persistent reproduced stall after #80 and separate
 [overlap authorization](Release-2.md#conditional-frame-overlap). Leave texture API expansion to R4 and materials to R6.
-Game work and publication require separate authorization.
+Game work and any other publication require separate authorization.

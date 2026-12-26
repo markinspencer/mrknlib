@@ -6,6 +6,7 @@ to [R2b](../../brain/Plans/Release-2b.md).
 
 #100 executes this checklist and coordinates fixes. #80 independently reviews the exact
 verified revision. Return failures to #100 and obtain fresh review after changes.
+Work in a checkout of the [R2b candidate](../../brain/Plans/Release-2b.md#scope-and-order), not on `main`.
 Run the [full checklist](../../brain/Plans/Specification.md#windows-verification-checklist)
 on Vulkan and Direct3D 12 at the same commit. Use one Windows x64 desktop
 at 100% scale. Start with clean disposable copies, including one in a path

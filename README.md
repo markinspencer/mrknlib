@@ -692,7 +692,7 @@ A successful run prints `Task board valid` and ends with `OK`. For subsequent
 checks, rerun the last two commands. The [verification guide](verification/README.md#optional-workspace-checks)
 also covers running the GitHub issue checker and workflow tests on other systems.
 
-## Release 2 planning
+## What comes next
 
 The [roadmap](brain/Plans/Roadmap.md) targets raylib 6.2 and raymath feature parity
 on Windows before game development. The [parity tracker](brain/Plans/Parity.md)
@@ -701,10 +701,10 @@ build toolchain. See the [Jai library audit](brain/Plans/Parity/Jai.md) for reus
 and the [module guide](modules/mrknlib/README.md)
 for calls available today.
 
-The [Release 2 backlog](brain/Plans/Release-2.md) covers a relocatable standalone
-project, timing, images, fonts, error recovery and mesh performance.
-The [API review](brain/Plans/API-review.md) explains the proposed changes.
-Implementation requires a separate start instruction.
+[Release 3 and Release 4](brain/Plans/Release-3-4.md) are in progress. They finish window,
+input, files, math and 2D drawing, on Vulkan first, and lock the calls for 2D programs early.
+The last checks of [Release 2b](brain/Plans/Release-2b.md) run beside them.
+The [API review](brain/Plans/API-review.md) explains the shape of the interface.
 
 ## Release 1
 

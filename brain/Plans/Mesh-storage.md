@@ -7,13 +7,14 @@ Show what that costs at startup and what it saves on repeated draws. Keep one fr
 
 **This work is outside R2b.** It waits for [#80](https://github.com/markinspencer/mrknlib/issues/80)
 and requires a separate user instruction. Later library releases do not depend on it.
+#58 can finish only after [R4](Release-3-4.md), because it also compares with that release.
 
 The [Static mesh storage milestone](https://github.com/markinspencer/mrknlib/milestone/23) contains two tasks and no phase.
 
 | Order | Task | Required result |
 | --- | --- | --- |
 | 1 | [#57](https://github.com/markinspencer/mrknlib/issues/57) after #80 | Qualified startup and placement checks, approved budgets and bounded staging |
-| 2 | [#58](https://github.com/markinspencer/mrknlib/issues/58) | Verified placement, startup cost and sustained gain, compared with M10, M11, #70 and R2b |
+| 2 | [#58](https://github.com/markinspencer/mrknlib/issues/58) | Verified placement, startup cost and sustained gain, compared with M10, M11, #70, R2b and R4 |
 
 ## Starting point
 
@@ -64,10 +65,11 @@ Freeze a fresh one if the renderer changed since.
 | --- | --- | --- |
 | #57 | The reference, if the default path changes or equivalence is uncertain | Isolate staging. Always measure forced staging separately. |
 | #58 | The reference. Include #57 if its default path changed or equivalence is uncertain. | Isolate placement and the combined storage change |
-| Finished #58 | M10 `c93256c`, M11 `ef22599`, #70 `5f35e98` and the R2b release | Check the cumulative cost once |
+| Finished #58 | M10 `c93256c`, M11 `ef22599`, #70 `5f35e98`, the R2b release and the R4 release | Check the cumulative cost once |
 
-R2b does not compare with M10 or M11, so a slowdown older than #70 appears only here and a storage gain can partly
-hide it. If the finished work is slower than M10 or M11, compare the pinned #94 build with that revision before
+R2b does not compare with M10 or M11, and R4 ends without a long timing comparison. A slowdown from before #70 or
+after R2b therefore appears only here, and a storage gain can partly hide it.
+If the finished work is slower than M10 or M11, compare the pinned #94 build with that revision before
 assigning a cause. Compare any later runtime change with the accepted GPU-local build too.
 
 Document the source, build and trace evidence for any unchanged default. A selector skip alone cannot establish that.

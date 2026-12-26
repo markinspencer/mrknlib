@@ -4,7 +4,8 @@
 
 Coverage compares the public mrknlib module with the pinned raylib 6.2 header.
 Targets include review of existing equivalents. The checks below describe expected results.
-Graphics checks use the same scenes on Vulkan and Direct3D 12.
+Graphics checks use the same scenes on Vulkan and Direct3D 12, new 2D drawing [on Vulkan first](../Release-3-4.md#vulkan-first).
+Tests with physical controllers, touch screens and horizontal wheels [wait for #102](../Release-3-4.md#what-waits).
 
 ## Window lifetime and state
 
