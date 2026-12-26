@@ -631,7 +631,10 @@ class PlacementTest(unittest.TestCase):
                 self.assertEqual({row["device_against_host"] for row in report["placement"] if row["case"] == "grid-tiled"}, {"no difference"})
 
     def test_an_unavailable_counter_never_reads_as_an_idle_one(self):
-        section = placement_section(self.report("faster", None, "near idle"))
+        report = self.report("faster", None, "near idle")
+        self.assertEqual({(row["placement"], row["level"], row["reason"]) for row in report["bus"]},
+                         {("host", "unavailable", "nvml.dll is missing"), ("device", "near idle", None)})
+        section = placement_section(report)
         self.assertEqual(section.count("| unavailable, nvml.dll is missing | near idle, 7 samples |"), 4)
         self.assertNotIn("Mesh transfer limits the frame", section)
 
