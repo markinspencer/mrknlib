@@ -1,9 +1,13 @@
+from pathlib import Path
 import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 from compare.native import check_startup_draws, check_startup_work
 from compare.scenes import STARTUP_SCENES
-from test_startup import D3D12, VULKAN, checkout_sources, draw_rows, native_rows, staged
+from test_startup import D3D12, ROOT, VULKAN, checkout_sources, draw_rows, native_rows, staged
 
 
 class CoveredSourceTest(unittest.TestCase):
@@ -26,10 +30,26 @@ class CoveredSourceTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, f"{helper}: unreviewed native calls: {name}\\."):
                         staged(sources, profile="focused" if profile == "placement" else profile, placement=placement)
 
-    def test_a_new_file_of_a_backend_is_counted_without_a_list(self):
-        path = "modules/mrknlib/vulkan/staging/ring.jai"
-        prepared = staged(self.added({path: "upload :: () { vkMapMemory(device); }\n"}, line='#load "staging/ring.jai";'))
-        self.assertEqual(prepared.patched[path].decode(), "upload :: () { counted_vkMapMemory(device); }\n")
+    @unittest.skipUnless(shutil.which("jaic"), "needs the Jai interpreter")
+    def test_an_upload_in_a_new_file_of_a_backend_reaches_its_counters(self):
+        for backend, loader, calls, upload in (
+            ("vulkan", VULKAN, ("vkMapMemory", "vkCmdCopyBuffer"),
+             "region := VkBufferCopy.{size = 64}; vkMapMemory(null, null, 0, 64, 0, *mapped); vkCmdCopyBuffer(null, null, null, 1, *region);"),
+            ("d3d12", D3D12, ("ID3D12Resource_Map", "ID3D12GraphicsCommandList_CopyBufferRegion"),
+             "ID3D12Resource_Map(null, 0, null, *mapped); ID3D12GraphicsCommandList_CopyBufferRegion(null, null, 0, null, 0, 64);"),
+        ):
+            path = f"modules/mrknlib/{backend}/staging/ring.jai"
+            prepared = staged(self.added({path: f"upload :: () {{ mapped: *void; {upload} }}\n"}, loader, '#load "staging/ring.jai";'))
+            wrappers = prepared.patched[f"verification/compare/native_{backend}.jai"].decode()
+            with self.subTest(backend=backend), TemporaryDirectory() as directory:
+                simulation = Path(directory, "simulation.jai")
+                shutil.copyfile(ROOT / f"verification/fixtures/native_simulation/{backend}.jai", simulation)
+                simulation.with_name("native_probe.jai").write_bytes(prepared.patched["verification/compare/native_probe.jai"])
+                simulation.with_name("upload.jai").write_bytes(prepared.patched[path])
+                simulation.with_name("counters.jai").write_text("\n".join(
+                    re.search(rf"^counted_{call} ::.*?^}}$", wrappers, re.MULTILINE | re.DOTALL)[0] for call in calls), encoding="utf-8")
+                result = subprocess.run(["jaic", "-interp", simulation], text=True, capture_output=True)
+                self.assertIn("1 maps, 1 copies, 64 bytes\n", result.stdout, result.stderr)
 
     def test_a_source_that_is_not_scanned_stops_the_build(self):
         for line, name in (

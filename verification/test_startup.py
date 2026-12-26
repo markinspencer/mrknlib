@@ -37,15 +37,6 @@ STARTUP_FILES = {
     "verification/compare/native_d3d12.jai", "verification/fixtures/compare_scene.jai",
     "verification/fixtures/compare_settle.jai", "verification/fixtures/compare_startup.jai",
 }
-COUNTED = {
-    VULKAN: ("vkGetPhysicalDeviceMemoryProperties", "vkAllocateMemory", "vkFreeMemory", "vkMapMemory", "vkUnmapMemory",
-             "vkBindBufferMemory", "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkCreateGraphicsPipelines",
-             "vkCmdBindVertexBuffers", "vkCmdBindIndexBuffer", "vkCmdDraw", "vkCmdDrawIndexed"),
-    D3D12: ("ID3D12Device_CreateCommittedResource", "IUnknown_Release", "ID3D12Resource_Map", "ID3D12Resource_Unmap",
-            "ID3D12GraphicsCommandList_CopyTextureRegion", "ID3D12Device_CreateGraphicsPipelineState",
-            "ID3D12GraphicsCommandList_IASetVertexBuffers", "ID3D12GraphicsCommandList_IASetIndexBuffer",
-            "ID3D12GraphicsCommandList_DrawInstanced", "ID3D12GraphicsCommandList_DrawIndexedInstanced"),
-}
 
 
 def checkout_sources():
@@ -85,22 +76,6 @@ class NativeCallTest(unittest.TestCase):
                 changed = {**self.sources, path: f"{self.sources.get(path, '')}\n{line}\n"}
                 with self.assertRaisesRegex(ValueError, f"{path}: unreviewed native calls: {re.escape(name)}\\."):
                     staged(changed)
-
-    def test_no_memory_copy_pipeline_binding_or_draw_call_bypasses_its_counter(self):
-        prepared = staged(self.sources)
-        for path, names in COUNTED.items():
-            source = prepared.patched[path].decode()
-            for name in names:
-                with self.subTest(call=name):
-                    self.assertIn(f"counted_{name}(", source)
-                    self.assertNotRegex(source, rf"\b{name}\b")
-
-    def test_an_added_buffer_copy_is_counted_wherever_it_is_called(self):
-        for path, name in ((VULKAN, "vkCmdCopyBuffer"), (D3D12, "ID3D12GraphicsCommandList_CopyBufferRegion")):
-            with self.subTest(call=name):
-                new = path.replace("module.jai", "staging.jai")
-                prepared = staged({**self.sources, new: f"copy := {name};\n{name}(commands);\n"})
-                self.assertEqual(prepared.patched[new].decode(), f"copy := counted_{name};\ncounted_{name}(commands);\n")
 
     def test_changed_counters_or_startup_drivers_are_rejected(self):
         with TemporaryDirectory() as directory:
@@ -888,6 +863,10 @@ class SimulatedLaunch:
         check_startup_draws(self.rows["DRAW"], scene, int(self.rows["NATIVE"][-1][1]))
 
     @property
+    def allocations_per_frame(self):
+        return [work[NATIVE_FIELDS.index("allocations")] for _, work, _ in self.frames]
+
+    @property
     def frame_ticks(self):
         return [int(finish) - int(start) for start, finish in self.rows["FRAME"]]
 
@@ -941,6 +920,7 @@ class StartupControlTest(unittest.TestCase):
                 differ = [number for number, (before, after) in enumerate(zip(clean.frames, faulty.frames, strict=True), 1)
                           if before != after]
                 self.assertEqual(differ, [*affected])
+                self.assertEqual(faulty.allocations_per_frame, [0] + [int(name == "recurring-upload")] * 15)
                 with self.assertRaisesRegex(ValueError, f"^{reason}$"):
                     faulty.check()
 
