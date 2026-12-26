@@ -1,5 +1,6 @@
 from hashlib import sha256
 from io import BytesIO
+from itertools import pairwise
 import json
 from pathlib import Path
 import re
@@ -20,6 +21,7 @@ from compare.report import readable_report
 from compare.runner import confirmation_plan, prepared_sources, replay, validate_plan
 from compare.scenes import STARTUP_SCENES, check_startup_images
 from compare.startup import (Startup, read_startup_launch, require_quiet, startup_bands, startup_launches, startup_report)
+from fixtures.startup_controls import CONTROLS, DRIVER
 from test_comparison import save_build
 
 
@@ -268,6 +270,7 @@ class StartupWorkTest(unittest.TestCase):
             ("mesh freed in frame 5", {"5": dict(frees=1, live_bytes=-size)}, "frame 5: 1 native frees, expected 0"),
             ("mapped upload in frame 3", {"3": dict(maps=1, unmaps=1)}, "frame 3: 1 native maps, expected 0"),
             ("copied upload in frame 3", {"3": dict(copies=1, copied_buffer_bytes=size)}, "frame 3: 1 native copies"),
+            ("copied upload in frame 16", {"16": dict(copies=1, copied_buffer_bytes=size)}, "frame 16: 1 native copies"),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
                 self.check(self.rows("burst-unlit", "vulkan", changes))
@@ -321,7 +324,8 @@ class StartupDrawTest(unittest.TestCase):
             ("index data elsewhere", edit(0, indices=6), "frame 1: vertices from allocation 5 and indices from allocation 6"),
             ("released memory", edit(0, vertices=-1, indices=-1), "frame 1: vertices from allocation -1"),
             ("mapped while drawn", edit(frame_3, mapped="true"), "frame 3: allocation 5 is mapped"),
-            ("part of the mesh", edit(0, count=145161), "frame 1: drew 145161 indices"),
+            ("part of the first mesh", edit(0, count=145161), "frame 1: drew 145161 indices"),
+            ("part of the eighth mesh", edit(7, count=145161), "frame 1: drew 145161 indices"),
             ("index data past the end", edit(0, offset=490384 + 4), "frame 1: mesh data exceeds its allocation"),
             ("frame 16 missing", self.rows()[:-8], "missing or reordered native draw frames"),
         ):
@@ -787,28 +791,82 @@ class StartupRunTest(unittest.TestCase):
             replay(root)
 
 
-class StartupControlTest(unittest.TestCase):
-    driver = "verification/fixtures/compare_startup.jai"
+class SimulatedLaunch:
+    def __init__(self, prepared):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory, "simulation")
+            shutil.copytree(ROOT / "verification/fixtures/startup_simulation", folder)
+            shutil.copy(ROOT / "verification/compare/native_probe.jai", folder)
+            driver = folder / "compare_startup.jai"
+            driver.write_bytes(prepared.drivers[DRIVER])
+            result = subprocess.run(["jaic", "-interp", driver, "--", "burst-unlit"], text=True, capture_output=True)
+        if not result.stdout.endswith("PASS\n"):
+            raise AssertionError(result.stdout[-2000:] + result.stderr)
+        self.rows = {"FRAME": [], "NATIVE": [], "DRAW": []}
+        for label, *fields in (line.split("\t") for line in result.stdout.splitlines()):
+            self.rows.get(label, []).append(fields)
 
-    def test_each_fault_is_built_into_the_candidate_only(self):
-        data = BytesIO()
-        with ZipFile(data, "w") as archive:
+    def check(self):
+        scene = STARTUP_SCENES["burst-unlit"]
+        check_startup_work(self.rows["NATIVE"], scene, "vulkan")
+        check_startup_draws(self.rows["DRAW"], scene)
+
+    @property
+    def frame_ticks(self):
+        return [int(finish) - int(start) for start, finish in self.rows["FRAME"]]
+
+    @property
+    def frames(self):
+        totals = [[*map(int, values)] for _, *values in self.rows["NATIVE"]]
+        work = [[after - before for before, after in zip(*pair)] for pair in pairwise(totals[1:])]
+        draws = [[draw for frame, *draw in self.rows["DRAW"] if int(frame) == number] for number in range(1, 17)]
+        return [*zip(self.frame_ticks, work, draws, strict=True)]
+
+
+class StartupControlTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        plan, identity = {**PLAN, "baseline": REVISION, "candidate": REVISION}, f"{REVISION}-{'b' * 32}"
+        with ZipFile(BytesIO(), "w") as archive:
             archive.comment = REVISION.encode()
             for name, source in checkout_sources().items():
                 archive.writestr(name, source)
-            plan = {**PLAN, "baseline": REVISION, "candidate": REVISION}
-            identity = f"{REVISION}-{'b' * 32}"
-            clean = prepared_sources(archive, plan, "candidate", identity)
-            self.assertEqual(prepared_sources(archive, {**plan, "control": "missing-mesh"}, "baseline", identity), clean)
-            for name, files in (
-                ("frame-2-delay", {self.driver}), ("missing-mesh", {self.driver}), ("repeated-mesh", {self.driver}),
-                ("late-mesh", {self.driver}), ("recurring-upload", {self.driver}), ("late-upload", {self.driver}),
-                ("mapped-mesh", {VULKAN, D3D12}),
-            ):
-                with self.subTest(control=name):
-                    prepared = prepared_sources(archive, {**plan, "control": name}, "candidate", identity)
-                    before, after = clean.patched | clean.drivers, prepared.patched | prepared.drivers
-                    self.assertEqual({path for path in after if after[path] != before[path]}, files)
+            cls.clean = prepared_sources(archive, plan, "candidate", identity)
+            cls.baseline, cls.candidate = ({
+                name: prepared_sources(archive, {**plan, "control": name}, side, identity) for name in CONTROLS
+            } for side in ("baseline", "candidate"))
+
+    def test_a_fault_reaches_the_candidate_and_never_the_baseline(self):
+        for name in CONTROLS:
+            with self.subTest(control=name):
+                self.assertEqual(self.baseline[name], self.clean)
+                self.assertNotEqual(self.candidate[name], self.clean)
+
+    @unittest.skipUnless(shutil.which("jaic"), "needs the Jai interpreter")
+    def test_the_delay_adds_1_5_ms_to_frame_2_and_passes_the_untimed_checks(self):
+        clean, delayed = SimulatedLaunch(self.clean), SimulatedLaunch(self.candidate["frame-2-delay"])
+        clean.check()
+        delayed.check()
+        added = [after - before for before, after in zip(clean.frame_ticks, delayed.frame_ticks, strict=True)]
+        self.assertEqual(added, [0, 1.5 * MILLISECOND, *(0,) * 14])
+
+    @unittest.skipUnless(shutil.which("jaic"), "needs the Jai interpreter")
+    def test_each_other_fault_changes_its_frames_and_is_rejected_for_them(self):
+        clean = SimulatedLaunch(self.clean)
+        for name, affected, reason in (
+            ("missing-mesh", range(1, 17), "frame 1: 7 native indexed_draws, expected 8"),
+            ("repeated-mesh", range(1, 17), "frame 1: 7 different mesh allocations, expected 8"),
+            ("late-mesh", (1,), "frame 1: 7 native indexed_draws, expected 8"),
+            ("recurring-upload", range(2, 17), "frame 2: 1 native allocations, expected 0"),
+            ("late-upload", (3,), "frame 3: 1 native copies with 0 buffer bytes"),
+        ):
+            with self.subTest(control=name):
+                faulty = SimulatedLaunch(self.candidate[name])
+                differ = [number for number, (before, after) in enumerate(zip(clean.frames, faulty.frames, strict=True), 1)
+                          if before != after]
+                self.assertEqual(differ, [*affected])
+                with self.assertRaisesRegex(ValueError, f"^{reason}$"):
+                    faulty.check()
 
 
 if __name__ == "__main__":

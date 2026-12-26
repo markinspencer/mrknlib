@@ -140,4 +140,7 @@ python -B verification/benchmark.py compare $baseline $baseline $run --profile s
 The delay needs all timed launches because no single launch shows it. The other faults end the run at the
 first untimed check of the candidate. Replay of such a stopped run gives the same reason.
 
+The [startup tests](../test_startup.py) run the first six faults in the real driver with a simulated renderer.
+They need `jaic` on `PATH` but no GPU. Only a real launch shows `mapped-mesh` and the effect of the delay on the timing.
+
 `undetected` with exit 3 means that the method missed the fault. A run with a control never gives `pass`.
