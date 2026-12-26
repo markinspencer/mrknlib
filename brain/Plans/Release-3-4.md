@@ -56,17 +56,18 @@ Three writers work at a time. Each package has its own files, so only the packag
 | Games | 2 | Snake and Breakout with today's calls | `examples/snake.jai`, `examples/bricks.jai` | 45 min | Both are played from start to end |
 | #103 fixes | 3 | The findings of the #101 review | `image_files`, `image_effects`, `collisions`, `platform/gestures`, guides | 2 h, review 25 min | Not needed. The inputs of the review give the results. |
 | #104 | 1 | Signatures, the common Direct3D 12 error, one camera function for all 2D points | [Interface note](API-2D.md), `render_state`, `draw_2d.jai` | 45 min | Existing scenes unchanged |
-| #105 passes | 1 | Camera, blending, clipping, clearing, kept targets, shape texture | `frame.jai`, `draw_data.jai`, `render_state`, `vulkan` | 5 h, review 45 min | A turned camera with text, clipped additive overlap, a trail in a target |
+| #105 passes | 1 | Camera, blending, clipping, clearing, kept targets, shape texture | `frame.jai`, `draw_data.jai`, `font.jai`, scope checks in `draw_3d.jai`, `render_state`, `vulkan` | 5 h, review 45 min | A turned camera with text, clipped additive overlap, a trail in a target |
 | #105 shapes | 2 | All shapes as quads over the existing path | `shapes.jai` | 3 h, review 30 min | Every shape at half alpha without gaps or darker joins |
 | #107 and event waiting | 3 | Window calls, monitors, event waiting | `window.jai`, `monitors.jai`, `platform`, `input.jai` | 5 h, review 40 min | Every state, both monitors and back |
 | #106 images | 1 | Texture queries, conversion, formats, updates, mip levels, reading back | `textures.jai`, `vulkan` | 3 h, review 30 min | A changed tile, everything else unchanged |
-| #106 sprites | 2 | Regions, flips, patches, filter and wrap | `regions.jai`, sprite shaders | 3 h, review 30 min | A flipped letter, patch corners, repeat and mirror |
+| #106 sprites | 2, renderer part 1 | Regions, flips, patches, filter and wrap | `regions.jai`, renderer part `vulkan` and sprite shaders | 3 h, review 30 min | A flipped letter, patch corners, repeat and mirror |
 | #108 capture | 1 | Reading the screen, screenshots | `capture.jai`, `vulkan` | 75 min, review 20 min | The PNG equals the window |
 | Joint check | Fresh agent | All scenes on one commit, validation until exit, Direct3D 12 build | None | 90 min | Everything above |
 
 **Order.** Start with the base and the games. Then the #103 fixes, #104 and the shapes run side by side.
 #107 follows the #103 fixes. The renderer steps run one after the other: #104, passes, images, the shader part of the
-sprites, capture.
+sprites, capture. Writer 1 owns all of them, with the samplers, the batch keys, the choice of pipelines and the shader
+packages. The part of the sprites without a renderer step runs beside them.
 
 **Reviews.** Writers 1 and 2 use a model of one vendor and writer 3 one of another. Writer 3 stops its own work to review
 packages of writers 1 and 2. A fresh agent reviews the packages of writer 3 while writer 1 or 2 pauses.
@@ -75,6 +76,7 @@ packages of writers 1 and 2. A fresh agent reviews the packages of writer 3 whil
 
 **Dropped first when time runs out:** `RGBA16F` targets, anisotropy, `TRILINEAR` for sprites, physical monitor size and
 the shape texture. A dropped call keeps its signature and returns an error that says so.
+The interface note lists what [stays partial after the preview](API-2D.md#not-covered-yet).
 
 ### What the renderer packages must check
 
@@ -82,8 +84,10 @@ the shape texture. A dropped call keeps its signature and returns an error that 
 - A half transparent draw in a target is multiplied by alpha once. Straight (243, 81, 54, 85) is stored as (81, 27, 18, 85).
 - The camera moves draws before they are tested for visibility, also letters and circles.
 - Filter, wrap, blend and clip are part of the batch comparison.
+- An empty batch does not count as a target switch, and a filtered sprite is not treated as a mesh.
 - Reading back and mip levels use the pixel size of the format, not always four bytes.
 - A window pass that resumes after a target loads its contents from the right layout.
+- The last screenshot survives a failed presentation and is gone when the window opens again.
 - Event waiting counts the wake-ups with a time limit, so that a hang fails.
 
 ## Order of the tickets
@@ -125,7 +129,7 @@ The lock covers window, input, files, math, 2D camera, shapes, sprites, images, 
 clipping, and the text and sound calls. 3D stays outside. The lock does not define shader calls. #109 only adds new ones.
 
 1. **Existing calls stay as they are.** New work gets new calls. The [interface note](API-2D.md) lists them with their
-   rules and names the one place where existing code can break.
+   rules and names [the one change before the lock](API-2D.md#the-one-change-before-the-lock).
 2. Only #103 brings other breaks, the documented ones of #101 in `Camera2`, `Key` and `Rectangle`.
    Its guides show how to change the callers.
 3. Each drawing call has a design that Vulkan and Direct3D 12 can both carry out.

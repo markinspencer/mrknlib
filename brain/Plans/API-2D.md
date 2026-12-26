@@ -6,29 +6,50 @@ This note lists the new calls for 2D programs and the rules they follow. [#104](
 Existing calls stay as their [guides](../../modules/mrknlib/README.md) describe them.
 
 **The new calls are designed and type-checked. They are not built yet.** Nothing here has run or been seen on the screen.
-#104 locks the calls after the review and after they compile in the module.
+An independent review approved the interface with changes, which this note contains.
+#104 locks the calls once they compile in the module.
 
-One thing in existing code can break: a variable that stores `draw_rectangle` without a type, because there are now two
-calls with that name. Give the variable the type of the call you want. 112 example and fixture programs give the same
-type-check result with and without the new calls on both renderers.
+112 example and fixture programs give the same type-check result with and without the new calls on both renderers.
+
+## The one change before the lock
+
+`draw_rectangle` gets a second form that takes a `Rectangle`. That breaks only code that stores the call in a variable
+without a type, because two calls then have that name. Name the type of the call you want:
+
+```jai
+draw: (float32, float32, float32, float32, Color) -> bool, string = draw_rectangle;
+```
+
+After #104 every new operation gets a name of its own.
 
 ## Rules
 
 1. **Promise.** Locked calls keep their name, parameters, defaults, results and struct fields. Later work adds new calls.
    Enums may gain values at the end. An `if #complete` over such an enum then needs the new case.
-2. **Errors.** A failed call queues nothing and returns a reason. The text stays valid until the temporary storage is reset.
-   A clipped or invisible draw succeeds. On Direct3D 12 a new drawing call returns one common error before it changes
-   anything. `draw_rectangle` with a `Rectangle`, shapes and the camera may work there if they need no backend change.
-3. **Scopes.** Only one scope of each kind is open at a time. Its end call restores the default. An unclosed scope discards
-   the frame. `begin_target` starts without camera, blend, clip or effect, and `end_target` restores the outer ones.
-   A 3D view cannot start inside one of these scopes.
+2. **Errors.** A rejected draw queues nothing and returns a reason. The text stays valid until the temporary storage is reset.
+   A clipped or invisible draw succeeds. A failed presentation can already have stored draws in targets.
+   - A query reports a missing value as its signature shows, with an empty value, an `ok` result or an error text.
+     `texture_info` returns an error only for a handle that is not valid. A valid target without contents has `readable = false`.
+   - On Direct3D 12 a new drawing call returns one common error before it changes anything. `draw_rectangle` with a
+     `Rectangle`, shapes and the camera may work there if they need no backend change.
+3. **Scopes.** Only one scope of each kind is open at a time. Opening a second one is an error. Its end call restores the
+   default. An unclosed scope discards the frame. A 3D view cannot start inside one of these scopes.
+   If nested scopes ever come, they get push and pop calls of their own.
 4. **Camera.** `begin_2d` moves, turns and scales every 2D draw, including text. Widths and radii scale with the zoom.
 5. **Clip.** The area uses drawing units, or texels in a target, and ignores the camera. `clear_background` respects the
    clip and ignores camera, blend and effect.
-6. **Targets.** Stored colors are multiplied by alpha, as today. `resume_target` keeps the contents. A target that was
-   never drawn starts transparent. `render_size` gives the pixels of the window or of the active target.
-7. **Blending.** Colors passed to draws stay straight. `begin_custom_blend` applies its factors to the stored values
-   without a further change.
+6. **Targets.** `render_size` gives the pixels of the window or of the active target.
+   - `begin_target` and `resume_target` start without camera, blend, clip or effect. `end_target` restores the outer ones.
+     If one of them is still open inside the target, `end_target` fails and changes nothing.
+   - A new or resized target cannot be sampled or read. The first `resume_target` on it clears it to transparent.
+     Every later resume keeps the contents, including earlier draws of the same frame.
+   - The active target cannot be sampled, also not as the shape texture.
+   - A canceled frame leaves the contents of earlier frames alone. Resizing keeps the format.
+   - Clears and ordinary `ALPHA` draws into a transparent target store colors multiplied by alpha, as today.
+     Other modes write their equation directly and can leave color values above alpha.
+   - Filtering works on the stored values. Sampling and `read_texture` then divide the color by alpha and return black where
+     alpha is zero. Normalized formats such as `RGBA8` are clamped. Uploaded textures stay straight.
+7. **Blending.** Colors passed to draws stay straight. The table is the behavior of mrknlib.
 
    | Mode | Color | Alpha |
    | --- | --- | --- |
@@ -39,31 +60,49 @@ type-check result with and without the new calls on both renderers.
    | `SUBTRACT_COLORS` | Source minus destination | Unchanged |
    | `PREMULTIPLIED` | Source as given, over | Over |
 
+   - The alpha of three modes differs from raylib. raylib multiplies the source alpha by itself in `ALPHA` and `ADDITIVE`
+     and subtracts the destination alpha in `SUBTRACT_COLORS`. `begin_custom_blend` gives raylib's exact equations.
+   - `PREMULTIPLIED` expects colors that are already multiplied by alpha.
+   - `begin_custom_blend` combines the drawn color with the stored destination. `MIN` and `MAX` ignore the factors.
+     A combination that the renderer does not support is an error, and the scope does not open.
 8. **Shapes.** Angles are in radians and run clockwise on the screen from `start_angle` to `end_angle`. `segments = 0`
    chooses the number. Triangles accept both windings.
-   - The outline of a closed shape extends inward from its edge, as `draw_circle_outline` does today. Strips and splines
-     are centered on their path, as `draw_line` is.
-   - Joined strokes cover each pixel once. Joins are mitered up to four times the half width and beveled after that.
-   - Repeated points are skipped. Fewer points than a shape needs is an error.
+   - The outline of a closed shape grows inward from its edge and fills the shape when the hole closes. Negative thickness
+     is an error in the new outline calls. `draw_circle_outline` stays unchanged. Strips and splines are centered on
+     their path, as `draw_line` is.
+   - Neighboring strokes cover each pixel of their join once. Strokes that cross elsewhere can overlap. Joins are mitered
+     up to four times the half width and beveled after that.
+   - Edges without length are skipped after a curve is evaluated. Repeated points of splines and triangle strips count.
+     Fewer points than a shape needs is an error.
    - A radial gradient differs by at most 2 of 255 steps from the exact value.
    - `draw_pixel` covers the unit square at the floored position.
 9. **Splines.** One span takes 2, 4, 4, 3 or 4 points in the order of `Spline_Kind`. Each further span adds 1, 1, 1, 2
-   or 3 points. Other counts are an error.
-10. **Sprite regions.** `source` is in texels, `destination` in drawing units and `origin` in destination units. A negative
-    source width or height mirrors in place. `draw_sprite` and its integer source stay as they are.
-11. **Sampling.** Samples stop half a texel inside a source that lies in the texture, so they never read texels outside it.
-    A source that reaches outside the texture uses the wrap mode over the whole texture. Smaller mip levels can mix
-    neighbors in an atlas. `TRILINEAR` and `anisotropy` above 1 need mip levels, otherwise the draw returns an error.
-12. **Textures.** `texture_from_image` copies any uncompressed image and converts it to RGBA8. `update_texture` works
-    between frames, keeps the handle and rebuilds existing mip levels. Targets come in `RGBA8` and `RGBA16F`.
-    `read_texture` returns straight colors from the top row down. Free that image with `release_image`.
-    `read_screen` and `take_screenshot` use the last presented frame and fail before the first one.
+   or 3 points. Other counts are an error, also where raylib ignores the incomplete rest.
+10. **Sprite regions.** `source` is in texels, `destination` in drawing units and `origin` in destination units.
+    The size of `destination` counts without its sign, and `origin` lands on its `x` and `y`. A negative source width or
+    height mirrors that axis in place. `draw_sprite` and its integer source stay as they are.
+11. **Sampling.** The wrap mode applies only to an axis on which the source reaches outside the texture.
+    - For a source on whole texels, nearest and linear reads of the full-size level stay inside the source on each axis.
+    - For fractional edges the coordinate stops half a texel inside. A side shorter than one texel uses its middle.
+    - Neighbors in an atlas can mix at fractional edges, with mip levels and with anisotropy.
+    - `TRILINEAR` and `anisotropy` above 1 need mip levels, otherwise the draw returns an error.
+12. **Textures.** `texture_from_image` copies any uncompressed image and converts it to RGBA8. Use it after `load_image` for
+    files that `load_texture` does not read. `update_texture` works between frames, keeps the handle and rebuilds existing
+    mip levels. Targets come in `RGBA8` and `RGBA16F`.
+    - `read_texture` returns straight colors from the top row down. Free that image with `release_image`.
+    - `read_screen` and `take_screenshot` use the last presented frame and fail before the first one. That frame survives a
+      failed presentation and is gone when the window opens again.
+    - `take_screenshot` chooses the format by the file extension, as `export_image` does.
 13. **Window.** Both existing open calls stay. `DEFAULT_WINDOW_FLAGS` describes what they do. An option that is not built
     yet returns an error and changes nothing. `set_window_flags(0, disable = .MINIMIZED | .MAXIMIZED)` restores the window.
-    `window_resized` holds for one poll. Monitor numbers start at zero and stay valid until the displays change.
-    Free a monitor name after use. A physical size of zero means unknown.
-14. **Event waiting.** It is off by default. The first poll after switching it on returns at once. Later polls sleep until
-    an event comes. It fails when the host reads the events.
+    - `FOCUSED` only reports a state. `NO_FOCUS_ON_SHOW` opens the window without taking the focus. `ALWAYS_RUN` concerns
+      minimized windows. The existing open calls keep skipping frames there.
+    - `native_window` lends the `HWND` until the window closes, or returns null.
+    - `window_resized` holds for one poll. Monitor numbers start at zero and stay valid until the displays change.
+      Free a monitor name after use. A physical size of zero means unknown.
+14. **Event waiting.** It is off by default and fails when the host reads the events. The first poll after switching it on
+    returns at once. Later polls sleep until an event comes, handle it once and empty the queue. A poll never sleeps while a
+    close is pending. Switching it off or opening a new window resets it.
 15. **Limits.** The [last section](#not-covered-yet) names what these calls leave out.
 
 ## Camera, blending, clipping and targets
@@ -132,7 +171,7 @@ shape_texture :: () -> Texture, Rectangle;
 
 **Covers in raylib:** `DrawPixel`, `DrawPixelV`, `DrawLineStrip`, `DrawLineBezier`, `DrawLineDashed`, `DrawTriangle`, `DrawTriangleGradient`, `DrawTriangleLines`, `DrawTriangleLinesEx`, `DrawTriangleFan`, `DrawTriangleStrip`, `DrawRectanglePro`, `DrawRectangleGradientV`, `DrawRectangleGradientH`, `DrawRectangleGradientEx`, `DrawRectangleLines`, `DrawRectangleLinesEx`, `DrawRectangleRounded`, `DrawRectangleRoundedLines`, `DrawRectangleRoundedLinesEx`, `DrawPoly`, `DrawPolyLines`, `DrawPolyLinesEx`, `DrawCircleGradient`, `DrawCircleSector`, `DrawCircleSectorLines`, `DrawCircleSectorLinesEx`, `DrawEllipse`, `DrawEllipseV`, `DrawEllipseLines`, `DrawEllipseLinesV`, `DrawEllipseLinesEx`, `DrawRing`, `DrawRingLines`, `DrawRingLinesEx`, `DrawSplineLinear`, `DrawSplineBasis`, `DrawSplineCatmullRom`, `DrawSplineBezierQuadratic`, `DrawSplineBezierCubic`, `DrawSplineSegmentLinear`, `DrawSplineSegmentBasis`, `DrawSplineSegmentCatmullRom`, `DrawSplineSegmentBezierQuadratic`, `DrawSplineSegmentBezierCubic`, `SetShapesTexture`, `GetShapesTexture`, `GetShapesTextureRectangle`.
 
-`DrawLine` and `DrawLineV` use the existing `draw_line`. #105 still compares its thin lines with raylib.
+`DrawLine` and `DrawLineV` use the existing `draw_line`.
 
 ## Sprites, textures and reading back
 
@@ -165,7 +204,7 @@ These calls belong to [#107](https://github.com/markinspencer/mrknlib/issues/107
 ```jai
 Window_Flags :: enum_flags u32 {
     RESIZABLE; HIGH_DPI; VSYNC; FULLSCREEN; BORDERLESS_FULLSCREEN; UNDECORATED; HIDDEN; MINIMIZED; MAXIMIZED;
-    FOCUSED; UNFOCUSABLE; ALWAYS_ON_TOP; CLICK_THROUGH; ALWAYS_RUN; TRANSPARENT; MSAA_4X; INTERLACED;
+    FOCUSED; NO_FOCUS_ON_SHOW; ALWAYS_ON_TOP; CLICK_THROUGH; ALWAYS_RUN; TRANSPARENT; MSAA_4X; INTERLACED;
 }
 DEFAULT_WINDOW_FLAGS :: Window_Flags.RESIZABLE | .HIGH_DPI | .VSYNC;
 Monitor_Info :: struct { x: s32; y: s32; width: s32; height: s32; width_mm: s32; height_mm: s32; refresh_rate: float32; }
@@ -211,6 +250,9 @@ set_event_waiting :: (enabled: bool) -> bool, string;
 | Custom shaders | [#109](https://github.com/markinspencer/mrknlib/issues/109), only as new calls |
 | Vertical sync off, multisampling, transparent and interlaced windows | #107 after the preview. Their flags return an error until then. |
 | Wrap modes and anisotropy for meshes | #106 after the preview |
+| Compressed DDS uploads, native formats and supplied mip levels on the GPU | #106 after the preview |
+| Other target formats and depth | #106 after the preview |
+| Alignment and diagonal coverage of thin lines, compared with raylib | #105 after the preview |
 | A filter for text and fractional text sizes | R5, as new calls |
 | Pausing, pitch and pan of sounds | R7, as new calls |
 | The new drawing calls on Direct3D 12 | [#110](https://github.com/markinspencer/mrknlib/issues/110) |
