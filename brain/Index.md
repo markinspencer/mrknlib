@@ -20,6 +20,7 @@ The target is Windows parity with raylib 6.2 and its bundled raymath before game
 Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability. Official Jai is the target. Jacket is temporary.
 
 The current work is [[Plans/Release-3-4|Release 3 and Release 4]], with 2D drawing on Vulkan first.
+It builds the [[Plans/API-2D|interface for 2D programs]].
 Open the [[Plans/Release-2|Vulkan first project]], [[Plans/Release-2b|Direct3D 12 and performance follow-up]],
 [[Plans/Mesh-storage|static mesh storage]] and [[Plans/API-review|API review]].
 Planning does not start implementation.

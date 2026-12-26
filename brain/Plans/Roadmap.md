@@ -20,7 +20,7 @@
 | [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
 | R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
 
-R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks.
+R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) lists the new calls.
 
 ## GitHub milestones and versions
 

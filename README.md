@@ -704,7 +704,7 @@ for calls available today.
 [Release 3 and Release 4](brain/Plans/Release-3-4.md) are in progress. They finish window,
 input, files, math and 2D drawing, on Vulkan first, and lock the calls for 2D programs early.
 The last checks of [Release 2b](brain/Plans/Release-2b.md) run beside them.
-The [API review](brain/Plans/API-review.md) explains the shape of the interface.
+The [interface note](brain/Plans/API-2D.md) lists the calls designed for that.
 
 ## Release 1
 
