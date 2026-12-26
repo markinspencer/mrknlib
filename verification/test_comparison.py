@@ -161,6 +161,14 @@ class BenchmarkCommandTest(unittest.TestCase):
             cwd=self.checkout, text=True, capture_output=True,
         )
 
+    def assert_not_confirmed(self, reason, *flags):
+        result = subprocess.run(
+            [sys.executable, "-B", self.script, "compare", "--confirm", self.output, "--backend", "d3d12",
+             "--mode", "normal", "--full-reason", "Repeat the uncertain blocks", *flags],
+            cwd=self.checkout, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(reason, result.stdout)
+
     def preview(self, *flags, baseline=None):
         result = self.compare("--dry-run", *flags, baseline=baseline)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -273,12 +281,13 @@ class BenchmarkCommandTest(unittest.TestCase):
     def test_only_one_confirmation_per_backend_and_mode_can_start(self):
         (self.output / "confirmations/d3d12-normal").mkdir(parents=True)
         for extra in ((), ("--dry-run",)):
-            result = subprocess.run(
-                [sys.executable, "-B", self.script, "compare", "--confirm", self.output, "--backend", "d3d12",
-                 "--mode", "normal", "--full-reason", "Repeat the uncertain blocks", *extra],
-                cwd=self.checkout, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-            self.assertIn("d3d12 normal already has its one confirmation", result.stdout)
+            self.assert_not_confirmed("d3d12 normal already has its one confirmation", *extra)
+
+    def test_a_same_revision_run_is_refused_as_not_comparing_two_revisions(self):
+        self.output.mkdir()
+        plan = {**M12_PLAN, "candidate": M12_PLAN["baseline"]}
+        (self.output / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        self.assert_not_confirmed("needs the original complete M12 comparison of two revisions", "--dry-run")
 
     def test_invalid_launch_options_fail_before_preview_or_execution(self):
         self.commit("modules/mrknlib/frame.jai")
@@ -1533,6 +1542,7 @@ class M12VerdictTest(unittest.TestCase):
         key = ("d3d12", "throughput", "small", "completed_ms_per_frame")
         steady = [(self.on("small"), "frame", -1, self.every_frame)]
         uneven = [(self.on("small", pairs=[pair]), "frame", -0.24 * pair, self.every_frame) for pair in range(1, 11)]
+        small_gain = [(self.on("small", pairs=[1]), "frame", -0.05, self.every_frame), *uneven[1:]]
         contradictory = [(self.on("small", pairs=range(1, 10)), "frame", -1, self.every_frame),
                          (self.on("small", pairs=[10]), "frame", 0.05, self.every_frame)]
         unstable = [(self.on("small", side="calibration"), "frame", 0.7, self.every_frame),
@@ -1541,7 +1551,7 @@ class M12VerdictTest(unittest.TestCase):
         for case, changes, result, verdict in (
             ("steady gain", steady, "improvement", "pass"), ("uneven gain", uneven, "no-slowdown", "pass"),
             ("slower pair", contradictory, "inconclusive", "inconclusive"),
-            ("unchanged pair", uneven[1:], "inconclusive", "inconclusive"),
+            ("pair faster by less than the limit", small_gain, "inconclusive", "inconclusive"),
             ("unstable control", unstable, "inconclusive", "inconclusive"),
         ):
             with self.subTest(case=case):
@@ -1829,17 +1839,19 @@ class ConfirmationEvidenceTest(unittest.TestCase):
                 self.assert_rejected(reason, {receipts: lambda text: "".join(change(text.splitlines(keepends=True)))})
 
     def test_a_confirmation_stays_linked_to_the_unchanged_original_run(self):
-        build, record = self.original / "baseline", self.builds["baseline"]
+        baseline, candidate = (self.original / side for side in ("baseline", "candidate"))
         log, shader, edited = "shaders-vulkan.log", "build/shaders/mesh.vert.spv", sha256(b"edited").hexdigest()
         for fault, changes in (
             ("another candidate", {self.confirmation / "plan.json": self.swap("b" * 40, "9" * 40)}),
             ("another compiler", {self.original / "host.json": self.swap("0.47.0", "0.48.0")}),
             *((f"another {phase} time", {self.original / f"{phase}-host.json": self.swap("T14:00", "T15:00")})
               for phase in ("checks", "calibration", "comparison", "repeat", "finish")),
-            ("another build log", {build / log: lambda _: "edited",
-                                   build / "build.json": self.swap(record["build_logs"][log], edited)}),
-            ("another shader", {build / "source" / shader: lambda _: "edited",
-                                build / "build.json": self.swap(record["artifacts"]["vulkan"][shader], edited)}),
+            ("another build log of the baseline", {
+                baseline / log: lambda _: "edited",
+                baseline / "build.json": self.swap(self.builds["baseline"]["build_logs"][log], edited)}),
+            ("another shader of the candidate", {
+                candidate / "source" / shader: lambda _: "edited",
+                candidate / "build.json": self.swap(self.builds["candidate"]["artifacts"]["vulkan"][shader], edited)}),
         ):
             with self.subTest(fault=fault):
                 self.assert_rejected("does not match the evidence, revisions, inputs or rules", changes)
@@ -1855,6 +1867,21 @@ class ConfirmationEvidenceTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root)
         with self.assertRaisesRegex(ValueError, "device, display or presentation settings changed"):
             replay(root)
+
+    def test_a_run_with_a_repeated_slowdown_cannot_be_confirmed(self):
+        receipts, changes = self.original / "launches.jsonl", {}
+        slowed = receipts.read_text(encoding="utf-8")
+        for launch, line in zip(launches(self.plan), slowed.splitlines()):
+            if (launch.block, launch.backend, launch.mode, launch.side, launch.selection) == (
+                    "comparison", "vulkan", "serialized", "candidate", "small"):
+                receipt = json.loads(line)
+                log = saved_log(launch, self.builds["candidate"]["identity"], receipt["nonce"],
+                                receipt["started_ns"] // 1000 + 1000, 2000, "60/1")
+                slowed = slowed.replace(receipt["log_sha256"], sha256(log.encode()).hexdigest())
+                changes[self.original / launch.log] = lambda _, log=log: log
+        self.assert_rejected("the original comparison is regression", {
+            **changes, receipts: lambda _: slowed,
+            self.confirmation / "plan.json": self.swap(digest(receipts), sha256(slowed.encode()).hexdigest())})
 
     def test_a_file_among_the_confirmations_is_rejected(self):
         stray = self.confirmation.with_name("vulkan-normal")
