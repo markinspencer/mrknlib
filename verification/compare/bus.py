@@ -84,6 +84,8 @@ def read_bus(root, launch, receipt, run):
     require(receipt.get("bus_sha256") == sha256(data).hexdigest(), "missing or changed bus samples")
     record = json.loads(data)
     started, finished = receipt_times(receipt)
+    require(all(type(value) is int and 0 <= value for sample in record["samples"] for value in sample),
+            "bus samples are not unsigned counter readings")
     clocks = [started, *chain.from_iterable(sample[:2] for sample in record["samples"]), finished]
     require(clocks == sorted(clocks), "bus samples are out of order or outside the launch")
 

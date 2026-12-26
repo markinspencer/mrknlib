@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -667,6 +668,37 @@ class BusTest(unittest.TestCase):
         self.assertEqual(self.read([before, inside, after]), Bus("high", None, 3, 1))
         self.assertEqual(self.read([[100_000, 200_000, 67_000], [200_000, 500_000, 15_000]]), Bus("near idle", None, 2, 2))
 
+    def test_the_limit_between_near_idle_and_high_is_one_gigabyte_per_second(self):
+        for rate, level in ((999_999, "near idle"), (1_000_000, "high")):
+            with self.subTest(rate=rate):
+                self.assertEqual(self.read([[100_000, 300_000, rate]]).level, level)
+
+    def test_the_recorded_rate_is_what_the_gpu_receives(self):
+        sampled, received, sent = Event(), 17_000_000, 3
+
+        class Nvml:
+            def nvmlInit_v2(self):
+                return 0
+
+            nvmlShutdown = nvmlInit_v2
+
+            def nvmlDeviceGetHandleByIndex_v2(self, index, device):
+                return 0
+
+            def nvmlDeviceGetName(self, device, name, length):
+                name.value = b"Test GPU"
+                return 0
+
+            def nvmlDeviceGetPcieThroughput(self, device, counter, rate):
+                rate._obj.value = {0: sent, 1: received}[counter]
+                sampled.set()
+                return 0
+
+        with patch("compare.bus.ctypes.WinDLL", return_value=Nvml()), record_bus(self.path, {}):
+            self.assertTrue(sampled.wait(30))
+        record = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual((record["gpu"], record["unavailable"], {rate for _, _, rate in record["samples"]}), ("Test GPU", None, {received}))
+
     def test_a_counter_that_read_nothing_useful_is_unavailable(self):
         inside = [[100_000, 300_000, 15_000]]
         for fault, options, reason in (
@@ -686,6 +718,7 @@ class BusTest(unittest.TestCase):
             ("not in the receipt", [[100_000, 300_000, 5]], {"bus_sha256": None}, "missing or changed bus samples"),
             ("overlapping", [[100_000, 300_000, 5], [200_000, 400_000, 5]], {}, "out of order or outside the launch"),
             ("after the launch", [[100_000, 900_001, 5]], {}, "out of order or outside the launch"),
+            *((f"rate {rate}", [[100_000, 300_000, rate]], {}, "not unsigned counter readings") for rate in (-1, float("nan"), 0.5, True, None)),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
                 self.read(samples, **receipt)
