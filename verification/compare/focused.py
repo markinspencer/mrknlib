@@ -1,7 +1,7 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
-from itertools import pairwise
+from itertools import chain
 from pathlib import Path
 
 from .evidence import (MODES, Case, LaunchLog, Measurement, Work, distribution, is_confirmation, read_device, read_end,
@@ -160,7 +160,8 @@ def read_focused_launch(root, plan, launch, receipt, build, oracle):
     works = native_work([log.record("NATIVE", 1 + len(WORK_FIELDS)) for _ in STAGES], STAGES)
     check_work(works, scene, launch.backend, plan["warmup"], count, log.inspecting)
     traced = CHECK_FRAMES if log.inspecting else 1
-    draws = check_draws([log.record("DRAW", 10) for _ in range(traced * len(work.instance_batches))], scene, traced)
+    draws = check_draws([log.record("DRAW", 10) for _ in range(traced * len(work.instance_batches))], scene, traced,
+                        works[-1]["allocations"])
     if log.inspecting:
         check_focused_images(Path(root, launch.images), name)
     textures = (WHITE, *scene.reference_textures(log.inspecting), scene.texture, *scene.drawn_textures)
@@ -196,14 +197,15 @@ def check_work(works, scene, backend, warmup, frames, inspecting):
         require_work(where, added, {field: expected[field] for field in COUNTED})
         require(where == "warm-up" or not added["pipelines"], f"{where}: {added['pipelines']} native pipelines, expected 0")
         require_consistent(where, added, after)
+    require_consistent("warm-up", added_work(uploaded, warm), warm)
     for field in ("vertex_bindings", "index_bindings"):
         require(warmed[field] * frames == added[field] * warmup,
                 f"warm-up: {warmed[field]} native {field} in {warmup} frames, but {added[field]} in {frames} measured frames")
     require(created["live_bytes"] >= scene.mesh_bytes, f"creation: {created['live_bytes']} live bytes for {scene.mesh_bytes} mesh bytes")
 
 
-def check_draws(rows, scene, traced):
-    draws = mesh_draws(rows, scene.mesh_bytes, scene.mesh_bytes - 4 * scene.work.indices)
+def check_draws(rows, scene, traced, allocations):
+    draws = mesh_draws(rows, scene.mesh_bytes, scene.mesh_bytes - 4 * scene.work.indices, allocations)
     expected = [(scene.work.indices, instances) for instances in scene.work.instance_batches]
     require([*draws] == [*range(1, traced + 1)] * bool(expected), "missing or extra native draw frames")
     for frame, meshes in draws.items():
@@ -255,9 +257,19 @@ def focused_bands(plan, runs):
     return {"limits": limits}
 
 
+def require_one_flag_per_memory_type(runs):
+    flags = {}
+    for launch, run in runs.items():
+        for mesh in chain.from_iterable(run.draws.values()):
+            require(flags.setdefault((launch.backend, mesh.kind), mesh.device_local) == mesh.device_local,
+                    f"{launch.log}: memory type {mesh.kind} is device-local in some draws of the run but not in all")
+
+
 def paired_report(plan, runs, calibration, same_revision):
-    require(same_json(calibration.get("limits"), focused_bands(plan, runs)["limits"]), "calibration bands differ from the saved controls")
-    report = grade(runs, calibration["limits"], allow_gain=True, same_revision=same_revision, pinned=plan_metrics(plan))
+    require_one_flag_per_memory_type(runs)
+    timed = {launch: run for launch, run in runs.items() if launch.block != "checks"}
+    require(same_json(calibration.get("limits"), focused_bands(plan, timed)["limits"]), "calibration bands differ from the saved controls")
+    report = grade(timed, calibration["limits"], allow_gain=True, same_revision=same_revision, pinned=plan_metrics(plan))
     if plan["smoke"]:
         withhold_gains(report["decisions"])
     return report

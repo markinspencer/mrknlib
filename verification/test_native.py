@@ -74,10 +74,12 @@ class StartupRecordTest(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.rejects_work(message, changes)
 
-    def test_allocation_counts_and_bytes_must_agree(self):
+    def test_allocations_bytes_bindings_and_draws_must_agree(self):
         for fault, changes, message in (
             ("bytes without an allocation", {"3": dict(allocated_bytes=64)}, "frame 3: native counts and bytes contradict"),
             ("bindings go back", {"3": dict(index_bindings=-2)}, "frame 3: a native counter went back"),
+            ("no vertices bound", {"3": dict(vertex_bindings=-1)}, "frame 3: indexed draws without bound vertices and indices"),
+            ("no indices bound", {"16": dict(index_bindings=-1)}, "frame 16: indexed draws without bound vertices and indices"),
         ):
             with self.subTest(fault=fault):
                 self.rejects_work(message, changes)
@@ -105,7 +107,7 @@ class StartupRecordTest(unittest.TestCase):
             ("eighth draw incomplete", edited(7, count=145161), "frame 1: drew 145161 indices and 1 instances"),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
-                check_startup_draws(rows, STARTUP_SCENES["burst-unlit"])
+                check_startup_draws(rows, STARTUP_SCENES["burst-unlit"], 13)
 
 
 if __name__ == "__main__":

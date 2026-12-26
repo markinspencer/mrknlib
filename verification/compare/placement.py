@@ -127,8 +127,7 @@ def conclusion(outcome, host_bus, device_bus, verdict, blocking):
 
 
 def placement_report(plan, runs, calibration):
-    report = paired_report(plan, {launch: run for launch, run in runs.items() if launch.block != "checks"}, calibration,
-                           same_revision=False)
+    report = paired_report(plan, runs, calibration, same_revision=False)
     buses = {(launch.backend, launch.selection, plan["placement"][launch.side]): run.bus
              for launch, run in runs.items() if launch.mode == "bus"}
     results = {(row["backend"], row["case"]): row["result"] for row in report["decisions"]

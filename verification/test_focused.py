@@ -402,7 +402,9 @@ class FocusedReaderTest(unittest.TestCase):
             ("all copies in one batch", self.checked, "matched-lit", copies(1024, 0), r"frame 1: drew \[\(36, 1024\), \(36, 0\)\]"),
             ("grid drawn twice as instances", self.checked, "grid-lit", [grid(1, instances=2), grid(2)], r"frame 1: drew \[\(9289740, 2\)\]"),
             ("second frame not traced", self.checked, "grid-lit", [grid(1)], "expected DRAW with 10 fields, got MEMORY"),
-            ("grid moved in frame 2", self.checked, "grid-lit", [grid(1), grid(2, allocation=9)], "the mesh moved to another allocation"),
+            ("grid moved in frame 2", self.checked, "grid-lit", [grid(1), grid(2, allocation=8)], "the mesh moved to another allocation"),
+            ("memory the launch never allocated", self.timed, "grid-lit", [grid(1, allocation=9)],
+             "frame 1: vertices from allocation 9 .* one of the 9 allocations"),
             ("nothing traced", self.timed, "grid-lit", [], "expected DRAW with 10 fields, got MEMORY"),
             ("two frames traced", self.timed, "grid-lit", [grid(1), grid(2)], "expected MEMORY with 2 fields, got DRAW"),
             ("another frame traced", self.timed, "grid-lit", [grid(2)], "missing or extra native draw frames"),
@@ -442,6 +444,11 @@ class FocusedReaderTest(unittest.TestCase):
             ("pipeline built while measuring", {"measured": dict(pipelines=1)}, "frames: 1 native pipelines, expected 0"),
             ("frame without the grid", {"measured": dict(indexed_draws=-1)}, "frames: 2 native indexed_draws, expected 3"),
             ("extra text", {"measured": dict(plain_draws=1)}, "frames: 1 native plain_draws, expected 0"),
+            ("grid never bound", {stage: dict(vertex_bindings=-count, index_bindings=-count) for stage, count in (("warm", 2), ("measured", 3))},
+             "warm-up: indexed draws without bound vertices and indices"),
+            ("bytes that vanish after the creation", {stage: dict(allocated_bytes=sign * 10**8, live_bytes=sign * 10**8)
+                                                      for stage, sign in (("uploaded", 1), ("warm", -1))},
+             "warm-up: a native counter went back"),
         ):
             with self.subTest(fault=fault):
                 self.rejects(message, self.rows(changes=changes))
@@ -677,7 +684,7 @@ class PlacementTest(unittest.TestCase):
     @staticmethod
     def drawn(device_local, kind):
         return mesh_draws([[str(value) for value in (frame, 4, 4, 49626912, 9289740, 1, "false", kind, device_local, 86785872)]
-                           for frame in (1, 2)], 86785872, 49626912)
+                           for frame in (1, 2)], 86785872, 49626912, 9)
 
     def test_the_device_side_differs_from_the_host_side_only_in_mesh_placement(self):
         host = staged(self.sources, profile="focused")
@@ -727,7 +734,7 @@ class PlacementTest(unittest.TestCase):
             with self.subTest(backend=backend, message=message), self.assertRaisesRegex(ValueError, message):
                 check_placement(draws, placement, backend, moved)
 
-    def report(self, result, host, device, blocked=False):
+    def report(self, result, host, device, blocked=False, draws=lambda launch: {}):
         slower = {"faster": -0.2, "slower": 0.2, "no difference": 0.0}
 
         def cost(launch):
@@ -739,7 +746,7 @@ class PlacementTest(unittest.TestCase):
         def run(launch, cost):
             level = {"baseline": host, "candidate": device}[launch.side] if launch.mode == "bus" else None
             bus = Bus(level, None if level else "nvml.dll is missing", 9, 7) if launch.mode == "bus" else None
-            return PlacementLaunch(**vars(measured(launch, cost)), bus=bus)
+            return PlacementLaunch(**vars(measured(launch, cost)) | {"draws": draws(launch)}, bus=bus)
 
         return graded(PLACEMENT, placement_launches(PLACEMENT), placement_report, cost, run)
 
@@ -758,6 +765,23 @@ class PlacementTest(unittest.TestCase):
                 for row in report["placement"]:
                     self.assertIn(words if row["case"] == "grid-unlit" else "", row.get("conclusion", ""))
                 self.assertEqual({row["device_against_host"] for row in report["placement"] if row["case"] == "grid-tiled"}, {"no difference"})
+
+    def test_one_memory_type_has_one_flag_in_the_whole_run(self):
+        memory = {("vulkan", "baseline"): ("false", 7), ("vulkan", "candidate"): ("true", 2),
+                  ("d3d12", "baseline"): ("false", 2), ("d3d12", "candidate"): ("true", 1)}
+
+        def draws(launch, contradicts=lambda launch: False):
+            device_local, kind = memory[launch.backend, build_side(launch)]
+            return self.drawn(device_local, 7 if contradicts(launch) else kind)
+
+        self.assertEqual(self.report("faster", "high", "near idle", draws=draws)["verdict"], "pass")
+        for fault, contradicts in (
+            ("every device launch", lambda launch: (launch.backend, launch.side) == ("vulkan", "candidate")),
+            ("one bus launch", lambda launch: launch == Launch("checks", "vulkan", "bus", 1, "candidate", "grid-tiled")),
+            ("the last pair", lambda launch: launch == Launch("repeat", "vulkan", "throughput", 10, "candidate", "grid-unlit")),
+        ):
+            with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "memory type 7 is device-local in some draws of the run"):
+                self.report("faster", "high", "near idle", draws=lambda launch: draws(launch, contradicts))
 
     def test_an_unavailable_counter_never_reads_as_an_idle_one(self):
         report = self.report("faster", None, "near idle")
@@ -799,7 +823,7 @@ class BusTest(unittest.TestCase):
         self.assertEqual(self.read([[100_000, 200_000, 67_000], [200_000, 500_000, 15_000]]), Bus("near idle", None, 2, 2))
 
     def test_the_limit_between_near_idle_and_high_is_one_gigabyte_per_second(self):
-        for rate, level in ((999_999, "near idle"), (1_000_000, "high")):
+        for rate, level in ((999_999, "near idle"), (1_000_000, "high"), (4_294_967_295, "high")):
             with self.subTest(rate=rate):
                 self.assertEqual(self.read([[100_000, 300_000, rate]]).level, level)
 
@@ -848,7 +872,8 @@ class BusTest(unittest.TestCase):
             ("not in the receipt", [[100_000, 300_000, 5]], {"bus_sha256": None}, "missing or changed bus samples"),
             ("overlapping", [[100_000, 300_000, 5], [200_000, 400_000, 5]], {}, "out of order or outside the launch"),
             ("after the launch", [[100_000, 900_001, 5]], {}, "out of order or outside the launch"),
-            *((f"rate {rate}", [[100_000, 300_000, rate]], {}, "not unsigned counter readings") for rate in (-1, float("nan"), 0.5, True, None)),
+            *((f"rate {rate}", [[100_000, 300_000, rate]], {}, "not unsigned counter readings")
+              for rate in (-1, 4_294_967_296, float("nan"), 0.5, True, None)),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
                 self.read(samples, **receipt)

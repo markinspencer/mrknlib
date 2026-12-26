@@ -13,6 +13,7 @@ from .evidence import receipt_times, require
 
 
 RECEIVED = 1
+RATE = ctypes.c_uint
 BUSY_KILOBYTES_PER_SECOND = 1_000_000
 
 
@@ -25,7 +26,7 @@ def open_counter():
         require(status == 0, f"{function} returned {status}")
 
     def received():
-        rate = ctypes.c_uint()
+        rate = RATE()
         call("nvmlDeviceGetPcieThroughput", device, RECEIVED, ctypes.byref(rate))
         return rate.value
 
@@ -84,7 +85,8 @@ def read_bus(root, launch, receipt, run):
     require(receipt.get("bus_sha256") == sha256(data).hexdigest(), "missing or changed bus samples")
     record = json.loads(data)
     started, finished = receipt_times(receipt)
-    require(all(type(value) is int and 0 <= value for sample in record["samples"] for value in sample),
+    require(all(type(value) is int for sample in record["samples"] for value in sample)
+            and all(RATE(rate).value == rate for *_, rate in record["samples"]),
             "bus samples are not unsigned counter readings")
     clocks = [started, *chain.from_iterable(sample[:2] for sample in record["samples"]), finished]
     require(clocks == sorted(clocks), "bus samples are out of order or outside the launch")

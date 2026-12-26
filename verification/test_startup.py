@@ -307,7 +307,7 @@ class StartupDrawTest(unittest.TestCase):
     rows = staticmethod(draw_rows)
 
     def test_eight_meshes_drawn_from_their_own_memory_in_every_frame_are_accepted(self):
-        check_startup_draws(self.rows(), STARTUP_SCENES["burst-unlit"])
+        check_startup_draws(self.rows(), STARTUP_SCENES["burst-unlit"], 13)
 
     def test_wrong_mesh_identity_or_memory_state_is_rejected(self):
         frame_3 = 2 * 8
@@ -323,7 +323,8 @@ class StartupDrawTest(unittest.TestCase):
         for fault, rows, message in (
             ("mesh missing", self.rows()[:7] + self.rows()[8:], "frame 1: 7 draws, expected 8"),
             ("first mesh drawn twice", edit(7, vertices=5, indices=5), "frame 1: 7 different mesh allocations"),
-            ("mesh replaced in frame 3", edit(frame_3, vertices=20, indices=20), "frame 3: mesh allocations changed"),
+            ("mesh replaced in frame 3", edit(frame_3, vertices=4, indices=4), "frame 3: mesh allocations changed"),
+            ("memory the launch never allocated", edit(7, vertices=13, indices=13), "frame 1: vertices from allocation 13 .* one of the 13 allocations"),
             ("index data elsewhere", edit(0, indices=6), "frame 1: vertices from allocation 5 and indices from allocation 6"),
             ("released memory", edit(0, vertices=-1, indices=-1), "frame 1: vertices from allocation -1"),
             ("mapped while drawn", edit(frame_3, mapped="true"), "frame 3: allocation 5 is mapped"),
@@ -333,7 +334,7 @@ class StartupDrawTest(unittest.TestCase):
             ("frame 16 missing", self.rows()[:-8], "missing or reordered native draw frames"),
         ):
             with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
-                check_startup_draws(rows, STARTUP_SCENES["burst-unlit"])
+                check_startup_draws(rows, STARTUP_SCENES["burst-unlit"], 13)
 
 
 WORKLOADS = ["burst-unlit", "burst-lit", "small-unlit", "small-lit", "large-unlit", "large-lit"]
@@ -884,7 +885,7 @@ class SimulatedLaunch:
     def check(self):
         scene = STARTUP_SCENES["burst-unlit"]
         check_startup_work(self.rows["NATIVE"], scene, "vulkan")
-        check_startup_draws(self.rows["DRAW"], scene)
+        check_startup_draws(self.rows["DRAW"], scene, int(self.rows["NATIVE"][-1][1]))
 
     @property
     def frame_ticks(self):

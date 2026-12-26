@@ -156,7 +156,8 @@ def read_startup_launch(root, plan, launch, receipt, build, oracle):
     require(fingerprint == workloads(scene.grid, reverse=False)[scene.grid].fingerprint, f"{name}: changed scene inputs or camera")
 
     if log.inspecting:
-        require_all((check_startup_work, native, scene, launch.backend), (check_startup_draws, draws, scene),
+        allocations = native_work(native, STAGES)[-1]["allocations"]
+        require_all((check_startup_work, native, scene, launch.backend), (check_startup_draws, draws, scene, allocations),
                     (check_startup_images, Path(root, launch.images), name))
     else:
         require(not draws, "unexpected draw records in a timed launch")

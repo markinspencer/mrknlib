@@ -143,6 +143,8 @@ def require_consistent(where, added, after):
             and added["live_bytes"] <= added["allocated_bytes"],
             f"{where}: native counts and bytes contradict each other")
     require(after["peak_bytes"] >= after["live_bytes"], f"{where}: live bytes exceed the peak")
+    require(not added["indexed_draws"] or (added["vertex_bindings"] and added["index_bindings"]),
+            f"{where}: indexed draws without bound vertices and indices")
 
 
 def check_startup_work(rows, scene, backend):
@@ -172,14 +174,15 @@ def check_startup_work(rows, scene, backend):
             f"for {scene.meshes} meshes without a copy")
 
 
-def mesh_draws(rows, mesh_bytes, vertex_bytes):
+def mesh_draws(rows, mesh_bytes, vertex_bytes, allocations):
     frames, memory = {}, {}
     for row in rows:
         frame, vertices, indices, offset, count, instances = map(int, row[:6])
         mapped, kind, device_local, size = row[6], int(row[7]), row[8], int(row[9])
         where = f"frame {frame}"
-        require(vertices >= 0 and vertices == indices,
-                f"{where}: vertices from allocation {vertices} and indices from allocation {indices}")
+        require(0 <= vertices == indices < allocations,
+                f"{where}: vertices from allocation {vertices} and indices from allocation {indices}, "
+                f"expected one of the {allocations} allocations of the launch")
         require(size >= mesh_bytes and offset + 4 * count <= size, f"{where}: mesh data exceeds its allocation")
         require(offset >= vertex_bytes, f"{where}: index data starts inside the vertex data")
         require(mapped == "false", f"{where}: allocation {vertices} is mapped while drawn")
@@ -190,8 +193,8 @@ def mesh_draws(rows, mesh_bytes, vertex_bytes):
     return frames
 
 
-def check_startup_draws(rows, scene):
-    frames = mesh_draws(rows, scene.mesh_bytes, scene.mesh_bytes - 4 * scene.indices)
+def check_startup_draws(rows, scene, allocations):
+    frames = mesh_draws(rows, scene.mesh_bytes, scene.mesh_bytes - 4 * scene.indices, allocations)
     require([*frames] == [*range(1, STARTUP_FRAMES + 1)], "missing or reordered native draw frames")
     for frame, meshes in frames.items():
         for mesh in meshes:
