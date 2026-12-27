@@ -17,6 +17,7 @@ draw_frame :: (background: Color, body: Code) -> LoopFrameStatus, string #expand
         defer cancel_frame(owner);
         #insert body;
         ok, diagnostic, presented := end_frame(owner);
+        graphics.report_frame(diagnostic, presented);
         if !ok return .FAILED, diagnostic;
         if presented return .PRESENTED, "";
     }

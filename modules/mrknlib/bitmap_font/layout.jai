@@ -22,6 +22,7 @@ next_glyph :: (using cursor: *Layout) -> Placed_Glyph, bool {
 
         if valid && (code == #char "\r" || code == #char "\n") {
             if code == #char "\r" && offset < text.count && text[offset] == #char "\n" offset += 1;
+            widest_line = max(widest_line, measured);
             line += 1;
             column = 0;
             pen = 0;
@@ -45,10 +46,10 @@ next_glyph :: (using cursor: *Layout) -> Placed_Glyph, bool {
         column += 1;
         width = max(width, cast(float64) pen * scale + spaced);
         longest_line = max(longest_line, column);
-        widest_line = max(widest_line, measured);
         if is_tab continue;
         return .{glyph, left, top, left + cast(float64) glyph.width * scale, top + cast(float64) glyph.height * scale}, true;
     }
+    widest_line = max(widest_line, measured);
     return .{}, false;
 }
 

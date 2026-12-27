@@ -146,3 +146,39 @@ error, or hazard. A timeout, missing validation, or missing capture leaves
 verification incomplete. Stop only a hung fixture process you started.
 Keep the logs, captures, revision, Windows build, and driver version in
 the run folder. Close the session to clear the environment overrides.
+
+## Check triangles, outlines, gradients and curves
+
+The [coverage fixture](../fixtures/shape_coverage.jai) needs no window or graphics
+device. It turns the pieces of each shape from `modules/mrknlib/shapes.jai` into
+pixels on the CPU and compares them with distances from geometry.
+
+```powershell
+jaic verification/fixtures/shape_coverage.jai -import_dir modules -exe build/shape-coverage.exe
+if ($LASTEXITCODE) { throw 'Coverage fixture build failed' }
+.\build\shape-coverage.exe
+if ($LASTEXITCODE) { throw 'Shape coverage check failed' }
+```
+
+Expect `PASS shape coverage`. A failure names the call, the pixel and the numbers
+of the shape. No pixel may be drawn twice, none may be missing inside and none may
+appear outside. The random shapes always start from the same seed.
+
+Then look at every shape in the [gallery](../../examples/shape_gallery.jai).
+
+```powershell
+foreach ($backend in 'vulkan', 'd3d12') {
+    powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
+    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
+    jaic examples/shape_gallery.jai -import_dir modules -exe "build/gallery-$backend.exe" - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "Gallery build failed for $backend" }
+    & ".\build\gallery-$backend.exe"
+}
+```
+
+Expect seven rows: filled shapes, gradients, one-pixel outlines, outlines that grow
+inward, outlines that grow outward, and two rows of curves. Sectors and rings start
+on the right and turn clockwise. Look for gaps or darker lines between pieces. Only
+the wide loop, the joint of the two arches and very sharp bends may be darker. The
+last curve is cut to a square on Vulkan. Direct3D 12 shows it whole, because it
+has no clipping yet. Hold the space bar to see the shapes through a turned camera.

@@ -3,6 +3,7 @@
 #import "String";
 Win :: #import "Windows";
 m :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
@@ -90,7 +91,7 @@ inside_scope :: (scope: Scope, target: m.RenderTexture2D, mesh: m.Mesh, image: m
         return error;
     }
 
-    ok, error := m.begin_effect(.[0, 0, 0, 1]);
+    ok, error := effects.begin_effect(.[0, 0, 0, 1]);
     if !ok return error;
     m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
     drawn, diagnostic := m.draw_texture(image, .{0, FLOAT32_NAN});

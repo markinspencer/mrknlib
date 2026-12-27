@@ -1,6 +1,7 @@
 #import "Basic";
 #import "String";
 m :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 capture :: #import,dir "capture";
 
 title :: "mrknlib package check";
@@ -37,10 +38,10 @@ render :: (renderer: m.RendererBackend, image_file: string, explicit_image: stri
     defer m.cancel_frame(owner);
 
     m.draw_rectangle(8, 16, 48, 64, .{240, 168, 96, 255});
-    ok, error = m.begin_effect(.[1, 0.5, 0.25, 1]);
+    ok, error = effects.begin_effect(.[1, 0.5, 0.25, 1]);
     if !ok return error;
     m.draw_rectangle(72, 16, 48, 64, .{240, 168, 96, 255});
-    ok, error = m.end_effect();
+    ok, error = effects.end_effect();
     if !ok return error;
     ok, error = m.draw_texture(tile, .{0, 0, xx tile.width, xx tile.height}, .{136, 16, xx (48 * tile.width), xx (64 * tile.height)}, .{}, 0);
     if !ok return error;

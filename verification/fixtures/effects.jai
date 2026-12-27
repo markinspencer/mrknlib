@@ -3,6 +3,7 @@
 math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
@@ -36,12 +37,12 @@ begin :: (limit: s32 = 0) -> mrknlib.FrameOwner {
 }
 
 effect :: (parameters: [4] float32) {
-    ok, error := mrknlib.begin_effect(parameters);
+    ok, error := effects.begin_effect(parameters);
     check(ok && !error, tprint("begin_effect %", error));
 }
 
 normal :: () {
-    ok, error := mrknlib.end_effect();
+    ok, error := effects.end_effect();
     check(ok && !error, tprint("end_effect %", error));
 }
 
@@ -62,7 +63,7 @@ three :: (parameters: [4] float32) -> mrknlib.FrameOwner {
     copy := parameters;
     effect(copy);
     copy = .[0, 0, 0, 0];
-    ok, error := mrknlib.begin_effect(copy);
+    ok, error := effects.begin_effect(copy);
     check(!ok && contains(error, "end_effect"), "reject nesting and keep the original parameters");
     mrknlib.draw_rectangle(120, 0, 120, 144, peach);
     normal();
@@ -136,13 +137,13 @@ main :: () {
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     open(title);
-    ok, error := mrknlib.begin_effect(warm);
+    ok, error := effects.begin_effect(warm);
     check(!ok && contains(error, "begin_drawing"), "reject effect outside a frame");
     begin();
-    ok, error = mrknlib.end_effect();
+    ok, error = effects.end_effect();
     check(!ok && contains(error, "begin_effect"), "reject unmatched end");
     for value: float32.[math.FLOAT32_NAN, math.FLOAT32_INFINITY, -math.FLOAT32_INFINITY] {
-        ok, error = mrknlib.begin_effect(.[1, 1, 1, value]);
+        ok, error = effects.begin_effect(.[1, 1, 1, value]);
         check(!ok && contains(error, "finite"), "reject nonfinite parameter");
     }
     effect(warm);

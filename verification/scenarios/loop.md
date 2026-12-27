@@ -54,6 +54,7 @@ from each run.
 | Conflicting ownership | A scoped call during an explicit or scoped frame reports failure. The outer frame presents. The queued key reaches the next valid update once, and repeated reads within one update retain the same edge. |
 | Scope exits | A caller `return`, `continue` or `break` discards the magenta frame. A draw error reaches the surrounding caller. Leaving a view open reports a failure. A deferred view close inside the body runs before presentation. |
 | Recovery | `retained.bmp` shows the prior scene. `recovered.bmp` matches it after the next successful call. |
+| Reported discards | The library logs the reason of a discarded frame once: one message for five frames with an open camera, a second one for an open 3D view, and a third one after a presented frame. `end_frame` logs nothing. |
 | Minimize and resize | Minimizing during a frame skips presentation. Calls made while minimized wait briefly, read events and skip the body. FPS stays at the previous sample. `restored.bmp` matches the resized 400 by 240 reference. |
 | Close and reopen | The query leaves the pending close request queued. The next scoped call processes it and leaves the window alive until the caller closes it. The reopened window starts with zero delta and FPS. `reopened.bmp` matches the original scene. |
 | Timing | At an 8 FPS cap, the first update has zero delta and the next updates measure the interval between successive ready frames. Successful calls take at least 124 ms and FPS reaches a positive value no greater than 8. |

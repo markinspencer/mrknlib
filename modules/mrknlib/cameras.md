@@ -67,7 +67,8 @@ pointer := get_screen_to_world_2d(get_mouse_position(), camera);
 if check_collision_point_rec(pointer, enemy) draw_text("Enemy", 10, 40, 20, RED);
 ```
 
-`clear_background` always clears the whole window.
+The camera does not move `clear_background` or a
+[clip](drawing-modes.md#draw-inside-a-rectangle).
 
 A render texture starts without a camera. After `end_texture_mode` the camera
 from before is active again. A camera inside a render texture works in its
@@ -85,7 +86,7 @@ stays as it was.
 | `The offset, target, rotation and zoom of a camera must be finite.` | One of them is infinite or not a number, often after a division by zero. |
 | `Call begin_mode_2d() before end_mode_2d().` | There is no active camera. |
 | `Call end_mode_2d() before end_texture_mode().`, `Call end_mode_2d() before begin_3d().` | End the camera first. |
-| `Frame discarded. Call end_mode_2d() before the frame ends.` | `end_drawing` shows nothing, because `end_mode_2d` is missing. |
+| `Frame discarded. Call end_mode_2d() before the frame ends.` | `end_drawing` shows nothing, because `end_mode_2d` is missing. This error is also printed once. |
 
 With a zoom of 0 nothing appears. The two position calls return (0, 0) when the
 result is not a finite number, for example `get_screen_to_world_2d` with a zoom

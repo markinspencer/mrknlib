@@ -2,7 +2,9 @@
 
 The calls follow raylib now. This page helps you to update a program that was
 written for mrknlib before Release 3. The compiler finds every old name. The
-first section lists what it cannot find.
+first section lists what it cannot find. The last two are the
+[new calls](#new-calls) and some help to
+[translate a raylib program](#translate-a-raylib-program).
 
 ## What changed without a new name
 
@@ -84,8 +86,9 @@ first section lists what it cannot find.
 
 All other keys keep their names. The numbers behind them are raylib's now and
 no longer SDL's scancodes. A key without a name is not reported. An
-`if #complete` switch over the keys needs all members of
-[KeyboardKey](platform/keys.jai). Leave out `#complete` to handle only the keys
+`if #complete` switch over the keys needs a case for every member of
+[KeyboardKey](platform/keys.jai), including the new ones such as `.NULL`,
+`.MINUS`, `.CAPS_LOCK` and `.KP_1`. Leave out `#complete` to handle only the keys
 your program uses.
 
 ## Drawing
@@ -102,6 +105,7 @@ your program uses.
 | `Texture`, `Texture_Filter` | `Texture2D`, `TextureFilter` |
 | Filter `.NEAREST`, `.LINEAR` | `.POINT`, `.BILINEAR` |
 | `Sprite_Source` | `Rectangle` |
+| `begin_effect`, `end_effect` | `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";` |
 
 A render texture is a `RenderTexture2D` and draws as `target.texture`.
 
@@ -142,9 +146,15 @@ smaller letters than before.
 | `screen_to_world(camera, screen, size)` | `get_screen_to_world_2d(position, camera)` |
 | `camera_matrix(camera, size)` for 2D | `get_camera_matrix_2d(camera)` |
 
-The two conversions return only the point. Write old literals such as
-`Camera2.{.{18, 4}, 2}` with field names, because the fields have raylib's order
-now. The other camera calls keep their names.
+The two conversions return only the point. The fields have raylib's order now,
+so write them with their names. In a window of 800 by 450, `Camera2.{.{18, 4}, 2}`
+becomes:
+
+```jai
+camera := Camera2D.{target = .{18, 4}, offset = .{400, 225}, zoom = 2};
+```
+
+The other camera calls keep their names.
 
 ## Sound
 
@@ -197,3 +207,33 @@ give one of the imports a name.
 | Compressed formats such as `.DXT1_RGB` | The same with `COMPRESSED_` in front. PVRTC is spelled `PVRT`. |
 
 The image calls themselves keep their names for now.
+
+## New calls
+
+| Calls | What they do |
+| --- | --- |
+| `begin_mode_2d`, `end_mode_2d` | Draw through a [2D camera](cameras.md#2d-camera). You no longer move each point yourself. |
+| `draw_triangle`, `draw_triangle_fan`, `draw_triangle_strip`, `draw_poly`, `draw_rectangle_rounded`, `draw_circle_sector`, `draw_ring`, `draw_ellipse` | [Filled shapes](shapes.md#filled-shapes) |
+| `draw_rectangle_gradient_v`, `draw_rectangle_gradient_h`, `draw_rectangle_gradient`, `draw_triangle_gradient`, `draw_circle_gradient` | [Shapes that change color](shapes.md#color-gradients) |
+| `draw_rectangle_lines`, `draw_triangle_lines`, `draw_poly_lines` and others with `_lines` | [Outlines](shapes.md#outlines), one pixel wide or with `thick` |
+| `draw_line_strip`, `draw_line_dashed`, `draw_line_bezier`, `draw_spline_linear`, `draw_spline_catmull_rom` and others with `draw_spline_` | [Lines and curves](shapes.md#lines-and-curves) |
+| `set_shapes_texture`, `get_shapes_texture`, `get_shapes_texture_rectangle` | [Fill shapes with a texture](drawing-modes.md#fill-shapes-with-a-texture) |
+| `begin_scissor_mode`, `end_scissor_mode` | [Draw only inside a rectangle](drawing-modes.md#draw-inside-a-rectangle), Vulkan only |
+| `begin_blend_mode`, `end_blend_mode`, `set_blend_factors`, `set_blend_factors_separate` | [Mix colors](drawing-modes.md#mix-colors-with-what-is-already-there) with what is already drawn, Vulkan only |
+
+## Translate a raylib program
+
+- `DrawText` becomes `draw_text` and `BeginMode2D` becomes `begin_mode_2d`.
+- The endings `V`, `Rec`, `Ex` and `Pro` go away. `DrawTexture`, `DrawTextureV`,
+  `DrawTextureEx`, `DrawTextureRec` and `DrawTexturePro` are all `draw_texture`.
+- Constants lose their prefix. `KEY_SPACE` is `.SPACE` and `BLEND_ADDITIVE` is
+  `.ADDITIVE`.
+- A render texture is not upside down here. Draw it without the minus in front of
+  its height.
+- raylib programs often draw a render texture inside
+  `BeginBlendMode(BLEND_ALPHA_PREMULTIPLY)`. Leave that out. The colors are right
+  without it, and with it the transparent parts get too bright.
+- Call `reset_temporary_storage()` once in every pass of your loop.
+
+[Still missing](README.md#what-is-still-missing) lists what mrknlib does not have
+yet.

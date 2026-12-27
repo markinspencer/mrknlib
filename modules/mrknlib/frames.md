@@ -1,163 +1,149 @@
-# Draw and present a frame
+# Other frame loops
 
-Use `draw_frame` for a game loop on the window's main thread. Write the loop
-and pass a Jai `#code` block for one iteration. The block can read and change
-the caller's local variables. This loop uses `open_window`.
+Most games draw between `begin_drawing()` and `end_drawing()`, as on the
+[start page](README.md#your-first-program). This page has two more ways. Both
+read events and time in the same way.
+
+| Way | Use it when |
+| --- | --- |
+| `begin_drawing`, `end_drawing` | This is the normal way. |
+| [`draw_frame`](#draw-a-frame-with-a-block) | An error in the middle must stop the frame. |
+| [`begin_frame`, `end_frame`](#own-a-frame-explicitly) | You decide yourself when a frame is shown or thrown away. |
+
+## Draw a frame with a block
+
+`draw_frame` takes the background color and a block of code. It reads the
+events, runs the block and shows the frame.
 
 ```jai
-m.set_target_fps(30);
-x: float32 = 16;
-while !m.window_should_close() {
-    reset_temporary_storage();
-    _, diagnostic := m.draw_frame(m.DARKBLUE, #code {
-        if m.key_state(.ESCAPE).pressed break;
-        x += cast(float32) (100 * m.frame_time());
-        ok, error := m.draw_rectangle(x, 100, 32, 32, m.GOLD);
-        if !ok return error;
-    });
-    if diagnostic return diagnostic;
+#import "Basic";
+#import "mrknlib";
+
+run :: () -> string {
+    ok, error := init_window(400, 240, "A frame in a block");
+    if !ok return error;
+    defer close_window();
+    set_target_fps(60);
+
+    x: float32 = 16;
+    while !window_should_close() {
+        reset_temporary_storage();
+        _, frame_error := draw_frame(DARKBLUE, #code {
+            if is_key_pressed(.SPACE) x = 16;
+            x += 100 * get_frame_time();
+            drawn, reason := draw_rectangle(.{x, 100, 32, 32}, GOLD);
+            if !drawn return reason;
+        });
+        if frame_error return frame_error;
+    }
+    return "";
+}
+
+main :: () {
+    error := run();
+    if error print("%\n", error);
 }
 ```
 
-This excerpt runs in a function that returns a string. It opens the window
-before the loop and uses a deferred `close_window()` on exit.
-[Complete introductory project](../../examples/external/loop/main.jai) · [First-use guide](../../verification/scenarios/first-use.md#run-your-first-loop)
+The block can use the variables around it. `break`, `continue` and `return` work
+as usual and throw the frame away. The window then keeps its last picture. Read
+an error before you reset temporary storage.
 
-`draw_frame(background: Color, body: Code) -> Loop_Frame_Status, string`
-starts a frame, runs the block with current input and timing, and presents
-when the block completes normally. Read and handle the returned diagnostic.
-Use the status when your caller needs to track whether a frame presented.
-
-The opener decides who reads SDL events. With `open_window`, each call polls
-once before drawing. With `open_window_for_host_events`, your application
-polls, and each call draws from the last completed poll without reading the
-queue. [Host event guide](events.md)
+`draw_frame(background, body)` returns a `LoopFrameStatus` and an error.
 
 | Status | Meaning |
 | --- | --- |
-| `.PRESENTED` | The block completed and the frame presented. |
-| `.SKIPPED` | The drawable was unavailable before drawing or the renderer skipped presentation. With `open_window`, the call sleeps for 16 ms before returning. With host-managed events it returns without a delay and the host paces the retry. |
-| `.CLOSED` | A window close request is pending. The caller still owns the open window. |
-| `.FAILED` | The diagnostic explains the rejected call or the frame failure. |
+| `.PRESENTED` | The frame is on the screen. |
+| `.SKIPPED` | The window is minimized, so the block did not run. The call waited 16 ms. |
+| `.CLOSED` | The player wants to close the window. It stays open until `close_window()`. |
+| `.FAILED` | The error says why. |
 
-Only failure has a diagnostic. While minimized or without a drawable extent,
-the call skips the block. With `open_window` it still polls, and the next
-ready frame sees its own snapshot. If updates must run while drawing is
-skipped, poll in the host or use explicit polling and frame ownership below.
-`window_should_close()` queries the close flag. It leaves event processing
-to the next poll or automatic scoped call.
+Only `.FAILED` comes with an error. It fails without reading events if no window
+is open or another frame has begun. In the block, end every camera, clip, blend
+mode, render texture and 3D view that you begin.
 
-A call fails before polling if no window is open, a frame is active, or a
-host-managed window has no completed poll. Inside the block, issue draw
-calls and close any 3D view, target or effect you open. Caller defers inside the block run
-as it exits. `break`, `continue` and `return` transfer control to the
-surrounding Jai code and discard the frame. Keep the loop's temporary
-storage policy in the caller and read diagnostics before resetting it.
+If your game must go on while the window is minimized, use an explicit frame. If
+your program reads the SDL events itself, `draw_frame` leaves them alone and
+does not wait. See [host events](events.md).
 
-## Recover in a drawing block
+The [loop example](../../examples/external/loop/main.jai) is a complete project.
 
-Return a failed draw's diagnostic from the function containing the block.
-The scope discards earlier draws on that exit. The caller can read the
-error and call the function again with corrected inputs.
+### Go on after an error
+
+Put the frame into a procedure and return the error of the call that failed. The
+frame is thrown away, and you can try again with better values.
 
 ```jai
-draw_sprite_frame :: (sprite: m.Texture, scale: m.Vec2) -> string {
-    _, diagnostic := m.draw_frame(m.DARKBLUE, #code {
-        ok, error := m.draw_rectangle(4, 4, 16, 16, m.GOLD);
-        if !ok return error;
-        ok, error = m.draw_sprite(sprite, .{24, 16}, scale = scale);
-        if !ok return error;
+draw_player :: (player: Texture2D) -> string {
+    _, error := draw_frame(DARKBLUE, #code {
+        draw_rectangle(4, 4, 16, 16, GOLD);
+        ok, reason := draw_texture(player, 24, 16);
+        if !ok return reason;
     });
-    return diagnostic;
+    return error;
 }
 ```
 
-Try this with a live sprite and a scale of `.{0, 1}`. Expect the positive
-scale diagnostic and the previously presented image. Call it again with
-`.{1, 1}` and expect both the rectangle and the sprite.
-[Scoped loop checks](../../verification/scenarios/loop.md)
+With an unloaded texture this returns the reason, and neither the rectangle nor
+the texture appears. The next call with a loaded texture shows both.
 
 ## Own a frame explicitly
 
-Use explicit ownership when you need updates independent of drawable frames
-or decide when to present or cancel. It works with either window opener.
-
-On the window's main thread, poll events before calling
-`begin_frame(background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string`.
-Use the returned owner's `status` to choose what to do.
-
-| Status | Meaning | Caller action |
-| --- | --- | --- |
-| `.READY` | The frame is open and the diagnostic is empty. | Queue draws. Finish with `end_frame(owner)` or `cancel_frame(owner)`. |
-| `.SKIPPED` | The open window is minimized or has no drawable or logical extent. The diagnostic is empty. | Keep polling and try again on a later iteration. |
-| `.FAILED` | The diagnostic explains why the frame could not begin. | Report or handle the diagnostic. |
-
-Only a ready owner can finish its frame. Pass the owner back as returned.
-Keep the value local to the calling iteration. Its generation is reserved
-for ownership checks and stays distinct across close and reopen.
-A nested begin fails and the first owner can still finish its frame.
-Calling begin before opening a window or with a negative rectangle
-batch limit returns `.FAILED` with a diagnostic.
-
-`end_frame(owner: Frame_Owner) -> bool, string` consumes a current owner
-once. It returns true after presentation, false with an empty string for
-a skipped presentation, or false with a diagnostic on failure. Leaving a
-3D view, target or effect open discards the frame and reports the missing
-scope end. The next ready frame starts with window drawing, the default
-effect and no 3D view.
-
-`cancel_frame(owner: Frame_Owner) -> bool, string` consumes a current
-owner and discards its queued draws even when a scope is open or the
-window changed size. It submits and presents no work. It leaves earlier
-submissions running and keeps the last submitted target contents. A
-fresh target whose first write was discarded stays unreadable. Released
-resources stay released and retire after any earlier GPU use.
-
-With a default, skipped, failed, stale or consumed owner, either finish
-call returns false with a diagnostic and preserves the current frame
-and counters. Closing the window discards an unfinished frame and
-resets the counters.
-
-## Recover on an early return
-
-Use one `defer` immediately after a ready begin. It discards pending draws
-on any early return. After `end_frame(owner)` consumes the owner, the defer
-has no effect. The caller can handle an error and begin again on the
-same window.
+1. Call `poll_input_events()` once in every pass.
+2. Call `begin_frame(background)`. It returns an owner and an error.
+3. Draw if `owner.status` is `.READY`.
+4. Call `end_frame(owner)` to show the frame or `cancel_frame(owner)` to throw
+   it away.
 
 ```jai
-draw_target_frame :: (target: m.Texture) -> bool, string {
-    owner, error := m.begin_frame(.{17, 24, 39, 255});
-    if owner.status != .READY return false, error;
-    defer m.cancel_frame(owner);
+draw_preview :: (target: RenderTexture2D) -> string {
+    owner, error := begin_frame(BLACK);
+    if owner.status != .READY return error;
+    defer cancel_frame(owner);
 
     ok: bool;
-    ok, error = m.begin_target(target, .{17, 83, 211, 255});
-    if !ok return false, error;
-    m.draw_rectangle(4, 4, 16, 16, .{240, 168, 96, 255});
-    ok, error = m.end_target();
-    if !ok return false, error;
+    ok, error = begin_texture_mode(target);
+    if !ok return error;
+    clear_background(SKYBLUE);
+    draw_rectangle(4, 4, 16, 16, GOLD);
+    end_texture_mode();
 
-    ok, error = m.draw_sprite(target, .{24, 16});
-    if !ok return false, error;
-    return m.end_frame(owner);
+    ok, error = draw_texture(target.texture, 24, 16);
+    if !ok return error;
+    ok, error = end_frame(owner);
+    return error;
 }
 ```
 
-Return the error from the operation that failed. With explicit
-cancellation, keep that message primary and include any cancellation
-error as additional context. Frame ownership errors and scope begin and
-end errors use fixed strings. Draw and presentation diagnostics can use
-temporary storage. Read them before the next `reset_temporary_storage()`.
-Use a persistent allocator with `copy_string(error)` to retain them past
-the reset. See the [2D drawing scope rules](README.md#draw-a-frame).
+The `defer` throws the frame away on every early return. After `end_frame` it
+does nothing.
 
-`frame_stats()` reports the most recently finished frame's counters.
-Cancellation counts its `draw_rectangle()` calls, including clipped,
-invalid and wrong-scope rectangles, and reports zero native draws.
-A rejected owner or a skipped or failed begin preserves the prior
-counters. A skipped or failed end with a current owner includes the
-work done before it finished.
+| Status of the owner | Meaning |
+| --- | --- |
+| `.READY` | Draw and end the frame. |
+| `.SKIPPED` | The window is minimized. There is no error. Try again in the next pass. |
+| `.FAILED` | The error says why the frame could not begin. |
 
-See the [recovery checks](../../verification/scenarios/frame-recovery.md)
-for complete examples of cancellation, resize and resource retirement.
+`end_frame(owner)` returns `ok, error, presented`. `presented` is false without
+an error when the window is minimized. If a camera, clip, blend mode, render
+texture or 3D view is still open, the frame is thrown away and the error names
+the missing call. The next frame starts without any of them.
+
+`cancel_frame(owner)` returns `ok, error`. Nothing is drawn, and a render texture
+keeps the picture from before.
+
+An owner works once. `end_frame` and `cancel_frame` return an error for an owner
+that is not ready, is already used or belongs to another frame. The current
+frame goes on. Closing the window ends an open frame.
+
+`begin_frame(background, rectangle_batch_limit = 1)` gives every rectangle its
+own draw command. Use it only to measure.
+
+## Frame statistics
+
+`frame_stats()` describes the last frame that ended. `rectangle_calls` counts the
+rectangles you asked for. `native_draws` counts the draw commands, 0 after
+`cancel_frame`.
+
+See the [loop checks](../../verification/scenarios/loop.md) and the
+[recovery checks](../../verification/scenarios/frame-recovery.md).

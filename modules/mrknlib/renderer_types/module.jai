@@ -12,6 +12,32 @@ TextureFilter :: enum u8 {
     ANISOTROPIC_16X;
 }
 
+BlendFactor :: enum s32 {
+    ZERO                     :: 0;
+    ONE                      :: 1;
+    SRC_COLOR                :: 0x0300;
+    ONE_MINUS_SRC_COLOR;
+    SRC_ALPHA;
+    ONE_MINUS_SRC_ALPHA;
+    DST_ALPHA;
+    ONE_MINUS_DST_ALPHA;
+    DST_COLOR;
+    ONE_MINUS_DST_COLOR;
+    SRC_ALPHA_SATURATE;
+    CONSTANT_COLOR           :: 0x8001;
+    ONE_MINUS_CONSTANT_COLOR;
+    CONSTANT_ALPHA;
+    ONE_MINUS_CONSTANT_ALPHA;
+}
+
+BlendEquation :: enum s32 {
+    ADD              :: 0x8006;
+    MIN;
+    MAX;
+    SUBTRACT         :: 0x800A;
+    REVERSE_SUBTRACT;
+}
+
 SwapchainFormat :: enum {
     NONE;
     RGBA8_UNORM;

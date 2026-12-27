@@ -7,10 +7,14 @@ or [build a terminal program](#build-the-standalone-consumer) without graphics t
 
 ## Draw your first frame
 
-Use `draw_frame` to poll events, update from the current frame time and draw.
-The caller writes the loop and decides when to exit. Use explicit frame
-ownership to control polling, presentation and cancellation separately.
-[Introductory project](examples/external/loop/main.jai) · [Frame API](modules/mrknlib/frames.md)
+The calls have the names and the shape of raylib's. Copy the
+[first program](modules/mrknlib/README.md#your-first-program) from the module guide,
+build it with one command and change it. The guide goes on with input, shapes, text,
+pictures, sound and a camera.
+
+The [introductory project](examples/external/loop/main.jai) shows a second loop with
+`draw_frame`. It reads events, runs your block and shows the result, and throws the
+picture away if the block leaves early. [Other frame loops](modules/mrknlib/frames.md)
 
 Build [Signal Ridge](examples/external/ridge/README.md) for a complete
 external 3D project with a lit model, instancing, camera controls and
@@ -82,11 +86,11 @@ at this point and the existing `m` import is in scope.
     if path_error return path_error;
     texture, load_error := m.load_texture(path);
     if load_error return load_error;
-    defer m.release_texture(texture);
+    defer m.unload_texture(texture);
 ```
 
 The diagnostics return from `show` to the existing caller. The texture is
-released before the window closes. The pointer stays visually unchanged
+unloaded before the window closes. The pointer stays visually unchanged
 because loading a texture alone draws nothing.
 
 The [first-use guide](verification/scenarios/first-use.md) adds a sprite and a
@@ -300,7 +304,7 @@ if ($LASTEXITCODE) { throw 'Effects build failed' }
 Press **Space** to switch the middle disk between orange and green.
 The outer disks stay peach. Press **Escape** or close the window to quit.
 
-To [use your own HLSL effect](modules/mrknlib/textures.md#color-effects),
+To [use your own HLSL effect](shaders/README.md#custom-color-effect),
 pass `-Effect` and a file path to the shader build. Restart the example
 to see the change. The [effect checks](verification/scenarios/effects.md)
 compare both shapes and sprites with a shader that swaps red and blue.
@@ -350,8 +354,8 @@ if ($LASTEXITCODE) { throw 'Measurement example failed' }
 Expect these measurements for `"Café ?\nA B"`.
 
 ```text
-1x scale gives 36 by 26 pixels with baselines at 11 and 24.
-2x scale gives 72 by 52 pixels with baselines at 22 and 48.
+1x scale gives 36 by 28 pixels with baselines at 11 and 26.
+2x scale gives 72 by 54 pixels with baselines at 22 and 50.
 ```
 
 See [measuring text](modules/mrknlib/fonts.md#calls) for layout
@@ -537,9 +541,10 @@ and eighth volume. Press **Escape** or close the window to quit.
 If the device or file is unavailable, the example prints the error
 and the pads still respond to your keys.
 
-Each [`play_sound()`](modules/mrknlib/README.md#playback-and-volume) call
-returns a separate voice. You can release the clip while its voices play.
-Closing audio stops the voices and frees any remaining clips.
+The left pad plays the loaded sound and the right pad plays an alias of it,
+made with [`load_sound_alias()`](modules/mrknlib/README.md#sound). Both share
+the samples and have their own position and volume. Closing audio stops and
+frees every sound.
 The [audio checks](verification/scenarios/audio.md) verify loading and
 device recovery. The [playback checks](verification/scenarios/playback.md)
 capture the mix to disk while a window responds to input.
@@ -587,7 +592,7 @@ $LASTEXITCODE
 ```
 
 Expect `RGBA 17 83 211 255` and exit code `0`. Each channel in `mrknlib.Color`
-is an unsigned byte. Omitting `alpha` gives a fully opaque color (`255`).
+is an unsigned byte. Omitting `a` gives a fully opaque color (`255`).
 See the [consumer checks](verification/scenarios/consumer.md) to verify a clean
 build, paths with spaces, and a missing module.
 
@@ -607,13 +612,15 @@ for `Extensions/SDL3` (SDL 3.4.22), `Vulkan` (headers 1.4.371), and `d3d12`.
 The Windows SDK supplies the Direct3D 12 and DXGI import libraries.
 
 For SDL, use the same PowerShell session. Set `JAIC_NATIVE_LIBS` so Jacket
-copies the matching `SDL3.dll` next to the executable.
+copies the matching `SDL3.dll` next to the executable. A program that calls
+`load_font` also links `freetype.lib`. It comes with Jacket in
+`native-libs\windows-x64`.
 
 ```powershell
 $env:SDL3_DIR = Read-Host 'Folder containing SDL lib and include'
 $env:JAIC_NATIVE_LIBS = "$env:SDL3_DIR\lib\x64"
 $env:Path = "$env:JAIC_NATIVE_LIBS;$env:Path"
-$env:LIB = "$env:JAIC_NATIVE_LIBS;$env:LIB"
+$env:LIB = "$env:JAIC_NATIVE_LIBS;$jacket\native-libs\windows-x64;$env:LIB"
 $env:INCLUDE = "$env:SDL3_DIR\include;$env:INCLUDE"
 ```
 
@@ -621,8 +628,9 @@ For Direct3D 12 only, stop here. Check that `Get-Command dxc.exe -All`
 finds a compiler for [DXIL](shaders/README.md) before building geometry.
 You can skip the Vulkan SDK.
 
-For Vulkan, Jacket looks for `vulkan.lib`. Copy the SDK import library under
-that name in a private folder. Leave the SDK files in place.
+For Vulkan, Jacket looks for `vulkan.lib`. `tools\build-project.ps1` provides
+it by itself. The `jaic` commands in this guide need a copy of the SDK import
+library under that name in a private folder. Leave the SDK files in place.
 
 ```powershell
 $env:VULKAN_SDK = Read-Host 'Folder containing Vulkan SDK Bin'

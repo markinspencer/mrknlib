@@ -1,4 +1,4 @@
-# Textures, render textures and effects
+# Textures and render textures
 
 A texture is an image on the graphics card. Open the window before you create
 or load one. Every call here that can fail returns a reason, and a failed load
@@ -115,15 +115,48 @@ while !window_should_close() {
 
 - Call `begin_texture_mode` before or after `begin_drawing`, but not inside
   another texture mode or a 3D view.
-- Call `clear_background` first each time. Drawing on top of the old picture is
-  not supported yet.
+- The picture stays from frame to frame, and new drawings go on top of it. Call
+  `clear_background` when you want to start over. A new target is transparent.
+  Direct3D 12 cannot keep the picture yet. There every `begin_texture_mode` needs
+  a `clear_background` before the first drawing.
 - Positions are pixels of the texture, from its top left corner.
   `get_render_width()` returns its width meanwhile.
 - `target.texture` is the picture. It is not upside down. raylib programs draw
   it with a negative height, so leave the minus out when you port one.
-- You cannot draw a target into itself, or before anything was drawn into it.
-- The picture stays from frame to frame. If a frame is discarded, the target
-  keeps the picture from before.
+- You cannot draw a target into itself, or before its first `begin_texture_mode`.
+- If a frame is discarded, the target keeps the picture from before. While the
+  window is minimized nothing is drawn, also not into targets.
+- A target starts without a camera, clip, blend mode or effect. After
+  `end_texture_mode` the ones from before are active again.
+
+This paints with the mouse. The target keeps every stroke:
+
+```jai
+#import "Basic";
+#import "mrknlib";
+
+main :: () {
+    init_window(800, 450, "Paint");
+    defer close_window();
+    set_target_fps(120);
+    canvas := load_render_texture(800, 450);
+    defer unload_render_texture(canvas);
+    begin_texture_mode(canvas);
+    clear_background(RAYWHITE);
+    end_texture_mode();
+
+    while !window_should_close() {
+        begin_drawing();
+        begin_texture_mode(canvas);
+        if is_mouse_button_down(.LEFT) draw_circle(get_mouse_position(), 8, MAROON);
+        if is_key_pressed(.C) clear_background(RAYWHITE);
+        end_texture_mode();
+        draw_texture(canvas.texture, 0, 0);
+        end_drawing();
+        reset_temporary_storage();
+    }
+}
+```
 
 The library stores the colors multiplied by alpha, so that transparent pictures
 blend correctly later. Reading them back can change dark or nearly transparent
@@ -132,59 +165,18 @@ colors by a step.
 The [render texture example](../../examples/targets.jai) draws one picture
 twice.
 
-## Color effects
-
-An effect runs a small shader for everything between `begin_effect` and
-`end_effect`. You pass it four numbers.
-
-```jai
-begin_effect(.[1, 0.5, 0.25, 1]);
-draw_circle(240, 100, 60, GOLD);
-end_effect();
-```
-
-Without a shader of your own, the four numbers multiply red, green, blue and
-alpha. An effect covers shapes, textures and text. End it before you start
-another one, before `end_texture_mode` and before `end_drawing`. A 3D view
-cannot start inside an effect. If an effect is still open at the end of the
-frame, the frame is discarded and `end_drawing` says why.
-
-### Build a custom effect
-
-Write one HLSL function that returns a color. Save it as `swap.hlsl` beside
-your program.
-
-```hlsl
-float4 effect(float4 color, float4 parameters) {
-    return color.bgra * parameters;
-}
-```
-
-`color` is the color of the pixel from 0 to 1 with straight alpha. For a
-texture it already contains the tint. The file cannot use `#include`, `#define`
-or other lines with `#`, and no global variables or textures of its own.
-
-```powershell
-& "$library\tools\build-project.ps1" -Source .\main.jai -Effect .\swap.hlsl
-```
-
-One program has one effect function. The [effects example](../../examples/effects.jai)
-applies the built-in tint to one of three circles. The
-[shader guide](../../shaders/README.md) lists the files.
-
 ## Draw calls and order
 
 Later drawings cover earlier ones. Neighboring rectangles, lines and circles
 share one draw command, and so do neighboring uses of the same texture. Text of
-one font counts as one texture. Changing the texture, the render texture or the
-effect starts a new command. For many sprites, put them into one image and draw
+one font counts as one texture. Changing the texture or the render texture
+starts a new command. For many sprites, put them into one image and draw
 parts of it.
 
 `frame_stats()` returns `native_draws`, the number of draw commands of the last
 frame, and `rectangle_calls`, the number of rectangles you asked for.
 
 The [texture](../../verification/scenarios/textures.md),
-[sprite](../../verification/scenarios/sprites.md),
-[render texture](../../verification/scenarios/targets.md) and
-[effect](../../verification/scenarios/effects.md) scenarios check the pixels on
-both renderers.
+[sprite](../../verification/scenarios/sprites.md) and
+[render texture](../../verification/scenarios/targets.md) scenarios check the
+pixels on both renderers.

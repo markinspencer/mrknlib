@@ -49,7 +49,7 @@ Require an exact RGB match for each pair.
   return success with an empty diagnostic and add zero vertices.
 - After cancellation, the previous 72 white pixels persist. Before a
   frame and after cancellation, each rejected draw directs the caller
-  to `begin_frame()`. The fixture retains two distinct diagnostics
+  to `begin_drawing()`. The fixture retains two distinct diagnostics
   using a persistent allocator and checks them after a temporary
   storage reset.
 - The next ready frame covers the red rectangle with the green line,

@@ -35,6 +35,7 @@ Color :: struct {
 #load "monitors.jai";
 #load "input.jai";
 #load "frame.jai";
+#load "blending.jai";
 #load "loop.jai";
 #load "draw_2d.jai";
 #load "shapes.jai";

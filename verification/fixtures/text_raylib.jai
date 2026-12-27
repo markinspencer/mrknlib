@@ -15,13 +15,16 @@ TEXTS :: string.[
     "A", "GAME PAUSED", "Score 120   Lives 3", " !\"#$%&'()*+,-./0123456789:;<=>?", "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`",
     "abcdefghijklmnopqrstuvwxyz{|}~\x7f", "\xc2\xa0¡¢£¤¥¦§¨©ª«¬\xc2\xad®¯°±²³´µ¶·¸¹º»¼½¾¿",
     "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞß", "àáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ", "snow ☃ man \xff end",
+    "A\xcc\x81", "A\xcc\x81BC", "A\xcc\x81\nA", "A\nA\xcc\x81", "A\xcc\x80\n", "\xcc\x81", "e\xcc\x81\xcc\x88 o\xcc\x82\n\xcc\x83",
     "tab\tstop", "iiiiiiiiiiiiiiii\nWWWW", "WWWWWWWW\niiiiiiiiii", "one\n\nthree\n", "\n", "  ", "",
 ];
-SIZES :: s32.[-7, 0, 1, 9, 10, 11, 13, 19, 20, 25, 26, 30, 33, 40, 64, 100, 333];
-SPACINGS :: float32.[0, 1, 2.5, -1];
+SIZES :: s32.[-7, 0, 1, 5, 9, 10, 11, 13, 19, 20, 25, 26, 30, 32, 33, 40, 64, 100, 333];
+SPACINGS :: float32.[0, 1, 2, 2.5, -1];
 FONT_FILE :: "assets/fonts/noto-sans/NotoSans-Regular.ttf";
-FONT_SIZE :: 26;
+FONT_SIZES :: s32.[26, 32, SMALLEST_SIZE];
 SMALLEST_SIZE :: 5;
+LETTERS :: 191;
+COMBINING_MARKS :: 0x70;
 
 Line :: struct {
     text: string;
@@ -57,18 +60,21 @@ compare_widths :: () {
 compare_areas :: (name: string, font: Font, reference: Raylib.Font) {
     count := 0;
     for text: TEXTS for size: SIZES if size > 0 for spacing: SPACINGS {
-        font_size := cast(float32) size + 0.3 * it_index;
-        ours, theirs := measure_text(font, text, font_size, spacing), Raylib.MeasureTextEx(reference, temp_c_string(text), font_size, spacing);
-        check(ours.x == theirs.x && abs(ours.y - theirs.y) < 0.001,
-              tprint("% measures \"%\" at % with spacing %: expected %, got %", name, text, font_size, spacing, theirs, ours));
-        count += 1;
+        for font_size: float32.[xx size, xx size + 0.3] {
+            ours, theirs := measure_text(font, text, font_size, spacing), Raylib.MeasureTextEx(reference, temp_c_string(text), font_size, spacing);
+            check(ours.x == theirs.x && abs(ours.y - theirs.y) < 0.001,
+                  tprint("% measures \"%\" at % with spacing %: expected %, got %", name, text, font_size, spacing, theirs, ours));
+            count += 1;
+        }
     }
     print("MeasureTextEx with %: % equal\n", name, count);
 }
 
 compare_file :: (font_size: s32) {
-    codepoints: [191] s32;
-    for *code, index: codepoints code.* = xx (ifx index < 95 then 32 + index else 160 + index - 95);
+    codepoints: [LETTERS + COMBINING_MARKS] s32;
+    for *code, index: codepoints {
+        code.* = xx (ifx index < 95 then 32 + index else ifx index < LETTERS then 160 + index - 95 else 0x300 + index - LETTERS);
+    }
     font, error := load_font(FONT_FILE, font_size);
     check(!error, error);
     defer unload_font(font);
@@ -124,8 +130,7 @@ main :: () {
     check(Raylib.IsWindowReady(), "open raylib's hidden window");
     compare_widths();
     compare_areas("the default font", get_font_default(), Raylib.GetFontDefault());
-    compare_file(FONT_SIZE);
-    compare_file(SMALLEST_SIZE);
+    for FONT_SIZES compare_file(it);
     check_letters_without_advance();
     draw_with_raylib();
 

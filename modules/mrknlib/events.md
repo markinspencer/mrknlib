@@ -1,13 +1,13 @@
 # Share the SDL event queue with a host
 
-When mrknlib reads events, call `open_window` and use [`draw_frame`](frames.md)
-to poll automatically once per iteration. For [explicit ownership](frames.md#own-a-frame-explicitly),
-call `poll_events()` yourself before drawing. Both forms use the mrknlib import.
+Most games need nothing from this page. After `init_window`, `end_drawing` and
+[`draw_frame`](frames.md) read the events themselves.
 
-If your application already reads SDL events, open the window with
-`open_window_for_host_events`. The host stays the only reader of the queue
-and draws with the same `draw_frame` block. The three calls of the poll have
-their own module.
+If your program already reads SDL events, open the window with
+`init_window_for_host_events(width, height, title)`. Your program, the host,
+stays the only reader of the queue and draws with `draw_frame` or
+`begin_drawing` and `end_drawing`. The three calls of the poll have their own
+module.
 
 ```jai
 #import "mrknlib";
@@ -21,8 +21,8 @@ Run these steps on the SDL main thread for each update.
    `sdl_events.forward_event(*event)`. Your own code can use the same event.
    [SDL_PollEvent](https://wiki.libsdl.org/SDL3/SDL_PollEvent)
 3. Call `sdl_events.end_poll()`, then apply the snapshot's actions once.
-4. Call `draw_frame` as often as you need. Every draw before the next poll
-   reads the same snapshot.
+4. Draw as many frames as you need. Every frame before the next poll reads the
+   same snapshot.
 
 ## Run the host example
 
@@ -54,14 +54,14 @@ try {
 | Escape or close | Exit with code 0 |
 
 Its `update` procedure polls and counts Space taps once. Its `draw`
-procedure moves the square by `frame_time()` on each frame. The loop
+procedure moves the square by `get_frame_time()` on each frame. The loop
 connects them.
 
 ```jai
 while true {
     reset_temporary_storage();
     update(*scene);
-    if m.key_state(.ESCAPE).pressed return "";
+    if m.window_should_close() return "";
 
     for 1..DRAWS_PER_POLL {
         status, diagnostic := draw(*scene);
@@ -88,9 +88,9 @@ leaves the event in the queue for the next poll.
 
 - Start a poll even when the queue is empty. A successful `begin_poll()`
   clears `pressed`, `released`, `press_count`, key repeats, unread keys and
-  characters, gamepad presses, pointer motion, wheel movement and dropped files
+  characters, gamepad presses, mouse movement, wheel movement and dropped files
   once. A tap becomes a hold or ends, and a swipe ends. Held buttons and keys,
-  gamepad axes, touch contacts, the last pointer coordinates and the
+  gamepad axes, touch contacts, the last mouse position and the
   [input settings](input.md#rules-for-every-call) carry into the new poll. The
   completed snapshot stays available through repeated reads and draws until the
   next poll.
@@ -119,7 +119,7 @@ leaves the event in the queue for the next poll.
   also covers events that leave mrknlib state alone.
 - Play [recorded events](recording.md) after `end_poll()`. They change the completed
   snapshot. `play_input_event` and `start_recording_input` are refused during a poll.
-- Leave `poll_events()` out of the host loop. If called with a host-managed
+- Leave `poll_input_events()` out of the host loop. If called with a host-managed
   window, it returns without draining SDL or clearing the snapshot. Closing
   the window ends any active poll. A reopened window needs its own completed
   poll before `draw_frame`.

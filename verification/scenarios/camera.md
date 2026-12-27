@@ -38,13 +38,13 @@ $shaderFolder = 'shaders'
 $missingShader = 'rectangle.vert.spv'
 $partial = Join-Path $run.FullName 'missing-package'
 New-Item -ItemType Directory -Path "$partial\$shaderFolder" -ErrorAction Stop | Out-Null
-Copy-Item -LiteralPath $exe, 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
+Copy-Item -LiteralPath 'build\camera-check.exe', 'build\SDL3.dll' -Destination $partial -ErrorAction Stop
 Get-ChildItem -LiteralPath "build\$shaderFolder" -File |
     Where-Object Name -ne $missingShader |
     Copy-Item -Destination "$partial\$shaderFolder" -ErrorAction Stop
-$partialExe = Join-Path $partial (Split-Path $exe -Leaf)
+$partialExe = Join-Path $partial 'camera-check.exe'
 $missingLog = Join-Path $run.FullName 'missing.log'
-& $partialExe > $missingLog 2>&1
+& $partialExe $run.FullName > $missingLog 2>&1
 $diagnostic = Select-String -LiteralPath $missingLog -Pattern "could not load.*$([regex]::Escape($missingShader))"
 if ($LASTEXITCODE -ne 1 -or !$diagnostic) { throw "Expected a missing $missingShader error. See $missingLog" }
 $diagnostic
@@ -70,7 +70,7 @@ The fixture draws three squares, each 20 world units across, on RGB
 (17, 24, 39). Blue (56, 189, 248) marks (-80, -40), orange (251, 146, 60)
 marks (0, 0), and green (74, 222, 128) marks (100, 60).
 
-| Image | Viewport | Camera center | Zoom | Blue center | Orange center | Green center |
+| Image | Viewport | Camera target | Zoom | Blue center | Orange center | Green center |
 | --- | --- | --- | --- | --- | --- | --- |
 | `initial.bmp` | 400 × 240 | (0, 0) | 1 | (120, 80) | (200, 120) | (300, 180) |
 | `panned.bmp` | 400 × 240 | (18, 4) | 1 | (102, 76) | (182, 116) | (282, 176) |
@@ -82,10 +82,11 @@ At zoom 2, expect 40 pixels per side. Before the resize, only columns
 239. After the resize all three squares fit. The [capture helper](../fixtures/capture/module.jai)
 checks every pixel of the fixture's client area.
 
-For each row the fixture sends motion events to its own window ID at
-the listed centers. It reads `pointer_position()` and checks each
-`screen_to_world` result against the marker's world position.
-`world_to_screen` must restore the original pointer coordinates.
+The camera offset is the middle of the viewport in every row. The
+fixture sends motion events to its own window ID at the listed centers.
+It reads `get_mouse_position()` and checks each `get_screen_to_world_2d`
+result against the marker's world position. `get_world_to_screen_2d`
+must restore the original mouse coordinates.
 
 Check the same round trips at the viewport center and four corners.
 Use the outer edges, including the full width and height. For the last
@@ -93,11 +94,11 @@ row, (0, 0) maps to (-112, -76), (520, 320) maps to (148, 84), and
 (260, 160) maps to (18, 4).
 
 Before opening the window, the fixture checks that both conversions
-return (0, 0) and `false` for zero, negative, or nonfinite zoom or
-viewport dimensions. It also checks a nonfinite center, a nonfinite
-point, and overflow in each direction. A valid point outside the
-viewport must stay outside. At zoom 0.5 with center (18, 4) and size
-401 × 241, screen (-9, 250) maps to world (-401, 263) and back.
+return (0, 0) for a NaN or infinite zoom, an infinite target and a NaN
+point. A zoom of 0 must give (0, 0) for the world, and so must overflow
+in each direction. A valid point outside the viewport must stay
+outside. At zoom 0.5 with target (18, 4) and the offset (200.5, 120.5),
+screen (-9, 250) maps to world (-401, 263) and back.
 
 ## Check drawing through the camera
 
@@ -139,6 +140,7 @@ with an open camera must fail, and the next frame must draw normally.
 
 Run the same example executable from the project root. Keep its
 640 × 360 client area at the original size for the first three steps.
+The line of text at the top must stay in its place in every step.
 
 ```powershell
 & $exe > "$run\example.log" 2>&1

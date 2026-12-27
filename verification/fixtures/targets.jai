@@ -3,6 +3,7 @@
 #import "String";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 capture :: #import,dir "capture";
 #load "texture_readback.jai";
 
@@ -138,7 +139,7 @@ draw_scene :: (first: Target, second: Target, yellow: Texture) {
     drawn, diagnostic := mrknlib.draw_texture(first.texture, .{});
     check(!drawn && contains(diagnostic, "no contents"),
           tprint("reject uninitialized target: %", diagnostic));
-    ok, error := mrknlib.begin_effect(.[0.5, 1, 0.25, 1]);
+    ok, error := effects.begin_effect(.[0.5, 1, 0.25, 1]);
     check(ok && !error, error);
     mrknlib.draw_rectangle(0, 0, 160, 160, .{36, 36, 216, 255});
 
@@ -155,12 +156,12 @@ draw_scene :: (first: Target, second: Target, yellow: Texture) {
     mrknlib.draw_rectangle(6, -1, 3, 3, .{48, 208, 112, 255});
     mrknlib.draw_rectangle(-1, 4, 3, 3, .{72, 128, 232, 255});
     mrknlib.draw_circle(.{4, 3}, 2, .{243, 81, 54, 85});
-    ok, error = mrknlib.begin_effect(.[0.25, 0.5, 1, 1]);
+    ok, error = effects.begin_effect(.[0.25, 0.5, 1, 1]);
     check(ok && !error, error);
     ok, error = mrknlib.end_texture_mode();
     check(!ok && contains(error, "end_effect"), "keep the inner effect active");
     mrknlib.draw_line(.{-1, 2.5}, .{4, 2.5}, 1, .{200, 220, 252, 255});
-    ok, error = mrknlib.end_effect();
+    ok, error = effects.end_effect();
     check(ok && !error, error);
     drawn, diagnostic = mrknlib.draw_texture(yellow, .{6, 4}, 0, 3);
     check(drawn && !diagnostic, tprint("draw clipped sprite after rejected feedback: %", diagnostic));
@@ -169,7 +170,7 @@ draw_scene :: (first: Target, second: Target, yellow: Texture) {
     drawn, diagnostic = mrknlib.draw_texture(first.texture, .{0, 0, 2, 2}, .{192, 32, 32, 32}, .{}, 0);
     check(drawn && !diagnostic, tprint("tint corner: %", diagnostic));
     mrknlib.draw_circle(.{264, 48}, 16, .{236, 104, 64, 255});
-    ok, error = mrknlib.end_effect();
+    ok, error = effects.end_effect();
     check(ok && !error, error);
     w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
     position := mrknlib.get_world_to_screen_2d(.{8, 32}, .{offset = .{xx (w / 2), xx (h / 2)}, target = .{80, 56}, zoom = 2});
@@ -230,7 +231,7 @@ reject_window_draws :: (texture: Texture) {
     expect_no_frame("draw_text()", ok, error);
     ok, error = mrknlib.clear_background(.{255, 0, 255, 255});
     expect_no_frame("clear_background()", ok, error);
-    ok, error = mrknlib.begin_effect(.[1, 1, 1, 1]);
+    ok, error = effects.begin_effect(.[1, 1, 1, 1]);
     expect_no_frame("begin_effect()", ok, error);
     ok, error = mrknlib.begin_3d(.{position = .{0, 0, 5}});
     expect_no_frame("begin_3d()", ok, error);

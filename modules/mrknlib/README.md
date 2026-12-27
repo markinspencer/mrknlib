@@ -3,7 +3,8 @@
 mrknlib is a library for games in Jai on Windows. Its calls follow
 [raylib](https://www.raylib.com/cheatsheet/cheatsheet.html). `DrawText` becomes
 `draw_text`, `KEY_SPACE` becomes `.SPACE` and `Vector2` stays `Vector2`. It
-draws with Vulkan or Direct3D 12.
+draws with Vulkan or Direct3D 12. Some parts of raylib are
+[still missing](#what-is-still-missing).
 
 ## Your first program
 
@@ -116,7 +117,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | Coming from an older version | [Old and new names](names.md) |
 | Window and loop | [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
 | Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
-| Drawing | [Textures, render textures and effects](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md) |
+| Drawing | [Shapes, outlines and curves](shapes.md), [textures and render textures](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md), [clip and blend modes](drawing-modes.md) |
 | 3D | [Views, meshes and models](3d.md), [directional light](lighting.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
@@ -187,6 +188,9 @@ Draw between `begin_drawing()` and `end_drawing()`. Start with
 window shows nothing, but the loop goes on. `frame_stats()` tells how many draw
 commands the last frame needed.
 
+Every begin call needs its end call. If one is missing, for example
+`end_mode_2d()`, the frame is not shown and the program prints the reason once.
+
 [Other frame loops](frames.md) shows `draw_frame` and the explicit
 `begin_frame`, for programs that must decide themselves when to present.
 
@@ -204,8 +208,60 @@ commands the last frame needed.
 | `draw_circle(center_x, center_y, radius, color)`, `draw_circle(center, radius, color)` | A filled circle. |
 | `draw_circle_lines(center, radius, color)`, `draw_circle_lines(center, radius, thick, color)` | The edge of a circle. `thick` grows inward. |
 
-The other shapes of raylib follow. The [shapes example](../../examples/shapes.jai)
-draws lines and circles.
+### More filled shapes
+
+| Call | What it draws |
+| --- | --- |
+| `draw_triangle(v1, v2, v3, color)` | A triangle. The order of the points does not matter. |
+| `draw_triangle_fan(points, color)` | Triangles that all share the first point. |
+| `draw_triangle_strip(points, color)` | A band of triangles. Each shares two points with the one before. |
+| `draw_poly(center, sides, radius, rotation, color)` | A shape with equal sides, such as a hexagon. |
+| `draw_rectangle_rounded(rec, roundness, segments, color)` | A rectangle with round corners. `roundness` runs from 0 to 1. |
+| `draw_circle_sector(center, radius, start_angle, end_angle, segments, color)` | A piece of a circle, like a slice of pie. |
+| `draw_ring(center, inner_radius, outer_radius, start_angle, end_angle, segments, color)` | A ring or a part of one. |
+| `draw_ellipse(center_x, center_y, radius_h, radius_v, color)`, `draw_ellipse(center, radius_h, radius_v, color)` | An ellipse. `radius_h` is half its width, `radius_v` half its height. |
+| `draw_triangle_gradient(v1, v2, v3, c1, c2, c3)` | A triangle with a color for each corner. |
+| `draw_rectangle_gradient_v(x, y, width, height, top, bottom)` | A rectangle that changes from `top` to `bottom`. |
+| `draw_rectangle_gradient_h(x, y, width, height, left, right)` | A rectangle that changes from `left` to `right`. |
+| `draw_rectangle_gradient(rec, top_left, bottom_left, bottom_right, top_right)` | A rectangle with a color for each corner. |
+| `draw_circle_gradient(center, radius, inner, outer)` | A circle that changes from the middle to the edge. |
+
+Angle 0 points right and angles turn clockwise. `segments` is the number of
+straight pieces of a curve. With 0 the curve looks smooth. `points` is an array.
+
+```jai
+draw_triangle(.{100, 40}, .{60, 110}, .{140, 110}, MAROON);
+draw_circle_sector(.{220, 80}, 40, 30, 330, 0, GOLD);
+draw_triangle_fan(.[.{300, 40}, .{340, 80}, .{300, 120}, .{260, 80}], DARKGREEN);
+```
+
+### Outlines
+
+Without `thick` a line is one pixel wide. `thick` goes before the color and grows
+inward, for example `draw_rectangle_lines(rec, 4, RED)`.
+
+| Call | What it draws |
+| --- | --- |
+| `draw_rectangle_lines(x, y, width, height, color)`, `draw_rectangle_lines(rec, thick, color)` | The edge of a rectangle. |
+| `draw_rectangle_rounded_lines(rec, roundness, segments, color)` | The edge of a rectangle with round corners. |
+| `draw_triangle_lines(v1, v2, v3, color)` | The edge of a triangle. |
+| `draw_poly_lines(center, sides, radius, rotation, color)` | The edge of a shape with equal sides. |
+| `draw_circle_sector_lines(center, radius, start_angle, end_angle, segments, color)` | The edge of a piece of a circle. |
+| `draw_ring_lines(center, inner_radius, outer_radius, start_angle, end_angle, segments, color)` | The edges of a ring or of a part of one. |
+| `draw_ellipse_lines(center, radius_h, radius_v, color)` | The edge of an ellipse. |
+
+### Curves and dashed lines
+
+| Call | What it draws |
+| --- | --- |
+| `draw_line_strip(points, color)` | Lines from point to point. |
+| `draw_line_dashed(start, end, dash_size, space_size, color)` | A dashed line. |
+| `draw_line_bezier(start, end, thick, color)` | A soft curve between two points. |
+| `draw_spline_catmull_rom(points, thick, color)` | A curve through many points. There are four more kinds of splines. |
+
+The [shape guide](shapes.md) has every form of these calls, and the
+[shape gallery](../../examples/shape_gallery.jai) shows them. You can also
+[fill shapes with a texture](drawing-modes.md#fill-shapes-with-a-texture).
 
 ## Drawing textures
 
@@ -228,7 +284,8 @@ draw_texture(player, 40, 60);
 
 Load textures after `init_window`. `texture.width` and `texture.height` are the
 size in pixels. The [texture guide](textures.md) covers pixels from memory,
-mipmaps, render textures and color effects.
+mipmaps and render textures. With Vulkan a render texture keeps its picture, so
+you can [paint a little more in every frame](textures.md#render-textures).
 
 A path starts at the folder you run the program from. The build copies an
 `assets` folder beside `main.jai` into `build`. To find it from everywhere, use
@@ -249,24 +306,42 @@ draw_text(font, "Title", .{20, 60}, 48, 1, MAROON);
 
 ## 2D camera
 
-`Camera2D` has raylib's fields `offset`, `target`, `rotation` and `zoom`. The
-point `target` of your world appears at `offset` in the window.
+A camera shows a part of a larger world. Everything between `begin_mode_2d` and
+`end_mode_2d` is drawn in the coordinates of that world.
 
 ```jai
-camera := Camera2D.{offset = .{400, 225}, target = player_position, zoom = 2};
-screen := get_world_to_screen_2d(enemy_position, camera);
-draw_circle(screen, 10 * camera.zoom, RED);
+camera := Camera2D.{offset = .{400, 225}, target = player, zoom = 2};
+
+begin_mode_2d(camera);
+draw_rectangle(0, 120, 1000, 20, DARKGREEN);
+draw_circle(player, 20, MAROON);
+end_mode_2d();
+draw_text("Score 0", 10, 10, 20, BLACK);
 ```
 
+The point `target` of the world appears at `offset` in the window, here in the
+middle of 800 by 450. Set `target` to your player in every pass and the world
+moves past. `zoom` 2 draws everything twice as large, and `rotation` turns it
+clockwise in degrees. The score is drawn after `end_mode_2d`, so it stays in its
+corner.
+
 `get_screen_to_world_2d(get_mouse_position(), camera)` gives the point of the
-world under the mouse. There is no `begin_mode_2d` yet. Move each point yourself
-as above. The [camera guide](cameras.md) has the 3D camera too.
+world under the mouse. The [camera guide](cameras.md) has a complete program and
+the 3D camera. The [camera example](../../examples/camera.jai) moves and zooms.
+
+## Clip and blend modes
+
+`begin_scissor_mode(x, y, width, height)` draws only inside a rectangle, for
+example in a list that scrolls. `begin_blend_mode(.ADDITIVE)` lets lights and
+sparks shine through each other. Both work with Vulkan only for now. The
+[drawing modes](drawing-modes.md) guide shows them.
 
 ## Sound
 
 Sound starts only when you call `init_audio_device()`. The window and audio are
-independent, and either can close first. Call all audio procedures on the main
-thread.
+independent, and either can close first.
+
+Put a sound `ping.wav` into the folder `assets` beside `main.jai`.
 
 ```jai
 #import "Basic";
@@ -277,7 +352,7 @@ main :: () {
     defer close_window();
     if !init_audio_device() exit(1);
     defer close_audio_device();
-    ping, error := load_sound("ping.wav");
+    ping, error := load_sound("assets/ping.wav");
     if error exit(1);
     set_sound_volume(ping, 0.5);
 
@@ -349,3 +424,16 @@ Samples must be signed 16-bit PCM at 8,000 to 192,000 Hz, in complete
 mono or stereo frames. The decoder divides each sample by 32,768 and
 stores it as `float32` at the original rate. Stereo samples alternate
 left and right, starting with the left channel.
+
+## What is still missing
+
+| Part | Not there yet |
+| --- | --- |
+| Window | Fullscreen, a new size, title or icon for an open window, the monitors |
+| Textures | Smooth or repeated textures, borders that stretch (nine-patch), new pixels for a loaded texture, screenshots |
+| Direct3D 12 | Clip, blend modes and painting on an old render texture |
+| Shaders | Your own shaders in 2D |
+| Sound | Music, other files than WAV, pitch, pan and pause |
+
+Gamepads, touch, gestures, images in memory, files and input recording work.
+Their calls get raylib's names later.

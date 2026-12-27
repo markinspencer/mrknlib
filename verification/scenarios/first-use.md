@@ -48,12 +48,12 @@ window through its `defer`.
 The [recovery fixture](loop.md#run-the-public-api-fixture) tries a bad draw
 after queuing a magenta rectangle. It returns the draw diagnostic, keeps
 the previous image visible and draws again on the same window. To retry
-in your own code, keep the window open in the caller of the
-[drawing helper](../../modules/mrknlib/frames.md#recover-in-a-drawing-block).
+in your own code, [go on after the error](../../modules/mrknlib/frames.md#go-on-after-an-error)
+with the window still open.
 
-`draw_frame` polls automatically for a window opened with `open_window`. If
+`draw_frame` polls automatically for a window opened with `init_window`. If
 your application reads SDL events and draws with `draw_frame`, open the window
-with `open_window_for_host_events`. Each call then draws from the last poll
+with `init_window_for_host_events`. Each call then draws from the last poll
 your application completed. See the [host event guide](../../modules/mrknlib/events.md).
 
 Use explicit frame ownership with either opener when you update while the
@@ -103,41 +103,39 @@ a blue 64 by 40 rectangle covering columns 88 through 151 and rows 70 through 10
 Click once to turn it orange. Drag to (295, 151). The rectangle stays orange
 until the next click. Close the window for exit code 0.
 
-The caller owns the loop. Poll once, even when minimized. After
-`begin_frame`, use the returned owner's status to decide whether to
-draw, skip this iteration or report a failure. A ready owner can be
-passed to `end_frame(owner)` or `cancel_frame(owner)`.
-Read diagnostics before the next temporary storage reset.
-[Frame ownership](../../modules/mrknlib/frames.md)
+The caller owns the loop. `window_should_close()` reports the close button and
+Escape. `end_drawing()` shows the picture and reads the events for the next
+round, also while the window is minimized. Read diagnostics before the next
+temporary storage reset. [Other frame loops](../../modules/mrknlib/frames.md)
 
 ## Add a sprite and fix two errors
 
 Edit the project copy of `main.jai`. Insert the following after
-`defer m.close_window();`. Leave the zero scale in place for the first run.
+`defer m.close_window();`. Leave `sprite` empty for the first run.
 
 ```jai
     tile_path: string;
     tile_path, error = m.package_asset_path("tile.bmp");
     if error return error;
-    tile: m.Texture;
+    tile: m.Texture2D;
     tile, error = m.load_texture(tile_path);
     if error return error;
-    defer m.release_texture(tile);
+    defer m.unload_texture(tile);
 
-    scale := m.Vec2.{0, 24};
+    sprite: m.Texture2D;
 ```
 
-After `draw_rectangle`, before `end_frame`, call `draw_sprite` and capture
+After `draw_rectangle`, before `end_drawing`, call `draw_texture` and capture
 both results. A rejected draw returns a diagnostic and leaves earlier
 work intact, so retry once in the same frame.
 
 ```jai
-        ok, error = m.draw_sprite(tile, .{16, 16}, scale = scale);
+        ok, error = m.draw_texture(sprite, .{16, 16}, 0, 24);
         if !ok {
-            if scale.x != 0 return error;
+            if sprite.id return error;
             print("%\n", error);
-            scale.x = 24;
-            ok, error = m.draw_sprite(tile, .{16, 16}, scale = scale);
+            sprite = tile;
+            ok, error = m.draw_texture(sprite, .{16, 16}, 0, 24);
             if !ok return error;
         }
 ```
@@ -153,14 +151,15 @@ in the project and rebuild to copy it into the package.
 $LASTEXITCODE
 ```
 
-Expect `Both sprite scale factors must be positive.` once. The retry draws
+Expect `Load a texture before drawing it. This one is empty or already unloaded.`
+once. The retry draws
 a 48 by 48 tile at (16, 16). The top row is yellow and coral. The bottom row
 is blue and mint. Click and drag again. Close the window for exit code 0.
 
-For normal use, start with `scale := m.Vec2.{24, 24};` and keep just the
-last draw and its error check. Omit `scale` to draw the original 2 by 2
-image. Positions are logical window units from the top left. The default
-origin is the top-left texel. Scale multiplies the source dimensions.
+For normal use, leave `sprite` out and draw `tile` with one call and its error
+check. `m.draw_texture(tile, 16, 16)` draws the original 2 by 2 image.
+Positions are logical window units from the top left. The rotation turns the
+image around its top left corner. Scale multiplies the width and height.
 
 ## Move to an indexed scene
 
@@ -184,7 +183,7 @@ override starts in the launch directory.
    renderer and compare captures at the same size, position and zoom.
 
 This single-window host reads SDL events itself for the wheel, Escape and
-close. Calling `m.poll_events()` as well would drain events the host needs.
+close. Calling `m.poll_input_events()` as well would drain events the host needs.
 This example reads its own events without maintaining mrknlib input snapshots.
 For a host that also wants library snapshots, see the [event-forwarding guide](../../modules/mrknlib/events.md).
 
@@ -210,19 +209,20 @@ exit codes and client captures for each renderer. Keep the
 
 ## Try public frame ownership
 
-Start from the pointer project above. Keep its event poll, click behavior
-and close handling. Build with the public module. Open a window, handle
+Start from the pointer project above. Keep its click behavior and close
+handling. Call `poll_input_events()` once per round, because `end_frame` reads
+no events. Build with the public module. Open a window, handle
 events and draw the rectangle on each ready frame. Minimize and restore
 the window. Verify that a skipped begin has no diagnostic and the next
 drawable iteration can present. Try to begin before opening the window
 and verify the failed status and diagnostic.
 
 Move the rectangle and the sprite draw into a helper that begins and
-finishes its own frame. Add a single deferred cancellation after a ready
-begin. Return any draw error with its original diagnostic. Use the
-zero-scale sprite from the earlier exercise to abandon a frame after
-queuing the rectangle. On that specific error, print the message, correct
-the scale and try again on the same window. Check that the previous image
-stays visible on the abandoned iteration and that the rectangle and
-sprite both appear on the next successful one. Run this check with the
-same caller on Vulkan and Direct3D 12.
+finishes its own frame with `begin_frame` and `end_frame(owner)`. Add a single
+deferred `cancel_frame(owner)` after a ready begin. Return any draw error with
+its original diagnostic. Use the empty `sprite` from the earlier exercise to
+abandon a frame after queuing the rectangle. On that specific error, print the
+message, set `sprite` to `tile` and try again on the same window. Check that
+the previous image stays visible on the abandoned iteration and that the
+rectangle and sprite both appear on the next successful one. Run this check
+with the same caller on Vulkan and Direct3D 12.

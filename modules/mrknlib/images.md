@@ -1,27 +1,26 @@
 # Load image files as textures
 
-Import `mrknlib` and open a window on the main thread before calling
-`load_texture(path)`. It returns a `Texture` and an empty string on
-success, or a zeroed texture and a diagnostic on failure. Read the
-diagnostic before resetting temporary storage. You can correct a file
-and load it again in the same window.
+Open the window first. `load_texture(file_name)` reads a PNG, JPEG or BMP file
+and returns a `Texture2D` and an error. It also writes the error to the log. After
+an error the texture is empty. You can correct the file and load it again in the
+same window.
 
 ```jai
-m :: #import "mrknlib";
-
-load_tile :: (override_path: string = "") -> m.Texture, string {
-    path, error := m.package_asset_path("tile.png", override_path);
-    if error return .{}, error;
-    return m.load_texture(path);
+load_tile :: (own_file: string = "") -> Texture2D {
+    path, error := package_asset_path("tile.png", own_file);
+    if error {
+        print("%\n", error);
+        return .{};
+    }
+    texture := load_texture(path);
+    return texture;
 }
 ```
 
-The path is nonempty UTF-8 without null bytes. A relative path passed
-directly to `load_texture` starts in the working directory. Use
-`package_asset_path` to locate a file under `assets` beside the executable,
-including after moving the package. A nonempty override wins. Use an
-absolute override to make it independent of the working directory.
-A failed load names the attempted path and ends the search.
+A path such as `assets/tile.png` starts at the folder you run the program from.
+`package_asset_path("tile.png")` finds the file in the folder `assets` beside the
+program, also after you move it. If you pass a second path that is not empty,
+that one is used. The error names the path that was tried.
 
 The loader selects a decoder by the file signature. Each decoder
 produces tightly packed RGBA8 rows with the upper-left pixel first.
@@ -43,8 +42,8 @@ exercise 8-bit RGBA PNG and 8-bit baseline 4:4:4 color JPEG.
 PNG and JPEG inputs are limited to 128 MiB on disk, 16384 pixels on
 each edge and 16777216 pixels total. The renderer applies its texture
 limits too. [Raw RGBA uploads](textures.md#pixels-from-memory) still take
-an optional row stride. Call `release_texture` when finished. A released
-handle is stale immediately and any sprites queued before release still draw.
+an optional row stride. Call `unload_texture` when finished. The texture
+cannot be drawn any more, but what you drew before still appears.
 
 Jacket 0.47.0 supplies the CPU decoder in its bundled
 `Extensions/Image` module. Use the [normal Windows toolchain setup](../../README.md#set-up-window-and-graphics-tools)

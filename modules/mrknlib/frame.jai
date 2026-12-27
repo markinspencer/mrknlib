@@ -32,7 +32,10 @@ end_drawing :: () -> bool, string {
     if frame.active && frame.stage == .OWNED return false, "End this frame with end_frame(owner).";
     error := "Call begin_drawing() before end_drawing().";
     presented: bool;
-    if frame.active && frame.stage == .DRAWING error, presented = present_frame();
+    if frame.active && frame.stage == .DRAWING {
+        error, presented = present_frame();
+        report_frame(error, presented);
+    }
     timing.record_drawing(*window.clock, presented);
     if window.reader == .LIBRARY read_events(rest_while_minimized = true);
     return !error, error;
@@ -43,14 +46,18 @@ clear_background :: (color: Color) -> bool, string {
     if frame.view.active return false, "Call end_3d() before clear_background().";
     if frame.output_id {
         frame.uncleared = false;
-        backend.queue_texture(frame.output_id);
-        array_add(*frame.batches, backend.Batch.{output_id = frame.output_id, clear = color_bytes(color)});
-    } else if window_is_untouched() {
+        append_clear(color_bytes(color));
+    } else if window_is_untouched() && !frame.clip.active {
         frame.background = color;
     } else {
-        effect := frame.effect;
+        blend, effect := frame.blend, frame.effect;
+        frame.blend = .{};
         frame.effect = .{};
-        append_box(0, 0, frame.width, frame.height, .{color = .[color.r, color.g, color.b, 255]});
+        rgba := color_bytes(color);
+        if D3D12 rgba[3] = 255;
+        if rgba[3] != 255 frame.blend = REPLACE;
+        append_box(0, 0, frame.width, frame.height, .{color = rgba});
+        frame.blend = blend;
         frame.effect = effect;
     }
     return true, "";
@@ -80,17 +87,23 @@ begin_texture_mode :: (target: RenderTexture2D) -> bool, string {
     if frame.view.active return false, "Call end_3d() before begin_texture_mode().";
     if frame.output_id return false, "Call end_texture_mode() before starting another render texture.";
     if !backend.is_render_target(target.id) return false, "Provide a live render texture to begin_texture_mode().";
+    if target.id == frame.shapes.texture.id return false, "Choose another texture with set_shapes_texture() before drawing into this one.";
 
     if !frame.active open_frame();
-    width, height := backend.texture_size(target.id);
+    width, height, has_contents := backend.texture_size(target.id);
     frame.window_drawing = frame.drawing;
-    frame.drawing = .{output_id = target.id, width = xx width, height = xx height, uncleared = true};
+    frame.drawing = .{output_id = target.id, width = xx width, height = xx height, uncleared = D3D12};
+    if D3D12 return true, "";
+    backend.queue_texture(target.id);
+    if !has_contents append_clear(color_bytes(BLANK));
     return true, "";
 }
 
 end_texture_mode :: () -> bool, string {
     if !frame.output_id return false, "Call begin_texture_mode() before end_texture_mode().";
     if frame.camera.active return false, "Call end_mode_2d() before end_texture_mode().";
+    if frame.clip.active return false, "Call end_scissor_mode() before end_texture_mode().";
+    if frame.blending return false, "Call end_blend_mode() before end_texture_mode().";
     if frame.effect.active return false, "Call end_effect() before end_texture_mode().";
     frame.drawing = frame.window_drawing;
     return true, "";
@@ -125,18 +138,26 @@ end_mode_2d :: () -> bool, string {
     return true, "";
 }
 
-begin_effect :: (parameters: [4] float32) -> bool, string {
-    if !frame_accepts_draws() return false, "Call begin_drawing() before begin_effect().";
-    if frame.view.active return false, "Call end_3d() before begin_effect().";
-    if frame.effect.active return false, "Call end_effect() before starting another effect.";
-    for parameters if !Math.is_finite(it) return false, "Effect parameters must be finite.";
-    frame.effect = .{active = true, parameters = parameters};
+begin_scissor_mode :: (x: s32, y: s32, width: s32, height: s32) -> bool, string {
+    if D3D12 return false, needs_vulkan("begin_scissor_mode");
+    if !frame_accepts_draws() return false, "Call begin_drawing() before begin_scissor_mode().";
+    if frame.view.active return false, "Call end_3d() before begin_scissor_mode().";
+    if frame.clip.active return false, "Call end_scissor_mode() before starting another clip.";
+    if width < 0 || height < 0 return false, "The width and height of a clip cannot be negative.";
+    frame.clip = .{
+        active = true,
+        left = clamp(xx x / frame.width, 0.0, 1.0),
+        top = clamp(xx y / frame.height, 0.0, 1.0),
+        right = clamp(xx (cast(s64) x + width) / frame.width, 0.0, 1.0),
+        bottom = clamp(xx (cast(s64) y + height) / frame.height, 0.0, 1.0)
+    };
     return true, "";
 }
 
-end_effect :: () -> bool, string {
-    if !frame.effect.active return false, "Call begin_effect() before end_effect().";
-    frame.effect = .{};
+end_scissor_mode :: () -> bool, string {
+    if D3D12 return false, needs_vulkan("end_scissor_mode");
+    if !frame.clip.active return false, "Call begin_scissor_mode() before end_scissor_mode().";
+    frame.clip = .{};
     return true, "";
 }
 
@@ -168,6 +189,8 @@ platform :: #import "mrknlib/platform";
 using platform;
 timing :: #import "mrknlib/timing";
 #import "mrknlib/angles";
+
+REPLACE :: backend.Blend.{color = .{.ONE, .ZERO, .ADD}, alpha = .{.ONE, .ZERO, .ADD}};
 
 last_frame_generation: u64;
 
@@ -211,6 +234,8 @@ present_frame :: () -> error: string, presented: bool {
     if frame.view.active return "Frame discarded. Call end_3d() before the frame ends.", false;
     if frame.output_id return "Frame discarded. Call end_texture_mode() before the frame ends.", false;
     if frame.camera.active return "Frame discarded. Call end_mode_2d() before the frame ends.", false;
+    if frame.clip.active return "Frame discarded. Call end_scissor_mode() before the frame ends.", false;
+    if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.", false;
     if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.", false;
     width, height := drawable_size();
     if width <= 0 || height <= 0 return "", false;

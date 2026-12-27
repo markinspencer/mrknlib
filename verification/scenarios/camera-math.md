@@ -43,32 +43,36 @@ and exits with code `1`.
 
 ## Check the 2D camera
 
-The viewport is 520 by 320 unless the table says otherwise. Every row checks
-`world_to_screen`, `screen_to_world` and `camera_matrix`, within 0.0001. The
-last three rows leave out the matrix, whose `float32` numbers are too coarse
-there. A quarter turn takes (x, y) to (-y, x). The 3-4-5 turn is 0.6435011
-radians, with cosine 0.8 and sine 0.6.
+The viewport is 520 by 320 unless the table says otherwise. Every offset in the
+table is counted from the middle of the viewport, so the fixture adds
+(260, 160). Every row checks `get_world_to_screen_2d`, `get_screen_to_world_2d`
+and `get_camera_matrix_2d`, within 0.0001. The last three rows leave out the
+matrix, whose `float32` numbers are too coarse there. A turn of 90 degrees takes
+(x, y) to (-y, x). The 3-4-5 turn is 36.869896 degrees, with cosine 0.8 and sine
+0.6.
 
 | Camera | World | Screen |
 | --- | --- | --- |
-| Center (18, 4), zoom 2 | (0, 0) | (224, 152) |
+| Target (18, 4), zoom 2 | (0, 0) | (224, 152) |
+| Target (18, 4), zoom -2 | (0, 0) | (296, 168) |
 | Offset (10, -20) | (3, 4) | (273, 144) |
 | Quarter turn | (30, 0) and (0, 30) | (260, 190) and (230, 160) |
 | Quarter turn back | (30, 0) | (260, 130) |
-| Center (18, 4), zoom 2, quarter turn, offset (10, -20) | (0, 0), (28, 9), (18, 4) | (278, 104), (260, 160), (270, 140) |
+| Target (18, 4), zoom 2, quarter turn, offset (10, -20) | (0, 0), (28, 9), (18, 4) | (278, 104), (260, 160), (270, 140) |
 | The same at 640 by 360 | (0, 0), (28, 9) | (338, 124), (320, 180) |
-| Center (1, 2), zoom 5, 3-4-5 turn, offset (-7, 3), at 100 by 60 | (11, 2), (1, 12) | (83, 63), (13, 73) |
-| Center (1e24, -1e24), zoom 2, turn 0.5, offset (10, -20) | The center, to the screen only | (270, 140) exactly |
-| Center (1e18, 0), zoom 2, 3-4-5 turn | (1e18, 100) | (140, 320) |
-| Center (0, -1e18), zoom 2, 3-4-5 turn | (100, -1e18) | (420, 280) |
+| Target (1, 2), zoom 5, 3-4-5 turn, offset (-7, 3), at 100 by 60 | (11, 2), (1, 12) | (83, 63), (13, 73) |
+| Target (1e24, -1e24), zoom 2, turn 28.64789 degrees, offset (10, -20) | The target, to the screen only | (270, 140) exactly |
+| Target (1e18, 0), zoom 2, 3-4-5 turn | (1e18, 100) | (140, 320) |
+| Target (0, -1e18), zoom 2, 3-4-5 turn | (100, -1e18) | (420, 280) |
 
 For the first world point of the combined camera, the difference from the
-center is (-18, -4). It turns to (4, -18), doubles to (8, -36) and is added to
+target is (-18, -4). It turns to (4, -18), doubles to (8, -36) and is added to
 260 + 10 and 160 - 20.
 
-Zoom and size at 0 and -1, and NaN and both infinities in every field, must
-return `false` with zero or the identity matrix. A center at 3e38 with zoom 2
-must fail for the matrix and still map the center to (260, 160).
+NaN and both infinities in the zoom, the rotation, the offset and the target
+must give (0, 0), and the identity matrix with `false`. A zoom of 0 must give
+(0, 0) for `get_screen_to_world_2d`. A target at 3e38 with zoom 2 must fail for
+the matrix and still map the target to (260, 160).
 
 ## Check projection
 
@@ -218,4 +222,4 @@ raylib turns by the right stick without looking at the time. The program sets
 16 stick positions on a virtual pad, gives `update_camera` 1/60 of a second and
 compares 1152 more updates in the four modes that do not orbit.
 
-The whole list runs with `poll_events` and again from a host event loop.
+The whole list runs with `poll_input_events` and again from a host event loop.

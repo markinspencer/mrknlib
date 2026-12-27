@@ -1,0 +1,144 @@
+# Verify 2D drawing modes on Windows
+
+Use a Windows x64 desktop at 100% scale. Follow the
+[Jacket and graphics setup](../../README.md#set-up-window-and-graphics-tools)
+and run the commands from the repository root. The fixtures compare every pixel
+of the window with colors calculated from the documented rules.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$run = New-Item -ItemType Directory -Force "verification/runs/drawing-modes/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
+$env:MRKN_D3D12_DEBUG = '1'
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend vulkan
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+
+function Test-DrawingMode([string]$name, [string]$backend = 'vulkan') {
+    jaic "verification/fixtures/$name.jai" -import_dir modules -exe "build/$name.exe" - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "Build failed for $name" }
+    $log = Join-Path $run.FullName "$name.log"
+    & ".\build\$name.exe" $run.FullName > $log 2>&1
+    if ($LASTEXITCODE) { throw "Check $log" }
+    Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Validation Enabled|VUID|SYNC-HAZARD|D3D12 (ERROR|WARNING)'
+}
+```
+
+Every run must print its `PASS` line and no validation message.
+
+## Clip
+
+```powershell
+Test-DrawingMode clipping
+```
+
+Expect all 64,000 pixels of `clipping.bmp` to match and `PASS clipping`.
+[The fixture](../fixtures/clipping.jai) covers these cases:
+
+- A rectangle, a circle, a texture, a letter and a line are cut at the same edges.
+- A camera that is active when the clip starts does not move it. The clip stays
+  after the camera ends.
+- A clear changes only the inside, in the window and in a render texture. In the
+  texture the color has an alpha of one third and shows the window through it.
+- Empty clips and clips outside the window draw nothing. A clip past the edges
+  ends at the edges.
+- A render texture that is drawn while a clip is active ignores it. The clip is
+  active again afterwards.
+- A second clip, a negative size, a 3D view and `end_texture_mode` inside a clip
+  fail without changing the picture. A frame with an open clip is discarded.
+
+## Blend modes
+
+```powershell
+Test-DrawingMode blending
+```
+
+Expect all 64,000 pixels of `blending.bmp` to match. The fixture then closes the
+window, which forgets the factors, and draws the same picture in a new one as
+`blending-reopened.bmp`. Expect `PASS blending`.
+[The fixture](../fixtures/blending.jai) draws (180, 90, 45) with alpha 102 in 44
+cells: the six named modes, each factor for the drawn color and for the color
+below, the five equations, `.MIN` with zero factors and two separate sets. The
+expected colors come from the equations in the
+[guide](../../modules/mrknlib/drawing-modes.md#mix-colors-with-what-is-already-there).
+
+| Cells | Color below |
+| --- | --- |
+| Top left | The opaque window color (60, 100, 200) |
+| Middle left | A render texture that stores (120, 48, 24, 153), drawn over black. It shows the stored color. |
+| Bottom left | The same render texture in black over white. It shows 255 minus the stored alpha. |
+
+On the right three circles and a rectangle add up inside a clip. Below are a
+render texture that is drawn during the mode, a texture, a rectangle through a
+camera and one with an effect, all additive. A clear during `.MULTIPLIED`
+keeps its own color. New factors must wait for the next `begin_blend_mode`.
+
+The fixture also checks the errors, that an open mode discards the frame, and
+that `.ALPHA` shares the draw command of the drawings around it.
+
+## Clear and keep contents
+
+```powershell
+Test-DrawingMode kept_targets
+```
+
+Expect all 64,000 pixels of `kept-targets.bmp` and of
+`kept-targets-reopened.bmp` to match, and `PASS kept targets`.
+[The fixture](../fixtures/kept_targets.jai) shows from left to right:
+
+- A trail of eight boxes. Each frame drew one box into the same render texture.
+- A box that grew brighter by an additive drawing in each of the eight frames.
+- One render texture drawn at two moments of the same frame. The second picture
+  has a clear in the middle and a last white box after another
+  `begin_texture_mode`.
+- A new render texture with a clear inside a clip as its first use. Outside the
+  clip it is transparent.
+- A new render texture without any drawing. It is transparent, so nothing shows.
+- A clear of the window with alpha 51 and a custom blend that uses this alpha.
+
+Every frame starts with a magenta rectangle that a full clear must cover. Between
+the frames a discarded frame clears and fills the trail and a second target. The
+trail must keep its picture, and the second target must still count as empty.
+Render textures are drawn both before and after `begin_drawing`.
+
+## Shapes texture
+
+```powershell
+Test-DrawingMode shapes_texture
+```
+
+Expect all 64,000 pixels of `shapes_texture.bmp` to match and `PASS shapes texture`.
+[The fixture](../fixtures/shapes_texture.jai) uses a texture with a picture of
+four colors and a gray cell:
+
+- The first row shows the picture in a rectangle, a triangle, a turned rectangle,
+  a circle sector of four pieces and one pixel under a zoomed camera.
+- The second row shows it mirrored, a ring with red inside and blue outside, and
+  a circle, two outlines and a gradient with the gray cell.
+- Lines, a filled ellipse, a triangle strip, a radial gradient, a spline, text and
+  a drawn texture must not use it.
+- The last row shows a texture before and after it is released, a render texture
+  and a plain rectangle.
+
+A sprite, a rectangle, a circle and another sprite from the same texture must
+share one draw command. The fixture also checks the errors, the two queries and
+that a closed window forgets the texture.
+
+## Direct3D 12
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+Test-DrawingMode vulkan_only d3d12
+Test-DrawingMode shapes_texture d3d12
+```
+
+`shapes_texture` must match as on Vulkan.
+
+[The fixture](../fixtures/vulkan_only.jai) calls every mode on Direct3D 12. Each
+must return `NAME() needs the Vulkan renderer. Direct3D 12 does not support it
+yet.` The rectangles drawn before and after the calls must appear unchanged. A
+render texture must reject a drawing before `clear_background` and then show the
+clear.
+Expect `PASS Vulkan only`.

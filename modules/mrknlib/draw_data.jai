@@ -37,10 +37,35 @@ Effect :: struct {
     parameters: [4] float32;
 }
 
+Clip :: struct {
+    active: bool;
+    left, top, right, bottom: float32;
+}
+
+same_clip :: (a: Clip, b: Clip) -> bool {
+    return a.active == b.active && a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+
+Blend_Rule :: struct {
+    source, destination: draw_renderer_types.BlendFactor;
+    equation: draw_renderer_types.BlendEquation;
+}
+
+Blend :: struct {
+    color := Blend_Rule.{.SRC_ALPHA, .ONE_MINUS_SRC_ALPHA, .ADD};
+    alpha := Blend_Rule.{.ONE, .ONE_MINUS_SRC_ALPHA, .ADD};
+}
+
+same_blend :: (a: Blend, b: Blend) -> bool {
+    return memcmp(*a, *b, size_of(Blend)) == 0;
+}
+
 Batch :: struct {
     texture_id: u64;
     count: u32;
     effect: Effect;
+    blend: Blend;
+    clip: Clip;
     output_id: u64;
     clear: [4] u8;
     depth, clear_depth, mesh, instanced, lit: bool;

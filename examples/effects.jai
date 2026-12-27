@@ -1,5 +1,6 @@
 #import "Basic";
 mrknlib :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 
 main :: () {
     peach :: mrknlib.Color.{240, 168, 96, 255};
@@ -15,10 +16,10 @@ main :: () {
         mrknlib.clear_background(.{17, 24, 39, 255});
         mrknlib.draw_circle(.{88, 100}, 60, peach);
         tint := ifx cool then float32.[0.25, 1, 1, 1] else float32.[1, 0.5, 0.25, 1];
-        ok, error = mrknlib.begin_effect(tint);
+        ok, error = effects.begin_effect(tint);
         if !ok break;
         mrknlib.draw_circle(.{240, 100}, 60, peach);
-        ok, error = mrknlib.end_effect();
+        ok, error = effects.end_effect();
         if !ok break;
         mrknlib.draw_circle(.{392, 100}, 60, peach);
         ok, error = mrknlib.end_drawing();

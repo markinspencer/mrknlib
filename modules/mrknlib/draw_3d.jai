@@ -68,6 +68,8 @@ begin_3d :: (camera: Camera3D) -> bool, string {
     if frame.view.active return false, "Call end_3d() before starting another 3D view.";
     if frame.output_id return false, "Call end_texture_mode() before begin_3d().";
     if frame.camera.active return false, "Call end_mode_2d() before begin_3d().";
+    if frame.clip.active return false, "Call end_scissor_mode() before begin_3d().";
+    if frame.blending return false, "Call end_blend_mode() before begin_3d().";
     if frame.effect.active return false, "Call end_effect() before begin_3d().";
     width, height := drawable_size();
     shape := ifx width > 0 && height > 0 then cast(float64) width / height else cast(float64) frame.width / frame.height;

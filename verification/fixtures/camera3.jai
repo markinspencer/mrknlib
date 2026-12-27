@@ -4,6 +4,7 @@ math :: #import "Math";
 Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
@@ -97,7 +98,7 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     check(ok && !error, error);
     ok, error = mrknlib.begin_3d(.{});
     check(!ok && error, "reject nested 3D");
-    ok, error = mrknlib.begin_effect(.[1, 1, 1, 1]);
+    ok, error = effects.begin_effect(.[1, 1, 1, 1]);
     check(!ok && error, "reject effect during 3D");
     mrknlib.draw_rectangle(0, 0, 64, 64, MAGENTA);
     ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, .{255, 0, 255, 128});

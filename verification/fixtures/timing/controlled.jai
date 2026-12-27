@@ -2,6 +2,7 @@
 Math :: #import "Math";
 Win :: #import "Windows";
 m :: #import "mrknlib";
+effects :: #import "mrknlib/effects";
 probe :: #import "timing_probe";
 capture :: #import,dir "../capture";
 #load "../renderer_check.jai";
@@ -167,7 +168,7 @@ check_gaps :: (output: string) {
 
     probe.advance_ms(10);
     owner = start();
-    ok, error = m.begin_effect(.[0, 0, 0, 1]);
+    ok, error = effects.begin_effect(.[0, 0, 0, 1]);
     check(ok && !error, error);
     _, error, ok = m.end_frame(owner);
     check(!ok && error == "Frame discarded. Call end_effect() before the frame ends." && m.get_fps() == 100,

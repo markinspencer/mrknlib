@@ -53,9 +53,9 @@ check_rejections :: (texture: m.Texture2D, recovery: string) {
     reject(ok, error, "draw_line()", recovery);
     circle_ok, circle_error := m.draw_circle(.{48, 18}, 4, WHITE);
     ok, error = m.draw_circle_lines(.{60, 18}, 4, 2, WHITE);
-    reject(ok, error, "draw_circle_outline()", recovery);
+    reject(ok, error, "draw_circle_lines()", recovery);
     ok, error = m.draw_texture(texture, .{72, 12}, 0, 3);
-    reject(ok, error, "draw_sprite()", recovery);
+    reject(ok, error, "draw_texture()", recovery);
     ok, error = m.draw_text(m.get_font_default(), "A", .{84, 12}, xx (m.get_font_default().base_size), 0, m.WHITE);
     reject(ok, error, "draw_text()", recovery);
     ok, error = m.draw_text("B", 96, 12, 10, m.WHITE);

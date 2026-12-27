@@ -112,14 +112,15 @@ if ($LASTEXITCODE) { throw 'Comparison build failed' }
 if ($LASTEXITCODE) { throw 'Text differs from raylib' }
 ```
 
-The 17 texts cover every character of the font, characters outside it, tabs,
-broken UTF-8, empty lines and several lines.
+The 24 texts cover every character of the font, characters outside it, tabs,
+broken UTF-8, empty lines, several lines and combining accents. An accent can
+make a line narrower, so a line counts once, when it ends.
 
-- `measure_text(text, font_size)` must equal `MeasureText` at 17 sizes from
-  below 10 up to 333. Expect `MeasureText: 289 equal`.
-- `measure_text` with a font must equal `MeasureTextEx` with four spacings, for
-  the built-in font and for Noto Sans loaded at 26 and at 5. Widths must match
-  exactly and heights within 0.001. Expect 1020 equal results for each font.
+- `measure_text(text, font_size)` must equal `MeasureText` at 19 sizes from
+  below 10 up to 333. Expect `MeasureText: 456 equal`.
+- `measure_text` with a font must equal `MeasureTextEx` with five spacings, for
+  the built-in font and for Noto Sans loaded at 26, 32 and 5. Widths must match
+  exactly and heights within 0.001. Expect 4080 equal results for each font.
 - At 5 pixels the letter i has the advance 0 and is one pixel wide. raylib then
   moves on by the width. `iii` at font size 20 must measure 12, and with a
   spacing of 2 `measure_text_lines` must return 16.

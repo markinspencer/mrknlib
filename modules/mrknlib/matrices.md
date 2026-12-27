@@ -75,7 +75,7 @@ camera. After the perspective divide, x, y and z run from -1 to 1, with z = -1
 on the near plane.
 
 They are for your own math. The renderer does not use them. `begin_3d` takes a
-`Camera3` and applies its own depth range and vertical direction, so do not
+`Camera3D` and applies its own depth range and vertical direction, so do not
 combine these matrices with positions the renderer has projected.
 
 To project a point, multiply and divide:

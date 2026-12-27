@@ -1,3 +1,26 @@
+set_shapes_texture :: (texture: Texture2D, source: Rectangle) -> bool, string {
+    if !texture.id || !source.width || !source.height {
+        frame.shapes = .{};
+        return true, "";
+    }
+    if texture.id == frame.output_id return false, "Call end_texture_mode() before using this render texture for shapes.";
+    shapes := Shapes_Texture.{texture, source.x, source.y, source.width, source.height};
+    _, error := texel_bounds(texture.id, shapes_region(shapes));
+    if error return false, error;
+    frame.shapes = shapes;
+    return true, "";
+}
+
+get_shapes_texture :: () -> Texture2D {
+    return ifx shapes_are_textured() then frame.shapes.texture else .{};
+}
+
+get_shapes_texture_rectangle :: () -> Rectangle {
+    if !shapes_are_textured() return .{0, 0, 1, 1};
+    using frame.shapes;
+    return .{x, y, width, height};
+}
+
 draw_pixel :: (x: s32, y: s32, color: Color) -> bool, string {
     ok, error := draw_pixel(.{xx x, xx y}, color);
     return ok, error;
@@ -89,6 +112,10 @@ draw_circle :: (center_x: s32, center_y: s32, radius: float32, color: Color) -> 
 draw_circle :: (center: Vector2, radius: float32, color: Color) -> bool, string {
     error := draw_2d_scope_error("draw_circle");
     if error return false, error;
+    if shapes_are_textured() {
+        ok:, error = draw_circle_sector(center, radius, 0, 360, CIRCLE_SEGMENTS, color);
+        return ok, error;
+    }
     append_ring(to_screen(center), to_screen_length(radius), to_screen_length(radius), color);
     return true, "";
 }
@@ -109,6 +136,10 @@ draw_circle_lines :: (center: Vector2, radius: float32, color: Color) -> bool, s
 draw_circle_lines :: (center: Vector2, radius: float32, thick: float32, color: Color) -> bool, string {
     error := draw_2d_scope_error("draw_circle_lines");
     if error return false, error;
+    if shapes_are_textured() {
+        ok:, error = draw_ring(center, radius - thick, radius, 0, 360, CIRCLE_SEGMENTS, color);
+        return ok, error;
+    }
     append_ring(to_screen(center), to_screen_length(radius), to_screen_length(thick), color);
     return true, "";
 }
@@ -122,10 +153,16 @@ Math :: #import "Math";
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
 
+CIRCLE_SEGMENTS :: 36;
+
 place_rectangle :: (placed: Placed_Rectangle, color: Color) {
     grows := placed.width > 0 && placed.height > 0;
     shrinks := placed.width < 0 && placed.height < 0;
-    if grows || shrinks append_rectangle(place_corners(placed), .{color = color_bytes(color)});
+    if !grows && !shrinks return;
+    corners := place_corners(placed);
+    vertex := backend.Vertex.{color = color_bytes(color)};
+    if shapes_are_textured() append_shape(.[corners[0], corners[3], corners[2], corners[1]], .[vertex, vertex, vertex, vertex]);
+    else append_rectangle(corners, vertex);
 }
 
 append_ring :: (center: Vector2, radius: float32, thickness: float32, color: Color) {

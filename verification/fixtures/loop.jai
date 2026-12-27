@@ -186,6 +186,60 @@ check_abandoned_frames :: (title: string, output: string) {
     print("PASS return, break, continue, diagnostics, and presentation recovery\n");
 }
 
+reports: [..] string;
+
+record_report :: (message: string, data: *void, info: Log_Info) {
+    array_add(*reports, copy_string(message));
+}
+
+expect_reports :: (count: s64, reason: string, action: string) {
+    check(reports.count == count && contains(reports[count - 1], reason), tprint("% reports %", action, reports));
+}
+
+leave_camera_open :: () {
+    ok, error := m.begin_mode_2d(.{});
+    check(ok, error);
+}
+
+leave_view_open :: () {
+    ok, error := m.begin_3d(VIEW);
+    check(ok, error);
+}
+
+end_drawing_after :: (body: ()) -> bool {
+    ok, error := m.begin_drawing();
+    check(ok, error);
+    body();
+    return m.end_drawing();
+}
+
+discard_and_present_frames :: () {
+    nothing :: () {}
+    check(end_drawing_after(nothing), "present before the discards");
+    for 1..3 check(!end_drawing_after(leave_camera_open), "discard an open camera");
+    for 1..2 check(m.draw_frame(ABANDONED, #code leave_camera_open()) == .FAILED, "discard an open camera in draw_frame");
+    expect_reports(1, "end_mode_2d()", "five frames with the same reason");
+    for 1..2 check(!end_drawing_after(leave_view_open), "discard an open view");
+    expect_reports(2, "end_3d()", "two frames with another reason");
+    check(end_drawing_after(nothing), "present between the discards");
+    for 1..2 check(m.draw_frame(ABANDONED, #code leave_view_open()) == .FAILED, "discard an open view in draw_frame");
+    expect_reports(3, "end_3d()", "the same reason after a presented frame");
+    owner, error := m.begin_frame(ABANDONED);
+    check(owner.status == .READY, error);
+    leave_camera_open();
+    ok: bool;
+    ok, error = m.end_frame(owner);
+    check(!ok && contains(error, "end_mode_2d()") && reports.count == 3, "end_frame returns its reason and logs nothing");
+    check(end_drawing_after(nothing), "present after the discards");
+}
+
+check_reported_discards :: () {
+    recording := context;
+    recording.logger = record_report;
+    push_context recording { discard_and_present_frames(); }
+    print("PASS one report for each reason of discarded frames\n");
+}
+
 check_skip_and_restore :: (window: *SDL.SDL_Window, title: string, output: string) {
     prior_fps := m.get_fps();
     print("BEGIN skipped frames\n");
@@ -452,6 +506,7 @@ main :: () {
 
     check_explicit_and_nested(window, title, args[1]);
     check_abandoned_frames(title, args[1]);
+    check_reported_discards();
     check_skip_and_restore(window, title, args[1]);
     check_close_and_timing(window, title, args[1]);
     host_output := sprint("%/host", args[1]);

@@ -216,6 +216,7 @@ shutdown :: () -> string {
         destroy_swapchain();
         destroy_mesh_samplers(device, *mesh_samplers);
         vkDestroyRenderPass(device, texture_pass, null);
+        vkDestroyRenderPass(device, texture_resume_pass, null);
         vkDestroyDescriptorSetLayout(device, texture_layout, null);
         vkDestroyDevice(device, null);
     }
@@ -292,6 +293,13 @@ Pipelines :: struct {
     solid, textured, sampled_target: VkPipeline;
 }
 
+Drawing_Pipelines :: [2] [2] Pipelines;
+
+Blended_Pipelines :: struct {
+    blend: Blend;
+    pipelines: Drawing_Pipelines;
+}
+
 Mesh_Pipelines :: struct {
     ordinary: Pipelines;
     filtered, filtered_target: VkPipeline;
@@ -306,7 +314,8 @@ Swapchain :: struct {
     pass, resume_pass: VkRenderPass;
     depth: Depth_Buffer;
     layout, filtered_layout: VkPipelineLayout;
-    pipelines: [2] [2] Pipelines;
+    pipelines: Drawing_Pipelines;
+    blended: [..] Blended_Pipelines;
     images: [..] Image;
     status: Swapchain_Status;
 }
@@ -322,7 +331,7 @@ Renderer :: struct {
     upload, staging: Host_Buffer;
     texture_layout: VkDescriptorSetLayout;
     mesh_samplers: Mesh_Samplers;
-    texture_pass: VkRenderPass;
+    texture_pass, texture_resume_pass: VkRenderPass;
     solid_texture: Texture_Image;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
@@ -330,6 +339,8 @@ Renderer :: struct {
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
+    pass_extent: VkExtent2D;
+    pass_clip: Clip;
     acquired, ready: VkSemaphore;
     acquisition, finished, presented: VkFence;
     pending: [3] VkFence;
@@ -369,6 +380,10 @@ destroy_pipelines :: (pipelines: Pipelines) {
     vkDestroyPipeline(renderer.device, pipelines.sampled_target, null);
 }
 
+destroy_pipelines :: (outputs: Drawing_Pipelines) {
+    for effects: outputs for pipelines: effects destroy_pipelines(pipelines);
+}
+
 destroy_swapchain :: () {
     using renderer;
     for image: target.images {
@@ -386,7 +401,9 @@ destroy_swapchain :: () {
         vkDestroyRenderPass(device, target.depth.pass, null);
         destroy_device_image(*target.depth.storage);
     }
-    for output: target.pipelines for pipelines: output destroy_pipelines(pipelines);
+    destroy_pipelines(target.pipelines);
+    for target.blended destroy_pipelines(it.pipelines);
+    array_free(target.blended);
     vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyPipelineLayout(device, target.filtered_layout, null);
     vkDestroyRenderPass(device, target.pass, null);
@@ -666,7 +683,7 @@ create_device :: (family: u32, maintenance: string) -> string {
     return "";
 }
 
-Pass_Type :: enum { WINDOW; RESUME; TEXTURE; DEPTH; }
+Pass_Type :: enum { WINDOW; RESUME; TEXTURE; RESUME_TEXTURE; DEPTH; }
 
 create_pass :: (format: VkFormat, kind: Pass_Type, output: *VkRenderPass, depth_format: VkFormat = .UNDEFINED) -> string {
     attachment: VkAttachmentDescription = .{
@@ -678,7 +695,11 @@ create_pass :: (format: VkFormat, kind: Pass_Type, output: *VkRenderPass, depth_
         attachment.loadOp = .LOAD;
         attachment.initialLayout = .PRESENT_SRC_KHR;
     }
-    if kind == .TEXTURE attachment.finalLayout = .SHADER_READ_ONLY_OPTIMAL;
+    if kind == .TEXTURE || kind == .RESUME_TEXTURE attachment.finalLayout = .SHADER_READ_ONLY_OPTIMAL;
+    if kind == .RESUME_TEXTURE {
+        attachment.loadOp = .LOAD;
+        attachment.initialLayout = .SHADER_READ_ONLY_OPTIMAL;
+    }
 
     reference: VkAttachmentReference = .{attachment = 0, layout = .COLOR_ATTACHMENT_OPTIMAL};
     subpass: VkSubpassDescription = .{
@@ -815,12 +836,22 @@ create_depth_buffer :: () -> string {
     return "";
 }
 
+drawing_pipelines :: (blend: Blend) -> *Drawing_Pipelines {
+    using renderer.target;
+    if same_blend(blend, .{}) return *pipelines;
+    for *blended if same_blend(it.blend, blend) return *it.pipelines;
+    if !blended.data blended.allocator = context.default_allocator;
+    added := array_add(*blended);
+    added.blend = blend;
+    return *added.pipelines;
+}
+
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     depth_index := ifx batch.lit then 2 else cast(int) batch.instanced;
     depth := *renderer.target.depth.pipelines[depth_index];
     if batch.filter != .POINT return ifx texture.framebuffer then *depth.filtered_target else *depth.filtered;
     group := ifx batch.depth then *depth.ordinary else
-        *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
+        *drawing_pipelines(batch.blend).*[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
     return ifx texture.framebuffer then *group.sampled_target else *group.textured;
 }
@@ -903,6 +934,38 @@ load_shader :: (name: string, effect := false, lit := false, filtered := false) 
     return shader, "";
 }
 
+native_factor :: (factor: renderer_types.BlendFactor) -> VkBlendFactor {
+    if #complete factor == {
+        case .ZERO;                     return .ZERO;
+        case .ONE;                      return .ONE;
+        case .SRC_COLOR;                return .SRC_COLOR;
+        case .ONE_MINUS_SRC_COLOR;      return .ONE_MINUS_SRC_COLOR;
+        case .SRC_ALPHA;                return .SRC_ALPHA;
+        case .ONE_MINUS_SRC_ALPHA;      return .ONE_MINUS_SRC_ALPHA;
+        case .DST_ALPHA;                return .DST_ALPHA;
+        case .ONE_MINUS_DST_ALPHA;      return .ONE_MINUS_DST_ALPHA;
+        case .DST_COLOR;                return .DST_COLOR;
+        case .ONE_MINUS_DST_COLOR;      return .ONE_MINUS_DST_COLOR;
+        case .SRC_ALPHA_SATURATE;       return .SRC_ALPHA_SATURATE;
+        case .CONSTANT_COLOR;           return .CONSTANT_COLOR;
+        case .ONE_MINUS_CONSTANT_COLOR; return .ONE_MINUS_CONSTANT_COLOR;
+        case .CONSTANT_ALPHA;           return .CONSTANT_ALPHA;
+        case .ONE_MINUS_CONSTANT_ALPHA; return .ONE_MINUS_CONSTANT_ALPHA;
+    }
+    return .ONE;
+}
+
+native_equation :: (equation: renderer_types.BlendEquation) -> VkBlendOp {
+    if #complete equation == {
+        case .ADD;              return .ADD;
+        case .MIN;              return .MIN;
+        case .MAX;              return .MAX;
+        case .SUBTRACT;         return .SUBTRACT;
+        case .REVERSE_SUBTRACT; return .REVERSE_SUBTRACT;
+    }
+    return .ADD;
+}
+
 create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image) -> string {
     using renderer;
     using target;
@@ -973,13 +1036,15 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     sampling: VkPipelineMultisampleStateCreateInfo = .{
         sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = ._1_BIT
     };
-    source_over: VkPipelineColorBlendAttachmentState = .{
-        blendEnable = VK_TRUE, srcColorBlendFactor = .SRC_ALPHA, dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA,
-        colorBlendOp = .ADD, srcAlphaBlendFactor = .ONE, dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA,
-        alphaBlendOp = .ADD, colorWriteMask = .R_BIT | .G_BIT | .B_BIT | .A_BIT
+    color, alpha := batch.blend.color, batch.blend.alpha;
+    attachment: VkPipelineColorBlendAttachmentState = .{
+        blendEnable = VK_TRUE, srcColorBlendFactor = native_factor(color.source),
+        dstColorBlendFactor = native_factor(color.destination), colorBlendOp = native_equation(color.equation),
+        srcAlphaBlendFactor = native_factor(alpha.source), dstAlphaBlendFactor = native_factor(alpha.destination),
+        alphaBlendOp = native_equation(alpha.equation), colorWriteMask = .R_BIT | .G_BIT | .B_BIT | .A_BIT
     };
     blend: VkPipelineColorBlendStateCreateInfo = .{
-        sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *source_over
+        sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment
     };
     pipeline_layout := ifx filtered then *target.filtered_layout else *target.layout;
     if !pipeline_layout.* {
@@ -1043,7 +1108,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         }
         raster.cullMode = .BACK_BIT;
         raster.frontFace = .COUNTER_CLOCKWISE;
-        source_over.blendEnable = VK_FALSE;
+        attachment.blendEnable = VK_FALSE;
         info.pDepthStencilState = *tests;
         info.renderPass = depth.pass;
     }
@@ -1082,12 +1147,46 @@ swapchain_result :: (operation: string, result: VkResult) -> bool, string {
     return usable, "";
 }
 
+clear_value :: (rgba: [4] u8, premultiplied: bool) -> VkClearValue {
+    value: VkClearValue;
+    for channel, i: rgba value.color._float32[i] = cast(float32) channel / 255.0;
+    if premultiplied {
+        for i: 0..2 value.color._float32[i] *= value.color._float32[3];
+    }
+    return value;
+}
+
+clip_area :: (clip: Clip, extent: VkExtent2D) -> VkRect2D {
+    if !clip.active return .{extent = extent};
+    pixels :: (first: float32, last: float32, size: u32) -> offset: s32, count: u32 {
+        start := cast(s32) (first * cast(float32) size + 0.5);
+        end := cast(s32) (last * cast(float32) size + 0.5);
+        return start, cast(u32) (end - start);
+    }
+    left, width := pixels(clip.left, clip.right, extent.width);
+    top, height := pixels(clip.top, clip.bottom, extent.height);
+    return .{.{left, top}, .{width, height}};
+}
+
+set_clip :: (clip: Clip) {
+    using renderer;
+    if same_clip(clip, pass_clip) return;
+    pass_clip = clip;
+    scissor := clip_area(clip, pass_extent);
+    vkCmdSetScissor(commands, 0, 1, *scissor);
+}
+
+clear_clip :: (clip: Clip, rgba: [4] u8) {
+    using renderer;
+    area := VkClearRect.{rect = clip_area(clip, pass_extent), layerCount = 1};
+    if !area.rect.extent.width || !area.rect.extent.height return;
+    clear := VkClearAttachment.{aspectMask = .COLOR_BIT, clearValue = clear_value(rgba, premultiplied = true)};
+    vkCmdClearAttachments(commands, 1, *clear, 1, *area);
+}
+
 begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2D, rgba: [4] u8) {
     clear: [2] VkClearValue;
-    for channel, i: rgba clear[0].color._float32[i] = cast(float32) channel / 255.0;
-    if pass == renderer.texture_pass {
-        for i: 0..2 clear[0].color._float32[i] *= clear[0].color._float32[3];
-    }
+    clear[0] = clear_value(rgba, premultiplied = pass == renderer.texture_pass);
     render: VkRenderPassBeginInfo = .{
         sType = .RENDER_PASS_BEGIN_INFO, renderPass = pass, framebuffer = framebuffer,
         renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = clear.data
@@ -1101,6 +1200,8 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
     scissor: VkRect2D = .{extent = extent};
     vkCmdSetViewport(renderer.commands, 0, 1, *viewport);
     vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
+    renderer.pass_extent = extent;
+    renderer.pass_clip = .{};
 }
 
 draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw,
@@ -1132,27 +1233,35 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
     first, first_3d: u32;
     next_mesh: s64;
     bound: VkPipeline;
-    resume_window: bool;
+    open_output: u64;
+    in_depth_pass: bool;
     wrote_target: bool;
     for batch: batches {
-        if !batch.count {
-            vkCmdEndRenderPass(commands);
-            output := find_texture(batch.output_id, queued = true);
-            begin_pass(texture_pass, output.framebuffer, .{output.extent.width, output.extent.height}, batch.clear);
-            output.initialized = true;
-            resume_window = true;
-            wrote_target = true;
-            continue;
-        }
+        clears_target := !batch.count && !batch.clip.active;
         if batch.clear_depth {
             vkCmdEndRenderPass(commands);
             begin_pass(depth.pass, image.depth_framebuffer, extent, rgba);
-            resume_window = true;
-        } else if resume_window && !batch.depth && !batch.output_id {
+            in_depth_pass = true;
+            open_output = 0;
+        } else if clears_target || (!batch.depth && (in_depth_pass || batch.output_id != open_output)) {
             vkCmdEndRenderPass(commands);
-            begin_pass(resume_pass, image.framebuffer, extent, rgba);
-            resume_window = false;
+            if batch.output_id {
+                output := find_texture(batch.output_id, queued = true);
+                target_pass := ifx clears_target then texture_pass else texture_resume_pass;
+                begin_pass(target_pass, output.framebuffer, .{output.extent.width, output.extent.height}, batch.clear);
+                output.initialized = true;
+                wrote_target = true;
+            } else {
+                begin_pass(resume_pass, image.framebuffer, extent, rgba);
+            }
+            in_depth_pass = false;
+            open_output = batch.output_id;
         }
+        if !batch.count {
+            if !clears_target clear_clip(batch.clip, batch.clear);
+            continue;
+        }
+        set_clip(batch.clip);
         texture := batch_texture(batch);
         pipeline := pipeline_slot(batch, texture).*;
         if pipeline != bound {
@@ -1432,6 +1541,10 @@ create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     if renderable {
         if !texture_pass {
             error = create_pass(info.format, .TEXTURE, *texture_pass);
+            if error return error;
+        }
+        if !texture_resume_pass {
+            error = create_pass(info.format, .RESUME_TEXTURE, *texture_resume_pass);
             if error return error;
         }
         error = create_framebuffer(texture_pass, texture.view, .{info.extent.width, info.extent.height}, *texture.framebuffer);

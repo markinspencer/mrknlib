@@ -1,18 +1,16 @@
 # Waiting
 
-`wait_seconds(seconds: float64)` suspends the calling thread. It covers
-raylib's `WaitTime` and needs no window.
+`wait_time(seconds)` stops the program for a while. It needs no window.
 
 ```jai
-wait_seconds(0.25);
+wait_time(0.25);
 ```
 
-The wait lasts at least the given time, to the nanosecond. The system can
-make it longer. Zero, negative and NaN values return at once. Infinity and
-other very long waits last about 285 years. raylib leaves NaN and very
-long waits undefined.
+It waits at least that long. Windows can make it a little longer. Zero, a
+negative number and NaN return at once. The longest wait is about 285 years, also
+for infinity. raylib leaves NaN and very long waits undefined.
 
-The window handles no events during a wait. Use
-[`set_target_fps`](timing.md) to pace frames.
+The window does not react during a wait. To keep a steady speed in your game, use
+[`set_target_fps`](timing.md).
 
 [Waiting scenario](../../verification/scenarios/wait.md)
