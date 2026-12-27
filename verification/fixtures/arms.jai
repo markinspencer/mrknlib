@@ -1,0 +1,139 @@
+Arm :: struct {
+    name: string;
+    from, to: Vector3;
+    color: Color;
+}
+
+ARMS :: Arm.[
+    .{"red",   .{0, 0, 0}, .{6, 1, 1}, .{204, 51, 51, 255}},
+    .{"green", .{0, 1, 0}, .{1, 4, 1}, .{51, 204, 102, 255}},
+    .{"blue",  .{0, 0, 1}, .{1, 1, 3}, .{51, 102, 204, 255}}
+];
+
+CORNERS_OF_AN_ARM :: 36;
+
+write_arms :: (folder: string) {
+    write_file(tprint("%/arms.obj", folder), arms_as_obj(folder));
+    write_file(tprint("%/arms.GLB", folder), arms_as_glb());
+    write_file(tprint("%/arms.iqm", folder), arms_as_iqm(folder));
+}
+
+#scope_file
+
+write_file :: (name: string, text: string) {
+    check(File.write_entire_file(name, text), name);
+}
+
+corners_of :: (arm: Arm) -> [CORNERS_OF_AN_ARM] Vector3 {
+    SIDES :: [4] s64.[
+        .[4, 5, 7, 6], .[1, 0, 2, 3],
+        .[1, 3, 7, 5], .[0, 4, 6, 2],
+        .[2, 6, 7, 3], .[0, 1, 5, 4]
+    ];
+    ends := Vector3.[arm.from, arm.to];
+    corners: [CORNERS_OF_AN_ARM] Vector3;
+    for side, side_index: SIDES for s64.[0, 1, 2, 0, 2, 3] {
+        number := side[it];
+        corners[it_index + 6 * side_index] = .{ends[number & 1].x, ends[(number >> 1) & 1].y, ends[number >> 2].z};
+    }
+    return corners;
+}
+
+bytes_of :: (values: [] $T) -> string {
+    return .{values.count * size_of(T), xx values.data};
+}
+
+arms_as_obj :: (folder: string) -> string {
+    library, text: String_Builder;
+    library.allocator = temp;
+    text.allocator = temp;
+    append(*text, "mtllib arms.mtl\n");
+    for arm: ARMS {
+        print_to_builder(*library, "newmtl %\nKd % % %\n", arm.name, arm.color.r / 255.0, arm.color.g / 255.0, arm.color.b / 255.0);
+        print_to_builder(*text, "o %\nusemtl %\n", arm.name, arm.name);
+        for corners_of(arm) print_to_builder(*text, "v % % %\n%", it.x, it.y, it.z, ifx it_index % 3 == 2 then "f -3 -2 -1\n" else "");
+    }
+    write_file(tprint("%/arms.mtl", folder), builder_to_string(*library,, temp));
+    return builder_to_string(*text,, temp);
+}
+
+arms_as_glb :: () -> string {
+    ARM_BYTES :: CORNERS_OF_AN_ARM * size_of(Vector3);
+    BUFFER :: #run ARM_BYTES * ARMS.count;
+    materials, views, accessors, parts, binary, file: String_Builder;
+    for *String_Builder.[*materials, *views, *accessors, *parts, *binary, *file] it.*.allocator = temp;
+    for ARMS {
+        comma := ifx it_index then "," else "";
+        print_to_builder(*materials, "%0{'pbrMetallicRoughness':{'baseColorFactor':[%0,%0,%0,1]}}", comma, it.color.r / 255.0, it.color.g / 255.0, it.color.b / 255.0);
+        print_to_builder(*views, "%0{'buffer':0,'byteOffset':%0,'byteLength':%0}", comma, it_index * ARM_BYTES, ARM_BYTES);
+        print_to_builder(*accessors, "%0{'bufferView':%0,'componentType':5126,'count':%0,'type':'VEC3'}", comma, it_index, CORNERS_OF_AN_ARM);
+        print_to_builder(*parts, "%0{'attributes':{'POSITION':%0},'material':%0}", comma, it_index, it_index);
+        corners := corners_of(it);
+        append(*binary, bytes_of(corners));
+    }
+    text := tprint("{'asset':{'version':'2.0'},'buffers':[{'byteLength':%0}],'bufferViews':[%0],'accessors':[%0],'materials':[%0],'meshes':[{'primitives':[%0]}],'nodes':[{'mesh':0}]}",
+        BUFFER, builder_to_string(*views,, temp), builder_to_string(*accessors,, temp), builder_to_string(*materials,, temp), builder_to_string(*parts,, temp));
+    for * cast([] u8) text if it.* == #char "'" it.* = #char "\"";
+    while text.count % 4 text = tprint("% ", text);
+    append(*file, bytes_of(u32.[0x46546c67, 2, xx (28 + text.count + BUFFER), xx text.count, 0x4e4f534a]));
+    append(*file, text);
+    append(*file, bytes_of(u32.[BUFFER, 0x004e4942]));
+    append(*file, builder_to_string(*binary,, temp));
+    return builder_to_string(*file,, temp);
+}
+
+arms_as_iqm :: (folder: string) -> string {
+    NAMES :: "\0red\0green\0blue\0red.png\0green.png\0blue.png\0wave\0bone\0\0\0\0";
+    #assert NAMES.count % 4 == 0;
+    NO_PARENT :: 0xffff_ffff;
+    HEADER_BYTES :: 124;
+    TRIANGLES :: CORNERS_OF_AN_ARM / 3;
+    name_at :: (name: string) -> u32 {
+        return cast(u32) find_index_from_left(NAMES, tprint("\0%\0", name)) + 1;
+    }
+
+    header: [27] u32;
+    body: String_Builder;
+    body.allocator = temp;
+    add :: (bytes: string) -> u32 #expand {
+        offset := HEADER_BYTES + builder_string_length(*body);
+        append(*body, bytes);
+        return xx offset;
+    }
+
+    names := add(NAMES);
+    corners: [..] Vector3;
+    meshes: [..] u32;
+    triangles: [..] u32;
+    corners.allocator = temp;
+    meshes.allocator = temp;
+    triangles.allocator = temp;
+    for ARMS {
+        image := gen_image_color(1, 1, it.color);
+        accept(#code export_image(image, tprint("%/%.png", folder, it.name)));
+        unload_image(image);
+        array_add(*meshes, name_at(it.name), name_at(tprint("%.png", it.name)), xx corners.count, CORNERS_OF_AN_ARM, xx (it_index * TRIANGLES), TRIANGLES);
+        for corners_of(it) array_add(*corners, it);
+    }
+    for 0..corners.count - 1 array_add(*triangles, xx it);
+    positions := add(bytes_of(corners));
+    arrays := add(bytes_of(u32.[0, 0, 7, 3, positions]));
+    mesh_list := add(bytes_of(meshes));
+    triangle_list := add(bytes_of(triangles));
+    bones := add(bytes_of(u32.[name_at("bone"), NO_PARENT]));
+    still := float32.[0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
+    add(bytes_of(still));
+    poses := add(bytes_of(u32.[NO_PARENT, 0]));
+    add(bytes_of(still));
+    add(bytes_of(still));
+    animations := add(bytes_of(u32.[name_at("wave"), 0, 1, 0, 0]));
+
+    size := HEADER_BYTES + builder_string_length(*body);
+    header = .[2, xx size, 0, NAMES.count, names, ARMS.count, mesh_list, 1, xx corners.count, arrays,
+               xx (triangles.count / 3), triangle_list, 0, 1, bones, 1, poses, 1, animations, 1, 0, 0, 0, 0, 0, 0, 0];
+    return tprint("INTERQUAKEMODEL\0%0%0", bytes_of(header), builder_to_string(*body,, temp));
+}
+
+#import "Basic";
+#import "String";
+File :: #import "File";

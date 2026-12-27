@@ -41,6 +41,12 @@ keys. **Space** or a click starts the ball.
 [shapes_3d.jai](shapes_3d.jai) shows every call of the [3D shapes guide](../modules/mrknlib/shapes-3d.md).
 The camera moves around the shapes. **Space** stops it and starts it again.
 
+## Models
+
+[models.jai](models.jai) loads a model, turns it, and draws its box and a sign that always faces you. The
+[main README](../README.md#load-a-model) lists the keys. The [model guide](../modules/mrknlib/models.md) explains
+the calls.
+
 ## Cubes and balls
 
 [cubes_and_balls.jai](cubes_and_balls.jai) is a small 3D game written for mrknlib. Move the cube with the arrow

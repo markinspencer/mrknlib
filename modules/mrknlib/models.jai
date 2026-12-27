@@ -27,19 +27,26 @@ Model :: struct {
     id: u64;
 }
 
+load_model :: (file_name: string) -> Model, string {
+    model, error := read_model(file_name);
+    if !error return model, "";
+    log_error("%", error);
+    return model_without_meshes(), error;
+}
+
 load_model_from_mesh :: (mesh: Mesh) -> Model, string {
-    model: Model;
-    push_allocator(context.default_allocator);
-    model.materials = NewArray(1, Material);
-    model.materials[0] = load_material_default();
-    uploaded := window.handle != null && backend.mesh_facts(mesh.id) != null;
-    if uploaded {
-        model.meshes = NewArray(1, Mesh);
-        model.meshes[0] = mesh;
-        model.mesh_material = NewArray(1, s64);
+    if window.handle == null || !backend.mesh_facts(mesh.id) {
+        return model_without_meshes(), "Provide an uploaded mesh to load_model_from_mesh(). This one is empty or already unloaded.";
     }
+    model := model_with(mesh);
     own_model(*model);
-    return model, ifx uploaded then "" else "Provide an uploaded mesh to load_model_from_mesh(). This one is empty or already unloaded.";
+    return model, "";
+}
+
+load_model_animations :: (file_name: string) -> [] ModelAnimation, string {
+    animations, error := read_animations(file_name);
+    if error log_error("%", error);
+    return animations, error;
 }
 
 unload_model :: (model: Model) -> bool, string {
@@ -50,6 +57,93 @@ unload_model :: (model: Model) -> bool, string {
     }
     ownership.release(model.id, .MODEL);
     return true, "";
+}
+
+is_model_valid :: (model: Model) -> bool {
+    if !model.meshes.count || window.handle == null || model_error(model) return false;
+    for model.meshes if !backend.mesh_facts(it.id) return false;
+    return true;
+}
+
+set_model_mesh_material :: (model: *Model, mesh_id: int, material_id: int) -> bool, string {
+    if model.id && !ownership.is_live(model.id, .MODEL) return false, MODEL_UNLOADED;
+    if mesh_id < 0 || mesh_id >= min(model.meshes.count, model.mesh_material.count) return false, "The model has no mesh with this number.";
+    if material_id < 0 || material_id >= model.materials.count return false, "The model has no material with this number.";
+    model.mesh_material[mesh_id] = material_id;
+    return true, "";
+}
+
+get_model_bounding_box :: (model: Model) -> BoundingBox {
+    if model.id && !ownership.is_live(model.id, .MODEL) return .{};
+    around: BoundingBox;
+    for model.meshes {
+        box := get_mesh_bounding_box(it);
+        around = ifx it_index == 0 then box else .{min_components(around.min, box.min), max_components(around.max, box.max)};
+    }
+    placed: BoundingBox;
+    for 0..7 {
+        corner := vector3_transform(.{
+            ifx it & 1 then around.max.x else around.min.x,
+            ifx it & 2 then around.max.y else around.min.y,
+            ifx it & 4 then around.max.z else around.min.z
+        }, model.transform);
+        placed = ifx it == 0 then .{corner, corner} else .{min_components(placed.min, corner), max_components(placed.max, corner)};
+    }
+    return placed;
+}
+
+draw_bounding_box :: (box: BoundingBox, color: Color) -> bool, string {
+    error := draw_3d_error("draw_bounding_box", color);
+    if error return false, error;
+    ok:, error = draw_cube_wires((box.min + box.max) * 0.5, box.max - box.min, color);
+    return ok, error;
+}
+
+draw_model :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string {
+    UP :: Vector3.{0, 1, 0};
+    ok, error := draw_model(model, position, UP, 0, .{scale, scale, scale}, tint);
+    return ok, error;
+}
+
+draw_model :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string {
+    error := draw_3d_error("draw_model", tint);
+    if !error error = model_error(model);
+    if error return false, error;
+    for float32.[position.x, position.y, position.z, rotation_axis.x, rotation_axis.y, rotation_axis.z, rotation_angle, scale.x, scale.y, scale.z] {
+        if !Math.is_finite(it) return false, "The position, rotation and scale of a model must be finite.";
+    }
+    turned := matrix_multiply(matrix_scale(scale.x, scale.y, scale.z), matrix_rotate(rotation_axis, rotation_angle * DEG2RAD));
+    placed := matrix_multiply(turned, matrix_translate(position.x, position.y, position.z));
+    transform := matrix_multiply(model.transform, placed);
+
+    meshes, batches, window_has_depth := frame.meshes.count, frame.batches.count, frame.window_has_depth;
+    for model.meshes {
+        ok:, error = draw_tinted(it, model.materials[model.mesh_material[it_index]], transform, tint);
+        if ok continue;
+        frame.meshes.count, frame.batches.count, frame.window_has_depth = meshes, batches, window_has_depth;
+        return false, error;
+    }
+    return true, "";
+}
+
+draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string {
+    return false, NO_WIRES;
+}
+
+draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string {
+    return false, NO_WIRES;
+}
+
+load_materials :: (file_name: string) -> [] Material, string {
+    return .[], "load_materials() is not ready yet. load_model() loads the materials of a model.";
+}
+
+export_mesh :: (mesh: Mesh, file_name: string) -> bool, string {
+    return false, "export_mesh() is not ready yet.";
+}
+
+export_mesh_as_code :: (mesh: Mesh, file_name: string) -> bool, string {
+    return false, "export_mesh_as_code() is not ready yet.";
 }
 
 #scope_module
@@ -70,6 +164,73 @@ adopt_model :: (model: *Model) -> error: string {
 }
 
 #scope_file
+
+MATERIAL_MAPS :: 12;
+MODEL_UNLOADED :: "This model is already unloaded.";
+NO_WIRES :: "draw_model_wires() is not ready yet. draw_bounding_box() draws a box around the model.";
+
+read_model :: (file_name: string) -> Model, error: string {
+    if window.handle == null return .{}, "Call init_window() before load_model().";
+    if !file_name return .{}, "Provide the file name of a model to load_model().";
+    model: Model;
+    error: string;
+    if is_file_extension(file_name, ".gltf;.glb") model, error = load_gltf(file_name);
+    else if is_file_extension(file_name, ".iqm")  model, error = load_iqm(file_name);
+    else if is_file_extension(file_name, ".obj")  model, error = load_obj_model(file_name);
+    else if is_file_extension(file_name, ".vox;.m3d") error = tprint("Could not load %. mrknlib cannot read .vox and .m3d files yet.", file_name);
+    else error = tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm or .obj.", file_name);
+    return model, error;
+}
+
+read_animations :: (file_name: string) -> [] ModelAnimation, error: string {
+    if !file_name return .[], "Provide a file name to load_model_animations().";
+    if is_file_extension(file_name, ".iqm") {
+        animations, error := load_iqm_animations(file_name);
+        return animations, error;
+    }
+    if is_file_extension(file_name, ".gltf;.glb;.m3d") {
+        return .[], tprint("Could not load %. mrknlib cannot read the animations of .gltf, .glb and .m3d files yet.", file_name);
+    }
+    return .[], tprint("Could not load %. load_model_animations() reads files that end with .iqm.", file_name);
+}
+
+model_with :: (mesh: Mesh) -> Model {
+    push_allocator(context.default_allocator);
+    model := Model.{meshes = NewArray(1, Mesh), materials = NewArray(1, Material), mesh_material = NewArray(1, s64)};
+    model.meshes[0] = mesh;
+    model.materials[0] = load_material_default();
+    return model;
+}
+
+model_without_meshes :: () -> Model {
+    model := Model.{materials = NewArray(1, Material, allocator = context.default_allocator)};
+    model.materials[0] = load_material_default();
+    own_model(*model);
+    return model;
+}
+
+model_error :: (model: Model) -> error: string {
+    if model.id && !ownership.is_live(model.id, .MODEL) return MODEL_UNLOADED;
+    if model.mesh_material.count < model.meshes.count return "Model.mesh_material needs one number for each mesh.";
+    for 0..model.meshes.count - 1 {
+        material := model.mesh_material[it];
+        if material < 0 || material >= model.materials.count return "Model.mesh_material names a material that the model does not have.";
+    }
+    return "";
+}
+
+draw_tinted :: (mesh: Mesh, material: Material, transform: Matrix, tint: Color) -> bool, error: string {
+    maps: [MATERIAL_MAPS] MaterialMap;
+    maps[MaterialMapIndex.DIFFUSE].color = WHITE;
+    count := min(material.maps.count, MATERIAL_MAPS);
+    memcpy(maps.data, material.maps.data, count * size_of(MaterialMap));
+    color := *maps[MaterialMapIndex.DIFFUSE].color;
+    color.* = color_tint(color.*, tint);
+    tinted := material;
+    tinted.maps = .{max(count, 1), maps.data};
+    ok, error := draw_mesh(mesh, tinted, transform);
+    return ok, error;
+}
 
 own_model :: (model: *Model) {
     model.id = renderer_types.take_ids();

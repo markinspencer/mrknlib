@@ -467,24 +467,23 @@ releases what. The
 [mesh checks](verification/scenarios/mesh.md) compare visible faces,
 depth, and texture orientation and trace the shared allocation.
 
-## Load a static OBJ model
+## Load a model
 
-The [model example](examples/model.jai) loads a [cabin](assets/models/cabin.obj)
-with `load_obj()`. It uploads the mesh with `upload_mesh()` and releases the CPU copy
-with `release_model()` at the end. The cabin and its
-16 by 8 pixel texture are original to this example.
+The [models example](examples/models.jai) shows a [cabin](assets/models/cabin.obj), the
+box around it and a sign that always faces you. Drop an `.obj`, `.gltf`, `.glb` or `.iqm`
+file on the window to see another model. The cabin and both pictures are original to
+this example.
 
 Set up [Jacket and MSVC](#build-the-standalone-consumer) and
 [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands
-from the repository root so the example can find the model
-and [font](assets/fonts/README.md).
+from the repository root so the example can find the cabin.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 if ($LASTEXITCODE) { throw 'Shader build failed' }
-jaic examples/model.jai -import_dir modules -exe build/model.exe
-if ($LASTEXITCODE) { throw 'Model example build failed' }
-.\build\model.exe
+jaic examples/models.jai -import_dir modules -exe build/models.exe
+if ($LASTEXITCODE) { throw 'Models example build failed' }
+.\build\models.exe
 ```
 
 For Direct3D 12, follow the [Direct3D setup](#run-the-pointer-example)
@@ -493,22 +492,17 @@ and build the same source from the repository root.
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
 if ($LASTEXITCODE) { throw 'DXIL build failed' }
-jaic examples/model.jai -import_dir modules -exe build/model-d3d12.exe - mrkn_backend=d3d12
-if ($LASTEXITCODE) { throw 'Model example build failed' }
-.\build\model-d3d12.exe
+jaic examples/models.jai -import_dir modules -exe build/models-d3d12.exe - mrkn_backend=d3d12
+if ($LASTEXITCODE) { throw 'Models example build failed' }
+.\build\models-d3d12.exe
 ```
 
-Compare the front wall with the sprite beside `cabin.obj`. Both show a
-teal door on the left and a lit window on the right. The cabin hides
-the ground beneath it even though the example draws the ground last
-in the 3D view. Resize the window to see the sprite and filename stay
-in the upper left. Press **Escape** or close the window to quit.
+Drag with the left mouse button to look around. The left and right arrow keys turn the
+model, and **B** shows or hides its box. Press **Escape** or close the window to quit.
 
-See [static OBJ models](modules/mrknlib/3d.md#static-obj-models)
-for supported records and limits. The [model checks](verification/scenarios/model.md)
-compare the cabin with a mesh built directly from vertices and indices.
-The [3D comparison](verification/scenarios/geometry.md) checks the same
-camera, meshes, overlays and instance draws on both renderers.
+The [model guide](modules/mrknlib/models.md) explains the calls and who frees what. The
+[model checks](verification/scenarios/models-3d.md) compare models and billboards with
+positions worked out by hand.
 
 ## Measure mesh submission and frame time
 
