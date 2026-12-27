@@ -14,7 +14,6 @@ describe the calls that `main` has.
 | --- | --- |
 | No mark | Built on the preview branch |
 | **Not ready** | The call exists on the preview branch and returns an error that says so. The signature stays. |
-| **Later** | Accepted. No branch has the call yet. |
 
 ## Rules for 3D
 
@@ -321,7 +320,7 @@ Shader :: struct { id: u64; locs: [] s32; }
 
 ## Cubemaps and stereo
 
-| raylib 6.2 | mrknlib, later |
+| raylib 6.2 | mrknlib, **not ready** |
 | --- | --- |
 | `LoadTextureCubemap` | `load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string` |
 | `LoadVrStereoConfig` | `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` |

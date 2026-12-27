@@ -119,7 +119,7 @@ R6 closes with #121 and its [reflection](../../tools/workflow.md#reflect-at-the-
 
 ## What may wait
 
-A call that waits either exists and returns an error that says so, or [is not in the module yet](API-3D.md#not-ready-yet). A program written with the other calls does not change later.
+A call that waits exists and returns [an error that says so](API-3D.md#not-ready-yet). A program written with the other calls does not change later.
 
 | What | Until |
 | --- | --- |
