@@ -239,7 +239,8 @@ These calls come from raylib's `rcamera.h`:
 - A mesh follows the filter and wrap mode of its texture.
 - `Material.{}` is a plain white material too. It has no number and needs no release.
 - Errors: a map or number that does not exist, a texture that is unloaded, a second release, and a release while the program draws into one of the textures.
-- `material.shader` is **not ready**. A draw with a shader in its material returns an error until [#120](https://github.com/markinspencer/mrknlib/issues/120).
+- `draw_mesh`, `draw_mesh_instanced` and `draw_model` draw with `material.shader`. With such a shader `cull` leaves out nothing, and `tints` need an input `instanceTint`.
+- `unload_material` also releases the shader. To keep it, write `material.shader = .{}` first.
 
 ## Animation
 
@@ -253,7 +254,7 @@ These calls come from raylib's `rcamera.h`:
 
 - Animations come from `.iqm`, `.gltf` and `.glb`. `.m3d` returns an error until [R8](Roadmap.md#release-order). `load_model_animations` works without a window.
 - `frame` can lie between two poses. It repeats after the last one, and a negative frame counts back from the end. `blend` goes from 0 to 1.
-- `update_model_animation` moves the vertices on the processor. It changes `current_pose`, `bone_matrices`, `anim_vertices` and `anim_normals` of the model, and the meshes on the graphics card.
+- `update_model_animation` moves the vertices on the processor, except for a mesh whose shader reads the bones and moves them itself. It changes `current_pose`, `bone_matrices`, `anim_vertices` and `anim_normals` of the model, and the meshes on the graphics card.
 - Errors: a file without animations, an animation or model that is unloaded, another number of bones than in the model, a frame that is not finite and a `blend` outside of 0 to 1.
   The model then keeps its pose.
 
@@ -278,7 +279,7 @@ These calls come from raylib's `rcamera.h`:
 
 ## Shaders
 
-Built on the preview branch in [#109](https://github.com/markinspencer/mrknlib/issues/109) for 2D draws, 3D shapes and lines. Shaders for meshes, models and billboards are **not ready**. They belong to [#120](https://github.com/markinspencer/mrknlib/issues/120).
+[#109](https://github.com/markinspencer/mrknlib/issues/109) has the shaders for 2D draws, 3D shapes, lines and billboards, [#120](https://github.com/markinspencer/mrknlib/issues/120) those for meshes and models.
 The guide is `shaders.md`.
 
 | raylib 6.2 | mrknlib |
@@ -318,12 +319,12 @@ Shader :: struct { id: u64; locs: [] s32; }
   window, have no line. After any error the shader has `id` 0 and 32 locations of -1.
 - **Names.** The library connects raylib's default names by itself: `vertexPosition`, `vertexTexCoord`, `vertexColor`, `fragTexCoord`, `fragColor`, `mvp`,
   `texture0`, `colDiffuse` and `finalColor`.
-- **Scope.** `begin_shader_mode` changes 2D draws, 3D shapes and lines. A render texture starts without a shader, even inside `begin_shader_mode`.
+- **Scope.** `begin_shader_mode` changes 2D draws, 3D shapes, lines and billboards. Meshes and models take `material.shader` instead. A render texture starts without a shader, even inside `begin_shader_mode`.
   With an empty or unloaded shader `begin_shader_mode` returns `false` and also ends the one that was active.
 - **A second texture** stays set until it is changed.
 - **Values** stay until they are changed. A draw uses the values that were set before it. A location belongs to one loaded shader. With -1 the call changes nothing and returns `false`.
 - **`set_shader_value`** takes `float32`, `s32`, `u32`, `Vector2`, `Vector3`, `Vector4`, small arrays and slices. The type decides, or `uniform_type` with a pointer or a slice.
-  A value of the wrong type is refused.
+  A value of the wrong type is refused. A pointer says nothing about what it points at, so there the call checks only `uniform_type`, and the program provides enough data of that type.
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
 - **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game, and that needs the Visual C++ runtime, installed or beside the game.
   Pass on its Apache 2.0 license too. The library loads it with the first shader and says so if something is missing. A program without shaders needs none of this.
@@ -429,7 +430,7 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 | A model that the program put together itself | The program, part by part. `unload_model` refuses it, because it has no number. |
 | Animations | `unload_model_animations`, once, with the original whole list |
 | The list of `load_materials`, **not ready** | The program: `unload_material` for each one, then `array_free` for the list. `model.materials` belongs to its model instead. |
-| A shader | `unload_shader`. With [#120](https://github.com/markinspencer/mrknlib/issues/120) `unload_material` releases the shader of its material too. |
+| A shader | `unload_shader`, or `unload_material` for the shader in its material |
 | The second texture of a shader | The program, with `unload_texture`. The shader only borrows it. |
 | A shader that did not load | `close_window`. It has no number, so `unload_shader` returns `false`. |
 | `depth` of a render texture | `unload_render_texture` releases both textures. `unload_texture(target.depth)` returns `false`. |
@@ -446,10 +447,10 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 
 ## What happens after an error
 
-- A call that can fail also returns the reason. A program may ignore it and must not crash. The first result is `false` or an empty value. Only a failed
-  `load_model` or `load_model_from_mesh` returns something to release, a [model without meshes](#models-and-billboards).
+- A call that can fail also returns the reason. A program may ignore it and must not crash. The first result is `false` or an empty value, for a
+  shader location -1 and for a matrix the identity. Only a failed `load_model` or `load_model_from_mesh` returns something to release, a [model without meshes](#models-and-billboards).
 - A refused draw draws nothing, and the frame goes on.
-- A refused `begin_mode_3d` changes nothing. A view that was open stays open and needs its one `end_mode_3d`. If none was open, the draws after it return `false` too.
+- A refused `begin_mode_3d` changes nothing. A 3D or 2D view that was open stays open and needs its own end call. End only what has begun. If no view was open, the 3D draws after it return `false` too.
 - When a view is still open at `end_drawing`, the frame is not shown and the call returns an error. The next frame starts in 2D.
 - `load_model` and `load_model_animations` also write the reason into the log.
 - The first refusal that needs the Vulkan renderer writes one warning into the log for each window.
@@ -537,8 +538,7 @@ works on both renderers.
 
 | What | Where it goes |
 | --- | --- |
-| `material.shader` | [#120](https://github.com/markinspencer/mrknlib/issues/120), with the [light example](Release-6.md#packages) |
 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code` and cubemaps | [The rest of R6](Release-6.md#what-may-wait) |
 | `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
 | The new drawing on Direct3D 12 | A ticket [after R6](Roadmap.md#performance-after-3d) |
-| `dynamic` of `upload_mesh`, and bones on the graphics card | The [performance work](Roadmap.md#performance-after-3d). The calls stay as they are. |
+| An effect of `dynamic` in `upload_mesh`, and moving bones on the graphics card without a shader of your own | The [performance work](Roadmap.md#performance-after-3d). The calls stay as they are. |

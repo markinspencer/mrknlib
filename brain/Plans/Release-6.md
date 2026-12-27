@@ -8,8 +8,8 @@ R6 is phase M16.
 
 ## Where it stands
 
-- **Built on the preview branch:** packages 1 to 9, 11 and 12, and the shaders for 2D and 3D shapes of [#109](https://github.com/markinspencer/mrknlib/issues/109)
-- **Not built there yet:** package 10, shaders on meshes and the light example, and package 15, the rest. Using them returns an error that says so.
+- **Built on the preview branch:** packages 1 to 12, and the shaders for 2D and 3D shapes of [#109](https://github.com/markinspencer/mrknlib/issues/109)
+- **Not built there yet:** package 15, the rest. Using it returns an error that says so.
 
 **Nothing of this is on `main` yet.** Every ticket of R6 stays open until its [full checks](#from-the-preview-to-main) pass. The [tickets](#tickets) show progress, corrections and reviews.
 
@@ -57,8 +57,8 @@ Each package has one writer, its own files and one fresh reviewer, who runs a mo
 | 12b | 6, 12a | Playing one animation or blending two | Two animations at half blend |
 | 12c | 11, 12b | Bones and animations of glTF | An animated file. A hat fixed to a bone stays on the head. |
 | 10 | 4, 6, #109 | `material.shader` and the light example | raylib's basic lighting with four lamps, and a loaded model with the same shader. Today's lit scene looks the same with it. |
-| 15 | 10 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code`, cubemaps | Edges of a model. A sky from a cubemap. An exported mesh looks the same after loading. |
-| 14 | All others and #109, with their corrections, on one commit | Joint check by a fresh agent | All scenes above, with validation until each program exits, and a short check on Direct3D 12 |
+| 14 | 1 to 12 and #109, with their corrections, on one commit | Joint check by a fresh agent | All scenes above, with validation until each program exits, and a short check on Direct3D 12 |
+| 15 | 14 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code`, cubemaps | Edges of a model. A sky from a cubemap. An exported mesh looks the same after loading. |
 
 There is no package 13 in this plan. It takes out the old calls for lit meshes. That has to wait until light by shader works on Direct3D 12 too, so it belongs to the ticket after R6.
 
@@ -115,7 +115,7 @@ A call that waits exists and returns [an error that says so](API-3D.md#not-ready
 | VOX and M3D files | R8 |
 | Stereo rendering, raylib's VR calls | R8 |
 | Everything new on Direct3D 12, and the end of the old lit calls | A ticket after R6 |
-| Bones on the graphics card, faster shapes, many single `draw_mesh` calls | [Performance after 3D](Roadmap.md#performance-after-3d) |
+| Bones on the graphics card without a shader of your own, faster shapes, many single `draw_mesh` calls | [Performance after 3D](Roadmap.md#performance-after-3d) |
 | [Static mesh storage](Mesh-storage.md) | #57 and #58 in the same step |
 | A build of shaderc without the Visual C++ runtime | A later task |
 
