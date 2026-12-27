@@ -8,31 +8,31 @@ them raylib's names. They draw meshes with an optional texture and one direction
 
 ## Shapes in a 3D view
 
-Check a triangle strip against the same two triangles drawn separately. Both faces must remain visible with consistent winding. The [camera checks](../../../verification/scenarios/camera3.md) cover depth and clipping.
+The [guide](../../../modules/mrknlib/shapes-3d.md) lists every difference from raylib. The [3D shapes checks](../../../verification/scenarios/shapes-3d.md) compare each shape with its geometry from all sides. The [camera checks](../../../verification/scenarios/camera3.md) cover depth and clipping. A transparent color needs Vulkan.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `DrawLine3D` | `draw_line_3d(start, end, color)` | Both | R6 | Transparent colors need Vulkan. |
-| `DrawPoint3D` | | Later | R6 | Mark a single world position in the view. |
-| `DrawCircle3D` | | Later | R6 | Orient a circle with a rotation axis and angle. |
+| `DrawPoint3D` | `draw_point_3d(position, color)` | Both | R6 | A line of length 0.1 along Z. |
+| `DrawCircle3D` | `draw_circle_3d(center, radius, rotation_axis, rotation_angle, color)` | Both | R6 | The angle is in degrees. |
 | `DrawTriangle3D` | `draw_triangle_3d(v1, v2, v3, color)` | Both | R6 | Transparent colors need Vulkan. |
-| `DrawTriangleStrip3D` | | Later | R6 | Until then draw each triangle with `draw_triangle_3d`. |
-| `DrawCube` | | Later | R6 | Draw a solid box with independent width, height, and depth. |
-| `DrawCubeV` | | Later | R6 | Size a solid box with one vector. |
-| `DrawCubeWires` | | Later | R6 | Outline a box given three dimensions. |
-| `DrawCubeWiresV` | | Later | R6 | Outline a box given a size vector. |
-| `DrawSphere` | | Later | R6 | Draw a solid sphere from its center and radius. |
-| `DrawSphereEx` | | Later | R6 | Let the caller choose ring and slice counts for a sphere. |
-| `DrawSphereWires` | | Later | R6 | Show the wireframe of a sphere at the requested resolution. |
-| `DrawCylinder` | | Later | R6 | Draw a cylinder or cone with two radii, a height, and a side count. |
-| `DrawCylinderEx` | | Later | R6 | Orient a solid cylinder between endpoints with separate radii. |
-| `DrawCylinderWires` | | Later | R6 | Draw a wireframe cylinder with a given height and end radii. |
-| `DrawCylinderWiresEx` | | Later | R6 | Align a wireframe cylinder with the line between its endpoints. |
-| `DrawCapsule` | | Later | R6 | Draw a solid capsule between the two cap centers. |
-| `DrawCapsuleWires` | | Later | R6 | Draw the capsule wireframe with the requested rings and slices. |
-| `DrawPlane` | | Later | R6 | Center a rectangle of the given dimensions in a plane parallel to XZ. |
-| `DrawRay` | | Later | R6 | Show a ray starting at its origin and following its direction. |
-| `DrawGrid` | | Later | R6 | Center a grid at the origin with a chosen division count and spacing. |
+| `DrawTriangleStrip3D` | `draw_triangle_strip_3d(points, color)` | Both | R6 | Fewer than 3 points are an error. |
+| `DrawCube` | `draw_cube(position, width, height, length, color)` | Both | R6 | Draws nothing where raylib shows the cube inside out. |
+| `DrawCubeV` | `draw_cube(position, size, color)` | Both | R6 | Same name as with three sizes. |
+| `DrawCubeWires` | `draw_cube_wires(position, width, height, length, color)` | Both | R6 | The 12 edges. |
+| `DrawCubeWiresV` | `draw_cube_wires(position, size, color)` | Both | R6 | Same name as with three sizes. |
+| `DrawSphere` | `draw_sphere(center, radius, color)` | Both | R6 | 16 rings and 16 slices. |
+| `DrawSphereEx` | `draw_sphere(center, radius, rings, slices, color)` | Both | R6 | At most 65536 rings times slices. |
+| `DrawSphereWires` | `draw_sphere_wires(center, radius, rings, slices, color)` | Both | R6 | The edges of all triangles. |
+| `DrawCylinder` | `draw_cylinder(position, radius_top, radius_bottom, height, sides, color)` | Both | R6 | `position` is the middle of the base. |
+| `DrawCylinderEx` | `draw_cylinder(start, end, start_radius, end_radius, sides, color)` | Both | R6 | Same name as the upright cylinder. |
+| `DrawCylinderWires` | `draw_cylinder_wires(position, radius_top, radius_bottom, height, sides, color)` | Both | R6 | Draws each line once. |
+| `DrawCylinderWiresEx` | `draw_cylinder_wires(start, end, start_radius, end_radius, sides, color)` | Both | R6 | Draws each line once. |
+| `DrawCapsule` | `draw_capsule(start, end, radius, rings, slices, color)` | Both | R6 | `rings` counts for each round end. |
+| `DrawCapsuleWires` | `draw_capsule_wires(start, end, radius, rings, slices, color)` | Both | R6 | Draws each line once. |
+| `DrawPlane` | `draw_plane(center, size, color)` | Both | R6 | Visible from above. |
+| `DrawRay` | `draw_ray(ray, color)` | Both | R6 | 10,000 times as long as the direction. |
+| `DrawGrid` | `draw_grid(slices, spacing)` | Both | R6 | An odd number draws one cell less. |
 
 ## Model loading and ownership
 
@@ -122,15 +122,15 @@ Check a single joint that translates from 0 to 2 units. An equal blend of those 
 
 ## Overlap and ray hits
 
-Check a unit sphere at the origin. A ray from `(0, 0, 3)` along negative Z must hit `(0, 0, 1)` at distance 2 with normal `(0, 0, 1)`. A parallel ray at X = 2 must miss.
+Check a unit sphere at the origin. A ray from `(0, 0, 3)` along negative Z must hit `(0, 0, 1)` at distance 2 with normal `(0, 0, 1)`. A parallel ray at X = 2 must miss. The [guide](../../../modules/mrknlib/collisions.md#differences-from-raylib-in-3d) lists every difference from raylib, and the [3D collision checks](../../../verification/scenarios/collisions-3d.md) compare both.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `CheckCollisionSpheres` | | Later | R6 | Test overlap using the two center positions and radii. |
-| `CheckCollisionBoxes` | | Later | R6 | Test overlap of two axis-aligned boxes. |
-| `CheckCollisionBoxSphere` | | Later | R6 | Test a sphere against an axis-aligned box. |
-| `GetRayCollisionSphere` | | Later | R6 | Return the distance, point, and normal of a sphere hit. |
-| `GetRayCollisionBox` | | Later | R6 | Report the ray's intersection with a box and the face normal. |
+| `CheckCollisionSpheres` | `check_collision_spheres(center1, radius1, center2, radius2)` | Both | R6 | Spheres that touch collide. |
+| `CheckCollisionBoxes` | `check_collision_boxes(box1, box2)` | Both | R6 | A common side, edge or corner is enough. |
+| `CheckCollisionBoxSphere` | `check_collision_box_sphere(box, center, radius)` | Both | R6 | Measures to the nearest point of the box. |
+| `GetRayCollisionSphere` | `get_ray_collision_sphere(ray, center, radius)` | Both | R6 | The direction can have any length. |
+| `GetRayCollisionBox` | `get_ray_collision_box(ray, box)` | Both | R6 | A ray that leaves the surface does not hit. |
 | `GetRayCollisionMesh` | | Later | R6 | Find the nearest ray hit on a transformed mesh. |
-| `GetRayCollisionTriangle` | | Later | R6 | Report a ray hit within the three edges of a triangle. |
-| `GetRayCollisionQuad` | | Later | R6 | Report a ray hit on a face defined by four corners. |
+| `GetRayCollisionTriangle` | `get_ray_collision_triangle(ray, p1, p2, p3)` | Both | R6 | Hits from both sides. |
+| `GetRayCollisionQuad` | `get_ray_collision_quad(ray, p1, p2, p3, p4)` | Both | R6 | The nearer half counts. |

@@ -9,12 +9,12 @@ draw_2d_scope_error :: ($operation: string) -> string {
     return "";
 }
 
-refused_without_vulkan :: ($operation: string) -> string {
-    return warned_once(needs_vulkan(operation));
+refused_without_vulkan :: ($operation: string, $circumstance := "") -> string {
+    return warned_once(needs_vulkan(operation, circumstance));
 }
 
-warned_about_repeating :: (error: string) -> string {
-    return ifx error == CANNOT_REPEAT then warned_once(CANNOT_REPEAT) else error;
+warned_about_texture :: (error: string) -> string {
+    return ifx error == CANNOT_REPEAT || error == DEPTH_NEEDS_VULKAN then warned_once(error) else error;
 }
 
 #scope_file

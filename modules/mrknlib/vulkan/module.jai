@@ -1899,6 +1899,7 @@ create_target_depth :: (render_target_id: u64) -> error: string {
     }
     depth.id = renderer_types.depth_id(render_target_id);
     depth.picture_id = depth.id;
+    if target.queued_id depth.queued_id = depth.id;
     depth.initialized = true;
     return "";
 }

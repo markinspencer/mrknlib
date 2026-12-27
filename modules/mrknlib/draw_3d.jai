@@ -68,7 +68,7 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
     if frame.view.active return false, "Call end_mode_3d() before starting another 3D view.";
     if frame.camera.active return false, "Call end_mode_2d() before begin_mode_3d().";
     if frame.effect.active return false, "Call end_effect() before begin_mode_3d().";
-    if D3D12 && frame.output_id return false, "begin_mode_3d() in a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+    if D3D12 && frame.output_id return false, refused_without_vulkan("begin_mode_3d", " in a render texture");
     width, height: float64 = frame.width, frame.height;
     if !frame.output_id width, height = pixels_of_window();
     view, error := view_through(camera, width, height);
@@ -188,10 +188,9 @@ end_mode_3d :: () -> bool, string {
 #scope_module
 
 draw_3d_error :: ($call: string, color: Color) -> string {
-    NO_VIEW     :: #run tprint("Call begin_mode_3d() before %().", call);
-    TRANSPARENT :: #run tprint("%() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.", call);
+    NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
     if !frame.view.active return NO_VIEW;
-    if D3D12 && color.a != 255 return TRANSPARENT;
+    if D3D12 && color.a != 255 return refused_without_vulkan(call, " with a transparent color");
     return "";
 }
 
@@ -292,30 +291,86 @@ append_line :: (start: [4] float32, end: [4] float32, color: Color) {
     size := float64.[frame.view.width, frame.view.height];
     first, last := visible_part(start, end, size);
     if first >= last return;
-    ends: [2] [4] float64;
-    for * ends for * value, axis: it.* {
-        value.* = start[axis] + (cast(float64) end[axis] - start[axis]) * (ifx it_index == 0 then first else last);
+    ends: [2] [3] float64;
+    for * ends {
+        at :: (axis: int) -> float64 #expand {
+            return start[axis] + (cast(float64) end[axis] - start[axis]) * (ifx it_index == 0 then first else last);
+        }
+        it.* = .[(at(0) / at(3) + 1) * size[0] / 2, (at(1) / at(3) + 1) * size[1] / 2, clamp(at(2) / at(3), 0.0, 1.0)];
     }
-    pixel :: (point: [4] float64, axis: int) -> float64 #expand {
-        return point[axis] / point[3] * size[axis] / 2;
-    }
-    major := ifx Math.abs(pixel(ends[1], 1) - pixel(ends[0], 1)) > Math.abs(pixel(ends[1], 0) - pixel(ends[0], 0)) then 1 else 0;
-    minor := 1 - major;
-    length := pixel(ends[1], major) - pixel(ends[0], major);
+    along: [3] float64;
+    for * along it.* = ends[1][it_index] - ends[0][it_index];
+    major := ifx Math.abs(along[1]) - Math.abs(along[0]) > SUBPIXEL / 2 then 1 else 0;
+    length := along[major];
     if length == 0 return;
-    if length < 0 ends[0], ends[1] = ends[1], ends[0];
 
-    SUBPIXEL :: 1.0 / 256;
-    left_or_down := ifx minor == 0 then -SUBPIXEL else SUBPIXEL;
+    line := Pixel_Line.{ends[0], along, major};
+    from, to := ends[0][major], ends[1][major];
+    pixel := ifx length < 0 then -1.0 else 1.0;
+    before_center := -SUBPIXEL * pixel;
+    first_center, starts_past_it, in_row := passed_center(line, ends[0]);
+    if starts_past_it && in_row from = first_center + before_center;
+    last_center, ends_past_it := passed_center(line, ends[1]);
+    if ends_past_it to = last_center + before_center;
+    if (to - from) * pixel <= 0 return;
+
+    depth := point_at(line, from)[2];
+    if depth < 0 || depth > 1 {
+        first_pixel := line;
+        first_pixel.start[2] = clamp(point_at(line, first_center)[2], 0.0, 1.0);
+        first_pixel.along[2] = 0;
+        append_piece(first_pixel, from, from + pixel, color);
+        from += pixel;
+    }
+    if (to - from) * pixel > 0 append_piece(line, from, to, color);
+}
+
+SUBPIXEL :: 1.0 / 256;
+
+Pixel_Line :: struct {
+    start, along: [3] float64;
+    major: int;
+}
+
+point_at :: (line: Pixel_Line, place: float64) -> [3] float64 {
+    point := line.start;
+    for * point it.* += line.along[it_index] * (place - line.start[line.major]) / line.along[line.major];
+    return point;
+}
+
+append_piece :: (line: Pixel_Line, from: float64, to: float64, color: Color) {
+    ends := .[point_at(line, min(from, to)), point_at(line, max(from, to))];
+    minor := 1 - line.major;
+    exact_diagonal := Math.abs(line.along[0] - line.along[1]) < SUBPIXEL / 2;
+    left_or_down := ifx minor == 0 then -SUBPIXEL else ifx exact_diagonal then 0.0 else SUBPIXEL;
     corner :: (end: int, side: float64) -> [4] float32 #expand {
         point := ends[end];
-        point[minor] += (side + left_or_down) * 2 / size[minor] * point[3];
-        return .[xx point[0], xx point[1], xx point[2], xx point[3]];
+        point[minor] += side + left_or_down;
+        return .[xx (point[0] * 2 / frame.view.width - 1), xx (point[1] * 2 / frame.view.height - 1), xx point[2], 1];
     }
     corners := .[corner(0, -0.5), corner(0, 0.5), corner(1, 0.5), corner(1, -0.5)];
-    if major == 1 corners[1], corners[3] = corners[3], corners[1];
+    if line.major == 1 corners[1], corners[3] = corners[3], corners[1];
     append_triangle(.[corners[0], corners[1], corners[2]], color);
     append_triangle(.[corners[0], corners[2], corners[3]], color);
+}
+
+passed_center :: (line: Pixel_Line, end: [3] float64) -> center: float64, passed: bool, in_row: bool {
+    LOWER_EDGES_BELONG_TO_IT :: float64.[0, -SUBPIXEL / 4];
+    centers, offsets: [2] float64;
+    for * centers {
+        position := Math.floor(end[it_index] / SUBPIXEL + 0.5) * SUBPIXEL + LOWER_EDGES_BELONG_TO_IT[it_index];
+        it.* = Math.floor(position) + 0.5;
+        offsets[it_index] = position - it.*;
+    }
+    major, minor := line.major, 1 - line.major;
+    center := centers[major];
+    if Math.abs(offsets[major]) < SUBPIXEL / 2 return center, true, true;
+    in_diamond := Math.abs(offsets[0]) + Math.abs(offsets[1]) < 0.5;
+    behind := offsets[major] * line.along[major] > 0;
+    LONGEST_WAY_ALONG_AN_EDGE :: 80 * SUBPIXEL;
+    tolerance := ifx Math.abs(offsets[major]) < LONGEST_WAY_ALONG_AN_EDGE + SUBPIXEL / 2 then SUBPIXEL / 16 else -SUBPIXEL / 16;
+    in_row := Math.abs(point_at(line, center)[minor] - centers[minor]) < 0.5 + tolerance;
+    return center, in_diamond && behind, in_row;
 }
 
 visible_part :: (start: [4] float32, end: [4] float32, size: [2] float64) -> first: float64, last: float64 {
@@ -333,6 +388,7 @@ visible_part :: (start: [4] float32, end: [4] float32, size: [2] float64) -> fir
         keep_inside(reach * start[3] - start[axis], reach * end[3] - end[axis]);
     }
     keep_inside(start[2], end[2]);
+    keep_inside(cast(float64) start[3] - start[2], cast(float64) end[3] - end[2]);
     return first, last;
 }
 
@@ -497,7 +553,7 @@ mesh_draw_bounds :: (id: u64, texture: *Texture2D, call: string, filter: Texture
     if !texture return bounds, "";
     if is_drawn_into(texture.id) return .{}, DRAWN_INTO_ITSELF;
     error := prepare_depth(texture.id);
-    if error return .{}, error;
+    if error return .{}, warned_about_texture(error);
     width, _, ready := backend.texture_size(texture.id);
     if width == 0 return .{}, tprint("Provide a live texture to %().", call);
     if !ready return .{}, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
@@ -553,7 +609,7 @@ queue_triangles :: (count: s64) {
     if !count return;
     if frame.batches.count && (frame.output_id || frame.window_has_depth) {
         last := *frame.batches[frame.batches.count - 1];
-        if last.depth && !last.mesh && !last.closed && last.output_id == frame.output_id &&
+        if last.count && last.depth && !last.mesh && !last.closed && last.output_id == frame.output_id &&
            backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) {
             last.count += xx count;
             return;

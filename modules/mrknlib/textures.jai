@@ -198,7 +198,7 @@ draw_texture :: (texture: Texture2D, source: Rectangle, dest: Rectangle, origin:
     if source.height < 0 region.top, region.bottom = source.y - source.height, source.y;
     placed := Placed_Rectangle.{dest.x, dest.y, Math.abs(dest.width), Math.abs(dest.height), origin, rotation};
     ok, error := append_texture(texture, region, placed, tint);
-    return ok, warned_about_repeating(error);
+    return ok, warned_about_texture(error);
 }
 
 #scope_module

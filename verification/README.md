@@ -68,7 +68,9 @@ them shows a window.
 | Camera conversions, picking rays, camera movement | [Camera math](scenarios/camera-math.md) |
 | Default 3D camera, clip planes and orthographic views in the window | [Camera views](scenarios/camera-views.md) |
 | Depth, lines, blending, clipping and render textures in 3D views | [3D views](scenarios/views-3d.md) |
+| Cubes, spheres, cylinders and other 3D shapes in the window | [3D shapes](scenarios/shapes-3d.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
+| Rays, boxes and spheres in 3D | [3D collisions](scenarios/collisions-3d.md) |
 | Curves | [Splines](scenarios/splines.md) |
 | Colors | [Colors](scenarios/colors.md) |
 | CPU images, pixel formats | [Pixels](scenarios/pixels.md) |

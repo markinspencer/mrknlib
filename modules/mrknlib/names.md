@@ -23,8 +23,8 @@ first section lists what it cannot find. The last two are the
   `Camera3D.{}` therefore has no direction, and `begin_mode_3d` returns an error.
   The angle of view is 45 degrees and no longer 60. The camera shows what is
   between 0.05 and 4000 units away. That used to be 0.1 and 1000.
-- **3D views.** Several views of one frame share their depth. Something near from the
-  first view covers something far in the second. Call `clear_background` between
+- **3D views.** Several views of one frame [share their depth](3d.md#what-covers-what),
+  so the first one can cover things in the second. Call `clear_background` between
   them to start over. At the same distance the later drawing wins and no longer the
   first. A point exactly on the far plane is visible.
 - **3D camera movement.** `update_camera` takes its time from `get_frame_time()`.
@@ -53,7 +53,7 @@ first section lists what it cannot find. The last two are the
 - **Brightness and contrast of an image.** They are whole numbers from -255 to 255
   and from -100 to 100. They used to go from -1 to 1.
 - **Whole numbers.** Positions, sizes, counts and indexes are `int` and no longer
-  `s32`. Only code that writes the type of a call has to change, for example a
+  `s32`. Code that writes the type of a call has to change, for example a
   variable that holds `draw_rectangle`. `draw_texture(texture, xx position, xx tint)`
   now takes `xx position` as a whole number and does not compile. Leave out the
   `xx`, which a `Vector2` and a `Color` do not need.
@@ -416,6 +416,7 @@ imports a name.
 | `draw_rectangle_lines`, `draw_triangle_lines`, `draw_poly_lines` and others with `_lines` | [Outlines](shapes.md#outlines), one pixel wide or with `thick` |
 | `draw_line_strip`, `draw_line_dashed`, `draw_line_bezier`, `draw_spline_linear`, `draw_spline_catmull_rom` and others with `draw_spline_` | [Lines and curves](shapes.md#lines-and-curves) |
 | `set_shapes_texture`, `get_shapes_texture`, `get_shapes_texture_rectangle` | [Fill shapes with a texture](drawing-modes.md#fill-shapes-with-a-texture) |
+| `draw_cube`, `draw_sphere`, `draw_cylinder`, `draw_capsule`, `draw_plane`, `draw_grid` and others, `draw_cube_wires` and others with `_wires` | [Shapes in 3D](shapes-3d.md) |
 | `begin_scissor_mode`, `end_scissor_mode` | [Draw only inside a rectangle](drawing-modes.md#draw-inside-a-rectangle), Vulkan only |
 | `begin_blend_mode`, `end_blend_mode`, `set_blend_factors`, `set_blend_factors_separate` | [Mix colors](drawing-modes.md#mix-colors-with-what-is-already-there) with what is already drawn, Vulkan only |
 | `load_texture_from_image`, `load_image_from_texture`, `update_texture` | Make a texture [from an image](textures.md#from-an-image), [read it back](textures.md#read-a-texture-back) or [change its pixels](textures.md#change-the-pixels), the last one Vulkan only |

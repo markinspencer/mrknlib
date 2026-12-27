@@ -69,8 +69,8 @@ With Direct3D 12 some calls are refused, such as `begin_scissor_mode`. The first
 refusal of each call while a window is open gives a warning, once per window. So
 you see why something is missing even if your program ignores the results.
 `end_scissor_mode` and `end_blend_mode` give none, because their begin call did.
-A texture that repeats and a render texture without `clear_background` warn once
-for all calls together.
+A repeated texture gives one warning of its own, whichever call draws it. So does
+a render texture without `clear_background`.
 
 ## Differences from raylib
 

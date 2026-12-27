@@ -100,8 +100,9 @@ under `build`. The launch works by path from any directory. Use
 
 Move the pointer to (120, 90) in the client. At 100% display scale expect
 a blue 64 by 40 rectangle covering columns 88 through 151 and rows 70 through 109.
-Click once to turn it orange. Drag to (295, 151). The rectangle stays orange
-until the next click. Close the window for exit code 0.
+Press and hold the left button to turn it orange. Drag to (295, 151) and
+release. The rectangle stays orange until the next press. Close the window for
+exit code 0.
 
 The caller owns the loop. `window_should_close()` reports the close button and
 Escape. `end_drawing()` shows the picture and reads the events for the next
@@ -190,7 +191,8 @@ For a host that also wants library snapshots, see the [event-forwarding guide](.
 The quad uses four positions in world units, normalized UVs and six
 zero-based indices. Create it once. The renderer copies the input arrays.
 Draw the solid square with `draw_mesh(mesh, transform = pose, tint = mint)`.
-This omits the white pixel upload, texture handle and release.
+It needs no texture handle or release, because the renderer uploads one white
+pixel itself and uses it again.
 Add `texture = tile` for the center square at the default identity
 transform. Pass `instances = copies` and `texture = tile` to draw the
 four smaller squares in one call. Each instance supplies its transform.

@@ -422,8 +422,9 @@ camera most of the picture is nearly 255, so bring the planes closer with
 [`set_clip_planes`](cameras.md#near-and-far).
 
 - The depth has the size of the target and the format `UNCOMPRESSED_R32`. It takes
-  memory, 4 bytes per pixel, only from the first 3D view or the first drawing of the
-  depth on. A new depth is 255 everywhere.
+  memory only from the first call that needs it. That is a 3D view in the target, a
+  drawing of the depth or a change of its filter or wrap. It takes 4 bytes per pixel,
+  or 2 if the graphics card has no finer depth to offer. A new depth is 255 everywhere.
 - It stays from frame to frame. `clear_background` in the target clears it.
 - You can also draw it on a mesh, with the filter `.POINT`, and set its filter and
   wrap. It cannot be changed or loaded as an image.

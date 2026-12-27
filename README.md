@@ -419,6 +419,28 @@ See the [3D view](modules/mrknlib/3d.md#3d-view) for directions and depth.
 The [3D camera checks](verification/scenarios/camera3.md) compare both draw
 orders, clipping, and the 2D overlay.
 
+## Draw cubes and balls in 3D
+
+The [shapes example](examples/shapes_3d.jai) shows cubes, balls, cylinders,
+capsules and their lines on a grid. The camera moves around them. Press **Space**
+to stop it. [Cubes and balls](examples/cubes_and_balls.jai) is a small game. Move
+the cube with the arrow keys or **WASD**, collect gold balls and stay away from
+red ones. Follow the [pointer setup](#run-the-pointer-example) for your renderer.
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+foreach ($name in 'shapes_3d', 'cubes_and_balls') {
+    jaic "examples/$name.jai" -import_dir modules -exe "build/$name.exe"
+    if ($LASTEXITCODE) { throw "$name did not build" }
+    & ".\build\$name.exe"
+}
+```
+
+The [guide to 3D shapes](modules/mrknlib/shapes-3d.md) lists every call. The
+[3D shapes checks](verification/scenarios/shapes-3d.md) compare the pictures with
+the geometry.
+
 ## Draw an indexed mesh
 
 The [mesh example](examples/mesh.jai) uploads one [cube](examples/shared/cube.jai)

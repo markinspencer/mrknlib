@@ -31,8 +31,8 @@ After #104 every new operation gets a name of its own.
 
 Parameters that take a position, a size, a count, an index or a limit are `int`, so a calculated value fits without a cast.
 Results and struct fields stay `s32`. Positions and sizes up to 16,777,216 are exact. Drawing rounds larger ones to `float32`,
-as raylib does, so an edge can be off. In images lines and rectangles are exact up to 32 bits. A value beyond that never
-wraps around, but a shape that spans such a range can be off. A position with a fraction needs the `Vector2` form or `xx`. New calls follow the same rule.
+as raylib does, so an edge can be off. In images lines and rectangles take exact numbers up to 32 bits, though a
+pixel of a very long line can be rounded to its neighbor. A value beyond that never wraps around, but the shape can be off. A position with a fraction needs the `Vector2` form or `xx`. New calls follow the same rule.
 
 ## Rules
 

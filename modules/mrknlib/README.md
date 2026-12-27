@@ -118,7 +118,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | Window and loop | [Windows, fullscreen and monitors](windows.md), [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
 | Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
 | Drawing | [Shapes, outlines and curves](shapes.md), [textures and render textures](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md), [clip and blend modes](drawing-modes.md) |
-| 3D | [Views, meshes and models](3d.md), [directional light](lighting.md) |
+| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views, meshes and models](3d.md), [directional light](lighting.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
 | Files and data | [File contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
@@ -140,8 +140,9 @@ The same program runs on Direct3D 12. Build it into a second folder.
   `draw_rectangle(.{x, y}, .{10, 10}, RED)`, or cut the fraction off with `xx x`.
   A radius is a `float32`. A whole number needs `xx` there, as in `xx (cell / 2)`.
 - Positions and sizes up to 16,777,216 are exact. Larger ones are rounded to
-  `float32` while drawing, as in raylib, so an edge can be off. In images
-  lines and rectangles are exact up to 32 bits.
+  `float32` while drawing, as in raylib, so an edge can be off. In images lines
+  and rectangles take exact numbers up to 32 bits. A pixel of a very long line can
+  still be rounded to its neighbor.
 - Angles of 2D calls are degrees. Positive angles turn clockwise.
 - Colors are `Color.{r, g, b, a}` with values from 0 to 255. Without `a` the
   color is solid. raylib's color names such as `GOLD` and `SKYBLUE` are there.

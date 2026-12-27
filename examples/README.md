@@ -35,3 +35,14 @@ Steer with the arrow keys. **P** pauses and **Enter** starts again after a loss.
 
 [bricks.jai](bricks.jai) is a small Breakout written for mrknlib. Move the paddle with the mouse or the arrow
 keys. **Space** or a click starts the ball.
+
+## Shapes in 3D
+
+[shapes_3d.jai](shapes_3d.jai) shows every call of the [3D shapes guide](../modules/mrknlib/shapes-3d.md).
+The camera moves around the shapes. **Space** stops it and starts it again.
+
+## Cubes and balls
+
+[cubes_and_balls.jai](cubes_and_balls.jai) is a small 3D game written for mrknlib. Move the cube with the arrow
+keys or **WASD** and collect gold balls. After every third one another red ball appears. If one touches you,
+**Space** starts again.

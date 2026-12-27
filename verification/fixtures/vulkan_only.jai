@@ -20,6 +20,7 @@ check_unsupported :: (ok: bool, error: string, name: string) {
 }
 
 UNCLEARED :: "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
+DEPTH :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
 
 warnings: [..] string;
@@ -131,6 +132,8 @@ main :: () {
         draw_texture(target.texture, 10, 90);
         ok, error = draw_texture(texture, .{0, 0, 2, 1}, .{0, 0});
         check(!ok && error == CANNOT_REPEAT, error);
+        ok, error = draw_texture(target.depth, 0, 0);
+        check(!ok && error == DEPTH, error);
         ok, error = end_drawing();
         check(ok, error);
     }
@@ -139,7 +142,7 @@ main :: () {
     close_window();
     check_warnings(unsupported("update_texture"), unsupported("gen_texture_mipmaps"), unsupported("set_texture_filter"),
                    unsupported("set_texture_wrap"), unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
-                   unsupported("set_blend_factors"), unsupported("set_blend_factors_separate"), UNCLEARED, CANNOT_REPEAT);
+                   unsupported("set_blend_factors"), unsupported("set_blend_factors_separate"), UNCLEARED, CANNOT_REPEAT, DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }

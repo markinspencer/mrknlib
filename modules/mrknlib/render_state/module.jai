@@ -127,8 +127,10 @@ frame_accepts_draws :: () -> bool {
 
 CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
 
-needs_vulkan :: ($operation: string) -> string {
-    return #run tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", operation);
+DEPTH_NEEDS_VULKAN :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+
+needs_vulkan :: ($operation: string, $circumstance := "") -> string {
+    return #run tprint("%()% needs the Vulkan renderer. Direct3D 12 does not support it yet.", operation, circumstance);
 }
 
 finite_point :: (point: Vector2) -> bool {
@@ -242,7 +244,7 @@ is_target_depth :: (texture_id: u64) -> bool {
 prepare_depth :: (texture_id: u64) -> error: string {
     if !is_target_depth(texture_id) return "";
     #if D3D12 {
-        return "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+        return DEPTH_NEEDS_VULKAN;
     } else {
         return backend.prepare_depth(texture_id - 1);
     }

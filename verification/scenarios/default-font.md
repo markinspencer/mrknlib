@@ -32,7 +32,8 @@ if ($LASTEXITCODE) { throw 'Label override failed' }
 
 The default prints `Label 90x30, baseline 24` and draws `Score` in ray
 white over a violet rectangle on its dark blue background. Resize the
-window and check that the rectangle and label stay centered. Close the
+window and check that the rectangle and label stay centered from left to right.
+Their distance to the top does not change. Close the
 window to run again with the deliberately small override BDF. It prints
 `Label 87x18, baseline 15` and draws five question marks. Close the
 second window. An ordinary BDF that includes the letters in `Score`

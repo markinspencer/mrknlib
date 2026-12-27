@@ -1,8 +1,9 @@
-# Rectangles and collision tests
+# Rectangles, rays and collision tests
 
-These calls test 2D geometry without drawing it. They take plain values,
+These calls test geometry without drawing it. They take plain values,
 allocate nothing and work without a window. Every length uses the same unit
-as the coordinates. Y points down, as in drawing.
+as the coordinates. The first part is about 2D, where Y points down as in drawing.
+[Spheres, boxes and rays in 3D](#spheres-boxes-and-rays-in-3d) follow after it.
 
 ```jai
 #import "Basic";
@@ -165,3 +166,132 @@ Contacts at decimal coordinates can also differ from raylib by the last
 `float32` digit.
 
 See the [collision scenario](../../verification/scenarios/collisions.md) for the checks.
+
+## Spheres, boxes and rays in 3D
+
+```jai
+#import "Basic";
+#import "mrknlib";
+
+main :: () {
+    ball := Vector3.{0, 2, 0};
+    crate := BoundingBox.{min = .{-1, 0, -1}, max = .{1, 1, 1}};
+    print("%\n", check_collision_box_sphere(crate, ball, 1));
+
+    ray := Ray.{position = .{0, 5, 0}, direction = .{0, -1, 0}};
+    collision := get_ray_collision_box(ray, crate);
+    if collision.hit print("% % %\n", collision.distance, collision.point, collision.normal);
+}
+```
+
+This prints `true` and `4 {0, 1, 0} {0, 1, 0}`. The ball touches the crate, and the
+ray meets its top after 4 units.
+
+| Call | Hits when |
+| --- | --- |
+| `check_collision_spheres(center1, radius1, center2, radius2)` | The distance is at most the sum of the radii |
+| `check_collision_boxes(box1, box2)` | The boxes share a point. A common side, edge or corner is enough, unlike with rectangles. |
+| `check_collision_box_sphere(box, center, radius)` | The nearest point of the box is at most `radius` away |
+| `get_ray_collision_sphere(ray, center, radius)` | The ray meets the sphere |
+| `get_ray_collision_box(ray, box)` | The ray meets the box |
+| `get_ray_collision_triangle(ray, p1, p2, p3)` | The ray meets the triangle, from either side |
+| `get_ray_collision_quad(ray, p1, p2, p3, p4)` | The ray meets the triangle `p1`, `p2`, `p4` or `p2`, `p3`, `p4`. Give the corners in order around the outline. |
+
+The first three return `bool`, the others a `RayCollision`.
+
+`BoundingBox` holds the corners `min` and `max`. The sides are parallel to the axes. For
+a cube that you draw with `draw_cube(position, size, color)` this is the box:
+
+```jai
+box := BoundingBox.{position - size / 2, position + size / 2};
+```
+
+### What a ray hits
+
+`RayCollision` describes the first hit. Without a hit all its fields are zero.
+
+| Field | Meaning |
+| --- | --- |
+| `hit` | True when the ray meets the object |
+| `distance` | The way to the hit, counted in lengths of `ray.direction`. With a direction of length 1 it is the distance. |
+| `point` | Where the ray meets the surface. In mathematics this is `ray.position + ray.direction * distance`. Use `point` instead of that sum, because the rounded `distance` can miss the surface. |
+| `normal` | The direction in which the surface faces, with length 1 |
+
+The direction of a ray can have any length except 0. The one from
+`get_screen_to_world_ray` has length 1. To find what the mouse points at, test every
+object and keep the hit with the smallest `distance`:
+
+```jai
+ray := get_screen_to_world_ray(get_mouse_position(), camera);
+nearest: RayCollision;
+for box: boxes {
+    collision := get_ray_collision_box(ray, box);
+    if collision.hit && (!nearest.hit || collision.distance < nearest.distance) nearest = collision;
+}
+```
+
+| Ray | Result |
+| --- | --- |
+| Points away from the object | No hit |
+| Starts inside a sphere or a box | Hits the inner side. `normal` points inward. |
+| Starts on the surface of a sphere or a box and goes in | Hit at distance 0 |
+| Starts on the surface and goes out | No hit |
+| Only touches a sphere, or an edge or corner of a box | Hit |
+| Runs exactly along a side of a box | No hit |
+| Meets an edge or a corner of a box exactly | Hit. `normal` lies between the sides that the ray enters there. |
+| Meets an edge or a corner of a triangle | Hit |
+| Starts on a triangle, or so close that `distance` would be 0.000001 or less | No hit |
+| Runs in the plane of a triangle | No hit |
+
+The normal of a triangle points to the side from which its corners run
+counterclockwise, also if the ray comes from the other side. Neighboring triangles
+have no gap at a shared edge or corner, so no ray passes between them. The same goes for
+the two halves of a quad. In a folded quad the nearer half counts.
+
+### Unusual input in 3D
+
+| Input | Result |
+| --- | --- |
+| A NaN or infinity in any argument | No hit |
+| Negative radius | No hit |
+| A box with a coordinate of `min` above that of `max` | No hit. Sort the coordinates first if yours can be swapped. |
+| Zero radius | Acts as a point. The normal of a ray hit is zero. |
+| A box without thickness | Works like a flat plate |
+| A direction of zero | No hit |
+| A triangle whose corners lie on one line | No hit |
+| A hit farther away than a `float32` can hold | No hit |
+
+A contact written in decimals can go either way, because values such as 0.1 have no exact
+`float32` form. This also decides whether a ray that starts on a surface starts
+just inside or just outside.
+
+The 3D tests with rays use `float64` inside and return `float32`. These limits remain:
+
+- A ray that passes the rim of an object can hit or miss if it is closer to the rim than about
+  one part in 10^15 of the distance from its start. This includes a ray that only just touches
+  a sphere.
+- Two hits whose distances round to the same `float32` look equally far away. At a distance
+  of 100 this happens to surfaces closer together than about 0.00001. A quad compares its own
+  halves before rounding.
+- A triangle about 10^16 times as long as it is wide can count as a line.
+
+### Differences from raylib in 3D
+
+| Input | raylib 6.2 | Here |
+| --- | --- | --- |
+| Direction of another length than 1 at a sphere | Wrong distance and point | Correct, as for boxes and triangles |
+| Sphere far from the start of the ray | Rounded. From 10,000 units away a ray that passes a sphere of radius 1 by half a unit hits it. | Measured with `float64` |
+| Ray that starts on a side of a box and goes out | Hit on the opposite side with a negative distance | No hit |
+| Hit on a side of a box close to an edge, within about 0.25% of its size | Normal between two sides | Normal of the side that the ray enters |
+| Box without thickness | The normal always points to the negative side of the axis, and a ray in its plane hits | The normal faces the ray, and a ray in its plane does not hit |
+| Box with swapped corners | A ray can hit, with a wrong normal or a negative distance. The other tests can hit too. | No hit |
+| Direction of zero | Can hit a box, with an infinite distance, and hits a sphere from inside, at a wrong point | No hit |
+| Triangle or quad that is small, very thin or seen almost from its edge, or a short direction | No hit if twice the area of the triangle, as seen along the ray, times the length of the direction is below 0.000001. For a direction of length 1 this leaves out triangles with sides up to about 0.001. | Hit |
+| Ray through an edge that two triangles share, such as the one between the halves of a quad | Can pass between them | Hit |
+| Folded quad | The first half counts, even if the other one is nearer | The nearer half counts |
+| Negative radius | Counts as positive near a box and for a ray from outside, and is added as negative for two spheres | No hit |
+| NaN or infinity | Can hit | No hit |
+| Coordinates near `1e30` or `1e-30` | Overflow or round to zero, so tests hit or miss wrongly | Calculated with `float64`, within the limits above |
+| No hit | A box fills in `distance`, `point` and `normal` anyway | All fields are zero |
+
+See the [3D collision scenario](../../verification/scenarios/collisions-3d.md) for the checks.
