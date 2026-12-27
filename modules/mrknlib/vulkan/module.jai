@@ -531,6 +531,7 @@ Renderer :: struct {
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
     mesh_slots: Table(u64, s64);
+    last_mesh: s64;
     shaders: [..] Native_Shader;
     shader_resources: Shader_Resources;
     vertex_stage_reads_pictures: bool;
@@ -1880,8 +1881,11 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
 
 find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
     if renderer.retiring return null, 0;
+    last := renderer.last_mesh;
+    if id && last < renderer.meshes.count && renderer.meshes[last].id == id return *renderer.meshes[last], last;
     slot := table_find_pointer(*renderer.mesh_slots, id);
     if !slot return null, 0;
+    renderer.last_mesh = slot.*;
     return *renderer.meshes[slot.*], slot.*;
 }
 
