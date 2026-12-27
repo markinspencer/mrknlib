@@ -25,7 +25,8 @@ quad_case :: (config: Compare_Config, workload: Workload, scene: Comparison_Scen
     scene.camera, scene.visible = set_scene(objects, workload.sparse);
     scene.objects = copies_of(objects);
     defer free_copies(scene.objects);
-    camera_hash := Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3D));
+    numbers := camera_numbers(scene.camera, CLIP_NEAR, CLIP_FAR);
+    camera_hash := Hash.fnv1a_hash(numbers.data, size_of(type_of(numbers)));
     object_hash := Hash.fnv1a_hash(objects.data, objects.count * size_of(mrknlib.Mesh_Instance));
     mesh_hash := Hash.fnv1a_hash(VERTICES.data, size_of(type_of(VERTICES)));
     index_hash := Hash.fnv1a_hash(INDICES.data, size_of(type_of(INDICES)));
@@ -64,7 +65,7 @@ main :: () {
     title := compare_open(config);
     defer free(title);
     before_texture := ticks();
-    texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
+    texture, texture_error := clamped_texture(2, 2, PIXELS);
     check(texture.id && !texture_error, texture_error);
     before_mesh := ticks();
     mesh, mesh_error := mesh_from(VERTICES, INDICES);

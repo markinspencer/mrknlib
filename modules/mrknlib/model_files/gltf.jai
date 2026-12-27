@@ -2,7 +2,7 @@
 
 load_gltf :: (file_name: string) -> Model, error: string {
     push_allocator(context.default_allocator);
-    bytes, unreadable := load_file_data(file_name);
+    bytes, unreadable := read_file_data(file_name);
     if unreadable return .{}, unreadable;
     defer array_free(bytes);
 
@@ -16,7 +16,7 @@ load_gltf :: (file_name: string) -> Model, error: string {
 
     for file.pictures {
         texture, missing := load_picture(*file, it);
-        if missing trace_log(.WARNING, "%: images[%] is left out. %", file_name, it.image, missing);
+        if missing logging.warn("%: images[%] is left out. %", file_name, it.image, missing);
         else model.materials[it.material].maps[it.map].texture = texture;
     }
     return model, "";
@@ -31,14 +31,13 @@ Gltf_File :: struct {
     worlds: [] Placement;
     order: [] s64;
     bones: Gltf_Bones;
-    steps: s64 = MOST_STEPS;
     pictures: [..] Gltf_Picture;
+    failed_pictures: Table(string, string);
     allocator: Allocator;
     pool: Pools.Pool;
-    loaded: [] [] u8;
+    buffer_files: Table(string, [] u8);
     warnings: [..] string;
-    allowance: s64 = MOST_MODEL_BYTES;
-    picture_allowance: s64 = MOST_PICTURE_BYTES;
+    allowance: Allowance;
 }
 
 Gltf_Picture :: struct {
@@ -56,12 +55,13 @@ open_gltf :: (file: *Gltf_File, bytes: [] u8, file_name: string) -> error: strin
     Pools.set_allocators(*file.pool, file.allocator);
     push_allocator(.{Pools.pool_allocator_proc, *file.pool});
     file.pictures.allocator = context.allocator;
+    file.failed_pictures.allocator = context.allocator;
     file.warnings.allocator = context.allocator;
 
     text, binary, broken := split_glb(bytes);
     if broken return broken;
     error: string;
-    file.document, error = read_gltf_document(text);
+    file.document, error = read_gltf_document(text, *file.allowance);
     if error return error;
     version := file.document.asset.version;
     if !String.begins_with(version, "2.") return tprint("It has glTF version \"%\". Only version 2 can be read.", version);
@@ -76,7 +76,7 @@ open_gltf :: (file: *Gltf_File, bytes: [] u8, file_name: string) -> error: strin
 }
 
 close_gltf :: (file: *Gltf_File) {
-    for file.loaded array_free(it,, allocator = file.allocator);
+    for file.buffer_files array_free(it,, allocator = file.allocator);
     if file.pool.block_allocator.proc Pools.release(*file.pool);
     file.* = .{};
 }
@@ -101,9 +101,14 @@ gltf_model :: (file: *Gltf_File) -> Model, error: string {
 }
 
 gltf_image :: (file: *Gltf_File, picture: Gltf_Picture) -> Image, error: string {
-    if file.picture_allowance < 0 return .{}, TOO_MANY_PICTURES;
-    image, error := stored_image(file, file.document.images[picture.image]);
-    if !error image, error = spend_picture(*file.picture_allowance, image);
+    stored := file.document.images[picture.image];
+    source := source_of(file, stored);
+    failed, reason := table_find(*file.failed_pictures, source);
+    if failed return .{}, reason;
+    image: Image;
+    error := spend_on_pictures(*file.allowance, TEXTURE_BYTES);
+    if !error image, error = stored_image(file, stored);
+    if error table_add(*file.failed_pictures, source, error);
     if error || picture.channel == GLTF_ALL_CHANNELS return image, error;
     defer unload_image(image);
     channel := ifx image.format == .UNCOMPRESSED_GRAY_ALPHA then 0 else picture.channel;
@@ -124,13 +129,14 @@ read_accessor :: (file: *Gltf_File, index: s64, $T: Type, count: s64, bytes_are_
     fractions := accessor.normalized || (bytes_are_fractions && is_unsigned(accessor.component_type));
     if !stored.all.data memset(values.data, 0, values.count * size_of(T));
     else for 0..count - 1 copy_element(stored.all, it, values, it, fractions);
+    last := GLTF_NONE;
     for 0..stored.replaced.count - 1 {
         element := cast(s64) component_value(element_at(stored.replaced, it), stored.replaced.type, false);
-        if element >= accessor.count {
-            error = tprint("accessors[%]: A sparse index points past its last element.", index);
-            break;
-        }
-        if element < count copy_element(stored.replacements, it, values, element, fractions);
+        if element >= accessor.count error = tprint("accessors[%]: A sparse index points past its last element.", index);
+        else if element <= last error = tprint("accessors[%]: Its sparse indices do not rise.", index);
+        if error || element >= count break;
+        copy_element(stored.replacements, it, values, element, fractions);
+        last = element;
     }
     #if T == float32 {
         if !error for values if !Math.is_finite(it) {
@@ -183,7 +189,7 @@ stored_matrix :: (node: Gltf_Node) -> Matrix {
 warn :: (file: *Gltf_File, $text: string) {
     for file.warnings if it == text return;
     array_add(*file.warnings, text);
-    trace_log(.WARNING, "%: %", file.name, text);
+    logging.warn("%: %", file.name, text);
 }
 
 is_unsigned :: (type: u32) -> bool {
@@ -193,12 +199,15 @@ is_unsigned :: (type: u32) -> bool {
 #scope_file
 
 #import "Basic";
+#import "Hash_Table";
 Base64 :: #import "Base64";
 Math :: #import "Math";
 Pools :: #import "Pool";
 String :: #import "String";
 
 MOST_ELEMENTS :: 1 << 28;
+MAPS_WITH_PICTURES :: 6;
+NODE_BYTES :: size_of(Placement) + size_of(Matrix) + 8 * size_of(s64);
 
 GLB_HEADER_BYTES :: 12;
 CHUNK_HEADER_BYTES :: 8;
@@ -241,24 +250,28 @@ split_glb :: (bytes: [] u8) -> text: string, binary: [] u8, error: string {
 open_buffers :: (file: *Gltf_File, binary: [] u8) -> error: string {
     buffers := file.document.buffers;
     file.buffers = NewArray(buffers.count, [] u8);
-    file.loaded = NewArray(buffers.count, [] u8);
     for buffer, i: buffers {
         data := ifx i == 0 then binary else .[];
         error: string;
         if is_data_uri(buffer.uri) {
             data, error = decode_data_uri(buffer.uri);
-        } else if buffer.uri {
-            path: string;
-            path, error = path_beside(file.name, percent_decoded(buffer.uri));
-            if !error {
-                data, error = load_file_data(path,, allocator = file.allocator);
-                file.loaded[i] = data;
-            }
-        }
+            if !error error = spend(*file.allowance, data.count);
+        } else if buffer.uri data, error = buffer_file(file, percent_decoded(buffer.uri));
         if error return tprint("buffers[%]: %", i, error);
         file.buffers[i] = array_view(data, 0, min(data.count, cast(s64) buffer.byte_length));
     }
     return "";
+}
+
+buffer_file :: (file: *Gltf_File, name: string) -> [] u8, error: string {
+    path, error := path_beside(file.name, name);
+    if error return .[], error;
+    loaded, data := table_find(*file.buffer_files, path);
+    if loaded return data, "";
+    data, error = read_file_data(path,, allocator = file.allocator);
+    if error return .[], error;
+    table_add(*file.buffer_files, path, data);
+    return data, spend(*file.allowance, data.count);
 }
 
 is_data_uri :: (uri: string) -> bool {
@@ -295,6 +308,8 @@ percent_decoded :: (uri: string) -> string {
 
 place_nodes :: (file: *Gltf_File) -> error: string {
     nodes := file.document.nodes;
+    error := spend(*file.allowance, nodes.count * NODE_BYTES);
+    if error return error;
     file.worlds = NewArray(nodes.count, Placement);
     file.parents = NewArray(nodes.count, s64);
     for * file.parents it.* = GLTF_NONE;
@@ -329,11 +344,14 @@ find_pictures :: (file: *Gltf_File) -> error: string {
     }
     GREEN :: 1;
     BLUE :: 2;
-    textures, images := file.document.textures, file.document.images;
-    for material, i: file.document.materials {
+    textures, images, materials := file.document.textures, file.document.images, file.document.materials;
+    error := spend(*file.allowance, MAPS_WITH_PICTURES * materials.count * size_of(Gltf_Picture));
+    if error return error;
+    array_reserve(*file.pictures, MAPS_WITH_PICTURES * materials.count);
+    for material, i: materials {
         surface := material.pbr_metallic_roughness;
         if !surface continue;
-        uses := Use.[
+        uses: [MAPS_WITH_PICTURES] Use = .[
             .{.ALBEDO, surface.base_color_texture, GLTF_ALL_CHANNELS},
             .{.ROUGHNESS, surface.metallic_roughness_texture, GREEN},
             .{.METALNESS, surface.metallic_roughness_texture, BLUE},
@@ -359,32 +377,32 @@ find_pictures :: (file: *Gltf_File) -> error: string {
     return "";
 }
 
+source_of :: (file: *Gltf_File, stored: Gltf_Image) -> string {
+    if stored.uri && !is_data_uri(stored.uri) return stored.uri;
+    bytes, broken := cast([] u8) stored.uri, "";
+    if !bytes bytes, broken = view_bytes(file, stored.buffer_view);
+    return ifx broken then broken else tprint("% %", bytes.data, bytes.count);
+}
+
 stored_image :: (file: *Gltf_File, stored: Gltf_Image) -> Image, error: string {
     if is_data_uri(stored.uri) {
         bytes, undecoded := decode_data_uri(stored.uri);
         if undecoded return .{}, undecoded;
         defer array_free(bytes);
-        image, error := load_image_from_memory("", bytes);
-        return image, error;
+        return decode_picture(*file.allowance, bytes);
     }
-    if stored.uri {
-        path, outside := path_beside(file.name, percent_decoded(stored.uri));
-        if outside return .{}, outside;
-        image, error := load_image(path);
-        return image, error;
-    }
+    if stored.uri return picture_beside(*file.allowance, file.name, percent_decoded(stored.uri));
     if stored.buffer_view == GLTF_NONE return .{}, "It has neither a file name nor bytes in the file.";
     bytes, broken := view_bytes(file, stored.buffer_view);
     if broken return .{}, broken;
-    image, error := load_image_from_memory("", bytes);
-    return image, error;
+    return decode_picture(*file.allowance, bytes);
 }
 
 load_picture :: (file: *Gltf_File, picture: Gltf_Picture) -> Texture2D, error: string {
     image, error := gltf_image(file, picture);
     if error return .{}, error;
     defer unload_image(image);
-    texture, refused := load_texture_from_image(image);
+    texture, refused := upload_image(image);
     return texture, refused;
 }
 
@@ -410,6 +428,7 @@ make_materials :: (document: Gltf_Document) -> [] Material {
 }
 
 add_meshes :: (file: *Gltf_File, meshes: *[..] Mesh, mesh_material: *[..] s64) -> error: string {
+    parts := 0;
     for node, n: file.document.nodes {
         if node.mesh == GLTF_NONE continue;
         if node.mesh < 0 || node.mesh >= file.document.meshes.count {
@@ -418,10 +437,18 @@ add_meshes :: (file: *Gltf_File, meshes: *[..] Mesh, mesh_material: *[..] s64) -
         if node.skin < GLTF_NONE || node.skin >= file.document.skins.count {
             return tprint("nodes[%] uses the skin %, but there are only %.", n, node.skin, file.document.skins.count);
         }
+        parts += file.document.meshes[node.mesh].primitives.count;
+    }
+    refused := spend(*file.allowance, parts * (size_of(Mesh) + size_of(s64)));
+    if refused return refused;
+    array_reserve(meshes, parts);
+    array_reserve(mesh_material, parts);
+
+    for node, n: file.document.nodes {
+        if node.mesh == GLTF_NONE continue;
         for primitive, p: file.document.meshes[node.mesh].primitives {
             mesh: Mesh;
-            error := spend(*file.allowance, size_of(Mesh));
-            if !error error = read_primitive(file, primitive, *mesh);
+            error := read_primitive(file, primitive, *mesh);
             if !error && mesh.triangle_count {
                 place: Matrix;
                 place, error = hang_on_bones(file, n, primitive.attributes, *mesh);

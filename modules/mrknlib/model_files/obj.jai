@@ -2,7 +2,7 @@
 
 load_obj_model :: (file_name: string) -> Model, error: string {
     push_allocator(context.default_allocator);
-    bytes, unreadable := load_file_data(file_name);
+    bytes, unreadable := read_file_data(file_name);
     if unreadable return .{}, unreadable;
     defer array_free(bytes);
 
@@ -13,15 +13,27 @@ load_obj_model :: (file_name: string) -> Model, error: string {
     if !error model, error = obj_model(*file);
     if !error error = adopt_model(*model);
     if error return .{}, tprint("Could not load %. %", file_name, error);
-
-    for material, i: file.materials for name: material.pictures {
-        if !name continue;
-        map := OBJ_PICTURE_MAPS[it_index];
-        texture, missing := load_picture(*file, name);
-        if missing trace_log(.WARNING, "%: The % picture of the material \"%\" is left out. %", file_name, map, material.name, missing);
-        else model.materials[i].maps[map].texture = texture;
-    }
+    show_pictures(*file, model.materials);
     return model, "";
+}
+
+load_mtl_materials :: (file_name: string) -> [] Material, error: string {
+    caller := context.allocator;
+    push_allocator(context.default_allocator);
+    bytes, unreadable := read_file_data(file_name);
+    if unreadable return .[], unreadable;
+    defer array_free(bytes);
+
+    file := Obj_File.{name = file_name};
+    defer close_obj(*file);
+    error := spend(*file.allowance, bytes.count);
+    if !error error = read_materials(*file, cast(string) bytes);
+    if !error && !file.materials.count error = "It has no materials.";
+    if error return .[], tprint("Could not load %. %", file_name, error);
+    materials := make_materials(file.materials);
+    defer array_free(materials);
+    show_pictures(*file, materials);
+    return array_copy(materials,, allocator = caller), "";
 }
 
 OBJ_PICTURE_MAPS :: MaterialMapIndex.[.DIFFUSE, .SPECULAR, .NORMAL, .HEIGHT];
@@ -38,8 +50,8 @@ Obj_File :: struct {
     materials: [..] Obj_Material;
     material_numbers: Table(string, s64);
     libraries: [..] Obj_Library;
-    allowance: s64 = MOST_MODEL_BYTES;
-    picture_allowance: s64 = MOST_PICTURE_BYTES;
+    failed_pictures: Table(string, string);
+    allowance: Allowance;
 }
 
 Obj_Corner :: struct {
@@ -64,10 +76,8 @@ Obj_Library :: struct {
 }
 
 open_obj :: (file: *Obj_File, bytes: [] u8, file_name: string) -> error: string {
-    BYTE_ORDER_MARK :: "\uFEFF";
     file.name = file_name;
-    file.text = cast(string) bytes;
-    if String.begins_with(file.text, BYTE_ORDER_MARK) advance(*file.text, BYTE_ORDER_MARK.count);
+    file.text = without_byte_order_mark(cast(string) bytes);
 
     counts, error := count_records(file);
     if !error && !counts.corners error = "It has no faces.";
@@ -88,6 +98,7 @@ close_obj :: (file: *Obj_File) {
     array_free(file.parts);
     array_free(file.materials);
     table_reset(*file.material_numbers);
+    table_reset(*file.failed_pictures);
     for file.libraries array_free(it.bytes);
     array_free(file.libraries);
     file.* = .{};
@@ -116,18 +127,12 @@ obj_model :: (file: *Obj_File) -> Model, error: string {
 }
 
 obj_image :: (file: *Obj_File, name: string) -> Image, error: string {
-    if file.picture_allowance < 0 return .{}, TOO_MANY_PICTURES;
-    found := name;
-    cuts: [MOST_SPELLINGS] string = ---;
-    for < spellings(name, *cuts) if is_file_beside(file.name, it) {
-        found = it;
-        break;
-    }
-    path, outside := path_beside(file.name, found);
-    if outside return .{}, outside;
-    image, error := load_image(path);
-    if error return .{}, error;
-    image, error = spend_picture(*file.picture_allowance, image);
+    failed, reason := table_find(*file.failed_pictures, name);
+    if failed return .{}, reason;
+    image: Image;
+    error := spend_on_pictures(*file.allowance, TEXTURE_BYTES);
+    if !error image, error = picture_beside(*file.allowance, file.name, existing_spelling(file, name));
+    if error table_add(*file.failed_pictures, name, error);
     return image, error;
 }
 
@@ -237,14 +242,21 @@ rest_of_line :: (reader: *Reader) -> string {
 }
 
 spellings :: (name: string, cuts: *[MOST_SPELLINGS] string) -> shortest_first: [] string {
-    count := 0;
-    for 1..name.count - 1 if starts_comment(name, it) {
-        if count == MOST_SPELLINGS - 1 break;
-        cuts.*[count] = String.trim(String.slice(name, 0, it), " \t");
-        count += 1;
+    first := MOST_SPELLINGS - 1;
+    cuts.*[first] = name;
+    for < 1..name.count - 1 if starts_comment(name, it) {
+        if !first break;
+        first -= 1;
+        cuts.*[first] = String.trim(String.slice(name, 0, it), " \t");
     }
-    cuts.*[count] = name;
-    return array_view(cuts.*, 0, count + 1);
+    return array_view(cuts.*, first, MOST_SPELLINGS - first);
+}
+
+existing_spelling :: (file: *Obj_File, name: string) -> string {
+    cuts: [MOST_SPELLINGS] string = ---;
+    names := spellings(name, *cuts);
+    if names.count > 1 for < names if is_file_beside(file.name, it) return it;
+    return name;
 }
 
 at_line :: (reader: Reader, error: string) -> string {
@@ -407,7 +419,7 @@ find_material :: (file: *Obj_File, line: s64, name: string) -> number: s64, erro
     place := tprint(" in its % material files", file.libraries.count);
     if file.libraries.count == 1 place = tprint(" in \"%\"", file.libraries[0].name);
     if file.libraries.count == 0 place = ", because the file names no material file";
-    trace_log(.WARNING, "%: Line %: There is no material \"%\"%. These faces get the first material.", file.name, line, name, place);
+    logging.warn("%: Line %: There is no material \"%\"%. These faces get the first material.", file.name, line, name, place);
     return NONE, "";
 }
 
@@ -457,24 +469,25 @@ add_library :: (file: *Obj_File, name: string) -> error: string {
     if file.libraries.count == MOST_LIBRARIES return "It names more than 256 material files.";
     library := array_add(*file.libraries);
     library.* = .{name = name};
-    allowance := file.allowance;
+    bytes_left := file.allowance.bytes;
 
     path, unusable := path_beside(file.name, name);
-    if !unusable library.bytes, unusable = load_file_data(path);
+    if !unusable library.bytes, unusable = read_file_data(path);
     if !unusable unusable = spend(*file.allowance, library.bytes.count);
+    if !unusable unusable = spend_steps(*file.allowance, library.bytes.count);
     if !unusable unusable = read_materials(file, cast(string) library.bytes);
     if unusable {
-        trace_log(.WARNING, "%: The materials of \"%\" are left out. %", file.name, name, unusable);
+        logging.warn("%: The materials of \"%\" are left out. %", file.name, name, unusable);
         array_free(library.bytes);
         library.bytes = .[];
-        file.allowance = allowance;
+        file.allowance.bytes = bytes_left;
     }
     return "";
 }
 
 read_materials :: (file: *Obj_File, text: string) -> error: string {
     known := file.materials.count;
-    reader := Reader.{rest = text};
+    reader := Reader.{rest = without_byte_order_mark(text)};
     while reader.rest {
         error := read_material_record(file, *reader, known);
         if error {
@@ -488,6 +501,13 @@ read_materials :: (file: *Obj_File, text: string) -> error: string {
         if !table_contains(*file.material_numbers, name) table_add(*file.material_numbers, name, number);
     }
     return "";
+}
+
+without_byte_order_mark :: (text: string) -> string {
+    BYTE_ORDER_MARK :: "\uFEFF";
+    rest := text;
+    if String.begins_with(rest, BYTE_ORDER_MARK) advance(*rest, BYTE_ORDER_MARK.count);
+    return rest;
 }
 
 read_material_record :: (file: *Obj_File, reader: *Reader, known: s64) -> error: string {
@@ -598,10 +618,20 @@ make_materials :: (stored: [] Obj_Material) -> [] Material {
     return materials;
 }
 
+show_pictures :: (file: *Obj_File, materials: [] Material) {
+    for material, i: file.materials for name: material.pictures {
+        if !name continue;
+        map := OBJ_PICTURE_MAPS[it_index];
+        texture, missing := load_picture(file, name);
+        if missing logging.warn("%: The % picture of the material \"%\" is left out. %", file.name, map, material.name, missing);
+        else materials[i].maps[map].texture = texture;
+    }
+}
+
 load_picture :: (file: *Obj_File, name: string) -> Texture2D, error: string {
     image, error := obj_image(file, name);
     if error return .{}, error;
     defer unload_image(image);
-    texture, refused := load_texture_from_image(image);
+    texture, refused := upload_image(image);
     return texture, refused;
 }

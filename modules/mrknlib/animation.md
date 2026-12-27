@@ -2,7 +2,8 @@
 
 An animation moves the bones of a model, and the bones pull the mesh with them. Load
 the model and its animations, call `update_model_animation` once per frame, then draw
-the model as usual.
+the model as usual. For this program copy the folder `assets/models` of the library beside
+your `main.jai`.
 
 ```jai
 #import "Basic";
@@ -43,6 +44,16 @@ animations. The [animation example](../../examples/animation.jai) also shows how
 blends into another. The guides for [glTF](gltf.md#bones) and [IQM](iqm.md#bones) list
 what is in a model and an animation.
 
+This figure is in one color, because its file does not name a picture. Give it its skin after
+loading, and leave out `GOLD` when you draw it:
+
+```jai
+skin:, error = load_texture("assets/models/guy/guytex.png");
+if error { print("%\n", error); return; }
+defer unload_texture(skin);
+set_material_texture(*guy.materials[0], .DIFFUSE, skin);
+```
+
 This needs the Vulkan renderer. On Direct3D 12 `update_model_animation` returns an error
 and changes nothing, so the model keeps standing in the pose of its file.
 
@@ -66,8 +77,8 @@ stop at the end, use `min(frame, 59)`.
 
 `animation.keyframe_poses.count` is the number of frames, `animation.name` the name.
 
-`unload_model_animations(animations)` releases the whole list, once. You cannot release a
-single animation or a part of the list.
+`unload_model_animations(animations)` releases the whole list, once, and returns `ok, error`.
+You cannot release a single animation or a part of the list.
 
 ## Blend two animations
 
@@ -78,6 +89,24 @@ update_model_animation(guy, walk, walk_frame, run, run_frame, 0.25);
 This shows three quarters of `walk` and one quarter of `run`. Raise the last number from
 0 to 1 over half a second, and the model goes from walking to running without a jump.
 Both animations have to be for the same bones.
+
+## Between two poses
+
+A moment between two frames is a mixture of two poses, and so is a blend. A bone moves in a
+straight line from one to the other, turns the short way and changes its size evenly.
+
+If only one of the two poses is mirrored, several turns lead to the same mirror image, for
+example with the scale `(-1, 1, 1)` or half a turn further with `(1, -1, 1)`. The bone uses the
+one closest to the other pose. So a bone that turns by more than 90 degrees and is mirrored
+within the same frame may take the short way. `model.current_pose` has the signs of the first
+pose before the mirror and those of the second after it. A blend of 1 is the second pose itself.
+The minus counts for a size of 0 too. A hidden bone below a mirrored parent has `-0`.
+
+If a bone and its parent are mirrored in the same frame, the two mirrors cancel out. The bone
+can still spin on the way, by 180 degrees if it is turned by 90 degrees below its parent.
+
+If two sizes of a bone change their sign at different times within one frame, a blend with
+another animation can jump in that frame.
 
 ## What the call changes
 
@@ -100,21 +129,22 @@ draw_model(guy, .{3, 0, 0}, 1);
 
 ## Put something into a hand
 
-`model.current_pose` has the place of each bone in the current moment. The sword of a figure
-follows its hand in three steps:
+`model.bone_matrices` moves whatever lies at a bone in the bind pose to its place in the current
+moment. The sword of a figure follows its hand in three steps:
 
 ```jai
-hand := guard.current_pose[HAND];
-turn := hand.rotation * quaternion_invert(guard.skeleton.bind_pose[HAND].rotation);
-in_hand := matrix_multiply(quaternion_to_matrix(turn), matrix_translate(hand.translation.x, hand.translation.y, hand.translation.z));
+grip := guard.skeleton.bind_pose[HAND].translation;
+at_hand := matrix_translate(grip.x, grip.y, grip.z);
+in_hand := matrix_multiply(at_hand, guard.bone_matrices[HAND]);
 
 sword.transform = matrix_multiply(in_hand, guard.transform);
 draw_model(guard, position, 1);
 draw_model(sword, position, 1);
 ```
 
-1. Take the place of the bone after `update_model_animation`.
-2. Work out how far the bone has turned since the bind pose, and move the result to the bone.
+1. Move the sword to the place of the hand in the bind pose.
+2. Move it with the hand, after `update_model_animation`. If the hand is mirrored or changes its
+   size, so does the sword.
 3. Add the transform of the figure, and draw both at the same position with the same scale.
 
 `HAND` is the number of the bone. Look for its name in `guard.skeleton.bones`. The sword has
@@ -132,7 +162,8 @@ with four numbers for each vertex before `upload_mesh`. Then set `model.skeleton
   `bone_weights`, as in raylib.
 - A bone can change its size, also to 0 and in one direction only.
 - The rotation of a bone that does not turn is `(0, 0, 0, 1)`, as in `Transform.{}`. Four zeros
-  are no rotation and pull all vertices of the bone to one point.
+  are not valid. The bone then pulls its share of each vertex to one point. A vertex that also
+  hangs on other bones still follows those.
 
 ## Let a shader move the vertices
 
@@ -180,7 +211,8 @@ same again, so skip it for models that stand still.
 
 ## Errors
 
-The calls return `ok, error`. After an error the model keeps its pose.
+The calls return `ok, error`. After an error from this list the model keeps its pose. If
+the graphics card does not take the new vertices, the pose in the model has changed already.
 
 - The model has no bones, or the animation has no frames.
 - The animation is for another number of bones.
@@ -198,7 +230,7 @@ number of bones, as in raylib. It is also false if one of them is already unload
 
 | Case | raylib | mrknlib |
 | --- | --- | --- |
-| Something is wrong | Does nothing, or reads memory that is not its own | Returns an error and changes nothing |
+| Something is wrong | Does nothing, or reads memory that is not its own | Returns an error, and a wrong argument changes nothing |
 | Negative frame | Shows the first frame. From -1 on it reads memory before the list. | Counts back from the end |
 | Frame beyond the end with two animations | Loses the fraction and shows the next whole frame | Keeps the fraction, as with one animation |
 | `blend` outside of 0 to 1 | Does nothing | The same, with an error |

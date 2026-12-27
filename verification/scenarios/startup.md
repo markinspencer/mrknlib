@@ -135,6 +135,7 @@ An unresolved control cannot be confirmed. Improve the conditions and make a new
 
 Each control builds one known fault into the candidate. It draws only the two bursts.
 Run every control on both backends after a change to the startup driver, the native counters or this profile.
+`mapped-mesh` exists on Direct3D 12 only.
 
 ```powershell
 $control = 'missing-mesh'
@@ -150,12 +151,16 @@ python -B verification/benchmark.py compare $baseline $baseline $run --profile s
 | `late-mesh` | The eighth mesh appears in frame 2 | Exit 2, `frame 1: 7 native indexed_draws, expected 8` |
 | `recurring-upload` | One mesh is created again in every later frame | Exit 2, `frame 2: 1 native allocations, expected 0` |
 | `late-upload` | Frame 3 uploads a texture | Exit 2, `frame 3: 1 native copies with 0 buffer bytes` |
-| `mapped-mesh` | Mesh memory stays mapped | Exit 2, `8 maps and 0 unmaps` |
+| `mapped-mesh` | Mesh memory stays mapped, Direct3D 12 only | Exit 2, `8 maps and 0 unmaps` |
 
 The delay needs all timed launches because no single launch shows it. The other faults end the run at the
 first untimed check of the candidate. Replay of such a stopped run gives the same reason.
 
 The [startup tests](../test_startup.py) run the first six faults in the real driver with a simulated renderer.
 They need `jaic` on `PATH` but no GPU. Only a real launch shows `mapped-mesh` and the effect of the delay on the timing.
+
+Since the raylib calls, the Vulkan renderer keeps mesh memory mapped by design.
+A run on Vulkan therefore stops with `8 maps and 0 unmaps` without any fault.
+The profile cannot measure Vulkan again until its expected counts are reviewed for that design.
 
 `undetected` with exit 3 means that the method missed the fault. A run with a control never gives `pass`.

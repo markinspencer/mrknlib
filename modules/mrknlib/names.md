@@ -1,44 +1,107 @@
 # Old and new names
 
 The calls follow raylib now. This page helps you to update a program that was
-written for mrknlib before Release 3. The compiler finds every old name. The
-first section lists what it cannot find. The last two are the
-[new calls](#new-calls) and some help to
-[translate a raylib program](#translate-a-raylib-program).
+written for mrknlib before Release 3, for example for `v0.2.1`. Some old names
+here are newer than `v0.2.1`. The compiler catches removed names. Start with the
+changes below, then check the rows for the calls that you use. Some rows also describe
+a change in the result. The last two sections are the [new calls](#new-calls) and some
+help to [translate a raylib program](#translate-a-raylib-program).
 
-## What changed without a new name
+## These compile and act differently
+
+The program builds as soon as it uses the new names, and then it does something else.
+
+**Easy to miss**
+
+| New | To get the old behavior |
+| --- | --- |
+| Inside `begin_texture_mode`, `get_render_width()` and `get_render_height()` give the size of the [render texture](textures.md#render-textures). `drawable_size()` always gave that of the window. | Save the size before `begin_texture_mode`. |
+| While the window is minimized, they [keep the size from before](windows.md#size-and-place). `drawable_size()` gave 0. | Ask `is_window_minimized()`. |
+| `draw_circle_lines` with a negative `thick` draws [outside of the circle](shapes.md#outlines). `draw_circle_outline` drew nothing. | Call it only if `thick` is positive. |
+| With Vulkan a texture loaded from an image that already has smaller levels starts with [`.TRILINEAR`](textures.md#filter), so an enlarged sprite gets smooth. | Load the sprite from `image_level(image, 0)` alone. If you never shrink it, `.POINT` is enough. |
+
+**Window and time**
+
+| New | To get the old behavior |
+| --- | --- |
+| The window has a fixed size. | `set_config_flags(.WINDOW_RESIZABLE)` before `init_window` |
+| Escape closes the window. | `set_exit_key(.NULL)` after `init_window` |
+| `get_time()` keeps running across windows. `elapsed_time()` started again. | Subtract [a reading from just after `init_window`](timing.md#long-times). |
+| `get_frame_time()` is a `float32`. `frame_time()` was a `float64`. | Add up the times in a [`float64`](timing.md#long-times). |
+| `end_drawing()` reads the events, except with [`init_window_for_host_events`](events.md). If your loop also calls `poll_input_events()`, it misses key presses. | [`begin_frame` and `end_frame`](#a-frame-without-reading-events) |
+| Many calls also [print their error](trace.md#messages-of-the-library). | `set_trace_log_level(.ERROR)` |
+
+**Input**
+
+| New | To get the old behavior |
+| --- | --- |
+| Keys and mouse buttons have [other numbers](#keys). | Save their names and not their numbers. |
+
+**Drawing**
+
+| New | To get the old behavior |
+| --- | --- |
+| `draw_rectangle` with a negative width and a negative height [draws to the left and up](README.md#drawing-shapes). It used to draw nothing. | Call it only if both sizes are positive. |
+| `draw_rectangle(xx x, xx y, xx width, xx height, color)` cuts off the fractions. | `draw_rectangle(.{x, y, width, height}, color)` |
+| A 3D view shows what is between 0.05 and 4000 units away. | `set_clip_planes(0.1, 1000)` after `init_window` |
+| `Camera3D.fovy` is in degrees and starts at 45. `fov_y` was in radians and started at 60 degrees. | `fovy = 60`, or `fovy = radians * RAD2DEG` |
+| At the same distance in a 3D view the later drawing covers the earlier one. The first one used to win. | Draw last what you want to see. |
+| `draw_triangle_3d` with three points on one line [succeeds and draws nothing](3d.md#errors-of-a-view). It was an error. | Check the points yourself. |
+| `draw_triangle_3d` with a transparent color [draws with Vulkan](3d.md#transparent-colors). It was an error. | Check that `color.a` is 255. |
+| `draw_mesh` repeats the texture [beyond its edges](3d.md#the-texture-on-a-mesh), and with Vulkan a smooth filter mixes opposite edges. With Direct3D 12 places beyond the edges give an error. `draw_lit_mesh` stays as it was. | `set_texture_wrap(texture, .CLAMP)` |
+| The alpha of a texture counts in `draw_mesh`. With Direct3D 12 a transparent picture gives an error. `draw_lit_mesh` still ignores it. | [Drop the alpha](3d.md#a-picture-without-its-alpha) when you load the picture. |
+
+**Text**
+
+| New | To get the old behavior |
+| --- | --- |
+| The built-in font has other letters and base size 10. | [Load the old font.](#text) |
+| `load_font` returns the built-in font after an error. It used to return an empty one. | Check [the error](fonts.md#load-and-free-a-font). |
+
+**Files and models**
+
+| New | To get the old behavior |
+| --- | --- |
+| A 32-bit BMP whose fourth bytes are all 0 is solid. As a sprite it used to be invisible. | Do not draw the sprite. |
+| `load_texture` no longer refuses PNG and JPEG files above 128 MiB or 16777216 pixels. | [Set limits of your own.](images.md#large-files) |
+| `image_mipmaps` makes smooth smaller sizes of a picture. They used to be averages. | [Averages of the pixels](textures.md#averages-on-both-renderers) |
+| `load_model` returns a model with an `id` even after an error. | Check the error, and [unload that model too](models.md#errors). |
+| `unload_model(model)` does not empty your variable. `release_model(*model)` did. | `model = .{}` afterwards |
+
+**Sound**
+
+| New | To get the old behavior |
+| --- | --- |
+| `stop_sound` and `set_sound_volume` also succeed for a loaded sound that is silent. | Ask [`is_sound_playing(sound)`](README.md#playback-and-volume) first. |
+| The counts of a sound are `u32`, so a difference cannot be negative. | [Make them `s64` first.](README.md#playback-and-volume) |
+
+## What else changed without a new name
 
 - **Angles.** 2D drawing calls take degrees, as raylib does. `Camera2D.rotation`
-  is in degrees too, and so is `Camera3D.fovy`. `rotation(radians)` of a
-  `Transform2` and the matrix and quaternion calls still take radians.
-- **Window size.** The title moved to the end. The window keeps its size unless
-  you call `set_config_flags(.WINDOW_RESIZABLE)` first.
-- **Exit key.** Escape closes the window. `set_exit_key(.NULL)` turns that off.
+  is in degrees too. `rotation(radians)` of a `Transform2` and the matrix and
+  quaternion calls still take radians.
 - **Typed text.** It is on after `init_window`. `set_text_input(false)` turns it
   off.
 - **2D camera.** `offset` counts from the top left corner of the window and no
-  longer from the middle. The camera no longer follows a resize by itself.
+  longer from the middle. The camera no longer
+  [follows a resize by itself](#cameras).
 - **3D camera.** Without a `target` it looks at the origin and no longer at
   (0, 0, -1).
   `Camera3D.{}` therefore has no direction, and `begin_mode_3d` returns an error.
-  The angle of view is 45 degrees and no longer 60. The camera shows what is
-  between 0.05 and 4000 units away. That used to be 0.1 and 1000.
 - **3D views.** Several views of one frame [share their depth](3d.md#what-covers-what),
   so the first one can cover things in the second. Call `clear_background` between
-  them to start over. At the same distance the later drawing wins and no longer the
-  first. A point exactly on the far plane is visible.
-- **Meshes.** They follow `set_texture_filter` and `set_texture_wrap` of their texture
-  now, and the alpha of the texture counts. Places outside of 0 to 1 repeat the
-  texture. `set_texture_wrap(texture, .CLAMP)` brings the old edges back.
+  them to start over. A point exactly on the far plane is visible.
+- **Meshes.** `draw_mesh` follows `set_texture_filter` and `set_texture_wrap` of the
+  texture. `draw_lit_mesh` still takes [a filter of its own](lighting.md#one-light-on-both-renderers).
 - **3D camera movement.** `update_camera` takes its time from `get_frame_time()`.
   The right stick turns by up to 0.006 radians per call at any frame rate.
 - **Rays.** `Ray.{}` has no direction. It used to point along -Z.
 - **Text size.** `font_size` is a height in pixels and no longer a multiple. The
   first `draw_text` argument is the text, or the font if you pass one.
-- **Mouse.** `get_mouse_delta()` ignores the scale of `set_mouse_scale`. Mouse
-  buttons count from 0.
+- **Mouse.** `get_mouse_delta()` ignores the scale of `set_mouse_scale`.
 - **Sound.** A sound plays once at a time. Playing it again starts it over. For
-  sounds that overlap, use `load_sound_alias`. Unloading a sound stops it.
+  sounds that overlap, use `load_sound_alias`. Unloading a sound stops it. Its
+  aliases go on.
 - **Texture parts.** `source` is a `Rectangle` and has no "whole texture"
   default. `dest` gives the size in pixels instead of a scale.
 - **Empty matrices.** `Matrix` is `Matrix4` of Jai's `Math` now. `Matrix.{}` and
@@ -55,15 +118,16 @@ first section lists what it cannot find. The last two are the
   files are dropped. They used to be gone after one frame.
 - **Brightness and contrast of an image.** They are whole numbers from -255 to 255
   and from -100 to 100. They used to go from -1 to 1.
-- **Whole numbers.** Positions, sizes, counts and indexes are `int` and no longer
+- **Whole numbers.** Many calls take positions, sizes, counts and indexes as `int` and
+  no longer as `s32`. The size of the window and the result of `get_fps` are still
   `s32`. Code that writes the type of a call has to change, for example a
-  variable that holds `draw_rectangle`. `draw_texture(texture, xx position, xx tint)`
+  [variable that holds `draw_line`](#calls-in-a-variable). `draw_texture(texture, xx position, xx tint)`
   now takes `xx position` as a whole number and does not compile. Leave out the
   `xx`, which a `Vector2` and a `Color` do not need.
 - **Freed images.** `unload_image(image)` does not empty your variable. Do not use
   or free the image again.
-- **Recorded input.** The files contain the new key names, raylib's key numbers
-  and triggers from -1 to 1. Record old files again.
+- **Recorded input.** `v0.2.1` could not record. For files from versions in between,
+  [record the input again](recording.md#files).
 
 ## Window, time and frames
 
@@ -73,10 +137,12 @@ first section lists what it cannot find. The last two are the
 | `open_window_for_host_events` | `init_window_for_host_events`, same new order |
 | `window_size()` | `get_screen_width()`, `get_screen_height()` |
 | `drawable_size()` | `get_render_width()`, `get_render_height()` |
-| `frame_time()`, `elapsed_time()`, `fps()` | `get_frame_time()`, `get_time()`, `get_fps()` |
+| `frame_time()`, `fps()` | `get_frame_time()`, `get_fps()` |
+| `elapsed_time()` | `get_time()`. It does not start again with the window. [Subtract the first reading.](timing.md#long-times) |
+| `set_target_fps(fps)` with an `s32` | The same with an `int` |
 | `wait_seconds` | `wait_time` |
 | `poll_events()` | `poll_input_events()`. `end_drawing()` calls it for you. |
-| `present_clear(color)` | `begin_drawing()`, `clear_background(color)`, `end_drawing()` |
+| `present_clear(color)` | `begin_drawing()`, `clear_background(color)`, `end_drawing()`. If you read the events yourself or need the old result, take [`begin_frame(color)` and `end_frame(owner)`](#a-frame-without-reading-events). |
 | `begin_target(target, color)` | `begin_texture_mode(target)`, then `clear_background(color)` |
 | `end_target()` | `end_texture_mode()` |
 | `mrknlib.sdl_events` | `#import "mrknlib/sdl_events"` |
@@ -84,6 +150,20 @@ first section lists what it cannot find. The last two are the
 | `Renderer_Info`, `Renderer_Backend`, `Swapchain_Format` | `RendererInfo`, `RendererBackend`, `SwapchainFormat` |
 
 `draw_frame`, `begin_frame`, `end_frame` and `cancel_frame` keep their names.
+
+### A frame without reading events
+
+`end_drawing` reads the events. `end_frame` does not. Its third result is the first
+one of `present_clear`, true if the window shows the frame:
+
+```jai
+show_color :: (color: Color) -> bool, string {
+    owner, error := begin_frame(color);
+    if owner.status != .READY return false, error;
+    _, failure, presented := end_frame(owner);
+    return presented, failure;
+}
+```
 
 ## Input
 
@@ -120,7 +200,9 @@ first section lists what it cannot find. The last two are the
 | Mouse `.X1`, `.X2` | `.SIDE`, `.EXTRA` |
 
 All other keys keep their names. The numbers behind them are raylib's now and
-no longer SDL's scancodes. A key without a name is not reported. An
+no longer SDL's scancodes. The type is `s32` instead of `u32`. The mouse buttons count
+from 0, so `.LEFT` is 0, `.RIGHT` is 1 and `.MIDDLE` is still 2. An old number in a
+settings file means another key now. A key without a name is not reported. An
 `if #complete` switch over the keys needs a case for every member of
 [KeyboardKey](platform/keys.jai), including the new ones such as `.NULL`,
 `.MINUS`, `.CAPS_LOCK` and `.KP_1`. Leave out `#complete` to handle only the keys
@@ -158,29 +240,48 @@ your program uses.
 | Old | New |
 | --- | --- |
 | `draw_rectangle(x, y, width, height, color)` with fractions | `draw_rectangle(.{x, y, width, height}, color)`. The old form takes whole numbers. |
-| `draw_circle_outline(center, radius, thickness, color)` | `draw_circle_lines(center, radius, thick, color)` |
+| `draw_line(start, end, thickness = 4, color = RED)` | `draw_line(start, end, thick = 4, color = RED)` |
+| `draw_circle(center, radius, color)` | The same. A second form takes whole numbers for the center, so a [variable that holds the call](#calls-in-a-variable) needs a type. |
+| `draw_circle_outline(center, radius, thickness, color)` | `draw_circle_lines(center, radius, thick, color)`, only for a positive thickness |
 | `draw_sprite(texture, position)` | `draw_texture(texture, position)` |
 | `draw_sprite(texture, position, source, origin, scale, rotation, tint)` | `draw_texture(texture, source, dest, origin, rotation, tint)` |
 | `create_render_target`, `resize_render_target` | `load_render_texture`, `resize_render_texture` |
 | `release_texture(target)` | `unload_render_texture(target)` |
 | `release_texture(texture)` | `unload_texture(texture)` |
-| `create_texture(width, height, pixels)` | `load_texture_from_image(.{data = pixels, width = width, height = height})`. The rows must follow each other without gaps. |
-| `create_texture_with_mipmaps(width, height, pixels)` | Put the pixels into an image, then call `image_mipmaps(*image)` and `load_texture_from_image(image)`. |
-| `Texture`, `Texture_Filter` | `Texture2D`, `TextureFilter` |
+| `load_texture(path = path)` | `load_texture(file_name = path)`, without the old [limits for PNG and JPEG](images.md#large-files) |
+| `create_texture(width, height, pixels)` | `load_texture_from_image(.{data = pixels, width = width, height = height})` |
+| `create_texture_with_mipmaps(width, height, pixels)` | An image with [averages of the pixels](textures.md#averages-on-both-renderers), then `load_texture_from_image(image)` |
+| The `stride` of both calls | 0 meant `width * 4`. For a larger one [copy the first `width * 4` bytes of each row](textures.md#rows-with-gaps). Make smaller levels from that copy before you upload it. |
+| `Texture` | `Texture2D`, now with `mipmaps` and `format` |
+| `Texture_Filter` | `TextureFilter` |
 | Filter `.NEAREST`, `.LINEAR` | `.POINT`, `.BILINEAR` |
 | `Sprite_Source` | `Rectangle` |
-| `begin_effect`, `end_effect` | [Own shaders](shaders.md) with `begin_shader_mode`. On Direct3D 12 still `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";` |
+| `begin_effect`, `end_effect` | `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";`. Your HLSL file and `-Effect` stay, on both renderers. With Vulkan you can also load [your own shaders](shaders.md). |
 
 A render texture is a `RenderTexture2D` and draws as `target.texture`. Its third
 field is [`depth`](textures.md#the-depth-of-a-render-texture), so name the fields if
 you write one yourself: `.{id = id, texture = texture}`.
 
 To translate a full `draw_sprite`, multiply the size of the part by the old
-scale for `dest`, and the old origin by the scale too.
+scale for `dest`, and the old origin by the scale too. Widths and horizontal offsets
+take `scale.x`, heights and vertical ones `scale.y`:
 
 ```jai
-draw_texture(texture, .{8, 0, 8, 8}, .{position.x, position.y, 8 * scale, 8 * scale},
-             .{4 * scale, 4 * scale}, radians * 180 / PI);
+draw_texture(texture, .{8, 0, 8, 8},
+             .{position.x, position.y, 8 * scale.x, 8 * scale.y},
+             .{4 * scale.x, 4 * scale.y}, radians * RAD2DEG);
+```
+
+### Calls in a variable
+
+`callback := draw_line;` no longer compiles for a call that has several forms now.
+Write the type of the form that you want:
+
+```jai
+line: (Vector2, Vector2, float32, Color) -> bool, string = draw_line;
+circle: (Vector2, float32, Color) -> bool, string = draw_circle;
+open_font: (string) -> Font, string = load_font;
+limit: (int) = set_target_fps;
 ```
 
 ## Text
@@ -188,18 +289,30 @@ draw_texture(texture, .{8, 0, 8, 8}, .{position.x, position.y, 8 * scale, 8 * sc
 | Old | New |
 | --- | --- |
 | `draw_default_text(text, position, scale, tint)` | `draw_text(text, x, y, font_size, color)` |
-| `measure_default_text(text, scale)` | `measure_text(text, font_size)`, the width only |
+| `measure_default_text(text, scale)` | `measure_text(text, font_size)`, the width only. For all numbers `measure_text_lines(get_font_default(), text, font_size, spacing)`. |
 | `draw_text(font, text, position, scale, tint)` | `draw_text(font, text, position, font_size, spacing, tint)` |
 | `measure_text(font, text, scale)` | `measure_text_lines(font, text, font_size, spacing)` for all numbers, `measure_text` for width and height |
+| `load_font(path = path)` | `load_font(file_name = path)`, also for TrueType files. After an error you get the [built-in font](fonts.md#load-and-free-a-font) and no longer an empty one, so check the error. |
 | `load_truetype_font(path, pixel_size)` | `load_font(file_name, font_size)` |
 | `release_font` | `unload_font` |
-| `Text_Metrics` | `TextMetrics` with `float32` fields |
+| `Font.{id}` | Keep the `Font` that `load_font` returns. It has an `id` and a `base_size`. |
+| `Text_Metrics` | `TextMetrics`. `width`, `height`, `first_baseline` and `line_height` are `float32`. `line_count` and `fallback_count` are still `s64`. |
 
 `xx (font.base_size * 2)` as `font_size` and 0 as `spacing` is the old scale 2.
-Lines are 2 pixels further apart, as in raylib. The built-in font is raylib's
-now, with base size 10 instead of 13.
+Lines are 2 pixels further apart, as in raylib. For the old distance draw each line
+by itself.
 A TrueType size means the full line height now, so the same number gives
 smaller letters than before.
+
+The built-in font is raylib's now, with base size 10 instead of 13. The old letters
+are in the file [6x13.bdf](../../assets/fonts/6x13.bdf):
+
+```jai
+font, error := load_font("assets/fonts/6x13.bdf");
+size := cast(float32) (font.base_size * 2);
+draw_text(font, "Score 120", .{20, 20}, size, 0, RAYWHITE);
+draw_text(font, "Level 3", .{20, 20 + size}, size, 0, RAYWHITE);
+```
 
 ## Cameras
 
@@ -207,7 +320,7 @@ smaller letters than before.
 | --- | --- |
 | `Camera2`, `Camera3` | `Camera2D`, `Camera3D` |
 | `Camera2.center` | `Camera2D.target` |
-| `Camera2.offset`, from the middle | `Camera2D.offset`, from the top left. Add half the window size. |
+| `Camera2.offset`, from the middle. `v0.2.1` had none. | `Camera2D.offset`, from the top left. Add half the window size. |
 | `world_to_screen(camera, world, size)` | `get_world_to_screen_2d(position, camera)` |
 | `screen_to_world(camera, screen, size)` | `get_screen_to_world_2d(position, camera)` |
 | `camera_matrix(camera, size)` for 2D | `get_camera_matrix_2d(camera)` |
@@ -220,13 +333,21 @@ becomes:
 camera := Camera2D.{target = .{18, 4}, offset = .{400, 225}, zoom = 2};
 ```
 
+If the size of the window can change, set `offset` before each drawing. Then `target`
+stays in the middle, as `center` did:
+
+```jai
+camera.offset = .{get_screen_width() * 0.5, get_screen_height() * 0.5};
+```
+
 ### 3D camera
 
 | Old | New |
 | --- | --- |
 | `begin_3d(camera)`, `end_3d()` | `begin_mode_3d(camera)`, `end_mode_3d()` |
-| `Camera3D.fov_y` in radians | `Camera3D.fovy` in degrees |
-| `Camera3D.near`, `Camera3D.far` | `set_clip_planes(near, far)` for every camera |
+| `fov_y` in radians | `fovy` in degrees |
+| `near`, `far` | `set_clip_planes(near, far)` after `init_window`, for every camera |
+| `draw_triangle_3d(a, b, c, color)` | The names are `v1`, `v2` and `v3`. Three points on one line draw nothing and are no error any more. |
 | `project_to_screen(camera, world, size)` | `get_world_to_screen(position, camera)`, or with `width` and `height` at the end |
 | `screen_to_ray(camera, screen, size)` | `get_screen_to_world_ray(position, camera)`, or with `width` and `height` at the end |
 | `camera_matrix(camera)` | `get_camera_matrix(camera)` |
@@ -254,16 +375,22 @@ camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
 | `create_mesh(vertices, indices)` | Fill in a [`Mesh`](3d.md#the-arrays-of-a-mesh) and call `upload_mesh(*mesh, false)` |
 | `Mesh_Vertex.position`, `.uv` | The arrays `Mesh.vertices` with three numbers and `Mesh.texcoords` with two numbers for each vertex |
 | `release_mesh(mesh)` | `unload_mesh(mesh)` |
-| `draw_mesh(mesh, texture, filter, transform, tint)` | `draw_mesh(mesh, material, transform)`. Texture and tint are the texture and the color of the [material](3d.md#materials). The filter belongs to the texture: `set_texture_filter`. |
+| `draw_mesh(mesh, texture, filter, transform, tint)` | `draw_mesh(mesh, material, transform)`. Texture and tint are the texture and the color of the [material](3d.md#materials). |
+| `filter` as an argument, also at the end | `set_texture_filter(texture, filter)` before you draw |
 | `draw_mesh(mesh, transform = pose, tint = color)` | The same with a material without a texture |
 | `draw_mesh_instances(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints)` with two lists |
+| `draw_mesh_instances(mesh, copies)` | `draw_mesh_instanced(mesh, Material.{}, transforms, tints)` |
 | `draw_mesh_instances_in_view(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints, cull = true)` |
 | `Transform3` of a mesh | A `Matrix`, for example from `matrix_translate` and `matrix_multiply` |
-| `Obj_Model` | [`Model`](models.md) |
-| `model.mesh` | The elements of `model.meshes`. A file with several materials gives several meshes. |
-| `load_obj(path)` | [`load_model(file_name)`](models.md). Call `init_window` first. The meshes are uploaded, and `model.meshes[0].vertices` and `texcoords` have the corners. There are three for each triangle and no `indices`. |
+| `load_obj(path)` | [`load_model(file_name)`](models.md). Open a window first, also in a [tool without a picture](models.md#read-a-model-in-a-tool). |
+| `Model.vertices`, `Model.indices` | `vertices` and `texcoords` of each mesh in `model.meshes`. Three corners in a row are a triangle. [There is no list of indices.](models.md#read-a-model-in-a-tool) |
+| `Obj_Model`, `model.mesh`, both newer than `v0.2.1` | [`Model`](models.md) and the elements of `model.meshes`. A file with several materials gives several meshes. |
 | `min` and `max` of a loaded model | `get_model_bounding_box(model)` |
-| `release_model(*model)` | `unload_model(model)` |
+| `release_model(*model)` | `unload_model(model)`, also [after an error](models.md#errors). Your variable keeps its values. Textures and shaders [stay loaded](models.md#who-frees-what). |
+
+The old filters `.NEAREST` and `.LINEAR` read only the full-size picture. With Vulkan
+`.POINT` and `.BILINEAR` also take smaller levels, so load a texture without them for
+the old look.
 
 The [lit mesh calls](lighting.md#one-light-on-both-renderers) keep their names, `Transform3` and `Mesh_Instance`.
 This gives the matrix of a `Transform3`:
@@ -282,11 +409,13 @@ matrix_of :: (using transform: Transform3) -> Matrix {
 | Old | New |
 | --- | --- |
 | `open_audio()`, `close_audio()` | `init_audio_device()`, `close_audio_device()` |
+| `load_sound(path = path)` | `load_sound(file_name = path)` |
 | `release_sound` | `unload_sound`, or `unload_sound_alias` for an alias |
-| `voice := play_sound(sound, volume)` | `set_sound_volume(sound, volume)`, `play_sound(sound)` |
-| `stop_sound(voice)`, `is_sound_playing(voice)`, `set_sound_volume(voice, volume)` | The same names with the sound |
-| `Voice` | None. Use a second `Sound` from `load_sound_alias`. |
-| `sound.frames`, `sound.channels`, `sound.sample_rate` | `sound.frame_count`, `sound.stream.channels`, `sound.stream.sample_rate` |
+| `voice := play_sound(sound, volume)` | `set_sound_volume(sound, volume)`, then `ok, error := play_sound(sound)` |
+| `stop_sound(voice)`, `is_sound_playing(voice)`, `set_sound_volume(voice, volume)` | The same names with the sound. A switch asks [`is_sound_playing`](README.md#playback-and-volume) first. |
+| `Voice` | None. Load an alias with `load_sound_alias` for each play that overlaps. |
+| `sound.id` | `sound.stream.id`. `is_sound_valid(sound)` tells whether the sound is loaded. |
+| `sound.frames`, `sound.channels`, `sound.sample_rate` | `sound.frame_count`, `sound.stream.channels`, `sound.stream.sample_rate`, all `u32` instead of [`s64` and `s32`](README.md#playback-and-volume) |
 
 ## Math and collisions
 
@@ -294,6 +423,7 @@ matrix_of :: (using transform: Transform3) -> Matrix {
 | --- | --- |
 | `Vec2`, `Vec3`, `Vec4` | `Vector2`, `Vector3`, `Vector4` from Jai's `Math` module |
 | `lerp`, `normalize`, `slerp` with a `Quaternion` | See [quaternions](matrices.md) |
+| `max` and `min` of two numbers | `Math` does not have them. Add `#import "Basic";`. |
 | `rectangles_overlap` | `check_collision_recs` |
 | `rectangle_intersection` | `get_collision_rec`, which returns only the rectangle. It is empty if there is none. |
 | `point_in_rectangle`, `point_in_circle`, `point_in_triangle`, `point_in_polygon` | `check_collision_point_rec`, `check_collision_point_circle`, `check_collision_point_triangle`, `check_collision_point_poly` |
@@ -304,8 +434,8 @@ matrix_of :: (using transform: Transform3) -> Matrix {
 | `catmull_rom_point`, `b_spline_point` | `get_spline_point_catmull_rom`, `get_spline_point_basis` |
 | `random_value`, `random_sequence` | `get_random_value`, `load_random_sequence` |
 
-`Rectangle` also names a type in Jacket's `Windows` module. If you import both,
-give one of the imports a name.
+`Rectangle` is also a call in Jacket's `Windows` module. If you import both,
+[give one of the imports a name](collisions.md#rectangle).
 
 ### Matrices and rotations
 
@@ -354,6 +484,10 @@ The calls have raymath's names now. Angles are still in radians.
 ## Images
 
 Every call that changes an image starts with its address, `*image`.
+
+PNG and JPEG files no longer have to be below 128 MiB, 16384 pixels on a side and
+16777216 pixels in all. If you open files from strangers, check
+[the size](images.md#large-files) yourself. A JPEG can have data after its end.
 
 | Old | New |
 | --- | --- |

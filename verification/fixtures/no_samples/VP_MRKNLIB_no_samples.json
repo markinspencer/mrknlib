@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.khronos.org/vulkan/profiles-0.8-latest.json#",
+  "capabilities": {
+    "base": {
+      "extensions": {"VK_KHR_swapchain": 1},
+      "features": {"VkPhysicalDeviceFeatures": {"samplerAnisotropy": true, "fillModeNonSolid": true}},
+      "properties": {"VkPhysicalDeviceProperties": {"limits": {
+        "framebufferColorSampleCounts": ["VK_SAMPLE_COUNT_1_BIT"], "framebufferDepthSampleCounts": ["VK_SAMPLE_COUNT_1_BIT"]
+      }}}
+    }
+  },
+  "profiles": {
+    "VP_MRKNLIB_no_samples": {
+      "version": 1, "api-version": "1.1.0", "label": "No samples", "description": "A card with one sample per pixel",
+      "capabilities": ["base"]
+    }
+  },
+  "contributors": {},
+  "history": [{"revision": 1, "date": "2026-12-27", "author": "mrknlib", "comment": "First version"}]
+}

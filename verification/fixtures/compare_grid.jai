@@ -13,6 +13,7 @@ main :: () {
     name := config.selection;
     check(name == "small" || name == "large" || name == "upload", "unknown grid workload");
     camera := CAMERA;
+    numbers := camera_numbers(camera, CLIP_NEAR, CLIP_FAR);
     start := ticks();
     source := make_grid(ifx name == "large" then LARGE else SMALL);
     generated := ticks();
@@ -21,14 +22,14 @@ main :: () {
     fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, vertex_bytes),
                           fnv1a_hash(source.indices.data, index_bytes),
                           fnv1a_hash(source.pixels.data, source.pixels.count),
-                          fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));
+                          fnv1a_hash(numbers.data, size_of(type_of(numbers))));
     defer free(fingerprint);
 
     window_start := ticks();
     title := compare_open(config);
     defer free(title);
     before_texture := ticks();
-    texture, texture_error := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
+    texture, texture_error := clamped_texture(3, 2, source.pixels);
     check(texture.id && !texture_error, texture_error);
     uploadable := arrays_from(source.vertices, source.indices);
     before_mesh := ticks();

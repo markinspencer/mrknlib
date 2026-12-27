@@ -20,7 +20,7 @@ load_font :: (file_name: string) -> Font, string {
 load_font :: (file_name: string, font_size: int) -> Font, string {
     face, base_size, error := load_face(file_name, font_size);
     if error {
-        log_error("%", error);
+        logging.report_error("%", error);
         return get_font_default(), error;
     }
     if !fonts.data fonts.allocator = context.default_allocator;
@@ -192,32 +192,30 @@ text_corners :: (place: Text_Place, left: float64, top: float64, right: float64,
 
 load_face :: (file_name: string, font_size: s64) -> bitmap.Face, base_size: s32, error: string {
     if last_font_id == DEFAULT_FONT_ID - 1 return .{}, 0, "No more font IDs are available.";
-    bdf, error := starts_as_bdf(file_name);
-    if error return .{}, 0, error;
-    if bdf {
-        face, reason := bitmap.load(file_name);
-        return face, cast(s32) (face.ascent + face.descent), reason;
-    }
-    pixel_size := to_s32(font_size);
-    face, reason := truetype.load(file_name, pixel_size);
-    return face, pixel_size, reason;
+    bytes, unreadable := read_file_data(file_name);
+    if unreadable return .{}, 0, unreadable;
+    defer array_free(bytes);
+
+    face, base_size, error := decode_face(bytes, font_size);
+    if error return .{}, 0, tprint("Could not load %. %", file_name, error);
+    return face, base_size, "";
 }
 
-starts_as_bdf :: (file_name: string) -> bool, string {
-    if !file_name return false, "Provide a font file name.";
-    for byte: file_name if !byte return false, "The font file name cannot contain a null byte.";
-    file := SDL_IOFromFile(temp_c_string(file_name), "rb");
-    if !file return false, tprint("Could not open % (%).", file_name, to_string(SDL_GetError()));
-    defer SDL_CloseIO(file);
-    start: [BDF_START.count] u8;
-    count := SDL_ReadIO(file, start.data, start.count);
-    return string.{cast(s64) count, start.data} == BDF_START, "";
+decode_face :: (bytes: [] u8, font_size: s64) -> bitmap.Face, base_size: s32, error: string {
+    if String.begins_with(cast(string) bytes, BDF_START) {
+        face, error := bitmap.decode(bytes);
+        return face, cast(s32) (face.ascent + face.descent), error;
+    }
+    pixel_size := to_s32(font_size);
+    face, error := truetype.decode(bytes, pixel_size);
+    return face, pixel_size, error;
 }
 
 #import "Basic";
 #import "Extensions/SDL3";
 #import "mrknlib/angles";
 Math :: #import "Math";
+String :: #import "String";
 
 bitmap :: #import "mrknlib/bitmap_font";
 truetype :: #import "mrknlib/truetype";

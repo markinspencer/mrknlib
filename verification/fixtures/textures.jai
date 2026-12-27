@@ -87,8 +87,11 @@ check_file_variants :: (directory: string) {
 
     data.data[0] = #char "B";
     for offset: s64.[57, 61, 65, 69, 73, 77] data.data[offset] = 0;
-    check_variant("Transparent BMP", path, data, .[255, 17, 3, 0, 13, 61, 203, 0, 4, 117, 57, 0,
-                                                  31, 47, 233, 0, 221, 101, 6, 0, 2, 5, 9, 0]);
+    check_variant("BMP without alpha values", path, data, .[255, 17, 3, 255, 13, 61, 203, 255, 4, 117, 57, 255,
+                                                           31, 47, 233, 255, 221, 101, 6, 255, 2, 5, 9, 255]);
+    data.data[57] = 1;
+    check_variant("BMP with one alpha value", path, data, .[255, 17, 3, 0, 13, 61, 203, 0, 4, 117, 57, 0,
+                                                           31, 47, 233, 1, 221, 101, 6, 0, 2, 5, 9, 0]);
 
     height: s32 = -2;
     memcpy(data.data + 22, *height, size_of(s32));

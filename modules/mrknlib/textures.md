@@ -15,10 +15,11 @@ draw_texture(player, 40, 60);
 
 | Call | What it does |
 | --- | --- |
-| `load_texture(file_name)` | Loads a PNG, JPEG or BMP file. [Supported files](images.md) |
+| `load_texture(file_name)` | Loads a PNG, JPEG, BMP, GIF, TGA, QOI or another [supported file](images.md). |
 | `load_texture_from_image(image)` | Makes a texture from an [image](image-editing.md) in memory. |
+| `load_texture_cubemap(image, layout)` | Makes a [cubemap](cubemaps.md) for a shader from an image with six sides, for example a sky. |
 | `is_texture_valid(texture)` | True while the texture can be used. |
-| `unload_texture(texture)` | Frees the texture. Returns `false` and a reason if it is empty or already unloaded. |
+| `unload_texture(texture)` | Frees the texture and returns `ok, error`. `ok` is `false` if it is empty or already unloaded. |
 
 `Texture2D` has the fields `id`, `width`, `height`, `mipmaps` and `format`.
 Copies mean the same texture. After `unload_texture` all of them are invalid.
@@ -42,7 +43,9 @@ The texture is a copy. You can change or free the image right after the call.
 
 Every uncompressed `PixelFormat` works. The texture itself always stores
 `UNCOMPRESSED_R8G8B8A8`, and `tiles.format` says so. Values above 1 in a float
-format become 255. Compressed formats return an error.
+format become 255. Compressed formats return an error. raylib keeps the format of
+the image. There `UpdateTexture` takes one byte per pixel for a gray image, here
+`update_texture` takes four for every texture from an image.
 
 An image with `mipmaps` above 1 brings its own smaller levels along, for example
 after [`image_mipmaps`](image-editing.md#size-and-direction). `tiles.mipmaps` has
@@ -64,6 +67,35 @@ row first and without gaps between the rows. Set `format` for
 
 Alpha is straight. Do not multiply the colors by it. The library stores the
 bytes as they are, without gamma conversion.
+
+### Rows with gaps
+
+Some programs give you rows with unused bytes at the end. The distance from the start of one
+row to the next is often called stride or pitch. Copy the used part of each row into an
+image. Here a `stride` of 0 stands for rows without gaps:
+
+```jai
+texture_with_gaps :: (pixels: [] u8, width: int, height: int, stride: int) -> Texture2D, string {
+    image, error := gen_image_color(width, height, BLANK);
+    defer unload_image(image);
+    if error return .{}, error;
+    row_bytes := width * 4;
+    pitch := ifx stride == 0 then row_bytes else stride;
+    if pitch < row_bytes || !pixels.data || pixels.count < row_bytes ||
+       (pixels.count - row_bytes) / pitch < height - 1 {
+        return .{}, "Supply a full row of RGBA pixels for every row of the image.";
+    }
+    for 0..height - 1 {
+        row := array_view(pixels, it * pitch, row_bytes);
+        memcpy(image_row(image, it).data, row.data, row.count);
+    }
+    texture:, error = load_texture_from_image(image);
+    return texture, error;
+}
+```
+
+If you want [smaller levels](#averages-on-both-renderers), make them in `image` before
+`load_texture_from_image`.
 
 ### Smaller levels
 
@@ -89,6 +121,57 @@ Colors are averaged as stored, without regard to alpha.
 
 A 64 by 64 texture grows from 16,384 to 21,844 bytes. `draw_texture` uses the
 smaller levels only after [`set_texture_filter`](#filter).
+
+### Averages on both renderers
+
+[`image_mipmaps`](image-editing.md#size-and-direction) works on both renderers, but it
+resizes smoothly and gives slightly other colors. A row of eight pixels, the first one
+with red 255 and the rest black, starts with red 128, 64 and 32 in the smaller levels of
+`gen_texture_mipmaps`. With `image_mipmaps` it is 128, 62 and 29.
+
+If you need the averages on Direct3D 12 too, let `image_mipmaps` make the room and write
+the levels yourself. This procedure gives the bytes of `gen_texture_mipmaps`:
+
+```jai
+average_levels :: (image: Image) {
+    for 1..image.mipmaps - 1 {
+        large, small := image_level(image, it - 1), image_level(image, it);
+        for y: 0..small.height - 1 for x: 0..small.width - 1 {
+            left, right := x * large.width / small.width, (x + 1) * large.width / small.width;
+            top, bottom := y * large.height / small.height, (y + 1) * large.height / small.height;
+            count := (right - left) * (bottom - top);
+            for channel: 0..3 {
+                sum := count / 2;
+                for from_y: top..bottom - 1 for from_x: left..right - 1 {
+                    sum += large.data[(from_y * large.width + from_x) * 4 + channel];
+                }
+                small.data[(y * small.width + x) * 4 + channel] = xx (sum / count);
+            }
+        }
+    }
+}
+```
+
+It expects four bytes per pixel, so choose that format first:
+
+```jai
+image, error := load_image("floor.png");
+defer unload_image(image);
+image_format(*image, .UNCOMPRESSED_R8G8B8A8);
+image_mipmaps(*image);
+average_levels(image);
+floor := load_texture_from_image(image);
+```
+
+You can also put finished levels behind the picture in `data`, from large to small, and
+write their number into `mipmaps`:
+
+```jai
+reds := u8.[255, 0, 0, 0, 0, 0, 0, 0,   128, 0, 0, 0,   64, 0,   32];
+pixels: [reds.count] Color;
+for * pixels it.* = .{reds[it_index], 0, 0, 255};
+row := load_texture_from_image(.{data = .{size_of(type_of(pixels)), xx pixels.data}, width = 8, height = 1, mipmaps = 4});
+```
 
 ## Change the pixels
 
@@ -204,7 +287,9 @@ always 255. Free it with `unload_image(image)`.
   decides, as in the example.
 - raylib refuses a file name with an apostrophe. Here it is allowed.
 - A program that contains one of these calls copies every frame on the graphics
-  card and keeps two copies there. Other programs do not.
+  card and keeps two copies there. So does one with `play_automation_event`, which
+  can [play a screenshot](recording.md#play-a-new-window-size). Other programs do
+  not.
 - This needs the Vulkan renderer.
 
 The [screenshot checks](../../verification/scenarios/reading-window.md) compare the
@@ -281,7 +366,7 @@ set_texture_filter(map, .TRILINEAR);
 
 | Filter | Look | Good for |
 | --- | --- | --- |
-| `.POINT` | The nearest pixel, with sharp edges. The start value | Pixel art, drawings at full size |
+| `.POINT` | The nearest pixel, with sharp edges. The start value, except for a [cubemap](cubemaps.md#smooth-and-blurred-sides) | Pixel art, drawings at full size |
 | `.BILINEAR` | A smooth mix of the four nearest pixels | Enlarged or turned pictures |
 | `.TRILINEAR` | As `.BILINEAR`, and a mix of the two smaller levels that fit best | Pictures that shrink a lot |
 | `.ANISOTROPIC_4X`, `_8X`, `_16X` | As `.TRILINEAR`, but with up to 4, 8 or 16 samples along the axis that shrinks more | Pictures squeezed in one direction |
@@ -377,7 +462,8 @@ while !window_should_close() {
 - If a frame is discarded, the target keeps the picture from before, unless a
   successful change or reading of a texture has already carried out its drawings.
 - While the window is minimized, only drawings for the window are ignored. A
-  target still gets its drawings. Direct3D 12 ignores both.
+  target still gets its drawings. Direct3D 12 ignores both, also while the window is
+  hidden.
 - A target starts without a camera, clip, blend mode or effect. After
   `end_texture_mode` the ones from before are active again.
 

@@ -152,6 +152,9 @@ Input_State :: struct {
     last_contact_id: u32;
     gestures: Gesture_Tracker;
     playback: Playback;
+    played_keys: [KEY_COUNT] bool;
+    played_buttons: [MOUSE_BUTTON_COUNT] bool;
+    pointer_played: bool;
 }
 
 input: Input_State;
@@ -191,6 +194,10 @@ Moment :: struct {
     playback: u32;
 }
 
+is_played :: (at: Moment) -> bool {
+    return at.playback != 0;
+}
+
 live_moment :: (timestamp_ns: u64) -> Moment {
     ns := cast,trunc(s64) timestamp_ns;
     return .{event_ns = ns, clock_ns = ns};
@@ -215,6 +222,12 @@ read_events :: (rest_while_minimized: bool) {
         timing.skip_pause(*window.clock);
     }
     while SDL_PollEvent(*event) apply_event(*event);
+}
+
+follow_new_size :: (at: Moment) {
+    if !notice_window_size() return;
+    window.resized = true;
+    find_resting_pointer(at);
 }
 
 clear_poll_state :: () {
@@ -268,7 +281,10 @@ apply_event :: (event: *SDL_Event) {
 change_input :: (change: AutomationEvent, at: Moment) {
     record_change(change, at);
     if change.type == {
-        case .KEY_DOWN;     press_key(change.code);
+        case .KEY_DOWN;
+            press_key(change.code);
+            input.played_keys[change.code] = is_played(at);
+
         case .KEY_UP;       set_held(*input.keys[change.code], false);
         case .KEY_REPEATED; if input.keys[change.code].held input.key_repeats[change.code] += 1;
         case .CHARACTER;    add_code(*input.characters, change.code);
@@ -276,11 +292,12 @@ change_input :: (change: AutomationEvent, at: Moment) {
         case .MOUSE_BUTTON_DOWN; #through;
         case .MOUSE_BUTTON_UP;
             set_held(*input.buttons[change.code], change.type == .MOUSE_BUTTON_DOWN);
-            place_pointer(change);
+            input.played_buttons[change.code] = is_played(at);
+            place_pointer(change, at);
             change_mouse_gesture(change, at);
 
         case .POINTER_MOVED;
-            place_pointer(change);
+            place_pointer(change, at);
             input.motion_x += change.motion_x;
             input.motion_y += change.motion_y;
             move_mouse_gesture(change, at);
@@ -292,11 +309,7 @@ change_input :: (change: AutomationEvent, at: Moment) {
         case .POINTER_ENTERED; input.pointer_inside = true;
         case .POINTER_LEFT;    input.pointer_inside = false;
 
-        case .FOCUS_LOST;
-            for *state: input.keys set_held(state, false);
-            for *state: input.buttons set_held(state, false);
-            for *gamepad: input.gamepads release_gamepad_buttons(gamepad);
-            release_contacts();
+        case .FOCUS_LOST; let_go(keeps_played = !is_played(at) && !recording.running);
 
         case .GAMEPAD_CONNECTED; #through;
         case .GAMEPAD_DISCONNECTED;
@@ -358,10 +371,7 @@ translate_event :: (event: *SDL_Event, id: SDL_WindowID, at: Moment) {
         case SDL_EVENT_WINDOW_FOCUS_LOST;  if event.window.windowID == id change_input(.{type = .FOCUS_LOST}, at);
 
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
-            if event.window.windowID == id && notice_window_size() {
-                window.resized = true;
-                find_resting_pointer(at);
-            }
+            if event.window.windowID == id follow_new_size(at);
 
         case SDL_EVENT_DROP_BEGIN;
             if belongs_to_window(event.drop.windowID, id) input.new_drop = true;
@@ -427,7 +437,7 @@ translate_wheel :: (event: *SDL_MouseWheelEvent, at: Moment) {
 find_resting_pointer :: (at: Moment) {
     hwnd := native_window();
     pointer: Win.POINT;
-    if input.cursor_locked || !hwnd || !Win.GetCursorPos(*pointer) || Win.WindowFromPoint(pointer) != hwnd return;
+    if input.pointer_played || input.cursor_locked || !hwnd || !Win.GetCursorPos(*pointer) || Win.WindowFromPoint(pointer) != hwnd return;
     if !Win.ScreenToClient(hwnd, *pointer) return;
 
     client: Win.RECT;
@@ -445,9 +455,17 @@ press_key :: (code: u32) {
     if code == cast(u32) input.exit_key window.close_requested = true;
 }
 
-place_pointer :: (change: AutomationEvent) {
+let_go :: (keeps_played: bool) {
+    for *state, code: input.keys    if !(keeps_played && input.played_keys[code]) set_held(state, false);
+    for *state, code: input.buttons if !(keeps_played && input.played_buttons[code]) set_held(state, false);
+    for *gamepad: input.gamepads    if !(keeps_played && gamepad.played) release_gamepad_buttons(gamepad);
+    release_contacts(keeps_played);
+}
+
+place_pointer :: (change: AutomationEvent, at: Moment) {
     input.x = change.x;
     input.y = change.y;
+    input.pointer_played = is_played(at);
 }
 
 record_dropped_file :: (path: *u8) {

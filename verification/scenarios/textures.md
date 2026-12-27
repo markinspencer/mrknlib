@@ -40,13 +40,13 @@ try {
 } finally {
     Pop-Location
 }
-Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^Vulkan|^Rejected|^Released|^Could not open|^Reused|RGBA \[|pixels RGB|^PASS|^FAIL'
+Select-String -Path "$run\*.log" -Pattern 'Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^Vulkan|^Rejected|^Released|^Could not read|^Reused|RGBA \[|pixels RGB|^PASS|^FAIL'
 ```
 
 The [example](../../examples/texture.jai) uploads and releases both
 textures without drawing. In `example.log`, expect `Released 2x1 RGBA texture.`
 and `Released 3x2 BMP texture.` with exit code 0. In `missing.log`, expect
-the first line, an open error naming
+the first line, a read error naming
 `verification/fixtures/texture.bmp`, and exit code 1.
 
 ## Check the uploaded bytes
@@ -64,9 +64,10 @@ zero alpha. Count pixels from the upper left.
 
 The replacement is uploaded from the same raw bytes again. The original 3×2 BMP
 has a 54-byte header followed by two bottom-up BGRA rows. The fixture
-also writes two variants in `$run` and deletes them before readback.
-Both must keep the same RGB values. Expect alpha 0 for the transparent
-32-bit BMP and alpha 255 for the top-down 24-bit BMP with padded rows.
+also writes three variants in `$run` and deletes them before readback.
+All must keep the same RGB values. A 32-bit BMP whose fourth bytes are all 0 means no
+transparency, so expect alpha 255, as in raylib. With a 1 in one of them the file has alpha,
+so expect 1 there and 0 elsewhere. The top-down 24-bit BMP with padded rows has alpha 255.
 
 Check the rejection messages for a missing window, invalid dimensions,
 a buffer one byte too short, a size that overflows, bad paths, an invalid BMP

@@ -1,40 +1,22 @@
-load :: (path: string, pixel_size: s32) -> bitmap.Face, string {
+decode :: (bytes: [] u8, pixel_size: s32) -> bitmap.Face, string {
     if pixel_size < 1 || pixel_size > MAX_PIXEL_SIZE return .{}, "TrueType size must be 1 to 64 pixels.";
-    if !path return .{}, "Provide a TrueType file path.";
-    for byte: path if !byte return .{}, "Font path cannot contain a null byte.";
-
-    file := SDL_IOFromFile(temp_c_string(path), "rb");
-    if !file return .{}, tprint("Could not open % (%).", path, to_string(SDL_GetError()));
-    defer SDL_CloseIO(file);
-
-    size := SDL_GetIOSize(file);
-    if size < 12 || size > MAX_FILE_BYTES return .{}, tprint("Invalid TrueType file size for %. Expected 12 bytes to 16 MiB.", path);
-    bytes := cast(u64) size;
-    data := cast(*u8) SDL_malloc(bytes);
-    if !data return .{}, "Could not allocate memory for the TrueType file.";
-    defer SDL_free(data);
-    if SDL_ReadIO(file, data, bytes) != bytes return .{}, tprint("Incomplete TrueType file %.", path);
-    if memcmp(data, "\x00\x01\x00\x00".data, 4) != 0 {
-        return .{}, tprint("Expected a BDF or standalone TrueType font at %.", path);
-    }
+    if bytes.count < 12 || bytes.count > MAX_FILE_BYTES return .{}, "Invalid TrueType file size. Expected 12 bytes to 16 MiB.";
+    if memcmp(bytes.data, "\x00\x01\x00\x00".data, 4) != 0 return .{}, "Expected a BDF or standalone TrueType font.";
 
     library: ft.FT_Library;
     status := ft.FT_Init_FreeType(*library);
-    if status return .{}, tprint("Could not initialize FreeType (error %).", status);
+    if status return .{}, tprint("FreeType did not start (error %).", status);
     defer ft.FT_Done_FreeType(library);
 
     native: ft.FT_Face;
-    status = ft.FT_New_Memory_Face(library, data, cast(ft.FT_Long) size, 0, *native);
-    if status return .{}, tprint("Invalid TrueType file % (FreeType error %).", path, status);
+    status = ft.FT_New_Memory_Face(library, bytes.data, cast(ft.FT_Long) bytes.count, 0, *native);
+    if status return .{}, tprint("Invalid TrueType file (FreeType error %).", status);
     defer ft.FT_Done_Face(native);
 
     face: bitmap.Face;
     error := rasterize(native, pixel_size, *face);
-    if error {
-        bitmap.release(*face);
-        return .{}, tprint("Could not load %. %", path, error);
-    }
-    return face, "";
+    if error bitmap.release(*face);
+    return face, error;
 }
 
 #scope_file
@@ -47,6 +29,7 @@ ft :: #import "freetype";
 MAX_PIXEL_SIZE :: 64;
 MAX_FILE_BYTES :: 16 * 1024 * 1024;
 MAX_GLYPH_EDGE :: 256;
+LAST_CODE_POINT :: 0x10ffff;
 RASTER_SHIFT :: 2;
 RASTER_SCALE :: 1 << RASTER_SHIFT;
 RASTER_AREA :: RASTER_SCALE * RASTER_SCALE;
@@ -84,7 +67,7 @@ rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string
     count: s64;
     index: ft.FT_UInt;
     codepoint := ft.FT_Get_First_Char(native, *index);
-    while index {
+    while index && codepoint <= LAST_CODE_POINT {
         if unicode_scalar(codepoint) count += 1;
         if count > bitmap.MAX_GLYPHS return "TrueType fonts may include at most 8192 mapped Unicode scalars.";
         codepoint = ft.FT_Get_Next_Char(native, codepoint, *index);
@@ -110,7 +93,7 @@ whole_pixels :: (font_units: s64, font_scale: float32) -> s64 {
 }
 
 unicode_scalar :: (value: u32) -> bool {
-    return value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
+    return value <= LAST_CODE_POINT && (value < 0xd800 || value > 0xdfff);
 }
 
 rasterize_glyph :: (native: ft.FT_Face, index: ft.FT_UInt, font_scale: float32, glyph: *bitmap.Glyph, budget: *s64) -> string {

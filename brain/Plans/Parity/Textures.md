@@ -17,7 +17,7 @@ Both file and memory loads preserve dimensions, orientation, and alpha. Truncate
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadImage` | `load_image(file_name)` | Both | R4 | The content decides about the format. PEP, KTX, ASTC, PKM and PVR [come with R8](Support.md#files-and-codecs). |
+| `LoadImage` | `load_image(file_name)` | Both | R4 | The content decides about the format, only TGA needs the ending `.tga`. PEP, KTX, ASTC, PKM and PVR [come with R8](Support.md#files-and-codecs). |
 | `LoadImageRaw` | `load_image_raw(file_name, width, height, format, header_size = 0)` | Both | R4 | |
 | `LoadImageAnim` | `load_image_anim(file_name, delays = null)` | Both | R4 | The second result is the number of frames. `delays` gets their times. |
 | `LoadImageAnimFromMemory` | `load_image_anim_from_memory(file_type, file_data, delays = null)` | Both | R4 | The second result is the number of frames. `delays` gets their times. |
@@ -186,9 +186,9 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadTexture` | `load_texture(file_name)` | Both | R4 | PNG, JPEG and BMP files. For the others use `load_image` and `load_texture_from_image`. |
+| `LoadTexture` | `load_texture(file_name)` | Both | R4 | Every uncompressed format of `load_image`. |
 | `LoadTextureFromImage` | `load_texture_from_image(image)` | Both | R4 | |
-| `LoadTextureCubemap` | | Later | R6 | `load_texture_cubemap` returns an error for now. Upload six oriented faces from a strip or cross and support automatic layout detection. |
+| `LoadTextureCubemap` | `load_texture_cubemap(image, layout)` | Vulkan | R6 | 8 bits for each channel. The image has to consist of equal squares. |
 | `LoadRenderTexture` | `load_render_texture(width, height)` | Both | R4 | |
 | `LoadRenderTextureEx` | `load_render_texture(width, height, format)` | Both | R4 | `UNCOMPRESSED_R8G8B8A8` on both. `UNCOMPRESSED_R16G16B16A16` needs Vulkan (#110). Other formats are refused. |
 | `IsTextureValid` | `is_texture_valid(texture)` | Both | R4 | |

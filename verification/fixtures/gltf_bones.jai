@@ -7,9 +7,9 @@
 UNTURNED :: float32.[0, 0, 0, 1];
 QUARTER :: float32.[0, 0, HALF_ROOT, HALF_ROOT];
 
-animations_from :: (bytes: [] u8) -> [] ModelAnimation, error: string {
+animations_from :: (bytes: [] u8, allowance := mrknlib.Allowance.{}) -> [] ModelAnimation, error: string {
     push_allocator(counting);
-    file: mrknlib.Gltf_File;
+    file := mrknlib.Gltf_File.{allowance = allowance};
     defer mrknlib.close_gltf(*file);
     error := mrknlib.open_gltf(*file, bytes, "sample.glb");
     if error return .[], error;
@@ -240,7 +240,7 @@ check_motions :: () {
     free_list(animations);
 }
 
-one_key_a_frame :: (sample: *Sample, nodes: string, sizes: [] Vector3, turns: [] float32, turned_node: s64, more_channels := "") -> [] u8 {
+one_key_a_frame :: (sample: *Sample, nodes: string, sizes: [] Vector3, turns: [] float32, turned_node: s64) -> [] u8 {
     times, scales, rotations: [..] float32;
     for size, frame: sizes {
         array_add(*times, frame / 60.0);
@@ -255,49 +255,165 @@ one_key_a_frame :: (sample: *Sample, nodes: string, sizes: [] Vector3, turns: []
         'skins':[{'joints':[0,1]}],
         'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}],
         'animations':[{'samplers':[{'input':3,'output':4},{'input':3,'output':5}],'channels':[
-            {'sampler':0,'target':{'node':0,'path':'scale'}},{'sampler':1,'target':{'node':%,'path':'rotation'}}%]}]
-    END, nodes, turned_node, more_channels));
+            {'sampler':0,'target':{'node':0,'path':'scale'}},{'sampler':1,'target':{'node':%,'path':'rotation'}}]}]
+    END, nodes, turned_node));
 }
+
+one_clip :: (name: string, nodes: string, sizes: [] Vector3, turns: [] float32, turned_node := 1) -> [] ModelAnimation {
+    sample := one_joint_sample();
+    return expect_animations(name, one_key_a_frame(*sample, nodes, sizes, turns, turned_node), 1);
+}
+
+ROOT_AND_ARM :: "{'children':[1]},{}";
 
 check_half_way :: () {
     for frames: TWO_FRAMES {
-        sample := one_joint_sample();
         turn := frames.turn_of_root;
         nodes := tprint("{'rotation':[%,%,%,%],'children':[1]},{'name':'arm'}", turn[0], turn[1], turn[2], turn[3]);
-        animations := expect_animations(frames.name, one_key_a_frame(*sample, nodes, frames.sizes_of_root, frames.turns_of_arm, 1), 1);
-        poses := animations[0].keyframe_poses;
-        require(poses.count == 2, "% has % frames", frames.name, poses.count);
-        expect_half_way(frames, poses[0][1], poses[1][1]);
-        free_list(animations);
+        clip := one_clip(frames.name, nodes, frames.sizes_of_root, frames.turns_of_arm);
+        expect_half_way(frames, clip[0]);
+        free_list(clip);
     }
 
-    root := Two_Frames.{name = "a root that turns by 120 degrees while it becomes its mirror image",
-        sizes_of_root = .[.{1, 1, 1}, .{-1, 1, 1}], x_half_way = .{0, 0, 0}, y_half_way = .{-0.8660254, 0.5, 0}};
-    sample := one_joint_sample();
-    animations := expect_animations(root.name, one_key_a_frame(*sample, "{'children':[1]},{}", root.sizes_of_root, .[0, 120], 0), 1);
-    expect_half_way(root, animations[0].keyframe_poses[0][0], animations[0].keyframe_poses[1][0]);
-    free_list(animations);
+    rolled := Two_Frames.{name = "a hand turned about X on an arm turned about Z on a root that is pressed flat",
+        x_half_way = .{-0.5, 0, 0}, y_half_way = .{0, 1, 0}, z_half_way = .{0, 0, -1}};
+    clip := one_clip(rolled.name, "{'children':[2]},{'rotation':[1,0,0,-4.371139e-8]},{'children':[1]}", .[.{1, 1, 1}, .{0, 1, 1}], .[180, 180], 2);
+    expect_half_way(rolled, clip[0]);
+    free_list(clip);
 
-    both := Two_Frames.{name = "an arm turned by 90 degrees that is mirrored together with its root", sizes_of_root = .[.{1, 1, 1}, .{-1, 1, 1}]};
-    sample = one_joint_sample();
-    bytes := one_key_a_frame(*sample, "{'children':[1]},{}", both.sizes_of_root, .[90, 90], 1, ",{'sampler':0,'target':{'node':1,'path':'scale'}}");
-    animations = expect_animations(both.name, bytes, 1);
-    expect_half_way(both, animations[0].keyframe_poses[0][1], animations[0].keyframe_poses[1][1]);
-    free_list(animations);
+    shown := Two_Frames.{name = "an arm that turns by 120 degrees while it grows from nothing below a root that is always mirrored",
+        x_half_way = .{-0.25, 0.4330127, 0}, y_half_way = .{0.4330127, 0.25, 0}, z_half_way = .{0, 0, 0.5}};
+    clip = one_clip(shown.name, "{'children':[1]},{},{'scale':[-1,1,1],'children':[0]}", .[.{0, 0, 0}, .{1, 1, 1}], .[0, 120]);
+    expect_half_way(shown, clip[0]);
+    free_list(clip);
+
+    twice := Two_Frames.{name = "an arm at 90 degrees that is always mirrored, while its root grows from a line to its mirror image",
+        x_half_way = .{0, -0.5, 0}, y_half_way = .{0.5, 0, 0}, z_half_way = .{0, 0, 1}};
+    clip = one_clip(twice.name, "{'children':[1]},{'scale':[-1,1,1]}", .[.{0, 0, 1}, .{-1, 1, 1}], .[90, 90]);
+    expect_half_way(twice, clip[0]);
+    free_list(clip);
+
+    root := Two_Frames.{name = "a bone below a root that turns by 60 degrees while it becomes its mirror image",
+        y_half_way = .{-0.5, 0.8660254, 0}, z_half_way = .{0, 0, 1}};
+    clip = one_clip(root.name, ROOT_AND_ARM, .[.{1, 1, 1}, .{-1, 1, 1}], .[0, 60], 0);
+    for bone: 0..1 expect_half_way(root, clip[0], bone);
+    free_list(clip);
 }
 
-check_after_a_mirror :: () {
-    THROUGH_ZERO :: Vector3.[.{1, 1, 1}, .{0, 1, 1}, .{-1, 1, 1}, .{-1, 1, 1}];
-    sample := one_joint_sample();
-    animations := expect_animations("a root pressed through its own plane", one_key_a_frame(*sample, "{'children':[1]},{}", THROUGH_ZERO, .[45, 45, 45, 45], 1), 1);
-    poses := animations[0].keyframe_poses;
-    for 1..poses.count - 1 {
-        x := axes_half_way(poses[it - 1][1], poses[it][1]);
-        require(x.y > 0.70, "half way before frame % the tip of an arm at 45 degrees sinks from 0.707 to %", it, x.y);
-    }
-    x, y := axes_half_way(poses[2][1], poses[3][1]);
-    expect_floats("the axes of an arm at 45 degrees after the mirror", .[x.x, x.y, y.x, y.y], -HALF_ROOT, HALF_ROOT, HALF_ROOT, HALF_ROOT);
+check_flat_root :: () {
+    if !ANIMATIONS_PLAY return;
+    clip := one_clip("a slanted root that is flat", "{'rotation':[0.3420201,0,0,0.9396926],'children':[1]},{}", .[.{0, 1, 1}, .{0, 1, 1}], .[30, 30]);
+    axes := axes_at(clip[0], 0);
+    expect_floats("the X axis of an arm at 30 degrees on a slanted root that is flat", .[axes[0], axes[1], axes[2]], 0, 0.3830222, 0.3213938);
+    expect_floats("the Z axis of an arm at 30 degrees on a slanted root that is flat", .[axes[6], axes[7], axes[8]], 0, -0.6427876, 0.7660444);
+    free_list(clip);
+}
+
+check_growing_from_flat :: () {
+    sample: Sample;
+    add_values(*sample, LEG_CORNERS, "VEC3", 3);
+    add_values(*sample, float32.[0, 1], "SCALAR", 2);
+    add_values(*sample, float32.[0, 1, 1, 1, 1, 1], "VEC3", 2);
+    add_values(*sample, float32.[0, 0, 1, -4.371139e-8, 0, 0, 1, -4.371139e-8], "VEC4", 2);
+    bytes := glb(sample, #string END
+        'nodes':[{'rotation':[0.5,0.1,0.7,0.5],'scale':[0,1,1],'children':[1]},{'rotation':[0,0,1,-4.371139e-8],'mesh':0}],
+        'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}],
+        'animations':[{'samplers':[{'input':1,'output':2},{'input':1,'output':3}],'channels':[
+            {'sampler':0,'target':{'node':0,'path':'scale'}},{'sampler':1,'target':{'node':1,'path':'rotation'}}]}]
+    END);
+    model := expect_model("a turned mesh on a root that is flat at first", bytes, 1);
+    animations := expect_animations("a turned mesh on a root that is flat at first", bytes, 1);
+    expect_corner("a turned mesh on a root that is no longer flat", model, 0, 2, animations[0].keyframe_poses[60], .{0.6, -0.32, -1.24});
     free_list(animations);
+    free_model(model);
+}
+
+Dodge :: struct {
+    name: string;
+    sizes_of_root: [2] Vector3;
+    frame: float32;
+    width: float32;
+}
+
+DODGES :: Dodge.[
+    .{"three quarters after a mirrored frame", .[.{-1, 1, 1}, .{1, 1, 1}], 0.75, 0.75},
+    .{"just before the root is no longer mirrored", .[.{-1, 1, 1}, .{1, 1, 1}], 0.9999, 0.9999},
+    .{"three quarters after a mirrored frame, over the end", .[.{1, 1, 1}, .{-1, 1, 1}], 1.75, 0.75},
+    .{"just before the end returns to the start", .[.{1, 1, 1}, .{-1, 1, 1}], 1.9999, 0.9999},
+    .{"at its normal size on the way to three times the width", .[.{-1, 1, 1}, .{3, 1, 1}], 0.5, 1},
+    .{"at its normal size on the way, over the end", .[.{3, 1, 1}, .{-1, 1, 1}], 1.5, 1},
+    .{"a quarter before a mirrored frame", .[.{1, 1, 1}, .{-1, 1, 1}], 0.25, 0.75},
+];
+
+check_blends_beside_a_mirror :: () {
+    if !ANIMATIONS_PLAY return;
+    attack := one_clip("attack", ROOT_AND_ARM, .[.{1, 1, 1}, .{1, 1, 1}], .[-30, -30]);
+    for DODGES {
+        dodge := one_clip("dodge", ROOT_AND_ARM, it.sizes_of_root, .[90, 90]);
+        expect_axes(tprint("an arm between 90 and -30 degrees %", it.name), axes_between(dodge[0], it.frame, attack[0], 0, 0.5),
+            .{0.8660254, 0.5, 0}, .{-0.5 * it.width, 0.8660254 * it.width, 0}, .{0, 0, 1});
+        free_list(dodge);
+    }
+    free_list(attack);
+
+    BELOW_A_MIRROR :: "{'children':[1]},{},{'scale':[-1,1,1],'children':[0]}";
+    hidden := one_clip("hidden", BELOW_A_MIRROR, .[.{0, 0, 0}, .{0, 0, 0}], .[0, 0]);
+    shown := one_clip("shown", BELOW_A_MIRROR, .[.{1, 1, 1}, .{1, 1, 1}], .[120, 120]);
+    for frame: float32.[0, 0.5] {
+        expect_axes("an arm below a mirrored root in the middle of a blend from hidden to 120 degrees", axes_between(hidden[0], frame, shown[0], 0, 0.5),
+            .{-0.25, 0.4330127, 0}, .{0.4330127, 0.25, 0}, .{0, 0, 0.5});
+    }
+    free_list(hidden);
+    free_list(shown);
+
+    grow := one_clip("grow", ROOT_AND_ARM, .[.{0, 0, 0}, .{-1, 1, 1}], .[90, 90]);
+    strike := one_clip("strike", ROOT_AND_ARM, .[.{-1, 1, 1}, .{-1, 1, 1}], .[-30, -30]);
+    expect_axes("an arm that grows below a mirrored root, blended with one at -30 degrees", axes_between(grow[0], 0.5, strike[0], 0, 0.5),
+        .{-0.6495191, 0.375, 0}, .{0.375, 0.6495191, 0}, .{0, 0, 0.75});
+    free_list(grow);
+    free_list(strike);
+
+    BELOW_A_MIRROR_ALONG_Z :: "{'children':[1]},{},{'scale':[1,1,-1],'children':[0]}";
+    turn_around := one_clip("turn around", BELOW_A_MIRROR_ALONG_Z, .[.{-1, 1, 0}, .{3, 1, 0}], .[0, 0]);
+    unfold := one_clip("unfold", BELOW_A_MIRROR_ALONG_Z, .[.{1, 1, 1}, .{1, 1, 1}], .[120, 120]);
+    expect_axes("a flat arm below a mirrored root that has just turned around, blended with one at 120 degrees", axes_between(turn_around[0], 0.5, unfold[0], 0, 0.5),
+        .{0.5, 0.8660254, 0}, .{-0.8660254, 0.5, 0}, .{0, 0, -0.5});
+    free_list(turn_around);
+    free_list(unfold);
+}
+
+check_mirrors_in_playback :: () {
+    if !ANIMATIONS_PLAY return;
+    clip := one_clip("there and back", ROOT_AND_ARM, THERE_AND_BACK_SIZES, THERE_AND_BACK_TURNS);
+    expect_still_at_the_end(clip[0]);
+    free_list(clip);
+
+    arrive := one_clip("arrive", ROOT_AND_ARM, .[.{-1, 1, 1}, .{1, 1, 1}], .[90, 90]);
+    wait := one_clip("wait", ROOT_AND_ARM, .[.{1, 1, 1}, .{1, 1, 1}], .[90, 90]);
+    expect_axes("an arm in the middle of a blend of two equal poses", axes_between(arrive[0], 1, wait[0], 0, 0.5), .{0, 1, 0}, .{-1, 0, 0}, .{0, 0, 1});
+    expect_end_of_blend("an arm whose root turns around", arrive[0], 0, wait[0], 0);
+    free_list(arrive);
+    free_list(wait);
+
+    twice := one_clip("mirrored along two axes", ROOT_AND_ARM, .[.{-1, -1, 1}, .{-1, -1, 1}], .[90, 90]);
+    half_round := one_clip("half a turn instead of two mirrors", ROOT_AND_ARM, .[.{1, 1, 1}, .{1, 1, 1}], .[-90, -90]);
+    expect_end_of_blend("an arm that is mirrored along two axes and then turned half round instead", twice[0], 0, half_round[0], 0);
+    free_list(twice);
+    free_list(half_round);
+
+    clip = one_clip("a fast turn", ROOT_AND_ARM, .[.{1, 1, 1}, .{-1, 1, 1}], .[0, 120], 0);
+    expect_floats("the axes of a bone without a turn of its own below a root that turns by 120 degrees while it becomes its mirror image",
+        axes_at(clip[0], 0.5, 1), ..axes_at(clip[0], 0.5, 0));
+    free_list(clip);
+
+    THROUGH_ZERO :: Vector3.[.{1, 1, 1}, .{0, 1, 1}, .{-1, 1, 1}, .{-1, 1, 1}];
+    clip = one_clip("a root pressed through its own plane", ROOT_AND_ARM, THROUGH_ZERO, .[45, 45, 45, 45]);
+    for 1..THROUGH_ZERO.count - 1 {
+        height := axes_at(clip[0], it - 0.5)[1];
+        require(height > 0.70, "half way before frame % the tip of an arm at 45 degrees sinks from 0.707 to %", it, height);
+    }
+    expect_axes("an arm at 45 degrees after the mirror", axes_at(clip[0], 2.5), .{-HALF_ROOT, HALF_ROOT, 0}, .{HALF_ROOT, HALF_ROOT, 0}, .{0, 0, 1});
+    free_list(clip);
 }
 
 shifted :: (y: float32) -> [16] float32 {
@@ -367,43 +483,66 @@ check_two_skins_far_away :: () {
     free_model(model);
 }
 
-skins_with_binds :: (heights: [] float32, scene: string) -> [] u8 {
+Bound_Skin :: struct {
+    joints: string;
+    heights, widths: [2] float32;
+}
+
+expect_skins :: (name: string, skins: [] Bound_Skin, bones: s64) -> Model, [] ModelAnimation {
     sample: Sample;
     add_values(*sample, LEG_CORNERS, "VEC3", 3);
     add_values(*sample, u8.[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], "VEC4", 3);
     add_values(*sample, float32.[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], "VEC4", 3);
     add_values(*sample, float32.[0], "SCALAR", 1);
     add_values(*sample, float32.[0, 0, 0], "VEC3", 1);
-    for 0..heights.count / 2 - 1 {
+    drawn, bound: String_Builder;
+    for skins {
         binds: [..] float32;
-        for height: array_view(heights, 2 * it, 2) array_add(*binds, ..shifted(-height));
+        for height, joint: it.heights {
+            bind := shifted(-height);
+            bind[0] = it.widths[joint];
+            array_add(*binds, ..bind);
+        }
         add_values(*sample, binds, "MAT4", 2);
+        print_to_builder(*drawn, ",{'mesh':0,'skin':%}", it_index);
+        print_to_builder(*bound, "%{'joints':[%],'inverseBindMatrices':%}", ifx it_index then ",", it.joints, 5 + it_index);
     }
-    return glb(sample, tprint(#string END
+    bytes := glb(sample, tprint(#string END
+        'nodes':[{'name':'a','children':[1,2]},{'name':'b'},{'name':'far','translation':[0,100000,0]}%],'skins':[%],
         'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}],
-        'animations':[{'samplers':[{'input':3,'output':4}],'channels':[{'sampler':0,'target':{'node':0,'path':'translation'}}]}],%
-    END, scene));
+        'animations':[{'samplers':[{'input':3,'output':4}],'channels':[{'sampler':0,'target':{'node':0,'path':'translation'}}]}]
+    END, builder_to_string(*drawn), builder_to_string(*bound)));
+    model := expect_model(name, bytes, skins.count);
+    require(model.skeleton.bones.count == bones, "% have % bones instead of %", name, model.skeleton.bones.count, bones);
+    return model, expect_animations(name, bytes, 1);
 }
 
-check_skins_of_different_size :: () {
-    bytes := skins_with_binds(.[0, 0, 0, 0.125, 0, 100000], #string END
-        'nodes':[{'name':'a','children':[1]},{'name':'b'},{'name':'foot','children':[3]},{'name':'top','translation':[0,100000,0]},{'mesh':0,'skin':0},{'mesh':0,'skin':1},{'mesh':0,'skin':2}],
-        'skins':[{'joints':[0,1],'inverseBindMatrices':5},{'joints':[0,1],'inverseBindMatrices':6},{'joints':[2,3],'inverseBindMatrices':7}]
-    END);
-    model := expect_model("two small skins beside a tower", bytes, 3);
-    animations := expect_animations("two small skins beside a tower", bytes, 1);
-    expect_corner("the first small skin", model, 0, 0, animations[0].keyframe_poses[0], .{0, 0, 0});
-    expect_corner("the second small skin", model, 1, 0, animations[0].keyframe_poses[0], .{0, -0.125, 0});
-    free_list(animations);
-    free_model(model);
+check_order_of_skins :: () {
+    NORMAL :: float32.[1, 1];
+    PLACES :: Bound_Skin.[.{"0,1", .[0, 0], NORMAL}, .{"0,1", .[0, 0.125], NORMAL}, .{"2,1", .[100000, 0], NORMAL}];
+    for order: ([3] s64).[.[0, 1, 2], .[0, 2, 1], .[1, 0, 2], .[1, 2, 0], .[2, 0, 1], .[2, 1, 0]] {
+        name := tprint("two small skins and a large one in the order %", order);
+        model, clip := expect_skins(name, .[PLACES[order[0]], PLACES[order[1]], PLACES[order[2]]], 4);
+        for skin, mesh: order expect_corner(name, model, mesh, 0, clip[0].keyframe_poses[0], .{0, -PLACES[skin].heights[1], 0});
+        free_list(clip);
+        free_model(model);
+    }
 
-    bytes = skins_with_binds(.[0, 100000, 100001, 100000.0078125], #string END
-        'nodes':[{'name':'foot','children':[1]},{'name':'top','translation':[0,100000,0],'children':[2]},{'name':'flag','translation':[0,1,0]},{'mesh':0,'skin':0},{'mesh':0,'skin':1}],
-        'skins':[{'joints':[0,1],'inverseBindMatrices':5},{'joints':[2,1],'inverseBindMatrices':6}]
-    END);
-    model = expect_model("a flag on a tower", bytes, 2);
-    require(model.skeleton.bones.count == 3, "a tower and its flag have % bones instead of foot, top and flag", model.skeleton.bones.count);
-    free_model(model);
+    WIDTHS :: Bound_Skin.[.{"0,1", .[0, 0], .[1, 0.9986478]}, .{"0,1", .[0, 0], .[1, 0.99863786]}];
+    for order: ([2] s64).[.[0, 1], .[1, 0]] {
+        model, clip := expect_skins(tprint("two skins of nearly the same width in the order %", order), .[WIDTHS[order[0]], WIDTHS[order[1]]], 2);
+        free_list(clip);
+        free_model(model);
+    }
+
+    NEAR :: "a skin between two others that are both near enough";
+    for heights: ([2] float32).[.[0, 1.5], .[1.5, 0]] {
+        model, clip := expect_skins(NEAR, .[.{"2,1", .[100000, heights[0]], NORMAL}, .{"2,1", .[100000, heights[1]], NORMAL}, .{"2,1", .[100000, 0.875], NORMAL}], 3);
+        corner := moved_corner(model, model.meshes[2], 0, clip[0].keyframe_poses[0]);
+        require(abs(corner.y + 1.5) < 0.01, "%: the corner is at the height % instead of -1.5", NEAR, corner.y);
+        free_list(clip);
+        free_model(model);
+    }
 }
 
 CARRIED :: #string END
@@ -625,7 +764,7 @@ DAMAGED_ANIMATIONS :: Damage.[
     .{"'input':4", "'input':0", "accessors[0] has the type VEC3 instead of SCALAR"},
     .{"'input':4", "'input':11", "accessors[5] has 2 elements where 3 are needed"},
     .{"'input':4", "'input':12", "Its time 1 lies before the one ahead of it"},
-    .{"'input':4", "'input':13", "Its animations are too long"},
+    .{"'input':4", "'input':13", "more than 1,048,576 frames"},
     .{"'input':4", "'input':14", "accessors[14]: Element 1 is not a finite number"},
     .{"'input':4", "'input':15", "It has no times"},
     .{"'output':5", "'output':99", "samplers[0]: It uses the accessor 99"},
@@ -722,7 +861,7 @@ check_every_limit :: () {
         file: mrknlib.Gltf_File;
         error := mrknlib.open_gltf(*file, bytes, "sample.glb",, counting);
         require(!error, "the leg does not open: %", error);
-        file.allowance = smallest_room;
+        file.allowance.bytes = smallest_room;
         model:, error = mrknlib.gltf_model(*file,, counting);
         if !error {
             animations:, error = mrknlib.gltf_animations(*file,, counting);
@@ -739,6 +878,151 @@ check_every_limit :: () {
     require(smallest_room > ROOM_OF_THE_POSES, "% bytes are enough for poses of % bytes", smallest_room, ROOM_OF_THE_POSES);
 }
 
+with_times :: (last: float32, channels: s64) -> [] u8 {
+    sample: Sample;
+    add_values(*sample, TRIANGLE, "VEC3", 3);
+    add_values(*sample, float32.[0, last], "SCALAR", 2);
+    add_values(*sample, float32.[0, 0, 0, 1, 0, 0], "VEC3", 2);
+    return glb(sample, tprint(#string END
+        'nodes':[{'mesh':0}],'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}],
+        'animations':[{'samplers':[{'input':1,'output':2}],'channels':[%]}]
+    END, repeated("{'sampler':0,'target':{'node':0,'path':'translation'}}", channels)));
+}
+
+with_moving_skin :: (bones: s64, last: float32) -> [] u8 {
+    sample := one_joint_sample();
+    add_values(*sample, float32.[0, last], "SCALAR", 2);
+    add_values(*sample, float32.[0, 0, 0, 1, 0, 0], "VEC3", 2);
+    joints: [..] string;
+    for 1..bones array_add(*joints, tprint("%", it));
+    return glb(sample, tprint(#string END
+        'nodes':[{'mesh':0,'skin':0},%],'skins':[{'joints':[%]}],
+        'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}],
+        'animations':[{'samplers':[{'input':3,'output':4}],'channels':[{'sampler':0,'target':{'node':1,'path':'translation'}}]}]
+    END, repeated("{}", bones), joined(joints)));
+}
+
+expect_refusal :: (name: string, bytes: [] u8, reason: string) {
+    start := cost_so_far();
+    animations, error := animations_from(bytes);
+    require(contains(error, reason) && !animations, "% give the error \"%\" without \"%\"", name, error, reason);
+    expect_small_cost(name, start);
+}
+
+check_long_animations :: () {
+    expect_refusal("1048577 frames", with_times(17476.27, 1), "more than 1,048,576 frames");
+    expect_refusal("18 million frames", with_times(300000, 1), "more than 1,048,576 frames");
+    expect_refusal("1000 tracks over 50 minutes", with_times(3000, 1000), "more than 134,217,728 steps");
+    expect_refusal("43 tracks over 4.7 hours", with_times(17000, 43), "more than 134,217,728 steps");
+    expect_refusal("17 bones over 4.7 hours", with_moving_skin(17, 17000), "more than 134,217,728 steps");
+
+    NODES, TRACKS, BONES, PAIRS_OF_JOINTS :: 2, 1, 2, 1;
+    NEEDED :: 61 * (NODES + 3 * TRACKS + 8 * BONES) + PAIRS_OF_JOINTS;
+    for steps: s64.[NEEDED - 1, NEEDED] {
+        animations, error := animations_from(with_moving_skin(2, 1), .{steps = steps});
+        require(ifx steps < NEEDED then contains(error, "134,217,728 steps") else !error, "% steps for two bones in 61 frames give the error \"%\"", steps, error);
+        free_list(animations);
+    }
+
+    FRAMES_OF_BOTH :: 61 + 31;
+    _, error := animations_from(plain_leg(), .{frames = FRAMES_OF_BOTH - 1});
+    require(contains(error, "animations[1]") && contains(error, "1,048,576 frames"), "the second animation past the limit gives the error \"%\"", error);
+    animations:, error = animations_from(plain_leg(), .{frames = FRAMES_OF_BOTH});
+    require(!error && animations.count == 2, "two animations at the limit give the error \"%\"", error);
+    free_list(animations);
+}
+
+check_animations_of_many_nodes :: () {
+    sample := one_joint_sample();
+    add_values(*sample, float32.[0], "SCALAR", 1);
+    add_values(*sample, float32.[5, 6, 7], "VEC3", 1);
+    MOVES :: "{'samplers':[{'input':3,'output':4}],'channels':[{'sampler':0,'target':{'node':0,'path':'translation'}}]}";
+    bytes := glb(sample, tprint("'nodes':[{'mesh':0,'translation':[1,2,3]},%],'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}],'animations':[%,%]",
+        repeated("{}", 50000), MOVES, repeated("{}", 200)));
+    start := cost_so_far();
+    animations, error := animations_from(bytes);
+    require(!error && animations.count == 201, "201 animations give % and the error \"%\"", animations.count, error);
+    expect_place("the moved node", animations[0].keyframe_poses[0][0], .{5, 6, 7});
+    expect_place("the node at rest", animations[200].keyframe_poses[0][0], .{1, 2, 3});
+    free_list(animations);
+    expect_small_cost("201 animations over 50001 nodes", start);
+}
+
+check_long_name :: () {
+    JOINTS :: 256;
+    sample := one_joint_sample();
+    matrices: [JOINTS * 16] float32;
+    for joint: 0..JOINTS - 1 {
+        for 0..3 matrices[16 * joint + 5 * it] = 1;
+        matrices[16 * joint + 12] = cast(float32) joint;
+    }
+    add_values(*sample, matrices, "MAT4", JOINTS);
+    name := talloc_string(5 << 20);
+    memset(name.data, #char "a", name.count);
+    bytes := glb(sample, tprint(#string END
+        'nodes':[{'name':'%'},{'mesh':0,'skin':0}],'skins':[{'joints':[%],'inverseBindMatrices':3}],
+        'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}]
+    END, name, repeated("0", JOINTS)));
+    start := cost_so_far();
+    model, error := model_from(bytes);
+    require(contains(error, "1 GiB") && !model.meshes, "a name of 5 MB on 256 bones gives the error \"%\"", error);
+    expect_small_cost("a name of 5 MB on 256 bones", start);
+}
+
+check_sum_of_all_memory :: () {
+    MANY :: 20000;
+    ROOM_FOR_SMALL_THINGS :: 1 << 20;
+    sample := one_joint_sample();
+    add_values(*sample, float32.[0, 1], "SCALAR", 2);
+    add_values(*sample, float32.[0, 0, 0, 1, 0, 0], "VEC3", 2);
+    bytes := glb(sample, tprint(#string END
+        'nodes':[{'name':'joint'},{'mesh':0,'skin':0},%],'skins':[{'joints':[%]},%],
+        'meshes':[{'primitives':[%]}],'materials':[%],
+        'textures':[{'source':0}],'images':[{'uri':'a.png'}],
+        'animations':[{'name':'move','samplers':[{'input':3,'output':4}],'channels':[%]}]
+    END, repeated("{}", MANY), repeated("0", MANY), repeated("{'joints':[0]}", MANY),
+        repeated("{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}", MANY),
+        repeated("{'pbrMetallicRoughness':{'baseColorTexture':{'index':0}}}", MANY),
+        repeated("{'sampler':0,'target':{'node':0,'path':'translation'}}", MANY)));
+
+    refused := true;
+    room := 1 << 20;
+    while refused {
+        start := cost_so_far();
+        model, error := model_from(bytes, allowance = .{bytes = room});
+        if !error free_model(model);
+        for_model := cost_so_far();
+        animations, animation_error := animations_from(bytes, .{bytes = room});
+        if !animation_error free_list(animations);
+        for_animations := cost_so_far();
+
+        for string.[error, animation_error] require(!it || contains(it, "1 GiB"), "room for % bytes gives the error \"%\"", room, it);
+        for s64.[for_model.bytes - start.bytes, for_animations.bytes - for_model.bytes] {
+            require(it < room + ROOM_FOR_SMALL_THINGS, "% bytes were requested where % are allowed", it, room);
+        }
+        require(for_animations.allocations == start.allocations, "room for % bytes leaves % allocations", room, for_animations.allocations - start.allocations);
+        refused = error || animation_error;
+        room += room / 8;
+    }
+}
+
+check_many_skins :: () {
+    JOINTS :: 256;
+    sample := one_joint_sample();
+    joints: [..] string;
+    for 0..JOINTS - 1 array_add(*joints, tprint("%", it));
+    skins := repeated(tprint("{'joints':[%]}", joined(joints)), 10);
+    bytes := glb(sample, tprint(#string END
+        'nodes':[%,{'mesh':0,'skin':9}],'skins':[%],'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}]
+    END, repeated("{}", JOINTS), skins));
+    COMPARISONS :: 9 * JOINTS * JOINTS;
+    _, error := model_from(bytes, allowance = .{steps = COMPARISONS});
+    require(contains(error, "134,217,728 steps"), "ten skins of 256 joints give the error \"%\"", error);
+    model:, error = model_from(bytes, allowance = .{steps = COMPARISONS + JOINTS * JOINTS});
+    require(!error && model.skeleton.bones.count == JOINTS, "ten skins of 256 joints give % bones and the error \"%\"", model.skeleton.bones.count, error);
+    free_model(model);
+}
+
 main :: () {
     heap := context.default_allocator;
     counting = .{count_allocations, *heap};
@@ -751,16 +1035,24 @@ main :: () {
     check_quarter_turn_in_a_wide_chain(-1);
     check_motions();
     check_half_way();
-    check_after_a_mirror();
+    check_flat_root();
+    check_growing_from_flat();
+    check_mirrors_in_playback();
+    check_blends_beside_a_mirror();
     check_two_skins();
     check_two_skins_far_away();
-    check_skins_of_different_size();
+    check_order_of_skins();
     check_carried_meshes();
     check_turning_without_a_skin();
     check_clips_beside_a_skin();
     check_skin_without_matrices();
     check_eight_bones_a_corner();
     check_many_bones();
+    check_many_skins();
+    check_sum_of_all_memory();
+    check_long_name();
+    check_long_animations();
+    check_animations_of_many_nodes();
     check_every_limit();
     check_damaged_numbers();
     check_damaged_bytes();

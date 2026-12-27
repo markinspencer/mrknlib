@@ -22,6 +22,7 @@ static const uint MIRROR_REPEAT = 3;
 static const uint MIRROR_CLAMP = 4;
 
 static const float ROUNDING = 1.0 / 256;
+static const float LONGEST_STEP = 1 << 30;
 
 struct Level {
     uint number;
@@ -54,11 +55,14 @@ Level findLevel(float4 bounds, uint number) {
 
 int2 wrapped(int2 pixel, int2 size) {
     if (wrap == CLAMP) return clamp(pixel, 0, size - 1);
-    if (wrap == MIRROR_CLAMP) return min(max(pixel, -1 - pixel), size - 1);
-    int2 period = size;
-    if (wrap == MIRROR_REPEAT) period = 2 * size;
-    pixel = (pixel % period + period) % period;
-    return min(pixel, 2 * size - 1 - pixel);
+    int2 fromEdge = max(pixel, -1 - pixel);
+    if (wrap == MIRROR_CLAMP) return min(fromEdge, size - 1);
+    if (wrap == MIRROR_REPEAT) {
+        int2 inPair = int2(uint2(fromEdge) % uint2(2 * size));
+        return min(inPair, 2 * size - 1 - inPair);
+    }
+    int2 inCopy = int2(uint2(fromEdge) % uint2(size));
+    return select(pixel < 0, size - 1 - inCopy, inCopy);
 }
 
 float4 loadStored(int2 pixel, Level level) {
@@ -91,8 +95,8 @@ float4 readLevels(float2 texel, float4 bounds, float number) {
 
 float4 readTexture(float2 texel, float4 bounds) {
     if (smallerLevels == 0 && filter < ANISOTROPIC_4X) return straightColor(readLevel(texel, bounds, 0));
-    float2 across = ddx(texel);
-    float2 down = ddy(texel);
+    float2 across = clamp(ddx(texel), -LONGEST_STEP, LONGEST_STEP);
+    float2 down = clamp(ddy(texel), -LONGEST_STEP, LONGEST_STEP);
     float2 longer = across;
     float shorterLength = length(down);
     if (length(across) < length(down)) {

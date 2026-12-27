@@ -64,11 +64,21 @@ presentation_rate :: (clock: *Frame_Clock) -> s32 {
 
 NANOS_PER_SECOND :: cast(u64) 1000000000;
 SKIPPED_FRAME_NS :: cast(u64) 16000000;
+SHORTEST_EXACT_SLEEP_NS :: cast(u64) 2000000;
 
 wait_for_limit :: (clock: *Frame_Clock, least_ns: u64 = 0) {
     period := max(clock.period_ns, least_ns);
     used := now_ns() - clock.ready_ns;
-    if used < period SDL_DelayPrecise(period - used);
+    if used < period rest(period - used);
+}
+
+rest :: (ns: u64) {
+    if ns > SHORTEST_EXACT_SLEEP_NS {
+        SDL_DelayPrecise(ns);
+        return;
+    }
+    end := now_ns() + ns;
+    while now_ns() < end {}
 }
 
 count_presentation :: (clock: *Frame_Clock, now: u64) {

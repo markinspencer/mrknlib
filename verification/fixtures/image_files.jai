@@ -3,6 +3,7 @@
 #import "String";
 #import "mrknlib";
 #load "image_samples/checks.jai";
+mrknlib :: #import "mrknlib";
 Raylib :: #import "Extensions/Raylib";
 File :: #import "File";
 Temporary :: #import "Extensions/File";
@@ -40,13 +41,23 @@ expect_error :: (name: string, error: string, part: string) {
     require(contains(error, part), "% gave the error \"%\" without \"%\"", name, error, part);
 }
 
-expect_refused :: (name: string, bytes: [] u8, file_type: string, reason: string) {
+expect_refused :: (name: string, bytes: [] u8, file_type: string, reason: string, most_requested := 1 << 20) {
     before := live_allocations;
     largest_request = 0;
     image, error := load_image_from_memory(file_type, bytes);
     expect_error(name, error, reason);
     require(!image.data.data && live_allocations == before, "% left memory behind", name);
-    require(largest_request < 1 << 20, "% allocated % bytes before it failed", name, largest_request);
+    require(largest_request < most_requested, "% allocated % bytes before it failed", name, largest_request);
+}
+
+expect_refused_animation :: (name: string, bytes: [] u8, reason: string, most_requested := 1 << 20) {
+    before := live_allocations;
+    largest_request = 0;
+    delays: [..] float32;
+    animation, frames, error := load_image_anim_from_memory("gif", bytes, *delays);
+    expect_error(name, error, reason);
+    require(!animation.data.data && !frames && !delays.data && live_allocations == before, "% left memory behind", name);
+    require(largest_request < most_requested, "% allocated % bytes before it failed", name, largest_request);
 }
 
 raylib_image :: (image: Image) -> Raylib.Image {
@@ -216,10 +227,109 @@ progressive_jpeg_of_zeros :: (units_across: s64, units_down: s64, components: u8
     return cast([] u8) builder_to_string(*builder,, temp);
 }
 
+jpeg_of_scans :: (scan_count: s64) -> [] u8 {
+    END_MARKER :: 2;
+    CODE_FOR_NO_CHANGE :: "ffc40014100100000000000000000000000000000000";
+    SCAN_OF_ONE_COEFFICIENT :: "ffda0008010100";
+    FIRST_BIT_LEFT_OUT :: 0x01;
+    LAST_BIT_ONLY :: 0x10;
+    NO_CHANGE_IN_8_BLOCKS :: 0;
+    bytes: [..] u8;
+    bytes.allocator = temp;
+    array_add(*bytes, ..progressive_jpeg_of_zeros(8, 1, 1));
+    bytes.count -= END_MARKER;
+    array_add(*bytes, ..from_hex(CODE_FOR_NO_CHANGE,, temp));
+    for 0..scan_count - 2 {
+        coefficient := cast(u8) (1 + it % 63);
+        array_add(*bytes, ..from_hex(SCAN_OF_ONE_COEFFICIENT,, temp));
+        array_add(*bytes, coefficient, coefficient, ifx it < 63 then cast(u8) FIRST_BIT_LEFT_OUT else LAST_BIT_ONLY, NO_CHANGE_IN_8_BLOCKS);
+    }
+    array_add(*bytes, 0xff, 0xd9);
+    return bytes;
+}
+
+check_jpeg_scans :: () {
+    image, error := load_image_from_memory("jpg", jpeg_of_scans(100));
+    require(!error && image.width == 64 && image.height == 8, "a JPEG with 100 scans is % by % and gives the error \"%\"", image.width, image.height, error);
+    unload_image(image);
+    expect_refused("JPEG with 101 scans", jpeg_of_scans(101), "jpg", "at most 100 scans");
+    print("JPEG scans\n");
+}
+
 sample_named :: (name: string) -> Image_Sample {
     for IMAGE_SAMPLES if it.name == name return it;
     require(false, "there is no sample %", name);
     return .{};
+}
+
+gif_of_dots :: (width: s64, height: s64, frame_count: s64) -> [] u8 {
+    SIZE_AT :: 6;
+    START :: "47494638396100000000800000000000ffffff";
+    DOT :: "2c00000000010001000002024401003b";
+    end_block := 1;
+    start, dot := from_hex(START,, temp), from_hex(DOT,, temp);
+    dot_size := dot.count - end_block;
+    bytes := NewArray(start.count + frame_count * dot_size + end_block, u8,, temp);
+    memcpy(bytes.data, start.data, start.count);
+    for u16.[cast(u16) width, cast(u16) height] {
+        bytes[SIZE_AT + 2 * it_index] = cast,trunc(u8) it;
+        bytes[SIZE_AT + 2 * it_index + 1] = cast(u8) (it >> 8);
+    }
+    for 0..frame_count - 1 memcpy(bytes.data + start.count + it * dot_size, dot.data, dot.count);
+    return bytes;
+}
+
+gif_of_large_frames :: (width: s64, height: s64, frame_count: s64) -> [] u8 {
+    MOST_PIXELS_PER_BYTE :: 10922;
+    BLOCK :: 255;
+    builder: String_Builder;
+    builder.allocator = temp;
+    add :: (builder: *String_Builder, hex: string) { append(builder, cast(string) from_hex(hex,, temp)); }
+    add(*builder, "47494638396101000100800000000000ffffff");
+    for 1..frame_count {
+        add(*builder, "2c00000000");
+        for s64.[width, height] {
+            append(*builder, cast,trunc(u8) it);
+            append(*builder, cast(u8) (it >> 8));
+        }
+        add(*builder, "0002");
+        for 1..1 + width * height / MOST_PIXELS_PER_BYTE / BLOCK {
+            append(*builder, cast(u8) BLOCK);
+            for 1..BLOCK append(*builder, cast(u8) 0);
+        }
+        add(*builder, "00");
+    }
+    add(*builder, "3b");
+    return cast([] u8) builder_to_string(*builder,, temp);
+}
+
+check_gif_limits :: () {
+    BLOCKS_IN_AN_EXTENSION :: "47494638396101000100800000000000ffffff21f904000000000c2c00000000ffffffff000200002c00000000010001000002024401003b";
+    hidden_frame := from_hex(BLOCKS_IN_AN_EXTENSION,, temp);
+    expect_refused("GIF with a frame in an extension", hidden_frame, "gif", "GIF", 2 << 20);
+    expect_refused_animation("GIF animation with a frame in an extension", hidden_frame, "GIF", 2 << 20);
+
+    budget := Memory_Budget.{context.allocator, 1 << 20, 0};
+    push_allocator(spend_budget, *budget);
+    for 1..16 {
+        image, frames, error := load_image_anim_from_memory("gif", gif_of_dots(4096, 4096, it));
+        require(!image.data.data && !frames, "% frames of 64 MiB fit in 1 MiB", it);
+        expect_error(tprint("% GIF frames at the limit", it), error, "memory");
+    }
+    expect_refused_animation("GIF frames above the limit", gif_of_dots(4096, 4096, 17), "at most 1 GiB");
+    expect_refused_animation("many GIF frames", gif_of_dots(1000, 1000, 269), "at most 1 GiB");
+    for s64.[1, 2] {
+        expect_refused("GIF above the limit", gif_of_dots(4096, 4097, it), "gif", "at most 16777216 pixels");
+        expect_refused_animation("GIF animation above the limit", gif_of_dots(4097, 4096, it), "at most 16777216 pixels");
+    }
+
+    expect_refused("GIF with a frame at the limit", gif_of_large_frames(4096, 4096, 1), "gif", "memory");
+    expect_refused("GIF with a frame above the limit", gif_of_large_frames(4097, 4096, 1), "gif", "at most 16777216 pixels");
+    expect_refused("GIF with the largest frame", gif_of_large_frames(65535, 65535, 1), "gif", "at most 16777216 pixels");
+    expect_refused_animation("GIF frames at the limit on one pixel", gif_of_large_frames(4096, 4096, 16), "memory");
+    expect_refused_animation("GIF frames above the limit on one pixel", gif_of_large_frames(4096, 4096, 17), "at most 1 GiB");
+    require(budget.used == 0, "GIF limits left % bytes", budget.used);
+    print("GIF limits\n");
 }
 
 check_hostile_sizes :: () {
@@ -245,16 +355,11 @@ check_hostile_sizes :: () {
     expect_refused("run-length encoded BMP", with_bytes(sample_named("bmp palette 8 bit").bytes, 30, "01000000"), "bmp",
         "Run-length encoded");
     gif := sample_named("gif kept frames").bytes;
-    expect_refused("huge GIF", with_bytes(gif, 6, "ffffffff"), "gif", "2147483647");
+    expect_refused("huge GIF", with_bytes(gif, 6, "ffffffff"), "gif", "at most 16777216 pixels");
     expect_refused("empty GIF", with_bytes(gif, 6, "00000000"), "gif", "width and height");
     first_frame := find_index_from_left(gif, "2c00000000040003") / 2;
     expect_refused("huge GIF frame", with_bytes(gif, first_frame + 5, "ffffffff"), "gif", "too short");
     expect_refused("GIF without frames", from_hex(tprint("%%", slice(gif, 0, 25 * 2), "3b"),, temp), "gif", "no frames");
-    before := live_allocations;
-    largest_request = 0;
-    animation, frames, animation_error := load_image_anim_from_memory("gif", with_bytes(gif, 6, "0050a050"));
-    expect_error("GIF frames above the limit", animation_error, "at most 2147483647");
-    require(!animation.data.data && live_allocations == before && largest_request < 1 << 20, "GIF frames above the limit used memory");
     tga := sample_named("tga rgb").bytes;
     expect_refused("huge TGA", with_bytes(tga, 12, "ffffffff"), "tga", "2147483647");
     expect_refused("long TGA", with_bytes(tga, 12, "00400040"), "tga", "cut short");
@@ -614,6 +719,7 @@ check_files :: () {
     gif := from_hex(moving.bytes);
     defer array_free(gif);
     place("moving.gif", gif);
+    place("cut.gif", array_view(gif, 0, gif.count - 1));
     animation, frames, animation_error := load_image_anim(in_folder("moving.gif"));
     require(!animation_error && frames == 3 && animation.width == 4, "an animation did not load: %", animation_error);
     unload_image(animation);
@@ -640,6 +746,10 @@ check_files :: () {
     expect_error("a missing animation", animation_error, "Could not read");
     _, named := load_image(in_folder("cut.png"));
     expect_error("a damaged file", named, "cut.png");
+    animation, frames, animation_error = load_image_anim(in_folder("cut.gif"));
+    require(!animation.data.data && frames == 0, "a cut file gave an animation");
+    expect_error("a cut animation", animation_error, "cut.gif");
+    expect_error("a cut animation", animation_error, "cut short");
 
     for Failure.[.{"none", "Cannot write"}, .{"picture.gif", "Cannot write"}, .{"missing folder/picture.png", "Could not write"},
         .{"", "Cannot write"}] {
@@ -690,6 +800,17 @@ check_raw_files :: () {
     attempt(0, 2, 0, "width and height");
     attempt(-2, 2, 0, "width and height");
     attempt(65536, 65536, 0, "2147483647");
+    SIDE :: 100;
+    square := NewArray(SIDE * SIDE, u8,, temp);
+    place("square.bin", square);
+    {
+        budget := Memory_Budget.{context.allocator, square.count * 3 / 2, 0};
+        push_allocator(spend_budget, *budget);
+        starved, starved_error := load_image_raw(in_folder("square.bin"), SIDE, SIDE, .UNCOMPRESSED_GRAYSCALE);
+        require(!starved.data.data && !budget.used, "a raw file without memory for its pixels was loaded");
+        expect_error("raw file without memory", starved_error, "square.bin");
+        expect_error("raw file without memory", starved_error, "memory");
+    }
     missing, missing_error := load_image_raw(in_folder("missing.bin"), 1, 1, .UNCOMPRESSED_GRAYSCALE);
     require(!missing.data.data, "a missing raw file was loaded");
     expect_error("missing raw file", missing_error, "Could not read");
@@ -742,6 +863,50 @@ check_callbacks :: () {
     print("Callbacks\n");
 }
 
+cost_of_picture :: (bytes: [] u8, file_type: string) -> cost: s64, error: string {
+    allowance: mrknlib.Allowance;
+    image, error := mrknlib.decode_picture(*allowance, bytes, file_type);
+    unload_image(image);
+    return mrknlib.MOST_PICTURE_BYTES - allowance.picture_bytes, error;
+}
+
+check_cost_of_pictures :: () {
+    Damage :: struct { sample: string; reason: string; }
+    FOUND_WHILE_DECODING :: Damage.[
+        .{"png rgba", "Could not decode the PNG data"}, .{"gif frame past the edge", "Could not decode the GIF data"},
+        .{"tga rgb with runs", "The last TGA run is longer"}, .{"tga palette", "outside the palette"},
+        .{"psd rgb with runs", "PSD data does not fit"}, .{"pic rgb with mixed runs", "PIC data does not fit"},
+        .{"hdr with runs", "HDR data does not fit"},
+    ];
+    for damage: FOUND_WHILE_DECODING {
+        sample := sample_named(damage.sample);
+        bytes := from_hex(sample.bytes,, temp);
+        healthy, error := cost_of_picture(bytes, sample.file_type);
+        require(!error && healthy >= bytes.count + sample.pixels.count / 2 / sample.frames, "% costs % and gives the error \"%\"", sample.name, healthy, error);
+        found := false;
+        for < byte: bytes {
+            bytes[it_index] = ~byte;
+            damaged, reason := cost_of_picture(bytes, sample.file_type);
+            bytes[it_index] = byte;
+            if !contains(reason, damage.reason) continue;
+            require(damaged == healthy, "% costs % and % with byte % damaged", sample.name, healthy, damaged, it_index);
+            found = true;
+            break;
+        }
+        require(found, "no damage of % gives the error \"%\"", sample.name, damage.reason);
+    }
+    large_frame := gif_of_large_frames(1000, 1000, 1);
+    cost := cost_of_picture(large_frame, "gif");
+    require(cost == large_frame.count + 1000 * 1000 * size_of(Color), "a GIF of one pixel with a frame of a million costs %", cost);
+    Scans :: struct { count: s64; times_the_pixels: s64; }
+    for Scans.[.{1, 1}, .{24, 1}, .{25, 2}, .{100, 5}] {
+        jpeg := jpeg_of_scans(it.count);
+        cost = cost_of_picture(jpeg, "jpg");
+        require(cost == jpeg.count + it.times_the_pixels * 64 * 8, "a JPEG of 64 by 8 gray pixels with % scans costs %", it.count, cost);
+    }
+    print("Cost of pictures\n");
+}
+
 main :: () {
     original := context.allocator;
     context.allocator = .{count_allocations, *original};
@@ -756,6 +921,9 @@ main :: () {
     check_animation_owner(from_hex(sample_named("gif kept frames").bytes,, temp), "gif", 3);
     check_samples();
     check_every_damage();
+    check_gif_limits();
+    check_jpeg_scans();
+    check_cost_of_pictures();
     check_hostile_sizes();
     check_first_requests();
     check_budgets_for_samples();

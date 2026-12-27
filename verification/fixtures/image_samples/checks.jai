@@ -16,6 +16,7 @@ Image_Sample :: struct {
 
 before_exit := () {};
 live_allocations: s64;
+requested_bytes: s64;
 largest_request: s64;
 guarded_region: *u8;
 
@@ -29,6 +30,7 @@ require :: (condition: bool, format: string, args: ..Any) {
 count_allocations :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
     original := cast(*Allocator) data;
     largest_request = max(largest_request, size);
+    if mode == .ALLOCATE || mode == .RESIZE requested_bytes += size;
     makes_memory := mode == .ALLOCATE || (mode == .RESIZE && !old_memory);
     if makes_memory live_allocations += 1;
     if mode == .FREE && old_memory live_allocations -= 1;

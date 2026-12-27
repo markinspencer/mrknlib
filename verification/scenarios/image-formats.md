@@ -69,10 +69,16 @@ try {
 ```
 
 With the explicit override, both PNGs become solid RGB `211,44,199`.
-The missing override must name `override/missing/alpha.png` in its open
+The missing override must name `override/missing/alpha.png` in its
 diagnostic. The fixture checks the override bytes and path before drawing
 the packaged originals. The [sample images](../../assets/images/README.md)
 are original color grids.
+
+## Check the other formats
+
+The [loader check](files.md#check-the-loaders) gives `load_texture` one or more
+files of every format. It compares the pixels it reads back with the expected
+pixels of the [image samples](image-files.md).
 
 ## Check results
 
@@ -96,8 +102,9 @@ are original color grids.
 - Missing files, a bad signature, malformed PNG and JPEG headers, a PNG
   missing its last byte, and JPEG truncation into the scan or at the
   end marker must return a zero handle, zero dimensions, and a diagnostic
-  naming the path and cause. Check the per-edge limit on PNG and JPEG and
-  the total-pixel limit on PNG. The fixture overwrites the truncated test
+  naming the path and cause. So must a PNG with 100000 pixels and a JPEG with
+  65500 pixels on one edge, which exceed the limits of the graphics card. A
+  4097×4096 PNG must load, with 0 in the first pixel and 200 in the last. The fixture overwrites the truncated test
   file with a valid image and reads all its pixels in the same window.
 - Keep the [existing BMP and raw-pixel checks](textures.md) on each
   backend. Build `verification/fixtures/textures.jai` with

@@ -4,13 +4,13 @@
 
 MAX_MIP_LEVELS :: 31;
 
-texture_copies :: (extent: VkExtent3D, pixel_bytes: s64, levels: u32, copies: *VkBufferImageCopy) -> s64 {
-    extent := extent;
+texture_copies :: (texture: *Texture_Image, levels: u32, copies: *VkBufferImageCopy) -> s64 {
+    extent := texture.extent;
     offset: u64;
     for level: 0..levels - 1 {
         copies[level] = .{bufferOffset = offset, imageExtent = extent,
-                          imageSubresource = .{aspectMask = .COLOR_BIT, mipLevel = level, layerCount = 1}};
-        bytes := cast(u64) extent.width * extent.height * cast(u64) pixel_bytes;
+                          imageSubresource = .{aspectMask = .COLOR_BIT, mipLevel = level, layerCount = texture.layers}};
+        bytes := cast(u64) extent.width * extent.height * texture.layers * cast(u64) pixel_bytes(texture);
         if bytes > 0x7fffffffffffffff - offset return 0;
         offset += bytes;
         extent.width = max(1, extent.width >> 1);

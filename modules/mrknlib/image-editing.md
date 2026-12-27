@@ -91,6 +91,9 @@ fails, the image stays as it was.
   rectangle is empty and the image stays as it is.
 - `image_mipmaps` adds all smaller sizes, down to 1 by 1. Call it last, because
   every other edit drops them again. `load_texture_from_image` takes them along.
+  They are as smooth as with `image_resize`, so their colors differ a little from
+  those of `gen_texture_mipmaps`, which are
+  [averages](textures.md#averages-on-both-renderers).
 
 ### Colors and alpha
 
@@ -142,7 +145,8 @@ image_kernel_convolution(*image, edges);
 - Results are calculated with fractions and rounded once at the end.
 - Resizing, turning and blurring weigh each color by its alpha. The color of an
   invisible pixel never shows.
-- Edits use the largest size and the first frame, and drop the rest.
+- Edits use the largest size and the first frame, and drop the rest. `image_format`,
+  `image_mipmaps` and `image_color_grayscale` keep all sizes.
 - An image that borrows its pixels, such as one from `image_level`, can be
   flipped and recolored. Edits that need new pixels return an error.
 

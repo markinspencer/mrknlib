@@ -14,6 +14,13 @@ GLOW :: Color.{180, 30, 40, 255};
 STRIPES :: u8.[200, 100, 100, 40, 200, 100, 100, 40];
 STRIPE_AVERAGE :: 110;
 OUTSIDE :: Rectangle.{-6, -1, 10, 10};
+WRAPS :: TextureWrap.[.REPEAT, .CLAMP, .MIRROR_REPEAT, .MIRROR_CLAMP];
+SHEET_WIDTH :: 32;
+SHEET_HEIGHT :: 24;
+AROUND_SHEET :: Rectangle.{-70, -55, 180, 110};
+FAR_RIGHT :: Rectangle.{1.0e12, 1.0e12, 8, 8};
+FAR_LEFT :: Rectangle.{-1.0e12, -1.0e12, 8, 8};
+ENDLESS :: Rectangle.{0, 0, 1.0e30, 1.0e30};
 
 COLUMNS :: [10] s64.[
     .[2, 3, 0, 1, 2, 3, 0, 1, 2, 3],
@@ -62,6 +69,16 @@ load_tile :: () -> Texture2D {
     colors: [TILE_EDGE * TILE_EDGE] Color;
     for * colors it.* = ramp_color(xx (it_index % TILE_EDGE), xx (it_index / TILE_EDGE));
     return load_pixels(TILE_EDGE, TILE_EDGE, colors);
+}
+
+sheet_color :: (column: s64, row: s64) -> Color {
+    return .{xx (8 * column), xx (10 * row), 90, 255};
+}
+
+load_sheet :: () -> Texture2D {
+    colors: [SHEET_WIDTH * SHEET_HEIGHT] Color;
+    for * colors it.* = sheet_color(it_index % SHEET_WIDTH, it_index / SHEET_WIDTH);
+    return load_pixels(SHEET_WIDTH, SHEET_HEIGHT, colors);
 }
 
 load_levels :: () -> Texture2D {
@@ -118,7 +135,7 @@ draw :: (texture: Texture2D, source: Rectangle, x: float32, y: float32, width: f
 
 draw_tiles :: (tile: Texture2D) {
     use_filter(tile, .POINT);
-    for TextureWrap.[.REPEAT, .CLAMP, .MIRROR_REPEAT, .MIRROR_CLAMP] {
+    for WRAPS {
         use_wrap(tile, it);
         draw(tile, OUTSIDE, xx (it_index * 70), 0, 60, 60);
     }
@@ -171,6 +188,50 @@ draw_scene :: (tile: Texture2D, generated: Texture2D, stripes: Texture2D, glow: 
     ok, error = end_drawing();
     check(ok, error);
     reset_temporary_storage();
+}
+
+draw_around_sheet :: (sheet: Texture2D) {
+    ok, error := begin_drawing();
+    check(ok, error);
+    clear_background(PANEL);
+    use_filter(sheet, .POINT);
+    for WRAPS {
+        use_wrap(sheet, it);
+        draw(sheet, AROUND_SHEET, xx ((it_index % 2) * 200), xx (it_index / 2 * 120), AROUND_SHEET.width, AROUND_SHEET.height);
+    }
+    use_wrap(sheet, .CLAMP);
+    draw(sheet, FAR_RIGHT, 185, 0, 8, 8);
+    draw(sheet, FAR_LEFT, 185, 20, 8, 8);
+    use_filter(sheet, .ANISOTROPIC_4X);
+    draw(sheet, ENDLESS, 185, 40, 8, 8);
+    ok, error = end_drawing();
+    check(ok, error);
+    reset_temporary_storage();
+}
+
+wrapped_texel :: (position: s64, size: s64, wrap: TextureWrap) -> s64 {
+    if wrap == .CLAMP return clamp(position, 0, size - 1);
+    copy := cast(s64) floor(cast(float64) position / size);
+    inside := position - copy * size;
+    mirrored := size - 1 - inside;
+    if wrap == .REPEAT return inside;
+    if wrap == .MIRROR_REPEAT return ifx copy % 2 == 0 then inside else mirrored;
+    if copy == 0 return inside;
+    return ifx copy == -1 then mirrored else size - 1;
+}
+
+expected_around_sheet :: (x: s64, y: s64) -> [3] u8 {
+    color := PANEL;
+    left, top := x % 200, y % 120;
+    if left < 180 && top < 110 {
+        wrap := WRAPS[2 * (y / 120) + x / 200];
+        color = sheet_color(wrapped_texel(left - 70, SHEET_WIDTH, wrap), wrapped_texel(top - 55, SHEET_HEIGHT, wrap));
+    }
+    if x >= 185 && x < 193 {
+        if y < 8 || (y >= 40 && y < 48) color = sheet_color(SHEET_WIDTH - 1, SHEET_HEIGHT - 1);
+        if y >= 20 && y < 28 color = sheet_color(0, 0);
+    }
+    return .[color.r, color.g, color.b];
 }
 
 shown_texel :: (texels: [] s64, offset: s64, scale: s64, smooth: bool) -> float32 {
@@ -262,6 +323,10 @@ main :: () {
     for 1..3 draw_scene(tile, generated, stripes, glow);
     file := tprint("%/texture_sampling.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
+    sheet := load_sheet();
+    for 1..3 draw_around_sheet(sheet);
+    file = tprint("%/around_sheet.bmp", args[1]);
+    check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected_around_sheet), file);
     close_window();
     print("PASS texture sampling\n");
 }

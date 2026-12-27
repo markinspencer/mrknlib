@@ -20,9 +20,9 @@ close_window();
 | Call | Result |
 | --- | --- |
 | `set_target_fps(fps)` | `end_drawing` waits so that at most `fps` frames appear each second. Zero or a negative number turns the wait off. Call it with a window open. |
-| `get_frame_time()` | Seconds the last frame took, with drawing and waiting. |
+| `get_frame_time()` | Seconds the last frame took, with drawing and waiting, as a `float32`. |
 | `get_fps()` | Frames shown per second, averaged over the last ten. Zero until it can measure. |
-| `get_time()` | Seconds on the clock of Jai's `Basic` module. |
+| `get_time()` | Seconds on the clock of Jai's `Basic` module, as a `float64`. |
 | `wait_time(seconds)` | Pauses the program. |
 
 `end_drawing` shows the frame, waits for the frame limit, sets the frame time
@@ -34,6 +34,32 @@ from the first call in the program. `init_window` makes that call, so the
 clock runs at the latest from the first window. It keeps running when a
 window closes or another one opens.
 
+## Long times
+
+A `float32` holds about seven digits. That is enough for one frame. A sum of many
+frames gets inaccurate after some hours, so keep it in a `float64`. For the time since
+the window opened, subtract two readings of `get_time`:
+
+```jai
+init_window(800, 450, "Timing");
+opened := get_time();
+played: float64;
+while !window_should_close() {
+    if !is_key_down(.P) played += get_frame_time();
+    since_opened := get_time() - opened;
+    begin_drawing();
+    clear_background(RAYWHITE);
+    draw_text(tprint("% of % seconds", cast(s64) played, cast(s64) since_opened), 20, 20, 20, DARKBLUE);
+    end_drawing();
+    reset_temporary_storage();
+}
+close_window();
+```
+
+This counts the seconds in which P is not held down.
+
+## Pauses and windows
+
 While the window is minimized, `end_drawing` waits until something happens.
 Set `.WINDOW_ALWAYS_RUN` before `init_window` to go on without the wait. The
 pause is not part of the next frame time. The pause while the player drags the
@@ -42,6 +68,9 @@ window [is part of it](windows.md#size-and-place).
 Each window has its own frame times. They start again when a window opens, and
 the frame limit is off then. Without a window, `get_frame_time` and `get_fps`
 return zero.
+
+The window also waits for the monitor. `clear_window_state(.VSYNC_HINT)` turns
+[that wait](windows.md#run-faster-than-the-monitor) off. The frame limit works with and without it.
 
 Programs with [`draw_frame` or `begin_frame`](frames.md) use the same limit
 and the same frame times. Leave the limit off when you measure speed.

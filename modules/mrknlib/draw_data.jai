@@ -46,6 +46,9 @@ Mesh_Facts :: struct {
 MESH_VERTEX_BYTES :: size_of([5] float32);
 LIT_MESH_VERTEX_BYTES :: size_of([8] float32);
 
+Square :: [4] [5] float32;
+#assert size_of(Square) == 4 * MESH_VERTEX_BYTES;
+
 Shader_Vertex :: struct {
     position: [3] float32;
     texcoord: [2] float32;
@@ -60,10 +63,12 @@ Shader_Instance :: struct {
 
 SHADER_STAGES :: 2;
 SHADER_INPUTS :: 10;
+SHADER_TEXTURES :: 16;
 
 Shader_Facts :: struct {
     value_bytes: [SHADER_STAGES] s64;
     texture_count: s64;
+    cubes: [SHADER_TEXTURES] bool;
     input_places: [SHADER_INPUTS] s64;
     vertex_reads_textures: bool;
 }
@@ -112,6 +117,10 @@ Blend_Rule :: struct {
     equation: draw_renderer_types.BlendEquation;
 }
 
+Window_Options :: struct {
+    unsynchronized, four_samples, transparent: bool;
+}
+
 Blend :: struct {
     color := Blend_Rule.{.SRC_ALPHA, .ONE_MINUS_SRC_ALPHA, .ADD};
     alpha := Blend_Rule.{.ONE, .ONE_MINUS_SRC_ALPHA, .ADD};
@@ -136,8 +145,8 @@ Batch :: struct {
     clip: Clip;
     output_id: u64;
     clear: [4] u8;
-    depth, clear_depth, mesh, instanced, lit: bool;
-    smooth, opaque, colored: bool;
+    depth, clear_depth, mesh, square, instanced, lit: bool;
+    smooth, opaque, colored, edges: bool;
     sampling: Sampling;
     closed: bool;
     lines: bool;
@@ -154,10 +163,14 @@ TextureWrap :: draw_renderer_types.TextureWrap;
 
 interleave_vertices :: (mapped: *void, arrays: Mesh_Arrays, vertex_count: s64) {
     using draw_renderer_types.MeshBuffer;
-    texcoords := arrays[TEXCOORD];
-    if !texcoords.count memset(mapped, 0, vertex_count * MESH_VERTEX_BYTES);
-    write_values(mapped, MESH_VERTEX_BYTES, 3, 0, arrays[POSITION]);
-    write_values(cast(*u8) mapped + size_of([3] float32), MESH_VERTEX_BYTES, 2, 0, texcoords);
+    positions := cast(*[3] float32) arrays[POSITION].data;
+    texcoords := cast(*[2] float32) arrays[TEXCOORD].data;
+    vertices: [] [5] float32 = .{vertex_count, xx mapped};
+    for * vertex, i: vertices {
+        point := positions[i];
+        uv := ifx arrays[TEXCOORD].count then texcoords[i] else .[0, 0];
+        vertex.* = .[point[0], point[1], point[2], uv[0], uv[1]];
+    }
 }
 
 write_values :: (first_vertex: *void, stride: s64, values_per_vertex: s64, first_value: s64, data: [] u8) {

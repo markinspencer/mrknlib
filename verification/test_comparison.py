@@ -1,5 +1,7 @@
 from array import array
+from functools import cache
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path, PureWindowsPath
 import re
@@ -47,6 +49,18 @@ ORDINARY_STAGES = (
 LIT_STAGES = ("lit_mesh.vert", "lit_mesh.frag")
 FILTERED_STAGES = ("mesh.filtered.frag", "lit_mesh.filtered.frag")
 COLORED_STAGES = ("colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag")
+
+
+OWNER_RELEASE = "da7f3580a7845a3ec272eab1534f3bdbcb2cd65f"
+
+
+@cache
+def released_sources():
+    archived = subprocess.check_output(["git", "-c", "core.autocrlf=false", "archive", "--format=zip", OWNER_RELEASE,
+                                        "modules/mrknlib", "verification/fixtures", "verification/compare"], cwd=WORKSPACE)
+    with ZipFile(BytesIO(archived)) as archive:
+        return {name: archive.read(name).decode() for name in archive.namelist()
+                if name.endswith(".jai") and "/legacy/" not in name}
 
 
 def spirv_files(stages, *manifests):
@@ -235,6 +249,7 @@ class BenchmarkCommandTest(unittest.TestCase):
             ("assets/fonts/6x13.bdf",),
             ("verification/fixtures/lighting/module.jai",),
             ("verification/fixtures/lighting_scene.jai",),
+            ("verification/fixtures/mesh_shared.jai",),
             ("verification/fixtures/compare_distinct.jai",),
             ("modules/mrknlib/new/nested/module.jai",),
             ("modules/mrknlib/window.jai",),
@@ -398,9 +413,10 @@ class BenchmarkAdapterTest(unittest.TestCase):
     identity = revision + "-" + "b" * 32
     quad = "verification/fixtures/benchmark.jai"
     grid = "verification/fixtures/large_mesh.jai"
+    shared = "verification/fixtures/mesh_shared.jai"
     probe = "verification/compare/probe.jai"
     bundle = (
-        quad, grid, probe,
+        quad, grid, shared, probe,
         "verification/fixtures/benchmark_scene.jai", "verification/fixtures/large_mesh_scene.jai",
         "verification/fixtures/renderer_check.jai", "verification/fixtures/capture/module.jai",
         "verification/fixtures/compare_quad.jai", "verification/fixtures/compare_grid.jai",
@@ -408,10 +424,13 @@ class BenchmarkAdapterTest(unittest.TestCase):
     )
 
     def contents(self, profile="current"):
-        module_files = sorted((self.workspace / "modules/mrknlib").rglob("*.jai"))
-        contents = ({name: (self.workspace / name).read_text(encoding="utf-8") for name in self.bundle}
-                    | {file.relative_to(self.workspace).as_posix(): file.read_text(encoding="utf-8") for file in module_files})
         if profile == "current":
+            module_files = sorted((self.workspace / "modules/mrknlib").rglob("*.jai"))
+            names = (*self.bundle, *(file.relative_to(self.workspace).as_posix() for file in module_files))
+            return {name: (self.workspace / name).read_text(encoding="utf-8") for name in names}
+        contents = {name: source for name, source in released_sources().items()
+                    if name in self.bundle or name.startswith("modules/")}
+        if profile == "released":
             return contents
         for previous, current in FRAME_OWNER_SIGNATURES.items():
             contents[FRAME_SOURCE] = contents[FRAME_SOURCE].replace(current, previous)
@@ -451,7 +470,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             path = Path(directory) / "source.zip"
             for expected, contents in (("positional", original), ("legacy", legacy), ("named", named),
                                        ("delayed smoke control", delayed), ("typed renderer", self.contents("typed")),
-                                       ("frame owner", self.contents())):
+                                       ("frame owner", self.contents("released")), ("raylib calls", self.contents())):
                 with self.subTest(adapter=expected):
                     self.archive(path, contents)
                     with ZipFile(path) as archive:
@@ -478,6 +497,14 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     self.assertNotEqual(changed, contents[self.quad])
                     self.archive(path, {**contents, self.quad: changed})
                     with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed.*benchmark.jai"):
+                        reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
+            repeated = contents[self.shared].replace("set_texture_wrap(texture, .CLAMP)", "set_texture_wrap(texture, .REPEAT)")
+            self.assertNotEqual(repeated, contents[self.shared])
+            missing = {name: source for name, source in contents.items() if name != self.shared}
+            for change, changed in (("repeated texture", {**contents, self.shared: repeated}), ("no shared meshes", missing)):
+                with self.subTest(change=change):
+                    self.archive(path, changed)
+                    with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed.*files: mesh_shared.jai"):
                         reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
 
     def test_staged_driver_and_probe_must_match_reviewed_sources(self):
@@ -545,7 +572,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
     def test_an_m12_run_needs_two_independent_builds(self):
         plan = {**M12_PLAN, "baseline": self.revision, "candidate": self.revision,
-                "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+                "driver_adapters": {"baseline": "raylib calls", "candidate": "raylib calls"}}
         identities = {side: f"{self.revision}-{digit * 32}" for side, digit in (("baseline", "1"), ("candidate", "2"))}
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -565,10 +592,12 @@ class BenchmarkAdapterTest(unittest.TestCase):
         legacy_driver = (self.workspace / "verification/compare/legacy/compare_distinct.jai").read_text(encoding="utf-8")
         archived_legacy = {**original, driver_path: legacy_driver, probe_path: detail}
         typed = self.contents("typed")
-        owner_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
+        owner_driver = released_sources()[driver_path]
         typed_driver = self.with_boolean_begin(owner_driver, "owner")
         typed_sources = {**typed, driver_path: typed_driver, probe_path: detail}
-        owner_sources = {**self.contents(), driver_path: owner_driver, probe_path: detail}
+        owner_sources = {**self.contents("released"), driver_path: owner_driver, probe_path: detail}
+        raylib_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
+        raylib_sources = {**self.contents(), driver_path: raylib_driver, probe_path: detail}
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             self.archive(path, original)
@@ -591,12 +620,14 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.archive(path, typed)
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
                 reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-            self.archive(path, owner_sources)
-            with ZipFile(path) as archive:
-                owned = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-                self.assertEqual(owned.drivers[driver_path], owner_driver.encode())
-                self.assertEqual(owned.distinct_origin, "revision")
-            for sources, stale_driver in ((typed_sources, legacy_driver), (owner_sources, typed_driver)):
+            for sources, driver in ((owner_sources, owner_driver), (raylib_sources, raylib_driver)):
+                self.archive(path, sources)
+                with ZipFile(path) as archive:
+                    prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
+                    self.assertEqual(prepared.drivers[driver_path], driver.encode())
+                    self.assertEqual(prepared.distinct_origin, "revision")
+            for sources, stale_driver in ((typed_sources, legacy_driver), (owner_sources, typed_driver),
+                                          (raylib_sources, owner_driver)):
                 for changed in ({**sources, driver_path: stale_driver},
                                 {**sources, probe_path: detail.replace("= id;", "= 1;")}):
                     self.archive(path, changed)
@@ -626,14 +657,17 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
     def test_rejects_mixed_frame_owner_bundles(self):
         typed = self.contents("typed")
-        owned = self.contents()
+        owned = self.contents("released")
+        raylib = self.contents()
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
-            for mixed in ({**typed, self.quad: owned[self.quad]}, {**owned, self.grid: typed[self.grid]}):
+            for mixed in ({**typed, self.quad: owned[self.quad]}, {**owned, self.grid: typed[self.grid]},
+                          {**owned, self.quad: raylib[self.quad]}, {**raylib, self.grid: owned[self.grid]}):
                 self.archive(path, mixed)
                 with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed workload driver files"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
-            for mixed in ({**typed, FRAME_SOURCE: owned[FRAME_SOURCE]}, {**owned, FRAME_SOURCE: typed[FRAME_SOURCE]}):
+            for mixed in ({**typed, FRAME_SOURCE: owned[FRAME_SOURCE]}, {**owned, FRAME_SOURCE: typed[FRAME_SOURCE]},
+                          {**raylib, FRAME_SOURCE: owned[FRAME_SOURCE]}):
                 self.archive(path, mixed)
                 with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "expected one measurement anchor"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
@@ -1811,7 +1845,7 @@ class ConfirmationEvidenceTest(unittest.TestCase):
         sources, files = current_sources(), complete_files("quad", "grid", "distinct")
         cls.builds = {side: save_build(cls.original, side, M12_PLAN, f"{M12_PLAN[side]}-{digit * 32}", sources, files)[1]
                       for side, digit in (("baseline", "1"), ("candidate", "2"))}
-        cls.plan = {**M12_PLAN, "samples": 1, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+        cls.plan = {**M12_PLAN, "samples": 1, "driver_adapters": {"baseline": "raylib calls", "candidate": "raylib calls"}}
         cls.save_run(cls.original, cls.plan, 1, "2026-12-01T10:00:00+00:00", "2026-12-01T14:00:00+00:00")
         cls.confirm("d3d12", "serialized", 3000)
 

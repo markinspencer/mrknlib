@@ -117,7 +117,15 @@ stb, and for progressive JPEG, HDR and PIC as well.
 | Each sample cut at every length | An error, no image and no memory left |
 | Each bit of each sample flipped | An error or a valid image, no memory left. Observed 85018 errors and 122262 images. |
 | Sizes of 0, the largest value, over `MAX_IMAGE_BYTES`, and within it but without the data, also in files of 20 to 413 bytes | An error after requests below 1 MiB |
-| A GIF whose three frames need more than `MAX_IMAGE_BYTES` | An error before the frames are allocated |
+| A GIF of 56 bytes that hides a frame of 65535 by 65535 pixels in an extension | An error after requests below 2 MiB |
+| A GIF of 4096 by 4096 pixels with 1 to 16 frames and 1 MiB of memory | An error about memory, because these sizes are allowed |
+| The same with 17 frames, and 269 frames of 1000 by 1000 pixels | An error that names 1 GiB |
+| A GIF of 4096 by 4097 or 4097 by 4096 pixels | An error that names 16777216 pixels |
+| A GIF of one pixel with a frame of 4097 by 4096 or 65535 by 65535 pixels | An error that names 16777216 pixels, after requests below 1 MiB |
+| A GIF of one pixel with 16 and 17 frames of 4096 by 4096 pixels | An error about memory with 1 MiB allowed, then an error that names 1 GiB |
+| A JPEG of 64 by 8 pixels with 100 and 101 scans | The image, then an error that names 100 scans |
+| A PNG, GIF, TGA, PSD, PIC or HDR for a model, damaged so that decoding stops halfway | It counts as much for the picture limit of a model as the healthy file |
+| For a model, a GIF of one pixel with a frame of 1000 by 1000, and JPEG with 1, 24, 25 and 100 scans | The size of the frame counts, and 1, 1, 2 and 5 times the pixels of the JPEG |
 | PNG with 16-bit channels, interlaced, very wide, very tall, in chunks of 1, 8 and 100 bytes and with 131073 empty chunks, progressive JPEG with 1, 3 and 4 components, reduced colors, very wide and very tall, BMP with and without alpha, QOI, most of 1 to 2 million pixels | The image decodes in the memory of its largest single request, which stays within the limit per pixel in the fixture |
 | Allocators limited to every step from 0 bytes up to enough | An error about memory or the full image, nothing left |
 | Empty input, text, unknown types and a PNG with the wrong type | An error, and the PNG still loads |
@@ -154,6 +162,8 @@ pixels of `UNCOMPRESSED_GRAYSCALE`, `UNCOMPRESSED_R8G8B8A8` and
   with two dots must save and load.
 - Missing, empty, text and cut files, an empty path and a path with a null
   byte must give an error. So must an unknown extension and a missing folder.
+- The error of a cut picture, a cut animation and a raw file without memory for
+  its pixels must name the file.
 - A refused export must leave the old file unchanged.
 - A raw file must load after a header of 3 bytes. A size or header that does
   not fit must fail.

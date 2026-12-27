@@ -9,6 +9,8 @@ HEIGHT :: 720;
 SMALL :: Grid.{24_519, 145_164};
 LARGE :: Grid.{1_550_841, 9_289_740};
 CAMERA :: mrknlib.Camera3D.{};
+CLIP_NEAR :: 1;
+CLIP_FAR :: 1000;
 PRIMER :: Mesh_Vertex.[.{}, .{}, .{}, .{}];
 PRIMER_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
@@ -85,6 +87,16 @@ make_grid :: (grid: Grid) -> Mesh_Source {
 
 fnv1a_hash :: (data: *void, count: s64) -> u64 {
     return 0;
+}
+
+clamped_texture :: (width: s64, height: s64, pixels: [] u8) -> mrknlib.Texture2D, string {
+    texture, error := mrknlib.load_texture_from_image(.{pixels, width, height});
+    return texture, error;
+}
+
+camera_numbers :: (_camera: mrknlib.Camera3D, _near: float32, _far: float32) -> [12] float32 {
+    numbers: [12] float32;
+    return numbers;
 }
 
 mesh_input :: (vertices: [] Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {

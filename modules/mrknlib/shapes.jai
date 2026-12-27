@@ -1119,7 +1119,7 @@ point_list :: () -> [..] Vector2 {
 }
 
 append_traces :: (color: Color, paths: ..[] Vector2) {
-    if shader_moves_vertices() {
+    if shader_moves_vertices() || frame.four_samples {
         for path: paths for 1..path.count-1 append_thin_line(to_screen(path[it - 1]), to_screen(path[it]), color);
         return;
     }

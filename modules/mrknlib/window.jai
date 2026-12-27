@@ -6,13 +6,13 @@ set_config_flags :: (flags: ConfigFlags) {
 
 init_window :: (width: int, height: int, title: string) -> bool, string {
     ok, error := create_window(width, height, title, .LIBRARY);
-    if !ok log_error("%", error);
+    if !ok logging.report_error("%", error);
     return ok, error;
 }
 
 init_window_for_host_events :: (width: int, height: int, title: string) -> bool, string {
     ok, error := create_window(width, height, title, .HOST_IDLE);
-    if !ok log_error("%", error);
+    if !ok logging.report_error("%", error);
     return ok, error;
 }
 
@@ -56,17 +56,25 @@ is_window_state :: (flag: ConfigFlags) -> bool {
 
 set_window_state :: (flags: ConfigFlags) -> bool, string {
     if window.handle == null return false, NO_WINDOW;
-    if flags & RENDERER_FLAGS return false, NEEDS_RENDERER;
     states := window_states();
+    if flags & START_FLAGS & ~states return false, ONLY_AT_START;
     if flags & .WINDOW_MAXIMIZED && !((states | flags) & .WINDOW_RESIZABLE) return false, FIXED_SIZE;
+    if flags & ~states & .VSYNC_HINT ask_renderer(states | .VSYNC_HINT);
     keep_flags(flags & LASTING_FLAGS, true);
     return change_states(flags & (~states | COVERING_MODES), true);
 }
 
 clear_window_state :: (flags: ConfigFlags) -> bool, string {
-    if window.handle == null return false, NO_WINDOW;
-    if flags & .VSYNC_HINT return false, NEEDS_RENDERER;
+    if window.handle == null {
+        requested_flags &= ~flags;
+        return true, "";
+    }
     states := window_states();
+    if flags & START_FLAGS & states return false, ONLY_AT_START;
+    if flags & states & .VSYNC_HINT {
+        if D3D12 return false, refused_without_vulkan("clear_window_state", " with VSYNC_HINT");
+        if ask_renderer(states & ~.VSYNC_HINT) & .VSYNC_HINT return false, ALWAYS_WAITS;
+    }
     keep_flags(flags & LASTING_FLAGS, false);
     if flags & .WINDOW_MAXIMIZED window.returns_maximized = false;
     return change_states(flags & (states | COVERING_MODES), false);
@@ -209,6 +217,7 @@ set_window_monitor :: (monitor: int) -> bool, string {
     if !display return false, "No monitor has this number. Count them with get_monitor_count(), the first is 0.";
 
     if covering_modes() {
+        if window_has(.HIDDEN) && window_has(.MINIMIZED) return false, SHOW_FIRST;
         if window_has(.MINIMIZED) restore_window();
         bounds: SDL_Rect;
         moved := SDL_GetDisplayBounds(display, *bounds) && SDL_SetWindowPosition(window.handle, bounds.x, bounds.y);
@@ -280,7 +289,7 @@ close_window :: () {
     if window.stop_renderer != null {
         error := window.stop_renderer();
         if error {
-            log_error("%", error);
+            logging.report_error("%", error);
             return;
         }
     }
@@ -328,28 +337,27 @@ platform :: #import "mrknlib/platform";
 using platform;
 timing :: #import "mrknlib/timing";
 
-requested_flags: ConfigFlags;
+requested_flags := ConfigFlags.VSYNC_HINT;
 
 SIZE_NOT_POSITIVE :: "Window width and height must be positive.";
+SHOW_FIRST :: "The window was hidden while it was maximized or minimized. Show it before moving or resizing it.";
 NULL_IN_TITLE :: "Window title cannot contain a null byte.";
 NEGATIVE_LIMIT :: "A window size limit cannot be negative. 0 removes it.";
 ANY_SIZE :: 0x7fff;
 CROSSED_LIMITS :: "The smallest window size cannot exceed the largest.";
 FIXED_SIZE :: "Only a window with WINDOW_RESIZABLE can be maximized.";
-NEEDS_RENDERER :: "MSAA_4X_HINT, WINDOW_TRANSPARENT, INTERLACED_HINT and turning VSYNC_HINT off are not supported yet.";
+ONLY_AT_START :: "MSAA_4X_HINT, WINDOW_TRANSPARENT and INTERLACED_HINT count for the next init_window() only. Close this window first.";
+ALWAYS_WAITS :: "This graphics card always waits for the monitor. VSYNC_HINT stays on.";
 
-RENDERER_FLAGS :: ConfigFlags.MSAA_4X_HINT | .WINDOW_TRANSPARENT | .INTERLACED_HINT;
+RENDERER_FLAGS :: ConfigFlags.VSYNC_HINT | .MSAA_4X_HINT | .WINDOW_TRANSPARENT;
+START_FLAGS :: ConfigFlags.MSAA_4X_HINT | .WINDOW_TRANSPARENT | .INTERLACED_HINT;
 ONE_TIME_FLAGS :: ConfigFlags.WINDOW_MINIMIZED | .WINDOW_MAXIMIZED;
 LASTING_FLAGS :: ~(COVERING_MODES | ONE_TIME_FLAGS);
-REMEMBERED_FLAGS :: ConfigFlags.WINDOW_ALWAYS_RUN | .WINDOW_HIGHDPI | .WINDOW_MOUSE_PASSTHROUGH;
+REMEMBERED_FLAGS :: ConfigFlags.WINDOW_ALWAYS_RUN | .WINDOW_HIGHDPI | .WINDOW_MOUSE_PASSTHROUGH | .INTERLACED_HINT | RENDERER_FLAGS;
 
 drop_unusable_flags :: () {
-    unsupported := requested_flags & RENDERER_FLAGS;
-    if unsupported trace_log(.WARNING, "init_window() ignores flags that are not supported yet: %.", unsupported);
-    requested_flags &= ~unsupported;
-
     if (requested_flags & .WINDOW_MAXIMIZED) && !(requested_flags & .WINDOW_RESIZABLE) {
-        trace_log(.WARNING, "init_window() ignores WINDOW_MAXIMIZED. %", FIXED_SIZE);
+        logging.warn("init_window() ignores WINDOW_MAXIMIZED. %", FIXED_SIZE);
         requested_flags &= ~.WINDOW_MAXIMIZED;
     }
 }
@@ -357,7 +365,7 @@ drop_unusable_flags :: () {
 window_states :: () -> ConfigFlags {
     if window.handle == null return 0;
 
-    states := (window.flags & REMEMBERED_FLAGS) | .VSYNC_HINT | visible_mode();
+    states := (window.flags & REMEMBERED_FLAGS) | visible_mode();
     current := SDL_GetWindowFlags(window.handle);
     if current & .RESIZABLE      states |= .WINDOW_RESIZABLE;
     if current & .BORDERLESS     states |= .WINDOW_UNDECORATED;
@@ -367,6 +375,34 @@ window_states :: () -> ConfigFlags {
     if current & .MAXIMIZED      states |= .WINDOW_MAXIMIZED;
     if !is_window_focused()      states |= .WINDOW_UNFOCUSED;
     return states;
+}
+
+ask_renderer :: (flags: ConfigFlags) -> given: ConfigFlags {
+    #if D3D12 {
+        return .VSYNC_HINT;
+    } else {
+        width, height := drawable_size();
+        window.stop_renderer = backend.shutdown;
+        given := backend.use_options(window.handle, width, height, .{
+            unsynchronized = !(flags & .VSYNC_HINT), four_samples = xx (flags & .MSAA_4X_HINT), transparent = xx (flags & .WINDOW_TRANSPARENT)
+        });
+        given_flags: ConfigFlags;
+        if !given.unsynchronized given_flags |= .VSYNC_HINT;
+        if given.four_samples    given_flags |= .MSAA_4X_HINT;
+        if given.transparent     given_flags |= .WINDOW_TRANSPARENT;
+        return given_flags;
+    }
+}
+
+start_renderer_flags :: () {
+    wanted := window.flags & RENDERER_FLAGS;
+    given := ask_renderer(wanted);
+    REASON :: #ifx D3D12 then "Direct3D 12 does not support this yet." else "This graphics card does not offer it.";
+    without := ifx wanted & ~given then tprint("opens the window without %", wanted & ~given) else "";
+    leaves_on := ifx given & ~wanted then "leaves VSYNC_HINT on" else "";
+    both := ifx without && leaves_on then " and " else "";
+    if wanted != given logging.warn("init_window() %1%2%3. %4", without, both, leaves_on, REASON);
+    window.flags = (window.flags & ~RENDERER_FLAGS) | given;
 }
 
 keep_flags :: (flags: ConfigFlags, on: bool) {
@@ -389,12 +425,42 @@ change_states :: (flags: ConfigFlags, on: bool) -> bool, string {
     if flags & .WINDOW_MOUSE_PASSTHROUGH pass_mouse_through(on);
     ok := true;
     if flags & .WINDOW_RESIZABLE   ok &= SDL_SetWindowResizable(window.handle, on);
-    if flags & .WINDOW_UNDECORATED ok &= SDL_SetWindowBordered(window.handle, !on);
+    if flags & .WINDOW_UNDECORATED ok &= show_title_bar(!on);
     if flags & .WINDOW_TOPMOST     ok &= SDL_SetWindowAlwaysOnTop(window.handle, on);
     if flags & .WINDOW_HIDDEN      ok &= ifx on then SDL_HideWindow(window.handle) else show_window();
     if flags & .WINDOW_MINIMIZED   ok &= ifx on then minimize_window() else restore_window();
     if flags & .WINDOW_MAXIMIZED   ok &= ifx on then maximize_window() else restore_window();
     return sdl_result(ok, "change the window state");
+}
+
+show_title_bar :: (on: bool) -> bool {
+    hwnd := native_window();
+    placement := Win.WINDOWPLACEMENT.{length = size_of(Win.WINDOWPLACEMENT)};
+    Win.GetWindowPlacement(hwnd, *placement);
+    outer, frame: Win.RECT;
+    Win.GetWindowRect(hwnd, *outer);
+    if !SDL_SetWindowBordered(window.handle, on) return false;
+
+    maximized := cast(bool) Win.IsZoomed(hwnd);
+    if !maximized && !Win.IsIconic(hwnd) return true;
+
+    style := cast,trunc(u32) Win.GetWindowLongW(hwnd, .GWL_STYLE);
+    Win.AdjustWindowRectExForDpi(*frame, style, .FALSE, 0, Win.GetDpiForWindow(hwnd));
+    direction := cast(s32) ifx on then 1 else -1;
+    using placement.rcNormalPosition;
+    left   += frame.left * direction;
+    top    += frame.top * direction;
+    right  += frame.right * direction;
+    bottom += frame.bottom * direction;
+    placement.showCmd = xx ifx Win.IsWindowVisible(hwnd) then Win.SW_SHOW else Win.SW_HIDE;
+    Win.SetWindowPlacement(hwnd, *placement);
+    if maximized fit_picture_into(outer);
+    return true;
+}
+
+fit_picture_into :: (outer: Win.RECT) {
+    flags: u32 = Win.SWP_FRAMECHANGED | Win.SWP_NOZORDER | Win.SWP_NOOWNERZORDER | Win.SWP_NOACTIVATE;
+    Win.SetWindowPos(native_window(), null, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, flags);
 }
 
 show_window :: () -> bool {
@@ -421,7 +487,7 @@ pass_mouse_through :: (on: bool) {
 make_movable :: () -> bool, string {
     if window.handle == null return false, NO_WINDOW;
     if window_has(.HIDDEN) && window_has(.MINIMIZED | .MAXIMIZED) {
-        return false, "The window was hidden while it was maximized or minimized. Show it before moving or resizing it.";
+        return false, SHOW_FIRST;
     }
     if window_has(.MINIMIZED) restore_window();
     if covering_modes() window.returns_maximized = false;
@@ -527,10 +593,18 @@ follow_window :: (data: *void, event: *SDL_Event) -> bool #c_call {
     if event.type != SDL_EVENT_WINDOW_MOVED && event.type != SDL_EVENT_WINDOW_RESIZED return true;
     push_context,defer_pop;
     if event.window.windowID != window.id return true;
+    if event.type == SDL_EVENT_WINDOW_MOVED && window_has(.MAXIMIZED) return_picture_to_its_monitor(event.window.data1, event.window.data2);
     remember_size();
     if !window_has(.FULLSCREEN | .MAXIMIZED | .MINIMIZED) remember_place();
     fit_drawing_to_window();
     return true;
+}
+
+return_picture_to_its_monitor :: (x: s32, y: s32) {
+    if Win.MonitorFromPoint(.{x, y}, .MONITOR_DEFAULTTONEAREST) == window_monitor() return;
+    outer: Win.RECT;
+    Win.GetWindowRect(native_window(), *outer);
+    fit_picture_into(outer);
 }
 
 window_area :: () -> Window_Area {
@@ -569,7 +643,12 @@ create_window :: (width: s64, height: s64, title: string, reader: Event_Reader) 
     if requested_flags & .WINDOW_RESIZABLE   flags |= .RESIZABLE;
     if requested_flags & .WINDOW_UNDECORATED flags |= .BORDERLESS;
     if requested_flags & .WINDOW_TOPMOST     flags |= .ALWAYS_ON_TOP;
-    #if !D3D12 flags |= .VULKAN;
+    #if !D3D12 {
+        flags |= .VULKAN;
+        if requested_flags & .WINDOW_TRANSPARENT flags |= .TRANSPARENT;
+    }
+    if flags & .TRANSPARENT SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "always");
+    defer if flags & .TRANSPARENT SDL_ResetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE);
     handle := SDL_CreateWindow(temp_c_string(title), to_s32(width), to_s32(height), flags);
     if handle == null {
         #if D3D12 operation :: "Could not create a Direct3D 12 window";
@@ -595,6 +674,7 @@ create_window :: (width: s64, height: s64, title: string, reader: Event_Reader) 
         window = .{};
         return false, error;
     }
+    start_renderer_flags();
     window.clock.ready_ns = timing.now_ns();
     frame.clip_planes = .{};
     notice_window_size();

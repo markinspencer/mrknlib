@@ -116,7 +116,9 @@ none of your points, and there is nothing to free.
 | `draw_spline_basis() needs at least 4 points.` | Pass more points. The message names the call and the number. |
 | `A shape can have at most 65536 segments or sides.` | Use a smaller number. 0 segments picks one for you. |
 
-A shape without a size draws nothing and is not an error.
+A shape without a size draws nothing and is not an error. The same holds for `draw_pixel`, `draw_rectangle`,
+`draw_line`, `draw_circle` and `draw_circle_lines` with a number that is infinite or invalid, also with a
+[shapes texture](drawing-modes.md) or a [shader](shaders.md).
 
 ## Different from raylib
 

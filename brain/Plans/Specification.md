@@ -19,7 +19,7 @@ Release 2 adds an independent project test. Add a moving sprite, label and 3D vi
 ## What parity means
 
 - The [pinned inventory](Parity.md) covers every public function in `raylib.h` and `raymath.h` at the 6.2 release. The [supporting contracts](Parity/Support.md) cover values, options, callbacks, file formats and the data those functions consume or return.
-- Give the public calls [the shape of raylib's](API-2D.md#naming): its names in snake_case, its parameters, order, units and defaults. One Jai call can cover several reference calls that differ only in their parameters.
+- Give the public calls [the shape of raylib's](API-2D.md#rules): its names in snake_case, its parameters, order, units and defaults. One Jai call can cover several reference calls that differ only in their parameters.
 - Match behavior. Each variant still needs evidence, including defaults, units, valid inputs, ownership and errors. A documented native Jai operation can qualify on the same terms.
 - Preserve one `mrknlib` import. Use Jai values and explicit cleanup. Keep the ordinary path independent of SDL types and native graphics objects. Advanced controls need a documented equivalent, even if the renderer uses another mechanism.
 - Use the same drawing source on Vulkan and Direct3D 12. A selectable backend may change the build. It must never silently substitute the other renderer. A call that a renderer cannot carry out yet returns a clear error.

@@ -30,7 +30,7 @@ Model :: struct {
 load_model :: (file_name: string) -> Model, string {
     model, error := read_model(file_name);
     if !error return model, "";
-    log_error("%", error);
+    logging.report_error("%", error);
     return model_without_meshes(), error;
 }
 
@@ -45,7 +45,7 @@ load_model_from_mesh :: (mesh: Mesh) -> Model, string {
 
 load_model_animations :: (file_name: string) -> [] ModelAnimation, string {
     animations, error := read_animations(file_name);
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return animations, error;
 }
 
@@ -107,46 +107,32 @@ draw_model :: (model: Model, position: Vector3, scale: float32, tint: Color = WH
 }
 
 draw_model :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string {
-    error := view_error("draw_model", tint);
-    if !error error = model_error(model);
-    if error return false, error;
-    for float32.[position.x, position.y, position.z, rotation_axis.x, rotation_axis.y, rotation_axis.z, rotation_angle, scale.x, scale.y, scale.z] {
-        if !Math.is_finite(it) return false, "The position, rotation and scale of a model must be finite.";
-    }
-    turned := matrix_multiply(matrix_scale(scale.x, scale.y, scale.z), matrix_rotate(rotation_axis, rotation_angle * DEG2RAD));
-    placed := matrix_multiply(turned, matrix_translate(position.x, position.y, position.z));
-    transform := matrix_multiply(model.transform, placed);
-
-    before := mark_drawings();
-    for model.meshes {
-        material := model.materials[model.mesh_material[it_index]];
-        #if !D3D12 if material.shader.id set_bone_matrices(material.shader, model.bone_matrices);
-        ok:, error = draw_tinted(it, material, transform, tint);
-        if ok continue;
-        drop_drawings_after(before);
-        return false, error;
-    }
-    return true, "";
+    error := draw_placed_model("draw_model", model, position, rotation_axis, rotation_angle, scale, tint);
+    return !error, error;
 }
 
 draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string {
-    return false, NO_WIRES;
+    UP :: Vector3.{0, 1, 0};
+    ok, error := draw_model_wires(model, position, UP, 0, .{scale, scale, scale}, tint);
+    return ok, error;
 }
 
 draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string {
-    return false, NO_WIRES;
+    #if D3D12 return false, refused_without_vulkan("draw_model_wires");
+    frame.draws_edges = true;
+    defer frame.draws_edges = false;
+    error := draw_placed_model("draw_model_wires", model, position, rotation_axis, rotation_angle, scale, tint);
+    return !error, error;
 }
 
 load_materials :: (file_name: string) -> [] Material, string {
-    return .[], "load_materials() is not ready yet. load_model() loads the materials of a model.";
-}
-
-export_mesh :: (mesh: Mesh, file_name: string) -> bool, string {
-    return false, "export_mesh() is not ready yet.";
-}
-
-export_mesh_as_code :: (mesh: Mesh, file_name: string) -> bool, string {
-    return false, "export_mesh_as_code() is not ready yet.";
+    materials: [] Material;
+    error: string;
+    if window.handle == null error = "Call init_window() before load_materials().";
+    else if !is_file_extension(file_name, ".mtl") error = tprint("Could not load %. load_materials() reads files that end with .mtl.", file_name);
+    else materials, error = load_mtl_materials(file_name);
+    if error logging.report_error("%", error);
+    return materials, error;
 }
 
 #scope_module
@@ -171,7 +157,7 @@ adopt_model :: (model: *Model) -> error: string {
 #scope_file
 
 MATERIAL_MAPS :: 12;
-NO_WIRES :: "draw_model_wires() is not ready yet. draw_bounding_box() draws a box around the model.";
+NO_EDGES :: "This graphics card cannot draw the edges of a model.";
 
 read_model :: (file_name: string) -> Model, error: string {
     if window.handle == null return .{}, "Call init_window() before load_model().";
@@ -213,6 +199,41 @@ model_without_meshes :: () -> Model {
     model.materials[0] = load_material_default();
     own_model(*model);
     return model;
+}
+
+draw_placed_model :: ($call: string, model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color) -> error: string {
+    error := view_error(call, tint);
+    if !error error = model_error(model);
+    #if !D3D12 if !error && frame.draws_edges && model.meshes.count && !backend.can_draw_edges() error = NO_EDGES;
+    if error return error;
+    for float32.[position.x, position.y, position.z, rotation_axis.x, rotation_axis.y, rotation_axis.z, rotation_angle, scale.x, scale.y, scale.z] {
+        if !Math.is_finite(it) return "The position, rotation and scale of a model must be finite.";
+    }
+    turned := matrix_multiply(matrix_scale(scale.x, scale.y, scale.z), matrix_rotate(rotation_axis, rotation_angle * DEG2RAD));
+    placed := matrix_multiply(turned, matrix_translate(position.x, position.y, position.z));
+    transform := matrix_multiply(model.transform, placed);
+
+    before := mark_drawings();
+    for model.meshes {
+        material := model.materials[model.mesh_material[it_index]];
+        earlier_setups := frame.shaders.setups.count;
+        ok:, error = draw_tinted(it, material, transform, tint);
+        if !ok {
+            drop_drawings_after(before);
+            return error;
+        }
+        #if !D3D12 if frame.shaders.setups.count > earlier_setups set_bone_matrices_of_last_draw(material.shader, model.bone_matrices);
+    }
+    #if !D3D12 {
+        updated: Shader;
+        for model.meshes {
+            shader := model.materials[model.mesh_material[it_index]].shader;
+            if !shader.id || (shader.id == updated.id && shader.locs.data == updated.locs.data) continue;
+            set_bone_matrices(shader, model.bone_matrices);
+            updated = shader;
+        }
+    }
+    return "";
 }
 
 model_error :: (model: Model) -> error: string {

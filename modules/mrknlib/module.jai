@@ -44,12 +44,15 @@ Color :: struct {
 #load "regions.jai";
 #load "draw_3d.jai";
 #load "textures.jai";
+#load "cubemaps.jai";
+#load "mipmaps.jai";
 #load "npatch.jai";
 #load "capture.jai";
 #load "audio.jai";
 #load "font.jai";
 #load "shapes_3d.jai";
 #load "meshes.jai";
+#load "mesh_files.jai";
 #load "materials.jai";
 #load "shaders.jai";
 #load "models.jai";

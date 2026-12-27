@@ -16,19 +16,19 @@ BUS = {"samples": 1500}
 OUTCOMES = {"improvement": "faster", "no-slowdown": "not slower", "within-band": "no difference", "regression": "slower"}
 HEAPS = {"host": 2, "device": 1}
 PLACE_SOURCES = {backend: f"verification/compare/place_{backend}.jai" for backend in ("vulkan", "d3d12")}
-PATCHES = {
-    "vulkan": (
-        ("    error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);",
-         "    error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, "
-         ".VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT | .TRANSFER_SRC_BIT);"),
-        ("    mesh.storage.mapped = null;\n", """    mesh.storage.mapped = null;
-    error = place_mesh(*mesh.storage);
+PLACE_VULKAN_MESH = """    error = place_mesh(*mesh.storage);
     if error {
         if renderer.retiring return 0, shutdown_after_error(error);
         destroy_resource(mesh);
         return 0, error;
     }
-"""),
+"""
+OWNER_PATCHES = {
+    "vulkan": (
+        ("    error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);",
+         "    error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, "
+         ".VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT | .TRANSFER_SRC_BIT);"),
+        ("    mesh.storage.mapped = null;\n", "    mesh.storage.mapped = null;\n" + PLACE_VULKAN_MESH),
     ),
     "d3d12": (
         ("            ID3D12Resource_Unmap(storage, 0, null);\n", """            ID3D12Resource_Unmap(storage, 0, null);
@@ -36,11 +36,44 @@ PATCHES = {
 """),
     ),
 }
+WRITTEN_INDICES = (
+    "    memcpy(cast(*u8) mesh.mapped + mesh.offsets[INDICES], arrays[INDICES].data, arrays[INDICES].count);\n",
+    "    memcpy(cast(*u8) mesh.mapped + offset, indices.data, indices.count * size_of(u32));\n",
+)
+NUMBERED_MESH = '    return number_mesh(mesh), "";\n'
+FINISHED_MESHES = (
+    "finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES])",
+    "finish_mesh(mesh, mapped, .{indices.count * size_of(u32), xx indices.data})",
+)
+RAYLIB_PATCHES = {
+    "vulkan": (
+        ("    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);",
+         "    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT | .TRANSFER_SRC_BIT);"),
+        *((written + NUMBERED_MESH, written + PLACE_VULKAN_MESH + NUMBERED_MESH) for written in WRITTEN_INDICES),
+    ),
+    "d3d12": (
+        ("finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {",
+         "finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64, error: string {"),
+        ("    ID3D12Resource_Unmap(mesh.storage, 0, null);\n", """    ID3D12Resource_Unmap(mesh.storage, 0, null);
+    placed, error := place_mesh(mesh.storage, xx (mesh.vertices.SizeInBytes + mesh.indices.SizeInBytes));
+    mesh.storage = placed;
+    if error {
+        destroy_mesh(mesh);
+        return 0, ifx renderer.retiring then shutdown_after_error(error) else error;
+    }
+    address := ID3D12Resource_GetGPUVirtualAddress(placed);
+    mesh.vertices.BufferLocation = address;
+    mesh.indices.BufferLocation = address + mesh.vertices.SizeInBytes;
+"""),
+        ("    return mesh.id;\n", '    return mesh.id, "";\n'),
+        *((f'    return {finished}, "";', f"    id:, error = {finished};\n    return id, error;") for finished in FINISHED_MESHES),
+    ),
+}
 
 
-def place_meshes(modules, support):
+def place_meshes(modules, support, patched):
     placed = {}
-    for backend, patches in PATCHES.items():
+    for backend, patches in patched.items():
         path = f"{MODULE}{backend}/module.jai"
         placed[path] = patch_source(path, modules[path], patches) + b"\n" + support[PLACE_SOURCES[backend]]
     return placed

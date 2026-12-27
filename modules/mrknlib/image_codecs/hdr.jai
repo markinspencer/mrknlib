@@ -1,8 +1,8 @@
-decode_hdr :: (bytes: [] u8) -> Image, error: string {
+decode_hdr :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     reader := Byte_Reader.{bytes = bytes};
     width, height, header_error := read_hdr_header(*reader);
     if header_error return .{}, header_error;
-    _, size_error := get_pixel_data_size(xx width, xx height, PixelFormat.UNCOMPRESSED_R32G32B32);
+    size, size_error := get_pixel_data_size(xx width, xx height, PixelFormat.UNCOMPRESSED_R32G32B32);
     if size_error return .{}, size_error;
 
     can_have_runs := width >= LEAST_HDR_RUN_WIDTH && width <= MOST_HDR_RUN_WIDTH;
@@ -20,7 +20,7 @@ decode_hdr :: (bytes: [] u8) -> Image, error: string {
         row_error := ifx has_runs then read_hdr_run_row(*reader, row, width) else read_hdr_flat_row(*reader, row);
         if row_error {
             unload_image(image);
-            return .{}, row_error;
+            return .{}, row_error, size;
         }
         for x: 0..width-1 {
             exponent := cast(s64) row[x * 4 + 3];
@@ -28,7 +28,7 @@ decode_hdr :: (bytes: [] u8) -> Image, error: string {
             for 0..2 values[(y * width + x) * 3 + it] = row[x * 4 + it] * scale;
         }
     }
-    return image, "";
+    return image, "", size;
 }
 
 #scope_file

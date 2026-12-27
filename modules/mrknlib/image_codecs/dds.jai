@@ -1,4 +1,4 @@
-decode_dds :: (bytes: [] u8) -> Image, error: string {
+decode_dds :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < DDS_HEADER_SIZE return .{}, DDS_CUT_SHORT;
     if little32(bytes, 4) != 124 || little32(bytes, 76) != 32 return .{}, "The DDS data has an unknown header.";
     if little32(bytes, 112) & DDS_VOLUME return .{}, "DDS volume textures are not supported.";
@@ -23,7 +23,7 @@ decode_dds :: (bytes: [] u8) -> Image, error: string {
         mipmaps = xx levels,
         data = pixels,
         allocator = context.allocator
-    }, "";
+    }, "", size;
 }
 
 #scope_file

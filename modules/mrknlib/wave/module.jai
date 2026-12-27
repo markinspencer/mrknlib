@@ -4,42 +4,9 @@ Clip :: struct {
     channels, sample_rate: s32;
 }
 
-load :: (path: string) -> Clip, string {
-    if !path return .{}, "Provide a WAV file path.";
-    for byte: path if !byte return .{}, "Sound path cannot contain a null byte.";
-
-    file := SDL_IOFromFile(temp_c_string(path), "rb");
-    if !file return .{}, tprint("Could not open % (%).", path, to_string(SDL_GetError()));
-    defer SDL_CloseIO(file);
-
-    size := SDL_GetIOSize(file);
-    if size <= 0 || size > 64*1024*1024 return .{}, "Expected a nonempty WAV file up to 64 MiB.";
-    data := cast(*u8) alloc(size);
-    if !data return .{}, "Could not allocate memory for the WAV file.";
-    defer free(data);
-    bytes := cast(u64) size;
-    if SDL_ReadIO(file, data, bytes) != bytes return .{}, "Incomplete WAV file.";
-
-    clip, error := decode(.{size, data});
-    if error return .{}, tprint("Could not load %. %", path, error);
-    return clip, "";
-}
-
-#scope_file
-
-#import "Basic";
-#import "Extensions/SDL3";
-Str :: #import "String";
-
-le16 :: inline (bytes: *u8) -> s64 {
-    return (cast(s64) bytes[0]) | ((cast(s64) bytes[1]) << 8);
-}
-
-le32 :: inline (bytes: *u8) -> s64 {
-    return le16(bytes) | (le16(bytes + 2) << 16);
-}
-
-decode :: (file: string) -> Clip, string {
+decode :: (bytes: [] u8) -> Clip, string {
+    if !bytes || bytes.count > 64*1024*1024 return .{}, "Expected a nonempty WAV file up to 64 MiB.";
+    file := cast(string) bytes;
     if file.count < 12 || Str.slice(file, 0, 4) != "RIFF" || Str.slice(file, 8, 4) != "WAVE" {
         return .{}, "Expected a little-endian RIFF/WAVE file.";
     }
@@ -90,4 +57,17 @@ decode :: (file: string) -> Clip, string {
     input := cast(*s16) pcm.data;
     for *sample, i: samples sample.* = (cast(float32) input[i]) / 32768.0;
     return .{samples, pcm.count / frame_bytes, cast(s32) channels, cast(s32) rate}, "";
+}
+
+#scope_file
+
+#import "Basic";
+Str :: #import "String";
+
+le16 :: inline (bytes: *u8) -> s64 {
+    return (cast(s64) bytes[0]) | ((cast(s64) bytes[1]) << 8);
+}
+
+le32 :: inline (bytes: *u8) -> s64 {
+    return le16(bytes) | (le16(bytes + 2) << 16);
 }

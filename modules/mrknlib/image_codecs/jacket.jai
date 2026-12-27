@@ -1,22 +1,24 @@
-decode_png :: (bytes: [] u8) -> Image, error: string {
+decode_png :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     return decode(bytes, .PNG);
 }
 
-decode_jpeg :: (bytes: [] u8) -> Image, error: string {
-    _, reaches_end := find_jpeg_segment(bytes, JPEG_END, JPEG_END);
+decode_jpeg :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+    _, reaches_end, scan_count := find_jpeg_segment(bytes, JPEG_END, JPEG_END);
     if !reaches_end return .{}, "The JPEG data is cut short.";
-    return decode(bytes, .JPEG);
+    if scan_count > MOST_JPEG_SCANS return .{}, tprint("A JPEG can have at most % scans.", MOST_JPEG_SCANS);
+    image, error, pixel_bytes := decode(bytes, .JPEG);
+    return image, error, pixel_bytes * divide_up(max(scan_count, 1), MOST_ORDINARY_JPEG_SCANS);
 }
 
-decode_qoi :: (bytes: [] u8) -> Image, error: string {
+decode_qoi :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     return decode(bytes, .QOI);
 }
 
-decode_pnm :: (bytes: [] u8) -> Image, error: string {
+decode_pnm :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     return decode(bytes, .PNM);
 }
 
-decode_bmp :: (bytes: [] u8) -> Image, error: string {
+decode_bmp :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < BMP_HEADERS_SIZE || little32(bytes, 14) == BMP_CORE_HEADER_SIZE return decode(bytes, .BMP);
 
     bits_per_pixel := little16(bytes, 28);
@@ -51,11 +53,14 @@ PNG_HEADER_END :: 33;
 JPEG_FIRST_FRAME :: 0xc0;
 JPEG_PROGRESSIVE_FRAME :: 0xc2;
 JPEG_END :: 0xd9;
+JPEG_SCAN :: 0xda;
+MOST_ORDINARY_JPEG_SCANS :: 24;
+MOST_JPEG_SCANS :: 100;
 MOST_INFLATED_BYTES_PER_BYTE :: 1032;
 MOST_JPEG_PIXELS_PER_BYTE :: 1024;
 MOST_QOI_PIXELS_PER_BYTE :: 62;
 
-decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := false) -> Image, error: string {
+decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := false) -> Image, error: string, decoded_bytes: s64 = 0 {
     options := Codec.Decode_Options.{format = file_format, max_pixels = ANY_SIZE};
     info, header_failure := Codec.read_image_info(bytes, options);
     if header_failure.kind != .NONE return .{}, describe(file_format, header_failure);
@@ -73,14 +78,14 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
     } else {
         picture, failure = Codec.decode_image(bytes, options);
     }
-    if failure.kind != .NONE return .{}, describe(file_format, failure);
+    if failure.kind != .NONE return .{}, describe(file_format, failure), size;
     return .{
         width = picture.width,
         height = picture.height,
         format = library_format(picture.format),
         data = picture.pixels,
         allocator = context.allocator
-    }, "";
+    }, "", size;
 }
 
 fewest_bytes :: (bytes: [] u8, info: Codec.Image_Info) -> s64 {
@@ -206,8 +211,9 @@ png_has_transparency :: (bytes: [] u8) -> bool {
     return false;
 }
 
-find_jpeg_segment :: (bytes: [] u8, first_marker: u8, last_marker: u8) -> s64, found: bool {
+find_jpeg_segment :: (bytes: [] u8, first_marker: u8, last_marker: u8) -> s64, found: bool, scans_before: s64 = 0 {
     at := 2;
+    scans := 0;
     while true {
         while at < bytes.count && bytes[at] != 0xff at += 1;
         while at < bytes.count && bytes[at] == 0xff at += 1;
@@ -215,9 +221,10 @@ find_jpeg_segment :: (bytes: [] u8, first_marker: u8, last_marker: u8) -> s64, f
 
         marker := bytes[at];
         at += 1;
-        if marker >= first_marker && marker <= last_marker return at, true;
+        if marker >= first_marker && marker <= last_marker return at, true, scans;
         stands_alone := marker <= 1 || (marker >= 0xd0 && marker <= JPEG_END);
         if stands_alone continue;
+        if marker == JPEG_SCAN scans += 1;
         if at + 2 > bytes.count return 0, false;
         at += big16(bytes, at);
     }

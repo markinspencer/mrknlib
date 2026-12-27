@@ -16,11 +16,12 @@ draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, posi
     if !error error = picture_error(texture);
     if error return false, error;
     for float32.[source.x, source.y, source.width, source.height, position.x, position.y, position.z, up.x, up.y, up.z, size.x, size.y, origin.x, origin.y, rotation] {
-        if !Math.is_finite(it) return false, "The source, position, size and rotation of a billboard must be finite.";
+        if !Math.is_finite(it) return false, NOT_FINITE;
     }
     axes:, error = camera_axes(camera);
     if error return false, error;
     part := part_of_picture(texture, source, mirrored = size.x < 0, upside_down = size.y < 0);
+    for float32.[part.left, part.top, part.right, part.bottom] if !Math.is_finite(it) return false, NOT_FINITE;
 
     right := Vector3.{xx axes.right.x, xx axes.right.y, xx axes.right.z};
     upright := ifx length(up) > 0 then normalize(up) else up;
@@ -40,14 +41,14 @@ draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, posi
         error = append_shaded_picture_3d(texture, corners, texcoords_of(part), tint);
         return !error, error;
     }
-    square:, error = square_with(part);
-    if error return false, error;
-    maps := MaterialMap.[.{texture = texture, color = tint}];
-    ok:, error = draw_mesh(square, .{maps = maps}, placed);
-    return ok, error;
+    error = prepare_square();
+    if !error error = append_picture_3d(square, texture, SQUARE, texcoords_of(part), tint, placed, "draw_billboard");
+    return !error, error;
 }
 
 #scope_file
+
+NOT_FINITE :: "The source, position, size and rotation of a billboard must be finite.";
 
 SQUARE :: Vector3.[.{0, 0, 0}, .{1, 0, 0}, .{1, 1, 0}, .{0, 1, 0}];
 
@@ -55,13 +56,7 @@ Picture_Part :: struct {
     left, top, right, bottom: float32;
 }
 
-Kept_Square :: struct {
-    part: Picture_Part;
-    id: u64;
-}
-
-kept_squares: [64] Kept_Square;
-oldest_square: s64;
+square: Mesh;
 
 picture_error :: (texture: Texture2D) -> string {
     if !is_texture_valid(texture) return "Provide a live texture. This one is empty or already unloaded.";
@@ -85,27 +80,17 @@ places_in :: (start: float32, length: float32, size: float32, repeats: bool) -> 
     return first - whole, last - whole;
 }
 
-square_with :: (part: Picture_Part) -> Mesh, error: string {
-    TRIANGLES :: 2;
-    for kept_squares if same_part(it.part, part) && backend.mesh_facts(it.id) return .{triangle_count = TRIANGLES, id = it.id}, "";
-    corners, texcoords := SQUARE, texcoords_of(part);
-    indices := u32.[0, 1, 2,  0, 2, 3];
-    square := Mesh.{vertex_count = 4, triangle_count = TRIANGLES, vertices = .{12, xx corners.data}, texcoords = .{8, xx texcoords.data}, indices = indices};
-    ok, error := upload_mesh(*square, dynamic = false);
-    if !ok return .{}, error;
-    kept := *kept_squares[oldest_square];
-    release_mesh(kept.id);
-    kept.* = .{part, square.id};
-    oldest_square = (oldest_square + 1) % kept_squares.count;
-    return .{triangle_count = TRIANGLES, id = square.id}, "";
+prepare_square :: () -> error: string {
+    if backend.mesh_facts(square.id) return "";
+    corners := SQUARE;
+    square = .{vertex_count = 4, triangle_count = 2, vertices = .{12, xx corners.data}, indices = u32.[0, 1, 2,  0, 2, 3]};
+    _, error := upload_mesh(*square, dynamic = false);
+    square.vertices, square.indices = .[], .[];
+    return error;
 }
 
 texcoords_of :: (using part: Picture_Part) -> [4] [2] float32 {
     return .[.[left, bottom], .[right, bottom], .[right, top], .[left, top]];
-}
-
-same_part :: (a: Picture_Part, b: Picture_Part) -> bool {
-    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
 
 #import "Basic";

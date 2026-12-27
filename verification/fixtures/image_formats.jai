@@ -88,6 +88,23 @@ reject :: (path: string, diagnostic: string) {
     print("Rejected %\n", error);
 }
 
+check_large :: (path: string) {
+    WIDTH :: 4097;
+    HEIGHT :: 4096;
+    texture, error := m.load_texture(path);
+    check(!error && texture.width == WIDTH && texture.height == HEIGHT, tprint("Load % % %", path, texture, error));
+    pixels := NewArray(WIDTH * HEIGHT * 4, u8);
+    defer array_free(pixels);
+    ok, reason := backend.read_texture(texture.id, pixels);
+    check(ok && !reason, tprint("Large PNG readback %", reason));
+    first := array_view(pixels, 0, 4);
+    last := array_view(pixels, pixels.count - 4, 4);
+    check(memcmp(first.data, u8.[0, 0, 0, 255].data, 4) == 0 && memcmp(last.data, u8.[200, 200, 200, 255].data, 4) == 0,
+          tprint("Large PNG corners % %", first, last));
+    check(m.unload_texture(texture), "Release large PNG");
+    print("PNG %x% first % last %\n", WIDTH, HEIGHT, first, last);
+}
+
 copy_asset :: (source: string, destination: string) {
     data, read := read_entire_file(source);
     check(read, tprint("Read %", source));
@@ -96,16 +113,16 @@ copy_asset :: (source: string, destination: string) {
 }
 
 exercise_files :: (inputs: string, output: string) {
-    reject(tprint("%/missing.png", inputs), "Could not open");
-    reject(tprint("%/invalid.png", inputs), "Unrecognized image signature");
+    reject(tprint("%/missing.png", inputs), "does not exist");
+    reject(tprint("%/invalid.png", inputs), "do not start like a known image file");
     reject(tprint("%/truncated.png", inputs), "truncated PNG");
-    reject(tprint("%/truncated.jpg", inputs), "end-of-image marker");
-    reject(tprint("%/no-end.jpg", inputs), "end-of-image marker");
+    reject(tprint("%/truncated.jpg", inputs), "cut short");
+    reject(tprint("%/no-end.jpg", inputs), "cut short");
     reject(tprint("%/bad-header.png", inputs), "PNG chunk checksum mismatch");
     reject(tprint("%/bad-header.jpg", inputs), "bad frame header");
-    reject(tprint("%/wide.png", inputs), "at most 16384");
-    reject(tprint("%/wide.jpg", inputs), "at most 16384");
-    reject(tprint("%/too-many-pixels.png", inputs), "16777216 pixels in total");
+    reject(tprint("%/wide.png", inputs), "device limits");
+    reject(tprint("%/wide.jpg", inputs), "device limits");
+    check_large(tprint("%/large.png", inputs));
 
     path := tprint("%/reload.png", output);
     copy_asset(tprint("%/truncated.png", inputs), path);
@@ -137,7 +154,7 @@ exercise_override :: () {
     missing_path := "override/missing/alpha.png";
     missing, detail := load_image_scene(missing_path);
     check(!missing.alpha.id && !missing.patches.id &&
-          contains(detail, missing_path) && contains(detail, "Could not open"),
+          contains(detail, missing_path) && contains(detail, "does not exist"),
           tprint("Missing explicit override must report its path, got %", detail));
     print("Explicit override pixels and missing override path matched\n");
 }

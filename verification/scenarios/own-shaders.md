@@ -30,7 +30,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 111 matches on Vulkan, 3 on Direct3D 12, `PASS own shaders`, the line that loads
+Expect 117 matches on Vulkan, 3 on Direct3D 12, `PASS own shaders`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/own_shaders.jai) compares every pixel with zero tolerance. It
 runs everything three times: at 400 by 200, after a resize to 420 by 240, and at 400
@@ -46,6 +46,7 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | Picture | Expected result |
 | --- | --- |
 | `shapes` | Rectangles, textures, mirrored parts, thin and thick lines and outlines inside the shader are swapped, those outside are not. `clear_background` keeps its color. Circles, gradients and text are checked at nine points. |
+| `unusable-numbers` | Only the background. The calls with NaN and infinite numbers of the [shapes texture check](drawing-modes.md#shapes-texture) succeed inside a shader too, with and without a shapes texture. In a 3D view the circles name the missing `end_mode_3d`. |
 | `values`, `kept-values` | 19 squares show one value each: `float`, `vec2`, `vec3`, `vec4`, `ivec3`, `uint`, `bool`, three elements of a `vec3` list, a `float` list, a struct in a list, a moved point through a `mat4`, and start values from the text. A value set between two squares changes only the later one. In the next frame all of them are still there. |
 | `start-values` | Five squares show start values: a struct, a list of structs, a struct with a matrix and a list inside, one that only the vertex stage has, and `0.0` in one stage with `-0.0` in the other. |
 | `numbers-of-another-kind` | After a refused `s32` for a `uint`, `u32` for an `ivec2` and whole numbers for a `vec3` the squares still show the last values. A `bool` takes `s32` and `u32`. A list of `Vector2` for a `vec3` list and of `Vector4` for a `float` list are refused, plain numbers and `Vector3` are taken. |
@@ -53,6 +54,7 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | `many-values` | 5,000 squares with a value of their own in one frame. |
 | `wrap` | Texture coordinates from -1 to 2 with `.REPEAT`, `.CLAMP` and `.MIRROR_REPEAT`. |
 | `window-coordinates`, `target-coordinates`, `steps` | `gl_FragCoord` starts at the lower left in the window and in a render texture. `dFdy` counts upwards. |
+| `shape-coordinates` | `fragTexCoord` in four steps for each axis. Red grows to the right and green downwards across the whole rectangle, gradient, `draw_pixel` and rounded rectangle without roundness. They turn with the turned rectangle. A triangle has them from corner to corner. In a circle sector and in an outline each piece starts again. Two lines drawn as turned rectangles have them from end to end. The fixture also reads ten lines and outlines from the window, which must have `(0, 0)` everywhere. |
 | `second-textures`, `kept-second-texture`, `second-target` | The right half shows a second texture, changed four times in one frame, updated and unloaded while drawings wait. It stays set in the next frame. A render texture works after something was drawn into it. |
 | `released` | A square whose shader was unloaded right after the drawing still shows. |
 | `vertex-stage`, `vertex-stage-texture` | Outputs and inputs in different orders join by name. A uniform moves the corners. A vertex stage reads the color of a render texture that changed in the same frame. |

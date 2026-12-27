@@ -34,8 +34,8 @@ compile_stage :: (stage_text: Stage_Text, stage: compiler.Stage, rules := compil
     using stage_text;
     source := complete_source(text, stage);
     defer free(source);
-    macros: [] compiler.Macro = .[RESERVED_WORD, OLD_FUNCTION, AUTHOR_MAIN];
-    if stage == .FRAGMENT macros = .[RESERVED_WORD, OLD_FUNCTION, UPWARD_COORDINATES, UPWARD_CHANGE];
+    macros: [] compiler.Macro = .[RESERVED_WORD, OLD_FUNCTION, OLD_CUBE_FUNCTION, AUTHOR_MAIN];
+    if stage == .FRAGMENT macros = .[RESERVED_WORD, OLD_FUNCTION, OLD_CUBE_FUNCTION, UPWARD_COORDINATES, UPWARD_CHANGE];
     compiled, messages, error := compiler.compile(source, stage, name, macros, rules);
     if !error && messages error = tprint("The % stage does not compile. %", STAGE_NAMES[stage], readable(messages, text, name));
     return compiled, error;
@@ -58,6 +58,7 @@ name_in_source :: (name: string) -> string {
 
 RESERVED_WORD      :: compiler.Macro.{"sampler", "mrkn_sampler"};
 OLD_FUNCTION       :: compiler.Macro.{"texture2D", "texture"};
+OLD_CUBE_FUNCTION  :: compiler.Macro.{"textureCube", "texture"};
 AUTHOR_MAIN        :: compiler.Macro.{"main", "mrkn_main"};
 UPWARD_COORDINATES :: compiler.Macro.{"gl_FragCoord", "mrkn_upward(gl_FragCoord)"};
 UPWARD_CHANGE      :: compiler.Macro.{"dFdy(p)", "(-dFdy(p))"};

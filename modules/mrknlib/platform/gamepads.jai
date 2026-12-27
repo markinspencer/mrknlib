@@ -31,7 +31,7 @@ Gamepad :: struct {
 
 start_gamepads :: () {
     if !SDL_InitSubSystem(.GAMEPAD) {
-        log_error("Could not start gamepad support (%).", to_string(SDL_GetError()));
+        logging.report_error("Could not start gamepad support (%).", to_string(SDL_GetError()));
         return;
     }
     input.gamepads_started = true;
@@ -61,7 +61,7 @@ connect_gamepad :: (id: SDL_JoystickID, at: Moment) {
 
     handle := SDL_OpenGamepad(id);
     if !handle {
-        log_error("Could not open a gamepad (%).", to_string(SDL_GetError()));
+        logging.report_error("Could not open a gamepad (%).", to_string(SDL_GetError()));
         return;
     }
     input.gamepads[slot].id = id;
@@ -135,6 +135,7 @@ translate_gamepad_axis :: (event: *SDL_GamepadAxisEvent, at: Moment) {
 
 #import "Basic";
 #import "Extensions/SDL3";
+logging :: #import "mrknlib/logging";
 
 TRIGGER_PRESS_POINT: float32 : 0.1;
 

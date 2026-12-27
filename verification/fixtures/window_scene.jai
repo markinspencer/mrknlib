@@ -114,12 +114,16 @@ expect_reported_size :: (action: string, width: s32, height: s32) {
 }
 
 expect_one_resize :: (action: string) {
+    expect_resizes(action, 1);
+}
+
+expect_resizes :: (action: string, expected: s64) {
     count: s64;
     for 1..6 {
         draw_scene();
         if m.is_window_resized() count += 1;
     }
-    check(count == 1, "%: is_window_resized was true in % frames, expected 1", action, count);
+    check(count == expected, "%: is_window_resized was true in % frames, expected %", action, count, expected);
 }
 
 expect_pointer :: (action: string) {

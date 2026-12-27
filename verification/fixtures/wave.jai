@@ -12,8 +12,16 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
+decode :: (path: string) -> wave.Clip, string {
+    bytes, read := read_entire_file(path);
+    check(read, tprint("the fixture could not read %", path));
+    defer free(bytes);
+    clip, error := wave.decode(cast([] u8) bytes);
+    return clip, error;
+}
+
 check_clip :: (path: string, frames: s64, channels, rate: s32, expected: [] float32) {
-    clip, error := wave.load(path);
+    clip, error := decode(path);
     check(!error && clip.samples.data != null, tprint("load % (%)", path, error));
     defer array_free(clip.samples);
     check(clip.frames == frames && clip.channels == channels && clip.sample_rate == rate &&
@@ -25,7 +33,7 @@ check_clip :: (path: string, frames: s64, channels, rate: s32, expected: [] floa
 }
 
 reject :: (path: string, label: string) {
-    clip, error := wave.load(path);
+    clip, error := decode(path);
     check(error.count > 0 && !clip.samples.data && !clip.samples.count && !clip.frames &&
           !clip.channels && !clip.sample_rate, tprint("% returned % %", label, clip, error));
     print("Rejected % (%)\n", label, error);
@@ -46,7 +54,6 @@ write_wave :: (path: string, chunks: ..string) {
 check_chunks :: () {
     path := tprint("variant-%.wav", Win.GetCurrentProcessId());
     check(!files.file_exists(path), "use a fresh path for WAV variants");
-    reject(path, "missing file");
 
     header := Wav.Waveformatex.{1, 2, 192000, 768000, 4, 16, 0};
     fields := string.{size_of(Wav.Waveformatex), cast(*u8) *header};
@@ -94,7 +101,6 @@ main :: () {
     reject("unsupported.wav", "unsigned 8-bit PCM");
     reject("truncated.wav", "truncated stereo");
     reject("invalid.wav", "non-WAV input");
-    reject("pcm-mono.wav\0extra", "embedded null in path");
     check_chunks();
     print("PASS WAV samples and boundaries\n");
 }

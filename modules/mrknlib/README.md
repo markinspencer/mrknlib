@@ -6,10 +6,15 @@ mrknlib is a library for games in Jai on Windows. Its calls follow
 draws with Vulkan or Direct3D 12. Some parts of raylib are
 [still missing](#what-is-still-missing).
 
+**[Every call on one page](calls.md)** lists the exact signatures, what each call does,
+when it fails, what you free and which raylib function it covers.
+
 ## Your first program
 
 You need the [compiler, MSVC and the Vulkan SDK](../../README.md#dependencies-and-downloads)
-once. After that, every program takes four steps.
+once. Add the folder of `jaic.exe` to `Path` in the environment variables of Windows and save
+the folder of the Vulkan SDK there as `VULKAN_SDK`. Then every new window knows them, and every
+program takes four steps.
 
 **1.** Make a new folder and save this as `main.jai` in it.
 
@@ -43,7 +48,8 @@ main :: () {
 **2.** Open a PowerShell window that knows the MSVC linker. With Visual Studio
 or its Build Tools, open **x64 Native Tools Command Prompt** from the Start menu
 and type `powershell`. With a portable MSVC folder, type this in any PowerShell
-window. Put in the path of your folder.
+window. Put in the path of your folder. Without this step the build stops with
+`no linker for x86_64-pc-windows-msvc`.
 
 ```powershell
 cmd /k "C:\path\to\msvc\setup_x64.bat && powershell"
@@ -118,7 +124,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | Window and loop | [Windows, fullscreen and monitors](windows.md), [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
 | Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
 | Drawing | [Shapes, outlines and curves](shapes.md), [textures and render textures](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md), [clip and blend modes](drawing-modes.md), [own shaders](shaders.md) |
-| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md) |
+| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
 | Files and data | [File contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
@@ -128,8 +134,8 @@ The same program runs on Direct3D 12. Build it into a second folder.
 
 - Call mrknlib from one thread, the one that opened the window.
 - A call that can fail returns `ok, error`. You can ignore both. `init_window`
-  and the calls that load a texture, a font or a sound also
-  [print their error](trace.md#send-messages-somewhere-else).
+  and the calls that load or save a file also
+  [print their error](trace.md#messages-of-the-library).
 - Texts that the library returns are in temporary storage. Call
   `reset_temporary_storage()` once per pass of your loop, as above. Copy a text
   that you want to keep.
@@ -163,7 +169,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | `get_render_width()`, `get_render_height()` | Size in pixels, or the size of the render texture you draw into. |
 | `set_target_fps(60)` | Limits the frame rate. 0 removes the limit. |
 | `get_frame_time()` | Seconds between the last two frames. |
-| `get_time()`, `get_fps()` | Seconds since `init_window` and the frame rate. |
+| `get_time()`, `get_fps()` | Seconds on [a clock that keeps running](timing.md#long-times) and the frame rate. |
 
 The window keeps its size unless you set `.WINDOW_RESIZABLE`. The
 [window guide](windows.md) lists the other flags and the calls for fullscreen,
@@ -231,6 +237,15 @@ Every begin call needs its end call. If one is missing, for example
 | `draw_circle(center_x, center_y, radius, color)`, `draw_circle(center, radius, color)` | A filled circle. |
 | `draw_circle_lines(center, radius, color)`, `draw_circle_lines(center, radius, thick, color)` | The edge of a circle. `thick` grows inward, a negative one outward. |
 
+A rectangle with a negative width and a negative height goes to the left and up from
+its position. This one covers the pixels 16 to 39 in both directions:
+
+```jai
+draw_rectangle(40, 40, -24, -24, GOLD);
+```
+
+If only one of the two is negative, or one is 0, nothing appears.
+
 ### More filled shapes
 
 | Call | What it draws |
@@ -297,7 +312,7 @@ draw_texture(player, 40, 60);
 
 | Call | What it does |
 | --- | --- |
-| `load_texture(file_name)` | Loads a PNG, JPEG or BMP file. |
+| `load_texture(file_name)` | Loads a PNG, JPEG, BMP, GIF, TGA, QOI or another [supported file](images.md). |
 | `draw_texture(texture, x, y, tint)` | Draws the texture. `tint` is `WHITE` if you leave it out. |
 | `draw_texture(texture, position, rotation, scale, tint)` | Turned and scaled. |
 | `draw_texture(texture, source, position, tint)` | One part of it, such as a frame of an animation. |
@@ -392,7 +407,9 @@ sparks shine through each other. Both work with Vulkan only for now. The
 Sound starts only when you call `init_audio_device()`. The window and audio are
 independent, and either can close first.
 
-Put a sound `ping.wav` into the folder `assets` beside `main.jai`.
+Put a sound `ping.wav` into the folder `assets` beside `main.jai`. To make a sound
+in your program, write a WAV file with 16-bit samples with `save_file_data` and
+load it with `load_sound`.
 
 ```jai
 #import "Basic";
@@ -446,6 +463,17 @@ play_sound(shots[next]);
 next = (next + 1) % shots.count;
 ```
 
+You can stop a loaded sound or give it a valid volume even while it is silent.
+`stop_sound` and `set_sound_volume` return `true` then too. To switch a sound on and off
+with one key, ask whether it plays:
+
+```jai
+if is_key_pressed(.M) {
+    if is_sound_playing(music) stop_sound(music);
+    else play_sound(music);
+}
+```
+
 The samples stay in memory until the original and all its aliases are
 unloaded, in any order. `close_audio_device()` unloads what is left. A sound
 from before that stays invalid when you open the device again.
@@ -457,7 +485,9 @@ nothing. Lower the volumes if sounds that overlap distort.
 `sound.frame_count` is the length in samples per channel.
 `sound.stream.sample_rate` and `sound.stream.channels` describe the file. The
 length in seconds is
-`cast(float32) sound.frame_count / sound.stream.sample_rate`.
+`cast(float32) sound.frame_count / sound.stream.sample_rate`. All three numbers are
+`u32`. Make them `s64` before you subtract, as in
+`cast(s64) long.frame_count - short.frame_count`, because a `u32` cannot be negative.
 
 `init_audio_device`, `load_sound` and `load_sound_alias` also print their error.
 Without an output you can keep drawing and try again later. Errors
@@ -481,7 +511,8 @@ left and right, starting with the left channel.
 | Part | Not there yet |
 | --- | --- |
 | Images | Text on images |
-| Direct3D 12 | Clip, blend modes, your own shaders, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes |
-| 3D | Edges of a model, `.vox` and `.m3d` files, saving meshes |
-| Shaders | Textures of other kinds than `sampler2D`, such as cube maps |
+| Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs, calls that change or split a text. Jai's `String` module does much of the last. |
+| Direct3D 12 | Clip, blend modes, your own shaders, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes, edges of a model, cubemaps |
+| 3D | `.vox` and `.m3d` files, stereo views |
+| Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, other files than WAV, pitch, pan and pause |

@@ -12,7 +12,7 @@ Sound :: struct {
 
 init_audio_device :: () -> bool, string {
     error := open_device();
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return !error, error;
 }
 
@@ -43,18 +43,18 @@ get_master_volume :: () -> float32 {
 
 load_sound :: (file_name: string) -> Sound, string {
     sound, error := load_samples(file_name);
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return sound, error;
 }
 
 load_sound_alias :: (source: Sound) -> Sound, string {
     index, missing := live_index(source);
     if missing {
-        log_error("%", missing);
+        logging.report_error("%", missing);
         return .{}, missing;
     }
     alias, error := add_sound(audio.sounds[index].samples);
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return alias, error;
 }
 
@@ -155,14 +155,21 @@ open_device :: () -> string {
 
 load_samples :: (file_name: string) -> Sound, string {
     if !audio.device return .{}, NO_DEVICE;
+    bytes, unreadable := read_file_data(file_name);
+    if unreadable return .{}, unreadable;
+    defer array_free(bytes);
+
     push_allocator(audio.sounds.allocator);
-    clip, error := wave.load(file_name);
-    if error return .{}, error;
+    clip, error := wave.decode(bytes);
+    if error return .{}, tprint("Could not load %. %", file_name, error);
     samples := New(Shared_Samples);
     samples.clip = clip;
     sound, reason := add_sound(samples);
-    if reason free_unused(samples);
-    return sound, reason;
+    if reason {
+        free_unused(samples);
+        return .{}, tprint("Could not load %. %", file_name, reason);
+    }
+    return sound, "";
 }
 
 add_sound :: (samples: *Shared_Samples) -> Sound, string {

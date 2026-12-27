@@ -142,6 +142,11 @@ share one draw command. The fixture also checks the errors, the two queries and
 that a closed window forgets the texture. A render texture whose only picture was
 in a discarded frame must be forgotten too, and a loaded texture must stay.
 
+At the end of each frame it calls every form of `draw_pixel`, `draw_rectangle`, `draw_line`, `draw_circle` and
+`draw_circle_lines` with one number after the other replaced by NaN, infinity and minus infinity. It does so with and
+without a shapes texture, each time also under a zoomed camera. All calls must succeed and leave no pixel. Outside a
+frame the circles must name the missing `begin_drawing` instead.
+
 ### Compare textured shapes with raylib
 
 The [raylib comparison](../fixtures/shapes_raylib.jai) runs from the library

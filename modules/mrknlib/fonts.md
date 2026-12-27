@@ -105,7 +105,9 @@ base size. There is no kerning.
 
 The file must be a single TrueType font with a `glyf` table, a horizontal
 header and a Unicode character map that includes space and `?`. It can have
-up to 16 MiB, 8192 characters and glyphs up to 256 pixels on each side.
+up to 16 MiB, 8192 characters and glyphs up to 256 pixels on each side. All
+glyphs together can take 32 MiB, one byte for each pixel. Entries of the map above
+U+10FFFF, the last Unicode character, are ignored.
 OpenType fonts with CFF outlines are not supported yet. Neither are sizes
 above 64. Both return an error.
 
@@ -115,7 +117,8 @@ of the font with your program. The project builder adds the FreeType notice.
 ## BDF text
 
 [Supported font files](../../assets/fonts/README.md#supported-font-files)
-lists what a BDF file must contain. Its base size is its ascent plus descent.
+lists what a BDF file must contain. It can have up to 4 MiB. Its base size is
+its ascent plus descent.
 
 ## Origin of the built-in font
 

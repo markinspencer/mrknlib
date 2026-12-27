@@ -45,6 +45,11 @@ is_unloaded :: (mesh: Mesh) -> bool {
     return mesh.id && !ownership.is_live(mesh.id, .MESH);
 }
 
+error_of_arrays :: (mesh: Mesh) -> string {
+    _, error := facts_of(mesh, arrays_of(mesh));
+    return error;
+}
+
 adopt_mesh :: (mesh: *Mesh, dynamic := false) -> error: string {
     if mesh.id return ALREADY_UPLOADED;
     error := upload(mesh);
@@ -187,24 +192,43 @@ facts_of :: (mesh: Mesh, arrays: backend.Mesh_Arrays) -> backend.Mesh_Facts, err
     return facts, error;
 }
 
+INVALID_COORDINATES :: "Mesh positions and texture coordinates must be finite.";
+
+extend_bound :: inline (bound: *float32, value: float32) -> bool {
+    if !Math.is_finite(value) return false;
+    bound.* = max(bound.*, Math.abs(value));
+    return true;
+}
+
 include_values :: (facts: *backend.Mesh_Facts, buffer: MeshBuffer, bytes: [] u8, first_value: s64) -> error: string {
     if buffer == {
         case .POSITION;
-            for value: array_of(float32, bytes) {
-                if !Math.is_finite(value) return "Mesh positions and texture coordinates must be finite.";
-                axis := (first_value + it_index) % 3;
-                facts.bounds[axis] = max(facts.bounds[axis], Math.abs(value));
+            if first_value % 3 == 0 && bytes.count % size_of([3] float32) == 0 {
+                for point: array_of([3] float32, bytes) {
+                    for value, axis: point if !extend_bound(*facts.bounds[axis], value) return INVALID_COORDINATES;
+                }
+            } else {
+                for value: array_of(float32, bytes) {
+                    axis := (first_value + it_index) % 3;
+                    if !extend_bound(*facts.bounds[axis], value) return INVALID_COORDINATES;
+                }
             }
         case .TEXCOORD;
+            finite := true;
+            repeats := false;
             for array_of(float32, bytes) {
-                if !Math.is_finite(it) return "Mesh positions and texture coordinates must be finite.";
-                if it < 0 || it > 1 || (it == 1 && !D3D12) facts.repeats = true;
+                finite &= Math.is_finite(it);
+                repeats |= shows_outside(it);
             }
+            if !finite return INVALID_COORDINATES;
+            facts.repeats |= repeats;
         case .COLOR;
             if bytes.count facts.colored = true;
             for bytes if (first_value + it_index) % 4 == 3 && it != 255 facts.transparent = true;
         case .INDICES;
-            for array_of(u32, bytes) if it >= facts.vertex_count return "A mesh index points past the last vertex.";
+            largest: u32;
+            for array_of(u32, bytes) largest = max(largest, it);
+            if largest >= facts.vertex_count return "A mesh index points past the last vertex.";
     }
     return "";
 }

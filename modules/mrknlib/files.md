@@ -8,10 +8,10 @@ These calls load and save whole files. They need no window.
 
 main :: () {
     saved, error := save_file_text("score.txt", "best = 1200\n");
-    if !saved { print("%\n", error); return; }
+    if !saved return;
 
     text, load_error := load_file_text("score.txt");
-    if load_error { print("%\n", load_error); return; }
+    if load_error return;
     defer free(text);
     print("%", text);
 }
@@ -31,10 +31,11 @@ main :: () {
 
 - `error` is empty when the call worked. It stays valid until the next
   `reset_temporary_storage()`. A call that failed gives you nothing to free.
+- Each call also [writes its error to the log](trace.md#messages-of-the-library).
 - Paths are UTF-8 and can use `/` or `\`.
 - A file that already exists is replaced when you save, copy or move.
 - The save calls need a directory that exists. `file_copy` and `file_move`
-  create it.
+  create it. `file_copy` creates none while a [callback](#callbacks) saves the data.
 - A save empties the old file first. If the program stops in the middle, the
   old contents are gone.
 - An empty file loads as an empty result without an error.
@@ -72,7 +73,7 @@ main :: () {
     set_load_file_text_callback(load_from_pack, *pack);
 
     text, error := load_file_text("pack:/hello");
-    if error { print("%\n", error); return; }
+    if error return;
     defer free(text);
     print("%\n", text);
 }
@@ -91,11 +92,25 @@ main :: () {
 - Return a copy that was made with the allocator of the context, because the
   caller frees it.
 - `null` as the callback goes back to the disk.
-- The data callbacks also serve images and `file_copy`. The text callbacks also
-  serve `file_text_replace`, `file_text_find_index`, `export_data_as_code`,
-  `export_image_as_code` and [recordings](recording.md).
-- Textures, fonts, sounds and models that you load by name still come from the
-  disk. So does the file that `file_move` moves.
+- The data callbacks also serve images, [textures](textures.md), [fonts](fonts.md),
+  sounds and `file_copy`. The text callbacks also serve [shaders](shaders.md),
+  `file_text_replace`, `file_text_find_index`, `export_data_as_code`,
+  `export_image_as_code`, [`export_mesh`, `export_mesh_as_code`](models.md#save-a-mesh)
+  and [recordings](recording.md).
+- When your callback returns `false`, the call returns an error with the name of the
+  file: `The file load callback declined player.png.` There is nothing usable then,
+  except that `load_font` gives you the built-in font.
+- A model still loads without its material files and pictures. The log names what is
+  left out.
+- All files of a [model](models.md) come through the data callback: the model
+  itself, its material files, its buffers and its pictures. Your callback gets the
+  folder of the model with the name that stands in the file. `ship.png` in
+  `pack:/ships/ship.obj` becomes `pack:/ships/ship.png`.
+- For an OBJ file your callback gets the name of its material file twice, once to see if
+  you have it and once to read it. Other names in an OBJ file can also be
+  [read in several ways](obj.md#materials). Your callback then gets each of them until
+  it has one, and that one once more.
+- `file_move` always works on the disk.
 - Do not call the same mrknlib call inside its own callback. It would call itself
   without end.
 
@@ -118,6 +133,8 @@ except letters and digits becomes `_`, and a digit in front gets a `_` before it
 - raylib treats an empty file as an error.
 - raylib's text calls turn the Windows line break CR LF into LF and back. Here
   the text stays as it is, so an index counts both characters.
+- raylib asks the text callback for an `.obj` file and always reads its `.mtl` file
+  from the disk. Here both come through the data callback.
 - `file_copy` tells you when the source is missing. raylib reports success.
 - `file_move` keeps a file that you move onto itself. raylib deletes it.
 - raylib writes the file again when `FileTextReplace` finds nothing.

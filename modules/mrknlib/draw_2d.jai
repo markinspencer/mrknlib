@@ -64,7 +64,8 @@ draw_line :: (start_x: int, start_y: int, end_x: int, end_y: int, color: Color) 
 draw_line :: (start: Vector2, end: Vector2, color: Color) -> bool, string {
     error := draw_2d_scope_error("draw_line");
     if error return false, error;
-    append_thin_line(to_screen(start), to_screen(end), color);
+    from, to := to_screen(start), to_screen(end);
+    if finite_point(from) && finite_point(to) append_thin_line(from, to, color);
     return true, "";
 }
 
@@ -116,7 +117,7 @@ draw_circle :: (center: Vector2, radius: float32, color: Color) -> bool, string 
     error := draw_2d_scope_error("draw_circle");
     if error return false, error;
     if shapes_are_textured() {
-        ok:, error = draw_circle_sector(center, radius, 0, 360, CIRCLE_SEGMENTS, color);
+        ok:, error = draw_whole_ring(center, 0, radius, color);
         return ok, error;
     }
     append_ring(to_screen(center), to_screen_length(radius), to_screen_length(radius), color);
@@ -134,7 +135,7 @@ draw_circle_lines :: (center: Vector2, radius: float32, color: Color) -> bool, s
     drawn_radius := to_screen_length(radius);
     if shader_is_active() {
         half_a_pixel := 0.5 / to_screen_length(1);
-        ok:, error = draw_ring(center, radius - half_a_pixel, radius + half_a_pixel, 0, 360, CIRCLE_SEGMENTS, color);
+        ok:, error = draw_whole_ring(center, radius - half_a_pixel, radius + half_a_pixel, color);
         return ok, error;
     }
     if drawn_radius > 0 append_ring(to_screen(center), drawn_radius + 0.5, 1, color);
@@ -145,7 +146,7 @@ draw_circle_lines :: (center: Vector2, radius: float32, thick: float32, color: C
     error := draw_2d_scope_error("draw_circle_lines");
     if error return false, error;
     if shapes_are_textured() {
-        ok:, error = draw_ring(center, radius - thick, radius, 0, 360, CIRCLE_SEGMENTS, color);
+        ok:, error = draw_whole_ring(center, radius - thick, radius, color);
         return ok, error;
     }
     edge, width := to_screen_length(radius), to_screen_length(thick);
@@ -172,6 +173,12 @@ place_rectangle :: (placed: Placed_Rectangle, color: Color) {
     vertex := backend.Vertex.{color = color_bytes(color)};
     if shapes_are_textured() append_shape(.[corners[0], corners[3], corners[2], corners[1]], .[vertex, vertex, vertex, vertex]);
     else append_rectangle(corners, vertex);
+}
+
+draw_whole_ring :: (center: Vector2, inner_radius: float32, outer_radius: float32, color: Color) -> bool, string {
+    if !finite_point(center) || !Math.is_finite(inner_radius) || !Math.is_finite(outer_radius) return true, "";
+    ok, error := draw_ring(center, inner_radius, outer_radius, 0, 360, CIRCLE_SEGMENTS, color);
+    return ok, error;
 }
 
 append_ring :: (center: Vector2, radius: float32, thickness: float32, color: Color) {

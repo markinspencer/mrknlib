@@ -47,6 +47,9 @@ Focused_Scene :: struct {
     texture: m.Texture2D;
     mesh: Scene_Mesh;
     font: m.Font;
+    material: m.Material;
+    plain_material: m.Material;
+    plain_transform: m.Matrix;
 }
 
 image_from :: (width: s32, height: s32, pixels: [] u8, mipmaps := false) -> Image {
@@ -55,7 +58,6 @@ image_from :: (width: s32, height: s32, pixels: [] u8, mipmaps := false) -> Imag
 
 sprite_scene :: () -> Focused_Scene {
     scene := Focused_Scene.{drawing = .SPRITE, width = 320, height = 144};
-    memset(*scene.camera, 0, size_of(m.Camera3D));
     scene.image = image_from(1, 1, SPRITE_TEXEL);
     return scene;
 }
@@ -157,37 +159,48 @@ prepare_copies :: (scene: *Focused_Scene) {
     for scene.copies scene.transforms[it_index], scene.tints[it_index] = matrix_of(it.transform), it.tint;
 }
 
+prepared :: (scene: Focused_Scene) -> Focused_Scene {
+    MINT :: m.Color.{65, 211, 175, 255};
+    result := scene;
+    result.material = showing(scene.texture);
+    result.plain_material = ifx scene.explicit_white then showing(scene.white, MINT) else colored(MINT);
+    result.plain_transform = m.matrix_translate(-2, 0, 0);
+    return result;
+}
+
 draw :: (scene: Focused_Scene) {
     if scene.drawing == .SPRITE {
         accept(#code m.draw_texture(scene.texture, .{20, 75}, 0, 12));
-        accept(#code m.draw_text("30 FPS", 16, 16, 20, m.RAYWHITE));
+        draw_label(scene, "30 FPS", .{16, 16}, m.RAYWHITE);
         return;
     }
     accept(#code m.begin_mode_3d(scene.camera));
     if scene.drawing == .MOSAIC draw_mosaic(scene);
     else draw_meshes(scene);
     accept(#code m.end_mode_3d());
-    if scene.drawing == .MOSAIC accept(#code m.draw_text(scene.font, "Scroll to zoom", .{236, 16}, xx (scene.font.base_size * 2), 0, m.WHITE));
+    if scene.drawing == .MOSAIC draw_label(scene, "Scroll to zoom", .{236, 16}, m.WHITE);
+}
+
+draw_label :: (scene: Focused_Scene, text: string, position: m.Vector2, color: m.Color) {
+    accept(#code m.draw_text(scene.font, text, position, xx (scene.font.base_size * 2), 0, color));
 }
 
 draw_mosaic :: (scene: Focused_Scene) {
     quad := scene.mesh.unlit_mesh;
-    mint := m.Color.{65, 211, 175, 255};
-    plain := ifx scene.explicit_white then showing(scene.white, mint) else colored(mint);
-    accept(#code m.draw_mesh(quad, plain, m.matrix_translate(-2, 0, 0)));
-    accept(#code m.draw_mesh(quad, showing(scene.texture), m.matrix_identity()));
-    accept(#code m.draw_mesh_instanced(quad, showing(scene.texture), scene.transforms, scene.tints));
+    accept(#code m.draw_mesh(quad, scene.plain_material, scene.plain_transform));
+    accept(#code m.draw_mesh(quad, scene.material, m.matrix_identity()));
+    accept(#code m.draw_mesh_instanced(quad, scene.material, scene.transforms, scene.tints));
 }
 
 draw_meshes :: (scene: Focused_Scene) {
     mesh := scene.mesh;
     if !scene.copies.count {
         if mesh.lit accept(#code m.draw_lit_mesh(mesh.lit_mesh, scene.texture, scene.light));
-        else accept(#code m.draw_mesh(mesh.unlit_mesh, showing(scene.texture), m.matrix_identity()));
+        else accept(#code m.draw_mesh(mesh.unlit_mesh, scene.material, m.matrix_identity()));
         return;
     }
     if mesh.lit accept(#code m.draw_lit_mesh_instances(mesh.lit_mesh, scene.texture, scene.copies, scene.light));
-    else accept(#code m.draw_mesh_instanced(mesh.unlit_mesh, showing(scene.texture), scene.transforms, scene.tints));
+    else accept(#code m.draw_mesh_instanced(mesh.unlit_mesh, scene.material, scene.transforms, scene.tints));
 }
 
 view_hash :: (values: [] $T) -> u64 {
@@ -196,20 +209,43 @@ view_hash :: (values: [] $T) -> u64 {
 
 scene_fingerprint :: (scene: *Focused_Scene) -> string {
     input := scene.input;
+    numbers: [12] float32;
+    if scene.drawing != .SPRITE numbers = camera_numbers(scene.camera, scene.near, CLIP_FAR);
     return sprint("%:%:%:%:%:%", ifx input.lit then view_hash(input.lit_vertices) else view_hash(input.vertices),
-                  view_hash(input.indices), view_hash(scene.image.pixels), fnv1a_hash(*scene.camera, size_of(m.Camera3D)),
+                  view_hash(input.indices), view_hash(scene.image.pixels), view_hash(numbers),
                   view_hash(scene.copies), fnv1a_hash(*scene.light, size_of(m.Directional_Light)));
 }
 
-upload_image :: (image: Image, filter := m.TextureFilter.POINT) -> m.Texture2D {
-    source, error := m.image_copy(.{data = image.pixels, width = image.width, height = image.height});
-    check(!error, error);
-    defer m.unload_image(source);
-    if image.mipmaps {
-        built, problem := m.image_mipmaps(*source);
-        check(built, problem);
+averaged_levels :: (image: Image) -> [] u8, levels: s32 {
+    check(image.width == CHECKER_SIZE && image.height == CHECKER_SIZE, "average the levels of the checker image");
+    pixels: [..] u8;
+    array_add(*pixels, ..image.pixels);
+    levels: s32 = 1;
+    larger, side := 0, cast(s64) image.width;
+    while side > 1 {
+        next := pixels.count;
+        row := side * 4;
+        for y: 0..side / 2 - 1 {
+            for x: 0..side / 2 - 1 {
+                corner := larger + 2 * y * row + 2 * x * 4;
+                for channel: corner..corner + 3 {
+                    sum := cast(s64) pixels[channel] + pixels[channel + 4] + pixels[channel + row] + pixels[channel + row + 4];
+                    array_add(*pixels, xx ((sum + 2) / 4));
+                }
+            }
+        }
+        larger = next;
+        side /= 2;
+        levels += 1;
     }
-    texture:, error = m.load_texture_from_image(source);
+    return pixels, levels;
+}
+
+upload_image :: (image: Image, filter := m.TextureFilter.POINT) -> m.Texture2D {
+    source := m.Image.{data = image.pixels, width = image.width, height = image.height};
+    if image.mipmaps source.data, source.mipmaps = averaged_levels(image);
+    defer if image.mipmaps free(source.data.data);
+    texture, error := m.load_texture_from_image(source);
     check(texture.id && !error, error);
     accept(#code m.set_texture_filter(texture, filter));
     accept(#code m.set_texture_wrap(texture, .CLAMP));
@@ -229,6 +265,7 @@ open_scene :: (config: Compare_Config, width: s32, height: s32) -> string {
           "set window activation hint");
     m.set_config_flags(.WINDOW_RESIZABLE);
     accept(#code m.init_window(width, height, title));
+    m.set_exit_key(.NULL);
     deadline := Win.GetTickCount64() + 5000;
     while paced && !foreground() && Win.GetTickCount64() < deadline {
         m.poll_input_events();
@@ -254,10 +291,14 @@ main :: () {
     check(m.set_clip_planes(scene.near, CLIP_FAR), "set clip planes");
     scene.white = upload_image(image_from(1, 1, WHITE_TEXEL));
     error: string;
-    if scene.drawing == .MOSAIC scene.font, error = m.load_font("assets/fonts/6x13.bdf");
+    if scene.drawing != .MESH scene.font, error = m.load_font("assets/fonts/6x13.bdf");
     check(!error, error);
     mipmapped: m.Texture2D;
-    if inspect && scene.image.mipmaps mipmapped = upload_image(scene.image, scene.filter);
+    if inspect && scene.image.width == CHECKER_SIZE {
+        reference := scene.image;
+        reference.mipmaps = true;
+        mipmapped = upload_image(reference, scene.filter);
+    }
     settle_uploads();
     window := ticks() - window_start;
     ready := native_work();
@@ -311,7 +352,7 @@ main :: () {
     write_memory();
     if scene.input.indices.count release_scene_mesh(scene.mesh);
     if mipmapped.id check(m.unload_texture(mipmapped), "release mipmapped reference texture");
-    if scene.drawing == .MOSAIC check(m.unload_font(scene.font), "release scene font");
+    if scene.drawing != .MESH check(m.unload_font(scene.font), "release scene font");
     check(m.unload_texture(drawn_texture) && m.unload_texture(scene.white), "release scene textures");
     m.close_window();
     check(!m.renderer_info().active && m.window_should_close(), "window and renderer close");

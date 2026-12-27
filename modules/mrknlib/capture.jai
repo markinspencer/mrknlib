@@ -1,13 +1,16 @@
 load_image_from_screen :: () -> Image, string {
     image, error := read_window("load_image_from_screen");
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return image, error;
 }
 
 take_screenshot :: (file_name: string) -> bool, string {
-    error := save_window(file_name);
-    if error log_error("%", error);
-    return !error, error;
+    image, error := read_window("take_screenshot");
+    if error return false, reported(error);
+    defer unload_image(image);
+    path := ifx is_path_absolute(file_name) then file_name else tprint("%/%", screenshot_folder, file_name);
+    saved:, error = export_image(image, path);
+    return saved, error;
 }
 
 #scope_module
@@ -48,16 +51,8 @@ read_window :: ($operation: string) -> Image, error: string {
         image, error := blank_image(width, height);
         if error return .{}, error;
         ok:, error = backend.read_shown_frame(image.data);
-        if !ok unload_image(image);
-        return image, error;
+        if ok return image, "";
+        unload_image(image);
+        return .{}, error;
     }
-}
-
-save_window :: (file_name: string) -> error: string {
-    image, error := read_window("take_screenshot");
-    if error return error;
-    defer unload_image(image);
-    path := ifx is_path_absolute(file_name) then file_name else tprint("%/%", screenshot_folder, file_name);
-    _, error = export_image(image, path);
-    return error;
 }

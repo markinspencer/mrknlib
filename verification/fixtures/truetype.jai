@@ -50,7 +50,7 @@ expect_failed_load :: (path: string, size: s32, cause: string) {
 
 reject_bad_inputs :: (input: Input) {
     expect_failed_load(input.damaged, 18, "Invalid TrueType file");
-    expect_failed_load(input.missing, 18, "Could not open");
+    expect_failed_load(input.missing, 18, "does not exist");
     expect_failed_load(input.font, 0, "TrueType size");
     expect_failed_load(input.font, 65, "TrueType size");
 }

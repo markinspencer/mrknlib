@@ -22,7 +22,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Rectangle`, `NPatchInfo` | The same names | Both | R4 | The same fields. |
 | `Image` | `Image` | Both | R4 | `data` is a `[] u8`. An image also remembers its allocator. |
 | `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | `Texture2D`, `RenderTexture2D` | Both | R4 | The two short names do not exist. `RenderTexture2D.depth` holds the depth of a 3D view, on Vulkan. |
-| `TextureCubemap` | `TextureCubemap` | Later | R6 | The type exists, `load_texture_cubemap` returns an error for now. Sample each labeled face along the expected axis. |
+| `TextureCubemap` | `TextureCubemap` | Vulkan | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) sample each side along the expected axis. |
 | `Font` | `Font` | Both | R5 | `id` and `base_size`. Its texture and glyphs come with R5. |
 | `GlyphInfo` | | Later | R5 | Images, advances, offsets and atlas regions of the glyphs. |
 | `Mesh`, `Model` | The same names | Both | R6 | Slices take the place of pointers and counts. `id` says [who releases them](../../../modules/mrknlib/3d.md). |
@@ -44,7 +44,7 @@ option. An accepted value that does nothing cannot close a supported option.
 
 | Reference | Members | State | Release | Note |
 | --- | ---: | --- | --- | --- |
-| [`ConfigFlags`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L555) | 16 | Both | R3 | `.MSAA_4X_HINT`, `.WINDOW_TRANSPARENT`, `.INTERLACED_HINT` and turning `.VSYNC_HINT` off do nothing yet. The [window guide](../../../modules/mrknlib/windows.md#window-flags) lists each flag. |
+| [`ConfigFlags`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L555) | 16 | Both | R3 | `.MSAA_4X_HINT`, `.WINDOW_TRANSPARENT` and turning `.VSYNC_HINT` off work on Vulkan and wait for #110 on Direct3D 12. `.INTERLACED_HINT` does nothing, as in raylib on Windows. The [window guide](../../../modules/mrknlib/windows.md#window-flags) lists each flag. |
 | [`TraceLogLevel`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L576) | 8 | Both | R3 | The [trace check](../../../verification/scenarios/trace.md) covers each threshold and the callback. |
 | [`KeyboardKey`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L589) | 110 | Both | R3 | `.MENU` is an Android key and never comes on Windows. The other keys arrive in the [check](../../../verification/scenarios/dummy-input.md#keyboard). |
 | [`MouseButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L712) | 7 | Both | R3 | `.FORWARD` and `.BACK` never come on Windows, as in raylib. |
@@ -58,7 +58,7 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`PixelFormat`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L853) | 24 | Both | R4 | The [pixel check](../../../verification/scenarios/pixels.md) covers bytes for each uncompressed format and block sizes for each compressed one. |
 | [`TextureFilter`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L883) | 6 | Vulkan | R4 | A mesh follows the filter of its texture. Lit meshes take `.POINT`, `.BILINEAR` and `.TRILINEAR` in the draw call on both renderers. |
 | [`TextureWrap`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L893) | 4 | Vulkan | R4 | A mesh follows the wrap mode of its texture. Lit meshes always clamp. |
-| [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Later | R6 | The names exist, `load_texture_cubemap` returns an error for now. Verify face order and orientation for each source layout. |
+| [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Vulkan | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) compare the order and the direction of the sides for each layout. |
 | [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Later | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
 | [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Vulkan | R4 | |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Both | R3 | A real touch screen waits for #102. |
@@ -151,12 +151,12 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `PNG` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover every color type, bit depth, transparency and interlacing, and export. |
 | `BMP` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover 1 to 32 bits, padding, both row orders and export. Run lengths are refused, as in raylib. |
 | `TGA` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover gray, color and palettes, origins, run lengths and export. |
-| `JPG` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover baseline and progressive gray and color, and export, with bounded loss. |
-| `GIF` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover frame count, order, disposal, transparency and delays. Cleared and restored frames differ from raylib. |
+| `JPG` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover baseline and progressive gray and color, and export, with bounded loss. A file can have 100 scans. |
+| `GIF` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover frame count, order, disposal, transparency and delays. Cleared and restored frames differ from raylib. A GIF and each of its frames hold at most 16777216 pixels, all frames of an animation at most 1 GiB. |
 | `QOI` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover exact RGB and RGBA pixels and export. |
 | `PEP` | Off | Later | R8 | Match the optional decoder with a known fixture |
 | `PSD` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover the merged RGB picture with alpha at 8 and 16 bits. |
-| `DDS` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover DXT1, DXT3 and DXT5 blocks, 16, 24 and 32-bit color, and mip levels. |
+| `DDS` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover DXT1, DXT3 and DXT5 blocks, 16, 24 and 32-bit color, and mip levels. Textures from DXT blocks come in R8. |
 | `HDR` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover flat and run-length rows with values up to 3200. |
 | `PIC` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover raw and run-length channel packets. |
 | `PNM` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover gray and RGB as text and bytes. |

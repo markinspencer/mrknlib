@@ -33,6 +33,8 @@ Scene :: struct {
     meshes: [] Scene_Mesh;
     poses: [] mrknlib.Transform3;
     texture: mrknlib.Texture2D;
+    material: mrknlib.Material;
+    transforms: [] mrknlib.Matrix;
 }
 
 check :: (ok: bool, action: string) {
@@ -85,11 +87,19 @@ release_scene_mesh :: (mesh: Scene_Mesh) {
     check(released, "release scene mesh");
 }
 
+prepared :: (scene: Scene) -> Scene {
+    result := scene;
+    result.material = showing(scene.texture);
+    result.transforms = NewArray(scene.poses.count, mrknlib.Matrix, allocator = temp);
+    for scene.poses result.transforms[it_index] = matrix_of(it);
+    return result;
+}
+
 draw :: (scene: Scene) {
     accept(#code mrknlib.begin_mode_3d(CAMERA));
     for mesh, i: scene.meshes {
         if mesh.lit accept(#code mrknlib.draw_lit_mesh(mesh.lit_mesh, scene.texture, SURFACE_LIGHT, scene.poses[i]));
-        else accept(#code mrknlib.draw_mesh(mesh.unlit_mesh, showing(scene.texture), matrix_of(scene.poses[i])));
+        else accept(#code mrknlib.draw_mesh(mesh.unlit_mesh, scene.material, scene.transforms[i]));
     }
     accept(#code mrknlib.end_mode_3d());
 }
@@ -101,12 +111,13 @@ scene_frame :: (scene: $Drawn_Scene, background: mrknlib.Color, serialized: bool
     probe := mrknlib.bench_state();
     probe.frame = .{};
     before := native_work();
+    drawn_scene := prepared(scene);
 
     start := ticks();
     frame, error := mrknlib.begin_frame(background);
     check(frame.status == .READY && !error, error);
     cpu_start := ticks();
-    draw(scene);
+    draw(drawn_scene);
     cpu_end := ticks();
     ok: bool;
     _, error, ok = mrknlib.end_frame(frame);

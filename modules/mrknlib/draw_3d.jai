@@ -65,7 +65,8 @@ draw_triangle_3d :: (v1: Vector3, v2: Vector3, v3: Vector3, color: Color) -> boo
 }
 
 draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string {
-    look, error := look_of(mesh, material, "draw_mesh");
+    look: Mesh_Look;
+    error := prepare_look(*look, mesh, material, "draw_mesh");
     if error return false, error;
     if !look.index_count return true, "";
     if material.shader.id {
@@ -80,7 +81,8 @@ draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string
 }
 
 draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, tints: [] Color = .[], cull := false) -> bool, string {
-    look, error := look_of(mesh, material, "draw_mesh_instanced");
+    look: Mesh_Look;
+    error := prepare_look(*look, mesh, material, "draw_mesh_instanced");
     if error return false, error;
     if tints.count && tints.count != transforms.count return false, "Provide one tint for each transform, or none.";
     if transforms.count < 0 || (transforms.count && !transforms.data) || (tints.count && !tints.data) return false, "Provide valid transforms and tints.";
@@ -199,10 +201,32 @@ append_triangles_3d :: (corners: [] Vector3, color: Color) -> error: string {
 
 append_shaded_picture_3d :: (texture: Texture2D, corners: [4] Vector3, texcoords: [4] [2] float32, color: Color) -> error: string {
     look: Mesh_Look;
-    error := show_texture(*look, texture);
+    error := show_texture(*look, texture.id);
     if error return error;
     if !are_in_range(corners) return OUT_OF_RANGE;
     append_shader_picture(backend.queue_texture(texture.id), corners, texcoords, color);
+    return "";
+}
+
+shows_outside :: (texcoord: float32) -> bool {
+    return texcoord < 0 || texcoord > 1 || (texcoord == 1 && !D3D12);
+}
+
+append_picture_3d :: (square: Mesh, texture: Texture2D, corners: [4] Vector3, texcoords: [4] [2] float32, color: Color, transform: Matrix, $call: string) -> error: string {
+    outside: bool;
+    for texcoords for it outside |= shows_outside(it);
+    maps := MaterialMap.[.{texture = texture, color = color}];
+    look: Mesh_Look;
+    error := prepare_look(*look, square, .{maps = maps}, call, outside);
+    if error return error;
+    data: backend.Mesh_Data;
+    _, error = project_mesh(*data, look, columns_of(transform));
+    if error return error;
+    placed: backend.Square;
+    for * placed it.* = .[corners[it_index].x, corners[it_index].y, corners[it_index].z, texcoords[it_index][0], texcoords[it_index][1]];
+    append_inline(*frame.squares, placed);
+    append_mesh(square.id, look, data);
+    frame.batches[frame.batches.count - 1].square = true;
     return "";
 }
 
@@ -258,16 +282,15 @@ Color_Factors :: [4] float32;
 
 UNKNOWN_MESH :: "Provide an uploaded mesh. This one was never uploaded or is already unloaded.";
 
-look_of :: (mesh: Mesh, material: Material, $call: string) -> Mesh_Look, error: string {
+prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string, outside := false) -> error: string {
     NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
-    look: Mesh_Look;
-    if !frame.view.active return look, NO_VIEW;
+    if !frame.view.active return NO_VIEW;
     facts := backend.mesh_facts(mesh.id);
-    if !facts || facts.lit return look, UNKNOWN_MESH;
+    if !facts || facts.lit return UNKNOWN_MESH;
     error := material_error(material);
-    if error return look, error;
+    if error return error;
     index_count := ifx facts.indexed then VERTICES_OF_A_TRIANGLE * mesh.triangle_count else mesh.vertex_count;
-    if index_count < 0 || index_count > facts.index_count return look, "A mesh cannot draw more triangles than it had in upload_mesh().";
+    if index_count < 0 || index_count > facts.index_count return "A mesh cannot draw more triangles than it had in upload_mesh().";
 
     shown := ifx material.maps.count then material.maps[MaterialMapIndex.DIFFUSE] else .{color = WHITE};
     look.bounds = facts.bounds;
@@ -276,20 +299,20 @@ look_of :: (mesh: Mesh, material: Material, $call: string) -> Mesh_Look, error: 
     look.colored = facts.colored;
     look.opaque = shown.color.a == 255 && !facts.transparent;
     if shown.texture.id {
-        error = show_texture(*look, shown.texture);
-        if error return look, error;
+        error = show_texture(look, shown.texture.id);
+        if error return error;
         look.sampling = backend.texture_sampling(shown.texture.id);
-        look.sampling.outside = facts.repeats;
+        look.sampling.outside = facts.repeats || outside;
         look.smooth = look.sampling.filter != .POINT || look.sampling.smaller_levels;
         if look.smooth error = backend.check_mesh_filter(shown.texture.id);
         look.opaque &= backend.is_opaque_texture(shown.texture.id);
     }
     #if D3D12 {
-        if look.colored return look, refused_without_vulkan(call, " with colors on the vertices");
-        if !look.opaque return look, refused_without_vulkan(call, " with a transparent color");
-        if look.sampling.outside && look.sampling.wrap != .CLAMP return look, refused_without_vulkan(call, " with a repeated texture");
+        if look.colored return refused_without_vulkan(call, " with colors on the vertices");
+        if !look.opaque return refused_without_vulkan(call, " with a transparent color");
+        if look.sampling.outside && look.sampling.wrap != .CLAMP return refused_without_vulkan(call, " with a repeated texture");
     }
-    return look, error;
+    return error;
 }
 
 VERTICES_OF_A_TRIANGLE :: 3;
@@ -302,7 +325,7 @@ look_of_lit :: (id: u64, texture: *Texture2D, filter: TextureFilter) -> Mesh_Loo
     look.bounds = facts.bounds;
     look.index_count = xx facts.index_count;
     if !texture return look, "";
-    error := show_texture(*look, texture.*);
+    error := show_texture(*look, texture.id);
     if error || filter == .POINT return look, error;
     if filter != .BILINEAR && filter != .TRILINEAR return look, "Choose POINT, BILINEAR, or TRILINEAR mesh filtering.";
     look.smooth = true;
@@ -313,14 +336,14 @@ look_of_lit :: (id: u64, texture: *Texture2D, filter: TextureFilter) -> Mesh_Loo
     return look, backend.check_mesh_filter(texture.id);
 }
 
-show_texture :: (look: *Mesh_Look, texture: Texture2D) -> error: string {
-    if is_drawn_into(texture.id) return DRAWN_INTO_ITSELF;
-    error := prepare_depth(texture.id);
+show_texture :: (look: *Mesh_Look, id: u64) -> error: string {
+    if is_drawn_into(id) return DRAWN_INTO_ITSELF;
+    error := prepare_depth(id);
     if error return warned_about_texture(error);
-    width, _, ready := backend.texture_size(texture.id);
-    if width == 0 return "Provide a live texture. This one is already unloaded.";
+    width, _, ready := backend.texture_size(id);
+    if width == 0 return not_a_flat_texture(id, "Provide a live texture. This one is already unloaded.");
     if !ready return "This render texture has no contents. Draw into it after begin_texture_mode() first.";
-    look.texture_id = texture.id;
+    look.texture_id = id;
     return "";
 }
 
@@ -441,12 +464,13 @@ append_piece :: (line: Pixel_Line, from: float64, to: float64, color: Color) {
     minor := 1 - line.major;
     exact_diagonal := Math.abs(line.along[0] - line.along[1]) < SUBPIXEL / 2;
     left_or_down := ifx minor == 0 then -SUBPIXEL else ifx exact_diagonal then 0.0 else SUBPIXEL;
+    half := half_thin_line(line.along[minor] / line.along[line.major]);
     corner :: (end: int, side: float64) -> [4] float32 #expand {
         point := ends[end];
         point[minor] += side + left_or_down;
         return .[xx (point[0] * 2 / frame.view.width - 1), xx (point[1] * 2 / frame.view.height - 1), xx point[2], 1];
     }
-    corners := .[corner(0, -0.5), corner(0, 0.5), corner(1, 0.5), corner(1, -0.5)];
+    corners := .[corner(0, -half), corner(0, half), corner(1, half), corner(1, -half)];
     if line.major == 1 corners[1], corners[3] = corners[3], corners[1];
     append_triangle(.[corners[0], corners[1], corners[2]], color);
     append_triangle(.[corners[0], corners[2], corners[3]], color);
@@ -605,10 +629,12 @@ project_mesh :: (draw: *backend.Mesh_Data, look: Mesh_Look, columns: [4] Vector4
     for * draw.tint it.* = look.color[it_index] * factors[it_index];
     for columns draw.clip[it_index] = project(*frame.view, .{it.x, it.y, it.z}, it.w);
     maximum: [4] float64;
-    for *value, row: maximum {
-        value.* = Math.abs(draw.clip[3][row]);
-        for bound, i: look.bounds value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
-        if !Math.is_finite(value.*) || value.* > 3.4e38 return maximum, "Mesh transform exceeds the finite clip coordinate range.";
+    for *value, row: maximum value.* = Math.abs(draw.clip[3][row]);
+    for bound, i: look.bounds {
+        for *value, row: maximum value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
+    }
+    for value: maximum {
+        if !Math.is_finite(value) || value > 3.4e38 return maximum, "Mesh transform exceeds the finite clip coordinate range.";
     }
     return maximum, "";
 }
@@ -642,7 +668,7 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
         surface, error := shader_on(material);
         if error return error;
         if tints.count && !reads_input(material.shader, "instanceTint") {
-            return "The shader of this material does not read 'instanceTint'. Add that input, or leave out the tints.";
+            return "The output of this shader does not use 'instanceTint'. Leave out the tints in this pass, or use the input in the shader.";
         }
         next:, error = reserve_copies(*frame.shaders.instances, transforms.count);
         if error return error;
@@ -667,9 +693,10 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
 
     shader_on :: (material: Material) -> Surface_Shader, error: string {
         surface := surface_shader(material);
-        for shown_textures(surface) if it {
+        shown := shown_textures(surface);
+        for samplers_of(surface) if shown[it_index] {
             look: Mesh_Look;
-            error := show_texture(*look, .{id = it});
+            error := ifx it.cube then not_a_cubemap(shown[it_index]) else show_texture(*look, shown[it_index]);
             if error return surface, error;
         }
         return surface, "";
@@ -712,6 +739,7 @@ append_3d :: inline (added: backend.Batch) {
     batch.clear_depth = first_in_window;
     batch.clip = frame.clip;
     batch.blend = frame.blend;
+    batch.edges = frame.draws_edges;
     append_inline(*frame.batches, batch);
 }
 

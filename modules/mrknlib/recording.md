@@ -101,20 +101,56 @@ main :: () {
 ## Play
 
 - Play all events of a frame at the start of one pass of your loop, in order.
-- What the player really does still counts. Leave the keys alone while a
-  recording plays.
+- What the player really does still counts. Leave the keys and the mouse alone
+  while a recording plays.
+- Another window may come to the front. Played keys, buttons and fingers stay
+  held, only the real ones are let go.
 - Keys that were held at the end stay held. `.{type = .FOCUS_LOST}` lets go of
   everything.
 - The input repeats exactly, the time does not. A game that moves by
   `get_frame_time()` ends up at a slightly different place. Move by a fixed step
   if it must be the same.
-- The window needs the same size for the same [gestures](gestures.md).
+- The window needs the same size for the same [gestures](gestures.md). A
+  recording does not contain its size, so [play it too](#play-a-new-window-size).
 - You cannot play events while you record.
 - A played gamepad needs no real one. `get_gamepad_name` calls it
   `Played gamepad`, and it cannot vibrate. A real one that is plugged in keeps its
   name.
 
 With [host events](events.md), play the events after `end_poll()`.
+
+## Play a new window size
+
+These events change the window or the program. As in raylib, they can be played,
+but the recorder does not write them. Play them yourself, or add them to
+`list.events`.
+
+| `type` | What it does |
+| --- | --- |
+| `.WINDOW_RESIZE` | Calls `set_window_size` with `x` as the width and `y` as the height |
+| `.WINDOW_MAXIMIZE`, `.WINDOW_MINIMIZE` | Calls `maximize_window` or `minimize_window` |
+| `.ACTION_TAKE_SCREENSHOT` | Saves `screenshot000.png`, then `screenshot001.png` and so on, with `take_screenshot` |
+| `.ACTION_SETTARGETFPS` | Calls `set_target_fps` with `code`. 0 means no limit. |
+
+This makes a recording start in the size that it was made in.
+
+```jai
+array_insert_at(*list.events, .{type = .WINDOW_RESIZE, x = 800, y = 450}, 0);
+```
+
+- If the size changed during the recording, add one more `.WINDOW_RESIZE` with the
+  `frame` of the change, before the other events of that frame.
+- The change counts at once. `get_screen_width()`, `is_window_resized()`,
+  `is_window_maximized()` and `is_window_minimized()` give the new answers right
+  after the event, as in raylib. `is_window_resized()` is `false` again in the next
+  frame.
+- The call returns the same error as the call in the table. A window without
+  `.WINDOW_RESIZABLE` cannot be maximized, for example.
+- After `.WINDOW_MINIMIZE` the program rests until the window is restored, unless
+  it has `.WINDOW_ALWAYS_RUN`.
+- Screenshots need the Vulkan renderer. A program that contains
+  `play_automation_event` [copies every frame](textures.md#take-a-screenshot) for
+  them on the graphics card.
 
 ## Events
 
@@ -137,6 +173,9 @@ play_automation_event(.{type = .KEY_DOWN, code = xx KeyboardKey.SPACE});
 | `.TOUCH_LANDED`, `.TOUCH_MOVED`, `.TOUCH_LIFTED` | `source` is the finger, from 1 up, `x`, `y` |
 | `.TOUCH_CANCELED` | `source` |
 | `.POINTER_ENTERED`, `.POINTER_LEFT`, `.FOCUS_LOST`, `.CLOSE_REQUESTED` | None |
+| `.WINDOW_RESIZE` | `x` is the width, `y` is the height, whole numbers from 1 to 65535 |
+| `.ACTION_SETTARGETFPS` | `code` is the number of frames per second |
+| `.WINDOW_MAXIMIZE`, `.WINDOW_MINIMIZE`, `.ACTION_TAKE_SCREENSHOT` | None |
 
 - `frame` is the number of the frame. `seconds` is the time since the start of the
   recording. Gestures need it, so let it grow.
@@ -160,11 +199,17 @@ mrknlib input events 1
 1 0.5 MOUSE_BUTTON_DOWN LEFT 10.5 20
 2 0.75 CHARACTER U+00e9
 2 0.75 GAMEPAD_AXIS_MOVED 0 LEFT_X -0.5
+3 1 WINDOW_RESIZE 800 450
 ```
 
 A line that is wrong gives an error with its number, and you get an empty list.
-Files from before Release 3 have other key names and triggers from 0 to 1. Record
-them again.
+The file does not mark its end. If it was cut at the end of a line or inside its
+last number, it loads without an error. The events after the cut are missing, and
+the last number can be wrong.
+
+For files from versions between `v0.2.1` and Release 3, record the input again. Their first
+line is the same, so the library cannot tell them apart. Even a file that loads can play
+another key or another value of a trigger.
 
 ## Differences from raylib
 
@@ -174,7 +219,6 @@ them again.
 - raylib's `.rae` files cannot be loaded.
 - Typed characters, repeated keys, lost focus and the close button are recorded
   too. A held key is one event. raylib writes one in every frame.
-- raylib can also play a new window size, a screenshot and a new frame rate.
 - Gestures are not recorded. They come out of the fingers and the mouse again.
 
 See the [checks](../../verification/scenarios/recording.md) for the expected

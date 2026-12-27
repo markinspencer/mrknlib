@@ -57,7 +57,7 @@ clear_background :: (color: Color) -> bool, string {
         frame.shader = .{};
         rgba := color_bytes(color);
         if D3D12 rgba[3] = 255;
-        if rgba[3] != 255 frame.blend = REPLACE;
+        if rgba[3] != 255 frame.blend = ifx window.flags & .WINDOW_TRANSPARENT then REPLACE_PREMULTIPLIED else REPLACE;
         append_box(0, 0, frame.width, frame.height, .{color = rgba});
         frame.blend = blend;
         frame.effect = effect;
@@ -188,6 +188,7 @@ fit_drawing_to_window :: () {
     drawing := ifx frame.output_id then *frame.window_drawing else *frame.drawing;
     drawing.width = xx max(width, 1);
     drawing.height = xx max(height, 1);
+    drawing.four_samples = xx (window.flags & .MSAA_4X_HINT);
     if drawing.clip.active drawing.clip = clip_inside(drawing.*);
     drawing.shader.pixel_width, drawing.shader.pixel_height = pixels_of_window();
     if drawing.view.active {
@@ -253,6 +254,7 @@ finish_drawings :: (texture_id: u64, readers: bool) -> error: string {
 }
 
 REPLACE :: backend.Blend.{color = .{.ONE, .ZERO, .ADD}, alpha = .{.ONE, .ZERO, .ADD}};
+REPLACE_PREMULTIPLIED :: backend.Blend.{color = .{.SRC_ALPHA, .ZERO, .ADD}, alpha = .{.ONE, .ZERO, .ADD}};
 
 last_frame_generation: u64;
 
@@ -279,6 +281,7 @@ open_frame :: () {
     restart(*frame.meshes);
     restart(*frame.instances);
     restart(*frame.lit_instances);
+    restart(*frame.squares);
     restart(*frame.shaders.vertices);
     restart(*frame.shaders.instances);
     restart(*frame.shaders.setups);
@@ -322,17 +325,19 @@ open_frame :: () {
         for frame.batches if it.output_id array_add(*batches, it);
         rectangles, triangles := drawn_into_targets(frame.rectangles), drawn_into_targets(frame.triangles);
         meshes, instances, lit_instances := drawn_into_targets(frame.meshes), drawn_into_targets(frame.instances), drawn_into_targets(frame.lit_instances);
+        squares := drawn_into_targets(frame.squares);
         defer array_free(rectangles);
         defer array_free(triangles);
         defer array_free(meshes);
         defer array_free(instances);
         defer array_free(lit_instances);
+        defer array_free(squares);
         shaders := frame.shaders;
         shaders.vertices = drawn_into_targets(frame.shaders.vertices);
         defer array_free(shaders.vertices);
         shaders.instances = drawn_into_targets(frame.shaders.instances);
         defer array_free(shaders.instances);
-        error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, lit_instances, shaders);
+        error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, lit_instances, shaders, squares);
         frame.early_draws += draws;
         if error return error;
         keep_window_drawings();
@@ -357,6 +362,7 @@ open_frame :: () {
         keep(*frame.meshes);
         keep(*frame.instances);
         keep(*frame.lit_instances);
+        keep(*frame.squares);
         keep(*frame.shaders.vertices);
         keep(*frame.shaders.instances);
         kept: s64;
@@ -390,6 +396,7 @@ open_frame :: () {
         #if Item == backend.Triangle     return ifx batch.depth && !batch.mesh then batch.count else 0;
         #if Item == backend.Mesh_Data    return ifx batch.instanced && !batch.lit then batch.count else 0;
         #if Item == backend.Lit_Mesh_Data return ifx batch.lit then batch.count else 0;
+        #if Item == backend.Square       return ifx batch.square then 1 else 0;
     }
 }
 
@@ -438,7 +445,7 @@ present_frame :: () -> error: string, presented: bool {
     error: string;
     presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
                                               frame.rectangles, frame.batches, frame.triangles, frame.meshes,
-                                              frame.instances, frame.lit_instances, frame.shaders);
+                                              frame.instances, frame.lit_instances, frame.shaders, frame.squares);
     draws += frame.early_draws;
     return error, presented && !error;
 }

@@ -36,6 +36,6 @@ warned_once :: (error: string) -> string {
     for frame.given_warnings if it == error return error;
     if !frame.given_warnings.data frame.given_warnings.allocator = context.default_allocator;
     array_add(*frame.given_warnings, error);
-    trace_log(.WARNING, "%", error);
+    logging.warn("%", error);
     return error;
 }

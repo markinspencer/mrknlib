@@ -70,7 +70,7 @@ $backend = 'vulkan'
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
 if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
 $examples = 'pointer', 'camera', 'shapes', 'texture', 'sprites', 'targets'
-$examples += 'measure', 'text', 'camera3', 'scope', 'mesh', 'model'
+$examples += 'measure', 'text', 'camera3', 'scope', 'mesh', 'models'
 foreach ($name in $examples) {
     $exe = ".\build\$name-$backend.exe"
     jaic "examples/$name.jai" -import_dir modules -exe $exe - "mrkn_backend=$backend"

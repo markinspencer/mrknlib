@@ -6,7 +6,7 @@ load_directory_files :: (dir_path: string) -> [] string, string {
 load_directory_files :: (base_path: string, filter: string, scan_subdirs: bool) -> [] string, string {
     scan := Scan.{keeps_paths = true};
     error := run(*scan, base_path, filter, scan_subdirs);
-    return scan.paths, error;
+    return scan.paths, reported(error);
 }
 
 unload_directory_files :: (files: [] string) {

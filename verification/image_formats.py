@@ -49,9 +49,11 @@ def prepare(run):
     (inputs / "invalid.png").write_bytes(b"Unexpected texture payload")
     (inputs / "bad-header.png").write_bytes(png[:29] + bytes([png[29] ^ 1]) + png[30:])
     (inputs / "bad-header.jpg").write_bytes(b"\xff\xd8\xff\xc0\x00\x02\xff\xd9")
-    Image.new("L", (16385, 1)).save(inputs / "wide.png")
-    Image.new("L", (16385, 1)).save(inputs / "wide.jpg")
-    Image.new("L", (4097, 4096)).save(inputs / "too-many-pixels.png")
+    Image.new("L", (100000, 1)).save(inputs / "wide.png")
+    Image.new("L", (65500, 1)).save(inputs / "wide.jpg")
+    large = Image.new("L", (4097, 4096))
+    large.putpixel((4096, 4095), 200)
+    large.save(inputs / "large.png")
 
     for directory in (decoy, decoy / "assets"):
         Image.new("RGBA", (3, 2), (255, 0, 255, 255)).save(directory / "alpha.png")

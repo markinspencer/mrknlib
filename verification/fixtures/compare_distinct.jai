@@ -164,8 +164,9 @@ main :: () {
     scene.camera = set_scene(objects, false);
     scene.objects = copies_of(objects);
     defer free_copies(scene.objects);
+    numbers := camera_numbers(scene.camera, CLIP_NEAR, CLIP_FAR);
     scene.fingerprint = sprint("%:%:%:%:%:%", SEED,
-        Benchmark_Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3D)),
+        Benchmark_Hash.fnv1a_hash(numbers.data, size_of(type_of(numbers))),
         Benchmark_Hash.fnv1a_hash(objects.data, size_of(type_of(objects))),
         Benchmark_Hash.fnv1a_hash(VERTICES.data, size_of(type_of(VERTICES))),
         Benchmark_Hash.fnv1a_hash(INDICES.data, size_of(type_of(INDICES))),
@@ -176,7 +177,7 @@ main :: () {
     title := compare_open(config);
     defer free(title);
     before_texture := ticks();
-    texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
+    texture, texture_error := clamped_texture(2, 2, PIXELS);
     check(texture.id && !texture_error, texture_error);
     scene.texture = texture;
     quad := arrays_from(VERTICES, INDICES);

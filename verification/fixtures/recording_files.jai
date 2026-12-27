@@ -31,6 +31,13 @@ EVERY_KIND :: m.AutomationEvent.[
     .{type = .TOUCH_CANCELED, frame = 9, seconds = 4.5, source = 2},
     .{type = .FOCUS_LOST, frame = 10, seconds = 5},
     .{type = .CLOSE_REQUESTED, frame = 9000000000, seconds = 100},
+    .{type = .WINDOW_MAXIMIZE, frame = 9000000001, seconds = 101},
+    .{type = .WINDOW_MINIMIZE, frame = 9000000001, seconds = 101},
+    .{type = .WINDOW_RESIZE, frame = 9000000002, seconds = 102, x = 800, y = 450},
+    .{type = .WINDOW_RESIZE, frame = 9000000002, seconds = 102, x = 1, y = 65535},
+    .{type = .ACTION_TAKE_SCREENSHOT, frame = 9000000003, seconds = 103},
+    .{type = .ACTION_SETTARGETFPS, frame = 9000000003, seconds = 103, code = 30},
+    .{type = .ACTION_SETTARGETFPS, frame = 9000000003, seconds = 103},
 ];
 
 EVERY_KIND_TEXT :: #string TEXT
@@ -59,6 +66,13 @@ mrknlib input events 1
 9 4.5 TOUCH_CANCELED 2
 10 5 FOCUS_LOST
 9000000000 100 CLOSE_REQUESTED
+9000000001 101 WINDOW_MAXIMIZE
+9000000001 101 WINDOW_MINIMIZE
+9000000002 102 WINDOW_RESIZE 800 450
+9000000002 102 WINDOW_RESIZE 1 65535
+9000000003 103 ACTION_TAKE_SCREENSHOT
+9000000003 103 ACTION_SETTARGETFPS 30
+9000000003 103 ACTION_SETTARGETFPS 0
 TEXT
 
 Bad_Line :: struct {
@@ -108,6 +122,13 @@ BAD_LINES :: Bad_Line.[
     .{"a trigger past its end", "1 0 GAMEPAD_AXIS_MOVED 0 LEFT_TRIGGER -1.01"},
     .{"finger 0", "1 0 TOUCH_LANDED 0 1 2"},
     .{"finger 2147483648", "1 0 TOUCH_CANCELED 2147483648"},
+    .{"a width without a height", "1 0 WINDOW_RESIZE 800"},
+    .{"width 0", "1 0 WINDOW_RESIZE 0 450"},
+    .{"half a pixel", "1 0 WINDOW_RESIZE 800 450.5"},
+    .{"a height above 65535", "1 0 WINDOW_RESIZE 800 65536"},
+    .{"no frame rate", "1 0 ACTION_SETTARGETFPS"},
+    .{"a negative frame rate", "1 0 ACTION_SETTARGETFPS -1"},
+    .{"a name for a screenshot", "1 0 ACTION_TAKE_SCREENSHOT one.png"},
     .{"an infinite time", "1 inf FOCUS_LOST"},
     .{"a time beyond the limit", "1 1.1e9 FOCUS_LOST"},
 ];
@@ -327,6 +348,93 @@ check_callbacks :: () {
     m.set_load_file_text_callback(null);
 }
 
+Recording_Text :: struct {
+    text: string;
+    saved: string;
+}
+
+supply_recording :: (path: string, user_data: *void) -> text: string, ok: bool {
+    recording := cast(*Recording_Text) user_data;
+    return copy_string(recording.text), true;
+}
+
+keep_recording :: (path: string, text: string, user_data: *void) -> bool {
+    recording := cast(*Recording_Text) user_data;
+    recording.saved = copy_string(text);
+    return true;
+}
+
+check_every_cut :: () {
+    PATH :: "pack:/session";
+    recording: Recording_Text;
+    m.set_load_file_text_callback(supply_recording, *recording);
+    push_allocator(.{count_allocations, null});
+    for size: 0..EVERY_KIND_TEXT.count {
+        recording.text = slice(EVERY_KIND_TEXT, 0, size);
+        complete_lines, line_start := 0;
+        for cast([] u8) recording.text if it == #char "\n" {
+            complete_lines += 1;
+            line_start = it_index + 1;
+        }
+        complete_events := max(complete_lines - 1, 0);
+        ends_with_a_line := complete_lines && line_start == size;
+
+        before := live_allocations;
+        list, error := m.load_automation_event_list(PATH);
+        if error {
+            check(!ends_with_a_line, "cut to % bytes at the end of a line: %", size, error);
+            check(contains(error, tprint("Line % of %", complete_lines + 1, PATH)), "cut to % bytes: %", size, error);
+            check(!list.events.count, "cut to % bytes gives % events and an error", size, list.events.count);
+        } else {
+            in_last_line := list.events.count - complete_events;
+            check(in_last_line == 0 || (in_last_line == 1 && !ends_with_a_line), "cut to % bytes gives % events", size, list.events.count);
+            for 0..complete_events - 1 {
+                check(same_event(list.events[it], EVERY_KIND[it]), "cut to % bytes: event % is %", size, it, list.events[it]);
+            }
+            if in_last_line {
+                last, whole := list.events[complete_events], EVERY_KIND[complete_events];
+                check(last.type == whole.type && last.frame == whole.frame, "cut to % bytes: the last event is %", size, last);
+            }
+        }
+        m.unload_automation_event_list(list);
+        check(live_allocations == before, "cut to % bytes leaves % allocations", size, live_allocations - before);
+        reset_temporary_storage();
+    }
+    m.set_load_file_text_callback(null);
+}
+
+check_changed_bytes :: () {
+    PATH :: "pack:/session";
+    recording: Recording_Text;
+    m.set_load_file_text_callback(supply_recording, *recording);
+    m.set_save_file_text_callback(keep_recording, *recording);
+    push_allocator(.{count_allocations, null});
+    changed := copy_string(EVERY_KIND_TEXT);
+    defer free(changed);
+    refused := 0;
+    for index: 0..changed.count - 1 for bit: 0..7 {
+        changed[index] ^= cast(u8) (1 << bit);
+        recording.text = changed;
+        before := live_allocations;
+        list, error := m.load_automation_event_list(PATH);
+        if error {
+            refused += 1;
+            check(!list.events.count && contains(error, PATH), "bit % of byte % changed: % events and \"%\"", bit, index, list.events.count, error);
+        } else {
+            ok, save_error := export(list.events, PATH);
+            check(ok, "bit % of byte % changed: an event cannot be saved again: %", bit, index, save_error);
+            free(recording.saved);
+        }
+        m.unload_automation_event_list(list);
+        check(live_allocations == before, "bit % of byte % changed leaves % allocations", bit, index, live_allocations - before);
+        changed[index] ^= cast(u8) (1 << bit);
+        reset_temporary_storage();
+    }
+    m.set_load_file_text_callback(null);
+    m.set_save_file_text_callback(null);
+    print("% of % changed bits refused\n", refused, changed.count * 8);
+}
+
 check_without_a_window :: () {
     recorded: m.AutomationEventList;
     m.set_automation_event_list(*recorded);
@@ -386,6 +494,8 @@ main :: () {
     check_refused_text();
     check_refused_saves();
     check_callbacks();
+    check_every_cut();
+    check_changed_bytes();
     check_without_a_window();
     check_ownership();
 

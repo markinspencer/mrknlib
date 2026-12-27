@@ -34,10 +34,12 @@ The expected values come from the numbers in the files, calculated by hand. The
 | A wall with five corners | Three triangles that start at the first corner |
 | Texture coordinates `(1, 0.25)` and `0.5` | `(1, 0.75)` and `(0.5, 1)` |
 | One triangle, written in 16 ways | The same three positions each time. Among them are three kinds of line ends, joined lines, negative numbers and comments. |
+| A material file with a byte order mark | Its first material with the color (51, 51, 51) |
 | Objects, groups and `usemtl` in nine orders | The meshes, triangles and materials of the table in the fixture |
 | `Kd 0.8 0.2 0`, `Ks 0.5 0.5 0.5`, `Ke 0 0 1`, `Ns 20` | Colors (204, 51, 0), (128, 128, 128), (0, 0, 255) and the value 20 |
 | Material and picture names with spaces, picture options, keys in capitals | The names without the options |
 | 14 ways to write `usemtl`, each with 7 ways to write `mtllib` | The materials of the table in the fixture. Among them are names over several lines, comments behind a name and names with `#`. |
+| A `usemtl` with 63 times ` #n` and a comment, beside materials with 62 and 63 of them | The material with 63 |
 | `mtllib red.mtl green.mtl`, the same over two lines, with a missing file or with the same files again | The materials of both files once each, and a warning for a missing file. A file with the name `one two.mtl` comes before the two files `one` and `two.mtl`, and `red.mtl #2` before `red.mtl`. |
 | Two unknown materials, one of them twice, with an empty material file and with three others | One white material and two warnings. Without `mtllib` the warning says so. |
 | `oak #1.png` and `oak #1.png #2.png`, both with comments behind the name | The green and the red picture |
@@ -54,7 +56,9 @@ The expected values come from the numbers in the files, calculated by hand. The
 | Each bit of the OBJ text flipped | An error, or a model whose arrays fit together. Nothing left in memory. |
 | Every memory limit from 0 up to what one triangle needs | An error about 1 GiB, nothing left in memory |
 | 1000 meshes, 1000 materials or a long material file past the limit | An error for the meshes, a warning for the materials |
+| A damaged material file under ten names, with steps for three and memory for two | A warning with its line three times, then seven with the limit of 134,217,728 steps |
 | 257 material files | An error in the line of the last one |
+| 100 materials with a picture of 3 MB that cannot be read | The same error for each, after less than a second of processor time and with less than 200 MB requested |
 
 ## Look at models on the screen
 

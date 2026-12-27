@@ -16,6 +16,7 @@ Press :: struct {
 }
 
 Snapshot :: struct {
+    width, height: s32;
     keys: [512] m.KeyState;
     repeats: [512] bool;
     pressed_keys: [16] m.KeyboardKey;
@@ -48,7 +49,7 @@ seen: Snapshot;
 label: string;
 
 look :: () {
-    seen = .{};
+    seen = .{width = m.get_screen_width(), height = m.get_screen_height()};
     for *seen.keys it.* = m.key_state(cast(m.KeyboardKey) it_index);
     for *seen.repeats it.* = m.is_key_pressed_repeat(cast(m.KeyboardKey) it_index);
     while true {
@@ -94,6 +95,7 @@ same_state :: (a: m.KeyState, b: m.KeyState) -> bool {
 }
 
 expect_same :: (what: string, a: Snapshot, b: Snapshot) {
+    check(a.width == b.width && a.height == b.height, "% %: window % x %, noted % x %", label, what, a.width, a.height, b.width, b.height);
     for a.keys check(same_state(it, b.keys[it_index]), "% %: key % is %, noted %", label, what, it_index, it, b.keys[it_index]);
     for a.repeats check(it == b.repeats[it_index], "% %: key % repeats", label, what, it_index);
     check(a.pressed_key_count == b.pressed_key_count, "% %: pressed key count", label, what);
@@ -929,7 +931,7 @@ NOT_A_NUMBER: float32 : 0h7fc00000;
 
 REFUSED :: m.AutomationEvent.[
     .{},
-    .{type = xx 22},
+    .{type = xx 27},
     .{type = xx 0xffffffff},
     .{type = .KEY_DOWN},
     .{type = .KEY_DOWN, code = 512},
@@ -959,6 +961,13 @@ REFUSED :: m.AutomationEvent.[
     .{type = .TOUCH_LANDED, source = 2, x = INFINITY, y = 1},
     .{type = .TOUCH_MOVED, source = 1, x = 1, y = NOT_A_NUMBER},
     .{type = .TOUCH_CANCELED},
+    .{type = .WINDOW_RESIZE, y = 100},
+    .{type = .WINDOW_RESIZE, x = 100},
+    .{type = .WINDOW_RESIZE, x = -100, y = 100},
+    .{type = .WINDOW_RESIZE, x = 100.5, y = 100},
+    .{type = .WINDOW_RESIZE, x = 100, y = 65536},
+    .{type = .WINDOW_RESIZE, x = INFINITY, y = 100},
+    .{type = .WINDOW_RESIZE, x = 100, y = NOT_A_NUMBER},
     .{type = .FOCUS_LOST, seconds = INFINITY},
     .{type = .CLOSE_REQUESTED, seconds = NOT_A_NUMBER},
     .{type = .KEY_DOWN, code = xx m.KeyboardKey.A, seconds = 1.1e9},

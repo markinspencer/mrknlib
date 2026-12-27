@@ -7,15 +7,15 @@ show_text :: () -> string {
     defer mrknlib.unload_font(font);
 
     title :: "Café";
-    labels :: "U+00E9     é\nU+2603     ☃";
+    labels :: string.["U+00E9     é", "U+2603     ☃"];
     gap :: 24;
 
     title_size := cast(float32) (font.base_size * 12);
     label_size := cast(float32) (font.base_size * 4);
     heading := mrknlib.measure_text(font, title, title_size, 0);
-    rows := mrknlib.measure_text(font, labels, label_size, 0);
-    block_width := max(heading.x, rows.x);
-    block_height := heading.y + gap + rows.y;
+    block_width := heading.x;
+    for labels block_width = max(block_width, mrknlib.measure_text(font, it, label_size, 0).x);
+    block_height := heading.y + gap + labels.count * label_size;
 
     ok: bool;
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
@@ -36,8 +36,11 @@ show_text :: () -> string {
         ok, error = mrknlib.draw_text(font, title, .{left, top}, title_size, 0, .{255, 189, 102, 255});
         if !ok return error;
         mrknlib.draw_rectangle(.{left, heading_bottom + 10, block_width, 4}, .{56, 112, 119, 255});
-        ok, error = mrknlib.draw_text(font, labels, .{left, heading_bottom + gap}, label_size, 0, .{153, 239, 216, 255});
-        if !ok return error;
+        for labels {
+            y := heading_bottom + gap + it_index * label_size;
+            ok, error = mrknlib.draw_text(font, it, .{left, y}, label_size, 0, .{153, 239, 216, 255});
+            if !ok return error;
+        }
         ok, error = mrknlib.end_drawing();
         if error return error;
     }

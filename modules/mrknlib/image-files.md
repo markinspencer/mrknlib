@@ -15,10 +15,10 @@ main :: () {
     image_draw_pixel(*image, 0, 0, RED);
 
     exported, export_error := export_image(image, "sky.png");
-    if !exported { print("%\n", export_error); return; }
+    if !exported return;
 
     loaded, load_error := load_image("sky.png");
-    if load_error { print("%\n", load_error); return; }
+    if load_error return;
     defer unload_image(loaded);
     print("% by %, first pixel %\n", loaded.width, loaded.height, get_image_color(loaded, 0, 0));
 }
@@ -79,7 +79,7 @@ main :: () {
     set_target_fps(60);
 
     frames_of_scarfy, frame_count, error := load_image_anim("scarfy_run.gif");
-    if error { print("%\n", error); return; }
+    if error return;
     defer unload_image(frames_of_scarfy);
     texture := load_texture_from_image(frames_of_scarfy);
     defer unload_texture(texture);
@@ -163,10 +163,22 @@ returns an error if the clipboard holds no picture or no window is open.
 Free every image with `unload_image`. A failed call returns an empty image and a
 reason, and frees everything it used.
 
-A damaged or cut file gives an error and not a crash. The size in the file is
-compared with the amount of data first, so a few wrong bytes cannot ask for a
-huge image. An image, or all frames of an animation together, can hold
-`MAX_IMAGE_BYTES`.
+A damaged or cut file gives an error and not a crash. The calls that take a file
+name put it into the error. The size in the file is compared with the amount of
+data first, so a few wrong bytes cannot ask for a huge image.
+
+A PNM file with its numbers as text (P2 and P3) can still load if it was cut
+inside its last number. The format does not mark its end, so the last value is
+wrong.
+
+An image can hold `MAX_IMAGE_BYTES`. A GIF and each of its frames can have up to
+16777216 pixels, and all frames of its animation together can hold 1 GiB. That is
+enough for 129 frames of 1920 by 1080 pixels, and takes about twice the memory of its
+frames while it loads, and about 500 bytes more for each frame. A frame that is larger
+than the GIF counts with its own size.
+
+A JPEG can have up to 100 scans. A progressive file stores its picture in several
+scans, usually about ten.
 
 Files go through the [file callbacks](files.md#callbacks), so images can come from
 a package.

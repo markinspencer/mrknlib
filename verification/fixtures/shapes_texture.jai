@@ -5,6 +5,7 @@ Win :: #import "Windows";
 capture :: #import,dir "capture";
 
 #load "renderer_check.jai";
+#load "unusable_numbers.jai";
 
 TITLE :: "mrknlib shapes texture";
 WIDTH :: 320;
@@ -128,6 +129,27 @@ draw_with_other_textures :: () {
     draw_rectangle(130, 160, 30, 30, WHITE);
 }
 
+draw_nothing :: (atlas: Texture2D) {
+    for textured: bool.[true, false] {
+        if textured use(atlas, PICTURE);
+        else use_plain_shapes();
+        draw_with_unusable_numbers(WHITE);
+        begin_mode_2d(.{offset = .{10, 10}, zoom = 2});
+        draw_with_unusable_numbers(WHITE);
+        end_mode_2d();
+    }
+}
+
+check_scope_before_numbers :: (atlas: Texture2D) {
+    use(atlas, PICTURE);
+    ok, error := draw_circle(.{0, 0}, FLOAT32_NAN, WHITE);
+    check_rejected(ok, error, "Call begin_drawing() before draw_circle().");
+    ok, error = draw_circle_lines(.{0, 0}, FLOAT32_NAN, WHITE);
+    check_rejected(ok, error, "Call begin_drawing() before draw_circle_lines().");
+    ok, error = draw_circle_lines(.{0, 0}, 8, FLOAT32_NAN, WHITE);
+    check_rejected(ok, error, "Call begin_drawing() before draw_circle_lines().");
+}
+
 in_circle_of_36_sides :: (x: float64, y: float64, radius: float64) -> bool {
     angle := atan2(y, x) * 180 / PI64 + 360;
     from_middle_of_side := (angle - 10 * floor(angle / 10) - 5) * PI64 / 180;
@@ -241,6 +263,7 @@ main :: () {
     share_one_draw_with_sprites(atlas);
     discard_the_only_picture_of_the_shapes_texture();
     keep_a_shapes_texture_through_a_discarded_frame(atlas);
+    check_scope_before_numbers(atlas);
     for 1..3 {
         begin_drawing();
         clear_background(PANEL);
@@ -248,6 +271,7 @@ main :: () {
         draw_gray_shapes(atlas);
         draw_what_stays_plain(atlas);
         draw_with_other_textures();
+        draw_nothing(atlas);
         ok, error = end_drawing();
         check(ok, error);
         use(atlas, PICTURE);

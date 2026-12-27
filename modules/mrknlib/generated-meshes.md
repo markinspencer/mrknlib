@@ -198,7 +198,7 @@ raylib 6.2, except here:
 | Tangents of very small triangles, such as those of `gen_mesh_plane(0.00001, 0.00002, 1, 1)` | Do not follow the texture. This plane has (-1, 0, 0, 1). | Follow the texture at any size. This plane has (1, 0, 0, -1). |
 | Fourth number of a tangent where the normal lies in the plane of its triangle, as at three corners of `gen_mesh_cylinder(1, 5, 3)` | 1 or -1, as rounding decides | Can have the other sign |
 | Tangent where the texture has no direction | Can lean out of the surface | Lies in the surface |
-| Tangents for a mesh that is already uploaded without them | Go to the graphics card | Stay in `mesh.tangents` |
+| Tangents for a mesh that is already uploaded without them | Go to the graphics card | The same on Vulkan. On Direct3D 12 they stay in `mesh.tangents`. |
 | Tangents for a mesh that already has an array | Frees the array and makes a new one | Writes into the array. If it is yours, it stays yours. |
 | Tangents before the upload without an array | Makes one | Error |
 | Tangents after `unload_mesh` | Reads memory that is already free | Error |

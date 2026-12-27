@@ -57,6 +57,7 @@ give fewer than 1000 bytes.
 | Input | Result |
 | --- | --- |
 | Each shorter prefix of the 399-byte numbered stream | Error |
+| Each bit of that stream flipped | Error, or data within the limit of 1 MiB. Observed 918 errors for 3192 bits. |
 | No bytes | Error |
 | `07`, a reserved block type | Error |
 | `0105000000`, a stored length without its complement | Error |
@@ -69,7 +70,7 @@ give fewer than 1000 bytes.
 | The same stream with the default limit | Error |
 | The same stream with a limit of 64 MiB + 1 | All zeros |
 
-Every error must come with an empty result. Python's zlib also refuses `07`,
+Every error must come with an empty result and leave no memory behind. Python's zlib also refuses `07`,
 `0105000000` and `030200`, and reports the byte after `030000` as unused.
 
 ## Check Base64
@@ -80,7 +81,8 @@ raylib for each length from 1 to 1000 bytes.
 
 Decoding must reject `AP8`, `AP8AA`, `=AAA`, `AA=A`, `A===`, `====`,
 `Zg==Zg==`, `AP-_`, and `AP8` followed by a newline, a space or a zero byte.
-It must also reject `AP` followed by the two bytes of `é`.
+It must also reject `AP` followed by the two bytes of `é`. No rejection may
+leave memory behind.
 
 ## Check checksums
 

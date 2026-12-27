@@ -189,11 +189,56 @@ transform_at :: (moment: Moment, bone: s64) -> Transform {
 }
 
 between :: (start: Transform, end: Transform, amount: float32) -> Transform {
+    if amount == 1 return end;
+    if have_same_signs(start.scale, end.scale) return mix(start, end, amount);
+
+    half_turn := nearest_half_turn(end.rotation, start.rotation);
+    mixed := mix(start, turn_with_scale(end, half_turn), amount);
+    if !leaves_signs(start.scale, mixed.scale) return mixed;
+    turned_back := turn_with_scale(mixed, half_turn);
+    turned_back.scale = with_zeros_of(end.scale, turned_back.scale);
+    return turned_back;
+}
+
+mix :: (start: Transform, end: Transform, amount: float32) -> Transform {
     return .{
         lerp(start.translation, end.translation, amount),
         quaternion_slerp(start.rotation, end.rotation, amount),
-        lerp(start.scale, end.scale, amount)
+        with_zeros_of(start.scale, lerp(start.scale, end.scale, amount))
     };
+}
+
+with_zeros_of :: (signs: Vector3, scale: Vector3) -> Vector3 {
+    signed := scale;
+    for * signed.component if !it.* it.* = 0 * signs.component[it_index];
+    return signed;
+}
+
+turn_with_scale :: (place: Transform, half_turn: Quaternion) -> Transform {
+    return .{place.translation, place.rotation * half_turn, vector3_rotate_by_quaternion(place.scale, half_turn)};
+}
+
+have_same_signs :: (a: Vector3, b: Vector3) -> bool {
+    return has_minus(a.x) == has_minus(b.x) && has_minus(a.y) == has_minus(b.y) && has_minus(a.z) == has_minus(b.z);
+}
+
+has_minus :: (number: float32) -> bool {
+    bits := number;
+    return (cast(*s32) *bits).* < 0;
+}
+
+leaves_signs :: (from: Vector3, to: Vector3) -> bool {
+    for to.component if it != 0 && has_minus(it) != has_minus(from.component[it_index]) return true;
+    return false;
+}
+
+nearest_half_turn :: (from: Quaternion, to: Quaternion) -> Quaternion {
+    way := Math.conjugate(from) * to;
+    axis := 3;
+    for way.component if abs(it) > abs(way.component[axis]) axis = it_index;
+    half_turn := Quaternion.{0, 0, 0, 0};
+    half_turn.component[axis] = 1;
+    return half_turn;
 }
 
 take :: (rest: *[] float32, count: s64) -> [] float32 {

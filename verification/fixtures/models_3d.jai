@@ -26,10 +26,10 @@ TURNED_Y :: Shown.[.{0, 0, 0, 1, 1}, .{1, 0, 1, 1, 4}, .{2, 1, 0, 3, 1}];
 TURNED_Z :: Shown.[.{0, -1, 0, 0, 6}, .{1, -4, 0, -1, 1}, .{2, -1, 0, 0, 1}];
 
 arms: Model;
-last_printed_error: string;
+last_warning: string;
 
-keep_error :: (message: string, data: *void, info: Log_Info) {
-    if info.common_flags & .ERROR last_printed_error = copy_string(message,, temp);
+keep_warning :: (level: TraceLogLevel, message: string) {
+    if level == .WARNING last_warning = copy_string(message,, temp);
 }
 
 expect_arms :: (x: int, y: int, cell: int, shown: [] Shown, colors: [] Color = .[ARMS[0].color, ARMS[1].color, ARMS[2].color]) {
@@ -220,6 +220,97 @@ UNLOADED :: "This model is already unloaded.";
 NOT_FINITE :: "The position, rotation and scale of a model must be finite.";
 WRONG_MATERIAL :: "Model.mesh_material names a material that the model does not have.";
 
+check_material_files :: () {
+    PAINTS :: "newmtl painted\nmap_Kd four by two.png\nnewmtl plain\nKd 1 0.8 0.2\nKs 0 1 0\nNs 5\nbump gone.png\n";
+    accept(#code save_file_text(tprint("%/paints.mtl", output), PAINTS));
+    accept(#code export_image(.{width = PICTURE_WIDTH, height = 2, data = .{PICTURE.count * size_of(Color), xx PICTURE.data}}, tprint("%/four by two.png", output)));
+    square := Mesh.{vertex_count = 4, triangle_count = 2, vertices = .[0, 0, 0, 40, 0, 0, 40, 20, 0, 0, 20, 0], texcoords = .[0, 1, 1, 1, 1, 0, 0, 0], indices = .[0, 1, 2, 0, 2, 3]};
+    accept(#code upload_mesh(*square, false));
+    materials, error := load_materials(tprint("%/paints.mtl", output));
+    check(!error && materials.count == 2, error);
+    plain := materials[1].maps;
+    check(plain[MaterialMapIndex.SPECULAR].color == .{0, 255, 0, 255} && plain[MaterialMapIndex.NORMAL].value == 5, "the material has the other values of the file");
+    check(!plain[MaterialMapIndex.NORMAL].texture.id, "a missing picture leaves its map empty");
+    start_frame();
+    begin_view();
+    for materials accept(#code draw_mesh(square, it, matrix_translate(xx (20 + 60 * it_index), -60, 0)));
+    end_view();
+    paint_picture(20, 40, 10, 10);
+    paint(*expected, 80, 40, 40, 20, PICTURE[3]);
+    show("materials-of-a-file");
+    picture := materials[0].maps[MaterialMapIndex.DIFFUSE].texture;
+    for materials accept(#code unload_material(it));
+    check(!is_texture_valid(picture), "unload_material releases the picture of a loaded material");
+    array_free(materials);
+    accept(#code unload_mesh(square));
+
+    refuse_file :: (name: string, text: string, reason: string) {
+        file_name := tprint("%/%", output, name);
+        if text accept(#code save_file_text(file_name, text));
+        materials, error := load_materials(file_name);
+        check(!materials.count && error == tprint("Could not load %. %", file_name, reason), tprint("% gives % materials and the error '%'", name, materials.count, error));
+        check(last_warning == error, tprint("% warns with '%'", name, last_warning));
+    }
+    refuse_file("damaged.mtl", "newmtl painted\nmap_Kd four by two.png\nnewmtl plain\nKd 1 0.8 blue\n", "Line 4: \"blue\" is not a finite number.");
+    refuse_file("nameless.mtl", "Kd 1 0 0\n", "It has no materials.");
+    refuse_file("arms.obj", "", "load_materials() reads files that end with .mtl.");
+    gone:, error = load_materials(tprint("%/gone.mtl", output));
+    check(!gone && contains(error, "gone.mtl"), error);
+}
+
+FOLDED :: Mesh.{
+    vertex_count = 5,
+    triangle_count = 3,
+    vertices = .[0, 0, 0, 40, 0, 0, 40, 20, 0, 0, 20, 0, 40, 40, 0],
+    texcoords = .[0, 1, 1, 1, 1, 0, 0, 0, 1, 0],
+    indices = .[0, 1, 2, 0, 2, 3, 3, 2, 4]
+};
+
+folded_source :: () -> string {
+    keep :: (path: string, text: string, user_data: *void) -> bool {
+        (cast(*string) user_data).* = copy_string(text);
+        return true;
+    }
+    source: string;
+    set_save_file_text_callback(keep, *source);
+    defer set_save_file_text_callback(null);
+    export_mesh_as_code(FOLDED, "folded.jai");
+    return source;
+}
+
+check_exported_meshes :: (picture: Texture2D) {
+    loaded_again :: (mesh: Mesh) -> Model {
+        file_name := tprint("%/exported.obj", output);
+        accept(#code export_mesh(mesh, file_name));
+        return load(file_name);
+    }
+    draw :: (model: Model, picture: Texture2D, x: float32) {
+        accept(#code set_material_texture(*model.materials[0], .DIFFUSE, picture));
+        accept(#code draw_model(model, middle(x, 60), 1));
+    }
+    cube, error := gen_mesh_cube(40, 20, 2);
+    check(!error, error);
+    folded, compiled := FOLDED, FOLDED_MESH;
+    accept(#code upload_mesh(*folded, false));
+    accept(#code upload_mesh(*compiled, false));
+    models := Model.[model_of(folded), loaded_again(folded), model_of(compiled), model_of(cube), loaded_again(cube)];
+
+    start_frame();
+    begin_view();
+    for models draw(it, picture, xx (20 + 100 * it_index));
+    end_view();
+    for 0..2 {
+        x := 20 + 100 * it;
+        paint_picture(x, 40, 10, 10);
+        for row: 20..39 for column: 2 * (39 - row) + 1..39 paint(*expected, x + column, row, 1, 1, PICTURE[column / 10]);
+    }
+    for 3..4 paint_picture(100 * it, 50, 10, 10, rows = .[1, 0]);
+    show("exported-meshes");
+    for models accept(#code unload_model(it));
+    refuse("Could not export gone.obj. This mesh is already unloaded.", #code export_mesh(cube, "gone.obj"));
+    refuse("Could not export gone.jai. This mesh is already unloaded.", #code export_mesh_as_code(cube, "gone.jai"));
+}
+
 check_refused_models :: () {
     NOT_A_NUMBER :: FLOAT32_NAN;
     refuse("Call begin_mode_3d() before draw_model().", #code draw_model(arms, .{}, 1));
@@ -302,6 +393,106 @@ check_transparent_models :: () {
         end_view();
         show("refused-on-direct3d12");
     }
+}
+
+#if VULKAN {
+    EDGES :: 41;
+    MARGIN :: 0.25;
+
+    expect_edges :: (x: int, y: int, color: Color) {
+        LAST :: EDGES - 1;
+        for int.[y, y + LAST] paint(*expected, x, it, EDGES, 1, color);
+        for int.[x, x + LAST] paint(*expected, it, y, 1, EDGES, color);
+        for 0..LAST paint(*expected, x + it, y + LAST - it, 1, 1, color);
+    }
+
+    sheet_model :: () -> Model {
+        FIRST :: MARGIN;
+        LAST :: EDGES - MARGIN;
+        sheet := Mesh.{vertex_count = 4, triangle_count = 2, vertices = .[FIRST, FIRST, 0, LAST, FIRST, 0, LAST, LAST, 0, FIRST, LAST, 0],
+                       texcoords = .[0.375, 0.25, 0.375, 0.25, 0.375, 0.25, 0.375, 0.25], indices = .[0, 1, 2, 0, 2, 3]};
+        accept(#code upload_mesh(*sheet, false));
+        return model_of(sheet);
+    }
+
+    check_edges_of_models :: (picture: Texture2D) {
+        sheet, textured := sheet_model(), sheet_model();
+        accept(#code set_material_texture(*textured.materials[0], .DIFFUSE, picture));
+        cube, error := gen_mesh_cube(EDGES - 2 * MARGIN, EDGES - 2 * MARGIN, 20);
+        check(!error, error);
+        file_name := tprint("%/cube.obj", output);
+        accept(#code export_mesh(cube, file_name));
+        generated, loaded := model_of(cube), load(file_name);
+        target := new_target(60, 60);
+
+        start_frame();
+        begin_view();
+        accept(#code draw_model_wires(sheet, middle(20, 61), 1, GOLD));
+        accept(#code draw_model_wires(sheet, middle(120, 61), .{0, 1, 0}, 180, .{1, 1, 1}, HIDDEN));
+        accept(#code draw_model_wires(textured, middle(140, 61), .{0, 0, 1}, 0, .{1, 1, 1}, TINT));
+        accept(#code draw_model(textured, middle(200, 61), 1));
+        draw_box(260, 20, 21, 41, 400, BLACK);
+        accept(#code draw_model_wires(sheet, at(260, 61, 500), 1, LIME));
+        draw_box(281, 20, 20, 41, 600, BLACK);
+        accept(#code draw_model_wires(generated, middle(340.5, 40.5), 1, ORANGE));
+        accept(#code draw_model_wires(loaded, middle(400.5, 40.5), 1, SKYBLUE));
+        accept(#code begin_scissor_mode(20, 100, 41, 10));
+        accept(#code draw_model_wires(sheet, middle(20, 141), 1));
+        accept(#code end_scissor_mode());
+        end_view();
+        begin_target(target, BLACK);
+        begin_target_view(target);
+        accept(#code draw_model_wires(sheet, middle(10, 51), 1, RED));
+        end_view();
+        accept(#code end_texture_mode());
+        accept(#code draw_texture(target.texture, 100, 100));
+
+        expect_edges(20, 20, GOLD);
+        expect_edges(140, 20, .{20, 160, 20, 255});
+        paint(*expected, 200, 20, EDGES, EDGES, PICTURE[1]);
+        expect_edges(260, 20, LIME);
+        paint(*expected, 260, 20, 21, 41, BLACK);
+        paint(*expected, 281, 20, 20, 41, BLACK);
+        for int.[20, 60] paint(*expected, 281, it, 20, 1, LIME);
+        paint(*expected, 300, 20, 1, EDGES, LIME);
+        for 21..EDGES - 1 paint(*expected, 260 + it, 60 - it, 1, 1, LIME);
+        expect_edges(320, 20, ORANGE);
+        expect_edges(380, 20, SKYBLUE);
+        expect_edges(20, 100, WHITE);
+        paint(*expected, 20, 110, EDGES, 31, BACKGROUND);
+        paint(*expected, 100, 100, 60, 60, BLACK);
+        expect_edges(110, 110, RED);
+        show("edges-of-models");
+        for Model.[sheet, textured, generated, loaded] accept(#code unload_model(it));
+        accept(#code unload_render_texture(target));
+    }
+}
+
+check_refused_edges :: () {
+    #if !VULKAN refuse("draw_model_wires() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code draw_model_wires(arms, .{}, 1));
+    #if VULKAN {
+        refuse("Call begin_mode_3d() before draw_model_wires().", #code draw_model_wires(arms, .{}, 1));
+        unloaded := load(CABIN);
+        accept(#code unload_model(unloaded));
+        gone := new_picture(1, Color.[WHITE]);
+        accept(#code unload_texture(gone));
+        materials := Material.[plain(HIDDEN), plain(HIDDEN), plain(HIDDEN)];
+        materials[2].maps[0].texture = gone;
+        last_part_fails := Model.{meshes = arms.meshes, materials = materials, mesh_material = .[0, 1, 2]};
+    }
+    start_frame();
+    begin_view();
+    #if VULKAN {
+        refuse(UNLOADED, #code draw_model_wires(unloaded, middle(100, 60), 10));
+        refuse(NOT_FINITE, #code draw_model_wires(arms, middle(FLOAT32_NAN, 60), 10));
+        refuse("Provide a live texture. This one is already unloaded.", #code draw_model_wires(last_part_fails, middle(20, 60), 10));
+    } else {
+        refuse("draw_model_wires() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code draw_model_wires(arms, middle(100, 60), .{0, 1, 0}, 0, .{10, 10, 10}));
+    }
+    accept(#code draw_model(arms, middle(20, 60), 10));
+    end_view();
+    expect_arms(20, 60, 10, UNTURNED);
+    show("refused-edges");
 }
 
 check_model_boxes :: () {
@@ -466,6 +657,36 @@ check_billboard_of_a_render_texture :: () {
     accept(#code unload_render_texture(target));
 }
 
+#if VULKAN {
+    check_billboards_around_a_reading :: (picture: Texture2D) {
+        target := new_target(20, 20);
+        one :: (picture: Texture2D, camera: Camera3D, column: int, position: Vector3) {
+            accept(#code begin_mode_3d(camera));
+            accept(#code draw_billboard(camera, picture, .{xx column, 0, 1, 1}, position, .{20, 20}));
+            end_view();
+        }
+        start_frame();
+        begin_view();
+        accept(#code draw_model(arms, middle(200, 60), 10));
+        end_view();
+        one(picture, window_camera(), 0, middle(40, 40));
+        begin_target(target, HIDDEN);
+        one(picture, pixel_camera(20, 20), 1, middle(10, 10));
+        accept(#code end_texture_mode());
+        one(picture, window_camera(), 2, middle(80, 40));
+        image, error := load_image_from_texture(target.texture);
+        check(!error, error);
+        shown := get_image_color(image, 10, 10);
+        check(shown == PICTURE[1], tprint("the billboard in the render texture is %", shown));
+        unload_image(image);
+        one(picture, window_camera(), 3, middle(120, 40));
+        expect_arms(200, 60, 10, UNTURNED);
+        for int.[0, 2, 3] paint(*expected, 30 + 40 * it_index, 30, 20, 20, PICTURE[it]);
+        show("billboards-around-a-reading");
+        accept(#code unload_render_texture(target));
+    }
+}
+
 check_depth_of_billboards :: (picture: Texture2D) {
     camera := window_camera();
     start_frame();
@@ -515,6 +736,7 @@ check_refused_billboards :: (picture: Texture2D) {
     refuse(NO_PICTURE, #code draw_billboard(camera, .{}, middle(40, 40), 20));
     refuse("The source, position, size and rotation of a billboard must be finite.", #code draw_billboard(camera, picture, middle(NOT_A_NUMBER, 40), 20));
     refuse("The source, position, size and rotation of a billboard must be finite.", #code draw_billboard(camera, picture, .{0, 0, NOT_A_NUMBER, 1}, middle(40, 40), .{20, 20}));
+    refuse("The source, position, size and rotation of a billboard must be finite.", #code draw_billboard(camera, picture, .{3.0e38, 0, 3.0e38, 1}, middle(40, 40), .{20, 20}));
     refuse("Camera position and target must differ.", #code draw_billboard(.{fovy = 45}, picture, middle(40, 40), 20));
     #if !VULKAN {
         sheer := new_picture(1, Color.[.{255, 0, 255, 128}]);
@@ -523,6 +745,8 @@ check_refused_billboards :: (picture: Texture2D) {
         ok, error = draw_billboard(camera, picture, middle(40, 40), 20, .{255, 255, 255, 128});
         check(!ok && begins_with(error, "draw_billboard() with a transparent color needs the Vulkan renderer."), error);
         accept(#code unload_texture(sheer));
+        ok, error = draw_billboard(camera, picture, .{2, 0, 4, 2}, middle(40, 40), .{20, 20});
+        check(!ok && begins_with(error, "draw_billboard() with a repeated texture needs the Vulkan renderer."), error);
     }
     end_view();
     show("refused-billboards");
@@ -532,7 +756,7 @@ check_refused_files :: () {
     refuse_file :: (name: string, reason: string) {
         model, error := load_model(name);
         check(error == reason, tprint("% gives the error '%'", name, error));
-        check(last_printed_error == reason, tprint("% prints '%'", name, last_printed_error));
+        check(last_warning == reason, tprint("% warns with '%'", name, last_warning));
         check(!model.meshes.count && model.materials.count == 1 && is_material_valid(model.materials[0]), "a model after an error has one material");
         check(!is_model_valid(model), "a model after an error is not valid");
         accept(#code unload_model(model));
@@ -551,7 +775,7 @@ check_refused_files :: () {
     check(!list && error == "Could not load wave.M3D. mrknlib cannot read .m3d files yet.", error);
     list, error = load_model_animations("");
     check(!list && error == "Provide a file name to load_model_animations().", error);
-    check(last_printed_error == error, "a failed load_model_animations prints its error");
+    check(last_warning == error, "a failed load_model_animations warns with its error");
     list, error = load_model_animations("wave.obj");
     check(!list && error == "Could not load wave.obj. load_model_animations() reads files that end with .gltf, .glb or .iqm.", error);
 }
@@ -574,6 +798,13 @@ check_twenty_rounds :: () {
             for meshes refuse("Provide an uploaded mesh to unload_mesh(). This one was never uploaded or is already unloaded.", #code unload_mesh(it));
             for pictures accept(#code unload_texture(it));
         }
+        for 1..20 {
+            materials, error := load_materials(tprint("%/paints.mtl", output));
+            check(!error, error);
+            for materials accept(#code unload_material(it));
+            array_free(materials);
+            load_materials(tprint("%/damaged.mtl", output));
+        }
     }
     rounds();
     allocations_before_this_call_will_not_be_considered_leaks();
@@ -592,13 +823,18 @@ check_all :: (name: string) {
     check_animations_of_a_file();
     check_cabin();
     check_materials();
+    check_material_files();
+    check_exported_meshes(picture);
     check_refused_models();
     check_transparent_models();
+    #if VULKAN check_edges_of_models(picture);
+    check_refused_edges();
     check_model_boxes();
     check_billboards_from_all_sides(picture);
     check_billboard_parts(picture);
     check_hundred_parts();
     check_billboard_of_a_render_texture();
+    #if VULKAN check_billboards_around_a_reading(picture);
     check_depth_of_billboards(picture);
     check_refused_billboards(picture);
     check_refused_files();
@@ -613,12 +849,13 @@ main :: () {
     check(args.count == 2, "usage: models_3d.exe OUTPUT_DIRECTORY");
     output = args[1];
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    set_trace_log_level(.ERROR);
-    context.logger = keep_error;
+    set_trace_log_callback(keep_warning);
     write_arms(output);
     early, error := load_model(CABIN);
     check(!early.meshes.count && error == "Call init_window() before load_model().", error);
     accept(#code unload_model(early));
+    none:, error = load_materials(tprint("%/arms.mtl", output));
+    check(!none && error == "Call init_window() before load_materials().", error);
 
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     check_all("first");
@@ -635,3 +872,4 @@ main :: () {
 }
 
 #import "String";
+#insert #run folded_source();

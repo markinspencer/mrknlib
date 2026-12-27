@@ -169,6 +169,8 @@ to keep. Dropped text is not listed.
 - Windows writes a line break as two characters, CR and LF. A text with LF alone
   comes back with both.
 - A text for the clipboard cannot contain a zero byte.
+- `set_clipboard_text` returns `Another program is using the clipboard. Try again
+  in a moment.` while another program holds it. Usually the next try works.
 - An address must start with `http://`, `https://` or `mailto:`. Everything else
   is refused, because Windows would start a file or a program that is given as an
   address. Write spaces and double quotes as `%20` and `%22`.

@@ -40,8 +40,19 @@ The preview branch is `2d-preview`. It exists only locally.
 - Every other package gets a local branch from the preview branch, in its own worktree. Use one ticket per branch and
   the normal commit format. Skip the dispatch queue, because GitHub still blocks these tickets.
 - The coordinator adds each reviewed package to the preview branch.
-- A part reaches `main` only through the normal workflow with dispatch, lint, full checks and queue.
+- The preview reaches `main` only through the normal workflow with dispatch, lint, full checks and queue.
   Until then `main` takes no library work.
+
+### One way to `main`
+
+The tickets #103 to #109 and the [tickets of R6](Release-6.md#tickets) go to `main` as one candidate, one line with a commit for each ticket.
+Its last commit has the files of the reviewed preview.
+
+- The shaders of #109 belong to R4, and they are built on the 3D shapes and meshes. 2D alone would need a second version of them.
+- The tickets change the same files. Checks of a state in between would test files that nobody ever uses.
+- The full checks of all these tickets run once, on the last commit. Each ticket closes when its own checks have passed there.
+- R3 and R4 may pass on the same commit. It gets both tags then.
+- What the tickets #106, #107 and #108 still lack is built on the preview first.
 
 ## Work packages until Sunday morning
 
@@ -82,8 +93,9 @@ the shape texture. A dropped call keeps its signature and returns an error that 
 The interface note lists what [stays partial after the preview](API-2D.md#not-covered-yet). Those parts belong to the same
 tickets and are finished before they close.
 
-**Reading the screen** may copy every presented frame on the graphics card in the preview. The full checks of #106 and #108
-replace that with a way that costs ordinary frames nothing. The calls stay the same.
+**Reading the screen** needs a copy of each frame, because a shown frame cannot be read later. A program that contains
+`take_screenshot`, `load_image_from_screen` or `play_automation_event` therefore copies every shown frame on the graphics
+card, also while it calls none of them. All other programs copy nothing. The full checks of #106 and #108 test both.
 
 ### What the renderer packages must check
 
@@ -102,12 +114,13 @@ replace that with a way that costs ordinary frames nothing. The calls stay the s
 | Step | Work |
 | --- | --- |
 | 1 | The [work packages](#work-packages-until-sunday-morning) of the preview |
-| 2 | #109 right after the preview, beside the full checks of #103 to #107 |
-| 3 | The rest of #108 and the release checks |
-| 4 | #110, also called R4b, [after the 3D preview](Roadmap.md#performance-after-3d) |
+| 2 | #109 and the [3D preview](Release-6.md) |
+| 3 | The rest of #106, #107 and #108 on the preview |
+| 4 | The [way to `main`](#one-way-to-main) with the full checks and the release checks |
+| 5 | #110, also called R4b, [after the 3D preview](Roadmap.md#performance-after-3d) |
 
-**Only one ticket at a time edits the Vulkan backend.** #105, #106, #109 and the capture of #108 take turns. Vertical sync
-and multisampling in #107 need the backend too, so they follow after the preview.
+**Only one ticket at a time edits the Vulkan backend.** #105, #106, #109, the capture of #108 and the window flags of #107
+take turns.
 GitHub does not block every step of this order. Follow the table when you choose the next ticket.
 
 ## Tickets
@@ -119,7 +132,7 @@ GitHub does not block every step of this order. Follow the table when you choose
 | [#105](https://github.com/markinspencer/mrknlib/issues/105) | R4 | Colored and textured triangles as the base, all shapes, a 2D camera scope, blending with custom factors, clipping, clearing inside a pass and targets that keep their contents | 58 |
 | [#106](https://github.com/markinspencer/mrknlib/issues/106) | R4 | Texture updates, reading back textures and the screen, validity queries, image and target formats, filter and wrap modes, mip levels, fractional and flipped source regions, three-patch and nine-patch | 16 |
 | [#107](https://github.com/markinspencer/mrknlib/issues/107) | R3 | Window state, size, position, limits, icons and fullscreen, monitors, startup options, readiness and the size of the active target | 41 |
-| [#108](https://github.com/markinspencer/mrknlib/issues/108) | R3 | Event waiting and screenshots for the preview. Later what 2D does not need: picking with orthographic cameras, asset loading through the file callbacks, trace messages, playback of window events, and desktop checks of the clipboard, cursor, dropped files, links, typed text and key names. | 27 |
+| [#108](https://github.com/markinspencer/mrknlib/issues/108) | R3 | Event waiting and screenshots for the preview, then what 2D does not need: picking with orthographic cameras, asset loading through the file callbacks, trace messages, playback of window events, and desktop checks of the clipboard, cursor, dropped files, links, typed text and key names. | 27 |
 | [#109](https://github.com/markinspencer/mrknlib/issues/109) | R4 | New calls for shaders from files and from source, typed values by name, a second texture and safe release | 9 |
 | [#110](https://github.com/markinspencer/mrknlib/issues/110) | R4b | The drawing of #105, #106 and #109 on Direct3D 12, and the work there that the window options of #107 and the screenshots of #108 need, without a change to any public call | |
 
@@ -162,7 +175,7 @@ A ticket closes only with these checks. They stay on purpose, because without th
 | #103 | Review the results, the interface, the parity rows and the handling of damaged files. Check input, cursor, clipboard and images on the desktop. |
 | #104 | A program that uses every call compiles. A reader who knows only the module guides and the interface note writes a small 2D program. |
 | #105 | Check the pixels of each shape and blend mode, of clipping and of a rotated and zoomed camera. A rejected call keeps the open scopes and earlier draws. Ending a scope restores its documented state, and ending a target restores the outer scopes. Existing scenes keep their pixels and draw counts. |
-| #106 | Check drawn and read back pixels at edges, borders and flips. Updating or releasing a texture leaves queued draws alone. Ordinary frames copy nothing more than before. |
+| #106 | Check drawn and read back pixels at edges, borders and flips. Updating or releasing a texture leaves queued draws alone. Ordinary frames copy nothing more than before. Programs that contain `take_screenshot`, `load_image_from_screen` or `play_automation_event` are the exception and copy every shown frame. |
 | #107 | Confirm each call with an independent Windows query, on two monitors where it matters. Existing drawing continues on both renderers after resize, fullscreen, minimize, restore and a move to the other monitor. |
 | #108 | Replay an input sequence across resize and focus changes. Every Core and Math row has evidence or names its accepted gap. |
 | #109 | A shader changes only the draws inside its scope. Unknown names and broken shaders give a useful error. Releasing a shader leaves queued draws alone. |
@@ -184,6 +197,8 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
 - **Physical devices.** Controllers, touch screens and horizontal wheels are [#102](https://github.com/markinspencer/mrknlib/issues/102),
   outside R3 and R4. R8 requires the results. Missing hardware or evidence leaves the affected work open.
 - **Five file formats.** PEP, KTX, ASTC, PKM and PVR move to R8. raylib switches them off by default.
+- **Compressed pictures on the graphics card.** `load_image` reads compressed DDS files. Textures from them come with the
+  other compressed formats in R8. The calls stay the same.
 - **The long timing comparison after R4.** It runs with the [static mesh storage](Mesh-storage.md#revisions-to-compare).
   Until then only the quick checks can show a slowdown since R2b.
 - **R4b.** #110 has no milestone and no version yet.

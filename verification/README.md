@@ -73,6 +73,7 @@ them shows a window.
 | Models from files, boxes and billboards in the window | [Models](scenarios/models-3d.md) |
 | Playing and blending animations in the window | [Animations](scenarios/animation.md) |
 | Shaders in materials, light, copies with a shader | [Shaders on meshes](scenarios/mesh-shaders.md) |
+| Cubemaps, skies and `samplerCube` | [Cubemaps](scenarios/cubemaps.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
 | Rays, boxes and spheres in 3D | [3D collisions](scenarios/collisions-3d.md) |
 | Generated meshes, tangents, rays at a mesh, in a window | [Generated meshes](scenarios/mesh-generators.md) |
@@ -87,8 +88,10 @@ them shows a window.
 | Reading bones and animations of glTF and GLB models | [Bones of glTF](scenarios/gltf-bones.md) |
 | Reading IQM models and animations | [IQM](scenarios/iqm.md) |
 | Reading OBJ models and MTL materials | [OBJ](scenarios/obj.md) |
+| Saving meshes as OBJ and as Jai code | [Mesh files](scenarios/mesh-files.md) |
 | File contents | [Files](scenarios/files.md) |
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
+| Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
 | Random values, trace messages, waiting | [Random](scenarios/random.md), [trace](scenarios/trace.md), [wait](scenarios/wait.md) |
 
@@ -255,6 +258,8 @@ desktop and checks recovery from failed startup in the same process.
 Run the [window modes scenario](scenarios/window-modes.md) after changes to
 fullscreen, borderless, maximized, minimized or hidden windows, window flags,
 positions, sizes, opacity, icons or monitors. It checks every connected monitor.
+Run the [window flags scenario](scenarios/window-flags.md) after changes to vertical
+sync, smooth edges, transparent windows or the flags that the renderer needs.
 
 Run the [event waiting scenario](scenarios/event-waiting.md) after changes to
 `read_events`, the frame clock or event waiting.
@@ -271,7 +276,7 @@ typed text, the wheel, the cursor, dropped files and the clipboard. Run the
 checks](scenarios/gestures.md) after changes to those devices. Run the
 [recording checks](scenarios/recording.md) after any change to input events. They use
 SDL's `dummy` driver and leave the desktop, the real clipboard and real
-controllers alone. Each scenario lists the steps that still need a person
+controllers alone. Only the last recording check opens windows on the desktop. Each scenario lists the steps that still need a person
 and real hardware.
 
 ## Check the task board

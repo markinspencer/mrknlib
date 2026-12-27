@@ -162,6 +162,15 @@ check_covering :: (from: s32, to: s32, toggle: () -> (bool, string)) {
     expect_size("restored on the other monitor", WIDTH, HEIGHT);
     succeed("set_window_monitor", #code m.set_window_monitor(from));
 
+    succeed("toggle", #code toggle());
+    succeed("minimize_window", #code m.minimize_window());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_HIDDEN));
+    refuse("set_window_monitor", #code m.set_window_monitor(to));
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_HIDDEN));
+    succeed("restore_window", #code m.restore_window());
+    covers_monitor("covering after a refused move", monitors[from]);
+    succeed("toggle", #code toggle());
+
     succeed("set_window_state", #code m.set_window_state(.WINDOW_HIDDEN));
     succeed("toggle", #code toggle());
     succeed("set_window_monitor", #code m.set_window_monitor(to));

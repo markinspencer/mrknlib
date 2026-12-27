@@ -1,4 +1,4 @@
-decode_tga :: (bytes: [] u8) -> Image, error: string {
+decode_tga :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < TGA_HEADER_SIZE return .{}, TGA_CUT_SHORT;
     has_palette := bytes[1] == 1;
     if bytes[1] > 1 return .{}, "The TGA data has an unknown palette type.";
@@ -52,7 +52,7 @@ decode_tga :: (bytes: [] u8) -> Image, error: string {
                     found := look_up_tga_color(*reader, pixel_size, palette, encoding, *pixel);
                     if !found {
                         unload_image(image);
-                        return .{}, "A TGA pixel is outside the palette or the data is cut short.";
+                        return .{}, "A TGA pixel is outside the palette or the data is cut short.", size;
                     }
                 } else {
                     read_tga_color(*reader, encoding, *pixel);
@@ -65,10 +65,10 @@ decode_tga :: (bytes: [] u8) -> Image, error: string {
         }
         if reader.is_cut_short || (row == height - 1 && is_run_length_encoded && packet_left) {
             unload_image(image);
-            return .{}, ifx reader.is_cut_short then TGA_CUT_SHORT else "The last TGA run is longer than the image.";
+            return .{}, ifx reader.is_cut_short then TGA_CUT_SHORT else "The last TGA run is longer than the image.", size;
         }
     }
-    return image, "";
+    return image, "", size;
 }
 
 encode_tga :: (image: Image) -> [] u8, error: string {

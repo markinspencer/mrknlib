@@ -43,6 +43,13 @@ it draws, `SDL3.dll` if it imports SDL, and `shaderc_shared.dll` with its licens
 there too. Move the whole `build` directory to move the package. The library
 checkout can be read-only.
 
+### What the other computer needs
+
+Every program needs `vcruntime140.dll`, a file of the Microsoft Visual C++ runtime. Most Windows
+computers have it, but not all. Without it the program does not start. Give Microsoft's installer
+[vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) to others with your program, or put
+the file beside `main.exe`. A program built for Vulkan also needs a graphics driver with Vulkan.
+
 To select Direct3D 12 and build into a custom output folder with a custom effect,
 pass the supplied HLSL file to the build command.
 
@@ -102,8 +109,8 @@ both renderers, relocation and recovery.
 
 ## Select a Windows renderer
 
-Vulkan is the default. All the drawing examples, including
-[sound](#play-a-sound-while-drawing), use the same Jai source on both renderers.
+Vulkan is the default. The drawing examples, including
+[sound](#play-a-sound-while-drawing), use the same Jai source on both renderers. Those that need Vulkan say so.
 For an explicit selection, append these options to the commands below.
 
 | Renderer | Shader build | `jaic` build | Runtime shader folder |
@@ -538,6 +545,21 @@ shader compiler. Run it from the repository root so it can find its files.
 Press **Escape** or close the window to quit. The [lighting guide](modules/mrknlib/lighting.md)
 explains lamps and materials. The [checks](verification/scenarios/mesh-shaders.md) compare the
 light with its formula.
+
+## Show a sky
+
+The [sky example](examples/sky.jai) paints a sky with clouds and a sun and puts it around three
+mirrors. The window stays black for about two seconds, because the program paints its sky first.
+**Space** stops the camera and starts it again. While it moves, the mouse wheel brings it closer. The
+example needs Vulkan and loads shaders, so build it with their compiler.
+
+```powershell
+& .\tools\build-project.ps1 -Source examples\sky.jai -OutputDirectory build\sky
+.\build\sky\sky.exe
+```
+
+The [cubemap guide](modules/mrknlib/cubemaps.md) explains the calls. The
+[cubemap checks](verification/scenarios/cubemaps.md) compare every side with known colors.
 
 ## Measure mesh submission and frame time
 

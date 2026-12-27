@@ -72,6 +72,7 @@ compare_open :: (config: Compare_Config) -> string {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    mrknlib.set_exit_key(.NULL);
     check(mrknlib.set_clip_planes(CLIP_NEAR, CLIP_FAR), "set clip planes");
     if config.mode == "normal" {
         deadline := Win.GetTickCount64() + 5000;

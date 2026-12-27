@@ -7,6 +7,17 @@ FRAMES = "    for *sample, i: samples {\n"
 FRAME = "        sample.* = scene_frame(scene, frame_background(marker), serialized = true);\n"
 RELEASE = "    for scene.meshes release_scene_mesh(it);\n"
 
+
+def late_upload(upload):
+    return {DRIVER: [
+        (FRAME, f"""        if number == 3 {{
+            late, failure := {upload};
+            check(late.id && !failure, failure);
+        }}
+""" + FRAME),
+    ]}
+
+
 CONTROLS = {
     "frame-2-delay": {DRIVER: [
         (MAIN, """Delayed_Scene :: struct {
@@ -44,13 +55,12 @@ draw :: (delayed: Delayed_Scene) {
         }
 """ + FRAME),
     ]},
-    "late-upload": {DRIVER: [
-        (FRAME, """        if number == 3 {
-            late, failure := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
-            check(late.id && !failure, failure);
-        }
-""" + FRAME),
-    ]},
+    "late-upload": late_upload("mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2})"),
+    "mapped-mesh": {D3D12: [("    counted_ID3D12Resource_Unmap(mesh.storage, 0, null);\n", "")]},
+}
+OWNER_CONTROLS = {
+    **CONTROLS,
+    "late-upload": late_upload("mrknlib.create_texture(3, 2, source.pixels)"),
     "mapped-mesh": {
         VULKAN: [("    counted_vkUnmapMemory(renderer.device, mesh.storage.memory);\n", "")],
         D3D12: [("            counted_ID3D12Resource_Unmap(storage, 0, null);\n", "")],

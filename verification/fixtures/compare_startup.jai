@@ -38,16 +38,16 @@ main :: () {
     inspect := config.mode == "check";
 
     source := make_grid(workload.grid);
-    camera := CAMERA;
+    numbers := camera_numbers(CAMERA, CLIP_NEAR, CLIP_FAR);
     fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, source.vertices.count * size_of(Mesh_Vertex)),
                           fnv1a_hash(source.indices.data, source.indices.count * size_of(u32)),
                           fnv1a_hash(source.pixels.data, source.pixels.count),
-                          fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));
+                          fnv1a_hash(numbers.data, size_of(type_of(numbers))));
     input := mesh_input(source.vertices, source.indices, workload.lit);
     primer_input := mesh_input(PRIMER, PRIMER_INDICES, workload.lit);
 
     title := compare_open(config);
-    texture, error := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
+    texture, error := clamped_texture(3, 2, source.pixels);
     check(texture.id && !error, error);
 
     poses: [BURST] mrknlib.Transform3;
@@ -55,7 +55,7 @@ main :: () {
     primer := create_scene_mesh(primer_input);
     meshes: [BURST] Scene_Mesh;
     for *mesh: meshes mesh.* = primer;
-    scene := Scene.{.{workload.meshes, meshes.data}, .{workload.meshes, poses.data}, texture};
+    scene := Scene.{meshes = .{workload.meshes, meshes.data}, poses = .{workload.meshes, poses.data}, texture = texture};
     scene_frame(scene, frame_background(PRIMER_MARKER), serialized = true);
 
     samples: [FRAMES] Compare_Frame;

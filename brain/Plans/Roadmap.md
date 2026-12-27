@@ -49,8 +49,8 @@ The [R6 plan](Release-6.md) has the packages, their order and their checks.
 5. **The 3D calls are locked** after the review of R6. Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
    performance work changes no call.
 
-VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll` beside the game, with its Apache 2.0 license, and the Visual C++
-runtime, installed or beside the game. A build of shaderc without that runtime is a later task.
+VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll` beside the game, with its Apache 2.0 license. Every
+game needs the Visual C++ runtime, installed or beside it. [#124](https://github.com/markinspencer/mrknlib/issues/124) looks for a way without that runtime.
 
 ### Performance after 3D
 

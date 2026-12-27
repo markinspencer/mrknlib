@@ -29,7 +29,7 @@ ticks :: () -> s64 {
     return now;
 }
 
-describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3D) {
+describe :: (name: string, source: *Mesh_Source, camera: [12] float32) {
     lo := source.vertices[0].position;
     hi := lo;
     for vertex: source.vertices {
@@ -45,7 +45,7 @@ describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3D) {
     print("bounds % % camera %\n", lo, hi, camera);
     print("fnv1a64 vertices % indices % rgba % camera %\n",
           fnv1a_hash(source.vertices.data, vertex_bytes), fnv1a_hash(source.indices.data, index_bytes),
-          fnv1a_hash(source.pixels.data, source.pixels.count), fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));
+          fnv1a_hash(source.pixels.data, source.pixels.count), fnv1a_hash(camera.data, size_of(type_of(camera))));
 }
 
 render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camera3D,
@@ -60,6 +60,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), *owner);
     foreground := owner == Win.GetCurrentProcessId();
 
+    material := showing(texture);
     start := ticks();
     frame, error := mrknlib.begin_frame(background);
     check(frame.status == .READY && !error, error);
@@ -67,7 +68,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     ok: bool;
     ok, error = mrknlib.begin_mode_3d(camera);
     check(ok && !error, error);
-    ok, error = mrknlib.draw_mesh(mesh, showing(texture), mrknlib.matrix_identity());
+    ok, error = mrknlib.draw_mesh(mesh, material, mrknlib.matrix_identity());
     check(ok && !error, error);
     ok, error = mrknlib.end_mode_3d();
     submitted := ticks();
@@ -103,7 +104,7 @@ main :: () {
     start := ticks();
     source := make_grid(ifx name == "large" then LARGE else SMALL);
     generated := ticks();
-    describe(name, *source, camera);
+    describe(name, *source, camera_numbers(camera, CLIP_NEAR, CLIP_FAR));
     if args[1] == "describe" {
         free(source.vertices.data);
         free(source.indices.data);
@@ -116,9 +117,10 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    mrknlib.set_exit_key(.NULL);
     check(mrknlib.set_clip_planes(CLIP_NEAR, CLIP_FAR), "set clip planes");
     texture_start := ticks();
-    texture, texture_error := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
+    texture, texture_error := clamped_texture(3, 2, source.pixels);
     texture_end := ticks();
     memset(source.pixels.data, 0, source.pixels.count);
     check(texture.id && !texture_error, texture_error);

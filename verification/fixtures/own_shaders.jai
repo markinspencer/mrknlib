@@ -5,6 +5,7 @@ effects :: #import "mrknlib/effects";
 Win :: #import "Windows";
 #load "renderer_check.jai";
 #load "pictures_3d.jai";
+#load "unusable_numbers.jai";
 
 TITLE :: "mrknlib own shaders";
 WIDTH :: 400;
@@ -128,6 +129,13 @@ void main() {
 }
 GLSL
 
+COORDINATES :: #string GLSL
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+void main() { finalColor = vec4(floor(4.0*fragTexCoord)/5.0, 0.2, 1.0); }
+GLSL
+
 PASSES_GAIN :: #string GLSL
 #version 330
 in vec3 vertexPosition;
@@ -212,6 +220,25 @@ check_shapes_and_pictures :: () {
     fill(0, 30, 20, 20, BRICK, SWAPPED_BRICK);
     end();
     show("shapes");
+}
+
+check_unusable_numbers :: () {
+    start_frame();
+    begin(swap);
+    for shapes: Texture2D.[.{}, bricks] {
+        accept(#code set_shapes_texture(shapes, .{0, 0, 10, 10}));
+        draw_with_unusable_numbers(WHITE);
+        accept(#code begin_mode_2d(.{offset = .{10, 10}, zoom = 2}));
+        draw_with_unusable_numbers(WHITE);
+        accept(#code end_mode_2d());
+        accept(#code begin_mode_3d(window_camera()));
+        refuse("Call end_mode_3d() before draw_circle().", #code draw_circle(.{0, 0}, FLOAT32_NAN, WHITE));
+        refuse("Call end_mode_3d() before draw_circle_lines().", #code draw_circle_lines(.{0, 0}, FLOAT32_NAN, WHITE));
+        accept(#code end_mode_3d());
+    }
+    end();
+    accept(#code set_shapes_texture(.{}, .{}));
+    show("unusable-numbers");
 }
 
 pixel_of_window :: (image: Image, x: int, y: int) -> Color {
@@ -511,6 +538,114 @@ GLSL);
 }
 
 YELLOW_LIGHT :: Color.{255, 255, 0, 255};
+
+Coordinates :: #type (x: float64, y: float64) -> across: float64, down: float64, inside: bool;
+
+upright :: (x: float64, y: float64) -> float64, float64, bool { return x, y, true; }
+quarter_turned :: (x: float64, y: float64) -> float64, float64, bool { return y, 1 - x, true; }
+upwards :: (x: float64, y: float64) -> float64, float64, bool { return 1 - y, x, true; }
+lower_left_half :: (x: float64, y: float64) -> float64, float64, bool { return x, y, x < y; }
+
+two_pieces_around_the_middle :: (x: float64, y: float64) -> float64, float64, bool {
+    right, below := (x - 0.5) * 42 / 20.5, (y - 0.5) * 42 / 20.5;
+    if below < 0 right, below = -right, -below;
+    if right > 0 return below, right + below, right + below < 1;
+    return below - right, below, below - right < 1;
+}
+
+color_of_coordinates :: (across: float64, down: float64) -> Color {
+    return .{xx (51 * floor(4 * across)), xx (51 * floor(4 * down)), 51, 255};
+}
+
+paint_coordinates :: (left: s64, top: s64, width: s64, height: s64, coordinates: Coordinates) {
+    for row: 0..height-1 for column: 0..width-1 {
+        across, down, inside := coordinates((column + 0.5) / width, (row + 0.5) / height);
+        if inside paint(*expected, left + column, top + row, 1, 1, color_of_coordinates(across, down));
+    }
+}
+
+draw_line_with_coordinates :: (start: Vector2, end: Vector2, thick: float32) {
+    rec := Rectangle.{start.x, start.y, distance(start, end), thick};
+    accept(#code draw_rectangle(rec, .{0, thick / 2}, -line_angle(start, end) * RAD2DEG, WHITE));
+}
+
+check_shape_coordinates :: () {
+    shader := shader_from("", COORDINATES);
+    start_frame();
+    begin(shader);
+    accept(#code draw_rectangle(10, 10, 40, 40, WHITE));
+    paint_coordinates(10, 10, 40, 40, upright);
+    accept(#code draw_rectangle(.{80, 10, 40, 20}, .{0, 0}, 90, WHITE));
+    paint_coordinates(60, 10, 20, 40, quarter_turned);
+    accept(#code draw_rectangle_gradient(.{90, 10, 40, 40}, WHITE, WHITE, WHITE, WHITE));
+    paint_coordinates(90, 10, 40, 40, upright);
+    accept(#code draw_rectangle_rounded(.{140, 10, 40, 40}, 0, 0, WHITE));
+    paint_coordinates(140, 10, 40, 40, upright);
+    accept(#code begin_mode_2d(.{offset = .{190, 10}, zoom = 40}));
+    accept(#code draw_pixel(0, 0, WHITE));
+    accept(#code end_mode_2d());
+    paint_coordinates(190, 10, 40, 40, upright);
+    accept(#code draw_triangle(.{240, 10}, .{240, 50}, .{279, 50}, WHITE));
+    paint_coordinates(240, 10, 39, 40, lower_left_half);
+
+    accept(#code draw_circle_sector(.{31, 91}, 20.5, 0, 360, 4, WHITE));
+    paint_coordinates(10, 70, 42, 42, two_pieces_around_the_middle);
+    accept(#code draw_rectangle_lines(.{60, 70, 40, 40}, 8, WHITE));
+    paint_coordinates(60, 70, 40, 8, upright);
+    paint_coordinates(60, 102, 40, 8, upright);
+    paint_coordinates(60, 78, 8, 24, upright);
+    paint_coordinates(92, 78, 8, 24, upright);
+
+    draw_line_with_coordinates(.{114, 110}, .{114, 70}, 8);
+    paint_coordinates(110, 70, 8, 40, upwards);
+    draw_line_with_coordinates(.{130, 90}, .{170, 90}, 8);
+    paint_coordinates(130, 86, 40, 8, upright);
+    end();
+    show("shape-coordinates");
+    check_shapes_without_coordinates(shader);
+    accept(#code unload_shader(shader));
+}
+
+check_shapes_without_coordinates :: (shader: Shader) {
+    CELL :: 40;
+    draw_in :: (name: string, draw: Code, caller := #scope_caller) #expand {
+        caller.x, caller.y = xx ((names.count % 8) * CELL + CELL / 2), xx ((names.count / 8) * CELL + CELL / 2);
+        accept(draw);
+        array_add(*names, name);
+    }
+    x, y: float32;
+    names: [..] string;
+    defer array_free(names);
+    accept(#code begin_drawing());
+    accept(#code clear_background(BACKGROUND));
+    begin(shader);
+    draw_in("draw_line", #code draw_line(.{x - 15, y - 10}, .{x + 15, y + 10}, WHITE));
+    draw_in("draw_line with thick", #code draw_line(.{x - 15, y - 10}, .{x + 15, y + 10}, 6, WHITE));
+    draw_in("draw_line_dashed", #code draw_line_dashed(.{x - 15, y}, .{x + 15, y}, 6, 4, WHITE));
+    draw_in("draw_line_strip", #code draw_line_strip(.[.{x - 15, y - 10}, .{x, y + 10}, .{x + 15, y - 10}], WHITE));
+    draw_in("draw_triangle_lines", #code draw_triangle_lines(.{x - 15, y - 15}, .{x - 15, y + 15}, .{x + 15, y + 15}, WHITE));
+    draw_in("draw_rectangle_rounded_lines", #code draw_rectangle_rounded_lines(.{x - 15, y - 15, 30, 30}, 0.5, 4, WHITE));
+    draw_in("draw_circle_sector_lines", #code draw_circle_sector_lines(.{x, y}, 15, 0, 270, 6, WHITE));
+    draw_in("draw_ring_lines", #code draw_ring_lines(.{x, y}, 8, 15, 0, 270, 6, WHITE));
+    draw_in("draw_ellipse_lines", #code draw_ellipse_lines(.{x, y}, 15, 10, WHITE));
+    draw_in("draw_poly_lines", #code draw_poly_lines(.{x, y}, 5, 15, 0, WHITE));
+    end();
+    accept(#code end_drawing());
+    image, error := load_image_from_screen();
+    check(!error, error);
+    for names {
+        left, top := (it_index % 8) * CELL, (it_index / 8) * CELL;
+        shown := 0;
+        for row: 0..CELL - 1 for column: 0..CELL - 1 {
+            color := pixel_of_window(image, left + column, top + row);
+            if same_color(color, BACKGROUND) continue;
+            check(same_color(color, color_of_coordinates(0, 0)), tprint("% has coordinates at (%, %)", it, column, row));
+            shown += 1;
+        }
+        check(shown > 0, tprint("% drew nothing", it));
+    }
+    unload_image(image);
+}
 
 check_second_textures :: () {
     shader := shader_from("", SECOND_TEXTURE);
@@ -928,8 +1063,8 @@ check_locations :: () {
     refuse("This uniform is not a mat4. Use set_shader_value().", #code set_shader_value_matrix(shader, single, .{}));
     refuse("This uniform is a single value and not a list.", #code set_shader_value(shader, single, float32.[1, 2], .FLOAT));
     refuse("The values do not fill whole elements of this uniform type.", #code set_shader_value(shader, list, float32.[1, 2], .VEC3));
-    refuse("Use set_shader_value_texture() for a sampler2D.", #code set_shader_value(swap, location(swap, "texture0"), 1));
-    refuse("Use set_shader_value_texture() for a sampler2D.", #code set_shader_value(shader, single, *single, .SAMPLER2D));
+    refuse("Use set_shader_value_texture() for a sampler2D or samplerCube.", #code set_shader_value(swap, location(swap, "texture0"), 1));
+    refuse("Use set_shader_value_texture() for a sampler2D or samplerCube.", #code set_shader_value(shader, single, *single, .SAMPLER2D));
     refuse("This location names a value. Use set_shader_value().", #code set_shader_value_texture(shader, single, bricks));
     refuse("Provide a value for set_shader_value().", #code set_shader_value(shader, single, null, .FLOAT));
     refuse(NO_SHADER, #code set_shader_value(.{}, 0, 1.0));
@@ -972,8 +1107,16 @@ check_refused_texts :: () {
                 "The vertex stage reads 'vertexWeight'. No drawing call fills it.");
     refuse_text("", "#version 330\nlayout(location = 0) out vec4 finalColor;\nout vec4 other;\nvoid main() { finalColor = vec4(1.0); other = vec4(0.5); }\n",
                 "The outputs 'finalColor' and 'other' of the fragment stage have the same place. Write layout(location = 0) before the color and other numbers before the rest.");
-    refuse_text("", "#version 330\nout vec4 finalColor;\nuniform samplerCube sky;\nvoid main() { finalColor = texture(sky, vec3(1.0)); }\n",
-                "'sky' is not a sampler2D. Other kinds of textures and lists of textures are not supported yet.");
+    for string.["uniform sampler2DArray sky;\nvoid main() { finalColor = texture(sky, vec3(1.0)); }\n", "uniform sampler3D sky;\nvoid main() { finalColor = texture(sky, vec3(1.0)); }\n",
+                "uniform samplerCubeShadow sky;\nvoid main() { finalColor = vec4(texture(sky, vec4(1.0))); }\n", "uniform samplerCube sky[2];\nvoid main() { finalColor = texture(sky[1], vec3(1.0)); }\n"] {
+        refuse_text("", tprint("#version 330\nout vec4 finalColor;\n%", it),
+                    "'sky' is neither a sampler2D nor a samplerCube. Other kinds of textures and lists of textures are not supported yet.");
+    }
+    READS_FLAT_SKY :: "#version 330\nin vec3 vertexPosition;\nuniform sampler2D sky;\nout float height;\nvoid main() { height = texture(sky, vec2(0.5)).r; gl_Position = vec4(vertexPosition, 1.0); }\n";
+    refuse_text(READS_FLAT_SKY, "#version 330\nin float height;\nuniform samplerCube sky;\nout vec4 finalColor;\nvoid main() { finalColor = height*texture(sky, vec3(1.0)); }\n",
+                "The uniform 'sky' has different types in the two stages.");
+    refuse_text(READS_FLAT_SKY, "#version 330\nuniform samplerCube sky;\nout vec4 finalColor;\nvoid main() { finalColor = texture(sky, vec3(1.0)); }\n",
+                "The uniform 'sky' has different types in the two stages.");
     refuse_text("", "#version 330\nout vec4 finalColor;\nuniform Lights { vec4 color; };\nvoid main() { finalColor = color; }\n",
                 "The block 'Lights' is not supported. Write its values as single uniforms.");
 
@@ -1093,6 +1236,7 @@ check_all :: (name: string) {
     if VULKAN {
         swap = shader_from("", SWAP);
         check_shapes_and_pictures();
+        check_unusable_numbers();
         check_round_shapes();
         check_values();
         check_start_values();
@@ -1101,6 +1245,7 @@ check_all :: (name: string) {
         check_many_values();
         check_wrap();
         check_coordinates();
+        check_shape_coordinates();
         check_second_textures();
         check_release_while_draws_wait();
         check_vertex_stage();

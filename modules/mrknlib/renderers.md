@@ -25,7 +25,8 @@ subdirectory contains its own `defaults.sha256`, `effects.sha256`,
 `lighting.sha256`, `filtering.sha256` and `vertex-colors.sha256`. The last three belong
 to directional mesh lighting, smooth mesh sampling and meshes with colors on the vertices.
 If a file is missing, old or has the wrong format, `end_drawing()` returns the
-renderer and the file.
+renderer and the file. After that everything you loaded counts as unloaded. Put the file back
+and start the program again.
 
 See the [renderer checks](../../verification/scenarios/renderers.md)
 to compare both builds and inspect startup errors, pixels and shutdown.

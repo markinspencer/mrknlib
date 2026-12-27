@@ -1,0 +1,216 @@
+#load "window_scene.jai";
+Math :: #import "Math";
+
+WIDTH :: 400;
+HEIGHT :: 200;
+CELL :: 80;
+COUNTS_FROM_THE_START :: "MSAA_4X_HINT, WINDOW_TRANSPARENT and INTERLACED_HINT count for the next init_window() only. Close this window first.";
+ALWAYS_WHITE :: #string END
+#version 330
+out vec4 finalColor;
+void main() { finalColor = vec4(1.0); }
+END
+
+Edges :: enum { STEPPED; SMOOTH; }
+
+log_lines: [..] string;
+white: m.Texture2D;
+stamp: m.RenderTexture2D;
+always_white: m.Shader;
+picture: m.Image;
+
+keep_line :: (level: m.TraceLogLevel, message: string) {
+    array_add(*log_lines, copy_string(message));
+}
+
+load_pictures :: () {
+    error: string;
+    dot := m.gen_image_color(40, 40, m.WHITE);
+    white, error = m.load_texture_from_image(dot);
+    check(!error, error);
+    m.unload_image(dot);
+    stamp, error = m.load_render_texture(CELL, CELL);
+    check(!error, error);
+    always_white, error = m.load_shader_from_memory("", ALWAYS_WHITE);
+    check(!error, error);
+}
+
+slanted :: (column: s64, row: s64, color := m.WHITE) {
+    x, y := cast(float32) column * CELL, cast(float32) row * CELL;
+    m.draw_triangle(.{x + 8, y + 8}, .{x + 20, y + 72}, .{x + 72, y + 30}, color);
+}
+
+SLANTED_AREA :: 1916;
+
+draw_crossing_planes :: () {
+    LEFT :: 4 * CELL + 10;
+    TOP :: HEIGHT - CELL - 10;
+    place :: (x: float32, y: float32, tilted: bool) -> m.Vector3 {
+        return .{LEFT + x, TOP - y, ifx tilted then (x - 30) + 0.3 * (y - 30) else 0};
+    }
+    plane :: (tilted: bool, color: m.Color) {
+        succeed("draw_triangle_3d", #code m.draw_triangle_3d(place(0, 0, tilted), place(0, 60, tilted), place(60, 60, tilted), color));
+        succeed("draw_triangle_3d", #code m.draw_triangle_3d(place(0, 0, tilted), place(60, 60, tilted), place(60, 0, tilted), color));
+    }
+    width, height := cast(float32) m.get_screen_width(), cast(float32) m.get_screen_height();
+    middle := m.Vector2.{width / 2, HEIGHT - height / 2};
+    succeed("begin_mode_3d", #code m.begin_mode_3d(.{
+        position = .{middle.x, middle.y, 100}, target = .{middle.x, middle.y, 0}, up = .{0, 1, 0}, fovy = height, projection = .ORTHOGRAPHIC
+    }));
+    plane(false, m.WHITE);
+    plane(true, m.BLACK);
+    succeed("end_mode_3d", #code m.end_mode_3d());
+}
+
+draw_edges :: () {
+    succeed("begin_drawing", #code m.begin_drawing());
+    m.draw_rectangle(0, 0, 2 * WIDTH, 2 * HEIGHT, m.WHITE);
+    slanted(1, 1);
+    m.clear_background(m.BLACK);
+    slanted(0, 0);
+    m.begin_texture_mode(stamp);
+    m.clear_background(m.BLACK);
+    slanted(0, 0);
+    m.end_texture_mode();
+    m.draw_rectangle(CELL + 10, 10, 60, 50, m.WHITE);
+    m.draw_circle(2 * CELL + 40, 40, 30, m.WHITE);
+    m.draw_texture(white, .{0, 0, 40, 40}, .{3 * CELL + 40, 40, 40, 40}, .{20, 20}, 20, m.WHITE);
+    m.draw_poly_lines(.{4 * CELL + 40, 40}, 4, 30, 10, m.WHITE);
+
+    m.draw_texture(stamp.texture, 0, CELL, m.WHITE);
+    m.begin_scissor_mode(CELL + 10, CELL + 10, 40, 60);
+    m.draw_triangle(.{CELL, CELL}, .{CELL, 2 * CELL}, .{2 * CELL, CELL + 40}, m.WHITE);
+    m.end_scissor_mode();
+    slanted(2, 1, .{255, 255, 255, 128});
+    succeed("begin_shader_mode", #code m.begin_shader_mode(always_white));
+    slanted(3, 1, m.BLACK);
+    succeed("end_shader_mode", #code m.end_shader_mode());
+    draw_crossing_planes();
+    succeed("end_drawing", #code m.end_drawing());
+    reset_temporary_storage();
+}
+
+gray_at :: (x: s64, y: s64) -> s64 {
+    pixel := (cast(*m.Color) picture.data.data)[y * picture.width + x];
+    check(pixel.r == pixel.g && pixel.g == pixel.b && pixel.a == 255, "pixel (%, %) is %", x, y, pixel);
+    return pixel.r;
+}
+
+expect_cell :: (action: string, column: s64, row: s64, edges: Edges, area: float64, tolerance: float64, full := 255.0) {
+    levels: [5] s64;
+    for y: row * CELL..(row + 1) * CELL - 1 for x: column * CELL..(column + 1) * CELL - 1 {
+        gray := gray_at(x, y);
+        level := cast(s64) Math.floor(gray * 4 / full + 0.5);
+        check(Math.abs(gray - level * full / 4) <= 1, "%: pixel (%, %) is %, which is no quarter of %", action, x, y, gray, full);
+        levels[level] += 1;
+    }
+    between := levels[1] && levels[2] && levels[3];
+    if edges == .SMOOTH check(xx between, "%: a slanted edge must show every quarter: %", action, levels);
+    else check(levels[1] + levels[2] + levels[3] == 0, "%: an edge has levels in between: %", action, levels);
+    covered := levels[4] + (levels[1] + 2 * levels[2] + 3 * levels[3]) / 4.0;
+    check(Math.abs(covered - area) <= area * tolerance, "%: % pixels are covered, expected %", action, covered, area);
+}
+
+shown_rgb :: (x: s64, y: s64) -> [3] u8 {
+    gray := cast(u8) gray_at(x, y);
+    return .[gray, gray, gray];
+}
+
+expect_edges :: (action: string, edges: Edges) {
+    check(m.is_window_state(.MSAA_4X_HINT) == (edges == .SMOOTH), "%: MSAA_4X_HINT is %", action, m.is_window_state(.MSAA_4X_HINT));
+    for 1..3 draw_edges();
+    error: string;
+    picture, error = m.load_image_from_screen();
+    check(!error, "%: %", action, error);
+    defer m.unload_image(picture);
+    expect_shown(action, shown_rgb);
+
+    expect_cell("triangle", 0, 0, edges, SLANTED_AREA, 0.02);
+    expect_cell("straight rectangle", 1, 0, .STEPPED, 60 * 50, 0);
+    expect_cell("circle", 2, 0, edges, Math.PI * 30 * 30, 0.02);
+    expect_cell("turned texture", 3, 0, edges, 40 * 40, 0.02);
+    if edges == .SMOOTH expect_cell("thin outline", 4, 0, .SMOOTH, 4 * 30 * Math.sqrt(2.0), 0.05);
+    expect_cell("render texture", 0, 1, .STEPPED, SLANTED_AREA, 0.02);
+    expect_cell("clipped triangle", 1, 1, edges, 1950, 0.02);
+    for x: s64.[9, 50] check(gray_at(CELL + x, CELL + 40) == 0, "clipping: column % must be black", x);
+    for x: s64.[10, 49] check(gray_at(CELL + x, CELL + 40) == 255, "clipping: column % must be white", x);
+    expect_cell("half transparent triangle", 2, 1, edges, SLANTED_AREA, 0.02, full = 128);
+    expect_cell("own shader", 3, 1, edges, SLANTED_AREA, 0.02);
+    expect_cell("crossing planes", 4, 1, edges, 60 * 60 / 2, 0.02);
+    print("PASS %: %\n", action, edges);
+}
+
+open :: (expected_log: ..string) {
+    log_lines.count = 0;
+    m.set_trace_log_callback(keep_line);
+    open_window(WIDTH, HEIGHT);
+    m.set_trace_log_callback(null);
+    check(log_lines.count == expected_log.count, "init_window wrote %, expected %", log_lines, expected_log);
+    for expected_log check(log_lines[it_index] == it, "the log says '%', expected '%'", log_lines[it_index], it);
+}
+
+expect_only_at_start :: () {
+    for on: bool.[true, false] {
+        change := ifx on then m.set_window_state else m.clear_window_state;
+        ok, error := change(.MSAA_4X_HINT);
+        if on == m.is_window_state(.MSAA_4X_HINT) check(ok && !error, "a flag that stays the same: %", error);
+        else check(!ok && error == COUNTS_FROM_THE_START, "changing MSAA_4X_HINT returned '%'", error);
+    }
+}
+
+check_smooth_window :: () {
+    m.set_config_flags(.MSAA_4X_HINT | .WINDOW_ALWAYS_RUN);
+    open();
+    load_pictures();
+    expect_edges("opened", .SMOOTH);
+    expect_only_at_start();
+    expect_edges("after refused calls", .SMOOTH);
+    succeed("set_window_size", #code m.set_window_size(WIDTH + 90, HEIGHT + 50));
+    expect_edges("resized", .SMOOTH);
+    succeed("minimize_window", #code m.minimize_window());
+    for 1..3 draw_edges();
+    succeed("restore_window", #code m.restore_window());
+    expect_edges("restored", .SMOOTH);
+    succeed("clear_window_state", #code m.clear_window_state(.VSYNC_HINT));
+    expect_edges("without synchronization", .SMOOTH);
+    succeed("set_window_state", #code m.set_window_state(.VSYNC_HINT));
+    m.close_window();
+    open();
+    load_pictures();
+    expect_edges("opened again", .SMOOTH);
+    m.close_window();
+}
+
+check_stepped_window :: (expected_log: ..string) {
+    open(..expected_log);
+    load_pictures();
+    expect_edges("without four samples", .STEPPED);
+    expect_only_at_start();
+    expect_edges("after refused calls", .STEPPED);
+    m.close_window();
+}
+
+check_direct3d_12 :: () {
+    m.set_config_flags(.MSAA_4X_HINT);
+    open("init_window() opens the window without MSAA_4X_HINT. Direct3D 12 does not support this yet.");
+    check(!m.is_window_state(.MSAA_4X_HINT), "Direct3D 12 has no four samples");
+    expect_picture("Direct3D 12");
+    expect_only_at_start();
+    expect_picture("after refused calls");
+    m.close_window();
+}
+
+main :: () {
+    args := get_command_line_arguments();
+    title = sprint("mrknlib smooth edges %", Win.GetCurrentProcessId());
+    if m.renderer_info().backend != .VULKAN check_direct3d_12();
+    else if args.count > 1 && args[1] == "without-samples" {
+        m.set_config_flags(.MSAA_4X_HINT);
+        check_stepped_window("init_window() opens the window without MSAA_4X_HINT. This graphics card does not offer it.");
+    } else {
+        check_smooth_window();
+        succeed("clear_window_state without a window", #code m.clear_window_state(.MSAA_4X_HINT));
+        check_stepped_window();
+    }
+    print("PASS smooth edges\n");
+}

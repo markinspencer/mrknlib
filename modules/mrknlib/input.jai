@@ -204,7 +204,10 @@ set_clipboard_text :: (text: string) -> bool, string {
 
     c_text := to_c_string(text);
     defer free(c_text);
-    if !SDL_SetClipboardText(c_text) return false, sdl_failure("write the clipboard");
+    if !SDL_SetClipboardText(c_text) {
+        if begins_with(to_string(SDL_GetError()), "Couldn't open clipboard") return false, CLIPBOARD_TAKEN;
+        return false, sdl_failure("write the clipboard");
+    }
     return true, "";
 }
 
@@ -244,6 +247,7 @@ Math :: #import "Math";
 platform :: #import "mrknlib/platform";
 using platform;
 
+CLIPBOARD_TAKEN :: "Another program is using the clipboard. Try again in a moment.";
 DELETE_BYTE :: 0x7f;
 LAST_CODE_POINT :: 0x10ffff;
 

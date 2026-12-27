@@ -100,17 +100,20 @@ lost_shaders :: (batches: [] Batch, draws: Shader_Draws) -> error: string {
 }
 
 prepare_shader_pipeline :: (batch: Batch, draws: Shader_Draws) -> error: string {
+    shader := find_shader(draws.setups[batch.shader_setup - 1].shader_id, queued = true);
     if !renderer.solid_texture.image {
         error := prepare_solid_texture();
         if error return error;
     }
     for textures_of_setup(draws, batch.shader_setup) {
-        picture_id, sampling := it.picture_id, it.sampling;
-        if !picture_id picture_id, sampling = batch.texture_id, batch.sampling;
-        error := prepare_mesh_sampler(renderer.device, *renderer.mesh_samplers, possible_sampling(picture_id, sampling), renderer.strongest_anisotropy);
+        if shader.facts.cubes[it_index] && !it.picture_id && !renderer.black_cube.image {
+            error := prepare_black_cube();
+            if error return error;
+        }
+        _, sampling := shown_picture(shader, it_index, it, batch);
+        error := prepare_mesh_sampler(renderer.device, *renderer.mesh_samplers, sampling, renderer.strongest_anisotropy);
         if error return error;
     }
-    shader := find_shader(draws.setups[batch.shader_setup - 1].shader_id, queued = true);
     pipeline := shader_pipeline(shader, batch);
     return ifx pipeline.* then "" else create_shader_pipeline(pipeline, shader, batch);
 }
@@ -133,7 +136,7 @@ prepare_shader_sets :: (batches: [] Batch, values_offset: VkDeviceSize) -> error
     }
     vkDestroyDescriptorPool(renderer.device, texture_pool, null);
     most_texture_sets = max(needed, 2 * most_texture_sets);
-    size: VkDescriptorPoolSize = .{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = most_texture_sets * MOST_TEXTURES};
+    size: VkDescriptorPoolSize = .{type = .COMBINED_IMAGE_SAMPLER, descriptorCount = most_texture_sets * SHADER_TEXTURES};
     return create_pool(size, most_texture_sets, *texture_pool);
 }
 
@@ -150,7 +153,7 @@ bind_shader :: (batch: Batch, draws: Shader_Draws, bound: *VkPipeline) -> error:
     starts := u32.[first_byte, first_byte + cast(u32) shader.facts.value_bytes[0]];
     vkCmdBindDescriptorSets(renderer.commands, .GRAPHICS, layout, 0, 1, *values, starts.count, starts.data);
     if !shader.facts.texture_count return "";
-    set, error := texture_set(batch, draws);
+    set, error := texture_set(shader, batch, draws);
     if !error vkCmdBindDescriptorSets(renderer.commands, .GRAPHICS, layout, 1, 1, *set, 0, null);
     return error;
 }
@@ -190,14 +193,14 @@ any_vertex_stage_reads_pictures :: (lists: Drawing_Lists) -> bool {
 renderer_types :: #import "mrknlib/renderer_types";
 SDL :: #import "Extensions/SDL3";
 
-MOST_TEXTURES :: 16;
 CONSTANT_PLACE :: SHADER_VERTEX_PLACE + 1;
 
 Shader_Pipeline_Key :: struct {
     blend: Blend;
     format: VkFormat;
     depth, lines, mesh, instanced: bool;
-    mesh_arrays: u32;
+    mesh_arrays: u16;
+    edges, sampled: bool;
 }
 #assert size_of(Shader_Pipeline_Key) == size_of(Blend) + 12;
 
@@ -221,7 +224,7 @@ prepare_shader_layouts :: () -> error: string {
         binding = xx it_index, descriptorType = .UNIFORM_BUFFER_DYNAMIC, descriptorCount = 1,
         stageFlags = ifx it_index == 0 then .VERTEX_BIT else .FRAGMENT_BIT
     };
-    texture_bindings: [MOST_TEXTURES] VkDescriptorSetLayoutBinding;
+    texture_bindings: [SHADER_TEXTURES] VkDescriptorSetLayoutBinding;
     for * texture_bindings it.* = .{
         binding = xx it_index, descriptorType = .COMBINED_IMAGE_SAMPLER, descriptorCount = 1, stageFlags = .VERTEX_BIT | .FRAGMENT_BIT
     };
@@ -264,18 +267,16 @@ allocate_set :: (pool: VkDescriptorPool, set_layout: VkDescriptorSetLayout) -> V
     return set, "";
 }
 
-texture_set :: (batch: Batch, draws: Shader_Draws) -> VkDescriptorSet, error: string {
+texture_set :: (shader: *Native_Shader, batch: Batch, draws: Shader_Draws) -> VkDescriptorSet, error: string {
     set, error := allocate_set(renderer.shader_resources.texture_pool, renderer.shader_resources.texture_layout);
     if error return null, error;
-    images: [MOST_TEXTURES] VkDescriptorImageInfo;
-    writes: [MOST_TEXTURES] VkWriteDescriptorSet;
+    images: [SHADER_TEXTURES] VkDescriptorImageInfo;
+    writes: [SHADER_TEXTURES] VkWriteDescriptorSet;
     textures := textures_of_setup(draws, batch.shader_setup);
     for textures {
-        picture_id, sampling := it.picture_id, it.sampling;
-        if !picture_id picture_id, sampling = batch.texture_id, batch.sampling;
-        texture := ifx picture_id then find_texture(picture_id, queued = true) else *renderer.solid_texture;
+        texture, sampling := shown_picture(shader, it_index, it, batch);
         images[it_index] = .{
-            sampler = renderer.mesh_samplers.samplers[mesh_sampler_index(possible_sampling(picture_id, sampling))],
+            sampler = renderer.mesh_samplers.samplers[mesh_sampler_index(sampling)],
             imageView = texture.view, imageLayout = .SHADER_READ_ONLY_OPTIMAL
         };
         writes[it_index] = .{
@@ -287,18 +288,20 @@ texture_set :: (batch: Batch, draws: Shader_Draws) -> VkDescriptorSet, error: st
     return set, "";
 }
 
-possible_sampling :: (picture_id: u64, wanted: Sampling) -> Sampling {
-    sampling := wanted;
-    texture := find_texture(picture_id, queued = true);
-    if !renderer.linear_filtering || (texture && texture.format == renderer.depth_format) sampling.filter = .POINT;
-    return sampling;
+shown_picture :: (shader: *Native_Shader, place: s64, chosen: Shader_Texture, batch: Batch) -> *Texture_Image, Sampling {
+    if !chosen.picture_id && shader.facts.cubes[place] return *renderer.black_cube, .{};
+    picture_id, sampling := chosen.picture_id, chosen.sampling;
+    if !picture_id picture_id, sampling = batch.texture_id, batch.sampling;
+    texture := ifx picture_id then find_texture(picture_id, queued = true) else *renderer.solid_texture;
+    if !renderer.linear_filtering || texture.format == renderer.depth_format sampling.filter = .POINT;
+    return texture, sampling;
 }
 
 shader_pipeline :: (shader: *Native_Shader, batch: Batch) -> *VkPipeline {
     output := find_texture(batch.output_id, queued = true);
     key := Shader_Pipeline_Key.{
         blend = batch.blend, format = ifx output then output.format else renderer.target.format, depth = batch.depth, lines = batch.lines,
-        mesh = batch.mesh, instanced = batch.instanced, mesh_arrays = batch.mesh_arrays
+        mesh = batch.mesh, instanced = batch.instanced, mesh_arrays = batch.mesh_arrays, edges = batch.edges, sampled = samples_of(batch) != ._1_BIT
     };
     for * shader.pipelines if !memcmp(*it.key, *key, size_of(Shader_Pipeline_Key)) return *it.pipeline;
     if !shader.pipelines.data shader.pipelines.allocator = context.default_allocator;
@@ -403,12 +406,10 @@ create_shader_pipeline :: (pipeline: *VkPipeline, shader: *Native_Shader, batch:
         sType = .PIPELINE_VIEWPORT_STATE_CREATE_INFO, viewportCount = 1, scissorCount = 1
     };
     raster: VkPipelineRasterizationStateCreateInfo = .{
-        sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO, polygonMode = .FILL, frontFace = .COUNTER_CLOCKWISE,
+        sType = .PIPELINE_RASTERIZATION_STATE_CREATE_INFO, polygonMode = ifx batch.edges then .LINE else .FILL, frontFace = .COUNTER_CLOCKWISE,
         cullMode = ifx batch.depth then .BACK_BIT else 0, lineWidth = 1
     };
-    sampling: VkPipelineMultisampleStateCreateInfo = .{
-        sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = ._1_BIT
-    };
+    sampling := multisampling(batch);
     attachment := blend_attachment(batch.blend);
     blend: VkPipelineColorBlendStateCreateInfo = .{
         sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment

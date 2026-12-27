@@ -21,6 +21,7 @@ check_unsupported :: (ok: bool, error: string, name: string, circumstance := "")
 
 UNCLEARED :: "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
 DEPTH :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+FLOAT_TARGET :: "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
 
 warnings: [..] string;
@@ -95,7 +96,7 @@ main :: () {
     target:, error = load_render_texture(20, 20);
     check(is_render_texture_valid(target), error);
     bright:, error = load_render_texture(20, 20, .UNCOMPRESSED_R16G16B16A16);
-    check(!bright.id && error == "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.", error);
+    check(!bright.id && error == FLOAT_TARGET, error);
     old := Color.[.{1, 2, 3, 255}];
     texture:, error = load_texture_from_image(.{width = 1, height = 1, data = .{4, cast(*u8) old.data}});
     check(is_texture_valid(texture), error);
@@ -143,8 +144,10 @@ main :: () {
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(unsupported("update_texture"), unsupported("gen_texture_mipmaps"), unsupported("set_texture_filter", ANISOTROPIC),
-                   unsupported("set_texture_wrap", MIRRORED), unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
+    check_warnings(FLOAT_TARGET, unsupported("update_texture"), unsupported("gen_texture_mipmaps"),
+                   unsupported("set_texture_filter", ANISOTROPIC), unsupported("set_texture_wrap", MIRRORED),
+                   unsupported("load_image_from_screen"), unsupported("take_screenshot"),
+                   unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
                    unsupported("set_blend_factors"), unsupported("set_blend_factors_separate"), UNCLEARED, CANNOT_REPEAT, DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");

@@ -47,6 +47,19 @@ showing :: (texture: Texture2D, color := WHITE) -> Material {
     return .{maps = maps_of(texture, color)};
 }
 
+clamped_texture :: (width: s32, height: s32, pixels: [] u8) -> Texture2D, string {
+    texture, error := load_texture_from_image(.{data = pixels, width = width, height = height});
+    if error return .{}, error;
+    _, error = set_texture_wrap(texture, .CLAMP);
+    return texture, error;
+}
+
+camera_numbers :: (camera: Camera3D, near: float32, far: float32) -> [12] float32 {
+    using camera;
+    radians := cast(float32) (cast(float64) fovy * Math.PI64 / 180);
+    return .[position.x, position.y, position.z, target.x, target.y, target.z, up.x, up.y, up.z, radians, near, far];
+}
+
 draw_copies :: (mesh: Mesh, material: Material, copies: [] Mesh_Instance, cull := false) -> bool, string {
     transforms := NewArray(copies.count, Matrix, allocator = temp);
     tints := NewArray(copies.count, Color, allocator = temp);
@@ -75,3 +88,5 @@ maps_of :: (texture: Texture2D, color: Color) -> [] MaterialMap {
 
 #import "Basic";
 #import "mrknlib";
+
+Math :: #import "Math";

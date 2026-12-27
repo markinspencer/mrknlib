@@ -59,6 +59,17 @@ shader_error :: inline () -> string {
         return shown;
     }
 
+    samplers_of :: (surface: Surface_Shader) -> [] programs.Sampler {
+        return programs.find(surface.id).samplers;
+    }
+
+    not_a_cubemap :: (texture_id: u64) -> error: string {
+        if backend.is_cubemap(texture_id) return "";
+        exists := backend.texture_size(texture_id) != 0 || is_target_depth(texture_id);
+        return ifx exists then "A samplerCube needs a cubemap from load_texture_cubemap(). This texture is flat." else
+            "Provide a live cubemap. This one is already unloaded.";
+    }
+
     setup_of_mesh :: (surface: Surface_Shader, model: Matrix4, normal: Matrix4) -> u32 {
         program := programs.find(surface.id);
         backend.queue_shader(program.id);
@@ -74,11 +85,15 @@ shader_error :: inline () -> string {
         if !program || !backend.is_live_shader(frame.shader.id) return "The active shader was unloaded. Call end_shader_mode() before drawing.";
         for program.samplers {
             if !it.texture_id continue;
+            if it.cube {
+                if !backend.is_cubemap(it.texture_id) return UNLOADED_TEXTURE;
+                continue;
+            }
             if is_drawn_into(it.texture_id) return "The active shader reads the render texture that is being drawn. Give it another one with set_shader_value_texture().";
             error := prepare_depth(it.texture_id);
             if error return error;
             width, _, ready := backend.texture_size(it.texture_id);
-            if !width return "A texture of the active shader was unloaded. Give it another one with set_shader_value_texture().";
+            if !width return UNLOADED_TEXTURE;
             if !ready return "A render texture of the active shader has no contents. Draw into it first.";
         }
         return "";
@@ -136,6 +151,7 @@ Matrix4 :: Math.Matrix4;
 #if !D3D12 {
     programs :: #import "mrknlib/shader_programs";
 
+    UNLOADED_TEXTURE :: "A texture of the active shader was unloaded. Give it another one with set_shader_value_texture().";
     DEPTH_OF_PICTURES :: -1.0;
     TOWARDS_VIEWER :: float32.[0, 0, 1];
 
@@ -269,18 +285,18 @@ Matrix4 :: Math.Matrix4;
     }
 
     write_matrix :: (program: *programs.Program, values: *u8, location: s64, rows: Rows) {
-        uniform := programs.find_uniform(program, location);
+        uniform, element := programs.find_uniform(program, location);
         if !uniform || uniform.type.base != .FLOAT || uniform.type.rows != 4 || uniform.type.columns != 4 return;
         columns: [4] [4] float32;
         for * column, x: columns for * column.* it.* = xx rows[it_index][x];
-        programs.write(program, values, uniform, 0, 1, columns.data);
+        programs.write(program, values, uniform, element, 1, columns.data);
     }
 
     write_vector :: (program: *programs.Program, values: *u8, location: s64, numbers: [4] float32) {
-        uniform := programs.find_uniform(program, location);
+        uniform, element := programs.find_uniform(program, location);
         if !uniform || uniform.type.base != .FLOAT || uniform.type.rows != 4 || uniform.type.columns != 1 return;
         copy := numbers;
-        programs.write(program, values, uniform, 0, 1, copy.data);
+        programs.write(program, values, uniform, element, 1, copy.data);
     }
 
     camera_matrices :: () -> view: Rows, projection: Rows {

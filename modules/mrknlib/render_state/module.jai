@@ -16,7 +16,7 @@ Source_Region :: struct {
 Drawing_State :: struct {
     output_id: u64;
     width, height: float32;
-    uncleared: bool;
+    uncleared, four_samples: bool;
     camera: Camera_Placement;
     clip: backend.Clip;
     clip_edges: Source_Region;
@@ -66,11 +66,13 @@ Frame :: struct {
     meshes: [..] backend.Mesh_Draw;
     instances: [..] backend.Mesh_Data;
     lit_instances: [..] backend.Lit_Mesh_Data;
+    squares: [..] backend.Square;
     shaders: backend.Shader_Draws;
     prepared: Prepared_Shader;
     batches: [..] backend.Batch;
     batch_limit: u32;
     window_has_depth: bool;
+    draws_edges: bool;
     rectangle_calls, early_draws: s64;
     last_stats: FrameStats;
     custom_blend, separate_blend: Chosen_Blend;
@@ -102,6 +104,7 @@ release_frame_storage :: () {
     array_free(frame.meshes);
     array_free(frame.instances);
     array_free(frame.lit_instances);
+    array_free(frame.squares);
     array_free(frame.shaders.vertices);
     array_free(frame.shaders.instances);
     array_free(frame.shaders.setups);
@@ -119,7 +122,7 @@ report_frame :: (error: string, presented: bool) {
     frame.reported_error = "";
     if !error return;
     frame.reported_error = copy_string(error,, context.default_allocator);
-    log_error("%", error);
+    logging.report_error("%", error);
 }
 
 finish_frame :: (native_draws: s64) {
@@ -260,15 +263,20 @@ append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
     if !(length > 0) || !(first < last) return;
 
     slope := (end[minor] - start[minor]) / length;
+    half := half_thin_line(slope);
     corners: [4] Vector2;
     for along, index: float64.[first, last, last, first] {
         point: [2] float64;
         point[major] = along;
-        point[minor] = start[minor] + (along - start[major]) * slope + TOWARDS_NEXT_PIXEL + (ifx index < 2 then -0.5 else 0.5);
+        point[minor] = start[minor] + (along - start[major]) * slope + TOWARDS_NEXT_PIXEL + (ifx index < 2 then -half else half);
         corners[index] = .{cast(float32) point[0], cast(float32) point[1]};
     }
     vertex := backend.Vertex.{color = color_bytes(color)};
     append_corners(corners, .[vertex, vertex, vertex, vertex]);
+}
+
+half_thin_line :: (slope: float64) -> float64 {
+    return ifx frame.four_samples then 0.5 * Math.sqrt(1 + slope * slope) else 0.5;
 }
 
 is_target_depth :: (texture_id: u64) -> bool {
@@ -284,6 +292,15 @@ prepare_depth :: (texture_id: u64) -> error: string {
     }
 }
 
+is_cubemap :: (texture_id: u64) -> bool {
+    #if D3D12 return false;
+    else      return backend.is_cubemap(texture_id);
+}
+
+not_a_flat_texture :: (texture_id: u64, otherwise: string) -> error: string {
+    return ifx is_cubemap(texture_id) then "This texture is a cubemap. Only a samplerCube in a shader can show it. Provide a flat texture here." else otherwise;
+}
+
 is_drawn_into :: (texture_id: u64) -> bool {
     return frame.output_id && (texture_id == frame.output_id || texture_id == renderer_types.depth_id(frame.output_id));
 }
@@ -295,14 +312,15 @@ texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside
     error := prepare_depth(texture_id);
     if error return .[0, 0, 0, 0], false, error;
     width, height, ready := backend.texture_size(texture_id);
-    if width == 0 return .[0, 0, 0, 0], false, "Load a texture before drawing it. This one is empty or already unloaded.";
+    if width == 0 return .[0, 0, 0, 0], false, not_a_flat_texture(texture_id, "Load a texture before drawing it. This one is empty or already unloaded.");
     if !ready return .[0, 0, 0, 0], false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     left, top := min(source.left, source.right), min(source.top, source.bottom);
     right, bottom := max(source.left, source.right), max(source.top, source.bottom);
     if left < 0 || top < 0 || right > width || bottom > height {
         if D3D12 return .[0, 0, 0, 0], false, CANNOT_REPEAT;
-        first_x, first_y := Math.floor(left), Math.floor(top);
-        return .[first_x, first_y, max(Math.ceil(right) - 1, first_x), max(Math.ceil(bottom) - 1, first_y)], true, "";
+        first_x, first_y := outside_texel(Math.floor(left)), outside_texel(Math.floor(top));
+        last_x, last_y := outside_texel(Math.ceil(right) - 1), outside_texel(Math.ceil(bottom) - 1);
+        return .[first_x, first_y, max(last_x, first_x), max(last_y, first_y)], true, "";
     }
     return .[first_texel(left, width), first_texel(top, height), last_texel(right), last_texel(bottom)], false, "";
 }
@@ -476,10 +494,13 @@ color_bytes :: (color: Color) -> [4] u8 {
 #import "Basic";
 #import "mrknlib/angles";
 renderer_types :: #import "mrknlib/renderer_types";
+logging :: #import "mrknlib/logging";
 
 Math :: #import "Math";
 Vector2 :: Math.Vector2;
 Vector3 :: Math.Vector3;
+
+FARTHEST_TEXEL :: 1073741824.0;
 
 finite_region :: (region: Source_Region) -> bool {
     return finite_point(.{region.left, region.top}) && finite_point(.{region.right, region.bottom});
@@ -492,6 +513,10 @@ finite_placement :: (placed: Placed_Rectangle) -> bool {
 
 first_texel :: (edge: float32, size: s32) -> float32 {
     return min(Math.floor(edge), cast(float32) (size - 1));
+}
+
+outside_texel :: (texel: float32) -> float32 {
+    return clamp(texel, -FARTHEST_TEXEL, FARTHEST_TEXEL);
 }
 
 last_texel :: (edge: float32) -> float32 {

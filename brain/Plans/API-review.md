@@ -13,11 +13,11 @@ These recommendations come from the Windows integration of an external Jai fligh
 | The build copies the shader builder and HLSL tree, runs the copy, then stages binaries under a hard-coded working directory. | #61 lets the caller choose the output root once and locate the matching package at runtime. | Relocatable packages, manifests, custom effects, backend checks and missing-file diagnostics. |
 | The overlay checks whether `renderer_info()` starts with a known string. | #62 returns typed active backend, format and extent with device information. Report absence before activation. | Readable logs derived from typed data, last-frame counters and backend selection. |
 | An error inside a view can return before `end_frame()`. The next begin rejects the still-open frame. | #63 gives the caller a way to discard pending draws on an early return. | Explicit end and present, skipped frames and diagnostics for invalid nesting. |
-| The [sprite example](../../examples/sprites.jai) can lose the original reason for a failure. The [model example](../../examples/model.jai) needs a second call. | #64 returns the error directly from `draw_sprite`, following mesh and text draws. | A rejected draw queues nothing. The message identifies the bad argument or state. |
+| The [sprite example](../../examples/sprites.jai) can lose the original reason for a failure. The [model example](../../examples/models.jai) needs a second call. | #64 returns the error directly from `draw_sprite`, following mesh and text draws. | A rejected draw queues nothing. The message identifies the bad argument or state. |
 | The host drains SDL for controllers, wheel and relative motion. Calling the library poller too would divide events between readers. | #65 lets a host forward each event once and reset edges once per poll. | A simple library-managed loop, close behavior, keyboard and pointer snapshots. |
 | The renderer creates a white texture, gives it a synthetic ID and releases it just to draw solid geometry. | #81 allows a mesh draw with no texture argument. | Explicit invalid textures still fail. Instancing, culling and tint still work. |
 | The uploader groups faces by normal, remaps indices and uploads several meshes. The caller computes brightness and draws each group. | #67 accepts normals for optional directional lighting on one indexed mesh per material. | Unlit meshes without dummy normals, depth, tint and OBJ loading. |
-| Nearest sampling can shimmer on a receding texture. | #82 adds a [per-draw filter](../../modules/mrknlib/README.md#choose-a-texture-filter) on Vulkan and an opt-in [static mip chain](../../modules/mrknlib/README.md#generate-mipmaps). | The [filtering scenario](../../verification/scenarios/filtering.md) checks nearest, linear and trilinear output, lit and instanced meshes, and pixel art, atlas and text isolation. #93 tracks Direct3D 12 support. |
+| Nearest sampling can shimmer on a receding texture. | #82 adds a [filter for meshes](../../modules/mrknlib/3d.md#the-texture-on-a-mesh) on Vulkan and an opt-in [static mip chain](../../modules/mrknlib/textures.md#smaller-levels). | The [filtering scenario](../../verification/scenarios/filtering.md) checks nearest, linear and trilinear output, lit and instanced meshes, and pixel art, atlas and text isolation. #93 tracks Direct3D 12 support. |
 
 The evidence is in the external caller's `scripts/build.ps1` (`Build-Host`), `src/platform/input.jai` (`poll_input`), `src/renderer/renderer.jai` (`renderer_init`, `render`) and `src/renderer/model.jai` (`upload_primitive`, `draw_model`). Compare the [module contract](../../modules/mrknlib/README.md), [frame calls](../../modules/mrknlib/frame.jai), [mesh draws](../../modules/mrknlib/draw_3d.jai) and [shader builder](../../tools/build-shaders.ps1).
 
@@ -39,7 +39,7 @@ The public [frame owner contract](../../modules/mrknlib/frames.md) uses the
 owner's status for the ready, skipped and failed cases. One deferred cancel
 covers early exits from any drawing scope.
 
-On draw failure, cancel before releasing resources or closing the window. Keep the draw diagnostic primary and include the cancellation diagnostic if cancellation fails. Read or copy the messages before resetting temporary storage. The pointer exercise checks the exact message alongside a deliberately invalid scale to verify that rejection. Ordinary callers use a valid scale and propagate failures. See the [sprite result](../../modules/mrknlib/README.md#drawing-sprites) for the direct diagnostic and its lifetime.
+On draw failure, cancel before releasing resources or closing the window. Keep the draw diagnostic primary and include the cancellation diagnostic if cancellation fails. Read or copy the messages before resetting temporary storage. The pointer exercise checks the exact message alongside a deliberately invalid scale to verify that rejection. Ordinary callers use a valid scale and propagate failures. See the [sprite result](../../modules/mrknlib/textures.md#draw-a-texture) for the direct diagnostic and its lifetime.
 
 A lit mesh and a mip chain change what the player sees. Make those choices clear in the caller. Measure their quality and cost separately. The prior mesh grouping also reverses winding for a reflected coordinate system. Moving the light to the GPU does not remove that conversion. #68 should show it directly.
 
@@ -65,6 +65,8 @@ Stored procedure values now need an explicit type to select an overload.
 On Jacket, the solid scalar overload constrains its mesh parameter to
 `Mesh` so the concrete textured signature wins for an untyped second
 argument such as `.{}`. Use named `transform` and `tint` on solid draws.
+Since #117 there is one form of each call, and a
+[material](../../modules/mrknlib/3d.md#materials) without a texture draws solid.
 The [solid mesh check](../../verification/scenarios/solid-mesh.md) compares
 the outputs and checks rejection and recovery.
 
@@ -103,6 +105,6 @@ The overlay measures text before drawing it. The module then walks the glyphs fo
 
 ## What the flight demo does not cover
 
-The [roadmap](Roadmap.md) also covers users who begin with an empty project. #73 through #77 test timing, common image formats, default colors, fonts and error recovery. The Release 1 shape calls silently skip a misplaced overlay. In #77, use the [draw result](../../modules/mrknlib/README.md#2d-drawing-scopes) to correct the scope. A fully clipped draw still succeeds. Typed shape procedure references adopt the new result types, and direct call statements can still ignore them.
+The [roadmap](Roadmap.md) also covers users who begin with an empty project. #73 through #77 test timing, common image formats, default colors, fonts and error recovery. The Release 1 shape calls silently skip a misplaced overlay. In #77, use the [draw result](../../modules/mrknlib/README.md#draw-a-frame) to correct the scope. A fully clipped draw still succeeds. Typed shape procedure references adopt the new result types, and direct call statements can still ignore them.
 
 The [quad](../../verification/fixtures/benchmark.jai) and [large grid](../../verification/fixtures/large_mesh.jai) each reuse one mesh. Both backends search a list when resolving mesh IDs. #72 holds the image and draw count constant while varying the number of distinct handles. No timing improvement is assumed.

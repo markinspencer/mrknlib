@@ -157,6 +157,25 @@ void main() {
 }
 GLSL
 
+PALETTE :: #string GLSL
+#version 330
+in vec2 fragTexCoord;
+uniform vec4 palette[2];
+out vec4 finalColor;
+void main() { finalColor = fragTexCoord.x < 0.5 ? palette[0] : palette[1]; }
+GLSL
+
+TWO_TRANSFORMS :: #string GLSL
+#version 330
+in vec3 vertexPosition;
+uniform mat4 transforms[2];
+out vec4 shade;
+void main() {
+    shade = vec4(0.0, 0.0, 1.0, 1.0);
+    gl_Position = transforms[1]*transforms[0]*vec4(vertexPosition, 1.0);
+}
+GLSL
+
 quad: Mesh;
 swap: Shader;
 
@@ -392,6 +411,27 @@ check_colors_and_maps :: () {
     accept(#code unload_shader(textures));
 }
 
+check_elements_of_lists :: () {
+    colors, matrices := shader_from("", PALETTE), shader_from(TWO_TRANSFORMS, SHOW_SHADE);
+    colors.locs[ShaderLocationIndex.COLOR_DIFFUSE] = location(colors, "palette[0]");
+    colors.locs[ShaderLocationIndex.COLOR_SPECULAR] = location(colors, "palette[1]");
+    matrices.locs[ShaderLocationIndex.MATRIX_MVP] = location(matrices, "transforms[1]");
+    accept(#code set_shader_value_matrix(matrices, location(matrices, "transforms[0]"), matrix_translate(2, 0, 0)));
+    material := material_with(colors, PURE_RED);
+    material.maps[1].color = PURE_GREEN;
+    start_frame();
+    begin_view();
+    draw_square(material, 10, 10, 40, 20);
+    draw_square(material_with(matrices), 60, 10, 20, 20);
+    end_view();
+    paint(*expected, 10, 10, 20, 20, PURE_RED);
+    paint(*expected, 30, 10, 20, 20, PURE_GREEN);
+    paint(*expected, 100, 10, 20, 20, PURE_BLUE);
+    show("elements-of-lists");
+    accept(#code unload_shader(colors));
+    accept(#code unload_shader(matrices));
+}
+
 check_shader_mode_and_material :: () {
     plain, shaded := material_with(.{}, BRICK), material_with(swap, BRICK);
     start_frame();
@@ -542,6 +582,7 @@ check_models :: () {
     check(is_model_valid(model), "a model whose shaders are loaded is valid");
     accept(#code draw_model(owned, at(40, 30, 100), 20, BRICK));
     accept(#code draw_model(owned, at(90, 30, 100), .{0, 0, 1}, 90, .{20, 20, 1}, BRICK));
+    accept(#code draw_model_wires(owned, at(200.25, 50.75, 100), 40.5, BRICK));
     accept(#code unload_model(owned));
     check(is_shader_valid(swap), "unload_model leaves the shader alone");
     model.materials[1].maps[0].texture = gone;
@@ -564,6 +605,9 @@ check_models :: () {
     paint(*expected, 40, 10, 20, 20, SWAPPED_BRICK);
     paint(*expected, 70, 10, 20, 20, SWAPPED_BRICK);
     paint(*expected, 100, 10, 20, 20, SWAPPED_BRICK);
+    for int.[10, 50] paint(*expected, 200, it, 41, 1, SWAPPED_BRICK);
+    for int.[200, 240] paint(*expected, it, 10, 1, 41, SWAPPED_BRICK);
+    for 0..40 paint(*expected, 200 + it, 50 - it, 1, 1, SWAPPED_BRICK);
     show("models");
     accept(#code unload_mesh(first));
     accept(#code unload_mesh(second));
@@ -578,6 +622,7 @@ check_refused_draws :: () {
     gone := solid_texture(HIDDEN);
     accept(#code unload_texture(gone));
     target, empty := new_target(20, 20), new_target(20, 20);
+    without_color := shader_from(COPIES, "#version 330\nout vec4 finalColor;\nvoid main() { finalColor = vec4(1.0); }\n");
     in_second_map :: (shader: Shader, texture: Texture2D) -> Material {
         material := material_with(shader, HIDDEN);
         material.maps[1].texture = texture;
@@ -597,8 +642,10 @@ check_refused_draws :: () {
     refuse("This render texture has no contents. Draw into it after begin_texture_mode() first.", #code draw_mesh(quad, in_second_map(textures, empty.texture), everywhere));
     refuse("The transform of a mesh must be finite.", #code draw_mesh(quad, material_with(swap, HIDDEN), broken));
     refuse("The transform of a mesh must be finite.", #code draw_mesh_instanced(quad, material_with(swap, HIDDEN), .[everywhere, broken]));
-    refuse("The shader of this material does not read 'instanceTint'. Add that input, or leave out the tints.",
+    refuse("The output of this shader does not use 'instanceTint'. Leave out the tints in this pass, or use the input in the shader.",
            #code draw_mesh_instanced(quad, material_with(swap, HIDDEN), .[everywhere], .[HIDDEN]));
+    refuse("The output of this shader does not use 'instanceTint'. Leave out the tints in this pass, or use the input in the shader.",
+           #code draw_mesh_instanced(quad, material_with(without_color), .[everywhere], .[HIDDEN]));
     refuse("Provide one tint for each transform, or none.", #code draw_mesh_instanced(quad, material_with(swap, HIDDEN), .[everywhere], .[HIDDEN, HIDDEN]));
     draw_square(in_second_map(swap, gone), 40, 10, 20, 20);
     end_view();
@@ -614,6 +661,7 @@ check_refused_draws :: () {
     accept(#code unload_render_texture(target));
     accept(#code unload_render_texture(empty));
     accept(#code unload_shader(textures));
+    accept(#code unload_shader(without_color));
 }
 
 check_canceled_frames :: () {
@@ -858,7 +906,40 @@ check_bones :: () {
     paint(*expected, 230, 20, 20, 20, PURE_GREEN);
     end_view();
     show("bones");
+
+    gone := solid_texture(HIDDEN);
+    accept(#code unload_texture(gone));
+    without_triangles := model.meshes[0];
+    without_triangles.triangle_count = 0;
+    other := shader_from(BONES, SHOW_SHADE);
+    pair, nothing := model, model;
+    pair.meshes = .[model.meshes[0], model.meshes[0]];
+    pair.materials = .[material_with(by_shader), material_with(other)];
+    pair.mesh_material = .[0, 1];
+    nothing.meshes = .[without_triangles];
+    nothing.mesh_material = .[0, 9];
+    start_frame();
+    begin_view();
+    accept(#code update_model_animation(pair, animation, 0));
+    draw(pair, 50);
+    paint(*expected, 30, 20, 20, 20, PURE_GREEN);
+    accept(#code update_model_animation(pair, animation, 1));
+    pair.materials[1].maps[0].texture = gone;
+    refuse("Provide a live texture. This one is already unloaded.", #code draw_model(pair, at(300, 60, 100), 20));
+    accept(#code draw_mesh(pair.meshes[0], pair.materials[0], place(100, 40, 20, 20)));
+    paint(*expected, 80, 20, 20, 20, PURE_GREEN);
+    draw(nothing, 100);
+    pair.materials[1].maps[0].texture = .{};
+    draw(pair, 150);
+    paint(*expected, 190, 40, 20, 20, PURE_RED);
+    accept(#code draw_mesh(pair.meshes[0], pair.materials[0], place(220, 40, 20, 20)));
+    paint(*expected, 260, 40, 20, 20, PURE_RED);
+    accept(#code draw_mesh(pair.meshes[1], pair.materials[1], place(290, 40, 20, 20)));
+    paint(*expected, 330, 40, 20, 20, PURE_RED);
+    end_view();
+    show("bones-after-a-refused-model");
     accept(#code unload_mesh(model.meshes[0]));
+    accept(#code unload_shader(other));
     accept(#code unload_shader(by_shader));
     accept(#code unload_shader(by_program));
 }
@@ -889,6 +970,7 @@ check_all :: (name: string) {
         check_tangents_after_the_upload();
         check_matrices();
         check_colors_and_maps();
+        check_elements_of_lists();
         check_shader_mode_and_material();
         check_releases_while_draws_wait();
         check_copies();

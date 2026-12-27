@@ -6,8 +6,8 @@
 differently than in raylib, and with results that the checks expect.
 
 - Some checks of input need a window without a desktop. SDL opens one only in a Direct3D 12 build, so the
-  [checks without a desktop](../../../verification/scenarios/dummy-input.md) run there. For the clipboard, gamepads, fingers, the held cursor
-  and some key and mouse calls there is no other check. This code is the same for both renderers.
+  [checks without a desktop](../../../verification/scenarios/dummy-input.md) run there. This code is the same for both renderers. The clipboard,
+  the held cursor and typed text were also checked on a desktop for #107.
 - Tests with physical controllers, touch screens and horizontal wheels [wait for #102](../Release-3-4.md#what-waits).
 - The 3D calls get raylib's names with the 3D interface. Until then the tables show the calls of today.
 
@@ -32,7 +32,7 @@ After shutdown, a second window opens at 360 by 200 in the same process.
 | `IsWindowResized` | `is_window_resized()` | Both | R3 | |
 | `IsWindowState` | `is_window_state(flag)` | Both | R3 | |
 | `SetWindowState` | `set_window_state(flags)` | Both | R3 | |
-| `ClearWindowState` | `clear_window_state(flags)` | Both | R3 | |
+| `ClearWindowState` | `clear_window_state(flags)` | Both | R3 | Without a window it takes flags back for the next one. Turning `VSYNC_HINT` off in an open window needs Vulkan. |
 | `ToggleFullscreen` | `toggle_fullscreen()` | Both | R3 | |
 | `ToggleBorderlessWindowed` | `toggle_borderless_windowed()` | Both | R3 | |
 | `MaximizeWindow` | `maximize_window()` | Both | R3 | |
@@ -82,7 +82,7 @@ Guide: [clipboard](../../../modules/mrknlib/input.md#clipboard-and-web-addresses
 
 A clipboard round trip through another application must preserve `café`.
 Hiding the cursor must leave it free to cross the window boundary until the caller locks it.
-Both are still open. No check has watched the cursor on a desktop or exchanged a text with another program.
+Both were seen on a desktop for #107. The cursor crossed the edge. PowerShell read a text of the window, and the window read one from PowerShell.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
@@ -150,7 +150,7 @@ Meshes and models take the shader of their material. The [mesh shader checks](..
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadShader` | `load_shader(vs_file_name, fs_file_name)` | Vulkan | R4 | Only `sampler2D` textures. |
+| `LoadShader` | `load_shader(vs_file_name, fs_file_name)` | Vulkan | R4 | Textures as `sampler2D` and `samplerCube`. |
 | `LoadShaderFromMemory` | `load_shader_from_memory(vs_code, fs_code)` | Vulkan | R4 | |
 | `IsShaderValid` | `is_shader_valid(shader)` | Vulkan | R4 | |
 | `GetShaderLocation` | `get_shader_location(shader, uniform_name)` | Vulkan | R4 | |
@@ -221,10 +221,10 @@ With the log threshold at warning, a custom log destination must receive the war
 | --- | --- | --- | --- | --- |
 | `TakeScreenshot` | `take_screenshot(file_name)` | Vulkan | R3 | |
 | `SetConfigFlags` | `set_config_flags(flags)` | Both | R3 | |
-| `OpenURL` | `open_url(url)` | Both | R3 | The checks cover only addresses that are refused. Nobody has watched it open a page yet. |
+| `OpenURL` | `open_url(url)` | Both | R3 | The checks cover only addresses that are refused. For #107 it opened a local page in the browser, from a Direct3D 12 build. |
 | `SetTraceLogLevel` | `set_trace_log_level(level)` | Both | R3 | |
 | `TraceLog` | `trace_log(level, format, ..args)` | Both | R3 | |
-| `SetTraceLogCallback` | `set_trace_log_callback(callback)` | Both | R3 | Gets the messages of `trace_log`. Errors of the library come back as results and do not go there. |
+| `SetTraceLogCallback` | `set_trace_log_callback(callback)` | Both | R3 | Gets the messages of `trace_log` and the [errors of the library](../../../modules/mrknlib/trace.md#messages-of-the-library). |
 | `MemAlloc` | `NewArray(size, u8)` | Jai | R3 | From `Basic`. The bytes are zero. |
 | `MemRealloc` | `realloc(memory, size, old_size)` | Jai | R3 | From `Basic`. It needs the old size. |
 | `MemFree` | `free(memory)` | Jai | R3 | From `Basic`. `array_free` for an array. |
@@ -245,9 +245,9 @@ A text loader for a virtual path must return its supplied text even when that pa
 | `LoadFileText` | `load_file_text(file_name)` | Both | R3 | |
 | `UnloadFileText` | `free(text)` | Jai | R3 | From `Basic`. |
 | `SaveFileText` | `save_file_text(file_name, text)` | Both | R3 | |
-| `SetLoadFileDataCallback` | `set_load_file_data_callback(callback, user_data = null)` | Both | R3 | Serves `load_file_data`, `file_copy` and images. Textures, fonts and sounds that are loaded by name still come from the disk. |
+| `SetLoadFileDataCallback` | `set_load_file_data_callback(callback, user_data = null)` | Both | R3 | Serves everything that is loaded by name, except shaders and recordings. |
 | `SetSaveFileDataCallback` | `set_save_file_data_callback(callback, user_data = null)` | Both | R3 | |
-| `SetLoadFileTextCallback` | `set_load_file_text_callback(callback, user_data = null)` | Both | R3 | Models that are loaded by name still come from the disk. |
+| `SetLoadFileTextCallback` | `set_load_file_text_callback(callback, user_data = null)` | Both | R3 | Serves text files, shaders and recordings. Models use the data callback. |
 | `SetSaveFileTextCallback` | `set_save_file_text_callback(callback, user_data = null)` | Both | R3 | |
 | `FileRename` | `file_move(old, new)` | Jai | R3 | From `File`. It fails when `new` exists. |
 | `FileRemove` | `file_delete(path)` | Jai | R3 | From `File`. |
@@ -291,7 +291,7 @@ Guide: [paths and directories](../../../modules/mrknlib/paths.md) · [dropped fi
 
 With `a.png`, `b.txt`, and `sub/c.png`, a recursive PNG scan must return the two PNG paths and count two files.
 The same filter without recursion must return only `a.png`. The [unfiltered count](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rcore.c#L2999-L3050) is three because it includes `sub`. Counting only immediate files gives two.
-No check has dropped files from Explorer yet.
+For #107 another program dropped real files on the window. Nobody has dropped them from Explorer yet.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
@@ -338,7 +338,7 @@ After export and reload, playback must reproduce the first two transitions at th
 | `SetAutomationEventBaseFrame` | `set_automation_event_base_frame(frame)` | Both | R3 | |
 | `StartAutomationEventRecording` | `start_automation_event_recording()` | Both | R3 | |
 | `StopAutomationEventRecording` | `stop_automation_event_recording()` | Both | R3 | |
-| `PlayAutomationEvent` | `play_automation_event(event)` | Both | R3 | Does not play a new window size, a screenshot or a new frame rate. |
+| `PlayAutomationEvent` | `play_automation_event(event)` | Both | R3 | A played screenshot needs Vulkan (#110). |
 
 ## Keyboard and text input
 
@@ -355,8 +355,8 @@ A repeat event adds no new press.
 | `IsKeyReleased` | `is_key_released(key)` | Both | R3 | |
 | `IsKeyUp` | `is_key_up(key)` | Both | R3 | |
 | `GetKeyPressed` | `get_key_pressed()` | Both | R3 | |
-| `GetCharPressed` | `get_char_pressed()` | Both | R3 | Accents and input methods typed in Windows are not checked yet. |
-| `GetKeyName` | `get_key_name(key)` | Both | R3 | Checked with a US keyboard only. |
+| `GetCharPressed` | `get_char_pressed()` | Both | R3 | Accents, dead keys and emoji were typed in Windows for #107. Input methods are not checked yet. |
+| `GetKeyName` | `get_key_name(key)` | Both | R3 | Checked with the US, German and French layouts. |
 | `SetExitKey` | `set_exit_key(key)` | Both | R3 | |
 
 ## Gamepads
@@ -404,7 +404,7 @@ A real horizontal wheel waits for #102.
 | `SetMouseScale` | `set_mouse_scale(scale_x, scale_y)` | Both | R3 | |
 | `GetMouseWheelMove` | `get_mouse_wheel_move()` | Both | R3 | |
 | `GetMouseWheelMoveV` | `get_mouse_wheel_move_v()` | Both | R3 | Right is positive. raylib turns that direction around on Windows. |
-| `SetMouseCursor` | `set_mouse_cursor(cursor)` | Both | R3 | The driver without a desktop has only two of the eleven shapes. No check shows the others yet. |
+| `SetMouseCursor` | `set_mouse_cursor(cursor)` | Both | R3 | The driver without a desktop has only two of the eleven shapes. All eleven were seen on a desktop for #107. |
 
 ## Touch and gestures
 

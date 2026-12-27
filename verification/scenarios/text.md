@@ -34,7 +34,7 @@ if ($LASTEXITCODE) { throw "Check $log" }
 Select-String -LiteralPath $log -Pattern '^Vulkan |pixels matched|all pixels RGB|^Released|^PASS|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^vkDestroyInstance'
 ```
 
-Expect `PASS Vulkan text`, two Vulkan device reports, and nine BMPs.
+Expect `PASS Vulkan text`, two Vulkan device reports, and ten BMPs.
 The [capture helper](../fixtures/capture/module.jai) compares all 51,200
 client pixels in each frame it saves. The expected RGB values use literal
 bitmap rows from the BDF. Allow no difference in any channel.
@@ -45,20 +45,31 @@ Check that `blank.bmp` contains only RGB (12, 18, 30). The fixture
 draws empty text, spaces, and a newline. It also checks that drawing
 outside a frame or at scale zero fails with a diagnostic.
 
-Open `sample-0.bmp`. Count from zero at the top left. The filled rectangles
-show the measured bounds of `Café ?\nA B`. Compare the gray baseline
-guides and the first lit pixel in each accent.
+Open `sample-0.bmp`. Count from zero at the top left. `Café ?` and `A B` are
+two texts, each placed at the measured bottom of the one before. The filled
+rectangles show the measured bounds of both. Compare the gray baseline guides
+and the first lit pixel in each accent.
 
 | Scale | Origin | Width by height | Baseline rows | Accent pixel | Ink RGB |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 48, 40 | 36 by 28 | 51, 66 | 69, 42 | 24, 210, 180 |
-| 2 | 116, 40 | 72 by 54 | 62, 90 | 158, 44 | 172, 144, 36 |
+| 1 | 48, 40 | 36 by 26 | 51, 64 | 69, 42 | 24, 210, 180 |
+| 2 | 116, 40 | 72 by 52 | 62, 88 | 158, 44 | 172, 144, 36 |
 
 The first accent row is `10` in hex, with its only bit at column 3.
 The larger glyphs blend two thirds of (246, 198, 30) over (24, 36, 48).
 Look for a gap between A and B on the second line. Check the white A
 at (-2, -5) and its double-size copy at (314, 148). The window clips
 the left and top of the first and the right and bottom of the second.
+
+These pictures and those of `fallback`, `released`, `edge` and `blank` are the
+same as in `v0.2.1`, on both renderers and with the same draw counts. To compare
+them, build the fixture of that version from `git archive v0.2.1`. The
+[text example](../../examples/text.jai) places its lines in the same way and
+looks as it did there.
+
+`one_text.bmp` draws the same lines as one text, `Café ?\nA B`. As in raylib the
+second line then starts 2 pixels lower. The bounds are 36 by 28 with baselines on
+rows 51 and 66, and 72 by 54 with baselines on rows 62 and 90.
 
 Compare the upper-left A in `sample-0.bmp` with the one in `sample-1.bmp`.
 The first draw starts at (-33554444, -16777250) and skips 1,118,483
@@ -102,8 +113,8 @@ The sample has six rectangles, sixteen visible glyphs, and one sprite.
 Expect 23 draws at limit 1 and three batches at the default limit.
 The fallback group adds four glyphs over the sprite and one rectangle
 over the text. Expect 28 draws at limit 1 and five at the default limit.
-The clipped cell takes one draw. The final frame repeats the five draws
-of the fallback group.
+The clipped cell takes one draw and the frame of `one_text.bmp` three. The
+final frame repeats the five draws of the fallback group.
 
 ```powershell
 $draws = 0
@@ -113,7 +124,11 @@ $counts = foreach ($line in Get-Content -LiteralPath $log) {
     if ($line -match '^vkCmdDraw\w*\(') { $draws++ }
     if ($line -match '^vkCreateImage\(') { $created += $frame }
     if ($line -match '^vkCmdCopyBufferToImage\(') { $uploaded += $frame }
-    if ($line -match '^vkDestroyImage\(') { $retired += $frame - 1 }
+    if ($line -match '^vkDestroyImage\(') { $destroying = $true }
+    elseif ($destroying -and $line -match '^\s+image:') {
+        $destroying = $false
+        if ($line -notmatch ' 0+$') { $retired += $frame - 1 }
+    }
     if ($line -match '^rectangles \d+ draws (\d+)') { $reported += $Matches[1] }
     if ($line -match '^vkQueuePresentKHR\(') {
         if ($line -notmatch 'VK_SUCCESS') { throw $line }
@@ -122,11 +137,11 @@ $counts = foreach ($line in Get-Content -LiteralPath $log) {
         $frame++
     }
 }
-$expected = @(0,23) + (@(3) * 32) + 28 + (@(5) * 32) + @(1,5)
+$expected = @(0,23) + (@(3) * 32) + 28 + (@(5) * 32) + @(1,3,5)
 if ($draws -or ($counts -join ',') -ne ($expected -join ',') -or
     ($reported -join ',') -ne ($counts -join ',')) { throw "Draws $counts reported $reported" }
-if (($created -join ',') -ne '1,2,69,69' -or ($uploaded -join ',') -ne '1,2,69,69' -or
-    ($retired -join ',') -ne '68,68,69,69') { throw "Created $created uploaded $uploaded retired $retired" }
+if (($created -join ',') -ne '1,2,70,70' -or ($uploaded -join ',') -ne '1,2,70,70' -or
+    ($retired -join ',') -ne '69,69,70,70') { throw "Created $created uploaded $uploaded retired $retired" }
 foreach ($name in 'sample','fallback') {
     $hashes = foreach ($i in 0,1,32) {
         (Get-FileHash -ErrorAction Stop -LiteralPath "$run\$name-$i.bmp").Hash
@@ -139,14 +154,16 @@ foreach ($name in 'sample','fallback') {
 }
 ```
 
+The script leaves out `vkDestroyImage` with an empty handle, which does nothing.
+
 In the log, identify the 1 by 1 sprite and the font atlas by extent
 and `pImage` in `vkCreateImage`. Match each upload by `dstImage`.
 Expect one sprite upload before the blank frame and one atlas upload
-before the first visible text. Frames 3 through 68 reuse the atlas,
+before the first visible text. Frames 3 through 69 reuse the atlas,
 including the first Z on frame 35. Check that no queue or device idle
 wait occurs in those frames.
 
-Frame 69 reopens the window and draws with the same font. Check for
+Frame 70 reopens the window and draws with the same font. Check for
 one new sprite and one new atlas. The fixture releases the font before
 `end_frame(owner)` and checks that another draw and release fail. In
 `text.log`, find the `vkQueueSubmit` fence after `Released queued font`.

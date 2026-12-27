@@ -49,6 +49,7 @@ DIGEST_VECTORS :: Digests.[
 ];
 
 largest_request: s64;
+live_allocations: s64;
 
 require :: (condition: bool, format: string, args: ..Any) {
     if condition return;
@@ -123,15 +124,21 @@ check_compress :: (name: string, data: [] u8) {
 }
 
 check_damaged :: (name: string, compressed: [] u8, max_size: s64 = MEBIBYTE) {
+    before := live_allocations;
     data, error := mrknlib.decompress_data(compressed, max_size);
     require(error.count > 0 && data.count == 0 && data.data == null, "% was accepted", name);
+    require(live_allocations == before, "% leaves % allocations", name, live_allocations - before);
     print("Rejected %: %\n", name, error);
 }
 
 record_requests :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
     if mode == .ALLOCATE || mode == .RESIZE largest_request = max(largest_request, size);
     original := cast(*Allocator) data;
-    return original.proc(mode, size, old_size, old_memory, original.data);
+    result := original.proc(mode, size, old_size, old_memory, original.data);
+    makes_memory := mode == .ALLOCATE || (mode == .RESIZE && !old_memory);
+    if makes_memory && result live_allocations += 1;
+    if mode == .FREE && old_memory live_allocations -= 1;
+    return result;
 }
 
 check_limits :: (lines: [] u8) {
@@ -144,12 +151,8 @@ check_limits :: (lines: [] u8) {
     defer array_free(zeros);
     expanding := raylib_compress(zeros);
     defer Raylib.MemFree(expanding.data);
-    original := context.allocator;
-    observed := context;
-    observed.allocator = .{record_requests, *original};
-    push_context observed {
-        check_damaged("64 MiB of zeros past a 1 MiB limit", expanding, MEBIBYTE);
-    }
+    largest_request = 0;
+    check_damaged("64 MiB of zeros past a 1 MiB limit", expanding, MEBIBYTE);
     require(largest_request > 0 && largest_request <= 2 * MEBIBYTE, "a 1 MiB limit allocated % bytes", largest_request);
 
     _, default_error := mrknlib.decompress_data(expanding);
@@ -157,6 +160,21 @@ check_limits :: (lines: [] u8) {
     raised, raised_error := mrknlib.decompress_data(expanding, max_size = zeros.count);
     require(!raised_error && same(raised, zeros), "a raised limit failed: %", raised_error);
     array_free(raised);
+}
+
+check_changed_bits :: (compressed: [] u8) {
+    refused := 0;
+    for index: 0..compressed.count - 1 for bit: 0..7 {
+        compressed[index] ^= cast(u8) (1 << bit);
+        before := live_allocations;
+        data, error := mrknlib.decompress_data(compressed, MEBIBYTE);
+        if error refused += 1;
+        require(!error || !data.data, "bit % of byte % changed gives data and the error \"%\"", bit, index, error);
+        array_free(data);
+        require(live_allocations == before, "bit % of byte % changed leaves % allocations", bit, index, live_allocations - before);
+        compressed[index] ^= cast(u8) (1 << bit);
+    }
+    print("Changed bits, % of % refused\n", refused, compressed.count * 8);
 }
 
 check_compression :: () {
@@ -179,9 +197,12 @@ check_compression :: () {
 
     whole := bytes_from_hex(PYTHON_LINES);
     for 0..whole.count - 1 {
+        before := live_allocations;
         data, error := mrknlib.decompress_data(.{it, whole.data});
         require(error.count > 0 && data.count == 0, "the first % of % bytes were accepted", it, whole.count);
+        require(live_allocations == before, "the first % of % bytes leave % allocations", it, whole.count, live_allocations - before);
     }
+    check_changed_bits(whole);
     check_damaged("no bytes", .[]);
     check_damaged("a reserved block type", bytes_from_hex("07"));
     check_damaged("a stored length mismatch", bytes_from_hex("0105000000"));
@@ -216,8 +237,11 @@ check_base64 :: () {
     print("Base64 agrees with raylib for 1 to 1000 bytes\n");
 
     for INVALID_BASE64 {
+        before := live_allocations;
         decoded, error := mrknlib.decode_data_base64(it);
+        after := live_allocations;
         require(error.count > 0 && decoded.count == 0 && decoded.data == null, "Base64 text % was accepted", hex(cast([] u8) it));
+        require(after == before, "Base64 text % leaves % allocations", hex(cast([] u8) it), after - before);
         print("Rejected Base64 % of %: %\n", it_index + 1, INVALID_BASE64.count, error);
     }
 }
@@ -274,6 +298,8 @@ check_buffers :: () {
 
 main :: () {
     Raylib.SetTraceLogLevel(7);
+    original := context.allocator;
+    context.allocator = .{record_requests, *original};
     check_compression();
     check_base64();
     check_checksums();

@@ -287,11 +287,12 @@ check_chains :: () {
     }
 }
 
+set_channel :: (sample: Sample, bone: s64, part: s64, first: float32, second: float32) {
+    (cast(*float32) number_at(sample, .POSES, 22 * bone + 2 + part)).* = first;
+    (cast(*float32) number_at(sample, .POSES, 22 * bone + 12 + part)).* = second - first;
+}
+
 check_half_way :: () {
-    set_channel :: (sample: Sample, bone: s64, part: s64, first: float32, second: float32) {
-        (cast(*float32) number_at(sample, .POSES, 22 * bone + 2 + part)).* = first;
-        (cast(*float32) number_at(sample, .POSES, 22 * bone + 12 + part)).* = second - first;
-    }
     for frames: TWO_FRAMES {
         sample := make_sample();
         for bone: 0..2 for part: 0..9 set_channel(sample, bone, part, ifx part < 6 then 0 else 1, 0);
@@ -307,9 +308,32 @@ check_half_way :: () {
         for 0..9 numbers[it] = cast(u16) (it / 5);
         animations, error := animations_from(sample.bytes);
         require(!error, "%: %", frames.name, error);
-        expect_half_way(frames, animations[0].keyframe_poses[0][1], animations[0].keyframe_poses[1][1]);
+        expect_half_way(frames, animations[0]);
         free_animations(animations);
     }
+}
+
+check_end_to_start :: () {
+    sample := make_sample();
+    for bone: 0..2 for part: 0..9 set_channel(sample, bone, part, ifx part < 6 then 0 else 1, 0);
+    set_channel(sample, 0, 7, 1, -1);
+    set_channel(sample, 1, 5, 0, HALF_ROOT);
+    set_channel(sample, 1, 6, 1, HALF_ROOT);
+    number_at(sample, .POSES, 1).* = 0b1000_0000;
+    number_at(sample, .POSES, 23).* = 0b110_0000;
+    number_at(sample, .POSES, 45).* = 0;
+    numbers := cast(*u16) number_at(sample, .FRAMES, 0);
+    for size, frame: THERE_AND_BACK_SIZES {
+        numbers[3 * frame] = ifx size.x < 0 then 1;
+        for 1..2 numbers[3 * frame + it] = ifx THERE_AND_BACK_TURNS[frame] then 1;
+    }
+    number_at(sample, .HEADER, FRAME_COUNT).* = 5;
+    number_at(sample, .HEADER, FRAME_NUMBERS).* = 3;
+    number_at(sample, .ANIMATIONS, 2).* = 5;
+    animations, error := animations_from(sample.bytes);
+    require(!error, "there and back: %", error);
+    expect_still_at_the_end(animations[0]);
+    free_animations(animations);
 }
 
 check_animations :: () {
@@ -351,9 +375,9 @@ check_pictures :: () {
     image, error = mrknlib.iqm_image(*file, 1);
     require(!error && !image.data, "a mesh without a picture gives the error \"%\"", error);
 
-    file.picture_allowance = 0;
     for folder_of_model: string.["", "gone/"] {
-        file.name = in_folder(tprint("%model.iqm", folder_of_model));
+        file, error = open(sample.bytes, in_folder(tprint("%model.iqm", folder_of_model)));
+        file.allowance.picture_bytes = 0;
         image, error = mrknlib.iqm_image(*file, 0);
         require(contains(error, "4 GiB") && !image.data, "a picture past the limit gives the error \"%\"", error);
     }
@@ -362,6 +386,18 @@ check_pictures :: () {
     file, error = open(sample.bytes, in_folder("model.iqm"));
     image, error = mrknlib.iqm_image(*file, 0);
     require(contains(error, "outside the folder") && !image.data, "a picture above the model gives the error \"%\"", error);
+}
+
+check_repeated_broken_picture :: () {
+    save_file_data(in_folder("skin.png"), NewArray(NO_PICTURE_BYTES, u8));
+    file, error := open(make_sample().bytes, in_folder("model.iqm"));
+    require(!error, "the sample: %", error);
+    start := cost_so_far();
+    for 1..100 {
+        image:, error = mrknlib.iqm_image(*file, 0,, counting);
+        require(contains(error, "skin.png") && !image.data, "use % of a broken picture gives the error \"%\"", it, error);
+    }
+    expect_small_cost("a broken picture that is used 100 times", start);
 }
 
 check_left_out_parts :: () {
@@ -538,10 +574,53 @@ check_limits :: () {
     for pose: 0..2 number_at(sample, .POSES, 22 * pose + 1).* = 0;
     number_at(sample, .HEADER, FRAME_COUNT).* = 0xffff_ffff;
     number_at(sample, .HEADER, FRAME_NUMBERS).* = 0;
-    number_at(sample, .ANIMATIONS, 2).* = 0xffff_ffff;
-    _, error := animations_from(sample.bytes);
-    require(contains(error, "1 GiB"), "4 billion frames without numbers give the error \"%\"", error);
-    require(live_allocations == before, "% allocations are left after 4 billion frames", live_allocations - before);
+    error: string;
+    for frames: u32.[1048577, 18000000, 0xffff_ffff] {
+        number_at(sample, .ANIMATIONS, 2).* = frames;
+        start := cost_so_far();
+        _, error = animations_from(sample.bytes);
+        require(contains(error, "more than 1,048,576 frames"), "% frames without numbers give the error \"%\"", frames, error);
+        expect_small_cost(tprint("% frames without numbers", frames), start);
+    }
+
+    MANY_BONES :: 17;
+    root := as_bytes([] u32.{22, number_at(sample, .POSES, 0)});
+    number_at(sample, .HEADER, POSE_OFFSET).* = xx sample.bytes.count;
+    number_at(sample, .HEADER, POSE_COUNT).* = MANY_BONES;
+    number_at(sample, .HEADER, FILE_SIZE).* = xx (sample.bytes.count + MANY_BONES * root.count);
+    number_at(sample, .ANIMATIONS, 2).* = 1048576;
+    many_roots: [..] u8;
+    array_add(*many_roots, ..sample.bytes);
+    for 1..MANY_BONES array_add(*many_roots, ..root);
+    start := cost_so_far();
+    _, error = animations_from(many_roots);
+    require(contains(error, "134,217,728 steps"), "17 bones in 1048576 frames give the error \"%\"", error);
+    expect_small_cost("17 bones in 1048576 frames", start);
+
+    FRAMES_OF_BOTH :: 3;
+    for room: 0..FRAMES_OF_BOTH {
+        file:, error = open(make_sample().bytes);
+        file.allowance.frames = room;
+        error = animations_from_file(*file);
+        require(ifx room < FRAMES_OF_BOTH then contains(error, "1,048,576 frames") else !error, "room for % frames gives the error \"%\"", room, error);
+    }
+    CHECKED_ARRAYS :: 3;
+    VERTICES :: 7;
+    for steps: s64.[CHECKED_ARRAYS * VERTICES - 1, CHECKED_ARRAYS * VERTICES] {
+        file:, error = open(make_sample().bytes);
+        file.allowance.steps = steps;
+        error = model_from_file(*file);
+        require(ifx steps < CHECKED_ARRAYS * VERTICES then contains(error, "134,217,728 steps") else !error, "% steps give the error \"%\"", steps, error);
+    }
+    BONES :: 3;
+    STEPS_OF_A_BONE :: 8;
+    for steps: s64.[FRAMES_OF_BOTH * BONES * STEPS_OF_A_BONE - 1, FRAMES_OF_BOTH * BONES * STEPS_OF_A_BONE] {
+        file:, error = open(make_sample().bytes);
+        file.allowance.steps = steps;
+        error = animations_from_file(*file);
+        require(ifx steps % 2 then contains(error, "134,217,728 steps") else !error, "% steps give the animation error \"%\"", steps, error);
+    }
+    require(live_allocations == before, "% allocations are left after the limits", live_allocations - before);
 
     expect_every_limit("the animations", animations_from_file);
     expect_every_limit("the model", model_from_file);
@@ -560,14 +639,17 @@ model_from_file :: (file: *mrknlib.Iqm_File) -> error: string {
 }
 
 expect_every_limit :: (name: string, read: (file: *mrknlib.Iqm_File) -> error: string) {
+    ROOM_FOR_ALIGNMENT :: 256;
     before := live_allocations;
     room := 0;
     limited := true;
     while limited {
         file, error := open(make_sample().bytes);
         require(!error, "the sample: %", error);
-        file.allowance = room;
+        file.allowance.bytes = room;
+        requested_before := requested_bytes;
         error = read(*file);
+        require(requested_bytes - requested_before <= room + ROOM_FOR_ALIGNMENT, "% asked for % bytes where % are allowed", name, requested_bytes - requested_before, room);
         require(!error || contains(error, "1 GiB"), "% in % bytes give the error \"%\"", name, room, error);
         require(live_allocations == before, "% in % bytes leave % allocations", name, room, live_allocations - before);
         limited = !!error;
@@ -586,9 +668,11 @@ main :: () {
     check_skeleton();
     check_chains();
     check_half_way();
+    check_end_to_start();
     check_animations();
     make_folder("mrknlib-iqm");
     check_pictures();
+    check_repeated_broken_picture();
     remove_folder();
     check_left_out_parts();
     check_damaged_numbers();

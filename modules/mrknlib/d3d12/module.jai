@@ -3,7 +3,7 @@
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
             meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{},
-            lit_instances: [] Lit_Mesh_Data = .{}, shaders: Shader_Draws = .{}) -> bool, string, s64 {
+            lit_instances: [] Lit_Mesh_Data = .{}, shaders: Shader_Draws = .{}, squares: [] Square = .{}) -> bool, string, s64 {
     if renderer.retiring {
         error := shutdown();
         if error return false, error, 0;
@@ -47,7 +47,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     views: Vertex_Views;
     if has_draws {
         error = prepare_bindings();
-        if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances);
+        if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances, squares);
         if error return false, shutdown_after_error(error), 0;
     }
     native_draws: s64;
@@ -72,7 +72,7 @@ shutdown :: () -> string {
             retiring = true;
             return tprint("% Direct3D 12 shutdown deferred. Retry drawing or close_window().", error);
         }
-        log_error("%", error);
+        logging.report_error("%", error);
     }
     release(commands);
     release(allocator);
@@ -247,6 +247,7 @@ renderer_types :: #import "mrknlib/renderer_types";
 SDL :: #import "Extensions/SDL3";
 Win :: #import "Windows";
 shader_files :: #import "mrknlib/shader_files";
+logging :: #import "mrknlib/logging";
 
 BUFFER_COUNT :: 2;
 FORMAT :: DXGI_FORMAT.R8G8B8A8_UNORM;
@@ -389,7 +390,7 @@ report_messages :: () {
             hr = messages.methods.GetMessage(messages, xx index, message, *length);
             if hr >= 0 print("Direct3D 12 % % %\n", message.severity, message.id, to_string(message.text));
         }
-        if hr < 0 log_error("%", failure("GetMessage", hr));
+        if hr < 0 logging.report_error("%", failure("GetMessage", hr));
     }
     messages.methods.ClearStoredMessages(messages);
 }
@@ -743,18 +744,20 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
 }
 
 Vertex_Views :: struct {
-    rectangles, triangles, instances, lit_instances: D3D12_VERTEX_BUFFER_VIEW;
+    rectangles, triangles, instances, lit_instances, squares: D3D12_VERTEX_BUFFER_VIEW;
 }
 
 prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: [] Triangle,
-                     instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data) -> string {
+                     instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data, squares: [] Square) -> string {
     using renderer;
     rectangle_bytes := rectangles.count * size_of(Rectangle);
     triangle_bytes := triangles.count * size_of(Triangle);
     instance_bytes := instances.count * size_of(Mesh_Data);
     lit_offset := rectangle_bytes + triangle_bytes + instance_bytes;
     lit_bytes := lit_instances.count * size_of(Lit_Mesh_Data);
-    bytes := lit_offset + lit_bytes;
+    square_offset := lit_offset + lit_bytes;
+    square_bytes := squares.count * size_of(Square);
+    bytes := square_offset + square_bytes;
     if !bytes return "";
     if bytes > 0xffffffff return "Too many vertices for one Direct3D 12 frame.";
     if bytes > vertex_capacity {
@@ -773,6 +776,7 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     if triangle_bytes memcpy(base + rectangle_bytes, triangles.data, triangle_bytes);
     if instance_bytes memcpy(base + rectangle_bytes + triangle_bytes, instances.data, instance_bytes);
     if lit_bytes memcpy(base + lit_offset, lit_instances.data, lit_bytes);
+    if square_bytes memcpy(base + square_offset, squares.data, square_bytes);
     written: D3D12_RANGE = .{End = xx bytes};
     ID3D12Resource_Unmap(vertices, 0, *written);
     address := ID3D12Resource_GetGPUVirtualAddress(vertices);
@@ -783,6 +787,8 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     views.instances = .{address, xx instance_bytes, size_of(Mesh_Data)};
     address += xx instance_bytes;
     views.lit_instances = .{address, xx lit_bytes, size_of(Lit_Mesh_Data)};
+    address += xx lit_bytes;
+    views.squares = .{address, xx square_bytes, MESH_VERTEX_BYTES};
     return "";
 }
 
@@ -868,7 +874,7 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
         }
         if batch.mesh {
             instance_view := ifx batch.lit then *views.lit_instances else *views.instances;
-            draw_mesh(*mesh_draws[next_mesh], batch, instance_view, native_draws);
+            draw_mesh(*mesh_draws[next_mesh], batch, instance_view, *views.squares, native_draws);
             next_mesh += 1;
             continue;
         }
@@ -1255,11 +1261,17 @@ destroy_meshes :: () {
     deinit(*renderer.mesh_slots);
 }
 
-draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFER_VIEW, native_draws: *s64) {
+draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFER_VIEW, square_view: *D3D12_VERTEX_BUFFER_VIEW, native_draws: *s64) {
     INSTANCES_PER_DRAW :: 1024;
     commands := renderer.commands;
     mesh := *renderer.meshes[call.slot];
-    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);
+    if batch.square {
+        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, square_view);
+        square_view.BufferLocation += size_of(Square);
+        square_view.SizeInBytes -= size_of(Square);
+    } else {
+        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);
+    }
     ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);
     if !batch.instanced {
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, VERTEX_DATA, size_of(Mesh_Data) / 4, *call.data, 0);

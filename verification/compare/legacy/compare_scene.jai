@@ -1,0 +1,153 @@
+#import "Basic";
+#import "Hash";
+Win :: #import "Windows";
+mrknlib :: #import "mrknlib";
+capture :: #import,dir "lighting";
+#load "renderer_check.jai";
+#load "large_mesh_scene.jai";
+#load "compare_driver.jai";
+
+SURFACE_NORMAL :: mrknlib.Vec3.{0.6, 0, 0.8};
+SURFACE_LIGHT :: mrknlib.Directional_Light.{direction = .{0, 0, 1}, intensity = 0.7, ambient = 0.25};
+PRIMER :: mrknlib.Mesh_Vertex.[
+    .{.{-32, 32, -360}, .{0, 0}}, .{.{-32, -32, -360}, .{0, 1}}, .{.{32, -32, -360}, .{1, 1}}, .{.{32, 32, -360}, .{1, 0}}
+];
+PRIMER_INDICES :: u32.[0, 1, 2, 0, 2, 3];
+
+Mesh_Input :: struct {
+    lit: bool;
+    vertices: [] mrknlib.Mesh_Vertex;
+    lit_vertices: [] mrknlib.Lit_Mesh_Vertex;
+    indices: [] u32;
+}
+
+Scene_Mesh :: struct {
+    lit: bool;
+    unlit_mesh: mrknlib.Mesh;
+    lit_mesh: mrknlib.Lit_Mesh;
+}
+
+Scene :: struct {
+    meshes: [] Scene_Mesh;
+    poses: [] mrknlib.Transform3;
+    texture: mrknlib.Texture;
+}
+
+check :: (ok: bool, action: string) {
+    if ok return;
+    print("FAIL %\n", action);
+    mrknlib.close_window();
+    exit(1);
+}
+
+accept :: (action: Code) #expand {
+    ok, error := #insert action;
+    check(ok && !error, error);
+}
+
+ticks :: () -> s64 {
+    now: s64;
+    check(Win.QueryPerformanceCounter(*now) != 0, "read performance counter");
+    return now;
+}
+
+frame_background :: (marker: u8) -> mrknlib.Color {
+    return .{marker, 93, 221, 255};
+}
+
+save_scene :: (title: string, path: string, width: s32, height: s32, marker: u8) {
+    check(capture.save_frame(title, path, width, height, marker), tprint("capture %", path));
+}
+
+mesh_input :: (vertices: [] mrknlib.Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {
+    input := Mesh_Input.{lit = lit, vertices = vertices, indices = indices};
+    if lit {
+        input.lit_vertices = NewArray(vertices.count, mrknlib.Lit_Mesh_Vertex);
+        for vertex, i: vertices input.lit_vertices[i] = .{vertex.position, vertex.uv, SURFACE_NORMAL};
+    }
+    return input;
+}
+
+create_scene_mesh :: (input: Mesh_Input) -> Scene_Mesh {
+    mesh := Scene_Mesh.{lit = input.lit};
+    error: string;
+    if input.lit mesh.lit_mesh, error = mrknlib.create_lit_mesh(input.lit_vertices, input.indices);
+    else mesh.unlit_mesh, error = mrknlib.create_mesh(input.vertices, input.indices);
+    check(!error, error);
+    return mesh;
+}
+
+release_scene_mesh :: (mesh: Scene_Mesh) {
+    released := ifx mesh.lit then mrknlib.release_lit_mesh(mesh.lit_mesh) else mrknlib.release_mesh(mesh.unlit_mesh);
+    check(released, "release scene mesh");
+}
+
+draw :: (scene: Scene) {
+    accept(#code mrknlib.begin_3d(CAMERA));
+    for mesh, i: scene.meshes {
+        if mesh.lit accept(#code mrknlib.draw_lit_mesh(mesh.lit_mesh, scene.texture, SURFACE_LIGHT, scene.poses[i]));
+        else accept(#code mrknlib.draw_mesh(mesh.unlit_mesh, scene.texture, scene.poses[i]));
+    }
+    accept(#code mrknlib.end_3d());
+}
+
+scene_frame :: (scene: $Drawn_Scene, background: mrknlib.Color, serialized: bool) -> Compare_Frame {
+    reset_temporary_storage();
+    mrknlib.poll_events();
+    check(!mrknlib.window_should_close(), "window closed during run");
+    probe := mrknlib.bench_state();
+    probe.frame = .{};
+    before := native_work();
+
+    start := ticks();
+    frame, error := mrknlib.begin_frame(background);
+    check(frame.status == .READY && !error, error);
+    cpu_start := ticks();
+    draw(scene);
+    cpu_end := ticks();
+    ok: bool;
+    ok, error = mrknlib.end_frame(frame);
+    finish := ticks();
+    check(ok && !error, error);
+
+    sample := Compare_Frame.{frame = finish - start, cpu = cpu_end - cpu_start, foreground = foreground(),
+                             native = probe.frame, clock = .{start, cpu_start, cpu_end, finish}};
+    if serialized {
+        sample.wait = compare_drain();
+        sample.drain = sample.wait.finish - sample.wait.start;
+    }
+    after := native_work();
+    drawn := after.indexed_draws - before.indexed_draws + after.plain_draws - before.plain_draws;
+    check(drawn == mrknlib.frame_stats().native_draws, "native draws disagree with frame counters");
+    sample.submitted = probe.submitted;
+    sample.completed = probe.completed;
+    sample.drains = probe.drains;
+    return sample;
+}
+
+native_work :: () -> mrknlib.Native_Work {
+    return mrknlib.bench_native().work;
+}
+
+write_native :: (stage: string, work: mrknlib.Native_Work) {
+    print("NATIVE\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\n", stage,
+          work.allocations, work.allocated_bytes, work.frees, work.live_bytes, work.peak_bytes,
+          work.maps, work.unmaps, work.copies, work.copied_buffer_bytes, work.copied_image_bytes, work.pipelines,
+          work.vertex_bindings, work.index_bindings, work.indexed_draws, work.plain_draws);
+}
+
+write_native_draws :: () {
+    native := mrknlib.bench_native();
+    for i: 0..native.draw_count - 1 {
+        draw := native.draws[i];
+        kind, bytes := -1;
+        device_local: bool;
+        if draw.vertices >= 0 {
+            kind = native.allocations[draw.vertices].kind;
+            bytes = native.allocations[draw.vertices].bytes;
+            device_local = mrknlib.bench_device_local(kind);
+        }
+        print("DRAW\t%\t%\t%\t%\t%\t%\t%\t%\t%\t%\n", draw.frame, draw.vertices, draw.indices, draw.index_offset,
+              draw.index_count, draw.instances, draw.mapped, kind, device_local, bytes);
+    }
+}

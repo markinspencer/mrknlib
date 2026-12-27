@@ -52,18 +52,34 @@ main :: () {
 The message is ready to print and has no level in front. Copy it if you want to
 keep it, because it is gone after the call.
 
-mrknlib returns its errors, so you can log the ones you want:
+## Messages of the library
+
+A call that opens the window or the sound device, loads or saves something by its
+file name, makes a texture, a shader or a sound, or reads a texture or the screen
+sends its error as a `.WARNING` and also returns it.
+
+- Your callback gets the same text that the call returns. `set_trace_log_level(.ERROR)`
+  hides the messages, and the calls still return their errors.
+- Each error appears once, also when one call needs another. A missing picture gives
+  one line for `load_texture`, and one line for the model that uses it.
+- A file that may be missing, for example a saved game before the first start, gives a
+  line too. Ask with `file_exists` from Jai's `File_Utilities` first.
+- A frame that cannot be shown gives a line too, once until a frame works again.
+- While your callback runs, the library sends it nothing else and the calls only return
+  their errors. So the callback can write into a file, also when that fails. If you call
+  `trace_log` yourself in there, the callback is called again.
+
+Without a callback these errors go to the error output with Jai's `log_error`, and
+have no level in front. Other warnings, for example for a window flag that is not
+supported yet, look like the ones above.
+
+All other calls only return their error, for example questions and calls for data in
+memory. Log the ones you want:
 
 ```jai
-texture, error := load_texture("player.png");
+image, error := load_image_from_memory("png", bytes);
 if error trace_log(.ERROR, "%", error);
 ```
-
-The library does not send errors through `trace_log` by itself. Calls that open
-the window or the sound device, load a texture, a font or a sound, or read a
-texture or the screen also print their error with Jai's `log_error`. Your level
-and your callback do not change that. Only warnings come through `trace_log`, for
-example for a window flag that is not supported yet.
 
 With Direct3D 12 some calls are refused, such as `begin_scissor_mode`. The first
 refusal of each call while a window is open gives a warning, once per window. So
@@ -77,6 +93,9 @@ a render texture without `clear_background`.
 - The format uses `%` for every value. Write a percent sign as `\%`.
 - The callback gets the finished message. raylib passes the format and the
   values.
-- raylib logs its own work, for example each texture it loads.
+- raylib also logs what works, for example each texture it loads. mrknlib only
+  reports problems.
+- raylib also logs problems with data in memory, for example in `LoadImageFromMemory`
+  and `ImageCrop`. Here these calls only return the error.
 
 See the [checks](../../verification/scenarios/trace.md) for the expected results.

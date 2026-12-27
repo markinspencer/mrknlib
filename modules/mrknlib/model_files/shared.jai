@@ -1,9 +1,20 @@
 #scope_module
 
+Allowance :: struct {
+    bytes: s64 = MOST_MODEL_BYTES;
+    picture_bytes: s64 = MOST_PICTURE_BYTES;
+    frames: s64 = MOST_FRAMES;
+    steps: s64 = MOST_STEPS;
+}
+
 MOST_MODEL_BYTES :: 1 << 30;
 MOST_PICTURE_BYTES :: 1 << 32;
+MOST_FRAMES :: 1 << 20;
+MOST_STEPS :: 1 << 27;
+STEPS_PER_BONE :: 8;
+STEPS_PER_TRACK :: 3;
 MATERIAL_BYTES :: size_of(Material) + size_of([12] MaterialMap);
-TOO_MANY_PICTURES :: "The pictures of the file need more than 4 GiB.";
+TEXTURE_BYTES :: 1 << 18;
 
 path_beside :: (model_name: string, name: string) -> path: string, error: string {
     folders := 0;
@@ -24,31 +35,75 @@ path_beside :: (model_name: string, name: string) -> path: string, error: string
 
 is_file_beside :: (model_name: string, name: string) -> bool {
     path, unusable := path_beside(model_name, name);
-    if unusable return false;
-    directory, exists := File_Utilities.is_directory(path);
-    return exists && !directory;
+    return !unusable && can_load_file(path);
 }
 
-spend :: (allowance: *s64, bytes: s64) -> error: string {
-    if bytes > allowance.* return "The file needs more than 1 GiB of memory.";
-    allowance.* -= bytes;
-    return "";
+spend :: (allowance: *Allowance, bytes: s64) -> error: string {
+    return take(*allowance.bytes, bytes, "The file needs more than 1 GiB of memory.");
 }
 
-spend_picture :: (allowance: *s64, image: Image) -> Image, error: string {
-    allowance.* -= get_pixel_data_size(image.width, image.height, image.format, image.mipmaps);
-    if allowance.* >= 0 return image, "";
-    unload_image(image);
-    return .{}, TOO_MANY_PICTURES;
+spend_steps :: (allowance: *Allowance, steps: s64) -> error: string {
+    return take(*allowance.steps, steps, "The file takes more than 134,217,728 steps to read.");
 }
 
-allocate_values :: (allowance: *s64, count: s64, $T: Type) -> [] T, error: string {
+spend_frames :: (allowance: *Allowance, frames: s64) -> error: string {
+    return take(*allowance.frames, frames, "Its animations have more than 1,048,576 frames.");
+}
+
+spend_on_pictures :: (allowance: *Allowance, bytes: s64) -> error: string {
+    allowance.picture_bytes -= bytes;
+    return ifx allowance.picture_bytes < 0 then "The pictures of the file need more than 4 GiB." else "";
+}
+
+allocate_values :: (allowance: *Allowance, count: s64, $T: Type) -> [] T, error: string {
     if !count return .[], "";
     refused := spend(allowance, count * size_of(T));
     if refused return .[], refused;
     values := NewArray(count, T, initialize = false);
-    if !values.data return .[], "There is not enough memory for the file.";
+    if !values.data return .[], NO_MEMORY;
     return values, "";
+}
+
+allocate_poses :: (allowance: *Allowance, frames: s64, bones: s64) -> [] ModelAnimPose, error: string {
+    refused := spend(allowance, frames * (size_of(ModelAnimPose) + bones * size_of(Transform)));
+    if refused return .[], refused;
+    poses := NewArray(frames, ModelAnimPose);
+    for * poses {
+        it.* = NewArray(bones, Transform, initialize = false);
+        if !it.data return poses, NO_MEMORY;
+    }
+    return poses, "";
+}
+
+free_animations :: (animations: [] ModelAnimation) {
+    for animations {
+        free(it.name);
+        for pose: it.keyframe_poses array_free(pose);
+        array_free(it.keyframe_poses);
+    }
+    array_free(animations);
+}
+
+decode_picture :: (allowance: *Allowance, bytes: [] u8, file_type := "") -> Image, error: string {
+    refused := spend_on_pictures(allowance, bytes.count);
+    if refused return .{}, refused;
+    image, error, decoded_bytes := decode_image(file_type, bytes);
+    refused = spend_on_pictures(allowance, decoded_bytes);
+    if error return .{}, error;
+    if !refused return image, "";
+    unload_image(image);
+    return .{}, refused;
+}
+
+picture_beside :: (allowance: *Allowance, model_name: string, name: string) -> Image, error: string {
+    path, outside := path_beside(model_name, name);
+    if outside return .{}, outside;
+    bytes, unreadable := read_file_data(path);
+    if unreadable return .{}, unreadable;
+    defer array_free(bytes);
+    image, error := decode_picture(allowance, bytes, String.path_extension(path));
+    if error return .{}, tprint("Could not load %. %", path, error);
+    return image, "";
 }
 
 free_mesh_arrays :: (mesh: *Mesh) {
@@ -89,61 +144,64 @@ Placement :: struct {
     world: Matrix;
     axes: Matrix;
     signs: Vector3;
-    mirrors: u64;
 }
 
 placement_of :: (place: Transform) -> Placement {
     signs := signs_of(place.scale);
-    mirrors := cast(u64) (ifx signs.x < 0 then 1) + (ifx signs.y < 0 then 2) + (ifx signs.z < 0 then 4);
-    return .{matrix_of(place), matrix_compose(.{}, place.rotation, signs), signs, mirrors};
+    return .{matrix_of(place), matrix_compose(.{}, place.rotation, signs), signs};
 }
 
 placed_below :: (parent: Placement, child: Placement) -> Placement {
-    return .{parent.world * child.world, parent.axes * child.axes, times(parent.signs, child.signs), 31 * parent.mirrors + child.mirrors};
+    return .{parent.world * child.world, parent.axes * child.axes, times(parent.signs, child.signs)};
 }
 
 transform_of :: (placed: Placement) -> Transform, finite: bool {
     mirror := matrix_scale(placed.signs.x, placed.signs.y, placed.signs.z);
-    translation, rotation, scale, finite := matrix_decompose(placed.world * mirror);
-    if finite && is_flat(scale) {
+    unmirrored := placed.world * mirror;
+    translation, rotation, scale, finite := matrix_decompose(unmirrored);
+    left, flat := without_missing_axes(unmirrored);
+    if finite && flat {
         turned := placed.axes * mirror;
-        _, rest:, scale, finite = matrix_decompose(Math.transpose(turned) * placed.world * mirror);
+        _, rest := matrix_decompose(Math.transpose(turned) * left);
         rotation = quaternion_from_matrix(turned) * rest;
+        scale = sizes_along(rotation, unmirrored);
     }
     return .{translation, rotation, times(scale, placed.signs)}, finite;
 }
 
-keep_turn_at_mirrors :: (poses: [] ModelAnimPose, mirrors: [] u64, bone: s64) {
-    half_turn: Quaternion;
-    for frame: 1..poses.count - 1 {
-        place := *poses[frame][bone];
-        now := frame * poses[0].count + bone;
-        if mirrors[now] != mirrors[now - poses[0].count] half_turn = nearest_half_turn(place.rotation, poses[frame - 1][bone].rotation);
-        if half_turn.w == 1 continue;
-        place.rotation = place.rotation * half_turn;
-        place.scale = vector3_rotate_by_quaternion(place.scale, half_turn);
-    }
-}
-
 #scope_file
+
+NO_MEMORY :: "There is not enough memory for the file.";
+
+take :: (left: *s64, amount: s64, refusal: string) -> error: string {
+    if amount > left.* return refusal;
+    left.* -= amount;
+    return "";
+}
 
 signs_of :: (scale: Vector3) -> Vector3 {
     return .{ifx scale.x < 0 then -1.0 else 1, ifx scale.y < 0 then -1.0 else 1, ifx scale.z < 0 then -1.0 else 1};
 }
 
-is_flat :: (scale: Vector3) -> bool {
-    FLATTEST :: 0.00001;
-    x, y, z := abs(scale.x), abs(scale.y), abs(scale.z);
-    return min(x, y, z) <= FLATTEST * max(x, y, z);
+without_missing_axes :: (mat: Matrix) -> left: Matrix, flat: bool {
+    axes := Vector3.[.{mat._11, mat._21, mat._31}, .{mat._12, mat._22, mat._32}, .{mat._13, mat._23, mat._33}];
+    shortest := 0.00001 * max(length(axes[0]), length(axes[1]), length(axes[2]));
+    left, flat := mat, false;
+    for * axis, column: axes {
+        for before: 0..column - 1 axis.* -= axes[before] * dot(axis.*, axes[before]);
+        missing := length(axis.*) <= shortest;
+        axis.* = ifx missing then Vector3.{} else normalize(axis.*);
+        if missing for row: 0..2 left.coef[row][column] = 0;
+        flat = flat || missing;
+    }
+    return left, flat;
 }
 
-nearest_half_turn :: (from: Quaternion, to: Quaternion) -> Quaternion {
-    way := Math.conjugate(from) * to;
-    axis := 0;
-    for way.component if abs(it) > abs(way.component[axis]) axis = it_index;
-    half_turn := Quaternion.{0, 0, 0, 0};
-    half_turn.component[axis] = 1;
-    return half_turn;
+sizes_along :: (rotation: Quaternion, mat: Matrix) -> Vector3 {
+    sizes := Math.transpose(quaternion_to_matrix(rotation)) * mat;
+    x, y, z := sizes._11, sizes._22, sizes._33;
+    rounding := 0.0000001 * max(x, y, z);
+    return .{ifx x > rounding then x, ifx y > rounding then y, ifx z > rounding then z};
 }
 
 times :: (a: Vector3, b: Vector3) -> Vector3 {
@@ -151,6 +209,5 @@ times :: (a: Vector3, b: Vector3) -> Vector3 {
 }
 
 #import "Basic";
-File_Utilities :: #import "File_Utilities";
 Math :: #import "Math";
 String :: #import "String";

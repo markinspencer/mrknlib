@@ -10,7 +10,7 @@ window.
 main :: () {
     files, error := load_directory_files("assets", ".png;.jpg", true);
     defer unload_directory_files(files);
-    if error print("%\n", error);
+    if error return;
     for files print("%\n", it);
 }
 ```

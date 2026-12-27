@@ -419,6 +419,11 @@ reads that one texel at mip level 0 without a sampler. The shader
 multiplies all four channels by the tint before blending. Both
 pipelines use a UNORM attachment without color space conversion.
 
+A region outside the image can start at a negative texel. SPIR-V defines neither the
+remainder of a negative number nor an integer made from a float beyond its range. The wrap
+modes therefore divide unsigned numbers only, and the renderer keeps the bounds within
+2^30 texels.
+
 Alpha 255 is opaque. For source-over blending, the pipeline uses source
 alpha and one minus source alpha for RGB. For alpha it uses one and
 one minus source alpha. Both operations add the weighted values.

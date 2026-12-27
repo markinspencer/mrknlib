@@ -45,7 +45,7 @@ open :: (file: *mrknlib.Obj_File, text: string, name := "sample.obj") -> error: 
 
 model_from :: (text: string, name := "sample.obj", allowance := mrknlib.MOST_MODEL_BYTES) -> Model, error: string {
     push_allocator(counting);
-    file := mrknlib.Obj_File.{allowance = allowance};
+    file := mrknlib.Obj_File.{allowance = .{bytes = allowance}};
     defer mrknlib.close_obj(*file);
     error := open(*file, text, name);
     if error return .{}, error;
@@ -229,6 +229,17 @@ check_names :: () {
     }
 }
 
+check_name_with_many_hashes :: () {
+    long: String_Builder;
+    append(*long, "Oak");
+    for 1..62 append(*long, " #n");
+    shorter := builder_to_string(*long);
+    write("hashes.mtl", tprint("newmtl Oak\nnewmtl %1\nnewmtl %1 #n\n", shorter));
+    model := expect_model("a name with 63 hashes before a comment", tprint("mtllib hashes.mtl\n%usemtl % #n # wood\nf 1 2 3\n", POINTS, shorter), in_folder("hashes.obj"));
+    expect_same("the materials with 63 hashes before a comment", model.mesh_material, 2);
+    free_model(model);
+}
+
 check_lists_of_material_files :: () {
     Case :: struct { line: string; materials: s64; messages: s64; missing: string; }
     CASES :: Case.[
@@ -313,12 +324,32 @@ check_pictures :: () {
 
     image, error = mrknlib.obj_image(*file, "gone.png");
     require(contains(error, "gone.png") && !image.data, "a missing picture gives the error \"%\"", error);
-    file.picture_allowance = 0;
-    for string.["wood planks.png", "gone.png"] {
+    file.allowance.picture_bytes = 0;
+    for string.["wood planks.png", "lost.png"] {
         image, error = mrknlib.obj_image(*file, it);
         require(contains(error, "4 GiB") && !image.data, "a picture past the limit gives the error \"%\"", error);
     }
     mrknlib.close_obj(*file);
+}
+
+check_repeated_broken_picture :: () {
+    push_allocator(counting);
+    save_file_data(in_folder("broken.png"), NewArray(NO_PICTURE_BYTES, u8,, temp));
+    materials: String_Builder;
+    materials.allocator = temp;
+    for 1..100 print_to_builder(*materials, "newmtl m%\nmap_Kd broken.png\n", it);
+    write("repeated.mtl", builder_to_string(*materials,, temp));
+    text := tprint("mtllib repeated.mtl\n%f 1 2 3\n", POINTS);
+    file: mrknlib.Obj_File;
+    start := cost_so_far();
+    error := open(*file, text, in_folder("repeated.obj"));
+    require(!error && file.materials.count == 100, "100 materials give % and the error \"%\"", file.materials.count, error);
+    for file.materials {
+        image:, error = mrknlib.obj_image(*file, it.pictures[0]);
+        require(contains(error, "broken.png") && !image.data, "a broken picture in the material % gives the error \"%\"", it.name, error);
+    }
+    mrknlib.close_obj(*file);
+    expect_small_cost("a broken picture in 100 materials", start);
 }
 
 expect_left_out :: (name: string, library: string, expected: string) {
@@ -495,7 +526,7 @@ check_limits :: () {
     append(*long, "newmtl m\n");
     for 1..1000 append(*long, "# 34567890123456789\n");
     write("many.mtl", builder_to_string(*many));
-    write("long.mtl", builder_to_string(*long));
+    write("long.mtl", builder_to_string(*long, do_reset = false));
     for library: string.["many.mtl", "long.mtl"] {
         model, error := model_from(tprint("mtllib %\n%f 1 2 3\n", library, POINTS), in_folder("limited.obj"), allowance = 20000);
         require(!error && model.materials.count == 1, "% gives % materials and the error \"%\"", library, model.materials.count, error);
@@ -503,6 +534,25 @@ check_limits :: () {
         free_model(model);
         forget_messages();
     }
+
+    append(*long, "Kd none\n");
+    write("late.mtl", builder_to_string(*long));
+    respelled: String_Builder;
+    for 1..10 {
+        append(*respelled, "mtllib ");
+        for 1..it append(*respelled, "./");
+        append(*respelled, "late.mtl\n");
+    }
+    BYTES_OF_TWO, STEPS_OF_THREE :: 50000, 70000;
+    file := mrknlib.Obj_File.{allowance = .{bytes = BYTES_OF_TWO, steps = STEPS_OF_THREE}};
+    error := open(*file, tprint("%1%2f 1 2 3\n", builder_to_string(*respelled), POINTS), in_folder("limited.obj"));
+    require(!error && messages.count == 10, "a damaged material file with ten names gives the messages % and the error \"%\"", messages, error);
+    for messages {
+        reason := ifx it_index < 3 then "Line 1002" else "134,217,728 steps";
+        require(contains(it, reason), "name % of a damaged material file gives the message %", it_index, it);
+    }
+    mrknlib.close_obj(*file);
+    forget_messages();
 
     libraries: String_Builder;
     for 1..257 print_to_builder(*libraries, "mtllib %.mtl\nmtllib 1.mtl\n", it);
@@ -565,6 +615,13 @@ check_cabin :: () {
     free_model(model);
 }
 
+check_marked_material_file :: () {
+    write("marked.mtl", "\uFEFFnewmtl gray\nKd 0.2\n");
+    model := expect_model("a material file with a byte order mark", tprint("mtllib marked.mtl\n%usemtl gray\nf 1 2 3\n", POINTS), in_folder("marked.obj"));
+    expect_same("the color from a file with a byte order mark", Color.[model.materials[0].maps[MaterialMapIndex.DIFFUSE].color], .{51, 51, 51, 255});
+    free_model(model);
+}
+
 check_errors_of_the_call :: () {
     write("broken.obj", "v 0 0 0\nf 1 2 3\n");
     model, error := mrknlib.load_obj_model(in_folder("broken.obj"));
@@ -587,10 +644,13 @@ main :: () {
     check_missing_values();
     check_parts();
     check_materials();
+    check_marked_material_file();
     check_names();
+    check_name_with_many_hashes();
     check_lists_of_material_files();
     check_unknown_materials();
     check_pictures();
+    check_repeated_broken_picture();
     require(!messages.count, "the messages are %", messages);
     check_left_out_materials();
     check_damaged_text();

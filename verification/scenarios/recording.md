@@ -1,12 +1,15 @@
 # Verify input recording and playback
 
-Two console programs check the calls in the [recording guide](../../modules/mrknlib/recording.md).
+Three programs check the calls in the [recording guide](../../modules/mrknlib/recording.md).
 
 - The [file fixture](../fixtures/recording_files.jai) saves and loads events in a new folder
   below `TEMP` and removes it. It needs no window and runs on both backends.
 - The [playback fixture](../fixtures/recording.jai) records queued SDL events and plays them
   back. It uses SDL's `dummy` video driver, which shows no window, and SDL virtual joysticks.
   It stops if SDL lists any other controller, and never opens, reads or vibrates a real one.
+- The [window fixture](../fixtures/replay_window.jai) opens real windows on both backends. It
+  plays a recording across a new window size and a lost focus, and the events that change the
+  window.
 
 ## Run the programs
 
@@ -39,12 +42,26 @@ try {
 }
 ```
 
-Expect these lines, the first one twice, and exit code `0`. The playback fixture takes
-about 12 seconds because it waits between frames.
+Then run the window fixture on a desktop that nobody uses. It puts one window below the real
+pointer and does not move the pointer. Turn on the validation layers of both backends as in the
+[text scenario](text.md). Expect no message from them.
+
+```powershell
+foreach ($backend in 'vulkan', 'd3d12') {
+    jaic verification/fixtures/replay_window.jai -import_dir modules -exe "build/replay_window-$backend.exe" - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "replay_window build failed for $backend" }
+    & "./build/replay_window-$backend.exe"
+    if ($LASTEXITCODE) { throw "replay_window check failed for $backend" }
+}
+```
+
+Expect these lines, the first and the last one twice, and exit code `0`. The playback fixture
+takes about 12 seconds because it waits between frames.
 
 ```text
-PASS recording files, 21 kinds and 43 bad lines
+PASS recording files, 26 kinds and 50 bad lines
 PASS recording and playback, 16 and 36 frames
+PASS replay in a window
 ```
 
 A mismatch prints `FAIL` and the observed value, then exits with code `1`. The playback
@@ -127,13 +144,44 @@ clock counted.
 | Exit key pressed | Playback closes only with the exit key set |
 | A dropped file, a key for another window | Not recorded |
 
+## A new window size and a lost focus
+
+The window fixture records four frames in a window of 400x240 and adds one `.WINDOW_RESIZE`
+for frame 1. After a save and a load it plays them in a new window of 400x240. The recording
+and the playback must both give these values. A second playback loses the real focus before
+every frame and must give them too.
+
+A small game runs along. Its player starts at 200, goes to the middle of the window when
+`is_window_resized()` says so, and then moves by 4 while W is held.
+
+| Frame | What happens | Expected | Resized | Player |
+| --- | --- | --- | --- | --- |
+| 0 | W down, a finger lands at (100, 120) | W pressed, 400x240 | No | 204 |
+| 1 | The window becomes 800x480, the finger moves to (180, 120) after 0.35 s | 800x480, W held, a drag of 0.1 of the new width | Yes | 404 |
+| 2 | Focus lost | W released, no finger, no gesture | No | 404 |
+| 3 | W down, left press at (700, 400) | Both pressed, pointer at (700, 400) | No | 408 |
+
+| Case | Expected |
+| --- | --- |
+| Played W, right button, gamepad button and finger, a real A, then the real focus is lost | A is let go of, the played input stays held until a played focus loss |
+| The same played input, a recording is started, then the real focus is lost | All of it is let go of, and the recording holds the focus loss |
+| Real pointer at (150, 100) of the window, played pointer at (37, 41), played size 600x300 | The pointer stays at (37, 41) |
+| Played size 640x360, the same again, maximize, minimize | Right after each event the window has that size, is maximized, is minimized. It is resized after the first and the third event, and no longer in the next frame. |
+| Restored by hand after that | Resized once more |
+| Played size 520x300 for a minimized window | The window comes back with that size and is resized |
+| Window without `.WINDOW_RESIZABLE` | Maximize gives an error, size 500x300 works |
+| Played frame rate 10, then 0 | The shortest of ten frames takes 0.095 to 0.15 s, then less than 0.05 s. If a frame without a limit takes more than 0.025 s, the fixture chooses a lower rate that makes a frame at least four times as long. |
+| Vulkan: a screenshot before the first frame, after a red frame and after a blue one | An error, `screenshot000.png` in red, `screenshot001.png` in blue |
+| Direct3D 12: a screenshot | An error that names Vulkan, and no file |
+
 ## Refused events
 
-The fixture first plays held input. It then plays 33 bad events: unknown types, keys 0 and
+The fixture first plays held input. It then plays 41 bad events: unknown types, keys 0 and
 512, a code point above U+10FFFF, mouse button 7, slot 8, gamepad buttons 0 and 18,
 axis 6, a stick at 1.5, a trigger at -1.5, fingers 0 and 2147483648, a button and an axis for
-an empty slot, a time beyond the limit, and NaN or infinity in every number. Each must return an error, and every
-query must answer as before. The same holds during a recording, in an open host poll and
+an empty slot, a window size with 0, a negative number, half a pixel or 65536, a time beyond
+the limit, and NaN or infinity in every number. Each must return an error, and every query,
+also for the size of the window, must answer as before. The same holds during a recording, in an open host poll and
 without a window.
 
 A move, lift or cancel for a finger that is not down must succeed and change nothing. Such an
@@ -165,7 +213,7 @@ second one a double tap.
 
 ## Files
 
-The exact text of 24 events, one line each, stands in the fixture. Saving must give that text
+The exact text of 31 events, one line each, stands in the fixture. Saving must give that text
 and loading must give back the events.
 
 | Input | Expected |
@@ -176,23 +224,26 @@ and loading must give back the events.
 | Every key, mouse button, gamepad button and axis | The same code |
 | Windows line endings, blank lines, extra spaces, no last line ending | The same events |
 | No events | The title line alone, and an empty list |
-| Each of 43 bad lines, as line 2 and as line 4 after a blank line | No events, and an error that names the line |
+| Each of 50 bad lines, as line 2 and as line 4 after a blank line | No events, and an error that names the line |
 | A number of 100 characters, of 101 and of a million | Read, and the other two refused at once |
 | Empty file, raylib title, wrong case | An error for line 1 that shows the title |
 | Versions 2, 0, 10, 1.0 and none | An error for line 1 |
 | Load of a missing file. Save to a missing directory or through a callback that declines. | An error |
 | Save of a bad event | An error with its index, and the old file stays |
+| The text of the events cut at every length | The events of all complete lines. An incomplete last line gives an error with its number and the file name, or one more event of the same type and frame. |
+| Each bit of that text flipped | An error with the file name and no events, or events that can be saved again. The fixture prints how many bits were refused. |
 
 ## Memory
 
 A recording started under a counting allocator and polled 100 times under temporary storage
 must hold one block of the counting allocator, keep its 200 events after a temporary reset
 and leave no block after `array_free`. Loading must leave one block, and none after a bad
-line. The playback fixture also compares the live allocations at the end of each mode with
+line, a cut or a flipped bit. The playback fixture also compares the live allocations at the end of each mode with
 those at its start.
 
 ## Limits
 
-These checks use queued events, SDL's dummy driver and virtual joysticks. They do not observe
-a real keyboard, mouse, touch screen or controller. The `draw_frame` example of the guide is
+These checks use queued events, SDL's dummy driver and virtual joysticks. The window fixture
+opens real windows, but its keys, fingers and lost focus are queued as well. No check observes a
+real keyboard, mouse, touch screen or controller. The `draw_frame` example of the guide is
 built, not run.

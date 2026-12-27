@@ -18,29 +18,13 @@ Glyph :: struct {
     coverage: *u8;
 }
 
-load :: (path: string) -> Face, string {
-    if !path return .{}, "Provide a BDF file path.";
-    for byte: path if !byte return .{}, "Font path cannot contain a null byte.";
-
-    file := SDL_IOFromFile(temp_c_string(path), "rb");
-    if !file return .{}, tprint("Could not open % (%).", path, to_string(SDL_GetError()));
-    defer SDL_CloseIO(file);
-
-    size := SDL_GetIOSize(file);
-    if size <= 0 || size > 4*1024*1024 return .{}, "Expected a nonempty BDF file up to 4 MiB.";
-    bytes := cast(u64) size;
-    data := cast(*u8) SDL_malloc(bytes);
-    if !data return .{}, "Could not allocate memory for the BDF file.";
-    defer SDL_free(data);
-    if SDL_ReadIO(file, data, bytes) != bytes return .{}, "Incomplete BDF file.";
+decode :: (bytes: [] u8) -> Face, string {
+    if !bytes || bytes.count > 4*1024*1024 return .{}, "Expected a nonempty BDF file up to 4 MiB.";
 
     face: Face;
-    error := decode(.{size, data}, *face);
-    if error {
-        release(*face);
-        return .{}, tprint("Could not load %. %", path, error);
-    }
-    return face, "";
+    error := read_face(cast(string) bytes, *face);
+    if error release(*face);
+    return face, error;
 }
 
 release :: (face: *Face) {
@@ -68,7 +52,7 @@ lookup :: (face: *Face, codepoint: u32) -> *Glyph {
 #import "Extensions/SDL3";
 Str :: #import "String";
 
-decode :: (contents: string, face: *Face) -> string {
+read_face :: (contents: string, face: *Face) -> string {
     source := contents;
     if next_line(*source, false) != "STARTFONT 2.1" return "Expected a BDF 2.1 header.";
     font := Str.trim_right(next_line(*source));

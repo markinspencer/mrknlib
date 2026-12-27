@@ -2,7 +2,7 @@
 
 load_iqm :: (file_name: string) -> Model, error: string {
     push_allocator(context.default_allocator);
-    bytes, unreadable := load_file_data(file_name);
+    bytes, unreadable := read_file_data(file_name);
     if unreadable return .{}, unreadable;
     defer array_free(bytes);
 
@@ -14,7 +14,7 @@ load_iqm :: (file_name: string) -> Model, error: string {
 
     for * model.materials {
         texture, missing := load_picture(*file, it_index);
-        if missing trace_log(.WARNING, "%: The picture of meshes[%] is left out. %", file_name, it_index, missing);
+        if missing logging.warn("%: The picture of meshes[%] is left out. %", file_name, it_index, missing);
         else it.maps[MaterialMapIndex.ALBEDO].texture = texture;
     }
     return model, "";
@@ -22,7 +22,7 @@ load_iqm :: (file_name: string) -> Model, error: string {
 
 load_iqm_animations :: (file_name: string) -> [] ModelAnimation, error: string {
     push_allocator(context.default_allocator);
-    bytes, unreadable := load_file_data(file_name);
+    bytes, unreadable := read_file_data(file_name);
     if unreadable return .[], unreadable;
     defer array_free(bytes);
 
@@ -39,12 +39,13 @@ Iqm_File :: struct {
     bytes: [] u8;
     header: Iqm_Header;
     text: [] u8;
-    allowance: s64 = MOST_MODEL_BYTES;
-    picture_allowance: s64 = MOST_PICTURE_BYTES;
+    failed_pictures: Table(string, string);
+    allowance: Allowance;
 }
 
 open_iqm :: (bytes: [] u8, file_name: string) -> Iqm_File, error: string {
     file := Iqm_File.{name = file_name, bytes = bytes};
+    file.failed_pictures.allocator = temp;
     if !String.begins_with(cast(string) bytes, MAGIC) return file, "It is not an IQM file.";
     if bytes.count < size_of(Iqm_Header) return file, "It is cut off inside the header.";
     memcpy(*file.header, bytes.data, size_of(Iqm_Header));
@@ -79,12 +80,12 @@ iqm_image :: (file: *Iqm_File, mesh: s64) -> Image, error: string {
     if error return .{}, error;
     name:, error = name_at(file, stored[mesh].material);
     if error || !name return .{}, error;
-    if file.picture_allowance < 0 return .{}, TOO_MANY_PICTURES;
-    path:, error = path_beside(file.name, name);
-    if error return .{}, error;
-    image:, error = load_image(path);
-    if error return .{}, error;
-    image, error = spend_picture(*file.picture_allowance, image);
+    failed, reason := table_find(*file.failed_pictures, name);
+    if failed return .{}, reason;
+    image: Image;
+    error = spend_on_pictures(*file.allowance, TEXTURE_BYTES);
+    if !error image, error = picture_beside(*file.allowance, file.name, name);
+    if error table_add(*file.failed_pictures, name, error);
     return image, error;
 }
 
@@ -109,12 +110,7 @@ iqm_animations :: (file: *Iqm_File) -> [] ModelAnimation, error: string {
     for stored {
         error = read_animation(file, it, bones, .{numbers.count / size_of(u16), xx numbers.data}, worlds, *animations[it_index]);
         if !error continue;
-        for animations {
-            free(it.name);
-            for pose: it.keyframe_poses array_free(pose);
-            array_free(it.keyframe_poses);
-        }
-        array_free(animations);
+        free_animations(animations);
         return .[], tprint("animations[%]: %", it_index, error);
     }
     return animations, "";
@@ -123,6 +119,7 @@ iqm_animations :: (file: *Iqm_File) -> [] ModelAnimation, error: string {
 #scope_file
 
 #import "Basic";
+#import "Hash_Table";
 Math :: #import "Math";
 String :: #import "String";
 
@@ -310,13 +307,15 @@ open_vertices :: (file: *Iqm_File) -> Iqm_Vertices, error: string {
 vertex_values :: (file: *Iqm_File, name: string, array: Iqm_Vertex_Array, components: s64, $T: Type) -> [] T, error: string {
     FORMAT :: #ifx T == float32 then FLOAT else UNSIGNED_BYTE;
     if array.format != FORMAT || array.size != components {
-        trace_log(.WARNING, "%: The % are not % % and are left out.", file.name, name, components, T);
+        logging.warn("%: The % are not % % and are left out.", file.name, name, components, T);
         return .[], "";
     }
     bytes, error := section(file, name, array.offset, file.header.vertex_count, components * size_of(T));
     if error return .[], error;
     values: [] T = .{bytes.count / size_of(T), xx bytes.data};
     #if T == float32 {
+        error = spend_steps(*file.allowance, file.header.vertex_count);
+        if error return .[], error;
         for values if !Math.is_finite(it) return .[], tprint("Its % have a value for vertex % that is not finite.", name, it_index / components);
     }
     return values, "";
@@ -326,7 +325,10 @@ add_meshes :: (file: *Iqm_File, stored: [] Iqm_Mesh, bones: s64, meshes: *[..] M
     triangles, error := records_at(file, "triangles", file.header.triangles, [3] u32);
     if error return error;
     vertices:, error = open_vertices(file);
+    if !error error = spend(*file.allowance, stored.count * (size_of(Mesh) + size_of(s64)));
     if error return error;
+    array_reserve(meshes, stored.count);
+    array_reserve(mesh_material, stored.count);
 
     empty := 0;
     for part, i: stored {
@@ -335,8 +337,7 @@ add_meshes :: (file: *Iqm_File, stored: [] Iqm_Mesh, bones: s64, meshes: *[..] M
             continue;
         }
         mesh: Mesh;
-        error = spend(*file.allowance, size_of(Mesh));
-        if !error error = read_mesh(file, part, triangles, vertices, bones, *mesh);
+        error = read_mesh(file, part, triangles, vertices, bones, *mesh);
         if error {
             free_mesh_arrays(*mesh);
             return tprint("meshes[%]: %", i, error);
@@ -344,7 +345,7 @@ add_meshes :: (file: *Iqm_File, stored: [] Iqm_Mesh, bones: s64, meshes: *[..] M
         array_add(meshes, mesh);
         array_add(mesh_material, i);
     }
-    if empty trace_log(.WARNING, "%: % meshes without a triangle are left out.", file.name, empty);
+    if empty logging.warn("%: % meshes without a triangle are left out.", file.name, empty);
     return "";
 }
 
@@ -385,7 +386,7 @@ read_mesh :: (file: *Iqm_File, part: Iqm_Mesh, triangles: [] [3] u32, vertices: 
     return "";
 }
 
-copy_values :: (allowance: *s64, all: [] $T, first: s64, count: s64) -> [] T, error: string {
+copy_values :: (allowance: *Allowance, all: [] $T, first: s64, count: s64) -> [] T, error: string {
     if !all return .[], "";
     values, error := allocate_values(allowance, count, T);
     if !error memcpy(values.data, *all[first], count * size_of(T));
@@ -408,29 +409,23 @@ read_animation :: (file: *Iqm_File, stored: Iqm_Animation, bones: [] Iqm_Pose, n
     animation.bone_count = bones.count;
     error: string;
     animation.name, error = stored_name(file, stored.name);
-    if !error animation.keyframe_poses, error = allocate_values(*file.allowance, stored.frame_count, ModelAnimPose);
+    if !error error = spend_frames(*file.allowance, stored.frame_count);
+    if !error error = spend_steps(*file.allowance, bones.count * STEPS_PER_BONE * stored.frame_count);
+    if !error animation.keyframe_poses, error = allocate_poses(*file.allowance, stored.frame_count, bones.count);
     if error return error;
-    for * animation.keyframe_poses it.* = .[];
-    mirrors:, error = allocate_values(*file.allowance, cast(s64) stored.frame_count * bones.count, u64);
-    if error return error;
-    defer array_free(mirrors);
 
     next := cast(s64) stored.first_frame * file.header.numbers_per_frame;
-    for * pose, frame: animation.keyframe_poses {
-        pose.*, error = allocate_values(*file.allowance, bones.count, Transform);
-        if error return error;
+    for pose, frame: animation.keyframe_poses {
         for bone, i: bones {
             place := bone.base;
             for * place if bone.changes & (cast(u32) 1 << it_index) {
                 it.* += numbers[next] * bone.step[it_index];
                 next += 1;
             }
-            error = place_bone(pose.*, worlds, i, bone.parent, place);
+            error = place_bone(pose, worlds, i, bone.parent, place);
             if error return tprint("frame %, bone %: %", frame, i, error);
-            mirrors[frame * bones.count + i] = worlds[i].mirrors;
         }
     }
-    for bones if it.parent >= 0 keep_turn_at_mirrors(animation.keyframe_poses, mirrors, it_index);
     return "";
 }
 
@@ -438,6 +433,6 @@ load_picture :: (file: *Iqm_File, mesh: s64) -> Texture2D, error: string {
     image, error := iqm_image(file, mesh);
     if error || !image.data return .{}, error;
     defer unload_image(image);
-    texture, refused := load_texture_from_image(image);
+    texture, refused := upload_image(image);
     return texture, refused;
 }

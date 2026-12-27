@@ -85,8 +85,9 @@ If a parent is larger in one direction and its child is turned by 45 degrees, th
 gets slanted. A `Transform` cannot hold this slant. The child keeps its position, the
 direction and length of its X axis and its volume. Its own children stand in the exact place.
 
-A negative scale stays on its axis, as in raylib. If a scale changes its sign during an
-animation, the bone keeps its turn. The minus can then be on another axis.
+A negative scale stays on its axis, as in raylib. The
+[animation guide](animation.md#between-two-poses) says what happens if a bone is mirrored
+during an animation.
 
 A rotation of four zeros means no turn. That is only a help for faulty files. Write
 `(0, 0, 0, 1)` in your own.
@@ -122,9 +123,14 @@ These files are refused:
 - Positions, bones or frames with numbers that are not finite
 - Bones that come before their parent
 - Models or animations that need more than 1 GiB of memory
+- More than 1,048,576 frames in all animations together
+- Files that take more than 134,217,728 steps to read. Each vertex is a step in every list
+  of positions, normals or texture coordinates. Each bone is 8 steps in every frame. That
+  is enough for 335,544 frames with 50 bones, or 93 minutes at 60 frames per second.
 
 Pictures outside the folder of the model are left out with a warning. So are all pictures
-after the first 4 GiB.
+after the first 4 GiB. Each mesh counts its picture file, the pixels and 256 KiB for the
+texture. A damaged picture counts too, and a JPEG counts its pixels once for every 24 scans.
 
 Positions, normals and texture coordinates have to be `float32`, and colors, bone numbers
 and weights `u8`. Without such positions the model is refused. Other values are left out

@@ -53,6 +53,12 @@ the calls.
 down change the speed. It needs Vulkan. The [model](../assets/models/guy/README.md) is by @culacant and free
 (CC0). The [animation guide](../modules/mrknlib/animation.md) explains the calls.
 
+## Sky
+
+[sky.jai](sky.jai) paints a sky, puts it around the camera and reflects it in a ball, a ring and a knot. **Space** stops the
+camera. It needs Vulkan. The [main README](../README.md#show-a-sky) shows how to build it, and the
+[cubemap guide](../modules/mrknlib/cubemaps.md) explains the calls.
+
 ## Lights
 
 [lights.jai](lights.jai) shows four lamps on a floor, a cube and a dancing figure. **Y**, **R**, **G** and **B**

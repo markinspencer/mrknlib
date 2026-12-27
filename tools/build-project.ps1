@@ -175,7 +175,9 @@ try {
     Push-Location -LiteralPath $staging
     try {
         $env:LIB = ($libraryPaths | Where-Object { $_ }) -join ';'
+        $ErrorActionPreference = 'Continue'
         & $compiler.Source $sourceFile.FullName -import_dir "$root\modules" -exe $exe - "mrkn_backend=$Backend"
+        $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "$Backend build failed for $($sourceFile.FullName)."
         }

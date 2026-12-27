@@ -30,7 +30,7 @@ Sampler :: struct {
     name: string;
     location: s32;
     texture_id: u64;
-    live: bool;
+    live, cube: bool;
 }
 
 Input :: struct {
@@ -345,15 +345,18 @@ add_resources :: (program: *Program, module: *Module, stage: s64) -> error: stri
             array_add(*module.unused, it);
             continue;
         }
-        if !is_plain_sampler(module, pointed_type(module, it)) {
-            return tprint("'%' is not a sampler2D. Other kinds of textures and lists of textures are not supported yet.", id.name);
+        dimensions, single := dimensions_of_sampler(module, pointed_type(module, it));
+        cube := dimensions == CUBE;
+        if !single || (!cube && dimensions != PLANE) {
+            return tprint("'%' is neither a sampler2D nor a samplerCube. Other kinds of textures and lists of textures are not supported yet.", id.name);
         }
         binding := -1;
         for program.samplers if it.name == id.name binding = it_index;
+        if binding >= 0 && program.samplers[binding].cube != cube return different_types(id.name);
         if binding < 0 {
             if program.samplers.count == MAX_TEXTURES return #run tprint("A shader can read at most % textures.", MAX_TEXTURES);
             binding = program.samplers.count;
-            array_add(*program.samplers, .{name = copy_string(id.name), location = take_locations(1)});
+            array_add(*program.samplers, .{name = copy_string(id.name), location = take_locations(1), cube = cube});
         }
         if id.live program.samplers[binding].live = true;
         module.words[id.set] = TEXTURE_SET;
@@ -382,12 +385,15 @@ add_resources :: (program: *Program, module: *Module, stage: s64) -> error: stri
 TEXTURE_SET :: 1;
 VALUE_SET :: 0;
 
-is_plain_sampler :: (module: *Module, type: u32) -> bool {
-    if operation_of(module, type) != .TYPE_SAMPLED_IMAGE return false;
+PLANE :: 1;
+CUBE :: 3;
+
+dimensions_of_sampler :: (module: *Module, type: u32) -> dimensions: u32, single: bool {
+    if operation_of(module, type) != .TYPE_SAMPLED_IMAGE return 0, false;
     image := operand(module, type, 1);
-    if operation_of(module, operand(module, image, 1)) != .TYPE_FLOAT return false;
-    PLANE :: 1;
-    return operand(module, image, 2) == PLANE && !operand(module, image, 3) && !operand(module, image, 4) && !operand(module, image, 5);
+    if operation_of(module, operand(module, image, 1)) != .TYPE_FLOAT return 0, false;
+    compares, layered, multisampled := operand(module, image, 3), operand(module, image, 4), operand(module, image, 5);
+    return operand(module, image, 2), !compares && !layered && !multisampled;
 }
 
 bytes_of :: (module: *Module, type: u32, matrix_stride: s64) -> s64 {

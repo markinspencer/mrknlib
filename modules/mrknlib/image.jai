@@ -163,6 +163,12 @@ fill_pixels :: (image: Image, color: Color) {
     }
 }
 
+allocate_bytes :: (size: s64) -> [] u8, error: string {
+    memory := alloc(size);
+    if !memory return .[], "Could not allocate memory for the pixels.";
+    return .{size, memory}, "";
+}
+
 #scope_file
 
 #import "Basic";
@@ -171,12 +177,6 @@ SPAN :: 256;
 LEAST_SET_KEYS :: 64;
 HASH_FACTOR : u64 : 0x9e37_79b9_7f4a_7c15;
 COMPRESSED :: "Compressed pixels can be copied and measured but not filled, read or converted.";
-
-allocate_bytes :: (size: s64) -> [] u8, error: string {
-    memory := alloc(size);
-    if !memory return .[], "Could not allocate memory for the pixels.";
-    return .{size, memory}, "";
-}
 
 picture_size :: (image: Image) -> s64, error: string {
     size, error := get_pixel_data_size(image.width, image.height, image.format, image.mipmaps);

@@ -13,35 +13,27 @@ RenderTexture2D :: struct {
 
 TextureFilter :: renderer_types.TextureFilter;
 TextureWrap :: renderer_types.TextureWrap;
-TextureCubemap :: Texture2D;
-
-CubemapLayout :: enum s32 {
-    AUTO_DETECT;
-    LINE_VERTICAL;
-    LINE_HORIZONTAL;
-    CROSS_THREE_BY_FOUR;
-    CROSS_FOUR_BY_THREE;
-}
 
 load_texture :: (file_name: string) -> Texture2D, string {
-    texture, error := open_texture_file(file_name);
-    if error log_error("%", error);
-    return texture, error;
+    if window.handle == null return .{}, reported(NO_WINDOW);
+    image, unusable := load_image(file_name);
+    if unusable return .{}, unusable;
+    defer unload_image(image);
+
+    texture, error := upload_image(image);
+    if error return .{}, reported(tprint("Could not load %. %", file_name, error));
+    return texture, "";
 }
 
 load_texture_from_image :: (image: Image) -> Texture2D, string {
     texture, error := upload_image(image);
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return texture, error;
-}
-
-load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string {
-    return .{}, "load_texture_cubemap() is not ready yet.";
 }
 
 load_image_from_texture :: (texture: Texture2D) -> Image, string {
     image, error := download_image(texture);
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return image, error;
 }
 
@@ -83,7 +75,7 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
         if window.handle == null return false, NO_WINDOW;
         if !texture return false, NOT_LIVE;
         if is_target_depth(texture.id) return false, ONLY_DRAWN;
-        if !backend.texture_size(texture.id) return false, NOT_LIVE;
+        if !backend.texture_size(texture.id) return false, not_a_flat_texture(texture.id, NOT_LIVE);
         if texture.id == frame.output_id return false, STILL_DRAWN;
         error: string;
         if backend.is_render_target(texture.id) {
@@ -100,7 +92,7 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
 }
 
 set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, string {
-    error := setting_error(texture);
+    error := ifx is_cubemap(texture.id) then "" else setting_error(texture);
     if error return false, error;
     if filter > .ANISOTROPIC_16X return false, "Choose one of the TextureFilter values.";
     if D3D12 && filter > .TRILINEAR return false, refused_without_vulkan("set_texture_filter", " with an anisotropic filter");
@@ -108,7 +100,7 @@ set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, strin
     has_smaller_levels := backend.set_texture_filter(texture.id, filter);
     #if D3D12 { if filter != .POINT warn_about_filtered_pictures(); }
     if filter == .TRILINEAR && !has_smaller_levels {
-        trace_log(.WARNING, "set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
+        logging.warn("set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
     }
     return true, "";
 }
@@ -130,15 +122,15 @@ load_render_texture :: (width: int, height: int) -> RenderTexture2D, string {
 
 load_render_texture :: (width: int, height: int, format: PixelFormat) -> RenderTexture2D, string {
     target, error := create_render_texture(width, height, format);
-    if error log_error("%", error);
+    if error logging.report_error("%", error);
     return target, error;
 }
 
 resize_render_texture :: (target: RenderTexture2D, width: int, height: int) -> RenderTexture2D, string {
-    if !is_render_texture_valid(target) return .{}, "Provide a live render texture to resize_render_texture().";
-    if target.id == frame.output_id return .{}, "Call end_texture_mode() before resizing the active render texture.";
+    if !is_render_texture_valid(target) return .{}, reported("Provide a live render texture to resize_render_texture().");
+    if target.id == frame.output_id return .{}, reported("Call end_texture_mode() before resizing the active render texture.");
     replacement, error := create_render_texture(width, height, stored_format(target.id));
-    if error return .{}, error;
+    if error return .{}, reported(error);
     sampling := backend.texture_sampling(target.id);
     backend.set_texture_filter(replacement.id, sampling.filter);
     backend.set_texture_wrap(replacement.id, sampling.wrap);
@@ -148,7 +140,7 @@ resize_render_texture :: (target: RenderTexture2D, width: int, height: int) -> R
 
 is_texture_valid :: (texture: Texture2D) -> bool {
     width := backend.texture_size(texture.id);
-    return window.handle != null && (width > 0 || is_target_depth(texture.id));
+    return window.handle != null && (width > 0 || is_target_depth(texture.id) || is_cubemap(texture.id));
 }
 
 is_render_texture_valid :: (target: RenderTexture2D) -> bool {
@@ -213,18 +205,9 @@ upload_image :: (image: Image) -> Texture2D, string {
     if window.handle == null return .{}, NO_WINDOW;
     valid, error := is_image_valid(image);
     if !valid return .{}, error;
-    if !bytes_per_pixel(image.format) return .{}, "Compressed images cannot become textures yet. Use an uncompressed PixelFormat.";
-    source := image;
-    converts := image.format != .UNCOMPRESSED_R8G8B8A8;
-    if converts {
-        source, error = image_copy(image);
-        if error return .{}, error;
-    }
-    defer if converts unload_image(source);
-    if converts {
-        converted:, error = image_format(*source, .UNCOMPRESSED_R8G8B8A8);
-        if !converted return .{}, error;
-    }
+    source:, copied:, error = with_rgba8_pixels(image);
+    if error return .{}, error;
+    defer if copied unload_image(source);
 
     drawable_width, drawable_height := drawable_size();
     window.stop_renderer = backend.shutdown;
@@ -236,16 +219,24 @@ upload_image :: (image: Image) -> Texture2D, string {
     return .{id = id, width = image.width, height = image.height, mipmaps = image.mipmaps}, "";
 }
 
+with_rgba8_pixels :: (image: Image) -> Image, copied: bool, error: string {
+    if !bytes_per_pixel(image.format) return .{}, false, "Compressed images cannot become textures yet. Use an uncompressed PixelFormat.";
+    if image.format == .UNCOMPRESSED_R8G8B8A8 return image, false, "";
+    copy, error := image_copy(image);
+    if error return .{}, false, error;
+    converted:, error = image_format(*copy, .UNCOMPRESSED_R8G8B8A8);
+    if converted return copy, true, "";
+    unload_image(copy);
+    return .{}, false, error;
+}
+
 #scope_file
 
 #import "Basic";
-#import "Extensions/SDL3";
 
 Math :: #import "Math";
 Half :: #import "Float16";
-Win :: #import "Windows";
 renderer_types :: #import "mrknlib/renderer_types";
-Image_Codec :: #import "Extensions/Image";
 
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
@@ -255,29 +246,12 @@ using platform;
 NOT_LIVE :: "Provide a live texture. This one is empty or already unloaded.";
 ONLY_DRAWN :: "This is the depth of a render texture. It can be drawn, but not changed or loaded as an image.";
 NO_CONTENTS :: "This render texture has no contents. Draw into it after begin_texture_mode() first.";
-MAX_TEXTURE_FILE_BYTES :: 128 * 1024 * 1024;
-MAX_TEXTURE_FILE_EDGE :: 16384;
-MAX_TEXTURE_FILE_PIXELS :: 16777216;
-
-open_texture_file :: (file_name: string) -> Texture2D, string {
-    if window.handle == null return .{}, NO_WINDOW;
-    if !file_name return .{}, "Provide a BMP, PNG, or JPEG file path.";
-    for byte: file_name if byte == 0 return .{}, "The texture path cannot contain a null byte.";
-
-    file := SDL_IOFromFile(temp_c_string(file_name), "rb");
-    if !file return .{}, tprint("Could not open % (%).", file_name, to_string(SDL_GetError()));
-    defer SDL_CloseIO(file);
-
-    texture, error := upload_texture_file(file);
-    if error return .{}, tprint("Could not load %. %", file_name, error);
-    return texture, "";
-}
 
 download_image :: (texture: Texture2D) -> Image, string {
     if window.handle == null return .{}, NO_WINDOW;
     if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
     width, height, has_contents := backend.texture_size(texture.id);
-    if !width return .{}, NOT_LIVE;
+    if !width return .{}, not_a_flat_texture(texture.id, NOT_LIVE);
     if texture.id == frame.output_id return .{}, "Call end_texture_mode() before reading this render texture.";
     if !has_contents return .{}, NO_CONTENTS;
 
@@ -307,7 +281,7 @@ setting_error :: (texture: Texture2D) -> string {
     if window.handle == null return NO_WINDOW;
     error := prepare_depth(texture.id);
     if error return error;
-    return ifx backend.texture_size(texture.id) then "" else NOT_LIVE;
+    return ifx backend.texture_size(texture.id) then "" else not_a_flat_texture(texture.id, NOT_LIVE);
 }
 
 #if !D3D12 {
@@ -320,7 +294,7 @@ setting_error :: (texture: Texture2D) -> string {
         if window.handle == null return .{}, NO_WINDOW;
         if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
         width, height := backend.texture_size(texture.id);
-        if !width return .{}, NOT_LIVE;
+        if !width return .{}, not_a_flat_texture(texture.id, NOT_LIVE);
         if texture.id == frame.output_id return .{}, STILL_DRAWN;
         edges := float64.[rec.x, rec.y, rec.width, rec.height];
         for edges if !(it >= 0) || it > 0x7fff_ffff return .{}, OUTSIDE;
@@ -394,92 +368,4 @@ create_render_texture :: (wanted_width: s64, wanted_height: s64, format: PixelFo
         texture = .{id = id, width = width, height = height, format = format},
         depth = .{id = renderer_types.depth_id(id), width = width, height = height, format = .UNCOMPRESSED_R32}
     }, "";
-}
-
-upload_texture_file :: (file: *SDL_IOStream) -> Texture2D, string {
-    signature: [8] u8;
-    count := SDL_ReadIO(file, signature.data, signature.count);
-    format := Image_Codec.Image_File_Format.UNKNOWN;
-    if count >= 2 {
-        if memcmp(signature.data, "BM".data, 2) == 0 format = .BMP;
-        if memcmp(signature.data, "\xff\xd8".data, 2) == 0 format = .JPEG;
-    }
-    if count == 8 && memcmp(signature.data, "\x89PNG\r\n\x1a\n".data, 8) == 0 format = .PNG;
-    if format == .UNKNOWN return .{}, "Unrecognized image signature. Use a BMP, PNG, or JPEG file.";
-    if SDL_SeekIO(file, 0, SDL_IO_SEEK_SET) < 0 return .{}, "Could not seek to the start of the texture file.";
-    if format == .BMP return upload_bmp(file);
-    return upload_compressed_image(file, format);
-}
-
-upload_compressed_image :: (file: *SDL_IOStream, format: Image_Codec.Image_File_Format) -> Texture2D, string {
-    size := SDL_GetIOSize(file);
-    if size <= 0 return .{}, "Could not determine the size of the image file.";
-    if size > MAX_TEXTURE_FILE_BYTES return .{}, "PNG and JPEG texture files must be at most 128 MiB.";
-
-    bytes := cast(u64) size;
-    data: [] u8 = .{size, cast(*u8) SDL_malloc(bytes)};
-    if !data.data return .{}, "Could not allocate memory for the image file.";
-    defer SDL_free(data.data);
-    if SDL_ReadIO(file, data.data, bytes) != bytes return .{}, "Incomplete image file.";
-    if format == .JPEG && (size < 4 || data[size - 2] != 0xff || data[size - 1] != 0xd9) {
-        return .{}, "Incomplete JPEG: expected an end-of-image marker at the end of the file.";
-    }
-
-    options := Image_Codec.Decode_Options.{max_pixels = MAX_TEXTURE_FILE_PIXELS, format = format};
-    info, header_error := Image_Codec.read_image_info(data, options);
-    if header_error.kind == .TOO_LARGE ||
-       info.width > MAX_TEXTURE_FILE_EDGE || info.height > MAX_TEXTURE_FILE_EDGE {
-        return .{}, "PNG and JPEG textures must be at most 16384 pixels on each edge and 16777216 pixels in total.";
-    }
-    if header_error.kind != .NONE return .{}, tprint("Invalid % header: %.", format, header_error.message);
-
-    image, decode_error := Image_Codec.decode_image_as(data, .RGBA8, options);
-    if decode_error.kind != .NONE return .{}, tprint("Could not decode % pixels: %.", format, decode_error.message);
-    defer Image_Codec.free(*image);
-    return upload_image(.{data = image.pixels, width = image.width, height = image.height});
-}
-
-upload_bmp :: (file: *SDL_IOStream) -> Texture2D, string {
-    header: Win.BITMAPFILEHEADER;
-    info: Win.BITMAPINFOHEADER;
-    if SDL_ReadIO(file, *header, size_of(Win.BITMAPFILEHEADER)) != size_of(Win.BITMAPFILEHEADER) ||
-       SDL_ReadIO(file, *info, size_of(Win.BITMAPINFOHEADER)) != size_of(Win.BITMAPINFOHEADER) {
-        return .{}, "Incomplete BMP header.";
-    }
-    if header.bfType != 0x4d42 || info.biSize != size_of(Win.BITMAPINFOHEADER) ||
-       info.biPlanes != 1 || info.biCompression != Win.BI_RGB || (info.biBitCount != 24 && info.biBitCount != 32) {
-        return .{}, "Expected a 24-bit or 32-bit uncompressed BMP with a BITMAPINFOHEADER.";
-    }
-    width := info.biWidth;
-    if width <= 0 || info.biHeight == 0 || info.biHeight == -2147483648 return .{}, "Invalid BMP dimensions.";
-    height := Math.abs(info.biHeight);
-    channels := cast(u64) info.biBitCount / 8;
-    pitch := (cast(u64) width * channels + 3) / 4 * 4;
-    bytes := pitch * cast(u64) height;
-    if header.bfOffBits < size_of(Win.BITMAPFILEHEADER) + info.biSize ||
-       header.bfSize != SDL_GetIOSize(file) || bytes + header.bfOffBits > header.bfSize ||
-       (info.biSizeImage != 0 && info.biSizeImage != bytes) {
-        return .{}, "Invalid BMP size or incomplete pixel data.";
-    }
-    if SDL_SeekIO(file, header.bfOffBits, SDL_IO_SEEK_SET) < 0 return .{}, "Could not seek to the BMP pixels.";
-
-    count := cast(s64) width * height * 4;
-    pixels: [] u8 = .{count, cast(*u8) SDL_malloc(cast(u64) count)};
-    if !pixels.data return .{}, "Could not allocate memory for BMP pixels.";
-    defer SDL_free(pixels.data);
-
-    for y: 0..height-1 {
-        row := y;
-        if info.biHeight > 0 row = height - 1 - y;
-        source := pixels.data + cast(s64) row * width * 4;
-        if SDL_ReadIO(file, source, pitch) != pitch return .{}, "Incomplete BMP pixel row.";
-        destination := cast(*Color) source;
-        for < x: 0..width-1 {
-            i := cast(u64) x * channels;
-            color := Color.{source[i+2], source[i+1], source[i], 255};
-            if channels == 4 color.a = source[i+3];
-            destination[x] = color;
-        }
-    }
-    return upload_image(.{data = pixels, width = width, height = height});
 }

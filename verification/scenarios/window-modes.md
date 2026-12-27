@@ -59,14 +59,18 @@ position.
 | Toggle between `begin_mode_3d` and `end_mode_3d` | A square stays a square |
 | `set_window_position` | The client area starts at that point, also from maximized and minimized. In fullscreen it applies after the return. |
 | Each flag before `init_window`, set and cleared later | The window opens in that state and leaves it. A frame does not move the picture. |
+| Title bar removed or added while the window is maximized, minimized, minimized out of maximized, hidden, fullscreen or borderless, in one call with `WINDOW_MAXIMIZED` or `WINDOW_MINIMIZED`, or right after `init_window` with `WINDOW_MAXIMIZED` | The window stays in its state, behind the window in front of it, without the focus and hidden if it was hidden. Maximized, the picture fills the work area, below the title bar if there is one. Afterwards the picture has the size and place from before. `is_window_resized` is true once if the size changed, else never. |
+| Maximized without a title bar on the last monitor, minimized and restored, before the program was ever in front | The picture fills the work area of that monitor again, no resize. This needs a start from the background, for example from a script while another program is in front. |
 | Hidden | Drawing goes on. Size, place and fullscreen changed meanwhile are there when the window appears. |
 | Unfocused | The other window keeps the focus until `set_window_focused` |
 | Opacity | The screen shows the mix with a white window behind it, for 1, 0.5 and 0 |
 | Mouse passthrough | Windows finds another window at that point |
 | Icons | Windows uses the image closest to its small and big icon size, with the right corners and colors |
-| Renderer flags, or maximized without `WINDOW_RESIZABLE` | `init_window` opens the window without them and names them in one log line. On an open window the call returns `false` with a reason and changes no flag. |
+| Maximized without `WINDOW_RESIZABLE` | `init_window` opens the window without it and names it in one log line. On an open window the call returns `false` with a reason and changes no flag. |
+| Flags that count for the next `init_window` only | On an open window the call returns `false` with a reason and changes no flag. |
 | Place, size and refresh rate of a monitor | The numbers of Windows. A number without a monitor gives `0` and `""`. |
-| `set_window_monitor` | The window is centered in the work area, or starts at its corner when it is too large. In fullscreen it covers the new monitor and returns to its old place, also after restoring from maximized and for a window that lies on both monitors. |
+| `set_window_monitor` | The window is centered in the work area, or starts at its corner when it is too large. In fullscreen it covers the new monitor and returns to its old place, also after restoring from maximized and for a window that lies on both monitors. Hidden and minimized it returns `false` and stays, also in fullscreen. |
+| `set_clipboard_text` while another window holds the clipboard | `false` with a text that says so |
 | No window, a wrong size or a null byte in the title | `false` with a reason and no change |
 
 The monitor fixture prints the name and the size in millimeters of each monitor.
@@ -78,5 +82,5 @@ Get-CimInstance -Namespace root\wmi WmiMonitorID | ForEach-Object { -join [char[
 ```
 
 A turned monitor swaps the two sizes. Record the monitors with the revision and the
-output. Look at the icon in the title bar and the taskbar once. Remove the six
+output. The [flags of the renderer](window-flags.md) have their own check. Look at the icon in the title bar and the taskbar once. Remove the six
 folders this run created in `build/`.

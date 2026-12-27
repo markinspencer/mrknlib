@@ -8,8 +8,7 @@ R6 is phase M16.
 
 ## Where it stands
 
-- **Built on the preview branch:** packages 1 to 12, and the shaders for 2D and 3D shapes of [#109](https://github.com/markinspencer/mrknlib/issues/109)
-- **Not built there yet:** package 15, the rest. Using it returns an error that says so.
+- **Built on the preview branch:** packages 1 to 12 and 15, and the shaders for 2D and 3D shapes of [#109](https://github.com/markinspencer/mrknlib/issues/109)
 
 **Nothing of this is on `main` yet.** Every ticket of R6 stays open until its [full checks](#from-the-preview-to-main) pass. The [tickets](#tickets) show progress, corrections and reviews.
 
@@ -34,7 +33,7 @@ A ticket of its own adds them after R6, as [#110](https://github.com/markinspenc
 | [#120](https://github.com/markinspencer/mrknlib/issues/120) | 10 | Shaders on meshes and models, light example |
 | [#121](https://github.com/markinspencer/mrknlib/issues/121) | | Independent review of the release, after #119, #120 and package 15 |
 
-Package 14 is the joint check of the preview. It closes no ticket. Package 15 gets a ticket of its own, which has to block #121.
+Package 14 is the joint check of the preview. It closes no ticket. Package 15 is [#122](https://github.com/markinspencer/mrknlib/issues/122).
 
 ## Packages
 
@@ -75,13 +74,14 @@ A package counts as finished after its review and the second look at its correct
 ## What a program with shaders needs
 
 `load_shader` translates raylib's GLSL while the program runs. For that a game needs `shaderc_shared.dll` beside it, with its Apache 2.0 license, and the Visual C++ runtime,
-installed or beside the game. A program without shaders needs none of this. A build of shaderc that does not need the runtime is a later task. It changes no call.
+installed or beside the game. A program without shaders needs no compiler, but every program built with Jacket needs that runtime.
+[#124](https://github.com/markinspencer/mrknlib/issues/124) looks for a way without it. It changes no call.
 
 ## From the preview to `main`
 
 The preview proves that the calls work. These steps still stand between it and `main`:
 
-1. **The 2D part goes first.** R6 builds on #103 to #107 and on the [2D lock](Release-3-4.md#how-the-lock-works) of #104, with `Matrix` and `RenderTexture2D.depth`.
+1. **2D and 3D go [together](Release-3-4.md#one-way-to-main).** The shaders of #109 belong to R4 and are built on the 3D shapes and meshes.
 2. **The benchmark files.** The comparison knows its programs by their hash and refuses all others. The new names changed them, so they have to be registered again,
    once for all packages and before the first comparison.
 3. **The full checks for each ticket.** They are the same [as in R3 and R4](Release-3-4.md#full-checks-per-ticket): an independent review of the exact commit,
@@ -111,13 +111,12 @@ A call that waits exists and returns [an error that says so](API-3D.md#not-ready
 
 | What | Until |
 | --- | --- |
-| `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code` and cubemaps | Package 15 |
 | VOX and M3D files | R8 |
 | Stereo rendering, raylib's VR calls | R8 |
 | Everything new on Direct3D 12, and the end of the old lit calls | A ticket after R6 |
 | Bones on the graphics card without a shader of your own, faster shapes, many single `draw_mesh` calls | [Performance after 3D](Roadmap.md#performance-after-3d) |
 | [Static mesh storage](Mesh-storage.md) | #57 and #58 in the same step |
-| A build of shaderc without the Visual C++ runtime | A later task |
+| Programs without the Visual C++ runtime | [#124](https://github.com/markinspencer/mrknlib/issues/124) |
 
 These may not wait, because a game would look wrong or change later: the depth rules, blending, repeated textures, degrees in cameras, 3D in render textures,
 the release rules, the clip planes, and the shape of `Mesh`, `Model` and `Material`.

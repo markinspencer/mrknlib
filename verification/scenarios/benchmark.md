@@ -148,6 +148,9 @@ Earlier archives put them in `window.jai`. Current archives put the frame
 clocks in `frame.jai` and the view clocks and camera snapshot in `draw_3d.jai`.
 The frame owner adapter places the same probes at the updated
 `begin_frame` and `end_frame(owner)` signatures.
+The `raylib calls` adapter covers the renamed calls. Its probes are in `begin_frame`,
+`end_frame`, `begin_mode_3d` and `end_mode_3d`. They stop a camera without
+perspective, because the renderer record has no field for it.
 For the split layout, replay also compares module sources that the probes leave
 unmodified against the source archive.
 
@@ -167,6 +170,46 @@ reviewed commit and evidence, then add the complete bundle identity to
 [the reviewed adapters](../compare/driver.py) from the committed source.
 The runner rejects unknown bundles until this review is complete. Keep
 the comparison on separate, clean builds for both revisions.
+
+### Compare v0.2.1 with the raylib calls
+
+The defaults of the library changed after `v0.2.1`. The current drivers ask for
+the old behavior themselves, so both revisions get the same work.
+
+| Difference in the library | What the drivers do |
+| --- | --- |
+| A new texture repeats at its edges | Set `CLAMP` in `clamped_texture` |
+| The vertical field of view is in degrees | Pass 90 and hash the radians |
+| The clip planes belong to the library | Set 0.1 and 1000 for quads, 1 and 1000 for grids |
+| Escape closes the window | Turn the exit key off |
+| A window has a fixed size | Ask for a resizable window |
+| A draw takes a material and matrices | Convert colors, positions and scales before the clock starts |
+
+The camera hash covers twelve numbers in one order. They are the position, the target,
+the up vector, the field of view in radians and both clip planes. It therefore
+matches the hash of `v0.2.1` for the same view.
+
+`mesh_shared.jai` belongs to this bundle, because it sets the clamp and the camera
+numbers. Any change to it needs a new review and triggers the automatic selection.
+The older bundles keep the drivers of their own revisions. The startup and focused
+drivers of the frame owner adapter now come from the [archived drivers](../compare/legacy).
+
+The evidence compares `v0.2.1` with the drivers at
+`6af1a3eae752ab222c32d0f48a90e0c8a585de0a`. Both backends ran every quad, grid,
+upload and distinct workload in the untimed check with validation active.
+All 92 captures were equal in every pixel. The draw, instance, index, upload
+and byte counts and the camera hashes were equal too. The meshes were drawn in the same order. Their
+numbers differ by one, because the texture now takes the first one.
+
+These comparisons with `v0.2.1` stay refused, because the library itself does something else.
+
+- **Mapped meshes.** The new Vulkan renderer keeps mesh memory mapped. The startup profile,
+  the mesh scenes of the focused profile and the host side of the placement profile
+  expect an unmap before the first draw. They stop with `mapped while drawn` or
+  `8 maps and 0 unmaps`.
+- **`matched-unlit`.** `v0.2.1` ignores the alpha of a texel in the plain material.
+  The new library uses it, so the driver uploads opaque texels. The pixels and counts
+  are equal, but the hash of the uploaded texels differs.
 
 The report covers full and sparse quad scenes at 100, 1,000 and 10,000
 objects with scalar, instanced and culled draws. It also covers the
@@ -407,7 +450,7 @@ Pop-Location
 ```
 
 Add a new local commit in the disposable checkout inserting
-`Win.Sleep(12);` immediately before `ok, error = mrknlib.end_mode_3d();` in that driver.
+`Win.Sleep(12);` immediately before `ok, error = mrknlib.end_3d();` in that driver.
 Compare the new commit with the same control base. Expect exit 1 for the
 repeated grid CPU regression. The comparison rejects this driver in a
 release profile.

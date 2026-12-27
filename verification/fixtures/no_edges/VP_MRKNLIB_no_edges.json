@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.khronos.org/vulkan/profiles-0.8-latest.json#",
+  "capabilities": {
+    "base": {
+      "extensions": {"VK_KHR_swapchain": 1},
+      "features": {"VkPhysicalDeviceFeatures": {"samplerAnisotropy": true, "fillModeNonSolid": false}}
+    }
+  },
+  "profiles": {
+    "VP_MRKNLIB_no_edges": {
+      "version": 1, "api-version": "1.1.0", "label": "No edges", "description": "A card that cannot draw edges",
+      "capabilities": ["base"]
+    }
+  },
+  "contributors": {},
+  "history": [{"revision": 1, "date": "2026-12-26", "author": "mrknlib", "comment": "First version"}]
+}

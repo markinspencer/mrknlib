@@ -11,6 +11,9 @@ AutomationEventType :: enum u32 {
     GAMEPAD_AXIS_MOVED;
     TOUCH_LANDED; TOUCH_MOVED; TOUCH_LIFTED; TOUCH_CANCELED;
     CLOSE_REQUESTED;
+    WINDOW_MAXIMIZE; WINDOW_MINIMIZE; WINDOW_RESIZE;
+    ACTION_TAKE_SCREENSHOT;
+    ACTION_SETTARGETFPS;
 }
 
 AutomationEvent :: struct {
@@ -86,6 +89,10 @@ record_change :: (change: AutomationEvent, at: Moment) {
     array_add(*recording.list.events, event);
 }
 
+follow_played_size :: () {
+    follow_new_size(live_moment(SDL_GetTicksNS()));
+}
+
 play_event :: (event: AutomationEvent) {
     if event.type == {
         case .MOUSE_BUTTON_DOWN; #through;
@@ -102,10 +109,10 @@ play_event :: (event: AutomationEvent) {
         case .GAMEPAD_CONNECTED; #through;
         case .GAMEPAD_DISCONNECTED;
             input.gamepads[event.source].played = event.type == .GAMEPAD_CONNECTED;
-            change_input(event, .{});
+            change_input(event, PLAYED_WITHOUT_TIME);
 
         case;
-            change_input(event, .{});
+            change_input(event, PLAYED_WITHOUT_TIME);
     }
 }
 
@@ -116,6 +123,7 @@ play_event :: (event: AutomationEvent) {
 #import "Extensions/SDL3";
 
 CLOCK_JITTER_NS :: 1000000000;
+PLAYED_WITHOUT_TIME :: Moment.{playback = 1};
 
 own_memory :: (list: *AutomationEventList) {
     if list.events.data return;

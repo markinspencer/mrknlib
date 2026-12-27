@@ -1,6 +1,6 @@
 export_image_as_code :: (image: Image, file_name: string) -> bool, error: string {
     valid, invalid := is_image_valid(image);
-    if !valid return false, invalid;
+    if !valid return false, reported(invalid);
     size := get_pixel_data_size(image.width, image.height, image.format, image.mipmaps);
 
     start := tprint("% :: Library.Image.{width = %, height = %, mipmaps = %, format = .%, data = .[",
@@ -8,7 +8,7 @@ export_image_as_code :: (image: Image, file_name: string) -> bool, error: string
     line_count := (size + BYTES_PER_LINE - 1) / BYTES_PER_LINE;
     text_size := start.count + size * 6 + line_count * 4 + SOURCE_END.count;
     text := string.{text_size, alloc(text_size)};
-    if !text.data return false, "There is not enough memory for the source text.";
+    if !text.data return false, reported("There is not enough memory for the source text.");
     defer free(text.data);
 
     end := text.data;

@@ -482,18 +482,23 @@ check_many_uses :: () {
 
 check_many_pictures :: () {
     push_allocator(counting);
-    BYTES_PER_PICTURE :: 2 * size_of(Color);
     before := live_allocations;
+    room_for_two: s64;
     sample: Sample;
     {
         push_allocator(temp);
-        view := add_view(*sample, png(2, .{250, 10, 20, 255}, .{40, 50, 60, 70}));
+        pixels := Color.[.{250, 10, 20, 255}, .{40, 50, 60, 70}];
+        stored: [..] u8;
+        array_add(*stored, ..png(2, ..pixels));
+        array_resize(*stored, stored.count + 300000);
+        room_for_two = 2 * (stored.count + size_of(type_of(pixels)) + mrknlib.TEXTURE_BYTES);
+        view := add_view(*sample, stored);
         MATERIAL :: "{'pbrMetallicRoughness':{'baseColorTexture':{'index':0}}}";
         sample.text = tprint("'materials':[%1,%1,%1,%1],'textures':[{'source':0}],'images':[{'bufferView':%2}]", MATERIAL, view);
     }
     file: mrknlib.Gltf_File;
     open_in_folder(*file, "model.glb", glb(sample, sample.text));
-    file.picture_allowance = 2 * BYTES_PER_PICTURE + 1;
+    file.allowance.picture_bytes = room_for_two;
     for file.pictures {
         image, error := mrknlib.gltf_image(*file, it);
         if it_index < 2 require(!error && image.data, "picture % that still fits gives the error \"%\"", it_index, error);
@@ -516,11 +521,199 @@ check_many_materials :: () {
     }
     file: mrknlib.Gltf_File;
     open_in_folder(*file, "model.glb", glb(sample, sample.text));
-    file.allowance = ROOM_FOR_THE_MESH;
+    file.allowance.bytes = ROOM_FOR_THE_MESH;
     model, error := mrknlib.gltf_model(*file);
     require(contains(error, "1 GiB") && !model.meshes && !model.materials, "materials past the limit give the error \"%\"", error);
     mrknlib.close_gltf(*file);
     require(live_allocations == before, "% allocations remain after materials past the limit", live_allocations - before);
+}
+
+check_repeated_buffer_file :: () {
+    stored := NewArray(1 << 20, u8);
+    memcpy(stored.data, TRIANGLE.data, size_of(type_of(TRIANGLE)));
+    save_file_data(in_folder("large.bin"), stored);
+    TEXT :: #string END
+        {'asset':{'version':'2.0'},'nodes':[{'mesh':0}],'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}],
+        'buffers':[%],'bufferViews':[{'buffer':%,'byteLength':36}],'accessors':[{'bufferView':0,'componentType':5126,'count':3,'type':'VEC3'}]}
+    END
+    text := json(tprint(TEXT, repeated("{'uri':'large.bin','byteLength':36}", 1000), 999));
+    start := cost_so_far();
+    model, error := model_from(cast([] u8) text, in_folder("model.gltf"));
+    require(!error, "a buffer file that is named 1000 times gives the error \"%\"", error);
+    expect_floats("the corners from the last of 1000 buffers", model.meshes[0].vertices, ..TRIANGLE);
+    free_model(model);
+    expect_small_cost("a buffer file that is named 1000 times", start);
+
+    for uri: string.["large.bin", tprint("data:application/octet-stream;base64,%", encode_data_base64(stored,, temp))] {
+        text = json(tprint(TEXT, tprint("{'uri':'%','byteLength':36}", uri), 0));
+        start = cost_so_far();
+        _, error = model_from(cast([] u8) text, in_folder("model.gltf"), .{bytes = stored.count / 2});
+        require(contains(error, "buffers[0]") && contains(error, "1 GiB"), "a buffer past the limit gives the error \"%\"", error);
+        expect_small_cost("a buffer past the limit", start);
+    }
+}
+
+check_many_sparse_values :: () {
+    MANY :: 1 << 20;
+    PARTS :: 1000;
+    places, normals := NewArray(MANY, u32), NewArray(3 * MANY, float32);
+    for 0..2 normals[3 * it] = 1;
+    for rises: bool.[true, false] {
+        for * places it.* = ifx rises then cast(u32) it_index;
+        sample: Sample;
+        add_values(*sample, TRIANGLE, "VEC3", 3);
+        indices, values := add_view(*sample, as_bytes(places)), add_view(*sample, as_bytes(normals));
+        add_accessor(*sample, tprint("'componentType':5126,'count':%1,'type':'VEC3','sparse':{'count':%1,'indices':{'bufferView':%2,'componentType':5125},'values':{'bufferView':%3}}", MANY, indices, values));
+        bytes := glb(sample, tprint("'nodes':[{'mesh':0}],'meshes':[{'primitives':[%]}]", repeated("{'attributes':{'POSITION':0,'NORMAL':1}}", PARTS)));
+        start := cost_so_far();
+        model, error := model_from(bytes);
+        if rises {
+            require(!error && model.meshes.count == PARTS, "sparse values in 1000 parts give % meshes and the error \"%\"", model.meshes.count, error);
+            expect_floats("the sparse normals of the last part", model.meshes[PARTS - 1].normals, 1, 0, 0, 1, 0, 0, 1, 0, 0);
+            free_model(model);
+        } else require(contains(error, "sparse indices do not rise"), "equal sparse indices give the error \"%\"", error);
+        expect_small_cost("a million sparse values in 1000 parts", start);
+    }
+}
+
+check_repeated_broken_picture :: () {
+    push_allocator(counting);
+    bytes: [] u8;
+    {
+        push_allocator(temp);
+        sample: Sample;
+        text := encode_data_base64(NewArray(NO_PICTURE_BYTES, u8));
+        materials := repeated("{'pbrMetallicRoughness':{'baseColorTexture':{'index':0}}}", 100);
+        bytes = glb(sample, tprint("'materials':[%],'textures':[{'source':0}],'images':[{'uri':'data:image/png;base64,%'}]", materials, text));
+    }
+    file: mrknlib.Gltf_File;
+    start := cost_so_far();
+    open_in_folder(*file, "model.glb", bytes);
+    require(file.pictures.count == 100, "100 materials use % pictures", file.pictures.count);
+    for file.pictures {
+        image, error := mrknlib.gltf_image(*file, it);
+        require(contains(error, "do not start like a known image file") && !image.data, "use % of a broken picture gives the error \"%\"", it_index, error);
+    }
+    mrknlib.close_gltf(*file);
+    expect_small_cost("a broken picture in 100 materials", start);
+}
+
+png_with_wrong_checksum :: (edge: s32) -> [] u8 {
+    BEFORE_DATA :: 33;
+    AFTER_DATA :: 4 + 12;
+    put :: (bytes: [] u8, at: s64, value: u32) { for 0..3 bytes[at + it] = cast,trunc(u8) (value >> (24 - 8 * it)); }
+    bytes := png(edge, ..NewArray(cast(s64) edge * edge, Color));
+    chunk := array_view(bytes, BEFORE_DATA + 4, bytes.count - BEFORE_DATA - 4 - AFTER_DATA);
+    chunk[chunk.count - 1] ^= 1;
+    put(bytes, bytes.count - AFTER_DATA, compute_crc32(chunk));
+    return bytes;
+}
+
+check_broken_picture_in_many_images :: () {
+    EDGE :: 1000;
+    USES :: 100;
+    broken := png_with_wrong_checksum(EDGE);
+    save_file_data(in_folder("broken.png"), broken);
+    materials, textures: [..] string;
+    for 0..USES - 1 {
+        array_add(*materials, tprint("{'pbrMetallicRoughness':{'baseColorTexture':{'index':%}}}", it));
+        array_add(*textures, tprint("{'source':%}", it));
+    }
+    for image_entry: string.["{'uri':'broken.png'}", "{'bufferView':0}"] {
+        sample: Sample;
+        add_view(*sample, broken);
+        file: mrknlib.Gltf_File;
+        open_in_folder(*file, "model.glb", glb(sample, tprint("'materials':[%],'textures':[%],'images':[%]", joined(materials), joined(textures), repeated(image_entry, USES))));
+        after_first: s64;
+        for file.pictures {
+            image, error := mrknlib.gltf_image(*file, it,, counting);
+            require(contains(error, "PNG") && !image.data, "image % with a broken picture gives the error \"%\"", it.image, error);
+            if !it_index after_first = requested_bytes;
+        }
+        require(file.pictures.count == USES && requested_bytes - after_first < broken.count,
+            "% of a broken picture ask for % bytes after the first of % uses", image_entry, requested_bytes - after_first, file.pictures.count);
+        mrknlib.close_gltf(*file);
+    }
+}
+
+check_good_picture_beside_broken :: () {
+    broken := png_with_wrong_checksum(2);
+    good := png(2, ..Color.[.{}, .{}, .{}, .{}]);
+    require(broken.count == good.count, "the broken picture has % bytes and the good one %", broken.count, good.count);
+    sample: Sample;
+    add_view(*sample, broken);
+    add_view(*sample, good);
+    in_text := tprint("{'uri':'data:image/png;base64,%'},{'uri':'data:image/png;base64,%'}", encode_data_base64(broken,, temp), encode_data_base64(good,, temp));
+    for images: string.["{'bufferView':0},{'bufferView':1}", in_text] {
+        file: mrknlib.Gltf_File;
+        open_in_folder(*file, "model.glb", glb(sample, tprint(#string END
+            'materials':[{'pbrMetallicRoughness':{'baseColorTexture':{'index':0}}},{'pbrMetallicRoughness':{'baseColorTexture':{'index':1}}}],
+            'textures':[{'source':0},{'source':1}],'images':[%]
+        END, images)));
+        require(file.pictures.count == 2, "two materials use % pictures", file.pictures.count);
+        for file.pictures {
+            image, error := mrknlib.gltf_image(*file, it);
+            is_expected := ifx it_index == 0 then contains(error, "PNG") else !error && image.width == 2;
+            require(is_expected, "picture % of a broken and a good one is % pixels wide and gives the error \"%\"", it_index, image.width, error);
+            unload_image(image);
+        }
+        mrknlib.close_gltf(*file);
+    }
+}
+
+check_many_broken_pictures :: () {
+    EDGE :: 1000;
+    SPELLINGS :: string.["broken.png", "./broken.png", "././broken.png", "./././broken.png"];
+    broken := png_with_wrong_checksum(EDGE);
+    save_file_data(in_folder("broken.png"), broken);
+    materials, textures, images: [..] string;
+    for SPELLINGS {
+        array_add(*materials, tprint("{'pbrMetallicRoughness':{'baseColorTexture':{'index':%}}}", it_index));
+        array_add(*textures, tprint("{'source':%}", it_index));
+        array_add(*images, tprint("{'uri':'%'}", it));
+    }
+    file: mrknlib.Gltf_File;
+    open_in_folder(*file, "model.glb", glb(.{}, tprint("'materials':[%],'textures':[%],'images':[%]", joined(materials), joined(textures), joined(images))));
+    file.allowance.picture_bytes = 2 * (broken.count + EDGE * EDGE * size_of(Color) + mrknlib.TEXTURE_BYTES);
+    for file.pictures {
+        image, error := mrknlib.gltf_image(*file, it,, counting);
+        reason := ifx it_index < 2 then "PNG" else "4 GiB";
+        require(contains(error, reason) && !image.data, "broken picture % gives the error \"%\" without \"%\"", it_index, error, reason);
+    }
+    mrknlib.close_gltf(*file);
+}
+
+check_many_nodes :: () {
+    TOO_MANY :: "more than 262,144 nodes";
+    sample: Sample;
+    add_values(*sample, TRIANGLE, "VEC3", 3);
+    with_nodes :: (sample: Sample, count: s64) -> [] u8 {
+        return glb(sample, tprint("'nodes':[{'mesh':0},%],'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}]", repeated("{}", count - 1)));
+    }
+    model, error := model_from(with_nodes(sample, 262144));
+    require(!error, "262144 nodes give the error \"%\"", error);
+    free_model(model);
+    for count: s64.[262145, 3000000] {
+        bytes := with_nodes(sample, count);
+        start := cost_so_far();
+        _, error = model_from(bytes);
+        require(contains(error, TOO_MANY), "% nodes give the error \"%\"", count, error);
+        expect_small_cost(tprint("% nodes", count), start);
+    }
+    joints := glb(sample, tprint("'nodes':[{'mesh':0}],'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}],'skins':[{'joints':[%]}]", repeated("0", 3000000)));
+    start := cost_so_far();
+    _, error = model_from(joints);
+    require(contains(error, TOO_MANY), "3000000 joints give the error \"%\"", error);
+    expect_small_cost("3000000 joints", start);
+
+    for list: string.["textures", "accessors", "skins", "extensionsUsed"] {
+        item := ifx list == "extensionsUsed" then "''" else "{}";
+        text := json(tprint("{'asset':{'version':'2.0'},'%':[%]}", list, repeated(item, 100000)));
+        requested_before := requested_bytes;
+        _, error = model_from(cast([] u8) text, allowance = .{bytes = 1 << 20});
+        require(contains(error, "1 GiB"), "100000 % give the error \"%\"", list, error);
+        require(requested_bytes - requested_before < 2 << 20, "100000 % asked for % bytes", list, requested_bytes - requested_before);
+    }
 }
 
 main :: () {
@@ -541,10 +734,17 @@ main :: () {
     check_materials();
     check_pictures();
     check_buffer_beside_the_model();
+    check_repeated_buffer_file();
+    check_repeated_broken_picture();
+    check_broken_picture_in_many_images();
+    check_good_picture_beside_broken();
+    check_many_broken_pictures();
     remove_folder();
     check_left_out_parts();
     check_ignored_texture_settings();
     check_many_uses();
+    check_many_sparse_values();
+    check_many_nodes();
     check_many_pictures();
     check_many_materials();
     check_damaged_text();

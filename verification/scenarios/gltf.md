@@ -54,7 +54,7 @@ The expected values follow from the glTF 2.0 format and from geometry. The
 | Pictures in the GLB, as `data:` and in `parts/rough metal.png` | The pixels that were written, green as roughness and blue as metalness |
 | A picture that does not exist | An error that names it |
 | `KHR_texture_transform`, `texCoord` 1 | The model loads with one warning. `texCoord` 0 gives none. |
-| Four uses of a picture with room for two | Two pictures, then errors about the limit, nothing left in memory |
+| Four uses of a picture in a file of 300 KB, with room for two | Two pictures, then errors about the limit, nothing left in memory |
 
 ## Check damaged files
 
@@ -66,6 +66,25 @@ The expected values follow from the glTF 2.0 format and from geometry. The
 | A GLB chunk that is too long, 20000 nested brackets | An error |
 | A buffer beside the model under a name with `%20`, and 12 names that leave the folder or name a device | The first loads, the others give an error |
 | 40 nodes that share a mesh of 48 MB, materials past the limit | An error about 1 GiB, nothing left in memory |
+| 100000 entries in the lists of textures, accessors, skins and extensions, with 1 MiB allowed | An error about 1 GiB, less than 2 MiB requested |
+| 262144 nodes, then one more | The first file loads, the second gives an error with the limit |
+
+## Check files that repeat their parts
+
+These files are small, but want gigabytes or minutes. Each one has to end after less than a
+second of processor time, request less than 200 MB and leave nothing in memory.
+
+| File | Expected |
+| --- | --- |
+| 1000 buffers that name the same file of 1 MB | The corners from the last buffer |
+| A buffer file and a `data:` text past the limit | An error about 1 GiB that names the buffer |
+| 1000 parts that share 1048576 sparse values | The three normals each part needs |
+| The same with equal indices | An error that names the accessor |
+| 100 materials with a picture of 3 MB that cannot be read | The same error for each use |
+| 100 images that name the same damaged PNG of 1000 by 1000 pixels, as a file and as a buffer view | The same error for each. The other 99 request less than the size of the file. |
+| A damaged and a healthy PNG of the same length, as buffer views and as `data:` text | An error for the first, the second loads |
+| A damaged PNG under four names, with room for two | Its error twice, then an error about 4 GiB |
+| 262145 and 3000000 nodes, 3000000 joints in one skin | An error with the limit |
 
 ## Look at models on the screen
 

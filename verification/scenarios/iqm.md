@@ -43,7 +43,7 @@ calculated by hand from the numbers in the file. The
 | The same with 90° and a root mirrored along X | Hand at (-1, 1, 0). Arm and hand have the size (-1, 1, 1) and are turned by -90°. |
 | Arm mirrored along X, below a root mirrored along Y | Both signs stay on their axes |
 | A rotation of four zeros | No turn |
-| Half way between two frames, with a root that starts at the size 0 or gets mirrored | The arm of the first eight cases in the [glTF checks](gltf-bones.md#movement) |
+| Half way between two frames and between the last and the first, and at the end of a blend, with a root that is flat, has the size 0 or gets mirrored | The arm of the same cases in the [glTF checks](gltf-bones.md#movement). These run on Vulkan only. |
 | The hand in the frames 0 and 1 of `wave` and in `rest` | (4, 0, 6), (4, 2, 2) and (5, 0, 4) |
 | The same file without meshes and bones | Both animations. The model gives an error. |
 | A mesh without triangles, unusual number types, no bones | Left out, with a warning for the first two |
@@ -56,7 +56,13 @@ calculated by hand from the numbers in the file. The
 | 56 wrong numbers | An error that names the place, less than 64 KiB requested, nothing left in memory. If only the animations are damaged, the model still loads, and the other way round. |
 | The file cut at every length, with the old and with the matching file size | An error if a needed part is missing |
 | Each bit flipped | An error, or a model whose vertices and bones exist. Nothing left in memory. |
-| 4294967295 frames without numbers, every limit of memory from 0 bytes up to what the file needs | An error about 1 GiB, nothing left in memory |
+| Every limit of memory from 0 bytes up to what the file needs | An error about 1 GiB, never more than 256 bytes requested above the limit, nothing left |
+| 1048577, 18000000 and 4294967295 frames without numbers | An error with the limit of 1,048,576 frames, after less than a second of processor time and with less than 200 MB requested |
+| 0 to 3 frames allowed for two animations with 3 | An error with the limit, then both animations |
+| 20 and 21 steps allowed for three lists of 7 vertices | An error with the limit, then the model |
+| 17 bones in 1048576 frames without numbers | An error with the limit of 134,217,728 steps, after less than a second of processor time and with less than 200 MB requested |
+| 71 and 72 steps allowed for two animations with 3 frames and 3 bones | An error with the limit, then both animations |
+| A picture of 3 MB that cannot be read, used 100 times | The same error each time, after less than a second of processor time and with less than 200 MB requested |
 
 ## Look at a model on the screen
 

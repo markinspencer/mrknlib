@@ -54,8 +54,8 @@ The [model checks](../../../verification/scenarios/models-3d.md) compare every p
 | --- | --- | --- | --- | --- |
 | `DrawModel` | `draw_model(model, position, scale, tint)` | Both | R6 | Transparency, vertex colors and repeated textures need Vulkan. |
 | `DrawModelEx` | `draw_model(model, position, rotation_axis, rotation_angle, scale, tint)` | Both | R6 | The angle is in degrees. |
-| `DrawModelWires` | | Later | R6 | `draw_model_wires` returns an error for now. |
-| `DrawModelWiresEx` | | Later | R6 | The same with a rotation and three scales. |
+| `DrawModelWires` | `draw_model_wires(model, position, scale, tint)` | Vulkan | R6 | An error on graphics cards that cannot draw edges. |
+| `DrawModelWiresEx` | `draw_model_wires(model, position, rotation_axis, rotation_angle, scale, tint)` | Vulkan | R6 | The same. |
 | `DrawBoundingBox` | `draw_bounding_box(box, color)` | Both | R6 | The 12 edges. |
 | `DrawBillboard` | `draw_billboard(camera, texture, position, scale, tint)` | Both | R6 | `scale` is the height. Transparent pictures need Vulkan. |
 | `DrawBillboardRec` | `draw_billboard(camera, texture, source, position, size, tint)` | Both | R6 | Transparent pictures need Vulkan. |
@@ -73,9 +73,9 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 | `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Shaders, transparency, vertex colors and repeated textures need Vulkan. `draw_lit_mesh` adds one directional light on both. |
 | `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint`. Shaders, transparency, vertex colors and repeated textures need Vulkan. |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
-| `GenMeshTangents` | `gen_mesh_tangents(mesh)` | Both | R6 | After `upload_mesh` Vulkan sends them to the graphics card. Direct3D 12 keeps them in memory and cannot change those of the upload. |
-| `ExportMesh` | | Later | R6 | `export_mesh` returns an error for now. |
-| `ExportMeshAsCode` | | Later | R6 | `export_mesh_as_code` returns an error for now. |
+| `GenMeshTangents` | `gen_mesh_tangents(*mesh)` | Both | R6 | After `upload_mesh` Vulkan sends them to the graphics card. Direct3D 12 keeps them in memory and cannot change those of the upload. |
+| `ExportMesh` | `export_mesh(mesh, file_name)` | Both | R6 | Writes OBJ. Needs the arrays of the mesh. |
+| `ExportMeshAsCode` | `export_mesh_as_code(mesh, file_name)` | Both | R6 | Writes Jai. raylib writes a C header. |
 
 ## Generated meshes
 
@@ -101,7 +101,7 @@ The [model checks](../../../verification/scenarios/models-3d.md) give one mesh o
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadMaterials` | | Later | R6 | `load_materials` returns an error for now. `load_model` loads the materials of a model. |
+| `LoadMaterials` | `load_materials(file_name)` | Both | R6 | Reads MTL files, as raylib does. |
 | `LoadMaterialDefault` | `load_material_default()` | Both | R6 | White, without a texture. |
 | `IsMaterialValid` | `is_material_valid(material)` | Both | R6 | False after `unload_material` or `unload_shader`. A material without a shader is valid. |
 | `UnloadMaterial` | `unload_material(material)` | Both | R6 | Releases its shader and the textures it shows too, as raylib does. |

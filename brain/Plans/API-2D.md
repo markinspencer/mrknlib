@@ -1,6 +1,6 @@
 # The interface for 2D programs
 
-[Release 3 and Release 4](Release-3-4.md) · [Module guide](../../modules/mrknlib/README.md) · [Feature tracker](Parity.md)
+[Release 3 and Release 4](Release-3-4.md) · [Module guide](../../modules/mrknlib/README.md) · [Every call on one page](../../modules/mrknlib/calls.md) · [Feature tracker](Parity.md)
 
 This note lists the calls for 2D drawing, the window and the monitors, and the rules they follow. [#104](https://github.com/markinspencer/mrknlib/issues/104) locks them.
 The [guides](../../modules/mrknlib/README.md) explain the calls with examples. The [feature tracker](Parity.md) names the
@@ -61,7 +61,10 @@ pixel of a very long line can be rounded to its neighbor. A value beyond that ne
      Every later one keeps the contents, including earlier draws of the same frame. Direct3D 12 cannot keep them yet.
      There every `begin_texture_mode` needs a `clear_background` before the first draw.
    - The active render texture cannot be drawn, also not as the shapes texture.
-   - A canceled frame leaves the contents of earlier frames alone. Resizing keeps the format, the filter and the wrap mode.
+   - A canceled frame leaves the contents of earlier frames alone. One exception on Vulkan: a successful
+     `load_image_from_texture`, `update_texture` or `gen_texture_mipmaps` for a render texture that this frame has used sends
+     the drawings into render textures so far to the graphics card. `cancel_frame` does not take those back.
+   - Resizing keeps the format, the filter and the wrap mode.
    - Clears and ordinary `ALPHA` draws into a transparent render texture store colors multiplied by alpha.
      Other modes write their equation directly and can leave color values above alpha.
    - Filtering works on the stored values. Drawing and `load_image_from_texture` then divide the color by alpha and give
@@ -108,14 +111,19 @@ pixel of a very long line can be rounded to its neighbor. A value beyond that ne
     with `TRILINEAR` if its image brings smaller levels.
     - No filter reads pixels outside of `source`, so neighbors in an atlas do not show. In smaller levels they can.
     - The wrap mode applies only where `source` reaches outside the texture.
-    - `TRILINEAR` and the anisotropic filters without smaller levels look like `BILINEAR`. The call prints a warning.
+    - Without smaller levels only `TRILINEAR` looks like `BILINEAR`, and the call prints a warning. The anisotropic filters
+      then take up to 4, 8 or 16 smooth samples of the full-size picture along the axis that shrinks more. They print none.
     - `gen_texture_mipmaps` leaves the filter as it is. Set the filter after it.
-12. **Textures.** `load_texture_from_image` copies any uncompressed image and converts it to `UNCOMPRESSED_R8G8B8A8`. Use it
-    after `load_image` for files that `load_texture` does not read. `update_texture` keeps the handle and changes the full-size
-    level only. Render textures come in `UNCOMPRESSED_R8G8B8A8` and `UNCOMPRESSED_R16G16B16A16`.
+    - On Direct3D 12 `POINT`, `BILINEAR`, `TRILINEAR`, `REPEAT` and `CLAMP` succeed but count only for meshes. 2D pictures
+      stay sharp, and the first smooth filter prints a warning. The anisotropic filters and the mirrored wrap modes are errors.
+12. **Textures.** `load_texture_from_image` copies any uncompressed image and converts it to `UNCOMPRESSED_R8G8B8A8`.
+    `update_texture` keeps the handle and changes the full-size level only. Render textures come in `UNCOMPRESSED_R8G8B8A8`
+    and `UNCOMPRESSED_R16G16B16A16`. Other formats stay out.
     - `load_image_from_texture` returns straight colors from the top row down. Free that image with `unload_image`.
     - `load_image_from_screen` and `take_screenshot` use the last presented frame and fail before the first one. That frame is
       gone when the window opens again or the renderer restarts after an error.
+    - A shown frame cannot be read later. A program that contains `take_screenshot`, `load_image_from_screen` or
+      `play_automation_event` therefore copies every shown frame, also while it calls none of them. Other programs copy nothing.
     - `take_screenshot` chooses the format by the file extension, as `export_image` does.
 13. **Text.** `draw_text` without a font uses raylib's built-in font. Its `x` and `y` are the top left corner, the space between
     two characters is a tenth of `font_size`, and a size below 10 counts as 10. With a font, `spacing` is in pixels and `tint` is
@@ -124,10 +132,13 @@ pixel of a very long line can be rounded to its neighbor. A value beyond that ne
     - `measure_text` gives raylib's numbers. `measure_text_lines` gives exact measures, the number of lines and the reason.
 14. **Colors.** The calls start with `color_`, except `get_color`. Results round to the nearest byte, raylib drops the fraction.
     Values outside their range use the nearest end.
-15. **Window.** `init_window` opens the window with the flags of `set_config_flags`. It leaves out a flag that is not built yet
-    and names it in the log. `set_window_state` and `clear_window_state` return an error for it and change nothing.
-    - `VSYNC_HINT` and `WINDOW_HIGHDPI` are always on. `WINDOW_ALWAYS_RUN` concerns minimized windows. Without it `end_drawing`
-      waits there until something happens.
+15. **Window.** `init_window` opens the window with the flags of `set_config_flags`. It leaves out a flag that the backend or
+    the graphics card does not offer and names it in the log.
+    - `MSAA_4X_HINT`, `WINDOW_TRANSPARENT` and `INTERLACED_HINT` count for the next window. On an open window
+      `set_window_state` returns an error for them and changes nothing. `clear_window_state` works without a window and takes
+      flags back for the next one.
+    - `VSYNC_HINT` is on until a program turns it off. `WINDOW_HIGHDPI` is always on. `WINDOW_ALWAYS_RUN` concerns minimized
+      windows. Without it `end_drawing` waits there until something happens.
     - `init_window_for_host_events` is for programs that read SDL events themselves.
     - `get_window_handle` lends the `HWND` until the window closes, or returns null.
     - `is_window_resized` holds for one pass of the loop. Monitor numbers start at zero. An unknown number gives 0 or an empty
@@ -398,13 +409,8 @@ disable_event_waiting :: ();
 
 | Missing | Where it goes |
 | --- | --- |
-| Custom shaders | [#109](https://github.com/markinspencer/mrknlib/issues/109), only as new calls |
-| Vertical sync off, multisampling, transparent and interlaced windows | #107 after the preview. `set_window_state` returns an error for their flags until then. |
-| Wrap modes and anisotropy for meshes | #106 after the preview |
-| Compressed DDS uploads and native formats on the GPU | #106 after the preview |
-| Other formats for render textures | #106 after the preview |
-| The picture in `RenderTexture2D.depth` | R6, with 3D in render textures. Until then drawing it returns an error. |
-| Alignment and diagonal coverage of thin lines, compared with raylib | #105 after the preview |
+| Vertical sync off, multisampling and transparent windows on Direct3D 12 | #110. The window opens without them and the log names the flag. |
+| Textures from compressed DDS files | R8, with KTX, ASTC, PKM and PVR. Until then `load_texture` returns an error, and `load_image` reads them. |
 | A filter for text | R5, as new calls |
 | Pausing, pitch and pan of sounds | R7, as new calls |
-| On Direct3D 12: clips, blend modes, contents that stay in a render texture, `UNCOMPRESSED_R16G16B16A16`, `update_texture`, `gen_texture_mipmaps`, filter and wrap, a `source` beyond the texture, `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |
+| On Direct3D 12: clips, blend modes, contents that stay in a render texture, `UNCOMPRESSED_R16G16B16A16`, `update_texture`, `gen_texture_mipmaps`, filter and wrap for 2D pictures, the anisotropic filters, the mirrored wrap modes, a `source` beyond the texture, `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |

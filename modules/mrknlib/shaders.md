@@ -36,8 +36,7 @@ main :: () {
     image := gen_image_checked(240, 240, 30, 30, DARKBLUE, SKYBLUE);
     board := load_texture_from_image(image);
     unload_image(image);
-    wave, error := load_shader_from_memory("", WAVE);
-    if error print("%\n", error);
+    wave := load_shader_from_memory("", WAVE);
     seconds := get_shader_location(wave, "seconds");
 
     while !window_should_close() {
@@ -164,8 +163,11 @@ set_material_texture(*material, .ROUGHNESS, load_texture("rough.png"));
 
 - `COLOR_DIFFUSE` and `COLOR_SPECULAR` are the only colors that a shader gets on its own. Set the other
   colors, `value` and `params` with `set_shader_value`, as in raylib.
+- This works for the maps `.ALBEDO` to `.BRDF`. Set further textures with `set_shader_value_texture`.
+- `.CUBEMAP`, `.IRRADIANCE` and `.PREFILTER` take a [cubemap](cubemaps.md) for a `samplerCube`. The library
+  goes by the type in the shader, so other maps can hold a cubemap too, but not `.DIFFUSE`, which is also `.ALBEDO`.
 - A map without a texture leaves its uniform alone. The uniform then shows what `set_shader_value_texture`
-  gave it. Without that it shows the texture of the `.DIFFUSE` map, as in raylib.
+  gave it. Without that it shows the texture of the `.DIFFUSE` map, as in raylib. A `samplerCube` is black.
 - A texture that the shader reads has to be loaded, and so does the one of the `.DIFFUSE` map. Otherwise the
   call returns an error and draws nothing.
 
@@ -192,7 +194,8 @@ void main() {
 - `matModel` and `matNormal` are the identity. To turn a normal write
   `mat3(transpose(inverse(instanceTransform)))*vertexNormal`.
 - `gl_InstanceID` is the number of the copy in your list, from 0.
-- `tints` needs `instanceTint` in the vertex stage. Without it the call returns an error.
+- `tints` needs `instanceTint` in the vertex stage, and the picture has to depend on it. Otherwise the call
+  returns an error.
 - `cull = true` skips nothing, because the shader can move a copy into the view.
 - `draw_mesh` works with the same shader. `instanceTransform` is the identity then and `instanceTint` white.
 
@@ -243,6 +246,8 @@ set_shader_value_texture(shader, mask_place, mask);
 The texture stays set until you give the shader another one. A shader can read
 16 textures. Each one keeps its [filter and wrap](textures.md).
 
+A `samplerCube` takes a [cubemap](cubemaps.md), such as a sky, in the same way.
+
 ## Change the whole picture
 
 Draw the game into a [render texture](textures.md#render-textures). Then draw that
@@ -274,8 +279,8 @@ For several effects in a row, use two render textures and draw from one into the
   `clear_background` stays as it is, and so do `draw_mesh`, `draw_mesh_instanced` and `draw_model`.
   They take the [shader of their material](#meshes-and-models).
 - Clip, blend modes, cameras and `begin_mode_3d` work together with a shader, in any order.
-- For a shape without a texture, `texture0` is white. `fragTexCoord` goes from 0 to 1 across the
-  shape in 2D. It is `(0, 0)` for a 3D shape. A billboard gives its texture and the places in it.
+- For a shape without a texture, `texture0` is white. [The next section](#coordinates-on-a-shape) says what
+  `fragTexCoord` holds in 2D. It is `(0, 0)` for a 3D shape. A billboard gives its texture and the places in it.
 - `begin_shader_mode` inside another one switches to the new shader. One `end_shader_mode` ends both.
 - `begin_shader_mode` with an empty or unloaded shader returns `false` and draws without a shader from then on.
 - With your own vertex stage a shape or line that starts outside the window can move into it. Only a
@@ -283,17 +288,48 @@ For several effects in a row, use two render textures and draw from one into the
 - A render texture starts without a shader. After `end_texture_mode` the one from before
   is active again.
 
+## Coordinates on a shape
+
+What `fragTexCoord` holds on a 2D shape depends on how the shape is built:
+
+| `fragTexCoord` | Shapes |
+| --- | --- |
+| From `(0, 0)` at the top left to `(1, 1)` at the bottom right of the whole shape. It turns with the shape. | `draw_rectangle` in every form, `draw_rectangle_gradient`, `draw_rectangle_gradient_h`, `draw_rectangle_gradient_v`, `draw_pixel` |
+| `(0, 0)` at `v1`, `(0, 1)` at `v2` and `(1, 1)` at `v3` | `draw_triangle`, `draw_triangle_gradient` |
+| From 0 to 1 in each piece. A gradient starts again in every piece. | `draw_circle`, `draw_circle_gradient`, `draw_circle_sector`, `draw_ellipse`, `draw_ring`, `draw_poly`, `draw_rectangle_rounded`, `draw_triangle_fan`, `draw_triangle_strip`, `draw_line_bezier`, all splines, every outline with `thick`, and `draw_rectangle_lines` and `draw_circle_lines` without it |
+| `(0, 0)` everywhere | `draw_line` in every form, `draw_line_strip`, `draw_line_dashed`, and without `thick` the outlines of triangles, rounded rectangles, sectors, rings, ellipses and polygons |
+
+raylib builds round shapes from pieces too and gives lines no coordinates either. With a
+[shapes texture](drawing-modes.md#fill-shapes-with-a-texture) the numbers are places in that texture, except on the shapes
+that stay plain.
+
+For a gradient along a line, draw a turned rectangle. It covers the same place as `draw_line` with `thick`:
+
+```jai
+draw_shaded_line :: (start: Vector2, end: Vector2, thick: float32, color: Color) {
+    rec := Rectangle.{start.x, start.y, distance(start, end), thick};
+    draw_rectangle(rec, .{0, thick / 2}, -line_angle(start, end) * RAD2DEG, color);
+}
+```
+
+`fragTexCoord.x` then goes from 0 at `start` to 1 at `end`, and `fragTexCoord.y` from one side of the line to the other.
+For a gradient across a circle, draw a square with `draw_rectangle` and leave out its corners in the shader:
+
+```glsl
+if (distance(fragTexCoord, vec2(0.5)) > 0.5) discard;
+```
+
 ## Errors
 
-`load_shader` names the file and the line of your text. The shader that it returns is empty then.
+The error of `load_shader` names the file and the line of your text. It also appears in the
+[log](trace.md). The shader that you get is empty then.
 Loading never changes the active shader. So you can load a changed file in the middle of the game
 and keep the old shader if the new one has a mistake. `begin_shader_mode` with an empty shader
 returns an error and turns the active one off.
 
 ```jai
 changed, error := load_shader("", "wave.fs");
-if error print("%\n", error);
-else {
+if !error {
     unload_shader(wave);
     wave = changed;
 }
@@ -309,8 +345,10 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 | `The vertex stage reads 'vertexWeight'. No drawing call fills it.` | Use the [names above](#names-in-a-shader). |
 | `The vertex stage has to read 'instanceTransform' as mat4.` | Write `in mat4 instanceTransform;`. The other inputs are `float` or `vec`. |
 | `The shader of this material is already unloaded.` | Put another shader into `material.shader`, or `.{}` for none. |
-| `The shader of this material does not read 'instanceTint'. ...` | Add the input to the vertex stage, or call `draw_mesh_instanced` without tints. |
-| `'sky' is not a sampler2D. ...` | Only `sampler2D` works so far. |
+| `The output of this shader does not use 'instanceTint'. ...` | Call `draw_mesh_instanced` without tints in this pass, for example when you draw a shadow map. Otherwise read the input in the vertex stage and use it for the color. |
+| `'sky' is neither a sampler2D nor a samplerCube. ...` | Only these two work so far. |
+| `A samplerCube needs a cubemap from load_texture_cubemap(). ...` | The texture is flat. [Load a cubemap](cubemaps.md#load-a-cubemap), or read the texture with a `sampler2D`. |
+| `This texture is a cubemap. ...` | Read it with a `samplerCube`, or give the shader a flat texture. |
 | `The block 'Lights' is not supported. ...` | Write its values as single uniforms. |
 | `The uniform 'size' has different types in the two stages.` | Declare it the same way in both, or give one of them another name. |
 | `The uniform 'size' has different start values in the two stages.` | Write the same start value in both. |
@@ -330,7 +368,7 @@ On Direct3D 12 every call returns an error that says so and changes nothing. The
 
 ## Limits
 
-- Textures are `sampler2D`. Cube maps, lists of textures and other kinds do not work yet.
+- Textures are `sampler2D` and `samplerCube`. Lists of textures and other kinds do not work yet.
 - A block such as `uniform Lights { ... };` does not work. Write single uniforms.
 - The uniforms of one stage have at most 16 KiB. That is 256 values of the type `mat4` or 1,024 of the
   type `vec4`. Each element of a list of `float` or `vec3` takes as much as a `vec4`.
@@ -356,10 +394,10 @@ about 5.3 MB. [`tools/build-project.ps1`](../../README.md#build-a-relocatable-ja
 puts it into the package together with `shaderc-LICENSE.txt`. Pass both on. A program
 without shaders does not need them and gets neither.
 
-The DLL needs the Microsoft Visual C++ runtime. Most Windows computers have it, but not
-all. If it is missing, `load_shader` says so. Add Microsoft's installer
-[vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) to your game, or put
-`msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside your program.
+The DLL needs more files of the Microsoft Visual C++ runtime than
+[every program](../../README.md#what-the-other-computer-needs) does. If one of them is missing, `load_shader`
+says so. Microsoft's installer [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) brings them all.
+Without the installer put `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside your program.
 
 ## Differences from raylib
 
@@ -373,9 +411,12 @@ all. If it is missing, `load_shader` says so. Add Microsoft's installer
 - Texture coordinates of a render texture start at its top. `-height` in the source rectangle, which raylib needs, is not
   necessary and turns the picture upside down. An effect that counts
   pixels in `fragTexCoord.y`, such as raylib's `pixelizer.fs`, starts its rows at the top.
+- If a mesh shows a render texture through `texcoords2`, such as a light map, write `1 - v` for each `v` that you take from raylib.
+- A shader that projects a place into a render texture or `target.depth`, such as raylib's `shadowmap.fs`, needs the Y axis
+  turned: `matrix_multiply(light_view_projection, matrix_scale(1, -1, 1))`.
 - A render texture starts without a shader, even inside `begin_shader_mode`.
-- A shape without a texture has coordinates from 0 to 1. In raylib they point to a white
-  spot in the texture of the font.
+- Without a texture, [what `fragTexCoord` holds](#coordinates-on-a-shape) depends on the shape. The table there has
+  four groups. In raylib the coordinates point to a white spot in the texture of the font.
 - Lines in 3D come from the graphics card while a shader is active. Single pixels can differ
   from lines without one.
 - The wrap mode `.MIRROR_CLAMP` works like `.CLAMP` in your own shader.

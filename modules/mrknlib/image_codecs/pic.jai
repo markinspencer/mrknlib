@@ -1,4 +1,4 @@
-decode_pic :: (bytes: [] u8) -> Image, error: string {
+decode_pic :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < PIC_HEADER_SIZE return .{}, PIC_CUT_SHORT;
     width, height := big16(bytes, 92), big16(bytes, 94);
     reader := Byte_Reader.{bytes = bytes, at = PIC_HEADER_SIZE};
@@ -38,11 +38,11 @@ decode_pic :: (bytes: [] u8) -> Image, error: string {
             row_error := read_pic_row(*reader, packets[it], row, pixel_size);
             if row_error {
                 unload_image(image);
-                return .{}, row_error;
+                return .{}, row_error, size;
             }
         }
     }
-    return image, "";
+    return image, "", size;
 }
 
 #scope_file

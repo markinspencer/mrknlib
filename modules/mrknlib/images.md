@@ -1,9 +1,10 @@
 # Load image files as textures
 
-Open the window first. `load_texture(file_name)` reads a PNG, JPEG or BMP file
-and returns a `Texture2D` and an error. It also writes the error to the log. After
-an error the texture is empty. You can correct the file and load it again in the
-same window.
+Open the window first. `load_texture(file_name)` reads PNG, JPEG, BMP, QOI, PNM,
+GIF, TGA, PSD, PIC, HDR and uncompressed DDS, as [`load_image`](image-files.md#load)
+does. It returns a `Texture2D` and an error. It also writes the error to the log.
+After an error the texture is empty. You can correct the file and load it again in
+the same window.
 
 ```jai
 load_tile :: (own_file: string = "") -> Texture2D {
@@ -22,28 +23,42 @@ A path such as `assets/tile.png` starts at the folder you run the program from.
 program, also after you move it. If you pass a second path that is not empty,
 that one is used. The error names the path that was tried.
 
-The loader selects a decoder by the file signature. Each decoder
-produces tightly packed RGBA8 rows with the upper-left pixel first.
-Alpha is straight and RGB under zero alpha is preserved. The texture
-upload preserves channel bytes. Gamma metadata and EXIF orientation
-are ignored.
+The first bytes of the file decide the format. Only a TGA file needs its
+ending `.tga`. The texture gets 8 bits for red, green, blue and alpha. The color
+under a fully transparent pixel stays as it is in the file. Gamma metadata and EXIF
+orientation are ignored.
 
-| Format | Encodings and conversion |
+| Format | What the texture shows |
 | --- | --- |
-| BMP | Uncompressed Windows BMP with a 40-byte `BITMAPINFOHEADER`, 24-bit BGR or 32-bit BGRA. Both row orientations are supported. Alpha comes from the fourth byte in a 32-bit BMP and is 255 in a 24-bit BMP. |
+| BMP | 1 to 32 bits per pixel, without run lengths. Alpha comes from the fourth byte in a 32-bit BMP and is 255 in the others. If every fourth byte is 0, the file means no transparency, and the picture is opaque. |
 | PNG | Grayscale, indexed, RGB, grayscale with alpha and RGBA, including Adam7 interlace. Low-bit-depth samples or palette indexes expand to 8-bit channels. For 16-bit channels the decoder takes the high byte. Alpha comes from the file channel or `tRNS` where present. An animated PNG yields its default image. |
-| JPEG | 8-bit Huffman-coded sequential or progressive images. Grayscale is expanded to RGB. RGB, YCbCr, CMYK and YCCK inputs are converted to RGB with alpha 255. The final two file bytes must be the end-of-image marker. The codec may conceal damaged entropy-coded blocks in a stream that ends with this marker. |
+| JPEG | 8-bit Huffman-coded sequential or progressive images with up to 100 scans. Grayscale is expanded to RGB. RGB, YCbCr, CMYK and YCCK inputs are converted to RGB with alpha 255. The file must reach its end-of-image marker. Data after that is ignored. Damaged blocks in front of it may stay hidden. |
+| GIF | Up to 16777216 pixels, also in each frame. The first frame. [Play all frames](image-files.md#animations) with `load_image_anim`. |
+| HDR | Colors above white are cut off at white. |
+| DDS | Uncompressed files, with the smaller sizes that the file has. DXT files give an error. |
 
 Lossless, arithmetic-coded and 12-bit JPEG encodings are outside the
 supported set. The color conversion uses the encoded components without
 ICC profile transforms. The [rendered file checks](../../verification/scenarios/image-formats.md)
 exercise 8-bit RGBA PNG and 8-bit baseline 4:4:4 color JPEG.
 
-PNG and JPEG inputs are limited to 128 MiB on disk, 16384 pixels on
-each edge and 16777216 pixels total. The renderer applies its texture
-limits too. [Pixels from memory](textures.md#pixels-from-memory) need no file.
-Call `unload_texture` when finished. The texture cannot be drawn any more, but
-what you drew before still appears.
+The file can also come
+[from your own archive](files.md#callbacks), and
+[pixels from memory](textures.md#pixels-from-memory) need no file. Call
+`unload_texture` when finished. The texture cannot be drawn any more, but what you
+drew before still appears.
+
+## Large files
+
+The graphics card sets the largest width and height, usually 16384 or 32768
+pixels. A larger picture gives an error. Before that, the library reads the whole file
+and unpacks the picture in memory, up to [2 GiB](pixels.md#errors-and-limits). The limits
+of `v0.2.1` for the size of a PNG or JPEG file, its edges and its pixels no longer apply.
+A small file can unpack to a large picture. If your program opens files from strangers,
+set limits of your own for the file before you load it and for `width` and `height`
+afterwards.
+
+## The decoder
 
 Jacket 0.47.0 supplies the CPU decoder in its bundled
 `Extensions/Image` module. Use the [normal Windows toolchain setup](../../README.md#set-up-window-and-graphics-tools)

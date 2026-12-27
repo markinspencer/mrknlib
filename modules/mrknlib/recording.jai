@@ -27,7 +27,7 @@ load_automation_event_list :: (file_name: string) -> AutomationEventList, string
 
         if error {
             array_reset(*list.events);
-            return list, tprint("Line % of % is wrong. %", line_number, file_name, error);
+            return list, reported(tprint("Line % of % is wrong. %", line_number, file_name, error));
         }
         if line_number > 1 array_add(*list.events, event);
     }
@@ -42,7 +42,7 @@ unload_automation_event_list :: (list: AutomationEventList) {
 export_automation_event_list :: (list: AutomationEventList, file_name: string) -> bool, string {
     for list.events {
         error := event_error(it);
-        if error return false, tprint("Could not save event %. %", it_index, error);
+        if error return false, reported(tprint("Could not save event %. %", it_index, error));
     }
 
     builder: String_Builder;
@@ -88,7 +88,14 @@ play_automation_event :: (event: AutomationEvent) -> bool, string {
         return false, tprint("No gamepad is connected in slot %.", event.source);
     }
 
-    platform.play_event(event);
+    if event.type == {
+        case .WINDOW_MAXIMIZE; #through;
+        case .WINDOW_MINIMIZE; #through;
+        case .WINDOW_RESIZE;          return play_window_change(event);
+        case .ACTION_TAKE_SCREENSHOT; return take_numbered_screenshot();
+        case .ACTION_SETTARGETFPS;    set_target_fps(event.code);
+        case;                         platform.play_event(event);
+    }
     return true, "";
 }
 
@@ -108,6 +115,27 @@ LONGEST_SECONDS :: 1.0e9;
 MOST_NUMBER_CHARACTERS :: 100;
 LARGEST_PLAIN_INTEGER :: 1.0e15;
 LAST_CODE_POINT :: 0x10ffff;
+LARGEST_WINDOW_SIDE :: 65535;
+
+play_window_change :: (event: AutomationEvent) -> ok: bool, error: string {
+    ok := false;
+    error := "";
+    if event.type == {
+        case .WINDOW_MAXIMIZE; ok, error = maximize_window();
+        case .WINDOW_MINIMIZE; ok, error = minimize_window();
+        case .WINDOW_RESIZE;   ok, error = set_window_size(cast(int) event.x, cast(int) event.y);
+    }
+    if ok platform.follow_played_size();
+    return ok, error;
+}
+
+next_screenshot := 0;
+
+take_numbered_screenshot :: () -> bool, string {
+    ok, error := take_screenshot(tprint("screenshot%.png", formatInt(next_screenshot, minimum_digits = 3)));
+    if ok next_screenshot += 1;
+    return ok, error;
+}
 
 Event_Field :: enum {
     KEY;
@@ -123,6 +151,9 @@ Event_Field :: enum {
     MOTION_X;
     MOTION_Y;
     GESTURE_MARK;
+    WIDTH;
+    HEIGHT;
+    FRAME_RATE;
 }
 
 event_fields :: (type: AutomationEventType) -> fields: [] Event_Field, known: bool {
@@ -147,7 +178,12 @@ event_fields :: (type: AutomationEventType) -> fields: [] Event_Field, known: bo
         case .POINTER_ENTERED; #through;
         case .POINTER_LEFT; #through;
         case .FOCUS_LOST; #through;
-        case .CLOSE_REQUESTED;      return .[], true;
+        case .CLOSE_REQUESTED; #through;
+        case .WINDOW_MAXIMIZE; #through;
+        case .WINDOW_MINIMIZE; #through;
+        case .ACTION_TAKE_SCREENSHOT; return .[], true;
+        case .WINDOW_RESIZE;        return Event_Field.[.WIDTH, .HEIGHT], true;
+        case .ACTION_SETTARGETFPS;  return Event_Field.[.FRAME_RATE], true;
     }
     return .[], false;
 }
@@ -181,9 +217,16 @@ field_error :: (event: AutomationEvent, field: Event_Field) -> string {
         case .Y;              if !Math.is_finite(event.y) return "y must be finite.";
         case .MOTION_X;       if !Math.is_finite(event.motion_x) return "motion_x must be finite.";
         case .MOTION_Y;       if !Math.is_finite(event.motion_y) return "motion_y must be finite.";
+        case .WIDTH;          if !is_window_side(event.x) return tprint("x must be a width in whole numbers from 1 to %.", formatInt(LARGEST_WINDOW_SIDE));
+        case .HEIGHT;         if !is_window_side(event.y) return tprint("y must be a height in whole numbers from 1 to %.", formatInt(LARGEST_WINDOW_SIDE));
+        case .FRAME_RATE; #through;
         case .GESTURE_MARK;
     }
     return "";
+}
+
+is_window_side :: (length: float32) -> bool {
+    return length >= 1 && length <= LARGEST_WINDOW_SIDE && Math.floor(length) == length;
 }
 
 append_event :: (builder: *String_Builder, event: AutomationEvent) {
@@ -214,6 +257,9 @@ append_field :: (builder: *String_Builder, event: AutomationEvent, field: Event_
         case .MOTION_X;       append_float(builder, event.motion_x);
         case .MOTION_Y;       append_float(builder, event.motion_y);
         case .GESTURE_MARK;   append(builder, GESTURE_MARK);
+        case .WIDTH;          append_float(builder, event.x);
+        case .HEIGHT;         append_float(builder, event.y);
+        case .FRAME_RATE;     append_integer(builder, event.code);
     }
 }
 
@@ -279,6 +325,9 @@ parse_field :: (event: *AutomationEvent, field: Event_Field, word: string) -> bo
         case .MOTION_X;       event.motion_x, ok = whole_float(word, float32);
         case .MOTION_Y;       event.motion_y, ok = whole_float(word, float32);
         case .GESTURE_MARK;   ok = word == GESTURE_MARK; event.skips_gestures = ok;
+        case .WIDTH;          event.x, ok = whole_float(word, float32);
+        case .HEIGHT;         event.y, ok = whole_float(word, float32);
+        case .FRAME_RATE;     event.code, ok = whole_integer(word, u32);
     }
     return ok;
 }
@@ -298,6 +347,9 @@ field_name :: (field: Event_Field) -> string {
         case .MOTION_X;       return "motion_x";
         case .MOTION_Y;       return "motion_y";
         case .GESTURE_MARK;   return "gesture mark";
+        case .WIDTH;          return "width";
+        case .HEIGHT;         return "height";
+        case .FRAME_RATE;     return "frame rate";
     }
 }
 

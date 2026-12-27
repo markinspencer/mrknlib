@@ -247,9 +247,16 @@ check_callback_users :: () {
     ok, error := mrknlib.file_copy("pack:/a", in_folder("copied-virtual"));
     check(ok && !error && target.content == "one two one", "file_copy uses both binary callbacks");
     check_absent("copied-virtual");
+    for destination: string.["pack:/b", "pack:/levels/b", in_folder("only-virtual/b")] {
+        target.content = "";
+        ok, error = mrknlib.file_copy("pack:/a", destination);
+        check(ok && !error && target.content == "one two one" && target.path == destination, "file_copy to a virtual place");
+    }
+    check_absent("only-virtual");
     target.accepts = false;
-    ok, error = mrknlib.file_copy("pack:/a", in_folder("copied-virtual"));
+    ok, error = mrknlib.file_copy("pack:/a", in_folder("only-virtual/b"));
     check_failed(ok, error, "a copy with a declined write");
+    check_absent("only-virtual");
 
     place("real.txt", "real");
     ok, error = mrknlib.file_move(in_folder("real.txt"), in_folder("real-moved.txt"));

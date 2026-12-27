@@ -3,9 +3,10 @@ from hashlib import sha256
 import re
 
 from .evidence import SCHEMAS, require
-from .instrument import DETAIL_PROBE, FRAME_SOURCE, MODULE, instrumented_sources, patch_source
+from .instrument import (DETAIL_PROBE, FRAME_SOURCE, MODULE, OLD_CALLS, OWNER_CALLS, RAYLIB_CALLS, instrumented_sources,
+                         patch_source)
 from .native import MODULES, count_native_calls, require_covered_sources
-from .placement import PLACE_SOURCES, place_meshes
+from .placement import OWNER_PATCHES, PLACE_SOURCES, RAYLIB_PATCHES, place_meshes
 
 
 FIXTURES = "verification/fixtures/"
@@ -22,7 +23,10 @@ TYPED_DISTINCT = {**DISTINCT_SOURCES,
                   DISTINCT_DRIVER: "bcb979dae8dba3c8fe96b8300e9b10b7af1517825c8ee3afc99c8f5ba975b4a1"}
 OWNER_DISTINCT = {**DISTINCT_SOURCES,
                   DISTINCT_DRIVER: "7e054e05c701a7d28fc675f8dfd1228e9795d706a5bbdbcd35a579b87e2f7a66"}
+RAYLIB_DISTINCT = {**DISTINCT_SOURCES,
+                   DISTINCT_DRIVER: "27f76f3f705395481cf3ca604819bfd4cd86d2b4cb82a3b63429e318f82ec9fd"}
 IDENTITY = "compare_identity.jai"
+SHARED = "mesh_shared.jai"
 CLOCK_PATCHES = {
     "benchmark.jai": "    sample.frame_ticks = finish - start;",
     "large_mesh.jai": "    return .{finish - start, submitted - submit, draws, foreground};",
@@ -44,6 +48,7 @@ POSITIONAL = {**OLD_FIXTURES, **DRIVERS}
 DELAYED = "delayed smoke control"
 TYPED = "typed renderer"
 FRAME_OWNER = "frame owner"
+RAYLIB = "raylib calls"
 TYPED_FIXTURES = {
     **POSITIONAL,
     "benchmark.jai": "5902ceaa2e8e947dc6dcbad21011dce1085a4475e3472122cf1ce4f08630aa92",
@@ -62,30 +67,61 @@ REVIEWED = {
         "benchmark.jai": "457bddef25c0c11ef890887e31a4ff7861258e7854879e4ac70cd26e39ef4708",
         "large_mesh.jai": "da378eba3e0470d9ba78368ecc9dda49d49a4b9467433a24562c84b6a3d27a7f",
     },
+    RAYLIB: {
+        "benchmark.jai": "7e45fba0fced5b1373597ca9ae8792103dfafbe23612dd118e33759754c8b43f",
+        "benchmark_scene.jai": "f55c21489c2e23f3595349eb4de8ecee7da8cc75ea7592b99771f55932ab1a53",
+        "large_mesh.jai": "e77616393cf775e72873a455a2c87308a7409755029986abbb619c7b5ee30575",
+        "large_mesh_scene.jai": "49da745e3a4b8cb5a1038ed6ed7e5155a306e368424dbd386820093c71ed4b8b",
+        SHARED: "8f2c28d6d27da9181e8c3b35a47d9bde83a5fa6303b71e4de48fdef0fadb55f7",
+        "renderer_check.jai": "8c2add381a4bf8e043ca14e23e1fe796bdd474f24c2968c4df886b5bb2bbad3c",
+        "capture/module.jai": OLD_FIXTURES["capture/module.jai"],
+        "compare_quad.jai": "cd1f16f85e6f259c402272d71e35cf392a8d84f89d7e08f3a8fe68c7df8ca0cc",
+        "compare_grid.jai": "8a3889ada4c780e4aa5e93d56c8ebd30e7883e93a61950c44ceda34a6ea7479e",
+        "compare_driver.jai": "3a2d8648ed0cd7c72d4e1ceb6ae1535bb58bc5b856e7b1ca396c79ea921914ac",
+    },
     "named": {**POSITIONAL, "large_mesh.jai": "8a809b8ddb5f9d1ae16f4d522bc25659c0e9abfd682bbdfcddcfe93acbb83a9f"},
     DELAYED: {**POSITIONAL, "large_mesh.jai": "204bca35ec2855199577f726929f735b6f9bfcb70edf3e3fb00da3a3215075b1"},
 }
-REVISION_DISTINCT = {TYPED: TYPED_DISTINCT, FRAME_OWNER: OWNER_DISTINCT}
+REVISION_DISTINCT = {TYPED: TYPED_DISTINCT, FRAME_OWNER: OWNER_DISTINCT, RAYLIB: RAYLIB_DISTINCT}
+LIBRARY_CALLS = {FRAME_OWNER: OWNER_CALLS, RAYLIB: RAYLIB_CALLS}
 NATIVE_SOURCES = {
     "verification/compare/native_probe.jai": "0ab9ee4f5de99c1316be4e5bb2215d573a7698e8623868273b9f96a3ed2c24e3",
     "verification/compare/native_vulkan.jai": "87c4ba298e862ed1a268c9cd1e0bbc2b5b208134127770a12c2785346dac1230",
     "verification/compare/native_d3d12.jai": "7615745b047d50b5f101eaf3d95626589d592ef3bbb04352b66c9577cd60c7ee",
 }
+LIT_CAPTURE = {FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14"}
+OWNER_SCENE = {FIXTURES + "compare_scene.jai": "3189c358505cb94e1dc1f91a903aa1476742d9f16566caffea7b88cf26892b98"}
+RAYLIB_SCENE = {FIXTURES + "compare_scene.jai": "19c94621d4d1b149e2a9f32dbe611c2649a49aa12c4e448fb2c054be48259a92"}
 PROFILE_DRIVERS = {
-    "startup": {
-        FIXTURES + "compare_scene.jai": "3189c358505cb94e1dc1f91a903aa1476742d9f16566caffea7b88cf26892b98",
-        FIXTURES + "compare_settle.jai": "3e4a2de70d18a3f51a62fb847f7022249c518e6beaa140c70f4f60f439e3f6f0",
-        FIXTURES + "compare_startup.jai": "8a211b96b83f095e33b23b7b75c59ce12dd57de18f0dfb096833f040357d5e84",
-        FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
+    FRAME_OWNER: {
+        "startup": OWNER_SCENE | LIT_CAPTURE | {
+            FIXTURES + "compare_settle.jai": "3e4a2de70d18a3f51a62fb847f7022249c518e6beaa140c70f4f60f439e3f6f0",
+            FIXTURES + "compare_startup.jai": "8a211b96b83f095e33b23b7b75c59ce12dd57de18f0dfb096833f040357d5e84",
+        },
+        "focused": OWNER_SCENE | LIT_CAPTURE | {
+            FIXTURES + "compare_focused.jai": "b511f0b2d19c6135dd19e15aac423a15aaf7180478564a1434671c0844d21dfb",
+            FIXTURES + "lighting_scene.jai": "a0790f86f9f7711512c75f26fa7813324051e570be817f648ae58b63192bcb43",
+        },
     },
-    "focused": {
-        FIXTURES + "compare_scene.jai": "3189c358505cb94e1dc1f91a903aa1476742d9f16566caffea7b88cf26892b98",
-        FIXTURES + "compare_focused.jai": "b511f0b2d19c6135dd19e15aac423a15aaf7180478564a1434671c0844d21dfb",
-        FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14",
-        FIXTURES + "lighting_scene.jai": "a0790f86f9f7711512c75f26fa7813324051e570be817f648ae58b63192bcb43",
+    RAYLIB: {
+        "startup": RAYLIB_SCENE | LIT_CAPTURE | {
+            FIXTURES + "compare_settle.jai": "f0a0df08572604a4499f9266af4be3c10ed5363e3c104459bf0c437ce61921f2",
+            FIXTURES + "compare_startup.jai": "8b082b5ed67aa3594d20b22dd072e080c3735535912621e57b915735c6a96eab",
+        },
+        "focused": RAYLIB_SCENE | LIT_CAPTURE | {
+            FIXTURES + "compare_focused.jai": "8da18b03ca49edebea0806d4e305c24dbb233c5ca60293c0cc395c5fc3c43b00",
+            FIXTURES + "lighting_scene.jai": "f72d386dfa9711e304e6784e7108b1f3029afd4e93b784e65d5e42b69f752553",
+        },
     },
 }
-PROFILE_DRIVERS["placement"] = PROFILE_DRIVERS["focused"]
+for drivers in PROFILE_DRIVERS.values():
+    drivers["placement"] = drivers["focused"]
+RUNNER_COPIES = {
+    FRAME_OWNER: {FIXTURES + name: LEGACY_SUPPORT + name for name in (
+        "compare_scene.jai", "compare_settle.jai", "compare_startup.jai", "compare_focused.jai", "lighting_scene.jai")},
+    RAYLIB: {},
+}
+PLACE_PATCHES = {FRAME_OWNER: OWNER_PATCHES, RAYLIB: RAYLIB_PATCHES}
 PLACE_HASHES = {
     PLACE_SOURCES["vulkan"]: "1b6f3d931571a329544724d10e477dc2c028590c04bcf4909f52e20a76f29bdc",
     PLACE_SOURCES["d3d12"]: "2661c59b2bf1323c043cddff3ca6d2c08d0cb9a631d497899143a7ba345d04f8",
@@ -127,10 +163,10 @@ def identify(fingerprints, smoke):
     return adapter
 
 
-def runner_sources(archive, support, reviewed):
+def runner_sources(archive, support, reviewed, copies={}):
     sources = {}
     for path, expected in reviewed.items():
-        sources[path] = (support / path).read_text(encoding="utf-8").encode()
+        sources[path] = (support / copies.get(path, path)).read_text(encoding="utf-8").encode()
         require(sha256(sources[path]).hexdigest() == expected, f"unreviewed runner source: {path}")
         require(path not in archive.namelist() or archive.read(path) == sources[path],
                 f"source archive differs from the runner: {path}")
@@ -143,7 +179,7 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
     require(archive.comment == revision.encode("ascii"), "source archive revision mismatch")
     require(re.fullmatch(re.escape(revision) + r"-[0-9a-f]{32}", identity), "invalid generated driver identity")
     names = set(names)
-    files = {name: archive.read(FIXTURES + name) for name in (*POSITIONAL, IDENTITY)
+    files = {name: archive.read(FIXTURES + name) for name in (*POSITIONAL, SHARED, IDENTITY)
              if FIXTURES + name in names}
     adapter = identify({name: sha256(data).hexdigest() for name, data in files.items()}, smoke)
     probe = (support / PROBE).read_text(encoding="utf-8").encode()
@@ -176,7 +212,7 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
 
     split = FRAME_SOURCE in names
     before, patched = instrumented_sources(archive.read, probe, distinct.pop(DETAIL_PROBE, None), split=split,
-                                          frame_owner=adapter == FRAME_OWNER)
+                                          calls=LIBRARY_CALLS.get(adapter, OLD_CALLS))
     unchanged = {}
     if split:
         for name in sorted(names - patched.keys()):
@@ -196,15 +232,16 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
     files[IDENTITY] = f'BENCH_IDENTITY :: "{identity}";\n'.encode()
     drivers = {FIXTURES + name: data for name, data in files.items()} | distinct
     if profile != "common":
-        require(adapter == FRAME_OWNER, f"{profile} workloads need the {FRAME_OWNER} API, found the {adapter} adapter")
+        require(adapter in PROFILE_DRIVERS,
+                f"{profile} workloads need the {' or '.join(PROFILE_DRIVERS)} API, found the {adapter} adapter")
         native = runner_sources(archive, support, NATIVE_SOURCES)
         sources = {name: archive.read(name) for name in sorted(names) if name.startswith(MODULES) and name.endswith(".jai")}
         require_covered_sources(sources)
         modules = sources | {name: data for name, data in patched.items() if name.startswith(MODULE)}
         require(placement in ("host", "device"), f"unknown mesh placement {placement!r}")
         if placement == "device":
-            modules |= place_meshes(modules, runner_sources(archive, support, PLACE_HASHES))
+            modules |= place_meshes(modules, runner_sources(archive, support, PLACE_HASHES), PLACE_PATCHES[adapter])
         patched |= count_native_calls(modules, native) | native
         unchanged = {name: data for name, data in sources.items() if name not in patched}
-        drivers |= runner_sources(archive, support, PROFILE_DRIVERS[profile])
+        drivers |= runner_sources(archive, support, PROFILE_DRIVERS[adapter][profile], RUNNER_COPIES[adapter])
     return PreparedSources(adapter, before, patched, drivers, unchanged, distinct_origin)

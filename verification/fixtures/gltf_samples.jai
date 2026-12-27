@@ -67,9 +67,9 @@ glb :: (sample: Sample, rest: string) -> [] u8 {
     return bytes;
 }
 
-model_from :: (bytes: [] u8, file_name := "sample.glb") -> Model, error: string {
+model_from :: (bytes: [] u8, file_name := "sample.glb", allowance := mrknlib.Allowance.{}) -> Model, error: string {
     push_allocator(counting);
-    file: mrknlib.Gltf_File;
+    file := mrknlib.Gltf_File.{allowance = allowance};
     defer mrknlib.close_gltf(*file);
     error := mrknlib.open_gltf(*file, bytes, file_name);
     if error return .{}, error;

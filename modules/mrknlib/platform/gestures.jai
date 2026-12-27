@@ -135,11 +135,12 @@ move_mouse_gesture :: (change: AutomationEvent, at: Moment) {
     if input.gestures.mouse_held && !change.skips_gestures move_gesture(.[.{x = change.x, y = change.y}], at);
 }
 
-release_contacts :: () {
-    end_gesture();
-    input.gestures.mouse_held = false;
-    array_reset_keeping_memory(*input.contacts);
-    array_reset_keeping_memory(*input.fingers);
+release_contacts :: (keeps_played: bool) {
+    if !(keeps_played && input.gestures.playback) {
+        end_gesture();
+        input.gestures.mouse_held = false;
+    }
+    for < input.fingers if !(keeps_played && it.played) remove_contact(it_index);
 }
 
 window_fraction :: (from: Point, to: Point) -> Point {

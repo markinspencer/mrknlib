@@ -243,10 +243,11 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    mrknlib.set_exit_key(.NULL);
     check(mrknlib.set_clip_planes(CLIP_NEAR, CLIP_FAR), "set clip planes");
     mesh, mesh_error := mesh_from(VERTICES, INDICES);
     check(mesh.id && !mesh_error, mesh_error);
-    texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
+    texture, texture_error := clamped_texture(2, 2, PIXELS);
     check(texture.id && !texture_error, texture_error);
     backend := mrknlib.renderer_info();
     backend.device_name = copy_string(backend.device_name);

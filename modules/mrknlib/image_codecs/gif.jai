@@ -1,15 +1,15 @@
-decode_gif_image :: (bytes: [] u8) -> Image, error: string {
+decode_gif_image :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     layout, unreadable := read_gif_layout(bytes);
     if unreadable return .{}, unreadable;
     image, error := decode_gif_frames(array_view(bytes, 0, layout.first_frame_end), layout, 1);
-    return image, error;
+    return image, error, max(layout.frame_size, layout.largest_frame * size_of(u32));
 }
 
 decode_gif_animation :: (bytes: [] u8, delays: *[..] float32) -> Image, frames: s32, error: string {
     layout, unreadable := read_gif_layout(bytes);
     if unreadable return .{}, 0, unreadable;
-    if layout.frame_count * layout.frame_size > MAX_ANIMATION_BYTES {
-        return .{}, 0, tprint("The frames of an animation can hold at most % bytes.", MAX_ANIMATION_BYTES);
+    if layout.decoded_bytes > MAX_ANIMATION_BYTES {
+        return .{}, 0, tprint("The frames of a GIF animation can hold at most % GiB together.", MAX_ANIMATION_BYTES >> 30);
     }
     image, error := decode_gif_frames(bytes, layout, layout.frame_count, delays);
     if error return .{}, 0, error;
@@ -22,7 +22,8 @@ decode_gif_animation :: (bytes: [] u8, delays: *[..] float32) -> Image, frames: 
 #import "Math";
 Codec :: #import "Extensions/Image";
 
-MAX_ANIMATION_BYTES :: 0x7fff_ffff;
+MAX_GIF_PIXELS :: 16777216;
+MAX_ANIMATION_BYTES :: 1 << 30;
 GIF_HEADER_SIZE :: 13;
 GIF_FRAME_HEADER_SIZE :: 9;
 GIF_EXTENSION :: 0x21;
@@ -36,6 +37,7 @@ Gif_Layout :: struct {
     frame_size: s64;
     frame_count: s64;
     largest_frame: s64;
+    decoded_bytes: s64;
     first_frame_end: s64;
 }
 
@@ -57,7 +59,9 @@ end_of_blocks :: (bytes: [] u8, start: s64) -> s64, found: bool {
 read_gif_layout :: (bytes: [] u8) -> Gif_Layout, error: string {
     if bytes.count < GIF_HEADER_SIZE return .{}, GIF_CUT_SHORT;
     layout: Gif_Layout;
-    size, size_error := get_pixel_data_size(xx little16(bytes, 6), xx little16(bytes, 8), PixelFormat.UNCOMPRESSED_R8G8B8A8);
+    width, height := little16(bytes, 6), little16(bytes, 8);
+    if width * height > MAX_GIF_PIXELS return .{}, tprint("A GIF can have at most % pixels.", MAX_GIF_PIXELS);
+    size, size_error := get_pixel_data_size(xx width, xx height, PixelFormat.UNCOMPRESSED_R8G8B8A8);
     if size_error return .{}, size_error;
     layout.frame_size = size;
 
@@ -85,9 +89,11 @@ read_gif_layout :: (bytes: [] u8) -> Gif_Layout, error: string {
         if pixel_count > (pixels_end - pixels_start) * MOST_GIF_PIXELS_PER_BYTE {
             return .{}, "The GIF data is too short for the size of a frame.";
         }
+        if pixel_count > MAX_GIF_PIXELS return .{}, tprint("A frame of a GIF can have at most % pixels.", MAX_GIF_PIXELS);
         at = pixels_end;
         layout.frame_count += 1;
         layout.largest_frame = max(layout.largest_frame, pixel_count);
+        layout.decoded_bytes += max(pixel_count * size_of(u32), layout.frame_size);
         if layout.frame_count == 1 layout.first_frame_end = at;
     }
     return .{}, GIF_CUT_SHORT;
@@ -103,7 +109,11 @@ decode_gif_frames :: (bytes: [] u8, layout: Gif_Layout, frame_count: s64, delays
         return .{}, OUT_OF_MEMORY;
     }
 
-    limits := Codec.Gif_Limits.{max_frames = frame_count, max_bytes = S64_MAX, max_pixels = S64_MAX};
+    limits := Codec.Gif_Limits.{
+        max_frames = frame_count,
+        max_bytes = working_memory,
+        max_pixels = max(layout.frame_size / size_of(u32), layout.largest_frame)
+    };
     animation, failure := Codec.decode_gif(bytes, limits);
     if failure.kind != .NONE {
         array_free(data);

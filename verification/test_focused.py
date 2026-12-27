@@ -711,10 +711,12 @@ class PlacementTest(unittest.TestCase):
                     (support / name).write_text(self.sources[name], encoding="utf-8")
 
     def test_a_moved_upload_stops_the_build(self):
-        for path, anchor in ((VULKAN, "    mesh.storage.mapped = null;\n"),
-                             (D3D12, "            ID3D12Resource_Unmap(storage, 0, null);\n")):
-            with self.subTest(module=path), self.assertRaises(ValueError):
-                staged({**self.sources, path: self.sources[path].replace(anchor, "")}, profile="focused", placement="device")
+        for path, anchor in ((VULKAN, "    return number_mesh(mesh), \"\";\n"),
+                             (D3D12, "    ID3D12Resource_Unmap(mesh.storage, 0, null);\n")):
+            moved = self.sources[path].replace(anchor, "")
+            self.assertNotEqual(moved, self.sources[path])
+            with self.subTest(module=path), self.assertRaisesRegex(ValueError, "expected one measurement anchor"):
+                staged({**self.sources, path: moved}, profile="focused", placement="device")
 
     def test_each_side_must_draw_from_its_own_memory_after_its_own_upload(self):
         size = 86785872

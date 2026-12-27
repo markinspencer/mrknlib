@@ -79,7 +79,7 @@ The line `mtllib windmill.mtl` names a file with materials. All its materials ar
 
 Material files and pictures have to be in the folder of the OBJ file or in a folder
 inside it. All names start at the folder of the OBJ file. Every format of
-[`load_image`](image-files.md) works.
+[`load_texture`](images.md) works.
 
 Names of materials, pictures and material files can contain spaces and `#`:
 
@@ -92,15 +92,39 @@ Names of materials, pictures and material files can contain spaces and `#`:
 | `mtllib my colors.mtl` | The file `my colors.mtl` |
 | `mtllib red.mtl green.mtl` | Both files in this order, if there is no file `red.mtl green.mtl` |
 
+- Of a name with more than 63 ` #`, only the whole text and the 63 longest beginnings are tried.
 - Several files in one `mtllib` line are separated by spaces. Give a file with a space in its
   name a line of its own.
 - Quotes belong to the name. `mtllib "my colors.mtl"` does not find `my colors.mtl`.
 - A `\` at the end of a line with a ` #` does not continue the line, because it can belong to a
   comment. Break such a name before the `#` or not at all.
 
+### Material files without a model
+
+`load_materials(file_name)` reads an `.mtl` file and returns its materials in the order of
+the file. The rules above apply. Names of pictures start at the folder of the material file.
+
+```jai
+paints, error := load_materials("models/paints.mtl");
+defer {
+    for paints unload_material(it);
+    array_free(paints);
+}
+if error { print("%\n", error); return; }
+draw_mesh(wall, paints[0], matrix_translate(0, 1, 0));
+```
+
+- `unload_material` also releases the pictures of the material. Each material has its own,
+  even if two of them name the same file.
+- The names are not in the materials, so go by the order.
+- A file that is missing, damaged or has no material gives an error, which is also printed,
+  and an empty list. A picture that cannot be loaded gives a warning, and its map stays
+  empty.
+- Open the window first, because the pictures go to the graphics card.
+
 ## Errors
 
-After an error you get a model with one material and no mesh. `unload_model` frees it too,
+After an error of `load_model` you get a model with one material and no mesh. `unload_model` frees it too,
 so `defer unload_model(model);` goes directly after `load_model`. The text names the file,
 the line and the reason, and is also printed:
 
@@ -119,10 +143,14 @@ These files are refused:
 The log shows a warning and the rest of the model loads if
 
 - a material file is missing or damaged. All materials of this file are left out.
+- the material files have more than 134,217,728 bytes together. Those after the limit are
+  left out. A damaged file counts too, once for each name that the OBJ file gives it.
 - a picture is missing or damaged.
 - a material file or picture lies outside the folder of the model. Full paths such as
   `C:\textures\wood.png` are outside too.
-- the pictures need more than 4 GiB. Those after the limit are left out.
+- the pictures need more than 4 GiB. Those after the limit are left out. Each use in a
+  material counts the picture file, its pixels and 256 KiB for the texture. A damaged
+  picture counts too, and a JPEG counts its pixels once for every 24 scans.
 
 These are ignored without a warning: lines and points, curves, smoothing groups (`s`),
 colors behind a position, transparency (`d`, `Tr`) and all other lines.
@@ -131,6 +159,8 @@ colors behind a position, transparency (`d`, `Tr`) and all other lines.
 
 - raylib only writes a line into the log if a file cannot be read. Here you get an error
   too.
+- `load_materials` looks for pictures in the folder of the material file. raylib looks in the
+  folder in which the program runs.
 - raylib leaves out faces with more than five corners. Here they are drawn.
 - raylib starts a new mesh at the wrong place if the file has faces with four or five corners.
 - raylib gives faces before the first `usemtl` the material that comes next. Here they

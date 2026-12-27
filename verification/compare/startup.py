@@ -5,8 +5,9 @@ from math import isfinite
 from pathlib import Path
 from statistics import median
 
-from fixtures.startup_controls import CONTROLS
+from fixtures.startup_controls import CONTROLS, OWNER_CONTROLS
 
+from .driver import FRAME_OWNER
 from .evidence import (BACKENDS, BLOCKS, TEXTURE_UPLOADS, Case, Launch, LaunchLog, Measurement, Work, block_sides,
                        check_launches, distribution, is_confirmation, read_device, read_end, read_fingerprint, read_footer,
                        read_frames, require, require_log_digest, workloads)
@@ -94,7 +95,8 @@ def validate_startup_plan(plan):
 
 def inject_control(prepared, name):
     sources = prepared.patched | prepared.drivers
-    faulty = {path: patch_source(path, sources[path], patches) for path, patches in CONTROLS[name].items()}
+    controls = OWNER_CONTROLS if prepared.adapter == FRAME_OWNER else CONTROLS
+    faulty = {path: patch_source(path, sources[path], patches) for path, patches in controls[name].items()}
     patched, drivers = ({path: faulty.get(path, data) for path, data in files.items()}
                         for files in (prepared.patched, prepared.drivers))
     return replace(prepared, patched=patched, drivers=drivers)

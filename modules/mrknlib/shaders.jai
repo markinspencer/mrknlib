@@ -96,7 +96,7 @@ load_shader :: (vs_file_name: string, fs_file_name: string) -> Shader, string {
             stages[it_index] = .{texts[it_index], name};
         }
         shader, error := build_shader(stages);
-        return shader, error;
+        return shader, reported(error);
     }
 }
 
@@ -108,7 +108,7 @@ load_shader_from_memory :: (vs_code: string, fs_code: string) -> Shader, string 
             .{ifx vs_code then vs_code else programs.DEFAULT_VERTEX_STAGE, "vs_code"},
             .{ifx fs_code then fs_code else programs.DEFAULT_FRAGMENT_STAGE, "fs_code"}
         ]);
-        return shader, error;
+        return shader, reported(error);
     }
 }
 
@@ -199,9 +199,11 @@ set_shader_value_texture :: (shader: Shader, loc_index: int, texture: Texture2D)
             _, _, _, error := find_uniform(shader, loc_index);
             return false, ifx error then error else "This location names a value. Use set_shader_value().";
         }
-        if !backend.texture_size(texture.id) && !is_target_depth(texture.id) {
+        if !is_texture_valid(texture) {
             return false, "Load the texture before set_shader_value_texture(). This one is empty or already unloaded.";
         }
+        wrong_kind := ifx sampler.cube then not_a_cubemap(texture.id) else not_a_flat_texture(texture.id, "");
+        if wrong_kind return false, wrong_kind;
         if sampler.texture_id != texture.id {
             sampler.texture_id = texture.id;
             program.version += 1;
@@ -241,18 +243,18 @@ release_shaders :: () {
     }
 
     set_bone_matrices :: (shader: Shader, matrices: [] Matrix) {
-        location := location_in(shader, .MATRIX_BONETRANSFORMS);
-        if location < 0 || !matrices.count return;
         program := programs.find(shader.id);
-        uniform, first := programs.find_uniform(program, location);
-        if !uniform || uniform.type.columns != 4 || uniform.type.rows != 4 return;
-        columns := NewArray(min(matrices.count, uniform.count - first), Matrix, initialize = false, allocator = temp);
-        for * columns it.* = transpose(matrices[it_index]);
-        if programs.write(program, program.values.data, uniform, first, columns.count, columns.data) program.version += 1;
+        if write_bone_matrices(shader, matrices, program.values.data) program.version += 1;
+    }
+
+    set_bone_matrices_of_last_draw :: (shader: Shader, matrices: [] Matrix) {
+        using frame.shaders;
+        write_bone_matrices(shader, matrices, values.data + setups[setups.count - 1].first_value_byte);
     }
 
     reads_input :: (shader: Shader, name: string) -> bool {
-        return programs.find_input(programs.find(shader.id), name) != null;
+        input := programs.find_input(programs.find(shader.id), name);
+        return input && input.live;
     }
 }
 
@@ -306,7 +308,7 @@ set_values :: (shader: Shader, loc_index: int, value: *void, count: s64, uniform
     #if D3D12 {
         return false, needs_vulkan("set_shader_value");
     } else {
-        if uniform_type == .SAMPLER2D return false, "Use set_shader_value_texture() for a sampler2D.";
+        if uniform_type == .SAMPLER2D return false, USE_TEXTURE_CALL;
         if uniform_type < .FLOAT || uniform_type > .SAMPLER2D return false, "Use the values of ShaderUniformDataType.";
         program, uniform, element, error := find_uniform(shader, loc_index);
         if error return false, error;
@@ -334,6 +336,7 @@ owned_locations :: (id: u64) -> [] s32 {
 }
 
 LOCATIONS :: 32;
+USE_TEXTURE_CALL :: "Use set_shader_value_texture() for a sampler2D or samplerCube.";
 
 #if !D3D12 {
     programs :: #import "mrknlib/shader_programs";
@@ -363,6 +366,7 @@ LOCATIONS :: 32;
             value_bytes = program.block_bytes, texture_count = program.samplers.count,
             vertex_reads_textures = program.reads_textures[0]
         };
+        for program.samplers facts.cubes[it_index] = it.cube;
         for * facts.input_places {
             input := programs.find_input(program, programs.INPUT_NAMES[it_index]);
             it.* = ifx input then input.place else -1;
@@ -375,7 +379,7 @@ LOCATIONS :: 32;
         }
         programs.keep(program, id);
         for program.lost_start_values if it {
-            trace_log(.WARNING, "load_shader() could not read the start values in %. Set them with set_shader_value().", stages[it_index].name);
+            logging.warn("load_shader() could not read the start values in %. Set them with set_shader_value().", stages[it_index].name);
         }
         return .{id = id, locs = known_locations(program, id)}, "";
     }
@@ -398,13 +402,25 @@ LOCATIONS :: 32;
         return locations;
     }
 
+    write_bone_matrices :: (shader: Shader, matrices: [] Matrix, values: *u8) -> changed: bool {
+        program := programs.find(shader.id);
+        uniform, first := programs.find_uniform(program, location_in(shader, .MATRIX_BONETRANSFORMS));
+        if !uniform || uniform.type.columns != 4 || uniform.type.rows != 4 return false;
+        changed := false;
+        for 0..min(matrices.count, uniform.count - first) - 1 {
+            columns := transpose(matrices[it]);
+            if programs.write(program, values, uniform, first + it, 1, columns.floats.data) changed = true;
+        }
+        return changed;
+    }
+
     find_uniform :: (shader: Shader, location: s64) -> *programs.Program, *programs.Uniform, element: s64, error: string {
         program := programs.find(shader.id);
         if !program return null, null, 0, NO_SHADER;
         if location < 0 return program, null, 0, "The location is -1. The shader has no such uniform or does not use it.";
         uniform, element := programs.find_uniform(program, location);
         if uniform return program, uniform, element, "";
-        if programs.find_sampler(program, location) return program, null, 0, "Use set_shader_value_texture() for a sampler2D.";
+        if programs.find_sampler(program, location) return program, null, 0, USE_TEXTURE_CALL;
         return program, null, 0, "This location belongs to another shader. Call get_shader_location() with this one.";
     }
 

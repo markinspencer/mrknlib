@@ -166,6 +166,19 @@ To the right, a red pixel fades into a transparent one without a dark edge. It i
 a render texture that got its filter before `resize_render_texture`. The two dark
 red dots average four stripes with `.ANISOTROPIC_4X` and two with `.BILINEAR`.
 
+`around_sheet.bmp` checks a texture of 32 by 24 pixels, so one side is not a power of
+two. Red counts its columns and green its rows. Each large picture shows the source from
+(-70, -55) to (110, 55) at its own size, more than two textures past the top left corner and
+past the bottom right one. The fixture calculates each pixel from the number of the copy.
+
+| Picture | Expected |
+| --- | --- |
+| Top left | `.REPEAT`, every copy alike |
+| Top right | `.CLAMP`, the edge pixels go on |
+| Bottom left | `.MIRROR_REPEAT`, every second copy mirrored |
+| Bottom right | `.MIRROR_CLAMP`, one mirrored copy on the left and on top, then the edge pixels |
+| Three small squares | With `.CLAMP`, from top to bottom: a source at 1e12 shows the last pixel, one at -1e12 the first. A source 1e30 wide with `.ANISOTROPIC_4X` shows the last pixel |
+
 ## Stretched patches
 
 Build and run [the fifth fixture](../fixtures/npatch.jai) in the same way with

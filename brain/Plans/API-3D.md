@@ -1,6 +1,6 @@
 # The interface for 3D programs
 
-[Release 6 plan](Release-6.md) · [Interface for 2D programs](API-2D.md) · [Feature tracker](Parity.md) · [Roadmap](Roadmap.md#the-path-for-3d)
+[Release 6 plan](Release-6.md) · [Interface for 2D programs](API-2D.md) · [Every call on one page](../../modules/mrknlib/calls.md) · [Feature tracker](Parity.md) · [Roadmap](Roadmap.md#the-path-for-3d)
 
 **3D follows the same rules as 2D: a Jai version of raylib's interface.** [raylib 6.2](Parity.md#reference-versions) decides names, parameters, their
 order, units, defaults and behavior. The maintainer accepted this list on 2026-12-26. The rules of the
@@ -162,8 +162,8 @@ These calls come from raylib's `rcamera.h`:
 | `GetModelBoundingBox` | `get_model_bounding_box :: (model: Model) -> BoundingBox` |
 | `DrawModel` | `draw_model :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` |
 | `DrawModelEx` | `draw_model :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string` |
-| `DrawModelWires` | `draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` **Not ready** |
-| `DrawModelWiresEx` | `draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string` **Not ready** |
+| `DrawModelWires` | `draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` |
+| `DrawModelWiresEx` | `draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string` |
 | `DrawBoundingBox` | `draw_bounding_box :: (box: BoundingBox, color: Color) -> bool, string` |
 | `DrawBillboard` | `draw_billboard :: (camera: Camera3D, texture: Texture2D, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` |
 | `DrawBillboardRec` | `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, size: Vector2, tint: Color = WHITE) -> bool, string` |
@@ -190,8 +190,8 @@ These calls come from raylib's `rcamera.h`:
 | `DrawMeshInstanced` | `draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, tints: [] Color = .[], cull := false) -> bool, string` |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box :: (mesh: Mesh) -> BoundingBox` |
 | `GenMeshTangents` | `gen_mesh_tangents :: (mesh: *Mesh) -> bool, string` |
-| `ExportMesh` | `export_mesh :: (mesh: Mesh, file_name: string) -> bool, string` **Not ready** |
-| `ExportMeshAsCode` | `export_mesh_as_code :: (mesh: Mesh, file_name: string) -> bool, string` **Not ready** |
+| `ExportMesh` | `export_mesh :: (mesh: Mesh, file_name: string) -> bool, string` |
+| `ExportMeshAsCode` | `export_mesh_as_code :: (mesh: Mesh, file_name: string) -> bool, string` |
 
 | raylib 6.2 | mrknlib |
 | --- | --- |
@@ -226,7 +226,7 @@ These calls come from raylib's `rcamera.h`:
 
 | raylib 6.2 | mrknlib |
 | --- | --- |
-| `LoadMaterials` | `load_materials :: (file_name: string) -> [] Material, string` **Not ready** |
+| `LoadMaterials` | `load_materials :: (file_name: string) -> [] Material, string` |
 | `LoadMaterialDefault` | `load_material_default :: () -> Material` |
 | `IsMaterialValid` | `is_material_valid :: (material: Material) -> bool` |
 | `UnloadMaterial` | `unload_material :: (material: Material) -> bool, string` |
@@ -314,7 +314,7 @@ Shader :: struct { id: u64; locs: [] s32; }
 ```
 
 - **The language is raylib's GLSL 330**, translated while the program runs. raylib's files need no change if they stay within the part that works.
-- **Refused with a reason:** textures other than `sampler2D`, such as cubemaps, lists of textures, more than 16 textures, named uniform blocks, more than 16 KiB of uniforms in
+- **Refused with a reason:** textures other than `sampler2D` and `samplerCube`, lists of textures, more than 16 textures, named uniform blocks, more than 16 KiB of uniforms in
   one stage, and a uniform that has another type or start value in the other stage.
 - **Loading.** An empty name or text means raylib's built-in stage. What the compiler refuses is reported with the file and the line. Other errors, such as a missing file or
   window, have no line. After any error the shader has `id` 0 and 32 locations of -1.
@@ -328,14 +328,17 @@ Shader :: struct { id: u64; locs: [] s32; }
   A value of the wrong type is refused. A pointer says nothing about what it points at, so there the call checks only `uniform_type`, and the program provides enough data of that type.
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
 - **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game, and that needs the Visual C++ runtime, installed or beside the game.
-  Pass on its Apache 2.0 license too. The library loads it with the first shader and says so if something is missing. A program without shaders needs none of this.
+  Every program built with Jacket needs that runtime, also one without shaders. Pass on the Apache 2.0 license of the compiler too. The library loads it with the first shader and says so if something is missing.
 - Direct3D 12 returns the common error. `is_shader_valid` has no reason to return and is `false` there.
 
 ## Cubemaps and stereo
 
-| raylib 6.2 | mrknlib, **not ready** |
+| raylib 6.2 | mrknlib |
 | --- | --- |
 | `LoadTextureCubemap` | `load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string` |
+
+| raylib 6.2 | mrknlib, **not ready** |
+| --- | --- |
 | `LoadVrStereoConfig` | `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` |
 | `UnloadVrStereoConfig` | `unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string` |
 | `BeginVrStereoMode` | `begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string` |
@@ -355,7 +358,7 @@ VrStereoConfig :: struct {
 }
 ```
 
-Cubemaps belong to [R6](Release-6.md#what-may-wait). Stereo rendering, raylib's VR calls, belongs to [R8](Roadmap.md#release-order).
+The [guide to cubemaps](../../modules/mrknlib/cubemaps.md) shows a sky and reflections. Stereo rendering, raylib's VR calls, belongs to [R8](Roadmap.md#release-order).
 
 ## Matrices and rotations
 
@@ -430,7 +433,7 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 | A model | `unload_model`. It releases its meshes, materials and lists. Textures and shaders stay, as in raylib. |
 | A model that the program put together itself | The program, part by part. `unload_model` refuses it, because it has no number. |
 | Animations | `unload_model_animations`, once, with the original whole list |
-| The list of `load_materials`, **not ready** | The program: `unload_material` for each one, then `array_free` for the list. `model.materials` belongs to its model instead. |
+| The list of `load_materials` | The program: `unload_material` for each one, then `array_free` for the list. `model.materials` belongs to its model instead. |
 | A shader | `unload_shader`, or `unload_material` for the shader in its material |
 | The second texture of a shader | The program, with `unload_texture`. The shader only borrows it. |
 | A shader that did not load | `close_window`. It has no number, so `unload_shader` returns `false`. |
@@ -539,7 +542,6 @@ works on both renderers.
 
 | What | Where it goes |
 | --- | --- |
-| `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code` and cubemaps | [The rest of R6](Release-6.md#what-may-wait) |
 | `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
 | The new drawing on Direct3D 12 | A ticket [after R6](Roadmap.md#performance-after-3d) |
 | An effect of `dynamic` in `upload_mesh`, and moving bones on the graphics card without a shader of your own | The [performance work](Roadmap.md#performance-after-3d). The calls stay as they are. |

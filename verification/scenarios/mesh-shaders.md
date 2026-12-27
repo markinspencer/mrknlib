@@ -29,7 +29,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 36 matches on Vulkan, 3 on Direct3D 12, `PASS shaders on meshes`, the line that
+Expect 42 matches on Vulkan, 3 on Direct3D 12, `PASS shaders on meshes`, the line that
 loads `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/mesh_shaders.jai) runs everything three times: at 400 by 200, after a
 resize to 420 by 240, and at 400 by 200 in a second window. Everything in magenta must stay
@@ -46,6 +46,7 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 | `tangents-after-the-upload` | A mesh without tangents shows (1, 0, 0). After `gen_mesh_tangents` it shows (0, -1, 0), which is black, and still has its normals and colors. After a second call with other texture coordinates it shows (0, 1, 0). |
 | `matrices` | `matModel`, `matView` and `matProjection` place a point as `mvp` does. A normal (0.6, 0.8, 0) on a mesh 40 wide and 20 high leans to (0.35, 0.94, 0). The same in a render texture. A second view in the same frame shows a mesh from behind. |
 | `colors-and-maps` | `colDiffuse` and the name in `locs[.COLOR_SPECULAR]` hold the colors of the material. Each of the ten maps after `.DIFFUSE` reaches the sampler that `locs` names. A texture from `set_shader_value_texture` stays until a map replaces it. |
+| `elements-of-lists` | `locs` names `palette[0]` and `palette[1]` for the two colors of the material, and `transforms[1]` for the matrix of the draw call. Red and green stand side by side. `transforms[0]` keeps its own matrix, which moves the blue square by 40 pixels. |
 | `shader-mode-and-material` | `begin_shader_mode` changes cubes but no meshes. A shader in a material changes its mesh but no cubes. Depth, blending and the scissor rectangle work as without a shader. |
 | `released`, `after-released` | A mesh, its texture and its shader are released while the drawing waits. The square still shows. A shader that was taken out of the material first stays loaded. |
 | `copies` | 2,000 copies show their number `gl_InstanceID` on the left and their tint on the right. The right ones are drawn 5,000 pixels outside the view with `cull = true`, and the shader moves them back. Clearing the lists after the call changes nothing. |
@@ -53,6 +54,7 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 | `refused` | Refused draws leave the squares before and after them alone. |
 | `after-canceled` | Nothing from two discarded frames shows. |
 | `bones` | A square whose upper bone turned by 90 degrees and moved shows the same place and normal twice: moved by the shader through `boneMatrices`, and by `update_model_animation` for a shader that does not read them. |
+| `bones-after-a-refused-model` | A model whose second mesh is refused does not change the pose of the next mesh with the same shader. A model with 0 triangles does not change the drawing before it. After a drawn model with two shaders the next mesh has its pose with either of them. |
 
 ## Light
 
@@ -72,9 +74,9 @@ green. It turns magenta where a normal clearly points away from the camera.
 
 Each of these returns its documented error and draws nothing: an unloaded shader, an unloaded
 texture, an empty render texture or the active one in a map that the shader reads, a
-transform that is not finite, also as the second of two, tints without `instanceTint`, and
-another number of tints than transforms. An unloaded texture in the second map is no error
-if the shader does not read it.
+transform that is not finite, also as the second of two, tints for a shader without
+`instanceTint` or whose picture does not depend on it, and another number of tints than
+transforms. An unloaded texture in the second map is no error if the shader does not read it.
 
 On Direct3D 12 a material with a shader is not valid. `draw_mesh`, `draw_mesh_instanced` and
 `draw_model` return the error that names Vulkan, and a mesh without a shader still draws.
@@ -89,11 +91,15 @@ In a disposable copy of the project, make one of these changes at a time.
 | Do not send new tangents, or lose the other arrays when they arrive | `tangents-after-the-upload` |
 | Leave out the transpose or the inverse in `matNormal`, or the model in `mvp` | `matrices`, `inputs` |
 | Shift the maps by one place, or leave out the second color | `colors-and-maps` |
+| Write a color or a matrix into the first element of its list | `elements-of-lists` |
 | Give meshes the shader of `begin_shader_mode` | `shader-mode-and-material` |
 | Let `unload_material` keep the shader | The check after `released` |
 | Leave out the tints or skip copies outside the view | `copies` |
 | Keep the meshes that were drawn before the refused one | `models` |
 | Give the bone matrices by rows, or move the vertices twice | `bones` |
+| Give the shader the bone matrices before the model is accepted, or not keep them after it | `bones-after-a-refused-model` |
+| Give them to the drawing before a model with 0 triangles | `bones-after-a-refused-model` |
+| Take tints that the picture does not depend on | The check before `refused` |
 | Change the shine from 16 to 15, let a lamp that is off shine, or turn normals with `matModel` | `light` |
 | Swap two corners in the normals of the ball | `light`, `outward` |
 | Call a material with a shader valid on Direct3D 12 | The check before `refused` |

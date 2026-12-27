@@ -6,7 +6,8 @@ Vulkan renderer. For Direct3D 12 there is [one light on both renderers](#one-lig
 
 raylib's own shader for up to four lamps is in
 [`assets/shaders`](../../assets/shaders/README.md). [`rlights.jai`](../../examples/rlights.jai)
-sets its values. Copy both into your project.
+sets its values. Copy `rlights.jai` beside your `main.jai`, and `lighting.vs` and `lighting.fs` into
+`assets/shaders` there.
 
 ```jai
 #import "Basic";
@@ -21,7 +22,7 @@ main :: () {
     set_target_fps(60);
 
     shader:, error = load_shader("assets/shaders/lighting.vs", "assets/shaders/lighting.fs");
-    if error { print("%\n", error); return; }
+    if error return;
     view := get_shader_location(shader, "viewPos");
     set_shader_value(shader, get_shader_location(shader, "ambient"), Vector4.{0.5, 0.5, 0.5, 1});
     lamp := create_light(.POINT, .{0, 1.5, 1.5}, .{0, 0, 0}, WHITE, shader);
@@ -77,6 +78,7 @@ and so do most files. Without them each point counts as if it faced along Z, `(0
 `create_light(type, position, target, color, shader)` turns on the next free lamp and
 `update_light_values(shader, light)` sends your changes. `.POINT` shines from `position` to all
 sides. `.DIRECTIONAL` is like the sun: only the direction from `position` to `target` counts.
+Before you create lamps for another shader, write `lights_count = 0;`.
 
 - Light does not get weaker with the distance, and nothing casts a shadow.
 - The light of all lamps is added. A color that gets too bright turns white.

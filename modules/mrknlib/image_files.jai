@@ -4,20 +4,20 @@ load_image :: (file_name: string) -> Image, error: string {
     defer array_free(bytes);
 
     image, error := load_image_from_memory(extension_of(file_name), bytes);
-    if error return .{}, tprint("Could not load %. %", file_name, error);
+    if error return .{}, reported(tprint("Could not load %. %", file_name, error));
     return image, "";
 }
 
 load_image_raw :: (file_name: string, width: int, height: int, format: PixelFormat, header_size: s64 = 0) -> Image, error: string {
     size, size_error := get_pixel_data_size(width, height, format);
-    if size_error return .{}, size_error;
-    if header_size < 0 return .{}, "The header size must be zero or more.";
+    if size_error return .{}, reported(size_error);
+    if header_size < 0 return .{}, reported("The header size must be zero or more.");
     bytes, unreadable := load_file_data(file_name);
     if unreadable return .{}, unreadable;
     defer array_free(bytes);
 
     if bytes.count - header_size < size {
-        return .{}, tprint("Could not load %. It has % bytes and the header and pixels need more.", file_name, bytes.count);
+        return .{}, reported(tprint("Could not load %. It has % bytes and the header and pixels need more.", file_name, bytes.count));
     }
     image, error := image_copy(.{
         data = array_view(bytes, header_size, size),
@@ -25,25 +25,13 @@ load_image_raw :: (file_name: string, width: int, height: int, format: PixelForm
         height = to_s32(height),
         format = format
     });
-    return image, error;
+    if error return .{}, reported(tprint("Could not load %. %", file_name, error));
+    return image, "";
 }
 
 load_image_from_memory :: (file_type: string, file_data: [] u8) -> Image, error: string {
-    type, unknown := detect_type(file_data, file_type);
-    if unknown return .{}, unknown;
-    if type == {
-        case .PNG;  return codecs.decode_png(file_data);
-        case .JPEG; return codecs.decode_jpeg(file_data);
-        case .BMP;  return codecs.decode_bmp(file_data);
-        case .QOI;  return codecs.decode_qoi(file_data);
-        case .PNM;  return codecs.decode_pnm(file_data);
-        case .GIF;  return codecs.decode_gif_image(file_data);
-        case .PSD;  return codecs.decode_psd(file_data);
-        case .PIC;  return codecs.decode_pic(file_data);
-        case .HDR;  return codecs.decode_hdr(file_data);
-        case .DDS;  return codecs.decode_dds(file_data);
-    }
-    return codecs.decode_tga(file_data);
+    image, error := decode_image(file_type, file_data);
+    return image, error;
 }
 
 load_image_anim :: (file_name: string, delays: *[..] float32 = null) -> Image, frames: s32, error: string {
@@ -52,7 +40,7 @@ load_image_anim :: (file_name: string, delays: *[..] float32 = null) -> Image, f
     defer array_free(bytes);
 
     image, frames, error := load_image_anim_from_memory(extension_of(file_name), bytes, delays);
-    if error return .{}, 0, tprint("Could not load %. %", file_name, error);
+    if error return .{}, 0, reported(tprint("Could not load %. %", file_name, error));
     return image, frames, "";
 }
 
@@ -76,7 +64,7 @@ load_image_anim_from_memory :: (file_type: string, file_data: [] u8, delays: *[.
 
 export_image :: (image: Image, file_name: string) -> bool, error: string {
     bytes, error := export_image_to_memory(image, extension_of(file_name));
-    if error return false, tprint("Could not export %. %", file_name, error);
+    if error return false, reported(tprint("Could not export %. %", file_name, error));
     defer array_free(bytes);
     written, unwritable := save_file_data(file_name, bytes);
     return written, unwritable;
@@ -108,6 +96,26 @@ export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: str
     changed, convert_error := image_format(*converted, wanted);
     if !changed return .[], convert_error;
     return encode_bytes(converted, type);
+}
+
+#scope_module
+
+decode_image :: (file_type: string, file_data: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+    type, unknown := detect_type(file_data, file_type);
+    if unknown return .{}, unknown;
+    if type == {
+        case .PNG;  return codecs.decode_png(file_data);
+        case .JPEG; return codecs.decode_jpeg(file_data);
+        case .BMP;  return codecs.decode_bmp(file_data);
+        case .QOI;  return codecs.decode_qoi(file_data);
+        case .PNM;  return codecs.decode_pnm(file_data);
+        case .GIF;  return codecs.decode_gif_image(file_data);
+        case .PSD;  return codecs.decode_psd(file_data);
+        case .PIC;  return codecs.decode_pic(file_data);
+        case .HDR;  return codecs.decode_hdr(file_data);
+        case .DDS;  return codecs.decode_dds(file_data);
+    }
+    return codecs.decode_tga(file_data);
 }
 
 #scope_file

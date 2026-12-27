@@ -80,6 +80,222 @@ check_undecorated :: () {
     print("PASS undecorated\n");
 }
 
+Title_Bar_Change :: struct {
+    decorates: bool;
+    name: string;
+}
+
+REMOVED :: Title_Bar_Change.{false, "title bar removed"};
+ADDED :: Title_Bar_Change.{true, "title bar added"};
+
+change_title_bar :: (change: Title_Bar_Change, others: m.ConfigFlags = 0) {
+    flags := m.ConfigFlags.WINDOW_UNDECORATED | others;
+    if change.decorates succeed(change.name, #code m.clear_window_state(flags));
+    else                succeed(change.name, #code m.set_window_state(flags));
+}
+
+change_behind_backdrop :: (using change: Title_Bar_Change, state: string, resizes: s64) {
+    action := sprint("% while %", name, state);
+    defer free(action);
+    focus_backdrop();
+    for 1..3 draw_scene();
+    visible, iconic, zoomed := Win.IsWindowVisible(hwnd), Win.IsIconic(hwnd), Win.IsZoomed(hwnd);
+    change_title_bar(change);
+    expect_resizes(action, resizes);
+    check(Win.GetForegroundWindow() == backdrop && m.is_window_state(.WINDOW_UNFOCUSED), "%: the window took the focus", action);
+    check(is_behind_backdrop(), "%: the window came to the front", action);
+    check(Win.IsWindowVisible(hwnd) == visible, "%: the window changed its visibility", action);
+    check(Win.IsIconic(hwnd) == iconic && Win.IsZoomed(hwnd) == zoomed, "%: the window left its state", action);
+}
+
+is_behind_backdrop :: () -> bool {
+    above := Win.GetWindow(hwnd, Win.GW_HWNDPREV);
+    while above && above != backdrop above = Win.GetWindow(above, Win.GW_HWNDPREV);
+    return above == backdrop;
+}
+
+expect_ordinary :: (change: Title_Bar_Change, state: string, width: s32 = WIDTH, height: s32 = HEIGHT) {
+    action := sprint("% while %, then ordinary", change.name, state);
+    defer free(action);
+    for 1..3 draw_scene();
+    expect_flags(action);
+    expect_place(action, 150, 300, width, height);
+    expect_reported_size(action, width, height);
+    if change.decorates check(has_frame(), "%: the title bar is missing", action);
+    else                check(outer_area() == client_area(), "%: the window % is larger than its picture %", action, outer_area(), client_area());
+    expect_picture(action);
+}
+
+expect_filled_work_area :: (change: Title_Bar_Change, state: string) {
+    action := sprint("% while %, maximized", change.name, state);
+    defer free(action);
+    for 1..3 draw_scene();
+    expected := monitor_area(window_monitor(), without_taskbar = true);
+    if change.decorates {
+        title_bar := Win.GetSystemMetricsForDpi(.SM_CYCAPTION, Win.GetDpiForWindow(hwnd));
+        expected.y += title_bar;
+        expected.height -= title_bar;
+    }
+    outer, client := outer_area(), client_area();
+    expect_flags(action, maximized = true);
+    check(client == expected, "%: client %, expected %", action, client, expected);
+    check(outer.x <= client.x && outer.y <= client.y && outer.x + outer.width >= client.x + client.width && outer.y + outer.height >= client.y + client.height,
+          "%: the picture % lies outside of the window %", action, client, outer);
+    expect_reported_size(action, expected.width, expected.height);
+    expect_picture(action);
+}
+
+check_title_bar :: (using change: Title_Bar_Change) {
+    back := Title_Bar_Change.{!decorates, "change the title bar back"};
+    open_with(ifx decorates then .WINDOW_RESIZABLE | .WINDOW_ALWAYS_RUN | .WINDOW_UNDECORATED else .WINDOW_RESIZABLE | .WINDOW_ALWAYS_RUN);
+    succeed("set_window_position", #code move_by(150, 300));
+
+    change_behind_backdrop(change, "ordinary", 0);
+    expect_ordinary(change, "ordinary");
+    change_title_bar(back);
+
+    succeed("maximize_window", #code m.maximize_window());
+    change_behind_backdrop(change, "maximized", 1);
+    expect_filled_work_area(change, "maximized");
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(change, "maximized");
+    succeed("maximize_window", #code m.maximize_window());
+    expect_filled_work_area(change, "ordinary again");
+    change_title_bar(back);
+    expect_filled_work_area(back, "maximized");
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(back, "maximized");
+
+    succeed("maximize_window", #code m.maximize_window());
+    change_title_bar(change);
+    succeed("set_window_size", #code m.set_window_size(500, 280));
+    expect_ordinary(change, "maximized with a new size", 500, 280);
+    succeed("set_window_size", #code m.set_window_size(WIDTH, HEIGHT));
+    change_title_bar(back);
+
+    succeed("minimize_window", #code m.minimize_window());
+    change_behind_backdrop(change, "minimized", 0);
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(change, "minimized");
+    change_title_bar(back);
+
+    succeed("maximize_window", #code m.maximize_window());
+    succeed("minimize_window", #code m.minimize_window());
+    change_behind_backdrop(change, "minimized out of maximized", 0);
+    succeed("restore_window", #code m.restore_window());
+    expect_filled_work_area(change, "minimized out of maximized");
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(change, "minimized out of maximized");
+    change_title_bar(back);
+
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_HIDDEN));
+    change_behind_backdrop(change, "hidden", 0);
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_HIDDEN));
+    expect_ordinary(change, "hidden");
+    change_title_bar(back);
+
+    succeed("maximize_window", #code m.maximize_window());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_HIDDEN));
+    change_behind_backdrop(change, "hidden and maximized", 1);
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_HIDDEN));
+    expect_filled_work_area(change, "hidden and maximized");
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(change, "hidden and maximized");
+    change_title_bar(back);
+
+    succeed("minimize_window", #code m.minimize_window());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_HIDDEN));
+    change_behind_backdrop(change, "hidden and minimized", 0);
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_HIDDEN));
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(change, "hidden and minimized");
+    change_title_bar(back);
+
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    change_behind_backdrop(change, "fullscreen", 0);
+    covers_monitor("title bar changed in fullscreen", screen);
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_ordinary(change, "fullscreen");
+    change_title_bar(back);
+
+    succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
+    change_behind_backdrop(change, "borderless", 0);
+    covers_monitor("title bar changed in borderless", screen);
+    succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
+    expect_ordinary(change, "borderless");
+    change_title_bar(back);
+
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("minimize_window", #code m.minimize_window());
+    change_behind_backdrop(change, "fullscreen and minimized", 0);
+    succeed("restore_window", #code m.restore_window());
+    covers_monitor("title bar changed in minimized fullscreen", screen);
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_ordinary(change, "fullscreen and minimized");
+    change_title_bar(back);
+
+    succeed("maximize_window", #code m.maximize_window());
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    change_behind_backdrop(change, "fullscreen out of maximized", 0);
+    covers_monitor("title bar changed in fullscreen out of maximized", screen);
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_filled_work_area(change, "fullscreen out of maximized");
+    succeed("restore_window", #code m.restore_window());
+    expect_ordinary(change, "fullscreen out of maximized");
+    change_title_bar(back);
+
+    if decorates succeed("maximize_window", #code m.maximize_window());
+    change_title_bar(change, .WINDOW_MAXIMIZED);
+    if !decorates {
+        expect_filled_work_area(change, "changing WINDOW_MAXIMIZED");
+        succeed("restore_window", #code m.restore_window());
+    }
+    expect_ordinary(change, "changing WINDOW_MAXIMIZED");
+    change_title_bar(back);
+
+    if decorates succeed("minimize_window", #code m.minimize_window());
+    change_title_bar(change, .WINDOW_MINIMIZED);
+    if !decorates {
+        expect_flags("title bar and WINDOW_MINIMIZED in one call", minimized = true);
+        succeed("restore_window", #code m.restore_window());
+    }
+    expect_ordinary(change, "changing WINDOW_MINIMIZED");
+    m.close_window();
+    print("PASS % in every state\n", name);
+}
+
+check_first_return :: () {
+    open_with(.WINDOW_RESIZABLE | .WINDOW_ALWAYS_RUN | .WINDOW_UNDECORATED);
+    succeed("maximize_window", #code m.maximize_window());
+    expect_one_resize("maximized without a title bar");
+    succeed("minimize_window", #code m.minimize_window());
+    for 1..6 draw_scene();
+    succeed("restore_window", #code m.restore_window());
+    expect_resizes("the first return", 0);
+    expect_filled_work_area(REMOVED, "minimized for the first time");
+    close_without(.WINDOW_UNDECORATED | .WINDOW_RESIZABLE);
+    print("PASS first return on the monitor at %\n", origin);
+}
+
+check_title_bar_of_maximized_start :: (using change: Title_Bar_Change) {
+    flags: m.ConfigFlags = ifx decorates then .WINDOW_UNDECORATED | .WINDOW_RESIZABLE else .WINDOW_RESIZABLE;
+    m.set_config_flags(flags);
+    open_window(WIDTH, HEIGHT);
+    place := client_area();
+    m.close_window();
+
+    m.set_config_flags(.WINDOW_MAXIMIZED);
+    open_window(WIDTH, HEIGHT);
+    change_title_bar(change);
+    expect_filled_work_area(change, "opened maximized");
+    succeed("restore_window", #code m.restore_window());
+    check(client_area() == place, "% while opened maximized: client %, expected %", name, client_area(), place);
+    expect_size(name, WIDTH, HEIGHT);
+    expect_picture(name);
+    close_without(flags | .WINDOW_UNDECORATED);
+    print("PASS % after WINDOW_MAXIMIZED at the start\n", name);
+}
+
 check_topmost :: () {
     open_with(.WINDOW_TOPMOST);
     check(is_topmost(), "the window is not topmost");
@@ -359,6 +575,16 @@ check_position :: () {
     print("PASS position\n");
 }
 
+check_held_clipboard :: () {
+    open_with(0);
+    check(Win.OpenClipboard(backdrop) != 0, "hold the clipboard with another window");
+    ok, error := m.set_clipboard_text("never written");
+    Win.CloseClipboard();
+    check(!ok && error == "Another program is using the clipboard. Try again in a moment.", "text for a held clipboard: % '%'", ok, error);
+    m.close_window();
+    print("PASS held clipboard\n");
+}
+
 log_lines: s64;
 last_line: string;
 
@@ -384,25 +610,17 @@ open_ignoring :: (ignored: m.ConfigFlags, name: string, others: m.ConfigFlags) {
 check_ignored_flags :: () {
     open_ignoring(.WINDOW_MAXIMIZED, "WINDOW_MAXIMIZED", .WINDOW_TOPMOST);
     close_without(.WINDOW_TOPMOST);
-    open_ignoring(.MSAA_4X_HINT, "MSAA_4X_HINT", .WINDOW_RESIZABLE | .VSYNC_HINT);
-    m.close_window();
-    open_ignoring(.WINDOW_TRANSPARENT, "WINDOW_TRANSPARENT", .WINDOW_RESIZABLE);
-    m.close_window();
-    open_ignoring(.INTERLACED_HINT, "INTERLACED_HINT", .WINDOW_RESIZABLE);
-    close_without(.WINDOW_RESIZABLE);
     print("PASS ignored flags\n");
 }
 
 check_refused_changes :: () {
-    unsupported :: m.ConfigFlags.[.MSAA_4X_HINT, .WINDOW_TRANSPARENT, .INTERLACED_HINT];
+    only_at_the_start :: m.ConfigFlags.[.MSAA_4X_HINT, .WINDOW_TRANSPARENT, .INTERLACED_HINT];
     open_with(.VSYNC_HINT | .WINDOW_HIGHDPI | .WINDOW_RESIZABLE);
-    for unsupported {
+    for only_at_the_start {
         refuse("set_window_state", #code m.set_window_state(it | .WINDOW_UNDECORATED));
         check(!m.is_window_state(it) && !m.is_window_state(.WINDOW_UNDECORATED), "a refused call changed the window");
         succeed("clear_window_state", #code m.clear_window_state(it));
     }
-    refuse("clear_window_state(.VSYNC_HINT)", #code m.clear_window_state(.VSYNC_HINT | .WINDOW_RESIZABLE));
-    check(m.is_window_state(.VSYNC_HINT | .WINDOW_RESIZABLE), "a refused call changed the window");
     succeed("clear_window_state", #code m.clear_window_state(.WINDOW_RESIZABLE));
     refuse("set_window_state(.WINDOW_MAXIMIZED)", #code m.set_window_state(.WINDOW_MAXIMIZED | .WINDOW_TOPMOST));
     check(!m.is_window_state(.WINDOW_TOPMOST), "a refused call changed the window");
@@ -415,12 +633,25 @@ check_refused_changes :: () {
 check_closed :: () {
     check(!m.is_window_ready() && !m.is_window_hidden() && !m.is_window_state(.VSYNC_HINT) && !m.is_window_state(.WINDOW_UNFOCUSED), "a closed window has no state");
     refuse("set_window_state without a window", #code m.set_window_state(.WINDOW_TOPMOST));
-    refuse("clear_window_state without a window", #code m.clear_window_state(.WINDOW_TOPMOST));
     refuse("set_window_opacity without a window", #code m.set_window_opacity(1));
     refuse("set_window_focused without a window", #code m.set_window_focused());
     refuse("set_window_position without a window", #code m.set_window_position(0, 0));
     refuse("set_window_icon without a window", #code m.set_window_icon(.{}));
     refuse("set_window_icons without a window", #code m.set_window_icons(.[]));
+}
+
+choose_monitor :: (chosen: Win.HMONITOR) {
+    origin = monitor_area(chosen, without_taskbar = true);
+    screen = chosen;
+    monitor = -1;
+    m.set_config_flags(.WINDOW_HIDDEN);
+    open_window(WIDTH, HEIGHT);
+    for index: 0..m.get_monitor_count() - 1 {
+        place := m.get_monitor_position(index);
+        if Win.MonitorFromPoint(.{xx place.x, xx place.y}, .MONITOR_DEFAULTTONULL) == chosen monitor = index;
+    }
+    close_without(.WINDOW_HIDDEN);
+    check(monitor >= 0, "find the monitor at %", origin);
 }
 
 main :: () {
@@ -429,21 +660,18 @@ main :: () {
     defer Win.SetCursorPos(pointer.x, pointer.y);
 
     title = sprint("mrknlib window states %", Win.GetCurrentProcessId());
+    monitors := connected_monitors();
+    choose_monitor(monitors[monitors.count - 1]);
+    check_first_return();
     backdrop = Win.CreateWindowExA(0, "STATIC", "backdrop", cast(u32) (Win.WS_POPUP | Win.WS_VISIBLE | Win.SS_WHITERECT), 100, 100, 200, 200);
     check(backdrop != null, "create the backdrop");
     check_closed();
+    check_held_clipboard();
     check_ignored_flags();
-    for connected_monitors() {
-        origin = monitor_area(it, without_taskbar = true);
-        screen = it;
-        monitor = -1;
-        open_window(WIDTH, HEIGHT);
-        for index: 0..m.get_monitor_count() - 1 {
-            place := m.get_monitor_position(index);
-            if Win.MonitorFromPoint(.{xx place.x, xx place.y}, .MONITOR_DEFAULTTONULL) == it monitor = index;
-        }
-        m.close_window();
-        check(monitor >= 0, "find the monitor at %", origin);
+    check_title_bar_of_maximized_start(REMOVED);
+    check_title_bar_of_maximized_start(ADDED);
+    for monitors {
+        choose_monitor(it);
         check_states();
         print("PASS window states on the monitor at %\n", origin);
     }
@@ -459,6 +687,8 @@ check_states :: () {
     check_large_starts();
     check_minimized_start();
     check_unfocused();
+    check_title_bar(REMOVED);
+    check_title_bar(ADDED);
     check_opacity_and_passthrough();
     check_icons();
     check_position();

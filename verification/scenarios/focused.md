@@ -23,6 +23,10 @@ The times are estimates from short runs on the R2 host. They include both builds
 | `grid-lit`, `grid-unlit` | One draw of the large grid with 9,289,740 indices, with and without light |
 | `grid-tiled` | 64 copies of the small grid. It has almost the same triangle count and 64 times less mesh data |
 
+Since the raylib calls, the Vulkan renderer keeps mesh memory mapped. The mesh workloads and the placement
+experiment stop on Vulkan with `mapped while drawn`. [The comparison with v0.2.1](benchmark.md#compare-v021-with-the-raylib-calls)
+lists what else stays refused.
+
 ## Prepare the desktop
 
 Follow the [comparison setup](benchmark.md#compare-revisions).

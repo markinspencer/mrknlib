@@ -25,7 +25,7 @@ from compare.scenes import STARTUP_SCENES, check_startup_images
 from compare.startup import (APPROVED_LIMITS, Startup, read_startup_launch, require_quiet, startup_bands, startup_launches,
                              startup_report)
 from fixtures.startup_controls import CONTROLS, DRIVER
-from test_comparison import save_build
+from test_comparison import released_sources, save_build
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,10 @@ STARTUP_FILES = {
     "verification/compare/native_d3d12.jai", "verification/fixtures/compare_scene.jai",
     "verification/fixtures/compare_settle.jai", "verification/fixtures/compare_startup.jai",
 }
+PROFILE_FILES = {profile: [f"verification/fixtures/{name}.jai" for name in names] for profile, names in {
+    "startup": ("compare_scene", "compare_settle", "compare_startup"),
+    "focused": ("compare_scene", "compare_focused", "lighting_scene"),
+}.items()}
 
 
 def checkout_sources():
@@ -70,6 +74,8 @@ class NativeCallTest(unittest.TestCase):
             (D3D12, "list.vtable.CopyResource(list, target, source);", ".vtable.CopyResource"),
             (D3D12, "CopyResource: #type (*List, *void, *void) #cpp_method;", "CopyResource"),
             ("modules/mrknlib/vulkan/staging.jai", "vkCmdCopyImage(commands, *copy);", "vkCmdCopyImage"),
+            (VULKAN, "vkCmdCopyImage(commands, *copy);", "vkCmdCopyImage"),
+            (VULKAN, "vkCmdResolveImage(commands, *resolve);", "vkCmdResolveImage"),
             ("modules/mrknlib/draw_data.jai", "vkCmdCopyBuffer(commands, a, b, 1, *region);", "vkCmdCopyBuffer"),
         ):
             with self.subTest(call=line):
@@ -99,6 +105,24 @@ class NativeCallTest(unittest.TestCase):
     def test_an_older_revision_runs_the_same_startup_drivers_and_counters(self):
         older = {name: source for name, source in self.sources.items() if name not in STARTUP_FILES}
         self.assertEqual(staged(older), staged(self.sources))
+
+    def test_a_release_before_the_raylib_calls_keeps_its_own_startup_and_focused_drivers(self):
+        released = released_sources()
+        for profile, files in PROFILE_FILES.items():
+            with self.subTest(profile=profile):
+                without_drivers = {name: source for name, source in released.items() if name not in files}
+                prepared = staged(without_drivers, profile=profile)
+                self.assertEqual(prepared.adapter, "frame owner")
+                self.assertEqual({name: prepared.drivers[name].decode() for name in files},
+                                 {name: released[name] for name in files})
+                self.assertEqual(prepared, staged(released, profile=profile))
+
+    def test_no_native_profile_copies_a_window_picture_without_counting_it(self):
+        for command in ("vkCmdCopyImage(", "vkCmdResolveImage("):
+            self.assertIn(command, self.sources[VULKAN])
+            for profile in PROFILE_FILES:
+                with self.subTest(command=command, profile=profile):
+                    self.assertNotIn(command.encode(), staged(self.sources, profile=profile).patched[VULKAN])
 
     def test_common_profile_measures_the_same_sources_with_and_without_startup_files(self):
         older = {name: source for name, source in self.sources.items() if name not in STARTUP_FILES}
@@ -692,7 +716,7 @@ def save_builds(root, plan):
 
 
 def save_run(root, source, plan, builds, slots, save, published, begin=10**12, stopped=False):
-    plan = {**plan, "driver_adapters": {"baseline": "frame owner", "candidate": "frame owner"}}
+    plan = {**plan, "driver_adapters": {"baseline": "raylib calls", "candidate": "raylib calls"}}
     save_json(root / "plan.json", plan)
     shutil.copyfile(ROOT / "verification/compare/rgb-hashes.json", root / "rgb-hashes.json")
     run, utc = {"run_id": plan["run_id"]}, "2026-12-01T13:00:00+00:00"
