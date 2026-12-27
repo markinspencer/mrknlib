@@ -165,10 +165,15 @@ end_mode_3d :: () -> bool, string {
 #scope_module
 
 draw_3d_error :: ($call: string, color: Color) -> string {
+    error := view_error(call, color);
+    return ifx error then error else shader_error();
+}
+
+view_error :: ($call: string, color: Color) -> string {
     NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
     if !frame.view.active return NO_VIEW;
     if D3D12 && color.a != 255 return refused_without_vulkan(call, " with a transparent color");
-    return shader_error();
+    return "";
 }
 
 append_triangles_3d :: (corners: [] Vector3, color: Color) -> error: string {

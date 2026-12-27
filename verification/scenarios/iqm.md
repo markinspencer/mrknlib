@@ -43,6 +43,7 @@ calculated by hand from the numbers in the file. The
 | The same with 90° and a root mirrored along X | Hand at (-1, 1, 0). Arm and hand have the size (-1, 1, 1) and are turned by -90°. |
 | Arm mirrored along X, below a root mirrored along Y | Both signs stay on their axes |
 | A rotation of four zeros | No turn |
+| Half way between two frames, with a root that starts at the size 0 or gets mirrored | The arm of the first eight cases in the [glTF checks](gltf-bones.md#movement) |
 | The hand in the frames 0 and 1 of `wave` and in `rest` | (4, 0, 6), (4, 2, 2) and (5, 0, 4) |
 | The same file without meshes and bones | Both animations. The model gives an error. |
 | A mesh without triangles, unusual number types, no bones | Left out, with a warning for the first two |
@@ -55,7 +56,7 @@ calculated by hand from the numbers in the file. The
 | 56 wrong numbers | An error that names the place, less than 64 KiB requested, nothing left in memory. If only the animations are damaged, the model still loads, and the other way round. |
 | The file cut at every length, with the old and with the matching file size | An error if a needed part is missing |
 | Each bit flipped | An error, or a model whose vertices and bones exist. Nothing left in memory. |
-| 4294967295 frames without numbers, a limit reached in the first frame | An error about 1 GiB, nothing left in memory |
+| 4294967295 frames without numbers, every limit of memory from 0 bytes up to what the file needs | An error about 1 GiB, nothing left in memory |
 
 ## Look at a model on the screen
 

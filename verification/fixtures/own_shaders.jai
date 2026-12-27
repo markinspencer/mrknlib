@@ -154,6 +154,7 @@ GLSL
 
 swap: Shader;
 bricks: Texture2D;
+warning: string;
 
 shader_from :: (vertex: string, fragment: string) -> Shader {
     shader, error := load_shader_from_memory(vertex, fragment);
@@ -295,6 +296,8 @@ check_values :: () {
 check_start_values :: () {
     shader := shader_from("", START_VALUES);
     both := shader_from(PASSES_GAIN, "#version 330\nin float passed;\nuniform float gain;\nout vec4 finalColor;\nvoid main() { finalColor = vec4(passed, gain, 0.0, 1.0); }\n");
+    zeros := shader_from("#version 330\nin vec3 vertexPosition;\nuniform mat4 mvp;\nuniform vec2 zero = vec2(0.0, -0.0);\nout float passed;\nvoid main() { passed = zero.x + zero.y; gl_Position = mvp*vec4(vertexPosition, 1.0); }\n",
+                         "#version 330\nin float passed;\nuniform vec2 zero = vec2(-0.0, 0.0);\nout vec4 finalColor;\nvoid main() { finalColor = vec4(passed, zero.x + zero.y, 1.0, 1.0); }\n");
     start_frame();
     begin(shader);
     for 0..2 {
@@ -303,11 +306,72 @@ check_start_values :: () {
     }
     begin(both);
     fill(90, 0, 20, 20, WHITE, .{51, 51, 0, 255});
+    begin(zeros);
+    fill(120, 0, 20, 20, WHITE, .{0, 0, 255, 255});
     end();
     show("start-values");
-    accept(#code unload_shader(shader));
-    accept(#code unload_shader(both));
+    for Shader.[shader, both, zeros] accept(#code unload_shader(it));
 }
+
+check_older_versions :: () {
+    start_frame();
+    for version: string.["140", "150", "310 es"] {
+        shader := shader_from("", tprint("#version %\n%", version, OLDER));
+        x := 30 * it_index;
+        begin(shader);
+        fill(x, 0, 20, 20, WHITE, .{51, 0, 0, 255});
+        set(shader, "on", cast(s32) 1);
+        set(shader, "amount", cast(u32) 153);
+        refuse("This uniform is a uint. Pass one u32.", #code set_shader_value(shader, location(shader, "amount"), cast(s32) 1));
+        fill(x, 30, 20, 20, WHITE, .{51, 255, 153, 255});
+        end();
+        accept(#code unload_shader(shader));
+    }
+    set_trace_log_callback((level: TraceLogLevel, message: string) { warning = copy_string(message); });
+    only_vulkan := shader_from(COUNTS_CORNERS, SHOW_PASSED);
+    set_trace_log_callback(null);
+    check(warning == "load_shader() could not read the start values in vs_code. Set them with set_shader_value().", "warn about unread start values");
+    free(warning);
+    warning = "";
+    begin(only_vulkan);
+    fill(90, 0, 20, 20, WHITE, BLACK);
+    set(only_vulkan, "bright", 1.0);
+    fill(90, 30, 20, 20, WHITE, PURE_RED);
+    set(only_vulkan, "on", cast(s32) 1);
+    fill(90, 60, 20, 20, WHITE, BLACK);
+    end();
+    show("older-versions");
+    accept(#code unload_shader(only_vulkan));
+}
+
+OLDER :: #string GLSL
+precision mediump float;
+uniform bool on;
+uniform uint amount;
+uniform float start = 0.2;
+out vec4 finalColor;
+void main() { finalColor = vec4(start, on ? 1.0 : 0.0, float(amount)/255.0, 1.0); }
+GLSL
+
+COUNTS_CORNERS :: #string GLSL
+#version 450
+in vec3 vertexPosition;
+uniform mat4 mvp;
+uniform bool on;
+uniform float bright = 1.0;
+out float passed;
+void main() {
+    passed = on || gl_VertexIndex < 0 ? 0.0 : bright;
+    gl_Position = mvp*vec4(vertexPosition, 1.0);
+}
+GLSL
+
+SHOW_PASSED :: #string GLSL
+#version 330
+in float passed;
+out vec4 finalColor;
+void main() { finalColor = vec4(passed, 0.0, 0.0, 1.0); }
+GLSL
 
 check_numbers_of_another_kind :: () {
     shader := shader_from("", NUMBERS);
@@ -319,7 +383,22 @@ check_numbers_of_another_kind :: () {
     refuse("The list has other numbers than this uniform type. FLOAT and VEC need float32, INT and IVEC s32, UINT and UIVEC u32.",
            #code set_shader_value(shader, location(shader, "color"), s32.[1, 0, 1], .VEC3));
     refuse("This uniform is a bool. Pass one s32, 1 or 0.", #code set_shader_value(shader, location(shader, "flag"), 1.0));
+    OTHER_SIZE :: "The vectors in the list have another size than this uniform type. VEC3 needs Vector3 or plain float32, for example.";
+    lists := shader_from("", "#version 330\nuniform vec3 colors[2];\nuniform float weights[4];\nin vec2 fragTexCoord;\nout vec4 finalColor;\nvoid main() { finalColor = vec4(colors[fragTexCoord.x < 0.5 ? 0 : 1]*(weights[0] + weights[1] + weights[2] + weights[3]), 1.0); }\n");
+    colors, weights := location(lists, "colors"), location(lists, "weights");
+    accept(#code set_shader_value(lists, colors, Vector3.[.{1, 0, 0}, .{0, 1, 0}], .VEC3));
+    accept(#code set_shader_value(lists, weights, float32.[0.25, 0.25, 0.25, 0.25], .FLOAT));
+    refuse(OTHER_SIZE, #code set_shader_value(lists, colors, Vector2.[.{1, 0}, .{1, 0}, .{1, 0}], .VEC3));
+    refuse(OTHER_SIZE, #code set_shader_value(lists, weights, Vector4.[.{1, 1, 1, 1}], .FLOAT));
     start_frame();
+    begin(lists);
+    accept(#code draw_rectangle(150, 0, 20, 20, WHITE));
+    paint(*expected, 150, 0, 10, 20, PURE_RED);
+    paint(*expected, 160, 0, 10, 20, PURE_GREEN);
+    accept(#code set_shader_value(lists, colors, float32.[0, 1, 0, 1, 0, 0], .VEC3));
+    accept(#code draw_rectangle(180, 0, 20, 20, WHITE));
+    paint(*expected, 180, 0, 10, 20, PURE_GREEN);
+    paint(*expected, 190, 0, 10, 20, PURE_RED);
     begin(shader);
     fill(0, 0, 20, 20, WHITE, .{28, 25, 35, 255});
     set(shader, "shown", cast(s32) 1);
@@ -333,6 +412,7 @@ check_numbers_of_another_kind :: () {
     end();
     show("numbers-of-another-kind");
     accept(#code unload_shader(shader));
+    accept(#code unload_shader(lists));
 }
 
 check_many_values :: () {
@@ -966,6 +1046,7 @@ check_other_ways_to_write :: () {
     draw_with(60, "#version 330\nout vec4 other;\nlayout(location = 0) out vec4 finalColor;\nvoid main() { finalColor = vec4(1.0, 0.0, 0.0, 1.0); }\n", PURE_RED);
     draw_with(80, "/* #version 100\n#extension GL_X : enable */\n#version 330\n#ifdef GL_ES\n#extension GL_OES_standard_derivatives : enable\n#endif\nout vec4 finalColor;\nvoid main() { finalColor = vec4(gl_FragCoord.x > 80.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0); }\n", PURE_RED);
     draw_with(100, "#version 330\nin vec2 fragTexCoord;\nout vec4 finalColor;\nuniform sampler2D texture0;\nvoid main() { finalColor = texture2D(texture0, fragTexCoord, 0.0); }\n", BRICK);
+    draw_with(120, "#version 330 /* a comment\nover two lines */ // and /* one more\nout vec4 finalColor;\nvoid main() { finalColor = vec4(gl_FragCoord.x > 120.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0); }\n", PURE_RED);
     show("other-ways");
 }
 
@@ -1015,6 +1096,7 @@ check_all :: (name: string) {
         check_round_shapes();
         check_values();
         check_start_values();
+        check_older_versions();
         check_numbers_of_another_kind();
         check_many_values();
         check_wrap();

@@ -84,7 +84,12 @@ to the parent. The scale of a bone is along its own axes.
 If a parent is larger in one direction and its child is turned by 45 degrees, the child
 gets slanted. A `Transform` cannot hold this slant. The child keeps its position, the
 direction and length of its X axis and its volume. Its own children stand in the exact place.
-A negative scale stays on its axis, as in raylib.
+
+A negative scale stays on its axis, as in raylib. If a scale changes its sign during an
+animation, the bone keeps its turn. The minus can then be on another axis.
+
+A rotation of four zeros means no turn. That is only a help for faulty files. Write
+`(0, 0, 0, 1)` in your own.
 
 ## Animations
 

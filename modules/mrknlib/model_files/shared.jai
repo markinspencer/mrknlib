@@ -87,28 +87,64 @@ matrix_of :: (place: Transform) -> Matrix {
 
 Placement :: struct {
     world: Matrix;
+    axes: Matrix;
     signs: Vector3;
+    mirrors: u64;
 }
 
 placement_of :: (place: Transform) -> Placement {
-    return .{matrix_of(place), signs_of(place.scale)};
+    signs := signs_of(place.scale);
+    mirrors := cast(u64) (ifx signs.x < 0 then 1) + (ifx signs.y < 0 then 2) + (ifx signs.z < 0 then 4);
+    return .{matrix_of(place), matrix_compose(.{}, place.rotation, signs), signs, mirrors};
 }
+
+placed_below :: (parent: Placement, child: Placement) -> Placement {
+    return .{parent.world * child.world, parent.axes * child.axes, times(parent.signs, child.signs), 31 * parent.mirrors + child.mirrors};
+}
+
+transform_of :: (placed: Placement) -> Transform, finite: bool {
+    mirror := matrix_scale(placed.signs.x, placed.signs.y, placed.signs.z);
+    translation, rotation, scale, finite := matrix_decompose(placed.world * mirror);
+    if finite && is_flat(scale) {
+        turned := placed.axes * mirror;
+        _, rest:, scale, finite = matrix_decompose(Math.transpose(turned) * placed.world * mirror);
+        rotation = quaternion_from_matrix(turned) * rest;
+    }
+    return .{translation, rotation, times(scale, placed.signs)}, finite;
+}
+
+keep_turn_at_mirrors :: (poses: [] ModelAnimPose, mirrors: [] u64, bone: s64) {
+    half_turn: Quaternion;
+    for frame: 1..poses.count - 1 {
+        place := *poses[frame][bone];
+        now := frame * poses[0].count + bone;
+        if mirrors[now] != mirrors[now - poses[0].count] half_turn = nearest_half_turn(place.rotation, poses[frame - 1][bone].rotation);
+        if half_turn.w == 1 continue;
+        place.rotation = place.rotation * half_turn;
+        place.scale = vector3_rotate_by_quaternion(place.scale, half_turn);
+    }
+}
+
+#scope_file
 
 signs_of :: (scale: Vector3) -> Vector3 {
     return .{ifx scale.x < 0 then -1.0 else 1, ifx scale.y < 0 then -1.0 else 1, ifx scale.z < 0 then -1.0 else 1};
 }
 
-placed_below :: (parent: Placement, child: Placement) -> Placement {
-    return .{parent.world * child.world, times(parent.signs, child.signs)};
+is_flat :: (scale: Vector3) -> bool {
+    FLATTEST :: 0.00001;
+    x, y, z := abs(scale.x), abs(scale.y), abs(scale.z);
+    return min(x, y, z) <= FLATTEST * max(x, y, z);
 }
 
-transform_of :: (placed: Placement) -> Transform, finite: bool {
-    signs := placed.signs;
-    translation, rotation, scale, finite := matrix_decompose(placed.world * matrix_scale(signs.x, signs.y, signs.z));
-    return .{translation, rotation, times(scale, signs)}, finite;
+nearest_half_turn :: (from: Quaternion, to: Quaternion) -> Quaternion {
+    way := Math.conjugate(from) * to;
+    axis := 0;
+    for way.component if abs(it) > abs(way.component[axis]) axis = it_index;
+    half_turn := Quaternion.{0, 0, 0, 0};
+    half_turn.component[axis] = 1;
+    return half_turn;
 }
-
-#scope_file
 
 times :: (a: Vector3, b: Vector3) -> Vector3 {
     return .{a.x * b.x, a.y * b.y, a.z * b.z};

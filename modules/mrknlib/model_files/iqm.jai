@@ -411,6 +411,9 @@ read_animation :: (file: *Iqm_File, stored: Iqm_Animation, bones: [] Iqm_Pose, n
     if !error animation.keyframe_poses, error = allocate_values(*file.allowance, stored.frame_count, ModelAnimPose);
     if error return error;
     for * animation.keyframe_poses it.* = .[];
+    mirrors:, error = allocate_values(*file.allowance, cast(s64) stored.frame_count * bones.count, u64);
+    if error return error;
+    defer array_free(mirrors);
 
     next := cast(s64) stored.first_frame * file.header.numbers_per_frame;
     for * pose, frame: animation.keyframe_poses {
@@ -424,8 +427,10 @@ read_animation :: (file: *Iqm_File, stored: Iqm_Animation, bones: [] Iqm_Pose, n
             }
             error = place_bone(pose.*, worlds, i, bone.parent, place);
             if error return tprint("frame %, bone %: %", frame, i, error);
+            mirrors[frame * bones.count + i] = worlds[i].mirrors;
         }
     }
+    for bones if it.parent >= 0 keep_turn_at_mirrors(animation.keyframe_poses, mirrors, it_index);
     return "";
 }
 

@@ -57,6 +57,7 @@ Color :: struct {
 #load "mesh_generators.jai";
 #load "collisions_3d.jai";
 #load "animation.jai";
+#load "stereo.jai";
 #load "model_files/shared.jai";
 #load "model_files/gltf.jai";
 #load "model_files/gltf_bones.jai";

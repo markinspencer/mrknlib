@@ -72,8 +72,15 @@ draw_model(cabin, .{8, 0, 0}, .{0, 1, 0}, 90, .{1, 2, 1}, WHITE);
 model.transform = matrix_rotate_x(-90 * DEG2RAD);
 ```
 
-`draw_model` shows the `DIFFUSE` color and texture of each material. Light and other maps
-follow with the shaders.
+`draw_model` shows the `DIFFUSE` color and texture of each material. For light and the other
+maps write a shader into the materials. This needs Vulkan. The [lighting guide](lighting.md)
+shows a whole program:
+
+```jai
+for * cabin.materials it.shader = light;
+```
+
+The shader stays loaded when you unload the model.
 
 ## Materials of a model
 
@@ -148,7 +155,7 @@ Direct3D 12 shows only opaque pictures and tints here and returns an error for o
 | You have | Release it with |
 | --- | --- |
 | A model from `load_model` or `load_model_from_mesh` | `unload_model(model)`. It frees the meshes, materials and lists. |
-| Textures of its materials | `unload_texture`. They stay when you unload the model, because several models can share them. |
+| Textures and shaders of its materials | `unload_texture` and `unload_shader`. They stay when you unload the model, because several models can share them. |
 | Animations | `unload_model_animations(animations)`, with the whole list |
 | A model that you put together yourself | Release what you made. `unload_model` refuses it. |
 | Everything that is left | `close_window` |
@@ -173,20 +180,21 @@ Every call returns an error text that says what to do. `load_model` and
 - After an error of `load_model` or `load_model_from_mesh` you still get a model, also
   before `init_window`. It has a number in `id`, no meshes and one white material, so
   drawing it shows nothing. You can unload it. `close_window` does it too.
-- `draw_model` draws the whole model or nothing. If a mesh, or the material or texture of
-  a mesh, is unloaded or a number in `mesh_material` is wrong, no part of the model shows.
+- `draw_model` draws the whole model or nothing. If a mesh, or the material, shader or
+  texture of a mesh, is unloaded or a number in `mesh_material` is wrong, no part of the model shows.
 - `is_model_valid(model)` tells you before drawing whether the model has meshes, all of
-  them are uploaded and each has a material that is not unloaded. It does not look at the
-  textures. As long as meshes cannot use your own shaders, a material with a shader is not
-  valid either.
+  them are uploaded and each has a material that is not unloaded. The shader of the material
+  must not be unloaded either. It does not look at the textures. On Direct3D 12 a model with
+  a shader is not valid.
 - Outside of a 3D view the drawing calls return an error.
 - A scale of 0 draws nothing. That is no error.
 - A position, angle or scale that is not a finite number is an error.
-- On Direct3D 12 a model with a transparent color, colors on the corners or a repeated
-  texture gives an error.
+- On Direct3D 12 a model with a shader, a transparent color, colors on the corners or a
+  repeated texture gives an error.
 
-`draw_model_wires`, `load_materials`, `export_mesh` and `export_mesh_as_code` exist, but
-return an error that says that they are not ready yet.
+`draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code`,
+`load_texture_cubemap` and the four calls for stereo views, such as `begin_vr_stereo_mode`,
+exist, but return an error that says that they are not ready yet.
 
 ## Differences from raylib
 

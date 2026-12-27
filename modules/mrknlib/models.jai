@@ -107,7 +107,7 @@ draw_model :: (model: Model, position: Vector3, scale: float32, tint: Color = WH
 }
 
 draw_model :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string {
-    error := draw_3d_error("draw_model", tint);
+    error := view_error("draw_model", tint);
     if !error error = model_error(model);
     if error return false, error;
     for float32.[position.x, position.y, position.z, rotation_axis.x, rotation_axis.y, rotation_axis.z, rotation_angle, scale.x, scale.y, scale.z] {

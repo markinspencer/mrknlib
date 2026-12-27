@@ -72,6 +72,7 @@ them shows a window.
 | Meshes, materials, changes to a mesh and who frees what | [Meshes and materials](scenarios/meshes-3d.md) |
 | Models from files, boxes and billboards in the window | [Models](scenarios/models-3d.md) |
 | Playing and blending animations in the window | [Animations](scenarios/animation.md) |
+| Shaders in materials, light, copies with a shader | [Shaders on meshes](scenarios/mesh-shaders.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
 | Rays, boxes and spheres in 3D | [3D collisions](scenarios/collisions-3d.md) |
 | Generated meshes, tangents, rays at a mesh, in a window | [Generated meshes](scenarios/mesh-generators.md) |
@@ -119,7 +120,8 @@ an effect shader fails to load.
 
 Run the [own shader checks](scenarios/own-shaders.md) on Windows after changing
 the shader calls, the compiler, their values and textures, or how shapes and 3D
-shapes are drawn with a shader.
+shapes are drawn with a shader. Run the [mesh shader checks](scenarios/mesh-shaders.md)
+as well, and after changes to materials, mesh arrays or the bones of a model.
 
 Run the [drawing mode checks](scenarios/drawing-modes.md) on Windows after
 changing the clip, blend modes, clears, kept render textures or the texture for

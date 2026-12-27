@@ -139,4 +139,6 @@ The pictures of the frames 0, 12.5 and 40 of `dance` and of a half blend at fram
 the poses that raylib read, looked the same. Two updates of the same mesh in one frame had no
 validation message.
 
-The normals are checked as numbers only. They become visible with the lighting of models.
+The normals are checked as numbers here. On 2026-12-26 a shader compared the normal of each pixel
+of the guy with the direction of the face it lies on, in nine frames of `dance` from two sides.
+They pointed the same way in all of the 723,751 pixels.

@@ -32,11 +32,13 @@ check_nodes :: () {
             {'children':[0],'translation':[10,0,0],'scale':[2,2,2]},
             {'mesh':0,'matrix':[2,0,0,0, 0,1,0,0, 0,0,1,0, 5,6,7,1]},
             {'mesh':1,'scale':[-1,1,1]},
-            {'name':'empty'}],
+            {'name':'empty'},
+            {'mesh':0,'matrix':[1,0,0,0, 1,1,0,0, 0,0,1,0, 0,0,0,1]}],
         'meshes':[
             {'primitives':[{'attributes':{'POSITION':0,'NORMAL':1,'TANGENT':2}}]},
             {'primitives':[{'attributes':{'POSITION':0},'indices':3},{'attributes':{'POSITION':0,'TANGENT':2}}]}]
-    END), 4);
+    END), 5);
+    expect_floats("the corners in a slanted matrix", model.meshes[4].vertices, 1, 0, 0, 1, 1, 0, 0, 0, 1);
     expect_floats("the corners below a parent", model.meshes[0].vertices, 12, 2, 0, 10, 0, 0, 12, 0, 2);
     expect_floats("the turned normals", model.meshes[0].normals, -HALF_ROOT, HALF_ROOT, 0, 0, 0, 1, -1, 0, 0);
     expect_floats("the corners with a matrix", model.meshes[1].vertices, 7, 6, 7, 5, 7, 7, 5, 6, 8);

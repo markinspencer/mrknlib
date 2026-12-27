@@ -51,7 +51,9 @@ for material: robot.materials for material.maps {
 - A node that mirrors its mesh, for example with the scale `(-1, 1, 1)`, still shows the
   outside. This counts together with its parents, so a mirror inside a mirror is a normal
   mesh again. The order of the corners is reversed for that, and a mesh without `indices`
-  gets some. Do not reverse them again in your program.
+  gets some. Do not reverse them again in your program. This is worked out once, when the
+  model loads. A mesh without a skin that an animation mirrors later shows its back, so it
+  disappears from the front.
 
 | glTF | Mesh |
 | --- | --- |
@@ -59,7 +61,7 @@ for material: robot.materials for material.maps {
 | `TEXCOORD_0`, `TEXCOORD_1` | `texcoords`, `texcoords2` |
 | `COLOR_0` | `colors`, with alpha 255 if the file has none |
 | Texture coordinates as `u8` or `u16` | Fractions from 0 to 1. Without `normalized` in a file with `KHR_mesh_quantization` they are the whole numbers of the file. |
-| Indices | `indices`. Empty if the file has none. |
+| Indices | `indices`. Empty if the file has none, except for a mirrored mesh. |
 
 | glTF | Material map |
 | --- | --- |
@@ -82,11 +84,18 @@ after its children. The model stands in its bind pose until you play an animatio
   with the name of its node.
 - **Several skins.** All their joints are in one list. A joint that two skins share is
   there once. If they bind it at different places, it is there once for each place.
+  Different means more than a hundred-thousandth of the size of the larger of the two skins.
+- **Far from the origin.** A `float32` near 1,000,000 has steps of 0.06, so smaller distances
+  are lost there. Keep figures near the origin and move them with `model.transform`.
 - **A parent that is larger in one direction.** If its child is turned by 45 degrees, the
   child gets slanted, which a `Transform` cannot hold. The bone keeps its position, the
-  direction and length of its X axis and its volume. Its own children stand in the exact place.
+  direction and length of its X axis and its volume. The joints below it stand in the exact
+  place. A mesh without a skin below it is placed as if there were no slant.
 - **Mirrored bones.** A negative scale stays on its axis, as in raylib. A bone with the
-  scale `(-1, 1, 1)` below a parent with `(1, -1, 1)` has `(-1, -1, 1)`.
+  scale `(-1, 1, 1)` below a parent with `(1, -1, 1)` has `(-1, -1, 1)`. If a scale changes its
+  sign during an animation, the bone keeps its turn. The minus can then be on another axis.
+- **A rotation of four zeros** means no turn. That is only a help for faulty files. Write
+  `(0, 0, 0, 1)` in your own.
 - **At most 256 bones.** A model with more loads without bones and stands still. The log
   shows a warning, and `load_model_animations` returns an error.
 - **At most four bones for each vertex.** If the file has more, the four strongest of the

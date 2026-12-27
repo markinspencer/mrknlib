@@ -131,10 +131,49 @@ with four numbers for each vertex before `upload_mesh`. Then set `model.skeleton
 - Meshes without bones stay as they are. So does a mesh with only one of `bone_indices` and
   `bone_weights`, as in raylib.
 - A bone can change its size, also to 0 and in one direction only.
+- The rotation of a bone that does not turn is `(0, 0, 0, 1)`, as in `Transform.{}`. Four zeros
+  are no rotation and pull all vertices of the bone to one point.
+
+## Let a shader move the vertices
+
+A [shader](shaders.md#meshes-and-models) in the material can do this work on the graphics card.
+It reads the bones of each vertex and gets their matrices in `boneMatrices`, as in raylib 6.2:
+
+```glsl
+#version 330
+#define MAX_BONES 64
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec4 vertexColor;
+in vec4 vertexBoneIndices;
+in vec4 vertexBoneWeights;
+uniform mat4 mvp;
+uniform mat4 boneMatrices[MAX_BONES];
+out vec2 fragTexCoord;
+out vec4 fragColor;
+void main() {
+    mat4 bones = mat4(0.0);
+    for (int i = 0; i < 4; i++) bones += vertexBoneWeights[i]*boneMatrices[int(vertexBoneIndices[i])];
+    fragTexCoord = vertexTexCoord;
+    fragColor = vertexColor;
+    gl_Position = mvp*bones*vec4(vertexPosition, 1.0);
+}
+```
+
+The program stays the same: `update_model_animation`, then `draw_model`.
+
+- If the vertex stage reads `vertexBoneIndices`, `update_model_animation` changes only the pose and
+  `model.bone_matrices`. The vertices and `anim_vertices` stay as they are.
+- `draw_model` sends the matrices. Before `draw_mesh` set them yourself, one by one, with
+  `set_shader_value_matrix`.
+- The list needs a place for each bone of the model. 200 matrices leave room for other values.
+- Turn the normals in the shader too if it uses them.
+- The shader has to deal with vertices without weights and with weights that do not add up to 1.
+- Write the shader into the material before `update_model_animation`.
 
 ## Speed
 
-The processor moves the vertices. In a debug build a model with 224 vertices and 14 bones
+Without such a shader the processor moves the vertices. In a debug build a model with 224 vertices and 14 bones
 takes about 0.1 milliseconds, and ten of them take 1. raylib's robot with 7218 vertices
 and 43 bones takes about 1.7. An update of the same model with the same frame costs the
 same again, so skip it for models that stand still.

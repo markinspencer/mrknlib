@@ -43,6 +43,13 @@ compile_stage :: (stage_text: Stage_Text, stage: compiler.Stage, rules := compil
 
 STAGE_NAMES :: string.["vertex", "fragment"];
 
+version_of :: (text: string) -> s64 {
+    from_word := text_from_version(without_mark(text));
+    if !from_word return 0;
+    number := string_to_int(String.trim_left(after(from_word, "version")));
+    return number;
+}
+
 name_in_source :: (name: string) -> string {
     return ifx name == RESERVED_WORD.value then RESERVED_WORD.name else name;
 }
@@ -73,8 +80,7 @@ OWN_NAMES :: compiler.Macro.[RESERVED_WORD, AUTHOR_MAIN, .{"gl_FragCoord", "mrkn
 BYTE_ORDER_MARK :: "\xEF\xBB\xBF";
 
 complete_source :: (file_text: string, stage: compiler.Stage) -> string {
-    text := file_text;
-    if String.begins_with(text, BYTE_ORDER_MARK) text = slice(text, BYTE_ORDER_MARK.count, text.count - BYTE_ORDER_MARK.count);
+    text := without_mark(file_text);
     if stage == .VERTEX return sprint("%%", text, VERTEX_END);
     if !String.contains(text, "gl_FragCoord") return copy_string(text);
     before := text_until_after_version(text);
@@ -83,12 +89,27 @@ complete_source :: (file_text: string, stage: compiler.Stage) -> string {
     return sprint("%\n%#line %\n%", before, UPWARD_FUNCTION, lines, slice(text, before.count, text.count - before.count));
 }
 
+without_mark :: (text: string) -> string {
+    return ifx String.begins_with(text, BYTE_ORDER_MARK) then after(text, BYTE_ORDER_MARK) else text;
+}
+
 text_until_after_version :: (text: string) -> string {
+    rest := text_from_version(text);
+    return ifx rest then slice(text, 0, text.count - after_line(rest).count) else "";
+}
+
+text_from_version :: (text: string) -> string {
     rest := after_comments(text);
     if !String.begins_with(rest, "#") return "";
-    if !String.begins_with(String.trim_left(slice(rest, 1, rest.count - 1)), "version") return "";
-    rest = after(rest, "\n");
-    return slice(text, 0, text.count - rest.count);
+    rest = String.trim_left(slice(rest, 1, rest.count - 1));
+    return ifx String.begins_with(rest, "version") then rest else "";
+}
+
+after_line :: (text: string) -> string {
+    line := slice(text, 0, text.count - after(text, "\n").count);
+    comment := String.find_index_from_left(line, "/*");
+    if comment < 0 || String.contains(slice(line, 0, comment), "//") return after(text, "\n");
+    return after_line(after(slice(text, comment + 2, text.count - comment - 2), "*/"));
 }
 
 after_comments :: (text: string) -> string {

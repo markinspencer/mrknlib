@@ -86,11 +86,17 @@ Names of materials, pictures and material files can contain spaces and `#`:
 | Line | Meaning |
 | --- | --- |
 | `usemtl Lawn Green` | The material `Lawn Green` |
-| `usemtl Paint #2` | The material `Paint #2`, or `Paint` if there is no `Paint #2` |
+| `usemtl Paint #2 # blue` | The first of `Paint #2 # blue`, `Paint #2` and `Paint` that exists |
 | `usemtl Lawn Green # grass` | `Lawn Green`, if no material has the whole text as its name |
 | `map_Kd planks.png # oak` | The picture `planks.png`, if no file has the whole text as its name |
 | `mtllib my colors.mtl` | The file `my colors.mtl` |
 | `mtllib red.mtl green.mtl` | Both files in this order, if there is no file `red.mtl green.mtl` |
+
+- Several files in one `mtllib` line are separated by spaces. Give a file with a space in its
+  name a line of its own.
+- Quotes belong to the name. `mtllib "my colors.mtl"` does not find `my colors.mtl`.
+- A `\` at the end of a line with a ` #` does not continue the line, because it can belong to a
+  comment. Break such a name before the `#` or not at all.
 
 ## Errors
 

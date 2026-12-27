@@ -22,7 +22,6 @@ Gltf_Bones :: struct {
     from_carrier: [] Matrix;
     carriers: [] s64;
     skins: [] Gltf_Placed_Skin;
-    size_of_largest_skin: float32;
     too_many: bool;
     move: bool;
 }
@@ -32,10 +31,12 @@ Gltf_Bone :: struct {
     parent: s64;
     next_of_node: s64;
     rest: Transform;
+    size_of_skin: float32;
 }
 
 Gltf_Placed_Skin :: struct {
     place: Matrix;
+    size: float32;
     rests: [] Transform;
     bones: [] s64;
 }
@@ -52,7 +53,7 @@ find_bones :: (file: *Gltf_File) -> error: string {
     }
     for * placed, i: bones.skins {
         placed.bones = NewArray(placed.rests.count, s64);
-        for rest, n: placed.rests placed.bones[n] = add_bone(bones, skins[i].joints[n], rest);
+        for rest, n: placed.rests placed.bones[n] = add_bone(bones, .{node = skins[i].joints[n], rest = rest, size_of_skin = placed.size});
     }
 
     moves := moving_nodes(file);
@@ -70,7 +71,7 @@ find_bones :: (file: *Gltf_File) -> error: string {
         if node.mesh == GLTF_NONE || node.skin != GLTF_NONE || carrier == GLTF_NONE || bones.first_of_node[carrier] != GLTF_NONE continue;
         rest, finite := rest_of(file.worlds[carrier]);
         if !finite return tprint("nodes[%]: %", carrier, NOT_FINITE);
-        add_bone(bones, carrier, rest);
+        add_bone(bones, .{node = carrier, rest = rest});
     }
 
     if bones.too_many {
@@ -187,23 +188,24 @@ place_skin :: (file: *Gltf_File, skin: Gltf_Skin, placed: *Gltf_Placed_Skin) -> 
         break;
     }
     placed.rests = NewArray(joints.count, Transform);
-    size := *file.bones.size_of_largest_skin;
     for joint, i: joints {
         from_joint, invertible := matrix_invert(to_joints[i]);
         if !invertible return tprint("The inverse bind matrix of its joint % has no inverse.", i);
         finite: bool;
-        placed.rests[i], finite = rest_of(.{placed.place * from_joint, file.worlds[joint].signs});
+        in_scene := file.worlds[joint];
+        in_scene.world = placed.place * from_joint;
+        placed.rests[i], finite = rest_of(in_scene);
         if !finite return tprint("nodes[%]: %", joint, NOT_FINITE);
-        size.* = max(size.*, distance(placed.rests[0].translation, placed.rests[i].translation));
+        placed.size = max(placed.size, distance(placed.rests[0].translation, placed.rests[i].translation));
     }
     return "";
 }
 
-add_bone :: (bones: *Gltf_Bones, node: s64, rest: Transform) -> s64 {
+add_bone :: (bones: *Gltf_Bones, bone: Gltf_Bone) -> s64 {
     if bones.too_many return 0;
-    known := bones.first_of_node[node];
+    known := bones.first_of_node[bone.node];
     while known != GLTF_NONE {
-        if same_place(bones.list[known].rest, rest, bones.size_of_largest_skin) return known;
+        if same_place(bones.list[known], bone) return known;
         known = bones.list[known].next_of_node;
     }
     if bones.list.count == MOST_BONES {
@@ -211,15 +213,16 @@ add_bone :: (bones: *Gltf_Bones, node: s64, rest: Transform) -> s64 {
         return 0;
     }
     number := bones.list.count;
-    array_add(*bones.list, .{node = node, rest = rest, next_of_node = bones.first_of_node[node]});
-    bones.first_of_node[node] = number;
+    array_add(*bones.list, bone);
+    bones.list[number].next_of_node = bones.first_of_node[bone.node];
+    bones.first_of_node[bone.node] = number;
     return number;
 }
 
-same_place :: (a: Transform, b: Transform, size_of_figure: float32) -> bool {
+same_place :: (a: Gltf_Bone, b: Gltf_Bone) -> bool {
     TOLERANCE :: 0.00001;
-    if distance(a.translation, b.translation) > TOLERANCE * size_of_figure return false;
-    left, right := matrix_of(a), matrix_of(b);
+    if distance(a.rest.translation, b.rest.translation) > TOLERANCE * max(a.size_of_skin, b.size_of_skin) return false;
+    left, right := matrix_of(a.rest), matrix_of(b.rest);
     size, gap: float32;
     for row: 0..2 for column: 0..2 {
         size = max(size, abs(left.coef[row][column]));
@@ -370,6 +373,9 @@ read_animation :: (file: *Gltf_File, stored: Gltf_Animation, animation: *ModelAn
     animation.keyframe_poses, error = allocate_values(*file.allowance, frames, ModelAnimPose);
     if error return error;
     for * animation.keyframe_poses it.* = .[];
+    mirrors:, error = allocate_values(*file.allowance, frames * animation.bone_count, u64);
+    if error return error;
+    defer array_free(mirrors);
 
     moment := new_moment(file, tracks);
     defer free_moment(moment);
@@ -381,8 +387,10 @@ read_animation :: (file: *Gltf_File, stored: Gltf_Animation, animation: *ModelAn
             place, finite := transform_of(moment.worlds[bone.node]);
             if !finite return tprint("frame %, nodes[%]: %", frame, bone.node, NOT_FINITE);
             pose.*[i] = place;
+            mirrors[frame * animation.bone_count + i] = moment.worlds[bone.node].mirrors;
         }
     }
+    for file.bones.list if file.parents[it.node] != GLTF_NONE keep_turn_at_mirrors(animation.keyframe_poses, mirrors, it_index);
     return "";
 }
 

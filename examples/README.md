@@ -53,6 +53,29 @@ the calls.
 down change the speed. It needs Vulkan. The [model](../assets/models/guy/README.md) is by @culacant and free
 (CC0). The [animation guide](../modules/mrknlib/animation.md) explains the calls.
 
+## Lights
+
+[lights.jai](lights.jai) shows four lamps on a floor, a cube and a dancing figure. **Y**, **R**, **G** and **B**
+turn them off and on. It needs Vulkan. The [main README](../README.md#light-a-scene) shows how to build it, and the
+[lighting guide](../modules/mrknlib/lighting.md) explains the calls.
+
+It is a translation of raylib's
+[basic lighting](https://github.com/raysan5/raylib/blob/6.2/examples/shaders/shaders_basic_lighting.c) from C to Jai.
+[rlights.jai](rlights.jai) is one of
+[rlights.h](https://github.com/raysan5/raylib/blob/6.2/examples/shaders/rlights.h). Both are altered versions, not the
+original software. The originals name their authors:
+
+> Example contributed by Chris Camacho (@chriscamacho) and reviewed by Ramon Santamaria (@raysan5)
+>
+> Copyright (c) 2019-2025 Chris Camacho (@chriscamacho) and Ramon Santamaria (@raysan5)
+
+> raylib.lights - Some useful functions to deal with lights data
+>
+> Copyright (c) 2017-2024 Victor Fisac (@victorfisac) and Ramon Santamaria (@raysan5)
+
+They come under the [license of Snake](#snake) above. The [figure](../assets/models/guy/README.md) and the
+[shader](../assets/shaders/README.md) have notes of their own.
+
 ## Cubes and balls
 
 [cubes_and_balls.jai](cubes_and_balls.jai) is a small 3D game written for mrknlib. Move the cube with the arrow

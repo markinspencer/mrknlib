@@ -293,7 +293,7 @@ set_texture_filter(map, .TRILINEAR);
   warning.
 - An image that brings its own smaller levels starts with `.TRILINEAR`.
 - [Meshes](3d.md#the-texture-on-a-mesh) follow the filter and the wrap mode too.
-  [Lit meshes](lighting.md) have a filter argument of their own. Text always stays
+  [Lit meshes](lighting.md#one-light-on-both-renderers) have a filter argument of their own. Text always stays
   sharp.
 
 No filter reads pixels outside of `source`, so you can enlarge one picture of an

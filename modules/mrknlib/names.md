@@ -265,7 +265,7 @@ camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
 | `min` and `max` of a loaded model | `get_model_bounding_box(model)` |
 | `release_model(*model)` | `unload_model(model)` |
 
-The [lit mesh calls](lighting.md) keep their names, `Transform3` and `Mesh_Instance`.
+The [lit mesh calls](lighting.md#one-light-on-both-renderers) keep their names, `Transform3` and `Mesh_Instance`.
 This gives the matrix of a `Transform3`:
 
 ```jai

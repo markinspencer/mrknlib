@@ -33,6 +33,7 @@ The expected values follow from the glTF 2.0 format and from geometry. The
 | Three corners without indices or material | One triangle, no other arrays, the default material |
 | A mesh in a turned node below a parent that is moved and scaled | (1, 0, 0) lands at (12, 2, 0) |
 | A matrix that doubles X | Moved corners. The normal (0.707, 0.707, 0) becomes (0.447, 0.894, 0). |
+| A matrix that slants Y towards X | (0, 1, 0) lands at (1, 1, 0) |
 | A node with the scale (-1, 1, 1), with and without indices | The front of the triangle points to (-1, 1, 1). The sign of the tangents flips. |
 | Positions as `u16`, normalized `s16` and `s8` | 65535 stays 65535, -32768 becomes -1, -128 stays -128 |
 | Texture coordinates as `float32`, `u8` and `u16`, with and without `normalized` | 255 and 65535 become 1 |

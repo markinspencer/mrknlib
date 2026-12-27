@@ -30,7 +30,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 108 matches on Vulkan, 3 on Direct3D 12, `PASS own shaders`, the line that loads
+Expect 111 matches on Vulkan, 3 on Direct3D 12, `PASS own shaders`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/own_shaders.jai) compares every pixel with zero tolerance. It
 runs everything three times: at 400 by 200, after a resize to 420 by 240, and at 400
@@ -47,8 +47,9 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | --- | --- |
 | `shapes` | Rectangles, textures, mirrored parts, thin and thick lines and outlines inside the shader are swapped, those outside are not. `clear_background` keeps its color. Circles, gradients and text are checked at nine points. |
 | `values`, `kept-values` | 19 squares show one value each: `float`, `vec2`, `vec3`, `vec4`, `ivec3`, `uint`, `bool`, three elements of a `vec3` list, a `float` list, a struct in a list, a moved point through a `mat4`, and start values from the text. A value set between two squares changes only the later one. In the next frame all of them are still there. |
-| `start-values` | Four squares show start values: a struct, a list of structs, a struct with a matrix and a list inside, and one that only the vertex stage has. |
-| `numbers-of-another-kind` | After a refused `s32` for a `uint`, `u32` for an `ivec2` and whole numbers for a `vec3` the squares still show the last values. A `bool` takes `s32` and `u32`. |
+| `start-values` | Five squares show start values: a struct, a list of structs, a struct with a matrix and a list inside, one that only the vertex stage has, and `0.0` in one stage with `-0.0` in the other. |
+| `numbers-of-another-kind` | After a refused `s32` for a `uint`, `u32` for an `ivec2` and whole numbers for a `vec3` the squares still show the last values. A `bool` takes `s32` and `u32`. A list of `Vector2` for a `vec3` list and of `Vector4` for a `float` list are refused, plain numbers and `Vector3` are taken. |
+| `older-versions` | Texts for `#version 140`, `150` and `310 es` with `bool`, `uint` and a start value show the right colors. A vertex stage with `gl_VertexIndex` loads with a warning, and its start value is 0. |
 | `many-values` | 5,000 squares with a value of their own in one frame. |
 | `wrap` | Texture coordinates from -1 to 2 with `.REPEAT`, `.CLAMP` and `.MIRROR_REPEAT`. |
 | `window-coordinates`, `target-coordinates`, `steps` | `gl_FragCoord` starts at the lower left in the window and in a render texture. `dFdy` counts upwards. |
@@ -62,7 +63,7 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | `nested`, `suspended`, `after-discarded`, `after-canceled` | A second begin switches the shader. A render texture starts without one. A frame with a missing end is not shown, and the next one is right. |
 | `target-read-in-frame` | Reading a render texture in the middle of a frame leaves the drawings before and after it alone. |
 | `unused-names`, `memory` | Names that a shader does not use cause no error. A uniform may be called `sampler`. Loading and unloading keeps no memory. |
-| `other-ways` | A text with a byte order mark, `texture2D` with two and three arguments, `gl_FragColor`, a second output that is never written and an `#extension` inside an unused `#ifdef` work as in raylib. |
+| `other-ways` | A text with a byte order mark, `texture2D` with two and three arguments, `gl_FragColor`, a second output that is never written, an `#extension` inside an unused `#ifdef` and a comment that starts on the line of `#version` and ends later work as in raylib. |
 
 The fixture also compares the text of each refusal, for example the file name and the line of a
 mistake, locations of other shaders, wrong types, uniforms that differ between the stages and textures of
@@ -168,8 +169,12 @@ Each of these changes made the check fail with the message on the right.
 | Do not wait before the vertex stage | `SYNC-HAZARD-READ-AFTER-WRITE` |
 | Cut thin, thick or dashed lines or a line strip before the vertex stage | `moved-lines` pixels (20, 10), (20, 18), (20, 30) and (20, 40) |
 | Ignore start values inside structs | `This uniform is a uint. Pass one u32.`, because the second pass also finds each `bool` |
-| Take an `s32` for a `uint` or whole numbers for a `vec3` | `expected the error ... got true` |
+| Take an `s32` for a `uint`, whole numbers for a `vec3` or `Vector2` for a `vec3` list | `expected the error ... got true` |
 | Accept other types or start values in the two stages | `a refused shader is empty` |
+| Compare start values by their bits | `The uniform 'zero' has different start values in the two stages.` |
+| Refuse a text whose start values cannot be read | The reason in place of the shader |
+| Load it without a word | `warn about unread start values` |
+| End a comment with the line of `#version` | `no matching overloaded function found` |
 | Count names that only an unread output, another element or a whole struct touches | `inputs that only an unread output needs are -1` or `the shader does not use ...` |
 | Let `texture2D` take only two arguments | `Too many args in macro texture2D` |
 | Draw billboards without the shader | `billboards` pixel (0, 0) |

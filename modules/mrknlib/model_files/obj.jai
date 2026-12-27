@@ -118,7 +118,8 @@ obj_model :: (file: *Obj_File) -> Model, error: string {
 obj_image :: (file: *Obj_File, name: string) -> Image, error: string {
     if file.picture_allowance < 0 return .{}, TOO_MANY_PICTURES;
     found := name;
-    for spellings(name) if is_file_beside(file.name, it) {
+    cuts: [MOST_SPELLINGS] string = ---;
+    for < spellings(name, *cuts) if is_file_beside(file.name, it) {
         found = it;
         break;
     }
@@ -139,6 +140,7 @@ String :: #import "String";
 
 NONE :: -1;
 MOST_LIBRARIES :: 256;
+MOST_SPELLINGS :: 64;
 NAME_BYTES :: 128;
 
 Reader :: struct {
@@ -234,13 +236,15 @@ rest_of_line :: (reader: *Reader) -> string {
     return builder_to_string(*joined);
 }
 
-spellings :: (name: string) -> [3] string {
-    before_first, before_last := name, name;
+spellings :: (name: string, cuts: *[MOST_SPELLINGS] string) -> shortest_first: [] string {
+    count := 0;
     for 1..name.count - 1 if starts_comment(name, it) {
-        before_last = String.trim(String.slice(name, 0, it), " \t");
-        if before_first.count == name.count before_first = before_last;
+        if count == MOST_SPELLINGS - 1 break;
+        cuts.*[count] = String.trim(String.slice(name, 0, it), " \t");
+        count += 1;
     }
-    return .[name, before_last, before_first];
+    cuts.*[count] = name;
+    return array_view(cuts.*, 0, count + 1);
 }
 
 at_line :: (reader: Reader, error: string) -> string {
@@ -314,7 +318,8 @@ read_records :: (file: *Obj_File) -> error: string {
     seen: Counts;
     material := NONE;
     starts_part := true;
-    add_names_before_comments(file);
+    unnamed := add_names_before_comments(file);
+    if unnamed return unnamed;
     reader := Reader.{rest = file.text};
     while reader.rest {
         error: string;
@@ -391,7 +396,8 @@ find_value :: (text: string, name: string, count: s64, seen: s64) -> s32, error:
 
 find_material :: (file: *Obj_File, line: s64, name: string) -> number: s64, error: string {
     if !name return NONE, "";
-    for spellings(name) {
+    cuts: [MOST_SPELLINGS] string = ---;
+    for < spellings(name, *cuts) {
         known, number := table_find(*file.material_numbers, it);
         if known return number, "";
     }
@@ -405,14 +411,20 @@ find_material :: (file: *Obj_File, line: s64, name: string) -> number: s64, erro
     return NONE, "";
 }
 
-add_names_before_comments :: (file: *Obj_File) {
-    for material, number: file.materials for name: spellings(material.name) {
-        if !table_contains(*file.material_numbers, name) table_add(*file.material_numbers, name, number);
+add_names_before_comments :: (file: *Obj_File) -> error: string {
+    cuts: [MOST_SPELLINGS] string = ---;
+    for material, number: file.materials for name: spellings(material.name, *cuts) {
+        if table_contains(*file.material_numbers, name) continue;
+        error := spend(*file.allowance, NAME_BYTES);
+        if error return error;
+        table_add(*file.material_numbers, name, number);
     }
+    return "";
 }
 
 add_libraries :: (file: *Obj_File, names: string) -> error: string {
-    for spellings(names) if is_library(file, it) return add_library(file, it);
+    cuts: [MOST_SPELLINGS] string = ---;
+    for < spellings(names, *cuts) if is_library(file, it) return add_library(file, it);
 
     if !lists_a_library(file, names) return add_library(file, names);
     words := Reader.{rest = names};
@@ -482,7 +494,7 @@ read_material_record :: (file: *Obj_File, reader: *Reader, known: s64) -> error:
     is :: String.equal_nocase;
     key := next_word(reader);
     if is(key, "newmtl") {
-        error := spend(*file.allowance, size_of(Obj_Material) + MATERIAL_BYTES + 2 * NAME_BYTES);
+        error := spend(*file.allowance, size_of(Obj_Material) + MATERIAL_BYTES + NAME_BYTES);
         if !error array_add(*file.materials, .{name = rest_of_line(reader)});
         return error;
     }

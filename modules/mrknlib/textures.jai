@@ -13,6 +13,15 @@ RenderTexture2D :: struct {
 
 TextureFilter :: renderer_types.TextureFilter;
 TextureWrap :: renderer_types.TextureWrap;
+TextureCubemap :: Texture2D;
+
+CubemapLayout :: enum s32 {
+    AUTO_DETECT;
+    LINE_VERTICAL;
+    LINE_HORIZONTAL;
+    CROSS_THREE_BY_FOUR;
+    CROSS_FOUR_BY_THREE;
+}
 
 load_texture :: (file_name: string) -> Texture2D, string {
     texture, error := open_texture_file(file_name);
@@ -24,6 +33,10 @@ load_texture_from_image :: (image: Image) -> Texture2D, string {
     texture, error := upload_image(image);
     if error log_error("%", error);
     return texture, error;
+}
+
+load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string {
+    return .{}, "load_texture_cubemap() is not ready yet.";
 }
 
 load_image_from_texture :: (texture: Texture2D) -> Image, string {

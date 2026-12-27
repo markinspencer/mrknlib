@@ -2,9 +2,9 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Drawing in 3D](../../../modules/mrknlib/3d.md) · [Lighting](../../../modules/mrknlib/lighting.md) · [Signal Ridge sample](../../../examples/external/ridge/README.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Views, meshes, models and materials have raylib's names. The light keeps its own calls until
-shaders follow. The [model guide](../../../modules/mrknlib/models.md) lists every difference from raylib. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
-[geometry](../../../verification/scenarios/geometry.md), [lighting](../../../verification/scenarios/lighting.md) and [filtering](../../../verification/scenarios/filtering.md) compare the renderers.
+[What the columns mean](../Parity.md#coverage-rules). Views, meshes, models and materials have raylib's names. Light comes from a shader in the
+material, as in raylib. `draw_lit_mesh` stays for Direct3D 12. The [model guide](../../../modules/mrknlib/models.md) lists every difference from raylib. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
+[geometry](../../../verification/scenarios/geometry.md), [lighting](../../../verification/scenarios/lighting.md) and [filtering](../../../verification/scenarios/filtering.md) compare the renderers. The [mesh shader checks](../../../verification/scenarios/mesh-shaders.md) cover shaders in materials.
 
 ## Shapes in a 3D view
 
@@ -70,10 +70,10 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 | `UploadMesh` | `upload_mesh(*mesh, dynamic)` | Both | R6 | The arrays stay with the program. `create_lit_mesh` makes a mesh for `draw_lit_mesh`. |
 | `UpdateMeshBuffer` | `update_mesh_buffer(mesh, index, data, offset)` | Vulkan | R6 | `index` is a `MeshBuffer`. What was drawn before keeps its shape. |
 | `UnloadMesh` | `unload_mesh(mesh)` | Both | R6 | Leaves arrays of the program alone. `release_lit_mesh` for a lit mesh. |
-| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Transparency, vertex colors and repeated textures need Vulkan. `draw_lit_mesh` adds one directional light. |
-| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. Transparency, vertex colors and repeated textures need Vulkan. |
+| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Shaders, transparency, vertex colors and repeated textures need Vulkan. `draw_lit_mesh` adds one directional light on both. |
+| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint`. Shaders, transparency, vertex colors and repeated textures need Vulkan. |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
-| `GenMeshTangents` | `gen_mesh_tangents(mesh)` | Both | R6 | For a mesh that is uploaded without tangents they stay in memory. New ones for a mesh uploaded with tangents need Vulkan. |
+| `GenMeshTangents` | `gen_mesh_tangents(mesh)` | Both | R6 | After `upload_mesh` Vulkan sends them to the graphics card. Direct3D 12 keeps them in memory and cannot change those of the upload. |
 | `ExportMesh` | | Later | R6 | `export_mesh` returns an error for now. |
 | `ExportMeshAsCode` | | Later | R6 | `export_mesh_as_code` returns an error for now. |
 
@@ -103,9 +103,9 @@ The [model checks](../../../verification/scenarios/models-3d.md) give one mesh o
 | --- | --- | --- | --- | --- |
 | `LoadMaterials` | | Later | R6 | `load_materials` returns an error for now. `load_model` loads the materials of a model. |
 | `LoadMaterialDefault` | `load_material_default()` | Both | R6 | White, without a texture. |
-| `IsMaterialValid` | `is_material_valid(material)` | Both | R6 | False after `unload_material`. |
-| `UnloadMaterial` | `unload_material(material)` | Both | R6 | Releases the textures it shows too, as raylib does. |
-| `SetMaterialTexture` | `set_material_texture(*material, map_type, texture)` | Both | R6 | Only the `.DIFFUSE` map changes the picture so far. |
+| `IsMaterialValid` | `is_material_valid(material)` | Both | R6 | False after `unload_material` or `unload_shader`. A material without a shader is valid. |
+| `UnloadMaterial` | `unload_material(material)` | Both | R6 | Releases its shader and the textures it shows too, as raylib does. |
+| `SetMaterialTexture` | `set_material_texture(*material, map_type, texture)` | Both | R6 | Without an own shader only the `.DIFFUSE` map changes the picture. |
 | `SetModelMeshMaterial` | `set_model_mesh_material(*model, mesh_id, material_id)` | Both | R6 | Both numbers start at 0. |
 
 ## Skeletal animation
@@ -115,7 +115,7 @@ Check a single joint that translates from 0 to 2 units. An equal blend of those 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `LoadModelAnimations` | `load_model_animations(file_name)` | Both | R6 | IQM, glTF and GLB. M3D follows. |
-| `UpdateModelAnimation` | `update_model_animation(model, anim, frame)` | Vulkan | R6 | Negative frames count back from the end. The processor moves the vertices. |
+| `UpdateModelAnimation` | `update_model_animation(model, anim, frame)` | Vulkan | R6 | Negative frames count back from the end. The processor moves the vertices, or a shader that reads `boneMatrices`. |
 | `UpdateModelAnimationEx` | `update_model_animation(model, anim_a, frame_a, anim_b, frame_b, blend)` | Vulkan | R6 | Both animations need the bones of the model. |
 | `UnloadModelAnimations` | `unload_model_animations(animations)` | Both | R6 | Takes the whole list. |
 | `IsModelAnimationValid` | `is_model_animation_valid(model, anim)` | Both | R6 | Compares the number of bones, as raylib does. Also false for an unloaded model or animation. |

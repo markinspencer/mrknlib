@@ -1,12 +1,103 @@
-# Directional mesh lighting
+# Light
 
-Draw lit meshes on Vulkan or Direct3D 12 with the same calls. Build a
+Light comes from a [shader](shaders.md), as in raylib. It works out for each pixel how much
+light arrives there. You write it into the material of a mesh or a model. This needs the
+Vulkan renderer. For Direct3D 12 there is [one light on both renderers](#one-light-on-both-renderers).
+
+raylib's own shader for up to four lamps is in
+[`assets/shaders`](../../assets/shaders/README.md). [`rlights.jai`](../../examples/rlights.jai)
+sets its values. Copy both into your project.
+
+```jai
+#import "Basic";
+#import "Math";
+#import "mrknlib";
+#load "rlights.jai";
+
+main :: () {
+    ok, error := init_window(800, 450, "Light");
+    if !ok { print("%\n", error); return; }
+    defer close_window();
+    set_target_fps(60);
+
+    shader:, error = load_shader("assets/shaders/lighting.vs", "assets/shaders/lighting.fs");
+    if error { print("%\n", error); return; }
+    view := get_shader_location(shader, "viewPos");
+    set_shader_value(shader, get_shader_location(shader, "ambient"), Vector4.{0.5, 0.5, 0.5, 1});
+    lamp := create_light(.POINT, .{0, 1.5, 1.5}, .{0, 0, 0}, WHITE, shader);
+
+    ball := gen_mesh_sphere(1, 32, 32);
+    defer unload_mesh(ball);
+    material := load_material_default();
+    defer unload_material(material);
+    material.shader = shader;
+    material.maps[MaterialMapIndex.DIFFUSE].color = ORANGE;
+    camera := Camera3D.{position = .{0, 2, 5}};
+
+    while !window_should_close() {
+        reset_temporary_storage();
+        lamp.position.x = 2 * sin(cast(float32) get_time());
+        update_light_values(shader, lamp);
+        set_shader_value(shader, view, camera.position);
+
+        begin_drawing();
+        clear_background(DARKBLUE);
+        begin_mode_3d(camera);
+        draw_mesh(ball, material, matrix_identity());
+        draw_sphere(lamp.position, 0.1, lamp.color);
+        end_mode_3d();
+        end_drawing();
+    }
+}
+```
+
+The [lights example](../../examples/lights.jai) has four lamps, a dancing figure and keys that
+switch the lamps.
+
+## What gets light
+
+- **A mesh**: write the shader into `material.shader`. `unload_material` then releases it too.
+- **A model**: write it into every material, `for * model.materials it.shader = shader;`.
+  Unload it yourself after `unload_model`.
+- **Cubes, balls and other [3D shapes](shapes-3d.md)**: draw them between
+  `begin_shader_mode(shader)` and `end_shader_mode()`.
+- **An [animated model](animation.md)**: nothing more to do. Its normals turn with the bones.
+
+The shader needs the `normals` of the mesh. Every [generated mesh](generated-meshes.md) has them,
+and so do most files. Without them each point counts as if it faced along Z, `(0, 0, 1)`.
+
+## The values of the shader
+
+| Uniform | Meaning |
+| --- | --- |
+| `viewPos` | Place of the camera, for the shine. Set it again when the camera moves. |
+| `ambient` | Light that is everywhere. The shader divides it by 10, so `0.5` is a weak one. |
+| `lights[0]` to `lights[3]` | `enabled`, `type`, `position`, `target` and `color` of a lamp |
+
+`create_light(type, position, target, color, shader)` turns on the next free lamp and
+`update_light_values(shader, light)` sends your changes. `.POINT` shines from `position` to all
+sides. `.DIRECTIONAL` is like the sun: only the direction from `position` to `target` counts.
+
+- Light does not get weaker with the distance, and nothing casts a shadow.
+- The light of all lamps is added. A color that gets too bright turns white.
+- At the end the shader makes every color brighter (gamma 2.2), as in raylib. So `ORANGE` looks golden.
+- For more lamps, change `MAX_LIGHTS` in `lighting.fs` and in `rlights.jai`.
+- A value changes only what you draw afterwards, so two meshes can have different light.
+
+raylib's shaders for fog, normal maps and physically based colors work the same way. Take them from
+the folder [`glsl330`](https://github.com/raysan5/raylib/tree/6.2/examples/shaders/resources/shaders/glsl330).
+The [shader guide](shaders.md#meshes-and-models) lists what a shader gets from a mesh and its material.
+
+## One light on both renderers
+
+These calls draw meshes with one directional light, on Vulkan and on Direct3D 12. They are
+older than shaders in materials and have a mesh type of their own. Build a
 [standalone example](../../examples/external/lighting/main.jai) with the
 [relocatable project command](../../README.md#build-a-relocatable-jai-project).
 Run it again with `unlit` to display the same surface with its original
 texture colors.
 
-## Upload and draw
+### Upload and draw
 
 Supply a position, UV and object-space normal for each vertex. Use the
 same indices as an unlit mesh when each vertex already has the right
@@ -67,7 +158,7 @@ For positional calls, the scalar form takes the filter after the
 texture and before the light. The instance forms take it after
 `instances` and before the light.
 
-## Light and transforms
+### Light and transforms
 
 `Directional_Light.direction` is the world-space vector pointing from the
 surface toward the light. Its length does not change the result.
@@ -97,7 +188,7 @@ would give about 118. Choose `ambient` for the encoded result you want.
 The depth works as for [everything in a 3D view](3d.md#what-covers-what). Texture
 coordinates count from the top left corner, (0, 0), to the bottom right one, (1, 1).
 
-## Limits and errors
+### Limits and errors
 
 - Supply at most 16,777,216 vertices and at most 1 GiB of vertex and index
   data per upload, subject to available memory. Each lit vertex uses 32
@@ -124,4 +215,6 @@ coordinates count from the top left corner, (0, 0), to the bottom right one, (1,
   nearest unlit meshes still draw. Restore the file to draw lit meshes again.
 
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
-sample colors, instances, depth and resource ownership.
+sample colors, instances, depth and resource ownership of these calls. The
+[checks for shaders on meshes](../../verification/scenarios/mesh-shaders.md) compare the
+shader for lamps with its formula.

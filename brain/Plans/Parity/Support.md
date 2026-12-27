@@ -21,20 +21,20 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | The same names | Both | R3 | The file callbacks also get a pointer of yours. [Which calls use them](../../../modules/mrknlib/files.md#callbacks) |
 | `Rectangle`, `NPatchInfo` | The same names | Both | R4 | The same fields. |
 | `Image` | `Image` | Both | R4 | `data` is a `[] u8`. An image also remembers its allocator. |
-| `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | `Texture2D`, `RenderTexture2D` | Both | R4 | The two short names do not exist. `RenderTexture2D.depth` stays empty until 3D can be drawn into render textures (R6). |
-| `TextureCubemap` | | Later | R6 | Sample each labeled face along the expected axis. |
+| `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | `Texture2D`, `RenderTexture2D` | Both | R4 | The two short names do not exist. `RenderTexture2D.depth` holds the depth of a 3D view, on Vulkan. |
+| `TextureCubemap` | `TextureCubemap` | Later | R6 | The type exists, `load_texture_cubemap` returns an error for now. Sample each labeled face along the expected axis. |
 | `Font` | `Font` | Both | R5 | `id` and `base_size`. Its texture and glyphs come with R5. |
 | `GlyphInfo` | | Later | R5 | Images, advances, offsets and atlas regions of the glyphs. |
-| `Mesh`, `Model` | `Mesh`, `Model` | Both | R6 | Static geometry with one surface. The fields change with the 3D interface. |
-| `Transform` | | Later | R6 | Position, rotation and scale of a bone. `Transform3` is something else, a matrix for mesh draws. |
-| `Shader`, `MaterialMap`, `Material` | | Later | R6 | Shaders for 2D come with #109. Detect accidental reuse on the next draw. |
-| `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | | Later | R6 | Verify hierarchy order, bind pose and animated transforms at fixed times. |
+| `Mesh`, `Model` | The same names | Both | R6 | Slices take the place of pointers and counts. `id` says [who releases them](../../../modules/mrknlib/3d.md). |
+| `Transform` | `Transform` | Both | R6 | Position, rotation and scale of a bone. `Transform3` is something else, a matrix for lit meshes. |
+| `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. Shaders draw on Vulkan. |
+| `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | The same names | Both | R6 | Slices take the place of pointers and counts. Animations play on Vulkan. |
 | `Ray` | `Ray` | Both | R6 | `position` and `direction`. |
-| `RayCollision`, `BoundingBox` | | Later | R6 | Check distance, contact point and surface normal for hits, misses and inside origins. |
+| `RayCollision`, `BoundingBox` | The same names | Both | R6 | The same fields. |
 | `Sound` | `Sound` | Both | R7 | `stream` and `frame_count`. |
 | `Wave`, `AudioStream`, `Music`, `AudioCallback` | | Later | R7 | `AudioStream` exists as a part of `Sound` and has no calls yet. Check decoded samples, seek position, buffer size, callback lifetime and final silence. |
 | `rAudioBuffer`, `rAudioProcessor` | | Later | R7 | These are opaque in C. Verify equivalent lifetimes through public stream operations. |
-| `VrDeviceInfo`, `VrStereoConfig` | | Later | R8 | Confirm two eye transforms, viewports and distortion parameters with known device inputs. |
+| `VrDeviceInfo`, `VrStereoConfig` | The same names | Later | R8 | The types exist, their calls return an error for now. Confirm two eye transforms, viewports and distortion parameters with known device inputs. |
 
 ## Options and flags
 
@@ -51,14 +51,14 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`MouseCursor`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L723) | 11 | Both | R3 | The driver without a desktop has only two of them. No check shows the others yet. |
 | [`GamepadButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L738) | 18 | Both | R3 | A real controller waits for #102. |
 | [`GamepadAxis`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L760) | 6 | Both | R3 | A real controller waits for #102. |
-| [`MaterialMapIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L770) | 11 | Later | R6 | Give each material slot a different test image. |
-| [`ShaderLocationIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L790) | 30 | Later | R6 | Check positions, maps, skinning and instance inputs. |
-| [`ShaderUniformDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L827) | 13 | Later | R4 | Comes with #109. Read back colors encoding each parameter type. |
-| [`ShaderAttributeDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L844) | 4 | Later | R4 | Comes with #109. Detect swapped components and widths. |
+| [`MaterialMapIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L770) | 11 | Both | R6 | Only `ALBEDO` changes the picture without a shader of your own. |
+| [`ShaderLocationIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L790) | 30 | Both | R6 | The places in `Shader.locs`. |
+| [`ShaderUniformDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L827) | 13 | Both | R4 | Shaders take values on Vulkan. |
+| [`ShaderAttributeDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L844) | 4 | Both | R4 | No call takes it, as in raylib. |
 | [`PixelFormat`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L853) | 24 | Both | R4 | The [pixel check](../../../verification/scenarios/pixels.md) covers bytes for each uncompressed format and block sizes for each compressed one. |
-| [`TextureFilter`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L883) | 6 | Vulkan | R4 | Meshes take `.POINT`, `.BILINEAR` and `.TRILINEAR` in the draw call on both renderers. |
-| [`TextureWrap`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L893) | 4 | Vulkan | R4 | Meshes always clamp. |
-| [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Later | R6 | Verify face order and orientation for each source layout. |
+| [`TextureFilter`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L883) | 6 | Vulkan | R4 | A mesh follows the filter of its texture. Lit meshes take `.POINT`, `.BILINEAR` and `.TRILINEAR` in the draw call on both renderers. |
+| [`TextureWrap`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L893) | 4 | Vulkan | R4 | A mesh follows the wrap mode of its texture. Lit meshes always clamp. |
+| [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Later | R6 | The names exist, `load_texture_cubemap` returns an error for now. Verify face order and orientation for each source layout. |
 | [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Later | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
 | [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Vulkan | R4 | |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Both | R3 | A real touch screen waits for #102. |
@@ -169,10 +169,10 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `BDF` | Off | Both | R5 | A part of BDF. [What a file may contain](../../../modules/mrknlib/fonts.md#bdf-text) |
 | `OBJ` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover parts, faces of any size, normals and damaged files. |
 | `MTL` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover colors, pictures beside the model and missing files. |
-| `IQM` | On | Both | R6 | [IQM checks](../../../verification/scenarios/iqm.md) cover meshes, bones and animations. Playing them follows. |
-| `GLTF` | On | Both | R6 | [glTF checks](../../../verification/scenarios/gltf.md) cover text and binary files with materials. Bones and animations remain. |
-| `VOX` | On | Later | R6 | Palette index and axis order |
-| `M3D` | On | Later | R6 | Geometry and hierarchy |
+| `IQM` | On | Both | R6 | [IQM checks](../../../verification/scenarios/iqm.md) cover meshes, bones and animations. |
+| `GLTF` | On | Both | R6 | [glTF checks](../../../verification/scenarios/gltf.md) cover text and binary files with materials, bones and animations. Morph targets do not move. |
+| `VOX` | On | Later | R8 | Palette index and axis order |
+| `M3D` | On | Later | R8 | Geometry and hierarchy |
 | `WAV` | On | Both | R7 | Signed 16-bit samples, mono or stereo. Other encodings remain. |
 | `OGG` | On | Later | R7 | Vorbis stream boundary and seek |
 | `MP3` | On | Later | R7 | Frame boundaries and encoder delay |

@@ -23,7 +23,7 @@ Uniform :: struct {
     type: Value_Type;
     stride, column_stride: s32;
     offsets: [STAGES] s64 = .[-1, -1];
-    started: bool;
+    declared, started: bool;
 }
 
 Sampler :: struct {
@@ -51,6 +51,7 @@ Program :: struct {
     block_bytes: [STAGES] s64;
     reads_textures: [STAGES] bool;
     moves_vertices: bool;
+    lost_start_values: [STAGES] bool;
     modules: [STAGES] [] u32;
 }
 
@@ -61,12 +62,12 @@ build :: (stages: [STAGES] Stage_Text) -> *Program, error: string {
     program.moves_vertices = stages[0].text != DEFAULT_VERTEX_STAGE;
     modules: [STAGES] Module;
     defer for * modules release_module(it);
-    needs_declarations: [STAGES] bool;
+    needs_declarations, has_start_values: [STAGES] bool;
     error: string;
     for stages if !error {
         compiled:, error = compile_stage(it, cast(compiler.Stage) it_index);
         if error break;
-        needs_declarations[it_index] = compiled.ignored_start_values;
+        has_start_values[it_index] = compiled.ignored_start_values;
         modules[it_index] = read_module(compiled.words);
     }
     if !error error = join(*modules[0], *modules[1]);
@@ -74,8 +75,13 @@ build :: (stages: [STAGES] Stage_Text) -> *Program, error: string {
     if !error error = compare_uniforms(*modules[0], *modules[1]);
     for * modules if !error error = add_resources(program, it, it_index);
     if !error error = lay_out(program, *modules[0]);
-    for * needs_declarations if has_unsigned(program, it_index) it.* = true;
-    for stages if !error && needs_declarations[it_index] error = read_declarations(program, it, it_index);
+    for * needs_declarations it.* = has_start_values[it_index] || has_unsigned(program, it_index);
+    for stages if !error && needs_declarations[it_index] {
+        compiled, readable := compile_declarations(it, cast(compiler.Stage) it_index);
+        if readable error = read_declarations(program, compiled.words, it_index);
+        else program.lost_start_values[it_index] = has_start_values[it_index];
+    }
+    for * program.uniforms if it.type.base == .UINT && !it.declared it.type.base = .BOOL;
     if error {
         free_program(program);
         return null, error;
@@ -487,15 +493,19 @@ align :: (value: s64, to: s64) -> s64 {
     return (value + to - 1) / to * to;
 }
 
-read_declarations :: (program: *Program, text: Stage_Text, stage: s64) -> error: string {
-    compiled, error := compile_stage(text, cast(compiler.Stage) stage, .OPENGL);
-    if error return error;
-    module := read_module(compiled.words);
+compile_declarations :: (text: Stage_Text, stage: compiler.Stage) -> compiler.Compilation, readable: bool {
+    OLDEST_VERSION :: 330;
+    compiled, error := compile_stage(text, stage, ifx version_of(text.text) < OLDEST_VERSION then .OPENGL_WITH_330 else .OPENGL);
+    return compiled, !error;
+}
+
+read_declarations :: (program: *Program, words: [] u32, stage: s64) -> error: string {
+    module := read_module(words);
     defer release_module(*module);
     START_VALUE :: 3;
     for variables_in(*module, .UNIFORM_CONSTANT) {
         start := ifx operand_count(*module, it) > START_VALUE then operand(*module, it, START_VALUE) else NO_START_VALUE;
-        error = read_declaration(program, *module, stage, module.ids[it].name, pointed_type(*module, it), start);
+        error := read_declaration(program, *module, stage, module.ids[it].name, pointed_type(*module, it), start);
         if error return error;
     }
     return "";
@@ -512,18 +522,36 @@ read_declaration :: (program: *Program, module: *Module, stage: s64, name: strin
     if parts.count return "";
     for * uniform: program.uniforms if uniform.name == name && uniform.offsets[stage] >= 0 {
         is_bool := operation_of(module, scalar_of(module, type)) == .TYPE_BOOL;
-        in_both := stage && uniform.offsets[0] >= 0;
-        if in_both && is_bool != (uniform.type.base == .BOOL) return different_types(name);
+        if uniform.declared && is_bool != (uniform.type.base == .BOOL) return different_types(name);
         if is_bool uniform.type.base = .BOOL;
+        uniform.declared = true;
         if start == NO_START_VALUE return "";
         words: [..] u32;
         words.allocator = temp;
         flatten(module, type, start, *words);
-        changed := write(program, program.values.data, uniform, 0, uniform.count, words.data);
-        if changed && uniform.started return tprint("The uniform '%' has different start values in the two stages.", name);
+        if uniform.started && !holds(program, uniform, words) return tprint("The uniform '%' has different start values in the two stages.", name);
+        write(program, program.values.data, uniform, 0, uniform.count, words.data);
         uniform.started = true;
     }
     return "";
+}
+
+holds :: (program: *Program, uniform: *Uniform, words: [] u32) -> bool {
+    VERTEX :: 0;
+    value := program.values.data + program.block_starts[VERTEX] + uniform.offsets[VERTEX];
+    rows, columns := cast(s64) uniform.type.rows, cast(s64) uniform.type.columns;
+    for word: words {
+        column, row := it_index / rows, it_index % rows;
+        element, column_of_element := column / columns, column % columns;
+        place := element * uniform.stride + column_of_element * uniform.column_stride + row * size_of(u32);
+        if !same_number(uniform.type.base, (cast(*u32) (value + place)).*, word) return false;
+    }
+    return true;
+}
+
+same_number :: (base: Base, a: u32, b: u32) -> bool {
+    first, second := a, b;
+    return a == b || (base == .FLOAT && (cast(*float32) *first).* == (cast(*float32) *second).*);
 }
 
 parts_with_names :: (module: *Module, name: string, type: u32) -> types: [] u32, names: [] string {

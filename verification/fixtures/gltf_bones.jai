@@ -56,8 +56,7 @@ expect_corner :: (name: string, model: Model, mesh: s64, vertex: s64, pose: Mode
 }
 
 expect_place :: (name: string, actual: Transform, place: Vector3, turn: [4] float32 = UNTURNED, size: float32 = 1) {
-    numbers := (cast(*[10] float32) *actual).*;
-    expect_floats(name, numbers, place.x, place.y, place.z, turn[0], turn[1], turn[2], turn[3], size, size, size);
+    expect_transform(name, actual, .{place, .{turn[0], turn[1], turn[2], turn[3]}, .{size, size, size}});
 }
 
 LEG :: #string END
@@ -153,8 +152,9 @@ check_quarter_turn_in_a_wide_chain :: (side: float32) {
     for pose: ModelAnimPose.[model.skeleton.bind_pose, animations[0].keyframe_poses[0]] {
         elbow, tip := pose[1], pose[2];
         width: float32 = ifx it_index == 0 then 2 else 3;
-        expect_floats("the elbow of a wide chain", (cast(*[10] float32) *elbow).*, side * width, 0, 0, 0, 0, side * HALF_ROOT, HALF_ROOT, side, width, 1);
-        expect_floats("the tip of a wide chain", (cast(*[10] float32) *tip).*, side * width, 1, 0, 0, 0, side * HALF_ROOT, HALF_ROOT, side, width, 1);
+        turn, size := Quaternion.{0, 0, side * HALF_ROOT, HALF_ROOT}, Vector3.{side, width, 1};
+        expect_transform("the elbow of a wide chain", elbow, .{.{side * width, 0, 0}, turn, size});
+        expect_transform("the tip of a wide chain", tip, .{.{side * width, 1, 0}, turn, size});
     }
     free_list(animations);
     free_model(model);
@@ -215,9 +215,7 @@ expect_moment :: (name: string, path: string, place: Transform, moment: Moment) 
     expected := Transform.{rotation = .{0, 0, 0, 1}, scale = .{1, 1, 1}};
     part := ifx path == "translation" then cast(*float32) *expected.translation else ifx path == "rotation" then cast(*float32) *expected.rotation else cast(*float32) *expected.scale;
     for moment.value part[it_index] = it;
-    actual := (cast(*[10] float32) *place).*;
-    wanted := (cast(*[10] float32) *expected).*;
-    expect_floats(tprint("% in frame %", name, moment.frame), actual, ..wanted);
+    expect_transform(tprint("% in frame %", name, moment.frame), place, expected);
 }
 
 check_motions :: () {
@@ -239,6 +237,66 @@ check_motions :: () {
     add_values(*sample, s16.[0, 0, 0, 32767, 0, 0, 23170, 23170], "VEC4", 2, ",'normalized':true");
     animations := expect_animations("a turn in whole numbers", glb(sample, tprint(ONE_JOINT, "", "rotation")), 1);
     require(abs(animations[0].keyframe_poses[60][0].rotation.z - HALF_ROOT) < 0.0001, "a turn in whole numbers ends at %", animations[0].keyframe_poses[60][0].rotation);
+    free_list(animations);
+}
+
+one_key_a_frame :: (sample: *Sample, nodes: string, sizes: [] Vector3, turns: [] float32, turned_node: s64, more_channels := "") -> [] u8 {
+    times, scales, rotations: [..] float32;
+    for size, frame: sizes {
+        array_add(*times, frame / 60.0);
+        array_add(*scales, size.x, size.y, size.z);
+        array_add(*rotations, 0, 0, sin(turns[frame] * PI / 360), cos(turns[frame] * PI / 360));
+    }
+    add_values(sample, times, "SCALAR", times.count);
+    add_values(sample, scales, "VEC3", times.count);
+    add_values(sample, rotations, "VEC4", times.count);
+    return glb(sample.*, tprint(#string END
+        'nodes':[%,{'mesh':0,'skin':0}],
+        'skins':[{'joints':[0,1]}],
+        'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}],
+        'animations':[{'samplers':[{'input':3,'output':4},{'input':3,'output':5}],'channels':[
+            {'sampler':0,'target':{'node':0,'path':'scale'}},{'sampler':1,'target':{'node':%,'path':'rotation'}}%]}]
+    END, nodes, turned_node, more_channels));
+}
+
+check_half_way :: () {
+    for frames: TWO_FRAMES {
+        sample := one_joint_sample();
+        turn := frames.turn_of_root;
+        nodes := tprint("{'rotation':[%,%,%,%],'children':[1]},{'name':'arm'}", turn[0], turn[1], turn[2], turn[3]);
+        animations := expect_animations(frames.name, one_key_a_frame(*sample, nodes, frames.sizes_of_root, frames.turns_of_arm, 1), 1);
+        poses := animations[0].keyframe_poses;
+        require(poses.count == 2, "% has % frames", frames.name, poses.count);
+        expect_half_way(frames, poses[0][1], poses[1][1]);
+        free_list(animations);
+    }
+
+    root := Two_Frames.{name = "a root that turns by 120 degrees while it becomes its mirror image",
+        sizes_of_root = .[.{1, 1, 1}, .{-1, 1, 1}], x_half_way = .{0, 0, 0}, y_half_way = .{-0.8660254, 0.5, 0}};
+    sample := one_joint_sample();
+    animations := expect_animations(root.name, one_key_a_frame(*sample, "{'children':[1]},{}", root.sizes_of_root, .[0, 120], 0), 1);
+    expect_half_way(root, animations[0].keyframe_poses[0][0], animations[0].keyframe_poses[1][0]);
+    free_list(animations);
+
+    both := Two_Frames.{name = "an arm turned by 90 degrees that is mirrored together with its root", sizes_of_root = .[.{1, 1, 1}, .{-1, 1, 1}]};
+    sample = one_joint_sample();
+    bytes := one_key_a_frame(*sample, "{'children':[1]},{}", both.sizes_of_root, .[90, 90], 1, ",{'sampler':0,'target':{'node':1,'path':'scale'}}");
+    animations = expect_animations(both.name, bytes, 1);
+    expect_half_way(both, animations[0].keyframe_poses[0][1], animations[0].keyframe_poses[1][1]);
+    free_list(animations);
+}
+
+check_after_a_mirror :: () {
+    THROUGH_ZERO :: Vector3.[.{1, 1, 1}, .{0, 1, 1}, .{-1, 1, 1}, .{-1, 1, 1}];
+    sample := one_joint_sample();
+    animations := expect_animations("a root pressed through its own plane", one_key_a_frame(*sample, "{'children':[1]},{}", THROUGH_ZERO, .[45, 45, 45, 45], 1), 1);
+    poses := animations[0].keyframe_poses;
+    for 1..poses.count - 1 {
+        x := axes_half_way(poses[it - 1][1], poses[it][1]);
+        require(x.y > 0.70, "half way before frame % the tip of an arm at 45 degrees sinks from 0.707 to %", it, x.y);
+    }
+    x, y := axes_half_way(poses[2][1], poses[3][1]);
+    expect_floats("the axes of an arm at 45 degrees after the mirror", .[x.x, x.y, y.x, y.y], -HALF_ROOT, HALF_ROOT, HALF_ROOT, HALF_ROOT);
     free_list(animations);
 }
 
@@ -306,6 +364,45 @@ check_two_skins_far_away :: () {
         require(abs(corner.y - height) < 0.2, "far away the corner of the mesh % is at the height % instead of %", it_index, corner.y, height);
     }
     free_list(animations);
+    free_model(model);
+}
+
+skins_with_binds :: (heights: [] float32, scene: string) -> [] u8 {
+    sample: Sample;
+    add_values(*sample, LEG_CORNERS, "VEC3", 3);
+    add_values(*sample, u8.[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], "VEC4", 3);
+    add_values(*sample, float32.[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], "VEC4", 3);
+    add_values(*sample, float32.[0], "SCALAR", 1);
+    add_values(*sample, float32.[0, 0, 0], "VEC3", 1);
+    for 0..heights.count / 2 - 1 {
+        binds: [..] float32;
+        for height: array_view(heights, 2 * it, 2) array_add(*binds, ..shifted(-height));
+        add_values(*sample, binds, "MAT4", 2);
+    }
+    return glb(sample, tprint(#string END
+        'meshes':[{'primitives':[{'attributes':{'POSITION':0,'JOINTS_0':1,'WEIGHTS_0':2}}]}],
+        'animations':[{'samplers':[{'input':3,'output':4}],'channels':[{'sampler':0,'target':{'node':0,'path':'translation'}}]}],%
+    END, scene));
+}
+
+check_skins_of_different_size :: () {
+    bytes := skins_with_binds(.[0, 0, 0, 0.125, 0, 100000], #string END
+        'nodes':[{'name':'a','children':[1]},{'name':'b'},{'name':'foot','children':[3]},{'name':'top','translation':[0,100000,0]},{'mesh':0,'skin':0},{'mesh':0,'skin':1},{'mesh':0,'skin':2}],
+        'skins':[{'joints':[0,1],'inverseBindMatrices':5},{'joints':[0,1],'inverseBindMatrices':6},{'joints':[2,3],'inverseBindMatrices':7}]
+    END);
+    model := expect_model("two small skins beside a tower", bytes, 3);
+    animations := expect_animations("two small skins beside a tower", bytes, 1);
+    expect_corner("the first small skin", model, 0, 0, animations[0].keyframe_poses[0], .{0, 0, 0});
+    expect_corner("the second small skin", model, 1, 0, animations[0].keyframe_poses[0], .{0, -0.125, 0});
+    free_list(animations);
+    free_model(model);
+
+    bytes = skins_with_binds(.[0, 100000, 100001, 100000.0078125], #string END
+        'nodes':[{'name':'foot','children':[1]},{'name':'top','translation':[0,100000,0],'children':[2]},{'name':'flag','translation':[0,1,0]},{'mesh':0,'skin':0},{'mesh':0,'skin':1}],
+        'skins':[{'joints':[0,1],'inverseBindMatrices':5},{'joints':[2,1],'inverseBindMatrices':6}]
+    END);
+    model = expect_model("a flag on a tower", bytes, 2);
+    require(model.skeleton.bones.count == 3, "a tower and its flag have % bones instead of foot, top and flag", model.skeleton.bones.count);
     free_model(model);
 }
 
@@ -653,8 +750,11 @@ main :: () {
     check_quarter_turn_in_a_wide_chain(1);
     check_quarter_turn_in_a_wide_chain(-1);
     check_motions();
+    check_half_way();
+    check_after_a_mirror();
     check_two_skins();
     check_two_skins_far_away();
+    check_skins_of_different_size();
     check_carried_meshes();
     check_turning_without_a_skin();
     check_clips_beside_a_skin();

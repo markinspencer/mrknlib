@@ -1,7 +1,8 @@
 # Own shaders
 
 A shader is a small program that runs on the graphics card and decides the color of
-each pixel. You write it in GLSL, like in raylib. Most files for raylib with `#version 330`
+each pixel. It works on [2D shapes, textures and 3D shapes](#a-first-shader) and on
+[meshes and models](#meshes-and-models). You write it in GLSL, like in raylib. Most files for raylib with `#version 330`
 work without a change. The [limits](#limits) name what does not. Of raylib's examples take the
 files in `glsl330`. Those in `glsl100` and `glsl120` are for older devices and do not compile
 here. Own shaders need the [Vulkan renderer](renderers.md).
@@ -90,10 +91,12 @@ The library fills these names if the shader uses them.
 | Vertex | `in vec4 vertexColor` | Color of the draw call, from 0 to 1 |
 | Vertex | `in vec3 vertexNormal` | Direction of the surface, `(0, 0, 1)` in 2D |
 | Both | `uniform mat4 mvp` | From your coordinates to the screen, with the camera |
-| Both | `uniform mat4 matView`, `matProjection`, `matModel`, `matNormal` | The parts of `mvp`. The last two are always the identity here. |
+| Both | `uniform mat4 matView`, `matProjection` | The camera and its lens, the parts of `mvp` |
 | Both | `uniform sampler2D texture0` | Texture of the draw call, white for shapes |
-| Both | `uniform vec4 colDiffuse` | White |
 | Fragment | `in vec2 fragTexCoord`, `in vec4 fragColor` | From raylib's vertex stage |
+
+[Meshes](#meshes-and-models) fill more names. For everything else `matModel` and `matNormal` are the
+identity and `colDiffuse` is white.
 
 With your own vertex stage, the fragment stage reads what your `out` variables are called.
 Their order does not matter. The first `out` of the fragment stage is the color. A second one
@@ -103,6 +106,95 @@ that you write needs its own number, such as `layout(location = 1) out vec4 glow
 
 `gl_FragCoord` starts at the lower left, as in raylib. It counts in the size of
 `get_screen_width()` and `get_screen_height()`, or in pixels of the render texture you draw into.
+
+## Meshes and models
+
+A mesh takes the shader of its material. `begin_shader_mode` does not change it, as in raylib.
+
+```jai
+material := load_material_default();
+material.shader = load_shader("glow.vs", "glow.fs");
+material.maps[MaterialMapIndex.DIFFUSE].color = ORANGE;
+
+begin_mode_3d(camera);
+draw_mesh(ball, material, matrix_translate(0, 1, 0));
+end_mode_3d();
+```
+
+For a model write the shader into its materials. `draw_model` then uses it:
+
+```jai
+for * castle.materials it.shader = shader;
+draw_model(castle, .{0, 0, 0}, 1);
+```
+
+The [lighting guide](lighting.md) has a complete program. These names have a meaning of their own here:
+
+| Stage | Name | Content |
+| --- | --- | --- |
+| Both | `uniform mat4 matModel` | The matrix of the draw call. It leads from the mesh into the world. |
+| Both | `uniform mat4 matNormal` | The same for normals: the transposed inverse of `matModel`. Directions stay right if a matrix stretches the mesh. |
+| Both | `uniform vec4 colDiffuse` | Color of the `.DIFFUSE` map, multiplied with the tint of `draw_model` |
+| Both | `uniform sampler2D texture0`, `texture1`, `texture2` | Textures of the maps `.DIFFUSE`, `.SPECULAR` and `.NORMAL` |
+
+The vertex stage can read every [array of the mesh](3d.md#the-arrays-of-a-mesh). If the mesh does not have
+an array, the shader gets the same value as in raylib:
+
+| Input | Array | Without it |
+| --- | --- | --- |
+| `in vec3 vertexPosition` | `vertices` | |
+| `in vec2 vertexTexCoord` | `texcoords` | `(0, 0)` |
+| `in vec3 vertexNormal` | `normals` | `(0, 0, 1)` |
+| `in vec4 vertexColor` | `colors`, from 0 to 1 | White |
+| `in vec4 vertexTangent` | `tangents` | `(1, 0, 0, 1)` |
+| `in vec2 vertexTexCoord2` | `texcoords2` | `(0, 0)` |
+| `in vec4 vertexBoneIndices`, `vertexBoneWeights` | `bone_indices`, `bone_weights`. See [animations](animation.md#let-a-shader-move-the-vertices). | 0 |
+
+### More maps
+
+Each map of a material has a texture, a color and a value. `shader.locs` says which uniform gets
+which texture. For names other than `texture0` to `texture2` write the number yourself:
+
+```jai
+shader.locs[ShaderLocationIndex.MAP_ROUGHNESS] = get_shader_location(shader, "roughnessMap");
+shader.locs[ShaderLocationIndex.COLOR_SPECULAR] = get_shader_location(shader, "shine");
+material.shader = shader;
+set_material_texture(*material, .ROUGHNESS, load_texture("rough.png"));
+```
+
+- `COLOR_DIFFUSE` and `COLOR_SPECULAR` are the only colors that a shader gets on its own. Set the other
+  colors, `value` and `params` with `set_shader_value`, as in raylib.
+- A map without a texture leaves its uniform alone. The uniform then shows what `set_shader_value_texture`
+  gave it. Without that it shows the texture of the `.DIFFUSE` map, as in raylib.
+- A texture that the shader reads has to be loaded, and so does the one of the `.DIFFUSE` map. Otherwise the
+  call returns an error and draws nothing.
+
+### Many copies with one shader
+
+`draw_mesh_instanced` gives the shader the matrix and the tint of each copy:
+
+```glsl
+#version 330
+in vec3 vertexPosition;
+in vec4 vertexColor;
+in mat4 instanceTransform;
+in vec4 instanceTint;
+uniform mat4 mvp;
+out vec4 fragColor;
+void main() {
+    fragColor = vertexColor*instanceTint;
+    gl_Position = mvp*instanceTransform*vec4(vertexPosition, 1.0);
+}
+```
+
+- Your vertex stage has to use `instanceTransform`. Without it all copies lie on top of each other at the
+  origin, as in raylib. This also happens with raylib's own vertex stage, the empty text.
+- `matModel` and `matNormal` are the identity. To turn a normal write
+  `mat3(transpose(inverse(instanceTransform)))*vertexNormal`.
+- `gl_InstanceID` is the number of the copy in your list, from 0.
+- `tints` needs `instanceTint` in the vertex stage. Without it the call returns an error.
+- `cull = true` skips nothing, because the shader can move a copy into the view.
+- `draw_mesh` works with the same shader. `instanceTransform` is the identity then and `instanceTint` white.
 
 ## Values
 
@@ -126,7 +218,7 @@ set_shader_value(shader, place, Vector3.{0.5, 1, 0.25});
   what it points to. The call compares only the type that you name with the uniform. Make sure that
   the memory holds these numbers. An `int` of Jai has 8 bytes, but `.INT` reads 4.
 - For a list from plain numbers write `set_shader_value(shader, place, numbers, .VEC3)`. Here the
-  call checks the type of the numbers.
+  call checks the type of the numbers. A list of `Vector2` does not fit `.VEC3`.
 - Parts of a list or a struct have names like `lights[2].color`. Ask for each one. Do not
   calculate one number from another.
 - The location -1 returns `false` and changes nothing. You can ignore that, as in raylib.
@@ -136,7 +228,10 @@ set_shader_value(shader, place, Vector3.{0.5, 1, 0.25});
 - A start value in the text, such as `uniform float size = 0.5;`, counts until you set another one.
   Structs and lists can have start values too.
 - If both stages have the same uniform, both get its value. Its type must be the same in both,
-  and so must its start value if both have one.
+  and so must its start value if both have one. This also counts for a stage that uses it without
+  effect, as in `gain*0`.
+- If both stages use a struct, write the same start values in both. Otherwise a member that only the
+  other stage reads starts at 0.
 
 ## A second texture
 
@@ -177,22 +272,23 @@ For several effects in a row, use two render textures and draw from one into the
 - All 2D shapes, textures and texts, the [3D shapes and lines](shapes-3d.md), boxes and
   [billboards](models.md#billboards) between `begin_shader_mode` and `end_shader_mode`.
   `clear_background` stays as it is, and so do `draw_mesh`, `draw_mesh_instanced` and `draw_model`.
-  They take the shader of their material, which is not ready yet.
+  They take the [shader of their material](#meshes-and-models).
 - Clip, blend modes, cameras and `begin_mode_3d` work together with a shader, in any order.
 - For a shape without a texture, `texture0` is white. `fragTexCoord` goes from 0 to 1 across the
   shape in 2D. It is `(0, 0)` for a 3D shape. A billboard gives its texture and the places in it.
 - `begin_shader_mode` inside another one switches to the new shader. One `end_shader_mode` ends both.
 - `begin_shader_mode` with an empty or unloaded shader returns `false` and draws without a shader from then on.
-- With your own vertex stage a shape or line that starts outside the window can move into it.
+- With your own vertex stage a shape or line that starts outside the window can move into it. Only a
+  dashed line with more than 100,000 dashes is cut at the edge of the window before the stage moves it.
 - A render texture starts without a shader. After `end_texture_mode` the one from before
   is active again.
 
 ## Errors
 
-`load_shader` names the file and the line of your text. The shader is empty then, and
-`begin_shader_mode` returns an error. Everything is drawn without a shader until you load a correct one.
-A failed load does not touch the shader that is active at that moment. So you can load a changed file
-in the middle of the game and keep the old shader if the new one has a mistake.
+`load_shader` names the file and the line of your text. The shader that it returns is empty then.
+Loading never changes the active shader. So you can load a changed file in the middle of the game
+and keep the old shader if the new one has a mistake. `begin_shader_mode` with an empty shader
+returns an error and turns the active one off.
 
 ```jai
 changed, error := load_shader("", "wave.fs");
@@ -211,15 +307,19 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 | --- | --- |
 | `The fragment stage reads 'glow', but the vertex stage has no such output.` | Write `out` in the vertex stage with the same name, or remove it from the fragment stage. |
 | `The vertex stage reads 'vertexWeight'. No drawing call fills it.` | Use the [names above](#names-in-a-shader). |
+| `The vertex stage has to read 'instanceTransform' as mat4.` | Write `in mat4 instanceTransform;`. The other inputs are `float` or `vec`. |
+| `The shader of this material is already unloaded.` | Put another shader into `material.shader`, or `.{}` for none. |
+| `The shader of this material does not read 'instanceTint'. ...` | Add the input to the vertex stage, or call `draw_mesh_instanced` without tints. |
 | `'sky' is not a sampler2D. ...` | Only `sampler2D` works so far. |
 | `The block 'Lights' is not supported. ...` | Write its values as single uniforms. |
 | `The uniform 'size' has different types in the two stages.` | Declare it the same way in both, or give one of them another name. |
-| `The uniform 'size' has different start values in the two stages.` | Write the start value in one stage only. |
+| `The uniform 'size' has different start values in the two stages.` | Write the same start value in both. |
 | `The uniforms of one stage can have at most 16384 bytes.` | Make a list shorter, or put the numbers into a texture. |
 | `The location is -1. ...` | The shader has no such uniform, or its result does not depend on it. You can ignore this error, as in raylib. |
 | `This location belongs to another shader. ...` | Ask for the location again after you load a shader. Two shaders never share a number. |
 | `This uniform is a vec3. Pass a Vector3.` | Nothing was set. Pass the type that the text names. |
 | `The list has other numbers than this uniform type. ...` | Nothing was set. `.VEC3` needs `float32`, for example. |
+| `The vectors in the list have another size than this uniform type. ...` | Nothing was set. `.VEC3` needs `Vector3` or `float32`, for example. |
 | `Frame discarded. Call end_shader_mode() before the frame ends.` | The picture was not shown. Add the missing call. |
 | `The active shader was unloaded. ...` | Call `end_shader_mode()` before `unload_shader`. |
 | `The active shader reads the render texture that is being drawn. ...` | Draw into another render texture. |
@@ -236,10 +336,14 @@ On Direct3D 12 every call returns an error that says so and changes nothing. The
   type `vec4`. Each element of a list of `float` or `vec3` takes as much as a `vec4`.
 - A shader reads at most 16 textures.
 - The text needs `#version 140` or newer.
+- In rare texts the library cannot read the start values, for example with `gl_VertexIndex` in place of
+  `gl_VertexID`. They are 0 then, and `load_shader` writes a warning to the log. Set them yourself.
 
 ## Who frees what
 
 - `unload_shader` releases a shader. `close_window` releases those that are left.
+- `unload_material` also releases the shader and the textures of the material, as in raylib. To keep the shader,
+  for example for another material, write `material.shader = .{};` first. `unload_model` leaves shaders alone.
 - You can unload a shader or its second texture right after a draw call. What you have
   already drawn still appears.
 - A shader does not own its second texture. Unload that yourself.
@@ -262,6 +366,7 @@ all. If it is missing, `load_shader` says so. Add Microsoft's installer
 - If loading fails, raylib gives you its default shader. Here the shader is empty and you get the reason.
 - A new value never changes what you have already drawn. In raylib it can change earlier draws of the same frame.
 - A second texture stays set. raylib forgets it after drawing.
+- `instanceTint` and the tints of `draw_mesh_instanced` are new.
 - A value of the wrong type or for another shader changes nothing and returns the reason.
 - A name can have a number here and -1 in raylib if only a calculation shows that it does not matter: a value times 0,
   the last elements of a list that a loop never reaches, or a member of a struct that goes into a function as a whole.

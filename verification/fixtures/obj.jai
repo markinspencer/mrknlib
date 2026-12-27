@@ -196,7 +196,7 @@ check_materials :: () {
     free_model(model);
 }
 
-NAMED :: "newmtl Brick Red\nnewmtl Lawn \\\n  Green\nnewmtl Paint #2\nnewmtl Sky # above\nnewmtl Wood\nnewmtl Paint\n";
+NAMED :: "newmtl Brick Red\nnewmtl Lawn \\\n  Green\nnewmtl Paint #2\nnewmtl Sky # above\nnewmtl Wood\nnewmtl Paint\nnewmtl Oak\nnewmtl Oak #2 dark\n";
 
 check_names :: () {
     Case :: struct { name: string; text: string; material: s64; }
@@ -208,6 +208,7 @@ check_names :: () {
         .{"two comments behind a name", "usemtl Lawn Green\t# grass # moss\n", 1},
         .{"a hash in a name", "usemtl Paint #2\n", 2},
         .{"a hash in a name before a comment", "usemtl Paint #2 # blue\n", 2},
+        .{"two comments behind a name with a hash", "usemtl Oak #2 dark # wood # tree\n", 7},
         .{"a comment behind the name of the material", "usemtl Sky\n", 3},
         .{"different comments behind both names", "usemtl Sky # below\n", 3},
         .{"a comment that ends in a backslash", "usemtl Wood # C:\\models\\\n", 4},
@@ -218,11 +219,11 @@ check_names :: () {
     write("names.mtl", NAMED);
     write("my names.mtl", NAMED);
     write("names #1.mtl", NAMED);
-    for library: string.["names.mtl", "my \\\n names.mtl", "\\\nnames.mtl", "names.mtl # all of them", "names #1.mtl", "names #1.mtl # all of them"] for CASES {
+    for library: string.["names.mtl", "my \\\n names.mtl", "\\\nnames.mtl", "names.mtl # all of them", "names #1.mtl", "names #1.mtl # all of them", "names #1.mtl # all # of them"] for CASES {
         name := tprint("% in \"%\"", it.name, library);
         model := expect_model(name, tprint("mtllib %1\n%2%3f 1 2 3\n", library, POINTS, it.text), in_folder("named.obj"));
         expect_same(tprint("the materials with %", name), model.mesh_material, it.material);
-        require(model.materials.count == 6 && model.meshes[0].triangle_count == 1, "% gives % materials and % triangles", name, model.materials.count, model.meshes[0].triangle_count);
+        require(model.materials.count == 8 && model.meshes[0].triangle_count == 1, "% gives % materials and % triangles", name, model.materials.count, model.meshes[0].triangle_count);
         free_model(model);
         forget_messages();
     }
@@ -237,11 +238,12 @@ check_lists_of_material_files :: () {
         .{"gone.mtl lost.mtl", 1, 3, "\"gone.mtl lost.mtl\""},
         .{"red.mtl green.mtl\nmtllib green.mtl red.mtl\nmtllib red.mtl", 2, 0, ""},
         .{"one two.mtl", 3, 0, ""},
+        .{"red.mtl #2 # both", 3, 0, ""},
     ];
     write("red.mtl", "newmtl red\n");
     write("green.mtl", "newmtl green\n");
     write("two.mtl", "newmtl wrong\n");
-    write("one two.mtl", "newmtl blue\nnewmtl green\nnewmtl red\n");
+    for string.["one two.mtl", "red.mtl #2"] write(it, "newmtl blue\nnewmtl green\nnewmtl red\n");
     for CASES {
         model := expect_model(it.line, tprint("mtllib %\n%2usemtl red\nf 1 2 3\nusemtl green\nf 1 2 3\n", it.line, POINTS), in_folder("list.obj"));
         require(model.materials.count == it.materials, "\"%\" gives % materials", it.line, model.materials.count);
@@ -294,14 +296,17 @@ check_pictures :: () {
         image, error = mrknlib.obj_image(*file, it);
         require(error && !contains(error, "ould not") && !image.data, "the picture % gives the error \"%\"", it, error);
     }
+    RED_PIXEL :: Color.{250, 10, 20, 255};
     save_file_data(in_folder("oak #1.png"), png(1, GREEN_PIXEL,, allocator = temp));
-    write("spelled.mtl", "newmtl a\nmap_Kd wood \\\n planks.png\nnewmtl b\nmap_Kd wood planks.png # oak\nnewmtl c\nmap_Kd oak #1.png\nnewmtl d\nmap_Kd -s 1 1 1 \\\r\n oak #1.png # oak\n");
+    save_file_data(in_folder("oak #1.png #2.png"), png(1, RED_PIXEL,, allocator = temp));
+    write("spelled.mtl", "newmtl a\nmap_Kd wood \\\n planks.png\nnewmtl b\nmap_Kd wood planks.png # oak\nnewmtl c\nmap_Kd oak #1.png\nnewmtl d\nmap_Kd -s 1 1 1 \\\r\n oak #1.png # oak\nnewmtl e\nmap_Kd oak #1.png # oak # wood\nnewmtl f\nmap_Kd oak #1.png #2.png # oak\n");
     spelled: mrknlib.Obj_File;
     error = open(*spelled, tprint("mtllib spelled.mtl\n%f 1 2 3\n", POINTS), in_folder("spelled.obj"));
-    require(!error && spelled.materials.count == 4, "the spelled pictures give the error \"%\" and % materials", error, spelled.materials.count);
+    require(!error && spelled.materials.count == 6, "the spelled pictures give the error \"%\" and % materials", error, spelled.materials.count);
     for spelled.materials {
         image, error = mrknlib.obj_image(*spelled, it.pictures[0]);
-        require(!error && image.width == 1, "the picture \"%\" gives the error \"%\"", it.pictures[0], error);
+        wanted := ifx it.name == "f" then RED_PIXEL else GREEN_PIXEL;
+        require(!error && image.width == 1 && get_image_color(image, 0, 0) == wanted, "the picture \"%\" is % and the error \"%\"", it.pictures[0], image, error);
         unload_image(image);
     }
     mrknlib.close_obj(*spelled);

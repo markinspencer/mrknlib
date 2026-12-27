@@ -1,0 +1,109 @@
+# Verify shaders on meshes and light on Windows
+
+This checks in a real window what a shader in `Material.shader` gets and draws, for single
+meshes, copies and models. It also compares light with its formula. The
+[own shader checks](own-shaders.md) cover shaders for shapes and the calls that load them.
+
+Use a connected x64 desktop at 100% scale. Follow the
+[Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and the
+[graphics setup](../../README.md#set-up-window-and-graphics-tools). Run this from
+the project root in PowerShell. Leave the window visible until it closes.
+
+```powershell
+$run = New-Item -ItemType Directory -Force "verification/runs/mesh-shaders/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+$env:VK_LAYER_VALIDATE_SYNC = '1'
+$env:VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC = '1'
+$env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn'
+$env:VK_LOADER_DEBUG = 'layer'
+$env:MRKN_D3D12_DEBUG = '1'
+
+foreach ($backend in 'vulkan', 'd3d12') {
+    $output = New-Item -ItemType Directory "$run/$backend"
+    $package = "build/$($run.Name)-mesh-shaders-$backend"
+    & .\tools\build-project.ps1 -Source verification\fixtures\mesh_shaders.jai -Backend $backend -OutputDirectory $package
+    & "$package/mesh_shaders.exe" $output.FullName > "$output/scene.log" 2>&1
+    if ($LASTEXITCODE) { throw "Check $output/scene.log" }
+    Select-String -LiteralPath "$output/scene.log" -Pattern 'matched$|^PASS|Insert instance layer|VUID|SYNC-HAZARD|Validation Error|D3D12 (ERROR|WARNING)'
+}
+```
+
+Expect 36 matches on Vulkan, 3 on Direct3D 12, `PASS shaders on meshes`, the line that
+loads `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
+[fixture](../fixtures/mesh_shaders.jai) runs everything three times: at 400 by 200, after a
+resize to 420 by 240, and at 400 by 200 in a second window. Everything in magenta must stay
+hidden.
+
+## Pictures
+
+These are compared pixel by pixel with zero tolerance. The shader `swap` exchanges red and
+blue. RGB (200, 100, 50) becomes (50, 100, 200).
+
+| Picture | Expected result |
+| --- | --- |
+| `inputs` | Each column shows one input as a color. The first row is a mesh with every array. The second row has only positions and shows the [values of missing arrays](../../modules/mrknlib/shaders.md#meshes-and-models). The third row has normals and bone numbers only. In the last row both were changed in the same frame. |
+| `tangents-after-the-upload` | A mesh without tangents shows (1, 0, 0). After `gen_mesh_tangents` it shows (0, -1, 0), which is black, and still has its normals and colors. After a second call with other texture coordinates it shows (0, 1, 0). |
+| `matrices` | `matModel`, `matView` and `matProjection` place a point as `mvp` does. A normal (0.6, 0.8, 0) on a mesh 40 wide and 20 high leans to (0.35, 0.94, 0). The same in a render texture. A second view in the same frame shows a mesh from behind. |
+| `colors-and-maps` | `colDiffuse` and the name in `locs[.COLOR_SPECULAR]` hold the colors of the material. Each of the ten maps after `.DIFFUSE` reaches the sampler that `locs` names. A texture from `set_shader_value_texture` stays until a map replaces it. |
+| `shader-mode-and-material` | `begin_shader_mode` changes cubes but no meshes. A shader in a material changes its mesh but no cubes. Depth, blending and the scissor rectangle work as without a shader. |
+| `released`, `after-released` | A mesh, its texture and its shader are released while the drawing waits. The square still shows. A shader that was taken out of the material first stays loaded. |
+| `copies` | 2,000 copies show their number `gl_InstanceID` on the left and their tint on the right. The right ones are drawn 5,000 pixels outside the view with `cull = true`, and the shader moves them back. Clearing the lists after the call changes nothing. |
+| `models` | A model with two materials, a model turned by 90 degrees, and a tint. A model with an unloaded shader or texture in its second material draws nothing, also not its first mesh. An unloaded shader in `begin_shader_mode` does not matter for models. |
+| `refused` | Refused draws leave the squares before and after them alone. |
+| `after-canceled` | Nothing from two discarded frames shows. |
+| `bones` | A square whose upper bone turned by 90 degrees and moved shows the same place and normal twice: moved by the shader through `boneMatrices`, and by `update_model_animation` for a shader that does not read them. |
+
+## Light
+
+`light` uses [raylib's shader](../../assets/shaders/README.md) with three lamps that shine and
+one that is off. The fixture works out the color of 26 places from the formula, with
+64-bit numbers:
+
+- 12 places on a square that faces the camera, 9 on one that is turned by 0.7 radians. The
+  largest allowed difference is 1 of 255.
+- 5 places on a ball with 64 rings. The largest allowed difference is 3, because its faces
+  are flat.
+
+`outward` shows the eleven generated shapes from six sides. Every visible pixel must be
+green. It turns magenta where a normal clearly points away from the camera.
+
+## Refused calls
+
+Each of these returns its documented error and draws nothing: an unloaded shader, an unloaded
+texture, an empty render texture or the active one in a map that the shader reads, a
+transform that is not finite, also as the second of two, tints without `instanceTint`, and
+another number of tints than transforms. An unloaded texture in the second map is no error
+if the shader does not read it.
+
+On Direct3D 12 a material with a shader is not valid. `draw_mesh`, `draw_mesh_instanced` and
+`draw_model` return the error that names Vulkan, and a mesh without a shader still draws.
+
+## Check that the fixture catches mistakes
+
+In a disposable copy of the project, make one of these changes at a time.
+
+| Change | What fails |
+| --- | --- |
+| Give missing normals or tangents the value 0, or read bone numbers as fractions | `inputs` |
+| Do not send new tangents, or lose the other arrays when they arrive | `tangents-after-the-upload` |
+| Leave out the transpose or the inverse in `matNormal`, or the model in `mvp` | `matrices`, `inputs` |
+| Shift the maps by one place, or leave out the second color | `colors-and-maps` |
+| Give meshes the shader of `begin_shader_mode` | `shader-mode-and-material` |
+| Let `unload_material` keep the shader | The check after `released` |
+| Leave out the tints or skip copies outside the view | `copies` |
+| Keep the meshes that were drawn before the refused one | `models` |
+| Give the bone matrices by rows, or move the vertices twice | `bones` |
+| Change the shine from 16 to 15, let a lamp that is off shine, or turn normals with `matModel` | `light` |
+| Swap two corners in the normals of the ball | `light`, `outward` |
+| Call a material with a shader valid on Direct3D 12 | The check before `refused` |
+
+## Check the example
+
+Build and run the [lights example](../../README.md#light-a-scene) on Vulkan.
+
+1. Four lamps shine on a floor, a cube and a dancing figure. The camera moves around them.
+2. Press **Y**, **R**, **G** and **B**. Each key turns one lamp off, which then shows as a
+   wire ball. With all lamps off the scene is almost black.
+3. Turn only the yellow lamp on. The faces of the figure towards the lamp are yellow, also
+   while it dances. The faces away from it stay dark.

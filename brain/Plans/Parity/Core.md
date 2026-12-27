@@ -121,7 +121,7 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndMode3D` | `end_mode_3d()` | Both | R6 | |
 | `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | Direct3D 12 needs `clear_background` right after it. Keeping the earlier picture needs Vulkan (#110). |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
-| `BeginShaderMode` | `begin_shader_mode(shader)` | Vulkan | R4 | For 2D and for shapes and lines in 3D. Direct3D 12 has one ready-made effect in `mrknlib/effects`. |
+| `BeginShaderMode` | `begin_shader_mode(shader)` | Vulkan | R4 | For 2D and for shapes and lines in 3D. Meshes take the shader of their material. Direct3D 12 has one ready-made effect in `mrknlib/effects`. |
 | `EndShaderMode` | `end_shader_mode()` | Vulkan | R4 | |
 | `BeginBlendMode` | `begin_blend_mode(mode)` | Vulkan | R4 | |
 | `EndBlendMode` | `end_blend_mode()` | Vulkan | R4 | |
@@ -135,10 +135,10 @@ After stereo ends, a single marker must appear at the window center.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `BeginVrStereoMode` | | Later | R8 | Apply separate eye views and projections to the scene. |
-| `EndVrStereoMode` | | Later | R8 | Restore the single viewport and projection. |
-| `LoadVrStereoConfig` | | Later | R8 | Derive the two eye projections and offsets from headset parameters. |
-| `UnloadVrStereoConfig` | | Later | R8 | Release the resources associated with a stereo configuration. |
+| `BeginVrStereoMode` | | Later | R8 | `begin_vr_stereo_mode` returns an error for now. Apply separate eye views and projections to the scene. |
+| `EndVrStereoMode` | | Later | R8 | `end_vr_stereo_mode` returns an error for now. Restore the single viewport and projection. |
+| `LoadVrStereoConfig` | | Later | R8 | `load_vr_stereo_config` returns an error for now. Derive the two eye projections and offsets from headset parameters. |
+| `UnloadVrStereoConfig` | | Later | R8 | `unload_vr_stereo_config` returns an error for now. Release the resources associated with a stereo configuration. |
 
 ## Shader loading and bindings
 
@@ -146,7 +146,7 @@ Guide: [own shaders](../../../modules/mrknlib/shaders.md)
 
 raylib's files for GLSL 330 work without a change if they stay inside the [limits](../../../modules/mrknlib/shaders.md#limits). The [shader scenario](../../../verification/scenarios/own-shaders.md) expects a shader
 that swaps red and blue to turn RGB (200, 100, 50) into (50, 100, 200). A value set between two drawings changes only the later one.
-Materials do not take a shader yet. That comes with the rest of the 3D interface.
+Meshes and models take the shader of their material. The [mesh shader checks](../../../verification/scenarios/mesh-shaders.md) compare each input, matrix and map with known values.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |

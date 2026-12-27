@@ -37,9 +37,10 @@ The expected values come from the numbers in the files, calculated by hand. The
 | Objects, groups and `usemtl` in nine orders | The meshes, triangles and materials of the table in the fixture |
 | `Kd 0.8 0.2 0`, `Ks 0.5 0.5 0.5`, `Ke 0 0 1`, `Ns 20` | Colors (204, 51, 0), (128, 128, 128), (0, 0, 255) and the value 20 |
 | Material and picture names with spaces, picture options, keys in capitals | The names without the options |
-| 13 ways to write `usemtl`, each with 6 ways to write `mtllib` | The materials of the table in the fixture. Among them are names over several lines, comments behind a name and names with `#`. |
-| `mtllib red.mtl green.mtl`, the same over two lines, with a missing file or with the same files again | The materials of both files once each, and a warning for a missing file. A file with the name `one two.mtl` comes before the two files `one` and `two.mtl`. |
+| 14 ways to write `usemtl`, each with 7 ways to write `mtllib` | The materials of the table in the fixture. Among them are names over several lines, comments behind a name and names with `#`. |
+| `mtllib red.mtl green.mtl`, the same over two lines, with a missing file or with the same files again | The materials of both files once each, and a warning for a missing file. A file with the name `one two.mtl` comes before the two files `one` and `two.mtl`, and `red.mtl #2` before `red.mtl`. |
 | Two unknown materials, one of them twice, with an empty material file and with three others | One white material and two warnings. Without `mtllib` the warning says so. |
+| `oak #1.png` and `oak #1.png #2.png`, both with comments behind the name | The green and the red picture |
 | `wood planks.png` beside the model, `../wood planks.png`, `C:/wood planks.png` | The picture, then two errors |
 | [cabin.obj](../../assets/models/cabin.obj) | The 48 corners of the table in the fixture, in the same order |
 

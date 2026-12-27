@@ -523,6 +523,22 @@ The [animation guide](modules/mrknlib/animation.md) explains frames, blending an
 The [animation checks](verification/scenarios/animation.md) compare bent bones with places
 worked out by hand.
 
+## Light a scene
+
+The [lights example](examples/lights.jai) shows a floor, a cube and a dancing figure under four
+lamps. **Y**, **R**, **G** and **B** turn the yellow, red, green and blue one off and on. It needs
+Vulkan. Its light is a [shader from raylib](assets/shaders/README.md), so build the program with its
+shader compiler. Run it from the repository root so it can find its files.
+
+```powershell
+& .\tools\build-project.ps1 -Source examples\lights.jai -OutputDirectory build\lights
+.\build\lights\lights.exe
+```
+
+Press **Escape** or close the window to quit. The [lighting guide](modules/mrknlib/lighting.md)
+explains lamps and materials. The [checks](verification/scenarios/mesh-shaders.md) compare the
+light with its formula.
+
 ## Measure mesh submission and frame time
 
 Inside a 3D view, call `draw_mesh(mesh, material, transform)`. The
@@ -542,9 +558,8 @@ with `.TRILINEAR`. Other textures start with the nearest pixel. The
 [filtering fixture](verification/scenarios/filtering.md) shows all three modes in one
 frame alongside a sprite and text.
 
-To shade a mesh with one light, follow the
-[directional lighting guide](modules/mrknlib/lighting.md). Both renderers
-support solid meshes, all three filters and lighting.
+To shade a mesh with [one light on both renderers](modules/mrknlib/lighting.md#one-light-on-both-renderers),
+use `draw_lit_mesh`. It works with solid meshes and all three filters.
 
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
 Windows x64 with Vulkan and Direct3D 12. Compare individual draws with

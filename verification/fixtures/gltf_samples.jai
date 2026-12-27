@@ -1,4 +1,3 @@
-HALF_ROOT :: 0.70710678;
 TRIANGLE :: float32.[0, 0, 0, 2, 0, 0, 0, 3, 0];
 
 Sample :: struct {

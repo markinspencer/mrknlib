@@ -118,7 +118,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | Window and loop | [Windows, fullscreen and monitors](windows.md), [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
 | Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
 | Drawing | [Shapes, outlines and curves](shapes.md), [textures and render textures](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md), [clip and blend modes](drawing-modes.md), [own shaders](shaders.md) |
-| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [directional light](lighting.md) |
+| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
 | Files and data | [File contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
@@ -481,7 +481,7 @@ left and right, starting with the left channel.
 | Part | Not there yet |
 | --- | --- |
 | Images | Text on images |
-| Direct3D 12 | Clip, blend modes, your own shaders, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh and repeated textures on meshes |
+| Direct3D 12 | Clip, blend modes, your own shaders, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes |
 | 3D | Edges of a model, `.vox` and `.m3d` files, saving meshes |
-| Shaders | Your own shaders for meshes and models, textures of other kinds than `sampler2D` |
+| Shaders | Textures of other kinds than `sampler2D`, such as cube maps |
 | Sound | Music, other files than WAV, pitch, pan and pause |

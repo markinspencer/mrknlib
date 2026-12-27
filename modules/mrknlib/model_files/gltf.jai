@@ -162,14 +162,22 @@ read_attribute :: (file: *Gltf_File, index: s64, count: s64, types: ..string, by
 }
 
 local_transform :: (node: Gltf_Node) -> Transform {
-    if node.matrix return transform_of(local_placement(node));
+    if node.matrix {
+        translation, rotation, scale := matrix_decompose(stored_matrix(node));
+        return .{translation, rotation, scale};
+    }
     t, r, s := node.translation, unit_rotation(node.rotation), node.scale;
     return .{.{t[0], t[1], t[2]}, r, .{s[0], s[1], s[2]}};
 }
 
 local_placement :: (node: Gltf_Node) -> Placement {
-    if !node.matrix return placement_of(local_transform(node));
-    return .{transpose((cast(*Matrix) node.matrix).*), .{1, 1, 1}};
+    placed := placement_of(local_transform(node));
+    if node.matrix placed.world = stored_matrix(node);
+    return placed;
+}
+
+stored_matrix :: (node: Gltf_Node) -> Matrix {
+    return transpose((cast(*Matrix) node.matrix).*);
 }
 
 warn :: (file: *Gltf_File, $text: string) {

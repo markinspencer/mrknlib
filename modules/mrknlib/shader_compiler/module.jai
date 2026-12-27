@@ -3,7 +3,7 @@ NEEDS_LIBRARY :: "Own shaders need shaderc_shared.dll beside the program.";
 
 Stage :: enum s32 { VERTEX; FRAGMENT; }
 
-Rules :: enum { VULKAN; OPENGL; }
+Rules :: enum { VULKAN; OPENGL; OPENGL_WITH_330; }
 
 Compilation :: struct {
     words: [] u32;
@@ -24,6 +24,7 @@ compile :: (source: string, stage: Stage, name: string, macros: [] Macro, rules 
     } else {
         calls.set_target_env(options, .OPENGL, OPENGL_4_5);
     }
+    if rules == .OPENGL_WITH_330 calls.set_forced_version_profile(options, 330, .CORE);
     calls.set_auto_map_locations(options, true);
     calls.set_optimization_level(options, .ZERO);
     for macros calls.add_macro_definition(options, it.name.data, xx it.name.count, it.value.data, xx it.value.count);
@@ -53,6 +54,7 @@ OPENGL_4_5 :: 450;
 
 Target :: enum s32 { VULKAN; OPENGL; }
 Optimization :: enum s32 { ZERO; }
+Profile :: enum s32 { CORE :: 1; }
 Status :: enum s32 { SUCCESS; }
 
 Compiler :: *void;
@@ -68,6 +70,7 @@ Calls :: struct {
     set_auto_bind_uniforms: #type (options: Options, enable: bool) #c_call;
     set_auto_map_locations: #type (options: Options, enable: bool) #c_call;
     set_optimization_level: #type (options: Options, level: Optimization) #c_call;
+    set_forced_version_profile: #type (options: Options, version: s32, profile: Profile) #c_call;
     add_macro_definition: #type (options: Options, name: *u8, name_length: u64, value: *u8, value_length: u64) #c_call;
     compile_into_spv: #type (compiler: Compiler, source: *u8, source_length: u64, stage: Stage, file_name: *u8, entry_point: *u8,
                              options: Options) -> Result #c_call;
@@ -96,7 +99,8 @@ load_library :: () -> error: string {
         "shaderc_compiler_initialize", "shaderc_compile_options_initialize", "shaderc_compile_options_release",
         "shaderc_compile_options_set_target_env", "shaderc_compile_options_set_vulkan_rules_relaxed",
         "shaderc_compile_options_set_auto_bind_uniforms", "shaderc_compile_options_set_auto_map_locations",
-        "shaderc_compile_options_set_optimization_level", "shaderc_compile_options_add_macro_definition",
+        "shaderc_compile_options_set_optimization_level", "shaderc_compile_options_set_forced_version_profile",
+        "shaderc_compile_options_add_macro_definition",
         "shaderc_compile_into_spv", "shaderc_result_get_compilation_status", "shaderc_result_get_error_message",
         "shaderc_result_get_length", "shaderc_result_get_bytes", "shaderc_result_release"
     ];

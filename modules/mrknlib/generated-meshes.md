@@ -75,7 +75,7 @@ origin, but a cylinder and a cone stand on it.
 - All texture coordinates lie between 0 and 1. The polygon has (0, 0) everywhere,
   so it shows one color of a texture. So do the ends of cylinders and cones.
 - Normals have length 1 and point to the visible side. Curved surfaces have smooth
-  normals. No shader for `draw_mesh` uses them yet.
+  normals. A shader with [light](lighting.md) uses them.
 - Very coarse rings and knots are an exception, as in raylib. Some normals of
   `gen_mesh_knot(1, 2, 3, 3)` point to the other side. With more parts, as in
   `gen_mesh_knot(1, 2, 8, 16)`, all are right.

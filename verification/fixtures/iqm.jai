@@ -5,8 +5,6 @@
 #load "model_checks.jai";
 mrknlib :: #import "mrknlib";
 
-HALF_ROOT :: 0.70710678;
-
 NAMES :: "\0skin.png\0root\0arm\0hand\0wave\0rest\0../skin.png\0";
 
 Place :: enum {
@@ -194,7 +192,7 @@ expect_model :: (name: string, sample: Sample, meshes: s64) -> Model {
 }
 
 expect_place :: (name: string, actual: Transform, expected: ..float32) {
-    expect_floats(name, .{10, cast(*float32) *actual}, ..expected);
+    expect_transform(name, actual, (cast(*Transform) expected.data).*);
 }
 
 check_meshes :: () {
@@ -286,6 +284,31 @@ check_chains :: () {
         }
         free_animations(animations);
         free_model(model);
+    }
+}
+
+check_half_way :: () {
+    set_channel :: (sample: Sample, bone: s64, part: s64, first: float32, second: float32) {
+        (cast(*float32) number_at(sample, .POSES, 22 * bone + 2 + part)).* = first;
+        (cast(*float32) number_at(sample, .POSES, 22 * bone + 12 + part)).* = second - first;
+    }
+    for frames: TWO_FRAMES {
+        sample := make_sample();
+        for bone: 0..2 for part: 0..9 set_channel(sample, bone, part, ifx part < 6 then 0 else 1, 0);
+        for frames.turn_of_root set_channel(sample, 0, 3 + it_index, it, it);
+        half_turns := float32.[frames.turns_of_arm[0] * PI / 360, frames.turns_of_arm[1] * PI / 360];
+        set_channel(sample, 1, 5, sin(half_turns[0]), sin(half_turns[1]));
+        set_channel(sample, 1, 6, cos(half_turns[0]), cos(half_turns[1]));
+        for part: 0..2 set_channel(sample, 0, 7 + part, frames.sizes_of_root[0].component[part], frames.sizes_of_root[1].component[part]);
+        number_at(sample, .POSES, 1).* = 0b11_1000_0000;
+        number_at(sample, .POSES, 23).* = 0b110_0000;
+        number_at(sample, .POSES, 45).* = 0;
+        numbers := cast(*u16) number_at(sample, .FRAMES, 0);
+        for 0..9 numbers[it] = cast(u16) (it / 5);
+        animations, error := animations_from(sample.bytes);
+        require(!error, "%: %", frames.name, error);
+        expect_half_way(frames, animations[0].keyframe_poses[0][1], animations[0].keyframe_poses[1][1]);
+        free_animations(animations);
     }
 }
 
@@ -520,17 +543,36 @@ check_limits :: () {
     require(contains(error, "1 GiB"), "4 billion frames without numbers give the error \"%\"", error);
     require(live_allocations == before, "% allocations are left after 4 billion frames", live_allocations - before);
 
-    push_allocator(counting);
-    BYTES_FOR_ONE_FRAME :: 250;
-    file:, error = open(make_sample().bytes);
-    file.allowance = BYTES_FOR_ONE_FRAME;
-    animations:, error = mrknlib.iqm_animations(*file);
-    require(contains(error, "1 GiB") && !animations, "animations past the limit give the error \"%\"", error);
-    require(live_allocations == before, "% allocations are left after animations past the limit", live_allocations - before);
-    file.allowance = BYTES_FOR_ONE_FRAME;
-    model:, error = mrknlib.iqm_model(*file);
-    require(contains(error, "1 GiB") && !model.skeleton.bones, "a model past the limit gives the error \"%\"", error);
-    require(live_allocations == before, "% allocations are left after a model past the limit", live_allocations - before);
+    expect_every_limit("the animations", animations_from_file);
+    expect_every_limit("the model", model_from_file);
+}
+
+animations_from_file :: (file: *mrknlib.Iqm_File) -> error: string {
+    animations, error := mrknlib.iqm_animations(file,, counting);
+    if !error free_animations(animations);
+    return error;
+}
+
+model_from_file :: (file: *mrknlib.Iqm_File) -> error: string {
+    model, error := mrknlib.iqm_model(file,, counting);
+    if !error free_model(model);
+    return error;
+}
+
+expect_every_limit :: (name: string, read: (file: *mrknlib.Iqm_File) -> error: string) {
+    before := live_allocations;
+    room := 0;
+    limited := true;
+    while limited {
+        file, error := open(make_sample().bytes);
+        require(!error, "the sample: %", error);
+        file.allowance = room;
+        error = read(*file);
+        require(!error || contains(error, "1 GiB"), "% in % bytes give the error \"%\"", name, room, error);
+        require(live_allocations == before, "% in % bytes leave % allocations", name, room, live_allocations - before);
+        limited = !!error;
+        room += 4;
+    }
 }
 
 main :: () {
@@ -543,6 +585,7 @@ main :: () {
     check_meshes();
     check_skeleton();
     check_chains();
+    check_half_way();
     check_animations();
     make_folder("mrknlib-iqm");
     check_pictures();

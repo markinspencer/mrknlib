@@ -152,6 +152,10 @@ set_shader_value :: (shader: Shader, loc_index: int, values: [] $T, uniform_type
     if uniform_type >= .FLOAT && uniform_type < .SAMPLER2D && numbers_of(uniform_type) != numbers_of(#run uniform_type_of(T)) {
         return false, "The list has other numbers than this uniform type. FLOAT and VEC need float32, INT and IVEC s32, UINT and UIVEC u32.";
     }
+    SIZE_OF_VECTOR :: #run rows_of(uniform_type_of(T));
+    if SIZE_OF_VECTOR > 1 && uniform_type < .SAMPLER2D && SIZE_OF_VECTOR != rows_of(uniform_type) {
+        return false, "The vectors in the list have another size than this uniform type. VEC3 needs Vector3 or plain float32, for example.";
+    }
     bytes := values.count * size_of(T);
     element := cast(s64) rows_of(uniform_type) * size_of(u32);
     if bytes % element return false, "The values do not fill whole elements of this uniform type.";
@@ -370,6 +374,9 @@ LOCATIONS :: 32;
             return failed_shader(), error;
         }
         programs.keep(program, id);
+        for program.lost_start_values if it {
+            trace_log(.WARNING, "load_shader() could not read the start values in %. Set them with set_shader_value().", stages[it_index].name);
+        }
         return .{id = id, locs = known_locations(program, id)}, "";
     }
 

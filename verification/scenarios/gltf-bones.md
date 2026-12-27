@@ -44,7 +44,7 @@ from a node between them that is no joint. The skin lists the knee before the hi
 | Case | Expected |
 | --- | --- |
 | `LINEAR` with times from 0.5 to 2 | The first place until 0.5, the middle at 1, 121 frames |
-| `STEP` | Changes exactly at its time. The last frame shows the last place. |
+| `STEP` with changes at 0.5 and 1 second | The old place in frame 29, the new one in the frames 30 and 59, the last one in frame 60 |
 | `CUBICSPLINE` over 2 seconds from 0 to 2, leaving with 4 and arriving with -4 per second | 1.8125 after half a second, 3 after one |
 | `CUBICSPLINE` for a turn | The curve of all four numbers, with the length 1 |
 | A turn to the negative of a rotation, a rotation of zeros | The short way, no turn |
@@ -53,12 +53,30 @@ from a node between them that is no joint. The skin lists the knee before the hi
 | 0.51 and 0.35 seconds | 31 and 22 frames, as in raylib |
 | A root twice and three times as wide, with a child turned by 90 degrees and a tip at 1 from the child, also mirrored along X | The tip at (2, 1, 0) and (3, 1, 0), mirrored at (-2, 1, 0) and (-3, 1, 0) |
 
+The next cases have a root and an arm, both at the origin. They look at the pose half way
+between two frames, because the frames alone do not show a wrong turn between them. The
+expected X and Y axes of the arm are the middle between the axes in both frames.
+
+| Case | Expected half way |
+| --- | --- |
+| A root turned by 90 degrees around Z grows from the size 0 to 1 | X at (0, 0.5, 0), Y at (-0.5, 0, 0) |
+| The same around X, with an arm turned by 90 degrees around Z | X at (0, 0, 0.5), Y at (-0.5, 0, 0) |
+| An arm turned by 90 degrees grows from a line along Z, and from one along X below a mirrored root | Half as large in the missing directions, without a turn |
+| The scale of the root changes from (1, 1, 1) to (-1, 1, 1), with an arm turned by 90 degrees | X stays at (0, 1, 0), Y passes through 0 |
+| The same while the arm swings from 80 to 100 degrees | X stays at (0.174, 0.985, 0) |
+| The same with the arm mirrored in the same frame | X and Y pass through 0 |
+| The arm turns from 30 to 60 and from 30 to 150 degrees below a root that is always mirrored | The mirror image of 45 and of 90 degrees. Nothing gets smaller. |
+| A root without a parent turns by 120 degrees while its scale changes to (-1, 1, 1) | Half the turn, X at 0, as in the file |
+| The scale of the root goes from 1 through 0 to -1 along X, with an arm at 45 degrees | The tip never sinks below 0.7. After the mirror it stands still. |
+
 ## Skins and hanging meshes
 
 | Case | Expected |
 | --- | --- |
 | Four skins with the same two joints. The second binds one joint elsewhere, the fourth turned. | Four bones. The first and the third skin share theirs. |
 | Two skins on a joint at the height 1000000 that they bind 2 units apart | A bone for each. Their corners are 2 units apart. |
+| Two small skins that bind a joint 0.125 units apart, beside a skin 100000 units high | A bone for each. The tall skin changes nothing. |
+| A flag on that tall skin, whose bind place for the top is off by 0.008 | One bone for the top |
 | A hat two nodes below a joint, bound at another place than its node | Rests at the bound place, follows the joint |
 | A shoe on a joint that nothing moves | Hangs on that joint |
 | A cap on a wheel that turns without a skin | Follows a bone `wheel` |
@@ -95,7 +113,11 @@ Make one of these changes at a time in a disposable copy of `modules`.
 | Take the length of the first channel | The hat and the wheel, which move for one and two seconds |
 | Share a bone without comparing the bind place | The four skins |
 | Let the allowed difference between two bind places grow with the distance from the origin | The skins at the height 1000000 |
-| Leave the signs of the scales to the matrix | The scale from 1 to -1 |
+| Let the largest skin of the file decide how far two bind places can be apart | The two small skins |
+| Leave the signs of the scales to the matrix | The wide root that is mirrored along X |
+| Leave out `keep_turn_at_mirrors`, or call it for bones without a parent too | The arm at 90 degrees, the root that turns by 120 |
+| Choose the turn that is nearest to the one in the file, not to the frame before | The arm from 30 to 60 degrees |
+| Leave out the part for flat scales in `transform_of` | The root that grows from the size 0 |
 | Multiply the scales axis by axis | The wide root |
 | Leave out one `array_free` | The damaged files |
 
