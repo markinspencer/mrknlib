@@ -1,5 +1,3 @@
-#module_parameters(BUTTON_STATE: Type);
-
 begin_poll :: () -> bool {
     if platform.window.reader != .HOST_IDLE && platform.window.reader != .HOST_READY return false;
 
@@ -26,4 +24,4 @@ end_poll :: () -> bool {
 
 #import "Extensions/SDL3";
 
-platform :: #import "mrknlib/platform"(BUTTON_STATE);
+platform :: #import "mrknlib/platform";

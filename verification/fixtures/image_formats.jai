@@ -27,7 +27,7 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_alpha :: (texture: m.Texture) {
+check_alpha :: (texture: m.Texture2D) {
     check(texture.id != 0 && texture.width == 3 && texture.height == 2, "PNG dimensions");
     pixels: [24] u8;
     ok, error := backend.read_texture(texture.id, pixels);
@@ -36,7 +36,7 @@ check_alpha :: (texture: m.Texture) {
     print("PNG 3x2 exact RGBA %\n", pixels);
 }
 
-check_jpeg :: (texture: m.Texture, reference_path: string) {
+check_jpeg :: (texture: m.Texture2D, reference_path: string) {
     check(texture.id != 0 && texture.width == JPEG_WIDTH && texture.height == JPEG_HEIGHT, "JPEG dimensions");
     reference, read := read_entire_file(reference_path);
     check(read && reference.count == JPEG_BYTES, tprint("Read independent JPEG RGBA reference %", reference_path));
@@ -83,7 +83,7 @@ pixel_at :: (x: s64, y: s64) -> [3] u8 {
 reject :: (path: string, diagnostic: string) {
     texture, error := m.load_texture(path);
     check(texture.id == 0 && texture.width == 0 && texture.height == 0 &&
-          contains(error, path) && contains(error, diagnostic) && !m.release_texture(texture),
+          contains(error, path) && contains(error, diagnostic) && !m.unload_texture(texture),
           tprint("Expected zero texture and % for %, got % %", diagnostic, path, texture, error));
     print("Rejected %\n", error);
 }
@@ -117,7 +117,7 @@ exercise_files :: (inputs: string, output: string) {
     check(!error, error);
     check(file_delete(path), "Delete corrected asset after it loads");
     check_alpha(repaired);
-    check(m.release_texture(repaired), "Release corrected PNG");
+    check(m.unload_texture(repaired), "Release corrected PNG");
     print("Reloaded corrected PNG in the same window\n");
 }
 
@@ -143,19 +143,20 @@ exercise_override :: () {
 }
 
 open :: (title: string) {
-    ok, error := m.open_window(title, IMAGE_WINDOW_WIDTH, IMAGE_WINDOW_HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(IMAGE_WINDOW_WIDTH, IMAGE_WINDOW_HEIGHT, title);
     check(ok && !error, tprint("Open window %", error));
-    m.poll_events();
+    m.poll_input_events();
 }
 
 close :: (scene: Image_Scene) {
     m.close_window();
-    width, height := m.drawable_size();
+    width, height := m.get_render_width(), m.get_render_height();
     check(m.window_should_close() && width == 0 && height == 0, "Window closed with no drawable");
-    for texture: m.Texture.[scene.alpha, scene.patches] {
+    for texture: m.Texture2D.[scene.alpha, scene.patches] {
         pixels: [JPEG_BYTES] u8;
         ok, error := backend.read_texture(texture.id, pixels);
-        check(!ok && error && !m.release_texture(texture), "Reject closed-window texture ID");
+        check(!ok && error && !m.unload_texture(texture), "Reject closed-window texture ID");
     }
 }
 
@@ -167,20 +168,20 @@ exercise_scene :: (title: string, output: string, reference: string, stale: Imag
 
     owner, begin_error := m.begin_frame(IMAGE_BACKGROUND_LEFT);
     check(owner.status == .READY && !begin_error, tprint("Begin frame %", begin_error));
-    for texture: m.Texture.[stale.alpha, stale.patches] {
+    for texture: m.Texture2D.[stale.alpha, stale.patches] {
         if !texture.id continue;
-        drawn, diagnostic := m.draw_sprite(texture, .{});
-        check(!drawn && diagnostic && !m.release_texture(texture), "Reject stale image after reopen");
+        drawn, diagnostic := m.draw_texture(texture, .{});
+        check(!drawn && diagnostic && !m.unload_texture(texture), "Reject stale image after reopen");
     }
     error = draw_image_scene(scene);
     check(!error, error);
     check(release_image_scene(scene), "Release images with sprites queued");
-    for texture: m.Texture.[scene.alpha, scene.patches] {
-        drawn, diagnostic := m.draw_sprite(texture, .{});
-        check(!drawn && diagnostic && !m.release_texture(texture), "Reject newly released image");
+    for texture: m.Texture2D.[scene.alpha, scene.patches] {
+        drawn, diagnostic := m.draw_texture(texture, .{});
+        check(!drawn && diagnostic && !m.unload_texture(texture), "Reject newly released image");
     }
     ok: bool;
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     check(ok && !error, tprint("End frame %", error));
     check_renderer(DRAWING_RENDERER, m.renderer_info());
     check(capture.check_image(title, output, IMAGE_WINDOW_WIDTH, IMAGE_WINDOW_HEIGHT, pixel_at),

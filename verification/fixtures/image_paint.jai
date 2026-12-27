@@ -5,9 +5,9 @@
 GUARD :: 64;
 GUARD_BYTE :: 0xa5;
 
-FORMATS :: Pixel_Format.[
-    .GRAY8, .GRAY_ALPHA8, .R5G6B5, .RGB8, .R5G5B5A1, .R4G4B4A4, .RGBA8,
-    .GRAY32F, .RGB32F, .RGBA32F, .GRAY16F, .RGB16F, .RGBA16F
+FORMATS :: PixelFormat.[
+    .UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R5G6B5, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R5G5B5A1, .UNCOMPRESSED_R4G4B4A4, .UNCOMPRESSED_R8G8B8A8,
+    .UNCOMPRESSED_R32, .UNCOMPRESSED_R32G32B32, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16, .UNCOMPRESSED_R16G16B16, .UNCOMPRESSED_R16G16B16A16
 ];
 
 Letter :: struct {
@@ -122,7 +122,7 @@ expect_colors :: (name: string, image: *Image, expected: ..Color) {
     release_image(image);
 }
 
-canvas :: (width: s32, height: s32, format: Pixel_Format = .RGBA8) -> Image {
+canvas :: (width: s32, height: s32, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> Image {
     image, error := create_image(width, height, BLANK, format);
     require(!error, "a canvas failed: %", error);
     return image;
@@ -186,7 +186,7 @@ check_pixels_and_lines :: () {
 }
 
 check_triangles :: () {
-    corners := Vec2.[.{1, 1}, .{7, 1}, .{1, 4}];
+    corners := Vector2.[.{1, 1}, .{7, 1}, .{1, 4}];
     for first: 0..2 for step: 1..2 {
         image := canvas(9, 6);
         paint_triangle(*image, corners[first], corners[(first + step) % 3], corners[(first + 2 * step) % 3], RED);
@@ -226,7 +226,7 @@ check_shared_edges :: () {
     for 1..2000 {
         lower_left, upper_right := canvas(24, 17), canvas(24, 17);
         together := canvas(24, 17);
-        a, b, c, d := Vec2.{0, 0}, Vec2.{0, 16}, Vec2.{23, 0}, Vec2.{23, 16};
+        a, b, c, d := Vector2.{0, 0}, Vector2.{0, 16}, Vector2.{23, 0}, Vector2.{23, 16};
         paint_triangle(*lower_left, a, b, d, RED);
         paint_triangle(*upper_right, a, c, d, RED);
         for y: 0..cast(s32) 16 for x: 0..cast(s32) 22 {
@@ -237,8 +237,8 @@ check_shared_edges :: () {
             if left && right both_total += 1;
         }
 
-        pivot := Vec2.{random_below(23000) / 1000.0, random_below(16000) / 1000.0};
-        border: [9] Vec2;
+        pivot := Vector2.{random_below(23000) / 1000.0, random_below(16000) / 1000.0};
+        border: [9] Vector2;
         border[0] = .{0, 0};
         border[1] = .{random_below(23000) / 1000.0, 0};
         border[2] = .{23, 0};
@@ -514,7 +514,7 @@ check_image_placement :: () {
 
 check_blending :: () {
     image := canvas(3, 1);
-    write_pixels(image.pixels, .RGBA8, Color.[.{0, 0, 255, 255}, .{0, 255, 0, 128}, .{9, 9, 9, 0}]);
+    write_pixels(image.pixels, .UNCOMPRESSED_R8G8B8A8, Color.[.{0, 0, 255, 255}, .{0, 255, 0, 128}, .{9, 9, 9, 0}]);
     half_red := create_image(3, 1, .{255, 0, 0, 128});
     paint_image(*image, half_red, .{0, 0});
     release_image(*half_red);
@@ -530,7 +530,7 @@ check_blending :: () {
 
     image = canvas(2, 1);
     clear_image(*image, BLACK);
-    convert_image(*brown, .RGB8);
+    convert_image(*brown, .UNCOMPRESSED_R8G8B8);
     paint_image(*image, brown, .{0, 0}, .{128, 255, 0, 255});
     release_image(*brown);
     expect_colors("tint of a source without alpha", *image, .{100, 100, 0, 255}, BLACK);
@@ -540,7 +540,7 @@ check_blending :: () {
     paint_rectangle(*image, .{0, 0, 1, 1}, .{255, 0, 0, 128});
     expect_colors("a shape replaces the pixel", *image, .{255, 0, 0, 128}, BLUE);
 
-    image = canvas(2, 1, .R5G6B5);
+    image = canvas(2, 1, .UNCOMPRESSED_R5G6B5);
     clear_image(*image, BLACK);
     half_white := create_image(1, 1, .{255, 255, 255, 128});
     paint_image(*image, half_white, .{0, 0});
@@ -549,22 +549,22 @@ check_blending :: () {
     require(packed[0] == 0x8410 && packed[1] == 0, "half white over black in R5G6B5 is % %", packed[0], packed[1]);
     release_image(*image);
 
-    bright := canvas(4, 1, .RGBA32F);
-    write_pixels(bright.pixels, .RGBA32F, Vec4.[.{4, 0.25, -1, 1}, .{4, 0, 0, 0.5}, .{7, 7, 7, 0}, .{7, 7, 7, FLOAT32_NAN}]);
-    image = canvas(4, 1, .RGBA32F);
-    write_pixels(image.pixels, .RGBA32F, Vec4.[.{FLOAT32_INFINITY, 0, 0, 1}, .{0, 2, 0, 1}, .{0.1, 0.2, 0.3, 0.4}, .{0.1, 0.2, 0.3, 0.4}]);
+    bright := canvas(4, 1, .UNCOMPRESSED_R32G32B32A32);
+    write_pixels(bright.pixels, .UNCOMPRESSED_R32G32B32A32, Vector4.[.{4, 0.25, -1, 1}, .{4, 0, 0, 0.5}, .{7, 7, 7, 0}, .{7, 7, 7, FLOAT32_NAN}]);
+    image = canvas(4, 1, .UNCOMPRESSED_R32G32B32A32);
+    write_pixels(image.pixels, .UNCOMPRESSED_R32G32B32A32, Vector4.[.{FLOAT32_INFINITY, 0, 0, 1}, .{0, 2, 0, 1}, .{0.1, 0.2, 0.3, 0.4}, .{0.1, 0.2, 0.3, 0.4}]);
     paint_image(*image, bright, .{0, 0});
     release_image(*bright);
-    values := cast(*Vec4) image.pixels.data;
-    expected := Vec4.[.{4, 0.25, -1, 1}, .{2, 1, 0, 1}, .{0.1, 0.2, 0.3, 0.4}, .{0.1, 0.2, 0.3, 0.4}];
-    for expected require(memcmp(*values[it_index], *it, size_of(Vec4)) == 0, "float pixel % is %", it_index, values[it_index]);
+    values := cast(*Vector4) image.pixels.data;
+    expected := Vector4.[.{4, 0.25, -1, 1}, .{2, 1, 0, 1}, .{0.1, 0.2, 0.3, 0.4}, .{0.1, 0.2, 0.3, 0.4}];
+    for expected require(memcmp(*values[it_index], *it, size_of(Vector4)) == 0, "float pixel % is %", it_index, values[it_index]);
     release_image(*image);
 
     for opacity: 0..255 {
         bottom, top := canvas(256, 1), canvas(256, 1);
         for x: 0..255 {
-            write_pixel(array_view(bottom.pixels, x * 4), .RGBA8, .{cast(u8) x, 77, 200, cast(u8) (255 - x)});
-            write_pixel(array_view(top.pixels, x * 4), .RGBA8, .{cast(u8) (255 - x), 180, cast(u8) x, cast(u8) opacity});
+            write_pixel(array_view(bottom.pixels, x * 4), .UNCOMPRESSED_R8G8B8A8, .{cast(u8) x, 77, 200, cast(u8) (255 - x)});
+            write_pixel(array_view(top.pixels, x * 4), .UNCOMPRESSED_R8G8B8A8, .{cast(u8) (255 - x), 180, cast(u8) x, cast(u8) opacity});
         }
         paint_image(*bottom, top, .{0, 0});
         for x: 0..255 {
@@ -572,11 +572,11 @@ check_blending :: () {
             weight := (255 - x) * (255 - opacity);
             total := under + weight;
             if total == 0 continue;
-            exact := Vec3.{((255 - x) * under + x * weight) / cast(float32) total,
+            exact := Vector3.{((255 - x) * under + x * weight) / cast(float32) total,
                 (180 * under + 77 * weight) / cast(float32) total, (x * under + 200 * weight) / cast(float32) total};
             color := read_pixel(bottom, cast(s32) x, 0);
-            require(abs(color.red - exact.x) < 0.501 && abs(color.green - exact.y) < 0.501 &&
-                abs(color.blue - exact.z) < 0.501 && abs(color.alpha - total / 255.0) < 0.501,
+            require(abs(color.r - exact.x) < 0.501 && abs(color.g - exact.y) < 0.501 &&
+                abs(color.b - exact.z) < 0.501 && abs(color.a - total / 255.0) < 0.501,
                 "opacity % over % is % instead of % and %", opacity, 255 - x, color, exact, total / 255.0);
         }
         release_image(*bottom);
@@ -585,7 +585,7 @@ check_blending :: () {
     print("Blending\n");
 }
 
-random_image :: (width: s32, height: s32, format: Pixel_Format = .RGBA8) -> Image {
+random_image :: (width: s32, height: s32, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> Image {
     image := canvas(width, height, format);
     pixel_size := bytes_per_pixel(format);
     for 0..width * height - 1 {
@@ -602,8 +602,8 @@ expect_same_pixels :: (name: string, actual: Image, expected: Image) {
 check_overlap :: () {
     tracker := Tracker.{original = context.allocator};
     push_allocator(track, *tracker);
-    for Pixel_Format.[.RGBA8, .RGB8, .RGBA32F] {
-        for position: Vec2.[.{2, 1}, .{-2, -1}, .{0, 0}, .{0, 1}, .{1, 0}] for turned: bool.[false, true] {
+    for PixelFormat.[.UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R32G32B32A32] {
+        for position: Vector2.[.{2, 1}, .{-2, -1}, .{0, 0}, .{0, 1}, .{1, 0}] for turned: bool.[false, true] {
             image := random_image(9, 7, it);
             copy, expected := copy_image(image), copy_image(image);
             radians: float32 = ifx turned then 0.4 else 0;
@@ -652,7 +652,7 @@ check_overlap :: () {
 check_mip_levels :: () {
     tracker := Tracker.{original = context.allocator};
     push_allocator(track, *tracker);
-    image := create_image(8, 6, BLUE, .RGB8, 4);
+    image := create_image(8, 6, BLUE, .UNCOMPRESSED_R8G8B8, 4);
     level, level_ok := image_level(image, 1);
     require(level_ok && paint_pixel(*level, 3, 2, RED), "painting a level failed");
     require(image.mip_levels == 4 && read_pixel(image_level(image, 1), 3, 2) == RED, "a painted level did not reach its image");
@@ -667,7 +667,7 @@ check_mip_levels :: () {
 }
 
 paint :: (kind: Paint, image: *Image, source: Image, n: [MOST_NUMBERS] float32, thickness: s32 = 1) -> bool, error: string {
-    a, b, c, d := Vec2.{n[0], n[1]}, Vec2.{n[2], n[3]}, Vec2.{n[4], n[5]}, Vec2.{n[6], n[7]};
+    a, b, c, d := Vector2.{n[0], n[1]}, Vector2.{n[2], n[3]}, Vector2.{n[4], n[5]}, Vector2.{n[6], n[7]};
     rectangle := Rectangle.{n[0], n[1], n[2], n[3]};
     ok: bool;
     error: string;
@@ -709,7 +709,7 @@ expect_refusal :: (name: string, kind: Paint, image: Image, source: Image, numbe
 
 check_refusals :: () {
     good := float32.[1, 1, 3, 2, 2, 3, 1, 2, 0.5, 1, 1];
-    image := create_image(5, 4, BLUE, .RGBA8, 3);
+    image := create_image(5, 4, BLUE, .UNCOMPRESSED_R8G8B8A8, 3);
     source := create_image(2, 2, GREEN);
     defer release_image(*image);
     defer release_image(*source);
@@ -730,7 +730,7 @@ check_refusals :: () {
         broken.width = -5; expect_refusal("a negative width", kind, broken, source, good);
         broken.width = 6; expect_refusal("too few pixels", kind, broken, source, good);
         broken.width = 5; broken.format = xx 99; expect_refusal("an unknown format", kind, broken, source, good);
-        broken.format = .DXT1_RGB; broken.pixels.count = 16;
+        broken.format = .COMPRESSED_DXT1_RGB; broken.pixels.count = 16;
         require(image_is_valid(broken), "the compressed test image is invalid");
         expect_refusal("a compressed image", kind, broken, source, good);
         if kind >= .IMAGE {

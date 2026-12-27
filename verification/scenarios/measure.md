@@ -26,15 +26,15 @@ Expect these lines from the example and `PASS text measurement` from
 the fixture. A mismatch prints `FAIL` and exits with code 1.
 
 ```text
-1x scale gives 36 by 26 pixels with baselines at 11 and 24.
-2x scale gives 72 by 52 pixels with baselines at 22 and 48.
+1x scale gives 36 by 28 pixels with baselines at 11 and 26.
+2x scale gives 72 by 54 pixels with baselines at 22 and 50.
 ```
 
 ## Check widths and baselines
 
 Read `FONT_ASCENT 11` and `FONT_DESCENT 2` in the BDF header.
-Each line occupies 13 pixels at scale 1. Measure baselines down from
-the top edge. Every glyph has `DWIDTH 6 0`, including space and é.
+Each line occupies 13 pixels at scale 1. As in raylib, 2 more pixels
+separate two lines at every scale. Measure baselines down from the top edge. Every glyph has `DWIDTH 6 0`, including space and é.
 The example puts six glyphs on the first line and three on the second.
 The wider line sets the width.
 
@@ -43,9 +43,9 @@ The wider line sets the width.
 | Empty string | 1 | 0 by 13 | 11 |
 | Empty string | 2 | 0 by 26 | 22 |
 | A followed by two spaces | 1 | 18 by 13 | 11 |
-| `Café ?\nA B` | 1 | 36 by 26 | 11, 24 |
-| `Café ?\nA B` | 2 | 72 by 52 | 22, 48 |
-| `A\r\n\nAAA\r` | 1 | 18 by 52 | 11, 24, 37, 50 |
+| `Café ?\nA B` | 1 | 36 by 28 | 11, 26 |
+| `Café ?\nA B` | 2 | 72 by 54 | 22, 50 |
+| `A\r\n\nAAA\r` | 1 | 18 by 58 | 11, 26, 41, 56 |
 
 ## Check fallback and recovery
 
@@ -55,7 +55,7 @@ advances 3 pixels, `?` advances 5, and é advances 7. Check that a literal
 a fallback. The two missing characters in `é🙂é🙂` give two fallbacks
 and a total width of 24.
 
-Under the [UTF-8 rules](../../modules/mrknlib/README.md#measuring-text),
+Under the [UTF-8 rules](../../modules/mrknlib/fonts.md#calls),
 each malformed byte consumes one fallback. The first three bytes of
 `🙂` must measure 15 even when the fourth byte follows the string in
 memory. For `E2 28 A1 C3 A9`, expect two fallbacks, a left parenthesis

@@ -1,6 +1,6 @@
 # Vector and scalar math
 
-`Vec2`, `Vec3` and `Vec4` hold `float32` components. Angles are in radians.
+`Vector2`, `Vector3` and `Vector4` hold `float32` components. Angles are in radians.
 These calls take and return plain values. They allocate nothing and work
 without a window.
 
@@ -9,8 +9,8 @@ without a window.
 mrknlib :: #import "mrknlib";
 
 main :: () {
-    ship := mrknlib.Vec2.{100, 200};
-    target := mrknlib.Vec2.{400, 600};
+    ship := mrknlib.Vector2.{100, 200};
+    target := mrknlib.Vector2.{400, 600};
     print("%\n", mrknlib.normalize(target - ship));
     print("%\n", mrknlib.distance(ship, target));
     print("%\n", mrknlib.move_towards(ship, target, 50));
@@ -23,15 +23,14 @@ This prints `{0.6, 0.8}`, `500` and `{130, 240}`.
 
 | Type | Fields | Default |
 | --- | --- | --- |
-| `Vec2`, `Vec3`, `Vec4` | `x, y`, then `z`, then `w` | Zero |
+| `Vector2`, `Vector3`, `Vector4` | `x, y`, then `z`, then `w` | Zero |
 | `Quaternion` | `x, y, z, w` | `w` is 1, which leaves a point unchanged |
-| `Matrix` | Columns `x_axis`, `y_axis`, `z_axis`, `offset`, each a `Vec4` | Identity |
+| `Matrix` | Columns `x_axis`, `y_axis`, `z_axis`, `offset`, each a `Vector4` | Identity |
 
 `Matrix.offset` holds the translation in `x`, `y` and `z`.
 
-Jacket's `Math` module also exports a `Quaternion`. A program that opens both
-modules must name the one it wants. Add `mrknlib :: #import "mrknlib";` and
-write `mrknlib.Quaternion`. The procedures here work with both modules open.
+`Vector2`, `Vector3`, `Vector4` and `Quaternion` are the types of Jai's `Math`
+module, so a program can import both modules. `Matrix` belongs to `mrknlib`.
 
 ## Operators
 
@@ -43,7 +42,7 @@ an infinity or NaN.
 
 ## Procedures
 
-`T` is `Vec2`, `Vec3` or `Vec4`. Both vectors in a call have the same type.
+`T` is `Vector2`, `Vector3` or `Vector4`. Both vectors in a call have the same type.
 
 | Call | Result |
 | --- | --- |
@@ -56,7 +55,7 @@ an infinity or NaN.
 | `lerp(start, end, amount)` | Point between two vectors. Extrapolates outside 0 to 1. |
 | `cubic_hermite(start, start_tangent, end, end_tangent, amount)` | Point on a cubic curve with the given tangents. |
 | `dot(a, b)` | Dot product. |
-| `cross(a, b)` | Signed area for `Vec2`. Perpendicular vector for `Vec3`, where x cross y is z. |
+| `cross(a, b)` | Signed area for `Vector2`. Perpendicular vector for `Vector3`, where x cross y is z. |
 | `length(v)`, `length_squared(v)` | Euclidean length and its square. |
 | `distance(a, b)`, `distance_squared(a, b)` | Separation of two points and its square. |
 | `normalize(v)` | Direction with length 1. Zero stays zero. |
@@ -65,16 +64,17 @@ an infinity or NaN.
 | `reflect(v, normal)` | `v` mirrored by a surface with a unit normal. |
 | `refract(v, normal, ratio)` | Refracted direction for unit inputs. `ratio` is the refractive index on the incoming side divided by the other side. Total internal reflection gives zero. |
 | `project_onto(v, axis)`, `reject_from(v, axis)` | Parts of `v` parallel and perpendicular to `axis`. The axis can have any length. |
-| `signed_angle(from, to)` | `Vec2` angle from -π to π. Positive from +X to +Y. |
-| `line_angle(start, end)` | `Vec2` heading with Y reversed. The line from the origin to (0, 1) gives -π/2. |
-| `angle_between(a, b)` | `Vec3` angle from 0 to π. |
-| `rotate(v, radians)` | `Vec2` turned about the origin. A positive angle turns +X towards +Y. |
-| `rotate(v, rotation)` | `Vec3` turned by a unit `Quaternion`. Other lengths scale the result by the squared length. |
-| `rotate(v, axis, radians)` | `Vec3` turned about an axis of any length. A zero axis leaves `v` unchanged. |
+| `signed_angle(from, to)` | `Vector2` angle from -π to π. Positive from +X to +Y. |
+| `line_angle(start, end)` | `Vector2` heading with Y reversed. The line from the origin to (0, 1) gives -π/2. |
+| `angle_between(a, b)` | `Vector3` angle from 0 to π. |
+| `rotate(v, radians)` | `Vector2` turned about the origin. A positive angle turns +X towards +Y. |
+| `rotate(v, rotation)` | `Vector3` turned by a unit `Quaternion`. |
+| `vector3_rotate_by_quaternion(v, rotation)` | The same turn for a quaternion of any length. Other lengths multiply the result by the squared length. |
+| `rotate(v, axis, radians)` | `Vector3` turned about an axis of any length. A zero axis leaves `v` unchanged. |
 | `perpendicular(v)` | `v` crossed with the axis of its smallest component by magnitude. Ties choose x, then y. The result is not normalized. |
 | `orthonormalize(primary, secondary)` | Two unit vectors. The first follows `primary`. The second is at a right angle to it, on the side of `secondary`. |
 | `barycentric(point, a, b, c)` | Weights of `a`, `b` and `c` in `x`, `y` and `z`, then `ok`. The point must lie in the triangle's plane. |
-| `apply(matrix, point)` | `Vec2` or `Vec3` point with translation included. `Vec2` uses z = 0. There is no perspective divide. |
+| `apply(matrix, point)` | `Vector2` or `Vector3` point with translation included. `Vector2` uses z = 0. There is no perspective divide. |
 
 ## Cases with no answer
 
@@ -115,7 +115,7 @@ Operators and unqualified names come from `mrknlib`.
 | `Lerp` | `lerp(start, end, amount)` from `Math` |
 | `Normalize`, `Remap`, `Wrap` | `inverse_lerp`, `remap`, `wrap` |
 | `FloatEquals`, `VectornEquals` | `nearly_equal(a, b)` |
-| `VectornZero`, `VectornOne` | `Vec2.{}`, `Vec2.{1, 1}` and the same for the other types |
+| `VectornZero`, `VectornOne` | `Vector2.{}`, `Vector2.{1, 1}` and the same for the other types |
 | `VectornAdd`, `VectornAddValue` | `a + b`, `v + scalar` |
 | `VectornSubtract`, `VectornSubtractValue` | `a - b`, `v - scalar` |
 | `VectornScale`, `VectornMultiply` | `v * scalar`, `a * b` |
@@ -132,7 +132,7 @@ Operators and unqualified names come from `mrknlib`.
 | `VectornTransform` | `apply(matrix, v)` |
 | `Vector2Angle`, `Vector2LineAngle`, `Vector3Angle` | `signed_angle(a, b)`, `line_angle(start, end)`, `angle_between(a, b)` |
 | `Vector2Rotate` | `rotate(v, radians)` |
-| `Vector3RotateByQuaternion`, `Vector3RotateByAxisAngle` | `rotate(v, rotation)`, `rotate(v, axis, radians)` |
+| `Vector3RotateByQuaternion`, `Vector3RotateByAxisAngle` | `vector3_rotate_by_quaternion(v, rotation)`, `rotate(v, axis, radians)` |
 | `Vector3Perpendicular`, `Vector3Project`, `Vector3Reject` | `perpendicular(v)`, `project_onto(v, axis)`, `reject_from(v, axis)` |
 | `Vector3OrthoNormalize` | `first, second := orthonormalize(a, b)` |
 | `Vector3CubicHermite` | `cubic_hermite(start, start_tangent, end, end_tangent, amount)` |
@@ -142,7 +142,7 @@ Operators and unqualified names come from `mrknlib`.
 | `PI` | `PI` from `Math` |
 | `DEG2RAD`, `RAD2DEG` | `degrees * PI / 180`, `radians * 180 / PI` |
 | `EPSILON` | The default `tolerance` of `nearly_equal` |
-| `Vector4UnitW` and the other vector constants | Literals such as `Vec4.{0, 0, 0, 1}` |
+| `Vector4UnitW` and the other vector constants | Literals such as `Vector4.{0, 0, 0, 1}` |
 | `QuaternionUnitX`, `QuaternionZeros`, `QuaternionOnes` | `Quaternion.{}`, `Quaternion.{w = 0}`, `Quaternion.{1, 1, 1, 1}` |
 | `MatrixUnit` | `Matrix.{}` |
 

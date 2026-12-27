@@ -101,8 +101,8 @@ For an explicit selection, append these options to the commands below.
 
 | Renderer | Shader build | `jaic` build | Runtime shader folder |
 | --- | --- | --- | --- |
-| [Vulkan](modules/mrknlib/README.md#vulkan) | `-Backend vulkan` | `- mrkn_backend=vulkan` | `build\shaders` |
-| [Direct3D 12](modules/mrknlib/README.md#direct3d-12) | `-Backend d3d12` | `- mrkn_backend=d3d12` | `build\dxil` |
+| [Vulkan](modules/mrknlib/renderers.md#vulkan) | `-Backend vulkan` | `- mrkn_backend=vulkan` | `build\shaders` |
+| [Direct3D 12](modules/mrknlib/renderers.md#direct3d-12) | `-Backend d3d12` | `- mrkn_backend=d3d12` | `build\dxil` |
 
 Use each option once. The commands below put the executable and its shader
 folder under `build`. Repository examples that open relative asset paths use
@@ -228,7 +228,7 @@ thick, and the window edges clip the route. Press **O** to restore
 the original scale. Resize the window to see the view stay centered.
 Press **Escape** or close the window to quit.
 
-See [drawing lines and circles](modules/mrknlib/README.md#drawing-lines-and-circles)
+See [drawing lines and circles](modules/mrknlib/README.md#drawing-shapes)
 for stroke widths and fills. The [shape checks](verification/scenarios/shapes.md)
 also cover drawing over and under translucent sprites.
 
@@ -253,7 +253,7 @@ Released 2x1 RGBA texture.
 Released 3x2 BMP texture.
 ```
 
-See [textures](modules/mrknlib/README.md#textures) for row layout, supported
+See [textures](modules/mrknlib/textures.md) for row layout, supported
 BMP files, and ownership. The [texture checks](verification/scenarios/textures.md)
 compare every uploaded channel with the original pixels. For PNG and JPEG
 inputs, see the [image loading guide](modules/mrknlib/images.md) and the
@@ -279,7 +279,7 @@ clockwise around their center and reduces the red channel. The bright
 red square at the top left appears dark red at the top right.
 Press **Escape** or close the window to quit.
 
-See [drawing sprites](modules/mrknlib/README.md#drawing-sprites) for
+See [drawing sprites](modules/mrknlib/textures.md#draw-a-texture) for
 the source rectangle, pivot, and tint. The [sprite checks](verification/scenarios/sprites.md)
 compare overlapping sprites with an unbatched reference.
 
@@ -300,7 +300,7 @@ if ($LASTEXITCODE) { throw 'Effects build failed' }
 Press **Space** to switch the middle disk between orange and green.
 The outer disks stay peach. Press **Escape** or close the window to quit.
 
-To [use your own HLSL effect](modules/mrknlib/README.md#color-effects),
+To [use your own HLSL effect](modules/mrknlib/textures.md#color-effects),
 pass `-Effect` and a file path to the shader build. Restart the example
 to see the change. The [effect checks](verification/scenarios/effects.md)
 compare both shapes and sprites with a shader that swaps red and blue.
@@ -324,7 +324,7 @@ image scales it by eight. In both images the lighthouse stands on the
 left and the sun sets on the right. Press **Escape** or close the window
 to quit.
 
-See [render targets](modules/mrknlib/README.md#render-targets) for scope,
+See [render targets](modules/mrknlib/textures.md#render-textures) for scope,
 coordinates and ownership. The [target checks](verification/scenarios/targets.md)
 cover orientation, blending, resize and release.
 
@@ -354,7 +354,7 @@ Expect these measurements for `"Café ?\nA B"`.
 2x scale gives 72 by 52 pixels with baselines at 22 and 48.
 ```
 
-See [measuring text](modules/mrknlib/README.md#measuring-text) for layout
+See [measuring text](modules/mrknlib/fonts.md#calls) for layout
 and lifetime rules. The [measurement checks](verification/scenarios/measure.md)
 cover missing glyphs, malformed UTF-8, and font release.
 
@@ -409,7 +409,7 @@ keeps this view. Two quick taps return to the same view, even if both
 arrive between polls. Resize the window and watch the cross stay centered.
 Press **Escape** or close the window to quit.
 
-See the [3D camera](modules/mrknlib/README.md#3d-camera) for axes,
+See the [3D camera](modules/mrknlib/3d.md#3d-camera) for axes,
 projection, and depth. The [3D camera checks](verification/scenarios/camera3.md)
 compare both draw orders, clipping, and the 2D overlay.
 
@@ -434,7 +434,7 @@ Look at the front faces. The mint arrow points up and the peach arrow
 points left. Resize the window to see the same view at a new aspect
 ratio. Press **Escape** or close the window to quit.
 
-See [indexed meshes](modules/mrknlib/README.md#indexed-meshes) for
+See [indexed meshes](modules/mrknlib/3d.md#indexed-meshes) for
 vertex layout, UV coordinates, and resource lifetime. The
 [mesh checks](verification/scenarios/mesh.md) compare visible faces,
 depth, and texture orientation and trace the shared allocation.
@@ -476,7 +476,7 @@ the ground beneath it even though the example draws the ground last
 in the 3D view. Resize the window to see the sprite and filename stay
 in the upper left. Press **Escape** or close the window to quit.
 
-See [static OBJ models](modules/mrknlib/README.md#static-obj-models)
+See [static OBJ models](modules/mrknlib/3d.md#static-obj-models)
 for supported records and limits. The [model checks](verification/scenarios/model.md)
 compare the cabin with a mesh built directly from vertices and indices.
 The [3D comparison](verification/scenarios/geometry.md) checks the same
@@ -487,7 +487,7 @@ camera, meshes, overlays and instance draws on both renderers.
 Inside a 3D view, call `draw_mesh(mesh)` for a solid mesh.
 Add `tint = color` to color it or `texture = image` to sample an image.
 For repeated geometry, pass the transforms and tints to
-[`draw_mesh_instances(mesh, instances = copies)`](modules/mrknlib/README.md#draw-several-copies).
+[`draw_mesh_instances(mesh, instances = copies)`](modules/mrknlib/3d.md#draw-several-copies).
 Use `draw_mesh_instances_in_view()` to skip copies whose bounds lie
 outside the camera view. Supply `texture = image` for textured groups.
 The [frustum checks](verification/scenarios/frustum.md) compare
@@ -495,7 +495,7 @@ the visible pixels as the camera moves past the edges of those bounds.
 See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.
 
-Use [mesh texture filtering](modules/mrknlib/README.md#choose-a-texture-filter)
+Use [mesh texture filtering](modules/mrknlib/3d.md#choose-a-texture-filter)
 to soften a textured surface. Pass `filter = .LINEAR` to use
 bilinear sampling, or create the image with `create_texture_with_mipmaps()`
 and pass `filter = .TRILINEAR` for receding geometry. Ordinary draws use
@@ -664,7 +664,7 @@ On Direct3D 12, use the corresponding `.dxil` files in `dxil` beside the
 executable. Keep the manifests in the same folder as the shader files.
 Clear-only frames need no shaders.
 
-See the [drawing calls](modules/mrknlib/README.md#drawing-rectangles) for
+See the [drawing calls](modules/mrknlib/README.md#drawing-shapes) for
 coordinates, color, and frame handling. Run the
 [rectangle checks](verification/scenarios/rectangles.md) to compare the
 rendered pixels with the expected images.

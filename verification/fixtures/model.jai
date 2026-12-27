@@ -6,8 +6,8 @@ mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
-Vec2 :: mrknlib.Vec2;
-Vec3 :: mrknlib.Vec3;
+Vec2 :: mrknlib.Vector2;
+Vec3 :: mrknlib.Vector3;
 Vertex :: mrknlib.Mesh_Vertex;
 RGB :: [3] u8;
 
@@ -120,9 +120,9 @@ back :: (x: s64, y: s64) -> RGB {
     return BACKGROUND;
 }
 
-present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Texture,
+present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Texture2D,
             z: float32, expected: (x: s64, y: s64) -> RGB) {
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, error);
     ok: bool;
@@ -133,7 +133,7 @@ present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Te
     ok, error = mrknlib.end_3d();
     check(ok && !error, error);
     check(mrknlib.release_mesh(mesh), "release queued mesh");
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, error);
     check(mrknlib.frame_stats().native_draws == 1, "one indexed draw");
     check(capture.check_image(title, file, 512, 384, expected), file);
@@ -146,7 +146,8 @@ main :: () {
     title := sprint("mrknlib model checks %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 512, 384);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(512, 384, title);
     check(ok && !error, error);
     print("ready %\n", title);
 
@@ -169,7 +170,7 @@ main :: () {
     present(title, tprint("%/direct.bmp", args[1]), direct, texture, 4, front);
     present(title, tprint("%/back.bmp", args[1]), loaded, texture, -4, back);
     present(title, tprint("%/loaded.bmp", args[1]), reloaded, texture, 4, front);
-    check(mrknlib.release_texture(texture), "release texture");
+    check(mrknlib.unload_texture(texture), "release texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS % OBJ model\n", renderer_protocol_backend(DRAWING_RENDERER));

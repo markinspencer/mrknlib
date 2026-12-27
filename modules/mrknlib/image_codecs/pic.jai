@@ -23,7 +23,7 @@ decode_pic :: (bytes: [] u8) -> Image, error: string {
         packet_count += 1;
     }
 
-    format := ifx has_alpha then Pixel_Format.RGBA8 else .RGB8;
+    format := ifx has_alpha then PixelFormat.UNCOMPRESSED_R8G8B8A8 else .UNCOMPRESSED_R8G8B8;
     size, size_error := pixel_data_size(xx width, xx height, format);
     if size_error return .{}, size_error;
     if remaining_bytes(reader) < height * smallest_row return .{}, PIC_CUT_SHORT;

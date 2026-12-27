@@ -5,9 +5,9 @@ clear_transparent :: (image: *Image, color: Color = BLANK, threshold: float32 = 
     keep_largest_level(image);
 
     pixel_size := bytes_per_pixel(image.format);
-    cleared: [size_of(Vec4)] u8;
+    cleared: [size_of(Vector4)] u8;
     write_pixel(cleared, image.format, color);
-    values: [SPAN] Vec4 = ---;
+    values: [SPAN] Vector4 = ---;
     rest := image.pixels;
     while rest {
         span := next_values(rest, image.format, *values);
@@ -40,7 +40,7 @@ mask_alpha :: (image: *Image, mask: Image) -> bool, error: string {
     }
     defer release_image(*source);
 
-    colors, opacities: [SPAN] Vec4 = ---, ---;
+    colors, opacities: [SPAN] Vector4 = ---, ---;
     first := 0;
     while first < pixel_count {
         count := min(SPAN, pixel_count - first);
@@ -60,7 +60,7 @@ mask_alpha :: (image: *Image, mask: Image) -> bool, error: string {
 }
 
 premultiply_alpha :: (image: *Image) -> bool, error: string {
-    return change_values(image, (value: Vec4, _: Vec4, _: Vec4) -> Vec4 {
+    return change_values(image, (value: Vector4, _: Vector4, _: Vector4) -> Vector4 {
         if value.w == 1 return value;
         if value.w == 0 return .{0, 0, 0, 0};
         return .{value.x * value.w, value.y * value.w, value.z * value.w, value.w};
@@ -68,7 +68,7 @@ premultiply_alpha :: (image: *Image) -> bool, error: string {
 }
 
 tint_image :: (image: *Image, tint: Color) -> bool, error: string {
-    return change_values(image, scale_and_shift, color_to_vec4(tint), .{0, 0, 0, 0});
+    return change_values(image, scale_and_shift, color_normalize(tint), .{0, 0, 0, 0});
 }
 
 invert_image :: (image: *Image) -> bool, error: string {
@@ -76,7 +76,7 @@ invert_image :: (image: *Image) -> bool, error: string {
 }
 
 adjust_image_contrast :: (image: *Image, amount: float32) -> bool, error: string {
-    if has_byte_channels(image.format) return change_colors(image, adjust_contrast, amount);
+    if has_byte_channels(image.format) return change_colors(image, color_contrast, amount);
     bounded := ifx Math.isnan(amount) then 0 else clamp(amount, -1, 1);
     gain := (1 + bounded) * (1 + bounded);
     shift := 0.5 - 0.5 * gain;
@@ -84,7 +84,7 @@ adjust_image_contrast :: (image: *Image, amount: float32) -> bool, error: string
 }
 
 adjust_image_brightness :: (image: *Image, amount: float32) -> bool, error: string {
-    if has_byte_channels(image.format) return change_colors(image, adjust_brightness, amount);
+    if has_byte_channels(image.format) return change_colors(image, color_brightness, amount);
     bounded := ifx Math.isnan(amount) then 0 else clamp(amount, -1, 1);
     gain := 1 - Math.abs(bounded);
     shift := max(bounded, 0);
@@ -97,7 +97,7 @@ replace_image_color :: (image: *Image, color: Color, replacement: Color) -> bool
     keep_largest_level(image);
 
     pixel_size := bytes_per_pixel(image.format);
-    replaced: [size_of(Vec4)] u8;
+    replaced: [size_of(Vector4)] u8;
     write_pixel(replaced, image.format, replacement);
     colors: [SPAN] Color = ---;
     rest := image.pixels;
@@ -110,7 +110,7 @@ replace_image_color :: (image: *Image, color: Color, replacement: Color) -> bool
     return true, "";
 }
 
-dither_image :: (image: *Image, format: Pixel_Format) -> bool, error: string {
+dither_image :: (image: *Image, format: PixelFormat) -> bool, error: string {
     unreadable := pixel_error(image.*);
     if unreadable return false, unreadable;
     steps, supported := color_steps(format);
@@ -119,13 +119,13 @@ dither_image :: (image: *Image, format: Pixel_Format) -> bool, error: string {
     if error return false, error;
 
     push_allocator(image.allocator);
-    memory, no_memory := allocate(Vec4, cast(s64) image.width * 3);
+    memory, no_memory := allocate(Vector4, cast(s64) image.width * 3);
     if no_memory {
         release_image(*dithered);
         return false, no_memory;
     }
     defer array_free(memory);
-    memset(memory.data, 0, memory.count * size_of(Vec4));
+    memset(memory.data, 0, memory.count * size_of(Vector4));
     row := array_view(memory, 0, image.width);
     carried := array_view(memory, image.width, image.width);
     passed_down := array_view(memory, cast(s64) image.width * 2, image.width);
@@ -144,7 +144,7 @@ dither_image :: (image: *Image, format: Pixel_Format) -> bool, error: string {
         }
         write_pixels(image_row(dithered, y), format, row);
         swap(*carried, *passed_down);
-        memset(passed_down.data, 0, passed_down.count * size_of(Vec4));
+        memset(passed_down.data, 0, passed_down.count * size_of(Vector4));
     }
     release_image(image);
     image.* = dithered;
@@ -219,18 +219,18 @@ scratch_allocator :: (image: Image) -> Allocator {
     return ifx image.allocator.proc then image.allocator else context.allocator;
 }
 
-next_values :: (bytes: [] u8, format: Pixel_Format, values: *[SPAN] Vec4) -> [] Vec4 {
+next_values :: (bytes: [] u8, format: PixelFormat, values: *[SPAN] Vector4) -> [] Vector4 {
     span := array_view(values.*, 0, min(SPAN, bytes.count / bytes_per_pixel(format)));
     read_pixels(bytes, format, span);
     return span;
 }
 
-change_values :: (image: *Image, $change: (value: Vec4, gain: Vec4, shift: Vec4) -> Vec4,
-                  gain: Vec4 = .{1, 1, 1, 1}, shift: Vec4 = .{0, 0, 0, 0}) -> bool, error: string {
+change_values :: (image: *Image, $change: (value: Vector4, gain: Vector4, shift: Vector4) -> Vector4,
+                  gain: Vector4 = .{1, 1, 1, 1}, shift: Vector4 = .{0, 0, 0, 0}) -> bool, error: string {
     unreadable := pixel_error(image.*);
     if unreadable return false, unreadable;
     keep_largest_level(image);
-    values: [SPAN] Vec4 = ---;
+    values: [SPAN] Vector4 = ---;
     rest := image.pixels;
     while rest {
         span := next_values(rest, image.format, *values);
@@ -257,7 +257,7 @@ change_colors :: (image: *Image, $change: (color: Color, amount: float32) -> Col
     return true, "";
 }
 
-scale_and_shift :: (value: Vec4, gain: Vec4, shift: Vec4) -> Vec4 {
+scale_and_shift :: (value: Vector4, gain: Vector4, shift: Vector4) -> Vector4 {
     return .{
         ifx gain.x then value.x * gain.x + shift.x else shift.x,
         ifx gain.y then value.y * gain.y + shift.y else shift.y,
@@ -266,39 +266,39 @@ scale_and_shift :: (value: Vec4, gain: Vec4, shift: Vec4) -> Vec4 {
     };
 }
 
-has_byte_channels :: (format: Pixel_Format) -> bool {
-    return format == .GRAY8 || format == .GRAY_ALPHA8 || format == .RGB8 || format == .RGBA8;
+has_byte_channels :: (format: PixelFormat) -> bool {
+    return format == .UNCOMPRESSED_GRAYSCALE || format == .UNCOMPRESSED_GRAY_ALPHA || format == .UNCOMPRESSED_R8G8B8 || format == .UNCOMPRESSED_R8G8B8A8;
 }
 
-format_with_alpha :: (format: Pixel_Format) -> Pixel_Format {
+format_with_alpha :: (format: PixelFormat) -> PixelFormat {
     if format == {
-        case .GRAY8;       return .GRAY_ALPHA8;
-        case .GRAY_ALPHA8; return .GRAY_ALPHA8;
-        case .GRAY32F;     return .RGBA32F;
-        case .RGB32F;      return .RGBA32F;
-        case .RGBA32F;     return .RGBA32F;
-        case .GRAY16F;     return .RGBA16F;
-        case .RGB16F;      return .RGBA16F;
-        case .RGBA16F;     return .RGBA16F;
+        case .UNCOMPRESSED_GRAYSCALE;    return .UNCOMPRESSED_GRAY_ALPHA;
+        case .UNCOMPRESSED_GRAY_ALPHA;   return .UNCOMPRESSED_GRAY_ALPHA;
+        case .UNCOMPRESSED_R32;          return .UNCOMPRESSED_R32G32B32A32;
+        case .UNCOMPRESSED_R32G32B32;    return .UNCOMPRESSED_R32G32B32A32;
+        case .UNCOMPRESSED_R32G32B32A32; return .UNCOMPRESSED_R32G32B32A32;
+        case .UNCOMPRESSED_R16;          return .UNCOMPRESSED_R16G16B16A16;
+        case .UNCOMPRESSED_R16G16B16;    return .UNCOMPRESSED_R16G16B16A16;
+        case .UNCOMPRESSED_R16G16B16A16; return .UNCOMPRESSED_R16G16B16A16;
     }
-    return .RGBA8;
+    return .UNCOMPRESSED_R8G8B8A8;
 }
 
-luminance :: (value: Vec4) -> float32 {
+luminance :: (value: Vector4) -> float32 {
     red, green, blue: float64 = value.x, value.y, value.z;
     return cast(float32) (red * 0.299 + green * 0.587 + blue * 0.114);
 }
 
-color_steps :: (format: Pixel_Format) -> steps: Vec4, supported: bool {
+color_steps :: (format: PixelFormat) -> steps: Vector4, supported: bool {
     if format == {
-        case .R5G6B5;   return .{31, 63, 31, 1}, true;
-        case .R5G5B5A1; return .{31, 31, 31, 1}, true;
-        case .R4G4B4A4; return .{15, 15, 15, 1}, true;
+        case .UNCOMPRESSED_R5G6B5;   return .{31, 63, 31, 1}, true;
+        case .UNCOMPRESSED_R5G5B5A1; return .{31, 31, 31, 1}, true;
+        case .UNCOMPRESSED_R4G4B4A4; return .{15, 15, 15, 1}, true;
     }
     return .{1, 1, 1, 1}, false;
 }
 
-within_unit :: (value: Vec4) -> Vec4 {
+within_unit :: (value: Vector4) -> Vector4 {
     bounded :: (channel: float32) -> float32 {
         if !(channel > 0) return 0;
         return min(channel, 1.0);
@@ -306,7 +306,7 @@ within_unit :: (value: Vec4) -> Vec4 {
     return .{bounded(value.x), bounded(value.y), bounded(value.z), bounded(value.w)};
 }
 
-nearest_steps :: (value: Vec4, steps: Vec4) -> Vec4 {
+nearest_steps :: (value: Vector4, steps: Vector4) -> Vector4 {
     return .{
         Math.floor(value.x * steps.x + 0.5) / steps.x,
         Math.floor(value.y * steps.y + 0.5) / steps.y,
@@ -315,7 +315,7 @@ nearest_steps :: (value: Vec4, steps: Vec4) -> Vec4 {
     };
 }
 
-straight_alpha :: (color: Vec4) -> Vec4 {
+straight_alpha :: (color: Vector4) -> Vector4 {
     if color.w == 1 return color;
     if !(color.w > 0) return .{0, 0, 0, 0};
     return .{color.x / color.w, color.y / color.w, color.z / color.w, color.w};
@@ -323,18 +323,18 @@ straight_alpha :: (color: Vec4) -> Vec4 {
 
 blur_pixels :: (image: Image, radius: s64) -> error: string {
     push_allocator(scratch_allocator(image));
-    work, too_large := create_image(image.width, image.height, BLANK, .RGBA32F);
+    work, too_large := create_image(image.width, image.height, BLANK, .UNCOMPRESSED_R32G32B32A32);
     if too_large return too_large;
     defer release_image(*work);
     longest := cast(s64) max(image.width, image.height);
-    line, no_line := allocate(Vec4, longest);
+    line, no_line := allocate(Vector4, longest);
     if no_line return no_line;
     defer array_free(line);
     sums, no_sums := allocate(Channel_Sums, longest * 2);
     if no_sums return no_sums;
     defer array_free(sums);
 
-    pixels: [] Vec4 = .{cast(s64) image.width * image.height, cast(*Vec4) work.pixels.data};
+    pixels: [] Vector4 = .{cast(s64) image.width * image.height, cast(*Vector4) work.pixels.data};
     read_pixels(image.pixels, image.format, pixels);
     premultiply_alpha(*work);
     for y: 0..cast(s64) image.height - 1 blur_line(pixels.data + y * image.width, 1, image.width, radius, line, sums);
@@ -344,14 +344,14 @@ blur_pixels :: (image: Image, radius: s64) -> error: string {
     return "";
 }
 
-blur_line :: (first: *Vec4, stride: s64, count: s64, radius: s64, line: [] Vec4, sums: [] Channel_Sums) {
+blur_line :: (first: *Vector4, stride: s64, count: s64, radius: s64, line: [] Vector4, sums: [] Channel_Sums) {
     held := array_view(line, 0, count);
     for * held it.* = first[it_index * stride];
     for 1..BLUR_PASSES average_neighbors(held, min(radius, count), array_view(sums, 0, count), array_view(sums, count, count));
     for held first[it_index * stride] = it;
 }
 
-average_neighbors :: (line: [] Vec4, radius: s64, up_to: [] Channel_Sums, from: [] Channel_Sums) {
+average_neighbors :: (line: [] Vector4, radius: s64, up_to: [] Channel_Sums, from: [] Channel_Sums) {
     window := 2 * radius + 1;
     for line {
         up_to[it_index] = .{it.x, it.y, it.z, it.w};
@@ -375,7 +375,7 @@ convolve_pixels :: (image: Image, kernel: [] float32, kernel_width: s64) -> erro
     push_allocator(scratch_allocator(image));
     width, height: s64 = image.width, image.height;
     held_rows := min(kernel_width, height);
-    memory, no_memory := allocate(Vec4, width * (held_rows + 1));
+    memory, no_memory := allocate(Vector4, width * (held_rows + 1));
     if no_memory return no_memory;
     defer array_free(memory);
     sums := array_view(memory, 0, width);
@@ -388,7 +388,7 @@ convolve_pixels :: (image: Image, kernel: [] float32, kernel_width: s64) -> erro
             read_pixels(image_row(image, cast(s32) next_row), image.format, array_view(held, (next_row % held_rows) * width, width));
             next_row += 1;
         }
-        memset(sums.data, 0, sums.count * size_of(Vec4));
+        memset(sums.data, 0, sums.count * size_of(Vector4));
         for weight: kernel {
             if !weight continue;
             row := clamp(y - before + it_index / kernel_width, 0, height - 1);

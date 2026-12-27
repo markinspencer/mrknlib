@@ -150,7 +150,7 @@ error as additional context. Frame ownership errors and scope begin and
 end errors use fixed strings. Draw and presentation diagnostics can use
 temporary storage. Read them before the next `reset_temporary_storage()`.
 Use a persistent allocator with `copy_string(error)` to retain them past
-the reset. See the [2D drawing scope rules](README.md#2d-drawing-scopes).
+the reset. See the [2D drawing scope rules](README.md#draw-a-frame).
 
 `frame_stats()` reports the most recently finished frame's counters.
 Cancellation counts its `draw_rectangle()` calls, including clipped,

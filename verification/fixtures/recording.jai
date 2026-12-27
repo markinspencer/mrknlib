@@ -1,5 +1,6 @@
 #import "Math";
 #load "dummy_input.jai";
+#load "key_usages.jai";
 #load "timed_input.jai";
 #load "virtual_gamepads.jai";
 
@@ -15,20 +16,20 @@ Press :: struct {
 }
 
 Snapshot :: struct {
-    keys: [512] m.Button_State;
-    repeats: [512] u32;
-    pressed_keys: [16] m.Key;
+    keys: [512] m.KeyState;
+    repeats: [512] bool;
+    pressed_keys: [16] m.KeyboardKey;
     pressed_key_count: s64;
     characters: [16] u32;
     character_count: s64;
 
-    mouse: [6] m.Button_State;
+    mouse: [7] m.KeyState;
     x, y, motion_x, motion_y, wheel_x, wheel_y, dominant_wheel: float32;
     inside: bool;
     closing: bool;
 
     connected: [m.MAX_GAMEPADS] bool;
-    pad_buttons: [m.MAX_GAMEPADS] [18] m.Button_State;
+    pad_buttons: [m.MAX_GAMEPADS] [18] m.KeyState;
     axes: [m.MAX_GAMEPADS] [6] float32;
     pad_presses: [16] Press;
     pad_press_count: s64;
@@ -49,27 +50,32 @@ label: string;
 
 look :: () {
     seen = .{};
-    for *seen.keys it.* = m.key_state(cast(m.Key) it_index);
-    for *seen.repeats it.* = m.key_repeat_count(cast(m.Key) it_index);
+    for *seen.keys it.* = m.key_state(cast(m.KeyboardKey) it_index);
+    for *seen.repeats it.* = m.is_key_pressed_repeat(cast(m.KeyboardKey) it_index);
     while true {
-        key, ok := m.next_pressed_key();
+        key := m.get_key_pressed();
+        ok := key != .NULL;
         if !ok break;
         seen.pressed_keys[seen.pressed_key_count] = key;
         seen.pressed_key_count += 1;
     }
     while true {
-        character, ok := m.next_character();
+        character := m.get_char_pressed();
+        ok := character != 0;
         if !ok break;
         seen.characters[seen.character_count] = character;
         seen.character_count += 1;
     }
 
-    for *seen.mouse it.* = m.mouse_button_state(cast(m.Mouse_Button) it_index);
-    seen.x, seen.y = m.pointer_position();
-    seen.motion_x, seen.motion_y = m.pointer_delta();
-    seen.wheel_x, seen.wheel_y = m.wheel_movement();
-    seen.dominant_wheel = m.dominant_wheel_movement();
-    seen.inside = m.pointer_in_window();
+    for *seen.mouse it.* = m.mouse_button_state(cast(m.MouseButton) it_index);
+    position := m.get_mouse_position();
+    seen.x, seen.y = position.x, position.y;
+    delta := m.get_mouse_delta();
+    seen.motion_x, seen.motion_y = delta.x, delta.y;
+    wheel_move := m.get_mouse_wheel_move_v();
+    seen.wheel_x, seen.wheel_y = wheel_move.x, wheel_move.y;
+    seen.dominant_wheel = m.get_mouse_wheel_move();
+    seen.inside = m.is_cursor_on_screen();
     seen.closing = m.window_should_close();
 
     for *connected, slot: seen.connected {
@@ -90,7 +96,7 @@ look :: () {
     seen.gesture = m.current_gesture();
 }
 
-same_state :: (a: m.Button_State, b: m.Button_State) -> bool {
+same_state :: (a: m.KeyState, b: m.KeyState) -> bool {
     return a.pressed == b.pressed && a.held == b.held && a.released == b.released && a.press_count == b.press_count;
 }
 
@@ -131,16 +137,16 @@ expect_same_gesture :: (what: string, a: m.Gesture_State, b: m.Gesture_State) {
     check(a.pinch.x == b.pinch.x && a.pinch.y == b.pinch.y && a.pinch_angle == b.pinch_angle, "% %: pinch", label, what);
 }
 
-expect_state :: (what: string, state: m.Button_State, presses: u32, held: bool, released: bool) {
+expect_state :: (what: string, state: m.KeyState, presses: u32, held: bool, released: bool) {
     check(state.press_count == presses && state.pressed == (presses > 0), "%: % has % presses", label, what, state.press_count);
     check(state.held == held && state.released == released, "%: % held % released %", label, what, state.held, state.released);
 }
 
-expect_key :: (key: m.Key, presses: u32, held: bool, released: bool) {
+expect_key :: (key: m.KeyboardKey, presses: u32, held: bool, released: bool) {
     expect_state(tprint("key %", key), seen.keys[cast(u32) key], presses, held, released);
 }
 
-expect_mouse :: (button: m.Mouse_Button, presses: u32, held: bool, released: bool) {
+expect_mouse :: (button: m.MouseButton, presses: u32, held: bool, released: bool) {
     expect_state(tprint("mouse button %", button), seen.mouse[cast(u32) button], presses, held, released);
 }
 
@@ -148,7 +154,7 @@ expect_pad_button :: (slot: s64, button: m.Gamepad_Button, presses: u32, held: b
     expect_state(tprint("% in slot %", button, slot), seen.pad_buttons[slot][cast(u32) button], presses, held, released);
 }
 
-expect_key_presses :: (expected: .. m.Key) {
+expect_key_presses :: (expected: .. m.KeyboardKey) {
     check(seen.pressed_key_count == expected.count, "%: % key presses, expected %", label, seen.pressed_key_count, expected.count);
     for expected check(seen.pressed_keys[it_index] == it, "%: key press % is %, expected %", label, it_index, seen.pressed_keys[it_index], it);
 }
@@ -224,9 +230,9 @@ queue_wheel :: (x: float32, y: float32, flipped := false) {
     queue_event(event);
 }
 
-tap_key :: (key: m.Key) {
-    queue_key(xx key, true);
-    queue_key(xx key, false);
+tap_key :: (key: m.KeyboardKey) {
+    queue_key(usage_of(key), true);
+    queue_key(usage_of(key), false);
 }
 
 open_window_without_pointer :: () {
@@ -249,7 +255,7 @@ EVERYTHING :: Step.[
     .{"typing and pointer", () {
         ok, error := m.set_text_input(true);
         check(ok, "turn on text input: %", error);
-        queue_key(xx m.Key.A, true);
+        queue_key(usage_of(.A), true);
         queue_text("\xC3\xA9\xF0\x9F\x98\x80".data);
         queue_window_event(SDL.SDL_EVENT_WINDOW_MOUSE_ENTER, fixture_id);
         queue_mouse_motion(10, 10.25, 20.5, motion_x = 3, motion_y = -2);
@@ -262,18 +268,18 @@ EVERYTHING :: Step.[
         check(seen.inside, "%: the pointer is not inside", label);
     }},
     .{"several events for one key", () {
-        queue_key(xx m.Key.A, false);
+        queue_key(usage_of(.A), false);
         tap_key(.A);
-        queue_key(xx m.Key.B, true);
-        for 1..2 queue_key(xx m.Key.B, true, repeat = true);
+        queue_key(usage_of(.B), true);
+        for 1..2 queue_key(usage_of(.B), true, repeat = true);
         tap_key(.A);
         queue_key(UNNAMED_KEY, true);
     }, () {
         expect_key(.A, 2, false, true);
         expect_key(.B, 1, true, false);
-        expect_key(xx UNNAMED_KEY, 1, true, false);
-        check(seen.repeats[cast(u32) m.Key.B] == 2, "%: B repeats", label);
-        expect_key_presses(.A, .B, .A, xx UNNAMED_KEY);
+        expect_key(.NULL, 0, false, false);
+        check(seen.repeats[cast(u32) m.KeyboardKey.B], "%: B repeats", label);
+        expect_key_presses(.A, .B, .A);
         expect_characters();
         expect_pointer(17.125, 23, 0, 0);
     }},
@@ -286,13 +292,13 @@ EVERYTHING :: Step.[
         queue_mouse_button(true, 23, 32.5, 41.25, button = 9);
     }, () {
         expect_wheel(1.5, 1.25, 1.5);
-        expect_mouse(.X1, 1, false, true);
+        expect_mouse(.SIDE, 1, false, true);
         expect_mouse(.RIGHT, 1, true, false);
         expect_mouse(.LEFT, 0, false, false);
         expect_pointer(32.5, 41.25, 0, 0);
         expect_gesture(.NONE);
         expect_key(.B, 0, true, false);
-        check(seen.repeats[cast(u32) m.Key.B] == 0, "%: old repeats", label);
+        check(!seen.repeats[cast(u32) m.KeyboardKey.B], "%: old repeats", label);
     }},
     .{"gamepad connects with a pushed stick", () {
         first_pad = plug_in("First pad");
@@ -323,10 +329,10 @@ EVERYTHING :: Step.[
     }},
     .{"presses in order across queues", () {
         set_button(second_pad, B, true);
-        queue_key(xx m.Key.SPACE, true);
+        queue_key(usage_of(.SPACE), true);
         set_button(first_pad, A, false);
         set_button(first_pad, A, true);
-        queue_key(xx m.Key.ENTER, true);
+        queue_key(usage_of(.ENTER), true);
         set_axis(first_pad, LEFT_PULL, LEAST);
         set_axis(second_pad, STICK_X, MOST);
     }, () {
@@ -369,14 +375,13 @@ EVERYTHING :: Step.[
     }},
     .{"focus lost", () {
         queue_window_event(SDL.SDL_EVENT_WINDOW_FOCUS_LOST, fixture_id);
-        queue_key(xx m.Key.B, true, repeat = true);
-        queue_key(xx m.Key.A, true);
+        queue_key(usage_of(.B), true, repeat = true);
+        queue_key(usage_of(.A), true);
         slide(7, 2060, 50, 50);
     }, () {
         expect_key(.B, 0, false, true);
-        expect_key(xx UNNAMED_KEY, 0, false, true);
         expect_key(.A, 1, true, false);
-        check(seen.repeats[cast(u32) m.Key.B] == 0, "%: a released key repeats", label);
+        check(!seen.repeats[cast(u32) m.KeyboardKey.B], "%: a released key repeats", label);
         expect_mouse(.RIGHT, 0, false, true);
         expect_pad_button(1, .RIGHT_FACE_RIGHT, 0, false, true);
         expect_axis(1, .LEFT_X, 1);
@@ -528,12 +533,12 @@ check_every_kind :: () {
 }
 
 expect_recorded_key_order :: (events: [] m.Input_Event, frame: s64) {
-    kinds := m.Input_Event_Kind.[.KEY_UP, .KEY_DOWN, .KEY_UP, .KEY_DOWN, .KEY_REPEATED, .KEY_REPEATED, .KEY_DOWN, .KEY_UP, .KEY_DOWN];
-    codes := u32.[4, 4, 4, 5, 5, 5, 4, 4, UNNAMED_KEY];
+    kinds := m.Input_Event_Kind.[.KEY_UP, .KEY_DOWN, .KEY_UP, .KEY_DOWN, .KEY_REPEATED, .KEY_REPEATED, .KEY_DOWN, .KEY_UP];
+    codes := m.KeyboardKey.[.A, .A, .A, .B, .B, .B, .A, .A];
     found := 0;
     for events {
         if it.frame != frame continue;
-        check(found < kinds.count && it.kind == kinds[found] && it.code == codes[found], "recorded event % of the key frame is %", found, it);
+        check(found < kinds.count && it.kind == kinds[found] && it.code == cast(u32) codes[found], "recorded event % of the key frame is %", found, it);
         found += 1;
     }
     check(found == kinds.count, "% events in the key frame", found);
@@ -646,8 +651,8 @@ check_held_input :: () {
     set_button(first_pad, B, true);
     set_axis(first_pad, STICK_X, LEAST);
     set_axis(first_pad, LEFT_PULL, MOST);
-    queue_key(xx m.Key.SPACE, true);
-    queue_key(xx m.Key.W, true);
+    queue_key(usage_of(.SPACE), true);
+    queue_key(usage_of(.W), true);
     queue_window_event(SDL.SDL_EVENT_WINDOW_MOUSE_ENTER, fixture_id);
     queue_mouse_button(true, 0, 50.5, 60, button = 3);
     land(1, 0, 100, 120);
@@ -655,7 +660,7 @@ check_held_input :: () {
     poll_snapshot();
 
     start_recording(FIRST);
-    queue_key(xx m.Key.SPACE, false);
+    queue_key(usage_of(.SPACE), false);
     set_button(first_pad, A, false);
     poll_snapshot();
     poll_snapshot();
@@ -760,7 +765,7 @@ check_start_and_stop :: () {
     drop.drop.data = "C:\\drop\\file.txt".data;
     start_recording();
     queue_event(drop);
-    queue_key(xx m.Key.A, true, id = fixture_id + 1);
+    queue_key(usage_of(.A), true, id = fixture_id + 1);
     poll_snapshot();
     check(m.dropped_files().count == 1, "the drop arrives during a recording");
     nothing := m.stop_recording_input();
@@ -772,12 +777,12 @@ check_start_and_stop :: () {
 check_press_after_the_end :: () {
     open_window_without_pointer();
     start_recording(5);
-    queue_key(xx m.Key.A, true);
+    queue_key(usage_of(.A), true);
     poll_snapshot();
-    queue_key(xx m.Key.A, false);
+    queue_key(usage_of(.A), false);
     poll_snapshot();
     events := m.stop_recording_input();
-    queue_key(xx m.Key.A, true);
+    queue_key(usage_of(.A), true);
     poll_snapshot();
 
     reopen();
@@ -800,7 +805,7 @@ check_press_after_the_end :: () {
 check_closing :: () {
     open_window_without_pointer();
     start_recording();
-    queue_key(xx m.Key.A, true);
+    queue_key(usage_of(.A), true);
     poll_snapshot();
     queue_window_event(SDL.SDL_EVENT_WINDOW_CLOSE_REQUESTED, fixture_id);
     poll_snapshot();
@@ -808,7 +813,7 @@ check_closing :: () {
     expect_refused_start("a closed window");
     open_window_without_pointer();
     expect_refused_start("a recording nobody took");
-    queue_key(xx m.Key.B, true);
+    queue_key(usage_of(.B), true);
     poll_snapshot();
     label = "a window opened after the recording";
     look();
@@ -830,7 +835,7 @@ check_closing :: () {
     open_window_without_pointer();
     m.set_exit_key(.Q);
     start_recording();
-    queue_key(xx m.Key.Q, true);
+    queue_key(usage_of(.Q), true);
     poll_snapshot();
     exit_events := m.stop_recording_input();
     reopen();
@@ -856,8 +861,7 @@ REFUSED :: m.Input_Event.[
     .{kind = .KEY_UP, code = 0xffffffff},
     .{kind = .KEY_REPEATED, code = 512},
     .{kind = .CHARACTER, code = 0x110000},
-    .{kind = .MOUSE_BUTTON_DOWN},
-    .{kind = .MOUSE_BUTTON_UP, code = 6},
+    .{kind = .MOUSE_BUTTON_UP, code = 7},
     .{kind = .MOUSE_BUTTON_DOWN, code = 2, x = INFINITY},
     .{kind = .POINTER_MOVED, x = NOT_A_NUMBER},
     .{kind = .POINTER_MOVED, y = INFINITY},
@@ -882,7 +886,7 @@ REFUSED :: m.Input_Event.[
     .{kind = .TOUCH_CANCELED},
     .{kind = .FOCUS_LOST, seconds = INFINITY},
     .{kind = .CLOSE_REQUESTED, seconds = NOT_A_NUMBER},
-    .{kind = .KEY_DOWN, code = 4, seconds = 1.1e9},
+    .{kind = .KEY_DOWN, code = xx m.KeyboardKey.A, seconds = 1.1e9},
 ];
 
 expect_no_change :: (what: string, event: m.Input_Event, refused: bool) {
@@ -898,8 +902,8 @@ expect_no_change :: (what: string, event: m.Input_Event, refused: bool) {
 check_refused_events :: () {
     open_window_without_pointer();
     poll_snapshot();
-    play(.{kind = .KEY_DOWN, code = xx m.Key.W});
-    play(.{kind = .MOUSE_BUTTON_DOWN, code = xx m.Mouse_Button.RIGHT, x = 5, y = 6});
+    play(.{kind = .KEY_DOWN, code = xx m.KeyboardKey.W});
+    play(.{kind = .MOUSE_BUTTON_DOWN, code = xx m.MouseButton.RIGHT, x = 5, y = 6});
     play(.{kind = .GAMEPAD_CONNECTED, source = 2});
     play(.{kind = .GAMEPAD_BUTTON_DOWN, source = 2, code = 1});
     play(.{kind = .TOUCH_LANDED, source = 1, x = 7, y = 8});
@@ -910,24 +914,24 @@ check_refused_events :: () {
         expect_no_change("a finger that is not down", .{kind = it, source = 5, x = 1, y = 1}, refused = false);
     }
     expect_no_change("an empty slot disconnects", .{kind = .GAMEPAD_DISCONNECTED, source = 5}, refused = false);
-    expect_no_change("a repeat of a key that is up", .{kind = .KEY_REPEATED, code = 4}, refused = false);
+    expect_no_change("a repeat of a key that is up", .{kind = .KEY_REPEATED, code = xx m.KeyboardKey.A}, refused = false);
 
     start_recording();
-    expect_no_change("playing during a recording", .{kind = .KEY_DOWN, code = 4}, refused = true);
+    expect_no_change("playing during a recording", .{kind = .KEY_DOWN, code = xx m.KeyboardKey.A}, refused = true);
     events := m.stop_recording_input();
-    for events check(it.code != 4 || it.kind != .KEY_DOWN, "a refused event was recorded");
+    for events check(it.code != cast(u32) m.KeyboardKey.A || it.kind != .KEY_DOWN, "a refused event was recorded");
     array_free(events);
 
     if host_events {
-        check(m.sdl_events.begin_poll(), "open a host poll");
-        expect_no_change("playing during a host poll", .{kind = .KEY_DOWN, code = 4}, refused = true);
+        check(sdl_events.begin_poll(), "open a host poll");
+        expect_no_change("playing during a host poll", .{kind = .KEY_DOWN, code = xx m.KeyboardKey.A}, refused = true);
         expect_refused_start("an open host poll");
-        check(m.sdl_events.end_poll(), "end the host poll");
-        play(.{kind = .KEY_DOWN, code = 4});
+        check(sdl_events.end_poll(), "end the host poll");
+        play(.{kind = .KEY_DOWN, code = xx m.KeyboardKey.A});
     }
     m.close_window();
     label = "a closed window";
-    ok, error := m.play_input_event(.{kind = .KEY_DOWN, code = 4});
+    ok, error := m.play_input_event(.{kind = .KEY_DOWN, code = xx m.KeyboardKey.A});
     check(!ok && error, "a closed window must refuse events");
 }
 
@@ -1065,7 +1069,7 @@ check_marked_landings :: () {
     label = "a marked finger beside a pressed mouse button";
     open_window_without_pointer();
     poll_snapshot();
-    play(.{kind = .MOUSE_BUTTON_DOWN, code = 1, x = 100, y = 120});
+    play(.{kind = .MOUSE_BUTTON_DOWN, code = xx m.MouseButton.LEFT, x = 100, y = 120});
     play(.{kind = .TOUCH_LANDED, seconds = 0.01, source = 1, x = 250, y = 180, skips_gestures = true});
     start_recording();
     events := m.stop_recording_input();
@@ -1129,11 +1133,11 @@ check_last_finger_id :: () {
 check_uneven_clocks :: () {
     label = "events with uneven times";
     open_window_without_pointer();
-    press := m.Input_Event.{kind = .MOUSE_BUTTON_DOWN, frame = 3, seconds = 10, code = 1, x = 100, y = 120};
+    press := m.Input_Event.{kind = .MOUSE_BUTTON_DOWN, frame = 3, seconds = 10, code = xx m.MouseButton.LEFT, x = 100, y = 120};
     motion := m.Input_Event.{kind = .POINTER_MOVED, frame = 4, seconds = 9.995, x = 110, y = 120};
     poll_snapshot();
     play(press);
-    play(.{kind = .KEY_DOWN, code = 4});
+    play(.{kind = .KEY_DOWN, code = xx m.KeyboardKey.A});
     SDL.SDL_Delay(LONG_PAUSE_MS);
     poll_snapshot();
     play(motion);
@@ -1141,7 +1145,7 @@ check_uneven_clocks :: () {
     expect_gesture(.HOLD);
     motion.seconds = 10.299;
     play(motion);
-    play(.{kind = .KEY_UP, code = 4});
+    play(.{kind = .KEY_UP, code = xx m.KeyboardKey.A});
     motion.seconds = 10.2995;
     play(motion);
     look();
@@ -1195,7 +1199,7 @@ check_allocators :: () {
     {
         push_allocator(temp);
         poll_snapshot();
-        play(.{kind = .KEY_DOWN, code = 4});
+        play(.{kind = .KEY_DOWN, code = xx m.KeyboardKey.A});
         play(.{kind = .CHARACTER, code = 0x41});
         play(.{kind = .TOUCH_LANDED, source = 1, x = 100, y = 120});
     }

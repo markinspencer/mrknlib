@@ -88,7 +88,7 @@ painting. To paint a smaller level itself, pass the borrowed image from
 A shape replaces pixels. A half transparent color is stored with its alpha
 and does not mix with the color below.
 
-An image is blended with straight alpha, by the same rule as `blend_colors`.
+An image is blended with straight alpha, by the same rule as `color_alpha_blend`.
 Each source color is multiplied by the tint first. Calculations use float
 values, so a pixel is rounded once, when it is stored. A float format keeps
 values above 1. Alpha outside 0 to 1 counts as the nearest end, and a NaN alpha

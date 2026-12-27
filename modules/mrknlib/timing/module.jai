@@ -1,5 +1,4 @@
 Frame_Clock :: struct {
-    opened_ns: u64;
     period_ns: u64;
     ready_ns: u64;
     has_ready: bool;
@@ -27,17 +26,23 @@ record_ready :: (clock: *Frame_Clock) {
 }
 
 record_presentation :: (clock: *Frame_Clock) {
+    wait_for_limit(clock);
+    count_presentation(clock, now_ns());
+}
+
+record_drawing :: (clock: *Frame_Clock, presented: bool) {
+    wait_for_limit(clock, ifx presented then 0 else SKIPPED_FRAME_NS);
     now := now_ns();
-    if clock.period_ns {
-        used := now - clock.ready_ns;
-        if used < clock.period_ns {
-            SDL_DelayPrecise(clock.period_ns - used);
-            now = now_ns();
-        }
-    }
-    clock.presentations[clock.next_presentation] = now;
-    clock.next_presentation = (clock.next_presentation + 1) % clock.presentations.count;
-    if clock.presentation_count < clock.presentations.count clock.presentation_count += 1;
+    clock.delta_ns = now - clock.ready_ns;
+    clock.ready_ns = now;
+    clock.has_ready = true;
+    if presented count_presentation(clock, now);
+}
+
+skip_pause :: (clock: *Frame_Clock) {
+    now := now_ns();
+    for *clock.presentations it.* += now - clock.ready_ns;
+    clock.ready_ns = now;
 }
 
 presentation_rate :: (clock: *Frame_Clock) -> s32 {
@@ -58,3 +63,16 @@ presentation_rate :: (clock: *Frame_Clock) -> s32 {
 #import "Extensions/SDL3";
 
 NANOS_PER_SECOND :: cast(u64) 1000000000;
+SKIPPED_FRAME_NS :: cast(u64) 16000000;
+
+wait_for_limit :: (clock: *Frame_Clock, least_ns: u64 = 0) {
+    period := max(clock.period_ns, least_ns);
+    used := now_ns() - clock.ready_ns;
+    if used < period SDL_DelayPrecise(period - used);
+}
+
+count_presentation :: (clock: *Frame_Clock, now: u64) {
+    clock.presentations[clock.next_presentation] = now;
+    clock.next_presentation = (clock.next_presentation + 1) % clock.presentations.count;
+    if clock.presentation_count < clock.presentations.count clock.presentation_count += 1;
+}

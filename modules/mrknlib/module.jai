@@ -1,8 +1,6 @@
 Color :: struct {
-    red:   u8;
-    green: u8;
-    blue:  u8;
-    alpha: u8 = 255;
+    r, g, b: u8;
+    a: u8 = 255;
 }
 
 #load "colors.jai";
@@ -34,12 +32,16 @@ Color :: struct {
 #load "collisions.jai";
 #load "splines.jai";
 #load "window.jai";
+#load "monitors.jai";
 #load "input.jai";
 #load "frame.jai";
 #load "loop.jai";
 #load "draw_2d.jai";
+#load "shapes.jai";
+#load "regions.jai";
 #load "draw_3d.jai";
 #load "textures.jai";
+#load "capture.jai";
 #load "audio.jai";
 #load "font.jai";
 #load "model.jai";

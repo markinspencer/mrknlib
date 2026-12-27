@@ -56,7 +56,7 @@ in the same session. Enter the same extracted `modules` path when prompted.
 
 ## Check Release 3 caller migrations
 
-Use Jacket with each renderer and the [migration guide](../../modules/mrknlib/README.md#update-existing-callers-for-release-3).
+Use Jacket with each renderer and the [migration guide](../../modules/mrknlib/names.md).
 Build the following cases separately with `-import_dir modules`.
 
 | Old caller | Expected failure | Migrated check |

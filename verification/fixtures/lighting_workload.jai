@@ -6,7 +6,8 @@ main :: () {
     assert(args.count == 2 && (args[1] == "lit" || args[1] == "unlit"), "usage: lighting_workload.exe lit|unlit");
     lit := args[1] == "lit";
 
-    ok, error := m.open_window("Directional light workload", 800, 600);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(800, 600, "Directional light workload");
     assert(ok && !error, error);
     defer m.close_window();
 
@@ -19,7 +20,7 @@ main :: () {
 
     texture, texture_error := m.create_texture(1, 1, TEXEL);
     assert(texture.id != 0 && !texture_error, texture_error);
-    defer m.release_texture(texture);
+    defer m.unload_texture(texture);
 
     copies: [1025] m.Mesh_Instance;
     for *copy, i: copies {
@@ -30,7 +31,7 @@ main :: () {
     presented: s64;
     while !m.window_should_close() && presented < 120 {
         reset_temporary_storage();
-        m.poll_events();
+        m.poll_input_events();
         owner, begin_error := m.begin_frame(DARK);
         assert(!begin_error, begin_error);
         if owner.status == .SKIPPED {
@@ -45,7 +46,7 @@ main :: () {
         assert(ok && !error, error);
         ok, error = m.end_3d();
         assert(ok && !error, error);
-        ok, error = m.end_frame(owner);
+        _, error, ok = m.end_frame(owner);
         assert(!error, error);
         if !ok continue;
         assert(m.frame_stats().native_draws == 2, "expected 1024 and 1 indexed instances");

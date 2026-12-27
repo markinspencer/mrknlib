@@ -3,7 +3,7 @@
 Use the [R2 Vulkan checklist](release-2.md) for R2 and the
 [Windows checklist](windows.md) for R2b. Follow the
 [Jacket, SDL3 and Vulkan setup](../../README.md#build-the-standalone-consumer)
-and enable the [Direct3D 12 debug layer](../../modules/mrknlib/README.md#direct3d-12).
+and enable the [Direct3D 12 debug layer](../../modules/mrknlib/renderers.md#direct3d-12).
 Start from the repository root in a fresh PowerShell session with a connected
 Windows x64 desktop at 100% scale. Leave each fixture visible until it closes.
 

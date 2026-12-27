@@ -110,6 +110,6 @@ This copy exits before its first frame ends. It creates no renderer, so expect
 no Vulkan validation or Direct3D 12 debug layer output.
 
 For the reader check, give the misplaced version and the
-[public API guide](../../modules/mrknlib/README.md#2d-drawing-scopes)
+[public API guide](../../modules/mrknlib/README.md#draw-a-frame)
 to a fresh reader. Record the error they observe, where they move the
 draw, and whether the rectangle appears in the repaired program.

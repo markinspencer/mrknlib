@@ -1,6 +1,7 @@
 #import "Basic";
 m :: #import "mrknlib";
 SDL :: #import "Extensions/SDL3";
+sdl_events :: #import "mrknlib/sdl_events";
 
 DRAWS_PER_POLL :: 2;
 MAX_MARKS :: 12;
@@ -12,29 +13,39 @@ Scene :: struct {
 }
 
 update :: (scene: *Scene) {
-    m.sdl_events.begin_poll();
+    sdl_events.begin_poll();
     event: SDL.SDL_Event;
     while SDL.SDL_PollEvent(*event) {
-        m.sdl_events.forward_event(*event);
+        sdl_events.forward_event(*event);
         if event.type == SDL.SDL_EVENT_MOUSE_WHEEL {
             scene.size = clamp(scene.size + event.wheel.y * 8, 16, 144);
         }
     }
-    m.sdl_events.end_poll();
+    sdl_events.end_poll();
 
-    scene.marks = (scene.marks + m.key_state(.SPACE).press_count) % (MAX_MARKS + 1);
+    scene.marks = (scene.marks + space_presses()) % (MAX_MARKS + 1);
 }
 
-draw :: (scene: *Scene) -> m.Loop_Frame_Status, string {
+space_presses :: () -> s64 {
+    count := 0;
+    key := m.get_key_pressed();
+    while key != .NULL {
+        if key == .SPACE count += 1;
+        key = m.get_key_pressed();
+    }
+    return count;
+}
+
+draw :: (scene: *Scene) -> m.LoopFrameStatus, string {
     status, diagnostic := m.draw_frame(m.DARKBLUE, #code {
-        width, _ := m.window_size();
-        scene.x += cast(float32) (120 * m.frame_time());
+        width := m.get_screen_width();
+        scene.x += cast(float32) (120 * m.get_frame_time());
         if scene.x >= cast(float32) width scene.x = -scene.size;
 
-        ok, error := m.draw_rectangle(scene.x, 160, scene.size, scene.size, m.SKYBLUE);
+        ok, error := m.draw_rectangle(.{scene.x, 160, scene.size, scene.size}, m.SKYBLUE);
         if !ok return .FAILED, error;
         for 0..scene.marks - 1 {
-            ok, error = m.draw_rectangle(cast(float32) (16 + it * 48), 16, 32, 32, m.GOLD);
+            ok, error = m.draw_rectangle(.{cast(float32) (16 + it * 48), 16, 32, 32}, m.GOLD);
             if !ok return .FAILED, error;
         }
     });
@@ -46,7 +57,8 @@ run :: () -> string {
     if !SDL.SDL_Init(.GAMEPAD) return tprint("Gamepad startup failed (%).", to_string(SDL.SDL_GetError()));
     defer SDL.SDL_Quit();
 
-    ok, error := m.open_window_for_host_events("Host events", 640, 360);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window_for_host_events(640, 360, "Host events");
     if !ok return error;
     defer m.close_window();
 
@@ -55,7 +67,7 @@ run :: () -> string {
     while true {
         reset_temporary_storage();
         update(*scene);
-        if m.key_state(.ESCAPE).pressed return "";
+        if m.window_should_close() return "";
 
         for 1..DRAWS_PER_POLL {
             status, diagnostic := draw(*scene);

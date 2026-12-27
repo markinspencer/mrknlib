@@ -5,7 +5,7 @@ Image_Sample :: struct {
     file_type: string;
     width: s32;
     height: s32;
-    format: Pixel_Format;
+    format: PixelFormat;
     tolerance: s64;
     levels: s32;
     frames: s64;

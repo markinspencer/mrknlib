@@ -16,21 +16,22 @@ expected_rgb :: (x: s64, y: s64) -> [3] u8 {
     return .[17, 24, 39];
 }
 
-render :: (renderer: m.Renderer_Backend, image_file: string, explicit_image: string) -> string {
+render :: (renderer: m.RendererBackend, image_file: string, explicit_image: string) -> string {
     path, error := m.package_asset_path("tile.bmp", explicit_image);
     if error return error;
 
     ok: bool;
-    ok, error = m.open_window(title, width, height);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error = m.init_window(width, height, title);
     if !ok return error;
     defer m.close_window();
 
-    tile: m.Texture;
+    tile: m.Texture2D;
     tile, error = m.load_texture(path);
     if error return error;
-    defer m.release_texture(tile);
+    defer m.unload_texture(tile);
 
-    m.poll_events();
+    m.poll_input_events();
     owner, start_error := m.begin_frame(.{17, 24, 39, 255});
     if owner.status != .READY return tprint("begin_frame failed: %", start_error);
     defer m.cancel_frame(owner);
@@ -41,9 +42,9 @@ render :: (renderer: m.Renderer_Backend, image_file: string, explicit_image: str
     m.draw_rectangle(72, 16, 48, 64, .{240, 168, 96, 255});
     ok, error = m.end_effect();
     if !ok return error;
-    ok, error = m.draw_sprite(tile, .{136, 16}, scale = .{48, 64});
+    ok, error = m.draw_texture(tile, .{0, 0, xx tile.width, xx tile.height}, .{136, 16, xx (48 * tile.width), xx (64 * tile.height)}, .{}, 0);
     if !ok return error;
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     if !ok return tprint("end_frame failed: %", error);
 
     info := m.renderer_info();
@@ -61,7 +62,7 @@ main :: () {
         print("Usage: main.exe <vulkan|d3d12> <capture.bmp> [explicit image path]\n");
         exit(1);
     }
-    renderer: m.Renderer_Backend;
+    renderer: m.RendererBackend;
     if args[1] == "vulkan" renderer = .VULKAN;
     else if args[1] == "d3d12" renderer = .D3D12;
     else {

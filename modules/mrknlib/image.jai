@@ -1,7 +1,7 @@
 Image :: struct {
     width: s32;
     height: s32;
-    format: Pixel_Format = .RGBA8;
+    format: PixelFormat = .UNCOMPRESSED_R8G8B8A8;
     mip_levels: s32 = 1;
     pixels: [] u8;
     allocator: Allocator;
@@ -14,7 +14,7 @@ Color_Channel :: enum {
     ALPHA;
 }
 
-create_image :: (width: s32, height: s32, color: Color = BLANK, format: Pixel_Format = .RGBA8,
+create_image :: (width: s32, height: s32, color: Color = BLANK, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8,
                  mip_levels: s32 = 1) -> Image, error: string {
     size, size_error := pixel_data_size(width, height, format, mip_levels);
     if size_error return .{}, size_error;
@@ -33,13 +33,13 @@ create_image :: (width: s32, height: s32, color: Color = BLANK, format: Pixel_Fo
     return image, "";
 }
 
-image_from_pixels :: (width: s32, height: s32, pixels: [] u8, format: Pixel_Format = .RGBA8,
+image_from_pixels :: (width: s32, height: s32, pixels: [] u8, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8,
                       mip_levels: s32 = 1) -> Image, error: string {
     source := Image.{width = width, height = height, format = format, mip_levels = mip_levels, pixels = pixels};
     return copy_image(source);
 }
 
-create_replacement :: (image: Image, width: s32, height: s32, format: Pixel_Format,
+create_replacement :: (image: Image, width: s32, height: s32, format: PixelFormat,
                        mip_levels: s32 = 1) -> Image, error: string {
     valid, error := image_is_valid(image);
     if !valid return .{}, error;
@@ -72,7 +72,7 @@ image_is_valid :: (image: Image) -> bool, error: string {
     return true, "";
 }
 
-convert_image :: (image: *Image, format: Pixel_Format) -> bool, error: string {
+convert_image :: (image: *Image, format: PixelFormat) -> bool, error: string {
     valid, invalid := image_is_valid(image.*);
     if !valid return false, invalid;
     if format == image.format return true, "";
@@ -80,7 +80,7 @@ convert_image :: (image: *Image, format: Pixel_Format) -> bool, error: string {
     converted, error := create_replacement(image.*, image.width, image.height, format, image.mip_levels);
     if error return false, error;
 
-    values: [SPAN] Vec4 = ---;
+    values: [SPAN] Vector4 = ---;
     source, target := image.pixels, converted.pixels;
     while source {
         count := min(SPAN, source.count / bytes_per_pixel(image.format));
@@ -99,7 +99,7 @@ image_from_channel :: (image: Image, channel: Color_Channel) -> Image, error: st
     if unreadable return .{}, unreadable;
     defer array_free(colors);
 
-    result, error := allocate_image(image.width, image.height, .GRAY8, 1, colors.count);
+    result, error := allocate_image(image.width, image.height, .UNCOMPRESSED_GRAYSCALE, 1, colors.count);
     if error return .{}, error;
     for colors result.pixels[it_index] = channel_of(it, channel);
     return result, "";
@@ -131,7 +131,7 @@ image_colors :: (image: Image) -> [] Color, error: string {
     valid, invalid := image_is_valid(image);
     if !valid return .[], invalid;
     if !bytes_per_pixel(image.format) return .[], COMPRESSED;
-    size, size_error := pixel_data_size(image.width, image.height, .RGBA8);
+    size, size_error := pixel_data_size(image.width, image.height, .UNCOMPRESSED_R8G8B8A8);
     if size_error return .[], size_error;
 
     memory, error := allocate_bytes(size);
@@ -152,7 +152,7 @@ image_palette :: (image: Image, limit: s64) -> [] Color, complete: bool, error: 
     count := 0;
     complete := true;
     for colors {
-        if !it.alpha continue;
+        if !it.a continue;
         added, unstored := add_color(*seen, it);
         if unstored return .[], false, unstored;
         if !added continue;
@@ -186,7 +186,7 @@ allocate_bytes :: (size: s64) -> [] u8, error: string {
     return .{size, memory}, "";
 }
 
-allocate_image :: (width: s32, height: s32, format: Pixel_Format, mip_levels: s32, size: s64) -> Image, error: string {
+allocate_image :: (width: s32, height: s32, format: PixelFormat, mip_levels: s32, size: s64) -> Image, error: string {
     pixels, error := allocate_bytes(size);
     if error return .{}, error;
     return .{width, height, format, mip_levels, pixels, context.allocator}, "";
@@ -202,7 +202,7 @@ add_color :: (set: *Color_Set, visible: Color) -> added: bool, error: string {
         error := grow(set);
         if error return false, error;
     }
-    key := color_to_hex(visible);
+    key := color_to_int(visible);
     slot := slot_of(set.keys, key);
     if slot.* return false, "";
     slot.* = key;
@@ -231,9 +231,9 @@ slot_of :: (keys: [] u32, key: u32) -> *u32 {
 
 channel_of :: (color: Color, channel: Color_Channel) -> u8 {
     if channel == {
-        case .RED;   return color.red;
-        case .GREEN; return color.green;
-        case .BLUE;  return color.blue;
+        case .RED;   return color.r;
+        case .GREEN; return color.g;
+        case .BLUE;  return color.b;
     }
-    return color.alpha;
+    return color.a;
 }

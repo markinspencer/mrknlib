@@ -24,7 +24,8 @@ draw_frame :: () -> bool, string {
 }
 
 main :: () {
-    ok, error := m.open_window("mrknlib draw scope", 320, 192);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(320, 192, "mrknlib draw scope");
     if !ok {
         print("%\n", error);
         exit(1);
@@ -32,8 +33,9 @@ main :: () {
 
     while true {
         reset_temporary_storage();
-        m.poll_events();
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
+        m.poll_input_events();
+        if m.window_should_close() break;
+
         ok, error = draw_frame();
         if error {
             print("%\n", error);

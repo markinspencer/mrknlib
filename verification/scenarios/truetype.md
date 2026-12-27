@@ -33,7 +33,7 @@ try {
 }
 ```
 
-Expect `Label 58x44, baseline 34, fallbacks 1` and a centered label
+Expect `Label 40x31, baseline 24, fallbacks 1` and a centered label
 with an A, a space, an accented é and a question mark. Resize the window
 and check that it stays centered. Press Escape or close the window.
 
@@ -63,8 +63,9 @@ the working directory, then launches the moved package. The caller must
 load the intended font and notice beside the executable.
 
 FontTools reads the fixture's `head`, `hhea`, `hmtx`, `cmap` and
-`glyf` tables independently. The fixture's units per em are 1000 with
-ascent 1069, descent −293 and zero line gap. Independently determine
+`glyf` tables independently. The fixture's ascent is 1069 and its descent
+−293. The size of a font means what it means in raylib, so these 1362 units
+fill the requested pixels. Independently determine
 the installed glyph's bearings from the transformed outline. The
 reference flattens each quadratic segment into 24 segments. It samples
 nonzero winding on a 64×64 grid per pixel to estimate grayscale coverage.
@@ -73,20 +74,20 @@ pixel's area. The renderer uses a 4×4 area average of FreeType
 coverage. This limits the effect of FreeType's curve approximation at
 the requested size.
 Both sizes check individual advances, fallback count and trailing spaces.
-The headless check also expects 7 pixels for `B` at 10 px/em and space at
-25 px/em. The font's advances of 650 and 260 units respectively give
-6.5 raster pixels at those sizes, which round up to 7.
+The headless check also expects 4 pixels for `B` at size 10 and for space at
+size 25. The font's advances of 650 and 260 units both give 4.77 pixels at
+those sizes. raylib cuts an advance down to whole pixels.
 
-| Size (px/em) | A | Space | é | ? and ☃ | g | W | First baseline | Line height | Two-line extent |
+| Size | A | Space | é | ? and ☃ | g | W | First baseline | Line height | Two-line extent |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 18 | 12 | 5 | 10 | 8 | 11 | 17 | 20 | 26 | 35×52 |
-| 31 | 20 | 8 | 17 | 13 | 19 | 29 | 34 | 44 | 58×88 |
+| 18 | 8 | 3 | 7 | 5 | 8 | 12 | 14 | 20 | 23×38 |
+| 31 | 14 | 5 | 12 | 9 | 13 | 21 | 24 | 33 | 40×64 |
 
 Each two-line label is `A é☃` followed by `g W`. The white glyphs
 over black expose coverage in each RGB channel. Green bars show the
 measured width, and brown ticks show the baselines. A repeat crosses the
-left and bottom edges at 18 px/em. Another crosses the top and right
-edges at 31 px/em. The reference derives both masks and clip boundaries
+left and bottom edges at size 18. Another crosses the top and right
+edges at size 31. The reference derives both masks and clip boundaries
 from the font and frame specification. Expect exact pixels outside a
 one-pixel neighborhood of the outline. Within that neighborhood expect
 grayscale, at most 20/255 absolute deviation per pixel, and summed
@@ -99,7 +100,7 @@ account for subpixel rounding and the reference's finite sampling.
   respective diagnostics.
 - `labels.bmp`, `queued.bmp` and `reloaded.bmp` have identical labels,
   controls and clipped repeats after excluding the frame marker. The
-  fixture releases the 31 px/em font before submitting `queued.bmp`.
+  fixture unloads the size 31 font before submitting `queued.bmp`.
   Later measurement, drawing and release fail with the stale handle,
   even after a replacement font loads in the same window.
 - `shifted.bmp` is a deliberate control with one label one pixel too

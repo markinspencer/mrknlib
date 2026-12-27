@@ -1,29 +1,32 @@
-Renderer_Backend :: enum {
+RendererBackend :: enum {
     VULKAN;
     D3D12;
 }
 
-Texture_Filter :: enum u8 {
-    NEAREST;
-    LINEAR;
+TextureFilter :: enum u8 {
+    POINT;
+    BILINEAR;
     TRILINEAR;
+    ANISOTROPIC_4X;
+    ANISOTROPIC_8X;
+    ANISOTROPIC_16X;
 }
 
-Swapchain_Format :: enum {
+SwapchainFormat :: enum {
     NONE;
     RGBA8_UNORM;
     BGRA8_UNORM;
 }
 
-Renderer_Info :: struct {
-    backend: Renderer_Backend;
+RendererInfo :: struct {
+    backend: RendererBackend;
     active: bool;
-    format: Swapchain_Format;
+    format: SwapchainFormat;
     device_name: string;
     width, height: u32;
 }
 
-renderer_description :: (info: Renderer_Info) -> string {
+renderer_description :: (info: RendererInfo) -> string {
     name := ifx info.backend == .VULKAN then "Vulkan" else "Direct3D 12";
     if !info.active return tprint("% (no active swapchain)", name);
     return tprint("% % % %x%", name, info.device_name, info.format, info.width, info.height);

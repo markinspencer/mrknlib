@@ -1,8 +1,8 @@
 #load "large_mesh.jai";
 #load "compare_driver.jai";
 
-grid_frame :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-               background: mrknlib.Color, renderer: mrknlib.Renderer_Info, serialized: bool) -> Compare_Frame {
+grid_frame :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camera3D,
+               background: mrknlib.Color, renderer: mrknlib.RendererInfo, serialized: bool) -> Compare_Frame {
     mrknlib.bench_state().frame = .{};
     sample := render(mesh, texture, camera, background, renderer);
     return record_frame(sample.frame_ticks, sample.submission_ticks, serialized);
@@ -21,7 +21,7 @@ main :: () {
     fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, vertex_bytes),
                           fnv1a_hash(source.indices.data, index_bytes),
                           fnv1a_hash(source.pixels.data, source.pixels.count),
-                          fnv1a_hash(*camera, size_of(mrknlib.Camera3)));
+                          fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));
     defer free(fingerprint);
 
     window_start := ticks();
@@ -77,7 +77,7 @@ main :: () {
         write_case(first, end_comparison(config.mode), samples);
     }
     write_memory();
-    check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
+    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");

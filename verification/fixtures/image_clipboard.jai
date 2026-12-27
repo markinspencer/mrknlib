@@ -26,8 +26,8 @@ offer :: (choices: [] Offer) {
     check(SDL.SDL_SetClipboardData(supply, null, null, types.data, xx choices.count), "offer clipboard data");
 }
 
-expect_pixels :: (label: string, format: m.Pixel_Format, pixels: [] u8) {
-    image, error := m.clipboard_image();
+expect_pixels :: (label: string, format: m.PixelFormat, pixels: [] u8) {
+    image, error := m.get_clipboard_image();
     defer m.release_image(*image);
     check(!error && image.width == 2 && image.height == 1 && image.format == format, "%: % by % % (%)", label,
         image.width, image.height, image.format, error);
@@ -35,11 +35,11 @@ expect_pixels :: (label: string, format: m.Pixel_Format, pixels: [] u8) {
 }
 
 expect_no_image :: (label: string, reason: string) {
-    image, error := m.clipboard_image();
+    image, error := m.get_clipboard_image();
     check(!image.pixels.data && error == reason, "%: % bytes and '%', expected '%'", label, image.pixels.count, error, reason);
 }
 
-encoded :: (pixels: [] u8, format: m.Pixel_Format, file_type: string) -> [] u8 {
+encoded :: (pixels: [] u8, format: m.PixelFormat, file_type: string) -> [] u8 {
     image, error := m.image_from_pixels(2, 1, pixels, format);
     check(!error, "make a fixture image: %", error);
     defer m.release_image(*image);
@@ -49,7 +49,7 @@ encoded :: (pixels: [] u8, format: m.Pixel_Format, file_type: string) -> [] u8 {
 }
 
 session :: () {
-    NO_WINDOW :: "Open a window first.";
+    NO_WINDOW :: "Call init_window() first.";
     NOTHING :: "The clipboard holds no image.";
     before := live_allocations();
     expect_no_image("without a window", NO_WINDOW);
@@ -58,21 +58,21 @@ session :: () {
     m.set_clipboard_text("only text");
     expect_no_image("clipboard with text", NOTHING);
 
-    png := encoded(RED_AND_CLEAR, .RGBA8, "png");
-    bmp := encoded(BLUE, .RGB8, "bmp");
+    png := encoded(RED_AND_CLEAR, .UNCOMPRESSED_R8G8B8A8, "png");
+    bmp := encoded(BLUE, .UNCOMPRESSED_R8G8B8, "bmp");
     offer(.[.{"image/png", png}]);
-    expect_pixels("PNG", .RGBA8, RED_AND_CLEAR);
-    expect_pixels("PNG read twice", .RGBA8, RED_AND_CLEAR);
+    expect_pixels("PNG", .UNCOMPRESSED_R8G8B8A8, RED_AND_CLEAR);
+    expect_pixels("PNG read twice", .UNCOMPRESSED_R8G8B8A8, RED_AND_CLEAR);
     offer(.[.{"text/html", cast([] u8) "<img>"}, .{"image/bmp", bmp}]);
-    expect_pixels("BMP beside text", .RGB8, BLUE);
+    expect_pixels("BMP beside text", .UNCOMPRESSED_R8G8B8, BLUE);
     offer(.[.{"image/bmp", bmp}, .{"image/png", png}]);
-    expect_pixels("PNG beside BMP", .RGBA8, RED_AND_CLEAR);
+    expect_pixels("PNG beside BMP", .UNCOMPRESSED_R8G8B8A8, RED_AND_CLEAR);
 
     cut: [] u8 = .{png.count - 1, png.data};
     offer(.[.{"image/png", cut}, .{"image/bmp", bmp}]);
-    expect_pixels("damaged PNG beside BMP", .RGB8, BLUE);
+    expect_pixels("damaged PNG beside BMP", .UNCOMPRESSED_R8G8B8, BLUE);
     offer(.[.{"image/png", cut}]);
-    image, error := m.clipboard_image();
+    image, error := m.get_clipboard_image();
     check(!image.pixels.data && error, "a damaged PNG gave % bytes", image.pixels.count);
     offer(.[.{"image/webp", png}]);
     expect_no_image("another image type", NOTHING);

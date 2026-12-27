@@ -126,7 +126,7 @@ rotate_image :: (image: *Image, clockwise_angle: float32) -> bool, error: string
     sine, cosine := Math.sin(cast(float64) clockwise_angle), Math.cos(cast(float64) clockwise_angle);
     width := Math.abs(image.width * cosine) + Math.abs(image.height * sine);
     height := Math.abs(image.height * cosine) + Math.abs(image.width * sine);
-    if max(width, height) >= S32_MAX return false, "The rotated image is too large.";
+    if max(width, height) >= Math.S32_MAX return false, "The rotated image is too large.";
     rotated, error := create_replacement(image.*, cast,trunc(s32) width, cast,trunc(s32) height, image.format);
     if error return false, error;
     failure := draw_rotated(image.*, rotated, sine, cosine);
@@ -173,7 +173,7 @@ build_mip_levels :: (image: *Image) -> bool, error: string {
     memcpy(layered.pixels.data, larger.pixels.data, larger.pixels.count);
     for 1..levels - 1 {
         level := image_level(layered, it);
-        smaller, failure := create_image(level.width, level.height, BLANK, .RGBA32F);
+        smaller, failure := create_image(level.width, level.height, BLANK, .UNCOMPRESSED_R32G32B32A32);
         if !failure failure = resample(larger, smaller);
         if failure {
             release_image(*smaller);
@@ -229,12 +229,12 @@ replace_image :: (image: *Image, replacement: Image) {
     image.* = replacement;
 }
 
-vec4_pixels :: (image: Image) -> [] Vec4 {
-    return .{image.pixels.count / size_of(Vec4), cast(*Vec4) image.pixels.data};
+vec4_pixels :: (image: Image) -> [] Vector4 {
+    return .{image.pixels.count / size_of(Vector4), cast(*Vector4) image.pixels.data};
 }
 
 allocate :: ($T: Type, count: s64) -> [] T, error: string {
-    if count > S64_MAX / size_of(T) return .[], NO_MEMORY;
+    if count > Math.S64_MAX / size_of(T) return .[], NO_MEMORY;
     memory := cast(*T) alloc(count * size_of(T));
     if !memory return .[], NO_MEMORY;
     return .{count, memory}, "";
@@ -290,7 +290,7 @@ repeat_first :: (bytes: [] u8, size: s64) {
 next_power_of_two :: (size: s32) -> s32 {
     power: s64 = 1;
     while power < size power *= 2;
-    return ifx power <= S32_MAX then cast(s32) power else 0;
+    return ifx power <= Math.S32_MAX then cast(s32) power else 0;
 }
 
 visible_area :: (image: Image, threshold: float32) -> Pixel_Area, error: string {
@@ -300,7 +300,7 @@ visible_area :: (image: Image, threshold: float32) -> Pixel_Area, error: string 
 
     left, top: s64 = image.width, image.height;
     right, bottom: s64 = -1, -1;
-    values: [SPAN] Vec4 = ---;
+    values: [SPAN] Vector4 = ---;
     for y: 0..cast(s64) image.height - 1 {
         row := image_row(image, cast(s32) y);
         first := 0;
@@ -342,10 +342,10 @@ whole_quarter_turns :: (angle: float32) -> quarters: s32, exact: bool {
 
 draw_rotated :: (source: Image, target: Image, sine: float64, cosine: float64) -> error: string {
     push_allocator(target.allocator);
-    colors, too_large := create_image(source.width, source.height, BLANK, .RGBA32F);
+    colors, too_large := create_image(source.width, source.height, BLANK, .UNCOMPRESSED_R32G32B32A32);
     if too_large return too_large;
     defer release_image(*colors);
-    row, no_row := allocate(Vec4, target.width);
+    row, no_row := allocate(Vector4, target.width);
     if no_row return no_row;
     defer array_free(row);
 
@@ -366,28 +366,28 @@ draw_rotated :: (source: Image, target: Image, sine: float64, cosine: float64) -
     return "";
 }
 
-blend_texels :: (colors: Image, x: float64, y: float64) -> Vec4 {
+blend_texels :: (colors: Image, x: float64, y: float64) -> Vector4 {
     left, top := Math.floor(x), Math.floor(y);
     right_share, bottom_share := cast(float32) (x - left), cast(float32) (y - top);
     x0, y0 := max(cast(s64) left, 0), max(cast(s64) top, 0);
     x1, y1 := min(cast(s64) left + 1, colors.width - 1), min(cast(s64) top + 1, colors.height - 1);
-    texels := cast(*Vec4) colors.pixels.data;
+    texels := cast(*Vector4) colors.pixels.data;
     upper := weighted(texels[y0 * colors.width + x0], 1 - right_share) + weighted(texels[y0 * colors.width + x1], right_share);
     lower := weighted(texels[y1 * colors.width + x0], 1 - right_share) + weighted(texels[y1 * colors.width + x1], right_share);
     return weighted(upper, 1 - bottom_share) + weighted(lower, bottom_share);
 }
 
-weighted :: (value: Vec4, weight: float32) -> Vec4 {
+weighted :: (value: Vector4, weight: float32) -> Vector4 {
     return ifx weight then value * weight else .{0, 0, 0, 0};
 }
 
-premultiplied :: (color: Vec4) -> Vec4 {
+premultiplied :: (color: Vector4) -> Vector4 {
     if color.w == 1 return color;
     if color.w == 0 return .{0, 0, 0, 0};
     return .{color.x * color.w, color.y * color.w, color.z * color.w, color.w};
 }
 
-straight_alpha :: (color: Vec4) -> Vec4 {
+straight_alpha :: (color: Vector4) -> Vector4 {
     if color.w == 1 return color;
     if !(color.w > 0) return .{0, 0, 0, 0};
     return .{color.x / color.w, color.y / color.w, color.z / color.w, color.w};
@@ -416,7 +416,7 @@ resample :: (source: Image, target: Image) -> error: string {
 
     held_rows := 0;
     for rows.ranges held_rows = max(held_rows, it.count);
-    memory, no_memory := allocate(Vec4, source.width + target.width * (held_rows + 1));
+    memory, no_memory := allocate(Vector4, source.width + target.width * (held_rows + 1));
     if no_memory return no_memory;
     defer array_free(memory);
     line := array_view(memory, 0, source.width);
@@ -432,7 +432,7 @@ resample :: (source: Image, target: Image) -> error: string {
             filter_line(line, columns, array_view(narrowed, (next_row % held_rows) * target.width, target.width));
             next_row += 1;
         }
-        memset(sums.data, 0, sums.count * size_of(Vec4));
+        memset(sums.data, 0, sums.count * size_of(Vector4));
         for tap: 0..range.count - 1 {
             weight := cast(float32) rows.weights[y * rows.taps_per_pixel + tap];
             if !weight continue;
@@ -445,11 +445,11 @@ resample :: (source: Image, target: Image) -> error: string {
     return "";
 }
 
-filter_line :: (line: [] Vec4, filter: Axis_Filter, result: [] Vec4) {
+filter_line :: (line: [] Vector4, filter: Axis_Filter, result: [] Vector4) {
     for * result {
         range := filter.ranges[it_index];
         weights := filter.weights.data + it_index * filter.taps_per_pixel;
-        sum: Vec4 = .{0, 0, 0, 0};
+        sum: Vector4 = .{0, 0, 0, 0};
         for tap: 0..range.count - 1 {
             weight := cast(float32) weights[tap];
             if weight sum += line[range.first + tap] * weight;

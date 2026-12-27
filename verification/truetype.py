@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WIDTH, HEIGHT = 256, 128
 PIXEL_TOLERANCE = 20
 COVERAGE_ERROR_FRACTION = 0.025
-A_MASK = (0, 0, 0x20, 0x50, 0x88, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88, 0, 0)
+CONTROL_GLYPHS = {174: (0, 0xFC, 0x84, 0x84, 0xFC, 0x84, 0x84, 0x84, 0, 0),
+                  198: (0, 0, 0x20, 0x50, 0x88, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88, 0, 0)}
 CAPTURES = {"before": 64, "held": 96, "labels": 128, "queued": 160, "reloaded": 192}
 
 
@@ -37,8 +38,8 @@ def render_reference(reference, marker, labels, baseline_offset=0):
         if 0 <= x < WIDTH and 0 <= y < HEIGHT:
             pixels[y * WIDTH + x] = rgb
 
-    for x in (174, 198):
-        for row, mask in enumerate(A_MASK):
+    for x, rows in CONTROL_GLYPHS.items():
+        for row, mask in enumerate(rows):
             for column in range(6):
                 if mask & (0x80 >> column):
                     put(x + column, 78 + row, (255, 255, 255))

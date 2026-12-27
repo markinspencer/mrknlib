@@ -1,10 +1,11 @@
 #load "dummy_input.jai";
+#load "key_usages.jai";
 #load "virtual_gamepads.jai";
 #import "Math";
 Raylib :: #import "Extensions/Raylib";
 
-Vec3 :: m.Vec3;
-Camera3 :: m.Camera3;
+Vec3 :: m.Vector3;
+Camera3 :: m.Camera3D;
 Mode :: m.Camera_Mode;
 
 FACING_ORIGIN :: Camera3.{position = .{0, 0, 5}, target = .{0, 0, 0}};
@@ -56,8 +57,8 @@ queue_middle_button :: (down: bool) {
     queue_event(event);
 }
 
-set_keys :: (down: bool, keys: [] m.Key) {
-    for keys queue_key(cast(u32) it, down);
+set_keys :: (down: bool, keys: [] m.KeyboardKey) {
+    for keys queue_key(usage_of(it), down);
     poll_snapshot();
 }
 
@@ -80,7 +81,7 @@ expect_untouched :: (name: string, mode: Mode, seconds: float64, before: Camera3
     check(memcmp(*camera, *before, size_of(Camera3)) == 0, "% in %: % became %", name, mode, before, camera);
 }
 
-expect_step :: (keys: .. m.Key, mode: Mode, before: Camera3, step: Vec3) {
+expect_step :: (keys: .. m.KeyboardKey, mode: Mode, before: Camera3, step: Vec3) {
     set_keys(true, keys);
     for poll: 1..3 {
         expect_update(tprint("% held for % polls", keys, poll), mode, HALF_SECOND, before, before.position + step, before.target + step, before.up);
@@ -97,7 +98,7 @@ check_movement_keys :: () {
         expect_step(.W, mode = it, before = LOOKING_DOWN, step = .{0, 0, -2.7});
         expect_step(.S, mode = it, before = LOOKING_DOWN, step = .{0, 0, 2.7});
         expect_step(.SPACE, mode = it, before = LOOKING_DOWN, step = .{});
-        expect_step(.LEFT_CTRL, mode = it, before = LOOKING_DOWN, step = .{});
+        expect_step(.LEFT_CONTROL, mode = it, before = LOOKING_DOWN, step = .{});
     }
     for KEYBOARD_MODES {
         expect_step(.D, mode = it, before = LOOKING_DOWN, step = .{2.7, 0, 0});
@@ -106,12 +107,12 @@ check_movement_keys :: () {
         expect_step(.W, .S, .A, .D, mode = it, before = LOOKING_DOWN, step = .{});
     }
     expect_step(.SPACE, mode = .FREE, before = LOOKING_DOWN, step = .{0, 2.7, 0});
-    expect_step(.LEFT_CTRL, mode = .FREE, before = LOOKING_DOWN, step = .{0, -2.7, 0});
+    expect_step(.LEFT_CONTROL, mode = .FREE, before = LOOKING_DOWN, step = .{0, -2.7, 0});
 
     expect_step(.D, mode = .FREE, before = LEANING, step = .{2.16, -1.62, 0});
     expect_step(.D, mode = .FIRST_PERSON, before = LEANING, step = .{2.7, 0, 0});
     expect_step(.SPACE, mode = .FREE, before = LEANING, step = .{1.62, 2.16, 0});
-    expect_step(.LEFT_CTRL, mode = .FREE, before = LEANING, step = .{-1.62, -2.16, 0});
+    expect_step(.LEFT_CONTROL, mode = .FREE, before = LEANING, step = .{-1.62, -2.16, 0});
 }
 
 expect_look :: (name: string, seconds: float64, eye: Vec3, target: Vec3) {
@@ -121,7 +122,7 @@ expect_look :: (name: string, seconds: float64, eye: Vec3, target: Vec3) {
 }
 
 check_turn_keys :: () {
-    Turn :: struct { key: m.Key; eye, target: Vec3; }
+    Turn :: struct { key: m.KeyboardKey; eye, target: Vec3; }
     for Turn.[.{.RIGHT, .{-3, 0, 4}, .{3, 0, 1}}, .{.LEFT, .{3, 0, 4}, .{-3, 0, 1}},
               .{.UP, .{0, -3, 4}, .{0, 3, 1}}, .{.DOWN, .{0, 3, 4}, .{0, -3, 1}}] {
         set_keys(true, .[it.key]);
@@ -132,7 +133,7 @@ check_turn_keys :: () {
         set_keys(false, .[it.key]);
     }
 
-    Lean :: struct { key: m.Key; up: Vec3; }
+    Lean :: struct { key: m.KeyboardKey; up: Vec3; }
     for lean: Lean.[.{.E, .{0.6, 0.8, 0}}, .{.Q, .{-0.6, 0.8, 0}}] {
         set_keys(true, .[lean.key]);
         for poll: 1..2 {
@@ -162,13 +163,13 @@ check_pointer :: () {
     poll_snapshot();
     expect_look("pointer down", 0, .{0, 3, 4}, .{0, -3, 1});
 
-    m.set_pointer_transform(offset = .{50, 60}, scale = .{0.5, 1});
-    queue_motion(2 * POINTER_3_4_5, 0);
+    transform_mouse(50, 60, 0.5, 1);
+    queue_motion(POINTER_3_4_5, 0);
     poll_snapshot();
     expect_look("scaled pointer", 0, .{-3, 0, 4}, .{3, 0, 1});
-    m.set_pointer_transform();
+    transform_mouse();
 
-    queue_key(cast(u32) m.Key.W, true);
+    queue_key(usage_of(.W), true);
     queue_motion(POINTER_QUARTER_TURN, 0);
     poll_snapshot();
     expect_update("turn before moving", .FREE, HALF_SECOND, FACING_ORIGIN, .{2.7, 0, 5}, .{7.7, 0, 5});
@@ -239,8 +240,8 @@ check_sticks :: () {
             expect_stick_step(pad, STICK_X, amount, it, LEANING, .{2.7, 0, 0});
         }
     }
-    Beside :: struct { key: m.Key; step: Vec3; }
-    for Beside.[.{.W, .{0, -3.24, -4.32}}, .{.S, .{}}, .{.SPACE, .{0, 1.08, -2.16}}, .{.LEFT_CTRL, .{0, -4.32, -2.16}}] {
+    Beside :: struct { key: m.KeyboardKey; step: Vec3; }
+    for Beside.[.{.W, .{0, -3.24, -4.32}}, .{.S, .{}}, .{.SPACE, .{0, 1.08, -2.16}}, .{.LEFT_CONTROL, .{0, -4.32, -2.16}}] {
         set_keys(true, .[it.key]);
         expect_stick_step(pad, STICK_Y, LEAST, .FREE, LOOKING_DOWN, it.step);
         set_keys(false, .[it.key]);
@@ -318,7 +319,7 @@ check_fixed_modes :: () {
     z_up := Camera3.{position = .{0, -5, 2}, target = .{0, 0, 2}, up = .{0, 0, 1}};
     expect_update("orbit with Z up", .ORBITAL, PI, z_up, .{5, 0, 2}, .{0, 0, 2}, z_up.up);
 
-    keys := m.Key.[.W, .A, .SPACE, .UP, .RIGHT, .E];
+    keys := m.KeyboardKey.[.W, .A, .SPACE, .UP, .RIGHT, .E];
     queue_motion(40, 30);
     set_keys(true, keys);
     for FIXED_MODES expect_untouched("held keys and pointer", it, 0, UNEVEN);
@@ -329,7 +330,7 @@ check_fixed_modes :: () {
 
 check_unusable :: () {
     for KEYBOARD_MODES expect_untouched("idle", it, HALF_SECOND, UNEVEN);
-    keys := m.Key.[.W, .UP, .LEFT, .E];
+    keys := m.KeyboardKey.[.W, .UP, .LEFT, .E];
     for held: bool.[false, true] {
         if held set_keys(true, keys);
         for mode: ALL_MODES {
@@ -372,7 +373,7 @@ INPUT_GAMEPAD_AXIS_MOTION :: 13;
 RAYLIB_STICK_FRAME :: 1.0 / 60;
 
 Reference_Input :: struct {
-    motion, wheel: m.Vec2;
+    motion, wheel: m.Vector2;
     middle, closer, farther: bool;
 }
 
@@ -381,9 +382,9 @@ send :: (input: Reference_Input, down: bool) {
         queue_middle_button(down);
         play(ifx down then cast(u32) INPUT_MOUSE_BUTTON_DOWN else INPUT_MOUSE_BUTTON_UP, Raylib.MOUSE_BUTTON_MIDDLE);
     }
-    key :: (pressed: bool, ours: m.Key, theirs: s32, down: bool) {
+    key :: (pressed: bool, ours: m.KeyboardKey, theirs: s32, down: bool) {
         if !pressed return;
-        queue_key(cast(u32) ours, down);
+        queue_key(usage_of(ours), down);
         play(ifx down then cast(u32) INPUT_KEY_DOWN else INPUT_KEY_UP, theirs);
     }
     key(input.closer, .KP_ADD, Raylib.KEY_KP_ADD, down);

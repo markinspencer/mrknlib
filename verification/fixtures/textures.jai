@@ -7,6 +7,7 @@ SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "texture_readback.jai";
+#load "present_clear.jai";
 
 BITMAP :: "verification/fixtures/texture.bmp";
 FILE_RGBA :: u8.[255, 17, 3, 255, 13, 61, 203, 0, 4, 117, 57, 128,
@@ -21,7 +22,7 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_pixels :: (name: string, texture: mrknlib.Texture, expected: [24] u8) {
+check_pixels :: (name: string, texture: mrknlib.Texture2D, expected: [24] u8) {
     check(texture.id != 0 && texture.width == 3 && texture.height == 2, tprint("% texture %", name, texture));
     actual: [24] u8;
     memset(actual.data, 0xcd, actual.count);
@@ -32,15 +33,15 @@ check_pixels :: (name: string, texture: mrknlib.Texture, expected: [24] u8) {
     print("% id % RGBA %\n", name, texture.id, actual);
 }
 
-check_stale :: (texture: mrknlib.Texture) {
+check_stale :: (texture: mrknlib.Texture2D) {
     pixels: [24] u8;
     ok, error := backend.read_texture(texture.id, pixels);
     check(!ok && error.count > 0, tprint("read invalid id %", texture.id));
-    check(!mrknlib.release_texture(texture), tprint("released invalid id %", texture.id));
+    check(!mrknlib.unload_texture(texture), tprint("released invalid id %", texture.id));
     print("Rejected stale id %\n", texture.id);
 }
 
-check_rejected :: (name: string, texture: mrknlib.Texture, error: string) {
+check_rejected :: (name: string, texture: mrknlib.Texture2D, error: string) {
     check(!texture.id && !texture.width && !texture.height && error.count > 0,
           tprint("% returned % %", name, texture, error));
     print("Rejected % (%)\n", name, error);
@@ -62,7 +63,7 @@ check_variant :: (name: string, path: string, data: string, expected: [24] u8) {
     check(!error, error);
     check(file_delete(path), tprint("delete %", name));
     check_pixels(name, texture, expected);
-    check(mrknlib.release_texture(texture), tprint("release %", name));
+    check(mrknlib.unload_texture(texture), tprint("release %", name));
 }
 
 check_file_variants :: (directory: string) {
@@ -100,8 +101,8 @@ check_file_variants :: (directory: string) {
 }
 
 present :: (title: string, file: string, rgb: [3] u8) {
-    mrknlib.poll_events();
-    ok, error := mrknlib.present_clear(.{rgb[0], rgb[1], rgb[2], 255});
+    mrknlib.poll_input_events();
+    ok, error := present_clear(.{rgb[0], rgb[1], rgb[2], 255});
     check(ok && !error, tprint("present_clear %", error));
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_clear(title, file, rgb), file);
@@ -118,9 +119,10 @@ main :: () {
 
     reject_raw("no window", 3, 2, RAW_RGBA);
     reject_file("no window", BITMAP);
-    ok, error := mrknlib.open_window(title, 400, 240);
-    check(ok && !error, tprint("open_window %", error));
-    mrknlib.poll_events();
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(400, 240, title);
+    check(ok && !error, tprint("init_window %", error));
+    mrknlib.poll_input_events();
     check_stale(.{});
     reject_raw("zero width", 0, 2, RAW_RGBA);
     reject_raw("negative height", 3, -1, RAW_RGBA);
@@ -133,7 +135,7 @@ main :: () {
     source := u8.[19, 41, 201, 0, 78, 97, 109, 7, 207, 52, 21, 255, 10, 20, 30,
                   3, 113, 87, 184, 128, 132, 249, 225, 251, 229, 17, 63];
     reject_raw("short padded data", 3, 2, array_view(source, 0, 26), 15);
-    raw, image: mrknlib.Texture;
+    raw, image: mrknlib.Texture2D;
     {
         push_allocator(temp);
         raw, error = mrknlib.create_texture(3, 2, source, stride = 15);
@@ -157,7 +159,7 @@ main :: () {
     print("BEGIN pending upload\n");
     pending, reason := mrknlib.create_texture(3, 2, FILE_RGBA);
     check(pending.id != 0 && !reason, reason);
-    check(mrknlib.release_texture(pending), "release pending upload");
+    check(mrknlib.unload_texture(pending), "release pending upload");
     print("Released pending id %\n", pending.id);
     check_stale(pending);
     check_stale(.{});
@@ -174,25 +176,26 @@ main :: () {
     SDL.SDL_free(windows);
     check(SDL.SDL_SetWindowSize(window, 520, 320) && SDL.SDL_SyncWindow(window), "resize");
     present(title, tprint("%/resized.bmp", directory), .[229, 121, 34]);
-    w, h := mrknlib.drawable_size();
+    w, h := mrknlib.get_render_width(), mrknlib.get_render_height();
     check(w == 520 && h == 320, "resized drawable");
     check_pixels("BMP after resize", image, FILE_RGBA);
     check_pixels("Replacement after resize", replacement, RAW_RGBA);
     check_stale(pending);
-    check(mrknlib.release_texture(replacement) && mrknlib.release_texture(image), "release live textures");
+    check(mrknlib.unload_texture(replacement) && mrknlib.unload_texture(image), "release live textures");
     check_stale(replacement);
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close with live texture");
     check_stale(raw);
 
-    ok, error = mrknlib.open_window(title, 400, 240);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error = mrknlib.init_window(400, 240, title);
     check(ok && !error, tprint("reopen %", error));
     fresh, message := mrknlib.load_texture(BITMAP);
     check(!message, message);
     check_stale(raw);
     check_stale(pending);
     check_pixels("BMP after reopen", fresh, FILE_RGBA);
-    check(mrknlib.release_texture(fresh), "release after reopen");
+    check(mrknlib.unload_texture(fresh), "release after reopen");
     present(title, tprint("%/reopened.bmp", directory), .[40, 179, 102]);
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close after reopen");

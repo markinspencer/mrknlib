@@ -34,16 +34,16 @@ Focused_Scene :: struct {
     drawing: Drawing;
     width: s32 = WIDTH;
     height: s32 = HEIGHT;
-    camera: m.Camera3;
+    camera: m.Camera3D;
     input: Mesh_Input;
     image: Image;
     copies: [] m.Mesh_Instance;
     light: m.Directional_Light;
-    filter: m.Texture_Filter;
+    filter: m.TextureFilter;
     explicit_white: bool;
 
-    white: m.Texture;
-    texture: m.Texture;
+    white: m.Texture2D;
+    texture: m.Texture2D;
     mesh: Scene_Mesh;
     font: m.Font;
 }
@@ -54,7 +54,7 @@ image_from :: (width: s32, height: s32, pixels: [] u8, mipmaps := false) -> Imag
 
 sprite_scene :: () -> Focused_Scene {
     scene := Focused_Scene.{drawing = .SPRITE, width = 320, height = 144};
-    memset(*scene.camera, 0, size_of(m.Camera3));
+    memset(*scene.camera, 0, size_of(m.Camera3D));
     scene.image = image_from(1, 1, SPRITE_TEXEL);
     return scene;
 }
@@ -89,7 +89,7 @@ matched_scene :: (lit: bool) -> Focused_Scene {
     return scene;
 }
 
-filtered_scene :: (filter: m.Texture_Filter) -> Focused_Scene {
+filtered_scene :: (filter: m.TextureFilter) -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MESH, width = 384, height = 256, filter = filter};
     scene.camera = .{position = .{0, 0, 1}, target = .{0, 0, 0}, fov_y = math.PI / 2};
     scene.input = mesh_input(FLOOR, QUAD_INDICES, lit = false);
@@ -150,15 +150,15 @@ focused_scene :: (name: string) -> Focused_Scene {
 
 draw :: (scene: Focused_Scene) {
     if scene.drawing == .SPRITE {
-        accept(#code m.draw_sprite(scene.texture, .{20, 75}, scale = .{12, 12}));
-        accept(#code m.draw_default_text("30 FPS", .{16, 16}, scale = 2, tint = m.RAYWHITE));
+        accept(#code m.draw_texture(scene.texture, .{20, 75}, 0, 12));
+        accept(#code m.draw_text("30 FPS", 16, 16, 20, m.RAYWHITE));
         return;
     }
     accept(#code m.begin_3d(scene.camera));
     if scene.drawing == .MOSAIC draw_mosaic(scene);
     else draw_meshes(scene);
     accept(#code m.end_3d());
-    if scene.drawing == .MOSAIC accept(#code m.draw_text(scene.font, "Scroll to zoom", .{236, 16}, scale = 2));
+    if scene.drawing == .MOSAIC accept(#code m.draw_text(scene.font, "Scroll to zoom", .{236, 16}, xx (scene.font.base_size * 2), 0, m.WHITE));
 }
 
 draw_mosaic :: (scene: Focused_Scene) {
@@ -189,12 +189,12 @@ view_hash :: (values: [] $T) -> u64 {
 scene_fingerprint :: (scene: *Focused_Scene) -> string {
     input := scene.input;
     return sprint("%:%:%:%:%:%", ifx input.lit then view_hash(input.lit_vertices) else view_hash(input.vertices),
-                  view_hash(input.indices), view_hash(scene.image.pixels), fnv1a_hash(*scene.camera, size_of(m.Camera3)),
+                  view_hash(input.indices), view_hash(scene.image.pixels), fnv1a_hash(*scene.camera, size_of(m.Camera3D)),
                   view_hash(scene.copies), fnv1a_hash(*scene.light, size_of(m.Directional_Light)));
 }
 
-upload_image :: (image: Image) -> m.Texture {
-    texture: m.Texture;
+upload_image :: (image: Image) -> m.Texture2D {
+    texture: m.Texture2D;
     error: string;
     if image.mipmaps texture, error = m.create_texture_with_mipmaps(image.width, image.height, image.pixels);
     else texture, error = m.create_texture(image.width, image.height, image.pixels);
@@ -203,9 +203,9 @@ upload_image :: (image: Image) -> m.Texture {
 }
 
 settle_uploads :: () {
-    target, error := m.create_render_target(1, 1);
+    target, error := m.load_render_texture(1, 1);
     check(target.id && !error, error);
-    check(m.release_texture(target), "release settling target");
+    check(m.unload_texture(target), "release settling target");
 }
 
 open_scene :: (config: Compare_Config, width: s32, height: s32) -> string {
@@ -213,10 +213,11 @@ open_scene :: (config: Compare_Config, width: s32, height: s32) -> string {
     title := sprint("mrknlib focused comparison %", Win.GetCurrentProcessId());
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", temp_c_string(ifx paced then "1" else "0")) != 0,
           "set window activation hint");
-    accept(#code m.open_window(title, width, height));
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    accept(#code m.init_window(width, height, title));
     deadline := Win.GetTickCount64() + 5000;
     while paced && !foreground() && Win.GetTickCount64() < deadline {
-        m.poll_events();
+        m.poll_input_events();
         sleep_milliseconds(10);
     }
     check(!paced || foreground(), "Missing foreground presentation. Focus the comparison window.");
@@ -239,7 +240,7 @@ main :: () {
     error: string;
     if scene.drawing == .MOSAIC scene.font, error = m.load_font("assets/fonts/6x13.bdf");
     check(!error, error);
-    mipmapped: m.Texture;
+    mipmapped: m.Texture2D;
     if inspect && scene.image.width == CHECKER_SIZE {
         reference := scene.image;
         reference.mipmaps = true;
@@ -297,9 +298,9 @@ main :: () {
     write_native_draws();
     write_memory();
     if scene.input.indices.count release_scene_mesh(scene.mesh);
-    if mipmapped.id check(m.release_texture(mipmapped), "release mipmapped reference texture");
-    if scene.drawing == .MOSAIC check(m.release_font(scene.font), "release scene font");
-    check(m.release_texture(drawn_texture) && m.release_texture(scene.white), "release scene textures");
+    if mipmapped.id check(m.unload_texture(mipmapped), "release mipmapped reference texture");
+    if scene.drawing == .MOSAIC check(m.unload_font(scene.font), "release scene font");
+    check(m.unload_texture(drawn_texture) && m.unload_texture(scene.white), "release scene textures");
     m.close_window();
     check(!m.renderer_info().active && m.window_should_close(), "window and renderer close");
     print("PASS\n");

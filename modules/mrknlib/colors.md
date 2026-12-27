@@ -8,10 +8,10 @@ return plain values. They allocate nothing and need no window.
 #import "mrknlib";
 
 main :: () {
-    panel := color_from_hex(0x3366ccff);
-    print("%\n", with_alpha(panel, 0.5));
-    print("%\n", lerp(panel, WHITE, 0.25));
-    print("%\n", blend_colors(with_alpha(RED, 0.5), panel));
+    panel := get_color(0x3366ccff);
+    print("%\n", color_alpha(panel, 0.5));
+    print("%\n", color_lerp(panel, WHITE, 0.25));
+    print("%\n", color_alpha_blend(panel, color_alpha(RED, 0.5), WHITE));
 }
 ```
 
@@ -21,46 +21,47 @@ This prints `{51, 102, 204, 128}`, `{102, 140, 217, 255}` and
 | raylib | Jai |
 | --- | --- |
 | `ColorIsEqual(a, b)` | `a == b`. `a != b` works too. |
-| `Fade(color, alpha)`, `ColorAlpha(color, alpha)` | `with_alpha(color, alpha)` |
-| `ColorToInt(color)` | `color_to_hex(color)` returns `u32` |
-| `GetColor(value)` | `color_from_hex(value)` |
-| `ColorNormalize(color)` | `color_to_vec4(color)` |
-| `ColorFromNormalized(vector)` | `color_from_vec4(vector)` |
-| `ColorToHSV(color)` | `hue, saturation, value := color_to_hsv(color);` |
+| `Fade(color, alpha)` | `fade(color, alpha)` |
+| `ColorAlpha(color, alpha)` | `color_alpha(color, alpha)`, the same call as `fade` |
+| `ColorToInt(color)` | `color_to_int(color)` returns `u32` |
+| `GetColor(value)` | `get_color(value)` |
+| `ColorNormalize(color)` | `color_normalize(color)` |
+| `ColorFromNormalized(vector)` | `color_from_normalized(vector)` |
+| `ColorToHSV(color)` | `color_to_hsv(color)` returns a `Vector3` with the hue in `x`, the saturation in `y` and the value in `z` |
 | `ColorFromHSV(hue, saturation, value)` | `color_from_hsv(hue, saturation, value)` |
-| `ColorTint(color, tint)` | `tint_color(color, tint)` |
-| `ColorBrightness(color, factor)` | `adjust_brightness(color, amount)` |
-| `ColorContrast(color, contrast)` | `adjust_contrast(color, amount)` |
-| `ColorAlphaBlend(dst, src, tint)` | `blend_colors(tint_color(src, tint), dst)` |
-| `ColorLerp(a, b, factor)` | `lerp(a, b, amount)` |
+| `ColorTint(color, tint)` | `color_tint(color, tint)` |
+| `ColorBrightness(color, factor)` | `color_brightness(color, amount)` |
+| `ColorContrast(color, contrast)` | `color_contrast(color, amount)` |
+| `ColorAlphaBlend(dst, src, tint)` | `color_alpha_blend(dst, src, tint)` |
+| `ColorLerp(a, b, factor)` | `color_lerp(a, b, amount)` |
 
 ## Values
 
 - Hex values put red in the highest byte and alpha in the lowest. Red with
   full alpha is `0xff0000ff`.
-- `Vec4` channels run from 0 to 1 as `x` red, `y` green, `z` blue, `w` alpha.
+- `Vector4` channels run from 0 to 1 as `x` red, `y` green, `z` blue, `w` alpha.
 - Hue is in **degrees**, unlike the angles elsewhere in mrknlib. Jai's
   `Color_Interpolation` module uses degrees too. Any hue works, so -60 and
   300 give the same color. `color_to_hsv` returns a hue from 0 up to but not
   including 360. A gray has hue 0. Saturation and value run from 0 to 1.
 - `color_from_hsv` returns an opaque color. `color_to_hsv` ignores alpha.
-- `adjust_brightness` moves red, green and blue toward white for amounts up
+- `color_brightness` moves red, green and blue toward white for amounts up
   to 1 and toward black for amounts down to -1.
-- `adjust_contrast` takes -1 to 1. It scales the distance from the middle
+- `color_contrast` takes -1 to 1. It scales the distance from the middle
   gray by `(1 + amount)` squared.
-- `blend_colors(top, bottom)` covers `bottom` with `top` by the alpha of
-  `top`. Neither input is premultiplied.
-- `lerp` includes alpha. The scalar and vector forms of `lerp` still work and
-  still go past the ends. The color form stops at the ends.
+- `color_alpha_blend(dst, src, tint)` tints `src` and covers `dst` with it by
+  its alpha. Pass `WHITE` for no tint. Neither color is premultiplied.
+- `color_lerp` includes alpha and stops at the ends. The numbers and vectors of
+  `lerp` go past them.
 
 ## Limits and rounding
 
-Amounts, alphas, saturations, values and `Vec4` channels outside their range
+Amounts, alphas, saturations, values and `Vector4` channels outside their range
 use the nearest end. A NaN counts as 0. A hue that is NaN or infinite also
 counts as 0, which is red.
 
 Results round to the nearest byte. raylib drops the fraction, so its channels
-are the same or one lower. `with_alpha(color, 0.5)` gives 128 here and 127
+are the same or one lower. `color_alpha(color, 0.5)` gives 128 here and 127
 in raylib.
 
 Other differences from raylib:

@@ -1,6 +1,6 @@
 DRAWING_RENDERER :: #run drawing_renderer();
 
-drawing_renderer :: () -> renderer_api.Renderer_Backend {
+drawing_renderer :: () -> renderer_api.RendererBackend {
     Compiler :: #import "Compiler";
     for arg: Compiler.get_build_options().compile_time_command_line {
         if arg == "mrkn_backend=d3d12" return .D3D12;
@@ -8,7 +8,7 @@ drawing_renderer :: () -> renderer_api.Renderer_Backend {
     return .VULKAN;
 }
 
-expected_renderer :: () -> renderer_api.Renderer_Backend {
+expected_renderer :: () -> renderer_api.RendererBackend {
     args := get_command_line_arguments();
     defer free(args.data);
     if args.count == 1 || (args.count == 2 && args[1] == "vulkan") return .VULKAN;
@@ -16,7 +16,7 @@ expected_renderer :: () -> renderer_api.Renderer_Backend {
     return .D3D12;
 }
 
-check_renderer :: (expected: renderer_api.Renderer_Backend, info: renderer_api.Renderer_Info, log := true) {
+check_renderer :: (expected: renderer_api.RendererBackend, info: renderer_api.RendererInfo, log := true) {
     if log {
         print("%\n", renderer_api.renderer_description(info));
         log_renderer_runtime();
@@ -32,17 +32,17 @@ log_renderer_runtime :: () {
           Win.GetModuleHandleA("vulkan-1.dll") != null, Win.GetModuleHandleA("d3d12.dll") != null);
 }
 
-same_renderer :: (actual: renderer_api.Renderer_Info, expected: renderer_api.Renderer_Info) -> bool {
+same_renderer :: (actual: renderer_api.RendererInfo, expected: renderer_api.RendererInfo) -> bool {
     return actual.active == expected.active && actual.backend == expected.backend &&
            actual.format == expected.format && actual.width == expected.width && actual.height == expected.height &&
            actual.device_name == expected.device_name;
 }
 
-renderer_protocol_backend :: (backend: renderer_api.Renderer_Backend) -> string {
+renderer_protocol_backend :: (backend: renderer_api.RendererBackend) -> string {
     return ifx backend == .VULKAN then "Vulkan" else "Direct3D 12";
 }
 
-renderer_protocol :: (info: renderer_api.Renderer_Info) -> string {
+renderer_protocol :: (info: renderer_api.RendererInfo) -> string {
     format: string;
     if info.backend == .D3D12 && info.format == .RGBA8_UNORM format = "DXGI_FORMAT_R8G8B8A8_UNORM";
     else if info.backend == .VULKAN {

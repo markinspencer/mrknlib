@@ -51,8 +51,8 @@ guides and the first lit pixel in each accent.
 
 | Scale | Origin | Width by height | Baseline rows | Accent pixel | Ink RGB |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 48, 40 | 36 by 26 | 51, 64 | 69, 42 | 24, 210, 180 |
-| 2 | 116, 40 | 72 by 52 | 62, 88 | 158, 44 | 172, 144, 36 |
+| 1 | 48, 40 | 36 by 28 | 51, 66 | 69, 42 | 24, 210, 180 |
+| 2 | 116, 40 | 72 by 54 | 62, 90 | 158, 44 | 172, 144, 36 |
 
 The first accent row is `10` in hex, with its only bit at column 3.
 The larger glyphs blend two thirds of (246, 198, 30) over (24, 36, 48).
@@ -61,13 +61,13 @@ at (-2, -5) and its double-size copy at (314, 148). The window clips
 the left and top of the first and the right and bottom of the second.
 
 Compare the upper-left A in `sample-0.bmp` with the one in `sample-1.bmp`.
-The first draw starts at (-33554444, -16777246) and skips 1,290,557
+The first draw starts at (-33554444, -16777250) and skips 1,118,483
 newlines followed by 5,592,407 spaces. With a 6-pixel advance and
-13-pixel line height, the A lands at exactly (-2, -5).
+15 pixels from line to line, the A lands at exactly (-2, -5).
 
 ```text
 x = -33554444 + 5592407 × 6  = -2
-y = -16777246 + 1290557 × 13 = -5
+y = -16777250 + 1118483 × 15 = -5
 ```
 
 The later batched frames draw A directly at (-2, -5). All pixels must
@@ -80,16 +80,16 @@ Expect `Z??é` at scale 2 with two substitutions. Pixel (224, 44)
 shows the coral rectangle drawn over Z. Pixel (226, 44) stays white.
 
 Open `edge.bmp`. Expect only the top-left 5 by 11 pixels to be white.
-The last lit cell of A is in column 4, row 10. At scale 16,777,217
-and origin (-83886080, -184549376), its right and bottom edges land
-just inside the window.
+The last lit cell of A is in column 4, row 10. At size 13,631,488, which
+is 1,048,576 times the base size, and origin (-5242875, -11534325), its
+right and bottom edges land just inside the window.
 
 ```text
-right  =  -83886080 +  5 × 16777217 =  5
-bottom = -184549376 + 11 × 16777217 = 11
+right  =  -5242875 +  5 × 1048576 =  5
+bottom = -11534325 + 11 × 1048576 = 11
 ```
 
-Rounding the scale to 16,777,216 would erase all 55 visible pixels.
+An edge that is off by five pixels erases the visible part.
 
 ## Verify cache reuse and retirement
 

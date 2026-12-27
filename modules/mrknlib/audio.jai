@@ -1,106 +1,109 @@
+AudioStream :: struct {
+    id: u64;
+    sample_rate: u32;
+    sample_size: u32;
+    channels: u32;
+}
+
 Sound :: struct {
-    id: u64;
-    frames: s64;
-    channels, sample_rate: s32;
+    stream: AudioStream;
+    frame_count: u32;
 }
 
-Voice :: struct {
-    id: u64;
+init_audio_device :: () -> bool, string {
+    error := open_device();
+    if error log_error("%", error);
+    return !error, error;
 }
 
-open_audio :: () -> bool, string {
-    if audio.device return false, "Close the current audio output before opening another.";
+close_audio_device :: () {
+    if !audio.device return;
+    while audio.sounds.count release(audio.sounds.count - 1);
+    array_free(audio.sounds);
+    SDL_CloseAudioDevice(audio.device);
+    audio = .{};
+    quit_audio();
+}
 
-    SDL_SetMainReady();
-    if !SDL_InitSubSystem(.AUDIO) {
-        error := tprint("Could not initialize SDL audio (%).", to_string(SDL_GetError()));
-        if !SDL_WasInit(0) SDL_Quit();
-        return false, error;
-    }
+is_audio_device_ready :: () -> bool {
+    return audio.device != 0;
+}
 
-    audio.device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
-    if !audio.device {
-        error := tprint("Could not open the default audio output (%).", to_string(SDL_GetError()));
-        quit_audio();
-        return false, error;
-    }
-    audio.clips.allocator = context.default_allocator;
-    audio.voices.allocator = context.default_allocator;
+set_master_volume :: (volume: float32) -> bool, string {
+    if !audio.device return false, NO_DEVICE;
+    if !valid_volume(volume) return false, INVALID_VOLUME;
+    if !SDL_SetAudioDeviceGain(audio.device, volume) return false, "The audio device did not accept the volume.";
     return true, "";
 }
 
-load_sound :: (path: string) -> Sound, string {
-    if !audio.device return .{}, "Open audio before loading a sound.";
-    if last_sound_id == 0xffffffffffffffff return .{}, "No more sound IDs are available.";
-
-    push_allocator(audio.clips.allocator);
-    clip, error := wave.load(path);
-    if error return .{}, error;
-
-    last_sound_id += 1;
-    array_add(*audio.clips, Loaded_Sound.{last_sound_id, clip});
-    return .{last_sound_id, clip.frames, clip.channels, clip.sample_rate}, "";
+get_master_volume :: () -> float32 {
+    if !audio.device return 0;
+    return max(SDL_GetAudioDeviceGain(audio.device), 0.0);
 }
 
-release_sound :: (sound: Sound) -> bool {
-    index := clip_index(sound);
-    if index < 0 return false;
-    free(audio.clips[index].clip.samples.data, audio.clips.allocator);
-    array_unordered_remove_by_index(*audio.clips, index);
-    return true;
+load_sound :: (file_name: string) -> Sound, string {
+    sound, error := load_samples(file_name);
+    if error log_error("%", error);
+    return sound, error;
 }
 
-play_sound :: (sound: Sound, volume: float = 1.0) -> Voice, string {
-    if !audio.device return .{}, "Open audio before playing a sound.";
-    index := clip_index(sound);
-    if index < 0 return .{}, "Provide a loaded sound to play.";
-    if !valid_volume(volume) return .{}, "Sound volume must be finite and between 0 and 1 inclusive.";
-    if last_voice_id == 0xffffffffffffffff return .{}, "No more voice IDs are available.";
-
-    for < i: 0..audio.voices.count-1 retire_if_finished(i);
-    clip := audio.clips[index].clip;
-    source := SDL_AudioSpec.{.F32, clip.channels, clip.sample_rate};
-    stream := SDL_CreateAudioStream(*source, *source);
-    bytes := cast(s32) (clip.samples.count * size_of(float32));
-    if !stream || !SDL_SetAudioStreamGain(stream, volume) ||
-       !SDL_PutAudioStreamData(stream, clip.samples.data, bytes) ||
-       !SDL_FlushAudioStream(stream) || !SDL_BindAudioStream(audio.device, stream) {
-        error := tprint("Could not play sound (%).", to_string(SDL_GetError()));
-        if stream SDL_DestroyAudioStream(stream);
-        return .{}, error;
+load_sound_alias :: (source: Sound) -> Sound, string {
+    index, missing := live_index(source);
+    if missing {
+        log_error("%", missing);
+        return .{}, missing;
     }
-
-    last_voice_id += 1;
-    array_add(*audio.voices, Playing_Sound.{last_voice_id, stream});
-    return .{last_voice_id}, "";
+    alias, error := add_sound(audio.sounds[index].samples);
+    if error log_error("%", error);
+    return alias, error;
 }
 
-is_sound_playing :: (voice: Voice) -> bool {
-    return playing_index(voice) >= 0;
+is_sound_valid :: (sound: Sound) -> bool {
+    return live_index(sound) >= 0;
 }
 
-set_sound_volume :: (voice: Voice, volume: float) -> bool {
-    if !valid_volume(volume) return false;
-    index := playing_index(voice);
-    return index >= 0 && SDL_SetAudioStreamGain(audio.voices[index].stream, volume);
+unload_sound :: (sound: Sound) -> bool, string {
+    index, error := live_index(sound);
+    if error return false, error;
+    release(index);
+    return true, "";
 }
 
-stop_sound :: (voice: Voice) -> bool {
-    index := playing_index(voice);
-    if index < 0 return false;
-    retire_voice(index);
-    return true;
+unload_sound_alias :: (alias: Sound) -> bool, string {
+    ok, error := unload_sound(alias);
+    return ok, error;
 }
 
-close_audio :: () {
-    if !audio.device return;
-    for voice: audio.voices SDL_DestroyAudioStream(voice.stream);
-    array_free(audio.voices);
-    SDL_CloseAudioDevice(audio.device);
-    for loaded: audio.clips free(loaded.clip.samples.data, audio.clips.allocator);
-    array_free(audio.clips);
-    audio = .{};
-    quit_audio();
+play_sound :: (sound: Sound) -> bool, string {
+    index, error := live_index(sound);
+    if error return false, error;
+    using audio.sounds[index];
+    bytes := cast(s32) (samples.clip.samples.count * size_of(float32));
+    if !SDL_ClearAudioStream(stream) || !SDL_PutAudioStreamData(stream, samples.clip.samples.data, bytes) ||
+       !SDL_FlushAudioStream(stream) {
+        return false, "The audio device did not accept the sound.";
+    }
+    return true, "";
+}
+
+stop_sound :: (sound: Sound) -> bool, string {
+    index, error := live_index(sound);
+    if error return false, error;
+    if !SDL_ClearAudioStream(audio.sounds[index].stream) return false, "The audio device could not stop the sound.";
+    return true, "";
+}
+
+is_sound_playing :: (sound: Sound) -> bool {
+    index := live_index(sound);
+    return index >= 0 && SDL_GetAudioStreamAvailable(audio.sounds[index].stream) > 0;
+}
+
+set_sound_volume :: (sound: Sound, volume: float32) -> bool, string {
+    index, error := live_index(sound);
+    if error return false, error;
+    if !valid_volume(volume) return false, INVALID_VOLUME;
+    if !SDL_SetAudioStreamGain(audio.sounds[index].stream, volume) return false, "The audio device did not accept the volume.";
+    return true, "";
 }
 
 #scope_file
@@ -109,53 +112,105 @@ close_audio :: () {
 #import "Extensions/SDL3";
 wave :: #import "mrknlib/wave";
 
-Loaded_Sound :: struct {
-    id: u64;
+NO_DEVICE :: "Call init_audio_device() first.";
+INVALID_VOLUME :: "The volume must be a number from 0 to 1.";
+
+Shared_Samples :: struct {
     clip: wave.Clip;
+    users: s64;
 }
 
-Playing_Sound :: struct {
+Loaded_Sound :: struct {
     id: u64;
     stream: *SDL_AudioStream;
+    samples: *Shared_Samples;
 }
 
 Audio_State :: struct {
     device: SDL_AudioDeviceID;
-    clips: [..] Loaded_Sound;
-    voices: [..] Playing_Sound;
+    sounds: [..] Loaded_Sound;
 }
 
 audio: Audio_State;
 last_sound_id: u64;
-last_voice_id: u64;
 
-valid_volume :: (volume: float) -> bool {
-    return volume >= 0 && volume <= 1;
-}
+open_device :: () -> string {
+    if audio.device return "Call close_audio_device() before opening the audio device again.";
 
-clip_index :: (sound: Sound) -> s64 {
-    for loaded, index: audio.clips if loaded.id == sound.id return index;
-    return -1;
-}
-
-playing_index :: (voice: Voice) -> s64 {
-    for active, index: audio.voices {
-        if active.id != voice.id continue;
-        if retire_if_finished(index) break;
-        return index;
+    SDL_SetMainReady();
+    if !SDL_InitSubSystem(.AUDIO) {
+        error := tprint("Could not initialize SDL audio (%).", to_string(SDL_GetError()));
+        if !SDL_WasInit(0) SDL_Quit();
+        return error;
     }
-    return -1;
+    audio.device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, null);
+    if !audio.device {
+        error := tprint("Could not open the default audio device (%).", to_string(SDL_GetError()));
+        quit_audio();
+        return error;
+    }
+    audio.sounds.allocator = context.default_allocator;
+    return "";
 }
 
-retire_if_finished :: (index: s64) -> bool {
-    if SDL_GetAudioStreamAvailable(audio.voices[index].stream) > 0 return false;
-    retire_voice(index);
-    return true;
+load_samples :: (file_name: string) -> Sound, string {
+    if !audio.device return .{}, NO_DEVICE;
+    push_allocator(audio.sounds.allocator);
+    clip, error := wave.load(file_name);
+    if error return .{}, error;
+    samples := New(Shared_Samples);
+    samples.clip = clip;
+    sound, reason := add_sound(samples);
+    if reason free_unused(samples);
+    return sound, reason;
 }
 
-retire_voice :: (index: s64) {
-    SDL_DestroyAudioStream(audio.voices[index].stream);
-    array_unordered_remove_by_index(*audio.voices, index);
+add_sound :: (samples: *Shared_Samples) -> Sound, string {
+    if last_sound_id == 0xffffffffffffffff return .{}, "No more sound IDs are available.";
+    clip := samples.clip;
+    source := SDL_AudioSpec.{.F32, clip.channels, clip.sample_rate};
+    stream := SDL_CreateAudioStream(*source, *source);
+    if !stream || !SDL_BindAudioStream(audio.device, stream) {
+        error := tprint("Could not prepare the sound (%).", to_string(SDL_GetError()));
+        if stream SDL_DestroyAudioStream(stream);
+        return .{}, error;
+    }
+    last_sound_id += 1;
+    samples.users += 1;
+    array_add(*audio.sounds, Loaded_Sound.{last_sound_id, stream, samples});
+    return .{
+        stream = .{
+            id = last_sound_id,
+            sample_rate = cast(u32) clip.sample_rate,
+            sample_size = size_of(float32) * 8,
+            channels = cast(u32) clip.channels,
+        },
+        frame_count = cast(u32) clip.frames,
+    }, "";
+}
+
+release :: (index: s64) {
+    sound := audio.sounds[index];
+    SDL_DestroyAudioStream(sound.stream);
+    sound.samples.users -= 1;
+    free_unused(sound.samples);
+    array_unordered_remove_by_index(*audio.sounds, index);
+}
+
+free_unused :: (samples: *Shared_Samples) {
+    if samples.users return;
+    free(samples.clip.samples.data, audio.sounds.allocator);
+    free(samples, audio.sounds.allocator);
+}
+
+live_index :: (sound: Sound) -> s64, string {
+    if !audio.device return -1, NO_DEVICE;
+    for loaded, index: audio.sounds if loaded.id == sound.stream.id return index, "";
+    return -1, "Provide a live sound. This one is empty or already unloaded.";
+}
+
+valid_volume :: (volume: float32) -> bool {
+    return volume >= 0 && volume <= 1;
 }
 
 quit_audio :: () {

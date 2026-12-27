@@ -3,9 +3,9 @@
 #import "mrknlib";
 Raylib :: #import "Extensions/Raylib";
 
-UNCOMPRESSED :: Pixel_Format.[
-    .GRAY8, .GRAY_ALPHA8, .R5G6B5, .RGB8, .R5G5B5A1, .R4G4B4A4, .RGBA8,
-    .GRAY32F, .RGB32F, .RGBA32F, .GRAY16F, .RGB16F, .RGBA16F,
+UNCOMPRESSED :: PixelFormat.[
+    .UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R5G6B5, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R5G5B5A1, .UNCOMPRESSED_R4G4B4A4, .UNCOMPRESSED_R8G8B8A8,
+    .UNCOMPRESSED_R32, .UNCOMPRESSED_R32G32B32, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16, .UNCOMPRESSED_R16G16B16, .UNCOMPRESSED_R16G16B16A16,
 ];
 
 Tracker :: struct {
@@ -50,7 +50,7 @@ noise :: (count: s64) -> [] u8 {
     return bytes;
 }
 
-image_of :: (width: s32, height: s32, colors: [] Color, format: Pixel_Format = .RGBA8) -> Image {
+image_of :: (width: s32, height: s32, colors: [] Color, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> Image {
     bytes: [] u8 = .{colors.count * size_of(Color), cast(*u8) colors.data};
     image, error := image_from_pixels(width, height, bytes);
     require(!error, "% by % image failed: %", width, height, error);
@@ -59,20 +59,20 @@ image_of :: (width: s32, height: s32, colors: [] Color, format: Pixel_Format = .
 }
 
 gray_image :: (width: s32, height: s32, grays: [] u8) -> Image {
-    image, error := image_from_pixels(width, height, grays, .GRAY8);
+    image, error := image_from_pixels(width, height, grays, .UNCOMPRESSED_GRAYSCALE);
     require(!error, "% by % gray image failed: %", width, height, error);
     return image;
 }
 
-noise_image :: (width: s32, height: s32, format: Pixel_Format = .RGBA8, opaque := false) -> Image {
+noise_image :: (width: s32, height: s32, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8, opaque := false) -> Image {
     bytes := noise(cast(s64) width * height * size_of(Color));
     defer array_free(bytes);
     colors: [] Color = .{bytes.count / size_of(Color), cast(*Color) bytes.data};
-    if opaque for * colors it.alpha = 255;
+    if opaque for * colors it.a = 255;
     return image_of(width, height, colors, format);
 }
 
-convert :: (image: *Image, format: Pixel_Format) {
+convert :: (image: *Image, format: PixelFormat) {
     done, error := convert_image(image, format);
     require(done, "conversion to % failed: %", format, error);
 }
@@ -86,7 +86,7 @@ expect_same_bytes :: (name: string, actual: [] u8, expected: [] u8) {
     for actual require(it == expected[it_index], "% byte % is % instead of %", name, it_index, it, expected[it_index]);
 }
 
-expect_image :: (name: string, image: Image, width: s32, height: s32, format: Pixel_Format) {
+expect_image :: (name: string, image: Image, width: s32, height: s32, format: PixelFormat) {
     valid, error := image_is_valid(image);
     require(valid, "% is invalid: %", name, error);
     require(image.width == width && image.height == height, "% is % by % instead of % by %", name, image.width, image.height, width, height);
@@ -110,7 +110,7 @@ expect_reds :: (name: string, image: Image, width: s32, height: s32, expected: [
     for expected {
         x, y := cast(s32) (it_index % width), cast(s32) (it_index / width);
         color := read_pixel(image, x, y);
-        require(color.red == it, "% pixel %, % is % instead of %", name, x, y, color.red, it);
+        require(color.r == it, "% pixel %, % is % instead of %", name, x, y, color.r, it);
     }
 }
 
@@ -156,7 +156,7 @@ report :: (name: string, total: Difference) {
 }
 
 raylib_color :: (color: Color) -> Raylib.Color {
-    return .{color.red, color.green, color.blue, color.alpha};
+    return .{color.r, color.g, color.b, color.a};
 }
 
 Edit_Case :: struct {
@@ -177,16 +177,16 @@ check_edit_rules :: (edits: [] Edit_Case) {
     print("% edits in % formats, % refused allocations\n", edits.count, UNCOMPRESSED.count, refusals);
 }
 
-layered_image :: (format: Pixel_Format) -> Image {
-    pixels := noise(pixel_data_size(13, 9, .RGBA8, 4));
+layered_image :: (format: PixelFormat) -> Image {
+    pixels := noise(pixel_data_size(13, 9, .UNCOMPRESSED_R8G8B8A8, 4));
     defer array_free(pixels);
-    image, error := image_from_pixels(13, 9, pixels, .RGBA8, 4);
+    image, error := image_from_pixels(13, 9, pixels, .UNCOMPRESSED_R8G8B8A8, 4);
     require(!error, "the layered image failed: %", error);
     convert(*image, format);
     return image;
 }
 
-check_edit_result :: (test: Edit_Case, format: Pixel_Format) {
+check_edit_result :: (test: Edit_Case, format: PixelFormat) {
     maker, user := Tracker.{original = context.allocator}, Tracker.{original = context.allocator};
     image: Image;
     {
@@ -205,7 +205,7 @@ check_edit_result :: (test: Edit_Case, format: Pixel_Format) {
 }
 
 check_borrowed_image :: (test: Edit_Case) {
-    parent := layered_image(.RGBA8);
+    parent := layered_image(.UNCOMPRESSED_R8G8B8A8);
     defer release_image(*parent);
     before := copy_image(parent);
     defer release_image(*before);
@@ -226,7 +226,7 @@ check_unusable_images :: (test: Edit_Case) {
     tracker := Tracker.{original = context.allocator};
     push_allocator(track, *tracker);
     block := u8.[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-    compressed, _ := image_from_pixels(5, 3, block, .DXT1_RGB);
+    compressed, _ := image_from_pixels(5, 3, block, .COMPRESSED_DXT1_RGB);
     untouched := compressed;
     tracker.requests = 0;
     done, error := test.edit(*compressed);
@@ -240,7 +240,7 @@ check_unusable_images :: (test: Edit_Case) {
     broken := valid; broken.width = 0; expect_unusable(test, "a width of 0", broken);
     broken = valid; broken.height = -2; expect_unusable(test, "a negative height", broken);
     broken = valid; broken.format = xx 0; expect_unusable(test, "format 0", broken);
-    broken = valid; broken.format = .RGBA32F; expect_unusable(test, "too few pixels", broken);
+    broken = valid; broken.format = .UNCOMPRESSED_R32G32B32A32; expect_unusable(test, "too few pixels", broken);
     broken = valid; broken.mip_levels = 3; expect_unusable(test, "too many mip levels", broken);
     broken = valid; broken.pixels.data = null; expect_unusable(test, "no pixel memory", broken);
     require(tracker.requests == 0, "% allocated for an unusable image", test.name);
@@ -257,7 +257,7 @@ check_refused_edit :: (test: Edit_Case) -> refusals: s64 {
     push_allocator(track, *tracker);
     refusals := 0;
     while true {
-        image := layered_image(.RGBA8);
+        image := layered_image(.UNCOMPRESSED_R8G8B8A8);
         original := image;
         before := copy_image(image);
         tracker.requests = 0;
@@ -281,15 +281,15 @@ check_refused_edit :: (test: Edit_Case) -> refusals: s64 {
     return refusals;
 }
 
-LINEAR_FLOATS :: Pixel_Format.[.GRAY32F, .RGB32F, .RGBA32F, .GRAY16F, .RGB16F, .RGBA16F];
+LINEAR_FLOATS :: PixelFormat.[.UNCOMPRESSED_R32, .UNCOMPRESSED_R32G32B32, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16, .UNCOMPRESSED_R16G16B16, .UNCOMPRESSED_R16G16B16A16];
 
-grays_to_values :: (grays: [] float32, alpha: float32 = 1) -> [] Vec4 {
-    values := NewArray(grays.count, Vec4,, temp);
+grays_to_values :: (grays: [] float32, alpha: float32 = 1) -> [] Vector4 {
+    values := NewArray(grays.count, Vector4,, temp);
     for * values it.* = .{grays[it_index], grays[it_index], grays[it_index], alpha};
     return values;
 }
 
-image_of_grays :: (width: s32, height: s32, grays: [] float32, format: Pixel_Format) -> Image {
+image_of_grays :: (width: s32, height: s32, grays: [] float32, format: PixelFormat) -> Image {
     image, error := create_image(width, height, BLANK, format);
     require(!error, "a % image failed: %", format, error);
     write_pixels(image.pixels, format, grays_to_values(grays));
@@ -304,10 +304,10 @@ expect_grays_in_format :: (name: string, image: Image, grays: [] float32, alpha:
         expect_same_bytes(tprint("% in %", name, image.format), image.pixels, array_view(encoded, 0, grays.count * bytes_per_pixel(image.format)));
         return;
     }
-    values: [16] Vec4;
+    values: [16] Vector4;
     view := array_view(values, 0, grays.count);
     read_pixels(image.pixels, image.format, view);
-    has_alpha := image.format == .RGBA32F || image.format == .RGBA16F;
+    has_alpha := image.format == .UNCOMPRESSED_R32G32B32A32 || image.format == .UNCOMPRESSED_R16G16B16A16;
     for view {
         opacity := ifx has_alpha then alpha else 1;
         close := abs(it.x - grays[it_index]) < 0.001 && it.y == it.x && it.z == it.x && abs(it.w - opacity) < 0.001;

@@ -26,69 +26,73 @@ MAGENTA    :: Color.{255, 0, 255, 255};
 RAYWHITE   :: Color.{245, 245, 245, 255};
 
 operator == :: (a: Color, b: Color) -> bool {
-    return a.red == b.red && a.green == b.green && a.blue == b.blue && a.alpha == b.alpha;
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
-color_from_hex :: (rgba: u32) -> Color {
+get_color :: (rgba: u32) -> Color {
     return .{cast,trunc(u8) (rgba >> 24), cast,trunc(u8) (rgba >> 16), cast,trunc(u8) (rgba >> 8), cast,trunc(u8) rgba};
 }
 
-color_to_hex :: (color: Color) -> u32 {
-    return ((cast(u32) color.red) << 24) | ((cast(u32) color.green) << 16) | ((cast(u32) color.blue) << 8) | color.alpha;
+color_to_int :: (color: Color) -> u32 {
+    return ((cast(u32) color.r) << 24) | ((cast(u32) color.g) << 16) | ((cast(u32) color.b) << 8) | color.a;
 }
 
-color_from_vec4 :: (channels: Vec4) -> Color {
+color_from_normalized :: (channels: Vector4) -> Color {
     return .{unit_to_byte(channels.x), unit_to_byte(channels.y), unit_to_byte(channels.z), unit_to_byte(channels.w)};
 }
 
-color_to_vec4 :: (color: Color) -> Vec4 {
-    return .{byte_to_unit(color.red), byte_to_unit(color.green), byte_to_unit(color.blue), byte_to_unit(color.alpha)};
+color_normalize :: (color: Color) -> Vector4 {
+    return .{byte_to_unit(color.r), byte_to_unit(color.g), byte_to_unit(color.b), byte_to_unit(color.a)};
 }
 
 color_from_hsv :: (hue: float32, saturation: float32, value: float32) -> Color {
     degrees := ifx Math.is_finite(hue) then hue else 0;
     red, green, blue := Color_Interpolation.hsv_to_rgb(degrees, bounded(saturation, 0, 1), bounded(value, 0, 1));
-    return color_from_vec4(.{red, green, blue, 1});
+    return color_from_normalized(.{red, green, blue, 1});
 }
 
-color_to_hsv :: (color: Color) -> hue: float32, saturation: float32, value: float32 {
-    channels := color_to_vec4(color);
+color_to_hsv :: (color: Color) -> Vector3 {
+    channels := color_normalize(color);
     hue, saturation, value := Color_Interpolation.rgb_to_hsv(channels.x, channels.y, channels.z);
-    return hue, saturation, value;
+    return .{hue, saturation, value};
 }
 
-with_alpha :: (color: Color, alpha: float32) -> Color {
-    return .{color.red, color.green, color.blue, unit_to_byte(alpha)};
+color_alpha :: (color: Color, alpha: float32) -> Color {
+    return .{color.r, color.g, color.b, unit_to_byte(alpha)};
 }
 
-tint_color :: (color: Color, tint: Color) -> Color {
+fade :: color_alpha;
+
+color_tint :: (color: Color, tint: Color) -> Color {
     return .{
-        scale_byte(color.red, tint.red),
-        scale_byte(color.green, tint.green),
-        scale_byte(color.blue, tint.blue),
-        scale_byte(color.alpha, tint.alpha)
+        scale_byte(color.r, tint.r),
+        scale_byte(color.g, tint.g),
+        scale_byte(color.b, tint.b),
+        scale_byte(color.a, tint.a)
     };
 }
 
-adjust_brightness :: (color: Color, amount: float32) -> Color {
+color_brightness :: (color: Color, amount: float32) -> Color {
     target := ifx amount < 0 then BLACK else WHITE;
-    target.alpha = color.alpha;
-    return lerp(color, target, Math.abs(amount));
+    target.a = color.a;
+    return color_lerp(color, target, Math.abs(amount));
 }
 
-adjust_contrast :: (color: Color, amount: float32) -> Color {
+color_contrast :: (color: Color, amount: float32) -> Color {
     gain := 1 + cast(float64) bounded(amount, -1, 1);
     return .{
-        stretch_byte(color.red, gain * gain),
-        stretch_byte(color.green, gain * gain),
-        stretch_byte(color.blue, gain * gain),
-        color.alpha
+        stretch_byte(color.r, gain * gain),
+        stretch_byte(color.g, gain * gain),
+        stretch_byte(color.b, gain * gain),
+        color.a
     };
 }
 
-blend_colors :: (top: Color, bottom: Color) -> Color {
-    top_weight := cast(s64) top.alpha * 255;
-    bottom_weight := cast(s64) bottom.alpha * (255 - top.alpha);
+color_alpha_blend :: (dst: Color, src: Color, tint: Color) -> Color {
+    top := color_tint(src, tint);
+    bottom := dst;
+    top_weight := cast(s64) top.a * 255;
+    bottom_weight := cast(s64) bottom.a * (255 - top.a);
     total := top_weight + bottom_weight;
     if total == 0 return bottom;
 
@@ -96,20 +100,20 @@ blend_colors :: (top: Color, bottom: Color) -> Color {
         return cast(u8) ((top * top_weight + bottom * bottom_weight + total / 2) / total);
     }
     return .{
-        mix(top.red, bottom.red),
-        mix(top.green, bottom.green),
-        mix(top.blue, bottom.blue),
+        mix(top.r, bottom.r),
+        mix(top.g, bottom.g),
+        mix(top.b, bottom.b),
         cast(u8) ((total + 127) / 255)
     };
 }
 
-lerp :: (start: Color, end: Color, amount: float32) -> Color {
+color_lerp :: (start: Color, end: Color, amount: float32) -> Color {
     fraction := bounded(amount, 0, 1);
     return .{
-        lerp_byte(start.red, end.red, fraction),
-        lerp_byte(start.green, end.green, fraction),
-        lerp_byte(start.blue, end.blue, fraction),
-        lerp_byte(start.alpha, end.alpha, fraction)
+        lerp_byte(start.r, end.r, fraction),
+        lerp_byte(start.g, end.g, fraction),
+        lerp_byte(start.b, end.b, fraction),
+        lerp_byte(start.a, end.a, fraction)
     };
 }
 

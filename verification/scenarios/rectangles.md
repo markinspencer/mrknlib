@@ -118,6 +118,40 @@ Each private lookup must exit 1 with `unknown-module-member` naming
 the first member after `mrknlib`. An unrelated compile failure leaves the
 check incomplete.
 
+## Check quarter turns and negative sides
+
+The [quarter turn fixture](../fixtures/quarter_turns.jai) turns rectangles, a
+texture and a letter by 0, 90, 180, 270, -90, -180, -270, 360, 450 and 540
+degrees. Positive angles turn clockwise.
+
+```powershell
+$output = New-Item -ItemType Directory -Force build/quarter-turns
+foreach ($backend in 'd3d12', 'vulkan') {
+    powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
+    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
+    jaic verification/fixtures/quarter_turns.jai -import_dir modules -exe build/quarter-turns.exe - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "Quarter turn build failed for $backend" }
+    .\build\quarter-turns.exe $output.FullName
+    if ($LASTEXITCODE) { throw "Quarter turn check failed for $backend" }
+}
+```
+
+Expect two matches of 112,000 pixels and `PASS quarter turns` for each
+renderer. `cells.bmp` has a column for each angle and these rows.
+
+1. A 24 by 12 rectangle around its center. A half turn covers the same pixels
+   as no turn.
+2. The same rectangle given by its lower right corner with both sides negative.
+   It covers the same pixels as row 1.
+3. Rectangles with one negative side. They draw nothing, as in raylib.
+4. A texture with red, green, blue and gold corners. The corners turn with it.
+5. The same texture mirrored from left to right, then turned.
+6. The same texture mirrored from top to bottom, then turned.
+7. The letter F.
+
+`large.bmp` shows part of an F turned by 180 degrees at 257 times its base
+size.
+
 ## Keep the evidence
 
 In both Vulkan logs, check for `Current Validation Enabled`,

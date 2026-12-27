@@ -123,6 +123,29 @@ list the 16 values in the order above.
 `Quaternion.{}` must hold 0, 0, 0, 1 and `Matrix.{}` must hold the identity.
 Ninety degrees converts to 1.5707963 and 1.0471976 radians to 60 degrees.
 
+## Draw with open imports
+
+The [open import fixture](../fixtures/open_imports.jai) opens `Basic`, `Math`
+and `mrknlib` in one file without naming any of them. It calls `length`,
+`normalize`, `get_time` and `draw_rectangle` there. A name that two of the
+modules share stops the build. It opens a window for a moment.
+
+```powershell
+$output = New-Item -ItemType Directory -Force build/open-imports
+foreach ($backend in 'd3d12', 'vulkan') {
+    powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
+    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
+    jaic verification/fixtures/open_imports.jai -import_dir modules -exe build/open-imports.exe - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "Open import build failed for $backend" }
+    .\build\open-imports.exe $output.FullName
+    if ($LASTEXITCODE) { throw "Open import check failed for $backend" }
+}
+```
+
+From (20, 30) to (50, 70) is a distance of 50. The picture must hold one red
+rectangle, 50 wide and 5 high, with its corner at (50, 70). Expect
+`PASS open imports` for both renderers.
+
 Save the revision, Jacket version, output and exit codes in the
 [run folder](../README.md#add-a-product-scenario). After the program exits,
 remove only the files this run created in `build/`.

@@ -69,12 +69,13 @@ compare_open :: (config: Compare_Config) -> string {
     activate := ifx config.mode == "normal" then "1" else "0";
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", temp_c_string(activate)) != 0,
           "set window activation hint");
-    ok, error := mrknlib.open_window(title, WIDTH, HEIGHT);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     if config.mode == "normal" {
         deadline := Win.GetTickCount64() + 5000;
         while !foreground() && Win.GetTickCount64() < deadline {
-            mrknlib.poll_events();
+            mrknlib.poll_input_events();
             sleep_milliseconds(10);
         }
         check(foreground(), "Missing foreground presentation. Focus the comparison window.");
@@ -82,7 +83,7 @@ compare_open :: (config: Compare_Config) -> string {
     return title;
 }
 
-compare_device :: () -> mrknlib.Renderer_Info {
+compare_device :: () -> mrknlib.RendererInfo {
     renderer := mrknlib.renderer_info();
     check_renderer(DRAWING_RENDERER, renderer, false);
     probe := mrknlib.bench_state();

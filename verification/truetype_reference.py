@@ -13,6 +13,7 @@ FONTTOOLS_VERSION = "4.69.1"
 LABEL = "A é☃\ng W"
 SIZES = (18, 31)
 METRIC_STRINGS = ("A", " ", "é", "?", "☃", "g", "W", LABEL, "A  ")
+LINE_SPACING = 2
 SUPERSAMPLE = 64
 CURVE_SEGMENTS = 24
 
@@ -50,7 +51,8 @@ class Reference:
             raise ValueError("incorrect Noto Sans reference input")
         self.font = TTFont(FONT_PATH)
         self.cmap = self.font.getBestCmap()
-        self.units = self.font["head"].unitsPerEm
+        self.ascent = self.font["hhea"].ascent
+        self.height = self.ascent - self.font["hhea"].descent
         self.glyphs = self.font.getGlyphSet()
         self.cache = {}
 
@@ -59,12 +61,10 @@ class Reference:
 
     def advance(self, scalar, size):
         design_advance, _ = self.font["hmtx"][self.glyph_name(scalar)]
-        return floor(design_advance * size / self.units + 0.5)
+        return design_advance * size // self.height
 
     def vertical(self, size):
-        hhea = self.font["hhea"]
-        baseline = ceil(hhea.ascent * size / self.units)
-        return baseline, baseline + ceil(-hhea.descent * size / self.units) + ceil(hhea.lineGap * size / self.units)
+        return self.ascent * size // self.height, size + LINE_SPACING
 
     def metrics(self):
         rows = []
@@ -73,7 +73,7 @@ class Reference:
             for index, text in enumerate(METRIC_STRINGS):
                 widths = [sum(self.advance(scalar, size) for scalar in line) for line in text.split("\n")]
                 fallbacks = sum(ord(scalar) not in self.cmap for scalar in text if scalar != "\n")
-                rows.append((size, index, max(widths), len(widths) * line_height, baseline,
+                rows.append((size, index, max(widths), size + (len(widths) - 1) * line_height, baseline,
                              line_height, len(widths), fallbacks))
         return rows
 
@@ -83,7 +83,7 @@ class Reference:
         if key not in self.cache:
             pen = Outline(self.glyphs)
             self.glyphs[name].draw(pen)
-            scale = size / self.units
+            scale = size / self.height
             edges = [((x0 * scale, -y0 * scale), (x1 * scale, -y1 * scale))
                      for (x0, y0), (x1, y1) in pen.edges]
             self.cache[key] = raster(edges)

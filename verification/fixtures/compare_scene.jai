@@ -7,7 +7,7 @@ capture :: #import,dir "lighting";
 #load "large_mesh_scene.jai";
 #load "compare_driver.jai";
 
-SURFACE_NORMAL :: mrknlib.Vec3.{0.6, 0, 0.8};
+SURFACE_NORMAL :: mrknlib.Vector3.{0.6, 0, 0.8};
 SURFACE_LIGHT :: mrknlib.Directional_Light.{direction = .{0, 0, 1}, intensity = 0.7, ambient = 0.25};
 PRIMER :: mrknlib.Mesh_Vertex.[
     .{.{-32, 32, -360}, .{0, 0}}, .{.{-32, -32, -360}, .{0, 1}}, .{.{32, -32, -360}, .{1, 1}}, .{.{32, 32, -360}, .{1, 0}}
@@ -30,7 +30,7 @@ Scene_Mesh :: struct {
 Scene :: struct {
     meshes: [] Scene_Mesh;
     poses: [] mrknlib.Transform3;
-    texture: mrknlib.Texture;
+    texture: mrknlib.Texture2D;
 }
 
 check :: (ok: bool, action: string) {
@@ -93,7 +93,7 @@ draw :: (scene: Scene) {
 
 scene_frame :: (scene: $Drawn_Scene, background: mrknlib.Color, serialized: bool) -> Compare_Frame {
     reset_temporary_storage();
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     check(!mrknlib.window_should_close(), "window closed during run");
     probe := mrknlib.bench_state();
     probe.frame = .{};
@@ -106,7 +106,7 @@ scene_frame :: (scene: $Drawn_Scene, background: mrknlib.Color, serialized: bool
     draw(scene);
     cpu_end := ticks();
     ok: bool;
-    ok, error = mrknlib.end_frame(frame);
+    _, error, ok = mrknlib.end_frame(frame);
     finish := ticks();
     check(ok && !error, error);
 

@@ -10,7 +10,7 @@ WIDTH :: 256;
 HEIGHT :: 256;
 RESIZED_WIDTH :: 320;
 RESIZED_HEIGHT :: 192;
-CAMERA :: m.Camera3.{fov_y = math.PI/2, near = 1, far = 257};
+CAMERA :: m.Camera3D.{fov_y = math.PI/2, near = 1, far = 257};
 BACKGROUND :: m.Color.{17, 24, 39, 255};
 WHITE :: m.Color.{255, 255, 255, 255};
 BLUE :: m.Color.{56, 120, 248, 255};
@@ -37,9 +37,10 @@ reject :: (ok: bool, error: string, expected: string) {
 }
 
 open :: (title: string) {
-    ok, error := m.open_window(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
-    m.poll_events();
+    m.poll_input_events();
 }
 
 make_mesh :: () -> m.Mesh {
@@ -55,7 +56,7 @@ panel :: (x: float32, y: float32, half: float32, tint: m.Color, depth: float32 =
 }
 
 rgb :: (color: m.Color) -> [3] u8 {
-    return .[color.red, color.green, color.blue];
+    return .[color.r, color.g, color.b];
 }
 
 expected_scene :: (x: s64, y: s64) -> [3] u8 {
@@ -70,7 +71,7 @@ expected_scene :: (x: s64, y: s64) -> [3] u8 {
     return rgb(BACKGROUND);
 }
 
-begin_view :: (background: m.Color = BACKGROUND, camera: m.Camera3 = CAMERA) -> m.Frame_Owner {
+begin_view :: (background: m.Color = BACKGROUND, camera: m.Camera3D = CAMERA) -> m.FrameOwner {
     owner, error := m.begin_frame(background);
     check(owner.status == .READY && !error, error);
     ok, reason := m.begin_3d(camera);
@@ -78,15 +79,15 @@ begin_view :: (background: m.Color = BACKGROUND, camera: m.Camera3 = CAMERA) -> 
     return owner;
 }
 
-finish :: (owner: m.Frame_Owner, draws: s64) {
+finish :: (owner: m.FrameOwner, draws: s64) {
     ok, error := m.end_3d();
     check(ok && !error, error);
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     check(ok && !error, error);
     check(m.frame_stats().native_draws == draws, tprint("expected % draws, got %", draws, m.frame_stats().native_draws));
 }
 
-draw_panel :: (mesh: m.Mesh, reference: *m.Texture, panel: m.Mesh_Instance) {
+draw_panel :: (mesh: m.Mesh, reference: *m.Texture2D, panel: m.Mesh_Instance) {
     ok: bool;
     error: string;
     if reference ok, error = m.draw_mesh(mesh, reference.*, panel.transform, panel.tint);
@@ -94,8 +95,8 @@ draw_panel :: (mesh: m.Mesh, reference: *m.Texture, panel: m.Mesh_Instance) {
     check(ok && !error, error);
 }
 
-draw_group :: (mesh: m.Mesh, reference: *m.Texture, copies: [] m.Mesh_Instance, culled: bool) {
-    textured: (m.Mesh, m.Texture, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;
+draw_group :: (mesh: m.Mesh, reference: *m.Texture2D, copies: [] m.Mesh_Instance, culled: bool) {
+    textured: (m.Mesh, m.Texture2D, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;
     solid: (m.Mesh, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;
     if culled {
         textured = m.draw_mesh_instances_in_view;
@@ -108,7 +109,7 @@ draw_group :: (mesh: m.Mesh, reference: *m.Texture, copies: [] m.Mesh_Instance, 
     check(ok && !error, error);
 }
 
-scene :: (mesh: m.Mesh, reference: *m.Texture, culled: bool) {
+scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
     draw_panel(mesh, reference, panel(64, 64, 16, BLUE, 64));
     draw_panel(mesh, reference, panel(80, 64, 8, GREEN));
     draw_panel(mesh, reference, panel(64, 64, 16, MAGENTA, 64));
@@ -156,12 +157,12 @@ scene :: (mesh: m.Mesh, reference: *m.Texture, culled: bool) {
     draw_group(mesh, reference, .{}, culled);
 }
 
-reject_bad_draws :: (mesh: m.Mesh, stale: m.Texture) {
+reject_bad_draws :: (mesh: m.Mesh, stale: m.Texture2D) {
     visible := panel(128, 208, 20, MAGENTA);
     bad: [1025] m.Mesh_Instance;
     for *item: bad item.* = visible;
-    forged := m.Texture.{id = stale.id + 1, width = 1, height = 1};
-    values := m.Texture.[.{}, stale, forged, .{id = 0xffffffffffffffff}];
+    forged := m.Texture2D.{id = stale.id + 1, width = 1, height = 1};
+    values := m.Texture2D.[.{}, stale, forged, .{id = 0xffffffffffffffff}];
     for texture: values {
         ok, error := m.draw_mesh(mesh, texture = texture, transform = visible.transform, tint = visible.tint);
         reject(ok, error, "live texture");
@@ -169,18 +170,18 @@ reject_bad_draws :: (mesh: m.Mesh, stale: m.Texture) {
         reject(ok, error, "live texture");
         ok, error = m.draw_mesh_instances_in_view(mesh, texture, .{});
         reject(ok, error, "live texture");
-        check(!m.release_texture(texture), "invalid texture cannot be released");
+        check(!m.unload_texture(texture), "invalid texture cannot be released");
     }
 
     ok, error := m.draw_mesh(mesh, .{});
     reject(ok, error, "live texture");
     ok, error = m.draw_mesh(mesh, .{}, tint = MAGENTA);
     reject(ok, error, "live texture");
-    typed_scalar: (m.Mesh, m.Texture, m.Transform3, m.Color) -> bool, string = m.draw_mesh;
-    ok, error = typed_scalar(mesh, m.Texture.{}, visible.transform, visible.tint);
+    typed_scalar: (m.Mesh, m.Texture2D, m.Transform3, m.Color) -> bool, string = m.draw_mesh;
+    ok, error = typed_scalar(mesh, m.Texture2D.{}, visible.transform, visible.tint);
     reject(ok, error, "live texture");
 
-    bad[1024].tint.alpha = 127;
+    bad[1024].tint.a = 127;
     bad[1024].transform.offset.z = 32;
     ok, error = m.draw_mesh(mesh, transform = visible.transform, tint = bad[1024].tint);
     reject(ok, error, "opaque tint");
@@ -215,8 +216,8 @@ resize :: (title: string) {
                           Win.SWP_NOACTIVATE | Win.SWP_NOMOVE | Win.SWP_NOZORDER) != 0, "resize");
     deadline := Win.GetTickCount64() + 5000;
     while Win.GetTickCount64() < deadline {
-        m.poll_events();
-        width, height := m.drawable_size();
+        m.poll_input_events();
+        width, height := m.get_render_width(), m.get_render_height();
         if width == RESIZED_WIDTH && height == RESIZED_HEIGHT return;
         sleep_milliseconds(1);
     }
@@ -236,7 +237,7 @@ failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, sha
     ok, error := m.end_3d();
     check(ok && !error, error);
     print("BEGIN failed presentation\n");
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     print("END failed presentation\n");
     reject(ok, error, diagnostic);
     check(m.frame_stats().native_draws == 0, "failed presentation recorded no draws");
@@ -274,17 +275,17 @@ expected_mixed :: (x: s64, y: s64) -> [3] u8 {
 
 mixed_textures :: (title: string, output: string, mesh: m.Mesh) {
     colors := m.Color.[BLUE, GOLD];
-    images: [2] m.Texture;
+    images: [2] m.Texture2D;
     for color, index: colors {
         error: string;
-        images[index], error = m.create_texture(1, 1, u8.[color.red, color.green, color.blue, 255]);
+        images[index], error = m.create_texture(1, 1, u8.[color.r, color.g, color.b, 255]);
         check(images[index].id != 0 && !error, error);
     }
     owner := begin_view();
     draw_panel(mesh, *images[0], panel(64, 64, 16, WHITE));
     draw_panel(mesh, null, panel(128, 64, 16, TEAL));
     draw_panel(mesh, *images[1], panel(192, 64, 16, WHITE));
-    for images check(m.release_texture(it), "release queued mixed texture");
+    for images check(m.unload_texture(it), "release queued mixed texture");
     print("BEGIN mixed textures\n");
     finish(owner, 3);
     check(capture.check_image(title, tprint("%/mixed.bmp", output), WIDTH, HEIGHT, expected_mixed), "solid between textures");
@@ -295,7 +296,7 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
     check(white.id != 0 && !error, error);
     reference := begin_view();
     scene(mesh, *white, culled = false);
-    check(m.release_texture(white), "release queued reference texture");
+    check(m.unload_texture(white), "release queued reference texture");
     print("BEGIN explicit reference\n");
     finish(reference, 11);
     check(capture.check_image(title, tprint("%/reference.bmp", output), WIDTH, HEIGHT, expected_scene), "explicit white");

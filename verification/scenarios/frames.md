@@ -2,7 +2,7 @@
 
 Use a connected Windows x64 desktop. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).
-Check the [renderer's Vulkan requirements](../../modules/mrknlib/README.md#clearing-and-presenting-a-frame),
+Check the [renderer's Vulkan requirements](../../modules/mrknlib/README.md#draw-a-frame),
 including swapchain maintenance support for presentation fences.
 Run the commands from the project root in a fresh PowerShell session.
 Leave both windows alone while the [frame fixture](../fixtures/frames.jai)

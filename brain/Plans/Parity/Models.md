@@ -1,6 +1,6 @@
 # Models and 3D drawing
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Current 3D contract](../../../modules/mrknlib/README.md#3d-camera) · [3D comparison](../../../verification/scenarios/geometry.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Current 3D contract](../../../modules/mrknlib/3d.md#3d-camera) · [3D comparison](../../../verification/scenarios/geometry.md)
 
 Both renderers support optional mesh textures and directional lighting. The
 [lighting checks](../../../verification/scenarios/lighting.md) cover normals,

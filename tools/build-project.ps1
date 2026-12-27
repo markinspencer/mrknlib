@@ -130,9 +130,18 @@ try {
         [IO.File]::WriteAllText((Join-Path $staging $freeTypeNotice),
             "This software is based in part on the work of the FreeType Team (https://freetype.org/).`r`n")
     }
+    $libraryPaths = @($libraryPath)
+    if ($hasFreeType) { $libraryPaths += $compilerNative }
+    $vulkanImport = "$env:VULKAN_SDK\Lib\vulkan-1.lib"
+    if ($Backend -eq 'vulkan' -and $env:VULKAN_SDK -and (Test-Path -LiteralPath $vulkanImport -PathType Leaf)) {
+        $vulkanLibrary = Join-Path $staging 'vulkan-library'
+        New-Item -ItemType Directory -Path $vulkanLibrary | Out-Null
+        Copy-Item -LiteralPath $vulkanImport -Destination (Join-Path $vulkanLibrary 'vulkan.lib')
+        $libraryPaths += $vulkanLibrary
+    }
     Push-Location -LiteralPath $staging
     try {
-        if ($hasFreeType) { $env:LIB = "$libraryPath;$compilerNative" }
+        $env:LIB = ($libraryPaths | Where-Object { $_ }) -join ';'
         & $compiler.Source $sourceFile.FullName -import_dir "$root\modules" -exe $exe - "mrkn_backend=$Backend"
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw "$Backend build failed for $($sourceFile.FullName)."

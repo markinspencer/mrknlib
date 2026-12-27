@@ -2,29 +2,24 @@
 m :: #import "mrknlib";
 
 show :: () -> string {
-    ok, error := m.open_window("Pointer", 640, 360);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(640, 360, "Pointer");
     if !ok return error;
     defer m.close_window();
 
     fill := m.Color.{56, 189, 248, 255};
     alternate := m.Color.{251, 146, 60, 255};
-    while true {
+    while !m.window_should_close() {
         reset_temporary_storage();
-        m.poll_events();
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
-        if m.mouse_button_state(.LEFT).press_count % 2 == 1 swap(*fill, *alternate);
+        if m.is_mouse_button_pressed(.LEFT) swap(*fill, *alternate);
 
-        owner, start_error := m.begin_frame(.{17, 24, 39, 255});
-        if owner.status == .FAILED return start_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        x, y := m.pointer_position();
-        m.draw_rectangle(x - 32, y - 20, 64, 40, fill);
-        ok, error = m.end_frame(owner);
+        ok, error = m.begin_drawing();
         if error return error;
-        if !ok sleep_milliseconds(16);
+        m.clear_background(.{17, 24, 39, 255});
+        mouse := m.get_mouse_position();
+        m.draw_rectangle(.{mouse.x - 32, mouse.y - 20, 64, 40}, fill);
+        ok, error = m.end_drawing();
+        if error return error;
     }
     return "";
 }

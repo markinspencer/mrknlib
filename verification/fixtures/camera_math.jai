@@ -4,14 +4,14 @@
 Raylib :: #import "Extensions/Raylib";
 
 QUARTER_TURN : float32 : 1.5707963;
-THREE_FOUR_FIVE : float32 : 0.6435011;
+THREE_FOUR_FIVE_DEGREES : float32 : 36.869896;
 ROOT_HALF : float32 : 0.70710677;
 HUGE : float32 : 3.0e38;
 NOT_FINITE :: float32.[FLOAT32_NAN, FLOAT32_INFINITY, -FLOAT32_INFINITY];
 
-VIEWPORT :: Vec2.{520, 320};
-WIDE :: Vec2.{200, 100};
-FACING_ORIGIN :: Camera3.{position = .{0, 0, 5}, target = .{0, 0, 0}, fov_y = QUARTER_TURN, near = 1, far = 8};
+VIEWPORT :: Vector2.{520, 320};
+WIDE :: Vector2.{200, 100};
+FACING_ORIGIN :: Camera3D.{position = .{0, 0, 5}, target = .{0, 0, 0}, fov_y = QUARTER_TURN, near = 1, far = 8};
 
 expect :: (condition: bool, format: string, args: .. Any) {
     if condition return;
@@ -25,11 +25,11 @@ expect_near :: (name: string, actual: [] float32, expected: [] float32, toleranc
     for actual expect(abs(it - expected[it_index]) <= tolerance, "%: expected %, got %", name, expected, actual);
 }
 
-expect_near :: (name: string, actual: Vec2, expected: Vec2, tolerance: float32 = 0.0001) {
+expect_near :: (name: string, actual: Vector2, expected: Vector2, tolerance: float32 = 0.0001) {
     expect_near(name, float32.[actual.x, actual.y], float32.[expected.x, expected.y], tolerance);
 }
 
-expect_near :: (name: string, actual: Vec3, expected: Vec3, tolerance: float32 = 0.000001) {
+expect_near :: (name: string, actual: Vector3, expected: Vector3, tolerance: float32 = 0.000001) {
     expect_near(name, float32.[actual.x, actual.y, actual.z], float32.[expected.x, expected.y, expected.z], tolerance);
 }
 
@@ -43,102 +43,95 @@ expect_identity :: (name: string, matrix: Matrix, ok: bool) {
     for entries expect(it == ifx it_index % 5 == 0 then cast(float32) 1 else 0, "%: failure gave %", name, matrix);
 }
 
-expect_mapping :: (name: string, camera: Camera2, world: Vec2, screen: Vec2, size: Vec2 = VIEWPORT) {
-    projected, ok := world_to_screen(camera, world, size);
-    expect(ok, "%: world_to_screen failed", name);
-    expect_near(name, projected, screen);
-    restored: Vec2;
-    restored, ok = screen_to_world(camera, screen, size);
-    expect(ok, "%: screen_to_world failed", name);
-    expect_near(name, restored, world);
-    matrix: Matrix;
-    matrix, ok = camera_matrix(camera, size);
-    expect(ok, "%: camera_matrix failed", name);
+from_middle :: (view: Camera2D, size: Vector2 = VIEWPORT) -> Camera2D {
+    camera := view;
+    camera.offset += size / 2;
+    return camera;
+}
+
+expect_mapping :: (name: string, view: Camera2D, world: Vector2, screen: Vector2, size: Vector2 = VIEWPORT) {
+    camera := from_middle(view, size);
+    expect_near(name, get_world_to_screen_2d(world, camera), screen);
+    expect_near(name, get_screen_to_world_2d(screen, camera), world);
+    matrix, ok := get_camera_matrix_2d(camera);
+    expect(ok, "%: get_camera_matrix_2d failed", name);
     expect_near(name, apply(matrix, world), screen);
 }
 
 check_view_2d :: () {
-    expect_mapping("center and zoom", .{center = .{18, 4}, zoom = 2}, .{0, 0}, .{224, 152});
+    expect_mapping("target and zoom", .{target = .{18, 4}, zoom = 2}, .{0, 0}, .{224, 152});
+    expect_mapping("negative zoom mirrors", .{target = .{18, 4}, zoom = -2}, .{0, 0}, .{296, 168});
     expect_mapping("offset", .{offset = .{10, -20}}, .{3, 4}, .{273, 144});
-    expect_mapping("quarter turn of +X", .{rotation = QUARTER_TURN}, .{30, 0}, .{260, 190});
-    expect_mapping("quarter turn of +Y", .{rotation = QUARTER_TURN}, .{0, 30}, .{230, 160});
-    expect_mapping("quarter turn back", .{rotation = -QUARTER_TURN}, .{30, 0}, .{260, 130});
+    expect_mapping("quarter turn of +X", .{rotation = 90}, .{30, 0}, .{260, 190});
+    expect_mapping("quarter turn of +Y", .{rotation = 90}, .{0, 30}, .{230, 160});
+    expect_mapping("quarter turn back", .{rotation = -90}, .{30, 0}, .{260, 130});
     expect_near("same turn as Transform2", transform_point(rotation(QUARTER_TURN), .{30, 0}), .{0, 30});
 
-    all := Camera2.{center = .{18, 4}, zoom = 2, rotation = QUARTER_TURN, offset = .{10, -20}};
+    all := Camera2D.{target = .{18, 4}, zoom = 2, rotation = 90, offset = .{10, -20}};
     expect_mapping("all four fields", all, .{0, 0}, .{278, 104});
     expect_mapping("all four fields", all, .{28, 9}, .{260, 160});
-    expect_mapping("center stays on the offset", all, .{18, 4}, .{270, 140});
+    expect_mapping("target stays on the offset", all, .{18, 4}, .{270, 140});
     expect_mapping("after a resize", all, .{0, 0}, .{338, 124}, .{640, 360});
     expect_mapping("after a resize", all, .{28, 9}, .{320, 180}, .{640, 360});
 
-    slanted := Camera2.{center = .{1, 2}, zoom = 5, rotation = THREE_FOUR_FIVE, offset = .{-7, 3}};
+    slanted := Camera2D.{target = .{1, 2}, zoom = 5, rotation = THREE_FOUR_FIVE_DEGREES, offset = .{-7, 3}};
     expect_mapping("3-4-5 turn of +X", slanted, .{11, 2}, .{83, 63}, .{100, 60});
     expect_mapping("3-4-5 turn of +Y", slanted, .{1, 12}, .{13, 73}, .{100, 60});
 
-    matrix, ok := camera_matrix(all, VIEWPORT);
+    matrix, ok := get_camera_matrix_2d(from_middle(all));
     expect(ok, "2D matrix failed");
     expect_near("2D matrix", matrix, .[0, 2, 0, 0, -2, 0, 0, 0, 0, 0, 1, 0, 278, 104, 0, 1]);
 
-    far := Camera2.{center = .{1.0e24, -1.0e24}, zoom = 2, rotation = 0.5, offset = .{10, -20}};
-    screen, projected := world_to_screen(far, far.center, VIEWPORT);
-    expect(projected && screen.x == 270 && screen.y == 140, "far center maps to %", screen);
+    far := from_middle(.{target = .{1.0e24, -1.0e24}, zoom = 2, rotation = 28.64789, offset = .{10, -20}});
+    screen := get_world_to_screen_2d(far.target, far);
+    expect(screen.x == 270 && screen.y == 140, "far target maps to %", screen);
 
-    for center: Vec2.[.{1.0e18, 0}, .{0, -1.0e18}] {
-        view := Camera2.{center = center, zoom = 2, rotation = THREE_FOUR_FIVE};
-        beside := Vec2.{ifx center.x then center.x else 100, ifx center.y then center.y else 100};
-        expected := ifx center.x then Vec2.{140, 320} else .{420, 280};
-        pixel, found := world_to_screen(view, beside, VIEWPORT);
-        expect(found, "beside a far center: world_to_screen failed");
-        expect_near("beside a far center", pixel, expected);
-        world, restored := screen_to_world(view, expected, VIEWPORT);
-        expect(restored, "beside a far center: screen_to_world failed");
-        expect_near("back beside a far center", world, beside);
+    for target: Vector2.[.{1.0e18, 0}, .{0, -1.0e18}] {
+        camera := from_middle(.{target = target, zoom = 2, rotation = THREE_FOUR_FIVE_DEGREES});
+        beside := Vector2.{ifx target.x then target.x else 100, ifx target.y then target.y else 100};
+        expected := ifx target.x then Vector2.{140, 320} else .{420, 280};
+        expect_near("beside a far target", get_world_to_screen_2d(beside, camera), expected);
+        expect_near("back beside a far target", get_screen_to_world_2d(expected, camera), beside);
     }
     print("2D camera\n");
 }
 
-expect_no_view :: (name: string, camera: Camera2, size: Vec2 = VIEWPORT) {
-    point, ok := world_to_screen(camera, .{10, 20}, size);
-    expect(!ok && point.x == 0 && point.y == 0, "%: world_to_screen gave %, %", name, point, ok);
-    point, ok = screen_to_world(camera, .{10, 20}, size);
-    expect(!ok && point.x == 0 && point.y == 0, "%: screen_to_world gave %, %", name, point, ok);
-    matrix: Matrix;
-    matrix, ok = camera_matrix(camera, size);
+expect_no_view :: (name: string, view: Camera2D) {
+    camera := from_middle(view);
+    point := get_world_to_screen_2d(.{10, 20}, camera);
+    expect(point.x == 0 && point.y == 0, "%: get_world_to_screen_2d gave %", name, point);
+    point = get_screen_to_world_2d(.{10, 20}, camera);
+    expect(point.x == 0 && point.y == 0, "%: get_screen_to_world_2d gave %", name, point);
+    matrix, ok := get_camera_matrix_2d(camera);
     expect_identity(name, matrix, ok);
 }
 
 check_rejected_2d :: () {
-    for float32.[0, -1] {
-        expect_no_view(tprint("zoom %", it), .{zoom = it});
-        expect_no_view(tprint("width %", it), .{}, .{it, 320});
-        expect_no_view(tprint("height %", it), .{}, .{520, it});
-    }
+    world := get_screen_to_world_2d(.{10, 20}, from_middle(.{zoom = 0}));
+    expect(world.x == 0 && world.y == 0, "zoom 0: get_screen_to_world_2d gave %", world);
     for NOT_FINITE {
         expect_no_view(tprint("zoom %", it), .{zoom = it});
         expect_no_view(tprint("rotation %", it), .{rotation = it});
         expect_no_view(tprint("offset x %", it), .{offset = .{it, 0}});
         expect_no_view(tprint("offset y %", it), .{offset = .{0, it}});
-        expect_no_view(tprint("center %", it), .{center = .{0, it}});
-        expect_no_view(tprint("width %", it), .{}, .{it, 320});
-        expect_no_view(tprint("height %", it), .{}, .{520, it});
+        expect_no_view(tprint("target %", it), .{target = .{0, it}});
     }
 
-    distant := Camera2.{center = .{HUGE, 0}, zoom = 2};
-    matrix, ok := camera_matrix(distant, VIEWPORT);
+    distant := from_middle(.{target = .{HUGE, 0}, zoom = 2});
+    matrix, ok := get_camera_matrix_2d(distant);
     expect_identity("matrix offset overflow", matrix, ok);
-    screen, projected := world_to_screen(distant, distant.center, VIEWPORT);
-    expect(projected && screen.x == 260 && screen.y == 160, "center of a distant view maps to %", screen);
+    screen := get_world_to_screen_2d(distant.target, distant);
+    expect(screen.x == 260 && screen.y == 160, "target of a distant view maps to %", screen);
     print("Rejected 2D cameras\n");
 }
 
-expect_pixel :: (name: string, camera: Camera3, world: Vec3, pixel: Vec2, size: Vec2 = WIDE, tolerance: float32 = 0.0001) {
+expect_pixel :: (name: string, camera: Camera3D, world: Vector3, pixel: Vector2, size: Vector2 = WIDE, tolerance: float32 = 0.0001) {
     actual, ok := project_to_screen(camera, world, size);
     expect(ok, "%: project_to_screen failed for %", name, world);
     expect_near(name, actual, pixel, tolerance);
 }
 
-expect_hidden :: (name: string, camera: Camera3, world: Vec3, size: Vec2 = WIDE) {
+expect_hidden :: (name: string, camera: Camera3D, world: Vector3, size: Vector2 = WIDE) {
     pixel, ok := project_to_screen(camera, world, size);
     expect(!ok && pixel.x == 0 && pixel.y == 0, "%: project_to_screen gave %, %", name, pixel, ok);
 }
@@ -171,7 +164,7 @@ check_projection :: () {
     distant = .{position = .{1000001, 0, 0}, target = .{1000004, 0, -4}, fov_y = QUARTER_TURN};
     expect_pixel("far from the origin at an angle", distant, .{1000008, 0, -1}, .{150, 50});
 
-    rendered := Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = QUARTER_TURN, near = 1, far = 8};
+    rendered := Camera3D.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = QUARTER_TURN, near = 1, far = 8};
     expect_pixel("rendered orange triangle", rendered, .{2, 1.5, 1.5}, .{224, 160}, .{512, 256});
     expect_pixel("rendered orange triangle", rendered, .{2, 2.5, 1}, .{256, 96}, .{512, 256});
     expect_pixel("rendered blue triangle", rendered, .{0, 0, -1}, .{320, 192}, .{512, 256});
@@ -191,7 +184,7 @@ check_projection :: () {
     print("Projection\n");
 }
 
-expect_ray :: (name: string, camera: Camera3, pixel: Vec2, direction: Vec3, size: Vec2 = WIDE) {
+expect_ray :: (name: string, camera: Camera3D, pixel: Vector2, direction: Vector3, size: Vector2 = WIDE) {
     ray, ok := screen_to_ray(camera, pixel, size);
     expect(ok, "%: screen_to_ray failed", name);
     expect_near(name, ray.direction, direction);
@@ -205,21 +198,21 @@ check_rays :: () {
     ROOT_TENTH    : float32 : 0.3162278;
     HALF_ROOT_3   : float32 : 0.8660254;
     expect_ray("middle", FACING_ORIGIN, .{100, 50}, .{0, 0, -1});
-    expect_ray("top left", FACING_ORIGIN, .{0, 0}, Vec3.{-2, 1, -1} * ROOT_SIXTH);
-    expect_ray("top right", FACING_ORIGIN, .{200, 0}, Vec3.{2, 1, -1} * ROOT_SIXTH);
-    expect_ray("bottom left", FACING_ORIGIN, .{0, 100}, Vec3.{-2, -1, -1} * ROOT_SIXTH);
-    expect_ray("bottom right", FACING_ORIGIN, .{200, 100}, Vec3.{2, -1, -1} * ROOT_SIXTH);
-    expect_ray("right edge", FACING_ORIGIN, .{200, 50}, Vec3.{2, 0, -1} * ROOT_FIFTH);
-    expect_ray("top edge", FACING_ORIGIN, .{100, 0}, Vec3.{0, 1, -1} * ROOT_HALF);
-    expect_ray("past the right edge", FACING_ORIGIN, .{250, 50}, Vec3.{3, 0, -1} * ROOT_TENTH);
-    expect_ray("tall right edge", FACING_ORIGIN, .{100, 100}, Vec3.{1, 0, -2} * ROOT_FIFTH, .{100, 200});
+    expect_ray("top left", FACING_ORIGIN, .{0, 0}, Vector3.{-2, 1, -1} * ROOT_SIXTH);
+    expect_ray("top right", FACING_ORIGIN, .{200, 0}, Vector3.{2, 1, -1} * ROOT_SIXTH);
+    expect_ray("bottom left", FACING_ORIGIN, .{0, 100}, Vector3.{-2, -1, -1} * ROOT_SIXTH);
+    expect_ray("bottom right", FACING_ORIGIN, .{200, 100}, Vector3.{2, -1, -1} * ROOT_SIXTH);
+    expect_ray("right edge", FACING_ORIGIN, .{200, 50}, Vector3.{2, 0, -1} * ROOT_FIFTH);
+    expect_ray("top edge", FACING_ORIGIN, .{100, 0}, Vector3.{0, 1, -1} * ROOT_HALF);
+    expect_ray("past the right edge", FACING_ORIGIN, .{250, 50}, Vector3.{3, 0, -1} * ROOT_TENTH);
+    expect_ray("tall right edge", FACING_ORIGIN, .{100, 100}, Vector3.{1, 0, -2} * ROOT_FIFTH, .{100, 200});
     expect_ray("60 degree top edge", .{}, .{260, 0}, .{0, 0.5, -HALF_ROOT_3}, VIEWPORT);
 
-    slanted := Camera3.{position = .{1, 2, 3}, target = .{4, 6, 15}};
-    expect_ray("middle points at the target", slanted, .{260, 160}, Vec3.{3, 4, 12} / 13, VIEWPORT);
+    slanted := Camera3D.{position = .{1, 2, 3}, target = .{4, 6, 15}};
+    expect_ray("middle points at the target", slanted, .{260, 160}, Vector3.{3, 4, 12} / 13, VIEWPORT);
 
-    for camera: Camera3.[FACING_ORIGIN, slanted, .{position = .{-6, 1, 2}, target = .{3, -2, 4}, up = .{0, 0.2, 1}}] {
-        for pixel: Vec2.[.{0, 0}, .{260, 160}, .{519.5, 0.5}, .{12, 300}, .{-80, 400}] {
+    for camera: Camera3D.[FACING_ORIGIN, slanted, .{position = .{-6, 1, 2}, target = .{3, -2, 4}, up = .{0, 0.2, 1}}] {
+        for pixel: Vector2.[.{0, 0}, .{260, 160}, .{519.5, 0.5}, .{12, 300}, .{-80, 400}] {
             ray, ok := screen_to_ray(camera, pixel, VIEWPORT);
             expect(ok, "ray through % failed", pixel);
             for distance: float32.[2, 30, 900] {
@@ -230,7 +223,7 @@ check_rays :: () {
     print("Rays\n");
 }
 
-expect_near_view :: (name: string, camera: Camera3, expected: [16] float32) {
+expect_near_view :: (name: string, camera: Camera3D, expected: [16] float32) {
     matrix, ok := camera_matrix(camera);
     expect(ok, "%: camera_matrix failed", name);
     expect_near(name, matrix, expected, 0.000002);
@@ -238,25 +231,25 @@ expect_near_view :: (name: string, camera: Camera3, expected: [16] float32) {
 
 check_view_matrix :: () {
     expect_near_view("facing the origin", FACING_ORIGIN, .[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -5, 1]);
-    side := Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}};
+    side := Camera3D.{position = .{4, 2, 1}, target = .{0, 2, 1}};
     expect_near_view("facing -X", side, .[0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, -2, -4, 1]);
-    above := Camera3.{position = .{0, -5, 0}, target = .{0, 0, 0}, up = .{0, 1, 2}};
+    above := Camera3D.{position = .{0, -5, 0}, target = .{0, 0, 0}, up = .{0, 1, 2}};
     expect_near_view("facing +Y", above, .[1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, -5, 1]);
 
-    distant := Camera3.{position = .{HUGE, HUGE, HUGE}, target = .{0, 0, 0}};
+    distant := Camera3D.{position = .{HUGE, HUGE, HUGE}, target = .{0, 0, 0}};
     matrix, ok := camera_matrix(distant);
     expect_identity("view offset overflow", matrix, ok);
     print("View matrix\n");
 }
 
-expect_no_camera :: (name: string, camera: Camera3) {
+expect_no_camera :: (name: string, camera: Camera3D) {
     matrix, ok := camera_matrix(camera);
     expect_identity(name, matrix, ok);
     expect_hidden(name, camera, .{0.5, 0.25, -3});
     expect_no_ray(name, camera, .{100, 50}, WIDE);
 }
 
-expect_no_ray :: (name: string, camera: Camera3, pixel: Vec2, size: Vec2) {
+expect_no_ray :: (name: string, camera: Camera3D, pixel: Vector2, size: Vector2) {
     ray, ok := screen_to_ray(camera, pixel, size);
     expect(!ok, "%: screen_to_ray accepted", name);
     expect(ray.position.x == 0 && ray.position.y == 0 && ray.position.z == 0 &&
@@ -285,18 +278,18 @@ check_rejected_3d :: () {
         expect_no_ray(tprint("pixel x %", it), FACING_ORIGIN, .{it, 50}, WIDE);
         expect_no_ray(tprint("pixel y %", it), FACING_ORIGIN, .{100, it}, WIDE);
     }
-    for float32.[0, -1, FLOAT32_NAN, FLOAT32_INFINITY] for size: Vec2.[.{it, 100}, .{200, it}] {
+    for float32.[0, -1, FLOAT32_NAN, FLOAT32_INFINITY] for size: Vector2.[.{it, 100}, .{200, it}] {
         expect_hidden(tprint("size %", size), FACING_ORIGIN, .{}, size);
         expect_no_ray(tprint("size %", size), FACING_ORIGIN, .{100, 50}, size);
     }
 
-    widest := Camera3.{fov_y = 3.1415925, near = 1.0e-30, far = 1.1e-30};
+    widest := Camera3D.{fov_y = 3.1415925, near = 1.0e-30, far = 1.1e-30};
     pixel, ok := project_to_screen(widest, .{0, 0, -1}, WIDE);
     expect(ok && pixel.x == 100 && pixel.y == 50, "widest view gave %, %", pixel, ok);
     print("Rejected 3D cameras\n");
 }
 
-reference_vector :: (v: Vec3) -> Raylib.Vector3 {
+reference_vector :: (v: Vector3) -> Raylib.Vector3 {
     return .{v.x, v.y, v.z};
 }
 
@@ -306,20 +299,19 @@ by_columns :: (m: Raylib.Matrix) -> [16] float32 {
 
 check_raylib_2d :: () {
     compared: s64;
-    for center: Vec2.[.{0, 0}, .{18, 4}, .{-90, 70}] for zoom: float32.[0.25, 1, 3.5]
-    for degrees: float32.[0, 30, 90, -135, 200] for offset: Vec2.[.{0, 0}, .{40, -25}] {
-        camera := Camera2.{center = center, zoom = zoom, rotation = degrees * PI / 180, offset = offset};
+    for target: Vector2.[.{0, 0}, .{18, 4}, .{-90, 70}] for zoom: float32.[0.25, 1, 3.5]
+    for degrees: float32.[0, 30, 90, -135, 200] for offset: Vector2.[.{0, 0}, .{40, -25}] {
+        camera := from_middle(.{target = target, zoom = zoom, rotation = degrees, offset = offset});
         reference := Raylib.Camera2D.{offset = .{VIEWPORT.x / 2 + offset.x, VIEWPORT.y / 2 + offset.y},
-                                      target = .{center.x, center.y}, rotation = degrees, zoom = zoom};
-        matrix, ok := camera_matrix(camera, VIEWPORT);
+                                      target = .{target.x, target.y}, rotation = degrees, zoom = zoom};
+        matrix, ok := get_camera_matrix_2d(camera);
         expect(ok, "matrix of % failed", camera);
         expect_near(tprint("GetCameraMatrix2D for %", camera), matrix, by_columns(Raylib.GetCameraMatrix2D(reference)), 0.0005);
-        for point: Vec2.[.{0, 0}, .{100, -30}, .{-77, 61}, .{520, 320}] {
+        for point: Vector2.[.{0, 0}, .{100, -30}, .{-77, 61}, .{520, 320}] {
             on_screen := Raylib.GetWorldToScreen2D(.{point.x, point.y}, reference);
             in_world := Raylib.GetScreenToWorld2D(.{point.x, point.y}, reference);
-            screen, projected := world_to_screen(camera, point, VIEWPORT);
-            world, restored := screen_to_world(camera, point, VIEWPORT);
-            expect(projected && restored, "conversion of % failed for %", point, camera);
+            screen := get_world_to_screen_2d(point, camera);
+            world := get_screen_to_world_2d(point, camera);
             expect_near(tprint("GetWorldToScreen2D for %", camera), screen, .{on_screen.x, on_screen.y}, 0.0005);
             expect_near(tprint("GetScreenToWorld2D for %", camera), world, .{in_world.x, in_world.y}, 0.0005);
             compared += 1;
@@ -337,10 +329,10 @@ check_raylib_3d :: () {
     compared: s64;
     for planes: Clip_Planes.[.{0.05, 4000, 0.0002}, .{1, 100, 0.00001}] {
         Raylib.rlSetClipPlanes(planes.near, planes.far);
-        for eye: Vec3.[.{0, 0, 5}, .{4, 2, 1}, .{-30, 12, 45}] for target: Vec3.[.{1, 2, -3}, .{60, -10, 20}]
-        for up: Vec3.[.{0, 1, 0}, .{0, 0, 1}, .{1, 2, 0.5}] for degrees: float32.[20, 60, 130]
-        for size: Vec2.[.{520, 320}, .{300, 700}] {
-            camera := Camera3.{position = eye, target = target, up = up, fov_y = degrees * PI / 180};
+        for eye: Vector3.[.{0, 0, 5}, .{4, 2, 1}, .{-30, 12, 45}] for target: Vector3.[.{1, 2, -3}, .{60, -10, 20}]
+        for up: Vector3.[.{0, 1, 0}, .{0, 0, 1}, .{1, 2, 0.5}] for degrees: float32.[20, 60, 130]
+        for size: Vector2.[.{520, 320}, .{300, 700}] {
+            camera := Camera3D.{position = eye, target = target, up = up, fov_y = degrees * PI / 180};
             reference := Raylib.Camera3D.{position = reference_vector(eye), target = reference_vector(target),
                                           up = reference_vector(up), fovy = degrees, projection = Raylib.CAMERA_PERSPECTIVE};
             matrix, ok := camera_matrix(camera);
@@ -348,7 +340,7 @@ check_raylib_3d :: () {
             expect_near(tprint("GetCameraMatrix for %", camera), matrix, by_columns(Raylib.GetCameraMatrix(reference)), 0.00002);
 
             width, height := cast(s32) size.x, cast(s32) size.y;
-            for share: Vec2.[.{0, 0}, .{0.5, 0.5}, .{1, 1}, .{0.25, 0.8}, .{1.5, -0.5}] {
+            for share: Vector2.[.{0, 0}, .{0.5, 0.5}, .{1, 1}, .{0.25, 0.8}, .{1.5, -0.5}] {
                 pixel := share * size;
                 ray, ray_ok := screen_to_ray(camera, pixel, size);
                 expect(ray_ok, "ray of % failed", camera);

@@ -8,7 +8,7 @@ capture :: #import,dir "capture";
 Frame_Check :: struct {
     name: string;
     limit: s32;
-    expected: mrknlib.Frame_Stats;
+    expected: mrknlib.FrameStats;
     draw: #type ();
     rgb_at: #type (x: s64, y: s64) -> [3] u8;
 }
@@ -20,7 +20,7 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_stats :: (label: string, expected: mrknlib.Frame_Stats) -> mrknlib.Frame_Stats {
+check_stats :: (label: string, expected: mrknlib.FrameStats) -> mrknlib.FrameStats {
     actual := mrknlib.frame_stats();
     check(actual.rectangle_calls == expected.rectangle_calls && actual.native_draws == expected.native_draws,
         tprint("% expected % calls and % draws, got % and %", label, expected.rectangle_calls,
@@ -41,7 +41,7 @@ draw_grid :: () {
     for row: 0..24 {
         for col: 0..39 {
             color: mrknlib.Color = .{xx (20 + 5 * col), xx (24 + 9 * row), xx (222 - col - 2 * row), 255};
-            mrknlib.draw_rectangle(cast(float32) (1 + 10 * col), cast(float32) (8 + 9 * row), 8, 7, color);
+            mrknlib.draw_rectangle(.{cast(float32) (1 + 10 * col), cast(float32) (8 + 9 * row), 8, 7}, color);
         }
     }
 }
@@ -89,10 +89,11 @@ main :: () {
     title := sprint("mrknlib batching %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 400, 240);
-    check(ok && !error, tprint("open_window %", error));
-    mrknlib.poll_events();
-    w, h := mrknlib.window_size();
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(400, 240, title);
+    check(ok && !error, tprint("init_window %", error));
+    mrknlib.poll_input_events();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
     check(w == 400 && h == 240, tprint("expected 400x240 logical units, got %x%", w, h));
     invalid, start_error := mrknlib.begin_frame(.{}, -1);
     check(invalid.status == .FAILED && start_error.count > 0, "negative limit must report an error");
@@ -107,16 +108,16 @@ main :: () {
         .{"culled", 0, .{1, 0}, draw_culled, background}
     ];
     clear: mrknlib.Color = .{12, 16, 32, 255};
-    previous: mrknlib.Frame_Stats;
+    previous: mrknlib.FrameStats;
     for frame: frames {
-        mrknlib.poll_events();
-        owner: mrknlib.Frame_Owner;
+        mrknlib.poll_input_events();
+        owner: mrknlib.FrameOwner;
         if frame.limit == 0 owner, error = mrknlib.begin_frame(clear);
         else owner, error = mrknlib.begin_frame(clear, frame.limit);
         check(owner.status == .READY && !error, tprint("% begin_frame %", frame.name, error));
         frame.draw();
         check_stats(tprint("% during frame", frame.name), previous);
-        ok, error = mrknlib.end_frame(owner);
+        _, error, ok = mrknlib.end_frame(owner);
         check(ok && !error, tprint("% end_frame %", frame.name, error));
         stats := check_stats(frame.name, frame.expected);
         previous = frame.expected;

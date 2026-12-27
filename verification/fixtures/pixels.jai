@@ -4,7 +4,7 @@
 Raylib :: #import "Extensions/Raylib";
 
 Format_Case :: struct {
-    format: Pixel_Format;
+    format: PixelFormat;
     reference: u32;
     bytes_per_pixel: s64;
     written: string;
@@ -12,13 +12,13 @@ Format_Case :: struct {
 }
 
 Format_Name :: struct {
-    format: Pixel_Format;
+    format: PixelFormat;
     reference: u32;
 }
 
 Size_Case :: struct {
     width, height: s32;
-    format: Pixel_Format;
+    format: PixelFormat;
     mip_levels: s32;
     bytes: s64;
 }
@@ -59,56 +59,56 @@ R4G4B4A4_READ :: Color.[
 ];
 
 UNCOMPRESSED :: Format_Case.[
-    .{.GRAY8, Raylib.PIXELFORMAT_UNCOMPRESSED_GRAYSCALE, 1, "4c961d6200ff", GRAY_READ},
-    .{.GRAY_ALPHA8, Raylib.PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA, 2, "4cff96801d00623300ffff32", GRAY_ALPHA_READ},
-    .{.R5G6B5, Raylib.PIXELFORMAT_UNCOMPRESSED_R5G6B5, 2, "00f8e0071f0039330000ffff", R5G6B5_READ},
-    .{.RGB8, Raylib.PIXELFORMAT_UNCOMPRESSED_R8G8B8, 3, "ff000000ff000000ff3366cc000000ffffff", OPAQUE_READ},
-    .{.R5G5B5A1, Raylib.PIXELFORMAT_UNCOMPRESSED_R5G5B5A1, 2, "01f8c1073e0033330100feff", R5G5B5A1_READ},
-    .{.R4G4B4A4, Raylib.PIXELFORMAT_UNCOMPRESSED_R4G4B4A4, 2, "0ff0080ff000c3360f00f3ff", R4G4B4A4_READ},
-    .{.RGBA8, Raylib.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 4, "ff0000ff00ff00800000ff003366cc33000000ffffffff32", PALETTE},
-    .{.GRAY32F, Raylib.PIXELFORMAT_UNCOMPRESSED_R32, 4, "8716993ea245163fd578e93d9487c53e000000000000803f", GRAY_READ},
-    .{.RGB32F, Raylib.PIXELFORMAT_UNCOMPRESSED_R32G32B32, 12,
+    .{.UNCOMPRESSED_GRAYSCALE, Raylib.PIXELFORMAT_UNCOMPRESSED_GRAYSCALE, 1, "4c961d6200ff", GRAY_READ},
+    .{.UNCOMPRESSED_GRAY_ALPHA, Raylib.PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA, 2, "4cff96801d00623300ffff32", GRAY_ALPHA_READ},
+    .{.UNCOMPRESSED_R5G6B5, Raylib.PIXELFORMAT_UNCOMPRESSED_R5G6B5, 2, "00f8e0071f0039330000ffff", R5G6B5_READ},
+    .{.UNCOMPRESSED_R8G8B8, Raylib.PIXELFORMAT_UNCOMPRESSED_R8G8B8, 3, "ff000000ff000000ff3366cc000000ffffff", OPAQUE_READ},
+    .{.UNCOMPRESSED_R5G5B5A1, Raylib.PIXELFORMAT_UNCOMPRESSED_R5G5B5A1, 2, "01f8c1073e0033330100feff", R5G5B5A1_READ},
+    .{.UNCOMPRESSED_R4G4B4A4, Raylib.PIXELFORMAT_UNCOMPRESSED_R4G4B4A4, 2, "0ff0080ff000c3360f00f3ff", R4G4B4A4_READ},
+    .{.UNCOMPRESSED_R8G8B8A8, Raylib.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 4, "ff0000ff00ff00800000ff003366cc33000000ffffffff32", PALETTE},
+    .{.UNCOMPRESSED_R32, Raylib.PIXELFORMAT_UNCOMPRESSED_R32, 4, "8716993ea245163fd578e93d9487c53e000000000000803f", GRAY_READ},
+    .{.UNCOMPRESSED_R32G32B32, Raylib.PIXELFORMAT_UNCOMPRESSED_R32G32B32, 12,
         "0000803f0000000000000000000000000000803f0000000000000000000000000000803fcdcc4c3ecdcccc3ecdcc4c3f0000000000000000000000000000803f0000803f0000803f",
         OPAQUE_READ},
-    .{.RGBA32F, Raylib.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 16,
+    .{.UNCOMPRESSED_R32G32B32A32, Raylib.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 16,
         "0000803f00000000000000000000803f000000000000803f000000008180003f00000000000000000000803f00000000cdcc4c3ecdcccc3ecdcc4c3fcdcc4c3e0000000000000000000000000000803f0000803f0000803f0000803fc9c8483e",
         PALETTE},
-    .{.GRAY16F, Raylib.PIXELFORMAT_UNCOMPRESSED_R16, 2, "c934b2384c2f2c360000003c", GRAY_READ},
-    .{.RGB16F, Raylib.PIXELFORMAT_UNCOMPRESSED_R16G16B16, 6,
+    .{.UNCOMPRESSED_R16, Raylib.PIXELFORMAT_UNCOMPRESSED_R16, 2, "c934b2384c2f2c360000003c", GRAY_READ},
+    .{.UNCOMPRESSED_R16G16B16, Raylib.PIXELFORMAT_UNCOMPRESSED_R16G16B16, 6,
         "003c000000000000003c000000000000003c66326636663a000000000000003c003c003c", OPAQUE_READ},
-    .{.RGBA16F, Raylib.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 8,
+    .{.UNCOMPRESSED_R16G16B16A16, Raylib.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 8,
         "003c00000000003c0000003c0000043800000000003c000066326636663a6632000000000000003c003c003c003c4632", PALETTE},
 ];
 
 COMPRESSED :: Format_Name.[
-    .{.DXT1_RGB, Raylib.PIXELFORMAT_COMPRESSED_DXT1_RGB},
-    .{.DXT1_RGBA, Raylib.PIXELFORMAT_COMPRESSED_DXT1_RGBA},
-    .{.DXT3_RGBA, Raylib.PIXELFORMAT_COMPRESSED_DXT3_RGBA},
-    .{.DXT5_RGBA, Raylib.PIXELFORMAT_COMPRESSED_DXT5_RGBA},
-    .{.ETC1_RGB, Raylib.PIXELFORMAT_COMPRESSED_ETC1_RGB},
-    .{.ETC2_RGB, Raylib.PIXELFORMAT_COMPRESSED_ETC2_RGB},
-    .{.ETC2_EAC_RGBA, Raylib.PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA},
-    .{.PVRTC_RGB, Raylib.PIXELFORMAT_COMPRESSED_PVRT_RGB},
-    .{.PVRTC_RGBA, Raylib.PIXELFORMAT_COMPRESSED_PVRT_RGBA},
-    .{.ASTC_4X4_RGBA, Raylib.PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA},
-    .{.ASTC_8X8_RGBA, Raylib.PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA},
+    .{.COMPRESSED_DXT1_RGB, Raylib.PIXELFORMAT_COMPRESSED_DXT1_RGB},
+    .{.COMPRESSED_DXT1_RGBA, Raylib.PIXELFORMAT_COMPRESSED_DXT1_RGBA},
+    .{.COMPRESSED_DXT3_RGBA, Raylib.PIXELFORMAT_COMPRESSED_DXT3_RGBA},
+    .{.COMPRESSED_DXT5_RGBA, Raylib.PIXELFORMAT_COMPRESSED_DXT5_RGBA},
+    .{.COMPRESSED_ETC1_RGB, Raylib.PIXELFORMAT_COMPRESSED_ETC1_RGB},
+    .{.COMPRESSED_ETC2_RGB, Raylib.PIXELFORMAT_COMPRESSED_ETC2_RGB},
+    .{.COMPRESSED_ETC2_EAC_RGBA, Raylib.PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA},
+    .{.COMPRESSED_PVRT_RGB, Raylib.PIXELFORMAT_COMPRESSED_PVRT_RGB},
+    .{.COMPRESSED_PVRT_RGBA, Raylib.PIXELFORMAT_COMPRESSED_PVRT_RGBA},
+    .{.COMPRESSED_ASTC_4x4_RGBA, Raylib.PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA},
+    .{.COMPRESSED_ASTC_8x8_RGBA, Raylib.PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA},
 ];
 
 SIZES :: Size_Case.[
-    .{3, 2, .RGBA8, 1, 24},
-    .{5, 3, .GRAY8, 1, 15}, .{5, 3, .GRAY_ALPHA8, 1, 30}, .{5, 3, .R5G6B5, 1, 30}, .{5, 3, .RGB8, 1, 45},
-    .{5, 3, .R5G5B5A1, 1, 30}, .{5, 3, .R4G4B4A4, 1, 30}, .{5, 3, .RGBA8, 1, 60}, .{5, 3, .GRAY32F, 1, 60},
-    .{5, 3, .RGB32F, 1, 180}, .{5, 3, .RGBA32F, 1, 240}, .{5, 3, .GRAY16F, 1, 30}, .{5, 3, .RGB16F, 1, 90},
-    .{5, 3, .RGBA16F, 1, 120},
-    .{5, 5, .DXT1_RGB, 1, 32}, .{5, 5, .DXT1_RGBA, 1, 32}, .{5, 5, .DXT3_RGBA, 1, 64}, .{5, 5, .DXT5_RGBA, 1, 64},
-    .{5, 5, .ETC1_RGB, 1, 32}, .{5, 5, .ETC2_RGB, 1, 32}, .{5, 5, .ETC2_EAC_RGBA, 1, 64}, .{5, 5, .ASTC_4X4_RGBA, 1, 64},
-    .{5, 3, .DXT1_RGB, 1, 16}, .{3, 5, .DXT1_RGB, 1, 16}, .{1, 1, .DXT1_RGB, 1, 8}, .{1, 1, .DXT5_RGBA, 1, 16},
-    .{4, 4, .ETC1_RGB, 1, 8}, .{1, 1, .ETC1_RGB, 1, 8}, .{17, 3, .ETC2_EAC_RGBA, 1, 80},
-    .{7, 5, .ASTC_4X4_RGBA, 1, 64}, .{9, 3, .ASTC_4X4_RGBA, 1, 48},
-    .{9, 3, .ASTC_8X8_RGBA, 1, 32}, .{3, 17, .ASTC_8X8_RGBA, 1, 48}, .{8, 8, .ASTC_8X8_RGBA, 1, 16}, .{1, 1, .ASTC_8X8_RGBA, 1, 16},
-    .{4, 4, .PVRTC_RGB, 1, 32}, .{1, 1, .PVRTC_RGBA, 1, 32}, .{12, 4, .PVRTC_RGB, 1, 48}, .{16, 16, .PVRTC_RGBA, 1, 128},
-    .{5, 3, .RGBA8, 3, 72}, .{5, 5, .DXT1_RGB, 3, 48}, .{9, 3, .ASTC_8X8_RGBA, 4, 80}, .{1, 7, .GRAY8, 3, 11},
-    .{2147483647, 1, .GRAY8, 1, 2147483647},
+    .{3, 2, .UNCOMPRESSED_R8G8B8A8, 1, 24},
+    .{5, 3, .UNCOMPRESSED_GRAYSCALE, 1, 15}, .{5, 3, .UNCOMPRESSED_GRAY_ALPHA, 1, 30}, .{5, 3, .UNCOMPRESSED_R5G6B5, 1, 30}, .{5, 3, .UNCOMPRESSED_R8G8B8, 1, 45},
+    .{5, 3, .UNCOMPRESSED_R5G5B5A1, 1, 30}, .{5, 3, .UNCOMPRESSED_R4G4B4A4, 1, 30}, .{5, 3, .UNCOMPRESSED_R8G8B8A8, 1, 60}, .{5, 3, .UNCOMPRESSED_R32, 1, 60},
+    .{5, 3, .UNCOMPRESSED_R32G32B32, 1, 180}, .{5, 3, .UNCOMPRESSED_R32G32B32A32, 1, 240}, .{5, 3, .UNCOMPRESSED_R16, 1, 30}, .{5, 3, .UNCOMPRESSED_R16G16B16, 1, 90},
+    .{5, 3, .UNCOMPRESSED_R16G16B16A16, 1, 120},
+    .{5, 5, .COMPRESSED_DXT1_RGB, 1, 32}, .{5, 5, .COMPRESSED_DXT1_RGBA, 1, 32}, .{5, 5, .COMPRESSED_DXT3_RGBA, 1, 64}, .{5, 5, .COMPRESSED_DXT5_RGBA, 1, 64},
+    .{5, 5, .COMPRESSED_ETC1_RGB, 1, 32}, .{5, 5, .COMPRESSED_ETC2_RGB, 1, 32}, .{5, 5, .COMPRESSED_ETC2_EAC_RGBA, 1, 64}, .{5, 5, .COMPRESSED_ASTC_4x4_RGBA, 1, 64},
+    .{5, 3, .COMPRESSED_DXT1_RGB, 1, 16}, .{3, 5, .COMPRESSED_DXT1_RGB, 1, 16}, .{1, 1, .COMPRESSED_DXT1_RGB, 1, 8}, .{1, 1, .COMPRESSED_DXT5_RGBA, 1, 16},
+    .{4, 4, .COMPRESSED_ETC1_RGB, 1, 8}, .{1, 1, .COMPRESSED_ETC1_RGB, 1, 8}, .{17, 3, .COMPRESSED_ETC2_EAC_RGBA, 1, 80},
+    .{7, 5, .COMPRESSED_ASTC_4x4_RGBA, 1, 64}, .{9, 3, .COMPRESSED_ASTC_4x4_RGBA, 1, 48},
+    .{9, 3, .COMPRESSED_ASTC_8x8_RGBA, 1, 32}, .{3, 17, .COMPRESSED_ASTC_8x8_RGBA, 1, 48}, .{8, 8, .COMPRESSED_ASTC_8x8_RGBA, 1, 16}, .{1, 1, .COMPRESSED_ASTC_8x8_RGBA, 1, 16},
+    .{4, 4, .COMPRESSED_PVRT_RGB, 1, 32}, .{1, 1, .COMPRESSED_PVRT_RGBA, 1, 32}, .{12, 4, .COMPRESSED_PVRT_RGB, 1, 48}, .{16, 16, .COMPRESSED_PVRT_RGBA, 1, 128},
+    .{5, 3, .UNCOMPRESSED_R8G8B8A8, 3, 72}, .{5, 5, .COMPRESSED_DXT1_RGB, 3, 48}, .{9, 3, .COMPRESSED_ASTC_8x8_RGBA, 4, 80}, .{1, 7, .UNCOMPRESSED_GRAYSCALE, 3, 11},
+    .{2147483647, 1, .UNCOMPRESSED_GRAYSCALE, 1, 2147483647},
 ];
 
 compared: s64;
@@ -153,7 +153,7 @@ noise :: (count: s64) -> [] u8 {
 }
 
 check_formats :: () {
-    require(type_info(Pixel_Format).values.count == 24, "Pixel_Format does not have 24 members");
+    require(type_info(PixelFormat).values.count == 24, "Pixel_Format does not have 24 members");
     for UNCOMPRESSED {
         require(cast(u32) it.format == it.reference, "% has value %", it.format, cast(s32) it.format);
         require(bytes_per_pixel(it.format) == it.bytes_per_pixel, "% has % bytes", it.format, bytes_per_pixel(it.format));
@@ -173,11 +173,11 @@ check_sizes :: () {
     }
 
     rejected := Size_Case.[
-        .{0, 1, .RGBA8, 1, 0}, .{1, 0, .RGBA8, 1, 0}, .{-1, 1, .RGBA8, 1, 0}, .{1, -2147483648, .RGBA8, 1, 0}, .{-4, -4, .RGBA8, 1, 0},
-        .{5, 3, .RGBA8, 0, 0}, .{5, 3, .RGBA8, -1, 0}, .{5, 3, .RGBA8, 4, 0}, .{1, 1, .RGBA8, 2, 0},
-        .{4, 4, cast(Pixel_Format) 0, 1, 0}, .{4, 4, cast(Pixel_Format) 25, 1, 0}, .{4, 4, cast(Pixel_Format) -1, 1, 0},
-        .{2147483647, 2147483647, .RGBA32F, 1, 0}, .{2147483647, 2147483647, .GRAY8, 31, 0}, .{2147483647, 2147483647, .DXT5_RGBA, 1, 0},
-        .{65536, 65536, .GRAY8, 1, 0}, .{65536, 32768, .GRAY8, 1, 0}, .{2147483647, 1, .GRAY8, 2, 0},
+        .{0, 1, .UNCOMPRESSED_R8G8B8A8, 1, 0}, .{1, 0, .UNCOMPRESSED_R8G8B8A8, 1, 0}, .{-1, 1, .UNCOMPRESSED_R8G8B8A8, 1, 0}, .{1, -2147483648, .UNCOMPRESSED_R8G8B8A8, 1, 0}, .{-4, -4, .UNCOMPRESSED_R8G8B8A8, 1, 0},
+        .{5, 3, .UNCOMPRESSED_R8G8B8A8, 0, 0}, .{5, 3, .UNCOMPRESSED_R8G8B8A8, -1, 0}, .{5, 3, .UNCOMPRESSED_R8G8B8A8, 4, 0}, .{1, 1, .UNCOMPRESSED_R8G8B8A8, 2, 0},
+        .{4, 4, cast(PixelFormat) 0, 1, 0}, .{4, 4, cast(PixelFormat) 25, 1, 0}, .{4, 4, cast(PixelFormat) -1, 1, 0},
+        .{2147483647, 2147483647, .UNCOMPRESSED_R32G32B32A32, 1, 0}, .{2147483647, 2147483647, .UNCOMPRESSED_GRAYSCALE, 31, 0}, .{2147483647, 2147483647, .COMPRESSED_DXT5_RGBA, 1, 0},
+        .{65536, 65536, .UNCOMPRESSED_GRAYSCALE, 1, 0}, .{65536, 32768, .UNCOMPRESSED_GRAYSCALE, 1, 0}, .{2147483647, 1, .UNCOMPRESSED_GRAYSCALE, 2, 0},
     ];
     for rejected {
         bytes, error := pixel_data_size(it.width, it.height, it.format, it.mip_levels);
@@ -242,40 +242,40 @@ check_known_bytes :: () {
 
 expect_exact_gray :: (value: float32) {
     single: [1] float32;
-    write_pixels(.{4, cast(*u8) *single}, .GRAY32F, Vec4.[.{value, value, value, 1}]);
+    write_pixels(.{4, cast(*u8) *single}, .UNCOMPRESSED_R32, Vector4.[.{value, value, value, 1}]);
     require(single[0] == value, "three channels of % gave gray %", value, single[0]);
 }
 
 check_float_pixels :: () {
-    wild := Vec4.[.{1.5, -0.5, FLOAT32_NAN, 0.5}, .{FLOAT32_INFINITY, -FLOAT32_INFINITY, 0, FLOAT32_NAN}];
+    wild := Vector4.[.{1.5, -0.5, FLOAT32_NAN, 0.5}, .{FLOAT32_INFINITY, -FLOAT32_INFINITY, 0, FLOAT32_NAN}];
     clamped := Color.[.{255, 0, 0, 128}, .{255, 0, 0, 0}];
     colors: [2] Color;
-    read_pixels(.{size_of(type_of(wild)), cast(*u8) *wild}, .RGBA32F, colors);
+    read_pixels(.{size_of(type_of(wild)), cast(*u8) *wild}, .UNCOMPRESSED_R32G32B32A32, colors);
     for colors expect("float outside 0 to 1", it, clamped[it_index]);
 
     narrow: [4] u8;
-    write_pixels(narrow, .R4G4B4A4, wild);
+    write_pixels(narrow, .UNCOMPRESSED_R4G4B4A4, wild);
     expect_bytes("4-bit clamp", narrow, u8.[0x08, 0xf0, 0x00, 0xf0]);
-    write_pixels(narrow, .R5G5B5A1, wild);
+    write_pixels(narrow, .UNCOMPRESSED_R5G5B5A1, wild);
     expect_bytes("1-bit alpha clamp", narrow, u8.[0x01, 0xf8, 0x00, 0xf8]);
-    write_pixels(narrow, .R5G6B5, wild);
+    write_pixels(narrow, .UNCOMPRESSED_R5G6B5, wild);
     expect_bytes("6-bit clamp", narrow, u8.[0x00, 0xf8, 0x00, 0xf8]);
-    write_pixels(array_view(narrow, 0, 2), .GRAY8, wild);
+    write_pixels(array_view(narrow, 0, 2), .UNCOMPRESSED_GRAYSCALE, wild);
     expect_bytes("NaN gray", array_view(narrow, 0, 1), u8.[0]);
 
     halves := bytes_from_hex("004000bc0100ff7b007c00fc00000080");
-    values: [2] Vec4;
-    read_pixels(halves, .RGBA16F, values);
+    values: [2] Vector4;
+    read_pixels(halves, .UNCOMPRESSED_R16G16B16A16, values);
     require(values[0] == .{2, -1, 1.0 / 16777216.0, 65504}, "half floats read as %", values[0]);
     require(values[1].x == FLOAT32_INFINITY && values[1].y == -FLOAT32_INFINITY, "half infinities read as %", values[1]);
     written: [16] u8;
-    write_pixels(written, .RGBA16F, values);
+    write_pixels(written, .UNCOMPRESSED_R16G16B16A16, values);
     expect_bytes("half floats written back", written, halves);
 
-    edges := Vec4.[.{65519, 65520, 1 + 1.0 / 2048.0, 1 + 3.0 / 2048.0}, .{-2, 1.0e-9, 1.0e30, FLOAT32_NAN}];
-    write_pixels(written, .RGBA16F, edges);
+    edges := Vector4.[.{65519, 65520, 1 + 1.0 / 2048.0, 1 + 3.0 / 2048.0}, .{-2, 1.0e-9, 1.0e30, FLOAT32_NAN}];
+    write_pixels(written, .UNCOMPRESSED_R16G16B16A16, edges);
     expect_bytes("rounded half floats", array_view(written, 0, 14), bytes_from_hex("ff7b007c003c023c00c00000007c"));
-    read_pixels(written, .RGBA16F, values);
+    read_pixels(written, .UNCOMPRESSED_R16G16B16A16, values);
     require(isnan(values[1].w), "a NaN half read as %", values[1].w);
 
     for float32.[-7, 3.4e38, FLOAT32_INFINITY] expect_exact_gray(it);
@@ -283,13 +283,13 @@ check_float_pixels :: () {
     print("Float pixels\n");
 }
 
-operator == :: (a: Vec4, b: Vec4) -> bool {
+operator == :: (a: Vector4, b: Vector4) -> bool {
     return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 }
 
 check_rejected_spans :: () {
     colors: [2] Color;
-    values: [2] Vec4;
+    values: [2] Vector4;
     for UNCOMPRESSED {
         short: [31] u8;
         bytes := array_view(short, 0, it.bytes_per_pixel * 2 - 1);
@@ -301,7 +301,7 @@ check_rejected_spans :: () {
         require(!ok && color == BLANK, "% read a pixel from too few bytes", it.format);
         require(read_pixels(.[], it.format, cast([] Color) .[]), "% failed on no pixels", it.format);
     }
-    for Pixel_Format.[.DXT1_RGB, .ASTC_8X8_RGBA, cast(Pixel_Format) 0, cast(Pixel_Format) 25, cast(Pixel_Format) -1] {
+    for PixelFormat.[.COMPRESSED_DXT1_RGB, .COMPRESSED_ASTC_8x8_RGBA, cast(PixelFormat) 0, cast(PixelFormat) 25, cast(PixelFormat) -1] {
         block: [16] u8;
         color, ok := read_pixel(block, it);
         require(!ok && color == BLANK, "format % gave a color", cast(s32) it);
@@ -318,9 +318,9 @@ check_lossless_formats :: () {
     bytes: [] u8 = .{words.count * 2, cast(*u8) words.data};
     again := NewArray(bytes.count, u8);
     colors := NewArray(65536, Color);
-    values := NewArray(65536, Vec4);
+    values := NewArray(65536, Vector4);
 
-    for Pixel_Format.[.R5G6B5, .R5G5B5A1, .R4G4B4A4, .GRAY_ALPHA8] {
+    for PixelFormat.[.UNCOMPRESSED_R5G6B5, .UNCOMPRESSED_R5G5B5A1, .UNCOMPRESSED_R4G4B4A4, .UNCOMPRESSED_GRAY_ALPHA] {
         read_pixels(bytes, it, colors);
         write_pixels(again, it, colors);
         require(cast(string) bytes == cast(string) again, "% changed after a trip through Color", it);
@@ -329,8 +329,8 @@ check_lossless_formats :: () {
         require(cast(string) bytes == cast(string) again, "% changed after a trip through Vec4", it);
     }
 
-    read_pixels(bytes, .GRAY16F, values);
-    write_pixels(again, .GRAY16F, values);
+    read_pixels(bytes, .UNCOMPRESSED_R16, values);
+    write_pixels(again, .UNCOMPRESSED_R16, values);
     halves: [] u16 = .{65536, cast(*u16) again.data};
     for halves {
         was_nan := (it_index & 0x7fff) > 0x7c00;
@@ -352,8 +352,8 @@ expect_same_or_one_more :: (name: string, ours: [] u8, theirs: [] u8, largest: s
 check_raylib_pixels :: () {
     source := noise(16 * 1024);
     for test: UNCOMPRESSED {
-        halves := test.format == .GRAY16F || test.format == .RGB16F || test.format == .RGBA16F;
-        floats := test.format == .GRAY32F || test.format == .RGB32F || test.format == .RGBA32F;
+        halves := test.format == .UNCOMPRESSED_R16 || test.format == .UNCOMPRESSED_R16G16B16 || test.format == .UNCOMPRESSED_R16G16B16A16;
+        floats := test.format == .UNCOMPRESSED_R32 || test.format == .UNCOMPRESSED_R32G32B32 || test.format == .UNCOMPRESSED_R32G32B32A32;
         for 0..1023 {
             pixel := array_view(source, it * 16, 16);
             values := cast(*float32) pixel.data;
@@ -364,7 +364,7 @@ check_raylib_pixels :: () {
             }
             color := read_pixel(pixel, test.format);
             reference := Raylib.GetPixelColor(pixel.data, xx test.reference);
-            expect_same_or_one_more(tprint("% read", test.format), .{4, *color.red}, .{4, *reference.r});
+            expect_same_or_one_more(tprint("% read", test.format), .{4, *color.r}, .{4, *reference.r});
         }
     }
     print("raylib GetPixelColor: % channels, % rounded up\n", compared, rounded_up);
@@ -378,8 +378,8 @@ check_raylib_pixels :: () {
             color := (cast(*Color) colors.data)[it];
             ours, theirs: [4] u8;
             write_pixel(ours, test.format, color);
-            Raylib.SetPixelColor(theirs.data, .{color.red, color.green, color.blue, color.alpha}, xx test.reference);
-            luminance := test.format == .GRAY8 || test.format == .GRAY_ALPHA8;
+            Raylib.SetPixelColor(theirs.data, .{color.r, color.g, color.b, color.a}, xx test.reference);
+            luminance := test.format == .UNCOMPRESSED_GRAYSCALE || test.format == .UNCOMPRESSED_GRAY_ALPHA;
             expect_same_or_one_more(tprint("% write", test.format), ours, theirs, ifx luminance then 1 else 0);
         }
     }

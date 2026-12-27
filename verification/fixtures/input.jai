@@ -1,21 +1,22 @@
 #import "Basic";
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
+sdl_events :: #import "mrknlib/sdl_events";
 
 host_events: bool;
 
 poll_snapshot :: () {
     if !host_events {
-        mrknlib.poll_events();
+        mrknlib.poll_input_events();
         return;
     }
 
-    check(mrknlib.sdl_events.begin_poll(), "begin host input poll");
+    check(sdl_events.begin_poll(), "begin host input poll");
     event: SDL.SDL_Event;
     while SDL.SDL_PollEvent(*event) {
-        check(mrknlib.sdl_events.forward_event(*event), "forward host input event");
+        check(sdl_events.forward_event(*event), "forward host input event");
     }
-    check(mrknlib.sdl_events.end_poll(), "end host input poll");
+    check(sdl_events.end_poll(), "end host input poll");
 }
 
 check :: (ok: bool, action: string) {
@@ -58,7 +59,7 @@ button_event :: (id: u32, button: u8, down: bool, x: float32, y: float32) {
     queue_scripted_event(*event);
 }
 
-expect :: (label: string, state: mrknlib.Button_State, presses: u32, held: bool, released: bool) {
+expect :: (label: string, state: mrknlib.KeyState, presses: u32, held: bool, released: bool) {
     print("% pressed % held % released % press_count %\n", label, state.pressed, state.held, state.released, state.press_count);
     check(state.press_count == presses, tprint("% expected % presses", label, presses));
     check(state.pressed == (presses > 0) && state.held == held && state.released == released, label);
@@ -72,8 +73,8 @@ check_keyboard :: (id: u32) {
     if !host_events {
         quit: SDL.SDL_Event;
         quit.type = SDL.SDL_EVENT_QUIT;
-        check(!mrknlib.sdl_events.begin_poll() && !mrknlib.sdl_events.forward_event(*quit) &&
-            !mrknlib.sdl_events.end_poll(), "ordinary window refuses host mode");
+        check(!sdl_events.begin_poll() && !sdl_events.forward_event(*quit) &&
+            !sdl_events.end_poll(), "ordinary window refuses host mode");
         check(!mrknlib.window_should_close(), "wrong-mode forwarding leaves the ordinary window open");
     }
     expect("same snapshot", mrknlib.key_state(.ESCAPE), 1, true, false);
@@ -96,7 +97,8 @@ check_keyboard :: (id: u32) {
 }
 
 expect_position :: (x: float32, y: float32) {
-    actual_x, actual_y := mrknlib.pointer_position();
+    position := mrknlib.get_mouse_position();
+    actual_x, actual_y := position.x, position.y;
     print("pointer % %\n", actual_x, actual_y);
     check(actual_x == x && actual_y == y, tprint("expected pointer % %", x, y));
 }
@@ -114,7 +116,7 @@ corner :: (id: u32, x: float32, y: float32) {
 
 check_corners :: (id: u32, width: s32, height: s32) {
     poll_snapshot();
-    w, h := mrknlib.window_size();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
     print("logical %x%\n", w, h);
     check(w == width && h == height, "logical window size");
     right := cast(float32) width - 2;
@@ -201,9 +203,11 @@ main :: () {
     error: string;
     defer if host_events SDL.SDL_Quit();
     if host_events {
-        ok, error = mrknlib.open_window_for_host_events("mrknlib input fixture", 400, 240);
+        mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+        ok, error = mrknlib.init_window_for_host_events(400, 240, "mrknlib input fixture");
     } else {
-        ok, error = mrknlib.open_window("mrknlib input fixture", 400, 240);
+        mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+        ok, error = mrknlib.init_window(400, 240, "mrknlib input fixture");
     }
     check(ok, error);
     defer mrknlib.close_window();

@@ -7,13 +7,13 @@ m :: #import "mrknlib";
 TITLE :: "mrknlib input events 1\n";
 
 EVERY_KIND :: m.Input_Event.[
-    .{kind = .KEY_DOWN, frame = 0, seconds = 0, code = xx m.Key.SPACE},
-    .{kind = .KEY_REPEATED, frame = 1, seconds = 0.5, code = xx m.Key._1},
+    .{kind = .KEY_DOWN, frame = 0, seconds = 0, code = xx m.KeyboardKey.SPACE},
+    .{kind = .KEY_REPEATED, frame = 1, seconds = 0.5, code = xx m.KeyboardKey.ONE},
     .{kind = .KEY_UP, frame = 1, seconds = 0.75, code = 100},
     .{kind = .CHARACTER, frame = 2, seconds = 1, code = 0x41},
     .{kind = .CHARACTER, frame = 2, seconds = 1, code = 0x1f600},
-    .{kind = .MOUSE_BUTTON_DOWN, frame = 3, seconds = 1.25, code = xx m.Mouse_Button.LEFT, x = 10.5, y = -20},
-    .{kind = .MOUSE_BUTTON_UP, frame = 3, seconds = 1.25, code = xx m.Mouse_Button.X2, x = 1, y = 2, skips_gestures = true},
+    .{kind = .MOUSE_BUTTON_DOWN, frame = 3, seconds = 1.25, code = xx m.MouseButton.LEFT, x = 10.5, y = -20},
+    .{kind = .MOUSE_BUTTON_UP, frame = 3, seconds = 1.25, code = xx m.MouseButton.EXTRA, x = 1, y = 2, skips_gestures = true},
     .{kind = .POINTER_MOVED, frame = 4, seconds = 1.5, x = 3, y = 4.25, motion_x = -5, motion_y = 0.125},
     .{kind = .POINTER_MOVED, frame = 4, seconds = 1.5, x = 3, y = 4, skips_gestures = true},
     .{kind = .POINTER_ENTERED, frame = 5, seconds = 2},
@@ -36,12 +36,12 @@ EVERY_KIND :: m.Input_Event.[
 EVERY_KIND_TEXT :: #string TEXT
 mrknlib input events 1
 0 0 KEY_DOWN SPACE
-1 0.5 KEY_REPEATED _1
+1 0.5 KEY_REPEATED ONE
 1 0.75 KEY_UP 100
 2 1 CHARACTER U+0041
 2 1 CHARACTER U+1f600
 3 1.25 MOUSE_BUTTON_DOWN LEFT 10.5 -20
-3 1.25 MOUSE_BUTTON_UP X2 1 2 NO_GESTURE
+3 1.25 MOUSE_BUTTON_UP EXTRA 1 2 NO_GESTURE
 4 1.5 POINTER_MOVED 3 4.25 -5 0.125
 4 1.5 POINTER_MOVED 3 4 0 0 NO_GESTURE
 5 2 POINTER_ENTERED
@@ -79,7 +79,7 @@ BAD_LINES :: Bad_Line.[
     .{"a kind as a number", "1 0 1 A"},
     .{"no key", "1 0 KEY_DOWN"},
     .{"an unknown key", "1 0 KEY_DOWN JUMP"},
-    .{"the empty key", "1 0 KEY_DOWN NONE"},
+    .{"the empty key", "1 0 KEY_DOWN NULL"},
     .{"key 0", "1 0 KEY_DOWN 0"},
     .{"key 512", "1 0 KEY_UP 512"},
     .{"a negative key", "1 0 KEY_UP -4"},
@@ -87,9 +87,8 @@ BAD_LINES :: Bad_Line.[
     .{"a character without U+", "1 0 CHARACTER 41"},
     .{"a character without digits", "1 0 CHARACTER U+"},
     .{"a character above U+10FFFF", "1 0 CHARACTER U+110000"},
-    .{"an unknown mouse button", "1 0 MOUSE_BUTTON_DOWN SIDE 1 2"},
-    .{"mouse button 6", "1 0 MOUSE_BUTTON_DOWN 6 1 2"},
-    .{"mouse button 0", "1 0 MOUSE_BUTTON_UP 0 1 2"},
+    .{"an unknown mouse button", "1 0 MOUSE_BUTTON_DOWN X1 1 2"},
+    .{"mouse button 7", "1 0 MOUSE_BUTTON_DOWN 7 1 2"},
     .{"a missing y", "1 0 MOUSE_BUTTON_DOWN LEFT 1"},
     .{"a wrong mark", "1 0 MOUSE_BUTTON_DOWN LEFT 1 2 GESTURE"},
     .{"a missing motion", "1 0 POINTER_MOVED 1 2 3"},
@@ -320,7 +319,7 @@ check_without_a_window :: () {
     check(!ok && error, "recording needs a window");
     ok, error = m.play_input_event(.{kind = .KEY_DOWN, code = 4});
     check(!ok && error, "playing needs a window");
-    check(!m.key_state(.A).held, "a refused event presses no key");
+    check(!m.is_key_down(.A), "a refused event presses no key");
     events := m.stop_recording_input();
     check(events.count == 0, "nothing was recorded");
     array_free(events);

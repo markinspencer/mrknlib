@@ -2,85 +2,89 @@ Rectangle :: struct {
     x, y, width, height: float32;
 }
 
-point_in_rectangle :: (point: Vec2, rectangle: Rectangle) -> bool {
-    if !is_finite(point) || !is_valid(rectangle) return false;
-    right, bottom := far_edges(rectangle);
-    return rectangle.x <= point.x && point.x < right && rectangle.y <= point.y && point.y < bottom;
+check_collision_point_rec :: (point: Vector2, rec: Rectangle) -> bool {
+    if !is_finite(point) || !is_valid(rec) return false;
+    right, bottom := far_edges(rec);
+    return rec.x <= point.x && point.x < right && rec.y <= point.y && point.y < bottom;
 }
 
-rectangles_overlap :: (first: Rectangle, second: Rectangle) -> bool {
-    if !is_valid(first) || !is_valid(second) return false;
-    first_right, first_bottom := far_edges(first);
-    second_right, second_bottom := far_edges(second);
-    return first.x < second_right && second.x < first_right && first.y < second_bottom && second.y < first_bottom;
+check_collision_recs :: (rec1: Rectangle, rec2: Rectangle) -> bool {
+    if !is_valid(rec1) || !is_valid(rec2) return false;
+    right1, bottom1 := far_edges(rec1);
+    right2, bottom2 := far_edges(rec2);
+    return rec1.x < right2 && rec2.x < right1 && rec1.y < bottom2 && rec2.y < bottom1;
 }
 
-rectangle_intersection :: (first: Rectangle, second: Rectangle) -> Rectangle, bool {
-    if !is_valid(first) || !is_valid(second) return .{}, false;
-    first_right, first_bottom := far_edges(first);
-    second_right, second_bottom := far_edges(second);
-    left := max(first.x, second.x);
-    top := max(first.y, second.y);
-    right := min(first_right, second_right);
-    bottom := min(first_bottom, second_bottom);
-    if left >= right || top >= bottom return .{}, false;
-    return .{left, top, finite_size(right - left), finite_size(bottom - top)}, true;
+get_collision_rec :: (rec1: Rectangle, rec2: Rectangle) -> Rectangle {
+    if !is_valid(rec1) || !is_valid(rec2) return .{};
+    right1, bottom1 := far_edges(rec1);
+    right2, bottom2 := far_edges(rec2);
+    left := max(rec1.x, rec2.x);
+    top := max(rec1.y, rec2.y);
+    right := min(right1, right2);
+    bottom := min(bottom1, bottom2);
+    if left >= right || top >= bottom return .{};
+    return .{left, top, finite_size(right - left), finite_size(bottom - top)};
 }
 
-point_in_circle :: (point: Vec2, center: Vec2, radius: float32) -> bool {
+check_collision_point_circle :: (point: Vector2, center: Vector2, radius: float32) -> bool {
     if !is_finite(point) || !is_valid_circle(center, radius) return false;
     return within_reach(rounded_offset(center, point), radius);
 }
 
-circles_overlap :: (first_center: Vec2, first_radius: float32, second_center: Vec2, second_radius: float32) -> bool {
-    if !is_valid_circle(first_center, first_radius) || !is_valid_circle(second_center, second_radius) return false;
-    return within_reach(rounded_offset(first_center, second_center), rounded(cast(float64) first_radius + second_radius));
+check_collision_circles :: (center1: Vector2, radius1: float32, center2: Vector2, radius2: float32) -> bool {
+    if !is_valid_circle(center1, radius1) || !is_valid_circle(center2, radius2) return false;
+    return within_reach(rounded_offset(center1, center2), rounded(cast(float64) radius1 + radius2));
 }
 
-circle_overlaps_rectangle :: (center: Vec2, radius: float32, rectangle: Rectangle) -> bool {
-    if !is_valid_circle(center, radius) || !is_valid(rectangle) return false;
-    right, bottom := far_edges(rectangle);
-    return within_reach(.{gap(center.x, rectangle.x, right), gap(center.y, rectangle.y, bottom)}, radius);
+check_collision_circle_rec :: (center: Vector2, radius: float32, rec: Rectangle) -> bool {
+    if !is_valid_circle(center, radius) || !is_valid(rec) return false;
+    right, bottom := far_edges(rec);
+    return within_reach(.{gap(center.x, rec.x, right), gap(center.y, rec.y, bottom)}, radius);
 }
 
-circle_touches_segment :: (center: Vec2, radius: float32, start: Vec2, end: Vec2) -> bool {
-    if !is_valid_circle(center, radius) || !is_finite(start) || !is_finite(end) return false;
-    path := offset(start, end);
-    if dot(offset(start, center), path) <= 0 return within_reach(rounded_offset(start, center), radius);
-    if dot(offset(end, center), path) >= 0 return within_reach(rounded_offset(end, center), radius);
-    distance := line_side(start, end, center) / Math.sqrt(dot(path, path));
+check_collision_circle_line :: (center: Vector2, radius: float32, p1: Vector2, p2: Vector2) -> bool {
+    if !is_valid_circle(center, radius) || !is_finite(p1) || !is_finite(p2) return false;
+    path := offset(p1, p2);
+    if dot(offset(p1, center), path) <= 0 return within_reach(rounded_offset(p1, center), radius);
+    if dot(offset(p2, center), path) >= 0 return within_reach(rounded_offset(p2, center), radius);
+    distance := line_side(p1, p2, center) / Math.sqrt(dot(path, path));
     return within_reach(.{rounded(distance), 0}, radius);
 }
 
-point_near_segment :: (point: Vec2, start: Vec2, end: Vec2, threshold: float32) -> bool {
-    if !is_finite(point) || !is_finite(start) || !is_finite(end) return false;
+check_collision_point_line :: (point: Vector2, p1: Vector2, p2: Vector2, threshold: s32) -> bool {
+    return check_collision_point_line(point, p1, p2, cast(float32) threshold);
+}
+
+check_collision_point_line :: (point: Vector2, p1: Vector2, p2: Vector2, threshold: float32) -> bool {
+    if !is_finite(point) || !is_finite(p1) || !is_finite(p2) return false;
     if !Math.is_finite(threshold) || threshold < 0 return false;
-    path := rounded_offset(start, end);
-    to_point := rounded_offset(start, point);
+    path := rounded_offset(p1, p2);
+    to_point := rounded_offset(p1, point);
     width := Math.abs(path.x);
     height := Math.abs(path.y);
     if width == 0 && height == 0 return dot(to_point, to_point) < cast(float64) threshold * threshold;
     if Math.abs(cross(path, to_point)) >= threshold * max(width, height) return false;
-    if width >= height return is_between(point.x, start.x, end.x);
-    return is_between(point.y, start.y, end.y);
+    if width >= height return is_between(point.x, p1.x, p2.x);
+    return is_between(point.y, p1.y, p2.y);
 }
 
-point_in_triangle :: (point: Vec2, a: Vec2, b: Vec2, c: Vec2) -> bool {
-    if !is_finite(point) || !is_finite(a) || !is_finite(b) || !is_finite(c) return false;
-    to_a := offset(point, a);
-    to_b := offset(point, b);
-    to_c := offset(point, c);
+check_collision_point_triangle :: (point: Vector2, p1: Vector2, p2: Vector2, p3: Vector2) -> bool {
+    if !is_finite(point) || !is_finite(p1) || !is_finite(p2) || !is_finite(p3) return false;
+    to_a := offset(point, p1);
+    to_b := offset(point, p2);
+    to_c := offset(point, p3);
     ab := cross(to_a, to_b);
     bc := cross(to_b, to_c);
     ca := cross(to_c, to_a);
     return (ab > 0 && bc > 0 && ca > 0) || (ab < 0 && bc < 0 && ca < 0);
 }
 
-point_in_polygon :: (point: Vec2, vertices: [] Vec2) -> bool {
-    if vertices.count < 3 return false;
+check_collision_point_poly :: (point: Vector2, points: [] Vector2) -> bool {
+    if points.count < 3 return false;
     inside := false;
-    previous := vertices[vertices.count - 1];
-    for vertex: vertices {
+    previous := points[points.count - 1];
+    for vertex: points {
         if !is_finite(vertex) return false;
         if vertex.y > point.y && previous.y <= point.y && is_left_of(point, previous, vertex) inside = !inside;
         if previous.y > point.y && vertex.y <= point.y && is_left_of(point, vertex, previous) inside = !inside;
@@ -89,7 +93,14 @@ point_in_polygon :: (point: Vec2, vertices: [] Vec2) -> bool {
     return inside;
 }
 
-segment_intersection :: (first_start: Vec2, first_end: Vec2, second_start: Vec2, second_end: Vec2) -> Vec2, bool {
+check_collision_lines :: (start1: Vector2, end1: Vector2, start2: Vector2, end2: Vector2) -> hit: bool, point: Vector2 {
+    point, hit := segment_intersection(start1, end1, start2, end2);
+    return hit, point;
+}
+
+#scope_file
+
+segment_intersection :: (first_start: Vector2, first_end: Vector2, second_start: Vector2, second_end: Vector2) -> Vector2, bool {
     if !is_finite(first_start) || !is_finite(first_end) return .{}, false;
     if !is_finite(second_start) || !is_finite(second_end) return .{}, false;
     low := max_components(min_components(first_start, first_end), min_components(second_start, second_end));
@@ -113,12 +124,10 @@ segment_intersection :: (first_start: Vec2, first_end: Vec2, second_start: Vec2,
     if divisor == 0 return clamp_components(first_start, low, high), true;
     a := determinant(first_start, first_end);
     b := determinant(second_start, second_end);
-    crossing := Vec2.{cast(float32) ((b * first.x - a * second.x) / divisor),
+    crossing := Vector2.{cast(float32) ((b * first.x - a * second.x) / divisor),
                       cast(float32) ((b * first.y - a * second.y) / divisor)};
     return clamp_components(crossing, low, high), true;
 }
-
-#scope_file
 
 #import "Basic";
 Math :: #import "Math";
@@ -127,7 +136,7 @@ Offset :: struct {
     x, y: float64;
 }
 
-is_finite :: (v: Vec2) -> bool {
+is_finite :: (v: Vector2) -> bool {
     return Math.is_finite(v.x) && Math.is_finite(v.y);
 }
 
@@ -137,7 +146,7 @@ is_valid :: (rectangle: Rectangle) -> bool {
         rectangle.width >= 0 && rectangle.height >= 0;
 }
 
-is_valid_circle :: (center: Vec2, radius: float32) -> bool {
+is_valid_circle :: (center: Vector2, radius: float32) -> bool {
     return is_finite(center) && Math.is_finite(radius) && radius >= 0;
 }
 
@@ -146,11 +155,11 @@ rounded :: (value: float64) -> float64 {
     return ifx Math.is_finite(narrow) then cast(float64) narrow else value;
 }
 
-offset :: (from: Vec2, to: Vec2) -> Offset {
+offset :: (from: Vector2, to: Vector2) -> Offset {
     return .{cast(float64) to.x - from.x, cast(float64) to.y - from.y};
 }
 
-rounded_offset :: (from: Vec2, to: Vec2) -> Offset {
+rounded_offset :: (from: Vector2, to: Vector2) -> Offset {
     exact := offset(from, to);
     return .{rounded(exact.x), rounded(exact.y)};
 }
@@ -163,11 +172,11 @@ cross :: (a: Offset, b: Offset) -> float64 {
     return a.x * b.y - a.y * b.x;
 }
 
-determinant :: (a: Vec2, b: Vec2) -> float64 {
+determinant :: (a: Vector2, b: Vector2) -> float64 {
     return cast(float64) a.x * b.y - cast(float64) a.y * b.x;
 }
 
-line_side :: (start: Vec2, end: Vec2, point: Vec2) -> float64 {
+line_side :: (start: Vector2, end: Vector2, point: Vector2) -> float64 {
     path := offset(start, end);
     a := offset(start, point);
     b := offset(end, point);
@@ -201,6 +210,6 @@ is_between :: (value: float32, a: float32, b: float32) -> bool {
     return min(a, b) <= value && value <= max(a, b);
 }
 
-is_left_of :: (point: Vec2, lower: Vec2, upper: Vec2) -> bool {
+is_left_of :: (point: Vector2, lower: Vector2, upper: Vector2) -> bool {
     return cross(offset(lower, point), offset(lower, upper)) < 0;
 }

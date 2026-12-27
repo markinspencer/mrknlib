@@ -3,38 +3,33 @@ m :: #import "mrknlib";
 
 LABEL :: "Score";
 SCALE :: 3;
+SPACING :: 3;
 
 show :: (font: m.Font) -> string {
-    metrics, error := m.measure_text(font, LABEL, scale = SCALE);
-    if error return error;
+    font_size := cast(float32) (font.base_size * SCALE);
+    metrics, measure_error := m.measure_text_lines(font, LABEL, font_size, SPACING);
+    if measure_error return measure_error;
     print("Label %x%, baseline %\n", metrics.width, metrics.height, metrics.first_baseline);
 
-    ok, reason := m.open_window("Label", 320, 144);
-    if !ok return reason;
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(320, 144, "Label");
+    if !ok return error;
     defer m.close_window();
 
-    while true {
+    while !m.window_should_close() {
         reset_temporary_storage();
-        m.poll_events();
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
-        owner, start_error := m.begin_frame(m.DARKBLUE);
-        if owner.status == .FAILED return start_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        defer m.cancel_frame(owner);
+        ok, error = m.begin_drawing();
+        if error return error;
+        m.clear_background(m.DARKBLUE);
 
-        width, _ := m.window_size();
+        width := m.get_screen_width();
         center := cast(float32) width * 0.5;
         left := cast(float32) ((width - metrics.width) / 2);
-        m.draw_rectangle(center - 58, 25, 116, 48, m.VIOLET);
-        ok, reason = m.draw_text(font, LABEL, .{left, 29},
-                                 scale = SCALE, tint = m.RAYWHITE);
-        if !ok return reason;
-        ok, reason = m.end_frame(owner);
-        if reason return reason;
-        if !ok sleep_milliseconds(16);
+        m.draw_rectangle(.{center - 58, 25, 116, 48}, m.VIOLET);
+        ok, error = m.draw_text(font, LABEL, .{left, 29}, font_size, SPACING, m.RAYWHITE);
+        if error return error;
+        ok, error = m.end_drawing();
+        if error return error;
     }
     return "";
 }
@@ -45,7 +40,7 @@ run :: (path: string) -> string {
 
     override, error := m.load_font(path);
     if error return error;
-    defer m.release_font(override);
+    defer m.unload_font(override);
     return show(override);
 }
 

@@ -49,10 +49,10 @@ replacement :: (column: s64, row: s64) -> RGB {
     return .[17, 24, 39];
 }
 
-begin_scene :: () -> mrknlib.Frame_Owner {
-    mrknlib.poll_events();
-    w, h := mrknlib.window_size();
-    dw, dh := mrknlib.drawable_size();
+begin_scene :: () -> mrknlib.FrameOwner {
+    mrknlib.poll_input_events();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    dw, dh := mrknlib.get_render_width(), mrknlib.get_render_height();
     check(w == 512 && h == 384 && dw == w && dh == h, tprint("logical %x% drawable %x%", w, h, dw, dh));
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, error);
@@ -62,10 +62,10 @@ begin_scene :: () -> mrknlib.Frame_Owner {
     return owner;
 }
 
-present :: (owner: mrknlib.Frame_Owner, title: string, file: string, draws: s64, expected: (x: s64, y: s64) -> RGB) {
+present :: (owner: mrknlib.FrameOwner, title: string, file: string, draws: s64, expected: (x: s64, y: s64) -> RGB) {
     ok, error := mrknlib.end_3d();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, error);
     info := mrknlib.renderer_info();
     check_renderer(DRAWING_RENDERER, info);
@@ -87,7 +87,8 @@ main :: () {
     title := sprint("mrknlib mesh checks %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 512, 384);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(512, 384, title);
     check(ok && !error, error);
     print("ready %\n", title);
 
@@ -130,7 +131,7 @@ main :: () {
     transform := mrknlib.Transform3.{x_axis = .{1, 0.5, 0}, y_axis = .{-0.25, 0.5, 0}, offset = .{0, 0, -4}};
     ok, error = mrknlib.draw_mesh(next, texture, transform, .{85, 255, 170, 255});
     check(ok && !error, error);
-    check(mrknlib.release_mesh(next) && mrknlib.release_texture(texture), "release queued replacement and texture");
+    check(mrknlib.release_mesh(next) && mrknlib.unload_texture(texture), "release queued replacement and texture");
     present(owner, title, tprint("%/replacement.bmp", args[1]), 1, replacement);
     for filler, index: fillers {
         if index % 2 != 0 check(mrknlib.release_mesh(filler), "release remaining fillers");

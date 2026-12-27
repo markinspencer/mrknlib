@@ -10,7 +10,7 @@ the build command, package contents, compiler, OS, renderer information,
 GPU and driver. In the session that runs the application, enable the
 [Vulkan validation and loader
 diagnostics](renderers.md#check-the-selection-and-dependencies) or the
-[Direct3D 12 debug layer](../../modules/mrknlib/README.md#direct3d-12).
+[Direct3D 12 debug layer](../../modules/mrknlib/renderers.md#direct3d-12).
 Check that the program prints the renderer you selected.
 
 ## Inspect the packaged scene

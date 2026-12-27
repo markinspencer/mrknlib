@@ -5,6 +5,7 @@ Math :: #import "Math";
 Win :: #import "Windows";
 SDL :: #import "Extensions/SDL3";
 m :: #import "mrknlib";
+sdl_events :: #import "mrknlib/sdl_events";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
@@ -12,7 +13,7 @@ BACKGROUND :: m.Color.{17, 24, 39, 255};
 TAG :: m.Color.{251, 146, 60, 255};
 TRIANGLE :: m.Color.{45, 212, 191, 255};
 ABANDONED :: m.Color.{255, 0, 255, 255};
-VIEW :: m.Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = Math.PI/2, near = 1, far = 8};
+VIEW :: m.Camera3D.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = Math.PI/2, near = 1, far = 8};
 WIDTH :: 320;
 HEIGHT :: 192;
 RESIZED_WIDTH :: 400;
@@ -50,7 +51,7 @@ queue_close :: (window: *SDL.SDL_Window) {
     check(SDL.SDL_PeepEvents(*event, 1, .ADDEVENT, 0, 0) == 1, "queue window close request");
 }
 
-just_pressed :: (key: m.Key) -> bool {
+just_pressed :: (key: m.KeyboardKey) -> bool {
     state := m.key_state(key);
     return state.pressed && state.held && state.press_count == 1;
 }
@@ -82,24 +83,24 @@ draw_scene :: () {
     check(ok && !error, error);
     ok, error = m.end_3d();
     check(ok && !error, error);
-    w, h := m.window_size();
-    ok, error = m.draw_rectangle(cast(float32) (w/2 - 6), cast(float32) (h/2 - 3), 12, 6, m.WHITE);
+    w, h := m.get_screen_width(), m.get_screen_height();
+    ok, error = m.draw_rectangle(.{cast(float32) (w/2 - 6), cast(float32) (h/2 - 3), 12, 6}, m.WHITE);
     check(ok && !error, error);
 }
 
 check_explicit_and_nested :: (window: *SDL.SDL_Window, title: string, output: string) {
-    m.poll_events();
+    m.poll_input_events();
     queue_key(window, .A);
-    check(!m.window_should_close() && !m.key_state(.A).pressed, "close query leaves pending keyboard input for poll");
+    check(!m.window_should_close() && !m.is_key_pressed(.A), "close query leaves pending keyboard input for poll");
 
     owner, error := m.begin_frame(BACKGROUND);
     check(owner.status == .READY && !error, error);
     status, rejected := m.draw_frame(ABANDONED, #code check(false, "ran during explicit ownership"));
-    check(status == .FAILED && contains(rejected, "current frame") && !m.key_state(.A).pressed,
+    check(status == .FAILED && contains(rejected, "current frame") && !m.is_key_pressed(.A),
           "reject short form with explicit owner before consuming SDL input");
     draw_scene();
     ok: bool;
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     check(ok && !error, error);
     check_renderer(DRAWING_RENDERER, m.renderer_info());
     check(capture.check_image(title, tprint("%/explicit.bmp", output), WIDTH, HEIGHT, first_size_pixel), "explicit scene");
@@ -113,7 +114,7 @@ check_explicit_and_nested :: (window: *SDL.SDL_Window, title: string, output: st
         queue_key(window, .B);
         status, error := m.draw_frame(ABANDONED, #code check(false, "ran a nested body"));
         check(status == .FAILED && contains(error, "current frame"), "reject nested short form");
-        check(just_pressed(.A) && !m.key_state(.B).pressed, "nested short form leaves snapshot and SDL queue intact");
+        check(just_pressed(.A) && !m.is_key_pressed(.B), "nested short form leaves snapshot and SDL queue intact");
         owner, begin_error := m.begin_frame(ABANDONED);
         check(owner.status == .FAILED && begin_error, "explicit begin rejected within short form");
         draw_scene();
@@ -123,7 +124,7 @@ check_explicit_and_nested :: (window: *SDL.SDL_Window, title: string, output: st
     check(capture.check_image(title, tprint("%/scoped.bmp", output), WIDTH, HEIGHT, first_size_pixel), "scoped scene");
 
     status, error = m.draw_frame(BACKGROUND, #code {
-        check(!m.key_state(.A).pressed && m.key_state(.A).press_count == 0, "same key edge consumed once");
+        check(!m.is_key_pressed(.A) && m.key_state(.A).press_count == 0, "same key edge consumed once");
         check(just_pressed(.B), "nested rejection left input queued for the next update");
         draw_scene();
         ok, error := m.begin_3d(VIEW);
@@ -139,7 +140,7 @@ check_explicit_and_nested :: (window: *SDL.SDL_Window, title: string, output: st
 
 draw_then_return_error :: () -> string {
     _, diagnostic := m.draw_frame(ABANDONED, #code {
-        m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+        m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
         ok, error := m.begin_3d(VIEW);
         check(ok && !error, error);
         ok, error = m.draw_circle(.{24, 24}, 8, ABANDONED);
@@ -150,7 +151,7 @@ draw_then_return_error :: () -> string {
 }
 
 check_abandoned_frames :: (title: string, output: string) {
-    prior_fps := m.fps();
+    prior_fps := m.get_fps();
     print("BEGIN abandoned frames\n");
     reason := draw_then_return_error();
     check(contains(reason, "draw_circle") && contains(reason, "end_3d"), "return preserves the original draw error");
@@ -161,7 +162,7 @@ check_abandoned_frames :: (title: string, output: string) {
     for attempt: 1..2 {
         _, diagnostic := m.draw_frame(ABANDONED, #code {
             visits += 1;
-            m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+            m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
             if attempt == 1 continue;
             break;
         });
@@ -174,7 +175,7 @@ check_abandoned_frames :: (title: string, output: string) {
         check(ok && !error, error);
     });
     check(status == .FAILED && contains(diagnostic, "end_3d"), "unfinished view returns the presentation diagnostic");
-    check(m.frame_stats().native_draws == 0 && m.fps() == prior_fps, "discarded frames never present");
+    check(m.frame_stats().native_draws == 0 && m.get_fps() == prior_fps, "discarded frames never present");
     print("END abandoned frames\n");
     check(capture.check_image(title, tprint("%/retained.bmp", output), WIDTH, HEIGHT, first_size_pixel),
           "abandoned magenta frames leave the last image visible");
@@ -186,24 +187,25 @@ check_abandoned_frames :: (title: string, output: string) {
 }
 
 check_skip_and_restore :: (window: *SDL.SDL_Window, title: string, output: string) {
-    prior_fps := m.fps();
+    prior_fps := m.get_fps();
     print("BEGIN skipped frames\n");
     status, diagnostic := m.draw_frame(ABANDONED, #code {
-        m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+        m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
         check(SDL.SDL_MinimizeWindow(window) && SDL.SDL_SyncWindow(window), "minimize during a frame");
-        width, height := m.drawable_size();
+        width := m.get_render_width();
+        height := m.get_render_height();
         check(width == 0 && height == 0, "no drawable during minimize");
         print("BEGIN library skip at presentation\n");
     });
     print("END library skip at presentation\n");
-    check(status == .SKIPPED && !diagnostic && m.fps() == prior_fps, "end skips presentation when minimized");
+    check(status == .SKIPPED && !diagnostic && m.get_fps() == prior_fps, "end skips presentation when minimized");
 
     queue_key(window, .C);
     print("BEGIN library skips at frame start\n");
     start := SDL.SDL_GetTicksNS();
     for attempt: 1..4 {
         status, diagnostic = m.draw_frame(ABANDONED, #code check(false, "ran a body while minimized"));
-        check(status == .SKIPPED && !diagnostic && m.fps() == prior_fps, "minimized begin skips without changing FPS");
+        check(status == .SKIPPED && !diagnostic && m.get_fps() == prior_fps, "minimized begin skips without changing FPS");
         check(m.key_state(.C).press_count == (ifx attempt == 1 then 1 else 0), "short form processes input while minimized");
     }
     waited_ms := cast(float64) (SDL.SDL_GetTicksNS() - start) / 1000000;
@@ -231,8 +233,9 @@ check_close_and_timing :: (window: *SDL.SDL_Window, title: string, output: strin
     check(SDL.SDL_GetWindowFromID(id) == window, "close request leaves native lifetime to caller");
     m.close_window();
 
-    ok, error := m.open_window(title, WIDTH, HEIGHT);
-    check(ok && !error && !m.window_should_close() && m.fps() == 0 && m.frame_time() == 0, "reopen with fresh timing");
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(WIDTH, HEIGHT, title);
+    check(ok && !error && !m.window_should_close() && m.get_fps() == 0 && m.get_frame_time() == 0, "reopen with fresh timing");
     m.set_target_fps(8);
     previous_before, previous_update: u64;
     x: float32 = 16;
@@ -241,7 +244,7 @@ check_close_and_timing :: (window: *SDL.SDL_Window, title: string, output: strin
         before := SDL.SDL_GetTicksNS();
         status, diagnostic = m.draw_frame(BACKGROUND, #code {
             update = SDL.SDL_GetTicksNS();
-            delta := m.frame_time();
+            delta := m.get_frame_time();
             if !sample check(delta == 0, "first update after reopen starts with zero delta");
             else {
                 earliest := cast(float64) (before - previous_update) / 1000000000;
@@ -249,15 +252,15 @@ check_close_and_timing :: (window: *SDL.SDL_Window, title: string, output: strin
                 check(earliest <= delta && delta <= latest, "update sees the delta of this ready frame");
             }
             x += cast(float32) (100 * delta);
-            m.draw_rectangle(x, 48, 24, 16, TAG);
+            m.draw_rectangle(.{x, 48, 24, 16}, TAG);
             print("update % delta % x %\n", sample, delta, x);
         });
         check(status == .PRESENTED && !diagnostic, diagnostic);
         duration_ms := cast(float64) (SDL.SDL_GetTicksNS() - before) / 1000000;
         check(duration_ms >= 124, "successful short frame obeys the configured 8 FPS period");
-        if !sample check(m.fps() == 0, "one presentation has no FPS interval");
-        else check(0 < m.fps() && m.fps() <= 8, "FPS uses completed capped presentations");
-        print("presentation % return after % ms FPS %\n", sample, duration_ms, m.fps());
+        if !sample check(m.get_fps() == 0, "one presentation has no FPS interval");
+        else check(0 < m.get_fps() && m.get_fps() <= 8, "FPS uses completed capped presentations");
+        print("presentation % return after % ms FPS %\n", sample, duration_ms, m.get_fps());
         previous_before = before;
         previous_update = update;
     }
@@ -269,9 +272,9 @@ check_close_and_timing :: (window: *SDL.SDL_Window, title: string, output: strin
 }
 
 host_poll :: (watched: SDL.SDL_Scancode = .UNKNOWN) -> s64 {
-    check(m.sdl_events.begin_poll(), "begin host poll");
+    check(sdl_events.begin_poll(), "begin host poll");
     received := forward_queue(watched);
-    check(m.sdl_events.end_poll(), "end host poll");
+    check(sdl_events.end_poll(), "end host poll");
     return received;
 }
 
@@ -279,7 +282,7 @@ forward_queue :: (watched: SDL.SDL_Scancode) -> s64 {
     received := 0;
     event: SDL.SDL_Event;
     while SDL.SDL_PollEvent(*event) {
-        check(m.sdl_events.forward_event(*event), "forward host event");
+        check(sdl_events.forward_event(*event), "forward host event");
         if event.type == SDL.SDL_EVENT_KEY_DOWN && event.key.scancode == watched received += 1;
     }
     return received;
@@ -293,15 +296,15 @@ reject_host_draw :: (reason: string, action: string) {
 check_host_states :: (window: *SDL.SDL_Window) {
     queue_key(window, .D);
     reject_host_draw("sdl_events poll", "before the first poll");
-    check(!m.key_state(.D).pressed, "a rejected draw forwards no input");
+    check(!m.is_key_pressed(.D), "a rejected draw forwards no input");
 
-    check(m.sdl_events.begin_poll(), "begin the first host poll");
+    check(sdl_events.begin_poll(), "begin the first host poll");
     reject_host_draw("end_poll", "during a poll");
-    check(!m.sdl_events.begin_poll(), "reject a nested host poll");
+    check(!sdl_events.begin_poll(), "reject a nested host poll");
     check(forward_queue(.D) == 1 && just_pressed(.D), "rejected draws leave the queued key for the host");
     reject_host_draw("end_poll", "before the poll ends");
     check(just_pressed(.D), "a rejected draw keeps the forwarded press");
-    check(m.sdl_events.end_poll() && !m.sdl_events.end_poll(), "end the poll once");
+    check(sdl_events.end_poll() && !sdl_events.end_poll(), "end the poll once");
     check(just_pressed(.D), "the completed snapshot keeps the forwarded press");
     print("PASS host poll states, nested poll rejection and preserved queue\n");
 }
@@ -317,7 +320,7 @@ check_host_explicit :: (title: string, output: string) {
     check(owner.status == .READY && !error, error);
     reject_host_draw("current frame", "during explicit ownership");
     draw_scene();
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     check(ok && !error, error);
     check(capture.check_image(title, tprint("%/explicit.bmp", output), WIDTH, HEIGHT, first_size_pixel), "explicit host scene");
     print("PASS explicit host frames\n");
@@ -335,7 +338,7 @@ check_host_snapshot :: (window: *SDL.SDL_Window, title: string, output: string) 
             reject_host_draw("current frame", "inside a scoped frame");
             space := m.key_state(.SPACE);
             check(space.pressed && space.released && space.press_count == 2, "each draw sees both taps from the poll");
-            check(!m.key_state(.E).pressed, "a draw leaves later input queued");
+            check(!m.is_key_pressed(.E), "a draw leaves later input queued");
             draw_scene();
         });
         check(status == .PRESENTED && !diagnostic, diagnostic);
@@ -344,19 +347,19 @@ check_host_snapshot :: (window: *SDL.SDL_Window, title: string, output: string) 
 
     check(host_poll(.E) == 1 && just_pressed(.E), "the host receives the later key once");
     check(m.key_state(.SPACE).press_count == 0, "the next poll clears the taps");
-    check(host_poll(.E) == 0 && !m.key_state(.E).pressed && m.key_state(.E).press_count == 0, "an empty poll clears the press");
+    check(host_poll(.E) == 0 && !m.is_key_pressed(.E) && m.key_state(.E).press_count == 0, "an empty poll clears the press");
     print("PASS two draws from one host poll\n");
 }
 
 check_host_skips :: (window: *SDL.SDL_Window, title: string, output: string) {
-    prior_fps := m.fps();
+    prior_fps := m.get_fps();
     status, diagnostic := m.draw_frame(ABANDONED, #code {
-        m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+        m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
         check(SDL.SDL_MinimizeWindow(window) && SDL.SDL_SyncWindow(window), "minimize during a host frame");
         print("BEGIN host skip at presentation\n");
     });
     print("END host skip at presentation\n");
-    check(status == .SKIPPED && !diagnostic && m.fps() == prior_fps, "host presentation skips when minimized");
+    check(status == .SKIPPED && !diagnostic && m.get_fps() == prior_fps, "host presentation skips when minimized");
 
     queue_key(window, .C);
     host_poll();
@@ -367,8 +370,8 @@ check_host_skips :: (window: *SDL.SDL_Window, title: string, output: string) {
         start := SDL.SDL_GetTicksNS();
         status, diagnostic = m.draw_frame(ABANDONED, #code check(false, "ran a host body while minimized"));
         fastest_ms = min(fastest_ms, cast(float64) (SDL.SDL_GetTicksNS() - start) / 1000000);
-        check(status == .SKIPPED && !diagnostic && m.fps() == prior_fps, "a minimized host draw skips");
-        check(just_pressed(.C) && !m.key_state(.F).pressed, "a skipped host draw keeps the snapshot and the queue");
+        check(status == .SKIPPED && !diagnostic && m.get_fps() == prior_fps, "a minimized host draw skips");
+        check(just_pressed(.C) && !m.is_key_pressed(.F), "a skipped host draw keeps the snapshot and the queue");
     }
     print("END host skips at frame start\n");
     print("Fastest skipped host draw took % ms\n", fastest_ms);
@@ -403,13 +406,14 @@ check_host_pacing :: () {
         check(status == .PRESENTED && !diagnostic, diagnostic);
         duration_ms := cast(float64) (SDL.SDL_GetTicksNS() - before) / 1000000;
         check(duration_ms >= 124, "a presented host frame obeys the configured 8 FPS period");
-        if sample check(0 < m.fps() && m.fps() <= 8, "host FPS uses completed capped presentations");
-        print("host presentation % return after % ms FPS %\n", sample, duration_ms, m.fps());
+        if sample check(0 < m.get_fps() && m.get_fps() <= 8, "host FPS uses completed capped presentations");
+        print("host presentation % return after % ms FPS %\n", sample, duration_ms, m.get_fps());
     }
 }
 
 check_host :: (title: string, output: string) {
-    ok, error := m.open_window_for_host_events(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window_for_host_events(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     defer SDL.SDL_Quit();
     defer m.close_window();
@@ -421,7 +425,8 @@ check_host :: (title: string, output: string) {
     check_host_skips(window, title, output);
     check_host_close(window);
 
-    ok, error = m.open_window_for_host_events(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error = m.init_window_for_host_events(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     reject_host_draw("sdl_events poll", "after reopening");
     check_host_pacing();
@@ -434,11 +439,12 @@ main :: () {
     defer free(args.data);
     check(args.count == 2, "usage: loop.exe EVIDENCE_DIRECTORY");
     status, diagnostic := m.draw_frame(ABANDONED, #code check(false, "ran before open"));
-    check(status == .FAILED && contains(diagnostic, "Open a window"), "reject missing window");
+    check(status == .FAILED && contains(diagnostic, "init_window"), "reject missing window");
     title := sprint("mrknlib loop checks %", Win.GetCurrentProcessId());
     defer free(title);
 
-    ok, error := m.open_window(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     window := ready_window();
     check(SDL.SDL_GetWindowDisplayScale(window) == 1, "use 100% display scaling");

@@ -25,18 +25,19 @@ ink :: (row: [] Mask, x: s64, y: s64) -> bool {
 }
 
 panel :: (x: s64, y: s64, scale: s64, color: RGB) -> RGB {
-    if y == 11 * scale || y == 24 * scale return .[114, 132, 156];
+    second := 13 * scale + 2;
+    if y == 11 * scale || y == second + 11 * scale return .[114, 132, 156];
     if y < 13 * scale {
         if ink(.[C, LOWER_A, LOWER_F, ACUTE_E, SPACE, QUESTION], x / scale, y / scale) return color;
-    } else {
-        if ink(.[A, SPACE, B], x / scale, y / scale - 13) return color;
+    } else if y >= second {
+        if ink(.[A, SPACE, B], x / scale, (y - second) / scale) return color;
     }
     return .[24, 36, 48];
 }
 
 scene :: (x: s64, y: s64) -> RGB {
-    if 48 <= x && x < 84 && 40 <= y && y < 66 return panel(x-48, y-40, 1, .[24, 210, 180]);
-    if 116 <= x && x < 188 && 40 <= y && y < 92 return panel(x-116, y-40, 2, .[172, 144, 36]);
+    if 48 <= x && x < 84 && 40 <= y && y < 68 return panel(x-48, y-40, 1, .[24, 210, 180]);
+    if 116 <= x && x < 188 && 40 <= y && y < 94 return panel(x-116, y-40, 2, .[172, 144, 36]);
     if x < 4 && y < 8 && ink(.[A], x+2, y+5) return .[255, 255, 255];
     if x >= 314 && y >= 148 && ink(.[A], (x-314)/2, (y-148)/2) return .[255, 255, 255];
     if 224 <= x && x < 272 && 40 <= y && y < 66 return .[42, 60, 102];
@@ -63,71 +64,72 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-open_fixture :: (title: string) -> mrknlib.Texture {
-    ok, error := mrknlib.open_window(title, 320, 160);
+open_fixture :: (title: string) -> mrknlib.Texture2D {
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(320, 160, title);
     check(ok && !error, error);
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     sprite, reason := mrknlib.create_texture(1, 1, u8.[42, 60, 102, 255]);
     check(sprite.id && !reason, reason);
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     return sprite;
 }
 
-begin :: (limit: s32 = 0) -> mrknlib.Frame_Owner {
-    mrknlib.poll_events();
+begin :: (limit: s32 = 0) -> mrknlib.FrameOwner {
+    mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(.{12, 18, 30, 255}, limit);
     check(owner.status == .READY && !error, tprint("begin_frame %", error));
     return owner;
 }
 
-present :: (owner: mrknlib.Frame_Owner) {
-    ok, error := mrknlib.end_frame(owner);
+present :: (owner: mrknlib.FrameOwner) {
+    _, error, ok := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("rectangles % draws %\n", stats.rectangle_calls, stats.native_draws);
 }
 
 guides :: (font: mrknlib.Font, x: float32, scale: s32) {
-    m, error := mrknlib.measure_text(font, SAMPLE, scale);
-    check(!error && m.width == 36 * scale && m.height == 26 * scale &&
-          m.line_count == 2 && m.line_height == 13 * scale && m.first_baseline == 11 * scale &&
+    m, error := mrknlib.measure_text_lines(font, SAMPLE, xx (font.base_size * scale), 0);
+    check(!error && m.width == cast(float32) (36 * scale) && m.height == cast(float32) (26 * scale + 2) &&
+          m.line_count == 2 && m.line_height == cast(float32) (13 * scale + 2) && m.first_baseline == cast(float32) (11 * scale) &&
           !m.fallback_count, tprint("sample at scale % measured % %", scale, m, error));
-    mrknlib.draw_rectangle(x, 40, xx m.width, xx m.height, .{24, 36, 48, 255});
+    mrknlib.draw_rectangle(.{x, 40, m.width, m.height}, .{24, 36, 48, 255});
     for line: 0..1 {
         y := 40 + m.first_baseline + line * m.line_height;
-        mrknlib.draw_rectangle(x, xx y, xx m.width, 1, .{114, 132, 156, 255});
+        mrknlib.draw_rectangle(.{x, y, m.width, 1}, .{114, 132, 156, 255});
     }
 }
 
-draw_scene :: (font: mrknlib.Font, sprite: mrknlib.Texture, late: bool, scrolled := false) {
+draw_scene :: (font: mrknlib.Font, sprite: mrknlib.Texture2D, late: bool, scrolled := false) {
     guides(font, 48, 1);
     guides(font, 116, 2);
-    ok, error := mrknlib.draw_text(font, SAMPLE, .{48, 40}, 1, .{24, 210, 180, 255});
+    ok, error := mrknlib.draw_text(font, SAMPLE, .{48, 40}, xx (font.base_size), 0, .{24, 210, 180, 255});
     check(ok && !error, error);
-    ok, error = mrknlib.draw_text(font, SAMPLE, .{116, 40}, 2, .{246, 198, 30, 170});
+    ok, error = mrknlib.draw_text(font, SAMPLE, .{116, 40}, xx (font.base_size * 2), 0, .{246, 198, 30, 170});
     check(ok && !error, error);
     if scrolled {
-        lines :: 1_290_557;
+        lines :: 1_118_483;
         spaces :: 5_592_407;
         bytes := cast(*u8) alloc(lines + spaces + 1);
         defer free(bytes);
         memset(bytes, #char "\n", lines);
         memset(bytes + lines, #char " ", spaces);
         bytes[lines + spaces] = #char "A";
-        ok, error = mrknlib.draw_text(font, .{lines + spaces + 1, bytes}, .{-33_554_444, -16_777_246});
+        ok, error = mrknlib.draw_text(font, .{lines + spaces + 1, bytes}, .{-33_554_444, -16_777_250}, xx (font.base_size), 0, mrknlib.WHITE);
     } else {
-        ok, error = mrknlib.draw_text(font, "A", .{-2, -5});
+        ok, error = mrknlib.draw_text(font, "A", .{-2, -5}, xx (font.base_size), 0, mrknlib.WHITE);
     }
     check(ok && !error, error);
-    ok, error = mrknlib.draw_text(font, "A", .{314, 148}, 2);
+    ok, error = mrknlib.draw_text(font, "A", .{314, 148}, xx (font.base_size * 2), 0, mrknlib.WHITE);
     check(ok && !error, error);
-    drawn, diagnostic := mrknlib.draw_sprite(sprite, .{224, 40}, scale = .{48, 26});
+    drawn, diagnostic := mrknlib.draw_texture(sprite, .{0, 0, 1, 1}, .{224, 40, 48, 26}, .{}, 0);
     check(drawn && !diagnostic, tprint("draw sprite: %", diagnostic));
     if late {
-        m, reason := mrknlib.measure_text(font, LATE, 2);
+        m, reason := mrknlib.measure_text_lines(font, LATE, 26, 0);
         check(!reason && m.width == 48 && m.height == 26 && m.fallback_count == 2,
               tprint("late text measured % %", m, reason));
-        ok, error = mrknlib.draw_text(font, LATE, .{224, 40}, 2);
+        ok, error = mrknlib.draw_text(font, LATE, .{224, 40}, xx (font.base_size * 2), 0, mrknlib.WHITE);
         check(ok && !error, error);
         mrknlib.draw_rectangle(224, 40, 2, 6, .{255, 99, 72, 255});
     }
@@ -143,15 +145,15 @@ main :: () {
 
     font, error := mrknlib.load_font("assets/fonts/6x13.bdf");
     check(font.id && !error, error);
-    ok, reason := mrknlib.draw_text(font, SAMPLE, .{});
+    ok, reason := mrknlib.draw_text(font, SAMPLE, .{}, xx (font.base_size), 0, mrknlib.WHITE);
     check(!ok && reason, "reject drawing outside a frame");
     sprite := open_fixture(title);
     owner := begin();
     for text: string.["", "  \n "] {
-        ok, reason = mrknlib.draw_text(font, text, .{});
+        ok, reason = mrknlib.draw_text(font, text, .{}, xx (font.base_size), 0, mrknlib.WHITE);
         check(ok && !reason, reason);
     }
-    ok, reason = mrknlib.draw_text(font, SAMPLE, .{}, 0);
+    ok, reason = mrknlib.draw_text(font, SAMPLE, .{}, 0, 0, mrknlib.WHITE);
     check(!ok && reason, "reject zero scale");
     present(owner);
     check(capture.check_clear(title, tprint("%/blank.bmp", args[1]), .[12, 18, 30]), "blank frame");
@@ -172,25 +174,25 @@ main :: () {
     }
 
     owner = begin();
-    ok, reason = mrknlib.draw_text(font, "A", .{-83_886_080, -184_549_376}, 16_777_217);
+    ok, reason = mrknlib.draw_text(font, "A", .{-5_242_875, -11_534_325}, xx (font.base_size * 1_048_576), 0, mrknlib.WHITE);
     check(ok && !reason, reason);
     present(owner);
     edge := tprint("%/edge.bmp", args[1]);
     check(capture.check_image(title, edge, 320, 160, clipped_cell), edge);
-    check(mrknlib.release_texture(sprite), "release sprite");
+    check(mrknlib.unload_texture(sprite), "release sprite");
     mrknlib.close_window();
 
     sprite = open_fixture(title);
     owner = begin();
     draw_scene(font, sprite, true);
-    check(mrknlib.release_font(font), "release queued font");
+    check(mrknlib.unload_font(font), "release queued font");
     print("Released queued font\n");
-    ok, reason = mrknlib.draw_text(font, SAMPLE, .{});
-    check(!ok && reason && !mrknlib.release_font(font), "reject released font");
+    ok, reason = mrknlib.draw_text(font, SAMPLE, .{}, xx (font.base_size), 0, mrknlib.WHITE);
+    check(!ok && reason && !mrknlib.unload_font(font), "reject released font");
     present(owner);
     file := tprint("%/released.bmp", args[1]);
     check(capture.check_image(title, file, 320, 160, fallback), file);
-    check(mrknlib.release_texture(sprite), "release second sprite");
+    check(mrknlib.unload_texture(sprite), "release second sprite");
     mrknlib.close_window();
     print("PASS % text\n", renderer_protocol_backend(DRAWING_RENDERER));
 }

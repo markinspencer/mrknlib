@@ -24,23 +24,23 @@ expect :: (name: string, actual: float32, expected: float32, tolerance: float32 
     expect(name, float32.[actual], float32.[expected], tolerance);
 }
 
-expect :: (name: string, actual: Vec2, expected: Vec2) {
+expect :: (name: string, actual: Vector2, expected: Vector2) {
     expect(name, float32.[actual.x, actual.y], float32.[expected.x, expected.y], 0.000002);
 }
 
-expect :: (name: string, actual: Vec3, expected: Vec3) {
+expect :: (name: string, actual: Vector3, expected: Vector3) {
     expect(name, float32.[actual.x, actual.y, actual.z], float32.[expected.x, expected.y, expected.z], 0.000002);
 }
 
-expect :: (name: string, actual: Vec4, expected: Vec4) {
+expect :: (name: string, actual: Vector4, expected: Vector4) {
     expect(name, float32.[actual.x, actual.y, actual.z, actual.w],
         float32.[expected.x, expected.y, expected.z, expected.w], 0.000002);
 }
 
 lanes :: ($T: Type, x: float32, y: float32, z: float32, w: float32) -> T {
-    #if T == Vec2 return .{x, y};
-    #if T == Vec3 return .{x, y, z};
-    #if T == Vec4 return .{x, y, z, w};
+    #if T == Vector2 return .{x, y};
+    #if T == Vector3 return .{x, y, z};
+    #if T == Vector4 return .{x, y, z, w};
 }
 
 check_scalars :: () {
@@ -77,18 +77,18 @@ check_nearly_equal :: () {
     expect("infinity and one", !nearly_equal(FLOAT32_INFINITY, 1));
     expect("NaN", !nearly_equal(FLOAT32_NAN, FLOAT32_NAN));
 
-    expect("Vec2 inside tolerance", nearly_equal(Vec2.{1000000, 0}, .{1000000.5, 0.0000005}));
-    expect("Vec2 x", !nearly_equal(Vec2.{1, 2}, .{1.1, 2}));
-    expect("Vec2 y", !nearly_equal(Vec2.{1, 2}, .{1, 2.1}));
-    expect("Vec3 inside tolerance", nearly_equal(Vec3.{1000000, 0, 3}, .{1000000.5, 0.0000005, 3}));
-    expect("Vec3 x", !nearly_equal(Vec3.{1, 2, 3}, .{1.1, 2, 3}));
-    expect("Vec3 y", !nearly_equal(Vec3.{1, 2, 3}, .{1, 2.1, 3}));
-    expect("Vec3 z", !nearly_equal(Vec3.{1, 2, 3}, .{1, 2, 3.1}));
-    expect("Vec4 inside tolerance", nearly_equal(Vec4.{1000000, 0, 3, 4}, .{1000000.5, 0.0000005, 3, 4}));
-    expect("Vec4 x", !nearly_equal(Vec4.{1, 2, 3, 4}, .{1.1, 2, 3, 4}));
-    expect("Vec4 y", !nearly_equal(Vec4.{1, 2, 3, 4}, .{1, 2.1, 3, 4}));
-    expect("Vec4 z", !nearly_equal(Vec4.{1, 2, 3, 4}, .{1, 2, 3.1, 4}));
-    expect("Vec4 w", !nearly_equal(Vec4.{1, 2, 3, 4}, .{1, 2, 3, 4.1}));
+    expect("Vector2 inside tolerance", nearly_equal(Vector2.{1000000, 0}, .{1000000.5, 0.0000005}));
+    expect("Vector2 x", !nearly_equal(Vector2.{1, 2}, .{1.1, 2}));
+    expect("Vector2 y", !nearly_equal(Vector2.{1, 2}, .{1, 2.1}));
+    expect("Vector3 inside tolerance", nearly_equal(Vector3.{1000000, 0, 3}, .{1000000.5, 0.0000005, 3}));
+    expect("Vector3 x", !nearly_equal(Vector3.{1, 2, 3}, .{1.1, 2, 3}));
+    expect("Vector3 y", !nearly_equal(Vector3.{1, 2, 3}, .{1, 2.1, 3}));
+    expect("Vector3 z", !nearly_equal(Vector3.{1, 2, 3}, .{1, 2, 3.1}));
+    expect("Vector4 inside tolerance", nearly_equal(Vector4.{1000000, 0, 3, 4}, .{1000000.5, 0.0000005, 3, 4}));
+    expect("Vector4 x", !nearly_equal(Vector4.{1, 2, 3, 4}, .{1.1, 2, 3, 4}));
+    expect("Vector4 y", !nearly_equal(Vector4.{1, 2, 3, 4}, .{1, 2.1, 3, 4}));
+    expect("Vector4 z", !nearly_equal(Vector4.{1, 2, 3, 4}, .{1, 2, 3.1, 4}));
+    expect("Vector4 w", !nearly_equal(Vector4.{1, 2, 3, 4}, .{1, 2, 3, 4.1}));
     print("Near equality\n");
 }
 
@@ -127,59 +127,59 @@ check_components :: ($T: Type) {
 }
 
 check_sizes :: () {
-    expect("Vec2 dot", dot(Vec2.{1, 2}, .{5, -6}), -7);
-    expect("Vec3 dot", dot(Vec3.{1, 2, 3}, .{5, -6, 7}), 14);
-    expect("Vec4 dot", dot(Vec4.{1, 2, 3, 4}, .{5, -6, 7, 8}), 46);
-    expect("Vec2 length", length(Vec2.{3, -4}), 5);
-    expect("Vec3 length", length(Vec3.{2, 3, -6}), 7);
-    expect("Vec4 length", length(Vec4.{1, 2, 4, -10}), 11);
-    expect("Vec2 length_squared", length_squared(Vec2.{3, -4}), 25);
-    expect("Vec3 length_squared", length_squared(Vec3.{2, 3, -6}), 49);
-    expect("Vec4 length_squared", length_squared(Vec4.{1, 2, 3, 4}), 30);
-    expect("Vec2 distance", distance(Vec2.{1, 1}, .{4, -3}), 5);
-    expect("Vec3 distance", distance(Vec3.{1, 1, 1}, .{3, 4, -5}), 7);
-    expect("Vec4 distance", distance(Vec4.{1, 2, 3, 4}, .{1, 2, 3, 1}), 3);
-    expect("Vec2 distance_squared", distance_squared(Vec2.{1, 1}, .{4, -3}), 25);
-    expect("Vec3 distance_squared", distance_squared(Vec3.{1, 1, 1}, .{3, 4, -5}), 49);
-    expect("Vec4 distance_squared", distance_squared(Vec4.{1, 2, 3, 4}, .{1, 2, 3, 1}), 9);
-    expect("length of a large vector", length(Vec2.{3.0e30, 4.0e30}), 5.0e30);
-    expect("length of a tiny vector", length(Vec2.{3.0e-30, 4.0e-30}) * 1.0e30, 5);
+    expect("Vector2 dot", dot(Vector2.{1, 2}, .{5, -6}), -7);
+    expect("Vector3 dot", dot(Vector3.{1, 2, 3}, .{5, -6, 7}), 14);
+    expect("Vector4 dot", dot(Vector4.{1, 2, 3, 4}, .{5, -6, 7, 8}), 46);
+    expect("Vector2 length", length(Vector2.{3, -4}), 5);
+    expect("Vector3 length", length(Vector3.{2, 3, -6}), 7);
+    expect("Vector4 length", length(Vector4.{1, 2, 4, -10}), 11);
+    expect("Vector2 length_squared", length_squared(Vector2.{3, -4}), 25);
+    expect("Vector3 length_squared", length_squared(Vector3.{2, 3, -6}), 49);
+    expect("Vector4 length_squared", length_squared(Vector4.{1, 2, 3, 4}), 30);
+    expect("Vector2 distance", distance(Vector2.{1, 1}, .{4, -3}), 5);
+    expect("Vector3 distance", distance(Vector3.{1, 1, 1}, .{3, 4, -5}), 7);
+    expect("Vector4 distance", distance(Vector4.{1, 2, 3, 4}, .{1, 2, 3, 1}), 3);
+    expect("Vector2 distance_squared", distance_squared(Vector2.{1, 1}, .{4, -3}), 25);
+    expect("Vector3 distance_squared", distance_squared(Vector3.{1, 1, 1}, .{3, 4, -5}), 49);
+    expect("Vector4 distance_squared", distance_squared(Vector4.{1, 2, 3, 4}, .{1, 2, 3, 1}), 9);
+    expect("length of a large vector", length(Vector2.{3.0e30, 4.0e30}), 5.0e30);
+    expect("length of a tiny vector", length(Vector2.{3.0e-30, 4.0e-30}) * 1.0e30, 5);
 
-    expect("Vec2 normalize", normalize(Vec2.{3, -4}), .{0.6, -0.8});
-    expect("Vec3 normalize", normalize(Vec3.{0, 3, -4}), .{0, 0.6, -0.8});
-    expect("Vec4 normalize", normalize(Vec4.{1, 1, -1, 1}), .{0.5, 0.5, -0.5, 0.5});
-    expect("Vec4 normalize w", normalize(Vec4.{0, 0, 0, -2}), .{0, 0, 0, -1});
-    expect("Vec2 normalize zero", normalize(Vec2.{}), .{0, 0});
-    expect("Vec3 normalize zero", normalize(Vec3.{}), .{0, 0, 0});
-    expect("Vec4 normalize zero", normalize(Vec4.{}), .{0, 0, 0, 0});
-    expect("normalize a large vector", normalize(Vec3.{0, 3.0e30, 4.0e30}), .{0, 0.6, 0.8});
-    expect("normalize a tiny vector", normalize(Vec3.{0, 3.0e-30, 4.0e-30}), .{0, 0.6, 0.8});
+    expect("Vector2 normalize", normalize(Vector2.{3, -4}), .{0.6, -0.8});
+    expect("Vector3 normalize", normalize(Vector3.{0, 3, -4}), .{0, 0.6, -0.8});
+    expect("Vector4 normalize", normalize(Vector4.{1, 1, -1, 1}), .{0.5, 0.5, -0.5, 0.5});
+    expect("Vector4 normalize w", normalize(Vector4.{0, 0, 0, -2}), .{0, 0, 0, -1});
+    expect("Vector2 normalize zero", normalize(Vector2.{}), .{0, 0});
+    expect("Vector3 normalize zero", normalize(Vector3.{}), .{0, 0, 0});
+    expect("Vector4 normalize zero", normalize(Vector4.{}), .{0, 0, 0, 0});
+    expect("normalize a large vector", normalize(Vector3.{0, 3.0e30, 4.0e30}), .{0, 0.6, 0.8});
+    expect("normalize a tiny vector", normalize(Vector3.{0, 3.0e-30, 4.0e-30}), .{0, 0.6, 0.8});
 
-    expect("clamp_length above", clamp_length(Vec2.{3, -4}, 1, 2), .{1.2, -1.6});
-    expect("clamp_length below", clamp_length(Vec2.{3, -4}, 10, 20), .{6, -8});
-    expect("clamp_length inside", clamp_length(Vec2.{3, -4}, 1, 10), .{3, -4});
-    expect("clamp_length zero", clamp_length(Vec2.{}, 1, 2), .{0, 0});
-    expect("Vec3 clamp_length", clamp_length(Vec3.{2, 3, 6}, 1, 3.5), .{1, 1.5, 3});
-    expect("Vec4 clamp_length", clamp_length(Vec4.{1, 2, 4, 10}, 22, 30), .{2, 4, 8, 20});
+    expect("clamp_length above", clamp_length(Vector2.{3, -4}, 1, 2), .{1.2, -1.6});
+    expect("clamp_length below", clamp_length(Vector2.{3, -4}, 10, 20), .{6, -8});
+    expect("clamp_length inside", clamp_length(Vector2.{3, -4}, 1, 10), .{3, -4});
+    expect("clamp_length zero", clamp_length(Vector2.{}, 1, 2), .{0, 0});
+    expect("Vector3 clamp_length", clamp_length(Vector3.{2, 3, 6}, 1, 3.5), .{1, 1.5, 3});
+    expect("Vector4 clamp_length", clamp_length(Vector4.{1, 2, 4, 10}, 22, 30), .{2, 4, 8, 20});
     print("Lengths and distances\n");
 }
 
 check_movement :: () {
-    origin := Vec2.{0, 0};
-    target := Vec2.{3, 4};
+    origin := Vector2.{0, 0};
+    target := Vector2.{3, 4};
     expect("move part way", move_towards(origin, target, 2), .{1.2, 1.6});
     expect("move zero distance", move_towards(origin, target, 0), origin);
     expect("move the exact distance", move_towards(origin, target, 5), target);
     expect("move past the target", move_towards(origin, target, 9), target);
     expect("move away", move_towards(origin, target, -5), .{-3, -4});
     expect("move away while on the target", move_towards(target, target, -5), target);
-    expect("Vec3 move", move_towards(Vec3.{1, 1, 1}, .{3, 4, 7}, 3.5), .{2, 2.5, 4});
-    expect("Vec3 stop", move_towards(Vec3.{1, 1, 1}, .{3, 4, 7}, 8), .{3, 4, 7});
-    expect("Vec4 move", move_towards(Vec4.{}, .{1, 2, 4, 10}, 5.5), .{0.5, 1, 2, 5});
-    expect("Vec4 stop", move_towards(Vec4.{}, .{1, 2, 4, 10}, 12), .{1, 2, 4, 10});
+    expect("Vector3 move", move_towards(Vector3.{1, 1, 1}, .{3, 4, 7}, 3.5), .{2, 2.5, 4});
+    expect("Vector3 stop", move_towards(Vector3.{1, 1, 1}, .{3, 4, 7}, 8), .{3, 4, 7});
+    expect("Vector4 move", move_towards(Vector4.{}, .{1, 2, 4, 10}, 5.5), .{0.5, 1, 2, 5});
+    expect("Vector4 stop", move_towards(Vector4.{}, .{1, 2, 4, 10}, 12), .{1, 2, 4, 10});
 
-    start, start_tangent := Vec3.{64, 0, 0}, Vec3.{0, 64, 0};
-    end, end_tangent := Vec3.{0, 0, 64}, Vec3.{64, 0, 0};
+    start, start_tangent := Vector3.{64, 0, 0}, Vector3.{0, 64, 0};
+    end, end_tangent := Vector3.{0, 0, 64}, Vector3.{64, 0, 0};
     expect("cubic_hermite start", cubic_hermite(start, start_tangent, end, end_tangent, 0), start);
     expect("cubic_hermite end", cubic_hermite(start, start_tangent, end, end_tangent, 1), end);
     expect("cubic_hermite quarter", cubic_hermite(start, start_tangent, end, end_tangent, 0.25), .{51, 9, 10});
@@ -187,10 +187,10 @@ check_movement :: () {
 }
 
 check_directions :: () {
-    expect("Vec2 cross", cross(Vec2.{1, 2}, .{3, 4}), -2);
-    expect("x cross y", cross(Vec3.{1, 0, 0}, .{0, 1, 0}), .{0, 0, 1});
-    expect("y cross x", cross(Vec3.{0, 1, 0}, .{1, 0, 0}), .{0, 0, -1});
-    expect("Vec3 cross", cross(Vec3.{1, 2, 3}, .{4, 5, 6}), .{-3, 6, -3});
+    expect("Vector2 cross", cross(Vector2.{1, 2}, .{3, 4}), -2);
+    expect("x cross y", cross(Vector3.{1, 0, 0}, .{0, 1, 0}), .{0, 0, 1});
+    expect("y cross x", cross(Vector3.{0, 1, 0}, .{1, 0, 0}), .{0, 0, -1});
+    expect("Vector3 cross", cross(Vector3.{1, 2, 3}, .{4, 5, 6}), .{-3, 6, -3});
 
     expect("signed_angle x to y", signed_angle(.{1, 0}, .{0, 1}), QUARTER_TURN);
     expect("signed_angle y to x", signed_angle(.{0, 1}, .{1, 0}), -QUARTER_TURN);
@@ -208,12 +208,12 @@ check_directions :: () {
     expect("angle_between nearly parallel", angle_between(.{1, 0, 0}, .{1, 0.0001, 0}), 0.0001, tolerance = 1.0e-9);
     expect("angle_between zero", angle_between(.{0, 0, 0}, .{-1, -1, -1}), 0);
 
-    expect("project_onto x", project_onto(Vec3.{2, 3, 0}, .{1, 0, 0}), .{2, 0, 0});
-    expect("reject_from x", reject_from(Vec3.{2, 3, 0}, .{1, 0, 0}), .{0, 3, 0});
-    expect("project_onto diagonal", project_onto(Vec3.{1, 2, 3}, .{1, 1, 0}), .{1.5, 1.5, 0});
-    expect("reject_from diagonal", reject_from(Vec3.{1, 2, 3}, .{1, 1, 0}), .{-0.5, 0.5, 3});
-    expect("project_onto zero", project_onto(Vec3.{1, 2, 3}, .{}), .{0, 0, 0});
-    expect("reject_from zero", reject_from(Vec3.{1, 2, 3}, .{}), .{1, 2, 3});
+    expect("project_onto x", project_onto(Vector3.{2, 3, 0}, .{1, 0, 0}), .{2, 0, 0});
+    expect("reject_from x", reject_from(Vector3.{2, 3, 0}, .{1, 0, 0}), .{0, 3, 0});
+    expect("project_onto diagonal", project_onto(Vector3.{1, 2, 3}, .{1, 1, 0}), .{1.5, 1.5, 0});
+    expect("reject_from diagonal", reject_from(Vector3.{1, 2, 3}, .{1, 1, 0}), .{-0.5, 0.5, 3});
+    expect("project_onto zero", project_onto(Vector3.{1, 2, 3}, .{}), .{0, 0, 0});
+    expect("reject_from zero", reject_from(Vector3.{1, 2, 3}, .{}), .{1, 2, 3});
 
     expect("perpendicular smallest x", perpendicular(.{1, 2, 3}), .{0, 3, -2});
     expect("perpendicular smallest y", perpendicular(.{3, 1, 2}), .{-2, 0, 3});
@@ -231,16 +231,16 @@ check_directions :: () {
 }
 
 check_surfaces :: () {
-    expect("Vec2 reflect", reflect(Vec2.{2, -3}, .{0, 1}), .{2, 3});
-    expect("Vec2 reflect slope", reflect(Vec2.{5, 0}, .{0.6, 0.8}), .{1.4, -4.8});
-    expect("Vec3 reflect", reflect(Vec3.{1, 0, 5}, .{0, 0.6, 0.8}), .{1, -4.8, -1.4});
-    expect("refract same medium", refract(Vec2.{0.6, -0.8}, .{0, 1}, 1), .{0.6, -0.8});
-    expect("Vec2 refract", refract(Vec2.{0.6, -0.8}, .{0, 1}, 0.5), .{0.3, -0.9539392});
-    expect("Vec2 total internal reflection", refract(Vec2.{0.6, -0.8}, .{0, 1}, 2), .{0, 0});
-    expect("Vec3 refract", refract(Vec3.{0, 0.6, -0.8}, .{0, 0, 1}, 0.5), .{0, 0.3, -0.9539392});
-    expect("Vec3 total internal reflection", refract(Vec3.{0, 0.6, -0.8}, .{0, 0, 1}, 2), .{0, 0, 0});
+    expect("Vector2 reflect", reflect(Vector2.{2, -3}, .{0, 1}), .{2, 3});
+    expect("Vector2 reflect slope", reflect(Vector2.{5, 0}, .{0.6, 0.8}), .{1.4, -4.8});
+    expect("Vector3 reflect", reflect(Vector3.{1, 0, 5}, .{0, 0.6, 0.8}), .{1, -4.8, -1.4});
+    expect("refract same medium", refract(Vector2.{0.6, -0.8}, .{0, 1}, 1), .{0.6, -0.8});
+    expect("Vector2 refract", refract(Vector2.{0.6, -0.8}, .{0, 1}, 0.5), .{0.3, -0.9539392});
+    expect("Vector2 total internal reflection", refract(Vector2.{0.6, -0.8}, .{0, 1}, 2), .{0, 0});
+    expect("Vector3 refract", refract(Vector3.{0, 0.6, -0.8}, .{0, 0, 1}, 0.5), .{0, 0.3, -0.9539392});
+    expect("Vector3 total internal reflection", refract(Vector3.{0, 0.6, -0.8}, .{0, 0, 1}, 2), .{0, 0, 0});
 
-    a, b, c := Vec3.{1, 1, 5}, Vec3.{5, 1, 5}, Vec3.{1, 3, 5};
+    a, b, c := Vector3.{1, 1, 5}, Vector3.{5, 1, 5}, Vector3.{1, 3, 5};
     weights, ok := barycentric(.{1.4, 2, 5}, a, b, c);
     expect("barycentric accepts a triangle", ok);
     expect("barycentric inside", weights, .{0.4, 0.1, 0.5});
@@ -264,7 +264,7 @@ check_surfaces :: () {
     weights, ok = barycentric(.{}, .{-2.0e38, 0, 0}, .{2.0e38, 0, 0}, .{0, 2.0e38, 0});
     expect("barycentric rejects a side past float32", !ok);
     expect("barycentric long side weights", weights, .{0, 0, 0});
-    for far: Vec3.[.{2.0e20, 2.0e20, 0}, .{4.0e20, -3.0e20, 0}, .{-3.0e20, 4.0e20, 0}] {
+    for far: Vector3.[.{2.0e20, 2.0e20, 0}, .{4.0e20, -3.0e20, 0}, .{-3.0e20, 4.0e20, 0}] {
         weights, ok = barycentric(far, .{}, .{1.0e-18, 0, 0}, .{0, 1.0e-18, 0});
         expect("barycentric rejects one weight past float32", !ok);
         expect("barycentric large weights", weights, .{0, 0, 0});
@@ -273,12 +273,12 @@ check_surfaces :: () {
 }
 
 check_rotations :: () {
-    v := Vec3.{1, 2, 3};
-    expect("Vec2 rotate", rotate(Vec2.{2, -3}, QUARTER_TURN), .{3, 2});
+    v := Vector3.{1, 2, 3};
+    expect("Vector2 rotate", rotate(Vector2.{2, -3}, QUARTER_TURN), .{3, 2});
     expect("identity quaternion", rotate(v, mrknlib.Quaternion.{}), v);
     expect("quarter turn quaternion", rotate(v, .{0, 0, 0.70710678, 0.70710678}), .{-2, 1, 3});
     expect("third turn quaternion", rotate(v, .{0.5, 0.5, 0.5, 0.5}), .{3, 1, 2});
-    expect("quaternion length scales", rotate(v, .{0, 0, 0, 2}), .{4, 8, 12});
+    expect("quaternion length scales", vector3_rotate_by_quaternion(v, .{0, 0, 0, 2}), .{4, 8, 12});
     expect("long axis", rotate(v, .{0, 0, 5}, QUARTER_TURN), .{-2, 1, 3});
     expect("diagonal axis", rotate(v, .{1, 1, 1}, 2.0943951), .{3, 1, 2});
     expect("zero axis", rotate(v, .{}, QUARTER_TURN), v);
@@ -287,23 +287,23 @@ check_rotations :: () {
 
 check_matrix :: () {
     matrix := Matrix.{.{1, 2, 3, 9}, .{4, 5, 6, 9}, .{7, 8, 10, 9}, .{11, 12, 13, 1}};
-    expect("Vec2 apply", apply(matrix, Vec2.{1, 2}), .{20, 24});
-    expect("Vec3 apply", apply(matrix, Vec3.{1, 2, 3}), .{41, 48, 58});
-    expect("identity apply", apply(.{}, Vec3.{1, 2, 3}), .{1, 2, 3});
+    expect("Vector2 apply", apply(matrix, Vector2.{1, 2}), .{20, 24});
+    expect("Vector3 apply", apply(matrix, Vector3.{1, 2, 3}), .{41, 48, 58});
+    expect("identity apply", apply(.{}, Vector3.{1, 2, 3}), .{1, 2, 3});
 
-    v := Vec3.{1, 2, 3};
-    expect("Vec3 floats", (cast(*[3] float32) *v).*, float32.[1, 2, 3], 0);
+    v := Vector3.{1, 2, 3};
+    expect("Vector3 floats", (cast(*[3] float32) *v).*, float32.[1, 2, 3], 0);
     expect("Matrix floats", (cast(*[16] float32) *matrix).*, float32.[1, 2, 3, 9, 4, 5, 6, 9, 7, 8, 10, 9, 11, 12, 13, 1], 0);
     print("Matrix points and packed floats\n");
 }
 
 check_constants :: () {
-    expect("Vector4Zeros", Vec4.{}, .{0, 0, 0, 0});
+    expect("Vector4Zeros", Vector4.{}, .{0, 0, 0, 0});
     identity := mrknlib.Quaternion.{};
     zero := mrknlib.Quaternion.{w = 0};
     expect("QuaternionUnitX", (cast(*[4] float32) *identity).*, float32.[0, 0, 0, 1], 0);
     expect("QuaternionZeros", (cast(*[4] float32) *zero).*, float32.[0, 0, 0, 0], 0);
-    expect("QuaternionOnes", rotate(Vec3.{1, 2, 3}, .{1, 1, 1, 1}), .{12, 4, 8});
+    expect("QuaternionOnes", vector3_rotate_by_quaternion(Vector3.{1, 2, 3}, .{1, 1, 1, 1}), .{12, 4, 8});
     unit := Matrix.{};
     expect("MatrixUnit", (cast(*[16] float32) *unit).*, float32.[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 0);
     expect("PI", PI, 3.1415927);
@@ -315,9 +315,9 @@ check_constants :: () {
 main :: () {
     check_scalars();
     check_nearly_equal();
-    check_components(Vec2);
-    check_components(Vec3);
-    check_components(Vec4);
+    check_components(Vector2);
+    check_components(Vector3);
+    check_components(Vector4);
     check_sizes();
     check_movement();
     check_directions();

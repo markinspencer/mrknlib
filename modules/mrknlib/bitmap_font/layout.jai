@@ -1,27 +1,20 @@
-Text_Metrics :: struct {
-    width, height: s64;
-    first_baseline, line_height: s64;
-    line_count, fallback_count: s64;
+Placed_Glyph :: struct {
+    glyph: *Glyph;
+    left, top, right, bottom: float64;
 }
 
 Layout :: struct {
     face: *Face;
     text: string;
-    scale: s64;
-    offset, line_width: s64;
-    metrics: Text_Metrics;
+    scale, spacing, line_step: float64;
+    offset: s64;
+    line, column, pen, measured: s64;
+    width: float64;
+    longest_line, widest_line: s64;
+    fallback_count: s64;
 }
 
-layout :: (face: *Face, text: string, scale: s32) -> Layout {
-    line_height := (face.ascent + face.descent + face.line_gap) * scale;
-    metrics := Text_Metrics.{first_baseline = face.ascent * scale, line_height = line_height,
-                             height = line_height, line_count = 1};
-    return .{face = face, text = text, scale = scale, metrics = metrics};
-}
-
-next_glyph :: (using cursor: *Layout) -> *Glyph, s64, string {
-    MAX_METRIC :: 0x7fffffffffffffff;
-
+next_glyph :: (using cursor: *Layout) -> Placed_Glyph, bool {
     while offset < text.count {
         code, size, status := Unicode.character_utf8_to_utf32(text.data + offset, text.count - offset, true);
         valid := status == .CONVERSION_OK;
@@ -29,28 +22,34 @@ next_glyph :: (using cursor: *Layout) -> *Glyph, s64, string {
 
         if valid && (code == #char "\r" || code == #char "\n") {
             if code == #char "\r" && offset < text.count && text[offset] == #char "\n" offset += 1;
-            if metrics.height > MAX_METRIC - metrics.line_height return null, 0, "Text height exceeds the s64 range.";
-            metrics.height += metrics.line_height;
-            metrics.line_count += 1;
-            line_width = 0;
+            line += 1;
+            column = 0;
+            pen = 0;
+            measured = 0;
             continue;
         }
 
+        is_tab := valid && code == #char "\t";
         glyph: *Glyph;
-        if valid glyph = lookup(face, code);
+        if valid && !is_tab glyph = lookup(face, code);
         if !glyph {
             glyph = lookup(face, #char "?");
-            metrics.fallback_count += 1;
+            if !is_tab fallback_count += 1;
         }
 
-        advance := glyph.advance * scale;
-        if line_width > MAX_METRIC - advance return null, 0, "Line width exceeds the s64 range.";
-        pen := line_width;
-        line_width += advance;
-        metrics.width = max(metrics.width, line_width);
-        return glyph, pen, "";
+        spaced := cast(float64) column * spacing;
+        left := cast(float64) (pen + glyph.x_offset) * scale + spaced;
+        top := cast(float64) line * line_step + cast(float64) (face.ascent - glyph.y_offset - glyph.height) * scale;
+        pen += ifx glyph.advance then glyph.advance else glyph.width;
+        measured += ifx glyph.advance then glyph.advance else glyph.width + glyph.x_offset;
+        column += 1;
+        width = max(width, cast(float64) pen * scale + spaced);
+        longest_line = max(longest_line, column);
+        widest_line = max(widest_line, measured);
+        if is_tab continue;
+        return .{glyph, left, top, left + cast(float64) glyph.width * scale, top + cast(float64) glyph.height * scale}, true;
     }
-    return null, 0, "";
+    return .{}, false;
 }
 
 #scope_file

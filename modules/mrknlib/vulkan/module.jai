@@ -138,7 +138,7 @@ texture_size :: (id: u64) -> s32, s32, bool {
     return xx texture.extent.width, xx texture.extent.height, texture.initialized || texture.queued_id != 0;
 }
 
-check_mesh_filter :: (id: u64, filter: Texture_Filter) -> string {
+check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
     if filter == .TRILINEAR && !find_texture(id).mipmapped {
         return "Trilinear filtering needs a static texture from create_texture_with_mipmaps().";
     }
@@ -182,7 +182,7 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
     return true, "";
 }
 
-renderer_info :: () -> renderer_types.Renderer_Info {
+renderer_info :: () -> renderer_types.RendererInfo {
     using renderer.target;
     if !swapchain || status == .OUT_OF_DATE || renderer.retiring return .{backend = .VULKAN};
     return .{backend = .VULKAN, active = true, device_name = to_string(renderer.device_name),
@@ -818,7 +818,7 @@ create_depth_buffer :: () -> string {
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     depth_index := ifx batch.lit then 2 else cast(int) batch.instanced;
     depth := *renderer.target.depth.pipelines[depth_index];
-    if batch.filter != .NEAREST return ifx texture.framebuffer then *depth.filtered_target else *depth.filtered;
+    if batch.filter != .POINT return ifx texture.framebuffer then *depth.filtered_target else *depth.filtered;
     group := ifx batch.depth then *depth.ordinary else
         *renderer.target.pipelines[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
     if !texture return *group.solid;
@@ -912,7 +912,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     if batch.depth name = ifx textured then "mesh" else "triangle";
     if batch.lit name = "lit_mesh";
     vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
-    filtered := batch.filter != .NEAREST;
+    filtered := batch.filter != .POINT;
     vertex, error := load_shader(tprint("%.vert", vertex_name), lit = batch.lit);
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
@@ -1160,7 +1160,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
             bound = pipeline;
         }
         draw_layout := layout;
-        if batch.filter != .NEAREST {
+        if batch.filter != .POINT {
             draw_layout = filtered_layout;
             filter_index := ifx batch.filter == .TRILINEAR then 1 else 0;
             sets := VkDescriptorSet.[texture.binding, mesh_samplers.sets[filter_index]];

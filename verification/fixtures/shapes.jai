@@ -6,10 +6,10 @@ mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
-Vec2 :: mrknlib.Vec2;
+Vector2 :: mrknlib.Vector2;
 View :: struct {
-    camera: mrknlib.Camera2;
-    size: Vec2;
+    camera: mrknlib.Camera2D;
+    size: Vector2;
 }
 
 check :: (ok: bool, action: string) {
@@ -19,14 +19,14 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-project :: (view: View, point: Vec2) -> Vec2 {
-    screen, ok := mrknlib.world_to_screen(view.camera, point, view.size);
-    check(ok, tprint("project %", point));
-    return screen;
+project :: (view: View, point: Vector2) -> Vector2 {
+    camera := view.camera;
+    camera.offset = .{view.size.x / 2, view.size.y / 2};
+    return mrknlib.get_world_to_screen_2d(point, camera);
 }
 
 draw_grid :: (zoom: float32) {
-    w, h := mrknlib.window_size();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
     check(w == 400 && h == 240, tprint("expected 400x240 logical units, got %x%", w, h));
     view := View.{.{zoom = zoom}, .{cast(float32) w, cast(float32) h}};
     blue := mrknlib.Color.{56, 189, 248, 255};
@@ -41,11 +41,11 @@ draw_grid :: (zoom: float32) {
     mrknlib.draw_line(project(view, .{-48, 39.5}), project(view, .{-80, 39.5}), zoom, green);
 
     mrknlib.draw_circle(project(view, .{-64, 0}), 16 * zoom, orange);
-    mrknlib.draw_circle_outline(project(view, .{-24, 0}), 16 * zoom, 4 * zoom, blue);
-    mrknlib.draw_circle_outline(project(view, .{16, 0}), 16 * zoom, zoom, green);
-    mrknlib.draw_circle_outline(project(view, .{56, 0}), 16 * zoom, 16 * zoom, blue);
-    mrknlib.draw_circle_outline(project(view, .{56, 40}), 16 * zoom, 32 * zoom, orange);
-    mrknlib.draw_circle_outline(project(view, .{-150, 0}), 64 * zoom, 6 * zoom, green);
+    mrknlib.draw_circle_lines(project(view, .{-24, 0}), 16 * zoom, 4 * zoom, blue);
+    mrknlib.draw_circle_lines(project(view, .{16, 0}), 16 * zoom, zoom, green);
+    mrknlib.draw_circle_lines(project(view, .{56, 0}), 16 * zoom, 16 * zoom, blue);
+    mrknlib.draw_circle_lines(project(view, .{56, 40}), 16 * zoom, 32 * zoom, orange);
+    mrknlib.draw_circle_lines(project(view, .{-150, 0}), 64 * zoom, 6 * zoom, green);
     mrknlib.draw_circle(project(view, .{-24, 90}), 40 * zoom, blue);
 
     blank := project(view, .{16, 40});
@@ -54,8 +54,8 @@ draw_grid :: (zoom: float32) {
     for value: float32.[0, -8, math.FLOAT32_NAN, math.FLOAT32_INFINITY] {
         mrknlib.draw_line(blank, .{blank.x + 12, blank.y}, value, invalid);
         mrknlib.draw_circle(blank, value, invalid);
-        mrknlib.draw_circle_outline(blank, value, 4, invalid);
-        mrknlib.draw_circle_outline(blank, 16, value, invalid);
+        mrknlib.draw_circle_lines(blank, value, 4, invalid);
+        mrknlib.draw_circle_lines(blank, 16, value, invalid);
     }
 }
 
@@ -104,18 +104,18 @@ zoomed :: (x: s64, y: s64) -> [3] u8 {
     return grid(x, y, 2);
 }
 
-draw_layers :: (texture: mrknlib.Texture) {
+draw_layers :: (texture: mrknlib.Texture2D) {
     mrknlib.draw_rectangle(20, 10, 360, 220, .{27, 54, 81, 255});
-    drawn, diagnostic := mrknlib.draw_sprite(texture, .{36, 16}, scale = .{328, 208});
+    drawn, diagnostic := mrknlib.draw_texture(texture, .{0, 0, 1, 1}, .{36, 16, 328, 208}, .{}, 0);
     check(drawn && !diagnostic, tprint("sprite under circle: %", diagnostic));
     mrknlib.draw_circle(.{200, 120}, 96, .{36, 225, 144, 85});
     mrknlib.draw_line(.{116, 120}, .{284, 120}, 48, .{222, 27, 222, 85});
-    drawn, diagnostic = mrknlib.draw_sprite(texture, .{132, 100}, scale = .{68, 40});
+    drawn, diagnostic = mrknlib.draw_texture(texture, .{0, 0, 1, 1}, .{132, 100, 68, 40}, .{}, 0);
     check(drawn && !diagnostic, tprint("left sprite over line: %", diagnostic));
     mrknlib.draw_circle(.{200, 120}, 0, .{255, 0, 255, 255});
-    drawn, diagnostic = mrknlib.draw_sprite(texture, .{200, 100}, scale = .{68, 40});
+    drawn, diagnostic = mrknlib.draw_texture(texture, .{0, 0, 1, 1}, .{200, 100, 68, 40}, .{}, 0);
     check(drawn && !diagnostic, tprint("right sprite over line: %", diagnostic));
-    mrknlib.draw_circle_outline(.{200, 120}, 18, 4, .{255, 238, 5, 85});
+    mrknlib.draw_circle_lines(.{200, 120}, 18, 4, .{255, 238, 5, 85});
     mrknlib.draw_rectangle(194, 114, 12, 12, .{74, 222, 128, 255});
 }
 
@@ -132,16 +132,16 @@ layers :: (x: s64, y: s64) -> [3] u8 {
     return .[17, 24, 39];
 }
 
-begin :: (limit: s32) -> mrknlib.Frame_Owner {
-    mrknlib.poll_events();
+begin :: (limit: s32) -> mrknlib.FrameOwner {
+    mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
     check(owner.status == .READY && !error, tprint("begin_frame %", error));
     return owner;
 }
 
-present :: (owner: mrknlib.Frame_Owner, title: string, file: string, rectangles: s64, draws: s64,
+present :: (owner: mrknlib.FrameOwner, title: string, file: string, rectangles: s64, draws: s64,
             rgb_at: (x: s64, y: s64) -> [3] u8) {
-    ok, error := mrknlib.end_frame(owner);
+    _, error, ok := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
@@ -158,8 +158,9 @@ main :: () {
     title := sprint("mrknlib shape checks %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 400, 240);
-    check(ok && !error, tprint("open_window %", error));
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(400, 240, title);
+    check(ok && !error, tprint("init_window %", error));
     texture, reason := mrknlib.create_texture(1, 1, u8.[243, 81, 54, 85]);
     check(texture.id != 0 && !reason, reason);
     for limit: s32.[1, 0] {
@@ -174,7 +175,7 @@ main :: () {
         draw_layers(texture);
         present(owner, title, tprint("%/layers%.bmp", args[1], suffix), 2, ifx limit == 1 then 8 else 5, layers);
     }
-    check(mrknlib.release_texture(texture), "release texture");
+    check(mrknlib.unload_texture(texture), "release texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close window and renderer");
     print("PASS % shapes\n", renderer_protocol_backend(DRAWING_RENDERER));

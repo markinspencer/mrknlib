@@ -2,7 +2,7 @@ Input_Event :: platform.Input_Event;
 Input_Event_Kind :: platform.Input_Event_Kind;
 
 start_recording_input :: (first_frame: s64 = 0) -> bool, string {
-    if platform.window.handle == null return false, NO_WINDOW;
+    if platform.window.handle == null return false, platform.NO_WINDOW;
     if platform.window.reader == .HOST_POLL return false, "Call sdl_events.end_poll() before start_recording_input().";
     if platform.recording.status == {
         case .RUNNING; return false, "Stop the current recording before starting another.";
@@ -18,7 +18,7 @@ stop_recording_input :: () -> [] Input_Event {
 }
 
 play_input_event :: (event: Input_Event) -> bool, string {
-    if platform.window.handle == null return false, NO_WINDOW;
+    if platform.window.handle == null return false, platform.NO_WINDOW;
     if platform.window.reader == .HOST_POLL return false, "Call sdl_events.end_poll() before play_input_event().";
     if platform.recording.status == .RUNNING return false, "Stop the current recording before playing events.";
 
@@ -84,9 +84,8 @@ load_input_events :: (path: string) -> [] Input_Event, string {
 #import "String";
 Math :: #import "Math";
 
-platform :: #import "mrknlib/platform"(Button_State);
+platform :: #import "mrknlib/platform";
 
-NO_WINDOW :: "Open a window first.";
 FILE_TITLE :: "mrknlib input events ";
 FILE_VERSION :: 1;
 GESTURE_MARK :: "NO_GESTURE";
@@ -145,7 +144,7 @@ needs_gamepad :: (kind: Input_Event_Kind) -> bool {
 event_error :: (event: Input_Event) -> string {
     fields, known := event_fields(event.kind);
     if !known return "Choose a kind listed in Input_Event_Kind.";
-    if !(abs(event.seconds) <= LONGEST_SECONDS) return "The time must lie within 1000000000 seconds of the start.";
+    if !(Math.abs(event.seconds) <= LONGEST_SECONDS) return "The time must lie within 1000000000 seconds of the start.";
     for fields {
         error := field_error(event, it);
         if error return error;
@@ -157,7 +156,7 @@ field_error :: (event: Input_Event, field: Event_Field) -> string {
     if #complete field == {
         case .KEY;            if event.code == 0 || event.code >= platform.input.keys.count return tprint("There is no key %.", event.code);
         case .CHARACTER;      if event.code > LAST_CODE_POINT return tprint("There is no character %.", event.code);
-        case .MOUSE_BUTTON;   if event.code == 0 || event.code >= platform.input.buttons.count return tprint("There is no mouse button %.", event.code);
+        case .MOUSE_BUTTON;   if event.code >= platform.input.buttons.count return tprint("There is no mouse button %.", event.code);
         case .SLOT;           if event.source >= MAX_GAMEPADS return tprint("There is no gamepad slot %.", event.source);
         case .GAMEPAD_BUTTON; if event.code == 0 || event.code >= platform.GAMEPAD_BUTTON_COUNT return tprint("There is no gamepad button %.", event.code);
         case .GAMEPAD_AXIS;   if event.code >= type_info(Gamepad_Axis).values.count return tprint("There is no gamepad axis %.", event.code);
@@ -189,9 +188,9 @@ append_field :: (builder: *String_Builder, event: Input_Event, field: Event_Fiel
 
     append(builder, " ");
     if #complete field == {
-        case .KEY;            append_name(builder, cast(Key) event.code);
+        case .KEY;            append_name(builder, cast(KeyboardKey) event.code);
         case .CHARACTER;      print_to_builder(builder, "U+%", formatInt(event.code, base = 16, minimum_digits = 4));
-        case .MOUSE_BUTTON;   append_name(builder, cast(Mouse_Button) event.code);
+        case .MOUSE_BUTTON;   append_name(builder, cast(MouseButton) event.code);
         case .SLOT;           append_integer(builder, event.source);
         case .GAMEPAD_BUTTON; append_name(builder, cast(Gamepad_Button) event.code);
         case .GAMEPAD_AXIS;   append_name(builder, cast(Gamepad_Axis) event.code);
@@ -216,7 +215,7 @@ append_integer :: (builder: *String_Builder, value: s64) {
 }
 
 append_float :: (builder: *String_Builder, value: $T) {
-    is_plain_integer := value != 0 && abs(value) < LARGEST_PLAIN_INTEGER && cast(T) cast(s64) value == value;
+    is_plain_integer := value != 0 && Math.abs(value) < LARGEST_PLAIN_INTEGER && cast(T) cast(s64) value == value;
     if is_plain_integer append_integer(builder, cast(s64) value);
     else print_to_builder(builder, "%", formatFloat(value, mode = .SHORTEST));
 }
@@ -254,9 +253,9 @@ parse_event :: (line: string) -> Input_Event, string {
 parse_field :: (event: *Input_Event, field: Event_Field, word: string) -> bool {
     ok: bool;
     if #complete field == {
-        case .KEY;            event.code, ok = name_or_integer(word, Key);
+        case .KEY;            event.code, ok = name_or_integer(word, KeyboardKey);
         case .CHARACTER;      if begins_with(word, "U+") event.code, ok = whole_integer(slice(word, 2, word.count - 2), u32, base = 16);
-        case .MOUSE_BUTTON;   event.code, ok = name_or_integer(word, Mouse_Button);
+        case .MOUSE_BUTTON;   event.code, ok = name_or_integer(word, MouseButton);
         case .SLOT;           event.source, ok = whole_integer(word, u32);
         case .GAMEPAD_BUTTON; event.code, ok = name_or_integer(word, Gamepad_Button);
         case .GAMEPAD_AXIS;   event.code, ok = name_or_integer(word, Gamepad_Axis);

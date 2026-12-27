@@ -16,7 +16,7 @@ now_ns :: () -> s64 {
 
 check_wait :: (seconds: float64, least_ns: s64) {
     before := now_ns();
-    mrknlib.wait_seconds(seconds);
+    mrknlib.wait_time(seconds);
     waited := now_ns() - before;
     require(waited >= least_ns, "% seconds returned after % ns", seconds, waited);
     print("Waited at least % ns\n", least_ns);
@@ -34,11 +34,11 @@ main :: () {
     arguments := get_command_line_arguments();
     if arguments.count > 1 {
         if arguments[1] == {
-            case "zero"; mrknlib.wait_seconds(0);
-            case "negative"; mrknlib.wait_seconds(-3600);
-            case "nan"; mrknlib.wait_seconds(math.FLOAT64_NAN);
-            case "negative infinity"; mrknlib.wait_seconds(-math.FLOAT64_INFINITY);
-            case "infinity"; mrknlib.wait_seconds(math.FLOAT64_INFINITY);
+            case "zero"; mrknlib.wait_time(0);
+            case "negative"; mrknlib.wait_time(-3600);
+            case "nan"; mrknlib.wait_time(math.FLOAT64_NAN);
+            case "negative infinity"; mrknlib.wait_time(-math.FLOAT64_INFINITY);
+            case "infinity"; mrknlib.wait_time(math.FLOAT64_INFINITY);
             case; exit(1);
         }
         return;

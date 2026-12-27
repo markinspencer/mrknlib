@@ -40,7 +40,7 @@ Investigate every warning, error, or hazard.
 
 The [fixture](../fixtures/model.jai) supplies the [cabin](../../assets/models/cabin.obj)
 directly as 26 vertices and 48 indices. It checks every position, UV,
-and index from [`load_obj`](../../modules/mrknlib/README.md#static-obj-models).
+and index from [`load_obj`](../../modules/mrknlib/3d.md#static-obj-models).
 Bounds must be (-1.5, -1, -1) to (1.5, 1.5, 1). The front triangles
 share indices 0 and 2. Vertices 3 and 4 share a position where the
 gable meets the wall, with separate UVs (0, 0) and (0.03125, 0.3125).

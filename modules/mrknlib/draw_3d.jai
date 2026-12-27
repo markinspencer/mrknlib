@@ -3,8 +3,8 @@ Mesh :: struct {
 }
 
 Mesh_Vertex :: struct {
-    position: Vec3;
-    uv: Vec2;
+    position: Vector3;
+    uv: Vector2;
 }
 
 Mesh_Instance :: struct {
@@ -17,13 +17,13 @@ Lit_Mesh :: struct {
 }
 
 Lit_Mesh_Vertex :: struct {
-    position: Vec3;
-    uv: Vec2;
-    normal: Vec3;
+    position: Vector3;
+    uv: Vector2;
+    normal: Vector3;
 }
 
 Directional_Light :: struct {
-    direction: Vec3 = .{0, 0, 1};
+    direction: Vector3 = .{0, 0, 1};
     intensity: float32 = 0.8;
     ambient: float32 = 0.2;
 }
@@ -63,23 +63,24 @@ release_lit_mesh :: (mesh: Lit_Mesh) -> bool {
     return window.handle != null && backend.release_mesh(mesh.id, lit = true);
 }
 
-begin_3d :: (camera: Camera3) -> bool, string {
-    if !frame.active return false, "Call begin_frame() before begin_3d().";
+begin_3d :: (camera: Camera3D) -> bool, string {
+    if !frame_accepts_draws() return false, "Call begin_drawing() before begin_3d().";
     if frame.view.active return false, "Call end_3d() before starting another 3D view.";
-    if frame.output_id return false, "Call end_target() before begin_3d().";
+    if frame.output_id return false, "Call end_texture_mode() before begin_3d().";
+    if frame.camera.active return false, "Call end_mode_2d() before begin_3d().";
     if frame.effect.active return false, "Call end_effect() before begin_3d().";
     width, height := drawable_size();
-    if width <= 0 || height <= 0 return false, "A 3D view needs a drawable window.";
-    view, error := perspective(camera, cast(float64) width / height);
+    shape := ifx width > 0 && height > 0 then cast(float64) width / height else cast(float64) frame.width / frame.height;
+    view, error := perspective(camera, shape);
     if error return false, error;
     frame.view = view;
     frame.view.first_batch = frame.batches.count;
     return true, "";
 }
 
-draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
+draw_triangle_3d :: (a: Vector3, b: Vector3, c: Vector3, color: Color) -> bool, string {
     if !frame.view.active return false, "Call begin_3d() before draw_triangle_3d().";
-    if color.alpha != 255 return false, "A 3D triangle needs an opaque color.";
+    if color.a != 255 return false, "A 3D triangle needs an opaque color.";
     if !finite_vector(a) || !finite_vector(b) || !finite_vector(c) {
         return false, "Triangle vertices must be finite.";
     }
@@ -87,7 +88,7 @@ draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
     if dot(normal, normal) == 0 return false, "A 3D triangle needs three noncollinear points.";
 
     triangle: backend.Triangle;
-    for point, index: Vec3.[a, b, c] {
+    for point, index: Vector3.[a, b, c] {
         clip := project(*frame.view, point);
         for clip if !Math.is_finite(it) return false, "Triangle exceeds the clip coordinate range.";
         triangle[index] = .{position = clip, color = color_bytes(color)};
@@ -97,12 +98,12 @@ draw_triangle_3d :: (a: Vec3, b: Vec3, c: Vec3, color: Color) -> bool, string {
     return true, "";
 }
 
-draw_mesh :: (mesh: Mesh, texture: Texture, transform: Transform3 = .{},
+draw_mesh :: (mesh: Mesh, texture: Texture2D, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string {
     return capture_mesh(mesh, *texture, transform, tint);
 }
 
-draw_mesh :: (mesh: Mesh, texture: Texture, filter: Texture_Filter, transform: Transform3 = .{},
+draw_mesh :: (mesh: Mesh, texture: Texture2D, filter: TextureFilter, transform: Transform3 = .{},
               tint: Color = .{255, 255, 255, 255}) -> bool, string {
     return capture_mesh(mesh, *texture, transform, tint, filter);
 }
@@ -112,19 +113,19 @@ draw_mesh :: (mesh: $Mesh_Type/Mesh, transform: Transform3 = .{},
     return capture_mesh(mesh, null, transform, tint);
 }
 
-draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
+draw_mesh_instances :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance) -> bool, string {
     return capture_mesh_instances(mesh, *texture, instances, cull = false);
 }
 
-draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance) -> bool, string {
+draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance) -> bool, string {
     return capture_mesh_instances(mesh, *texture, instances, cull = true);
 }
 
-draw_mesh_instances :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance, filter: Texture_Filter) -> bool, string {
+draw_mesh_instances :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance, filter: TextureFilter) -> bool, string {
     return capture_mesh_instances(mesh, *texture, instances, cull = false, filter = filter);
 }
 
-draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture, instances: [] Mesh_Instance, filter: Texture_Filter) -> bool, string {
+draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance, filter: TextureFilter) -> bool, string {
     return capture_mesh_instances(mesh, *texture, instances, cull = true, filter = filter);
 }
 
@@ -136,13 +137,13 @@ draw_mesh_instances_in_view :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool
     return capture_mesh_instances(mesh, null, instances, cull = true);
 }
 
-draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture, lighting: Directional_Light = .{},
+draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture2D, lighting: Directional_Light = .{},
                   transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
                                  call = "draw_lit_mesh");
 }
 
-draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture, filter: Texture_Filter, lighting: Directional_Light = .{},
+draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture2D, filter: TextureFilter, lighting: Directional_Light = .{},
                   transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
                                  call = "draw_lit_mesh", filter = filter);
@@ -154,24 +155,24 @@ draw_lit_mesh :: (mesh: $Mesh_Type/Lit_Mesh, lighting: Directional_Light = .{},
                                  call = "draw_lit_mesh");
 }
 
-draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
+draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
                             lighting: Directional_Light = .{}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, instances, cull = false, call = "draw_lit_mesh_instances");
 }
 
-draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
+draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
                                     lighting: Directional_Light = .{}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view");
 }
 
-draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
-                            filter: Texture_Filter, lighting: Directional_Light = .{}) -> bool, string {
+draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
+                            filter: TextureFilter, lighting: Directional_Light = .{}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, instances, cull = false, call = "draw_lit_mesh_instances",
                                  filter = filter);
 }
 
-draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture, instances: [] Mesh_Instance,
-                                    filter: Texture_Filter, lighting: Directional_Light = .{}) -> bool, string {
+draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
+                                    filter: TextureFilter, lighting: Directional_Light = .{}) -> bool, string {
     return capture_lit_instances(mesh, *texture, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view",
                                  filter = filter);
 }
@@ -198,9 +199,9 @@ end_3d :: () -> bool, string {
 
 Math :: #import "Math";
 
-graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
-platform :: #import "mrknlib/platform"(Button_State);
+platform :: #import "mrknlib/platform";
 using platform;
 
 validate_mesh :: (vertices: [] $Vertex, indices: [] u32) -> [3] float32, string {
@@ -236,11 +237,11 @@ validate_mesh :: (vertices: [] $Vertex, indices: [] u32) -> [3] float32, string 
     return bounds, "";
 }
 
-finite_vector :: (v: Vec3) -> bool {
+finite_vector :: (v: Vector3) -> bool {
     return Math.is_finite(v.x) && Math.is_finite(v.y) && Math.is_finite(v.z);
 }
 
-difference :: (a: Vec3, b: Vec3) -> Direction {
+difference :: (a: Vector3, b: Vector3) -> Direction {
     return .{cast(float64) a.x - b.x, cast(float64) a.y - b.y, cast(float64) a.z - b.z};
 }
 
@@ -257,7 +258,7 @@ unit :: (v: Direction) -> Direction {
     return .{v.x / length, v.y / length, v.z / length};
 }
 
-perspective :: (camera: Camera3, aspect: float64) -> Perspective, string {
+perspective :: (camera: Camera3D, aspect: float64) -> Perspective, string {
     if !finite_vector(camera.position) || !finite_vector(camera.target) || !finite_vector(camera.up) {
         return .{}, "Camera position, target and up must be finite.";
     }
@@ -281,7 +282,7 @@ perspective :: (camera: Camera3, aspect: float64) -> Perspective, string {
              scale_z = far / (far - camera.near)}, "";
 }
 
-project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 {
+project :: (view: *Perspective, point: Vector3, direction := false) -> [4] float32 {
     offset: Direction = .{point.x, point.y, point.z};
     near: float64;
     if !direction {
@@ -295,8 +296,8 @@ project :: (view: *Perspective, point: Vec3, direction := false) -> [4] float32 
              cast(float32) distance];
 }
 
-capture_mesh :: (mesh: Mesh, texture: *Texture, transform: Transform3, tint: Color,
-                 filter: Texture_Filter = .NEAREST) -> bool, string {
+capture_mesh :: (mesh: Mesh, texture: *Texture2D, transform: Transform3, tint: Color,
+                 filter: TextureFilter = .POINT) -> bool, string {
     bounds, error := mesh_draw_bounds(mesh.id, texture, "draw_mesh", filter);
     if error return false, error;
     draw := backend.Mesh_Draw.{mesh_id = mesh.id};
@@ -306,8 +307,8 @@ capture_mesh :: (mesh: Mesh, texture: *Texture, transform: Transform3, tint: Col
     return true, "";
 }
 
-capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Instance, cull: bool,
-                           filter: Texture_Filter = .NEAREST) -> bool, string {
+capture_mesh_instances :: (mesh: Mesh, texture: *Texture2D, instances: [] Mesh_Instance, cull: bool,
+                           filter: TextureFilter = .POINT) -> bool, string {
     call := ifx cull then "draw_mesh_instances_in_view" else "draw_mesh_instances";
     bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter);
     if error return false, error;
@@ -335,9 +336,9 @@ capture_mesh_instances :: (mesh: Mesh, texture: *Texture, instances: [] Mesh_Ins
     return true, "";
 }
 
-capture_lit_instances :: (mesh: Lit_Mesh, texture: *Texture, lighting: Directional_Light,
+capture_lit_instances :: (mesh: Lit_Mesh, texture: *Texture2D, lighting: Directional_Light,
                           instances: [] Mesh_Instance, cull: bool, call: string,
-                          filter: Texture_Filter = .NEAREST) -> bool, string {
+                          filter: TextureFilter = .POINT) -> bool, string {
     bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter, lit = true);
     if error return false, error;
     light, light_error := light_data(lighting);
@@ -404,16 +405,16 @@ project_normals :: (normal: *[3] [3] float32, transform: Transform3) -> string {
     return "";
 }
 
-mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, filter: Texture_Filter, lit := false) -> [3] float32, string {
-    if !frame.view.active return .{}, tprint("Call begin_3d() before %().", call);
+mesh_draw_bounds :: (id: u64, texture: *Texture2D, call: string, filter: TextureFilter, lit := false) -> [3] float32, string {
+    if !frame.view.active return .{}, "Call begin_3d() before drawing a mesh.";
     bounds, live := backend.mesh_bounds(id, lit);
     if !live return .{}, tprint("Provide a live mesh to %().", call);
     if !texture return bounds, "";
     width, _, ready := backend.texture_size(texture.id);
     if width == 0 return .{}, tprint("Provide a live texture to %().", call);
-    if !ready return .{}, "Uninitialized render target. Call begin_target() and end_target() first.";
-    if filter != .NEAREST {
-        if filter != .LINEAR && filter != .TRILINEAR return .{}, "Choose NEAREST, LINEAR, or TRILINEAR mesh filtering.";
+    if !ready return .{}, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
+    if filter != .POINT {
+        if filter != .BILINEAR && filter != .TRILINEAR return .{}, "Choose POINT, BILINEAR, or TRILINEAR mesh filtering.";
         error := backend.check_mesh_filter(texture.id, filter);
         if error return .{}, error;
     }
@@ -421,9 +422,9 @@ mesh_draw_bounds :: (id: u64, texture: *Texture, call: string, filter: Texture_F
 }
 
 project_mesh :: (draw: *backend.Mesh_Data, bounds: [3] float32, transform: Transform3, tint: Color) -> [4] float64, string {
-    if tint.alpha != 255 return .{}, "A mesh needs an opaque tint.";
-    draw.tint = .[tint.red / 255.0, tint.green / 255.0, tint.blue / 255.0, 1];
-    for axis, i: Vec3.[transform.x_axis, transform.y_axis, transform.z_axis] {
+    if tint.a != 255 return .{}, "A mesh needs an opaque tint.";
+    draw.tint = .[tint.r / 255.0, tint.g / 255.0, tint.b / 255.0, 1];
+    for axis, i: Vector3.[transform.x_axis, transform.y_axis, transform.z_axis] {
         draw.clip[i] = project(*frame.view, axis, direction = true);
     }
     draw.clip[3] = project(*frame.view, transform.offset);
@@ -451,8 +452,8 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
-append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture, instances: u32 = 0, lit := false,
-                       filter: Texture_Filter = .NEAREST) {
+append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture2D, instances: u32 = 0, lit := false,
+                       filter: TextureFilter = .POINT) {
     backend.queue_mesh(draw.mesh_id);
     texture_id: u64;
     if texture {
@@ -464,7 +465,7 @@ append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture, instances: u3
 }
 
 append_3d :: inline (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,
-                     filter: Texture_Filter = .NEAREST) {
+                     filter: TextureFilter = .POINT) {
     first := frame.batches.count == frame.view.first_batch;
     if !first && !mesh {
         last := *frame.batches[frame.batches.count - 1];

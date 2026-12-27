@@ -16,7 +16,8 @@ main :: () {
     args := get_command_line_arguments();
     defer free(args.data);
     assert(args.count == 2, "usage: capacity.exe CAPTURE.bmp");
-    ok, error := m.open_window(TITLE, 256, 256);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(256, 256, TITLE);
     assert(ok && !error, error);
     defer m.close_window();
 
@@ -42,9 +43,9 @@ main :: () {
     defer m.release_mesh(mesh);
     texture, texture_error := m.create_texture(1, 1, u8.[65, 211, 175, 255]);
     assert(texture.id != 0 && !texture_error, texture_error);
-    defer m.release_texture(texture);
+    defer m.unload_texture(texture);
 
-    m.poll_events();
+    m.poll_input_events();
     owner, begin_error := m.begin_frame(.{17, 24, 39, 255});
     assert(owner.status == .READY && !begin_error, begin_error);
     Math :: #import "Math";
@@ -54,7 +55,7 @@ main :: () {
     assert(ok && !error, error);
     ok, error = m.end_3d();
     assert(ok && !error, error);
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     assert(ok && !error && m.frame_stats().native_draws == 1, error);
     assert(capture.check_image(TITLE, args[1], 256, 256, expected), "unlit capacity capture");
     print("PASS % indexed unlit vertices with the highest index visible\n", VERTEX_LIMIT);

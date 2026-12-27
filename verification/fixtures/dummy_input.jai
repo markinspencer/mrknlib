@@ -1,6 +1,7 @@
 #import "Basic"()(MEMORY_DEBUGGER = true);
 SDL :: #import "Extensions/SDL3";
 m :: #import "mrknlib";
+sdl_events :: #import "mrknlib/sdl_events";
 
 host_events: bool;
 fixture_window: *SDL.SDL_Window;
@@ -35,8 +36,9 @@ run_in_both_modes :: (session: () -> ()) {
 }
 
 open_fixture_window :: () {
-    open := ifx host_events then m.open_window_for_host_events else m.open_window;
-    ok, error := open("mrknlib dummy input", 400, 240);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    open := ifx host_events then m.init_window_for_host_events else m.init_window;
+    ok, error := open(400, 240, "mrknlib dummy input");
     check(ok, "open window: %", error);
 
     count: s32;
@@ -48,15 +50,20 @@ open_fixture_window :: () {
     poll_snapshot();
 }
 
+transform_mouse :: (offset_x: s32 = 0, offset_y: s32 = 0, scale_x: float32 = 1, scale_y: float32 = 1) {
+    m.set_mouse_offset(offset_x, offset_y);
+    m.set_mouse_scale(scale_x, scale_y);
+}
+
 poll_snapshot :: () {
     if !host_events {
-        m.poll_events();
+        m.poll_input_events();
         return;
     }
-    check(m.sdl_events.begin_poll(), "begin host poll");
+    check(sdl_events.begin_poll(), "begin host poll");
     event: SDL.SDL_Event;
-    while SDL.SDL_PollEvent(*event) check(m.sdl_events.forward_event(*event), "forward host event");
-    check(m.sdl_events.end_poll(), "end host poll");
+    while SDL.SDL_PollEvent(*event) check(sdl_events.forward_event(*event), "forward host event");
+    check(sdl_events.end_poll(), "end host poll");
 }
 
 queue_event :: (event: SDL.SDL_Event) {

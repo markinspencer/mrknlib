@@ -1,7 +1,7 @@
 V :: m.Lit_Mesh_Vertex;
-LEFT_NORMAL :: m.Vec3.{-0.9, 0, 1};
-FRONT_NORMAL :: m.Vec3.{0, 0, 1};
-RIGHT_NORMAL :: m.Vec3.{0.9, 0, 1};
+LEFT_NORMAL :: m.Vector3.{-0.9, 0, 1};
+FRONT_NORMAL :: m.Vector3.{0, 0, 1};
+RIGHT_NORMAL :: m.Vector3.{0.9, 0, 1};
 
 RIDGE :: V.[
     .{.{-1.2, -1.5, 0}, .{0, 1}, LEFT_NORMAL},
@@ -30,7 +30,7 @@ panel_at :: (x: float32, y: float32, z: float32, half_width: float32,
     return .{x_axis = .{half_width, 0, 0}, y_axis = .{0, half_height, 0}, offset = .{x, y, z}};
 }
 
-create_checker :: () -> m.Texture, string {
+create_checker :: () -> m.Texture2D, string {
     edge :: 128;
     light := u8.[103, 227, 216, 255];
     dark := u8.[23, 61, 82, 255];

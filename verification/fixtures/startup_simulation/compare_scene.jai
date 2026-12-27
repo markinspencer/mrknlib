@@ -8,7 +8,7 @@ WIDTH :: 1280;
 HEIGHT :: 720;
 SMALL :: Grid.{24_519, 145_164};
 LARGE :: Grid.{1_550_841, 9_289_740};
-CAMERA :: mrknlib.Camera3.{};
+CAMERA :: mrknlib.Camera3D.{};
 PRIMER :: mrknlib.Mesh_Vertex.[.{}, .{}, .{}, .{}];
 PRIMER_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
@@ -36,7 +36,7 @@ Scene_Mesh :: struct {
 Scene :: struct {
     meshes: [] Scene_Mesh;
     poses: [] mrknlib.Transform3;
-    texture: mrknlib.Texture;
+    texture: mrknlib.Texture2D;
 }
 
 Compare_Config :: struct {

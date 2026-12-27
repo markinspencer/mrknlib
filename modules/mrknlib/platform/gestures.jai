@@ -121,7 +121,7 @@ cancel_contact :: (change: Input_Event) {
 }
 
 change_mouse_gesture :: (change: Input_Event, at: Moment) {
-    if change.code != SDL_BUTTON_LEFT || change.skips_gestures || input.contacts.count return;
+    if change.code != cast(u32) MouseButton.LEFT || change.skips_gestures || input.contacts.count return;
     down := change.kind == .MOUSE_BUTTON_DOWN;
     if down == input.gestures.mouse_held return;
 

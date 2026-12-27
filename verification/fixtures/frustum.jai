@@ -53,7 +53,7 @@ rolled :: (x: s64, y: s64) -> RGB { return expected(255-y, x, 0); }
 View :: struct {
     name: string;
     eye: float32;
-    up: mrknlib.Vec3;
+    up: mrknlib.Vector3;
     pixel: (x: s64, y: s64) -> RGB;
     culled_draws: s64;
 }
@@ -69,7 +69,8 @@ main :: () {
     title := sprint("mrknlib frustum %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 256, 256);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(256, 256, title);
     check(ok && !error, error);
     print("ready %\n", title);
     mesh, mesh_error := mrknlib.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
@@ -123,7 +124,7 @@ main :: () {
 
     for cull: bool.[false, true] {
         for view: path {
-            mrknlib.poll_events();
+            mrknlib.poll_input_events();
             owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
             check(owner.status == .READY && !start_error, start_error);
             ok, error = mrknlib.begin_3d(.{position = .{view.eye, 0, 0}, target = .{view.eye, 0, -1},
@@ -136,7 +137,7 @@ main :: () {
             }
             ok, error = mrknlib.end_3d();
             check(ok && !error, error);
-            ok, error = mrknlib.end_frame(owner);
+            _, error, ok = mrknlib.end_frame(owner);
             check(ok && !error, error);
 
             info := mrknlib.renderer_info();
@@ -150,7 +151,7 @@ main :: () {
             reset_temporary_storage();
         }
     }
-    check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(white), "release resources");
+    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(white), "release resources");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS % frustum\n", renderer_protocol_backend(DRAWING_RENDERER));

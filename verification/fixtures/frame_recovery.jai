@@ -1,4 +1,5 @@
 #import "Basic";
+#import "Math";
 #import "String";
 Win :: #import "Windows";
 m :: #import "mrknlib";
@@ -14,8 +15,9 @@ BACKGROUND :: m.Color.{17, 24, 39, 255};
 MARKER :: m.Color.{240, 168, 96, 255};
 TARGET :: m.Color.{39, 170, 99, 255};
 ABANDONED :: m.Color.{255, 0, 255, 255};
-CAMERA :: m.Camera3.{near = 1, far = 8};
+CAMERA :: m.Camera3D.{near = 1, far = 8};
 Scope :: enum { VIEW; TARGET; EFFECT; }
+BAD_PLACEMENT :: "The position, size, origin and rotation of a texture must be finite.";
 
 #if DRAWING_RENDERER == .D3D12 {
     backend :: #import "mrknlib/d3d12";
@@ -35,19 +37,19 @@ stats_are :: (rectangles: s64, draws: s64) -> bool {
     return stats.rectangle_calls == rectangles && stats.native_draws == draws;
 }
 
-start :: (background: m.Color) -> m.Frame_Owner {
+start :: (background: m.Color) -> m.FrameOwner {
     owner, error := m.begin_frame(background);
     check(owner.status == .READY && !error, tprint("ready frame: %", error));
     return owner;
 }
 
-finish :: (owner: m.Frame_Owner) {
-    ok, error := m.end_frame(owner);
+finish :: (owner: m.FrameOwner) {
+    _, error, ok := m.end_frame(owner);
     check(ok && !error, tprint("present owned frame: %", error));
 }
 
-reject_owner :: (owner: m.Frame_Owner, reason: string) {
-    presented, present_error := m.end_frame(owner);
+reject_owner :: (owner: m.FrameOwner, reason: string) {
+    _, present_error, presented := m.end_frame(owner);
     cancelled, cancel_error := m.cancel_frame(owner);
     check(!presented && contains(present_error, reason), tprint("reject end: %", present_error));
     check(!cancelled && contains(cancel_error, reason), tprint("reject cancellation: %", cancel_error));
@@ -59,28 +61,29 @@ color_at :: (x: s64, y: s64) -> [3] u8 {
     return .[17, 24, 39];
 }
 
-finish_recovery :: (owner: m.Frame_Owner, target: m.Texture) {
+finish_recovery :: (owner: m.FrameOwner, target: m.RenderTexture2D) {
     m.draw_rectangle(8, 12, 48, 32, MARKER);
-    drawn, diagnostic := m.draw_sprite(target, .{96, 16}, scale = .{16, 16});
+    drawn, diagnostic := m.draw_texture(target.texture, .{96, 16}, 0, 16);
     check(drawn && !diagnostic, diagnostic);
     finish(owner);
     check(stats_are(1, 2), "recovery records one rectangle and two draws");
 }
 
-inside_scope :: (scope: Scope, target: m.Texture, mesh: m.Mesh, image: m.Texture) -> string {
+inside_scope :: (scope: Scope, target: m.RenderTexture2D, mesh: m.Mesh, image: m.Texture2D) -> string {
     if scope == .VIEW {
         ok, error := m.begin_3d(CAMERA);
         if !ok return error;
         ok, error = m.draw_mesh(mesh, image, tint = ABANDONED);
         if !ok return error;
-        check(m.release_mesh(mesh) && m.release_texture(image), "release both queued resources");
+        check(m.release_mesh(mesh) && m.unload_texture(image), "release both queued resources");
         ok, error = m.draw_triangle_3d(.{0, 0, -2}, .{1, 0, -2}, .{2, 0, -2}, ABANDONED);
         check(!ok, "reject collinear triangle after queued mesh");
         return error;
     }
     if scope == .TARGET {
-        ok, error := m.begin_target(target, ABANDONED);
+        ok, error := m.begin_texture_mode(target);
         if !ok return error;
+        m.clear_background(ABANDONED);
         m.draw_rectangle(0, 0, 2, 2, ABANDONED);
         ok, error = m.begin_3d(CAMERA);
         check(!ok, "reject view inside target");
@@ -89,25 +92,25 @@ inside_scope :: (scope: Scope, target: m.Texture, mesh: m.Mesh, image: m.Texture
 
     ok, error := m.begin_effect(.[0, 0, 0, 1]);
     if !ok return error;
-    m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
-    drawn, diagnostic := m.draw_sprite(image, .{}, scale = .{0, 1});
-    check(!drawn, "reject invalid sprite scale inside effect");
+    m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
+    drawn, diagnostic := m.draw_texture(image, .{0, FLOAT32_NAN});
+    check(!drawn, "reject an invalid position inside an effect");
     return diagnostic;
 }
 
-draw_or_abandon :: (scope: Scope, target: m.Texture, mesh: m.Mesh, image: m.Texture) -> string {
+draw_or_abandon :: (scope: Scope, target: m.RenderTexture2D, mesh: m.Mesh, image: m.Texture2D) -> string {
     owner, error := m.begin_frame(ABANDONED);
     if owner.status != .READY return error;
     defer m.cancel_frame(owner);
 
-    m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+    m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
     error = inside_scope(scope, target, mesh, image);
     if error return error;
     _, error = m.end_frame(owner);
     return error;
 }
 
-check_target :: (target: m.Texture) {
+check_target :: (target: m.RenderTexture2D) {
     bytes: [16] u8;
     ok, error := backend.read_texture(target.id, bytes);
     check(ok && !error, tprint("preview of retained target: %", error));
@@ -117,7 +120,7 @@ check_target :: (target: m.Texture) {
     }
 }
 
-check_unwritten :: (target: m.Texture) {
+check_unwritten :: (target: m.RenderTexture2D) {
     bytes: [16] u8;
     ok, error := backend.read_texture(target.id, bytes);
     check(!ok && contains(error, "no submitted contents"), tprint("reject unwritten target: %", error));
@@ -127,12 +130,12 @@ phase :: (kind: string, scope: Scope) {
     print("% %\n", kind, scope);
 }
 
-scopes :: (title: string, output: string) -> m.Texture {
-    target, target_error := m.create_render_target(2, 2);
+scopes :: (title: string, output: string) -> m.RenderTexture2D {
+    target, target_error := m.load_render_texture(2, 2);
     check(target.id != 0 && !target_error, target_error);
-    fresh, fresh_error := m.create_render_target(2, 2);
+    fresh, fresh_error := m.load_render_texture(2, 2);
     check(fresh.id != 0 && !fresh_error, fresh_error);
-    defer m.release_texture(fresh);
+    defer m.unload_render_texture(fresh);
     mesh, mesh_error := m.create_mesh(m.Mesh_Vertex.[.{.{-16, -16, -2}, .{0, 1}}, .{.{16, -16, -2}, .{1, 1}},
                                                     .{.{16, 16, -2}, .{1, 0}}, .{.{-16, 16, -2}, .{0, 0}}],
                                      u32.[0, 1, 2, 0, 2, 3]);
@@ -142,9 +145,10 @@ scopes :: (title: string, output: string) -> m.Texture {
 
     check_unwritten(fresh);
     prior := start(BACKGROUND);
-    ok, error := m.begin_target(target, TARGET);
+    ok, error := m.begin_texture_mode(target);
     check(ok && !error, error);
-    ok, error = m.end_target();
+    m.clear_background(TARGET);
+    ok, error = m.end_texture_mode();
     check(ok && !error, error);
     ok, error = m.begin_3d(CAMERA);
     check(ok && !error, error);
@@ -160,7 +164,7 @@ scopes :: (title: string, output: string) -> m.Texture {
     phase("END cancel", .VIEW);
     check(reason == "A 3D triangle needs three noncollinear points.", reason);
     check(stats_are(1, 0), "cancel view with one rectangle and zero native draws");
-    check(!m.release_mesh(mesh) && !m.release_texture(image), "released handles stay invalid");
+    check(!m.release_mesh(mesh) && !m.unload_texture(image), "released handles stay invalid");
     check(capture.check_clear(title, tprint("%/prior-mesh.bmp", output), .[17, 83, 211]),
           "prior GPU submission survives cancel and retirement");
     check_target(target);
@@ -171,11 +175,11 @@ scopes :: (title: string, output: string) -> m.Texture {
     finish_recovery(after_view, target);
     check(capture.check_image(title, tprint("%/after-view.bmp", output), WIDTH, HEIGHT, color_at), "recover from view");
 
-    for output_target, index: m.Texture.[target, fresh] {
+    for output_target, index: m.RenderTexture2D.[target, fresh] {
         phase("BEGIN cancel", .TARGET);
         reason = draw_or_abandon(.TARGET, output_target, .{}, .{});
         phase("END cancel", .TARGET);
-        check(contains(reason, "end_target"), tprint("keep original target error: %", reason));
+        check(contains(reason, "end_texture_mode"), tprint("keep original target error: %", reason));
         check(stats_are(2, 0), "cancel target with two rectangles and zero native draws");
         check(capture.check_image(title, tprint("%/retained-after-target-%.bmp", output, index), WIDTH, HEIGHT, color_at),
               "cancel target leaves previous frame visible");
@@ -183,8 +187,8 @@ scopes :: (title: string, output: string) -> m.Texture {
         check_unwritten(fresh);
         after_target := start(BACKGROUND);
         if output_target.id == fresh.id {
-            drawn, diagnostic := m.draw_sprite(fresh, .{96, 16});
-            check(!drawn && contains(diagnostic, "Uninitialized render target"),
+            drawn, diagnostic := m.draw_texture(fresh.texture, .{96, 16});
+            check(!drawn && contains(diagnostic, "no contents"),
                   tprint("abandoned fresh target cannot be drawn. Got %", diagnostic));
         }
         finish_recovery(after_target, target);
@@ -193,14 +197,14 @@ scopes :: (title: string, output: string) -> m.Texture {
     }
 
     phase("BEGIN cancel", .EFFECT);
-    reason = draw_or_abandon(.EFFECT, target, .{}, target);
+    reason = draw_or_abandon(.EFFECT, target, .{}, target.texture);
     phase("END cancel", .EFFECT);
-    check(reason == "Both sprite scale factors must be positive.", reason);
+    check(reason == BAD_PLACEMENT, reason);
     check(stats_are(2, 0), "cancel effect with two rectangles and zero native draws");
     retained := copy_string(reason);
     defer free(retained);
     reset_temporary_storage();
-    check(retained == "Both sprite scale factors must be positive.",
+    check(retained == BAD_PLACEMENT,
           "copied sprite diagnostic survives cancellation and temporary storage reset");
     check(capture.check_image(title, tprint("%/retained-after-effect.bmp", output), WIDTH, HEIGHT, color_at),
           "cancel effect leaves previous frame visible");
@@ -213,22 +217,22 @@ scopes :: (title: string, output: string) -> m.Texture {
 wait_size :: (width: s32, height: s32) {
     deadline := Win.GetTickCount64() + 5000;
     while true {
-        m.poll_events();
-        w, h := m.drawable_size();
+        m.poll_input_events();
+        w, h := m.get_render_width(), m.get_render_height();
         if w == width && h == height return;
         check(!m.window_should_close() && Win.GetTickCount64() < deadline, tprint("drawable %x%, expected %x%", w, h, width, height));
         sleep_milliseconds(1);
     }
 }
 
-resize_abort :: (title: string, output: string, target: m.Texture) {
+resize_abort :: (title: string, output: string, target: m.RenderTexture2D) {
     hwnd := Win.FindWindowA(null, temp_c_string(title));
     check(hwnd != null, "find our fixture window");
     client, outer: Win.RECT;
     check(Win.GetClientRect(hwnd, *client) && Win.GetWindowRect(hwnd, *outer), "measure window for resize");
 
     during_resize := start(ABANDONED);
-    m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+    m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
     check(Win.SetWindowPos(hwnd, null, 0, 0, RESIZED_WIDTH + outer.right - outer.left - client.right,
           RESIZED_HEIGHT + outer.bottom - outer.top - client.bottom, Win.SWP_NOACTIVATE | Win.SWP_NOMOVE | Win.SWP_NOZORDER) != 0,
           "resize inside an owned frame");
@@ -246,10 +250,10 @@ resize_abort :: (title: string, output: string, target: m.Texture) {
           "recovery uses resized drawable and default coordinates");
 
     before_minimize := start(ABANDONED);
-    m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+    m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
     Win.ShowWindow(hwnd, Win.SW_SHOWMINNOACTIVE);
     wait_size(0, 0);
-    ok, error = m.end_frame(before_minimize);
+    _, error, ok = m.end_frame(before_minimize);
     check(!ok && !error && stats_are(1, 0), "end consumes the owner when drawable is minimized");
     reject_owner(before_minimize, "no active frame");
 
@@ -277,21 +281,23 @@ main :: () {
     reject_owner(.{}, "ready frame owner");
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
 
-    ok, error := m.open_window(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
-    m.poll_events();
+    m.poll_input_events();
     target := scopes(title, args[1]);
     resize_abort(title, args[1], target);
-    check(m.release_texture(target), "release initialized target");
+    check(m.unload_render_texture(target), "release initialized target");
     closing := start(ABANDONED);
-    m.draw_rectangle(0, 0, WIDTH, HEIGHT, ABANDONED);
+    m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
     m.close_window();
     check(stats_are(0, 0), "close resets counts and discards unfinished owner");
     reject_owner(closing, "no active frame");
 
-    ok, error = m.open_window(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error = m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
-    m.poll_events();
+    m.poll_input_events();
     new_owner := start(OLD);
     reject_owner(closing, "different frame");
     reject_owner(failed, "ready frame owner");

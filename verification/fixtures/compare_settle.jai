@@ -51,7 +51,7 @@ show_uncovered :: (window: Win.HWND) -> bool {
         SWP_NOSIZE :: 0x1;
         SWP_NOACTIVATE :: 0x10;
         check(Win.SetWindowPos(window, null, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE) != 0, "place the comparison window");
-        mrknlib.poll_events();
+        mrknlib.poll_input_events();
         if uncovered(window) return true;
     }
     return false;

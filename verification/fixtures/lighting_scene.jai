@@ -12,7 +12,7 @@ INDICES :: u32.[
 ];
 
 V :: m.Lit_Mesh_Vertex;
-FRONT :: m.Vec3.{0, 0, 1};
+FRONT :: m.Vector3.{0, 0, 1};
 DARK :: m.Color.{17, 24, 39, 255};
 TINT :: m.Color.{255, 170, 255, 255};
 TEXEL :: u8.[200, 120, 80, 0];

@@ -23,12 +23,13 @@ check :: (ok: bool, action: string) {
 }
 
 open :: (title: string) {
-    ok, error := mrknlib.open_window(title, 360, 144);
-    check(ok && !error, tprint("open_window %", error));
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(360, 144, title);
+    check(ok && !error, tprint("init_window %", error));
 }
 
-begin :: (limit: s32 = 0) -> mrknlib.Frame_Owner {
-    mrknlib.poll_events();
+begin :: (limit: s32 = 0) -> mrknlib.FrameOwner {
+    mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255}, limit);
     check(owner.status == .READY && !error, tprint("begin_frame %", error));
     return owner;
@@ -44,8 +45,8 @@ normal :: () {
     check(ok && !error, tprint("end_effect %", error));
 }
 
-present :: (owner: mrknlib.Frame_Owner, title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x: s64, y: s64) -> RGB) {
-    ok, error := mrknlib.end_frame(owner);
+present :: (owner: mrknlib.FrameOwner, title: string, file: string, rectangles: s64, draws: s64, rgb_at: (x: s64, y: s64) -> RGB) {
+    _, error, ok := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("% rectangles % draws %\n", file, stats.rectangle_calls, stats.native_draws);
@@ -55,7 +56,7 @@ present :: (owner: mrknlib.Frame_Owner, title: string, file: string, rectangles:
     check(capture.check_image(title, file, 360, 144, rgb_at), file);
 }
 
-three :: (parameters: [4] float32) -> mrknlib.Frame_Owner {
+three :: (parameters: [4] float32) -> mrknlib.FrameOwner {
     owner := begin();
     mrknlib.draw_rectangle(0, 0, 120, 144, peach);
     copy := parameters;
@@ -79,13 +80,12 @@ second :: (x: s64, y: s64) -> RGB {
     return .[240, 168, 96];
 }
 
-sprite :: (texture: mrknlib.Texture, x: float32) {
-    drawn, diagnostic := mrknlib.draw_sprite(texture, .{x, 24}, .{1, 0, 1, 1}, scale = .{60, 96},
-                                            tint = .{85, 255, 255, 255});
+sprite :: (texture: mrknlib.Texture2D, x: float32) {
+    drawn, diagnostic := mrknlib.draw_texture(texture, .{1, 0, 1, 1}, .{x, 24, 60, 96}, .{0, 0}, 0, .{85, 255, 255, 255});
     check(drawn && !diagnostic, tprint("draw atlas region: %", diagnostic));
 }
 
-layers :: (texture: mrknlib.Texture) {
+layers :: (texture: mrknlib.Texture2D) {
     effect(warm);
     mrknlib.draw_rectangle(0, 0, 120, 144, peach);
     normal();
@@ -137,7 +137,7 @@ main :: () {
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     open(title);
     ok, error := mrknlib.begin_effect(warm);
-    check(!ok && contains(error, "begin_frame"), "reject effect outside a frame");
+    check(!ok && contains(error, "begin_drawing"), "reject effect outside a frame");
     begin();
     ok, error = mrknlib.end_effect();
     check(!ok && contains(error, "begin_effect"), "reject unmatched end");
@@ -154,7 +154,7 @@ main :: () {
     effect(cool);
     mrknlib.draw_rectangle(0, 0, 360, 144, peach);
     sprite(texture, 150);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     stats := mrknlib.frame_stats();
     check(!ok && contains(error, "end_effect") && stats.rectangle_calls == 1 && stats.native_draws == 0,
           tprint("discard unfinished scope %", error));
@@ -162,7 +162,7 @@ main :: () {
     if missing {
         owner = begin();
         layers(texture);
-        ok, error = mrknlib.end_frame(owner);
+        _, error, ok = mrknlib.end_frame(owner);
         print("Rejected frame: %\n", error);
         check(!ok && contains(error, "build-shaders.ps1") && mrknlib.frame_stats().native_draws == 0,
               "reject missing effect before recording draws");
@@ -181,7 +181,7 @@ main :: () {
     owner = begin();
     mrknlib.draw_rectangle(0, 0, 360, 144, peach);
     sprite(texture, 150);
-    check(mrknlib.release_texture(texture), "release texture before presenting");
+    check(mrknlib.unload_texture(texture), "release texture before presenting");
     present(owner, title, tprint("%/plain.bmp", args[1]), 1, 2, plain);
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close window and renderer");

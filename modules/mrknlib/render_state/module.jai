@@ -1,4 +1,4 @@
-#module_parameters(Color: Type, Vec2: Type, Vec3: Type, Frame_Stats: Type);
+#module_parameters(Color: Type, Texture2D: Type, FrameStats: Type);
 
 D3D12 :: #run use_d3d12();
 #if D3D12 {
@@ -7,15 +7,34 @@ D3D12 :: #run use_d3d12();
     backend :: #import "mrknlib/vulkan";
 }
 
+Source_Region :: struct {
+    left, top, right, bottom: float32;
+}
+
 Drawing_State :: struct {
     output_id: u64;
     width, height: float32;
+    uncleared: bool;
+    camera: Camera_Placement;
     effect: backend.Effect;
     view: Perspective;
 }
 
+Camera_Placement :: struct {
+    active: bool;
+    zoom: float64;
+    x_axis, y_axis, offset: [2] float64;
+}
+
+Frame_Stage :: enum {
+    PREPARING;
+    DRAWING;
+    OWNED;
+}
+
 Frame :: struct {
     active: u64;
+    stage: Frame_Stage;
     using drawing: Drawing_State;
     window_drawing: Drawing_State;
     background: Color;
@@ -27,7 +46,7 @@ Frame :: struct {
     batches: [..] backend.Batch;
     batch_limit: u32;
     rectangle_calls: s64;
-    last_stats: Frame_Stats;
+    last_stats: FrameStats;
 }
 
 frame: Frame;
@@ -39,7 +58,7 @@ Direction :: struct {
 Perspective :: struct {
     active: bool;
     first_batch: s64;
-    position: Vec3;
+    position: Vector3;
     right, up, forward: Direction;
     scale_x, scale_y, near, scale_z: float64;
 }
@@ -63,27 +82,162 @@ finish_frame :: (native_draws: s64) {
     backend.discard_draws();
 }
 
-draw_2d_scope_error :: (operation: string) -> string {
-    if !frame.active return tprint("Call begin_frame() before %(). Draw after it returns a .READY owner.", operation);
-    if frame.view.active return tprint("Call end_3d() before %().", operation);
+frame_accepts_draws :: () -> bool {
+    return frame.active && (frame.stage != .PREPARING || frame.output_id);
+}
+
+draw_2d_scope_error :: ($operation: string) -> string {
+    NO_FRAME :: #run tprint("Call begin_drawing() before %().", operation);
+    IN_3D    :: #run tprint("Call end_3d() before %().", operation);
+    if !frame_accepts_draws() return NO_FRAME;
+    if frame.view.active return IN_3D;
+    if frame.uncleared return "Call clear_background() after begin_texture_mode(). Keeping the earlier contents is not supported yet.";
     return "";
 }
 
-finite_point :: (point: Vec2) -> bool {
+needs_vulkan :: ($operation: string) -> string {
+    return #run tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", operation);
+}
+
+finite_point :: (point: Vector2) -> bool {
     return Math.is_finite(point.x) && Math.is_finite(point.y);
+}
+
+to_screen :: (point: Vector2) -> Vector2 {
+    if !frame.camera.active return point;
+    return to_screen(point.x, point.y);
+}
+
+to_screen :: (x: float64, y: float64) -> Vector2 {
+    using frame.camera;
+    if !active return .{cast(float32) x, cast(float32) y};
+    return .{cast(float32) (x * x_axis[0] + y * y_axis[0] + offset[0]),
+             cast(float32) (x * x_axis[1] + y * y_axis[1] + offset[1])};
+}
+
+to_screen_length :: (length: float32) -> float32 {
+    if !frame.camera.active return length;
+    return cast(float32) (length * Math.abs(frame.camera.zoom));
+}
+
+Placed_Rectangle :: struct {
+    x, y, width, height: float32;
+    origin: Vector2;
+    rotation: float32;
+}
+
+outside_frame :: (corners: [4] Vector2) -> bool {
+    minimum := corners[0];
+    maximum := corners[0];
+    for corner: corners {
+        minimum.x = min(minimum.x, corner.x);
+        minimum.y = min(minimum.y, corner.y);
+        maximum.x = max(maximum.x, corner.x);
+        maximum.y = max(maximum.y, corner.y);
+    }
+    return maximum.x <= 0 || maximum.y <= 0 || minimum.x >= frame.width || minimum.y >= frame.height;
+}
+
+place_corners :: (placed: Placed_Rectangle) -> [4] Vector2 {
+    cosine, sine := turn(placed.rotation);
+    left, top: float64 = -placed.origin.x, -placed.origin.y;
+    right, bottom := left + placed.width, top + placed.height;
+    corner :: (across: float64, down: float64) -> Vector2 #expand {
+        return to_screen(placed.x + across * cosine - down * sine, placed.y + across * sine + down * cosine);
+    }
+    return .[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
+}
+
+clip_position :: (point: Vector2) -> [2] float32 {
+    return .[point.x / frame.width * 2 - 1, point.y / frame.height * 2 - 1];
+}
+
+append_rectangle :: (corners: [4] Vector2, vertex: backend.Vertex, texture_id: u64 = 0) {
+    if corners[0].y != corners[1].y || corners[0].x != corners[3].x {
+        append_corners(corners, .[vertex, vertex, vertex, vertex], texture_id);
+        return;
+    }
+    left := max(min(corners[0].x, corners[2].x), 0.0);
+    top := max(min(corners[0].y, corners[2].y), 0.0);
+    right := min(max(corners[0].x, corners[2].x), frame.width);
+    bottom := min(max(corners[0].y, corners[2].y), frame.height);
+    if right > left && bottom > top append_box(left, top, right, bottom, vertex, texture_id);
+}
+
+append_corners :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id: u64 = 0) {
+    if outside_frame(corners) return;
+    placed := vertices;
+    for *vertex, index: placed {
+        vertex.position = clip_position(corners[index]);
+        if !Math.is_finite(vertex.position[0]) || !Math.is_finite(vertex.position[1]) return;
+    }
+    append_quad(texture_id, placed);
+}
+
+append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
+    start := float64.[from.x, from.y];
+    end := float64.[to.x, to.y];
+    major := ifx Math.abs(end[1] - start[1]) > Math.abs(end[0] - start[0]) then 1 else 0;
+    minor := 1 - major;
+    if start[major] > end[major] start, end = end, start;
+    length := end[major] - start[major];
+    first := max(start[major], 0.0);
+    last := min(end[major], cast(float64) (ifx major == 0 then frame.width else frame.height));
+    if !(length > 0) || !(first < last) return;
+
+    slope := (end[minor] - start[minor]) / length;
+    corners: [4] Vector2;
+    for along, index: float64.[first, last, last, first] {
+        point: [2] float64;
+        point[major] = along;
+        point[minor] = start[minor] + (along - start[major]) * slope + TOWARDS_NEXT_PIXEL + (ifx index < 2 then -0.5 else 0.5);
+        corners[index] = .{cast(float32) point[0], cast(float32) point[1]};
+    }
+    vertex := backend.Vertex.{color = color_bytes(color)};
+    append_corners(corners, .[vertex, vertex, vertex, vertex]);
+}
+
+append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rectangle, tint: Color) -> bool, string {
+    if !finite_placement(placed) return false, "The position, size, origin and rotation of a texture must be finite.";
+    return append_texture(texture, source, place_corners(placed), tint);
+}
+
+append_texture :: (texture: Texture2D, source: Source_Region, corners: [4] Vector2, tint: Color) -> bool, string {
+    if frame.output_id && texture.id == frame.output_id {
+        return false, "A render texture cannot be drawn into itself. Call end_texture_mode() first.";
+    }
+    if !finite_region(source) return false, "The source rectangle of a texture must be finite.";
+    width, height, ready := backend.texture_size(texture.id);
+    if width == 0 return false, "Load a texture before drawing it. This one is empty or already unloaded.";
+    if !ready return false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
+    left, top := min(source.left, source.right), min(source.top, source.bottom);
+    right, bottom := max(source.left, source.right), max(source.top, source.bottom);
+    if left < 0 || top < 0 || right > width || bottom > height {
+        return false, "The source rectangle must lie inside the texture. Repeating a texture is not supported yet.";
+    }
+
+    vertex := backend.Vertex.{color = color_bytes(tint), bounds = .[
+        first_texel(left, width), first_texel(top, height), last_texel(right), last_texel(bottom)
+    ]};
+    vertices := backend.Vertex.[vertex, vertex, vertex, vertex];
+    vertices[0].texel = .[source.left, source.top];
+    vertices[1].texel = .[source.right, source.top];
+    vertices[2].texel = .[source.right, source.bottom];
+    vertices[3].texel = .[source.left, source.bottom];
+    for corners if !finite_point(it) return false, "The corners of a drawn texture must be finite.";
+    if outside_frame(corners) return true, "";
+    backend.queue_texture(texture.id);
+    append_corners(corners, vertices, texture.id);
+    return true, "";
 }
 
 append_box :: (left: float32, top: float32, right: float32, bottom: float32, vertex: backend.Vertex,
                texture_id: u64 = 0) {
-    x0 := 2 * left / frame.width - 1;
-    x1 := 2 * right / frame.width - 1;
-    y0 := 2 * top / frame.height - 1;
-    y1 := 2 * bottom / frame.height - 1;
     corners := backend.Vertex.[vertex, vertex, vertex, vertex];
-    corners[0].position = .[x0, y0];
-    corners[1].position = .[x1, y0];
-    corners[2].position = .[x1, y1];
-    corners[3].position = .[x0, y1];
+    corners[0].position = clip_position(.{left, top});
+    corners[1].position = clip_position(.{right, top});
+    corners[2].position = clip_position(.{right, bottom});
+    corners[3].position = clip_position(.{left, bottom});
     append_quad(texture_id, corners);
 }
 
@@ -103,14 +257,36 @@ append_quad :: (texture_id: u64, corners: [4] backend.Vertex) {
 }
 
 color_bytes :: (color: Color) -> [4] u8 {
-    return .[color.red, color.green, color.blue, color.alpha];
+    return .[color.r, color.g, color.b, color.a];
 }
 
 #scope_file
 
 #import "Basic";
+#import "mrknlib/angles";
 
 Math :: #import "Math";
+Vector2 :: Math.Vector2;
+Vector3 :: Math.Vector3;
+
+TOWARDS_NEXT_PIXEL :: 1.0 / 64;
+
+finite_region :: (region: Source_Region) -> bool {
+    return finite_point(.{region.left, region.top}) && finite_point(.{region.right, region.bottom});
+}
+
+finite_placement :: (placed: Placed_Rectangle) -> bool {
+    return finite_point(.{placed.x, placed.y}) && finite_point(.{placed.width, placed.height}) &&
+        finite_point(placed.origin) && Math.is_finite(placed.rotation);
+}
+
+first_texel :: (edge: float32, size: s32) -> float32 {
+    return min(Math.floor(edge), cast(float32) (size - 1));
+}
+
+last_texel :: (edge: float32) -> float32 {
+    return max(Math.ceil(edge) - 1, 0.0);
+}
 
 use_d3d12 :: () -> bool {
     Compiler :: #import "Compiler";

@@ -1,6 +1,6 @@
 # Images, textures, and colors
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/README.md#textures) · [Image guide](../../../modules/mrknlib/pixels.md) · [Color guide](../../../modules/mrknlib/colors.md) · [Both renderers](../../../verification/scenarios/drawing.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Texture API](../../../modules/mrknlib/textures.md) · [Image guide](../../../modules/mrknlib/pixels.md) · [Color guide](../../../modules/mrknlib/colors.md) · [Both renderers](../../../verification/scenarios/drawing.md)
 
 [R2](../Release-2.md) plans PNG and JPEG file loading and per-draw mesh filtering.
 R4 covers the wider image and texture API. Image text targets R5. Cubemaps target R6.
@@ -198,7 +198,7 @@ The [filtering checks](../../../verification/scenarios/filtering.md) cover neare
 
 The [atlas check](../../../verification/scenarios/sprites.md) rotates a 2 by 2 source region 90 degrees clockwise around (0.5, 1.5).
 Its pivot lands at (100, 95). No magenta border texels appear.
-[Jai sprites](../../../modules/mrknlib/README.md#drawing-sprites) clip at the viewport and require source regions to fit the texture.
+[Jai sprites](../../../modules/mrknlib/textures.md#draw-a-texture) clip at the viewport and require source regions to fit the texture.
 
 | raylib | Coverage | Target | Jai equivalent or remaining behavior |
 | --- | --- | --- | --- |

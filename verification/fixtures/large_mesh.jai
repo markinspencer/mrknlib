@@ -28,7 +28,7 @@ ticks :: () -> s64 {
     return now;
 }
 
-describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3) {
+describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3D) {
     lo := source.vertices[0].position;
     hi := lo;
     for vertex: source.vertices {
@@ -44,16 +44,16 @@ describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3) {
     print("bounds % % camera %\n", lo, hi, camera);
     print("fnv1a64 vertices % indices % rgba % camera %\n",
           fnv1a_hash(source.vertices.data, vertex_bytes), fnv1a_hash(source.indices.data, index_bytes),
-          fnv1a_hash(source.pixels.data, source.pixels.count), fnv1a_hash(*camera, size_of(mrknlib.Camera3)));
+          fnv1a_hash(source.pixels.data, source.pixels.count), fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));
 }
 
-render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-           background: mrknlib.Color, backend: mrknlib.Renderer_Info) -> Sample {
+render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camera3D,
+           background: mrknlib.Color, backend: mrknlib.RendererInfo) -> Sample {
     reset_temporary_storage();
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     check(!mrknlib.window_should_close(), "window closed during run");
-    w, h := mrknlib.window_size();
-    dw, dh := mrknlib.drawable_size();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    dw, dh := mrknlib.get_render_width(), mrknlib.get_render_height();
     check(w == WIDTH && h == HEIGHT && dw == w && dh == h, "wrong window or drawable size");
     owner: u32;
     Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), *owner);
@@ -71,7 +71,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     ok, error = mrknlib.end_3d();
     submitted := ticks();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame(frame);
+    _, error, ok = mrknlib.end_frame(frame);
     finish := ticks();
     check(ok && !error, error);
 
@@ -112,7 +112,8 @@ main :: () {
     title := sprint("mrknlib grid %", Win.GetCurrentProcessId());
     defer free(title);
     window_start := ticks();
-    ok, error := mrknlib.open_window(title, WIDTH, HEIGHT);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     texture_start := ticks();
     texture, texture_error := mrknlib.create_texture(3, 2, source.pixels);
@@ -158,7 +159,7 @@ main :: () {
     memory: Win.PROCESS_MEMORY_COUNTERS;
     check(Win.K32GetProcessMemoryInfo(Win.GetCurrentProcess(), *memory, size_of(Win.PROCESS_MEMORY_COUNTERS)) != 0,
           "read process memory");
-    check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
+    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("bytes working_set % peak_working_set %\n", memory.WorkingSetSize, memory.PeakWorkingSetSize);

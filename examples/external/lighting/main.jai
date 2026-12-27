@@ -15,7 +15,8 @@ SURFACE :: V.[
 INDICES :: u32.[0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6];
 
 show :: (unlit: bool) -> string {
-    ok, error := m.open_window("Directional light", 640, 360);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(640, 360, "Directional light");
     if !ok return error;
     defer m.close_window();
 
@@ -36,22 +37,16 @@ show :: (unlit: bool) -> string {
         79, 157, 223, 255, 79, 157, 223, 255
     ]);
     if texture_error return texture_error;
-    defer m.release_texture(texture);
+    defer m.unload_texture(texture);
 
-    camera := m.Camera3.{position = .{0, 0, 4}, target = .{}};
+    camera := m.Camera3D.{position = .{0, 0, 4}, target = .{}};
     lighting := m.Directional_Light.{direction = .{-0.8, 0.3, 1}};
-    while true {
+    while !m.window_should_close() {
         reset_temporary_storage();
-        m.poll_events();
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed return "";
 
-        owner, begin_error := m.begin_frame(.{17, 24, 39, 255});
-        if begin_error return begin_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        defer m.cancel_frame(owner);
+        ok, error = m.begin_drawing();
+        if error return error;
+        m.clear_background(.{17, 24, 39, 255});
         ok, error = m.begin_3d(camera);
         if !ok return error;
         if unlit ok, error = m.draw_mesh(mesh, texture);
@@ -59,9 +54,8 @@ show :: (unlit: bool) -> string {
         if !ok return error;
         ok, error = m.end_3d();
         if !ok return error;
-        ok, error = m.end_frame(owner);
+        ok, error = m.end_drawing();
         if error return error;
-        if !ok sleep_milliseconds(16);
     }
     return "";
 }

@@ -1,7 +1,7 @@
 # Verify solid mesh drawing on Windows
 
 Use the [Jacket, SDL3 and Vulkan setup](../../README.md#build-the-standalone-consumer)
-and the [Direct3D 12 debug layer](../../modules/mrknlib/README.md#direct3d-12).
+and the [Direct3D 12 debug layer](../../modules/mrknlib/renderers.md#direct3d-12).
 Use a connected Windows x64 desktop at 100% scale. Start from the
 repository root in a fresh PowerShell session. Leave the fixture
 visible until it closes.

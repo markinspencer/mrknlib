@@ -44,10 +44,10 @@ Batch :: struct {
     output_id: u64;
     clear: [4] u8;
     depth, clear_depth, mesh, instanced, lit: bool;
-    filter: Texture_Filter;
+    filter: TextureFilter;
 }
 
-Texture_Filter :: draw_renderer_types.Texture_Filter;
+TextureFilter :: draw_renderer_types.TextureFilter;
 
 copy_mesh_vertices :: (mapped: *void, vertices: [] u8, lit: bool) {
     if !lit {

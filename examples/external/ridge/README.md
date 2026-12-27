@@ -129,7 +129,7 @@ in trilinear mode. Change the added draw to `filter = .TRILINEAR`, rebuild
 and compare. Use `.LINEAR` for smooth sampling of a one-level texture like
 the JPEG. The generated checker has a complete mip chain and can use
 `.TRILINEAR` as it recedes. Each instance group shares one texture and
-filter. [Sampling and mipmaps](../../../modules/mrknlib/README.md#choose-a-texture-filter)
+filter. [Sampling and mipmaps](../../../modules/mrknlib/3d.md#choose-a-texture-filter)
 
 ## Convert a model
 

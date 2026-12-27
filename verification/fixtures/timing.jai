@@ -40,18 +40,18 @@ window_handle :: () -> *SDL.SDL_Window {
 }
 
 foreground :: (hwnd: Win.HWND) {
-    m.poll_events();
+    m.poll_input_events();
     check(Win.GetForegroundWindow() == hwnd && !m.window_should_close(), "fixture window must stay in the foreground");
 }
 
-start :: () -> m.Frame_Owner {
+start :: () -> m.FrameOwner {
     owner, error := m.begin_frame(COLOR);
     check(owner.status == .READY && !error, tprint("ready: %", error));
     return owner;
 }
 
-finish :: (owner: m.Frame_Owner) {
-    ok, error := m.end_frame(owner);
+finish :: (owner: m.FrameOwner) {
+    _, error, ok := m.end_frame(owner);
     check(ok && !error, tprint("present: %", error));
 }
 
@@ -76,7 +76,7 @@ phase :: (hwnd: Win.HWND, name: string, cap: s32, work_ms: s32 = 0) -> float64 {
         foreground(hwnd);
         owner := start();
         ready := counter();
-        delta_ms := m.frame_time() * 1000;
+        delta_ms := m.get_frame_time() * 1000;
         if work_ms sleep_milliseconds(work_ms);
         work_done := counter();
         finish(owner);
@@ -99,9 +99,9 @@ phase :: (hwnd: Win.HWND, name: string, cap: s32, work_ms: s32 = 0) -> float64 {
 
 check_elapsed :: () {
     reference_start := counter();
-    start_time := m.elapsed_time();
+    start_time := m.get_time();
     sleep_milliseconds(230);
-    end_time := m.elapsed_time();
+    end_time := m.get_time();
     reference_end := counter();
     measured := (end_time - start_time) * 1000;
     reference := milliseconds(reference_end - reference_start);
@@ -139,7 +139,8 @@ main :: () {
     check(args.count == 3 && (args[1] == "real" || args[1] == "mode"),
           "usage: timing.exe real|mode OUTPUT_DIRECTORY");
     title := tprint("mrknlib timing %", Win.GetCurrentProcessId());
-    ok, error := m.open_window(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     defer m.close_window();
     hwnd := Win.FindWindowA(null, temp_c_string(title));
@@ -148,7 +149,7 @@ main :: () {
     SDL.SDL_RaiseWindow(handle);
     deadline := Win.GetTickCount64() + 5000;
     while Win.GetForegroundWindow() != hwnd && Win.GetTickCount64() < deadline {
-        m.poll_events();
+        m.poll_input_events();
         sleep_milliseconds(1);
     }
     foreground(hwnd);

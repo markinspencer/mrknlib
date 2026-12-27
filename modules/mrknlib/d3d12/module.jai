@@ -59,7 +59,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     return presented, error, native_draws;
 }
 
-renderer_info :: () -> renderer_types.Renderer_Info {
+renderer_info :: () -> renderer_types.RendererInfo {
     using renderer;
     if !swapchain || retiring return .{backend = .D3D12};
     return .{backend = .D3D12, active = true, device_name = to_string(adapter_name),
@@ -131,7 +131,7 @@ texture_size :: (id: u64) -> s32, s32, bool {
     return xx texture.width, xx texture.height, texture.initialized || texture.queued_id != 0;
 }
 
-check_mesh_filter :: (id: u64, filter: Texture_Filter) -> string {
+check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
     if filter == .TRILINEAR && !find_texture(id).mipmapped {
         return "Trilinear filtering needs a static texture from create_texture_with_mipmaps().";
     }
@@ -329,7 +329,7 @@ Renderer :: struct {
     retiring: bool;
     swapchain: *IDXGISwapChain3;
     width, height: u32;
-    swapchain_format: renderer_types.Swapchain_Format;
+    swapchain_format: renderer_types.SwapchainFormat;
     heap: *ID3D12DescriptorHeap;
     buffers: [BUFFER_COUNT] Back_Buffer;
     depth: struct {
@@ -668,7 +668,7 @@ load_shader :: (name: string, effect := false, lit := false, filtered := false) 
 pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
     if batch.mesh {
         pair := *renderer.mesh_pipelines[ifx batch.lit then 2 else cast(int) batch.instanced];
-        return ifx batch.filter == .NEAREST then *pair.nearest else *pair.filtered;
+        return ifx batch.filter == .POINT then *pair.nearest else *pair.filtered;
     }
     if batch.depth return *renderer.triangle_pipeline;
     pair := *renderer.pipelines[cast(int) batch.effect.active];
@@ -685,7 +685,7 @@ instance_element :: (index: u32, format: DXGI_FORMAT, offset: s64) -> D3D12_INPU
 create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     name := ifx batch.texture_id then "sprite" else "rectangle";
     effect := batch.effect.active;
-    filtered := batch.filter != .NEAREST;
+    filtered := batch.filter != .POINT;
     suffix := ifx filtered then ".filtered" else ifx effect then ".effect" else "";
     if batch.depth name = ifx batch.mesh then "mesh" else "triangle";
     if batch.lit name = "lit_mesh";

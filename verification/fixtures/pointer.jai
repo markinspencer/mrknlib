@@ -37,46 +37,51 @@ expect_pair :: (label: string, x: float32, y: float32, expected_x: float32, expe
 }
 
 expect_pointer :: (label: string, x: float32, y: float32, dx: float32, dy: float32) {
-    actual_x, actual_y := m.pointer_position();
+    position := m.get_mouse_position();
+    actual_x, actual_y := position.x, position.y;
     expect_pair(tprint("% position", label), actual_x, actual_y, x, y);
-    actual_x, actual_y = m.pointer_delta();
+    delta := m.get_mouse_delta();
+    actual_x, actual_y = delta.x, delta.y;
     expect_pair(tprint("% delta", label), actual_x, actual_y, dx, dy);
 }
 
 expect_wheel :: (label: string, x: float32, y: float32, dominant: float32) {
-    actual_x, actual_y := m.wheel_movement();
+    wheel_move := m.get_mouse_wheel_move_v();
+    actual_x, actual_y := wheel_move.x, wheel_move.y;
     expect_pair(tprint("% wheel", label), actual_x, actual_y, x, y);
-    actual := m.dominant_wheel_movement();
+    actual := m.get_mouse_wheel_move();
     check(actual == dominant, "%: dominant wheel %, expected %", label, actual, dominant);
 }
 
 expect_cursor :: (label: string, hidden: bool, shown_by_system: bool, relative: bool) {
-    check(m.cursor_hidden() == hidden, "%: cursor_hidden %", label, m.cursor_hidden());
+    check(m.is_cursor_hidden() == hidden, "%: cursor_hidden %", label, m.is_cursor_hidden());
     check(SDL.SDL_CursorVisible() == shown_by_system, "%: SDL cursor visibility", label);
     check(SDL.SDL_GetWindowRelativeMouseMode(fixture_window) == relative, "%: SDL relative mode", label);
 }
 
 show_cursor :: (visible: bool) {
-    ok, error := m.set_cursor_visible(visible);
+    change := ifx visible then m.show_cursor else m.hide_cursor;
+    ok, error := change();
     check(ok && !error, "set cursor visible %: %", visible, error);
 }
 
 lock_cursor :: (locked: bool) {
-    ok, error := m.set_cursor_locked(locked);
+    change := ifx locked then m.disable_cursor else m.enable_cursor;
+    ok, error := change();
     check(ok && !error, "set cursor locked %: %", locked, error);
 }
 
 check_closed :: () {
-    m.set_pointer_transform(offset = .{9, 9}, scale = .{3, 3});
-    m.set_pointer_position(7, 8);
+    transform_mouse(9, 9, 3, 3);
+    m.set_mouse_position(7, 8);
     expect_pointer("closed window", 0, 0, 0, 0);
     expect_wheel("closed window", 0, 0, 0);
-    check(!m.pointer_in_window() && !m.cursor_hidden(), "closed window cursor state");
-    ok, error := m.set_cursor_locked(true);
+    check(!m.is_cursor_on_screen() && !m.is_cursor_hidden(), "closed window cursor state");
+    ok, error := m.disable_cursor();
     check(!ok && error, "lock without a window");
-    ok, error = m.set_cursor_visible(false);
+    ok, error = m.hide_cursor();
     check(!ok && error, "hide without a window");
-    ok, error = m.set_cursor_shape(.DEFAULT);
+    ok, error = m.set_mouse_cursor(.DEFAULT);
     check(!ok && error, "shape without a window");
 }
 
@@ -88,7 +93,7 @@ check_defaults :: () {
 }
 
 check_buttons :: () {
-    buttons := m.Mouse_Button.[.LEFT, .MIDDLE, .RIGHT, .X1, .X2];
+    buttons := m.MouseButton.[.LEFT, .MIDDLE, .RIGHT, .SIDE, .EXTRA];
     for button: buttons {
         number := cast(u8) (it_index + 1);
         queue_button(number, true, 30, 40);
@@ -111,38 +116,33 @@ check_motion :: () {
     queue_motion(90, 90, 50, 50, id = fixture_id + 1);
     poll_snapshot();
     expect_pointer("two motions", 17, 23, 7, 3);
-    m.set_pointer_transform(offset = .{-5, 7}, scale = .{2, 0.5});
-    expect_pointer("offset then scale", 24, 15, 14, 1.5);
-    m.set_pointer_transform(offset = .{100, 100});
+    transform_mouse(-5, 7, 2, 0.5);
+    expect_pointer("offset then scale", 24, 15, 7, 3);
+    transform_mouse(100, 100);
     expect_pointer("offset only", 117, 123, 7, 3);
-    m.set_pointer_transform(scale = .{0, 0});
-    expect_pointer("zero scale", 0, 0, 0, 0);
-    m.set_pointer_transform(offset = .{3, -3}, scale = .{-1, -2});
-    expect_pointer("negative scale", -20, -40, -7, -6);
-    m.set_pointer_transform();
+    transform_mouse(scale_x = 0, scale_y = 0);
+    expect_pointer("zero scale", 0, 0, 7, 3);
+    transform_mouse(3, -3, -1, -2);
+    expect_pointer("negative scale", -20, -40, 7, 3);
+    transform_mouse();
     expect_pointer("identity", 17, 23, 7, 3);
     poll_snapshot();
     expect_pointer("no motion", 17, 23, 0, 0);
 
     queue_motion(-2.75, 10.75, 0, 0);
     poll_snapshot();
-    x, y := m.pointer_position();
+    position := m.get_mouse_position();
+    x, y := position.x, position.y;
     check(cast(s32) x == -2 && cast(s32) y == 10, "whole coordinates round toward zero");
 }
 
-INFINITY: float32 : 0h7f800000;
-NOT_A_NUMBER: float32 : 0h7fc00000;
-
 check_warp :: () {
-    m.set_pointer_transform(offset = .{1, 1}, scale = .{2, 2});
-    m.set_pointer_position(100, 50);
+    transform_mouse(1, 1, 2, 2);
+    m.set_mouse_position(100, 50);
     expect_pointer("warp", 202, 102, 0, 0);
     poll_snapshot();
     expect_pointer("warp after its event", 202, 102, 0, 0);
-    m.set_pointer_position(NOT_A_NUMBER, 10);
-    m.set_pointer_position(10, -INFINITY);
-    expect_pointer("warp to a position that is not finite", 202, 102, 0, 0);
-    m.set_pointer_transform();
+    transform_mouse();
 }
 
 check_wheel :: () {
@@ -171,13 +171,13 @@ check_wheel :: () {
 check_window_edge :: () {
     queue_window_event(SDL.SDL_EVENT_WINDOW_MOUSE_ENTER, fixture_id);
     poll_snapshot();
-    check(m.pointer_in_window(), "pointer entered");
+    check(m.is_cursor_on_screen(), "pointer entered");
     queue_window_event(SDL.SDL_EVENT_WINDOW_MOUSE_LEAVE, fixture_id + 1);
     poll_snapshot();
-    check(m.pointer_in_window(), "pointer left another window");
+    check(m.is_cursor_on_screen(), "pointer left another window");
     queue_window_event(SDL.SDL_EVENT_WINDOW_MOUSE_LEAVE, fixture_id);
     poll_snapshot();
-    check(!m.pointer_in_window(), "pointer left");
+    check(!m.is_cursor_on_screen(), "pointer left");
     queue_window_event(SDL.SDL_EVENT_WINDOW_MOUSE_ENTER, fixture_id);
     poll_snapshot();
 }
@@ -188,13 +188,17 @@ check_cursor :: () {
     lock_cursor(true);
     expect_cursor("hidden and locked", true, false, true);
     lock_cursor(false);
-    expect_cursor("free stays hidden", true, false, false);
+    expect_cursor("free is shown", false, true, false);
+    show_cursor(false);
+    expect_cursor("hidden again", true, false, false);
     show_cursor(true);
     expect_cursor("shown", false, true, false);
     lock_cursor(true);
     expect_cursor("locked", true, true, true);
 
-    x, y := m.pointer_position();
+    position := m.get_mouse_position();
+
+    x, y := position.x, position.y;
     queue_motion(x, y, 5, -7);
     queue_motion(x, y, 3, 1);
     poll_snapshot();
@@ -213,16 +217,16 @@ check_cursor :: () {
 
 check_shapes :: () {
     created := 0;
-    shapes := type_info(m.Cursor_Shape).values;
-    check(shapes.count == 10, "ten cursor shapes");
+    shapes := type_info(m.MouseCursor).values;
+    check(shapes.count == 11, "eleven cursor shapes");
     for shapes {
-        ok, error := m.set_cursor_shape(cast(m.Cursor_Shape) it);
+        ok, error := m.set_mouse_cursor(cast(m.MouseCursor) it);
         check(ok != (error != ""), "shape % reports either success or an error", it);
         if ok created += 1;
     }
-    ok, error := m.set_cursor_shape(.DEFAULT);
+    ok, error := m.set_mouse_cursor(.DEFAULT);
     check(ok, "default shape: %", error);
-    ok, error = m.set_cursor_shape(cast(m.Cursor_Shape) 999);
+    ok, error = m.set_mouse_cursor(cast(m.MouseCursor) 200);
     check(!ok && error, "unknown shape");
     if !host_events print("% of % cursor shapes available from this driver\n", created, shapes.count);
 }
@@ -240,7 +244,7 @@ session :: () {
     check_cursor();
     check_shapes();
 
-    m.set_pointer_transform(offset = .{5, 5}, scale = .{4, 4});
+    transform_mouse(5, 5, 4, 4);
     queue_motion(10, 20, 3, 4);
     queue_wheel(1, 1);
     poll_snapshot();

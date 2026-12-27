@@ -24,7 +24,7 @@ Gamepad :: struct {
     id: SDL_JoystickID;
     handle: *SDL_Gamepad;
     played: bool;
-    buttons: [GAMEPAD_BUTTON_COUNT] BUTTON_STATE;
+    buttons: [GAMEPAD_BUTTON_COUNT] KeyState;
     axes: [SDL_GAMEPAD_AXIS_COUNT] float32;
 }
 

@@ -6,7 +6,8 @@ mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "texture_readback.jai";
 
-Texture :: mrknlib.Texture;
+Texture :: mrknlib.Texture2D;
+Target :: mrknlib.RenderTexture2D;
 RGB :: [3] u8;
 RGBA :: [4] u8;
 Palette :: struct {
@@ -73,25 +74,27 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-begin :: (limit: s32, clear: mrknlib.Color) -> mrknlib.Frame_Owner {
-    mrknlib.poll_events();
+begin :: (limit: s32, clear: mrknlib.Color) -> mrknlib.FrameOwner {
+    mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(clear, limit);
     check(owner.status == .READY && !error, tprint("begin_frame %", error));
     return owner;
 }
 
-start_target :: (target: Texture, clear: mrknlib.Color) {
-    ok, error := mrknlib.begin_target(target, clear);
-    check(ok && !error, tprint("begin_target %", error));
+start_target :: (target: Target, clear: mrknlib.Color) {
+    ok, error := mrknlib.begin_texture_mode(target);
+    check(ok && !error, tprint("begin_texture_mode %", error));
+    ok, error = mrknlib.clear_background(clear);
+    check(ok && !error, tprint("clear_background %", error));
 }
 
 finish_target :: () {
-    ok, error := mrknlib.end_target();
-    check(ok && !error, tprint("end_target %", error));
+    ok, error := mrknlib.end_texture_mode();
+    check(ok && !error, tprint("end_texture_mode %", error));
 }
 
-present :: (owner: mrknlib.Frame_Owner, rectangles: s64, draws: s64) {
-    ok, error := mrknlib.end_frame(owner);
+present :: (owner: mrknlib.FrameOwner, rectangles: s64, draws: s64) {
+    _, error, ok := mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     stats := mrknlib.frame_stats();
     print("rectangles % draws %\n", stats.rectangle_calls, stats.native_draws);
@@ -99,7 +102,7 @@ present :: (owner: mrknlib.Frame_Owner, rectangles: s64, draws: s64) {
           tprint("expected % rectangles and % draws", rectangles, draws));
 }
 
-readback :: (target: Texture, palette: Palette, file: string) {
+readback :: (target: Target, palette: Palette, file: string) {
     actual: [8*6*4] u8;
     ok, error := backend.read_texture(target.id, actual);
     check(ok && !error, tprint("read_texture %", error));
@@ -115,36 +118,38 @@ readback :: (target: Texture, palette: Palette, file: string) {
     print("target % all 48 texels matched in %\n", target.id, file);
 }
 
-reject_feedback :: (target: Texture) {
-    drawn, diagnostic := mrknlib.draw_sprite(target, .{3, 2});
-    check(!drawn && contains(diagnostic, "active render target") && contains(diagnostic, "end_target()"),
+reject_feedback :: (target: Target) {
+    drawn, diagnostic := mrknlib.draw_texture(target.texture, .{3, 2});
+    check(!drawn && contains(diagnostic, "into itself") && contains(diagnostic, "end_texture_mode()"),
           tprint("reject feedback with a corrective diagnostic: %", diagnostic));
     print("Rejected feedback %\n", diagnostic);
 }
 
-reject_stale :: (target: Texture) {
-    ok, error := mrknlib.begin_target(target, .{});
-    drawn, diagnostic := mrknlib.draw_sprite(target, .{});
-    check(!ok && error && !drawn && diagnostic && !mrknlib.release_texture(target),
+reject_stale :: (target: Target) {
+    ok, error := mrknlib.begin_texture_mode(target);
+    drawn, diagnostic := mrknlib.draw_texture(target.texture, .{});
+    check(!ok && error && !drawn && diagnostic && !mrknlib.unload_render_texture(target),
           tprint("reject stale target %", target.id));
     print("Rejected stale target %\n", target.id);
 }
 
-draw_scene :: (first: Texture, second: Texture, yellow: Texture) {
-    check(first.width == 8 && first.height == 6, "8x6 target");
-    drawn, diagnostic := mrknlib.draw_sprite(first, .{});
-    check(!drawn && contains(diagnostic, "Uninitialized render target"),
+draw_scene :: (first: Target, second: Target, yellow: Texture) {
+    check(first.texture.width == 8 && first.texture.height == 6, "8x6 target");
+    drawn, diagnostic := mrknlib.draw_texture(first.texture, .{});
+    check(!drawn && contains(diagnostic, "no contents"),
           tprint("reject uninitialized target: %", diagnostic));
     ok, error := mrknlib.begin_effect(.[0.5, 1, 0.25, 1]);
     check(ok && !error, error);
     mrknlib.draw_rectangle(0, 0, 160, 160, .{36, 36, 216, 255});
 
-    alias := Texture.{first.id, 1, 1};
+    alias := first;
+    alias.texture.width = 1;
+    alias.texture.height = 1;
     start_target(alias, .{255, 0, 255, 0});
-    ok, error = mrknlib.begin_target(second, .{});
+    ok, error = mrknlib.begin_texture_mode(second);
     check(!ok && error, "reject nested target");
-    replacement, reason := mrknlib.resize_render_target(first, 4, 3);
-    check(!replacement.id && reason && !mrknlib.release_texture(first), "keep the active target live");
+    replacement, reason := mrknlib.resize_render_texture(first, 4, 3);
+    check(!replacement.id && reason && !mrknlib.unload_render_texture(first), "keep the active target live");
     mrknlib.draw_rectangle(-1, -1, 3, 3, .{240, 48, 48, 255});
     reject_feedback(first);
     mrknlib.draw_rectangle(6, -1, 3, 3, .{48, 208, 112, 255});
@@ -152,55 +157,143 @@ draw_scene :: (first: Texture, second: Texture, yellow: Texture) {
     mrknlib.draw_circle(.{4, 3}, 2, .{243, 81, 54, 85});
     ok, error = mrknlib.begin_effect(.[0.25, 0.5, 1, 1]);
     check(ok && !error, error);
-    ok, error = mrknlib.end_target();
+    ok, error = mrknlib.end_texture_mode();
     check(!ok && contains(error, "end_effect"), "keep the inner effect active");
     mrknlib.draw_line(.{-1, 2.5}, .{4, 2.5}, 1, .{200, 220, 252, 255});
     ok, error = mrknlib.end_effect();
     check(ok && !error, error);
-    drawn, diagnostic = mrknlib.draw_sprite(yellow, .{6, 4}, scale = .{3, 3});
+    drawn, diagnostic = mrknlib.draw_texture(yellow, .{6, 4}, 0, 3);
     check(drawn && !diagnostic, tprint("draw clipped sprite after rejected feedback: %", diagnostic));
     finish_target();
 
-    drawn, diagnostic = mrknlib.draw_sprite(first, .{192, 32}, .{0, 0, 2, 2}, scale = .{16, 16});
+    drawn, diagnostic = mrknlib.draw_texture(first.texture, .{0, 0, 2, 2}, .{192, 32, 32, 32}, .{}, 0);
     check(drawn && !diagnostic, tprint("tint corner: %", diagnostic));
     mrknlib.draw_circle(.{264, 48}, 16, .{236, 104, 64, 255});
     ok, error = mrknlib.end_effect();
     check(ok && !error, error);
-    w, h := mrknlib.window_size();
-    position, valid := mrknlib.world_to_screen(.{center = .{80, 56}, zoom = 2}, .{8, 32}, .{xx w, xx h});
-    check(valid, "map first target position");
-    drawn, diagnostic = mrknlib.draw_sprite(first, position, scale = .{16, 16});
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    position := mrknlib.get_world_to_screen_2d(.{8, 32}, .{offset = .{xx (w / 2), xx (h / 2)}, target = .{80, 56}, zoom = 2});
+    drawn, diagnostic = mrknlib.draw_texture(first.texture, position, 0, 16);
     check(drawn && !diagnostic, tprint("sample first target: %", diagnostic));
     start_target(second, .{24, 36, 48, 255});
-    drawn, diagnostic = mrknlib.draw_sprite(first, .{});
+    drawn, diagnostic = mrknlib.draw_texture(first.texture, .{});
     check(drawn && !diagnostic, tprint("compose into second target: %", diagnostic));
     finish_target();
-    drawn, diagnostic = mrknlib.draw_sprite(second, .{192, 96}, scale = .{12, 8});
+    drawn, diagnostic = mrknlib.draw_texture(second.texture, .{0, 0, 8, 6}, .{192, 96, 96, 48}, .{}, 0);
     check(drawn && !diagnostic, tprint("sample second target: %", diagnostic));
     mrknlib.draw_line(.{176, 80}, .{336, 80}, 4, .{120, 200, 248, 255});
 }
 
-replace_queued :: (first: Texture, second: Texture) {
-    drawn, diagnostic := mrknlib.draw_sprite(first, .{}, scale = .{16, 16});
+replace_queued :: (first: Target, second: Target) {
+    drawn, diagnostic := mrknlib.draw_texture(first.texture, .{}, 0, 16);
     check(drawn && !diagnostic, tprint("sample previous frame: %", diagnostic));
     start_target(first, .{54, 210, 234, 255});
-    reject_feedback(.{first.id, 1, 1});
+    alias := first;
+    alias.texture.width = 1;
+    alias.texture.height = 1;
+    reject_feedback(alias);
     finish_target();
-    drawn, diagnostic = mrknlib.draw_sprite(first, .{128, 0}, scale = .{12, 16});
+    drawn, diagnostic = mrknlib.draw_texture(first.texture, .{0, 0, 8, 6}, .{128, 0, 96, 96}, .{}, 0);
     check(drawn && !diagnostic, tprint("sample after clear: %", diagnostic));
-    replacement, error := mrknlib.resize_render_target(first, 4, 3);
-    check(replacement.id && replacement.width == 4 && replacement.height == 3 && !error, error);
+    replacement, error := mrknlib.resize_render_texture(first, 4, 3);
+    check(replacement.id && replacement.texture.width == 4 && replacement.texture.height == 3 && !error, error);
     reject_stale(first);
     start_target(replacement, .{228, 108, 24, 255});
     mrknlib.draw_rectangle(2, 1, 3, 3, .{72, 128, 232, 255});
     finish_target();
-    drawn, diagnostic = mrknlib.draw_sprite(replacement, .{224, 0}, scale = .{24, 32});
+    drawn, diagnostic = mrknlib.draw_texture(replacement.texture, .{0, 0, 4, 3}, .{224, 0, 96, 96}, .{}, 0);
     check(drawn && !diagnostic, tprint("sample resized target: %", diagnostic));
-    check(mrknlib.release_texture(replacement), "release queued target");
+    check(mrknlib.unload_render_texture(replacement), "release queued target");
     print("Released queued target %\n", replacement.id);
     reject_stale(replacement);
-    drawn, diagnostic = mrknlib.draw_sprite(second, .{0, 112}, scale = .{40, 8});
+    drawn, diagnostic = mrknlib.draw_texture(second.texture, .{0, 0, 8, 6}, .{0, 112, 320, 48}, .{}, 0);
     check(drawn && !diagnostic, tprint("keep earlier composition: %", diagnostic));
+}
+
+keep_ordinary_texture :: (texture: Texture) {
+    ok, error := mrknlib.unload_render_texture(.{id = texture.id, texture = texture});
+    check(!ok && contains(error, "ordinary texture") && mrknlib.is_texture_valid(texture),
+          tprint("keep an ordinary texture alive: %", error));
+}
+
+expect_no_frame :: (operation: string, ok: bool, error: string) {
+    check(!ok && error == tprint("Call begin_drawing() before %.", operation),
+          tprint("reject % outside begin_drawing: %", operation, error));
+}
+
+reject_window_draws :: (texture: Texture) {
+    ok, error := mrknlib.draw_rectangle(0, 0, 320, 160, .{255, 0, 255, 255});
+    expect_no_frame("draw_rectangle()", ok, error);
+    ok, error = mrknlib.draw_texture(texture, 0, 0);
+    expect_no_frame("draw_texture()", ok, error);
+    ok, error = mrknlib.draw_text("no frame", 0, 0, 20, mrknlib.WHITE);
+    expect_no_frame("draw_text()", ok, error);
+    ok, error = mrknlib.clear_background(.{255, 0, 255, 255});
+    expect_no_frame("clear_background()", ok, error);
+    ok, error = mrknlib.begin_effect(.[1, 1, 1, 1]);
+    expect_no_frame("begin_effect()", ok, error);
+    ok, error = mrknlib.begin_3d(.{position = .{0, 0, 5}});
+    expect_no_frame("begin_3d()", ok, error);
+}
+
+fill_halves :: (target: Target, left: mrknlib.Color, right: mrknlib.Color) {
+    start_target(target, right);
+    ok, error := mrknlib.draw_rectangle(0, 0, 4, 6, left);
+    check(ok, error);
+    finish_target();
+}
+
+draw_halves :: (before: Target, within: Target) {
+    fill_halves(within, .{72, 128, 232, 255}, .{252, 216, 72, 255});
+    ok, error := mrknlib.draw_texture(before.texture, .{0, 0}, 0, 20);
+    check(ok, error);
+    ok, error = mrknlib.draw_texture(within.texture, .{160, 0}, 0, 20);
+    check(ok, error);
+}
+
+halves :: (x: s64, y: s64) -> RGB {
+    if y >= 120 return .[36, 72, 108];
+    if x < 80 return .[240, 48, 48];
+    if x < 160 return .[48, 208, 112];
+    if x < 240 return .[72, 128, 232];
+    return .[252, 216, 72];
+}
+
+draw_before_and_within_a_frame :: (title: string, directory: string) {
+    before, error := mrknlib.load_render_texture(8, 6);
+    check(before.id && !error, error);
+    within:, error = mrknlib.load_render_texture(8, 6);
+    check(within.id && !error, error);
+    PAPER :: mrknlib.Color.{36, 72, 108, 255};
+    for way: string.["begin_drawing", "begin_frame", "draw_frame"] {
+        reject_window_draws(before.texture);
+        fill_halves(before, .{255, 0, 255, 255}, .{255, 0, 255, 255});
+        reject_window_draws(before.texture);
+        fill_halves(before, .{240, 48, 48, 255}, .{48, 208, 112, 255});
+        reject_window_draws(before.texture);
+        ok: bool;
+        if way == {
+            case "begin_drawing";
+                ok, error = mrknlib.begin_drawing();
+                check(ok, error);
+                ok, error = mrknlib.clear_background(PAPER);
+                check(ok, error);
+                draw_halves(before, within);
+                ok, error = mrknlib.end_drawing();
+                check(ok, error);
+            case "begin_frame";
+                owner := begin(0, PAPER);
+                draw_halves(before, within);
+                ok, error = mrknlib.end_frame(owner);
+                check(ok, error);
+            case "draw_frame";
+                status, reason := mrknlib.draw_frame(PAPER, #code draw_halves(before, within));
+                check(status == .PRESENTED, reason);
+        }
+        file := tprint("%/%.bmp", directory, way);
+        check(capture.check_image(title, file, 320, 160, halves), file);
+    }
+    check(mrknlib.unload_render_texture(before) && mrknlib.unload_render_texture(within), "release the half targets");
 }
 
 main :: () {
@@ -210,25 +303,27 @@ main :: () {
     title := sprint("mrknlib target checks %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 320, 160);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(320, 160, title);
     check(ok && !error, error);
     yellow, message := mrknlib.create_texture(1, 1, u8.[252, 216, 72, 255]);
     check(yellow.id && !message, message);
-    first, reason := mrknlib.create_render_target(8, 6);
+    keep_ordinary_texture(yellow);
+    first, reason := mrknlib.load_render_texture(8, 6);
     check(first.id && !reason, reason);
     owner := begin(0, .{});
     start_target(first, .{});
     mrknlib.draw_rectangle(0, 0, 8, 6, .{255, 0, 0, 255});
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     stats := mrknlib.frame_stats();
-    check(!ok && contains(error, "end_target") && stats.rectangle_calls == 1 && stats.native_draws == 0,
+    check(!ok && contains(error, "end_texture_mode") && stats.rectangle_calls == 1 && stats.native_draws == 0,
           "discard unfinished target");
     print("Rejected frame %\n", error);
 
-    previous: Texture;
+    previous: Target;
     for limit: s32.[1, 0] {
         suffix := ifx limit == 1 then "-ref" else "";
-        second, detail := mrknlib.create_render_target(8, 6);
+        second, detail := mrknlib.load_render_texture(8, 6);
         check(second.id && !detail, detail);
         owner = begin(limit, .{12, 18, 36, 255});
         if previous.id reject_stale(previous);
@@ -245,11 +340,11 @@ main :: () {
         present(owner, 1, 5);
         previous = second;
         if limit == 1 {
-            first, reason = mrknlib.resize_render_target(second, 8, 6);
+            first, reason = mrknlib.resize_render_texture(second, 8, 6);
             check(first.id && !reason, reason);
             print("Resized submitted target % to %\n", second.id, first.id);
         } else {
-            check(mrknlib.release_texture(second), "release submitted target");
+            check(mrknlib.unload_render_texture(second), "release submitted target");
             print("Released submitted target %\n", second.id);
         }
         file = tprint("%/resized%.bmp", args[1], suffix);
@@ -259,12 +354,13 @@ main :: () {
     owner = begin(0, .{});
     reject_stale(previous);
     mrknlib.draw_rectangle(0, 0, 320, 160, .{36, 72, 108, 255});
-    drawn, diagnostic := mrknlib.draw_sprite(yellow, .{288, 128}, scale = .{32, 32});
+    drawn, diagnostic := mrknlib.draw_texture(yellow, .{288, 128}, 0, 32);
     check(drawn && !diagnostic, tprint("ordinary sprite: %", diagnostic));
-    check(mrknlib.release_texture(yellow), "release sprite");
+    check(mrknlib.unload_texture(yellow), "release sprite");
     present(owner, 1, 2);
     file := tprint("%/ordinary.bmp", args[1]);
     check(capture.check_image(title, file, 320, 160, ordinary), file);
+    draw_before_and_within_a_frame(title, args[1]);
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "close window and renderer");
     print("PASS % targets\n", renderer_protocol_backend(DRAWING_RENDERER));

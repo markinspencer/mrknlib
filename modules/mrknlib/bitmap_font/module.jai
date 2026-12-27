@@ -2,7 +2,7 @@ MAX_GLYPHS :: 8192;
 #load "layout.jai";
 
 Face :: struct {
-    ascent, descent, line_gap: s64;
+    ascent, descent: s64;
     glyphs: [] Glyph;
 }
 

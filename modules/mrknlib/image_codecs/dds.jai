@@ -49,18 +49,18 @@ Dds_Masks :: struct {
 
 Dds_Layout :: struct {
     masks: Dds_Masks;
-    format: Pixel_Format;
+    format: PixelFormat;
     is_opaque: bool;
 }
 
 DDS_LAYOUTS :: Dds_Layout.[
-    .{.{16, 0xf800, 0x07e0, 0x001f, 0}, .R5G6B5, false},
-    .{.{16, 0x7c00, 0x03e0, 0x001f, 0x8000}, .R5G5B5A1, false},
-    .{.{16, 0x0f00, 0x00f0, 0x000f, 0xf000}, .R4G4B4A4, false},
-    .{.{24, 0xff0000, 0xff00, 0xff, 0}, .RGB8, false},
-    .{.{24, 0xff, 0xff00, 0xff0000, 0}, .RGB8, false},
-    .{.{32, 0xff0000, 0xff00, 0xff, 0xff000000}, .RGBA8, false},
-    .{.{32, 0xff, 0xff00, 0xff0000, 0xff000000}, .RGBA8, false},
+    .{.{16, 0xf800, 0x07e0, 0x001f, 0}, .UNCOMPRESSED_R5G6B5, false},
+    .{.{16, 0x7c00, 0x03e0, 0x001f, 0x8000}, .UNCOMPRESSED_R5G5B5A1, false},
+    .{.{16, 0x0f00, 0x00f0, 0x000f, 0xf000}, .UNCOMPRESSED_R4G4B4A4, false},
+    .{.{24, 0xff0000, 0xff00, 0xff, 0}, .UNCOMPRESSED_R8G8B8, false},
+    .{.{24, 0xff, 0xff00, 0xff0000, 0}, .UNCOMPRESSED_R8G8B8, false},
+    .{.{32, 0xff0000, 0xff00, 0xff, 0xff000000}, .UNCOMPRESSED_R8G8B8A8, false},
+    .{.{32, 0xff, 0xff00, 0xff0000, 0xff000000}, .UNCOMPRESSED_R8G8B8A8, false},
 ];
 
 read_dds_layout :: (bytes: [] u8) -> Dds_Layout, error: string {
@@ -69,9 +69,9 @@ read_dds_layout :: (bytes: [] u8) -> Dds_Layout, error: string {
     if flags & DDS_HAS_CODE {
         code := cast(string) array_view(bytes, 84, 4);
         if code == {
-            case "DXT1"; return .{format = ifx has_alpha then Pixel_Format.DXT1_RGBA else .DXT1_RGB}, "";
-            case "DXT3"; return .{format = .DXT3_RGBA}, "";
-            case "DXT5"; return .{format = .DXT5_RGBA}, "";
+            case "DXT1"; return .{format = ifx has_alpha then PixelFormat.COMPRESSED_DXT1_RGBA else .COMPRESSED_DXT1_RGB}, "";
+            case "DXT3"; return .{format = .COMPRESSED_DXT3_RGBA}, "";
+            case "DXT5"; return .{format = .COMPRESSED_DXT5_RGBA}, "";
         }
         return .{}, "Only DDS blocks named DXT1, DXT3 or DXT5 are supported.";
     }
@@ -90,7 +90,7 @@ read_dds_layout :: (bytes: [] u8) -> Dds_Layout, error: string {
 rearrange_dds_pixels :: (pixels: [] u8, layout: Dds_Layout) {
     using layout;
     if masks.bits == 16 && masks.alpha {
-        alpha_bits := ifx format == .R5G5B5A1 then cast(u16) 1 else 4;
+        alpha_bits := ifx format == .UNCOMPRESSED_R5G5B5A1 then cast(u16) 1 else 4;
         values: [] u16 = .{pixels.count / 2, cast(*u16) pixels.data};
         for * values {
             value := ifx is_opaque then it.* | cast(u16) masks.alpha else it.*;

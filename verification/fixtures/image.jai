@@ -13,13 +13,13 @@ Tracker :: struct {
 }
 
 Pair :: struct {
-    format: Pixel_Format;
+    format: PixelFormat;
     channels: s64;
 }
 
 UNCOMPRESSED :: Pair.[
-    .{.GRAY8, 1}, .{.GRAY_ALPHA8, 2}, .{.R5G6B5, 1}, .{.RGB8, 3}, .{.R5G5B5A1, 1}, .{.R4G4B4A4, 1}, .{.RGBA8, 4},
-    .{.GRAY32F, 1}, .{.RGB32F, 3}, .{.RGBA32F, 4}, .{.GRAY16F, 1}, .{.RGB16F, 3}, .{.RGBA16F, 4},
+    .{.UNCOMPRESSED_GRAYSCALE, 1}, .{.UNCOMPRESSED_GRAY_ALPHA, 2}, .{.UNCOMPRESSED_R5G6B5, 1}, .{.UNCOMPRESSED_R8G8B8, 3}, .{.UNCOMPRESSED_R5G5B5A1, 1}, .{.UNCOMPRESSED_R4G4B4A4, 1}, .{.UNCOMPRESSED_R8G8B8A8, 4},
+    .{.UNCOMPRESSED_R32, 1}, .{.UNCOMPRESSED_R32G32B32, 3}, .{.UNCOMPRESSED_R32G32B32A32, 4}, .{.UNCOMPRESSED_R16, 1}, .{.UNCOMPRESSED_R16G16B16, 3}, .{.UNCOMPRESSED_R16G16B16A16, 4},
 ];
 
 CORNERS :: Color.[
@@ -58,13 +58,13 @@ track :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, dat
     return tracker.original.proc(mode, size, old_size, old_memory, tracker.original.data);
 }
 
-image_of :: (width: s32, height: s32, pixels: [] u8, format: Pixel_Format = .RGBA8, mip_levels: s32 = 1) -> Image {
+image_of :: (width: s32, height: s32, pixels: [] u8, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8, mip_levels: s32 = 1) -> Image {
     image, error := image_from_pixels(width, height, pixels, format, mip_levels);
     require(!error, "% by % % image failed: %", width, height, format, error);
     return image;
 }
 
-convert :: (image: *Image, format: Pixel_Format) {
+convert :: (image: *Image, format: PixelFormat) {
     from := image.format;
     ok, error := convert_image(image, format);
     require(ok && !error && image.format == format, "% to % failed: %", from, format, error);
@@ -78,7 +78,7 @@ same_image :: (a: Image, b: Image) -> bool {
 
 check_creation :: () {
     image, error := create_image(3, 2, .{1, 2, 3, 4});
-    require(!error && image.width == 3 && image.height == 2 && image.format == .RGBA8 && image.mip_levels == 1,
+    require(!error && image.width == 3 && image.height == 2 && image.format == .UNCOMPRESSED_R8G8B8A8 && image.mip_levels == 1,
         "create_image gave % %", image, error);
     expect_bytes("filled image", image.pixels, u8.[1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]);
     reference := Raylib.GenImageColor(3, 2, .{1, 2, 3, 4});
@@ -86,7 +86,7 @@ check_creation :: () {
     Raylib.UnloadImage(reference);
     release_image(*image);
 
-    image, error = create_image(5, 3, .{255, 0, 0, 255}, .R5G6B5, 3);
+    image, error = create_image(5, 3, .{255, 0, 0, 255}, .UNCOMPRESSED_R5G6B5, 3);
     require(!error && image.pixels.count == 36, "filled mip levels take % bytes %", image.pixels.count, error);
     for image.pixels require(it == ifx it_index % 2 then cast(u8) 0xf8 else 0, "filled byte % is %", it_index, it);
     release_image(*image);
@@ -108,11 +108,11 @@ check_ownership :: () {
     require(maker.live == 2, "making and copying an image left % allocations", maker.live);
     {
         push_allocator(track, *user);
-        convert(*image, .RGB32F);
+        convert(*image, .UNCOMPRESSED_R32G32B32);
         require(maker.live == 2 && user.requests == 0, "an edit used the caller's allocator");
         expect_bytes("copy after editing its source", copy.pixels, color_bytes(CORNERS));
-        larger, error := create_replacement(image, 7, 5, .GRAY16F, 3);
-        require(!error && larger.width == 7 && larger.height == 5 && larger.format == .GRAY16F && larger.mip_levels == 3,
+        larger, error := create_replacement(image, 7, 5, .UNCOMPRESSED_R16, 3);
+        require(!error && larger.width == 7 && larger.height == 5 && larger.format == .UNCOMPRESSED_R16 && larger.mip_levels == 3,
             "a replacement is % %", larger, error);
         for larger.pixels require(it == 0, "a replacement starts with byte %", it);
         require(maker.live == 3 && user.requests == 0, "a replacement used the caller's allocator");
@@ -140,7 +140,7 @@ check_allocation_counts :: () {
     push_allocator(track, *tracker);
     image := image_of(3, 2, color_bytes(CORNERS));
     for UNCOMPRESSED convert(*image, it.format);
-    convert(*image, .RGBA8);
+    convert(*image, .UNCOMPRESSED_R8G8B8A8);
     require(tracker.live == 1, "conversions left % allocations", tracker.live);
     red := image_from_channel(image, .RED);
     colors := image_colors(image);
@@ -165,7 +165,7 @@ check_failed_allocations :: () {
     image := image_of(3, 2, color_bytes(CORNERS));
     before := image;
     tracker.refuse = true;
-    ok, error := convert_image(*image, .GRAY8);
+    ok, error := convert_image(*image, .UNCOMPRESSED_GRAYSCALE);
     require(!ok && error.count > 0 && same_image(image, before), "a refused conversion changed the image");
     expect_bytes("image after a refused conversion", image.pixels, color_bytes(CORNERS));
 
@@ -218,13 +218,13 @@ check_palette_allocations :: () {
 expect_unusable :: (name: string, broken: Image) {
     image := broken;
     require(!image_is_valid(image), "% is valid", name);
-    for format: Pixel_Format.[.RGBA8, .GRAY8, .RGB32F] {
+    for format: PixelFormat.[.UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_R32G32B32] {
         ok, error := convert_image(*image, format);
         require(!ok && error.count > 0 && same_image(image, broken), "% was converted to %", name, format);
     }
     copy, copy_error := copy_image(image);
     expect_error(tprint("copy of %", name), copy, copy_error);
-    replacement, replacement_error := create_replacement(image, 1, 1, .RGBA8);
+    replacement, replacement_error := create_replacement(image, 1, 1, .UNCOMPRESSED_R8G8B8A8);
     expect_error(tprint("replacement of %", name), replacement, replacement_error);
     channel, channel_error := image_from_channel(image, .ALPHA);
     expect_error(tprint("channel of %", name), channel, channel_error);
@@ -254,8 +254,8 @@ check_invalid_images :: () {
     broken = valid; broken.width = 2147483647; broken.height = 2147483647; expect_unusable("a huge size", broken);
     broken = valid; broken.format = xx 0; expect_unusable("format 0", broken);
     broken = valid; broken.format = xx 25; expect_unusable("format 25", broken);
-    broken = valid; broken.format = .RGBA32F; expect_unusable("too few pixels", broken);
-    broken = valid; broken.format = .RGB8; expect_unusable("too many pixels", broken);
+    broken = valid; broken.format = .UNCOMPRESSED_R32G32B32A32; expect_unusable("too few pixels", broken);
+    broken = valid; broken.format = .UNCOMPRESSED_R8G8B8; expect_unusable("too many pixels", broken);
     broken = valid; broken.mip_levels = 0; expect_unusable("no mip levels", broken);
     broken = valid; broken.mip_levels = 3; expect_unusable("too many mip levels", broken);
     broken = valid; broken.pixels.data = null; expect_unusable("no pixel memory", broken);
@@ -264,13 +264,13 @@ check_invalid_images :: () {
     expect_error("a width of 0", image, error);
     image, error = create_image(65536, 65536, RED);
     expect_error("a size above the limit", image, error);
-    image, error = create_image(2147483647, 2147483647, RED, .RGBA32F);
+    image, error = create_image(2147483647, 2147483647, RED, .UNCOMPRESSED_R32G32B32A32);
     expect_error("a size that overflows", image, error);
     image, error = create_image(4, 4, RED, xx 99);
     expect_error("format 99", image, error);
     image, error = create_image(4, 4, RED, mip_levels = 4);
     expect_error("a fourth level of 4 by 4", image, error);
-    image, error = create_image(4, 4, RED, .DXT1_RGB);
+    image, error = create_image(4, 4, RED, .COMPRESSED_DXT1_RGB);
     expect_error("a compressed fill", image, error);
     image, error = image_from_pixels(3, 2, array_view(pixels, 1));
     expect_error("one byte too few", image, error);
@@ -279,7 +279,7 @@ check_invalid_images :: () {
     require(tracker.requests == 0, "an invalid size reached the allocator");
 
     copy := copy_image(valid);
-    for Pixel_Format.[cast(Pixel_Format) 0, cast(Pixel_Format) -1, cast(Pixel_Format) 25, .DXT1_RGB, .ASTC_8X8_RGBA] {
+    for PixelFormat.[cast(PixelFormat) 0, cast(PixelFormat) -1, cast(PixelFormat) 25, .COMPRESSED_DXT1_RGB, .COMPRESSED_ASTC_8x8_RGBA] {
         ok: bool;
         before := copy;
         ok, error = convert_image(*copy, it);
@@ -292,17 +292,17 @@ check_invalid_images :: () {
 
 check_compressed_images :: () {
     block := u8.[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-    image := image_of(5, 3, block, .DXT1_RGB);
+    image := image_of(5, 3, block, .COMPRESSED_DXT1_RGB);
     defer release_image(*image);
     copy := copy_image(image);
     defer release_image(*copy);
     expect_bytes("compressed copy", copy.pixels, block);
     require(copy.pixels.data != image.pixels.data, "a compressed copy shares its bytes");
 
-    ok, error := convert_image(*image, .RGBA8);
-    require(!ok && error.count > 0 && image.format == .DXT1_RGB, "a compressed image was converted");
+    ok, error := convert_image(*image, .UNCOMPRESSED_R8G8B8A8);
+    require(!ok && error.count > 0 && image.format == .COMPRESSED_DXT1_RGB, "a compressed image was converted");
     expect_bytes("compressed image after a refused conversion", image.pixels, block);
-    ok, error = convert_image(*image, .DXT1_RGB);
+    ok, error = convert_image(*image, .COMPRESSED_DXT1_RGB);
     require(ok && !error, "the same compressed format failed: %", error);
 
     color, color_ok := read_pixel(image, 0, 0);
@@ -346,7 +346,7 @@ check_pixels_and_rows :: () {
 check_levels :: () {
     pixels: [36] u8;
     for * pixels it.* = cast(u8) it_index;
-    image := image_of(5, 3, pixels, .GRAY_ALPHA8, 3);
+    image := image_of(5, 3, pixels, .UNCOMPRESSED_GRAY_ALPHA, 3);
     defer release_image(*image);
     expected := s32.[5, 3, 0, 30, 2, 1, 30, 4, 1, 1, 34, 2];
     for 0..cast(s32) 2 {
@@ -364,15 +364,15 @@ check_levels :: () {
     row := image_row(level, 0);
     row[2] = 200;
     require(image.pixels[32] == 200, "a write to level 1 did not reach the image");
-    ok, error := convert_image(*level, .RGBA8);
+    ok, error := convert_image(*level, .UNCOMPRESSED_R8G8B8A8);
     require(!ok && error.count > 0 && image.pixels[32] == 200, "a borrowed level was converted in place");
     replacement: Image;
-    replacement, error = create_replacement(level, 4, 4, .RGBA8);
+    replacement, error = create_replacement(level, 4, 4, .UNCOMPRESSED_R8G8B8A8);
     expect_error("a replacement of a borrowed level", replacement, error);
     owned := copy_image(level);
     release_image(*level);
     require(image_is_valid(image) && image.pixels[30] == 30, "releasing a level released its image");
-    convert(*owned, .GRAY8);
+    convert(*owned, .UNCOMPRESSED_GRAYSCALE);
     expect_bytes("copied level", owned.pixels, u8.[30, 200]);
     release_image(*owned);
 
@@ -389,7 +389,7 @@ check_level_conversion :: () {
     colors[16] = .{5, 6, 7, 8};
     colors[17] = .{9, 9, 9, 255};
     image := image_of(5, 3, color_bytes(colors), mip_levels = 3);
-    convert(*image, .RGB8);
+    convert(*image, .UNCOMPRESSED_R8G8B8);
     require(image.mip_levels == 3 && image.pixels.count == 54, "conversion kept % levels", image.mip_levels);
     expect_bytes("base level", array_view(image.pixels, 0, 6), u8.[200, 40, 16, 200, 40, 16]);
     expect_bytes("smaller levels", array_view(image.pixels, 45), u8.[1, 2, 3, 5, 6, 7, 9, 9, 9]);
@@ -408,15 +408,15 @@ check_shapes :: () {
         defer array_free(opaque);
         for * colors {
             it.* = .{cast,trunc(u8) it_index, cast,trunc(u8) (it_index / 7), cast,trunc(u8) (255 - it_index), 255};
-            opaque[it_index * 3] = it.red;
-            opaque[it_index * 3 + 1] = it.green;
-            opaque[it_index * 3 + 2] = it.blue;
+            opaque[it_index * 3] = it.r;
+            opaque[it_index * 3 + 1] = it.g;
+            opaque[it_index * 3 + 2] = it.b;
         }
         image := image_of(width, height, color_bytes(colors));
         defer release_image(*image);
-        convert(*image, .RGB8);
+        convert(*image, .UNCOMPRESSED_R8G8B8);
         expect_bytes(tprint("% by % as RGB8", width, height), image.pixels, opaque);
-        for Pixel_Format.[.RGB32F, .RGBA16F, .RGBA32F, .RGB16F, .RGBA8] {
+        for PixelFormat.[.UNCOMPRESSED_R32G32B32, .UNCOMPRESSED_R16G16B16A16, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16G16B16, .UNCOMPRESSED_R8G8B8A8] {
             convert(*image, it);
             all := image_colors(image);
             expect_colors(tprint("% by % as %", width, height, it), all, colors);
@@ -429,24 +429,24 @@ check_shapes :: () {
 check_exact_conversions :: () {
     grays: [256] u8;
     for * grays it.* = cast(u8) it_index;
-    image := image_of(16, 16, grays, .GRAY8);
+    image := image_of(16, 16, grays, .UNCOMPRESSED_GRAYSCALE);
     for UNCOMPRESSED {
-        if it.format == .R5G6B5 || it.format == .R5G5B5A1 || it.format == .R4G4B4A4 continue;
+        if it.format == .UNCOMPRESSED_R5G6B5 || it.format == .UNCOMPRESSED_R5G5B5A1 || it.format == .UNCOMPRESSED_R4G4B4A4 continue;
         convert(*image, it.format);
-        convert(*image, .GRAY8);
+        convert(*image, .UNCOMPRESSED_GRAYSCALE);
         expect_bytes(tprint("gray through %", it.format), image.pixels, grays);
     }
     release_image(*image);
 
     floats := float32.[0.1, FLOAT32_NAN, 7.5, -3, FLOAT32_INFINITY, 1.0e-30];
     bytes: [] u8 = .{24, cast(*u8) floats.data};
-    image = image_of(2, 1, bytes, .RGB32F);
+    image = image_of(2, 1, bytes, .UNCOMPRESSED_R32G32B32);
     memory := image.pixels.data;
-    convert(*image, .RGB32F);
+    convert(*image, .UNCOMPRESSED_R32G32B32);
     require(image.pixels.data == memory, "converting to the same format moved the pixels");
     expect_bytes("same format", image.pixels, bytes);
-    convert(*image, .RGBA32F);
-    convert(*image, .RGB32F);
+    convert(*image, .UNCOMPRESSED_R32G32B32A32);
+    convert(*image, .UNCOMPRESSED_R32G32B32);
     expect_bytes("floats through RGBA32F", image.pixels, bytes);
     release_image(*image);
     print("Exact conversions\n");
@@ -460,10 +460,10 @@ check_channels :: () {
     expect_channel(image, .BLUE, u8.[0, 0, 255, 204, 0, 255]);
     expect_channel(image, .ALPHA, u8.[255, 128, 0, 51, 255, 50]);
 
-    convert(*image, .GRAY_ALPHA8);
+    convert(*image, .UNCOMPRESSED_GRAY_ALPHA);
     expect_channel(image, .GREEN, u8.[76, 150, 29, 98, 0, 255]);
     expect_channel(image, .ALPHA, u8.[255, 128, 0, 51, 255, 50]);
-    convert(*image, .GRAY32F);
+    convert(*image, .UNCOMPRESSED_R32);
     expect_channel(image, .BLUE, u8.[76, 150, 29, 98, 0, 255]);
     expect_channel(image, .ALPHA, u8.[255, 255, 255, 255, 255, 255]);
 
@@ -475,7 +475,7 @@ check_channels :: () {
 
 expect_channel :: (image: Image, channel: Color_Channel, expected: [] u8) {
     result, error := image_from_channel(image, channel);
-    require(!error && result.format == .GRAY8 && result.mip_levels == 1, "% channel % failed: %", image.format, channel, error);
+    require(!error && result.format == .UNCOMPRESSED_GRAYSCALE && result.mip_levels == 1, "% channel % failed: %", image.format, channel, error);
     require(result.width == image.width && result.height == image.height, "% channel % is % by %", image.format, channel, result.width, result.height);
     expect_bytes(tprint("% channel %", image.format, channel), result.pixels, expected);
     release_image(*result);
@@ -520,8 +520,8 @@ WIDTH :: 61;
 HEIGHT :: 17;
 PIXELS :: WIDTH * HEIGHT;
 
-raylib_image :: (rgba: [] u8, format: Pixel_Format) -> Raylib.Image {
-    image := Raylib.ImageCopy(.{rgba.data, WIDTH, HEIGHT, 1, xx Pixel_Format.RGBA8});
+raylib_image :: (rgba: [] u8, format: PixelFormat) -> Raylib.Image {
+    image := Raylib.ImageCopy(.{rgba.data, WIDTH, HEIGHT, 1, xx PixelFormat.UNCOMPRESSED_R8G8B8A8});
     Raylib.ImageFormat(*image, xx format);
     return image;
 }
@@ -530,12 +530,12 @@ bytes_of :: (image: Raylib.Image) -> [] u8 {
     return .{pixel_data_size(image.width, image.height, xx image.format), cast(*u8) image.data};
 }
 
-is_gray_float :: (format: Pixel_Format) -> bool {
-    return format == .GRAY32F || format == .GRAY16F;
+is_gray_float :: (format: PixelFormat) -> bool {
+    return format == .UNCOMPRESSED_R32 || format == .UNCOMPRESSED_R16;
 }
 
 repeat_gray :: (source: Raylib.Image) -> Raylib.Image {
-    format: Pixel_Format = ifx source.format == xx Pixel_Format.GRAY32F then .RGB32F else .RGB16F;
+    format: PixelFormat = ifx source.format == xx PixelFormat.UNCOMPRESSED_R32 then .UNCOMPRESSED_R32G32B32 else .UNCOMPRESSED_R16G16B16;
     size := bytes_per_pixel(xx source.format);
     bytes := NewArray(pixel_data_size(WIDTH, HEIGHT, format), u8);
     defer array_free(bytes);
@@ -550,21 +550,21 @@ Comparison :: struct {
     largest_step: s64;
 }
 
-compare :: (result: *Comparison, name: string, format: Pixel_Format, ours: [] u8, theirs: [] u8) {
+compare :: (result: *Comparison, name: string, format: PixelFormat, ours: [] u8, theirs: [] u8) {
     require(ours.count == theirs.count, "% gave % bytes instead of %", name, ours.count, theirs.count);
     if format == {
-        case .R5G6B5; #through;
-        case .R5G5B5A1; #through;
-        case .R4G4B4A4;
+        case .UNCOMPRESSED_R5G6B5; #through;
+        case .UNCOMPRESSED_R5G5B5A1; #through;
+        case .UNCOMPRESSED_R4G4B4A4;
             expect_bytes(name, ours, theirs);
             result.values += ours.count / 2;
-        case .GRAY32F; #through;
-        case .RGB32F; #through;
-        case .RGBA32F;
+        case .UNCOMPRESSED_R32; #through;
+        case .UNCOMPRESSED_R32G32B32; #through;
+        case .UNCOMPRESSED_R32G32B32A32;
             compare_steps(result, name, s32, ours, theirs, 4);
-        case .GRAY16F; #through;
-        case .RGB16F; #through;
-        case .RGBA16F;
+        case .UNCOMPRESSED_R16; #through;
+        case .UNCOMPRESSED_R16G16B16; #through;
+        case .UNCOMPRESSED_R16G16B16A16;
             compare_steps(result, name, s16, ours, theirs, 1);
         case;
             for ours {
@@ -620,7 +620,7 @@ check_raylib_reads :: () {
         defer Raylib.UnloadImage(reference);
         image := image_of(WIDTH, HEIGHT, bytes_of(reference), source.format);
         defer release_image(*image);
-        coarse := source.format == .R5G6B5 || source.format == .R5G5B5A1;
+        coarse := source.format == .UNCOMPRESSED_R5G6B5 || source.format == .UNCOMPRESSED_R5G5B5A1;
 
         colors := image_colors(image);
         defer array_free(colors);
@@ -633,11 +633,11 @@ check_raylib_reads :: () {
             expected := loaded[it_index];
             require(single.r == expected.r && single.a == expected.a, "raylib reads disagree");
             if is_gray_float(source.format) {
-                require(it.green == it.red && it.blue == it.red && expected.g == 0 && expected.b == 0, "% gray is %", source.format, it);
+                require(it.g == it.r && it.b == it.r && expected.g == 0 && expected.b == 0, "% gray is %", source.format, it);
                 expected.g = expected.r;
                 expected.b = expected.r;
             }
-            ours, theirs := *it.red, *expected.r;
+            ours, theirs := *it.r, *expected.r;
             for channel: 0..3 {
                 difference := cast(s64) ours[channel] - theirs[channel];
                 require(difference >= 0 && difference <= ifx coarse then 7 else 1, "% channel % is %, raylib gave %",
@@ -650,15 +650,15 @@ check_raylib_reads :: () {
         for channel: Color_Channel.[.RED, .GREEN, .BLUE, .ALPHA] {
             index := cast(s32) channel;
             if source.channels == 1 && bytes_per_pixel(source.format) != 2 && index > 0 continue;
-            if source.format == .GRAY16F && index > 0 continue;
-            if source.format == .GRAY_ALPHA8 && (index == 1 || index == 2) continue;
-            if source.format == .GRAY_ALPHA8 && index == 3 index = 1;
-            opaque := source.channels == 3 || source.format == .R5G6B5;
+            if source.format == .UNCOMPRESSED_R16 && index > 0 continue;
+            if source.format == .UNCOMPRESSED_GRAY_ALPHA && (index == 1 || index == 2) continue;
+            if source.format == .UNCOMPRESSED_GRAY_ALPHA && index == 3 index = 1;
+            opaque := source.channels == 3 || source.format == .UNCOMPRESSED_R5G6B5;
             if opaque && index == 3 continue;
             ours, error := image_from_channel(image, channel);
-            require(!error && ours.format == .GRAY8 && ours.mip_levels == 1, "% channel % failed: %", source.format, channel, error);
+            require(!error && ours.format == .UNCOMPRESSED_GRAYSCALE && ours.mip_levels == 1, "% channel % failed: %", source.format, channel, error);
             theirs := Raylib.ImageFromChannel(reference, index);
-            compare(*channel_result, tprint("% channel %", source.format, channel), .GRAY8, ours.pixels, bytes_of(theirs));
+            compare(*channel_result, tprint("% channel %", source.format, channel), .UNCOMPRESSED_GRAYSCALE, ours.pixels, bytes_of(theirs));
             Raylib.UnloadImage(theirs);
             release_image(*ours);
         }
@@ -671,7 +671,7 @@ check_raylib_palettes :: () {
     rgba := noise(PIXELS * 4);
     defer array_free(rgba);
     for * rgba it.* &= 0x81;
-    reference := Raylib.Image.{rgba.data, WIDTH, HEIGHT, 1, xx Pixel_Format.RGBA8};
+    reference := Raylib.Image.{rgba.data, WIDTH, HEIGHT, 1, xx PixelFormat.UNCOMPRESSED_R8G8B8A8};
     image := image_of(WIDTH, HEIGHT, rgba);
     defer release_image(*image);
     for s64.[1, 5, 40, 255, 256, 300] {
@@ -693,7 +693,7 @@ check_raylib_copies :: () {
     defer release_image(*image);
     copy := copy_image(image);
     defer release_image(*copy);
-    reference := Raylib.ImageCopy(.{pixels.data, 5, 3, 3, xx Pixel_Format.RGBA8});
+    reference := Raylib.ImageCopy(.{pixels.data, 5, 3, 3, xx PixelFormat.UNCOMPRESSED_R8G8B8A8});
     defer Raylib.UnloadImage(reference);
     expect_bytes("ImageCopy", copy.pixels, .{72, cast(*u8) reference.data});
     require(Raylib.IsImageValid(reference) && image_is_valid(copy), "a copy is invalid");

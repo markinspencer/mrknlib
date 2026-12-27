@@ -185,7 +185,7 @@ view contains only level zero. The trilinear view contains every level.
 one of these modules instead of `mesh.frag` or `lit_mesh.frag`. Its vertex
 module comes from the [ordinary or lighting set](#package-files).
 Rebuild old packages to use smooth draws.
-See the [mesh filter contract](../modules/mrknlib/README.md#choose-a-texture-filter).
+See the [mesh filter contract](../modules/mrknlib/3d.md#choose-a-texture-filter).
 
 ## Custom color effect
 

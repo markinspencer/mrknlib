@@ -20,38 +20,38 @@ Orbit :: struct {
 Scene :: struct {
     ridge: m.Lit_Mesh;
     quad: m.Mesh;
-    patches, checker, indicator: m.Texture;
+    patches, checker, indicator: m.Texture2D;
     copies: [24] m.Mesh_Instance;
     orbit: Orbit;
     phase: float32;
-    filter: m.Texture_Filter = .TRILINEAR;
+    filter: m.TextureFilter = .TRILINEAR;
     light_from_left: bool = true;
     recovery: Recovery;
 }
 
-axis :: (positive: m.Key, negative: m.Key) -> float32 {
-    return cast(float32) m.key_state(positive).held - cast(float32) m.key_state(negative).held;
+axis :: (positive: m.KeyboardKey, negative: m.KeyboardKey) -> float32 {
+    return cast(float32) m.is_key_down(positive) - cast(float32) m.is_key_down(negative);
 }
 
 update :: (scene: *Scene) {
-    dt := cast(float32) min(m.frame_time(), 0.05);
+    dt := cast(float32) min(m.get_frame_time(), 0.05);
     scene.phase += dt;
     if scene.phase >= 4 scene.phase -= 4;
     scene.orbit.yaw = clamp(scene.orbit.yaw + axis(.RIGHT, .LEFT) * dt, -0.65, 0.65);
     scene.orbit.pitch = clamp(scene.orbit.pitch + axis(.UP, .DOWN) * dt, -0.3, 0.55);
     scene.orbit.distance = clamp(scene.orbit.distance + axis(.S, .W) * 4 * dt, 4.0, 10.0);
-    if m.key_state(.HOME).pressed scene.orbit = .{};
-    if m.key_state(.F).pressed {
-        scene.filter = ifx scene.filter == .TRILINEAR then .NEAREST else .TRILINEAR;
+    if m.is_key_pressed(.HOME) scene.orbit = .{};
+    if m.is_key_pressed(.F) {
+        scene.filter = ifx scene.filter == .TRILINEAR then .POINT else .TRILINEAR;
         if scene.recovery == .RECOVERED scene.recovery = .NORMAL;
     }
-    if m.key_state(.L).pressed scene.light_from_left = !scene.light_from_left;
-    if m.key_state(.R).pressed && scene.recovery != .REJECT_NEXT {
+    if m.is_key_pressed(.L) scene.light_from_left = !scene.light_from_left;
+    if m.is_key_pressed(.R) && scene.recovery != .REJECT_NEXT {
         scene.recovery = ifx scene.recovery == .WAITING then .RECOVERED else .REJECT_NEXT;
     }
 }
 
-camera_at :: (orbit: Orbit) -> m.Camera3 {
+camera_at :: (orbit: Orbit) -> m.Camera3D {
     horizontal := orbit.distance * Math.cos(orbit.pitch);
     return .{
         position = .{horizontal * Math.sin(orbit.yaw), orbit.distance * Math.sin(orbit.pitch),
@@ -66,12 +66,12 @@ draw_ridge :: (scene: *Scene) -> string {
 
     reject := scene.recovery == .REJECT_NEXT;
     tint := m.WHITE;
-    if reject tint.alpha = 128;
+    if reject tint.a = 128;
     light_x: float32 = ifx scene.light_from_left then -1.0 else 1.0;
     light := m.Directional_Light.{direction = .{light_x, 0.20, 0.70}, intensity = 0.78, ambient = 0.22};
     pose := m.Transform3.{x_axis = .{1.5, 0, 0}, y_axis = .{0, 0.88, 0},
                          z_axis = .{0, 0, 0.75}, offset = .{-1.65, 0.18, 0}};
-    jpeg_filter := ifx scene.filter == .NEAREST then m.Texture_Filter.NEAREST else .LINEAR;
+    jpeg_filter := ifx scene.filter == .POINT then m.TextureFilter.POINT else .BILINEAR;
     ok, error := m.draw_lit_mesh(scene.ridge, texture = scene.patches, lighting = light,
                                   transform = pose, filter = jpeg_filter, tint = tint);
     if !reject return error;
@@ -101,9 +101,9 @@ draw_scene :: (scene: *Scene) -> string {
 }
 
 draw_overlay :: (scene: *Scene) -> string {
-    width, height := m.window_size();
+    width, height := m.get_screen_width(), m.get_screen_height();
     filter := ifx scene.filter == .TRILINEAR then "Trilinear" else "Nearest";
-    label := tprint("%  |  % FPS", filter, m.fps());
+    label := tprint("%  |  % FPS", filter, m.get_fps());
     color := m.SKYBLUE;
     if scene.recovery == .WAITING {
         label = "Draw rejected - press R to retry";
@@ -113,33 +113,32 @@ draw_overlay :: (scene: *Scene) -> string {
         label = "Draw recovered";
         color = m.RAYWHITE;
     }
-    metrics, error := m.measure_default_text(label, scale = 2);
-    if error return error;
-    left := width - metrics.width - 16;
+    left := width - m.measure_text(label, 20) - 16;
     compact := left < 240;
 
-    ok: bool;
     header_height: float32 = ifx compact then 88 else 68;
-    ok, error = m.draw_rectangle(0, 0, cast(float32) width, header_height, PANEL);
+    ok, error := m.draw_rectangle(.{0, 0, cast(float32) width, header_height}, PANEL);
     if !ok return error;
-    ok, error = m.draw_default_text(TITLE, .{16, 19}, scale = 3, tint = m.RAYWHITE);
+    ok, error = m.draw_text(TITLE, 16, 20, 30, m.RAYWHITE);
     if !ok return error;
-    label_at := ifx compact then m.Vec2.{16, 51} else .{cast(float32) left, 23};
-    ok, error = m.draw_default_text(label, label_at, scale = 2, tint = color);
+    label_y: s32 = 25;
+    if compact left, label_y = 16, 52;
+    ok, error = m.draw_text(label, left, label_y, 20, color);
     if !ok return error;
 
     footer := cast(float32) height - 48;
-    ok, error = m.draw_rectangle(0, footer, cast(float32) width, 48, PANEL);
+    ok, error = m.draw_rectangle(.{0, footer, cast(float32) width, 48}, PANEL);
     if !ok return error;
-    ok, error = m.draw_default_text(HELP, .{16, footer + 12}, tint = m.LIGHTGRAY);
+    ok, error = m.draw_text(HELP, 16, height - 36, 10, m.LIGHTGRAY);
     if !ok return error;
     x := 16 + scene.phase * 0.25 * max(0.0, cast(float32) width - 44);
-    ok, error = m.draw_sprite(scene.indicator, .{x, footer + 33}, scale = .{4, 4});
+    ok, error = m.draw_texture(scene.indicator, .{x, footer + 33}, 0, 4);
     return error;
 }
 
 show :: () -> string {
-    ok, error := m.open_window(TITLE, 900, 540);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(900, 540, TITLE);
     if !ok return error;
     defer m.close_window();
 
@@ -156,15 +155,15 @@ show :: () -> string {
     if error return error;
     scene.patches, error = m.load_texture(path);
     if error return error;
-    defer m.release_texture(scene.patches);
+    defer m.unload_texture(scene.patches);
     path, error = m.package_asset_path("alpha.png");
     if error return error;
     scene.indicator, error = m.load_texture(path);
     if error return error;
-    defer m.release_texture(scene.indicator);
+    defer m.unload_texture(scene.indicator);
     scene.checker, error = create_checker();
     if error return error;
-    defer m.release_texture(scene.checker);
+    defer m.unload_texture(scene.checker);
 
     for *copy, i: scene.copies {
         column := cast(float32) (i % 6);
@@ -180,7 +179,6 @@ show :: () -> string {
     while !m.window_should_close() {
         reset_temporary_storage();
         _, frame_error := m.draw_frame(BACKGROUND, #code {
-            if m.key_state(.ESCAPE).pressed break;
             update(*scene);
             draw_error := draw_scene(*scene);
             if draw_error return draw_error;

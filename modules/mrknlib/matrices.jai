@@ -14,7 +14,7 @@ operator * :: (a: Matrix, b: Matrix) -> Matrix {
     return .{apply(a, b.x_axis), apply(a, b.y_axis), apply(a, b.z_axis), apply(a, b.offset)};
 }
 
-apply :: (matrix: Matrix, v: Vec4) -> Vec4 {
+apply :: (matrix: Matrix, v: Vector4) -> Vector4 {
     return matrix.x_axis * v.x + matrix.y_axis * v.y + matrix.z_axis * v.z + matrix.offset * v.w;
 }
 
@@ -36,11 +36,11 @@ inverse_matrix :: (matrix: Matrix) -> Matrix, bool {
     return if_invertible(transpose(.{narrow(rows[0]), narrow(rows[1]), narrow(rows[2]), narrow(rows[3])}));
 }
 
-translation_matrix :: (offset: Vec3) -> Matrix {
+translation_matrix :: (offset: Vector3) -> Matrix {
     return .{offset = .{offset.x, offset.y, offset.z, 1}};
 }
 
-scaling_matrix :: (factors: Vec3) -> Matrix {
+scaling_matrix :: (factors: Vector3) -> Matrix {
     return .{x_axis = .{factors.x, 0, 0, 0}, y_axis = .{0, factors.y, 0, 0}, z_axis = .{0, 0, factors.z, 0}};
 }
 
@@ -69,7 +69,7 @@ orthographic_matrix :: (left: float32, right: float32, bottom: float32, top: flo
     });
 }
 
-look_at_matrix :: (eye: Vec3, target: Vec3, up: Vec3) -> Matrix, bool {
+look_at_matrix :: (eye: Vector3, target: Vector3, up: Vector3) -> Matrix, bool {
     backward, upward := orthonormalize(eye - target, up);
     right := cross(upward, backward);
     return if_invertible(.{
@@ -80,10 +80,10 @@ look_at_matrix :: (eye: Vec3, target: Vec3, up: Vec3) -> Matrix, bool {
     });
 }
 
-unproject :: (point: Vec3, projection: Matrix, view: Matrix) -> Vec3, bool {
+unproject :: (point: Vector3, projection: Matrix, view: Matrix) -> Vector3, bool {
     view_point := map(inverse_or_zero(projection), .[point.x, point.y, point.z, 1]);
     world := map(inverse_or_zero(view), view_point);
-    result := Vec3.{cast(float32) (world[0] / world[3]), cast(float32) (world[1] / world[3]), cast(float32) (world[2] / world[3])};
+    result := Vector3.{cast(float32) (world[0] / world[3]), cast(float32) (world[1] / world[3]), cast(float32) (world[2] / world[3])};
     if !is_finite(result.x) || !is_finite(result.y) || !is_finite(result.z) return .{}, false;
     return result, true;
 }
@@ -95,7 +95,7 @@ is_finite :: Math.is_finite;
 
 DETERMINANT_ROUNDING : float64 : 1.0e-15;
 
-minors :: (a: Vec4, b: Vec4) -> [6] float64 {
+minors :: (a: Vector4, b: Vector4) -> [6] float64 {
     minor :: (a0: float64, a1: float64, b0: float64, b1: float64) -> float64 {
         return a0 * b1 - a1 * b0;
     }
@@ -125,14 +125,14 @@ inverse_or_zero :: (matrix: Matrix) -> [4][4] float64 {
              cofactors(matrix.offset, first, determinant), cofactors(matrix.z_axis, first, -determinant)];
 }
 
-cofactors :: (v: Vec4, minors: [6] float64, determinant: float64) -> [4] float64 {
+cofactors :: (v: Vector4, minors: [6] float64, determinant: float64) -> [4] float64 {
     return .[(v.y * minors[5] - v.z * minors[4] + v.w * minors[3]) / determinant,
              (-v.x * minors[5] + v.z * minors[2] - v.w * minors[1]) / determinant,
              (v.x * minors[4] - v.y * minors[2] + v.w * minors[0]) / determinant,
              (-v.x * minors[3] + v.y * minors[1] - v.z * minors[0]) / determinant];
 }
 
-narrow :: (v: [4] float64) -> Vec4 {
+narrow :: (v: [4] float64) -> Vector4 {
     return .{cast(float32) v[0], cast(float32) v[1], cast(float32) v[2], cast(float32) v[3]};
 }
 

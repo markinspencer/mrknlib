@@ -1,4 +1,4 @@
-wait_seconds :: (seconds: float64) {
+wait_time :: (seconds: float64) {
     if !(seconds > 0) return;
     SDL_DelayPrecise(cast(u64) min(seconds * NANOS_PER_SECOND, LONGEST_WAIT_NS));
 }

@@ -15,9 +15,9 @@ check :: (ok: bool, action: string) {
 
 check_text :: (font: mrknlib.Font, name: string, text: string, width: s64,
                fallbacks: s64 = 0, scale: s32 = 1, height: s64 = 13, baselines: [] s64 = .[11]) {
-    actual, error := mrknlib.measure_text(font, text, scale);
-    if error || actual.width != width || actual.height != height || actual.fallback_count != fallbacks ||
-       actual.line_count != baselines.count || actual.line_height != height / baselines.count {
+    actual, error := mrknlib.measure_text_lines(font, text, xx (cast(s64) font.base_size * scale), 0);
+    if error || actual.width != cast(float32) width || actual.height != cast(float32) height || actual.fallback_count != fallbacks ||
+       actual.line_count != baselines.count || actual.line_height != cast(float32) (13 * cast(s64) scale + 2) {
         print("FAIL % at scale % expected % by %, baselines %, % fallbacks, got % %\n",
               name, scale, width, height, baselines, fallbacks, actual, error);
         exit(1);
@@ -25,14 +25,14 @@ check_text :: (font: mrknlib.Font, name: string, text: string, width: s64,
 
     for expected, line: baselines {
         y := actual.first_baseline + line * actual.line_height;
-        check(y == expected, tprint("% line % expected baseline %, got %", name, line + 1, expected, y));
+        check(y == cast(float32) expected, tprint("% line % expected baseline %, got %", name, line + 1, expected, y));
     }
     print("% at scale % measured % by %, baselines %, % fallbacks\n",
           name, scale, width, height, baselines, fallbacks);
 }
 
 reject_measurement :: (name: string, font: mrknlib.Font, scale: s32 = 1) {
-    metrics, error := mrknlib.measure_text(font, "A", scale);
+    metrics, error := mrknlib.measure_text_lines(font, "A", xx (13 * scale), 0);
     check(error.count > 0 && !metrics.width && !metrics.height && !metrics.first_baseline &&
           !metrics.line_height && !metrics.line_count && !metrics.fallback_count,
           tprint("% returned % %", name, metrics, error));
@@ -41,7 +41,7 @@ reject_measurement :: (name: string, font: mrknlib.Font, scale: s32 = 1) {
 
 reject_file :: (name: string, path: string) {
     font, error := mrknlib.load_font(path);
-    check(!font.id && error.count > 0, tprint("% returned % %", name, font, error));
+    check(font.id == mrknlib.get_font_default().id && error.count > 0, tprint("% returned % %", name, font, error));
     print("Rejected % (%)\n", name, error);
 }
 
@@ -80,7 +80,7 @@ check_utf8 :: (font: mrknlib.Font) {
     check_text(font, "supported accent", "é", 7);
     check_text(font, "missing snowman", "☃", 5, 1);
     check_text(font, "repeated supplementary glyph", "é🙂é🙂", 24, 2);
-    check_text(font, "mixed lines", "☃é \n?☃é", 34, 2, scale = 2, height = 52, baselines = .[22, 48]);
+    check_text(font, "mixed lines", "☃é \n?☃é", 34, 2, scale = 2, height = 54, baselines = .[22, 50]);
     check_text(font, "truncated pair", "\xc3", 5, 1);
     check_text(font, "truncated triple", "\xe2\x82", 10, 2);
     check_text(font, "truncated slice", slice("🙂", 0, 3), 15, 3);
@@ -95,7 +95,7 @@ check_utf8 :: (font: mrknlib.Font) {
 
 main :: () {
     reject_measurement("invalid handle", .{});
-    check(!mrknlib.release_font(.{}), "released invalid font");
+    check(!mrknlib.unload_font(.{}), "released invalid font");
 
     font: mrknlib.Font;
     {
@@ -116,25 +116,25 @@ main :: () {
     check_text(font, "trailing spaces", "A  ", 18);
     check_text(font, "embedded null", "A\0B", 18);
     sample :: "Café ?\nA B";
-    check_text(font, "example", sample, 36, height = 26, baselines = .[11, 24]);
-    check_text(font, "example", sample, 72, scale = 2, height = 52, baselines = .[22, 48]);
-    check_text(font, "mixed breaks", "A\r\n\nAAA\r", 18, height = 52, baselines = .[11, 24, 37, 50]);
+    check_text(font, "example", sample, 36, height = 28, baselines = .[11, 26]);
+    check_text(font, "example", sample, 72, scale = 2, height = 54, baselines = .[22, 50]);
+    check_text(font, "mixed breaks", "A\r\n\nAAA\r", 18, height = 58, baselines = .[11, 26, 41, 56]);
     check_text(font, "wide metrics", "A", 12884901882, scale = 2147483647,
                height = 27917287411, baselines = .[23622320117]);
 
     variant := load_variant();
     check_text(font, "original font still live", "é", 6);
     check_utf8(variant);
-    check(mrknlib.release_font(font), "release original font");
+    check(mrknlib.unload_font(font), "release original font");
     reject_measurement("released font", font);
     check_text(variant, "surviving font", "é", 7);
-    check(mrknlib.release_font(variant), "release variant");
+    check(mrknlib.unload_font(variant), "release variant");
 
     replacement, error := mrknlib.load_font(FONT_PATH);
     check(replacement.id != 0 && !error, tprint("reload font %", error));
     reject_measurement("stale copy after reload", font);
-    check(!mrknlib.release_font(font), "released stale font");
+    check(!mrknlib.unload_font(font), "released stale font");
     check_text(replacement, "replacement", "é☃\xc3", 18, 2);
-    check(mrknlib.release_font(replacement), "release replacement");
+    check(mrknlib.unload_font(replacement), "release replacement");
     print("PASS text measurement\n");
 }

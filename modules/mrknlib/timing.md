@@ -1,40 +1,49 @@
 # Frame timing
 
-Timing belongs to the current window. A successful `open_window` or
-`open_window_for_host_events` starts a fresh clock and leaves the frame
-limit off. A successful close clears the clock, FPS history, and frame
-limit. The three timing queries return zero without an open window.
+```jai
+#import "mrknlib";
+
+init_window(800, 450, "Timing");
+set_target_fps(60);
+x: float32;
+while !window_should_close() {
+    x += 120 * get_frame_time();
+    begin_drawing();
+    clear_background(RAYWHITE);
+    draw_circle(.{x, 200}, 20, MAROON);
+    draw_fps(10, 10);
+    end_drawing();
+}
+close_window();
+```
 
 | Call | Result |
 | --- | --- |
-| `elapsed_time() -> float64` | Monotonic seconds since the current window opened. Time advances during minimized, idle, and skipped periods. |
-| `frame_time() -> float64` | Seconds between the two most recent `.READY` returns from `begin_frame`. Before and during the first ready frame, the result is zero. |
-| `fps() -> s32` | Completed presentation intervals per second, rounded to the nearest integer with half ties rounded up. |
-| `set_target_fps(fps: s32)` | A positive value limits successful frames. A zero or negative value clears the limit. Call it with a window open. |
+| `set_target_fps(fps)` | `end_drawing` waits so that at most `fps` frames appear each second. Zero or a negative number turns the wait off. Call it with a window open. |
+| `get_frame_time()` | Seconds the last frame took, with drawing and waiting. |
+| `get_fps()` | Frames shown per second, averaged over the last ten. Zero until it can measure. |
+| `get_time()` | Seconds on the clock of Jai's `Basic` module. |
+| `wait_time(seconds)` | Pauses the program. |
 
-Read `frame_time()` inside the [`draw_frame` block](frames.md) or after
-an explicit `begin_frame` returns `.READY`. Update animation before
-drawing. Before `begin_frame`, the query still returns
-the last ready frame's delta. A skipped or rejected begin preserves that
-delta. Cancelling a ready frame or failing to present it also preserves
-its delta. The next ready frame measures from the prior ready frame and
-includes any skipped attempts or time spent minimized.
+`end_drawing` shows the frame, waits for the frame limit, sets the frame time
+and reads the events. The first frame also contains the time since
+`init_window`, so loading files before the loop makes it long.
 
-FPS uses the latest ten intervals between successful `end_frame` calls.
-It uses the available intervals while the window warms up and returns zero
-until it can measure a positive span. The sample is taken at the end of
-the call after any pacing wait. Cancelled, discarded, skipped, and failed
-presentations leave the FPS value at the last completed sample. The next
-successful presentation includes the intervening time in its interval.
-The renderer and display can present more slowly than the target limit.
+`get_time` is the same procedure as `seconds_since_init` in `Basic`. It counts
+from the first call in the program. `init_window` makes that call, so the
+clock runs at the latest from the first window. It keeps running when a
+window closes or another one opens.
 
-The frame limit uses the time from the ready frame through rendering
-and presentation. On success, `end_frame` waits out any remaining
-time in the frame period. A frame that already took the full period
-returns without a pacing wait. Skipped and failed attempts return
-without a pacing wait. Leave the limit off for uncapped benchmarks.
+While the window is minimized, `end_drawing` waits until something happens.
+Set `.WINDOW_ALWAYS_RUN` before `init_window` to go on without the wait. The
+pause is not part of the next frame time.
 
-Move a sprite in units per second by adding `speed * frame_time()`
-to its position once per ready frame. The timed sprite example draws
-the result and displays elapsed time and FPS.
-[Timed sprite example](../../examples/external/timing/main.jai) · [Windows timing scenario](../../verification/scenarios/timing.md)
+Each window has its own frame times. They start again when a window opens, and
+the frame limit is off then. Without a window, `get_frame_time` and `get_fps`
+return zero.
+
+Programs with [`draw_frame` or `begin_frame`](frames.md) use the same limit
+and the same frame times. Leave the limit off when you measure speed.
+
+[Timed sprite example](../../examples/external/timing/main.jai) ·
+[Windows timing scenario](../../verification/scenarios/timing.md)

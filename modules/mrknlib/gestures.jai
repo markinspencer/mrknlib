@@ -5,9 +5,9 @@ ALL_GESTURES :: platform.ALL_GESTURES;
 Gesture_State :: struct {
     kind: Gesture;
     hold_seconds: float32;
-    drag: Vec2;
+    drag: Vector2;
     drag_angle: float32;
-    pinch: Vec2;
+    pinch: Vector2;
     pinch_angle: float32;
 }
 
@@ -39,9 +39,9 @@ set_enabled_gestures :: (gestures := ALL_GESTURES) {
 
 #import "Basic";
 
-platform :: #import "mrknlib/platform"(Button_State);
+platform :: #import "mrknlib/platform";
 
-measure :: (from: platform.Point, to: platform.Point) -> Vec2, float32 {
+measure :: (from: platform.Point, to: platform.Point) -> Vector2, float32 {
     fraction := platform.window_fraction(from, to);
     return .{fraction.x, fraction.y}, platform.angle_between(from, to);
 }

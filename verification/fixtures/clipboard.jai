@@ -4,7 +4,7 @@ SCHEME_ERROR :: "A URL must start with http://, https:// or mailto:.";
 CHARACTER_ERROR :: "A URL cannot contain spaces, control characters or double quotes.";
 
 expect_clipboard :: (label: string, expected: string) {
-    text, error := m.clipboard_text();
+    text, error := m.get_clipboard_text();
     defer free(text);
     check(!error && text == expected, "%: '%' (%), expected '%'", label, text, error, expected);
 }
@@ -13,7 +13,7 @@ expect_closed :: () {
     ok, error := m.set_clipboard_text("closed");
     check(!ok && error, "write without a window");
     text: string;
-    text, error = m.clipboard_text();
+    text, error = m.get_clipboard_text();
     check(!text && error, "read without a window");
 }
 
@@ -36,7 +36,7 @@ check_clipboard :: () {
 
     kept: string;
     ok, error = m.set_clipboard_text("kept");
-    kept, error = m.clipboard_text();
+    kept, error = m.get_clipboard_text();
     ok, error = m.set_clipboard_text("replacement");
     overwrite_temporary_storage();
     check(kept == "kept", "returned text is a copy");

@@ -1,35 +1,51 @@
-open_window :: (title: string, width: s32, height: s32) -> bool, string {
-    return create_window(title, width, height, .LIBRARY);
+ConfigFlags :: platform.ConfigFlags;
+
+set_config_flags :: (flags: ConfigFlags) {
+    requested_flags |= flags;
 }
 
-open_window_for_host_events :: (title: string, width: s32, height: s32) -> bool, string {
-    return create_window(title, width, height, .HOST_IDLE);
+init_window :: (width: s32, height: s32, title: string) -> bool, string {
+    ok, error := create_window(width, height, title, .LIBRARY);
+    if !ok log_error("%", error);
+    return ok, error;
+}
+
+init_window_for_host_events :: (width: s32, height: s32, title: string) -> bool, string {
+    ok, error := create_window(width, height, title, .HOST_IDLE);
+    if !ok log_error("%", error);
+    return ok, error;
 }
 
 window_should_close :: () -> bool {
     return window.handle == null || window.close_requested;
 }
 
-window_size :: () -> s32, s32 {
-    width, height: s32;
-    if window.handle == null || !SDL_GetWindowSize(window.handle, *width, *height) return 0, 0;
-    return width, height;
+get_screen_width :: () -> s32 {
+    width := window_size();
+    return width;
 }
 
-drawable_size :: () -> s32, s32 {
-    if window.handle == null || SDL_GetWindowFlags(window.handle) & .MINIMIZED return 0, 0;
-
-    width, height: s32;
-    if !SDL_GetWindowSizeInPixels(window.handle, *width, *height) return 0, 0;
-    return width, height;
+get_screen_height :: () -> s32 {
+    _, height := window_size();
+    return height;
 }
 
-Renderer_Backend :: renderer_types.Renderer_Backend;
-Swapchain_Format :: renderer_types.Swapchain_Format;
-Renderer_Info :: renderer_types.Renderer_Info;
+get_render_width :: () -> s32 {
+    width := render_size();
+    return width;
+}
+
+get_render_height :: () -> s32 {
+    _, height := render_size();
+    return height;
+}
+
+RendererBackend :: renderer_types.RendererBackend;
+SwapchainFormat :: renderer_types.SwapchainFormat;
+RendererInfo :: renderer_types.RendererInfo;
 renderer_description :: renderer_types.renderer_description;
 
-renderer_info :: () -> Renderer_Info {
+renderer_info :: () -> RendererInfo {
     return backend.renderer_info();
 }
 
@@ -56,16 +72,13 @@ set_target_fps :: (fps: s32) {
     if window.handle != null timing.limit(*window.clock, fps);
 }
 
-frame_time :: () -> float64 {
-    return timing.seconds(window.clock.delta_ns);
+get_frame_time :: () -> float32 {
+    return cast(float32) timing.seconds(window.clock.delta_ns);
 }
 
-elapsed_time :: () -> float64 {
-    if window.handle == null return 0;
-    return timing.seconds(timing.now_ns() - window.clock.opened_ns);
-}
+get_time :: seconds_since_init;
 
-fps :: () -> s32 {
+get_fps :: () -> s32 {
     return timing.presentation_rate(*window.clock);
 }
 
@@ -76,14 +89,29 @@ fps :: () -> s32 {
 
 renderer_types :: #import "mrknlib/renderer_types";
 
-graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
-platform :: #import "mrknlib/platform"(Button_State);
+platform :: #import "mrknlib/platform";
 using platform;
 timing :: #import "mrknlib/timing";
 
-create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) -> bool, string {
+requested_flags: ConfigFlags;
+
+SUPPORTED_FLAGS :: ConfigFlags.WINDOW_RESIZABLE | .VSYNC_HINT | .WINDOW_ALWAYS_RUN | .WINDOW_HIGHDPI;
+
+render_size :: () -> s32, s32 {
+    if frame.output_id return cast(s32) frame.width, cast(s32) frame.height;
+    width, height := drawable_size();
+    return width, height;
+}
+
+create_window :: (width: s32, height: s32, title: string, reader: Event_Reader) -> bool, string {
     if window.handle != null return false, "Close the current window before opening another.";
+    unsupported := requested_flags & ~SUPPORTED_FLAGS;
+    if unsupported {
+        requested_flags &= SUPPORTED_FLAGS;
+        return false, tprint("These window flags are not supported yet: %.", unsupported);
+    }
     if width <= 0 || height <= 0 return false, "Window width and height must be positive.";
     for byte: title if byte == 0 return false, "Window title cannot contain a null byte.";
 
@@ -100,7 +128,8 @@ create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) 
         return false, tprint("Could not initialize SDL video (%).", to_string(SDL_GetError()));
     }
 
-    flags: SDL_WindowFlags = .RESIZABLE | .HIGH_PIXEL_DENSITY;
+    flags := SDL_WindowFlags.HIGH_PIXEL_DENSITY;
+    if requested_flags & .WINDOW_RESIZABLE flags |= .RESIZABLE;
     #if !D3D12 flags |= .VULKAN;
     handle := SDL_CreateWindow(temp_c_string(title), width, height, flags);
     if handle == null {
@@ -113,7 +142,10 @@ create_window :: (title: string, width: s32, height: s32, reader: Event_Reader) 
     window.handle = handle;
     window.id = SDL_GetWindowID(handle);
     window.reader = reader;
-    window.clock.opened_ns = timing.now_ns();
+    window.flags = requested_flags;
+    window.clock.ready_ns = timing.now_ns();
+    input.text_enabled = SDL_StartTextInput(handle);
+    get_time();
     start_gamepads();
     return true, "";
 }

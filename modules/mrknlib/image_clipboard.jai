@@ -1,5 +1,5 @@
-clipboard_image :: () -> Image, error: string {
-    if platform.window.handle == null return .{}, NO_WINDOW;
+get_clipboard_image :: () -> Image, error: string {
+    if platform.window.handle == null return .{}, platform.NO_WINDOW;
 
     problem := "The clipboard holds no image.";
     for CLIPBOARD_IMAGE_TYPES {
@@ -23,7 +23,6 @@ clipboard_image :: () -> Image, error: string {
 
 #import "Basic";
 #import "Extensions/SDL3";
-platform :: #import "mrknlib/platform"(Button_State);
+platform :: #import "mrknlib/platform";
 
-NO_WINDOW :: "Open a window first.";
 CLIPBOARD_IMAGE_TYPES :: string.["image/png", "image/bmp", "image/jpeg", "image/gif"];

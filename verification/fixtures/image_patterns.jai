@@ -20,7 +20,7 @@ check_linear_gradients :: () {
 expect_gray_gradient :: (name: string, width: s32, height: s32, angle: float32, expected: [] u8) {
     image, error := gradient_image(width, height, angle, BLACK, WHITE);
     require(!error, "% failed: %", name, error);
-    require(image.format == .RGBA8, "% is %", name, image.format);
+    require(image.format == .UNCOMPRESSED_R8G8B8A8, "% is %", name, image.format);
     expect_reds(name, image, width, height, expected);
     release_image(*image);
 }
@@ -96,8 +96,8 @@ expect_noise :: (name: string, share: float32, next_value: (low: s32, high: s32)
 }
 
 check_white_noise :: () {
-    expect_noise("a share of 0", 0, random_value, BLACK);
-    expect_noise("a share of 1", 1, random_value, WHITE);
+    expect_noise("a share of 0", 0, get_random_value, BLACK);
+    expect_noise("a share of 1", 1, get_random_value, WHITE);
     expect_noise("the lowest value at a small share", 0.001, lowest_value, WHITE);
     expect_noise("the highest value at a large share", 0.999, highest_value, BLACK);
 
@@ -121,11 +121,11 @@ check_white_noise :: () {
     release_image(*repeated);
 
     set_random_seed(7);
-    expected := random_value(0, 1000000);
+    expected := get_random_value(0, 1000000);
     set_random_seed(7);
     other := cellular_image(20, 20, 4, highest_value);
     release_image(*other);
-    require(random_value(0, 1000000) == expected, "a passed generator still advanced the shared one");
+    require(get_random_value(0, 1000000) == expected, "a passed generator still advanced the shared one");
     print("White noise, % of 20000 white at a share of 0.3\n", white);
 }
 
@@ -168,7 +168,7 @@ check_perlin_noise :: () {
     for y: 0..cast(s32) 24 for x: 0..cast(s32) 32 {
         color := read_pixel(moved, x, y);
         require(color == read_pixel(whole, x + 7, y + 5), "offset noise does not continue at %, %", x, y);
-        if color.red != 128 varied = true;
+        if color.r != 128 varied = true;
     }
     require(varied, "Perlin noise is flat");
     release_image(*whole);
@@ -177,7 +177,7 @@ check_perlin_noise :: () {
     for float32.[0, FLOAT32_MIN, -5, 1000000, FLOAT32_MAX] for offset: s32.[0, -2147483648, 2147483647] {
         extreme, extreme_error := perlin_noise_image(3, 2, it, offset, offset);
         require(!extreme_error, "a scale of % failed: %", it, extreme_error);
-        expect_image("extreme Perlin noise", extreme, 3, 2, .RGBA8);
+        expect_image("extreme Perlin noise", extreme, 3, 2, .UNCOMPRESSED_R8G8B8A8);
         release_image(*extreme);
     }
     print("Perlin noise\n");

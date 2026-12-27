@@ -77,15 +77,16 @@ drawing stays the same, because every draw before the next poll reads the same i
 
 ```jai
 update :: (replay: *Replay) -> string {
-    m.sdl_events.begin_poll();
+    sdl_events.begin_poll();
     event: SDL.SDL_Event;
-    while SDL.SDL_PollEvent(*event) m.sdl_events.forward_event(*event);
-    m.sdl_events.end_poll();
+    while SDL.SDL_PollEvent(*event) sdl_events.forward_event(*event);
+    sdl_events.end_poll();
     return play_frame(replay);
 }
 ```
 
-Import `Extensions/SDL3` as `SDL` for the host form.
+Import `Extensions/SDL3` as `SDL` and `mrknlib/sdl_events` as `sdl_events` for
+the host form.
 
 ## Record
 

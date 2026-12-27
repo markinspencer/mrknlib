@@ -11,13 +11,14 @@ as the coordinates. Y points down, as in drawing.
 main :: () {
     player := Rectangle.{0, 0, 4, 4};
     wall := Rectangle.{3, 2, 4, 4};
-    overlap, hit := rectangle_intersection(player, wall);
-    print("% %\n", hit, overlap);
-    print("%\n", circle_overlaps_rectangle(.{-3, 2}, 3, player));
+    if check_collision_recs(player, wall) {
+        print("%\n", get_collision_rec(player, wall));
+    }
+    print("%\n", check_collision_circle_rec(.{-3, 2}, 3, player));
 }
 ```
 
-This prints `true {3, 2, 1, 2}` and `true`.
+This prints `{3, 2, 1, 2}` and `true`.
 
 ## Rectangle
 
@@ -45,20 +46,23 @@ and write `mrknlib.Rectangle` for the type. `Basic` and `Math` do not clash.
 
 | Call | True when |
 | --- | --- |
-| `point_in_rectangle(point, rectangle)` | The point is inside, on the left edge or on the top edge |
-| `rectangles_overlap(first, second)` | The rectangles share some area |
-| `rectangle_intersection(first, second)` | The same, and returns the shared `Rectangle` first |
-| `point_in_circle(point, center, radius)` | The distance is at most `radius` |
-| `circles_overlap(first_center, first_radius, second_center, second_radius)` | The distance is at most the sum of the radii |
-| `circle_overlaps_rectangle(center, radius, rectangle)` | The nearest point of the rectangle is at most `radius` away |
-| `circle_touches_segment(center, radius, start, end)` | The nearest point of the segment is at most `radius` away |
-| `point_near_segment(point, start, end, threshold)` | The point is beside the segment and closer than `threshold`. See below. |
-| `point_in_triangle(point, a, b, c)` | The point is strictly inside. The corners can run either way round. |
-| `point_in_polygon(point, vertices)` | The point is inside, on a left edge or on a top edge |
-| `segment_intersection(first_start, first_end, second_start, second_end)` | The segments share a point, which is returned first as a `Vec2` |
+| `check_collision_recs(rec1, rec2)` | The rectangles share some area |
+| `check_collision_circles(center1, radius1, center2, radius2)` | The distance is at most the sum of the radii |
+| `check_collision_circle_rec(center, radius, rec)` | The nearest point of the rectangle is at most `radius` away |
+| `check_collision_circle_line(center, radius, p1, p2)` | The nearest point of the segment is at most `radius` away |
+| `check_collision_point_rec(point, rec)` | The point is inside, on the left edge or on the top edge |
+| `check_collision_point_circle(point, center, radius)` | The distance is at most `radius` |
+| `check_collision_point_triangle(point, p1, p2, p3)` | The point is strictly inside. The corners can run either way round. |
+| `check_collision_point_line(point, p1, p2, threshold)` | The point is beside the segment and closer than `threshold`. See below. |
+| `check_collision_point_poly(point, points)` | The point is inside, on a left edge or on a top edge |
+| `hit, point := check_collision_lines(start1, end1, start2, end2)` | The segments share a point, which is the second result |
 
-`rectangle_intersection` and `segment_intersection` return a value and a
-`bool`. The value is zero when the `bool` is false and finite when it is true.
+`get_collision_rec(rec1, rec2)` returns the area that two rectangles share. It
+is all zeros when they share none. The point of `check_collision_lines` is zero
+when there is no hit. Both are finite otherwise.
+
+The names and the order of the arguments are raylib's, written in lower case
+with underscores.
 
 ## Which edges count
 
@@ -84,25 +88,26 @@ common edge. A point on the common edge of two triangles is in neither.
 
 ## Point near a segment
 
-`point_near_segment` follows raylib and does not measure the shortest
+`check_collision_point_line` follows raylib and does not measure the shortest
 distance. If the segment is wider than tall it measures straight up or down.
 Otherwise it measures left or right. The distance must be less than
 `threshold`, so a threshold of 0 never hits. The point must also lie between
 the two ends along the longer axis, ends included. On a 45 degree slope a
-threshold of 2 reaches about 1.41 units from the line.
+threshold of 2 reaches about 1.41 units from the line. The threshold is a whole
+number as in raylib or a `float32`.
 
-Use `circle_touches_segment(point, radius, start, end)` for the shortest
+Use `check_collision_circle_line(point, radius, p1, p2)` for the shortest
 distance with round ends.
 
 ## Polygons and segments
 
-`vertices` is an array of `Vec2` in order around the outline. Either direction
+`points` is an array of `Vector2` in order around the outline. Either direction
 works. The last vertex joins the first, and repeating the first vertex at the
 end changes nothing. Fewer than three vertices contain nothing. If the outline
 crosses itself, an area enclosed twice is outside.
 
 Segments on the same line intersect if they share any point. When they share a
-stretch, the result is the shared point nearest to `first_start`. A segment
+stretch, the result is the shared point nearest to `start1`. A segment
 with equal ends acts as a point. The result always lies within the bounds of
 both segments.
 
@@ -113,9 +118,9 @@ both segments.
 | A NaN or infinity in any argument | False |
 | Negative width, height, radius or threshold | False |
 | Zero radius | Acts as a point |
-| Zero width or height | Contains no point and gives no intersection. `rectangles_overlap` is still true when it lies strictly inside the other rectangle, as in raylib. |
+| Zero width or height | Contains no point and gives no intersection. `check_collision_recs` is still true when it lies strictly inside the other rectangle, as in raylib. |
 | Triangle with no area | False |
-| Equal ends in `point_near_segment` | True closer than `threshold` in any direction |
+| Equal ends in `check_collision_point_line` | True closer than `threshold` in any direction |
 
 ## Precision
 
@@ -124,8 +129,8 @@ follows the same rule. A tile placed at `x + width` therefore touches its
 neighbor without overlapping it. From 16777216 upwards `float32` skips odd
 numbers, so a width of 1 can round away.
 
-Circle tests also round distances to `float32`. `point_near_segment` rounds the
-distances from the segment's start. A gap of about one part in ten million of
+Circle tests also round distances to `float32`. `check_collision_point_line` rounds
+the distances from the segment's start. A gap of about one part in ten million of
 such a distance can go either way. Values such as 0.1 have no exact `float32`
 form, so a contact written in decimals can go either way too. Leave a small
 margin if it matters.
@@ -154,26 +159,9 @@ missed. At coordinates around 1000 that is a gap of 1e-12.
 | Segments with an identical end | Can miss with decimal coordinates | Intersect |
 | Segments on the same line | No collision | Intersect if they share a point |
 | Equal ends in `CheckCollisionPointLine` | Never hits | Acts as a point |
-| Threshold | Whole number | `float32` |
+| Threshold | Whole number | Whole number or `float32` |
 
 Contacts at decimal coordinates can also differ from raylib by the last
 `float32` digit.
-
-## raylib to Jai
-
-| raylib | Jai |
-| --- | --- |
-| `Rectangle` | `Rectangle` |
-| `CheckCollisionRecs` | `rectangles_overlap(first, second)` |
-| `CheckCollisionCircles` | `circles_overlap(first_center, first_radius, second_center, second_radius)` |
-| `CheckCollisionCircleRec` | `circle_overlaps_rectangle(center, radius, rectangle)` |
-| `CheckCollisionCircleLine` | `circle_touches_segment(center, radius, start, end)` |
-| `CheckCollisionPointRec` | `point_in_rectangle(point, rectangle)` |
-| `CheckCollisionPointCircle` | `point_in_circle(point, center, radius)` |
-| `CheckCollisionPointTriangle` | `point_in_triangle(point, a, b, c)` |
-| `CheckCollisionPointLine` | `point_near_segment(point, start, end, threshold)` |
-| `CheckCollisionPointPoly` | `point_in_polygon(point, vertices)` |
-| `CheckCollisionLines` | `point, hit := segment_intersection(first_start, first_end, second_start, second_end)` |
-| `GetCollisionRec` | `overlap, hit := rectangle_intersection(first, second)` |
 
 See the [collision scenario](../../verification/scenarios/collisions.md) for the checks.

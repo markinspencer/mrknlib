@@ -164,7 +164,7 @@ record_pointer :: (now: Moment) {
     if tracker.mouse_held latest.event_ns = ifx has_moved(0) then tracker.moved_ns else tracker.pressed_ns;
     for state, code: input.buttons {
         if !state.held continue;
-        is_left := code == SDL_BUTTON_LEFT;
+        is_left := code == cast(s64) MouseButton.LEFT;
         if is_left && tracker.mouse_held record_mouse_gesture();
         else record_change(.{kind = .MOUSE_BUTTON_DOWN, code = cast(u32) code, x = input.x, y = input.y, skips_gestures = is_left}, latest);
     }
@@ -176,7 +176,7 @@ record_pointer :: (now: Moment) {
 record_mouse_gesture :: () {
     tracker := *input.gestures;
     start := tracker.start[0];
-    record_change(.{kind = .MOUSE_BUTTON_DOWN, code = SDL_BUTTON_LEFT, x = start.x, y = start.y}, .{event_ns = tracker.pressed_ns});
+    record_change(.{kind = .MOUSE_BUTTON_DOWN, code = cast(u32) MouseButton.LEFT, x = start.x, y = start.y}, .{event_ns = tracker.pressed_ns});
     if has_moved(0) {
         current := tracker.current[0];
         record_change(.{kind = .POINTER_MOVED, x = current.x, y = current.y}, .{event_ns = tracker.moved_ns});

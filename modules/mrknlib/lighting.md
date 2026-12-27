@@ -13,7 +13,7 @@ same indices as an unlit mesh when each vertex already has the right
 normal for every face that shares it. Duplicate a vertex at a hard crease
 if the adjacent faces have different normals there. At a smooth join,
 share the vertex and normal. All faces of a material can use one indexed
-mesh and one draw. The [OBJ loader](README.md#static-obj-models) produces
+mesh and one draw. The [OBJ loader](3d.md#static-obj-models) produces
 unlit positions and UVs. Callers supply normals when constructing a lit mesh.
 
 Both excerpts fit in one function that returns a diagnostic string. Open
@@ -51,7 +51,7 @@ Each `Mesh_Instance` supplies its own tint and transform. Use
 frustum. Both accept the same arguments. The renderer draws up to 1,024
 instances per native draw, with a second draw for 1,025 copies.
 
-The textured overloads accept the same [per-draw filter](README.md#choose-a-texture-filter)
+The textured overloads accept the same [per-draw filter](3d.md#choose-a-texture-filter)
 as unlit meshes. For example, pass the following inside a 3D view, with
 `image` created by `create_texture_with_mipmaps()`.
 
@@ -92,7 +92,7 @@ that tint and `ambient = 0.3`. A face turned away from the light shows
 would give about 118. Choose `ambient` for the encoded result you want.
 
 Depth testing and texture coordinate handling follow the
-[indexed mesh rules](README.md#indexed-meshes).
+[indexed mesh rules](3d.md#indexed-meshes).
 
 ## Limits and errors
 

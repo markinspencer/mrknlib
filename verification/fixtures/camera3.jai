@@ -9,8 +9,8 @@ capture :: #import,dir "capture";
 
 RGB :: [3] u8;
 Color :: mrknlib.Color;
-Vec3 :: mrknlib.Vec3;
-Camera3 :: mrknlib.Camera3;
+Vec3 :: mrknlib.Vector3;
+Camera3 :: mrknlib.Camera3D;
 SIDE_VIEW :: Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = math.PI/2, near = 1, far = 8};
 MAGENTA :: Color.{255, 0, 255, 255};
 
@@ -61,7 +61,7 @@ triangle :: (a: Vec3, b: Vec3, c: Vec3, color: Color) {
 }
 
 check_recovery :: () {
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(MAGENTA);
     check(owner.status == .READY && !error, error);
     ok: bool;
@@ -78,7 +78,7 @@ check_recovery :: () {
     ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, math.FLOAT32_INFINITY, 1}, MAGENTA);
     check(!ok && error, "reject nonfinite vertex");
     triangle(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, MAGENTA);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(!ok && contains(error, "end_3d") && mrknlib.frame_stats().native_draws == 0,
           "discard unfinished 3D frame");
     print("Rejected frame %\n", error);
@@ -86,9 +86,9 @@ check_recovery :: () {
 
 check_frame :: (title: string, file: string, width: s32, height: s32, near_first: bool,
                 expected: (x: s64, y: s64) -> RGB) {
-    mrknlib.poll_events();
-    w, h := mrknlib.window_size();
-    dw, dh := mrknlib.drawable_size();
+    mrknlib.poll_input_events();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    dw, dh := mrknlib.get_render_width(), mrknlib.get_render_height();
     check(w == width && h == height && dw == w && dh == h, tprint("logical %x% drawable %x%", w, h, dw, dh));
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, error);
@@ -125,9 +125,9 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     triangle(.{3.5, 1.5, -4}, .{4.5, 1.5, -4}, .{4, 2.5, -4}, .{255, 216, 72, 255});
     ok, error = mrknlib.end_3d();
     check(ok && !error, error);
-    mrknlib.draw_rectangle(cast(float32) w/2 - 6, cast(float32) h/2 - 3, 12, 6, .{255, 255, 255, 255});
+    mrknlib.draw_rectangle(.{cast(float32) w/2 - 6, cast(float32) h/2 - 3, 12, 6}, .{255, 255, 255, 255});
     mrknlib.draw_rectangle(8, 8, 16, 8, ifx near_first then orange else blue);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     check(capture.check_image(title, file, width, height, expected), file);
@@ -140,7 +140,8 @@ main :: () {
     title := sprint("mrknlib 3D checks %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 512, 256);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(512, 256, title);
     check(ok && !error, error);
     count: s32;
     windows := SDL.SDL_GetWindows(*count);

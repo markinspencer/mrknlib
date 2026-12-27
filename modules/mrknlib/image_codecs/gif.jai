@@ -59,7 +59,7 @@ end_of_blocks :: (bytes: [] u8, start: s64) -> s64, found: bool {
 read_gif_layout :: (bytes: [] u8) -> Gif_Layout, error: string {
     if bytes.count < GIF_HEADER_SIZE return .{}, GIF_CUT_SHORT;
     layout: Gif_Layout;
-    size, size_error := pixel_data_size(xx little16(bytes, 6), xx little16(bytes, 8), Pixel_Format.RGBA8);
+    size, size_error := pixel_data_size(xx little16(bytes, 6), xx little16(bytes, 8), PixelFormat.UNCOMPRESSED_R8G8B8A8);
     if size_error return .{}, size_error;
     layout.frame_size = size;
 
@@ -111,7 +111,7 @@ decode_gif_frames :: (bytes: [] u8, layout: Gif_Layout, frame_count: s64) -> fra
         frames[it_index] = .{
             width = it.image.width,
             height = it.image.height,
-            format = .RGBA8,
+            format = .UNCOMPRESSED_R8G8B8A8,
             pixels = it.image.pixels,
             allocator = context.allocator
         };

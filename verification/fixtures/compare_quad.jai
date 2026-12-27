@@ -4,10 +4,10 @@ Hash :: #import "Hash";
 
 Comparison_Scene :: struct {
     mesh: mrknlib.Mesh;
-    texture: mrknlib.Texture;
-    camera: mrknlib.Camera3;
+    texture: mrknlib.Texture2D;
+    camera: mrknlib.Camera3D;
     objects: [] mrknlib.Mesh_Instance;
-    renderer: mrknlib.Renderer_Info;
+    renderer: mrknlib.RendererInfo;
     path: Draw_Path;
     visible: s64;
 }
@@ -23,7 +23,7 @@ quad_case :: (config: Compare_Config, workload: Workload, scene: Comparison_Scen
     scene.objects = NewArray(workload.count, mrknlib.Mesh_Instance);
     defer free(scene.objects.data);
     scene.camera, scene.visible = set_scene(scene.objects, workload.sparse);
-    camera_hash := Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3));
+    camera_hash := Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3D));
     object_hash := Hash.fnv1a_hash(scene.objects.data, scene.objects.count * size_of(mrknlib.Mesh_Instance));
     mesh_hash := Hash.fnv1a_hash(VERTICES.data, size_of(type_of(VERTICES)));
     index_hash := Hash.fnv1a_hash(INDICES.data, size_of(type_of(INDICES)));
@@ -86,7 +86,7 @@ main :: () {
         quad_case(config, .{count, false}, .{mesh = mesh, texture = texture, renderer = renderer, path = .CULLED}, title);
     }
     write_memory();
-    check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
+    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");

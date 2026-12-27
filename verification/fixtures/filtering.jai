@@ -17,10 +17,10 @@ WIDTH :: 384;
 HEIGHT :: 256;
 SIZE :: 64;
 BACKGROUND :: m.Color.{17, 24, 39, 255};
-CAMERA :: m.Camera3.{fov_y = math.PI / 2};
+CAMERA :: m.Camera3D.{fov_y = math.PI / 2};
 LIGHT :: m.Directional_Light.{ambient = 0.5, intensity = 0};
 INDICES :: u32.[0, 1, 2, 0, 2, 3];
-ORDER :: m.Texture_Filter.[.NEAREST, .TRILINEAR, .LINEAR, .TRILINEAR, .NEAREST, .LINEAR];
+ORDER :: m.TextureFilter.[.POINT, .TRILINEAR, .BILINEAR, .TRILINEAR, .POINT, .BILINEAR];
 
 marker: u8 = 10;
 
@@ -43,8 +43,9 @@ reject :: (action: Code, words: string) #expand {
 }
 
 open :: () {
-    accept(#code m.open_window(TITLE, WIDTH, HEIGHT));
-    m.poll_events();
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    accept(#code m.init_window(WIDTH, HEIGHT, TITLE));
+    m.poll_input_events();
 }
 
 checker :: () -> [] u8 {
@@ -62,8 +63,8 @@ checker :: () -> [] u8 {
     return pixels;
 }
 
-upload :: (width: s32, height: s32, pixels: [] u8, mipmaps: bool, stride: s64 = 0) -> m.Texture {
-    texture: m.Texture;
+upload :: (width: s32, height: s32, pixels: [] u8, mipmaps: bool, stride: s64 = 0) -> m.Texture2D {
+    texture: m.Texture2D;
     error: string;
     if mipmaps texture, error = m.create_texture_with_mipmaps(width, height, pixels, stride);
     else texture, error = m.create_texture(width, height, pixels, stride);
@@ -86,7 +87,7 @@ odd_pixels :: () -> [69] u8 {
     return pixels;
 }
 
-verify_base :: (texture: m.Texture, original: [] u8, stride: s64) {
+verify_base :: (texture: m.Texture2D, original: [] u8, stride: s64) {
     width, height := texture.width, texture.height;
     row := cast(s64) width * 4;
     actual := NewArray(row * height, u8);
@@ -124,7 +125,7 @@ lit_from :: (vertices: [4] m.Mesh_Vertex) -> m.Lit_Mesh {
 }
 
 pose :: (x: float32, y: float32, half: float32 = 8) -> m.Transform3 {
-    dw, dh := m.drawable_size();
+    dw, dh := m.get_render_width(), m.get_render_height();
     return .{x_axis = .{half, 0, 0}, y_axis = .{0, half, 0},
              offset = .{x - dw / 2, dh / 2 - y, -cast(float32) dh / 2}};
 }
@@ -145,19 +146,20 @@ receding_pose :: (x: float32) -> m.Transform3 {
     return .{z_axis = .{(192 - x) / 128, 0, 1}};
 }
 
-begin :: () -> m.Frame_Owner {
-    m.poll_events();
+begin :: () -> m.FrameOwner {
+    m.poll_input_events();
     owner, error := m.begin_frame(BACKGROUND);
     check(owner.status == .READY && !error, error);
     return owner;
 }
 
-present :: (owner: m.Frame_Owner, out: string, name: string, draws: s64) {
-    w, h := m.drawable_size();
+present :: (owner: m.FrameOwner, out: string, name: string, draws: s64) {
+    w, h := m.get_render_width(), m.get_render_height();
     marker += 1;
-    accept(#code m.draw_rectangle(xx (w - 4), xx (h - 4), 4, 4, .{marker, 93, 221, 255}));
+    accept(#code m.draw_rectangle(.{xx (w - 4), xx (h - 4), 4, 4}, .{marker, 93, 221, 255}));
     print("BEGIN %\n", name);
-    accept(#code m.end_frame(owner));
+    _, error, presented := m.end_frame(owner);
+    check(presented && !error, error);
     actual := m.frame_stats().native_draws;
     check(actual == draws, tprint("expected % draws, got % for %", draws, actual, name));
     print("END % native draws %\n", name, actual);
@@ -175,57 +177,58 @@ resize :: () {
                          Win.SWP_NOACTIVATE | Win.SWP_NOMOVE | Win.SWP_NOZORDER) != 0, "resize");
     deadline := Win.GetTickCount64() + 5000;
     while Win.GetTickCount64() < deadline {
-        m.poll_events();
-        w, h := m.drawable_size();
+        m.poll_input_events();
+        w, h := m.get_render_width(), m.get_render_height();
         if w == 320 && h == 192 return;
         sleep_milliseconds(1);
     }
     check(false, "resized drawable");
 }
 
-filter_scene :: (checker_texture: m.Texture, plain: m.Texture, target: m.Texture,
+filter_scene :: (checker_texture: m.Texture2D, plain: m.Texture2D, target: m.RenderTexture2D,
                  mesh: m.Mesh, lit: m.Lit_Mesh, floor: m.Mesh, halfway: m.Mesh, alternate: bool) {
     if !alternate {
-        accept(#code m.begin_target(target, .{0, 0, 240, 255}));
+        accept(#code m.begin_texture_mode(target));
+        accept(#code m.clear_background(.{0, 0, 240, 255}));
         accept(#code m.draw_rectangle(0, 0, 1, 1, .{240, 0, 0, 255}));
-        accept(#code m.end_target());
+        accept(#code m.end_texture_mode());
     }
     accept(#code m.begin_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, checker_texture, transform = pose(32.5, 55.5)));
-    first: m.Texture_Filter = ifx alternate then .LINEAR else .NEAREST;
-    second: m.Texture_Filter = ifx alternate then .NEAREST else .LINEAR;
+    first: m.TextureFilter = ifx alternate then .BILINEAR else .POINT;
+    second: m.TextureFilter = ifx alternate then .POINT else .BILINEAR;
     accept(#code m.draw_mesh(mesh, checker_texture, first, transform = pose(88.5, 55.5)));
     accept(#code m.draw_mesh(mesh, checker_texture, second, transform = pose(144.5, 55.5)));
     accept(#code m.draw_mesh(mesh, checker_texture, .TRILINEAR, transform = pose(200.5, 55.5)));
-    accept(#code m.draw_lit_mesh(lit, checker_texture, .LINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
+    accept(#code m.draw_lit_mesh(lit, checker_texture, .BILINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
     accept(#code m.draw_lit_mesh(lit, checker_texture, .TRILINEAR, lighting = LIGHT, transform = pose(312.5, 55.5)));
-    accept(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(350.5, 55.5)));
-    accept(#code m.draw_mesh(mesh, checker_texture, .LINEAR, transform = pose(32.5, 55.5)));
+    accept(#code m.draw_mesh(halfway, target.texture, .BILINEAR, transform = pose(350.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, checker_texture, .BILINEAR, transform = pose(32.5, 55.5)));
 
     offscreen := copy_at(20000, 90);
     accept(#code m.draw_mesh_instances(mesh, checker_texture, m.Mesh_Instance.[copy_at(32.5, 90.5), copy_at(88.5, 90.5)], .TRILINEAR));
-    accept(#code m.draw_mesh_instances_in_view(mesh, checker_texture, m.Mesh_Instance.[copy_at(144.5, 90.5), offscreen, copy_at(200.5, 90.5)], .LINEAR));
-    accept(#code m.draw_lit_mesh_instances(lit, checker_texture, m.Mesh_Instance.[copy_at(256.5, 90.5), copy_at(312.5, 90.5)], .LINEAR, LIGHT));
+    accept(#code m.draw_mesh_instances_in_view(mesh, checker_texture, m.Mesh_Instance.[copy_at(144.5, 90.5), offscreen, copy_at(200.5, 90.5)], .BILINEAR));
+    accept(#code m.draw_lit_mesh_instances(lit, checker_texture, m.Mesh_Instance.[copy_at(256.5, 90.5), copy_at(312.5, 90.5)], .BILINEAR, LIGHT));
     accept(#code m.draw_lit_mesh_instances_in_view(lit, checker_texture, m.Mesh_Instance.[offscreen, copy_at(350.5, 90.5)], .TRILINEAR, LIGHT));
 
     if !alternate {
         rejected_copy := copy_at(350, 100);
         reject(#code m.draw_mesh_instances(mesh, plain, m.Mesh_Instance.[rejected_copy], .TRILINEAR), "create_texture_with_mipmaps");
-        reject(#code m.draw_mesh_instances_in_view(mesh, target, m.Mesh_Instance.[rejected_copy, offscreen], .TRILINEAR), "create_texture_with_mipmaps");
+        reject(#code m.draw_mesh_instances_in_view(mesh, target.texture, m.Mesh_Instance.[rejected_copy, offscreen], .TRILINEAR), "create_texture_with_mipmaps");
         reject(#code m.draw_lit_mesh_instances_in_view(lit, plain, m.Mesh_Instance.[], .TRILINEAR), "create_texture_with_mipmaps");
-        reject(#code m.draw_mesh(mesh, checker_texture, cast(m.Texture_Filter) 99, transform = pose(350, 100)), "Choose");
+        reject(#code m.draw_mesh(mesh, checker_texture, cast(m.TextureFilter) 99, transform = pose(350, 100)), "Choose");
     }
-    accept(#code m.draw_mesh(floor, checker_texture, .NEAREST, transform = receding_pose(72)));
-    accept(#code m.draw_mesh(floor, checker_texture, .LINEAR, transform = receding_pose(192)));
+    accept(#code m.draw_mesh(floor, checker_texture, .POINT, transform = receding_pose(72)));
+    accept(#code m.draw_mesh(floor, checker_texture, .BILINEAR, transform = receding_pose(192)));
     accept(#code m.draw_mesh(floor, checker_texture, .TRILINEAR, transform = receding_pose(312)));
     accept(#code m.end_3d());
 
-    accept(#code m.draw_sprite(checker_texture, .{24, 16}, source = .{0, 0, 2, 2}, scale = .{12, 12}));
-    accept(#code m.draw_sprite(target, .{60, 16}, scale = .{12, 12}));
-    accept(#code m.draw_default_text("A", .{112, 16}, scale = 2));
+    accept(#code m.draw_texture(checker_texture, .{0, 0, 2, 2}, .{24, 16, 24, 24}, .{0, 0}, 0));
+    accept(#code m.draw_texture(target.texture, .{60, 16}, 0, 12));
+    accept(#code m.draw_text("A", 112, 16, 20, m.WHITE));
 }
 
-variant_scene :: (texture: m.Texture) {
+variant_scene :: (texture: m.Texture2D) {
     corners := quad_vertices(-13.5 / 64, 18.5 / 64, 2.25 / 64);
     mesh := mesh_from(corners);
     lit := lit_from(corners);
@@ -244,15 +247,15 @@ variant_scene :: (texture: m.Texture) {
             }
         }
     }
-    accept(#code m.draw_mesh(mesh, texture, .NEAREST, transform = pose(80.5, 40.5, 4)));
+    accept(#code m.draw_mesh(mesh, texture, .POINT, transform = pose(80.5, 40.5, 4)));
     accept(#code m.draw_mesh(mesh, transform = pose(300.5, 40.5, 4), tint = .{90, 60, 30, 255}));
     accept(#code m.draw_mesh(mesh, texture, .TRILINEAR, transform = pose(340.5, 40.5, 4)));
     accept(#code m.end_3d());
-    accept(#code m.draw_sprite(texture, .{300, 88}, source = .{0, 0, 63, 63}, scale = .{1.0 / 3, 1.0 / 3}));
+    accept(#code m.draw_texture(texture, .{0, 0, 63, 63}, .{300, 88, 63 * (1.0 / 3), 63 * (1.0 / 3)}, .{0, 0}, 0));
     check(m.release_mesh(mesh) && m.release_lit_mesh(lit), "release variant meshes");
 }
 
-draw_levels :: (texture: m.Texture) {
+draw_levels :: (texture: m.Texture2D) {
     for lod, i: float32.[1, 1.5, 2] {
         step := cast(float32) math.pow(2.0, lod) / 64;
         uv := ifx lod == 2 then 2.0 / 64 else 1.0 / 64;
@@ -262,7 +265,7 @@ draw_levels :: (texture: m.Texture) {
     }
 }
 
-workload :: (out: string, texture: m.Texture, floor: m.Mesh, filter: m.Texture_Filter, name: string) {
+workload :: (out: string, texture: m.Texture2D, floor: m.Mesh, filter: m.TextureFilter, name: string) {
     owner := begin();
     accept(#code m.begin_3d(.{position = .{0, 0, 1}, target = .{0, 0, 0}, fov_y = math.PI / 2}));
     copies := m.Mesh_Instance.[.{transform = receding_pose(72)}, .{transform = receding_pose(192)},
@@ -272,17 +275,17 @@ workload :: (out: string, texture: m.Texture, floor: m.Mesh, filter: m.Texture_F
     present(owner, out, name, 2);
 }
 
-filtered_pair :: (texture: m.Texture, mesh: m.Mesh, lit: m.Lit_Mesh) {
+filtered_pair :: (texture: m.Texture2D, mesh: m.Mesh, lit: m.Lit_Mesh) {
     accept(#code m.begin_3d(CAMERA));
-    accept(#code m.draw_mesh(mesh, texture, .LINEAR, transform = pose(88.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, texture, .BILINEAR, transform = pose(88.5, 55.5)));
     accept(#code m.draw_lit_mesh(lit, texture, .TRILINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
     accept(#code m.end_3d());
 }
 
-nearest_frame :: (out: string, name: string, texture: m.Texture, mesh: m.Mesh) {
+nearest_frame :: (out: string, name: string, texture: m.Texture2D, mesh: m.Mesh) {
     owner := begin();
     accept(#code m.begin_3d(CAMERA));
-    accept(#code m.draw_mesh(mesh, texture, .NEAREST, transform = pose(88.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, texture, .POINT, transform = pose(88.5, 55.5)));
     accept(#code m.end_3d());
     present(owner, out, name, 2);
 }
@@ -298,7 +301,7 @@ recover_package :: (out: string, diagnostic: string, held: string) {
     owner := begin();
     filtered_pair(image, mesh, lit);
     print("BEGIN failed presentation\n");
-    ok, error := m.end_frame(owner);
+    _, error, ok := m.end_frame(owner);
     print("END failed presentation\n");
     check(!ok && contains(error, diagnostic), tprint("expected % diagnostic, received %", diagnostic, error));
     print("Rejected %\n", error);
@@ -358,9 +361,9 @@ main :: () {
     verify_base(image, original, SIZE * 4);
     if args.count == 3 {
         mode := args[2];
-        filter: m.Texture_Filter;
-        if mode == "nearest" filter = .NEAREST;
-        else if mode == "linear" filter = .LINEAR;
+        filter: m.TextureFilter;
+        if mode == "nearest" filter = .POINT;
+        else if mode == "linear" filter = .BILINEAR;
         else if mode == "trilinear" filter = .TRILINEAR;
         else check(false, "choose nearest, linear, or trilinear");
         workload(out, image, floor, filter, mode);
@@ -384,7 +387,7 @@ main :: () {
     memset(odd.data, 219, odd.count);
     verify_base(odd_image, original_odd, 23);
     one := upload(1, 1, u8.[19, 83, 211, 255], true);
-    target, target_error := m.create_render_target(2, 1);
+    target, target_error := m.load_render_texture(2, 1);
     check(target.id != 0 && !target_error, target_error);
 
     corners := quad_vertices(0, 2.0 / 64, 0.5 / 64);
@@ -415,17 +418,17 @@ main :: () {
     accept(#code m.draw_mesh(odd_l1_right, odd_image, .TRILINEAR, transform = pose(124.5, 78.5, 4)));
     accept(#code m.draw_mesh(odd_past_last, odd_image, .TRILINEAR, transform = pose(156.5, 78.5, 4)));
     accept(#code m.draw_mesh(clamp, one, .TRILINEAR, transform = pose(188.5, 46.5)));
-    accept(#code m.draw_mesh(clamp, image, .LINEAR, transform = pose(220.5, 46.5)));
-    accept(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(252.5, 46.5)));
-    accept(#code m.draw_mesh(halfway, target, .NEAREST, transform = pose(280.5, 46.5)));
-    accept(#code m.draw_mesh(mesh, plain, .LINEAR, transform = pose(312.5, 46.5)));
-    check(m.release_texture(odd_image) && m.release_texture(target), "queued releases");
-    reject(#code m.draw_mesh(halfway, target, .LINEAR, transform = pose(340.5, 46.5)), "live texture");
+    accept(#code m.draw_mesh(clamp, image, .BILINEAR, transform = pose(220.5, 46.5)));
+    accept(#code m.draw_mesh(halfway, target.texture, .BILINEAR, transform = pose(252.5, 46.5)));
+    accept(#code m.draw_mesh(halfway, target.texture, .POINT, transform = pose(280.5, 46.5)));
+    accept(#code m.draw_mesh(mesh, plain, .BILINEAR, transform = pose(312.5, 46.5)));
+    check(m.unload_texture(odd_image) && m.unload_render_texture(target), "queued releases");
+    reject(#code m.draw_mesh(halfway, target.texture, .BILINEAR, transform = pose(340.5, 46.5)), "live texture");
     accept(#code m.end_3d());
     present(owner, out, "levels", 13);
 
-    workload(out, image, floor, .NEAREST, "nearest");
-    workload(out, image, floor, .LINEAR, "linear");
+    workload(out, image, floor, .POINT, "nearest");
+    workload(out, image, floor, .BILINEAR, "linear");
     workload(out, image, floor, .TRILINEAR, "trilinear");
 
     cancelled := begin();
@@ -433,13 +436,13 @@ main :: () {
     accept(#code m.draw_mesh(mesh, image, .TRILINEAR, transform = pose(88.5, 55.5)));
     brief := upload(SIZE, SIZE, original, true);
     accept(#code m.draw_mesh(mesh, brief, .TRILINEAR, transform = pose(32.5, 55.5)));
-    check(m.release_texture(brief), "release a mipmapped texture queued by the cancelled frame");
+    check(m.unload_texture(brief), "release a mipmapped texture queued by the cancelled frame");
     accept(#code m.end_3d());
     accept(#code m.cancel_frame(cancelled));
     resize();
     owner = begin();
     accept(#code m.begin_3d(CAMERA));
-    accept(#code m.draw_mesh(mesh, image, .LINEAR, transform = pose(88.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, image, .BILINEAR, transform = pose(88.5, 55.5)));
     accept(#code m.end_3d());
     present(owner, out, "resized", 2);
     m.close_window();

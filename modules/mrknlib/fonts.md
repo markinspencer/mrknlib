@@ -1,144 +1,133 @@
-# Draw a label with the built-in font
+# Text and fonts
 
-Import `mrknlib` once. `measure_default_text` works before you open a window.
-Call `draw_default_text` inside a 2D frame. Both calls accept a positive
-integer `scale`. Drawing takes a top-left position and an optional tint.
-The tint defaults to `WHITE`.
+`draw_text` draws with the built-in font, which is raylib's. It needs no font
+file.
 
 ```jai
-m :: #import "mrknlib";
+#import "mrknlib";
 
-metrics, error := m.measure_default_text("Score", scale = 2);
+begin_drawing();
+clear_background(RAYWHITE);
+draw_text("Score 120", 20, 20, 20, DARKBLUE);
+draw_fps(20, 50);
+end_drawing();
 ```
 
-After a successful measurement, use `metrics.width` to position the
-label. For example, subtract half the width from the horizontal center
-of the window. Inside the frame, check the draw result and read any
-diagnostic before resetting temporary storage.
+To center a text, measure it first. Measuring works without a window.
 
 ```jai
-ok, error := m.draw_default_text("Score", .{left, 24}, scale = 2, tint = m.RAYWHITE);
+left := (get_screen_width() - measure_text("GAME PAUSED", 40)) / 2;
+draw_text("GAME PAUSED", left, 200, 40, GRAY);
 ```
 
-## Metrics and fallback
+## Calls
 
-At scale 1 every glyph advances 6 pixels, including space. Each line
-takes 13 pixels. The first baseline is 11 pixels down from the top.
-At scale 2 those values are 12, 26 and 22. Subsequent baselines are one
-`line_height` below the previous one. The width is the largest line
-advance, including trailing spaces. Empty text measures one line.
+| Call | What it does |
+| --- | --- |
+| `draw_text(text, x, y, font_size, color)` | Draws with the built-in font. `x` and `y` are the top left corner. The space between two characters is a tenth of the size. |
+| `draw_text(font, text, position, font_size, spacing, tint)` | Draws with a font of your choice. `spacing` is extra space between two characters in pixels. |
+| `draw_text(font, text, position, origin, rotation, font_size, spacing, tint)` | Places the point `origin` of the text at `position` and turns the text around it. `rotation` is in degrees, clockwise. |
+| `draw_fps(x, y)` | Draws the frame rate. It is green, orange below 30 and red below 15. |
+| `measure_text(text, font_size)` | Width in whole pixels with the built-in font. The number is raylib's. |
+| `measure_text(font, text, font_size, spacing)` | Width and height as a `Vector2`. Zero for an empty text or a font that is not loaded. |
+| `measure_text_lines(font, text, font_size, spacing)` | `TextMetrics` with width, height, first baseline, line height, number of lines and number of replaced characters, then the error. An empty text has one line. |
+| `get_font_default()` | The built-in font for calls that take a font. |
+| `load_font(file_name)` | Loads a BDF or TrueType file. TrueType files get size 32. |
+| `load_font(file_name, font_size)` | Loads a TrueType file at a size from 1 to 64. A BDF file keeps its own size. |
+| `is_font_valid(font)` | True while the font can be used. |
+| `unload_font(font)` | Frees a loaded font. |
 
-The built-in face covers printable ASCII, U+0000 and U+00E9 (é).
-Each missing Unicode scalar or malformed UTF-8 byte consumes one
-question mark and increments `fallback_count`. A literal question mark
-uses the same mask and advance. CR, LF and CRLF each start a new line.
-Measure the same string and scale you draw. Use its returned top-left
-bounding size for placement.
+The drawing calls return whether they worked and a reason. `tint` is `WHITE`
+when you leave it out. Draw between `begin_drawing` and `end_drawing`.
 
-## Choose a font before drawing
+## Font size
 
-Use `get_font_default()` when the same caller may also accept a `Font`
-from `load_font(path)`. Pick the handle before measuring. Use
-`measure_text(font, ...)` and `draw_text(font, ...)` with that handle
-inside the same code. The external example takes an optional BDF path
-and uses one frame loop for both choices. The same drawing calls accept a font
-from the [TrueType loader](#truetype-text). [Label example](../../examples/external/label/main.jai)
+`font_size` is the height of a line in pixels, from the highest ascent to the
+lowest descent. The width of the text grows with it. Every font has a
+`base_size`. At that size one pixel of the font covers one pixel of the
+window. The built-in font has base size 10, so 10, 20, 30 and 40 look even.
+Sizes between them work too. The calls without a font raise a smaller size to
+10, because the letters lose parts below it.
 
-`get_font_default()` returns a borrowed handle. The handle remains live
-across calls to `close_window()` and `open_window()`. A call to
-`release_font` with that handle returns false and leaves it usable.
-The library owns the CPU glyph data. The renderer makes its glyph
-texture when it first needs to draw visible text and retires it when
-the window closes. Drawing in a new window prepares a new texture.
+The letters of the built-in font have no space at their sides. If you pass it
+to a call with `spacing`, use a tenth of the size.
 
-A successfully loaded font belongs to the caller until `release_font`
-succeeds. Load it once and keep the handle while drawing. After release,
-all copies of that handle are stale. Draws already queued in the current
-frame remain valid. The zero handle is invalid. A live explicit font
-can also survive window recreation. [BDF format and fixture](../../assets/fonts/README.md#supported-font-files)
+```jai
+draw_text(get_font_default(), "Ready", .{20, 80}, 30, 3, MAROON);
+```
 
-## Named colors
+Each line starts `font_size` plus 2 pixels below the one before. A line break is
+LF, CR or both together.
 
-Use `m.GOLD`, `m.DARKBLUE` and the other 24 constants wherever a
-`Color` is accepted. The spelling and four RGBA bytes follow the
-pinned raylib palette. `BLANK` has zero alpha. `WHITE` has RGB
-(255, 255, 255) and `RAYWHITE` has RGB (245, 245, 245).
-[Palette](../../brain/Plans/Parity/Support.md#named-colors)
+## Characters
 
-## Font origin and redistribution
+The built-in font has the characters U+0020 to U+00FF, which cover English and
+most western European languages. A character that a font does not have is
+drawn as `?`. So is each broken UTF-8 byte. `TextMetrics.fallback_count` tells
+how often that happened. A tab leaves a gap as wide as `?` in every font.
 
-The executable contains the masks and metrics of the bundled X11
-misc-fixed 6×13 subset. The packed rows retain the glyphs, dimensions,
-advance and offsets from `6x13.bdf`. This font is public domain.
-The bundled source includes the upstream notice, archive and source
-hashes, and directions to reproduce the subset.
-[Font provenance and license](../../assets/fonts/README.md#provenance-and-license)
+For a text with several lines, `measure_text` returns raylib's width, which is
+the widest line without spacing plus the spacing of the line with the most
+characters, while `measure_text_lines` returns the width of the widest line as
+it is drawn.
+
+## Load and free a font
+
+```jai
+font, error := load_font("assets/noto-sans/NotoSans-Regular.ttf", 32);
+if error print("%\n", error);
+defer unload_font(font);
+
+draw_text(font, "Café", .{20, 20}, xx font.base_size, 0, DARKBLUE);
+```
+
+If the file cannot be loaded, `load_font` returns the built-in font and the
+reason, and writes the reason to the log. The program can go on drawing.
+`unload_font` returns `false` for the built-in font, which belongs to the
+library, and for a font that is already unloaded.
+
+A font belongs to you until you unload it. It stays loaded when the window
+closes, and you can draw it in the next window. Text that is already drawn in
+the current frame still appears after `unload_font`. All copies of the font
+stop working.
+
+A program that calls `load_font` links the static FreeType library. Add
+Jacket's `native-libs/windows-x64` folder to `LIB`, also for BDF files. The
+[project builder](../../verification/scenarios/truetype.md#build-an-external-project)
+does it for you. A program that only uses the built-in font does not need it.
 
 ## TrueType text
 
-Load a TrueType file with `load_truetype_font(path, pixel_size)`. The size is
-an integer from 1 to 64 raster pixels per em. At scale 1, each raster pixel
-covers one logical window unit or one render target texel. Window drawable
-scaling applies separately. Load the same file at another size to rasterize
-it at the new size. Use `measure_text(font, text)` and
-`draw_text(font, text, position)` at their default scale of 1 to use those
-size-specific glyphs. An optional positive integer scale magnifies the
-already rasterized glyphs.
+Load the file at the size you draw most. Other sizes scale the same glyphs up
+or down. The size means the same as in raylib. The font's ascent plus descent
+fill `font_size` pixels, and each character advances by whole pixels at the
+base size. There is no kerning.
 
-```jai
-m :: #import "mrknlib";
+The file must be a single TrueType font with a `glyf` table, a horizontal
+header and a Unicode character map that includes space and `?`. It can have
+up to 16 MiB, 8192 characters and glyphs up to 256 pixels on each side.
+OpenType fonts with CFF outlines are not supported yet. Neither are sizes
+above 64. Both return an error.
 
-font, error := m.load_truetype_font(path, 31);
-if error return error;
-defer m.release_font(font);
+Ship the [FreeType notice](https://freetype.org/license.html) and the license
+of the font with your program. The project builder adds the FreeType notice.
 
-metrics, reason := m.measure_text(font, "A é☃");
-if reason return reason;
-```
+## BDF text
 
-Measure before opening the window if needed. Measurement and drawing use
-rounded pixel advances without kerning, shaping, or ligatures. Metrics
-give the maximum line advance, total line height, first baseline from
-the top of the layout, line height, line count and fallback count. Ink
-can extend beyond the advance or line box because of glyph bearings.
-Drawing positions the layout at its top left and uses its baselines and
-glyph bearings to place antialiased coverage. Font-unit ascent, descent
-magnitude and any positive line gap round up separately. The gap follows
-the descent. An advance rounds to the nearest pixel, with half pixels
-rounding up.
+[Supported font files](../../assets/fonts/README.md#supported-font-files)
+lists what a BDF file must contain. Its base size is its ascent plus descent.
 
-Supply a standalone TrueType sfnt file with version 1.0, a `glyf`
-table, horizontal outline metrics and a Unicode character map. Use a
-file of up to 16 MiB. The selected map can contain up to
-8192 mapped Unicode scalars and must include space and question mark.
-Glyph masks may be up to 256 pixels on each edge and total up to 32 MiB
-per loaded font. Space advances with no visible ink. A missing scalar
-uses `?` once. Malformed UTF-8 consumes one fallback per malformed byte,
-and CR, LF and CRLF create line breaks under the same rules as
-[bitmap text](README.md#measuring-text). Use `load_font(path)` for BDF
-and `get_font_default()` for the borrowed built-in font.
+## Origin of the built-in font
 
-Every successful load owns a separate handle and its decoded glyph
-data. The source file can be moved after loading. Call `release_font`
-when finished. Queued draws keep the atlas textures they use until the
-frame finishes. Copies of a released handle fail subsequent measurement,
-drawing and release. A failed load returns an invalid handle and a
-diagnostic and leaves existing fonts usable.
+The built-in font is the default font of [raylib](https://www.raylib.com) 6.2 by
+Ramon Santamaria, from `LoadFontDefault` in `src/rtext.c`. The data in
+[default_font](default_font/module.jai) was converted. raylib stores one
+picture with all characters, mrknlib stores the rows of each character. The
+shapes and widths are the same. The
+[zlib license of raylib](default_font/raylib-LICENSE.txt) lies beside it. Keep
+that file when you pass on the source. A finished program does not need it.
 
-The Windows x64 path uses Jacket 0.47.0's FreeType bindings and the bundled
-static FreeType 2.15.0 library. The loader disables hinting and embedded
-bitmap strikes. It renders grayscale coverage at four times the
-requested size on each axis and averages 4×4 blocks aligned to
-final pixel boundaries. Use the
-[project builder](../../verification/scenarios/truetype.md#build-an-external-project)
-to link the archive and stage the attribution automatically. When calling
-`jaic` directly for an application that uses TrueType, add the compiler's
-`native-libs/windows-x64` directory to MSVC's `LIB` search path and ship a
-[FreeType attribution](https://freetype.org/license.html) with the application.
-The executable uses no FreeType DLL. BDF and built-in font callers can use
-the existing direct build setup.
-
-The [TrueType example](../../examples/external/truetype/main.jai) resolves
-its bundled font next to the executable through `package_asset_path`.
-The [verification scenario](../../verification/scenarios/truetype.md)
-checks the font data, same-window recovery and rendered output on both APIs.
+The [label](../../examples/external/label/main.jai) and
+[TrueType](../../examples/external/truetype/main.jai) examples are complete
+programs. The [TrueType scenario](../../verification/scenarios/truetype.md)
+checks sizes and pictures on both renderers.

@@ -147,8 +147,8 @@ highest value and returns one between them:
 
 - `adjust_image_contrast` and `adjust_image_brightness` take the amounts of
   the [color functions](colors.md), from -1 to 1. In the formats with 8 bits
-  per channel each pixel becomes exactly what `adjust_contrast` or
-  `adjust_brightness` returns. raylib's contrast from -100 to 100 is the same
+  per channel each pixel becomes exactly what `color_contrast` or
+  `color_brightness` returns. raylib's contrast from -100 to 100 is the same
   formula with 100 times the amount.
 - raylib brightens a color and an image in different ways. `ColorBrightness`
   moves it toward white or black. `ImageColorBrightness` adds a number from
@@ -162,8 +162,8 @@ add_brightness :: (image: *Image, steps: s32) -> bool {
     size := bytes_per_pixel(image.format);
     if !valid || !size return false;
 
-    change := Vec4.{steps / 255.0, steps / 255.0, steps / 255.0, 0};
-    pixel: [1] Vec4;
+    change := Vector4.{steps / 255.0, steps / 255.0, steps / 255.0, 0};
+    pixel: [1] Vector4;
     rest := base.pixels;
     while rest {
         read_pixels(rest, image.format, pixel);

@@ -42,7 +42,7 @@ main :: () {
     fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, source.vertices.count * size_of(mrknlib.Mesh_Vertex)),
                           fnv1a_hash(source.indices.data, source.indices.count * size_of(u32)),
                           fnv1a_hash(source.pixels.data, source.pixels.count),
-                          fnv1a_hash(*camera, size_of(mrknlib.Camera3)));
+                          fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));
     input := mesh_input(source.vertices, source.indices, workload.lit);
     primer_input := mesh_input(PRIMER, PRIMER_INDICES, workload.lit);
 
@@ -91,7 +91,7 @@ main :: () {
     write_memory();
     for scene.meshes release_scene_mesh(it);
     release_scene_mesh(primer);
-    check(mrknlib.release_texture(texture), "release scene texture");
+    check(mrknlib.unload_texture(texture), "release scene texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");

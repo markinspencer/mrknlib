@@ -2,52 +2,53 @@
 mrknlib :: #import "mrknlib";
 
 show_pads :: (path: string) -> string {
-    ok, error := mrknlib.open_window("mrknlib sound   A / D play or stop   V volume", 480, 240);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(480, 240, "mrknlib sound   A / D play or stop   V volume");
     if !ok return error;
     defer mrknlib.close_window();
 
-    sound: mrknlib.Sound;
-    ok, error = mrknlib.open_audio();
-    defer mrknlib.close_audio();
-    if ok sound, error = mrknlib.load_sound(path);
+    pads: [2] mrknlib.Sound;
+    ok, error = mrknlib.init_audio_device();
+    defer mrknlib.close_audio_device();
+    if ok pads[0], error = mrknlib.load_sound(path);
+    if !error pads[1], error = mrknlib.load_sound_alias(pads[0]);
     if error print("Drawing without sound. %\n", error);
+    defer mrknlib.unload_sound(pads[0]);
+    defer mrknlib.unload_sound_alias(pads[1]);
 
-    keys :: mrknlib.Key.[.A, .D];
-    voices: [2] mrknlib.Voice;
-    volume: float = 0.25;
-    while true {
+    keys :: mrknlib.KeyboardKey.[.A, .D];
+    volume: float32 = 0.25;
+    for pads mrknlib.set_sound_volume(it, volume);
+    while !mrknlib.window_should_close() {
         reset_temporary_storage();
-        mrknlib.poll_events();
-        if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        if mrknlib.key_state(.V).press_count % 2 == 1 {
+        if mrknlib.is_key_pressed(.V) {
             volume = ifx volume == 0.25 then 0.125 else 0.25;
-            for voices mrknlib.set_sound_volume(it, volume);
+            for pads mrknlib.set_sound_volume(it, volume);
         }
         for key, i: keys {
-            if !sound.id || mrknlib.key_state(key).press_count % 2 == 0 continue;
-            if mrknlib.stop_sound(voices[i]) continue;
-            voices[i], error = mrknlib.play_sound(sound, volume);
+            if !mrknlib.is_key_pressed(key) || !mrknlib.is_sound_valid(pads[i]) continue;
+            if mrknlib.is_sound_playing(pads[i]) {
+                mrknlib.stop_sound(pads[i]);
+                continue;
+            }
+            ok, error = mrknlib.play_sound(pads[i]);
             if error print("%\n", error);
         }
 
-        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
-        if owner.status == .FAILED return start_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        w, h := mrknlib.window_size();
+        ok, error = mrknlib.begin_drawing();
+        if error return error;
+        mrknlib.clear_background(.{17, 24, 39, 255});
+        w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
         for key, i: keys {
             color := mrknlib.Color.{51, 65, 85, 255};
-            if mrknlib.is_sound_playing(voices[i]) color = .{56, 189, 248, 255};
-            if mrknlib.key_state(key).held color = .{251, 146, 60, 255};
+            if mrknlib.is_sound_playing(pads[i]) color = .{56, 189, 248, 255};
+            if mrknlib.is_key_down(key) color = .{251, 146, 60, 255};
             x := cast(float32) (w / 2 + i * 160 - 144);
-            mrknlib.draw_rectangle(x, cast(float32) (h / 2 - 64), 128, 128, color);
+            mrknlib.draw_rectangle(.{x, cast(float32) (h / 2 - 64), 128, 128}, color);
         }
-        ok, error = mrknlib.end_frame(owner);
+        ok, error = mrknlib.end_drawing();
         if error return error;
-        if !ok sleep_milliseconds(16);
     }
     return "";
 }

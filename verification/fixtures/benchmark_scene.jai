@@ -13,7 +13,7 @@ PIXELS :: u8.[
     255,   0, 255, 255,  255, 255,   0, 255
 ];
 
-set_scene :: (objects: [] mrknlib.Mesh_Instance, sparse: bool) -> mrknlib.Camera3, s64 {
+set_scene :: (objects: [] mrknlib.Mesh_Instance, sparse: bool) -> mrknlib.Camera3D, s64 {
     grid := grid_for(objects.count);
     reference_grid = grid;
     reference_sparse = sparse;
@@ -36,7 +36,7 @@ set_scene :: (objects: [] mrknlib.Mesh_Instance, sparse: bool) -> mrknlib.Camera
         object.tint = object_tint(index);
     }
 
-    camera := mrknlib.Camera3.{fov_y = math.PI/2};
+    camera := mrknlib.Camera3D.{fov_y = math.PI/2};
     if sparse {
         camera.position.x = 720;
         camera.target.x = 720;
@@ -68,10 +68,10 @@ expected_pixel :: (x: s64, y: s64) -> [3] u8 {
         bottom = dx >= 0;
     }
     tint := object_tint(index);
-    if bottom && right return .[tint.red, tint.green, 0];
-    if bottom return .[tint.red, 0, tint.blue];
-    if right return .[0, tint.green, tint.blue];
-    return .[tint.red, tint.green, tint.blue];
+    if bottom && right return .[tint.r, tint.g, 0];
+    if bottom return .[tint.r, 0, tint.b];
+    if right return .[0, tint.g, tint.b];
+    return .[tint.r, tint.g, tint.b];
 }
 
 #scope_file

@@ -6,12 +6,12 @@ label :: "Scroll to zoom";
 size :: 2;
 
 Scene :: struct {
-    camera: m.Camera3 = .{position = .{0, 0, 5}, target = .{}};
+    camera: m.Camera3D = .{position = .{0, 0, 5}, target = .{}};
     quad: m.Mesh;
-    tile: m.Texture;
+    tile: m.Texture2D;
     copies: [4] m.Mesh_Instance;
     font: m.Font;
-    metrics: m.Text_Metrics;
+    label_width: s32;
 }
 
 draw :: (scene: *Scene) -> string {
@@ -28,15 +28,16 @@ draw :: (scene: *Scene) -> string {
     ok, error = m.end_3d();
     if !ok return error;
 
-    width, _ := m.window_size();
-    left := cast(float32) ((width - scene.metrics.width) / 2);
-    ok, error = m.draw_text(scene.font, label, .{left, 16}, scale = size);
+    width := m.get_screen_width();
+    left := cast(float32) ((width - scene.label_width) / 2);
+    ok, error = m.draw_text(scene.font, label, .{left, 16}, xx (scene.font.base_size * size), 0, m.WHITE);
     if !ok return error;
     return "";
 }
 
 show :: (explicit_tile: string) -> string {
-    ok, error := m.open_window("Mosaic", 640, 360);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(640, 360, "Mosaic");
     if !ok return error;
     defer m.close_window();
 
@@ -55,16 +56,15 @@ show :: (explicit_tile: string) -> string {
     if error return error;
     scene.tile, error = m.load_texture(tile_path);
     if error return error;
-    defer m.release_texture(scene.tile);
+    defer m.unload_texture(scene.tile);
 
     font_path: string;
     font_path, error = m.package_asset_path("6x13.bdf");
     if error return error;
     scene.font, error = m.load_font(font_path);
     if error return error;
-    defer m.release_font(scene.font);
-    scene.metrics, error = m.measure_text(scene.font, label, scale = size);
-    if error return error;
+    defer m.unload_font(scene.font);
+    scene.label_width = xx m.measure_text(scene.font, label, xx (scene.font.base_size * size), 0).x;
 
     for *copy, i: scene.copies {
         x := 1.6 + cast(float32) (i % 2) * 0.8;

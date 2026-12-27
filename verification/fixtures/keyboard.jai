@@ -1,30 +1,5 @@
 #load "dummy_input.jai";
-
-Usage :: struct {
-    key: m.Key;
-    scancode: u32;
-}
-
-KEYBOARD_USAGES :: Usage.[
-    .{.A, 4}, .{.B, 5}, .{.C, 6}, .{.D, 7}, .{.E, 8}, .{.F, 9}, .{.G, 10}, .{.H, 11}, .{.I, 12},
-    .{.J, 13}, .{.K, 14}, .{.L, 15}, .{.M, 16}, .{.N, 17}, .{.O, 18}, .{.P, 19}, .{.Q, 20}, .{.R, 21},
-    .{.S, 22}, .{.T, 23}, .{.U, 24}, .{.V, 25}, .{.W, 26}, .{.X, 27}, .{.Y, 28}, .{.Z, 29},
-    .{._1, 30}, .{._2, 31}, .{._3, 32}, .{._4, 33}, .{._5, 34}, .{._6, 35}, .{._7, 36}, .{._8, 37}, .{._9, 38}, .{._0, 39},
-    .{.ENTER, 40}, .{.ESCAPE, 41}, .{.BACKSPACE, 42}, .{.TAB, 43}, .{.SPACE, 44},
-    .{.MINUS, 45}, .{.EQUAL, 46}, .{.LEFT_BRACKET, 47}, .{.RIGHT_BRACKET, 48}, .{.BACKSLASH, 49},
-    .{.SEMICOLON, 51}, .{.APOSTROPHE, 52}, .{.GRAVE, 53}, .{.COMMA, 54}, .{.PERIOD, 55}, .{.SLASH, 56}, .{.CAPS_LOCK, 57},
-    .{.F1, 58}, .{.F2, 59}, .{.F3, 60}, .{.F4, 61}, .{.F5, 62}, .{.F6, 63},
-    .{.F7, 64}, .{.F8, 65}, .{.F9, 66}, .{.F10, 67}, .{.F11, 68}, .{.F12, 69},
-    .{.PRINT_SCREEN, 70}, .{.SCROLL_LOCK, 71}, .{.PAUSE, 72},
-    .{.INSERT, 73}, .{.HOME, 74}, .{.PAGE_UP, 75}, .{.DELETE, 76}, .{.END, 77}, .{.PAGE_DOWN, 78},
-    .{.RIGHT, 79}, .{.LEFT, 80}, .{.DOWN, 81}, .{.UP, 82},
-    .{.NUM_LOCK, 83}, .{.KP_DIVIDE, 84}, .{.KP_MULTIPLY, 85}, .{.KP_SUBTRACT, 86}, .{.KP_ADD, 87}, .{.KP_ENTER, 88},
-    .{.KP_1, 89}, .{.KP_2, 90}, .{.KP_3, 91}, .{.KP_4, 92}, .{.KP_5, 93}, .{.KP_6, 94}, .{.KP_7, 95}, .{.KP_8, 96}, .{.KP_9, 97},
-    .{.KP_0, 98}, .{.KP_DECIMAL, 99}, .{.KB_MENU, 101}, .{.KP_EQUAL, 103}, .{.VOLUME_UP, 128}, .{.VOLUME_DOWN, 129},
-    .{.LEFT_CTRL, 224}, .{.LEFT_SHIFT, 225}, .{.LEFT_ALT, 226}, .{.LEFT_GUI, 227},
-    .{.RIGHT_CTRL, 228}, .{.RIGHT_SHIFT, 229}, .{.RIGHT_ALT, 230}, .{.RIGHT_GUI, 231},
-    .{.BACK, 282},
-];
+#load "key_usages.jai";
 
 A :: 4;
 B :: 5;
@@ -39,29 +14,32 @@ queue_text :: (text: *u8, id: SDL.SDL_WindowID = fixture_id) {
     queue_event(event);
 }
 
-expect_state :: (label: string, key: m.Key, presses: u32, held: bool, released: bool, repeats: u32 = 0) {
+expect_state :: (label: string, key: m.KeyboardKey, presses: u32, held: bool, released: bool, repeats := false) {
     state := m.key_state(key);
     check(state.press_count == presses && state.pressed == (presses > 0), "%: % presses", label, state.press_count);
     check(state.held == held && state.released == released, "%: held % released %", label, state.held, state.released);
-    count := m.key_repeat_count(key);
-    check(count == repeats, "%: % repeats", label, count);
+    check(m.is_key_pressed_repeat(key) == repeats, "%: repeats", label);
 }
 
-expect_keys :: (label: string, expected: .. m.Key) {
+expect_keys :: (label: string, expected: .. m.KeyboardKey) {
     for expected {
-        key, ok := m.next_pressed_key();
+        key := m.get_key_pressed();
+        ok := key != .NULL;
         check(ok && key == it, "%: key % is % (%), expected %", label, it_index, key, ok, it);
     }
-    key, ok := m.next_pressed_key();
-    check(!ok && key == .NONE, "%: extra key %", label, key);
+    key := m.get_key_pressed();
+    ok := key != .NULL;
+    check(!ok && key == .NULL, "%: extra key %", label, key);
 }
 
 expect_characters :: (label: string, expected: .. u32) {
     for expected {
-        code, ok := m.next_character();
+        code := m.get_char_pressed();
+        ok := code != 0;
         check(ok && code == it, "%: character % is % (%), expected %", label, it_index, code, ok, it);
     }
-    code, ok := m.next_character();
+    code := m.get_char_pressed();
+    ok := code != 0;
     check(!ok && code == 0, "%: extra character %", label, code);
 }
 
@@ -69,14 +47,16 @@ check_closed :: () {
     expect_state("closed window", .A, 0, false, false);
     expect_keys("closed window");
     expect_characters("closed window");
-    check(m.key_name(.A) == "", "closed window has no key names");
+    check(m.get_key_name(.A) == "", "closed window has no key names");
     ok, error := m.set_text_input(true);
     check(!ok && error, "text input needs a window");
     m.set_exit_key(.Q);
 }
 
 check_defaults :: () {
-    check(!SDL.SDL_TextInputActive(fixture_window), "text input starts off");
+    check(SDL.SDL_TextInputActive(fixture_window), "text input starts on");
+    m.set_text_input(false);
+    m.set_exit_key(.NULL);
     queue_text("x");
     queue_key(Q, true);
     queue_key(Q, false);
@@ -85,7 +65,7 @@ check_defaults :: () {
     poll_snapshot();
     expect_characters("text while input is off");
     expect_keys("default keys", .Q, .ESCAPE);
-    check(!m.window_should_close(), "no exit key by default");
+    check(!m.window_should_close(), "no exit key");
 }
 
 check_key_list :: () {
@@ -102,7 +82,7 @@ check_key_list :: () {
     }
     queue_key(0, true);
     poll_snapshot();
-    expect_state("unknown key", .NONE, 0, false, false);
+    expect_state("unknown key", .NULL, 0, false, false);
     expect_keys("unknown key");
 }
 
@@ -119,7 +99,7 @@ check_queue :: () {
 
     for 1..3 queue_key(B, true, repeat = true);
     poll_snapshot();
-    expect_state("three repeats", .B, 0, true, false, repeats = 3);
+    expect_state("three repeats", .B, 0, true, false, repeats = true);
     expect_keys("repeats are not presses");
     poll_snapshot();
     expect_state("repeats clear", .B, 0, true, false);
@@ -137,12 +117,13 @@ check_queue :: () {
 
     for 1..20 for down: bool.[true, false] queue_key(cast(u32) it + 29, down);
     poll_snapshot();
-    expect_keys("twenty presses", ._1, ._2, ._3, ._4, ._5, ._6, ._7, ._8, ._9, ._0,
+    expect_keys("twenty presses", .ONE, .TWO, .THREE, .FOUR, .FIVE, .SIX, .SEVEN, .EIGHT, .NINE, .ZERO,
         .ENTER, .ESCAPE, .BACKSPACE, .TAB, .SPACE, .MINUS, .EQUAL, .LEFT_BRACKET, .RIGHT_BRACKET, .BACKSLASH);
 
     for code: u32.[A, B] for down: bool.[true, false] queue_key(code, down);
     poll_snapshot();
-    first, ok := m.next_pressed_key();
+    first := m.get_key_pressed();
+    ok := first != .NULL;
     check(ok && first == .A, "first of two");
     poll_snapshot();
     expect_keys("unread keys drop");
@@ -172,7 +153,8 @@ check_text :: () {
 
     queue_text("pq");
     poll_snapshot();
-    first, found := m.next_character();
+    first := m.get_char_pressed();
+    found := first != 0;
     check(found && first == #char "p", "first of two characters");
     poll_snapshot();
     expect_characters("unread characters drop");
@@ -205,19 +187,19 @@ check_first_poll_under_temporary_allocator :: () {
 }
 
 check_names :: () {
-    check(m.key_name(.A) == "a", "A is named '%'", m.key_name(.A));
-    check(m.key_name(.SEMICOLON) == ";", "semicolon is named '%'", m.key_name(.SEMICOLON));
-    check(m.key_name(.SPACE) == "Space", "space is named '%'", m.key_name(.SPACE));
-    check(m.key_name(.LEFT) == "Left", "left is named '%'", m.key_name(.LEFT));
-    check(m.key_name(.NONE) == "", "no key is named '%'", m.key_name(.NONE));
+    check(m.get_key_name(.A) == "a", "A is named '%'", m.get_key_name(.A));
+    check(m.get_key_name(.SEMICOLON) == ";", "semicolon is named '%'", m.get_key_name(.SEMICOLON));
+    check(m.get_key_name(.SPACE) == "Space", "space is named '%'", m.get_key_name(.SPACE));
+    check(m.get_key_name(.LEFT) == "Left", "left is named '%'", m.get_key_name(.LEFT));
+    check(m.get_key_name(.NULL) == "", "no key is named '%'", m.get_key_name(.NULL));
 }
 
 check_exit_key :: () {
     m.set_exit_key(.Q);
-    m.set_exit_key(.NONE);
+    m.set_exit_key(.NULL);
     queue_key(Q, true);
     poll_snapshot();
-    check(!m.window_should_close(), "NONE turns the exit key off");
+    check(!m.window_should_close(), "NULL turns the exit key off");
     m.set_exit_key(.Q);
     queue_key(Q, true, repeat = true);
     queue_key(Q, false);
@@ -233,6 +215,17 @@ check_exit_key :: () {
     check(m.window_should_close(), "close request stays");
 }
 
+check_default_exit_key :: () {
+    open_fixture_window();
+    queue_key(Q, true);
+    poll_snapshot();
+    check(!m.window_should_close(), "other keys leave the window open");
+    queue_key(ESCAPE, true);
+    poll_snapshot();
+    check(m.window_should_close(), "Escape closes by default");
+    m.close_window();
+}
+
 session :: () {
     before := live_allocations();
     check_closed();
@@ -245,6 +238,7 @@ session :: () {
     check_exit_key();
     m.close_window();
     check_first_poll_under_temporary_allocator();
+    check_default_exit_key();
     left := live_allocations() - before;
     check(left == 0, "% allocations left after close", left);
     check_closed();

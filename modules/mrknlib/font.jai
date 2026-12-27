@@ -1,90 +1,116 @@
 Font :: struct {
     id: u64;
+    base_size: s32;
 }
 
-Text_Metrics :: bitmap.Text_Metrics;
+TextMetrics :: struct {
+    width, height: float32;
+    first_baseline, line_height: float32;
+    line_count, fallback_count: s64;
+}
 
 get_font_default :: () -> Font {
-    return .{DEFAULT_FONT_ID};
+    return .{DEFAULT_FONT_ID, DEFAULT_FONT_SIZE};
 }
 
-measure_default_text :: (text: string, scale: s32 = 1) -> Text_Metrics, string {
-    return measure_text(get_font_default(), text, scale);
+load_font :: (file_name: string) -> Font, string {
+    return load_font(file_name, DEFAULT_TRUETYPE_SIZE);
 }
 
-draw_default_text :: (text: string, position: Vec2, scale: s32 = 1, tint: Color = WHITE) -> bool, string {
-    return draw_text_with_font("draw_default_text", get_font_default(), text, position, scale, tint);
-}
-
-load_font :: (path: string) -> Font, string {
-    if last_font_id == DEFAULT_FONT_ID - 1 return .{}, "No more font IDs are available.";
-    face, error := bitmap.load(path);
-    if error return .{}, error;
-
-    return register_font(face), "";
-}
-
-load_truetype_font :: (path: string, pixel_size: s32) -> Font, string {
-    if last_font_id == DEFAULT_FONT_ID - 1 return .{}, "No more font IDs are available.";
-    face, error := truetype.load(path, pixel_size);
-    if error return .{}, error;
-    return register_font(face), "";
-}
-
-release_font :: (font: Font) -> bool {
-    index := font_index(font);
-    if index < 0 return false;
-
-    loaded := *fonts[index];
-    for *page: loaded.pages if page.texture.id loaded.release_page(page.texture);
-    bitmap.release(*loaded.face);
-    array_unordered_remove_by_index(*fonts, index);
-    if !fonts.count array_reset(*fonts);
-    return true;
-}
-
-measure_text :: (font: Font, text: string, scale: s32 = 1) -> Text_Metrics, string {
-    loaded := find_font(font);
-    if !loaded return .{}, "Provide a live font to measure text.";
-    if scale <= 0 return .{}, "Text scale must be positive.";
-
-    cursor := bitmap.layout(*loaded.face, text, scale);
-    while cursor.offset < text.count {
-        _, _, error := bitmap.next_glyph(*cursor);
-        if error return .{}, error;
+load_font :: (file_name: string, font_size: s32) -> Font, string {
+    face, base_size, error := load_face(file_name, font_size);
+    if error {
+        log_error("%", error);
+        return get_font_default(), error;
     }
-    return cursor.metrics, "";
+    if !fonts.data fonts.allocator = context.default_allocator;
+    last_font_id += 1;
+    font := Font.{last_font_id, base_size};
+    array_add(*fonts, Loaded_Font.{font = font, face = face});
+    return font, "";
 }
 
-draw_text :: (font: Font, text: string, position: Vec2, scale: s32 = 1,
+is_font_valid :: (font: Font) -> bool {
+    return find_font(font) != null;
+}
+
+unload_font :: (font: Font) -> bool, string {
+    if font.id == DEFAULT_FONT_ID return false, "The default font belongs to the library and stays loaded.";
+    for *loaded, index: fonts if loaded.font.id == font.id {
+        for *page: loaded.pages if page.texture.id loaded.release_page(page.texture);
+        bitmap.release(*loaded.face);
+        array_unordered_remove_by_index(*fonts, index);
+        if !fonts.count array_reset(*fonts);
+        return true, "";
+    }
+    return false, NO_FONT;
+}
+
+measure_text :: (text: string, font_size: s32) -> s32 {
+    size, spacing := default_text_size(font_size);
+    return cast(s32) measure_text(get_font_default(), text, size, spacing).x;
+}
+
+measure_text :: (font: Font, text: string, font_size: float32, spacing: float32) -> Vector2 {
+    if !text return .{};
+    layout, error := measured_layout(font, text, font_size, spacing);
+    if error return .{};
+    width := cast(float32) layout.widest_line * cast(float32) layout.scale + cast(float32) (layout.longest_line - 1) * spacing;
+    return .{width, layout_height(layout, font_size)};
+}
+
+measure_text_lines :: (font: Font, text: string, font_size: float32, spacing: float32) -> TextMetrics, string {
+    layout, error := measured_layout(font, text, font_size, spacing);
+    if error return .{}, error;
+    return .{
+        width = cast(float32) layout.width,
+        height = layout_height(layout, font_size),
+        first_baseline = cast(float32) (cast(float64) layout.face.ascent * layout.scale),
+        line_height = cast(float32) layout.line_step,
+        line_count = layout.line + 1,
+        fallback_count = layout.fallback_count,
+    }, "";
+}
+
+draw_fps :: (x: s32, y: s32) -> bool, string {
+    mark := get_temporary_storage_mark();
+    defer set_temporary_storage_mark(mark);
+    fps := get_fps();
+    color := ifx fps < 15 then RED else ifx fps < 30 then ORANGE else LIME;
+    return draw_text(tprint("% FPS", formatInt(fps, minimum_digits = 2, padding = #char " ")), x, y, 20, color);
+}
+
+draw_text :: (text: string, x: s32, y: s32, font_size: s32, color: Color) -> bool, string {
+    size, spacing := default_text_size(font_size);
+    return draw_text(get_font_default(), text, .{xx x, xx y}, size, spacing, color);
+}
+
+draw_text :: (font: Font, text: string, position: Vector2, font_size: float32, spacing: float32,
               tint: Color = WHITE) -> bool, string {
-    return draw_text_with_font("draw_text", font, text, position, scale, tint);
+    return draw_text(font, text, position, .{}, 0, font_size, spacing, tint);
 }
 
-#scope_file
-
-draw_text_with_font :: (operation: string, font: Font, text: string, position: Vec2, scale: s32,
-                        tint: Color) -> bool, string {
-    scope_error := draw_2d_scope_error(operation);
+draw_text :: (font: Font, text: string, position: Vector2, origin: Vector2, rotation: float32, font_size: float32,
+              spacing: float32, tint: Color = WHITE) -> bool, string {
+    scope_error := draw_2d_scope_error("draw_text");
     if scope_error return false, scope_error;
-    loaded := find_font(font);
-    if !loaded return false, "Provide a live font to draw text.";
-    if scale <= 0 return false, "Text scale must be positive.";
-    if !finite_point(position) return false, "Text position must be finite.";
+    loaded, error := find_text_font(font, font_size, spacing);
+    if error return false, error;
+    if !finite_point(position) || !finite_point(origin) || !Math.is_finite(rotation) {
+        return false, "The position, origin and rotation of a text must be finite.";
+    }
 
+    place := Text_Place.{position = position, origin = origin};
+    place.cosine, place.sine = turn(rotation);
     ready: [MAX_GLYPH_PAGES] bool;
     for prepare: bool.[true, false] {
-        cursor := bitmap.layout(*loaded.face, text, scale);
-        while cursor.offset < text.count {
-            glyph, pen, error := bitmap.next_glyph(*cursor);
-            if error return false, error;
-            if !glyph || glyph.codepoint == 32 || !glyph.width || !glyph.height continue;
-
-            baseline := cursor.metrics.height - (loaded.face.descent + loaded.face.line_gap) * scale;
-            x := glyph_coordinate(position.x, pen, glyph.x_offset * scale);
-            y := glyph_coordinate(position.y, baseline, -(glyph.y_offset + glyph.height) * scale);
-            if x >= frame.width || y >= frame.height || x + cast(float64) (glyph.width * scale) <= 0 ||
-               y + cast(float64) (glyph.height * scale) <= 0 continue;
+        cursor := text_layout(loaded, text, font_size, spacing);
+        while true {
+            using placed, found := bitmap.next_glyph(*cursor);
+            if !found break;
+            if glyph.codepoint == 32 || !glyph.width || !glyph.height continue;
+            corners := text_corners(place, left, top, right, bottom);
+            if outside_frame(corners) continue;
 
             slot := glyph - loaded.face.glyphs.data;
             number := slot / GLYPHS_PER_PAGE;
@@ -97,107 +123,172 @@ draw_text_with_font :: (operation: string, font: Font, text: string, position: V
             }
             page := *loaded.pages[number];
             region := glyph_region(page, slot % GLYPHS_PER_PAGE, glyph);
-            if scale > MAX_SINGLE_SPRITE_SCALE {
-                draw_glyph_cells(page.texture, region, x, y, scale, tint);
+            if to_screen_length(cast(float32) cursor.scale) > MAX_SINGLE_GLYPH_SCALE {
+                draw_glyph_cells(page.texture, region, place, left, top, cursor.scale, tint);
                 continue;
             }
-            factor := cast(float32) scale;
-            drawn, diagnostic := draw_sprite(page.texture, .{xx x, xx y}, region, scale = .{factor, factor}, tint = tint);
+            source := Source_Region.{xx region.x, xx region.y, xx (region.x + region.width), xx (region.y + region.height)};
+            drawn, diagnostic := append_texture(page.texture, source, corners, tint);
             if !drawn return false, diagnostic;
         }
     }
     return true, "";
 }
 
+#scope_file
+
+Text_Place :: struct {
+    position, origin: Vector2;
+    cosine, sine: float64;
+}
+
+default_text_size :: (font_size: s32) -> size: float32, spacing: float32 {
+    size := max(font_size, DEFAULT_FONT_SIZE);
+    return cast(float32) size, cast(float32) (size / DEFAULT_FONT_SIZE);
+}
+
+find_text_font :: (font: Font, font_size: float32, spacing: float32) -> *Loaded_Font, string {
+    loaded := find_font(font);
+    if !loaded return null, NO_FONT;
+    if !Math.is_finite(font_size) || font_size <= 0 return null, "The font size must be positive and finite.";
+    if !Math.is_finite(spacing) return null, "The text spacing must be finite.";
+    return loaded, "";
+}
+
+text_layout :: (loaded: *Loaded_Font, text: string, font_size: float32, spacing: float32) -> bitmap.Layout {
+    return .{
+        face = *loaded.face,
+        text = text,
+        scale = cast(float64) font_size / loaded.font.base_size,
+        spacing = spacing,
+        line_step = cast(float64) font_size + LINE_SPACING,
+    };
+}
+
+measured_layout :: (font: Font, text: string, font_size: float32, spacing: float32) -> bitmap.Layout, string {
+    loaded, error := find_text_font(font, font_size, spacing);
+    if error return .{}, error;
+    layout := text_layout(loaded, text, font_size, spacing);
+    while true {
+        _, found := bitmap.next_glyph(*layout);
+        if !found return layout, "";
+    }
+    return layout, "";
+}
+
+layout_height :: (layout: bitmap.Layout, font_size: float32) -> float32 {
+    return cast(float32) (cast(float64) layout.line * layout.line_step + font_size);
+}
+
+text_corners :: (place: Text_Place, left: float64, top: float64, right: float64, bottom: float64) -> [4] Vector2 {
+    corner :: (x: float64, y: float64) -> Vector2 #expand {
+        across := x - place.origin.x;
+        down := y - place.origin.y;
+        return to_screen(place.position.x + across * place.cosine - down * place.sine,
+                         place.position.y + across * place.sine + down * place.cosine);
+    }
+    return .[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
+}
+
+load_face :: (file_name: string, font_size: s32) -> bitmap.Face, base_size: s32, error: string {
+    if last_font_id == DEFAULT_FONT_ID - 1 return .{}, 0, "No more font IDs are available.";
+    bdf, error := starts_as_bdf(file_name);
+    if error return .{}, 0, error;
+    if bdf {
+        face, reason := bitmap.load(file_name);
+        return face, cast(s32) (face.ascent + face.descent), reason;
+    }
+    face, reason := truetype.load(file_name, font_size);
+    return face, font_size, reason;
+}
+
+starts_as_bdf :: (file_name: string) -> bool, string {
+    if !file_name return false, "Provide a font file name.";
+    for byte: file_name if !byte return false, "The font file name cannot contain a null byte.";
+    file := SDL_IOFromFile(temp_c_string(file_name), "rb");
+    if !file return false, tprint("Could not open % (%).", file_name, to_string(SDL_GetError()));
+    defer SDL_CloseIO(file);
+    start: [BDF_START.count] u8;
+    count := SDL_ReadIO(file, start.data, start.count);
+    return string.{cast(s64) count, start.data} == BDF_START, "";
+}
+
 #import "Basic";
 #import "Extensions/SDL3";
+#import "mrknlib/angles";
+Math :: #import "Math";
 
 bitmap :: #import "mrknlib/bitmap_font";
 truetype :: #import "mrknlib/truetype";
 builtin :: #import "mrknlib/default_font";
 
-graphics :: #import "mrknlib/render_state"(Color, Vec2, Vec3, Frame_Stats);
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
 
 DEFAULT_FONT_ID :: cast(u64) 0xffffffffffffffff;
+DEFAULT_FONT_SIZE :: builtin.ASCENT + builtin.DESCENT;
+DEFAULT_TRUETYPE_SIZE :: 32;
+LINE_SPACING :: 2;
+BDF_START :: "STARTFONT";
+NO_FONT :: "Provide a live font. This one is empty or already unloaded.";
 GLYPH_COLUMNS :: 16;
-MAX_SINGLE_SPRITE_SCALE :: 256;
+MAX_SINGLE_GLYPH_SCALE :: 256;
 GLYPHS_PER_PAGE :: GLYPH_COLUMNS * 8;
 MAX_GLYPH_PAGES :: (bitmap.MAX_GLYPHS + GLYPHS_PER_PAGE - 1) / GLYPHS_PER_PAGE;
 
+Glyph_Region :: struct {
+    x, y, width, height: s32;
+}
+
 Glyph_Page :: struct {
-    texture: Texture;
+    texture: Texture2D;
     cell_width, cell_height: s32;
 }
 
 Loaded_Font :: struct {
-    id: u64;
+    font: Font;
     face: bitmap.Face;
     pages: [MAX_GLYPH_PAGES] Glyph_Page;
-    release_page: #type (texture: Texture) -> bool;
+    release_page: #type (texture: Texture2D) -> bool, string;
 }
 
 default_glyphs := builtin.GLYPHS;
 default_font: Loaded_Font = .{
-    id = DEFAULT_FONT_ID,
+    font = .{DEFAULT_FONT_ID, DEFAULT_FONT_SIZE},
     face = .{ascent = builtin.ASCENT, descent = builtin.DESCENT},
 };
 fonts: [..] Loaded_Font;
 last_font_id: u64;
-
-register_font :: (face: bitmap.Face) -> Font {
-    if !fonts.data fonts.allocator = context.default_allocator;
-    last_font_id += 1;
-    array_add(*fonts, Loaded_Font.{id = last_font_id, face = face});
-    return .{last_font_id};
-}
 
 find_font :: (font: Font) -> *Loaded_Font {
     if font.id == DEFAULT_FONT_ID {
         if !default_font.face.glyphs.data default_font.face.glyphs = default_glyphs;
         return *default_font;
     }
-    index := font_index(font);
-    if index < 0 return null;
-    return *fonts[index];
+    for *loaded: fonts if loaded.font.id == font.id return loaded;
+    return null;
 }
 
-font_index :: (font: Font) -> s64 {
-    for *entry, index: fonts if entry.id == font.id return index;
-    return -1;
-}
-
-glyph_coordinate :: (origin: float32, distance: s64, bearing: s64) -> float64 {
-    high := (distance >> 32) << 32;
-    low := distance - high + bearing;
-    return cast(float64) origin + cast(float64) high + cast(float64) low;
-}
-
-draw_glyph_cells :: (texture: Texture, region: Sprite_Source, x: float64, y: float64, scale: s32, tint: Color) {
-    step := cast(float64) scale;
-    first_column := cast(s32) (max(-x, 0.0) / step);
-    first_row := cast(s32) (max(-y, 0.0) / step);
+draw_glyph_cells :: (texture: Texture2D, region: Glyph_Region, place: Text_Place, left: float64, top: float64,
+                     scale: float64, tint: Color) {
     rgba := color_bytes(tint);
     backend.queue_texture(texture.id);
-    for row: first_row..region.height-1 {
-        y0 := y + cast(float64) row * step;
-        if y0 >= frame.height break;
-        top := cast(float32) max(0.0, y0);
-        bottom := cast(float32) min(y0 + step, cast(float64) frame.height);
+    for row: 0..region.height-1 {
+        above := top + cast(float64) row * scale;
+        below := top + cast(float64) (row + 1) * scale;
+        if outside_frame(text_corners(place, left, above, left + cast(float64) region.width * scale, below)) continue;
         v := cast(float32) (region.y + row);
-        for column: first_column..region.width-1 {
-            x0 := x + cast(float64) column * step;
-            if x0 >= frame.width break;
-            left := cast(float32) max(0.0, x0);
-            right := cast(float32) min(x0 + step, cast(float64) frame.width);
+        for column: 0..region.width-1 {
             u := cast(float32) (region.x + column);
             cell := backend.Vertex.{color = rgba, texel = .[u, v], bounds = .[u, v, u, v]};
-            append_box(left, top, right, bottom, cell, texture.id);
+            corners := text_corners(place, left + cast(float64) column * scale, above,
+                                    left + cast(float64) (column + 1) * scale, below);
+            append_rectangle(corners, cell, texture.id);
         }
     }
 }
 
-glyph_region :: (page: *Glyph_Page, cell: s64, glyph: *bitmap.Glyph) -> Sprite_Source {
+glyph_region :: (page: *Glyph_Page, cell: s64, glyph: *bitmap.Glyph) -> Glyph_Region {
     x := cast(s32) (cell % GLYPH_COLUMNS) * page.cell_width;
     y := cast(s32) (cell / GLYPH_COLUMNS) * page.cell_height;
     return .{x, y, xx glyph.width, xx glyph.height};
@@ -237,6 +328,6 @@ prepare_glyph_page :: (loaded: *Loaded_Font, number: s64) -> string {
     texture, error := create_texture(width, height, pixels);
     if error return error;
     page.texture = texture;
-    loaded.release_page = release_texture;
+    loaded.release_page = unload_texture;
     return "";
 }

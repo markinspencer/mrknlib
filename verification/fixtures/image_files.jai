@@ -58,7 +58,7 @@ raylib_decode :: (bytes: [] u8, file_type: string) -> Raylib.Image {
 }
 
 raylib_pixels :: (image: Raylib.Image) -> [] u8 {
-    format: Pixel_Format = xx image.format;
+    format: PixelFormat = xx image.format;
     stores_every_level := bytes_per_pixel(format) != 0;
     return .{pixel_data_size(image.width, image.height, format, ifx stores_every_level then image.mipmaps else 1), image.data};
 }
@@ -144,7 +144,7 @@ png_with_header :: (png: [] u8, width: s64, height: s64, depth: u8, color_type: 
 }
 
 png_of_zeros :: (width: s64, height: s64, depth: u8, color_type: u8, interlaced: bool, unfiltered_size: s64) -> [] u8 {
-    image := create_image(xx (unfiltered_size - 1), 1, format = .GRAY8);
+    image := create_image(xx (unfiltered_size - 1), 1, format = .UNCOMPRESSED_GRAYSCALE);
     defer release_image(*image);
     bytes, error := encode_image(image, "png");
     require(!error, "% zeros did not encode: %", unfiltered_size, error);
@@ -338,7 +338,7 @@ check_first_requests :: () {
     pixel_png := encode_image(pixel, "png");
     defer array_free(pixel_png);
     expect_within_first_request("PNG with empty chunks", png_in_small_chunks(pixel_png, 100, LIST_LENGTH_THAT_JUST_GREW), "png", 8 << 20);
-    noise := noise_image(500, 300, .RGBA8);
+    noise := noise_image(500, 300, .UNCOMPRESSED_R8G8B8A8);
     defer release_image(*noise);
     noisy_png := encode_image(noise, "png");
     defer array_free(noisy_png);
@@ -346,14 +346,14 @@ check_first_requests :: () {
         name := tprint("PNG in chunks of % bytes", chunk_size);
         expect_within_first_request(name, png_in_small_chunks(noisy_png, chunk_size), "png", 300);
     }
-    image := create_image(1000, 2000, format = .RGBA8);
+    image := create_image(1000, 2000, format = .UNCOMPRESSED_R8G8B8A8);
     defer release_image(*image);
     for file_type: string.["bmp", "qoi"] {
         bytes := encode_image(image, file_type);
         defer array_free(bytes);
         expect_within_first_request(file_type, bytes, file_type, 8);
     }
-    rows := create_image(4000, 500, format = .RGB8);
+    rows := create_image(4000, 500, format = .UNCOMPRESSED_R8G8B8);
     defer release_image(*rows);
     bmp := encode_image(rows, "bmp");
     defer array_free(bmp);
@@ -415,7 +415,7 @@ check_budgets_for_large_images :: () {
     WIDTH :: 301;
     HEIGHT :: 203;
     MOST :: (1 << 20) + 40 * WIDTH * HEIGHT;
-    for format: Pixel_Format.[.GRAY8, .RGBA8, .RGB32F] {
+    for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R32G32B32] {
         image := noise_image(WIDTH, HEIGHT, format);
         defer release_image(*image);
         for file_type: string.["png", "bmp", "qoi", "tga", "jpg", "raw"] {
@@ -454,7 +454,7 @@ check_types :: () {
     defer array_free(png);
     for file_type: string.["", "jpg", ".tga", "unknown", "png.gz"] {
         image, error := decode_image(png, file_type);
-        require(!error && image.format == .RGBA8, "a PNG with the type \"%\" gave %", file_type, error);
+        require(!error && image.format == .UNCOMPRESSED_R8G8B8A8, "a PNG with the type \"%\" gave %", file_type, error);
         release_image(*image);
     }
     expect_refused("no bytes", .[], "png", "no bytes");
@@ -463,29 +463,29 @@ check_types :: () {
     print("Types\n");
 }
 
-corners :: (format: Pixel_Format) -> Image {
+corners :: (format: PixelFormat) -> Image {
     image, error := image_from_pixels(3, 2, .{24, cast(*u8) MASK_CORNERS.data});
     converted, convert_error := convert_image(*image, format);
     require(!error && converted, "the fixture could not make % pixels: % %", format, error, convert_error);
     return image;
 }
 
-expected_corners :: (format: Pixel_Format) -> [] u8, Pixel_Format {
+expected_corners :: (format: PixelFormat) -> [] u8, PixelFormat {
     if format == {
-        case .GRAY8;       return CORNERS_GRAY, .GRAY8;
-        case .GRAY16F;     return CORNERS_GRAY, .GRAY8;
-        case .GRAY32F;     return CORNERS_GRAY, .GRAY8;
-        case .GRAY_ALPHA8; return CORNERS_GRAY_ALPHA, .GRAY_ALPHA8;
-        case .RGB8;        return CORNERS_RGB, .RGB8;
-        case .R5G6B5;      return CORNERS_RGB, .RGB8;
-        case .RGB16F;      return CORNERS_RGB, .RGB8;
-        case .RGB32F;      return CORNERS_RGB, .RGB8;
+        case .UNCOMPRESSED_GRAYSCALE;       return CORNERS_GRAY, .UNCOMPRESSED_GRAYSCALE;
+        case .UNCOMPRESSED_R16;     return CORNERS_GRAY, .UNCOMPRESSED_GRAYSCALE;
+        case .UNCOMPRESSED_R32;     return CORNERS_GRAY, .UNCOMPRESSED_GRAYSCALE;
+        case .UNCOMPRESSED_GRAY_ALPHA; return CORNERS_GRAY_ALPHA, .UNCOMPRESSED_GRAY_ALPHA;
+        case .UNCOMPRESSED_R8G8B8;        return CORNERS_RGB, .UNCOMPRESSED_R8G8B8;
+        case .UNCOMPRESSED_R5G6B5;      return CORNERS_RGB, .UNCOMPRESSED_R8G8B8;
+        case .UNCOMPRESSED_R16G16B16;      return CORNERS_RGB, .UNCOMPRESSED_R8G8B8;
+        case .UNCOMPRESSED_R32G32B32;      return CORNERS_RGB, .UNCOMPRESSED_R8G8B8;
     }
-    return CORNERS_RGBA, .RGBA8;
+    return CORNERS_RGBA, .UNCOMPRESSED_R8G8B8A8;
 }
 
 check_encoded_corners :: () {
-    for format: Pixel_Format.GRAY8..Pixel_Format.RGBA16F {
+    for format: PixelFormat.UNCOMPRESSED_GRAYSCALE..PixelFormat.UNCOMPRESSED_R16G16B16A16 {
         image := corners(format);
         defer release_image(*image);
         pixels, pixel_format := expected_corners(format);
@@ -502,7 +502,7 @@ check_encoded_corners :: () {
     print("PNG from 13 formats\n");
 }
 
-noise_image :: (width: s32, height: s32, format: Pixel_Format) -> Image {
+noise_image :: (width: s32, height: s32, format: PixelFormat) -> Image {
     image := create_image(width, height, format = format);
     seed: u32 = 12345;
     for * image.pixels {
@@ -514,7 +514,7 @@ noise_image :: (width: s32, height: s32, format: Pixel_Format) -> Image {
 }
 
 check_lossless_encoders :: () {
-    for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8] {
+    for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8] {
         image := noise_image(67, 41, format);
         defer release_image(*image);
         for file_type: string.["png", ".BMP", "qoi"] {
@@ -528,8 +528,8 @@ check_lossless_encoders :: () {
             wanted := copy_image(image);
             defer release_image(*wanted);
             has_color_only := file_type != "png";
-            if has_color_only && format == .GRAY8 convert_image(*wanted, .RGB8);
-            if has_color_only && format == .GRAY_ALPHA8 convert_image(*wanted, .RGBA8);
+            if has_color_only && format == .UNCOMPRESSED_GRAYSCALE convert_image(*wanted, .UNCOMPRESSED_R8G8B8);
+            if has_color_only && format == .UNCOMPRESSED_GRAY_ALPHA convert_image(*wanted, .UNCOMPRESSED_R8G8B8A8);
             require(decoded.width == 67 && decoded.height == 41 && decoded.format == xx wanted.format,
                 "raylib reads the % of % as % by % %", file_type, format, decoded.width, decoded.height, decoded.format);
             expect_bytes(tprint("% of %", file_type, format), raylib_pixels(decoded), wanted.pixels);
@@ -541,7 +541,7 @@ check_lossless_encoders :: () {
 check_levels_and_raw_bytes :: () {
     pixels: [15 + 2 + 1] u8;
     for * pixels it.* = cast(u8) (it_index * 9);
-    image := image_from_pixels(5, 3, pixels, .GRAY8, 3);
+    image := image_from_pixels(5, 3, pixels, .UNCOMPRESSED_GRAYSCALE, 3);
     defer release_image(*image);
 
     raw := encode_image(image, "raw");
@@ -553,7 +553,7 @@ check_levels_and_raw_bytes :: () {
     Raylib.UnloadImage(decoded);
     array_free(png);
 
-    blocks := image_from_pixels(5, 3, array_view(pixels, 0, 16), .DXT1_RGB);
+    blocks := image_from_pixels(5, 3, array_view(pixels, 0, 16), .COMPRESSED_DXT1_RGB);
     defer release_image(*blocks);
     raw = encode_image(blocks, "raw");
     expect_bytes("raw blocks", raw, array_view(pixels, 0, 16));
@@ -578,7 +578,7 @@ place :: (name: string, content: [] u8) {
 }
 
 check_files :: () {
-    image := corners(.RGBA8);
+    image := corners(.UNCOMPRESSED_R8G8B8A8);
     defer release_image(*image);
 
     for name: string.[NON_ASCII_NAME, "UPPER.PNG", "picture.bmp", "picture.qoi", "a.b.png"] {
@@ -592,7 +592,7 @@ check_files :: () {
         free(written);
         Raylib.UnloadImage(reference);
         loaded, load_error := load_image(path);
-        require(!load_error && loaded.width == 3 && loaded.height == 2 && loaded.format == .RGBA8, "% did not load: %", name, load_error);
+        require(!load_error && loaded.width == 3 && loaded.height == 2 && loaded.format == .UNCOMPRESSED_R8G8B8A8, "% did not load: %", name, load_error);
         expect_bytes(name, loaded.pixels, CORNERS_RGBA);
         release_image(*loaded);
     }
@@ -654,22 +654,22 @@ Failure :: struct {
 check_raw_files :: () {
     place("raw.bin", u8.[9, 9, 9, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 99]);
     path := in_folder("raw.bin");
-    image, error := load_raw_image(path, 2, 3, .GRAY_ALPHA8, 3);
-    require(!error && image.width == 2 && image.height == 3 && image.format == .GRAY_ALPHA8, "raw file: % %", image, error);
+    image, error := load_raw_image(path, 2, 3, .UNCOMPRESSED_GRAY_ALPHA, 3);
+    require(!error && image.width == 2 && image.height == 3 && image.format == .UNCOMPRESSED_GRAY_ALPHA, "raw file: % %", image, error);
     expect_bytes("raw file after a header of 3 bytes", image.pixels, u8.[1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 99]);
     release_image(*image);
 
     reference := Raylib.LoadImageRaw(temp_c_string(path), 2, 2, 2, 3);
-    image = load_raw_image(path, 2, 2, .GRAY_ALPHA8, 3);
+    image = load_raw_image(path, 2, 2, .UNCOMPRESSED_GRAY_ALPHA, 3);
     expect_bytes("raw file against raylib", image.pixels, raylib_pixels(reference));
     Raylib.UnloadImage(reference);
     release_image(*image);
-    image, error = load_raw_image(path, 4, 4, .DXT1_RGB);
+    image, error = load_raw_image(path, 4, 4, .COMPRESSED_DXT1_RGB);
     expect_bytes("raw blocks", image.pixels, u8.[9, 9, 9, 1, 2, 3, 4, 5]);
     release_image(*image);
 
     attempt :: (width: s32, height: s32, header_size: s64, reason: string) {
-        image, error := load_raw_image(in_folder("raw.bin"), width, height, .GRAY_ALPHA8, header_size);
+        image, error := load_raw_image(in_folder("raw.bin"), width, height, .UNCOMPRESSED_GRAY_ALPHA, header_size);
         require(!image.pixels.data, "a % by % raw image after % bytes was loaded", width, height, header_size);
         expect_error("raw file", error, reason);
     }
@@ -680,7 +680,7 @@ check_raw_files :: () {
     attempt(0, 2, 0, "width and height");
     attempt(-2, 2, 0, "width and height");
     attempt(65536, 65536, 0, "2147483647");
-    missing, missing_error := load_raw_image(in_folder("missing.bin"), 1, 1, .GRAY8);
+    missing, missing_error := load_raw_image(in_folder("missing.bin"), 1, 1, .UNCOMPRESSED_GRAYSCALE);
     require(!missing.pixels.data, "a missing raw file was loaded");
     expect_error("missing raw file", missing_error, "Could not read");
     print("Raw files\n");
@@ -707,7 +707,7 @@ receive :: (path: string, data: [] u8, user_data: *void) -> bool {
 }
 
 check_callbacks :: () {
-    image := corners(.RGB8);
+    image := corners(.UNCOMPRESSED_R8G8B8);
     defer release_image(*image);
     file: Virtual_File;
     set_write_file_callback(receive, *file);
@@ -723,7 +723,7 @@ check_callbacks :: () {
     require(!load_error, "the read callback did not supply the image: %", load_error);
     expect_bytes("image from the read callback", loaded.pixels, CORNERS_RGB);
     release_image(*loaded);
-    raw := load_raw_image("pack:/corner.png", 4, 2, .GRAY8);
+    raw := load_raw_image("pack:/corner.png", 4, 2, .UNCOMPRESSED_GRAYSCALE);
     expect_bytes("raw image from the read callback", raw.pixels, array_view(file.bytes, 0, 8));
     release_image(*raw);
     declined, declined_error := load_image("pack:/other.png");

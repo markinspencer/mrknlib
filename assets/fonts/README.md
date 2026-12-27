@@ -4,7 +4,7 @@
 misc-fixed font. Each advances 6 pixels. The line extends 11 pixels
 above the baseline and 2 below it. The file includes U+0000, printable
 ASCII (U+0020 through U+007E), and é (U+00E9). The snowman (U+2603)
-is absent. The [text API](../../modules/mrknlib/README.md#measuring-text)
+is absent. The [text API](../../modules/mrknlib/fonts.md#calls)
 uses `?` for missing glyphs.
 
 ## Provenance and license

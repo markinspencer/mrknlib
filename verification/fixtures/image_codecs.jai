@@ -71,7 +71,7 @@ paint :: (picture: Picture, x: s32, y: s32, seed: *u32) -> Color {
     return .{cast,trunc(u8) (seed.* >> 24), cast,trunc(u8) (seed.* >> 16), cast,trunc(u8) (seed.* >> 8), 255};
 }
 
-painted_image :: (picture: Picture, width: s32, height: s32, format: Pixel_Format) -> Image {
+painted_image :: (picture: Picture, width: s32, height: s32, format: PixelFormat) -> Image {
     image := create_image(width, height, format = format);
     seed: u32 = 7;
     for y: 0..height-1 for x: 0..width-1 {
@@ -89,7 +89,7 @@ mean_difference :: (a: [] u8, b: [] u8) -> float64 {
 check_jpeg_encoder :: () {
     Limit :: struct { picture: Picture; most: s64; mean: float64; }
     for limit: Limit.[.{.SMOOTH, 4, 1}, .{.NOISE, 40, 7}, .{.CHECKS, 30, 3}] {
-        for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8, .RGB32F] {
+        for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R32G32B32] {
             image := painted_image(limit.picture, 83, 37, format);
             defer release_image(*image);
             bytes, error := encode_image(image, "jpg");
@@ -97,10 +97,10 @@ check_jpeg_encoder :: () {
             require(!error, "% did not encode as JPEG: %", format, error);
             decoded := stb_decode(bytes);
             defer Stb.stbi_image_free(decoded.pixels.data);
-            is_gray := format == .GRAY8 || format == .GRAY_ALPHA8;
+            is_gray := format == .UNCOMPRESSED_GRAYSCALE || format == .UNCOMPRESSED_GRAY_ALPHA;
             require(decoded.width == 83 && decoded.height == 37 && decoded.channels == ifx is_gray then 1 else 3,
                 "stb reads the JPEG of % as % by % with % channels", format, decoded.width, decoded.height, decoded.channels);
-            convert_image(*image, ifx is_gray then Pixel_Format.GRAY8 else .RGB8);
+            convert_image(*image, ifx is_gray then PixelFormat.UNCOMPRESSED_GRAYSCALE else .UNCOMPRESSED_R8G8B8);
             most := largest_difference(decoded.pixels, image.pixels);
             mean := mean_difference(decoded.pixels, image.pixels);
             require(most <= limit.most && mean <= limit.mean, "the JPEG of % % is off by % and % on average",
@@ -111,7 +111,7 @@ check_jpeg_encoder :: () {
 }
 
 check_tga_encoder :: () {
-    for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8] {
+    for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8] {
         image := painted_image(.NOISE, 13, 7, format);
         defer release_image(*image);
         bytes, error := encode_image(image, "tga");
@@ -129,7 +129,7 @@ check_tga_encoder :: () {
 check_edge_limits :: () {
     for file_type: string.["jpg", "tga"] {
         for long: s32.[65535, 65536] {
-            image := create_image(long, 1, SKYBLUE, .RGB8);
+            image := create_image(long, 1, SKYBLUE, .UNCOMPRESSED_R8G8B8);
             defer release_image(*image);
             bytes, error := encode_image(image, file_type);
             defer array_free(bytes);

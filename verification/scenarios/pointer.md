@@ -1,7 +1,7 @@
 # Verify the pointer example on Windows
 
 Use a connected Windows x64 desktop with a
-[supported Vulkan device](../../modules/mrknlib/README.md#clearing-and-presenting-a-frame).
+[supported Vulkan device](../../modules/mrknlib/README.md#draw-a-frame).
 Start with a clean checkout. Follow the
 [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
 and [SDL3 and Vulkan setup](../../README.md#set-up-window-and-graphics-tools).

@@ -7,18 +7,18 @@ mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 
-Vec2 :: mrknlib.Vec2;
-Camera2 :: mrknlib.Camera2;
+Vector2 :: mrknlib.Vector2;
+Camera2D :: mrknlib.Camera2D;
 TOLERANCE :: 0.0001;
-MARKERS :: Vec2.[.{-80, -40}, .{0, 0}, .{100, 60}];
+MARKERS :: Vector2.[.{-80, -40}, .{0, 0}, .{100, 60}];
 COLORS :: mrknlib.Color.[.{56, 189, 248, 255}, .{251, 146, 60, 255}, .{74, 222, 128, 255}];
 
 View :: struct {
     name: string;
-    camera: Camera2;
-    size: Vec2;
-    world_min, world_max: Vec2;
-    centers: [3] Vec2;
+    camera: Camera2D;
+    size: Vector2;
+    world_min, world_max: Vector2;
+    centers: [3] Vector2;
     rgb_at: #type (x: s64, y: s64) -> [3] u8;
 }
 
@@ -29,44 +29,46 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_point :: (action: string, actual: Vec2, expected: Vec2) {
+check_point :: (action: string, actual: Vector2, expected: Vector2) {
     if math.abs(actual.x - expected.x) <= TOLERANCE && math.abs(actual.y - expected.y) <= TOLERANCE return;
     check(false, tprint("% expected %, got %", action, expected, actual));
 }
 
-check_round_trip :: (camera: Camera2, size: Vec2, screen: Vec2, expected: Vec2) {
-    world, ok := mrknlib.screen_to_world(camera, screen, size);
-    check(ok, tprint("screen_to_world rejected %", screen));
+from_middle :: (view: Camera2D, size: Vector2) -> Camera2D {
+    camera := view;
+    camera.offset = .{size.x / 2, size.y / 2};
+    return camera;
+}
+
+check_round_trip :: (camera: Camera2D, screen: Vector2, expected: Vector2) {
+    world := mrknlib.get_screen_to_world_2d(screen, camera);
     check_point("world", world, expected);
-    restored, valid := mrknlib.world_to_screen(camera, world, size);
-    check(valid, tprint("world_to_screen rejected %", world));
+    restored := mrknlib.get_world_to_screen_2d(world, camera);
     check_point("screen", restored, screen);
     print("screen % world % back %\n", screen, world, restored);
 }
 
-check_rejected :: (name: string, camera: Camera2, size: Vec2, point: Vec2 = .{10, 20}) {
-    screen, projected := mrknlib.world_to_screen(camera, point, size);
-    check(!projected && screen.x == 0 && screen.y == 0, tprint("world_to_screen failure result for %", name));
-    world, inverted := mrknlib.screen_to_world(camera, point, size);
-    check(!inverted && world.x == 0 && world.y == 0, tprint("screen_to_world failure result for %", name));
+check_zero :: (action: string, point: Vector2) {
+    check(point.x == 0 && point.y == 0, tprint("% expected zero, got %", action, point));
+}
+
+check_rejected :: (name: string, view: Camera2D, point: Vector2 = .{10, 20}) {
+    camera := from_middle(view, .{400, 240});
+    check_zero(tprint("get_world_to_screen_2d for %", name), mrknlib.get_world_to_screen_2d(point, camera));
+    check_zero(tprint("get_screen_to_world_2d for %", name), mrknlib.get_screen_to_world_2d(point, camera));
     print("Rejected % in both directions\n", name);
 }
 
 check_limits :: () {
-    size := Vec2.{400, 240};
-    for value: float32.[0, -1, math.FLOAT32_NAN, math.FLOAT32_INFINITY] {
-        check_rejected(tprint("zoom %", value), .{zoom = value}, size);
-        check_rejected(tprint("width %", value), .{}, .{value, 240});
-        check_rejected(tprint("height %", value), .{}, .{400, value});
-    }
-    check_rejected("infinite center", .{center = .{math.FLOAT32_INFINITY, 0}}, size);
-    check_rejected("NaN point", .{}, size, .{10, math.FLOAT32_NAN});
-    screen, projected := mrknlib.world_to_screen(.{zoom = 2}, .{math.FLOAT32_MAX, 1}, size);
-    check(!projected && screen.x == 0 && screen.y == 0, "projection overflow");
-    world, inverted := mrknlib.screen_to_world(.{zoom = 0.5}, .{1, math.FLOAT32_MAX}, size);
-    check(!inverted && world.x == 0 && world.y == 0, "inverse overflow");
-    check_round_trip(.{center = .{18, 4}, zoom = 0.5}, .{401, 241}, .{-9, 250}, .{-401, 263});
-    check_round_trip(.{center = .{1.0e24, -1.0e24}, zoom = 2}, size, .{200, 120}, .{1.0e24, -1.0e24});
+    size := Vector2.{400, 240};
+    for value: float32.[math.FLOAT32_NAN, math.FLOAT32_INFINITY] check_rejected(tprint("zoom %", value), .{zoom = value});
+    check_rejected("infinite target", .{target = .{math.FLOAT32_INFINITY, 0}});
+    check_rejected("NaN point", .{}, .{10, math.FLOAT32_NAN});
+    check_zero("inverse of zoom 0", mrknlib.get_screen_to_world_2d(.{10, 20}, from_middle(.{zoom = 0}, size)));
+    check_zero("projection overflow", mrknlib.get_world_to_screen_2d(.{math.FLOAT32_MAX, 1}, from_middle(.{zoom = 2}, size)));
+    check_zero("inverse overflow", mrknlib.get_screen_to_world_2d(.{1, math.FLOAT32_MAX}, from_middle(.{zoom = 0.5}, size)));
+    check_round_trip(from_middle(.{target = .{18, 4}, zoom = 0.5}, .{401, 241}), .{-9, 250}, .{-401, 263});
+    check_round_trip(from_middle(.{target = .{1.0e24, -1.0e24}, zoom = 2}, size), .{200, 120}, .{1.0e24, -1.0e24});
 }
 
 initial :: (x: s64, y: s64) -> [3] u8 {
@@ -103,28 +105,27 @@ allow_live_event :: (userdata: *void, event: *SDL.SDL_Event) -> bool #c_call {
 }
 
 check_view :: (view: View, id: u32, title: string, directory: string) {
-    mrknlib.poll_events();
-    w, h := mrknlib.window_size();
-    size := Vec2.{cast(float32) w, cast(float32) h};
+    mrknlib.poll_input_events();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    size := Vector2.{cast(float32) w, cast(float32) h};
     print("% logical %x%\n", view.name, w, h);
     check_point("viewport", size, view.size);
-    camera := view.camera;
-    check_round_trip(camera, size, .{0, 0}, view.world_min);
-    check_round_trip(camera, size, .{size.x, 0}, .{view.world_max.x, view.world_min.y});
-    check_round_trip(camera, size, .{0, size.y}, .{view.world_min.x, view.world_max.y});
-    check_round_trip(camera, size, size, view.world_max);
-    check_round_trip(camera, size, .{size.x / 2, size.y / 2}, camera.center);
+    camera := from_middle(view.camera, size);
+    check_round_trip(camera, .{0, 0}, view.world_min);
+    check_round_trip(camera, .{size.x, 0}, .{view.world_max.x, view.world_min.y});
+    check_round_trip(camera, .{0, size.y}, .{view.world_min.x, view.world_max.y});
+    check_round_trip(camera, size, view.world_max);
+    check_round_trip(camera, .{size.x / 2, size.y / 2}, camera.target);
 
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, tprint("begin_frame %", error));
     for marker: MARKERS {
-        low, low_ok := mrknlib.world_to_screen(camera, .{marker.x - 10, marker.y - 10}, size);
-        high, high_ok := mrknlib.world_to_screen(camera, .{marker.x + 10, marker.y + 10}, size);
-        check(low_ok && high_ok, tprint("marker bounds %", marker));
-        mrknlib.draw_rectangle(low.x, low.y, high.x - low.x, high.y - low.y, COLORS[it_index]);
+        low := mrknlib.get_world_to_screen_2d(.{marker.x - 10, marker.y - 10}, camera);
+        high := mrknlib.get_world_to_screen_2d(.{marker.x + 10, marker.y + 10}, camera);
+        mrknlib.draw_rectangle(.{low.x, low.y, high.x - low.x, high.y - low.y}, COLORS[it_index]);
     }
     ok: bool;
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     file := tprint("%/%.bmp", directory, view.name);
@@ -137,10 +138,10 @@ check_view :: (view: View, id: u32, title: string, directory: string) {
         motion.motion.x = center.x;
         motion.motion.y = center.y;
         check(SDL.SDL_PeepEvents(*motion, 1, .ADDEVENT, 0, 0) == 1, "queue marker motion");
-        mrknlib.poll_events();
-        x, y := mrknlib.pointer_position();
-        check_point("pointer", .{x, y}, center);
-        check_round_trip(camera, size, .{x, y}, MARKERS[it_index]);
+        mrknlib.poll_input_events();
+        pointer := mrknlib.get_mouse_position();
+        check_point("pointer", pointer, center);
+        check_round_trip(camera, pointer, MARKERS[it_index]);
     }
 }
 
@@ -152,8 +153,9 @@ main :: () {
     title := sprint("mrknlib camera check %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, 400, 240);
-    check(ok && !error, tprint("open_window %", error));
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(400, 240, title);
+    check(ok && !error, tprint("init_window %", error));
     count: s32;
     windows := SDL.SDL_GetWindows(*count);
     check(windows != null && count == 1, "one fixture window");
@@ -166,12 +168,12 @@ main :: () {
 
     check_view(.{"initial", .{}, .{400, 240}, .{-200, -120}, .{200, 120},
                 .[.{120, 80}, .{200, 120}, .{300, 180}], initial}, id, title, args[1]);
-    check_view(.{"panned", .{center = .{18, 4}, zoom = 1}, .{400, 240}, .{-182, -116}, .{218, 124},
+    check_view(.{"panned", .{target = .{18, 4}, zoom = 1}, .{400, 240}, .{-182, -116}, .{218, 124},
                 .[.{102, 76}, .{182, 116}, .{282, 176}], panned}, id, title, args[1]);
-    check_view(.{"zoomed", .{center = .{18, 4}, zoom = 2}, .{400, 240}, .{-82, -56}, .{118, 64},
+    check_view(.{"zoomed", .{target = .{18, 4}, zoom = 2}, .{400, 240}, .{-82, -56}, .{118, 64},
                 .[.{4, 32}, .{164, 112}, .{364, 232}], zoomed}, id, title, args[1]);
     check(SDL.SDL_SetWindowSize(window, 520, 320) && SDL.SDL_SyncWindow(window), "resize");
-    check_view(.{"resized", .{center = .{18, 4}, zoom = 2}, .{520, 320}, .{-112, -76}, .{148, 84},
+    check_view(.{"resized", .{target = .{18, 4}, zoom = 2}, .{520, 320}, .{-112, -76}, .{148, 84},
                 .[.{64, 72}, .{224, 152}, .{424, 272}], resized}, id, title, args[1]);
 
     SDL.SDL_SetEventFilter(null, null);

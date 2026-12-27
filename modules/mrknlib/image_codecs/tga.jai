@@ -75,8 +75,8 @@ encode_tga :: (image: Image) -> [] u8, error: string {
     if image.width > MOST_TGA_EDGE || image.height > MOST_TGA_EDGE {
         return .[], "A TGA image can have at most 65535 pixels on each edge.";
     }
-    has_alpha := image.format == .GRAY_ALPHA8 || image.format == .RGBA8;
-    is_gray := image.format == .GRAY8 || image.format == .GRAY_ALPHA8;
+    has_alpha := image.format == .UNCOMPRESSED_GRAY_ALPHA || image.format == .UNCOMPRESSED_R8G8B8A8;
+    is_gray := image.format == .UNCOMPRESSED_GRAYSCALE || image.format == .UNCOMPRESSED_GRAY_ALPHA;
     channels := image.pixels.count / (cast(s64) image.width * image.height);
 
     bytes := allocate_bytes(TGA_HEADER_SIZE + image.pixels.count);
@@ -151,13 +151,13 @@ tga_encoding :: (bits: s64, is_gray: bool) -> Tga_Encoding {
     return .UNKNOWN;
 }
 
-tga_format :: (encoding: Tga_Encoding) -> Pixel_Format {
+tga_format :: (encoding: Tga_Encoding) -> PixelFormat {
     if encoding == {
-        case .GRAY;        return .GRAY8;
-        case .GRAY_ALPHA;  return .GRAY_ALPHA8;
-        case .COLOR_ALPHA; return .RGBA8;
+        case .GRAY;        return .UNCOMPRESSED_GRAYSCALE;
+        case .GRAY_ALPHA;  return .UNCOMPRESSED_GRAY_ALPHA;
+        case .COLOR_ALPHA; return .UNCOMPRESSED_R8G8B8A8;
     }
-    return .RGB8;
+    return .UNCOMPRESSED_R8G8B8;
 }
 
 read_tga_color :: (reader: *Byte_Reader, encoding: Tga_Encoding, pixel: *[4] u8) {

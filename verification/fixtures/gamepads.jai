@@ -440,8 +440,9 @@ check_pad_present_at_open :: () {
         }
         before_open := SDL.SDL_WasInit(0);
         set_axis(pad, STICK_X, MOST);
-        open := ifx host_events then m.open_window_for_host_events else m.open_window;
-        ok, error := open("early pad", 400, 240);
+        m.set_config_flags(.WINDOW_RESIZABLE);
+        open := ifx host_events then m.init_window_for_host_events else m.init_window;
+        ok, error := open(400, 240, "early pad");
         check(ok, "open window: %", error);
         expect_connected("before the first poll", 0, "Early pad");
         expect_axis("stick already pushed", 0, .LEFT_X, 1);

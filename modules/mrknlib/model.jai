@@ -1,7 +1,7 @@
 Model :: struct {
     vertices: [] Mesh_Vertex;
     indices: [] u32;
-    min, max: Vec3;
+    min, max: Vector3;
 }
 
 load_obj :: (path: string) -> Model, string {
@@ -59,8 +59,8 @@ Str :: #import "String";
 Math :: #import "Math";
 
 Obj :: struct {
-    positions: [..] Vec3;
-    uvs: [..] Vec2;
+    positions: [..] Vector3;
+    uvs: [..] Vector2;
     pairs: Table(u64, u32);
     vertices: [..] Mesh_Vertex;
     indices: [..] u32;
@@ -87,12 +87,12 @@ obj_record :: (obj: *Obj, key: string, fields: string) -> string {
     LIMIT :: 65536;
     if key == "v" {
         if obj.positions.count >= LIMIT return "too many positions.";
-        p: Vec3;
+        p: Vector3;
         if !coordinates(fields, *p.x, *p.y, *p.z) return "expected three finite position coordinates.";
         array_add(*obj.positions, p);
     } else if key == "vt" {
         if obj.uvs.count >= LIMIT return "too many texture coordinates.";
-        uv: Vec2;
+        uv: Vector2;
         if !coordinates(fields, *uv.x, *uv.y) return "expected two finite UV coordinates.";
         uv.y = 1 - uv.y;
         array_add(*obj.uvs, uv);

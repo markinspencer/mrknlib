@@ -49,13 +49,13 @@ ticks :: () -> s64 {
     return now;
 }
 
-render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3,
-           objects: [] mrknlib.Mesh_Instance, backend: mrknlib.Renderer_Info, path: Draw_Path, visible: s64) -> Sample {
+render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camera3D,
+           objects: [] mrknlib.Mesh_Instance, backend: mrknlib.RendererInfo, path: Draw_Path, visible: s64) -> Sample {
     reset_temporary_storage();
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     check(!mrknlib.window_should_close(), "window closed during run");
-    w, h := mrknlib.window_size();
-    dw, dh := mrknlib.drawable_size();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    dw, dh := mrknlib.get_render_width(), mrknlib.get_render_height();
     if w != WIDTH || h != HEIGHT || dw != w || dh != h {
         check(false, tprint("expected %x%, logical %x% drawable %x%", WIDTH, HEIGHT, w, h, dw, dh));
     }
@@ -88,7 +88,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, camera: mrknlib.Camera3
     ok, error = mrknlib.end_3d();
     submitted := ticks();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     finish := ticks();
     if !ok || error check(false, tprint("end_frame %", error));
 
@@ -132,7 +132,7 @@ write_csv :: (runs: [] Run, frequency: s64, backend: string, paired: bool) {
     }
 }
 
-measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: mrknlib.Renderer_Info,
+measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.RendererInfo,
             paths: [] Draw_Path) -> [] Run {
     runs := NewArray(ROUNDS * WORKLOADS.count * paths.count, Run);
     next := 0;
@@ -159,7 +159,7 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: mrknlib.Rende
     return runs;
 }
 
-inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture, backend: mrknlib.Renderer_Info,
+inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.RendererInfo,
             path: Draw_Path, title: string, directory: string) {
     objects := NewArray(workload.count, mrknlib.Mesh_Instance);
     defer free(objects.data);
@@ -220,7 +220,8 @@ main :: () {
     title := sprint("mrknlib benchmark %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, error := mrknlib.open_window(title, WIDTH, HEIGHT);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     mesh, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
     check(mesh.id && !mesh_error, mesh_error);
@@ -248,7 +249,7 @@ main :: () {
         }
     }
 
-    check(mrknlib.release_mesh(mesh) && mrknlib.release_texture(texture), "release shared mesh and texture");
+    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     if timed {

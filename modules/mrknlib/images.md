@@ -42,7 +42,7 @@ exercise 8-bit RGBA PNG and 8-bit baseline 4:4:4 color JPEG.
 
 PNG and JPEG inputs are limited to 128 MiB on disk, 16384 pixels on
 each edge and 16777216 pixels total. The renderer applies its texture
-limits too. [Raw RGBA uploads](README.md#upload-rgba-pixels) still take
+limits too. [Raw RGBA uploads](textures.md#pixels-from-memory) still take
 an optional row stride. Call `release_texture` when finished. A released
 handle is stale immediately and any sprites queued before release still draw.
 

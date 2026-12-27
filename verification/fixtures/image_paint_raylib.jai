@@ -9,9 +9,9 @@ INK :: Color.{250, 120, 30, 200};
 PAPER :: Color.{10, 20, 40, 255};
 OTHER_INKS :: Color.[.{0, 255, 60, 255}, .{255, 0, 200, 90}, .{20, 90, 255, 0}];
 
-FORMATS :: Pixel_Format.[
-    .GRAY8, .GRAY_ALPHA8, .R5G6B5, .RGB8, .R5G5B5A1, .R4G4B4A4, .RGBA8,
-    .GRAY32F, .RGB32F, .RGBA32F, .GRAY16F, .RGB16F, .RGBA16F
+FORMATS :: PixelFormat.[
+    .UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R5G6B5, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R5G5B5A1, .UNCOMPRESSED_R4G4B4A4, .UNCOMPRESSED_R8G8B8A8,
+    .UNCOMPRESSED_R32, .UNCOMPRESSED_R32G32B32, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16, .UNCOMPRESSED_R16G16B16, .UNCOMPRESSED_R16G16B16A16
 ];
 
 Pair :: struct {
@@ -53,10 +53,10 @@ require :: (condition: bool, format: string, args: ..Any) {
 }
 
 their_color :: (color: Color) -> Raylib.Color {
-    return .{color.red, color.green, color.blue, color.alpha};
+    return .{color.r, color.g, color.b, color.a};
 }
 
-their_vector :: (v: Vec2) -> Raylib.Vector2 {
+their_vector :: (v: Vector2) -> Raylib.Vector2 {
     return .{v.x, v.y};
 }
 
@@ -70,7 +70,7 @@ guarded :: (size: s64) -> memory: [] u8, pixels: [] u8 {
     return memory, array_view(memory, GUARD, size);
 }
 
-begin :: (name: string, width: s64, height: s64, format: Pixel_Format = .RGBA8, paper: Color = PAPER) -> Pair {
+begin :: (name: string, width: s64, height: s64, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8, paper: Color = PAPER) -> Pair {
     pair: Pair;
     pair.name = name;
     size := width * height * bytes_per_pixel(format);
@@ -143,8 +143,8 @@ Steps :: struct {
 }
 
 add_steps :: (steps: *Steps, ours: Color, theirs: Color) {
-    a := s64.[ours.red, ours.green, ours.blue, ours.alpha];
-    b := s64.[theirs.red, theirs.green, theirs.blue, theirs.alpha];
+    a := s64.[ours.r, ours.g, ours.b, ours.a];
+    b := s64.[theirs.r, theirs.g, theirs.b, theirs.a];
     for a {
         difference := it - b[it_index];
         steps.lowest = min(steps.lowest, difference);
@@ -154,11 +154,11 @@ add_steps :: (steps: *Steps, ours: Color, theirs: Color) {
     }
 }
 
-random_position :: (low: s64, high: s64) -> Vec2 {
+random_position :: (low: s64, high: s64) -> Vector2 {
     return .{random_whole(low, high), random_whole(low, high)};
 }
 
-aim_at :: (v: Vec2) -> Raylib.Vector2 {
+aim_at :: (v: Vector2) -> Raylib.Vector2 {
     return .{ifx v.x < 0 then v.x - 0.6 else v.x, ifx v.y < 0 then v.y - 0.6 else v.y};
 }
 
@@ -168,7 +168,7 @@ compare_pixels :: () {
         x, y := cast(s32) random_from(-5, 45), cast(s32) random_from(-5, 45);
         accepted(pair, paint_pixel(*pair.ours, x, y, INK));
         Raylib.ImageDrawPixel(*pair.theirs, x, y, their_color(INK));
-        position := Vec2.{random_fraction(-5, 45), random_fraction(-5, 45)};
+        position := Vector2.{random_fraction(-5, 45), random_fraction(-5, 45)};
         accepted(pair, paint_pixel(*pair.ours, position, BLUE));
         Raylib.ImageDrawPixelV(*pair.theirs, their_vector(position), their_color(BLUE));
         finish_equal(*pair, x, y, position);
@@ -196,8 +196,8 @@ compare_lines :: () {
     for 1..20000 {
         pair := random_pair("paint_line with fractions");
         low := ifx it % 2 then 0 else -30;
-        start := Vec2.{random_fraction(low, 60), random_fraction(low, 60)};
-        end := Vec2.{random_fraction(low, 60), random_fraction(low, 60)};
+        start := Vector2.{random_fraction(low, 60), random_fraction(low, 60)};
+        end := Vector2.{random_fraction(low, 60), random_fraction(low, 60)};
         accepted(pair, paint_line(*pair.ours, start, end, INK));
         Raylib.ImageDrawLineV(*pair.theirs, their_vector(start), their_vector(end), their_color(INK));
         if it % 2 {
@@ -226,7 +226,7 @@ compare_lines :: () {
 
     for 1..5000 {
         pair := random_pair("paint_line_strip");
-        points: [7] Vec2;
+        points: [7] Vector2;
         for * points it.* = .{random_fraction(0, 60), random_fraction(0, 60)};
         count := random_below(points.count + 1);
         accepted(pair, paint_line_strip(*pair.ours, array_view(points, 0, count), INK));
@@ -236,11 +236,11 @@ compare_lines :: () {
     print("Lines 65000 images equal, % of 10000 differ from ImageDrawLineV when a coordinate is negative\n", moved);
 }
 
-side_of :: (a: Vec2, b: Vec2, x: s64, y: s64) -> float64 {
+side_of :: (a: Vector2, b: Vector2, x: s64, y: s64) -> float64 {
     return (cast(float64) b.x - a.x) * (y - cast(float64) a.y) - (cast(float64) b.y - a.y) * (x - cast(float64) a.x);
 }
 
-in_triangle :: (a: Vec2, b: Vec2, c: Vec2, x: s64, y: s64) -> bool {
+in_triangle :: (a: Vector2, b: Vector2, c: Vector2, x: s64, y: s64) -> bool {
     if x < min(a.x, b.x, c.x) || x > max(a.x, b.x, c.x) || y < min(a.y, b.y, c.y) || y > max(a.y, b.y, c.y) return false;
     first, second, third := side_of(a, b, x, y), side_of(b, c, x, y), side_of(c, a, x, y);
     return (first >= 0 && second >= 0 && third >= 0) || (first <= 0 && second <= 0 && third <= 0);
@@ -264,7 +264,7 @@ compare_triangles :: () {
     }
 
     for 1..5000 {
-        points: [7] Vec2;
+        points: [7] Vector2;
         for * points it.* = random_position(-10, 50);
         count := random_below(points.count + 1);
         pair := random_pair("paint_triangle_fan");
@@ -280,7 +280,7 @@ compare_triangles :: () {
     wrong, covered := 0, 0;
     for 1..5000 {
         pair := begin("paint_triangle with quarter steps", 40, 30);
-        corners: [3] Vec2;
+        corners: [3] Vector2;
         for * corners it.* = .{random_from(-40, 200) / 4.0, random_from(-40, 160) / 4.0};
         accepted(pair, paint_triangle(*pair.ours, corners[0], corners[1], corners[2], INK));
         Raylib.ImageDrawTriangle(*pair.theirs, their_vector(corners[0]), their_vector(corners[1]),
@@ -356,7 +356,7 @@ compare_rectangles :: () {
     print("Rectangles equal, raylib cuts % of 5000 with fractions short at the right or bottom\n", short);
 }
 
-edge_distance :: (rectangle: Rectangle, origin: Vec2, radians: float64, x: s64, y: s64) -> float64 {
+edge_distance :: (rectangle: Rectangle, origin: Vector2, radians: float64, x: s64, y: s64) -> float64 {
     across := x + 0.5 - rectangle.x - origin.x;
     down := y + 0.5 - rectangle.y - origin.y;
     column := across * cos(radians) + down * sin(radians) + origin.x;
@@ -369,7 +369,7 @@ compare_turned_rectangles :: () {
     for 1..10000 {
         pair := random_pair("paint_rectangle with an angle");
         rectangle := Rectangle.{random_fraction(-20, 50), random_fraction(-20, 50), random_fraction(0, 40), random_fraction(0, 40)};
-        origin := Vec2.{random_fraction(-10, 40), random_fraction(-10, 40)};
+        origin := Vector2.{random_fraction(-10, 40), random_fraction(-10, 40)};
         degrees := random_fraction(-400, 400);
         if it % 4 == 0 {
             rectangle = .{random_whole(-20, 50), random_whole(-20, 50), random_whole(0, 40), random_whole(0, 40)};
@@ -413,7 +413,7 @@ compare_rectangle_gradients :: () {
 compare_circles :: () {
     for radius: 0..cast(s32) 300 {
         pair := begin("paint_circle", 640, 620);
-        center := Vec2.{310, 305};
+        center := Vector2.{310, 305};
         accepted(pair, paint_circle(*pair.ours, center, cast(float32) radius, INK));
         Raylib.ImageDrawCircle(*pair.theirs, 310, 305, radius, their_color(INK));
         accepted(pair, paint_circle_lines(*pair.ours, center, cast(float32) radius, BLUE));
@@ -422,7 +422,7 @@ compare_circles :: () {
     }
     for 1..20000 {
         pair := random_pair("paint_circle and paint_circle_lines");
-        center := Vec2.{random_fraction(-30, 70), random_fraction(-30, 70)};
+        center := Vector2.{random_fraction(-30, 70), random_fraction(-30, 70)};
         radius := cast(s32) random_from(0, 60);
         if it % 10 == 0 {
             center = random_position(-20000, 20000);
@@ -439,7 +439,7 @@ compare_circles :: () {
     on_edge := 0;
     for 1..5000 {
         pair := random_pair("paint_circle with two colors");
-        center := Vec2.{random_fraction(-10, 50), random_fraction(-10, 50)};
+        center := Vector2.{random_fraction(-10, 50), random_fraction(-10, 50)};
         radius := random_fraction(-1, 40);
         inner, outer := random_color(), random_color();
         accepted(pair, paint_circle(*pair.ours, center, radius, inner, outer));
@@ -486,9 +486,9 @@ compare_formats :: () {
             require((ours == paper) == (theirs == paper), "% covers %, % differently in %", pair.name, x, y, format);
             if ours == paper continue;
             require(ours == read_back(INK, format), "% stored % in %", pair.name, ours, format);
-            is_gray := format == .GRAY8 || format == .GRAY_ALPHA8 || format == .GRAY32F || format == .GRAY16F;
+            is_gray := format == .UNCOMPRESSED_GRAYSCALE || format == .UNCOMPRESSED_GRAY_ALPHA || format == .UNCOMPRESSED_R32 || format == .UNCOMPRESSED_R16;
             require(ours == theirs || is_gray, "% stored % instead of % in %", pair.name, ours, theirs, format);
-            if is_gray && ours.red != theirs.red add_steps(*grays, .{ours.red, 0, 0, 0}, .{theirs.red, 0, 0, 0});
+            if is_gray && ours.r != theirs.r add_steps(*grays, .{ours.r, 0, 0, 0}, .{theirs.r, 0, 0, 0});
         }
         finish(*pair);
     }
@@ -496,23 +496,23 @@ compare_formats :: () {
     print("Formats 5200 images cover the same pixels, % gray pixels are one step higher\n", grays.changed);
 }
 
-read_back :: (color: Color, format: Pixel_Format) -> Color {
+read_back :: (color: Color, format: PixelFormat) -> Color {
     bytes: [16] u8;
     write_pixel(bytes, format, color);
     return read_pixel(bytes, format);
 }
 
-picture :: (width: s64, height: s64, translucent: bool, format: Pixel_Format = .RGBA8) -> ours: Image, theirs: Raylib.Image {
+picture :: (width: s64, height: s64, translucent: bool, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> ours: Image, theirs: Raylib.Image {
     image := create_image(cast(s32) width, cast(s32) height, format = format);
     for y: 0..image.height-1 for x: 0..image.width-1 {
         color := random_color();
-        if !translucent color.alpha = 255;
+        if !translucent color.a = 255;
         write_pixel(array_view(image.pixels, (y * image.width + x) * bytes_per_pixel(format)), format, color);
     }
     return image, .{data = image.pixels.data, width = image.width, height = image.height, mipmaps = 1, format = xx format};
 }
 
-without_fraction :: (position: Vec2) -> Vec2 {
+without_fraction :: (position: Vector2) -> Vector2 {
     return .{cast(float32) cast(s64) position.x, cast(float32) cast(s64) position.y};
 }
 
@@ -578,7 +578,7 @@ compare_turned_images :: () {
     for 1..10000 {
         source, their_source := picture(random_from(1, 30), random_from(1, 30), false);
         pair := random_pair("paint_image with a scale and an angle");
-        position := Vec2.{random_fraction(-20, 50), random_fraction(-20, 50)};
+        position := Vector2.{random_fraction(-20, 50), random_fraction(-20, 50)};
         scale := random_fraction(-3, 3);
         degrees := random_fraction(-400, 400);
         if it % 4 == 0 {
@@ -627,7 +627,7 @@ compare_fitted_images :: () {
 }
 
 paint_smoothed :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle) -> bool, string {
-    inside := rectangle_intersection(region, .{0, 0, xx source.width, xx source.height});
+    inside := get_collision_rec(region, .{0, 0, xx source.width, xx source.height});
     piece, error := image_region(source, inside);
     if error return false, error;
     defer release_image(*piece);
@@ -646,7 +646,7 @@ compare_smoothed_images :: () {
         left, top := random_from(-10, x), random_from(-10, y);
         region := Rectangle.{cast(float32) left, cast(float32) top,
                              random_whole(x - left + 1, 40), random_whole(y - top + 1, 40)};
-        position := Vec2.{random_fraction(-20, 40), random_fraction(-20, 40)};
+        position := Vector2.{random_fraction(-20, 40), random_fraction(-20, 40)};
         destination := Rectangle.{position.x, position.y, random_fraction(1, 50), random_fraction(1, 50)};
         accepted(pair, paint_smoothed(*pair.ours, source, region, destination));
         whole := without_fraction(position);
@@ -666,9 +666,9 @@ compare_smoothed_images :: () {
 compare_image_formats :: () {
     bytes, packed: Steps;
     for source_format: FORMATS for format: FORMATS {
-        ignored_by_raylib := format >= .GRAY32F;
+        ignored_by_raylib := format >= .UNCOMPRESSED_R32;
         if ignored_by_raylib continue;
-        is_packed := format == .R5G6B5 || format == .R5G5B5A1 || format == .R4G4B4A4;
+        is_packed := format == .UNCOMPRESSED_R5G6B5 || format == .UNCOMPRESSED_R5G5B5A1 || format == .UNCOMPRESSED_R4G4B4A4;
         steps := ifx is_packed then *packed else *bytes;
         for 1..20 {
             source, their_source := picture(9, 7, true, source_format);
@@ -680,7 +680,7 @@ compare_image_formats :: () {
                 add_steps(steps, ours, theirs);
                 one_step: Steps;
                 add_steps(*one_step, ours, theirs);
-                limit := ifx format == .R4G4B4A4 then 17 else 9;
+                limit := ifx format == .UNCOMPRESSED_R4G4B4A4 then 17 else 9;
                 if is_packed require(one_step.lowest >= -limit && one_step.highest <= limit,
                     "% on % is % instead of %", source_format, format, ours, theirs);
             }

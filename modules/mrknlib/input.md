@@ -2,7 +2,8 @@
 
 Every query reads the state of the latest poll and of the [recorded events](recording.md)
 played after it. `draw_frame` polls once per iteration after `open_window`.
-Otherwise call `poll_events()`. A host that owns the SDL queue polls with `sdl_events.begin_poll`, `forward_event` and `end_poll`.
+Otherwise call `poll_events()`. A host that owns the SDL queue polls with
+`begin_poll`, `forward_event` and `end_poll` of [`mrknlib/sdl_events`](events.md).
 All the calls below work the same in both modes.
 [Frame loops](frames.md) · [Host events](events.md) · [Gamepads](gamepads.md) ·
 [Touch and gestures](gestures.md) · [Declarations](input.jai)
@@ -201,13 +202,12 @@ member either. `MOUSE_CURSOR_ARROW` is `.DEFAULT`, which looks the same.
 
 ## Differences from raylib
 
-- There is no default exit key. raylib uses Escape.
 - An exit key press or a close request stays set. raylib clears it at the next poll.
 - The key and character queues hold every entry. raylib drops entries past 16.
-- Wheel events in one poll add up. raylib keeps the last event.
+- Several wheel events in one frame are added up. raylib keeps the last one.
 - Positive horizontal wheel movement means right. raylib negates that axis on Windows.
-- `pressed` and `released` both show for a tap within one poll. raylib compares the
-  state at two polls and misses the tap in `IsKeyPressed`.
+- A key or button that goes down and up between two frames counts as pressed and as
+  released. raylib reports nothing.
 - Caps Lock and Num Lock report the physical key. raylib can report them down while the
   lock is on.
 - Losing focus releases every held key and button.

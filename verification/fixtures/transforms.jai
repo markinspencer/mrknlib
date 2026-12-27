@@ -2,7 +2,7 @@
 math :: #import "Math";
 mrknlib :: #import "mrknlib";
 
-check_point :: (name: string, actual: mrknlib.Vec2, expected: mrknlib.Vec2, tolerance: float32 = 0.0001) {
+check_point :: (name: string, actual: mrknlib.Vector2, expected: mrknlib.Vector2, tolerance: float32 = 0.0001) {
     if math.abs(actual.x - expected.x) <= tolerance && math.abs(actual.y - expected.y) <= tolerance return;
     print("FAIL % expected (%, %), got (%, %)\n", name, expected.x, expected.y,
         formatFloat(actual.x, mode = .SHORTEST), formatFloat(actual.y, mode = .SHORTEST));
@@ -10,7 +10,7 @@ check_point :: (name: string, actual: mrknlib.Vec2, expected: mrknlib.Vec2, tole
 }
 
 check_round_trip :: (transform: mrknlib.Transform2, undo: mrknlib.Transform2,
-                     point: mrknlib.Vec2, expected: mrknlib.Vec2) {
+                     point: mrknlib.Vector2, expected: mrknlib.Vector2) {
     mapped := mrknlib.transform_point(transform, point);
     check_point("composed axes", mapped, expected);
     restored := mrknlib.transform_point(undo, mapped);
@@ -24,14 +24,14 @@ check_rejected :: (name: string, transform: mrknlib.Transform2) {
         print("FAIL inverse accepted %\n", name);
         exit(1);
     }
-    for point: mrknlib.Vec2.[.{0, 0}, .{1, 0}, .{0, 1}] {
+    for point: mrknlib.Vector2.[.{0, 0}, .{1, 0}, .{0, 1}] {
         check_point(name, mrknlib.transform_point(fallback, point), point, 0);
     }
     print("Rejected % with identity fallback\n", name);
 }
 
 main :: () {
-    point := mrknlib.Vec2.{2, -3};
+    point := mrknlib.Vector2.{2, -3};
     shift := mrknlib.translation(.{7, 5});
     turn := mrknlib.rotation(math.PI / 2);
     scale := mrknlib.scaling(.{-2, 3});

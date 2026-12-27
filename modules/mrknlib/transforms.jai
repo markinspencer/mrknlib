@@ -1,21 +1,17 @@
-Vec2 :: struct {
-    x, y: float32;
-}
-
 Transform2 :: struct {
-    x_axis: Vec2 = .{1, 0};
-    y_axis: Vec2 = .{0, 1};
-    offset: Vec2;
+    x_axis: Vector2 = .{1, 0};
+    y_axis: Vector2 = .{0, 1};
+    offset: Vector2;
 }
 
 Transform3 :: struct {
-    x_axis: Vec3 = .{1, 0, 0};
-    y_axis: Vec3 = .{0, 1, 0};
-    z_axis: Vec3 = .{0, 0, 1};
-    offset: Vec3;
+    x_axis: Vector3 = .{1, 0, 0};
+    y_axis: Vector3 = .{0, 1, 0};
+    z_axis: Vector3 = .{0, 0, 1};
+    offset: Vector3;
 }
 
-translation :: (offset: Vec2) -> Transform2 {
+translation :: (offset: Vector2) -> Transform2 {
     return .{offset = offset};
 }
 
@@ -25,7 +21,7 @@ rotation :: (radians: float32) -> Transform2 {
     return .{x_axis = .{cosine, sine}, y_axis = .{-sine, cosine}};
 }
 
-scaling :: (factors: Vec2) -> Transform2 {
+scaling :: (factors: Vector2) -> Transform2 {
     return .{x_axis = .{factors.x, 0}, y_axis = .{0, factors.y}};
 }
 
@@ -37,7 +33,7 @@ compose :: (outer: Transform2, inner: Transform2) -> Transform2 {
     };
 }
 
-transform_point :: (transform: Transform2, point: Vec2) -> Vec2 {
+transform_point :: (transform: Transform2, point: Vector2) -> Vector2 {
     return map_vector(transform, point, transform.offset);
 }
 
@@ -63,7 +59,7 @@ inverse :: (transform: Transform2) -> Transform2, bool {
 
 Math :: #import "Math";
 
-map_vector :: (transform: Transform2, vector: Vec2, offset: Vec2 = .{}) -> Vec2 {
+map_vector :: (transform: Transform2, vector: Vector2, offset: Vector2 = .{}) -> Vector2 {
     x: float64 = vector.x;
     y: float64 = vector.y;
     return .{
@@ -72,6 +68,6 @@ map_vector :: (transform: Transform2, vector: Vec2, offset: Vec2 = .{}) -> Vec2 
     };
 }
 
-cross :: (a: Vec2, b: Vec2) -> float64 {
+cross :: (a: Vector2, b: Vector2) -> float64 {
     return cast(float64) a.x * b.y - cast(float64) a.y * b.x;
 }

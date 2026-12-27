@@ -12,7 +12,7 @@ paint_pixel :: (image: *Image, x: s32, y: s32, color: Color) -> bool, error: str
     return true, "";
 }
 
-paint_pixel :: (image: *Image, position: Vec2, color: Color) -> bool, error: string {
+paint_pixel :: (image: *Image, position: Vector2, color: Color) -> bool, error: string {
     if !all_finite(position) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -20,7 +20,7 @@ paint_pixel :: (image: *Image, position: Vec2, color: Color) -> bool, error: str
     return true, "";
 }
 
-paint_line :: (image: *Image, start: Vec2, end: Vec2, color: Color, thickness: s32 = 1) -> bool, error: string {
+paint_line :: (image: *Image, start: Vector2, end: Vector2, color: Color, thickness: s32 = 1) -> bool, error: string {
     if !all_finite(start, end) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -28,7 +28,7 @@ paint_line :: (image: *Image, start: Vec2, end: Vec2, color: Color, thickness: s
     return true, "";
 }
 
-paint_line_strip :: (image: *Image, points: [] Vec2, color: Color) -> bool, error: string {
+paint_line_strip :: (image: *Image, points: [] Vector2, color: Color) -> bool, error: string {
     if !all_finite(..points) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -36,11 +36,11 @@ paint_line_strip :: (image: *Image, points: [] Vec2, color: Color) -> bool, erro
     return true, "";
 }
 
-paint_triangle :: (image: *Image, a: Vec2, b: Vec2, c: Vec2, color: Color) -> bool, error: string {
-    return paint_triangle_fan(image, Vec2.[a, b, c], color);
+paint_triangle :: (image: *Image, a: Vector2, b: Vector2, c: Vector2, color: Color) -> bool, error: string {
+    return paint_triangle_fan(image, Vector2.[a, b, c], color);
 }
 
-paint_triangle :: (image: *Image, a: Vec2, b: Vec2, c: Vec2,
+paint_triangle :: (image: *Image, a: Vector2, b: Vector2, c: Vector2,
                    a_color: Color, b_color: Color, c_color: Color) -> bool, error: string {
     if !all_finite(a, b, c) return false, NOT_FINITE;
     canvas, error := open_canvas(image);
@@ -55,7 +55,7 @@ paint_triangle :: (image: *Image, a: Vec2, b: Vec2, c: Vec2,
     return true, "";
 }
 
-paint_triangle_lines :: (image: *Image, a: Vec2, b: Vec2, c: Vec2, color: Color) -> bool, error: string {
+paint_triangle_lines :: (image: *Image, a: Vector2, b: Vector2, c: Vector2, color: Color) -> bool, error: string {
     if !all_finite(a, b, c) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -65,7 +65,7 @@ paint_triangle_lines :: (image: *Image, a: Vec2, b: Vec2, c: Vec2, color: Color)
     return true, "";
 }
 
-paint_triangle_fan :: (image: *Image, points: [] Vec2, color: Color) -> bool, error: string {
+paint_triangle_fan :: (image: *Image, points: [] Vector2, color: Color) -> bool, error: string {
     if !all_finite(..points) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -73,7 +73,7 @@ paint_triangle_fan :: (image: *Image, points: [] Vec2, color: Color) -> bool, er
     return true, "";
 }
 
-paint_triangle_strip :: (image: *Image, points: [] Vec2, color: Color) -> bool, error: string {
+paint_triangle_strip :: (image: *Image, points: [] Vector2, color: Color) -> bool, error: string {
     if !all_finite(..points) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -92,7 +92,7 @@ paint_rectangle :: (image: *Image, rectangle: Rectangle, color: Color) -> bool, 
 }
 
 paint_rectangle :: (image: *Image, rectangle: Rectangle, color: Color, radians: float32,
-                    origin: Vec2 = .{}) -> bool, error: string {
+                    origin: Vector2 = .{}) -> bool, error: string {
     if !all_finite(rectangle) || !all_finite(origin) || !Math.is_finite(radians) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -111,8 +111,8 @@ paint_rectangle :: (image: *Image, rectangle: Rectangle, top_left: Color, bottom
     canvas, error := open_canvas(image);
     if error return false, error;
     if rectangle.width <= 0 || rectangle.height <= 0 return true, "";
-    left_edge := Row_Blend.{rectangle.y, rectangle.height, color_to_vec4(top_left), color_to_vec4(bottom_left)};
-    right_edge := Row_Blend.{rectangle.y, rectangle.height, color_to_vec4(top_right), color_to_vec4(bottom_right)};
+    left_edge := Row_Blend.{rectangle.y, rectangle.height, color_normalize(top_left), color_normalize(bottom_left)};
+    right_edge := Row_Blend.{rectangle.y, rectangle.height, color_normalize(top_right), color_normalize(bottom_right)};
     left, right := outer_range(rectangle.x, rectangle.width);
     top, bottom := outer_range(rectangle.y, rectangle.height);
     first, end := visible(top, bottom, canvas.height);
@@ -136,7 +136,7 @@ paint_rectangle_lines :: (image: *Image, rectangle: Rectangle, color: Color, thi
     return true, "";
 }
 
-paint_circle :: (image: *Image, center: Vec2, radius: float32, color: Color) -> bool, error: string {
+paint_circle :: (image: *Image, center: Vector2, radius: float32, color: Color) -> bool, error: string {
     if !all_finite(center) || !Math.is_finite(radius) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -152,13 +152,13 @@ paint_circle :: (image: *Image, center: Vec2, radius: float32, color: Color) -> 
     return true, "";
 }
 
-paint_circle :: (image: *Image, center: Vec2, radius: float32, inner: Color, outer: Color) -> bool, error: string {
+paint_circle :: (image: *Image, center: Vector2, radius: float32, inner: Color, outer: Color) -> bool, error: string {
     if !all_finite(center) || !Math.is_finite(radius) return false, NOT_FINITE;
     canvas, error := open_canvas(image);
     if error return false, error;
     if radius <= 0 return true, "";
     middle := exact(center);
-    blend := Radial_Blend.{center = middle, radius = radius, inner = color_to_vec4(inner), outer = color_to_vec4(outer)};
+    blend := Radial_Blend.{center = middle, radius = radius, inner = color_normalize(inner), outer = color_normalize(outer)};
     first, end := visible(Math.floor(middle.y - radius), Math.ceil(middle.y + radius), canvas.height);
     for y: first..end-1 {
         blend.y = cast(float64) y;
@@ -170,7 +170,7 @@ paint_circle :: (image: *Image, center: Vec2, radius: float32, inner: Color, out
     return true, "";
 }
 
-paint_circle_lines :: (image: *Image, center: Vec2, radius: float32, color: Color) -> bool, error: string {
+paint_circle_lines :: (image: *Image, center: Vector2, radius: float32, color: Color) -> bool, error: string {
     if !all_finite(center) || !Math.is_finite(radius) return false, NOT_FINITE;
     canvas, error := open_canvas(image, color);
     if error return false, error;
@@ -190,7 +190,7 @@ paint_circle_lines :: (image: *Image, center: Vec2, radius: float32, color: Colo
     return true, "";
 }
 
-paint_image :: (image: *Image, source: Image, position: Vec2, tint: Color = WHITE, scale: float32 = 1,
+paint_image :: (image: *Image, source: Image, position: Vector2, tint: Color = WHITE, scale: float32 = 1,
                 radians: float32 = 0) -> bool, error: string {
     if !all_finite(position) || !Math.is_finite(scale) || !Math.is_finite(radians) return false, NOT_FINITE;
     size := Math.abs(cast(float64) scale);
@@ -204,7 +204,7 @@ paint_image :: (image: *Image, source: Image, position: Vec2, tint: Color = WHIT
 }
 
 paint_image :: (image: *Image, source: Image, region: Rectangle, destination: Rectangle, tint: Color = WHITE,
-                radians: float32 = 0, origin: Vec2 = .{}) -> bool, error: string {
+                radians: float32 = 0, origin: Vector2 = .{}) -> bool, error: string {
     if !all_finite(region) || !all_finite(destination) || !all_finite(origin) || !Math.is_finite(radians) {
         return false, NOT_FINITE;
     }
@@ -241,7 +241,7 @@ Point :: struct {
 
 Canvas :: struct {
     width, height: s64;
-    format: Pixel_Format;
+    format: PixelFormat;
     pixel_size: s64;
     pixels: [] u8;
     ink: [LARGEST_PIXEL] u8;
@@ -249,19 +249,19 @@ Canvas :: struct {
 
 Corner :: struct {
     x, y: float64;
-    color: Vec4;
+    color: Vector4;
 }
 
 Row_Blend :: struct {
     start, length: float64;
-    first, last: Vec4;
+    first, last: Vector4;
 }
 
 Radial_Blend :: struct {
     center: Point;
     radius: float64;
     y: float64;
-    inner, outer: Vec4;
+    inner, outer: Vector4;
 }
 
 Circle_Arc :: struct {
@@ -281,7 +281,7 @@ Cells :: struct {
     left, top, right, bottom: s64;
 }
 
-all_finite :: (points: ..Vec2) -> bool {
+all_finite :: (points: ..Vector2) -> bool {
     for points if !Math.is_finite(it.x) || !Math.is_finite(it.y) return false;
     return true;
 }
@@ -290,7 +290,7 @@ all_finite :: (rectangle: Rectangle) -> bool {
     return all_finite(.{rectangle.x, rectangle.y}, .{rectangle.width, rectangle.height});
 }
 
-exact :: (v: Vec2) -> Point {
+exact :: (v: Vector2) -> Point {
     return .{v.x, v.y};
 }
 
@@ -298,11 +298,11 @@ whole :: (value: float64) -> float64 {
     return ifx value < 0 then Math.ceil(value) else Math.floor(value);
 }
 
-whole :: (v: Vec2) -> Point {
+whole :: (v: Vector2) -> Point {
     return .{whole(v.x), whole(v.y)};
 }
 
-nearest :: (v: Vec2) -> Point {
+nearest :: (v: Vector2) -> Point {
     return .{Math.floor(v.x + 0.5), Math.floor(v.y + 0.5)};
 }
 
@@ -370,7 +370,7 @@ fill_run :: (canvas: Canvas, y: s64, first: float64, last: float64) {
 }
 
 shade :: (canvas: Canvas, y: s64, left: float64, right: float64, blend: $Blend) {
-    values: [SPAN] Vec4 = ---;
+    values: [SPAN] Vector4 = ---;
     first, end := visible(left, right, canvas.width);
     while first < end {
         count := min(SPAN, end - first);
@@ -380,17 +380,17 @@ shade :: (canvas: Canvas, y: s64, left: float64, right: float64, blend: $Blend) 
     }
 }
 
-mix :: (start: Vec4, end: Vec4, amount: float64) -> Vec4 {
+mix :: (start: Vector4, end: Vector4, amount: float64) -> Vector4 {
     return start * cast(float32) (1 - amount) + end * cast(float32) amount;
 }
 
-color_at :: (blend: Row_Blend, position: s64) -> Vec4 {
+color_at :: (blend: Row_Blend, position: s64) -> Vector4 {
     if blend.length <= 0 return blend.first;
     amount := (position - blend.start) / blend.length;
     return mix(blend.first, blend.last, min(max(amount, 0.0), 1.0));
 }
 
-color_at :: (blend: Radial_Blend, x: s64) -> Vec4 {
+color_at :: (blend: Radial_Blend, x: s64) -> Vector4 {
     return mix(blend.inner, blend.outer, distance(blend, x) / blend.radius);
 }
 
@@ -427,11 +427,11 @@ line_slope :: (short: float64, long: float64) -> float64 {
     return ifx long <= LONGEST_STEPPED_LINE then whole(slope * LINE_STEPS) / LINE_STEPS else slope;
 }
 
-corner :: (position: Vec2, color: Color) -> Corner {
-    return .{position.x, position.y, color_to_vec4(color)};
+corner :: (position: Vector2, color: Color) -> Corner {
+    return .{position.x, position.y, color_normalize(color)};
 }
 
-fill_triangle :: (canvas: Canvas, a: Vec2, b: Vec2, c: Vec2) {
+fill_triangle :: (canvas: Canvas, a: Vector2, b: Vector2, c: Vector2) {
     triangle := Corner.[corner(a, BLANK), corner(b, BLANK), corner(c, BLANK)];
     first, end := triangle_rows(triangle, canvas.height);
     for y: first..end-1 {
@@ -511,7 +511,7 @@ turn :: (radians: float32) -> cosine: float64, sine: float64 {
     return cosine, sine;
 }
 
-place :: (rectangle: Rectangle, origin: Vec2, radians: float32) -> Placement {
+place :: (rectangle: Rectangle, origin: Vector2, radians: float32) -> Placement {
     placement := Placement.{origin = exact(origin), width = rectangle.width, height = rectangle.height};
     placement.pivot = .{cast(float64) rectangle.x + origin.x, cast(float64) rectangle.y + origin.y};
     placement.cosine, placement.sine = turn(radians);
@@ -572,7 +572,7 @@ composite :: (image: *Image, source: Image, cells: Cells, placement: Placement, 
     defer release_image(*level);
 
     canvas := open_canvas(image);
-    if is_visible blend_cells(canvas, level, region, placement, color_to_vec4(tint));
+    if is_visible blend_cells(canvas, level, region, placement, color_normalize(tint));
     return true, "";
 }
 
@@ -593,8 +593,8 @@ cut_out :: (image: Image, region: Cells) -> Image, error: string {
     return piece, "";
 }
 
-blend_cells :: (canvas: Canvas, source: Image, region: Cells, placement: Placement, tint: Vec4) {
-    sampled, tops, bottoms: [SPAN] Vec4 = ---;
+blend_cells :: (canvas: Canvas, source: Image, region: Cells, placement: Placement, tint: Vector4) {
+    sampled, tops, bottoms: [SPAN] Vector4 = ---;
     pixel_size := bytes_per_pixel(source.format);
     columns, rows := region.right - region.left, region.bottom - region.top;
     first, end := placement_rows(placement, canvas.height);
@@ -624,7 +624,7 @@ cell_at :: (position: float64, size: float64, cells: s64) -> s64 {
     return min(cast,trunc(s64) (position * cells / size), cells - 1);
 }
 
-over :: (top: Vec4, bottom: Vec4) -> Vec4 {
+over :: (top: Vector4, bottom: Vector4) -> Vector4 {
     top_alpha := opacity(top.w);
     if top_alpha == 0 return bottom;
     bottom_weight := opacity(bottom.w) * (1 - top_alpha);

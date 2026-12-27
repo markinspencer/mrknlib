@@ -3,7 +3,8 @@ mrknlib :: #import "mrknlib";
 #load "shared/cube.jai";
 
 show_mesh :: () -> string {
-    ok, error := mrknlib.open_window("mrknlib mesh", 640, 360);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(640, 360, "mrknlib mesh");
     if !ok return error;
     defer mrknlib.close_window();
 
@@ -12,30 +13,24 @@ show_mesh :: () -> string {
     if error return error;
     defer mrknlib.release_mesh(cube);
 
-    arrow: mrknlib.Texture;
+    arrow: mrknlib.Texture2D;
     arrow, error = create_arrow();
     if error return error;
-    defer mrknlib.release_texture(arrow);
+    defer mrknlib.unload_texture(arrow);
 
-    camera := mrknlib.Camera3.{position = .{0, 3, 5}, target = .{0, 0, 0}};
+    camera := mrknlib.Camera3D.{position = .{0, 3, 5}, target = .{0, 0, 0}};
     left := mrknlib.Transform3.{
         x_axis = .{0.8, 0, -0.6}, z_axis = .{0.6, 0, 0.8}, offset = .{-1.8, 0, 0}
     };
     right := mrknlib.Transform3.{
         x_axis = .{0, 1, 0}, y_axis = .{-0.8, 0, -0.6}, z_axis = .{-0.6, 0, 0.8}, offset = .{1.8, 0, 0}
     };
-    while true {
+    while !mrknlib.window_should_close() {
         reset_temporary_storage();
-        mrknlib.poll_events();
-        if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
-        if owner.status == .FAILED return start_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        defer mrknlib.cancel_frame(owner);
+        ok, error = mrknlib.begin_drawing();
+        if error return error;
+        mrknlib.clear_background(.{17, 24, 39, 255});
         ok, error = mrknlib.begin_3d(camera);
         if !ok return error;
         ok, error = mrknlib.draw_mesh(cube, arrow, left, .{74, 237, 220, 255});
@@ -44,14 +39,13 @@ show_mesh :: () -> string {
         if !ok return error;
         ok, error = mrknlib.end_3d();
         if !ok return error;
-        ok, error = mrknlib.end_frame(owner);
+        ok, error = mrknlib.end_drawing();
         if error return error;
-        if !ok sleep_milliseconds(16);
     }
     return "";
 }
 
-create_arrow :: () -> mrknlib.Texture, string {
+create_arrow :: () -> mrknlib.Texture2D, string {
     rows := string.[
         "...........",
         ".         .",

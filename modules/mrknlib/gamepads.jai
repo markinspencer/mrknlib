@@ -1,4 +1,5 @@
 MAX_GAMEPADS :: platform.MAX_GAMEPADS;
+KeyState :: platform.KeyState;
 Gamepad_Button :: platform.Gamepad_Button;
 Gamepad_Axis :: platform.Gamepad_Axis;
 
@@ -13,7 +14,7 @@ gamepad_name :: (slot: s64) -> string {
     return copy_string(to_string(SDL_GetGamepadName(handle)),, temp);
 }
 
-gamepad_button_state :: (slot: s64, button: Gamepad_Button) -> Button_State {
+gamepad_button_state :: (slot: s64, button: Gamepad_Button) -> KeyState {
     code := cast(u32) button;
     if !is_slot(slot) || code >= platform.GAMEPAD_BUTTON_COUNT return .{};
     return platform.input.gamepads[slot].buttons[code];
@@ -40,7 +41,7 @@ gamepad_axis_count :: (slot: s64) -> s64 {
 }
 
 vibrate_gamepad :: (slot: s64, left: float32, right: float32, seconds: float32) -> bool, string {
-    if platform.window.handle == null return false, NO_WINDOW;
+    if platform.window.handle == null return false, platform.NO_WINDOW;
     for float32.[left, right, seconds] {
         if !Math.is_finite(it) || it < 0 return false, "Vibration needs finite strengths and seconds of at least 0.";
     }
@@ -62,7 +63,7 @@ vibrate_gamepad :: (slot: s64, left: float32, right: float32, seconds: float32) 
 }
 
 add_gamepad_mappings :: (text: string) -> s64, string {
-    if platform.window.handle == null return 0, NO_WINDOW;
+    if platform.window.handle == null return 0, platform.NO_WINDOW;
     if !platform.input.gamepads_started return 0, "Gamepad support did not start with this window.";
     for byte: text if byte == 0 return 0, "Gamepad mappings cannot contain a null byte.";
 
@@ -86,9 +87,8 @@ add_gamepad_mappings :: (text: string) -> s64, string {
 #import "Extensions/SDL3";
 Math :: #import "Math";
 
-platform :: #import "mrknlib/platform"(Button_State);
+platform :: #import "mrknlib/platform";
 
-NO_WINDOW :: "Open a window first.";
 MAX_VIBRATION_SECONDS: float32 : 65.535;
 MAPPING_ID_DIGITS :: 32;
 

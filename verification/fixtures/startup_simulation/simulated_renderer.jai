@@ -5,11 +5,11 @@ Vec3 :: struct {
 }
 
 Transform3 :: struct {
-    x, y, z, position: Vec3;
+    x, y, z, position: Vector3;
 }
 
 Mesh_Vertex :: struct {
-    position: Vec3;
+    position: Vector3;
     u, v: float32;
 }
 
@@ -25,7 +25,7 @@ Bench_State :: struct {
     unpaced: bool;
 }
 
-Renderer_Info :: struct {
+RendererInfo :: struct {
     active: bool;
 }
 
@@ -40,13 +40,13 @@ bench_native :: () -> *Native_State {
     return *native;
 }
 
-create_texture :: (width: s64, height: s64, pixels: [] u8) -> Texture, string {
+create_texture :: (width: s64, height: s64, pixels: [] u8) -> Texture2D, string {
     native.work.copies += 1;
     native.work.copied_image_bytes += width * height * 4;
     return .{1}, "";
 }
 
-release_texture :: (texture: Texture) -> bool {
+release_texture :: (texture: Texture2D) -> bool {
     return true;
 }
 
@@ -58,6 +58,6 @@ window_should_close :: () -> bool {
     return closed;
 }
 
-renderer_info :: () -> Renderer_Info {
+renderer_info :: () -> RendererInfo {
     return .{active = !closed};
 }

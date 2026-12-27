@@ -9,14 +9,14 @@ mrknlib :: #import "mrknlib";
 
 reject :: (path: string) {
     sound, error := mrknlib.load_sound(path);
-    check(!sound.id && !sound.frames && !sound.channels && !sound.sample_rate && error.count > 0,
+    check(!sound.stream.id && !sound.frame_count && !sound.stream.channels && !sound.stream.sample_rate && error.count > 0,
           tprint("expected a load error and zero Sound for %, got % %", path, sound, error));
     print("rejected %\n", error);
 }
 
 open_default :: () {
-    ok, error := mrknlib.open_audio();
-    check(ok && !error, tprint("open_audio %", error));
+    ok, error := mrknlib.init_audio_device();
+    check(ok && !error, tprint("init_audio_device %", error));
     driver := to_string(SDL.SDL_GetCurrentAudioDriver());
     check(driver.count > 0 && driver != "dummy" && driver != "disk", "real Windows playback driver required");
     spec: SDL.SDL_AudioSpec;
@@ -26,10 +26,10 @@ open_default :: () {
     print("default output % % % Hz % channels % frames\n", driver, spec.format, spec.freq, spec.channels, frames);
 }
 
-load :: (path: string, frames: s64, channels: s32, sample_rate: s32) -> mrknlib.Sound {
+load :: (path: string, frames: u32, channels: u32, sample_rate: u32) -> mrknlib.Sound {
     sound, error := mrknlib.load_sound(path);
-    check(!error && sound.id != 0 && sound.frames == frames && sound.channels == channels &&
-          sound.sample_rate == sample_rate, tprint("load % got % %", path, sound, error));
+    check(!error && sound.stream.id != 0 && sound.frame_count == frames && sound.stream.channels == channels &&
+          sound.stream.sample_rate == sample_rate, tprint("load % got % %", path, sound, error));
     print("% %\n", path, sound);
     return sound;
 }
@@ -39,7 +39,7 @@ check_sounds :: (directory: string) {
     mono := load(tprint("%/pcm-mono.wav", directory), 4, 1, 8000);
     reset_temporary_storage();
 
-    ok, reason := mrknlib.open_audio();
+    ok, reason := mrknlib.init_audio_device();
     check(!ok && reason.count > 0, "duplicate open");
     for name: string.["invalid.wav", "unsupported.wav", "truncated.wav", "missing.wav"] {
         path := tprint("%/%", directory, name);
@@ -48,26 +48,26 @@ check_sounds :: (directory: string) {
     }
 
     stereo := load(tprint("%/pcm-stereo.wav", directory), 3, 2, 44100);
-    check(mrknlib.release_sound(mono), "mono survived rejected loads");
-    check(!mrknlib.release_sound(mono), "released mono handle");
-    mrknlib.close_audio();
-    mrknlib.close_audio();
+    check(mrknlib.unload_sound(mono), "mono survived rejected loads");
+    check(!mrknlib.unload_sound(mono), "released mono handle");
+    mrknlib.close_audio_device();
+    mrknlib.close_audio_device();
     check(!SDL.SDL_WasInit(.AUDIO), "audio still active after close");
     check(SDL.SDL_WasInit(.VIDEO) != 0, "closing audio stopped video");
     reject(tprint("%/pcm-mono.wav", directory));
 
     open_default();
     replacement := load(tprint("%/pcm-stereo.wav", directory), 3, 2, 44100);
-    check(!mrknlib.release_sound(stereo), "stale handle after reopen");
+    check(!mrknlib.unload_sound(stereo), "stale handle after reopen");
     mrknlib.close_window();
     check(SDL.SDL_WasInit(.AUDIO) != 0, "closing the window stopped audio");
-    check(mrknlib.release_sound(replacement), "release after closing window");
-    mrknlib.close_audio();
+    check(mrknlib.unload_sound(replacement), "release after closing window");
+    mrknlib.close_audio_device();
     check(!SDL.SDL_WasInit(.AUDIO | .VIDEO), "audio or video still active after shutdown");
 }
 
 missing_output :: () {
-    ok, error := mrknlib.open_audio();
+    ok, error := mrknlib.init_audio_device();
     check(!ok && contains(error, "mrknlib-missing") && !SDL.SDL_WasInit(.AUDIO),
           tprint("expected unavailable driver, got %", error));
     print("unavailable %\n", error);
@@ -88,8 +88,9 @@ main :: () {
     check(SDL.SDL_SetHintWithPriority("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0", .OVERRIDE), "disable activation");
     title := sprint("mrknlib audio %", Win.GetCurrentProcessId());
     defer free(title);
-    ok, error := mrknlib.open_window(title, 400, 240);
-    check(ok && !error, tprint("open_window %", error));
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(400, 240, title);
+    check(ok && !error, tprint("init_window %", error));
     present(title, tprint("%/before.bmp", directory), before_space);
     missing_output();
     queue_space();

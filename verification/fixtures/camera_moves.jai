@@ -6,8 +6,8 @@ Raylib :: #import "Extensions/Raylib";
 QUARTER_TURN : float32 : 1.5707963;
 THREE_FOUR_FIVE : float32 : 0.6435011;
 HUGE : float32 : 3.0e38;
-FACING_ORIGIN :: Camera3.{position = .{0, 0, 5}, target = .{0, 0, 0}};
-UNEVEN :: Camera3.{position = .{0.1, 1000, 7}, target = .{3.3, 0.1, -2}, up = .{0.3, 0.9, 0.1}};
+FACING_ORIGIN :: Camera3D.{position = .{0, 0, 5}, target = .{0, 0, 0}};
+UNEVEN :: Camera3D.{position = .{0.1, 1000, 7}, target = .{3.3, 0.1, -2}, up = .{0.3, 0.9, 0.1}};
 
 expect :: (condition: bool, format: string, args: .. Any) {
     if condition return;
@@ -17,18 +17,18 @@ expect :: (condition: bool, format: string, args: .. Any) {
     exit(1);
 }
 
-near :: (a: Vec3, b: Vec3, tolerance: float32) -> bool {
+near :: (a: Vector3, b: Vector3, tolerance: float32) -> bool {
     return abs(a.x - b.x) <= tolerance && abs(a.y - b.y) <= tolerance && abs(a.z - b.z) <= tolerance;
 }
 
-expect_pose :: (name: string, camera: Camera3, position: Vec3, target: Vec3, up: Vec3 = .{0, 1, 0}, tolerance: float32 = 0.000002) {
+expect_pose :: (name: string, camera: Camera3D, position: Vector3, target: Vector3, up: Vector3 = .{0, 1, 0}, tolerance: float32 = 0.000002) {
     expect(near(camera.position, position, tolerance), "%: position %, expected %", name, camera.position, position);
     expect(near(camera.target, target, tolerance), "%: target %, expected %", name, camera.target, target);
     expect(near(camera.up, up, tolerance), "%: up %, expected %", name, camera.up, up);
 }
 
-expect_untouched :: (name: string, after: Camera3, before: Camera3) {
-    same := memcmp(*after, *before, size_of(Camera3)) == 0;
+expect_untouched :: (name: string, after: Camera3D, before: Camera3D) {
+    same := memcmp(*after, *before, size_of(Camera3D)) == 0;
     expect(same, "%: % became %", name, before, after);
 }
 
@@ -83,40 +83,40 @@ check_pitch_limits :: () {
         expect_pose("lowest pitch", camera, .{0, 0, 5}, .{0, -4.9999975, BESIDE_STRAIGHT}, tolerance = 0.00001);
     }
 
-    steep := Camera3.{position = .{0, 0, 0}, target = .{0, 1, -0.0005}};
+    steep := Camera3D.{position = .{0, 0, 0}, target = .{0, 1, -0.0005}};
     move_camera(*steep);
     expect_pose("too steep a start", steep, .{0, 0, 0}, .{0, 0.9999995, -0.001}, tolerance = 0.0000002);
     print("Pitch limits\n");
 }
 
 check_ground :: () {
-    camera := Camera3.{position = .{0, 3, 4}, target = .{0, 0, 0}};
+    camera := Camera3D.{position = .{0, 3, 4}, target = .{0, 0, 0}};
     move_camera(*camera, forward = 1);
     expect_pose("Y-up", camera, .{0, 3, 3}, .{0, 0, -1});
 
-    Z_UP :: Vec3.{0, 0, 1};
+    Z_UP :: Vector3.{0, 0, 1};
     camera = .{position = .{0, 0, 4}, target = .{0, 3, 0}, up = Z_UP};
     move_camera(*camera, forward = 1, right = 2);
     expect_pose("Z-up", camera, .{2, 1, 4}, .{2, 4, 0}, Z_UP);
 
-    X_UP :: Vec3.{1, 0, 0};
+    X_UP :: Vector3.{1, 0, 0};
     camera = .{position = .{3, 0, 0}, target = .{0, 0, -4}, up = X_UP};
     move_camera(*camera, forward = 1, right = 2);
     expect_pose("X-up", camera, .{3, -2, -1}, .{0, -2, -5}, X_UP);
 
-    SHORT_Z_UP :: Vec3.{0, 0, 0.5};
+    SHORT_Z_UP :: Vector3.{0, 0, 0.5};
     camera = .{position = .{0, 0, 4}, target = .{0, 3, 0}, up = SHORT_Z_UP};
     move_camera(*camera, forward = 1, up = 2);
     expect_pose("short up", camera, .{0, 1, 6}, .{0, 4, 2}, SHORT_Z_UP);
 
-    LEANING :: Vec3.{0.6, 0.8, 0};
+    LEANING :: Vector3.{0.6, 0.8, 0};
     camera = .{position = .{0, 0, 5}, target = .{0, 0, 0}, up = LEANING};
     move_camera(*camera, right = 1);
     expect_pose("right stays level", camera, .{1, 0, 5}, .{1, 0, 0}, LEANING);
     move_camera(*camera, up = 5);
     expect_pose("up follows the camera", camera, .{4, 4, 5}, .{4, 4, 0}, LEANING);
 
-    BETWEEN_Y_AND_Z :: Vec3.{0, 1, 1};
+    BETWEEN_Y_AND_Z :: Vector3.{0, 1, 1};
     camera = .{position = .{0, 0, 5}, target = .{0, 0, 0}, up = BETWEEN_Y_AND_Z};
     move_camera(*camera, forward = 1);
     expect_pose("no ground direction ahead", camera, .{0, 0, 5}, .{0, 0, 0}, BETWEEN_Y_AND_Z);
@@ -138,7 +138,7 @@ check_order :: () {
     print("Order of steps\n");
 }
 
-expect_refused :: (name: string, before: Camera3) {
+expect_refused :: (name: string, before: Camera3D) {
     camera := before;
     move_camera(*camera, 1, 2, 3, 0.1, 0.2, 0.3, 4);
     expect_untouched(name, camera, before);
@@ -168,12 +168,12 @@ check_unusable :: () {
     expect_refused("up against the view", .{up = .{0, 0, 2}});
     expect_refused("slanted up along the view", .{target = .{0.1, 0.2, 0.3}, up = .{0.1, 0.2, 0.3}});
 
-    edge := Camera3.{position = .{HUGE, 0, 5}, target = .{HUGE, 0, 0}};
+    edge := Camera3D.{position = .{HUGE, 0, 5}, target = .{HUGE, 0, 0}};
     camera = edge;
     move_camera(*camera, right = HUGE);
     expect_untouched("position overflow", camera, edge);
 
-    distant := Camera3.{position = .{0, 0, 1000005}, target = .{0, 0, 1000000}};
+    distant := Camera3D.{position = .{0, 0, 1000005}, target = .{0, 0, 1000000}};
     camera = distant;
     move_camera(*camera, zoom = -9);
     expect_untouched("zoom that would land on the target", camera, distant);
@@ -182,7 +182,7 @@ check_unusable :: () {
     print("Unusable input\n");
 }
 
-vec3 :: (v: Raylib.Vector3) -> Vec3 {
+vec3 :: (v: Raylib.Vector3) -> Vector3 {
     return .{v.x, v.y, v.z};
 }
 
@@ -195,11 +195,11 @@ stops_at_pitch_limit :: (camera: Raylib.Camera3D, degrees: float32) -> bool {
 
 check_raylib :: () {
     compared, limited: s64;
-    for eye: Vec3.[.{0, 0, 5}, .{4, 2, 1}, .{-3, 12, 7}] for target: Vec3.[.{1, 2, -3}, .{6, -1, 2}]
-    for up: Vec3.[.{0, 1, 0}, .{0, 0, 1}, .{1, 0, 0}, .{0.6, 0.8, 0}, .{0, 0.6, -0.8}]
-    for movement: Vec3.[.{}, .{1, -2, 0.5}, .{-3, 1, 2}] for degrees: Vec3.[.{}, .{30, 20, 10}, .{-100, -70, 200}, .{5, 170, -40}]
+    for eye: Vector3.[.{0, 0, 5}, .{4, 2, 1}, .{-3, 12, 7}] for target: Vector3.[.{1, 2, -3}, .{6, -1, 2}]
+    for up: Vector3.[.{0, 1, 0}, .{0, 0, 1}, .{1, 0, 0}, .{0.6, 0.8, 0}, .{0, 0.6, -0.8}]
+    for movement: Vector3.[.{}, .{1, -2, 0.5}, .{-3, 1, 2}] for degrees: Vector3.[.{}, .{30, 20, 10}, .{-100, -70, 200}, .{5, 170, -40}]
     for zoom: float32.[0, 3, -2, -50] {
-        camera := Camera3.{position = eye, target = target, up = up};
+        camera := Camera3D.{position = eye, target = target, up = up};
         reference := Raylib.Camera3D.{position = .{eye.x, eye.y, eye.z}, target = .{target.x, target.y, target.z},
                                       up = .{up.x, up.y, up.z}, fovy = 60, projection = Raylib.CAMERA_PERSPECTIVE};
         at_limit := stops_at_pitch_limit(reference, degrees.y);

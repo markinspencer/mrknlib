@@ -18,7 +18,7 @@ expect_gesture :: (label: string, kind: m.Gesture) -> m.Gesture_State {
     return state;
 }
 
-expect_vector :: (label: string, vector: m.Vec2, angle: float32, x: float32, y: float32, expected_angle: float32) {
+expect_vector :: (label: string, vector: m.Vector2, angle: float32, x: float32, y: float32, expected_angle: float32) {
     check(abs(vector.x - x) < 0.00001 && abs(vector.y - y) < 0.00001, "%: vector %, expected (%, %)", label, vector, x, y);
     check(abs(angle - expected_angle) < 0.0001, "%: angle %, expected %", label, angle, expected_angle);
 }
@@ -50,7 +50,7 @@ check_closed :: () {
 }
 
 check_contacts :: () {
-    m.set_pointer_transform(offset = .{50, 50}, scale = .{3, 3});
+    transform_mouse(50, 50, 3, 3);
     land(5, 10, 100, 60);
     poll_snapshot();
     first := m.touch_contacts()[0].id;
@@ -101,7 +101,7 @@ check_contacts :: () {
     lift(5, 110, 10, 20);
     poll_snapshot();
     expect_contacts("all lifted");
-    m.set_pointer_transform();
+    transform_mouse();
 
     land(1, 120, 10, 10, window = fixture_id + 1);
     land(1, 120, 10, 10, screen = SDL.SDL_MOUSE_TOUCHID);
@@ -433,7 +433,7 @@ check_enabled :: () {
 }
 
 check_mouse :: () {
-    m.set_pointer_transform(offset = .{50, 50}, scale = .{3, 3});
+    transform_mouse(50, 50, 3, 3);
     queue_mouse_motion(990, 300, 200);
     poll_snapshot();
     expect_nothing("motion without a button");
@@ -447,7 +447,7 @@ check_mouse :: () {
     queue_mouse_button(false, 1400, 140, 80);
     poll_snapshot();
     expect_nothing("left release");
-    m.set_pointer_transform();
+    transform_mouse();
 
     queue_mouse_button(true, 2000, 100, 120);
     poll_snapshot();

@@ -45,8 +45,8 @@ SWATCHES :: Swatch.[
 ];
 
 LABEL :: "A☃";
-A_MASK :: u8.[0, 0, 0x20, 0x50, 0x88, 0x88, 0x88, 0xf8, 0x88, 0x88, 0x88, 0, 0];
-QUESTION_MASK :: u8.[0, 0, 0x70, 0x88, 0x88, 0x08, 0x10, 0x20, 0x20, 0, 0x20, 0, 0];
+A_MASK :: u8.[0, 0xfc, 0x84, 0x84, 0xfc, 0x84, 0x84, 0x84, 0, 0];
+QUESTION_MASK :: u8.[0, 0xfc, 0x84, 0x84, 0x3c, 0x20, 0, 0x20, 0, 0];
 EXPLICIT_A :: u8.[0x60, 0x90, 0xf0, 0x90, 0x90];
 
 expected_width: s32;
@@ -59,7 +59,7 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_metrics :: (metrics: m.Text_Metrics, error: string, expected: m.Text_Metrics, label: string) {
+check_metrics :: (metrics: m.TextMetrics, error: string, expected: m.TextMetrics, label: string) {
     check(!error && metrics.width == expected.width && metrics.height == expected.height &&
           metrics.first_baseline == expected.first_baseline && metrics.line_height == expected.line_height &&
           metrics.line_count == expected.line_count && metrics.fallback_count == expected.fallback_count,
@@ -68,31 +68,37 @@ check_metrics :: (metrics: m.Text_Metrics, error: string, expected: m.Text_Metri
 
 check_inputs :: (borrowed: m.Font) {
     check(borrowed.id != 0 && m.get_font_default().id == borrowed.id, "stable borrowed font");
-    check(!m.release_font(borrowed), "refuse to release borrowed font");
+    check(!m.unload_font(borrowed), "refuse to release borrowed font");
 
-    metrics, error := m.measure_default_text(LABEL, 2);
-    check_metrics(metrics, error, .{24, 26, 22, 26, 1, 1}, "default advance, baseline, fallback");
-    metrics, error = m.measure_text(borrowed, "A?\né ", 2);
-    check_metrics(metrics, error, .{24, 52, 22, 26, 2, 0}, "borrowed font, accent, space and newline");
-    metrics, error = m.measure_default_text("A\xff", 2);
-    check_metrics(metrics, error, .{24, 26, 22, 26, 1, 1}, "malformed byte");
-    metrics, error = m.measure_default_text("");
-    check_metrics(metrics, error, .{0, 13, 11, 13, 1, 0}, "empty text");
-    _, error = m.measure_default_text(LABEL, 0);
+    metrics, error := m.measure_text_lines(borrowed, LABEL, 20, 0);
+    check_metrics(metrics, error, .{24, 20, 16, 22, 1, 1}, "default advance, baseline, fallback");
+    metrics, error = m.measure_text_lines(borrowed, "A?\né ", 20, 0);
+    check_metrics(metrics, error, .{24, 42, 16, 22, 2, 0}, "borrowed font, accent, space and newline");
+    metrics, error = m.measure_text_lines(borrowed, "A\xff", 20, 0);
+    check_metrics(metrics, error, .{24, 20, 16, 22, 1, 1}, "malformed byte");
+    metrics, error = m.measure_text_lines(borrowed, "", 10, 0);
+    check_metrics(metrics, error, .{0, 10, 8, 12, 1, 0}, "empty text");
+    metrics, error = m.measure_text_lines(borrowed, "WW\niii", 20, 2);
+    check_metrics(metrics, error, .{30, 42, 16, 22, 2, 0}, "width of the widest line");
+    area := m.measure_text(borrowed, "WW\niii", 20, 2);
+    check(area.x == 32 && area.y == 42, tprint("raylib's area of two lines, got %", area));
+    metrics, error = m.measure_text_lines(borrowed, "A\t☃", 10, 1);
+    check_metrics(metrics, error, .{20, 10, 8, 12, 1, 1}, "tab beside a missing character");
+    _, error = m.measure_text_lines(borrowed, LABEL, 0, 0);
     check(error.count > 0, "reject zero scale");
-    _, error = m.measure_text(.{}, LABEL);
-    check(error.count > 0 && !m.release_font(.{}), "reject zero font handle");
-    ok, reason := m.draw_default_text(LABEL, .{});
+    _, error = m.measure_text_lines(.{}, LABEL, 10, 0);
+    check(error.count > 0 && !m.unload_font(.{}), "reject zero font handle");
+    ok, reason := m.draw_text(m.get_font_default(), LABEL, .{}, 10, 0, m.WHITE);
     check(!ok && reason, "reject drawing before a frame");
 
     for swatch: SWATCHES {
         using swatch.actual;
-        bytes: RGBA = .[red, green, blue, alpha];
+        bytes: RGBA = .[r, g, b, a];
         for byte, channel: bytes {
             check(byte == swatch.expected[channel],
                   tprint("% channel % is %, expected %", swatch.name, channel, byte, swatch.expected[channel]));
         }
-        print("COLOR % % % % %\n", swatch.name, red, green, blue, alpha);
+        print("COLOR % % % % %\n", swatch.name, r, g, b, a);
     }
 }
 
@@ -105,8 +111,8 @@ pixels :: (x: s64, y: s64) -> RGB {
     }
 
     left := expected_width / 2 - 12;
-    if left <= x && x < left + 24 && 36 <= y && y < 62 {
-        if y == 58 return .[102, 191, 255];
+    if left <= x && x < left + 24 && 36 <= y && y < 56 {
+        if y == 52 return .[102, 191, 255];
         row := (y - 36) / 2;
         column := (x - left) / 2;
         if column < 6 && A_MASK[row] & (0x80 >> column) return .[245, 245, 245];
@@ -124,52 +130,53 @@ pixels :: (x: s64, y: s64) -> RGB {
 }
 
 open_fixture :: (title: string, width: s32, height: s32) {
-    ok, error := m.open_window(title, width, height);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(width, height, title);
     check(ok && !error, error);
 }
 
 draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m.Font,
-               explicit: m.Font = .{}, release := false, marker: m.Texture = .{}) {
-    m.poll_events();
-    w, h := m.window_size();
-    pw, ph := m.drawable_size();
+               explicit: m.Font = .{}, release := false, marker: m.Texture2D = .{}) {
+    m.poll_input_events();
+    w, h := m.get_screen_width(), m.get_screen_height();
+    pw, ph := m.get_render_width(), m.get_render_height();
     check(w == width && h == height && pw == w && ph == h, tprint("logical %x% drawable %x%", w, h, pw, ph));
     owner, error := m.begin_frame(m.DARKBLUE);
     check(owner.status == .READY && !error, error);
     ok: bool;
 
     for swatch, index: SWATCHES {
-        m.draw_rectangle(xx (14 + (index % 13) * 16), xx (8 + (index / 13) * 12), 16, 12, swatch.actual);
+        m.draw_rectangle(.{xx (14 + (index % 13) * 16), xx (8 + (index / 13) * 12), 16, 12}, swatch.actual);
     }
-    metrics, reason := m.measure_default_text(LABEL, 2);
-    check_metrics(metrics, reason, .{24, 26, 22, 26, 1, 1}, "measure while drawing");
-    x := cast(float32) ((w - metrics.width) / 2);
-    m.draw_rectangle(x, xx (36 + metrics.first_baseline), xx metrics.width, 1, m.SKYBLUE);
+    metrics, reason := m.measure_text_lines(borrowed, LABEL, 20, 0);
+    check_metrics(metrics, reason, .{24, 20, 16, 22, 1, 1}, "measure while drawing");
+    x := (cast(float32) w - metrics.width) / 2;
+    m.draw_rectangle(.{x, 36 + metrics.first_baseline, metrics.width, 1}, m.SKYBLUE);
     if explicit.id {
-        ok, error = m.draw_text(borrowed, LABEL, .{x, 36}, scale = 2, tint = m.RAYWHITE);
+        ok, error = m.draw_text(borrowed, LABEL, .{x, 36}, xx (borrowed.base_size * 2), 0, m.RAYWHITE);
     } else {
-        ok, error = m.draw_default_text(LABEL, .{x, 36}, scale = 2, tint = m.RAYWHITE);
+        ok, error = m.draw_text(m.get_font_default(), LABEL, .{x, 36}, 20, 0, m.RAYWHITE);
     }
     check(ok && !error, error);
-    check(!m.release_font(borrowed), "borrowed handle cannot be released during a frame");
+    check(!m.unload_font(borrowed), "borrowed handle cannot be released during a frame");
 
     if explicit.id {
-        metrics, reason = m.measure_text(explicit, "AA", 3);
-        check_metrics(metrics, reason, .{30, 18, 15, 18, 1, 0}, "explicit BDF metrics");
-        ok, error = m.draw_text(explicit, "AA", .{24, 80}, scale = 3, tint = m.GOLD);
+        metrics, reason = m.measure_text_lines(explicit, "AA", xx (explicit.base_size * 3), 0);
+        check_metrics(metrics, reason, .{30, 18, 15, 20, 1, 0}, "explicit BDF metrics");
+        ok, error = m.draw_text(explicit, "AA", .{24, 80}, xx (explicit.base_size * 3), 0, m.GOLD);
         check(ok && !error, error);
     }
     if marker.id {
-        drawn, diagnostic := m.draw_sprite(marker, .{10, 92}, scale = .{4, 4});
+        drawn, diagnostic := m.draw_texture(marker, .{10, 92}, 0, 4);
         check(drawn && !diagnostic, tprint("draw unrelated texture: %", diagnostic));
     }
     if release {
-        check(m.release_font(explicit), "release explicit font with glyphs queued");
-        ok, error = m.draw_text(explicit, "A", .{});
-        check(!ok && contains(error, "live font") && !m.release_font(explicit),
+        check(m.unload_font(explicit), "release explicit font with glyphs queued");
+        ok, error = m.draw_text(explicit, "A", .{}, xx (explicit.base_size), 0, m.WHITE);
+        check(!ok && contains(error, "live font") && !m.unload_font(explicit),
               tprint("reject stale draw and release in same frame, got %", error));
     }
-    ok, error = m.end_frame(owner);
+    _, error, ok = m.end_frame(owner);
     check(ok && !error, error);
     check_renderer(DRAWING_RENDERER, m.renderer_info());
 
@@ -180,8 +187,8 @@ draw_scene :: (width: s32, height: s32, title: string, file: string, borrowed: m
 }
 
 check_stale :: (font: m.Font) {
-    _, error := m.measure_text(font, LABEL);
-    check(contains(error, "live font") && !m.release_font(font),
+    _, error := m.measure_text_lines(font, LABEL, 6, 0);
+    check(contains(error, "live font") && !m.unload_font(font),
           tprint("reject stale measure and release, got %", error));
 }
 
@@ -214,8 +221,8 @@ main :: () {
     draw_scene(384, 176, title, tprint("%/resized.bmp", args[1]), borrowed, font);
     m.close_window();
 
-    metrics, reason := m.measure_text(borrowed, LABEL, 2);
-    check_metrics(metrics, reason, .{24, 26, 22, 26, 1, 1}, "borrowed font after window close");
+    metrics, reason := m.measure_text_lines(borrowed, LABEL, 20, 0);
+    check_metrics(metrics, reason, .{24, 20, 16, 22, 1, 1}, "borrowed font after window close");
     check(m.get_font_default().id == borrowed.id, "same borrowed font after window close");
     open_fixture(title, 384, 176);
     marker, texture_error := m.create_texture(1, 1, u8.[221, 13, 199, 255]);
@@ -227,7 +234,7 @@ main :: () {
     check(replacement.id && !reload_error, reload_error);
     check_stale(font);
     draw_scene(384, 176, title, tprint("%/replacement.bmp", args[1]), borrowed, replacement, marker = marker);
-    check(m.release_font(replacement) && m.release_texture(marker), "release owned resources");
+    check(m.unload_font(replacement) && m.unload_texture(marker), "release owned resources");
     m.close_window();
     print("PASS % default font and colors\n", DRAWING_RENDERER);
 }

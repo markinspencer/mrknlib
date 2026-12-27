@@ -31,18 +31,18 @@ exported_source :: () -> string {
     saved: Saved;
     Library.set_write_text_callback(save, *saved);
     defer Library.set_write_text_callback(null);
-    image: Library.Image = .{width = 5, height = 3, format = .RGB8, mip_levels = 3, pixels = LEVEL_BYTES};
+    image: Library.Image = .{width = 5, height = 3, format = .UNCOMPRESSED_R8G8B8, mip_levels = 3, pixels = LEVEL_BYTES};
     Library.export_image_code("ship.jai", image, "Ship_2");
     return saved.source;
 }
 
 check_compiled_image :: () {
-    require(Ship_2.width == 5 && Ship_2.height == 3 && Ship_2.format == .RGB8 && Ship_2.mip_levels == 3,
+    require(Ship_2.width == 5 && Ship_2.height == 3 && Ship_2.format == .UNCOMPRESSED_R8G8B8 && Ship_2.mip_levels == 3,
         "the compiled image is %", Ship_2);
     require(cast(string) Ship_2.pixels == cast(string) LEVEL_BYTES, "the compiled image has the pixels %", Ship_2.pixels);
     copy, error := Library.copy_image(Ship_2);
     require(!error && copy.pixels.data != Ship_2.pixels.data, "the compiled image could not be copied: %", error);
-    converted, convert_error := Library.convert_image(*copy, .RGBA8);
+    converted, convert_error := Library.convert_image(*copy, .UNCOMPRESSED_R8G8B8A8);
     require(converted, "a copy of the compiled image could not be edited: %", convert_error);
     color := Library.read_pixel(copy, 1, 0);
     require(color == Library.Color.{0x10, 0x7f, 0x80, 255}, "pixel 1 of the compiled image is %", color);
@@ -54,7 +54,7 @@ check_names :: () {
     saved: Saved;
     Library.set_write_text_callback(save, *saved);
     defer Library.set_write_text_callback(null);
-    image: Library.Image = .{width = 1, height = 1, format = .GRAY8, pixels = .[7]};
+    image: Library.Image = .{width = 1, height = 1, format = .UNCOMPRESSED_GRAYSCALE, pixels = .[7]};
 
     for name: string.["a", "_a", "PLAYER_2", "If", "u80"] {
         saved.source = "";

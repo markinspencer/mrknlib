@@ -9,9 +9,9 @@ QUARTER_TURN : float32 : 1.5707963;
 HALF_ROOT : float32 : 0.70710677;
 HUGE : float32 : 3.0e38;
 SUBNORMAL :: cast(float32) 1.0e-39;
-X_AXIS :: Vec3.{1, 0, 0};
-Y_AXIS :: Vec3.{0, 1, 0};
-Z_AXIS :: Vec3.{0, 0, 1};
+X_AXIS :: Vector3.{1, 0, 0};
+Y_AXIS :: Vector3.{0, 1, 0};
+Z_AXIS :: Vector3.{0, 0, 1};
 QUARTER_ABOUT_X :: Rotation.{HALF_ROOT, 0, 0, HALF_ROOT};
 QUARTER_ABOUT_Y :: Rotation.{0, HALF_ROOT, 0, HALF_ROOT};
 QUARTER_ABOUT_Z :: Rotation.{0, 0, HALF_ROOT, HALF_ROOT};
@@ -38,11 +38,11 @@ expect :: (name: string, actual: float32, expected: float32, tolerance: float32 
     expect(name, float32.[actual], float32.[expected], tolerance);
 }
 
-expect :: (name: string, actual: Vec3, expected: Vec3, tolerance: float32 = 0.000002) {
+expect :: (name: string, actual: Vector3, expected: Vector3, tolerance: float32 = 0.000002) {
     expect(name, float32.[actual.x, actual.y, actual.z], float32.[expected.x, expected.y, expected.z], tolerance);
 }
 
-expect :: (name: string, actual: Vec4, expected: Vec4) {
+expect :: (name: string, actual: Vector4, expected: Vector4) {
     expect(name, float32.[actual.x, actual.y, actual.z, actual.w],
         float32.[expected.x, expected.y, expected.z, expected.w], 0.000002);
 }
@@ -61,7 +61,7 @@ expect_rejected :: (name: string, actual: Matrix, ok: bool) {
     expect(name, (cast(*[16] float32) *actual).*, float32.[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 0);
 }
 
-expect_rejected :: (name: string, actual: Vec3, ok: bool) {
+expect_rejected :: (name: string, actual: Vector3, ok: bool) {
     expect(name, !ok);
     expect(name, actual, .{0, 0, 0}, 0);
 }
@@ -72,7 +72,7 @@ with_entry :: (matrix: Matrix, index: int, value: float32) -> Matrix {
     return result;
 }
 
-with_component :: (v: Vec3, index: int, value: float32) -> Vec3 {
+with_component :: (v: Vector3, index: int, value: float32) -> Vector3 {
     result := v;
     (cast(*float32) *result)[index] = value;
     return result;
@@ -88,7 +88,7 @@ check_matrix_arithmetic :: () {
     expect("scalar * matrix", 2 * a, twice);
     expect("a * b", a * b, .{.{11, 14, 17, 20}, .{28, 32, 36, 40}, .{27, 30, 33, 36}, .{14, 16, 18, 20}});
     expect("b * a", b * a, .{.{5, 10, 5, 8}, .{17, 26, 13, 20}, .{29, 42, 21, 32}, .{41, 58, 29, 44}});
-    expect("matrix applied to four components", apply(a, Vec4.{1, 2, 3, 4}), .{90, 100, 110, 120});
+    expect("matrix applied to four components", apply(a, Vector4.{1, 2, 3, 4}), .{90, 100, 110, 120});
     expect("trace", trace(a), 34);
     expect("transpose", transpose(a), .{.{1, 5, 9, 13}, .{2, 6, 10, 14}, .{3, 7, 11, 15}, .{4, 8, 12, 16}});
     print("Matrix arithmetic\n");
@@ -118,7 +118,7 @@ check_inverse :: () {
     for scale: float32.[1.0e-24, 1.0e24] {
         result, ok = inverse_matrix(scaling_matrix(.{scale, scale, scale}));
         expect("inverse accepts an extreme scale", ok);
-        expect("extreme scale inverse", apply(result, Vec3.{scale, -scale, 2 * scale}), .{1, -1, 2});
+        expect("extreme scale inverse", apply(result, Vector3.{scale, -scale, 2 * scale}), .{1, -1, 2});
     }
 
     result, ok = inverse_matrix(.{.{1, 2, 3, 4}, .{5, 6, 7, 8}, .{9, 10, 11, 12}, .{13, 14, 15, 16}});
@@ -148,7 +148,7 @@ check_inverse :: () {
 }
 
 check_builders :: () {
-    v := Vec3.{1, 2, 3};
+    v := Vector3.{1, 2, 3};
     expect("translation_matrix", translation_matrix(.{7, 5, 1}), .{offset = .{7, 5, 1, 1}});
     expect("scaling_matrix", scaling_matrix(.{2, -3, 4}), .{.{2, 0, 0, 0}, .{0, -3, 0, 0}, .{0, 0, 4, 0}, .{0, 0, 0, 1}});
     expect("turn about x", apply(rotation_matrix(X_AXIS, QUARTER_TURN), v), .{1, -3, 2});
@@ -161,8 +161,8 @@ check_builders :: () {
 
     turn := rotation_matrix(Z_AXIS, QUARTER_TURN);
     shift := translation_matrix(.{7, 5, 1});
-    expect("shift * turn", apply(shift * turn, Vec3.{2, -3, 4}), .{10, 7, 5});
-    expect("turn * shift", apply(turn * shift, Vec3.{2, -3, 4}), .{-2, 9, 5});
+    expect("shift * turn", apply(shift * turn, Vector3.{2, -3, 4}), .{10, 7, 5});
+    expect("turn * shift", apply(turn * shift, Vector3.{2, -3, 4}), .{-2, 9, 5});
 
     about_x, about_y, about_z := rotation_matrix(X_AXIS, QUARTER_TURN), rotation_matrix(Y_AXIS, QUARTER_TURN), turn;
     expect("raymath XYZ order", apply(about_x * about_y * about_z, v), .{3, -2, 1});
@@ -174,8 +174,8 @@ check_projections :: () {
     result, ok := frustum_matrix(-1, 3, -3, 1, 1, 3);
     expect("frustum_matrix accepts six bounds", ok);
     expect("frustum_matrix", result, .{.{0.5, 0, 0, 0}, .{0, 0.5, 0, 0}, .{0.5, -0.5, -2, -1}, .{0, 0, -3, 0}});
-    expect("frustum near corner", apply(result, Vec4.{-1, -3, -1, 1}), .{-1, -1, -1, 1});
-    expect("frustum far corner", apply(result, Vec4.{9, 3, -3, 1}), .{3, 3, 3, 3});
+    expect("frustum near corner", apply(result, Vector4.{-1, -3, -1, 1}), .{-1, -1, -1, 1});
+    expect("frustum far corner", apply(result, Vector4.{9, 3, -3, 1}), .{3, 3, 3, 3});
     result, ok = perspective_matrix(QUARTER_TURN, 2, 1, 3);
     expect("perspective_matrix accepts a quarter turn", ok);
     expect("perspective_matrix", result, .{.{0.5, 0, 0, 0}, .{0, 1, 0, 0}, .{0, 0, -2, -1}, .{0, 0, -3, 0}});
@@ -227,7 +227,7 @@ check_projections :: () {
 }
 
 check_views :: () {
-    v := Vec3.{4, 6, -1};
+    v := Vector3.{4, 6, -1};
     result, ok := look_at_matrix(.{1, 2, 3}, .{1, 2, 0}, Y_AXIS);
     expect("look_at_matrix accepts a view", ok);
     expect("look_at_matrix along -z", result, .{offset = .{-1, -2, -3, 1}});
@@ -250,7 +250,7 @@ check_views :: () {
         result, ok = look_at_matrix(v, .{}, with_component(Y_AXIS, index, bad));
         expect_rejected("look_at_matrix rejects one non-finite up component", result, ok);
     }
-    far := Vec3.{HUGE, HUGE, 0};
+    far := Vector3.{HUGE, HUGE, 0};
     result, ok = look_at_matrix(far, .{2.8e38, 3.2e38, 0}, Z_AXIS);
     expect_rejected("look_at_matrix rejects an x offset past float32", result, ok);
     result, ok = look_at_matrix(far, .{2.8e38, 3.2e38, 0}, .{1, 1, 0});
@@ -298,15 +298,15 @@ check_quaternion_arithmetic :: () {
     expect("quaternion * quaternion", a * b, .{-36, -102, 184, -88});
     expect("i * j", Rotation.{1, 0, 0, 0} * Rotation.{0, 1, 0, 0}, .{0, 0, 1, 0});
     expect("j * i", Rotation.{0, 1, 0, 0} * Rotation.{1, 0, 0, 0}, .{0, 0, -1, 0});
-    expect("x turn before y turn", rotate(Vec3.{1, 2, 3}, QUARTER_ABOUT_Y * QUARTER_ABOUT_X), .{2, -3, -1});
-    expect("y turn before x turn", rotate(Vec3.{1, 2, 3}, QUARTER_ABOUT_X * QUARTER_ABOUT_Y), .{3, 1, 2});
+    expect("x turn before y turn", rotate(Vector3.{1, 2, 3}, QUARTER_ABOUT_Y * QUARTER_ABOUT_X), .{2, -3, -1});
+    expect("y turn before x turn", rotate(Vector3.{1, 2, 3}, QUARTER_ABOUT_X * QUARTER_ABOUT_Y), .{3, 1, 2});
 
     expect("quaternion dot", dot(Rotation.{1, 2, 3, 4}, Rotation.{5, -6, 7, 8}), 46);
     expect("quaternion length", length(Rotation.{1, 2, 4, -10}), 11);
     expect("large quaternion length", length(Rotation.{0, 3.0e30, 0, 4.0e30}), 5.0e30);
     expect("quaternion normalize", normalize(Rotation.{2, 2, -2, 2}), .{0.5, 0.5, -0.5, 0.5});
     expect("large quaternion normalize", normalize(Rotation.{0, 3.0e30, 0, 4.0e30}), .{0, 0.6, 0, 0.8});
-    expect("zero quaternion normalize", normalize(Rotation.{w = 0}), .{0, 0, 0, 0});
+    expect("zero quaternion normalize", quaternion_normalize(Rotation.{w = 0}), .{0, 0, 0, 0});
 
     q := Rotation.{0.1, 0.5, 0.5, 0.7};
     expect("equal quaternions", nearly_equal(q, q));
@@ -361,13 +361,13 @@ check_blends :: () {
     expect("slerp midpoint", slerp(identity, QUARTER_ABOUT_Z, 0.5), .{0, 0, 0.38268343, 0.9238795});
     expect("slerp third", slerp(identity, QUARTER_ABOUT_Z, 1.0 / 3), third);
     expect("slerp opposite signs", slerp(identity, -QUARTER_ABOUT_Z, 1.0 / 3), third);
-    expect("slerp other lengths", slerp(Rotation.{w = 2}, QUARTER_ABOUT_Z * 3, 1.0 / 3), third);
+    expect("slerp other lengths", quaternion_slerp(Rotation.{w = 2}, QUARTER_ABOUT_Z * 3, 1.0 / 3), third);
     expect("slerp past the end", slerp(identity, third, 2), .{0, 0, 0.5, 0.8660254});
     expect("slerp quarter of a small turn", slerp(identity, Rotation.{0, 0, 0.17364818, 0.9848077}, 0.25), .{0, 0, 0.043619387, 0.99904823});
     expect("slerp nearly equal", slerp(identity, Rotation.{0, 0, 0.0001, 1}, 0.25).z * 10000, 0.25);
     expect("slerp equal", slerp(third, third, 0.5), third);
     expect("slerp equal with opposite signs", slerp(third, -third, 0.5), third);
-    expect("slerp to zero", slerp(third, Rotation.{w = 0}, 0.5), third);
+    expect("slerp to zero", quaternion_slerp(third, Rotation.{w = 0}, 0.5), third);
 
     start, start_tangent := identity, Rotation.{8, 0, 0, 0};
     end, end_tangent := Rotation.{0, 12, 0, 0}, Rotation.{0, 0, -120, 0};
@@ -391,11 +391,11 @@ check_rotation_builders :: () {
     expect("rotation_between x and zero", rotation_between(X_AXIS, .{0, 0, 0}), .{});
     expect("rotation_between large vectors", rotation_between(.{1.0e30, 0, 0}, .{0, 1.0e30, 0}), QUARTER_ABOUT_Z);
     expect("rotation_between tiny vectors", rotation_between(.{1.0e-30, 0, 0}, .{0, 1.0e-30, 0}), QUARTER_ABOUT_Z);
-    expect("rotation_between slanted vectors", rotate(Vec3.{1, 2, 2}, rotation_between(.{1, 2, 2}, .{2, 1, -2})), .{2, 1, -2});
-    for from: Vec3.[X_AXIS, Y_AXIS, Z_AXIS, .{1, 2, 3}, .{3, 2, 1}, .{-1, 2, 1}] {
+    expect("rotation_between slanted vectors", rotate(Vector3.{1, 2, 2}, rotation_between(.{1, 2, 2}, .{2, 1, -2})), .{2, 1, -2});
+    for from: Vector3.[X_AXIS, Y_AXIS, Z_AXIS, .{1, 2, 3}, .{3, 2, 1}, .{-1, 2, 1}] {
         expect("rotation_between opposite directions", rotate(from, rotation_between(from, from * -2)), -from);
     }
-    nearly_opposite := Vec3.{-1, 0.0001, 0};
+    nearly_opposite := Vector3.{-1, 0.0001, 0};
     expect("rotation_between nearly opposite directions", rotate(X_AXIS, rotation_between(X_AXIS, nearly_opposite)), nearly_opposite);
     print("Rotation builders\n");
 }
@@ -432,7 +432,7 @@ check_euler_angles :: () {
     expect("rotation_from_euler z", rotation_from_euler(.{0, 0, third}), .{0, 0, 0.5, 0.8660254});
     expect("rotation_from_euler x then z", rotation_from_euler(.{QUARTER_TURN, 0, QUARTER_TURN}), .{0.5, 0.5, 0.5, 0.5});
 
-    angles := Vec3.{0.3, -0.4, 0.5};
+    angles := Vector3.{0.3, -0.4, 0.5};
     rotation := Rotation.{0.1905059, -0.15409708, 0.26851547, 0.9315906};
     expect("rotation_from_euler", rotation_from_euler(angles), rotation);
     expect("euler_angles", euler_angles(rotation), angles);
@@ -451,9 +451,9 @@ check_euler_angles :: () {
 check_rotation_matrices :: () {
     Case :: struct {
         rotation: Rotation;
-        x_axis: Vec3;
-        y_axis: Vec3;
-        z_axis: Vec3;
+        x_axis: Vector3;
+        y_axis: Vector3;
+        z_axis: Vector3;
     }
     cases := Case.[
         .{.{0, 0, 0, 1}, .{1, 0, 0}, .{0, 1, 0}, .{0, 0, 1}},
@@ -522,7 +522,7 @@ check_composition :: () {
     expect("rotation of a reflection", rotation, .{0, 0, 1, 0});
     expect("scale of a reflection", scale, .{-2, -3, -4});
 
-    for flat: Vec3.[.{0, 3, 4}, .{2, 0, 4}, .{2, 3, 0}, .{2, 0, 0}, .{0, 3, 0}, .{0, 0, 4}, .{0, 0, 0}] {
+    for flat: Vector3.[.{0, 3, 4}, .{2, 0, 4}, .{2, 3, 0}, .{2, 0, 0}, .{0, 3, 0}, .{0, 0, 4}, .{0, 0, 0}] {
         translation, rotation, scale, ok = decompose_matrix(.{.{flat.x, 0, 0, 0}, .{0, flat.y, 0, 0}, .{0, 0, flat.z, 0}, .{0, 0, 0, 1}});
         expect("decompose_matrix accepts a zero scale", ok);
         expect("rotation with a zero scale", rotation, .{});
@@ -549,7 +549,7 @@ check_composition :: () {
             expect("rejected scale", scale, .{1, 1, 1}, 0);
         }
     }
-    long, up, side := Vec4.{HUGE, HUGE, 0, 0}, Vec4.{0, 0, 1, 0}, Vec4.{1, -1, 0, 0};
+    long, up, side := Vector4.{HUGE, HUGE, 0, 0}, Vector4.{0, 0, 1, 0}, Vector4.{1, -1, 0, 0};
     for Matrix.[.{x_axis = long, y_axis = up, z_axis = side}, .{x_axis = side, y_axis = long, z_axis = up}, .{x_axis = up, y_axis = side, z_axis = long}] {
         translation, rotation, scale, ok = decompose_matrix(it);
         expect("decompose_matrix rejects one scale past float32", !ok);

@@ -6,8 +6,15 @@ call `poll_events()` yourself before drawing. Both forms use the mrknlib import.
 
 If your application already reads SDL events, open the window with
 `open_window_for_host_events`. The host stays the only reader of the queue
-and draws with the same `draw_frame` block. Run these steps on the SDL main
-thread for each update.
+and draws with the same `draw_frame` block. The three calls of the poll have
+their own module.
+
+```jai
+#import "mrknlib";
+sdl_events :: #import "mrknlib/sdl_events";
+```
+
+Run these steps on the SDL main thread for each update.
 
 1. Call `sdl_events.begin_poll()`.
 2. Drain the SDL queue in order. Pass each event to

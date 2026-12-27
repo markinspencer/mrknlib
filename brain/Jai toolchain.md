@@ -50,8 +50,8 @@ typed solid and textured variants ran and reported the expected scope error
 outside a view.
 
 Recheck with separate external consumers using the signatures in
-[Draw several copies](../modules/mrknlib/README.md#draw-several-copies)
-and [Draw in a 3D view](../modules/mrknlib/README.md#draw-in-a-3d-view).
+[Draw several copies](../modules/mrknlib/3d.md#draw-several-copies)
+and [Draw in a 3D view](../modules/mrknlib/3d.md#draw-in-a-3d-view).
 Import `mrknlib` as `m`. For example, store
 `draw: (m.Mesh, m.Texture, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;`
 and call it outside a view. Expect

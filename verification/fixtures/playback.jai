@@ -10,8 +10,8 @@ open_disk :: (path: string) {
     check(SDL.SDL_SetHintWithPriority("SDL_AUDIO_DRIVER", "disk", .OVERRIDE), "select disk output");
     check(SDL.SDL_SetHintWithPriority("SDL_AUDIO_DISK_TIMESCALE", "1", .OVERRIDE), "use normal disk rate");
     check(SDL.SDL_SetHintWithPriority("SDL_AUDIO_DISK_OUTPUT_FILE", temp_c_string(path), .OVERRIDE), path);
-    ok, error := mrknlib.open_audio();
-    check(ok && !error, tprint("open_audio %", error));
+    ok, error := mrknlib.init_audio_device();
+    check(ok && !error, tprint("init_audio_device %", error));
     driver := to_string(SDL.SDL_GetCurrentAudioDriver());
     check(driver == "disk", "refusing to play on a physical device");
     spec: SDL.SDL_AudioSpec;
@@ -41,89 +41,94 @@ capture_phase :: (path: string, label: string) {
 
 load :: (directory: string, name: string) -> mrknlib.Sound {
     sound, error := mrknlib.load_sound(tprint("%/%", directory, name));
-    check(sound.id != 0 && !error, tprint("load % %", name, error));
+    check(sound.stream.id != 0 && !error, tprint("load % %", name, error));
     return sound;
 }
 
-play :: (clip: mrknlib.Sound) -> mrknlib.Voice {
-    voice, error := mrknlib.play_sound(clip);
-    check(voice.id != 0 && !error && mrknlib.is_sound_playing(voice), tprint("play_sound %", error));
-    return voice;
+play :: (sound: mrknlib.Sound) {
+    ok, error := mrknlib.play_sound(sound);
+    check(ok && !error && mrknlib.is_sound_playing(sound), tprint("play_sound %", error));
 }
 
-check_inactive :: (voice: mrknlib.Voice) {
-    check(!mrknlib.is_sound_playing(voice) && !mrknlib.set_sound_volume(voice, 0) &&
-          !mrknlib.stop_sound(voice), tprint("inactive voice %", voice));
+check_released :: (sound: mrknlib.Sound) {
+    check(!mrknlib.is_sound_valid(sound) && !mrknlib.is_sound_playing(sound) && !mrknlib.set_sound_volume(sound, 0) &&
+          !mrknlib.stop_sound(sound) && !mrknlib.play_sound(sound), tprint("released sound %", sound));
 }
 
-check_overlap :: (directory: string, title: string, path: string) -> [3] mrknlib.Voice {
+check_overlap :: (directory: string, title: string, path: string) -> [3] mrknlib.Sound {
     open_disk(path);
     left := load(directory, "left.wav");
-    right := load(directory, "right.wav");
+    right_file := load(directory, "right.wav");
+    right, alias_error := mrknlib.load_sound_alias(right_file);
+    check(right.stream.id != 0 && right.stream.id != right_file.stream.id && !alias_error, alias_error);
     capture_phase(path, "initial silence");
 
-    a := play(left);
+    play(left);
     capture_phase(path, "left");
-    b := play(right);
-    check(mrknlib.release_sound(right), "release right during playback");
-    rejected, reason := mrknlib.play_sound(right);
-    check(!rejected.id && reason.count > 0, "replay released sound");
+    play(right);
+    check(!mrknlib.is_sound_playing(right_file), "an alias plays without its source");
+    check(mrknlib.unload_sound(right_file), "release the source of a playing alias");
+    accepted, reason := mrknlib.play_sound(right_file);
+    check(!accepted && reason.count > 0, "replay released sound");
     capture_phase(path, "both");
 
     if title {
-        check(mrknlib.is_sound_playing(a) && mrknlib.is_sound_playing(b), "both voices before input");
+        check(mrknlib.is_sound_playing(left) && mrknlib.is_sound_playing(right), "both sounds before input");
         print("mix.raw before-input frames=%\n", written_frames(path));
         present(title, tprint("%/before.bmp", directory), before_space);
         capture_phase(path, "between frames");
         queue_space();
         present(title, tprint("%/after.bmp", directory), after_space);
         print("mix.raw after-input frames=%\n", written_frames(path));
-        check(mrknlib.is_sound_playing(a) && mrknlib.is_sound_playing(b), "both voices after input");
+        check(mrknlib.is_sound_playing(left) && mrknlib.is_sound_playing(right), "both sounds after input");
         check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
         capture_phase(path, "both after input");
     }
 
-    check(mrknlib.set_sound_volume(a, 0.5), "halve left");
+    check(mrknlib.set_sound_volume(left, 0.5), "halve left");
     capture_phase(path, "half left");
-    check(mrknlib.set_sound_volume(b, 0.25), "quarter right");
+    check(mrknlib.set_sound_volume(right, 0.25), "quarter right");
     capture_phase(path, "half left and quarter right");
-    check(mrknlib.stop_sound(a), "stop left");
-    check_inactive(a);
+    check(mrknlib.stop_sound(left), "stop left");
+    check(!mrknlib.is_sound_playing(left), "left still plays after stop");
     capture_phase(path, "quarter right");
-    check(mrknlib.set_sound_volume(b, 0), "mute right");
+    check(mrknlib.set_sound_volume(right, 0), "mute right");
     capture_phase(path, "muted");
-    check(mrknlib.set_sound_volume(b, 0.25), "restore right");
+    check(mrknlib.set_sound_volume(right, 0.25), "restore right");
     capture_phase(path, "quarter right again");
-    check(mrknlib.stop_sound(b), "stop right");
-    check_inactive(b);
+    check(mrknlib.stop_sound(right), "stop right");
+    check(!mrknlib.is_sound_playing(right), "right still plays after stop");
     capture_phase(path, "stopped");
 
-    active := play(left);
-    check_inactive(a);
-    check_inactive(b);
+    check(mrknlib.set_sound_volume(left, 1), "restore left");
+    play(left);
+    check(!mrknlib.is_sound_playing(right), "playing left restarted right");
     capture_phase(path, "left before shutdown");
-    check(mrknlib.is_sound_playing(active), "close with active voice");
-    mrknlib.close_audio();
-    check(!SDL.SDL_WasInit(.AUDIO), "shutdown with active voice");
-    check_inactive(active);
-    return .[a, b, active];
+    check(mrknlib.is_sound_playing(left), "close while left plays");
+    mrknlib.close_audio_device();
+    check(!SDL.SDL_WasInit(.AUDIO), "shutdown while left plays");
+    check_released(left);
+    return .[left, right, right_file];
 }
 
-check_reopen :: (directory: string, path: string, stale: [3] mrknlib.Voice) {
+check_reopen :: (directory: string, path: string, stale: [3] mrknlib.Sound) {
     open_disk(path);
     capture_phase(path, "reopened silence");
     mono := load(directory, "mono.wav");
-    current := play(mono);
-    for stale check_inactive(it);
-    check(mrknlib.release_sound(mono), "release mono during playback");
+    current, alias_error := mrknlib.load_sound_alias(mono);
+    check(!alias_error, alias_error);
+    play(current);
+    for stale check_released(it);
+    check(mrknlib.unload_sound(mono), "release the source of the mono alias");
     deadline := Win.GetTickCount64() + 5000;
     while mrknlib.is_sound_playing(current) {
         check(Win.GetTickCount64() < deadline, "mono did not finish");
         sleep_milliseconds(5);
     }
-    check_inactive(current);
+    check(mrknlib.is_sound_valid(current) && mrknlib.unload_sound_alias(current), "release the finished alias");
+    check_released(current);
     capture_phase(path, "mono finished");
-    mrknlib.close_audio();
+    mrknlib.close_audio_device();
 }
 
 main :: () {
@@ -141,11 +146,12 @@ main :: () {
     if !audio_only {
         check(SDL.SDL_SetHintWithPriority("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0", .OVERRIDE), "disable activation");
         title = tprint("mrknlib playback %", Win.GetCurrentProcessId());
-        ok, error := mrknlib.open_window(title, 400, 240);
-        check(ok && !error, tprint("open_window %", error));
+        mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+        ok, error := mrknlib.init_window(400, 240, title);
+        check(ok && !error, tprint("init_window %", error));
     }
     check(SDL.SDL_SetHintWithPriority("SDL_AUDIO_DRIVER", "mrknlib-missing", .OVERRIDE), "select missing driver");
-    opened, error := mrknlib.open_audio();
+    opened, error := mrknlib.init_audio_device();
     check(!opened && contains(error, "mrknlib-missing") && !SDL.SDL_WasInit(.AUDIO), "expected missing driver");
     print("unavailable %\n", error);
 

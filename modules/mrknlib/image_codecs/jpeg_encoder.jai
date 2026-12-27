@@ -2,7 +2,7 @@ encode_jpeg :: (image: Image) -> [] u8, error: string {
     if image.width > MOST_JPEG_EDGE || image.height > MOST_JPEG_EDGE {
         return .[], "A JPEG image can have at most 65535 pixels on each edge.";
     }
-    channels := ifx image.format == .GRAY8 then 1 else 3;
+    channels := ifx image.format == .UNCOMPRESSED_GRAYSCALE then 1 else 3;
     output: Output;
     write_headers(*output, image, channels);
 
@@ -237,7 +237,7 @@ append_text :: (output: *Output, text: string) {
 }
 
 read_blocks :: (image: Image, left: s32, top: s32, blocks: *[3][64] float32) {
-    is_gray := image.format == .GRAY8;
+    is_gray := image.format == .UNCOMPRESSED_GRAYSCALE;
     for row: 0..7 for column: 0..7 {
         x := min(left + column, image.width - 1);
         y := min(top + row, image.height - 1);

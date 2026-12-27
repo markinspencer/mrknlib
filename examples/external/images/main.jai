@@ -2,7 +2,8 @@
 #load "scene.jai";
 
 show_images :: (alpha_override: string, patches_override: string) -> string {
-    ok, error := m.open_window("Image textures", IMAGE_WINDOW_WIDTH, IMAGE_WINDOW_HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := m.init_window(IMAGE_WINDOW_WIDTH, IMAGE_WINDOW_HEIGHT, "Image textures");
     if !ok return error;
     defer m.close_window();
 
@@ -10,23 +11,16 @@ show_images :: (alpha_override: string, patches_override: string) -> string {
     if load_error return load_error;
     defer release_image_scene(scene);
 
-    while true {
+    while !m.window_should_close() {
         reset_temporary_storage();
-        m.poll_events();
-        if m.window_should_close() || m.key_state(.ESCAPE).pressed break;
 
-        owner, start_error := m.begin_frame(IMAGE_BACKGROUND_LEFT);
-        if owner.status == .FAILED return start_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        defer m.cancel_frame(owner);
+        ok, error = m.begin_drawing();
+        if error return error;
+        m.clear_background(IMAGE_BACKGROUND_LEFT);
         error = draw_image_scene(scene);
         if error return error;
-        ok, error = m.end_frame(owner);
+        ok, error = m.end_drawing();
         if error return error;
-        if !ok sleep_milliseconds(16);
     }
     return "";
 }

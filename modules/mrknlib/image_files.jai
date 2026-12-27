@@ -14,7 +14,7 @@ load_image :: (path: string) -> Image, error: string {
     return image, "";
 }
 
-load_raw_image :: (path: string, width: s32, height: s32, format: Pixel_Format, header_size: s64 = 0) -> Image, error: string {
+load_raw_image :: (path: string, width: s32, height: s32, format: PixelFormat, header_size: s64 = 0) -> Image, error: string {
     size, size_error := pixel_data_size(width, height, format);
     if size_error return .{}, size_error;
     if header_size < 0 return .{}, "The header size must be zero or more.";
@@ -112,8 +112,8 @@ encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
     if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as raw bytes.";
 
     wanted := byte_format(image.format);
-    if type == .JPEG && wanted == .GRAY_ALPHA8 wanted = .GRAY8;
-    if type == .JPEG && wanted == .RGBA8 wanted = .RGB8;
+    if type == .JPEG && wanted == .UNCOMPRESSED_GRAY_ALPHA wanted = .UNCOMPRESSED_GRAYSCALE;
+    if type == .JPEG && wanted == .UNCOMPRESSED_R8G8B8A8 wanted = .UNCOMPRESSED_R8G8B8;
     if wanted == image.format return encode_bytes(level, type);
 
     converted, copy_error := copy_image(level);
@@ -128,9 +128,9 @@ encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
 
 #import "Basic";
 String :: #import "String";
-codecs :: #import "mrknlib/image_codecs"(Image, Pixel_Format, create_blank_image, release_image, pixel_data_size);
+codecs :: #import "mrknlib/image_codecs"(Image, PixelFormat, create_blank_image, release_image, pixel_data_size);
 
-create_blank_image :: (width: s32, height: s32, format: Pixel_Format) -> Image, error: string {
+create_blank_image :: (width: s32, height: s32, format: PixelFormat) -> Image, error: string {
     return create_image(width, height, BLANK, format);
 }
 
@@ -194,26 +194,26 @@ detect_type :: (bytes: [] u8, file_type: string) -> File_Type, error: string {
     return .UNKNOWN, "The bytes do not start like a known image file.";
 }
 
-byte_format :: (format: Pixel_Format) -> Pixel_Format {
+byte_format :: (format: PixelFormat) -> PixelFormat {
     if format == {
-        case .GRAY8;       #through;
-        case .GRAY16F;     #through;
-        case .GRAY32F;     return .GRAY8;
-        case .GRAY_ALPHA8; return .GRAY_ALPHA8;
-        case .RGB8;        #through;
-        case .R5G6B5;      #through;
-        case .RGB16F;      #through;
-        case .RGB32F;      return .RGB8;
+        case .UNCOMPRESSED_GRAYSCALE;  #through;
+        case .UNCOMPRESSED_R16;        #through;
+        case .UNCOMPRESSED_R32;        return .UNCOMPRESSED_GRAYSCALE;
+        case .UNCOMPRESSED_GRAY_ALPHA; return .UNCOMPRESSED_GRAY_ALPHA;
+        case .UNCOMPRESSED_R8G8B8;     #through;
+        case .UNCOMPRESSED_R5G6B5;     #through;
+        case .UNCOMPRESSED_R16G16B16;  #through;
+        case .UNCOMPRESSED_R32G32B32;  return .UNCOMPRESSED_R8G8B8;
     }
-    return .RGBA8;
+    return .UNCOMPRESSED_R8G8B8A8;
 }
 
 encode_bytes :: (image: Image, type: File_Type) -> [] u8, error: string {
     if type == {
-        case .PNG;  return codecs.encode_png(image);
-        case .BMP;  return codecs.encode_bmp(image);
-        case .QOI;  return codecs.encode_qoi(image);
-        case .TGA;  return codecs.encode_tga(image);
+        case .PNG; return codecs.encode_png(image);
+        case .BMP; return codecs.encode_bmp(image);
+        case .QOI; return codecs.encode_qoi(image);
+        case .TGA; return codecs.encode_tga(image);
     }
     return codecs.encode_jpeg(image);
 }

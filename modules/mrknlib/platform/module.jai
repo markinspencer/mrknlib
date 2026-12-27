@@ -1,12 +1,33 @@
-#module_parameters(BUTTON_STATE: Type);
-
 #load "gamepads.jai";
 #load "gestures.jai";
+#load "keys.jai";
 #load "recording.jai";
+
+ConfigFlags :: enum_flags u32 {
+    FULLSCREEN_MODE          :: 0x2;
+    WINDOW_RESIZABLE         :: 0x4;
+    WINDOW_UNDECORATED       :: 0x8;
+    WINDOW_TRANSPARENT       :: 0x10;
+    MSAA_4X_HINT             :: 0x20;
+    VSYNC_HINT               :: 0x40;
+    WINDOW_HIDDEN            :: 0x80;
+    WINDOW_ALWAYS_RUN        :: 0x100;
+    WINDOW_MINIMIZED         :: 0x200;
+    WINDOW_MAXIMIZED         :: 0x400;
+    WINDOW_UNFOCUSED         :: 0x800;
+    WINDOW_TOPMOST           :: 0x1000;
+    WINDOW_HIGHDPI           :: 0x2000;
+    WINDOW_MOUSE_PASSTHROUGH :: 0x4000;
+    BORDERLESS_WINDOWED_MODE :: 0x8000;
+    INTERLACED_HINT          :: 0x1_0000;
+}
+
+NO_WINDOW :: "Call init_window() first.";
 
 Window_State :: struct {
     handle: *SDL_Window;
     id: SDL_WindowID;
+    flags: ConfigFlags;
     close_requested: bool;
     reader: Event_Reader;
     stop_renderer: #type () -> string;
@@ -15,16 +36,37 @@ Window_State :: struct {
 
 window: Window_State;
 
+window_size :: () -> s32, s32 {
+    width, height: s32;
+    if window.handle == null || !SDL_GetWindowSize(window.handle, *width, *height) return 0, 0;
+    return width, height;
+}
+
+drawable_size :: () -> s32, s32 {
+    if window.handle == null || is_minimized() return 0, 0;
+
+    width, height: s32;
+    if !SDL_GetWindowSizeInPixels(window.handle, *width, *height) return 0, 0;
+    return width, height;
+}
+
+KeyState :: struct {
+    pressed: bool;
+    held: bool;
+    released: bool;
+    press_count: u32;
+}
+
 Input_State :: struct {
-    keys: [SDL_SCANCODE_COUNT] BUTTON_STATE;
-    buttons: [SDL_BUTTON_X2 + 1] BUTTON_STATE;
+    keys: [KEY_COUNT] KeyState;
+    buttons: [MOUSE_BUTTON_COUNT] KeyState;
     x, y: float32;
 
-    key_repeats: [SDL_SCANCODE_COUNT] u32;
+    key_repeats: [KEY_COUNT] u32;
     pressed_keys: Code_Queue;
     characters: Code_Queue;
     text_enabled: bool;
-    exit_key: u32;
+    exit_key := KeyboardKey.ESCAPE;
 
     offset_x, offset_y: float32;
     scale_x: float32 = 1;
@@ -70,7 +112,7 @@ take_code :: (queue: *Code_Queue) -> u32, bool {
     return code, true;
 }
 
-set_held :: (state: *BUTTON_STATE, down: bool) {
+set_held :: (state: *KeyState, down: bool) {
     if state.held == down return;
     state.held = down;
     if down {
@@ -97,6 +139,16 @@ Event_Reader :: enum {
     HOST_IDLE;
     HOST_POLL;
     HOST_READY;
+}
+
+read_events :: (rest_while_minimized: bool) {
+    clear_poll_state();
+    event: SDL_Event;
+    if rest_while_minimized && is_minimized() && !(window.flags & .WINDOW_ALWAYS_RUN) && SDL_WaitEvent(*event) {
+        apply_event(*event);
+        timing.skip_pause(*window.clock);
+    }
+    while SDL_PollEvent(*event) apply_event(*event);
 }
 
 clear_poll_state :: () {
@@ -198,7 +250,11 @@ change_input :: (change: Input_Event, at: Moment) {
 #import "Unicode";
 timing :: #import "mrknlib/timing";
 
-clear_edges :: (states: [] BUTTON_STATE) {
+is_minimized :: () -> bool {
+    return cast(bool) (SDL_GetWindowFlags(window.handle) & .MINIMIZED);
+}
+
+clear_edges :: (states: [] KeyState) {
     for *state: states {
         state.pressed = false;
         state.released = false;
@@ -258,13 +314,13 @@ belongs_to_window :: (event_window: SDL_WindowID, id: SDL_WindowID) -> bool {
 }
 
 translate_key :: (event: *SDL_KeyboardEvent, at: Moment) {
-    code := cast(u32) event.scancode;
-    if code == 0 || code >= input.keys.count return;
+    key := key_from_scancode(event.scancode);
+    if key == .NULL return;
 
     kind := Input_Event_Kind.KEY_UP;
     if event.repeat kind = .KEY_REPEATED;
     else if event.type == SDL_EVENT_KEY_DOWN kind = .KEY_DOWN;
-    change_input(.{kind = kind, code = code}, at);
+    change_input(.{kind = kind, code = cast(u32) key}, at);
 }
 
 translate_text :: (utf8: *u8, at: Moment) {
@@ -275,10 +331,11 @@ translate_text :: (utf8: *u8, at: Moment) {
 }
 
 translate_mouse_button :: (event: *SDL_MouseButtonEvent, at: Moment) {
-    change := Input_Event.{code = event.button, x = event.x, y = event.y, skips_gestures = event.which == SDL_TOUCH_MOUSEID};
-    if change.code == 0 || change.code >= input.buttons.count {
-        change = .{kind = .POINTER_MOVED, x = event.x, y = event.y, skips_gestures = true};
-    } else {
+    button, known := mouse_button(event.button);
+    change := Input_Event.{kind = .POINTER_MOVED, x = event.x, y = event.y, skips_gestures = true};
+    if known {
+        change.code = cast(u32) button;
+        change.skips_gestures = event.which == SDL_TOUCH_MOUSEID;
         change.kind = ifx event.type == SDL_EVENT_MOUSE_BUTTON_DOWN then .MOUSE_BUTTON_DOWN else .MOUSE_BUTTON_UP;
     }
     change_input(change, at);
@@ -295,7 +352,7 @@ press_key :: (code: u32) {
 
     set_held(state, true);
     add_code(*input.pressed_keys, code);
-    if code == input.exit_key window.close_requested = true;
+    if code == cast(u32) input.exit_key window.close_requested = true;
 }
 
 place_pointer :: (change: Input_Event) {

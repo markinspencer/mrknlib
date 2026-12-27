@@ -99,6 +99,42 @@ point, and overflow in each direction. A valid point outside the
 viewport must stay outside. At zoom 0.5 with center (18, 4) and size
 401 × 241, screen (-9, 250) maps to world (-401, 263) and back.
 
+## Check drawing through the camera
+
+The [camera drawing fixture](../fixtures/camera_drawing.jai) draws a rectangle, a
+turned rectangle, a pixel, two textures, a letter, circles, outlines and lines
+around the world point (10000, -5000). It uses the cameras below, all with the
+offset (180, 140). A magenta rectangle at the world point (10, 20) must stay
+invisible. The gold score line at the top is drawn after `end_mode_2d`.
+
+| Image | Zoom | Rotation |
+| --- | --- | --- |
+| `camera-1.bmp` | 2 | 0 |
+| `camera-2.bmp` | 2 | 36.87 degrees, a 3-4-5 turn clockwise |
+| `camera-3.bmp` | 1 | 90 degrees |
+| `camera-4.bmp` | -2 | 0, which looks like a half turn |
+
+```powershell
+foreach ($backend in 'd3d12', 'vulkan') {
+    powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
+    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
+    jaic verification/fixtures/camera_drawing.jai -import_dir modules -exe build/camera-drawing.exe - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "Camera drawing build failed for $backend" }
+    .\build\camera-drawing.exe $run.FullName
+    if ($LASTEXITCODE) { throw "Camera drawing check failed for $backend" }
+}
+```
+
+Expect four matches of 100,800 pixels and `PASS camera drawing` for each
+renderer. The expected color of a pixel comes from turning its center back into
+the world with `rotate(screen - offset, -rotation) / zoom + target`.
+
+In every frame the fixture also draws into a render texture while the camera is
+active. That texture must ignore the camera, and the camera must be active again
+afterwards. A second camera, a camera with NaN, a 3D view inside the camera and
+an extra `end_mode_2d` must fail without changing the picture. A frame that ends
+with an open camera must fail, and the next frame must draw normally.
+
 ## Try the camera controls
 
 Run the same example executable from the project root. Keep its

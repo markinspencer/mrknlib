@@ -1,7 +1,7 @@
 check :: (ok: bool, action: string) {
     if ok return;
     print("FAIL %\n", action);
-    mrknlib.close_audio();
+    mrknlib.close_audio_device();
     mrknlib.close_window();
     exit(1);
 }
@@ -34,7 +34,7 @@ after_space :: (x: s64, y: s64) -> [3] u8 {
 }
 
 present :: (title: string, path: string, expected: (s64, s64) -> [3] u8) {
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     space := mrknlib.key_state(.SPACE);
     print("Space %\n", space);
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
@@ -42,7 +42,7 @@ present :: (title: string, path: string, expected: (s64, s64) -> [3] u8) {
     if space.pressed mrknlib.draw_rectangle(268, 100, 64, 40, .{251, 146, 60, 255});
     else mrknlib.draw_rectangle(68, 100, 64, 40, .{56, 189, 248, 255});
     ok: bool;
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, tprint("end_frame %", error));
     check(capture.check_image(title, path, 400, 240, expected), path);
 }

@@ -8,8 +8,8 @@ CHECK_CLEAR :: mrknlib.Color.{231, 43, 197, 255};
 Distinct_Scene :: struct {
     objects: [DISTINCT_DRAWS] mrknlib.Mesh_Instance;
     meshes: [DISTINCT_DRAWS] mrknlib.Mesh;
-    texture: mrknlib.Texture;
-    camera: mrknlib.Camera3;
+    texture: mrknlib.Texture2D;
+    camera: mrknlib.Camera3D;
     fingerprint: string;
 }
 
@@ -29,10 +29,10 @@ assigned_slot :: (object: s64, count: s64, reverse: bool) -> s64 {
 distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serialized: bool,
                    retired: mrknlib.Mesh = .{}, background: mrknlib.Color = BACKGROUND) -> Distinct_Sample, mrknlib.Mesh {
     reset_temporary_storage();
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     check(!mrknlib.window_should_close(), "window closed during distinct case");
-    width, height := mrknlib.window_size();
-    drawable_width, drawable_height := mrknlib.drawable_size();
+    width, height := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    drawable_width, drawable_height := mrknlib.get_render_width(), mrknlib.get_render_height();
     check(width == WIDTH && height == HEIGHT && drawable_width == width && drawable_height == height,
           "distinct case requires the original drawable size");
 
@@ -68,7 +68,7 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
     ok, error = mrknlib.end_3d();
     queue_end := ticks();
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     finish := ticks();
     check(ok && !error, error);
     compare_clock = .{start, queue_start, queue_end, finish};
@@ -114,7 +114,7 @@ inspect_frame :: (config: Compare_Config, scene: *Distinct_Scene, name: string, 
 }
 
 contrasting_pixel :: (_x: s64, _y: s64) -> [3] u8 {
-    return .[CHECK_CLEAR.red, CHECK_CLEAR.green, CHECK_CLEAR.blue];
+    return .[CHECK_CLEAR.r, CHECK_CLEAR.g, CHECK_CLEAR.b];
 }
 
 inspect_distinct :: (config: Compare_Config, scene: *Distinct_Scene, name: string, title: string,
@@ -161,7 +161,7 @@ main :: () {
     before_scene := ticks();
     scene.camera = set_scene(scene.objects, false);
     scene.fingerprint = sprint("%:%:%:%:%:%", SEED,
-        Benchmark_Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3)),
+        Benchmark_Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3D)),
         Benchmark_Hash.fnv1a_hash(scene.objects.data, size_of(type_of(scene.objects))),
         Benchmark_Hash.fnv1a_hash(VERTICES.data, size_of(type_of(VERTICES))),
         Benchmark_Hash.fnv1a_hash(INDICES.data, size_of(type_of(INDICES))),
@@ -204,7 +204,7 @@ main :: () {
     }
     write_memory();
     for mesh: scene.meshes check(mrknlib.release_mesh(mesh), "release a live mesh");
-    check(mrknlib.release_texture(scene.texture), "release shared texture");
+    check(mrknlib.unload_texture(scene.texture), "release shared texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");

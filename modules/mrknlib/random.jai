@@ -3,8 +3,8 @@ set_random_seed :: (seed: u32) {
     seeded = true;
 }
 
-random_value :: (low: s32, high: s32) -> s32 {
-    smallest, available := inclusive_range(low, high);
+get_random_value :: (min: s32, max: s32) -> s32 {
+    smallest, available := inclusive_range(min, max);
     return cast(s32) (smallest + random_offset(available));
 }
 

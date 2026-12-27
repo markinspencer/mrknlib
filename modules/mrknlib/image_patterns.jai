@@ -9,7 +9,7 @@ gradient_image :: (width: s32, height: s32, angle: float32, start: Color, end: C
     for y: 0..height - 1 for x: 0..width - 1 {
         along := (x - (width - 1) / 2.0) * right + (y - (height - 1) / 2.0) * down;
         amount := ifx reach > 0 then along / reach / 2 + 0.5 else 0.5;
-        pixel.* = lerp(start, end, cast(float32) amount);
+        pixel.* = color_lerp(start, end, cast(float32) amount);
         pixel += 1;
     }
     return image, "";
@@ -25,7 +25,7 @@ radial_gradient_image :: (width: s32, height: s32, solid_share: float32, inner: 
     for y: 0..height - 1 for x: 0..width - 1 {
         across, down := x - width / 2.0, y - height / 2.0;
         distance := Math.sqrt(across * across + down * down) / radius;
-        pixel.* = lerp(inner, outer, fade_amount(distance, solid_share));
+        pixel.* = color_lerp(inner, outer, fade_amount(distance, solid_share));
         pixel += 1;
     }
     return image, "";
@@ -40,7 +40,7 @@ square_gradient_image :: (width: s32, height: s32, solid_share: float32, inner: 
     for y: 0..height - 1 for x: 0..width - 1 {
         across := Math.abs(x - width / 2.0) / (width / 2.0);
         down := Math.abs(y - height / 2.0) / (height / 2.0);
-        pixel.* = lerp(inner, outer, fade_amount(max(across, down), solid_share));
+        pixel.* = color_lerp(inner, outer, fade_amount(max(across, down), solid_share));
         pixel += 1;
     }
     return image, "";
@@ -61,7 +61,7 @@ checked_image :: (width: s32, height: s32, cell_width: s32, cell_height: s32, fi
 }
 
 white_noise_image :: (width: s32, height: s32, white_share: float32,
-                      next_value: (low: s32, high: s32) -> s32 = random_value) -> Image, error: string {
+                      next_value: (low: s32, high: s32) -> s32 = get_random_value) -> Image, error: string {
     if !is_share(white_share) return .{}, "The white share of a noise image must be from 0 to 1.";
     image, error := create_image(width, height, BLACK);
     if error return .{}, error;
@@ -85,14 +85,14 @@ perlin_noise_image :: (width: s32, height: s32, scale: float32, offset_x: s32 = 
     for y: 0..height - 1 for x: 0..width - 1 {
         noise := layered_noise((cast(s64) x + offset_x) * step, (cast(s64) y + offset_y) * step);
         value := cast(float32) ((noise + 1) / 2);
-        pixel.* = color_from_vec4(.{value, value, value, 1});
+        pixel.* = color_from_normalized(.{value, value, value, 1});
         pixel += 1;
     }
     return image, "";
 }
 
 cellular_image :: (width: s32, height: s32, cell_size: s32,
-                   next_value: (low: s32, high: s32) -> s32 = random_value) -> Image, error: string {
+                   next_value: (low: s32, high: s32) -> s32 = get_random_value) -> Image, error: string {
     if cell_size < 1 return .{}, "The cells of a cellular image need a size of at least 1.";
     image, error := create_image(width, height);
     if error return .{}, error;
@@ -115,7 +115,7 @@ cellular_image :: (width: s32, height: s32, cell_size: s32,
     pixel := cast(*Color) image.pixels.data;
     for y: 0..height - 1 for x: 0..width - 1 {
         column, row := cast(s64) x / cell_size, cast(s64) y / cell_size;
-        nearest: float64 = FLOAT64_INFINITY;
+        nearest: float64 = Math.FLOAT64_INFINITY;
         for near_row: max(row - 1, 0)..min(row + 1, rows - 1) {
             for near_column: max(column - 1, 0)..min(column + 1, columns - 1) {
                 point := points[near_row * columns + near_column];

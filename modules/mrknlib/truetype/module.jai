@@ -1,5 +1,5 @@
 load :: (path: string, pixel_size: s32) -> bitmap.Face, string {
-    if pixel_size < 1 || pixel_size > MAX_PIXEL_SIZE return .{}, "TrueType size must be 1 to 64 pixels per em.";
+    if pixel_size < 1 || pixel_size > MAX_PIXEL_SIZE return .{}, "TrueType size must be 1 to 64 pixels.";
     if !path return .{}, "Provide a TrueType file path.";
     for byte: path if !byte return .{}, "Font path cannot contain a null byte.";
 
@@ -15,7 +15,7 @@ load :: (path: string, pixel_size: s32) -> bitmap.Face, string {
     defer SDL_free(data);
     if SDL_ReadIO(file, data, bytes) != bytes return .{}, tprint("Incomplete TrueType file %.", path);
     if memcmp(data, "\x00\x01\x00\x00".data, 4) != 0 {
-        return .{}, tprint("Expected a standalone TrueType font at %.", path);
+        return .{}, tprint("Expected a BDF or standalone TrueType font at %.", path);
     }
 
     library: ft.FT_Library;
@@ -50,14 +50,14 @@ MAX_GLYPH_EDGE :: 256;
 RASTER_SHIFT :: 2;
 RASTER_SCALE :: 1 << RASTER_SHIFT;
 RASTER_AREA :: RASTER_SCALE * RASTER_SCALE;
+FREETYPE_SCALE :: 64 * 65536;
 MAX_COVERAGE_BYTES :: 32 * 1024 * 1024;
 OUTLINE_FLAGS :: ft.FT_LOAD_NO_HINTING | ft.FT_LOAD_NO_AUTOHINT | ft.FT_LOAD_NO_BITMAP |
                  ft.FT_LOAD_NO_SVG | ft.FT_LOAD_PEDANTIC | ft.FT_LOAD_LINEAR_DESIGN;
 
 rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string {
     required_flags :: ft.FT_FACE_FLAG_SCALABLE | ft.FT_FACE_FLAG_SFNT | ft.FT_FACE_FLAG_HORIZONTAL;
-    if native.face_flags & required_flags != required_flags || !native.units_per_EM ||
-       native.ascender <= 0 || native.descender > 0 {
+    if native.face_flags & required_flags != required_flags || !native.units_per_EM {
         return "Expected scalable TrueType outlines and horizontal metrics.";
     }
 
@@ -71,16 +71,15 @@ rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string
     if !ft.FT_Get_Char_Index(native, #char " ") || !ft.FT_Get_Char_Index(native, #char "?") {
         return "The TrueType font must include space and question mark.";
     }
-    error := ft.FT_Set_Pixel_Sizes(native, 0, cast(u32) (pixel_size * RASTER_SCALE));
+    lines := cast(*ft.TT_HoriHeader) ft.FT_Get_Sfnt_Table(native, .HHEA);
+    if !lines || lines.Ascender <= 0 || lines.Descender > 0 return "Expected a horizontal header with an ascent and a descent.";
+    font_scale := cast(float32) pixel_size / (cast(float32) lines.Ascender - cast(float32) lines.Descender);
+    raster_scale := cast(ft.FT_Long) (cast(float64) font_scale * RASTER_SCALE * FREETYPE_SCALE + 0.5);
+    request := ft.FT_Size_RequestRec.{type = .SCALES, width = raster_scale, height = raster_scale};
+    error := ft.FT_Request_Size(native, *request);
     if error return tprint("Could not set TrueType size % (FreeType error %).", pixel_size, error);
-
-    units := cast(s64) native.units_per_EM;
-    ascent := cast(s64) native.ascender;
-    descent := -cast(s64) native.descender;
-    gap := max(0, cast(s64) native.height - ascent - descent);
-    face.ascent = pixels_rounded_up(ascent, pixel_size, units);
-    face.descent = pixels_rounded_up(descent, pixel_size, units);
-    face.line_gap = pixels_rounded_up(gap, pixel_size, units);
+    face.ascent = whole_pixels(lines.Ascender, font_scale);
+    face.descent = pixel_size - face.ascent;
 
     count: s64;
     index: ft.FT_UInt;
@@ -98,7 +97,7 @@ rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string
     codepoint = ft.FT_Get_First_Char(native, *index);
     for *glyph: face.glyphs {
         while !unicode_scalar(codepoint) codepoint = ft.FT_Get_Next_Char(native, codepoint, *index);
-        reason := rasterize_glyph(native, index, pixel_size, glyph, *coverage_bytes);
+        reason := rasterize_glyph(native, index, font_scale, glyph, *coverage_bytes);
         if reason return tprint("TrueType glyph for scalar %: %", codepoint, reason);
         glyph.codepoint = codepoint;
         codepoint = ft.FT_Get_Next_Char(native, codepoint, *index);
@@ -106,23 +105,22 @@ rasterize :: (native: ft.FT_Face, pixel_size: s32, face: *bitmap.Face) -> string
     return "";
 }
 
-pixels_rounded_up :: (value: s64, size: s32, units: s64) -> s64 {
-    return (value * size + units - 1) / units;
+whole_pixels :: (font_units: s64, font_scale: float32) -> s64 {
+    return cast(s64) (cast(float32) font_units * font_scale);
 }
 
 unicode_scalar :: (value: u32) -> bool {
     return value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
 }
 
-rasterize_glyph :: (native: ft.FT_Face, index: ft.FT_UInt, pixel_size: s32, glyph: *bitmap.Glyph, budget: *s64) -> string {
+rasterize_glyph :: (native: ft.FT_Face, index: ft.FT_UInt, font_scale: float32, glyph: *bitmap.Glyph, budget: *s64) -> string {
     error := ft.FT_Load_Glyph(native, index, OUTLINE_FLAGS);
     if error return tprint("Could not load outline (FreeType error %).", error);
     slot := native.glyph;
     if slot.format != .OUTLINE return "Expected a TrueType outline.";
     advance_units := cast(s64) slot.linearHoriAdvance;
     if advance_units < 0 return "Expected a nonnegative advance.";
-    units_per_em := cast(s64) native.units_per_EM;
-    glyph.advance = (advance_units * pixel_size + units_per_em / 2) / units_per_em;
+    glyph.advance = whole_pixels(advance_units, font_scale);
     raster_limit :: MAX_GLYPH_EDGE * 64 * RASTER_SCALE;
     if slot.metrics.width > raster_limit || slot.metrics.height > raster_limit {
         return "Glyph dimensions exceed 256 pixels.";

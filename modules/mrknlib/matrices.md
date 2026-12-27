@@ -12,10 +12,10 @@ nothing and work without a window.
 main :: () {
     turn := rotation_about(.{0, 0, 1}, 1.5707963);
     model := compose_matrix(.{10, 0, 0}, turn, .{2, 2, 2});
-    print("%\n", apply(model, Vec3.{1, 0, 5}));
+    print("%\n", apply(model, Vector3.{1, 0, 5}));
 
     back, ok := inverse_matrix(model);
-    if ok print("%\n", apply(back, Vec3.{10, 2, 10}));
+    if ok print("%\n", apply(back, Vector3.{10, 2, 10}));
 }
 ```
 
@@ -42,14 +42,14 @@ port `QuaternionMultiply`.
 | Call | Result |
 | --- | --- |
 | `a + b`, `a - b`, `matrix * scalar`, `a * b` | Sum, difference, scaled entries and product. |
-| `apply(matrix, v)` | A `Vec2` or `Vec3` point with translation, or all four components of a `Vec4`. There is no perspective divide. |
+| `apply(matrix, v)` | A `Vector2` or `Vector3` point with translation, or all four components of a `Vector4`. There is no perspective divide. |
 | `trace(matrix)`, `transpose(matrix)` | Sum of the diagonal, and rows exchanged with columns. |
 | `determinant(matrix)` | Signed determinant. A value outside the `float32` range becomes zero or an infinity, so use `inverse_matrix` to test for an inverse. |
 | `inverse_matrix(matrix)` | The inverse, then `ok`. |
-| `translation_matrix(offset)`, `scaling_matrix(factors)` | Movement and per-axis scale from a `Vec3`. |
+| `translation_matrix(offset)`, `scaling_matrix(factors)` | Movement and per-axis scale from a `Vector3`. |
 | `rotation_matrix(axis, radians)` | Right-handed turn about an axis of any length. |
 | `rotation_matrix(rotation)` | The same turn as a unit quaternion. |
-| `compose_matrix(translation, rotation, scale)` | Scales, then rotates, then translates. Pass a unit quaternion. Other lengths multiply the scale by the squared length, as `rotate` does. |
+| `compose_matrix(translation, rotation, scale)` | Scales, then rotates, then translates. Pass a unit quaternion. Other lengths multiply the scale by the squared length, as `vector3_rotate_by_quaternion` does. |
 | `decompose_matrix(matrix)` | Translation, rotation, scale, then `ok`. |
 
 `decompose_matrix` reads the last row as (0, 0, 0, 1) and drops shear. For
@@ -81,8 +81,8 @@ combine these matrices with positions the renderer has projected.
 To project a point, multiply and divide:
 
 ```jai
-clip := apply(projection * view, Vec4.{point.x, point.y, point.z, 1});
-device := Vec3.{clip.x, clip.y, clip.z} / clip.w;
+clip := apply(projection * view, Vector4.{point.x, point.y, point.z, 1});
+device := Vector3.{clip.x, clip.y, clip.z} / clip.w;
 ```
 
 ## Quaternions
@@ -93,7 +93,8 @@ A `Quaternion` holds a rotation. `q` and `-q` are the same rotation.
 | --- | --- |
 | `a + b`, `a - b`, `a / b`, `q + scalar`, `q - scalar`, `q * scalar`, `-q` | Each component on its own. |
 | `a * b` | Applies `b`, then `a`. |
-| `dot(a, b)`, `length(q)`, `normalize(q)` | As for vectors. Zero stays zero. |
+| `dot(a, b)`, `length(q)`, `normalize(q)` | As for vectors. `normalize` turns zero into the identity. |
+| `quaternion_normalize(q)` | The same, but zero stays zero. |
 | `nearly_equal(a, b, tolerance = 0.000001)` | True if `a` is close to `b` or to `-b`. |
 | `inverse_rotation(q)` | Multiplicative inverse for any length, then `ok`. |
 | `rotation_about(axis, radians)` | Turn about an axis of any length. |
@@ -103,16 +104,17 @@ A `Quaternion` holds a rotation. `q` and `-q` are the same rotation.
 | `euler_angles(q)` | X, Y and Z angles for `rotation_from_euler`. Y stays within a quarter turn. X and Z stay within half a turn. |
 | `lerp(a, b, amount)` | Blends the four components. The length is not kept. |
 | `slerp(a, b, amount)` | Turns at a constant rate along the shorter path. Continues past the ends outside 0 to 1. |
+| `quaternion_slerp(a, b, amount)` | The same for quaternions of any length. |
 | `cubic_hermite(start, start_tangent, end, end_tangent, amount)` | Point on a cubic curve, normalized. |
-| `rotate(v, q)` | A `Vec3` turned by a unit quaternion. |
+| `rotate(v, q)` | A `Vector3` turned by a unit quaternion. |
+| `vector3_rotate_by_quaternion(v, q)` | The same turn. Other lengths multiply the result by the squared length. |
 
-`axis_angle`, `euler_angles` and `slerp` accept quaternions of any length and
-use only the rotation.
+`rotate` and `slerp` come from Jai's `Math` and need unit quaternions. The
+calls with raymath's names accept any length. So do `axis_angle` and
+`euler_angles`, which use only the rotation.
 
-Jacket's `Math` also exports `Quaternion`. When a program opens both modules,
-write `mrknlib.Quaternion`. Give at least one quaternion in a call a type.
-`slerp(q, .{}, 0.5)` works, but `slerp(.{}, .{}, 0.5)` matches both modules
-and does not compile.
+`Quaternion` is the type of Jai's `Math` module, so a program can import both
+modules.
 
 ## Failures
 
@@ -145,7 +147,7 @@ view can roll to any angle.
 | `euler_angles` with Y at a quarter turn up or down | X is 0 and Z holds the rest of the turn |
 | `slerp` between equal rotations | The start |
 | `slerp` between rotations half a turn apart | Either of the two equal paths |
-| `slerp` with one zero quaternion | The other rotation, or zero at the zero end |
+| `quaternion_slerp` with one zero quaternion | The other rotation, or zero at the zero end |
 | Zero scale in `decompose_matrix` | Scale 0 and a unit rotation. A diagonal matrix gives no turn. |
 
 ## Differences from raymath
@@ -197,11 +199,11 @@ view can roll to any angle.
 | `QuaternionSubtract`, `QuaternionSubtractValue` | `a - b`, `q - value` |
 | `QuaternionScale`, `QuaternionDivide` | `q * value`, `a / b` |
 | `QuaternionIdentity` | `Quaternion.{}` |
-| `QuaternionLength`, `QuaternionNormalize` | `length(q)`, `normalize(q)` |
+| `QuaternionLength`, `QuaternionNormalize` | `length(q)`, `quaternion_normalize(q)` |
 | `QuaternionInvert` | `result, ok := inverse_rotation(q)` |
 | `QuaternionMultiply(a, b)` | `a * b` |
 | `QuaternionLerp`, `QuaternionNlerp` | `lerp(a, b, amount)`, `normalize(lerp(a, b, amount))` |
-| `QuaternionSlerp` | `slerp(a, b, amount)` |
+| `QuaternionSlerp` | `quaternion_slerp(a, b, amount)` |
 | `QuaternionCubicHermiteSpline` | `cubic_hermite(start, start_tangent, end, end_tangent, amount)` |
 | `QuaternionFromVector3ToVector3` | `rotation_between(from, to)` |
 | `QuaternionFromMatrix` | `_, rotation := decompose_matrix(m)` |
@@ -210,7 +212,7 @@ view can roll to any angle.
 | `QuaternionToAxisAngle` | `axis, radians := axis_angle(q)` |
 | `QuaternionFromEuler(pitch, yaw, roll)` | `rotation_from_euler(.{pitch, yaw, roll})` |
 | `QuaternionToEuler` | `euler_angles(q)` |
-| `QuaternionTransform(q, m)` | `apply(m, Vec4.{q.x, q.y, q.z, q.w})` |
+| `QuaternionTransform(q, m)` | `apply(m, Vector4.{q.x, q.y, q.z, q.w})` |
 | `QuaternionEquals` | `nearly_equal(a, b)` |
 | `MatrixCompose` | `compose_matrix(translation, rotation, scale)` |
 | `MatrixDecompose` | `translation, rotation, scale, ok := decompose_matrix(m)` |

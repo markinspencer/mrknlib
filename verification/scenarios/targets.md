@@ -32,7 +32,7 @@ Expect `PASS Vulkan targets`, a Vulkan device name and a UNORM format.
 The fixture compares every RGBA byte in four GPU readbacks. Each
 `.rgba` file contains 8 by 6 texels, top row first, without padding.
 The [capture helper](../fixtures/capture/module.jai) checks all 51,200
-window pixels in each of five BMPs. Both checks use zero tolerance.
+window pixels in each of eight BMPs. Both checks use zero tolerance.
 
 ## Inspect orientation and state
 
@@ -68,7 +68,7 @@ RGB (120, 200, 248).
 1. The first frame ends with an open target. Expect a diagnostic naming
    `end_target`, zero recorded draws and an unreadable new target.
    A fresh frame must succeed. Check `Rejected feedback` in the log.
-   Sampling the [active target](../../modules/mrknlib/README.md#render-targets)
+   Sampling the [active target](../../modules/mrknlib/textures.md#render-textures)
    must fail with an immediate diagnostic asking the caller to call
    `end_target()`. Check it with a copy that changes dimensions and
    after an earlier frame wrote the image. In the scene, rejected
@@ -85,6 +85,16 @@ RGB (120, 200, 248).
    first run and releases it on the second. Check `Rejected stale target`
    for each old ID. In `ordinary.bmp`, expect a yellow 32 by 32 square
    at (288, 128) on blue (36, 72, 108).
+
+4. An ordinary texture inside a `RenderTexture2D` must survive
+   `unload_render_texture`, which returns `false`.
+5. The last three frames draw into a target before the frame starts and into
+   another one inside it, with `begin_drawing`, `begin_frame` and `draw_frame`.
+   Before the first target, between the two passes and after the second one,
+   rectangles, textures, text, `clear_background`, `begin_effect` and `begin_3d`
+   must fail with `Call begin_drawing() before`. `begin_drawing.bmp`,
+   `begin_frame.bmp` and `draw_frame.bmp` show a red, a green, a blue and a
+   yellow column, each 80 by 120, over blue (36, 72, 108).
 
 ## Compare batches and check GPU lifetime
 
@@ -103,7 +113,7 @@ $counts = foreach ($line in Get-Content -LiteralPath $log) {
         $draws = 0
     }
 }
-if ($draws -or ($counts -join ',') -ne '13,5,10,5,2') { throw "Unexpected draw counts $counts" }
+if ($draws -or ($counts -join ',') -ne '13,5,10,5,2,5,5,5') { throw "Unexpected draw counts $counts" }
 foreach ($name in 'scene.bmp', 'resized.bmp', 'first.rgba', 'second.rgba') {
     $ref = $name.Replace('.', '-ref.')
     $reference = Get-FileHash -ErrorAction Stop -LiteralPath "$run\$ref"

@@ -10,16 +10,17 @@ check :: (ok: bool, action: string) {
 }
 
 check_closed :: () {
-    w, h := mrknlib.window_size();
-    pw, ph := mrknlib.drawable_size();
+    w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+    pw, ph := mrknlib.get_render_width(), mrknlib.get_render_height();
     check(mrknlib.window_should_close() && w == 0 && h == 0 && pw == 0 && ph == 0, "closed state");
 }
 
 open_fixture :: (width: s32, height: s32) -> Win.HWND {
     pid := Win.GetCurrentProcessId();
     title := tprint("mrknlib window fixture %", pid);
-    ok, error := mrknlib.open_window(title, width, height);
-    check(ok && error.count == 0, tprint("open_window %", error));
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(width, height, title);
+    check(ok && error.count == 0, tprint("init_window %", error));
 
     name := to_c_string(title);
     defer free(name);
@@ -34,10 +35,10 @@ open_fixture :: (width: s32, height: s32) -> Win.HWND {
 wait_for_size :: (hwnd: Win.HWND, action: string, width: s32, height: s32, minimized := false) {
     deadline := Win.GetTickCount64() + 5000;
     while true {
-        mrknlib.poll_events();
+        mrknlib.poll_input_events();
         check(!mrknlib.window_should_close(), "unexpected close request");
-        w, h := mrknlib.window_size();
-        pw, ph := mrknlib.drawable_size();
+        w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
+        pw, ph := mrknlib.get_render_width(), mrknlib.get_render_height();
         client: Win.RECT;
         check(Win.GetClientRect(hwnd, *client) != 0, "read client area");
         iconic := Win.IsIconic(hwnd) != 0;
@@ -59,12 +60,12 @@ request_close :: (hwnd: Win.HWND) {
     check(Win.PostMessageW(hwnd, Win.WM_CLOSE, 0, 0) != 0, "post close request");
     deadline := Win.GetTickCount64() + 5000;
     while true {
-        mrknlib.poll_events();
+        mrknlib.poll_input_events();
         if mrknlib.window_should_close() break;
         check(Win.GetTickCount64() < deadline, "observe close request");
         sleep_milliseconds(1);
     }
-    mrknlib.poll_events();
+    mrknlib.poll_input_events();
     check(mrknlib.window_should_close() && Win.IsWindow(hwnd) != 0, "pending close request");
     mrknlib.close_window();
     check(Win.IsWindow(hwnd) == 0, "destroy native window");
@@ -76,7 +77,8 @@ request_close :: (hwnd: Win.HWND) {
 
 main :: () {
     check(Win.SetEnvironmentVariableA("SDL_VIDEO_DRIVER", "mrknlib-missing") != 0, "select missing driver");
-    ok, error := mrknlib.open_window("Unavailable driver", 400, 240);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(400, 240, "Unavailable driver");
     check(!ok && error.count > 0, "report unavailable driver");
     print("expected failure %\n", error);
     check_closed();
@@ -84,7 +86,8 @@ main :: () {
 
     hwnd := open_fixture(400, 240);
     wait_for_size(hwnd, "opened", 400, 240);
-    second, reason := mrknlib.open_window("Duplicate", 320, 180);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    second, reason := mrknlib.init_window(320, 180, "Duplicate");
     check(!second && reason.count > 0, "reject second open");
     wait_for_size(hwnd, "after rejected open", 400, 240);
 

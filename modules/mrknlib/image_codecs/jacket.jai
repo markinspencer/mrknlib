@@ -163,38 +163,38 @@ describe :: (file_format: Codec.Image_File_Format, failure: Codec.Image_Error) -
     return tprint("Could not decode the % data: %.", file_format, failure.message);
 }
 
-library_format :: (format: Codec.Pixel_Format) -> Pixel_Format {
+library_format :: (format: Codec.Pixel_Format) -> PixelFormat {
     if format == {
-        case .GRAY8;       return .GRAY8;
-        case .GRAY_ALPHA8; return .GRAY_ALPHA8;
-        case .RGB8;        return .RGB8;
+        case .GRAY8;       return .UNCOMPRESSED_GRAYSCALE;
+        case .GRAY_ALPHA8; return .UNCOMPRESSED_GRAY_ALPHA;
+        case .RGB8;        return .UNCOMPRESSED_R8G8B8;
+    }
+    return .UNCOMPRESSED_R8G8B8A8;
+}
+
+codec_format :: (format: PixelFormat) -> Codec.Pixel_Format {
+    if format == {
+        case .UNCOMPRESSED_GRAYSCALE;  return .GRAY8;
+        case .UNCOMPRESSED_GRAY_ALPHA; return .GRAY_ALPHA8;
+        case .UNCOMPRESSED_R8G8B8;     return .RGB8;
     }
     return .RGBA8;
 }
 
-codec_format :: (format: Pixel_Format) -> Codec.Pixel_Format {
-    if format == {
-        case .GRAY8;       return .GRAY8;
-        case .GRAY_ALPHA8; return .GRAY_ALPHA8;
-        case .RGB8;        return .RGB8;
-    }
-    return .RGBA8;
-}
-
-decoded_format :: (bytes: [] u8, info: Codec.Image_Info) -> Pixel_Format {
+decoded_format :: (bytes: [] u8, info: Codec.Image_Info) -> PixelFormat {
     if info.format == .PNG return png_format(bytes);
-    if info.channels == 1 return .GRAY8;
-    return ifx info.channels == 4 && info.format != .JPEG then Pixel_Format.RGBA8 else .RGB8;
+    if info.channels == 1 return .UNCOMPRESSED_GRAYSCALE;
+    return ifx info.channels == 4 && info.format != .JPEG then PixelFormat.UNCOMPRESSED_R8G8B8A8 else .UNCOMPRESSED_R8G8B8;
 }
 
-png_format :: (bytes: [] u8) -> Pixel_Format {
+png_format :: (bytes: [] u8) -> PixelFormat {
     color_type := bytes[25];
     if color_type == {
-        case 0; return ifx png_has_transparency(bytes) then Pixel_Format.GRAY_ALPHA8 else .GRAY8;
-        case 4; return .GRAY_ALPHA8;
-        case 6; return .RGBA8;
+        case 0; return ifx png_has_transparency(bytes) then PixelFormat.UNCOMPRESSED_GRAY_ALPHA else .UNCOMPRESSED_GRAYSCALE;
+        case 4; return .UNCOMPRESSED_GRAY_ALPHA;
+        case 6; return .UNCOMPRESSED_R8G8B8A8;
     }
-    return ifx png_has_transparency(bytes) then Pixel_Format.RGBA8 else .RGB8;
+    return ifx png_has_transparency(bytes) then PixelFormat.UNCOMPRESSED_R8G8B8A8 else .UNCOMPRESSED_R8G8B8;
 }
 
 png_has_transparency :: (bytes: [] u8) -> bool {

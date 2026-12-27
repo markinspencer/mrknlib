@@ -2,40 +2,35 @@
 mrknlib :: #import "mrknlib";
 
 show_targets :: () -> string {
-    ok, error := mrknlib.open_window("mrknlib targets", 640, 320);
+    mrknlib.set_config_flags(.WINDOW_RESIZABLE);
+    ok, error := mrknlib.init_window(640, 320, "mrknlib targets");
     if !ok return error;
     defer mrknlib.close_window();
 
-    scene: mrknlib.Texture;
-    scene, error = mrknlib.create_render_target(48, 32);
+    scene: mrknlib.RenderTexture2D;
+    scene, error = mrknlib.load_render_texture(48, 32);
     if error return error;
-    defer mrknlib.release_texture(scene);
+    defer mrknlib.unload_render_texture(scene);
 
-    while true {
+    while !mrknlib.window_should_close() {
         reset_temporary_storage();
-        mrknlib.poll_events();
-        if mrknlib.window_should_close() || mrknlib.key_state(.ESCAPE).pressed break;
 
-        owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
-        if owner.status == .FAILED return start_error;
-        if owner.status == .SKIPPED {
-            sleep_milliseconds(16);
-            continue;
-        }
-        defer mrknlib.cancel_frame(owner);
-        ok, error = mrknlib.begin_target(scene, .{255, 149, 105, 255});
-        if !ok return error;
-        draw_coast();
-        ok, error = mrknlib.end_target();
-        if !ok return error;
-
-        ok, error = mrknlib.draw_sprite(scene, .{48, 128}, scale = .{2, 2});
-        if !ok return error;
-        ok, error = mrknlib.draw_sprite(scene, .{208, 32}, scale = .{8, 8});
-        if !ok return error;
-        ok, error = mrknlib.end_frame(owner);
+        ok, error = mrknlib.begin_drawing();
         if error return error;
-        if !ok sleep_milliseconds(16);
+        mrknlib.clear_background(.{17, 24, 39, 255});
+        ok, error = mrknlib.begin_texture_mode(scene);
+        if error return error;
+        mrknlib.clear_background(.{255, 149, 105, 255});
+        draw_coast();
+        ok, error = mrknlib.end_texture_mode();
+        if !ok return error;
+
+        ok, error = mrknlib.draw_texture(scene.texture, .{48, 128}, 0, 2);
+        if !ok return error;
+        ok, error = mrknlib.draw_texture(scene.texture, .{208, 32}, 0, 8);
+        if !ok return error;
+        ok, error = mrknlib.end_drawing();
+        if error return error;
     }
     return "";
 }

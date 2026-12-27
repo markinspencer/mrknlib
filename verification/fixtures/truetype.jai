@@ -37,14 +37,14 @@ check :: (ok: bool, action: string) {
 }
 
 load :: (path: string, size: s32) -> m.Font {
-    font, error := m.load_truetype_font(path, size);
+    font, error := m.load_font(path, size);
     check(font.id != 0 && !error, error);
     return font;
 }
 
 expect_failed_load :: (path: string, size: s32, cause: string) {
-    font, error := m.load_truetype_font(path, size);
-    check(!font.id && contains(error, cause), tprint("expected %, got %", cause, error));
+    font, error := m.load_font(path, size);
+    check(font.id == m.get_font_default().id && contains(error, cause), tprint("expected %, got %", cause, error));
     print("Rejected: %\n", error);
 }
 
@@ -55,8 +55,8 @@ reject_bad_inputs :: (input: Input) {
     expect_failed_load(input.font, 65, "TrueType size");
 }
 
-measure :: (font: m.Font, text: string) -> m.Text_Metrics {
-    metrics, error := m.measure_text(font, text);
+measure :: (font: m.Font, text: string) -> m.TextMetrics {
+    metrics, error := m.measure_text_lines(font, text, xx font.base_size, 0);
     check(!error, error);
     return metrics;
 }
@@ -70,42 +70,42 @@ report_metrics :: (font: m.Font, size: s32) {
     }
 }
 
-check_advance :: (path: string, size: s32, text: string, expected: s64) {
+check_advance :: (path: string, size: s32, text: string, expected: float32) {
     font := load(path, size);
-    defer m.release_font(font);
+    defer m.unload_font(font);
     width := measure(font, text).width;
     check(width == expected, tprint("advance of \"%\" at % pixels per em: expected %, got %",
                                    text, size, expected, width));
 }
 
 draw :: (font: m.Font, text: string, x: s32, y: s32) {
-    ok, error := m.draw_text(font, text, .{xx x, xx y});
+    ok, error := m.draw_text(font, text, .{xx x, xx y}, xx (font.base_size), 0, m.WHITE);
     check(ok && !error, error);
 }
 
 draw_label :: (font: m.Font, x: s32, y: s32, baseline_offset: s32 = 0) {
     metrics := measure(font, LABEL);
-    m.draw_rectangle(xx x, xx (y - 3), xx metrics.width, 1, .{29, 132, 71, 255});
+    m.draw_rectangle(.{xx x, xx (y - 3), xx metrics.width, 1}, .{29, 132, 71, 255});
     for line: 0..1 {
-        baseline := y + metrics.first_baseline + line * metrics.line_height;
-        m.draw_rectangle(xx (x - 4), xx baseline, 2, 1, .{129, 99, 59, 255});
+        baseline := y + metrics.first_baseline + (cast(float32) line) * metrics.line_height;
+        m.draw_rectangle(.{xx (x - 4), xx baseline, 2, 1}, .{129, 99, 59, 255});
     }
     draw(font, LABEL, x, y + baseline_offset);
 }
 
 check_stale :: (font: m.Font, drawing := false) {
-    metrics, error := m.measure_text(font, LABEL);
+    metrics, error := m.measure_text_lines(font, LABEL, xx font.base_size, 0);
     check(!metrics.line_count && contains(error, "live font"), "stale measurement");
-    check(!m.release_font(font), "stale release");
+    check(!m.unload_font(font), "stale release");
     if drawing {
-        ok, reason := m.draw_text(font, LABEL, .{148, 104});
+        ok, reason := m.draw_text(font, LABEL, .{148, 104}, xx (font.base_size), 0, m.WHITE);
         check(!ok && contains(reason, "live font"), "stale draw");
     }
 }
 
 show :: (title: string, path: string, marker: u8, bdf: m.Font, small: m.Font = .{}, large: m.Font = .{},
         release_queued := false, baseline_offset: s32 = 0) {
-    m.poll_events();
+    m.poll_input_events();
     owner, error := m.begin_frame(m.BLACK);
     check(owner.status == .READY && !error, tprint("begin frame %", error));
     default := m.get_font_default();
@@ -119,11 +119,11 @@ show :: (title: string, path: string, marker: u8, bdf: m.Font, small: m.Font = .
         draw(large, LABEL, 224, -19);
     }
     if release_queued {
-        check(m.release_font(large), "release queued TrueType font");
+        check(m.unload_font(large), "release queued TrueType font");
         check_stale(large, drawing = true);
     }
-    m.draw_rectangle(WIDTH - 1, HEIGHT - 1, 1, 1, .{marker, 27, 59, 255});
-    ok, present_error := m.end_frame(owner);
+    m.draw_rectangle(.{WIDTH - 1, HEIGHT - 1, 1, 1}, .{marker, 27, 59, 255});
+    _, present_error, ok := m.end_frame(owner);
     check(ok && !present_error, tprint("present frame %", present_error));
     check(capture_frame(title, path, marker), tprint("capture %", path));
 }
@@ -135,16 +135,16 @@ main :: () {
     input := get_input();
     bdf, error := m.load_font(input.bitmap);
     check(bdf.id != 0 && !error, error);
-    defer m.release_font(bdf);
+    defer m.unload_font(bdf);
     if args.count == 1 {
         reject_bad_inputs(input);
-        check_advance(input.font, 10, "B", 7);
-        check_advance(input.font, 25, " ", 7);
+        check_advance(input.font, 10, "B", 4);
+        check_advance(input.font, 25, " ", 4);
         small := load(input.font, 18);
         large := load(input.font, 31);
         report_metrics(small, 18);
         report_metrics(large, 31);
-        check(m.release_font(small) && m.release_font(large), "release headless fonts");
+        check(m.unload_font(small) && m.unload_font(large), "release headless fonts");
         check_stale(small);
         check_stale(large);
         print("PASS TrueType headless\n");
@@ -154,7 +154,8 @@ main :: () {
     title := sprint("TrueType verification %", Win.GetCurrentProcessId());
     defer free(title);
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    ok, reason := m.open_window(title, WIDTH, HEIGHT);
+    m.set_config_flags(.WINDOW_RESIZABLE);
+    ok, reason := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !reason, reason);
     defer m.close_window();
 
@@ -165,13 +166,13 @@ main :: () {
     show(title, tprint("%/held.bmp", output), 96, bdf);
 
     small := load(input.font, 18);
-    defer m.release_font(small);
+    defer m.unload_font(small);
     large := load(input.font, 31);
     show(title, tprint("%/labels.bmp", output), 128, bdf, small, large);
     show(title, tprint("%/queued.bmp", output), 160, bdf, small, large, release_queued = true);
 
     replacement := load(input.font, 31);
-    defer m.release_font(replacement);
+    defer m.unload_font(replacement);
     check_stale(large);
     show(title, tprint("%/reloaded.bmp", output), 192, bdf, small, replacement);
     show(title, tprint("%/shifted.bmp", output), 224, bdf, small, replacement, baseline_offset = 1);

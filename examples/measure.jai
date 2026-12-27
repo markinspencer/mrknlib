@@ -4,10 +4,10 @@ mrknlib :: #import "mrknlib";
 measure_sample :: () -> string {
     font, error := mrknlib.load_font("assets/fonts/6x13.bdf");
     if error return error;
-    defer mrknlib.release_font(font);
+    defer mrknlib.unload_font(font);
 
     for scale: s32.[1, 2] {
-        metrics, reason := mrknlib.measure_text(font, "Café ?\nA B", scale);
+        metrics, reason := mrknlib.measure_text_lines(font, "Café ?\nA B", xx (font.base_size * scale), 0);
         if reason return reason;
 
         print("%x scale gives % by % pixels with baselines at % and %.\n",

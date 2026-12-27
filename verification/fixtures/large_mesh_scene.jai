@@ -1,6 +1,6 @@
 WIDTH :: 1280;
 HEIGHT :: 720;
-CAMERA :: mrknlib.Camera3.{fov_y = math.PI/2, near = 1, far = 1000};
+CAMERA :: mrknlib.Camera3D.{fov_y = math.PI/2, near = 1, far = 1000};
 BACKGROUND :: mrknlib.Color.{17, 24, 39, 255};
 LATER_BACKGROUND :: mrknlib.Color.{39, 17, 24, 255};
 

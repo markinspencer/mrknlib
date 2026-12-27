@@ -14,8 +14,8 @@ require :: (condition: bool, format: string, args: ..Any) {
 }
 
 draw_text :: () -> string {
-    return tprint("% % %", mrknlib.random_value(LOWEST, HIGHEST),
-        mrknlib.random_value(LOWEST, HIGHEST), mrknlib.random_value(LOWEST, HIGHEST));
+    return tprint("% % %", mrknlib.get_random_value(LOWEST, HIGHEST),
+        mrknlib.get_random_value(LOWEST, HIGHEST), mrknlib.get_random_value(LOWEST, HIGHEST));
 }
 
 child_draws :: (mode: string) -> string {
@@ -28,7 +28,7 @@ child_draws :: (mode: string) -> string {
 check_small_range :: (low: s32, high: s32) {
     counts: [3] s64;
     for 1..3000 {
-        value := mrknlib.random_value(low, high);
+        value := mrknlib.get_random_value(low, high);
         require(value >= -1 && value <= 1, "% to % returned %", low, high, value);
         counts[value + 1] += 1;
     }
@@ -38,7 +38,7 @@ check_small_range :: (low: s32, high: s32) {
 check_full_range :: () {
     quarters: [4] s64;
     for 1..4000 {
-        value: s64 = mrknlib.random_value(LOWEST, HIGHEST);
+        value: s64 = mrknlib.get_random_value(LOWEST, HIGHEST);
         quarters[(value + 0x8000_0000) / 0x4000_0000] += 1;
     }
     for quarters require(it > 800 && it < 1200, "full range quarter % held % of 4000 values", it_index, it);
@@ -48,7 +48,7 @@ check_wide_range_is_even :: () {
     LAST :: cast(s32) 0x3fff_ffff;
     thirds: [3] s64;
     for 1..9000 {
-        value: s64 = mrknlib.random_value(LOWEST, LAST);
+        value: s64 = mrknlib.get_random_value(LOWEST, LAST);
         require(value <= LAST, "wide range returned %", value);
         thirds[(value + 0x8000_0000) / 0x4000_0000] += 1;
     }
@@ -112,7 +112,7 @@ main :: () {
     check_small_range(-1, 1);
     check_small_range(1, -1);
     for edge: s32.[LOWEST, -7, 0, HIGHEST] {
-        for 1..20 require(mrknlib.random_value(edge, edge) == edge, "a range of one value missed %", edge);
+        for 1..20 require(mrknlib.get_random_value(edge, edge) == edge, "a range of one value missed %", edge);
     }
     check_full_range();
     check_wide_range_is_even();
@@ -133,7 +133,7 @@ main :: () {
     undisturbed := Caller_Random.random_get();
     Caller_Random.random_seed(cast(u64) 9);
     mrknlib.set_random_seed(1);
-    mrknlib.random_value(1, 6);
+    mrknlib.get_random_value(1, 6);
     array_free(mrknlib.random_sequence(3, 1, 6));
     require(Caller_Random.random_get() == undisturbed, "drawing values moved the caller's random state");
     print("PASS random values\n");

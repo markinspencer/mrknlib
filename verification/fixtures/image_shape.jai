@@ -117,7 +117,7 @@ check_canvases :: () {
         image = create_image(source, 1, RED);
         done, error = pad_to_power_of_two(*image);
         accept("padding", done, error);
-        expect_image("padded width", image, padded, 1, .RGBA8);
+        expect_image("padded width", image, padded, 1, .UNCOMPRESSED_R8G8B8A8);
         release_image(*image);
     }
     print("Canvases\n");
@@ -130,14 +130,14 @@ FRAMED_ALPHAS :: u8.[
     0, 0, 0, 0, 0,
 ];
 
-framed :: (format: Pixel_Format) -> Image {
+framed :: (format: PixelFormat) -> Image {
     colors: [20] Color;
     for * colors it.* = .{cast(u8) (it_index * 10), 7, 9, FRAMED_ALPHAS[it_index]};
     return image_of(5, 4, colors, format);
 }
 
 expect_border :: (threshold: float32, x: float32, y: float32, width: float32, height: float32) {
-    image := framed(.RGBA8);
+    image := framed(.UNCOMPRESSED_R8G8B8A8);
     border, error := image_alpha_border(image, threshold);
     require(!error, "the border at % failed: %", threshold, error);
     require(border.x == x && border.y == y && border.width == width && border.height == height, "the border at % is %", threshold, border);
@@ -145,7 +145,7 @@ expect_border :: (threshold: float32, x: float32, y: float32, width: float32, he
     accept("trimming", done, trim_error);
     require(image.width == cast(s32) width && image.height == cast(s32) height, "trimmed to % by % at %", image.width, image.height, threshold);
     first := read_pixel(image, 0, 0);
-    require(first.red == cast(u8) ((y * 5 + x) * 10), "trimming at % kept the wrong corner %", threshold, first);
+    require(first.r == cast(u8) ((y * 5 + x) * 10), "trimming at % kept the wrong corner %", threshold, first);
     release_image(*image);
 }
 
@@ -157,7 +157,7 @@ check_alpha_borders :: () {
     expect_border(0.99, 2, 2, 1, 1);
     expect_border(-1, 0, 0, 5, 4);
 
-    image := framed(.RGBA8);
+    image := framed(.UNCOMPRESSED_R8G8B8A8);
     before := image;
     for float32.[1, 2, FLOAT32_INFINITY, FLOAT32_NAN] {
         border, error := image_alpha_border(image, it);
@@ -170,7 +170,7 @@ check_alpha_borders :: () {
     for UNCOMPRESSED {
         image = framed(it);
         border, error := image_alpha_border(image);
-        opaque := it != .GRAY_ALPHA8 && it != .R5G5B5A1 && it != .R4G4B4A4 && it != .RGBA8 && it != .RGBA32F && it != .RGBA16F;
+        opaque := it != .UNCOMPRESSED_GRAY_ALPHA && it != .UNCOMPRESSED_R5G5B5A1 && it != .UNCOMPRESSED_R4G4B4A4 && it != .UNCOMPRESSED_R8G8B8A8 && it != .UNCOMPRESSED_R32G32B32A32 && it != .UNCOMPRESSED_R16G16B16A16;
         width: float32 = ifx opaque then 5 else 2;
         require(!error && border.width == width, "the border in % is % %", it, border, error);
         release_image(*image);
@@ -233,7 +233,7 @@ check_quarter_rotations :: () {
 }
 
 ramp :: (width: s32, height: s32) -> Image {
-    image := create_image(width, height, BLANK, .GRAY8);
+    image := create_image(width, height, BLANK, .UNCOMPRESSED_GRAYSCALE);
     for * image.pixels it.* = cast(u8) (10 + 2 * (it_index % width) + 3 * (it_index / width));
     return image;
 }
@@ -295,7 +295,7 @@ check_rotation_edges :: () {
         colors := image_colors(image);
         white := 0;
         for colors {
-            require(it == WHITE || (it.red == 0 && it.green == 0 && it.blue == 0), "% rotation blends the edge into %", format, it);
+            require(it == WHITE || (it.r == 0 && it.g == 0 && it.b == 0), "% rotation blends the edge into %", format, it);
             if it == WHITE white += 1;
         }
         require(white >= 40 && white <= 50, "a rotated 9 by 5 image has % white pixels", white);
@@ -345,14 +345,14 @@ check_hidden_colors_without_a_value :: () {
         .{"mip levels", (image: *Image) { build_mip_levels(image); }},
     ];
     HIDDEN_PIXEL :: 27;
-    for format: Pixel_Format.[.RGBA32F, .RGBA16F] for bad: float32.[FLOAT32_INFINITY, FLOAT32_NAN] for edits {
+    for format: PixelFormat.[.UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16G16B16A16] for bad: float32.[FLOAT32_INFINITY, FLOAT32_NAN] for edits {
         image := create_image(8, 8, WHITE, format);
         defer release_image(*image);
         pixel_size := bytes_per_pixel(format);
-        write_pixels(array_view(image.pixels, HIDDEN_PIXEL * pixel_size, pixel_size), format, Vec4.[.{bad, bad, bad, 0}]);
+        write_pixels(array_view(image.pixels, HIDDEN_PIXEL * pixel_size, pixel_size), format, Vector4.[.{bad, bad, bad, 0}]);
 
         it.apply(*image);
-        pixels := NewArray(image.pixels.count / pixel_size, Vec4,, temp);
+        pixels := NewArray(image.pixels.count / pixel_size, Vector4,, temp);
         read_pixels(image.pixels, format, pixels);
         for pixel: pixels if pixel.w > 0 {
             is_white := abs(pixel.x - 1) < 0.001 && abs(pixel.y - 1) < 0.001 && abs(pixel.z - 1) < 0.001;
@@ -366,7 +366,7 @@ check_far_pixels :: () {
     LENGTH :: 8_500_001;
     ANGLE_WITHOUT_EFFECT :: 0.00000001;
     for is_tall: bool.[false, true] {
-        image := create_image(xx ifx is_tall then 1 else LENGTH, xx ifx is_tall then LENGTH else 1, format = .GRAY8);
+        image := create_image(xx ifx is_tall then 1 else LENGTH, xx ifx is_tall then LENGTH else 1, format = .UNCOMPRESSED_GRAYSCALE);
         for * image.pixels it.* = ifx it_index & 1 then 200 else 20;
         done, error := rotate_image(*image, ANGLE_WITHOUT_EFFECT);
         accept("rotation of a long image", done, error);
@@ -381,8 +381,8 @@ expect_only_red :: (name: string, image: Image) {
     colors := image_colors(image);
     partly := 0;
     for colors {
-        if it.alpha require(it.red == 255 && it.green == 0 && it.blue == 0, "% let a hidden color through: %", name, it);
-        if it.alpha && it.alpha < 255 partly += 1;
+        if it.a require(it.r == 255 && it.g == 0 && it.b == 0, "% let a hidden color through: %", name, it);
+        if it.a && it.a < 255 partly += 1;
     }
     require(partly > 0, "% has no partly clear pixel", name);
     array_free(colors);
@@ -434,7 +434,7 @@ check_resizes :: () {
     resize_image(*image, 5, 4);
     expect_only_red("shrinking", image);
     release_image(*image);
-    image = image_of(4, 1, Color.[BLACK, BLACK, .{255, 255, 255, 0}, .{255, 255, 255, 0}], .GRAY_ALPHA8);
+    image = image_of(4, 1, Color.[BLACK, BLACK, .{255, 255, 255, 0}, .{255, 255, 255, 0}], .UNCOMPRESSED_GRAY_ALPHA);
     resize_image(*image, 8, 1);
     expect_same_bytes("gray without hidden white", image.pixels, u8.[0, 255, 0, 255, 0, 255, 0, 203, 0, 52, 0, 0, 0, 0, 0, 0]);
     release_image(*image);
@@ -456,7 +456,7 @@ check_resizes :: () {
 }
 
 check_float_resizes :: () {
-    image := create_image(20, 2, .{255, 0, 0, 255}, .GRAY32F);
+    image := create_image(20, 2, .{255, 0, 0, 255}, .UNCOMPRESSED_R32);
     values := cast(*float32) image.pixels.data;
     for 0..39 values[it] = 7.5;
     values[0] = FLOAT32_NAN;
@@ -466,7 +466,7 @@ check_float_resizes :: () {
     for 0..79 if it % 20 require(values[it] == 7.5, "value % of a float image is %", it, values[it]);
     release_image(*image);
 
-    image = create_image(2, 3, WHITE, .GRAY32F);
+    image = create_image(2, 3, WHITE, .UNCOMPRESSED_R32);
     values = cast(*float32) image.pixels.data;
     values[0] = FLOAT32_NAN;
     resize_image(*image, 4, 3);
@@ -474,7 +474,7 @@ check_float_resizes :: () {
     for 4..11 require(values[it] == 1, "a bad row reached value % when only the width grew: %", it, values[it]);
     release_image(*image);
 
-    image = create_image(2, 1, BLANK, .GRAY32F);
+    image = create_image(2, 1, BLANK, .UNCOMPRESSED_R32);
     values = cast(*float32) image.pixels.data;
     values[0] = -4;
     values[1] = 1020;
@@ -502,7 +502,7 @@ check_mip_levels :: () {
     expect_level(image, 2, 1, 1, u8.[49]);
     release_image(*image);
 
-    image, _ = image_from_pixels(4, 1, u8.[50, 50, 50, 250, 9, 9], .GRAY8, 2);
+    image, _ = image_from_pixels(4, 1, u8.[50, 50, 50, 250, 9, 9], .UNCOMPRESSED_GRAYSCALE, 2);
     done, error = build_mip_levels(*image);
     accept("replaced mip levels", done, error);
     expect_level(image, 0, 4, 1, u8.[50, 50, 50, 250]);
@@ -588,7 +588,7 @@ check_raylib_moves :: () {
     moves, borders: Difference;
     fill := Color.{255, 0, 255, 255};
     for format: UNCOMPRESSED {
-        clear_only := cast(s32) format >= cast(s32) Pixel_Format.GRAY32F;
+        clear_only := cast(s32) format >= cast(s32) PixelFormat.UNCOMPRESSED_R32;
         color := ifx clear_only then BLANK else fill;
         image := noise_image(61, 47, format);
         reference := raylib_copy(image);
@@ -663,7 +663,7 @@ check_raylib_moves :: () {
 check_raylib_resizes :: () {
     nearest, bicubic, clear, levels: Difference;
     targets := s32.[61, 90, 30, 47, 200, 131, 17, 9, 1, 1, 150, 11, 7, 100, 60, 46, 62, 48];
-    for format: Pixel_Format.[.GRAY8, .GRAY_ALPHA8, .RGB8, .RGBA8] {
+    for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8] {
         image := noise_image(61, 47, format, opaque = true);
         reference := raylib_copy(image);
         for 0..targets.count / 2 - 1 {
