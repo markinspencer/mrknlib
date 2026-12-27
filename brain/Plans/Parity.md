@@ -16,15 +16,15 @@ Open a category and search for the exact raylib name. Each row records current c
 
 | Area | Functions | Missing | Partial | Mapped | Verified |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Core, input, gestures and cameras](Parity/Core.md) | 221 | 180 | 31 | 7 | 3 |
-| [2D shapes and collisions](Parity/Shapes.md) | 75 | 53 | 13 | 9 | 0 |
-| [Images, textures and colors](Parity/Textures.md) | 125 | 111 | 9 | 5 | 0 |
+| [Core, input, gestures and cameras](Parity/Core.md) | 221 | 58 | 64 | 96 | 3 |
+| [2D shapes and collisions](Parity/Shapes.md) | 75 | 37 | 13 | 25 | 0 |
+| [Images, textures and colors](Parity/Textures.md) | 125 | 14 | 14 | 97 | 0 |
 | [Fonts, Unicode and strings](Parity/Text.md) | 59 | 44 | 11 | 4 | 0 |
 | [3D models, animation and collision](Parity/Models.md) | 73 | 62 | 10 | 1 | 0 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 58 | 6 | 2 | 0 |
-| **raylib.h** | **619** | **508** | **80** | **28** | **3** |
-| [Math](Parity/Math.md) | 146 | 134 | 7 | 5 | 0 |
-| **Combined** | **765** | **642** | **87** | **33** | **3** |
+| **raylib.h** | **619** | **273** | **118** | **225** | **3** |
+| [Math](Parity/Math.md) | 146 | 0 | 0 | 146 | 0 |
+| **Combined** | **765** | **273** | **118** | **371** | **3** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. An operation that accepts only one of several required formats is still partial. These requirements do not inflate the function count.
 
@@ -49,7 +49,7 @@ Coverage describes reference behavior. The [task board](https://github.com/marki
 | R5 | 64 | 58 text operations and six image text operations. |
 | R6 | 79 | Five core 3D or shader operations, one cubemap loader and 73 model operations. |
 | R7 | 66 | All sound, music, stream and processor operations. |
-| R8 | 5 | Four stereo operations and separate buffer presentation. Also the formats PEP, KTX, ASTC, PKM and PVR. Recheck the entire inventory at the final review. |
+| R8 | 5 | Four stereo operations and separate buffer presentation. PEP, KTX, ASTC, PKM and PVR also target R8. They count as format switches only. Recheck the entire inventory at the final review. |
 
 ## Record a result
 

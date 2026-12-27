@@ -167,7 +167,7 @@ draw_scene :: (first: Texture, second: Texture, yellow: Texture) {
     ok, error = mrknlib.end_effect();
     check(ok && !error, error);
     w, h := mrknlib.window_size();
-    position, valid := mrknlib.world_to_screen(.{.{80, 56}, 2}, .{8, 32}, .{xx w, xx h});
+    position, valid := mrknlib.world_to_screen(.{center = .{80, 56}, zoom = 2}, .{8, 32}, .{xx w, xx h});
     check(valid, "map first target position");
     drawn, diagnostic = mrknlib.draw_sprite(first, position, scale = .{16, 16});
     check(drawn && !diagnostic, tprint("sample first target: %", diagnostic));

@@ -100,6 +100,7 @@ try {
 2. Look for seven scripted events received once in queue order. The host
    checks the wheel and relative-motion payloads and the gamepad add, button
    and remove IDs. Mrknlib reports the A key and the absolute pointer position.
+   It also logs that it could not open gamepad 301, because no such device exists.
 3. Expect the unrelated window's close and a close for the former mrknlib window
    to leave the current window open. The active window's own close request and
    SDL quit each set the close flag. Explicit cleanup destroys only the

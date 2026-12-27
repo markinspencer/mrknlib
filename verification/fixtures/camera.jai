@@ -65,8 +65,8 @@ check_limits :: () {
     check(!projected && screen.x == 0 && screen.y == 0, "projection overflow");
     world, inverted := mrknlib.screen_to_world(.{zoom = 0.5}, .{1, math.FLOAT32_MAX}, size);
     check(!inverted && world.x == 0 && world.y == 0, "inverse overflow");
-    check_round_trip(.{.{18, 4}, 0.5}, .{401, 241}, .{-9, 250}, .{-401, 263});
-    check_round_trip(.{.{1.0e24, -1.0e24}, 2}, size, .{200, 120}, .{1.0e24, -1.0e24});
+    check_round_trip(.{center = .{18, 4}, zoom = 0.5}, .{401, 241}, .{-9, 250}, .{-401, 263});
+    check_round_trip(.{center = .{1.0e24, -1.0e24}, zoom = 2}, size, .{200, 120}, .{1.0e24, -1.0e24});
 }
 
 initial :: (x: s64, y: s64) -> [3] u8 {
@@ -166,12 +166,12 @@ main :: () {
 
     check_view(.{"initial", .{}, .{400, 240}, .{-200, -120}, .{200, 120},
                 .[.{120, 80}, .{200, 120}, .{300, 180}], initial}, id, title, args[1]);
-    check_view(.{"panned", .{.{18, 4}, 1}, .{400, 240}, .{-182, -116}, .{218, 124},
+    check_view(.{"panned", .{center = .{18, 4}, zoom = 1}, .{400, 240}, .{-182, -116}, .{218, 124},
                 .[.{102, 76}, .{182, 116}, .{282, 176}], panned}, id, title, args[1]);
-    check_view(.{"zoomed", .{.{18, 4}, 2}, .{400, 240}, .{-82, -56}, .{118, 64},
+    check_view(.{"zoomed", .{center = .{18, 4}, zoom = 2}, .{400, 240}, .{-82, -56}, .{118, 64},
                 .[.{4, 32}, .{164, 112}, .{364, 232}], zoomed}, id, title, args[1]);
     check(SDL.SDL_SetWindowSize(window, 520, 320) && SDL.SDL_SyncWindow(window), "resize");
-    check_view(.{"resized", .{.{18, 4}, 2}, .{520, 320}, .{-112, -76}, .{148, 84},
+    check_view(.{"resized", .{center = .{18, 4}, zoom = 2}, .{520, 320}, .{-112, -76}, .{148, 84},
                 .[.{64, 72}, .{224, 152}, .{424, 272}], resized}, id, title, args[1]);
 
     SDL.SDL_SetEventFilter(null, null);

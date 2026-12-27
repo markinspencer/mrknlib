@@ -54,6 +54,17 @@ After a module layout change, repeat the
 [private state checks](rectangles.md#check-that-native-details-stay-private)
 in the same session. Enter the same extracted `modules` path when prompted.
 
+## Check Release 3 caller migrations
+
+Use Jacket with each renderer and the [migration guide](../../modules/mrknlib/README.md#update-existing-callers-for-release-3).
+Build the following cases separately with `-import_dir modules`.
+
+| Old caller | Expected failure | Migrated check |
+| --- | --- | --- |
+| `Camera2.{.{18, 4}, 2}` | Missing fields | Run the [named literal](../../modules/mrknlib/cameras.md#update-positional-literals). Expect center (18, 4), zoom 2, rotation 0 and offset (0, 0). |
+| `if #complete key ==` with one case per old member of `Key` | Incomplete switch | Start with the 71 names from `A` through `RIGHT_GUI` in declaration order. Add the [38 listed cases](../../modules/mrknlib/input.md#update-a-complete-key-switch). Expect a successful build and a zero key that prints as `NONE`. |
+| Open imports of both modules and `Rectangle(null, 0, 0, 1, 1)` | Cannot call the type `Rectangle` | Build the [qualified Windows example](../../modules/mrknlib/collisions.md#rectangle) with `main :: () { draw_box(null); }`. Compile only. |
+
 ## Record the result
 
 Record the revision, Windows build, architecture, tool versions, commands,
