@@ -119,14 +119,14 @@ It adds one more checker under the near end of the bank.
 ```jai
     extra := m.Mesh_Instance.[.{transform = panel_at(0.70, -1.62, 0, 0.26, 0.26)}];
     ok, error = m.draw_mesh_instances(scene.quad, texture = scene.checker,
-                                      instances = extra, filter = .NEAREST);
+                                      instances = extra, filter = .POINT);
     if !ok return error;
 ```
 
 Run the build command again and launch the new `build\main.exe`.
 The added checker uses nearest sampling while the original bank starts
 in trilinear mode. Change the added draw to `filter = .TRILINEAR`, rebuild
-and compare. Use `.LINEAR` for smooth sampling of a one-level texture like
+and compare. Use `.BILINEAR` for smooth sampling of a one-level texture like
 the JPEG. The generated checker has a complete mip chain and can use
 `.TRILINEAR` as it recedes. Each instance group shares one texture and
 filter. [Sampling and mipmaps](../../../modules/mrknlib/3d.md#choose-a-texture-filter)
@@ -189,7 +189,7 @@ camera update with current frame timing after a ready begin. Finish with
 `end_frame(owner)` and defer `cancel_frame(owner)` to cover early returns.
 See the [explicit frame example](../../../modules/mrknlib/frames.md#own-a-frame-explicitly).
 A host that already consumes SDL events can keep the same `draw_frame`
-block. Open the window with `open_window_for_host_events`, forward each
+block. Open the window with `init_window_for_host_events`, forward each
 event through `sdl_events` and finish the poll before drawing. The host can
 then read the wheel itself. Apply presses such as F, L and R once after
 `end_poll()`, and wait in the host when a draw returns `.SKIPPED`. See the

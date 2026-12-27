@@ -97,10 +97,10 @@ main :: () {
     reject_indices(u32.[0, 1]);
     cube, cube_error := create_cube();
     check(cube.id && !cube_error, cube_error);
-    texture, texture_error := mrknlib.create_texture(2, 2, u8.[
+    texture, texture_error := mrknlib.load_texture_from_image(.{data = u8.[
         240, 48, 48, 0,    48, 208, 112, 255,
         72, 128, 240, 85,  252, 216, 72, 255
-    ]);
+    ], width = 2, height = 2});
     check(texture.id && !texture_error, texture_error);
 
     owner := begin_scene();

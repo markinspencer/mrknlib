@@ -33,6 +33,37 @@ cancel :: (finger: u64, ms: u64, x: float32, y: float32) {
     queue_finger(SDL.SDL_EVENT_FINGER_CANCELED, finger, ms * 1000000, x, y, SCREEN, fixture_id);
 }
 
+Contact :: struct {
+    id: s64;
+    x, y: float32;
+}
+
+contacts :: () -> [] Contact {
+    found := NewArray(m.get_touch_point_count(), Contact,, temp);
+    for *found {
+        position := m.get_touch_position(it_index);
+        it.* = .{m.get_touch_point_id(it_index), position.x, position.y};
+    }
+    return found;
+}
+
+Seen_Gesture :: struct {
+    kind: m.Gesture;
+    hold_seconds: float32;
+    drag: m.Vector2;
+    drag_angle: float32;
+    pinch: m.Vector2;
+    pinch_angle: float32;
+}
+
+seen_gesture :: () -> Seen_Gesture {
+    return .{
+        kind = m.get_gesture_detected(), hold_seconds = m.get_gesture_hold_duration(),
+        drag = m.get_gesture_drag_vector(), drag_angle = m.get_gesture_drag_angle(),
+        pinch = m.get_gesture_pinch_vector(), pinch_angle = m.get_gesture_pinch_angle()
+    };
+}
+
 queue_mouse_button :: (down: bool, ms: u64, x: float32, y: float32, button: u8 = 1, mouse: u32 = 1) {
     event: SDL.SDL_Event;
     event.type = ifx down then SDL.SDL_EVENT_MOUSE_BUTTON_DOWN else SDL.SDL_EVENT_MOUSE_BUTTON_UP;

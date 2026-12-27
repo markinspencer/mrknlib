@@ -43,14 +43,14 @@ expect_error :: (name: string, error: string, part: string) {
 expect_refused :: (name: string, bytes: [] u8, file_type: string, reason: string) {
     before := live_allocations;
     largest_request = 0;
-    image, error := decode_image(bytes, file_type);
+    image, error := load_image_from_memory(file_type, bytes);
     expect_error(name, error, reason);
-    require(!image.pixels.data && live_allocations == before, "% left memory behind", name);
+    require(!image.data.data && live_allocations == before, "% left memory behind", name);
     require(largest_request < 1 << 20, "% allocated % bytes before it failed", name, largest_request);
 }
 
 raylib_image :: (image: Image) -> Raylib.Image {
-    return .{image.pixels.data, image.width, image.height, image.mip_levels, xx image.format};
+    return .{image.data.data, image.width, image.height, image.mipmaps, xx image.format};
 }
 
 raylib_decode :: (bytes: [] u8, file_type: string) -> Raylib.Image {
@@ -60,40 +60,41 @@ raylib_decode :: (bytes: [] u8, file_type: string) -> Raylib.Image {
 raylib_pixels :: (image: Raylib.Image) -> [] u8 {
     format: PixelFormat = xx image.format;
     stores_every_level := bytes_per_pixel(format) != 0;
-    return .{pixel_data_size(image.width, image.height, format, ifx stores_every_level then image.mipmaps else 1), image.data};
+    return .{get_pixel_data_size(image.width, image.height, format, ifx stores_every_level then image.mipmaps else 1), image.data};
 }
 
 compare_with_raylib :: (sample: Image_Sample) {
     bytes := from_hex(sample.bytes);
     defer array_free(bytes);
-    image := decode_image(bytes, sample.file_type);
-    defer release_image(*image);
+    image := load_image_from_memory(sample.file_type, bytes);
+    defer unload_image(image);
     reference := raylib_decode(bytes, sample.file_type);
     defer Raylib.UnloadImage(reference);
 
     require(reference.data != null, "raylib did not decode %", sample.name);
     require(reference.width == image.width && reference.height == image.height && reference.format == xx image.format
-        && reference.mipmaps == image.mip_levels,
+        && reference.mipmaps == image.mipmaps,
         "% is % by % % and raylib gives % by % %", sample.name, image.width, image.height, image.format,
         reference.width, reference.height, reference.format);
-    worst := largest_difference(raylib_pixels(reference), image.pixels);
+    worst := largest_difference(raylib_pixels(reference), image.data);
     require(worst <= sample.tolerance, "% differs from raylib by %", sample.name, worst);
 }
 
 compare_animation_with_raylib :: (sample: Image_Sample) {
     bytes := from_hex(sample.bytes);
     defer array_free(bytes);
-    animation := decode_image_animation(bytes, sample.file_type);
-    defer release_image_animation(*animation);
+    animation, frames := load_image_anim_from_memory(sample.file_type, bytes);
+    defer unload_image(animation);
     count: s32;
     reference := Raylib.LoadImageAnimFromMemory(temp_c_string(tprint(".%", sample.file_type)), bytes.data, cast(s32) bytes.count, *count);
     defer Raylib.UnloadImage(reference);
-    require(count == animation.frames.count, "% has % frames and raylib gives %", sample.name, animation.frames.count, count);
+    require(count == frames, "% has % frames and raylib gives %", sample.name, frames, count);
     frame := reference;
-    for animation.frames {
-        worst := largest_difference(raylib_pixels(frame), it.pixels);
-        require(worst <= sample.tolerance, "% frame % differs from raylib by %", sample.name, it_index, worst);
-        frame.data += it.pixels.count;
+    for 0..frames - 1 {
+        picture := picture_at(animation, it);
+        worst := largest_difference(raylib_pixels(frame), picture.data);
+        require(worst <= sample.tolerance, "% frame % differs from raylib by %", sample.name, it, worst);
+        frame.data += picture.data.count;
     }
 }
 
@@ -139,14 +140,15 @@ png_with_header :: (png: [] u8, width: s64, height: s64, depth: u8, color_type: 
     bytes[24] = depth;
     bytes[25] = color_type;
     bytes[28] = xx interlaced;
-    put_big32(bytes, HEADER_END, crc32(array_view(bytes, HEADER, HEADER_END - HEADER)));
+    put_big32(bytes, HEADER_END, compute_crc32(array_view(bytes, HEADER, HEADER_END - HEADER)));
     return bytes;
 }
 
 png_of_zeros :: (width: s64, height: s64, depth: u8, color_type: u8, interlaced: bool, unfiltered_size: s64) -> [] u8 {
-    image := create_image(xx (unfiltered_size - 1), 1, format = .UNCOMPRESSED_GRAYSCALE);
-    defer release_image(*image);
-    bytes, error := encode_image(image, "png");
+    image := gen_image_color(xx (unfiltered_size - 1), 1, BLANK);
+    image_format(*image, .UNCOMPRESSED_GRAYSCALE);
+    defer unload_image(image);
+    bytes, error := export_image_to_memory(image, "png");
     require(!error, "% zeros did not encode: %", unfiltered_size, error);
     defer array_free(bytes);
     return png_with_header(bytes, width, height, depth, color_type, interlaced);
@@ -167,7 +169,7 @@ png_in_small_chunks :: (png: [] u8, chunk_size: s64, empty_chunks := 0) -> [] u8
         put_big32(result, at, size);
         memcpy(result.data + at + 4, PNG_DATA.data, 4);
         memcpy(result.data + at + 8, data.data + start, size);
-        put_big32(result, at + 8 + size, crc32(array_view(result, at + 4, 4 + size)));
+        put_big32(result, at + 8 + size, compute_crc32(array_view(result, at + 4, 4 + size)));
         at += 12 + size;
     }
     memcpy(result.data + at, png.data + png.count - END_CHUNK, END_CHUNK);
@@ -250,9 +252,9 @@ check_hostile_sizes :: () {
     expect_refused("GIF without frames", from_hex(tprint("%%", slice(gif, 0, 25 * 2), "3b"),, temp), "gif", "no frames");
     before := live_allocations;
     largest_request = 0;
-    animation, animation_error := decode_image_animation(with_bytes(gif, 6, "0050a050"), "gif");
+    animation, frames, animation_error := load_image_anim_from_memory("gif", with_bytes(gif, 6, "0050a050"));
     expect_error("GIF frames above the limit", animation_error, "at most 2147483647");
-    require(!animation.frames.data && live_allocations == before && largest_request < 1 << 20, "GIF frames above the limit used memory");
+    require(!animation.data.data && live_allocations == before && largest_request < 1 << 20, "GIF frames above the limit used memory");
     tga := sample_named("tga rgb").bytes;
     expect_refused("huge TGA", with_bytes(tga, 12, "ffffffff"), "tga", "2147483647");
     expect_refused("long TGA", with_bytes(tga, 12, "00400040"), "tga", "cut short");
@@ -281,11 +283,11 @@ check_hostile_sizes :: () {
     expect_refused("DDS with a level below one pixel", with_bytes(dds, 28, "04000000"), "dds", "level");
     expect_refused("DDS volume", with_bytes(dds, 112, "00002000"), "dds", "volume");
     expect_refused("DDS with another header", with_bytes(sample_named("dds dxt5 with 1 levels").bytes, 84, "44583130"), "dds", "DXT1");
-    cube, cube_error := decode_image(with_bytes(dds, 112, "00fe0000"), "dds");
+    cube, cube_error := load_image_from_memory("dds", with_bytes(dds, 112, "00fe0000"));
     require(!cube_error && cube.width == 6, "the first face of a DDS cube did not decode: %", cube_error);
-    release_image(*cube);
-    masks := decode_image(with_bytes(sample_named("bmp 16 bit 565").bytes, 54, "ffffffffffffffffffffffff"), "bmp");
-    require(!masks.pixels.data, "a BMP with 32-bit masks for 16-bit pixels gave an image");
+    unload_image(cube);
+    masks := load_image_from_memory("bmp", with_bytes(sample_named("bmp 16 bit 565").bytes, 54, "ffffffffffffffffffffffff"));
+    require(!masks.data.data, "a BMP with 32-bit masks for 16-bit pixels gave an image");
     jpeg := sample_named("jpeg gray");
     frame := find_index_from_left(jpeg.bytes, "ffc0000b08") / 2;
     expect_refused("huge JPEG", with_bytes(jpeg.bytes, frame + 5, "ffffffff"), "jpg", "JPEG");
@@ -300,18 +302,18 @@ check_hostile_sizes :: () {
 
 expect_within_first_request :: (name: string, bytes: [] u8, file_type: string, most_per_pixel: s64) {
     largest_request = 0;
-    image, error := decode_image(bytes, file_type);
+    image, error := load_image_from_memory(file_type, bytes);
     require(!error, "% did not decode: %", name, error);
     request := largest_request;
     pixel_count := cast(s64) image.width * image.height;
     require(request <= most_per_pixel * pixel_count + (1 << 20), "% asked for % bytes for % pixels", name, request, pixel_count);
-    release_image(*image);
+    unload_image(image);
 
     budget := Memory_Budget.{context.allocator, request, 0};
     push_allocator(spend_budget, *budget);
-    image, error = decode_image(bytes, file_type);
+    image, error = load_image_from_memory(file_type, bytes);
     require(!error, "% did not decode in the % bytes it asked for: %", name, request, error);
-    release_image(*image);
+    unload_image(image);
     require(budget.used == 0, "% left % bytes", name, budget.used);
 }
 
@@ -333,29 +335,30 @@ check_first_requests :: () {
     expect_within_first_request("JPEG of 1 row", progressive_jpeg_of_zeros(8188, 1, 3, pixels_cut_off = 7), "jpg", 76);
     expect_within_first_request("JPEG of 1 column", progressive_jpeg_of_zeros(1, 8188, 3, pixels_cut_off = 7), "jpg", 76);
     LIST_LENGTH_THAT_JUST_GREW :: (1 << 17) + 1;
-    pixel := create_image(1, 1);
-    defer release_image(*pixel);
-    pixel_png := encode_image(pixel, "png");
+    pixel := gen_image_color(1, 1, BLANK);
+    defer unload_image(pixel);
+    pixel_png := export_image_to_memory(pixel, "png");
     defer array_free(pixel_png);
     expect_within_first_request("PNG with empty chunks", png_in_small_chunks(pixel_png, 100, LIST_LENGTH_THAT_JUST_GREW), "png", 8 << 20);
     noise := noise_image(500, 300, .UNCOMPRESSED_R8G8B8A8);
-    defer release_image(*noise);
-    noisy_png := encode_image(noise, "png");
+    defer unload_image(noise);
+    noisy_png := export_image_to_memory(noise, "png");
     defer array_free(noisy_png);
     for chunk_size: s64.[1, 8, 100] {
         name := tprint("PNG in chunks of % bytes", chunk_size);
         expect_within_first_request(name, png_in_small_chunks(noisy_png, chunk_size), "png", 300);
     }
-    image := create_image(1000, 2000, format = .UNCOMPRESSED_R8G8B8A8);
-    defer release_image(*image);
+    image := gen_image_color(1000, 2000, BLANK);
+    defer unload_image(image);
     for file_type: string.["bmp", "qoi"] {
-        bytes := encode_image(image, file_type);
+        bytes := export_image_to_memory(image, file_type);
         defer array_free(bytes);
         expect_within_first_request(file_type, bytes, file_type, 8);
     }
-    rows := create_image(4000, 500, format = .UNCOMPRESSED_R8G8B8);
-    defer release_image(*rows);
-    bmp := encode_image(rows, "bmp");
+    rows := gen_image_color(4000, 500, BLANK);
+    image_format(*rows, .UNCOMPRESSED_R8G8B8);
+    defer unload_image(rows);
+    bmp := export_image_to_memory(rows, "bmp");
     defer array_free(bmp);
     WIDTH_FOR_32_BITS :: 4000 * 24 / 32;
     bmp[18] = cast,trunc(u8) WIDTH_FOR_32_BITS;
@@ -368,17 +371,17 @@ check_first_requests :: () {
 check_animation_owner :: (bytes: [] u8, file_type: string, frame_count: s64) {
     owner := Memory_Budget.{context.allocator, 2 << 20, 0};
     other := Memory_Budget.{context.allocator, 2 << 20, 0};
-    animation: Image_Animation;
+    animation: Image;
     {
         push_allocator(spend_budget, *owner);
+        frames: s32;
         error: string;
-        animation, error = decode_image_animation(bytes, file_type);
-        require(!error && animation.frames.count == frame_count, "% animation failed: %", file_type, error);
+        animation, frames, error = load_image_anim_from_memory(file_type, bytes);
+        require(!error && frames == frame_count, "% animation failed: %", file_type, error);
     }
     {
         push_allocator(spend_budget, *other);
-        release_image_animation(*animation);
-        release_image_animation(*animation);
+        unload_image(animation);
     }
     require(owner.used == 0 && other.used == 0, "% release left % bytes with the owner and % with the caller",
         file_type, owner.used, other.used);
@@ -393,14 +396,16 @@ check_budgets_for_samples :: () {
         while true {
             budget := Memory_Budget.{context.allocator, limit, 0};
             push_allocator(spend_budget, *budget);
-            animation, error := decode_image_animation(bytes, sample.file_type);
+            delays: [..] float32;
+            animation, frames, error := load_image_anim_from_memory(sample.file_type, bytes, *delays);
             if !error {
-                require(animation.frames.count == sample.frames, "% in % bytes has % frames", sample.name, limit, animation.frames.count);
-                release_image_animation(*animation);
+                require(frames == sample.frames && delays.count == sample.frames, "% in % bytes has % frames", sample.name, limit, frames);
+                unload_image(animation);
+                array_free(delays);
                 require(budget.used == 0, "% leaked % bytes", sample.name, budget.used);
                 break;
             }
-            require(!animation.frames.data && budget.used == 0, "% kept % bytes of %", sample.name, budget.used, limit);
+            require(!animation.data.data && !delays.data && budget.used == 0, "% kept % bytes of %", sample.name, budget.used, limit);
             require(contains(error, "memory"), "% in % bytes gave the error %", sample.name, limit, error);
             require(limit < 2 << 20, "% does not decode in % bytes", sample.name, limit);
             limit += ifx limit < 8000 then 24 else 50000;
@@ -417,9 +422,9 @@ check_budgets_for_large_images :: () {
     MOST :: (1 << 20) + 40 * WIDTH * HEIGHT;
     for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R32G32B32] {
         image := noise_image(WIDTH, HEIGHT, format);
-        defer release_image(*image);
+        defer unload_image(image);
         for file_type: string.["png", "bmp", "qoi", "tga", "jpg", "raw"] {
-            whole, whole_error := encode_image(image, file_type);
+            whole, whole_error := export_image_to_memory(image, file_type);
             defer array_free(whole);
             require(!whole_error, "% did not encode as %", format, file_type);
             has_encoded, has_decoded := false;
@@ -427,7 +432,7 @@ check_budgets_for_large_images :: () {
             while !has_encoded || !has_decoded {
                 budget := Memory_Budget.{context.allocator, limit, 0};
                 push_allocator(spend_budget, *budget);
-                bytes, error := encode_image(image, file_type);
+                bytes, error := export_image_to_memory(image, file_type);
                 require((bytes.data != null) == !error && (!error || contains(error, "memory")), "% as % in % bytes: %", format, file_type, limit, error);
                 if bytes {
                     has_encoded = true;
@@ -435,10 +440,10 @@ check_budgets_for_large_images :: () {
                 }
                 array_free(bytes);
 
-                decoded, decode_error := decode_image(whole, file_type);
+                decoded, decode_error := load_image_from_memory(file_type, whole);
                 has_decoded = has_decoded || file_type == "raw" || !decode_error;
                 require(!decode_error || file_type == "raw" || contains(decode_error, "memory"), "a % of % in % bytes: %", file_type, format, limit, decode_error);
-                release_image(*decoded);
+                unload_image(decoded);
                 require(budget.used == 0, "% as % left % bytes", format, file_type, budget.used);
                 require(limit < MOST, "% as % does not fit in % bytes", format, file_type, limit);
                 limit += 30011;
@@ -453,9 +458,9 @@ check_types :: () {
     png := from_hex(sample_named("png rgba").bytes);
     defer array_free(png);
     for file_type: string.["", "jpg", ".tga", "unknown", "png.gz"] {
-        image, error := decode_image(png, file_type);
+        image, error := load_image_from_memory(file_type, png);
         require(!error && image.format == .UNCOMPRESSED_R8G8B8A8, "a PNG with the type \"%\" gave %", file_type, error);
-        release_image(*image);
+        unload_image(image);
     }
     expect_refused("no bytes", .[], "png", "no bytes");
     expect_refused("text", cast([] u8) "not an image", "png", "do not start like");
@@ -464,8 +469,8 @@ check_types :: () {
 }
 
 corners :: (format: PixelFormat) -> Image {
-    image, error := image_from_pixels(3, 2, .{24, cast(*u8) MASK_CORNERS.data});
-    converted, convert_error := convert_image(*image, format);
+    image, error := image_copy(.{data = .{24, cast(*u8) MASK_CORNERS.data}, width = 3, height = 2});
+    converted, convert_error := image_format(*image, format);
     require(!error && converted, "the fixture could not make % pixels: % %", format, error, convert_error);
     return image;
 }
@@ -487,10 +492,10 @@ expected_corners :: (format: PixelFormat) -> [] u8, PixelFormat {
 check_encoded_corners :: () {
     for format: PixelFormat.UNCOMPRESSED_GRAYSCALE..PixelFormat.UNCOMPRESSED_R16G16B16A16 {
         image := corners(format);
-        defer release_image(*image);
+        defer unload_image(image);
         pixels, pixel_format := expected_corners(format);
 
-        bytes, error := encode_image(image, "png");
+        bytes, error := export_image_to_memory(image, "png");
         require(!error, "% did not encode as PNG: %", format, error);
         decoded := raylib_decode(bytes, "png");
         require(decoded.width == 3 && decoded.height == 2 && decoded.format == xx pixel_format,
@@ -503,9 +508,10 @@ check_encoded_corners :: () {
 }
 
 noise_image :: (width: s32, height: s32, format: PixelFormat) -> Image {
-    image := create_image(width, height, format = format);
+    image := gen_image_color(width, height, BLANK);
+    image_format(*image, format);
     seed: u32 = 12345;
-    for * image.pixels {
+    for * image.data {
         seed = seed * 1664525 + 1013904223;
         flat_area := it_index % 97 > 40;
         it.* = ifx flat_area then cast(u8) (it_index / 97 % 7) else cast,trunc(u8) (seed >> 27);
@@ -516,23 +522,23 @@ noise_image :: (width: s32, height: s32, format: PixelFormat) -> Image {
 check_lossless_encoders :: () {
     for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8] {
         image := noise_image(67, 41, format);
-        defer release_image(*image);
+        defer unload_image(image);
         for file_type: string.["png", ".BMP", "qoi"] {
-            bytes, error := encode_image(image, file_type);
+            bytes, error := export_image_to_memory(image, file_type);
             require(!error, "% did not encode as %: %", format, file_type, error);
             decoded := raylib_decode(bytes, to_lower_copy(trim_left(file_type, "."),, temp));
             defer Raylib.UnloadImage(decoded);
             defer array_free(bytes);
             require(decoded.data != null, "raylib did not read a % of %", file_type, format);
 
-            wanted := copy_image(image);
-            defer release_image(*wanted);
+            wanted := image_copy(image);
+            defer unload_image(wanted);
             has_color_only := file_type != "png";
-            if has_color_only && format == .UNCOMPRESSED_GRAYSCALE convert_image(*wanted, .UNCOMPRESSED_R8G8B8);
-            if has_color_only && format == .UNCOMPRESSED_GRAY_ALPHA convert_image(*wanted, .UNCOMPRESSED_R8G8B8A8);
+            if has_color_only && format == .UNCOMPRESSED_GRAYSCALE image_format(*wanted, .UNCOMPRESSED_R8G8B8);
+            if has_color_only && format == .UNCOMPRESSED_GRAY_ALPHA image_format(*wanted, .UNCOMPRESSED_R8G8B8A8);
             require(decoded.width == 67 && decoded.height == 41 && decoded.format == xx wanted.format,
                 "raylib reads the % of % as % by % %", file_type, format, decoded.width, decoded.height, decoded.format);
-            expect_bytes(tprint("% of %", file_type, format), raylib_pixels(decoded), wanted.pixels);
+            expect_bytes(tprint("% of %", file_type, format), raylib_pixels(decoded), wanted.data);
         }
     }
     print("PNG, BMP and QOI from noise\n");
@@ -541,34 +547,34 @@ check_lossless_encoders :: () {
 check_levels_and_raw_bytes :: () {
     pixels: [15 + 2 + 1] u8;
     for * pixels it.* = cast(u8) (it_index * 9);
-    image := image_from_pixels(5, 3, pixels, .UNCOMPRESSED_GRAYSCALE, 3);
-    defer release_image(*image);
+    image := image_copy(.{data = pixels, width = 5, height = 3, mipmaps = 3, format = .UNCOMPRESSED_GRAYSCALE});
+    defer unload_image(image);
 
-    raw := encode_image(image, "raw");
+    raw := export_image_to_memory(image, "raw");
     expect_bytes("raw bytes of the first level", raw, array_view(pixels, 0, 15));
     array_free(raw);
-    png := encode_image(image, "png");
+    png := export_image_to_memory(image, "png");
     decoded := raylib_decode(png, "png");
     expect_bytes("PNG of the first level", raylib_pixels(decoded), array_view(pixels, 0, 15));
     Raylib.UnloadImage(decoded);
     array_free(png);
 
-    blocks := image_from_pixels(5, 3, array_view(pixels, 0, 16), .COMPRESSED_DXT1_RGB);
-    defer release_image(*blocks);
-    raw = encode_image(blocks, "raw");
+    blocks := image_copy(.{data = array_view(pixels, 0, 16), width = 5, height = 3, format = .COMPRESSED_DXT1_RGB});
+    defer unload_image(blocks);
+    raw = export_image_to_memory(blocks, "raw");
     expect_bytes("raw blocks", raw, array_view(pixels, 0, 16));
     array_free(raw);
     for file_type: string.["png", "bmp", "qoi"] {
-        bytes, error := encode_image(blocks, file_type);
+        bytes, error := export_image_to_memory(blocks, file_type);
         require(!bytes.data, "compressed pixels were written as %", file_type);
         expect_error("compressed pixels", error, "Compressed pixels");
     }
     for file_type: string.["", ".", "gif", "txt", "png "] {
-        bytes, error := encode_image(image, file_type);
+        bytes, error := export_image_to_memory(image, file_type);
         require(!bytes.data, "the type \"%\" gave bytes", file_type);
         expect_error("an unknown type", error, "Cannot write");
     }
-    bytes, error := encode_image(.{}, "png");
+    bytes, error := export_image_to_memory(.{}, "png");
     require(!bytes.data && error, "an empty image was encoded");
     print("Levels and raw bytes\n");
 }
@@ -579,11 +585,11 @@ place :: (name: string, content: [] u8) {
 
 check_files :: () {
     image := corners(.UNCOMPRESSED_R8G8B8A8);
-    defer release_image(*image);
+    defer unload_image(image);
 
     for name: string.[NON_ASCII_NAME, "UPPER.PNG", "picture.bmp", "picture.qoi", "a.b.png"] {
         path := in_folder(name);
-        exported, error := export_image(path, image);
+        exported, error := export_image(image, path);
         require(exported && !error, "% was not exported: %", name, error);
         written, readable := File.read_entire_file(path);
         require(readable, "% is not on the disk", name);
@@ -593,28 +599,32 @@ check_files :: () {
         Raylib.UnloadImage(reference);
         loaded, load_error := load_image(path);
         require(!load_error && loaded.width == 3 && loaded.height == 2 && loaded.format == .UNCOMPRESSED_R8G8B8A8, "% did not load: %", name, load_error);
-        expect_bytes(name, loaded.pixels, CORNERS_RGBA);
-        release_image(*loaded);
+        expect_bytes(name, loaded.data, CORNERS_RGBA);
+        unload_image(loaded);
     }
 
-    png := encode_image(image, "png");
+    png := export_image_to_memory(image, "png");
     defer array_free(png);
     place("really a png.jpg", png);
     loaded, load_error := load_image(in_folder("really a png.jpg"));
     require(!load_error && loaded.width == 3, "a PNG named .jpg did not load: %", load_error);
-    release_image(*loaded);
+    unload_image(loaded);
 
     moving := sample_named("gif kept frames");
     gif := from_hex(moving.bytes);
     defer array_free(gif);
     place("moving.gif", gif);
-    animation, animation_error := load_image_animation(in_folder("moving.gif"));
-    require(!animation_error && animation.frames.count == 3 && animation.frames[2].width == 4, "an animation did not load: %", animation_error);
-    release_image_animation(*animation);
-    animation, animation_error = load_image_animation(in_folder("UPPER.PNG"));
-    require(!animation_error && animation.frames.count == 1 && animation.delays[0] == 0, "a still file has % frames", animation.frames.count);
-    expect_bytes("a still file as an animation", animation.frames[0].pixels, CORNERS_RGBA);
-    release_image_animation(*animation);
+    animation, frames, animation_error := load_image_anim(in_folder("moving.gif"));
+    require(!animation_error && frames == 3 && animation.width == 4, "an animation did not load: %", animation_error);
+    unload_image(animation);
+    delays := float32.[1, 2, 3];
+    still_delays: [..] float32;
+    array_add(*still_delays, ..delays);
+    animation, frames, animation_error = load_image_anim(in_folder("UPPER.PNG"), *still_delays);
+    require(!animation_error && frames == 1 && still_delays.count == 1 && still_delays[0] == 0, "a still file has % frames", frames);
+    expect_bytes("a still file as an animation", animation.data, CORNERS_RGBA);
+    unload_image(animation);
+    array_free(still_delays);
 
     place("empty.png", .[]);
     place("notes.txt", cast([] u8) "hello");
@@ -622,23 +632,23 @@ check_files :: () {
     for Failure.[.{"missing.png", "Could not read"}, .{"empty.png", "no bytes"}, .{"notes.txt", "do not start like"},
         .{"cut.png", "PNG"}, .{"", "Could not read"}, .{"zero\0byte.png", "Could not read"}] {
         failed, error := load_image(in_folder(it.name));
-        require(!failed.pixels.data, "\"%\" gave an image", it.name);
+        require(!failed.data.data, "\"%\" gave an image", it.name);
         expect_error(it.name, error, it.reason);
     }
-    animation, animation_error = load_image_animation(in_folder("missing.gif"));
-    require(!animation.frames.data, "a missing file gave an animation");
+    animation, frames, animation_error = load_image_anim(in_folder("missing.gif"));
+    require(!animation.data.data && frames == 0, "a missing file gave an animation");
     expect_error("a missing animation", animation_error, "Could not read");
     _, named := load_image(in_folder("cut.png"));
     expect_error("a damaged file", named, "cut.png");
 
     for Failure.[.{"none", "Cannot write"}, .{"picture.gif", "Cannot write"}, .{"missing folder/picture.png", "Could not write"},
         .{"", "Cannot write"}] {
-        exported, error := export_image(in_folder(it.name), image);
+        exported, error := export_image(image, in_folder(it.name));
         require(!exported, "% was exported", it.name);
         expect_error(it.name, error, it.reason);
     }
     place("kept.png", png);
-    exported := export_image(in_folder("kept.png"), .{});
+    exported := export_image(.{}, in_folder("kept.png"));
     kept, readable := File.read_entire_file(in_folder("kept.png"));
     require(!exported && readable, "an empty image was exported");
     expect_bytes("a file after a failed export", cast([] u8) kept, png);
@@ -654,23 +664,23 @@ Failure :: struct {
 check_raw_files :: () {
     place("raw.bin", u8.[9, 9, 9, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 99]);
     path := in_folder("raw.bin");
-    image, error := load_raw_image(path, 2, 3, .UNCOMPRESSED_GRAY_ALPHA, 3);
+    image, error := load_image_raw(path, 2, 3, .UNCOMPRESSED_GRAY_ALPHA, 3);
     require(!error && image.width == 2 && image.height == 3 && image.format == .UNCOMPRESSED_GRAY_ALPHA, "raw file: % %", image, error);
-    expect_bytes("raw file after a header of 3 bytes", image.pixels, u8.[1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 99]);
-    release_image(*image);
+    expect_bytes("raw file after a header of 3 bytes", image.data, u8.[1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 99]);
+    unload_image(image);
 
     reference := Raylib.LoadImageRaw(temp_c_string(path), 2, 2, 2, 3);
-    image = load_raw_image(path, 2, 2, .UNCOMPRESSED_GRAY_ALPHA, 3);
-    expect_bytes("raw file against raylib", image.pixels, raylib_pixels(reference));
+    image = load_image_raw(path, 2, 2, .UNCOMPRESSED_GRAY_ALPHA, 3);
+    expect_bytes("raw file against raylib", image.data, raylib_pixels(reference));
     Raylib.UnloadImage(reference);
-    release_image(*image);
-    image, error = load_raw_image(path, 4, 4, .COMPRESSED_DXT1_RGB);
-    expect_bytes("raw blocks", image.pixels, u8.[9, 9, 9, 1, 2, 3, 4, 5]);
-    release_image(*image);
+    unload_image(image);
+    image, error = load_image_raw(path, 4, 4, .COMPRESSED_DXT1_RGB);
+    expect_bytes("raw blocks", image.data, u8.[9, 9, 9, 1, 2, 3, 4, 5]);
+    unload_image(image);
 
     attempt :: (width: s32, height: s32, header_size: s64, reason: string) {
-        image, error := load_raw_image(in_folder("raw.bin"), width, height, .UNCOMPRESSED_GRAY_ALPHA, header_size);
-        require(!image.pixels.data, "a % by % raw image after % bytes was loaded", width, height, header_size);
+        image, error := load_image_raw(in_folder("raw.bin"), width, height, .UNCOMPRESSED_GRAY_ALPHA, header_size);
+        require(!image.data.data, "a % by % raw image after % bytes was loaded", width, height, header_size);
         expect_error("raw file", error, reason);
     }
     attempt(2, 3, 4, "need more");
@@ -680,8 +690,8 @@ check_raw_files :: () {
     attempt(0, 2, 0, "width and height");
     attempt(-2, 2, 0, "width and height");
     attempt(65536, 65536, 0, "2147483647");
-    missing, missing_error := load_raw_image(in_folder("missing.bin"), 1, 1, .UNCOMPRESSED_GRAYSCALE);
-    require(!missing.pixels.data, "a missing raw file was loaded");
+    missing, missing_error := load_image_raw(in_folder("missing.bin"), 1, 1, .UNCOMPRESSED_GRAYSCALE);
+    require(!missing.data.data, "a missing raw file was loaded");
     expect_error("missing raw file", missing_error, "Could not read");
     print("Raw files\n");
 }
@@ -708,27 +718,27 @@ receive :: (path: string, data: [] u8, user_data: *void) -> bool {
 
 check_callbacks :: () {
     image := corners(.UNCOMPRESSED_R8G8B8);
-    defer release_image(*image);
+    defer unload_image(image);
     file: Virtual_File;
-    set_write_file_callback(receive, *file);
-    exported, error := export_image("pack:/corner.png", image);
+    set_save_file_data_callback(receive, *file);
+    exported, error := export_image(image, "pack:/corner.png");
     require(exported && file.path == "pack:/corner.png", "the write callback received \"%\": %", file.path, error);
     file.accepts = false;
-    exported, error = export_image("pack:/corner.png", image);
+    exported, error = export_image(image, "pack:/corner.png");
     require(!exported && error, "a declined write reported success");
-    set_write_file_callback(null);
+    set_save_file_data_callback(null);
 
-    set_read_file_callback(supply, *file);
+    set_load_file_data_callback(supply, *file);
     loaded, load_error := load_image("pack:/corner.png");
     require(!load_error, "the read callback did not supply the image: %", load_error);
-    expect_bytes("image from the read callback", loaded.pixels, CORNERS_RGB);
-    release_image(*loaded);
-    raw := load_raw_image("pack:/corner.png", 4, 2, .UNCOMPRESSED_GRAYSCALE);
-    expect_bytes("raw image from the read callback", raw.pixels, array_view(file.bytes, 0, 8));
-    release_image(*raw);
+    expect_bytes("image from the read callback", loaded.data, CORNERS_RGB);
+    unload_image(loaded);
+    raw := load_image_raw("pack:/corner.png", 4, 2, .UNCOMPRESSED_GRAYSCALE);
+    expect_bytes("raw image from the read callback", raw.data, array_view(file.bytes, 0, 8));
+    unload_image(raw);
     declined, declined_error := load_image("pack:/other.png");
-    require(!declined.pixels.data && declined_error, "a declined read gave an image");
-    set_read_file_callback(null);
+    require(!declined.data.data && declined_error, "a declined read gave an image");
+    set_load_file_data_callback(null);
     print("Callbacks\n");
 }
 

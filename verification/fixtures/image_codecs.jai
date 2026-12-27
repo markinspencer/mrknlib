@@ -31,16 +31,16 @@ stb_decode :: (bytes: [] u8) -> Decoded {
 compare_with_stb :: (sample: Image_Sample) {
     bytes := from_hex(sample.bytes);
     defer array_free(bytes);
-    image := decode_image(bytes, sample.file_type);
-    defer release_image(*image);
+    image := load_image_from_memory(sample.file_type, bytes);
+    defer unload_image(image);
     reference := stb_decode(bytes);
     defer Stb.stbi_image_free(reference.pixels.data);
 
     require(reference.pixels.data != null, "stb did not decode %: %", sample.name, to_string(Stb.stbi_failure_reason()));
-    require(reference.width == image.width && reference.height == image.height && reference.pixels.count == image.pixels.count,
+    require(reference.width == image.width && reference.height == image.height && reference.pixels.count == image.data.count,
         "% is % by % % and stb gives % by % with % channels", sample.name, image.width, image.height, image.format,
         reference.width, reference.height, reference.channels);
-    worst := largest_difference(image.pixels, reference.pixels);
+    worst := largest_difference(image.data, reference.pixels);
     require(worst <= sample.tolerance, "% differs from stb by %", sample.name, worst);
 }
 
@@ -72,10 +72,11 @@ paint :: (picture: Picture, x: s32, y: s32, seed: *u32) -> Color {
 }
 
 painted_image :: (picture: Picture, width: s32, height: s32, format: PixelFormat) -> Image {
-    image := create_image(width, height, format = format);
+    image := gen_image_color(width, height, BLANK);
+    image_format(*image, format);
     seed: u32 = 7;
     for y: 0..height-1 for x: 0..width-1 {
-        write_pixel(array_view(image_row(image, y), x * bytes_per_pixel(format)), format, paint(picture, x, y, *seed));
+        set_pixel_color(array_view(image_row(image, y), x * bytes_per_pixel(format)), paint(picture, x, y, *seed), format);
     }
     return image;
 }
@@ -91,8 +92,8 @@ check_jpeg_encoder :: () {
     for limit: Limit.[.{.SMOOTH, 4, 1}, .{.NOISE, 40, 7}, .{.CHECKS, 30, 3}] {
         for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R32G32B32] {
             image := painted_image(limit.picture, 83, 37, format);
-            defer release_image(*image);
-            bytes, error := encode_image(image, "jpg");
+            defer unload_image(image);
+            bytes, error := export_image_to_memory(image, "jpg");
             defer array_free(bytes);
             require(!error, "% did not encode as JPEG: %", format, error);
             decoded := stb_decode(bytes);
@@ -100,9 +101,9 @@ check_jpeg_encoder :: () {
             is_gray := format == .UNCOMPRESSED_GRAYSCALE || format == .UNCOMPRESSED_GRAY_ALPHA;
             require(decoded.width == 83 && decoded.height == 37 && decoded.channels == ifx is_gray then 1 else 3,
                 "stb reads the JPEG of % as % by % with % channels", format, decoded.width, decoded.height, decoded.channels);
-            convert_image(*image, ifx is_gray then PixelFormat.UNCOMPRESSED_GRAYSCALE else .UNCOMPRESSED_R8G8B8);
-            most := largest_difference(decoded.pixels, image.pixels);
-            mean := mean_difference(decoded.pixels, image.pixels);
+            image_format(*image, ifx is_gray then PixelFormat.UNCOMPRESSED_GRAYSCALE else .UNCOMPRESSED_R8G8B8);
+            most := largest_difference(decoded.pixels, image.data);
+            mean := mean_difference(decoded.pixels, image.data);
             require(most <= limit.most && mean <= limit.mean, "the JPEG of % % is off by % and % on average",
                 limit.picture, format, most, mean);
         }
@@ -113,15 +114,15 @@ check_jpeg_encoder :: () {
 check_tga_encoder :: () {
     for format: PixelFormat.[.UNCOMPRESSED_GRAYSCALE, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8, .UNCOMPRESSED_R8G8B8A8] {
         image := painted_image(.NOISE, 13, 7, format);
-        defer release_image(*image);
-        bytes, error := encode_image(image, "tga");
+        defer unload_image(image);
+        bytes, error := export_image_to_memory(image, "tga");
         defer array_free(bytes);
         require(!error, "% did not encode as TGA: %", format, error);
         decoded := stb_decode(bytes);
         defer Stb.stbi_image_free(decoded.pixels.data);
         require(decoded.width == 13 && decoded.height == 7 && decoded.channels == bytes_per_pixel(format),
             "stb reads the TGA of % as % by % with % channels", format, decoded.width, decoded.height, decoded.channels);
-        require(largest_difference(decoded.pixels, image.pixels) == 0, "the TGA of % has other pixels", format);
+        require(largest_difference(decoded.pixels, image.data) == 0, "the TGA of % has other pixels", format);
     }
     print("TGA encoder\n");
 }
@@ -129,9 +130,10 @@ check_tga_encoder :: () {
 check_edge_limits :: () {
     for file_type: string.["jpg", "tga"] {
         for long: s32.[65535, 65536] {
-            image := create_image(long, 1, SKYBLUE, .UNCOMPRESSED_R8G8B8);
-            defer release_image(*image);
-            bytes, error := encode_image(image, file_type);
+            image := gen_image_color(long, 1, SKYBLUE);
+            image_format(*image, .UNCOMPRESSED_R8G8B8);
+            defer unload_image(image);
+            bytes, error := export_image_to_memory(image, file_type);
             defer array_free(bytes);
             require((long == 65535) == (error == ""), "% pixels in a % file gave \"%\"", long, file_type, error);
             if error continue;

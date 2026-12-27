@@ -176,7 +176,7 @@ main :: () {
     ok, error = init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     blue := BLUE;
-    texture:, error = create_texture(1, 1, .{4, cast(*u8) *blue});
+    texture:, error = load_texture_from_image(.{data = .{4, cast(*u8) *blue}, width = 1, height = 1});
     check(is_texture_valid(texture), error);
     target:, error = load_render_texture(40, 40);
     check(is_render_texture_valid(target), error);

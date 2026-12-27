@@ -1,4 +1,4 @@
-#module_parameters(Image: Type, PixelFormat: Type, create_image: $Create, release_image: $Release, pixel_data_size: $Size);
+#module_parameters(Image: Type, PixelFormat: Type, blank_image: $Blank, unload_image: $Unload, get_pixel_data_size: $Size);
 
 #load "byte_order.jai";
 #load "byte_reader.jai";

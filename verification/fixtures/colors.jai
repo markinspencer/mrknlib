@@ -35,28 +35,30 @@ check_equality :: () {
     color := Color.{1, 2, 3, 4};
     require(color == Color.{1, 2, 3, 4}, "equal colors differ");
     require(!(color != Color.{1, 2, 3, 4}), "equal colors compare as unequal");
+    require(color_is_equal(color, Color.{1, 2, 3, 4}), "color_is_equal calls equal colors different");
     for Color.[.{9, 2, 3, 4}, .{1, 9, 3, 4}, .{1, 2, 9, 4}, .{1, 2, 3, 9}] {
         require(color != it, "% equals %", color, it);
         require(!(color == it), "% equals %", color, it);
+        require(!color_is_equal(color, it), "color_is_equal calls % and % equal", color, it);
     }
     print("Equality\n");
 }
 
 check_packing :: () {
-    expect("color_from_hex", get_color(0x12345678), .{18, 52, 86, 120});
-    require(color_to_int(.{18, 52, 86, 120}) == 0x12345678, "color_to_hex gave %", color_to_int(.{18, 52, 86, 120}));
-    require(color_to_int(.{255, 0, 128, 1}) == 0xff008001, "color_to_hex lost the high bit");
+    expect("get_color", get_color(0x12345678), .{18, 52, 86, 120});
+    require(color_to_int(.{18, 52, 86, 120}) == 0x12345678, "color_to_int gave %", color_to_int(.{18, 52, 86, 120}));
+    require(color_to_int(.{255, 0, 128, 1}) == 0xff008001, "color_to_int lost the high bit");
 
     channels := color_normalize(.{0, 51, 255, 102});
-    require(nearly_equal(channels, .{0, 0.2, 1, 0.4}), "color_to_vec4 gave %", channels);
+    require(nearly_equal(channels, .{0, 0.2, 1, 0.4}), "color_normalize gave %", channels);
     for 0..255 {
         byte := cast(u8) it;
         color := Color.{byte, 255 - byte, byte ^ 85, byte};
-        expect("Vec4 round trip", color_from_normalized(color_normalize(color)), color);
+        expect("Vector4 round trip", color_from_normalized(color_normalize(color)), color);
     }
-    expect("rounded Vec4", color_from_normalized(.{0.5, 0.25, 0.001, 0.999}), .{128, 64, 0, 255});
-    expect("Vec4 outside 0 to 1", color_from_normalized(.{1.5, -1, FLOAT32_INFINITY, -FLOAT32_INFINITY}), .{255, 0, 255, 0});
-    expect("NaN Vec4", color_from_normalized(.{FLOAT32_NAN, 1, FLOAT32_NAN, FLOAT32_NAN}), .{0, 255, 0, 0});
+    expect("rounded Vector4", color_from_normalized(.{0.5, 0.25, 0.001, 0.999}), .{128, 64, 0, 255});
+    expect("Vector4 outside 0 to 1", color_from_normalized(.{1.5, -1, FLOAT32_INFINITY, -FLOAT32_INFINITY}), .{255, 0, 255, 0});
+    expect("NaN Vector4", color_from_normalized(.{FLOAT32_NAN, 1, FLOAT32_NAN, FLOAT32_NAN}), .{0, 255, 0, 0});
     print("Packing\n");
 }
 
@@ -96,6 +98,9 @@ check_mixing :: () {
     expect("clear top", color_alpha_blend(.{9, 8, 7, 128}, .{1, 2, 3, 0}, WHITE), .{9, 8, 7, 128});
     expect("clear over clear", color_alpha_blend(.{9, 8, 7, 0}, .{1, 2, 3, 0}, WHITE), .{9, 8, 7, 0});
     expect("nearly clear colors", color_alpha_blend(.{200, 200, 200, 1}, .{200, 200, 200, 1}, WHITE), .{200, 200, 200, 2});
+
+    expect("without a tint", color_alpha_blend(.{0, 0, 255, 255}, red), .{128, 0, 127, 255});
+    expect("with a tint", color_alpha_blend(.{0, 0, 255, 255}, WHITE, red), .{128, 0, 127, 255});
 
     start := Color.{0, 200, 10, 255};
     end := Color.{255, 100, 11, 0};
@@ -183,15 +188,16 @@ check_exact_raylib_calls :: () {
     for 0..1330 {
         color := sweep_color(it);
         other := sweep_color(it * 37 % 1331);
-        require((color == other) == Raylib.ColorIsEqual(to_raylib(color), to_raylib(other)), "equality of % and %", color, other);
+        same := Raylib.ColorIsEqual(to_raylib(color), to_raylib(other));
+        require((color == other) == same && color_is_equal(color, other) == same, "equality of % and %", color, other);
         packed := cast,trunc(u32) Raylib.ColorToInt(to_raylib(color));
-        require(color_to_int(color) == packed, "color_to_hex of %", color);
+        require(color_to_int(color) == packed, "color_to_int of %", color);
         expect("GetColor", get_color(packed), from_raylib(Raylib.GetColor(packed)));
 
         channels := color_normalize(color);
         normalized := Raylib.ColorNormalize(to_raylib(color));
         require(channels.x == normalized.x && channels.y == normalized.y && channels.z == normalized.z &&
-                channels.w == normalized.w, "color_to_vec4 of %", color);
+                channels.w == normalized.w, "color_normalize of %", color);
 
         hsv_hue := color_to_hsv(color); hue, saturation, value := hsv_hue.x, hsv_hue.y, hsv_hue.z;
         hsv := Raylib.ColorToHSV(to_raylib(color));
@@ -199,47 +205,47 @@ check_exact_raylib_calls :: () {
         expect_near("ColorToHSV saturation", saturation, hsv.y, 0);
         expect_near("ColorToHSV value", value, hsv.z, 0);
     }
-    print("raylib equality, packing, Vec4 and HSV: 1331 colors\n");
+    print("raylib equality, packing, Vector4 and HSV: 1331 colors\n");
 }
 
 check_rounded_raylib_calls :: () {
     for 0..1330 {
         color := sweep_color(it);
         for amount: AMOUNTS {
-            expect_same_or_one_more("with_alpha", color_alpha(color, amount), Raylib.Fade(to_raylib(color), amount));
-            expect_same_or_one_more("with_alpha", color_alpha(color, amount), Raylib.ColorAlpha(to_raylib(color), amount));
+            expect_same_or_one_more("fade", fade(color, amount), Raylib.Fade(to_raylib(color), amount));
+            expect_same_or_one_more("color_alpha", color_alpha(color, amount), Raylib.ColorAlpha(to_raylib(color), amount));
         }
     }
     report("Fade and ColorAlpha");
 
     for 0..1330 for amount: AMOUNTS {
         color := sweep_color(it);
-        expect_same_or_one_more("adjust_brightness", color_brightness(color, amount), Raylib.ColorBrightness(to_raylib(color), amount));
+        expect_same_or_one_more("color_brightness", color_brightness(color, amount), Raylib.ColorBrightness(to_raylib(color), amount));
     }
     report("ColorBrightness");
 
     for 0..1330 for amount: AMOUNTS {
         color := sweep_color(it);
-        expect_same_or_one_more("adjust_contrast", color_contrast(color, amount), Raylib.ColorContrast(to_raylib(color), amount));
+        expect_same_or_one_more("color_contrast", color_contrast(color, amount), Raylib.ColorContrast(to_raylib(color), amount));
     }
     report("ColorContrast");
 
     for 0..1330 for other: 0..120 {
         color, tint := sweep_color(it), sweep_color(other * 11);
-        expect_same_or_one_more("tint_color", color_tint(color, tint), Raylib.ColorTint(to_raylib(color), to_raylib(tint)));
+        expect_same_or_one_more("color_tint", color_tint(color, tint), Raylib.ColorTint(to_raylib(color), to_raylib(tint)));
     }
     report("ColorTint");
 
     for 0..1330 for amount: AMOUNTS {
         start, end := sweep_color(it), sweep_color(it * 37 % 1331);
-        expect_same_or_one_more("lerp", color_lerp(start, end, amount), Raylib.ColorLerp(to_raylib(start), to_raylib(end), amount));
+        expect_same_or_one_more("color_lerp", color_lerp(start, end, amount), Raylib.ColorLerp(to_raylib(start), to_raylib(end), amount));
     }
     report("ColorLerp");
 
     for 0..1000 {
         unit := it / 1000.0;
         actual := color_from_normalized(.{unit, 1 - unit, unit * unit, unit / 2});
-        expect_same_or_one_more("color_from_vec4", actual, Raylib.ColorFromNormalized(.{unit, 1 - unit, unit * unit, unit / 2}));
+        expect_same_or_one_more("color_from_normalized", actual, Raylib.ColorFromNormalized(.{unit, 1 - unit, unit * unit, unit / 2}));
     }
     report("ColorFromNormalized");
 

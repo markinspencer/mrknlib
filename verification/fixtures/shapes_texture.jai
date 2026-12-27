@@ -49,7 +49,7 @@ create_atlas :: () -> Texture2D {
         x, y := index % 8, index / 8;
         texel.* = ifx x >= 4 then gray else quarter(xx x / 4.0, xx y / 4.0);
     }
-    atlas, error := create_texture(8, 4, .{size_of(type_of(texels)), cast(*u8) texels.data});
+    atlas, error := load_texture_from_image(.{data = .{size_of(type_of(texels)), cast(*u8) texels.data}, width = 8, height = 4});
     check(is_texture_valid(atlas), error);
     return atlas;
 }
@@ -96,7 +96,7 @@ draw_what_stays_plain :: (atlas: Texture2D) {
 
 draw_with_other_textures :: () {
     pixels := Color.[RED];
-    released, error := create_texture(1, 1, .{4, cast(*u8) pixels.data});
+    released, error := load_texture_from_image(.{data = .{4, cast(*u8) pixels.data}, width = 1, height = 1});
     check(is_texture_valid(released), error);
     use(released, .{0, 0, 1, 1});
     draw_rectangle(50, 160, 15, 30, WHITE);

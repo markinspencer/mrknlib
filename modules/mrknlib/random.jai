@@ -3,13 +3,13 @@ set_random_seed :: (seed: u32) {
     seeded = true;
 }
 
-get_random_value :: (min: s32, max: s32) -> s32 {
+get_random_value :: (min: int, max: int) -> s32 {
     smallest, available := inclusive_range(min, max);
     return cast(s32) (smallest + random_offset(available));
 }
 
-random_sequence :: (count: s64, low: s32, high: s32) -> [] s32, error: string {
-    smallest, available := inclusive_range(low, high);
+load_random_sequence :: (count: s64, min: int, max: int) -> [] s32, error: string {
+    smallest, available := inclusive_range(min, max);
     if count < 0 return .[], "A random sequence needs a count of zero or more.";
     if count > available {
         return .[], tprint("Cannot draw % distinct integers from a range of %.", count, available);
@@ -37,9 +37,9 @@ FULL_RANGE :: 0x1_0000_0000;
 stream: u64;
 seeded: bool;
 
-inclusive_range :: (low: s32, high: s32) -> smallest: s64, available: s64 {
-    smallest: s64 = min(low, high);
-    largest: s64 = max(low, high);
+inclusive_range :: (low: s64, high: s64) -> smallest: s64, available: s64 {
+    smallest: s64 = to_s32(min(low, high));
+    largest: s64 = to_s32(max(low, high));
     return smallest, largest - smallest + 1;
 }
 
@@ -50,7 +50,7 @@ random_offset :: (available: s64) -> s64 {
 }
 
 clock_seed :: () -> u32 {
-    return cast,trunc(u32) to_nanoseconds(current_time_consensus());
+    return cast,trunc(u32) (to_nanoseconds(current_time_consensus()) ^ to_nanoseconds(current_time_monotonic()));
 }
 
 offset_at :: (moved: *Table(s64, s64), position: s64) -> s64 {

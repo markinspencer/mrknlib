@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw "Check $log" }
 Select-String -LiteralPath $log -Pattern ' draws |^Released|^Rejected|pixels matched|^Vulkan |^PASS|^FAIL|VUID|SYNC-HAZARD'
 ```
 
-Expect a Vulkan device name, a UNORM format, six matches of 96,000 pixels
+Expect a Vulkan device name, a UNORM format, seven matches of 96,000 pixels
 each, and `PASS Vulkan sprites`. The [capture helper](../fixtures/capture/module.jai)
 compares the entire client area against expected RGB bytes. Inspect the
 BMPs in `$run`. Count from zero at the top left. The background is
@@ -54,7 +54,7 @@ $counts = foreach ($line in Get-Content -LiteralPath $log) {
         $draws = 0
     }
 }
-if ($draws -or ($counts -join ',') -ne '2,7,1,5,2,1') { throw "Unexpected draw counts $counts" }
+if ($draws -or ($counts -join ',') -ne '2,7,1,5,2,1,1') { throw "Unexpected draw counts $counts" }
 Select-String -LiteralPath $log -Pattern '^\s+vertexCount:|^vkQueuePresentKHR\('
 foreach ($name in 'atlas', 'order') {
     $reference = Get-FileHash -ErrorAction Stop -LiteralPath "$run\$name-ref.bmp"
@@ -72,6 +72,7 @@ foreach ($name in 'atlas', 'order') {
 | order.bmp | 5 | 12, 6, 6, 12, 6 |
 | released.bmp | 2 | 6, 6 |
 | restart.bmp | 1 | 12 |
+| mirrored.bmp | 1 | 36 |
 
 ### Inspect atlas sampling
 
@@ -129,8 +130,8 @@ The fixture needs no rounding tolerance.
    fence before `vkDestroyImage` frees the first image. An earlier
    wait for the upload does not establish this.
 3. The fixture closes the first window with an unsubmitted sprite and
-   reopens it. Check for rejection of a stale texture, invalid source
-   rectangles, nonpositive scales, nonfinite inputs, and overflow.
+   reopens it. Check for rejection of a stale texture, of source rectangles,
+   positions, sizes, origins and angles that are not finite, and of overflow.
    Direct3D 12 must also reject a source outside the texture, even with a
    forged texture width. On Vulkan it [repeats](texture-images.md#filter-and-wrap).
    In `restart.bmp`, expect the full 4 by 4 atlas at
@@ -139,10 +140,10 @@ The fixture needs no rounding tolerance.
 ## Check the returned diagnostics
 
 In `restart.bmp`, the first sprite uses only texture and position.
-The fixture issues the stale texture and out-of-bounds region calls
+The fixture draws a stale texture and a region that starts at NaN
 between that sprite and the compatible atlas draw. Check the diagnostic
-returned by each call. The stale handle asks for a live texture and
-the region asks for bounds that fit the image. Both accepted sprites
+returned by each call. The first asks for a live texture and
+the second for a source rectangle with finite numbers. Both accepted sprites
 still share one native draw of 12 vertices. Compare the full image
 against its expected pixels.
 
@@ -156,6 +157,15 @@ Expect `Retained sprite diagnostic after reset` in the log.
 The [target fixture](targets.md#check-rejection-resize-and-release)
 checks the active render target diagnostic and verifies that rejected
 feedback leaves the adjacent batch and target pixels intact.
+
+## Check mirrored and empty sizes
+
+`mirrored.bmp` shows the central 2 by 2 region four times in the rows 40 to 79,
+starting at the columns 20, 120, 220 and 320. The first is mirrored from left to
+right, the second from top to bottom and the third both ways, because their
+sources have a negative width or height. The fourth has a negative destination
+size and looks the same as with a positive one. Two sprites below with a width or height
+of 0 draw nothing and report no error.
 
 ## Check the example with a missing shader and retry
 

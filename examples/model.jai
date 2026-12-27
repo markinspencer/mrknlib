@@ -25,7 +25,7 @@ create_facade :: () -> mrknlib.Texture2D, string {
         tan, tan, ink, sea, sea, ink, tan, tan, tan, tan, tan, tan, tan, tan, tan, tan,
         ink, ink, ink, sea, sea, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink, ink
     ];
-    return mrknlib.create_texture(16, 8, .{size_of(pixels), xx pixels.data});
+    return mrknlib.load_texture_from_image(.{data = .{size_of(pixels), xx pixels.data}, width = 16, height = 8});
 }
 
 show_model :: () -> string {

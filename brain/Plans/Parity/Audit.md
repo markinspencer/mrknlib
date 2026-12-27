@@ -2,7 +2,9 @@
 
 Run this PowerShell block from the repository root with Python 3.12 or newer and access to GitHub. It reads the three pinned headers in memory. It does not build the library or write files.
 
-Expected result is `Inventory matches the pinned sources and summary.` The figures for each page are total, missing, partial, mapped and verified. The additional Jai totals count comparison strategies across the same declarations. A mismatch stops the check. Correct the row or summary against the pinned sources. Keep upstream upgrades separate.
+It checks three things. Every function of the headers has one row, in order. The totals match the rows. Every call that a row marks `Both` or `Vulkan`, and every signature in the [2D interface](../API-2D.md), is public in the module with these parameters.
+
+Expected result is `Inventory matches the pinned sources, the module and the summary.` The figures for each page are total, both, Vulkan, Jai and later. The additional Jai totals count comparison strategies across the same declarations. A mismatch stops the check. Correct the row or summary against the pinned sources. Keep upstream upgrades separate.
 
 ```powershell
 @'
@@ -69,8 +71,61 @@ def check_reuse(area, expected):
     check_totals(f"[{area}](#{area.lower()})", found)
     reuse_counts.update(found)
 
+def argument_end(text, start):
+    depth = 0
+    for index in range(start, len(text)):
+        depth += (text[index] in "([{") - (text[index] in ")]}")
+        if depth == 0:
+            return index
+    raise SystemExit("Unclosed parameters in " + text[:80])
+
+def arguments(text):
+    parts, depth = [""], 0
+    for letter in text:
+        depth += (letter in "([{") - (letter in ")]}")
+        if letter == "," and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += letter
+    return [part.strip() for part in parts if part.strip()]
+
+def public_module():
+    folder = Path("modules/mrknlib")
+    forms, aliases, signatures = {}, {}, set()
+    for file in re.findall(r'^#load "([^"]+)"', (folder / "module.jai").read_text(encoding="utf-8"), re.M):
+        text = (folder / file).read_text(encoding="utf-8")
+        for part in re.split(r"^(?=#scope_)", text, flags=re.M):
+            if part.startswith(("#scope_file", "#scope_module")):
+                continue
+            for found in re.finditer(r"^(\w+) :: (?:([\w.]+);|(?=\())", part, re.M):
+                if found[2]:
+                    aliases[found[1]] = found[2]
+                    continue
+                end = argument_end(part, found.end())
+                parameters = arguments(part[found.end() + 1:end])
+                forms.setdefault(found[1], []).append([p.split(":")[0].strip() for p in parameters])
+                declaration = part[found.start():end + 1] + re.match(r"[^\n]*", part[end + 1:])[0].split("{")[0]
+                signatures.add(re.sub(r"\s+", " ", declaration).strip())
+    for name, target in aliases.items():
+        if target in forms:
+            forms[name] = forms[target]
+    return forms, aliases, signatures
+
+module, aliases, signatures = public_module()
+
+def check_call(label, cell):
+    for found in re.finditer(r"(?<![\w.])(\w+)\(", cell):
+        name = found[1]
+        if aliases.get(name, "").startswith("Math."):
+            continue
+        given = arguments(cell[found.end():argument_end(cell, found.end() - 1)])
+        given = [part.split(" = ")[0].lstrip("*.") for part in given]
+        fits = [form for form in module.get(name, []) if len(form) >= len(given)]
+        plain = all(re.fullmatch(r"\w+", part) for part in given)
+        require(any(not plain or form[:len(given)] == given for form in fits), f"{label} has no public form {cell}")
+
 lib, math, config = map(source, hashes)
-states = "Missing Partial Mapped Verified".split()
+states = "Both Vulkan Jai Later".split()
 releases = Counter()
 total = Counter()
 summary = table((root / "Parity.md").read_text(encoding="utf-8"))
@@ -83,17 +138,19 @@ for header, prefix, areas, counts in [
     offset = 0
     subtotal = Counter()
     for area, count in zip(areas.split(), counts):
-        rows = [r for r in table(page(area)) if r[0].startswith(chr(96))]
+        rows = [r for r in table(page(area)) if len(r) == 5 and r[0].startswith(chr(96))]
         actual = [r[0].strip(chr(96)) for r in rows]
         expected = names[offset:offset+count]
         require(actual == expected, f"{area} order or membership: {Counter(actual)-Counter(expected)} extra, {Counter(expected)-Counter(actual)} missing")
         check_reuse(area, expected)
         offset += count
-        for name, status, release, note in rows:
-            require(status in states and re.fullmatch("R[2-8]", release) and note, name)
-            require(status != "Verified" or "](" in note, f"{name} needs an evidence link")
+        for name, call, status, release, note in rows:
+            require(status in states and re.fullmatch("R[2-8]", release), name)
+            require(note if status == "Later" else call, name + " needs a call or a note")
+            if status in ("Both", "Vulkan"):
+                check_call(name, call)
             releases[release] += 1
-        found = Counter(r[1] for r in rows)
+        found = Counter(r[2] for r in rows)
         numbers = [count] + [found[s] for s in states]
         print(area, *numbers)
         require([r[1:] for r in summary if r[0].endswith(f"(Parity/{area}.md)")] == [list(map(str, numbers))], area + " totals")
@@ -108,13 +165,17 @@ print("Jai audit", reuse_counts)
 print("Targets", sorted(releases.items()))
 require([(r[0].lstrip("[").split("]")[0], int(r[1])) for r in summary if len(r) == 3 and r[1].isdigit()] == sorted(releases.items()), "Release totals")
 
+interface = (root / "API-2D.md").read_text(encoding="utf-8")
+for signature in re.findall(r"^(\w+ :: \(.*);$", interface, re.M):
+    require(signature in signatures, "The module does not declare " + signature)
+
 support = page("Support")
 cells = table(support)
 formats = re.findall(r"#define SUPPORT_FILEFORMAT_(\w+)\s+(\d)", config)
 colors = re.findall(r"^#define (\w+)\s+CLITERAL\(Color\)\{([^}]+)\}", lib, re.M)
 require([(r[0].strip(chr(96)), r[1]) for r in cells if r[1] in ("On", "Off")] ==
         [(n, ["Off","On"][int(flag)]) for n,flag in formats], "Formats or defaults")
-require([(r[0].strip(chr(96)), r[1]) for r in cells if len(r) == 4 and "," in r[1]] ==
+require([(r[0].strip(chr(96)), r[1]) for r in cells if len(r) == 4 and "," in r[1] and r[3] == "R2"] ==
         [(n, ", ".join(x.strip() for x in v.split(","))) for n,v in colors], "Palette")
 constants = re.findall(r"^static constexpr (\w+) (\w+) = \{([^}]+)\}", math, re.M)
 require([(r[0].strip(chr(96)), r[1].strip(chr(96)), r[2]) for r in cells if len(r) == 5 and "," in r[2]] ==
@@ -127,13 +188,15 @@ for name in set(types):
 for body, name in re.findall(r"typedef enum\s*\{(.*?)\}\s*(\w+);", lib, re.S):
     members = [v for v in re.sub(r"//[^\n]*", "", body).split(",") if v.strip()]
     require([r[1] for r in cells if r[0].startswith("[" + chr(96) + name + chr(96) + "]")] == [str(len(members))], name)
-print("Inventory matches the pinned sources and summary.")
+print("Inventory matches the pinned sources, the module and the summary.")
 '@ | py -3 -
 if ($LASTEXITCODE) { throw 'Parity inventory check failed' }
 ```
 
 In a disposable copy, delete one `DrawRectangle` row and duplicate its neighbor. The count stays constant. The Shapes membership check must reject both changes. Restore the original and rerun.
 
+In the copy, change one parameter name in the row of `DrawCircle`, then the name of the call. The audit must name the row both times. Restore the row and rerun.
+
 In the copy, change the first name of a [Jai comparison range](Jai.md#core) to the preceding function without changing its count. The audit must reject the overlapping range. Restore the name and rerun.
 
-Compare the opening paragraph with the totals. Check the [source evidence](Jai-sources.md) manually before relying on a module. The script verifies range boundaries and totals. It cannot prove Jai availability. Review the [supporting contracts](Support.md) separately for coverage labels, targets, options, aliases and fixture evidence. The check above compares names, totals, type presence, enum sizes, math constant components, palette bytes and format defaults. It cannot determine whether two calls behave alike. Follow the [evidence rules](../Parity.md#record-a-result) before marking a row Verified.
+Compare the opening paragraph with the totals. Check the [source evidence](Jai-sources.md) manually before relying on a module. The script verifies range boundaries and totals. It cannot prove Jai availability. Review the [supporting contracts](Support.md) separately for states, releases, options, aliases and fixture evidence. The check above compares names, totals, type presence, enum sizes, math constant components, palette bytes and format defaults. It cannot determine whether two calls behave alike or on which renderer a call works. Follow the [evidence rules](../Parity.md#record-a-result) before linking a review in a row.

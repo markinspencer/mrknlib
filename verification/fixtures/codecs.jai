@@ -192,9 +192,9 @@ check_compression :: () {
 
 check_base64 :: () {
     for BASE64_VECTORS {
-        encoded := mrknlib.encode_base64(cast([] u8) it.plain);
+        encoded := mrknlib.encode_data_base64(cast([] u8) it.plain);
         require(encoded == it.encoded, "Base64 of % is \"%\", expected \"%\"", hex(cast([] u8) it.plain), encoded, it.encoded);
-        decoded, error := mrknlib.decode_base64(it.encoded);
+        decoded, error := mrknlib.decode_data_base64(it.encoded);
         require(!error && cast(string) decoded == it.plain, "\"%\" decoded to %: %", it.encoded, hex(decoded), error);
         free(encoded);
         array_free(decoded);
@@ -205,9 +205,9 @@ check_base64 :: () {
         input := ([] u8).{it, data.data};
         size: s32;
         reference := Raylib.EncodeDataBase64(input.data, cast(s32) input.count, *size);
-        encoded := mrknlib.encode_base64(input);
+        encoded := mrknlib.encode_data_base64(input);
         require(encoded == string.{size - 1, reference}, "Base64 of % bytes differs from raylib", it);
-        decoded, error := mrknlib.decode_base64(.{size - 1, reference});
+        decoded, error := mrknlib.decode_data_base64(.{size - 1, reference});
         require(!error && same(decoded, input), "% raylib Base64 bytes did not decode: %", it, error);
         Raylib.MemFree(reference);
         free(encoded);
@@ -216,7 +216,7 @@ check_base64 :: () {
     print("Base64 agrees with raylib for 1 to 1000 bytes\n");
 
     for INVALID_BASE64 {
-        decoded, error := mrknlib.decode_base64(it);
+        decoded, error := mrknlib.decode_data_base64(it);
         require(error.count > 0 && decoded.count == 0 && decoded.data == null, "Base64 text % was accepted", hex(cast([] u8) it));
         print("Rejected Base64 % of %: %\n", it_index + 1, INVALID_BASE64.count, error);
     }
@@ -229,10 +229,10 @@ big_endian_words :: (digest: [] u8, $N: s64) -> [N] u32 {
 }
 
 check_checksums :: () {
-    require(mrknlib.crc32(cast([] u8) "123456789") == 0xcbf43926, "CRC-32 check value differs");
+    require(mrknlib.compute_crc32(cast([] u8) "123456789") == 0xcbf43926, "CRC-32 check value differs");
     for DIGEST_VECTORS {
         input := cast([] u8) it.input;
-        crc, md5, sha1, sha256 := mrknlib.crc32(input), mrknlib.md5(input), mrknlib.sha1(input), mrknlib.sha256(input);
+        crc, md5, sha1, sha256 := mrknlib.compute_crc32(input), mrknlib.compute_md5(input), mrknlib.compute_sha1(input), mrknlib.compute_sha256(input);
         require(crc == it.crc32, "CRC-32 of % bytes is %", input.count, formatInt(crc, base = 16));
         require(hex(md5) == it.md5, "MD5 of % bytes is %", input.count, hex(md5));
         require(hex(sha1) == it.sha1, "SHA-1 of % bytes is %", input.count, hex(sha1));
@@ -244,11 +244,11 @@ check_checksums :: () {
     for 1..data.count {
         input := ([] u8).{it, data.data};
         count := cast(s32) it;
-        require(mrknlib.crc32(input) == Raylib.ComputeCRC32(input.data, count), "CRC-32 of % bytes differs from raylib", it);
+        require(mrknlib.compute_crc32(input) == Raylib.ComputeCRC32(input.data, count), "CRC-32 of % bytes differs from raylib", it);
 
-        md5 := mrknlib.md5(input);
-        sha1 := big_endian_words(mrknlib.sha1(input), 5);
-        sha256 := big_endian_words(mrknlib.sha256(input), 8);
+        md5 := mrknlib.compute_md5(input);
+        sha1 := big_endian_words(mrknlib.compute_sha1(input), 5);
+        sha256 := big_endian_words(mrknlib.compute_sha256(input), 8);
         require(memcmp(md5.data, Raylib.ComputeMD5(input.data, count), 16) == 0, "MD5 of % bytes differs from raylib", it);
         require(memcmp(sha1.data, Raylib.ComputeSHA1(input.data, count), 20) == 0, "SHA-1 of % bytes differs from raylib", it);
         require(memcmp(sha256.data, Raylib.ComputeSHA256(input.data, count), 32) == 0, "SHA-256 of % bytes differs from raylib", it);

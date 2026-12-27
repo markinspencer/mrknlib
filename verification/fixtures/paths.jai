@@ -71,29 +71,37 @@ check_parents :: () {
         .["\\\\server\\share\\levels", "\\\\server\\share\\"],
         .["\\\\server\\share", "\\\\server\\share"],
     ];
-    for pairs check_text(mrknlib.parent_directory(it[0]), it[1], tprint("parent of %", it[0]));
+    for pairs check_text(mrknlib.get_prev_directory_path(it[0]), it[1], tprint("parent of %", it[0]));
+
+    check(File.make_directory_if_it_does_not_exist(in_folder("world")), "place a directory");
+    check(File.write_entire_file(in_folder("world/map.txt"), "map"), "place a file in the directory");
+    check_text(mrknlib.get_prev_directory_path(in_folder("world")), folder.path, "directory before an existing directory");
+    check_text(mrknlib.get_prev_directory_path(in_folder("world/map.txt")), folder.path, "directory before the directory of an existing file");
 }
 
 check_extensions :: () {
-    check(mrknlib.has_extension("tile.png", "png"), "extension without a dot");
-    check(mrknlib.has_extension("tile.png", ".png"), "extension with a dot");
-    check(mrknlib.has_extension("TILE.PnG", ".pNg"), "extension letter case");
-    check(mrknlib.has_extension("art/tile.v2.jpg", "png", ".bmp", "jpg"), "last of several extensions");
-    check(!mrknlib.has_extension("tile.jpeg", "png", "jpg"), "none of several extensions");
-    check(!mrknlib.has_extension("tile.png.bak", "png"), "only the final extension counts");
-    check(!mrknlib.has_extension("tilepng", "png"), "a name that ends in the letters");
-    check(!mrknlib.has_extension("art.png/readme", "png"), "a dotted directory");
-    check(!mrknlib.has_extension(".png", "png"), "a leading dot starts a name");
-    check(!mrknlib.has_extension("tile.png"), "no extensions to match");
-    check(!mrknlib.has_extension("", "png"), "an empty path");
+    check(mrknlib.is_file_extension("tile.png", "png"), "extension without a dot");
+    check(mrknlib.is_file_extension("tile.png", ".png"), "extension with a dot");
+    check(mrknlib.is_file_extension("TILE.PnG", ".pNg"), "extension letter case");
+    check(mrknlib.is_file_extension("art/tile.v2.jpg", "png;.bmp;jpg"), "last of several extensions");
+    check(!mrknlib.is_file_extension("tile.jpeg", "png;jpg"), "none of several extensions");
+    check(!mrknlib.is_file_extension("tile.png.bak", "png"), "only the final extension counts");
+    check(!mrknlib.is_file_extension("tilepng", "png"), "a name that ends in the letters");
+    check(!mrknlib.is_file_extension("art.png/readme", "png"), "a dotted directory");
+    check(!mrknlib.is_file_extension(".png", "png"), "a leading dot starts a name");
+    check(mrknlib.is_file_extension("dir/.png", ".png"), "a name that is only an extension in a directory");
+    check(mrknlib.is_file_extension("dir\\.png", ".png"), "a name that is only an extension after a backslash");
+    check(!mrknlib.is_file_extension("dir/.png", ".jpg"), "another name that is only an extension");
+    check(!mrknlib.is_file_extension("tile.png", ""), "no extensions to match");
+    check(!mrknlib.is_file_extension("", "png"), "an empty path");
 }
 
 check_absolute :: () {
     for string.["C:\\x", "C:/x", "z:\\", "\\\\server\\share", "//server/share", "\\\\?\\C:\\x"] {
-        check(mrknlib.path_is_absolute(it), tprint("% should be absolute", it));
+        check(mrknlib.is_path_absolute(it), tprint("% should be absolute", it));
     }
     for string.["", "x", "C:x", "C:", "\\x", "/x", "1:\\x", "..\\x", "\\"] {
-        check(!mrknlib.path_is_absolute(it), tprint("% should not be absolute", it));
+        check(!mrknlib.is_path_absolute(it), tprint("% should not be absolute", it));
     }
 }
 
@@ -106,13 +114,13 @@ repeated :: (text: string, count: s64) -> string {
 check_file_names :: () {
     for string.["level.v2.png", ".gitignore", "no extension", "caf\xc3\xa9.txt", "\xf0\x9f\x98\x80", "console", "CONX.txt",
                 "COM10", "COM", "COM0", "lpt", "my.con", "a..b", " leading", "it's [ok] (1) #&%+,;=@~`{}!$^-_"] {
-        check(mrknlib.file_name_is_valid(it), tprint("[%] should be valid", it));
+        check(mrknlib.is_file_name_valid(it), tprint("[%] should be valid", it));
     }
     for string.["", ".", "..", "...", "a.", "a ", " ", "a<b", "a>b", "a:b", "a\"b", "a/b", "a\\b", "a|b", "a?b", "a*b",
                 "a\x00b", "a\x01b", "a\x1fb", "a\nb", "\xff.txt", "\xc3",
                 "CON", "con", "Con.txt", "PRN", "AUX", "NUL", "nul.tar.gz", "nul .txt", "COM1", "com9.log", "LPT1", "lpt9",
                 "COM\xc2\xb9", "LPT\xc2\xb3.txt", "CONIN$", "conout$"] {
-        check(!mrknlib.file_name_is_valid(it), tprint("[%] should be invalid", it));
+        check(!mrknlib.is_file_name_valid(it), tprint("[%] should be invalid", it));
     }
 
     emoji := "\xf0\x9f\x98\x80";
@@ -122,7 +130,7 @@ check_file_names :: () {
         accented := repeated("\xc3\xa9", limit);
         paired := tprint("%1%2", repeated(emoji, 127), repeated("n", limit - 254));
         for name: string.[ascii, accented, paired] {
-            check(mrknlib.file_name_is_valid(name) == fits, tprint("a name of % UTF-16 units", limit));
+            check(mrknlib.is_file_name_valid(name) == fits, tprint("a name of % UTF-16 units", limit));
             long_path := tprint("\\\\?\\%\\%", copy_with_backslashes(folder.path), name);
             check(File.write_entire_file(long_path, "") == fits, tprint("Windows creates a name of % UTF-16 units", limit));
             check(File.file_delete(long_path) == fits, tprint("remove the name of % UTF-16 units", limit));
@@ -171,29 +179,29 @@ check_length_and_time :: () {
 }
 
 check_hidden :: () {
-    hidden, ok := mrknlib.is_hidden(in_folder("three.bin"));
-    check(ok && !hidden, "an ordinary file is visible");
+    hidden, error := mrknlib.is_file_hidden(in_folder("three.bin"));
+    check(!error && !hidden, "an ordinary file is visible");
     check(File.write_entire_file(in_folder(".dotfile"), ""), "place a dot file");
-    hidden, ok = mrknlib.is_hidden(in_folder(".dotfile"));
-    check(ok && !hidden, "a leading dot does not hide a file on Windows");
+    hidden, error = mrknlib.is_file_hidden(in_folder(".dotfile"));
+    check(!error && !hidden, "a leading dot does not hide a file on Windows");
 
     accented := u16.[0xe9, 0];
     check(File.write_entire_file(in_folder("\xc3\xa9"), ""), "place an accented file");
     check(set_working_directory(folder.path), "enter the temporary directory");
     check(Win.SetFileAttributesW(accented.data, Win.FILE_ATTRIBUTE_HIDDEN) != 0, "hide the accented file");
-    hidden, ok = mrknlib.is_hidden(in_folder("\xc3\xa9"));
-    check(ok && hidden, "a hidden file");
+    hidden, error = mrknlib.is_file_hidden(in_folder("\xc3\xa9"));
+    check(!error && hidden, "a hidden file");
 
     veiled := u16.[0x76, 0];
     check(File.make_directory_if_it_does_not_exist(in_folder("v")), "make a directory");
-    hidden, ok = mrknlib.is_hidden(in_folder("v"));
-    check(ok && !hidden, "an ordinary directory is visible");
+    hidden, error = mrknlib.is_file_hidden(in_folder("v"));
+    check(!error && !hidden, "an ordinary directory is visible");
     check(Win.SetFileAttributesW(veiled.data, Win.FILE_ATTRIBUTE_HIDDEN) != 0, "hide the directory");
-    hidden, ok = mrknlib.is_hidden(in_folder("v"));
-    check(ok && hidden, "a hidden directory");
+    hidden, error = mrknlib.is_file_hidden(in_folder("v"));
+    check(!error && hidden, "a hidden directory");
     for string.["", in_folder("missing"), in_folder("v\x00x")] {
-        hidden, ok = mrknlib.is_hidden(it);
-        check(!ok && !hidden, tprint("hidden state of missing path [%]", it));
+        hidden, error = mrknlib.is_file_hidden(it);
+        check(error && !hidden, tprint("hidden state of missing path [%]", it));
     }
 }
 

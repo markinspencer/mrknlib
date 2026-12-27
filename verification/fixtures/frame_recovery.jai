@@ -141,7 +141,7 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
                                                     .{.{16, 16, -2}, .{1, 0}}, .{.{-16, 16, -2}, .{0, 0}}],
                                      u32.[0, 1, 2, 0, 2, 3]);
     check(mesh.id != 0 && !mesh_error, mesh_error);
-    image, image_error := m.create_texture(1, 1, u8.[17, 83, 211, 255]);
+    image, image_error := m.load_texture_from_image(.{data = u8.[17, 83, 211, 255], width = 1, height = 1});
     check(image.id != 0 && !image_error, image_error);
 
     check_unwritten(fresh);
@@ -215,13 +215,14 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
     return target;
 }
 
-wait_size :: (width: s32, height: s32) {
+wait_size :: (width: s32, height: s32, minimized := false) {
     deadline := Win.GetTickCount64() + 5000;
     while true {
         m.poll_input_events();
         w, h := m.get_render_width(), m.get_render_height();
-        if w == width && h == height return;
-        check(!m.window_should_close() && Win.GetTickCount64() < deadline, tprint("drawable %x%, expected %x%", w, h, width, height));
+        if w == width && h == height && m.is_window_minimized() == minimized return;
+        check(!m.window_should_close() && Win.GetTickCount64() < deadline,
+              tprint("render size %x%, minimized %, expected %x%, minimized %", w, h, m.is_window_minimized(), width, height, minimized));
         sleep_milliseconds(1);
     }
 }
@@ -253,9 +254,9 @@ resize_abort :: (title: string, output: string, target: m.RenderTexture2D) {
     before_minimize := start(ABANDONED);
     m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
     Win.ShowWindow(hwnd, Win.SW_SHOWMINNOACTIVE);
-    wait_size(0, 0);
+    wait_size(RESIZED_WIDTH, RESIZED_HEIGHT, minimized = true);
     _, error, ok = m.end_frame(before_minimize);
-    check(!ok && !error && stats_are(1, 0), "end consumes the owner when drawable is minimized");
+    check(!ok && !error && stats_are(1, 0), "end consumes the owner when the window is minimized");
     reject_owner(before_minimize, "no active frame");
 
     skipped, skip_error := m.begin_frame(ABANDONED);

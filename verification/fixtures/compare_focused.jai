@@ -137,8 +137,8 @@ focused_scene :: (name: string) -> Focused_Scene {
         case "caller-scene-white"; return mosaic_scene(explicit_white = true);
         case "matched-lit";        return matched_scene(lit = true);
         case "matched-unlit";      return matched_scene(lit = false);
-        case "nearest";            return filtered_scene(.NEAREST);
-        case "linear";             return filtered_scene(.LINEAR);
+        case "nearest";            return filtered_scene(.POINT);
+        case "linear";             return filtered_scene(.BILINEAR);
         case "trilinear";          return filtered_scene(.TRILINEAR);
         case "grid-lit";           return grid_scene(LARGE, lit = true);
         case "grid-unlit";         return grid_scene(LARGE);
@@ -194,10 +194,14 @@ scene_fingerprint :: (scene: *Focused_Scene) -> string {
 }
 
 upload_image :: (image: Image) -> m.Texture2D {
-    texture: m.Texture2D;
-    error: string;
-    if image.mipmaps texture, error = m.create_texture_with_mipmaps(image.width, image.height, image.pixels);
-    else texture, error = m.create_texture(image.width, image.height, image.pixels);
+    source, error := m.image_copy(.{data = image.pixels, width = image.width, height = image.height});
+    check(!error, error);
+    defer m.unload_image(source);
+    if image.mipmaps {
+        built, problem := m.image_mipmaps(*source);
+        check(built, problem);
+    }
+    texture:, error = m.load_texture_from_image(source);
     check(texture.id && !error, error);
     return texture;
 }
@@ -205,7 +209,7 @@ upload_image :: (image: Image) -> m.Texture2D {
 settle_uploads :: () {
     target, error := m.load_render_texture(1, 1);
     check(target.id && !error, error);
-    check(m.unload_texture(target), "release settling target");
+    check(m.unload_render_texture(target), "release settling target");
 }
 
 open_scene :: (config: Compare_Config, width: s32, height: s32) -> string {

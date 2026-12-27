@@ -96,13 +96,14 @@ check_utf8 :: (font: mrknlib.Font) {
 main :: () {
     reject_measurement("invalid handle", .{});
     check(!mrknlib.unload_font(.{}), "released invalid font");
+    check(!mrknlib.is_font_valid(.{}) && mrknlib.is_font_valid(mrknlib.get_font_default()), "only the default font is valid at the start");
 
     font: mrknlib.Font;
     {
         push_allocator(temp);
         error: string;
         font, error = mrknlib.load_font(FONT_PATH);
-        check(font.id != 0 && !error, tprint("load % %", FONT_PATH, error));
+        check(mrknlib.is_font_valid(font) && !error, tprint("load % %", FONT_PATH, error));
     }
     reset_temporary_storage();
     bytes := context.temporary_storage.size;
@@ -133,7 +134,7 @@ main :: () {
     replacement, error := mrknlib.load_font(FONT_PATH);
     check(replacement.id != 0 && !error, tprint("reload font %", error));
     reject_measurement("stale copy after reload", font);
-    check(!mrknlib.unload_font(font), "released stale font");
+    check(!mrknlib.is_font_valid(font) && !mrknlib.unload_font(font), "released stale font");
     check_text(replacement, "replacement", "é☃\xc3", 18, 2);
     check(mrknlib.unload_font(replacement), "release replacement");
     print("PASS text measurement\n");

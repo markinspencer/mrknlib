@@ -145,7 +145,7 @@ Positions match where `begin_3d` draws in a viewport of the same shape. These
 calls accept and reject the same cameras as `begin_3d`.
 
 `camera_matrix` is the view only. X points right, Y points up
-and the camera looks along -Z, as with `look_at_matrix`.
+and the camera looks along -Z, as with `matrix_look_at`.
 
 ## Move a camera yourself
 
@@ -207,8 +207,8 @@ Pointer motion does not depend on `seconds`. It comes from `get_mouse_delta()`,
 so `set_mouse_scale` changes the look speed. Opposite keys held together cancel.
 
 W and the left stick together move at twice the speed. The right stick has no
-dead zone, so a worn stick can turn the view slowly. Only the pad in
-[slot 0](gamepads.md#slots) counts.
+dead zone, so a worn stick can turn the view slowly. Only
+[gamepad 0](gamepads.md) counts.
 
 ## Failures
 

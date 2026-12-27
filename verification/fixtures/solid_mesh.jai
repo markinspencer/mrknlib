@@ -278,7 +278,7 @@ mixed_textures :: (title: string, output: string, mesh: m.Mesh) {
     images: [2] m.Texture2D;
     for color, index: colors {
         error: string;
-        images[index], error = m.create_texture(1, 1, u8.[color.r, color.g, color.b, 255]);
+        images[index], error = m.load_texture_from_image(.{data = u8.[color.r, color.g, color.b, 255], width = 1, height = 1});
         check(images[index].id != 0 && !error, error);
     }
     owner := begin_view();
@@ -292,7 +292,7 @@ mixed_textures :: (title: string, output: string, mesh: m.Mesh) {
 }
 
 verify_scene :: (title: string, output: string, mesh: m.Mesh) {
-    white, error := m.create_texture(1, 1, u8.[255, 255, 255, 255]);
+    white, error := m.load_texture_from_image(.{data = u8.[255, 255, 255, 255], width = 1, height = 1});
     check(white.id != 0 && !error, error);
     reference := begin_view();
     scene(mesh, *white, culled = false);

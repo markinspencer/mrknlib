@@ -22,7 +22,7 @@ decode_tga :: (bytes: [] u8) -> Image, error: string {
     if encoding == .UNKNOWN return .{}, "The TGA data has an unknown pixel size.";
     width, height := little16(bytes, 12), little16(bytes, 14);
     format := tga_format(encoding);
-    size, size_error := pixel_data_size(xx width, xx height, format);
+    size, size_error := get_pixel_data_size(xx width, xx height, format);
     if size_error return .{}, size_error;
 
     reader := Byte_Reader.{bytes = bytes, at = TGA_HEADER_SIZE + bytes[0]};
@@ -32,7 +32,7 @@ decode_tga :: (bytes: [] u8) -> Image, error: string {
     needed := ifx is_run_length_encoded then divide_up(pixel_count, MOST_TGA_RUN) * (1 + pixel_size) else pixel_count * pixel_size;
     if remaining_bytes(reader) < needed return .{}, TGA_CUT_SHORT;
 
-    image, error := create_image(xx width, xx height, format);
+    image, error := blank_image(xx width, xx height, format);
     if error return .{}, error;
     channels := size / pixel_count;
     pixel: [4] u8;
@@ -51,7 +51,7 @@ decode_tga :: (bytes: [] u8) -> Image, error: string {
                 if is_indexed {
                     found := look_up_tga_color(*reader, pixel_size, palette, encoding, *pixel);
                     if !found {
-                        release_image(*image);
+                        unload_image(image);
                         return .{}, "A TGA pixel is outside the palette or the data is cut short.";
                     }
                 } else {
@@ -61,10 +61,10 @@ decode_tga :: (bytes: [] u8) -> Image, error: string {
             }
             packet_left -= 1;
             x := ifx descriptor & TGA_RIGHT_COLUMN_FIRST then width - 1 - column else column;
-            memcpy(image.pixels.data + (y * width + x) * channels, pixel.data, channels);
+            memcpy(image.data.data + (y * width + x) * channels, pixel.data, channels);
         }
         if reader.is_cut_short || (row == height - 1 && is_run_length_encoded && packet_left) {
-            release_image(*image);
+            unload_image(image);
             return .{}, ifx reader.is_cut_short then TGA_CUT_SHORT else "The last TGA run is longer than the image.";
         }
     }
@@ -77,9 +77,9 @@ encode_tga :: (image: Image) -> [] u8, error: string {
     }
     has_alpha := image.format == .UNCOMPRESSED_GRAY_ALPHA || image.format == .UNCOMPRESSED_R8G8B8A8;
     is_gray := image.format == .UNCOMPRESSED_GRAYSCALE || image.format == .UNCOMPRESSED_GRAY_ALPHA;
-    channels := image.pixels.count / (cast(s64) image.width * image.height);
+    channels := image.data.count / (cast(s64) image.width * image.height);
 
-    bytes := allocate_bytes(TGA_HEADER_SIZE + image.pixels.count);
+    bytes := allocate_bytes(TGA_HEADER_SIZE + image.data.count);
     if !bytes return .[], OUT_OF_MEMORY;
     memset(bytes.data, 0, TGA_HEADER_SIZE);
     bytes[2] = cast(u8) ifx is_gray then TGA_GRAY else TGA_COLOR;
@@ -89,7 +89,7 @@ encode_tga :: (image: Image) -> [] u8, error: string {
     bytes[17] = cast(u8) (TGA_TOP_ROW_FIRST | ifx has_alpha then 8 else 0);
 
     pixels := array_view(bytes, TGA_HEADER_SIZE);
-    memcpy(pixels.data, image.pixels.data, pixels.count);
+    memcpy(pixels.data, image.data.data, pixels.count);
     if !is_gray swap_red_and_blue(pixels, channels);
     return bytes, "";
 }

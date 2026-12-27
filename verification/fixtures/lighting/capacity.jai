@@ -41,7 +41,7 @@ main :: () {
     mesh, mesh_error := m.create_mesh(vertices, indices);
     assert(mesh.id != 0 && !mesh_error, mesh_error);
     defer m.release_mesh(mesh);
-    texture, texture_error := m.create_texture(1, 1, u8.[65, 211, 175, 255]);
+    texture, texture_error := m.load_texture_from_image(.{data = u8.[65, 211, 175, 255], width = 1, height = 1});
     assert(texture.id != 0 && !texture_error, texture_error);
     defer m.unload_texture(texture);
 

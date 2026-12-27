@@ -260,13 +260,13 @@ check_opacity_and_passthrough :: () {
 }
 
 quadrants :: (side: s32, first: [3] u8) -> m.Image {
-    image := m.create_image(side, side);
+    image := m.gen_image_color(side, side, m.BLANK);
     for 0..side * side - 1 {
         x, y := it % side, it / side;
         rgb := first;
         if x >= side / 2 rgb = GREEN;
         if y >= side / 2 rgb = ifx x >= side / 2 then WHITE else YELLOW;
-        pixel := image.pixels.data + it * 4;
+        pixel := image.data.data + it * 4;
         pixel[0], pixel[1], pixel[2], pixel[3] = rgb[0], rgb[1], rgb[2], 255;
     }
     return image;
@@ -297,15 +297,15 @@ expect_icon :: (action: string, kind: Win.WPARAM, side: s32, first: [3] u8) {
 check_icons :: () {
     open_with(0);
     small, big, huge := quadrants(16, RED), quadrants(32, BLUE), quadrants(128, .[90, 0, 90]);
-    defer { m.release_image(*small); m.release_image(*big); m.release_image(*huge); }
+    defer { m.unload_image(small); m.unload_image(big); m.unload_image(huge); }
 
     succeed("set_window_icons", #code m.set_window_icons(.[huge, big, small]));
     expect_icon("small of three", Win.ICON_SMALL, 16, RED);
     expect_icon("big of three", Win.ICON_BIG, 32, BLUE);
 
-    wrong := m.Image.{width = 1, height = 1, format = .UNCOMPRESSED_GRAYSCALE, pixels = u8.[7]};
+    wrong := m.Image.{width = 1, height = 1, format = .UNCOMPRESSED_GRAYSCALE, data = u8.[7]};
     refuse("a gray icon", #code m.set_window_icon(wrong));
-    refuse("an icon without enough pixels", #code m.set_window_icon(.{width = 9, height = 9, pixels = u8.[1, 2, 3, 4]}));
+    refuse("an icon without enough pixels", #code m.set_window_icon(.{width = 9, height = 9, data = u8.[1, 2, 3, 4]}));
     expect_icon("after refused icons", Win.ICON_SMALL, 16, RED);
 
     succeed("set_window_icon", #code m.set_window_icon(huge));
@@ -362,7 +362,7 @@ check_position :: () {
 log_lines: s64;
 last_line: string;
 
-keep_line :: (level: m.Trace_Level, message: string) {
+keep_line :: (level: m.TraceLogLevel, message: string) {
     log_lines += 1;
     free(last_line);
     last_line = copy_string(message);
@@ -371,9 +371,9 @@ keep_line :: (level: m.Trace_Level, message: string) {
 open_ignoring :: (ignored: m.ConfigFlags, name: string, others: m.ConfigFlags) {
     log_lines = 0;
     m.set_config_flags(ignored | others);
-    m.set_trace_callback(keep_line);
+    m.set_trace_log_callback(keep_line);
     open_window(WIDTH, HEIGHT);
-    m.set_trace_callback(null);
+    m.set_trace_log_callback(null);
     check(log_lines == 1 && contains(last_line, name), "% must be named in one log line, got % lines, last '%'", name, log_lines, last_line);
     check(!m.is_window_state(ignored) && m.is_window_state(others), "% must be ignored and % must count", ignored, others);
     expect_flags(name);

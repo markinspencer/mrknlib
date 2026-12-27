@@ -40,7 +40,7 @@ load_atlas :: () -> Texture2D {
         it.* = ifx inside then patch_color(xx column, xx row) else RED;
     }
     texture, error := load_texture_from_image(.{width = ATLAS_EDGE, height = ATLAS_EDGE,
-                                                pixels = .{colors.count * size_of(Color), cast(*u8) colors.data}});
+                                                data = .{colors.count * size_of(Color), cast(*u8) colors.data}});
     check(is_texture_valid(texture), error);
     return texture;
 }

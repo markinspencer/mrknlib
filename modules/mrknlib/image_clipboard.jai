@@ -12,7 +12,7 @@ get_clipboard_image :: () -> Image, error: string {
             continue;
         }
         defer SDL_free(data);
-        image, error := decode_image(.{cast(s64) size, data});
+        image, error := load_image_from_memory("", .{cast(s64) size, data});
         if !error return image, "";
         problem = tprint("Could not read the clipboard image. %", error);
     }

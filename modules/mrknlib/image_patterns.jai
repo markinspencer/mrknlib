@@ -1,11 +1,17 @@
-gradient_image :: (width: s32, height: s32, angle: float32, start: Color, end: Color) -> Image, error: string {
-    if !Math.is_finite(angle) return .{}, "The angle of a gradient must be a finite number of radians.";
-    image, error := create_image(width, height);
+gen_image_color :: (width: int, height: int, color: Color) -> Image, error: string {
+    image, error := blank_image(width, height);
+    if error return .{}, error;
+    fill_pixels(image, color);
+    return image, "";
+}
+
+gen_image_gradient_linear :: (width: int, height: int, direction: int, start: Color, end: Color) -> Image, error: string {
+    image, error := blank_image(width, height);
     if error return .{}, error;
 
-    right, down := gradient_direction(angle);
+    right, down := gradient_direction(direction);
     reach := (Math.abs(right) * (width - 1) + Math.abs(down) * (height - 1)) / 2;
-    pixel := cast(*Color) image.pixels.data;
+    pixel := cast(*Color) image.data.data;
     for y: 0..height - 1 for x: 0..width - 1 {
         along := (x - (width - 1) / 2.0) * right + (y - (height - 1) / 2.0) * down;
         amount := ifx reach > 0 then along / reach / 2 + 0.5 else 0.5;
@@ -15,75 +21,75 @@ gradient_image :: (width: s32, height: s32, angle: float32, start: Color, end: C
     return image, "";
 }
 
-radial_gradient_image :: (width: s32, height: s32, solid_share: float32, inner: Color, outer: Color) -> Image, error: string {
-    if !is_share(solid_share) return .{}, BAD_SOLID_SHARE;
-    image, error := create_image(width, height);
+gen_image_gradient_radial :: (width: int, height: int, density: float32, inner: Color, outer: Color) -> Image, error: string {
+    if !is_share(density) return .{}, BAD_DENSITY;
+    image, error := blank_image(width, height);
     if error return .{}, error;
 
     radius := min(width, height) / 2.0;
-    pixel := cast(*Color) image.pixels.data;
+    pixel := cast(*Color) image.data.data;
     for y: 0..height - 1 for x: 0..width - 1 {
         across, down := x - width / 2.0, y - height / 2.0;
         distance := Math.sqrt(across * across + down * down) / radius;
-        pixel.* = color_lerp(inner, outer, fade_amount(distance, solid_share));
+        pixel.* = color_lerp(inner, outer, fade_amount(distance, density));
         pixel += 1;
     }
     return image, "";
 }
 
-square_gradient_image :: (width: s32, height: s32, solid_share: float32, inner: Color, outer: Color) -> Image, error: string {
-    if !is_share(solid_share) return .{}, BAD_SOLID_SHARE;
-    image, error := create_image(width, height);
+gen_image_gradient_square :: (width: int, height: int, density: float32, inner: Color, outer: Color) -> Image, error: string {
+    if !is_share(density) return .{}, BAD_DENSITY;
+    image, error := blank_image(width, height);
     if error return .{}, error;
 
-    pixel := cast(*Color) image.pixels.data;
+    pixel := cast(*Color) image.data.data;
     for y: 0..height - 1 for x: 0..width - 1 {
         across := Math.abs(x - width / 2.0) / (width / 2.0);
         down := Math.abs(y - height / 2.0) / (height / 2.0);
-        pixel.* = color_lerp(inner, outer, fade_amount(max(across, down), solid_share));
+        pixel.* = color_lerp(inner, outer, fade_amount(max(across, down), density));
         pixel += 1;
     }
     return image, "";
 }
 
-checked_image :: (width: s32, height: s32, cell_width: s32, cell_height: s32, first: Color, second: Color) -> Image, error: string {
-    if cell_width < 1 || cell_height < 1 return .{}, "The cells of a checked image need a width and height of at least 1.";
-    image, error := create_image(width, height);
+gen_image_checked :: (width: int, height: int, checks_x: int, checks_y: int, col1: Color, col2: Color) -> Image, error: string {
+    if checks_x < 1 || checks_y < 1 return .{}, "The cells of a checked image need a width and height of at least 1.";
+    image, error := blank_image(width, height);
     if error return .{}, error;
 
-    pixel := cast(*Color) image.pixels.data;
+    pixel := cast(*Color) image.data.data;
     for y: 0..height - 1 for x: 0..width - 1 {
-        is_second := ((x / cell_width) ^ (y / cell_height)) & 1;
-        pixel.* = ifx is_second then second else first;
+        is_second := ((x / checks_x) ^ (y / checks_y)) & 1;
+        pixel.* = ifx is_second then col2 else col1;
         pixel += 1;
     }
     return image, "";
 }
 
-white_noise_image :: (width: s32, height: s32, white_share: float32,
-                      next_value: (low: s32, high: s32) -> s32 = get_random_value) -> Image, error: string {
-    if !is_share(white_share) return .{}, "The white share of a noise image must be from 0 to 1.";
-    image, error := create_image(width, height, BLACK);
+gen_image_white_noise :: (width: int, height: int, factor: float32,
+                          next_value: (low: int, high: int) -> s32 = get_random_value) -> Image, error: string {
+    if !is_share(factor) return .{}, "The factor of a noise image must be from 0 to 1.";
+    image, error := gen_image_color(width, height, BLACK);
     if error return .{}, error;
 
-    limit := white_share * NOISE_STEPS;
-    pixel := cast(*Color) image.pixels.data;
-    for 1..cast(s64) width * height {
+    limit := factor * NOISE_STEPS;
+    pixel := cast(*Color) image.data.data;
+    for 1..width * height {
         if next_value(0, NOISE_STEPS - 1) < limit pixel.* = WHITE;
         pixel += 1;
     }
     return image, "";
 }
 
-perlin_noise_image :: (width: s32, height: s32, scale: float32, offset_x: s32 = 0, offset_y: s32 = 0) -> Image, error: string {
+gen_image_perlin_noise :: (width: int, height: int, offset_x: int, offset_y: int, scale: float32) -> Image, error: string {
     if !Math.is_finite(scale) return .{}, "The scale of a noise image must be a finite number.";
-    image, error := create_image(width, height);
+    image, error := blank_image(width, height);
     if error return .{}, error;
 
     step := cast(float64) scale / min(width, height);
-    pixel := cast(*Color) image.pixels.data;
+    pixel := cast(*Color) image.data.data;
     for y: 0..height - 1 for x: 0..width - 1 {
-        noise := layered_noise((cast(s64) x + offset_x) * step, (cast(s64) y + offset_y) * step);
+        noise := layered_noise((cast(float64) x + offset_x) * step, (cast(float64) y + offset_y) * step);
         value := cast(float32) ((noise + 1) / 2);
         pixel.* = color_from_normalized(.{value, value, value, 1});
         pixel += 1;
@@ -91,30 +97,30 @@ perlin_noise_image :: (width: s32, height: s32, scale: float32, offset_x: s32 = 
     return image, "";
 }
 
-cellular_image :: (width: s32, height: s32, cell_size: s32,
-                   next_value: (low: s32, high: s32) -> s32 = get_random_value) -> Image, error: string {
-    if cell_size < 1 return .{}, "The cells of a cellular image need a size of at least 1.";
-    image, error := create_image(width, height);
+gen_image_cellular :: (width: int, height: int, tile_size: int,
+                       next_value: (low: int, high: int) -> s32 = get_random_value) -> Image, error: string {
+    if tile_size < 1 return .{}, "The tiles of a cellular image need a size of at least 1.";
+    image, error := blank_image(width, height);
     if error return .{}, error;
 
-    columns, rows := cast(s64) width / cell_size, cast(s64) height / cell_size;
+    columns, rows := width / tile_size, height / tile_size;
     points: [] Cell_Point;
     defer free(points.data);
     if columns * rows > 0 {
         points = .{columns * rows, alloc(columns * rows * size_of(Cell_Point))};
         if !points.data {
-            release_image(*image);
+            unload_image(image);
             return .{}, "Could not allocate memory for the cells of the image.";
         }
     }
     for * points {
-        it.y = cast(float64) ((it_index / columns) * cell_size) + next_value(0, cell_size - 1);
-        it.x = cast(float64) ((it_index % columns) * cell_size) + next_value(0, cell_size - 1);
+        it.y = cast(float64) ((it_index / columns) * tile_size) + next_value(0, tile_size - 1);
+        it.x = cast(float64) ((it_index % columns) * tile_size) + next_value(0, tile_size - 1);
     }
 
-    pixel := cast(*Color) image.pixels.data;
+    pixel := cast(*Color) image.data.data;
     for y: 0..height - 1 for x: 0..width - 1 {
-        column, row := cast(s64) x / cell_size, cast(s64) y / cell_size;
+        column, row := x / tile_size, y / tile_size;
         nearest: float64 = Math.FLOAT64_INFINITY;
         for near_row: max(row - 1, 0)..min(row + 1, rows - 1) {
             for near_column: max(column - 1, 0)..min(column + 1, columns - 1) {
@@ -122,7 +128,7 @@ cellular_image :: (width: s32, height: s32, cell_size: s32,
                 nearest = min(nearest, (x - point.x) * (x - point.x) + (y - point.y) * (y - point.y));
             }
         }
-        step := min(Math.sqrt(nearest) * 256 / cell_size, 255.0);
+        step := min(Math.sqrt(nearest) * 256 / tile_size, 255.0);
         value := cast,trunc(u8) (step + 0.5);
         pixel.* = .{value, value, value, 255};
         pixel += 1;
@@ -138,7 +144,7 @@ Math :: #import "Math";
 NOISE_STEPS : s32 : 0x100_0000;
 NOISE_LAYERS :: 6;
 AXIS_TOLERANCE :: 0.000001;
-BAD_SOLID_SHARE :: "The solid share of a gradient must be from 0 to 1.";
+BAD_DENSITY :: "The density of a gradient must be from 0 to 1.";
 
 Cell_Point :: struct {
     x, y: float64;
@@ -148,17 +154,18 @@ is_share :: (value: float32) -> bool {
     return value >= 0 && value <= 1;
 }
 
-gradient_direction :: (angle: float32) -> right: float64, down: float64 {
-    right, down := Math.sin(cast(float64) angle), Math.cos(cast(float64) angle);
+gradient_direction :: (degrees: s64) -> right: float64, down: float64 {
+    angle := (degrees % 360) * Math.PI64 / 180;
+    right, down := Math.sin(angle), Math.cos(angle);
     if Math.abs(right) < AXIS_TOLERANCE right = 0;
     if Math.abs(down) < AXIS_TOLERANCE down = 0;
     return right, down;
 }
 
-fade_amount :: (distance: float64, solid_share: float32) -> float32 {
-    if distance <= solid_share return 0;
+fade_amount :: (distance: float64, density: float32) -> float32 {
+    if distance <= density return 0;
     if distance >= 1 return 1;
-    return cast(float32) ((distance - solid_share) / (1 - cast(float64) solid_share));
+    return cast(float32) ((distance - density) / (1 - cast(float64) density));
 }
 
 layered_noise :: (x: float64, y: float64) -> float64 {

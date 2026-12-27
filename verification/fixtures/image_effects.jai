@@ -10,13 +10,13 @@ mixed :: (format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> Image {
 expect_edit :: (name: string, image: *Image, done: bool, error: string, expected: [] Color) {
     accept(name, done, error);
     expect_colors(name, image.*, 3, 2, expected);
-    release_image(image);
+    unload_image(image.*);
 }
 
 expect_grays :: (name: string, image: *Image, done: bool, error: string, expected: [] u8) {
     accept(name, done, error);
     expect_reds(name, image.*, image.width, image.height, expected);
-    release_image(image);
+    unload_image(image.*);
 }
 
 expect_refusal :: (name: string, image: *Image, before: Image, done: bool, error: string) {
@@ -30,30 +30,30 @@ same_value :: (a: Vector4, b: Vector4) -> bool {
 
 check_clearing :: () {
     image := mixed();
-    done, error := clear_transparent(*image);
+    done, error := image_alpha_clear(*image);
     expect_edit("clearing at 0", *image, done, error, Color.[MIXED[0], MIXED[1], BLANK, MIXED[3], MIXED[4], MIXED[5]]);
     image = mixed();
-    done, error = clear_transparent(*image, RED, 0.2);
+    done, error = image_alpha_clear(*image, RED, 0.2);
     expect_edit("clearing at 0.2", *image, done, error, Color.[MIXED[0], RED, RED, MIXED[3], RED, MIXED[5]]);
     image = mixed();
-    done, error = clear_transparent(*image, RED, -0.5);
+    done, error = image_alpha_clear(*image, RED, -0.5);
     expect_edit("clearing below 0", *image, done, error, MIXED);
     image = mixed();
     before := image;
-    done, error = clear_transparent(*image, RED, FLOAT32_NAN);
+    done, error = image_alpha_clear(*image, RED, FLOAT32_NAN);
     expect_refusal("a NaN threshold", *image, before, done, error);
-    expect_edit("clearing at 1", *image, clear_transparent(*image, RED, 1), "", Color.[RED, RED, RED, RED, RED, RED]);
+    expect_edit("clearing at 1", *image, image_alpha_clear(*image, RED, 1), "", Color.[RED, RED, RED, RED, RED, RED]);
 
     image = mixed(.UNCOMPRESSED_R4G4B4A4);
-    clear_transparent(*image, .{255, 51, 0, 255}, 0.2);
-    bits := cast(*u16) image.pixels.data;
-    require(bits[1] == 0xf30f && bits[2] == 0xf30f && bits[4] == 0xf30f && bits[3] == 0x000f, "clearing R4G4B4A4 wrote %", image.pixels);
-    release_image(*image);
+    image_alpha_clear(*image, .{255, 51, 0, 255}, 0.2);
+    bits := cast(*u16) image.data.data;
+    require(bits[1] == 0xf30f && bits[2] == 0xf30f && bits[4] == 0xf30f && bits[3] == 0x000f, "clearing R4G4B4A4 wrote %", image.data);
+    unload_image(image);
     image = mixed(.UNCOMPRESSED_R8G8B8);
-    done, error = clear_transparent(*image, RED, 0.99);
+    done, error = image_alpha_clear(*image, RED, 0.99);
     accept("clearing an opaque format", done, error);
-    require(read_pixel(image, 2, 0) == Color.{9, 8, 7, 255}, "clearing changed an opaque format");
-    release_image(*image);
+    require(get_image_color(image, 2, 0) == Color.{9, 8, 7, 255}, "clearing changed an opaque format");
+    unload_image(image);
     print("Clearing\n");
 }
 
@@ -61,39 +61,39 @@ check_masks :: () {
     mask_colors := Color.[WHITE, BLACK, .{255, 0, 0, 255}, .{0, 255, 0, 0}, .{0, 0, 255, 255}, .{77, 77, 77, 9}];
     opacities := u8.[255, 0, 76, 150, 29, 77];
     mask := image_of(3, 2, mask_colors);
-    defer release_image(*mask);
+    defer unload_image(mask);
     formats := PixelFormat.[
         .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_GRAY_ALPHA, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R8G8B8A8, .UNCOMPRESSED_R8G8B8A8,
         .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R32G32B32A32, .UNCOMPRESSED_R16G16B16A16, .UNCOMPRESSED_R16G16B16A16, .UNCOMPRESSED_R16G16B16A16,
     ];
     for UNCOMPRESSED {
         image := mixed(it);
-        colors := image_colors(image);
-        done, error := mask_alpha(*image, mask);
+        colors := load_image_colors(image);
+        done, error := image_alpha_mask(*image, mask);
         accept("masking", done, error);
         expect_image(tprint("masked %", it), image, 3, 2, formats[it_index]);
         for * colors it.a = opacities[it_index];
         expect_colors(tprint("masked %", it), image, 3, 2, colors);
         array_free(colors);
-        release_image(*image);
+        unload_image(image);
     }
 
     image := mixed();
-    done, error := mask_alpha(*image, image);
+    done, error := image_alpha_mask(*image, image);
     require(done, "masking an image with itself failed: %", error);
-    require(read_pixel(image, 0, 0) == Color.{200, 100, 50, 124}, "masking an image with itself gave %", read_pixel(image, 0, 0));
+    require(get_image_color(image, 0, 0) == Color.{200, 100, 50, 124}, "masking an image with itself gave %", get_image_color(image, 0, 0));
     before := image;
-    narrow := create_image(2, 2);
-    done, error = mask_alpha(*image, narrow);
+    narrow := gen_image_color(2, 2, BLANK);
+    done, error = image_alpha_mask(*image, narrow);
     expect_refusal("a narrow mask", *image, before, done, error);
-    done, error = mask_alpha(*image, .{});
+    done, error = image_alpha_mask(*image, .{});
     expect_refusal("an empty mask", *image, before, done, error);
-    compressed, _ := image_from_pixels(3, 2, u8.[1, 2, 3, 4, 5, 6, 7, 8], .COMPRESSED_DXT1_RGB);
-    done, error = mask_alpha(*image, compressed);
+    compressed, _ := image_copy(.{data = u8.[1, 2, 3, 4, 5, 6, 7, 8], width = 3, height = 2, format = .COMPRESSED_DXT1_RGB});
+    done, error = image_alpha_mask(*image, compressed);
     expect_refusal("a compressed mask", *image, before, done, error);
-    release_image(*compressed);
-    release_image(*narrow);
-    release_image(*image);
+    unload_image(compressed);
+    unload_image(narrow);
+    unload_image(image);
     print("Masks\n");
 }
 
@@ -103,91 +103,92 @@ check_overlapping_masks :: () {
         image: Image;
         {
             push_allocator(track, *tracker);
-            image = create_image(width, 1, mip_levels = 2);
+            image = gen_image_color(width, 1, BLANK);
+            image_mipmaps(*image);
         }
-        image.pixels[width + 2] = 255;
-        mask := Image.{width = width, height = 1, format = .UNCOMPRESSED_GRAYSCALE, pixels = array_view(image.pixels, 3, width)};
+        image.data[width + 2] = 255;
+        mask := Image.{width = width, height = 1, format = .UNCOMPRESSED_GRAYSCALE, data = array_view(image.data, 3, width)};
         original := image;
-        before := copy_image(image);
-        defer release_image(*before);
+        before := image_copy(image);
+        defer unload_image(before);
         tracker.refused_request = tracker.requests + 1;
-        done, error := mask_alpha(*image, mask);
+        done, error := image_alpha_mask(*image, mask);
         if !done {
             expect_refusal("refused overlapping mask", *image, original, done, error);
-            expect_same_bytes("refused overlapping mask", image.pixels, before.pixels);
-            done, error = mask_alpha(*image, mask);
+            expect_same_bytes("refused overlapping mask", image.data, before.data);
+            done, error = image_alpha_mask(*image, mask);
         }
         accept("overlapping mask", done, error);
         expect_image("overlapping mask", image, width, 1, .UNCOMPRESSED_R8G8B8A8);
-        last := read_pixel(image, width - 1, 0);
+        last := get_image_color(image, width - 1, 0);
         require(last == BLACK, "width %: white mask at last pixel gave %", width, last);
-        release_image(*image);
+        unload_image(image);
         require(tracker.live == 0, "overlapping mask left % allocations", tracker.live);
     }
 }
 
 check_premultiplying :: () {
     image := mixed();
-    done, error := premultiply_alpha(*image);
+    done, error := image_alpha_premultiply(*image);
     expect_edit("premultiplying", *image, done, error, Color.[
         .{100, 50, 25, 128}, .{1, 1, 1, 1}, .{0, 0, 0, 0}, .{1, 2, 3, 255}, .{40, 20, 10, 51}, .{0, 127, 254, 254},
     ]);
     values := Vector4.[.{4, -2, 0.5, 0.25}, .{FLOAT32_INFINITY, 1, 2, 0}];
-    image, _ = image_from_pixels(2, 1, .{32, cast(*u8) values.data}, .UNCOMPRESSED_R32G32B32A32);
-    premultiply_alpha(*image);
-    results := cast(*Vector4) image.pixels.data;
+    image, _ = image_copy(.{data = .{32, cast(*u8) values.data}, width = 2, height = 1, format = .UNCOMPRESSED_R32G32B32A32});
+    image_alpha_premultiply(*image);
+    results := cast(*Vector4) image.data.data;
     require(same_value(results[0], .{1, -0.5, 0.125, 0.25}) && same_value(results[1], .{0, 0, 0, 0}), "premultiplied floats are % %", results[0], results[1]);
-    release_image(*image);
+    unload_image(image);
     print("Premultiplying\n");
 }
 
 check_color_edits :: () {
     image := mixed();
-    done, error := tint_image(*image, .{128, 255, 0, 128});
+    done, error := image_color_tint(*image, .{128, 255, 0, 128});
     expect_edit("tinting", *image, done, error, Color.[
         .{100, 100, 0, 64}, .{128, 255, 0, 1}, .{5, 8, 0, 0}, .{1, 2, 0, 128}, .{100, 100, 0, 26}, .{0, 128, 0, 127},
     ]);
     image = mixed();
-    done, error = invert_image(*image);
+    done, error = image_color_invert(*image);
     expect_edit("inverting", *image, done, error, Color.[
         .{55, 155, 205, 128}, .{0, 0, 0, 1}, .{246, 247, 248, 0}, .{254, 253, 252, 255}, .{55, 155, 205, 51}, .{255, 127, 0, 254},
     ]);
     image = mixed();
-    done, error = adjust_image_contrast(*image, 0.5);
+    done, error = image_color_contrast(*image, 50);
     expect_edit("more contrast", *image, done, error, Color.[
         .{255, 66, 0, 128}, .{255, 255, 255, 1}, .{0, 0, 0, 0}, .{0, 0, 0, 255}, .{255, 66, 0, 51}, .{0, 129, 255, 254},
     ]);
     image = mixed();
-    done, error = adjust_image_contrast(*image, -1);
+    done, error = image_color_contrast(*image, -100);
     expect_edit("no contrast", *image, done, error, Color.[
         .{128, 128, 128, 128}, .{128, 128, 128, 1}, .{128, 128, 128, 0}, .{128, 128, 128, 255}, .{128, 128, 128, 51}, .{128, 128, 128, 254},
     ]);
     image = mixed();
-    done, error = adjust_image_brightness(*image, 0.2);
+    done, error = image_color_brightness(*image, 51);
     expect_edit("brighter", *image, done, error, Color.[
-        .{211, 131, 91, 128}, .{255, 255, 255, 1}, .{58, 57, 57, 0}, .{52, 53, 53, 255}, .{211, 131, 91, 51}, .{51, 153, 255, 254},
+        .{251, 151, 101, 128}, .{255, 255, 255, 1}, .{60, 59, 58, 0}, .{52, 53, 54, 255}, .{251, 151, 101, 51}, .{51, 179, 255, 254},
     ]);
     image = mixed();
-    done, error = adjust_image_brightness(*image, -0.5);
+    done, error = image_color_brightness(*image, -128);
     expect_edit("darker", *image, done, error, Color.[
-        .{100, 50, 25, 128}, .{128, 128, 128, 1}, .{5, 4, 4, 0}, .{1, 1, 2, 255}, .{100, 50, 25, 51}, .{0, 64, 128, 254},
+        .{72, 0, 0, 128}, .{127, 127, 127, 1}, .{0, 0, 0, 0}, .{0, 0, 0, 255}, .{72, 0, 0, 51}, .{0, 0, 127, 254},
     ]);
     image = mixed();
-    done, error = replace_image_color(*image, .{200, 100, 50, 51}, GREEN);
+    done, error = image_color_replace(*image, .{200, 100, 50, 51}, GREEN);
     expect_edit("replacing a color", *image, done, error, Color.[MIXED[0], MIXED[1], MIXED[2], MIXED[3], GREEN, MIXED[5]]);
     image = mixed(.UNCOMPRESSED_R5G6B5);
-    replace_image_color(*image, read_pixel(image, 0, 0), BLACK);
-    require(image.format == .UNCOMPRESSED_R5G6B5 && read_pixel(image, 0, 0) == BLACK && read_pixel(image, 1, 1) == BLACK && read_pixel(image, 1, 0) == WHITE,
-        "replacing in R5G6B5 gave %", image.pixels);
-    release_image(*image);
+    image_color_replace(*image, get_image_color(image, 0, 0), BLACK);
+    require(image.format == .UNCOMPRESSED_R5G6B5 && get_image_color(image, 0, 0) == BLACK && get_image_color(image, 1, 1) == BLACK && get_image_color(image, 1, 0) == WHITE,
+        "replacing in R5G6B5 gave %", image.data);
+    unload_image(image);
     image = gray_image(2, 1, u8.[200, 50]);
-    done, error = convert_image(*image, .UNCOMPRESSED_R32);
-    values := cast(*float32) image.pixels.data;
-    adjust_image_contrast(*image, 1);
+    done, error = image_format(*image, .UNCOMPRESSED_R32);
+    values := cast(*float32) image.data.data;
+    image_color_contrast(*image, 100);
     require(abs(values[0] - 1.6372549) < 0.00001 && abs(values[1] + 0.7156863) < 0.00001, "float contrast gave % %", values[0], values[1]);
-    invert_image(*image);
+    image_color_invert(*image);
     require(abs(values[0] + 0.6372549) < 0.00001 && abs(values[1] - 1.7156863) < 0.00001, "float inversion gave % %", values[0], values[1]);
-    release_image(*image);
+    unload_image(image);
     print("Color edits\n");
 }
 
@@ -197,40 +198,45 @@ every_gray :: (format: PixelFormat) -> Image {
     return image_of(64, 4, colors, format);
 }
 
-check_color_function_agreement :: () {
+brightened_by :: (color: Color, steps: s32) -> Color {
+    moved :: (channel: u8, steps: s32) -> u8 { return cast(u8) clamp(channel + clamp(steps, -255, 255), 0, 255); }
+    return .{moved(color.r, steps), moved(color.g, steps), moved(color.b, steps), color.a};
+}
+
+check_contrast_and_brightness :: () {
     original := every_gray(.UNCOMPRESSED_R8G8B8A8);
-    defer release_image(*original);
-    colors := image_colors(original);
+    defer unload_image(original);
+    colors := load_image_colors(original);
     defer array_free(colors);
-    amounts := float32.[-9, -1, -0.75, -0.5, -0.3, -0.01, 0, 0.1, 0.25, 0.41421357, 0.5, 0.7, 1, 9, FLOAT32_NAN];
+    amounts := s32.[-900, -255, -100, -75, -50, -30, -1, 0, 10, 25, 41, 50, 70, 100, 255, 900];
     for amount: amounts for brightness: 0..1 {
-        exact, float_image := copy_image(original), every_gray(.UNCOMPRESSED_R32G32B32A32);
+        exact, float_image := image_copy(original), every_gray(.UNCOMPRESSED_R32G32B32A32);
         if brightness {
-            adjust_image_brightness(*exact, amount);
-            adjust_image_brightness(*float_image, amount);
+            image_color_brightness(*exact, amount);
+            image_color_brightness(*float_image, amount);
         } else {
-            adjust_image_contrast(*exact, amount);
-            adjust_image_contrast(*float_image, amount);
+            image_color_contrast(*exact, amount);
+            image_color_contrast(*float_image, amount);
         }
         convert(*float_image, .UNCOMPRESSED_R8G8B8A8);
         for colors {
-            wanted := ifx brightness then color_brightness(it, amount) else color_contrast(it, amount);
+            wanted := ifx brightness then brightened_by(it, amount) else color_contrast(it, amount / 100.0);
             x, y := cast(s32) (it_index % 64), cast(s32) (it_index / 64);
-            result, rounded := read_pixel(exact, x, y), read_pixel(float_image, x, y);
-            require(result == wanted, "% at % became %, the color function gives %", it, amount, result, wanted);
+            result, rounded := get_image_color(exact, x, y), get_image_color(float_image, x, y);
+            require(result == wanted, "% at % became % instead of %", it, amount, result, wanted);
             near := abs(cast(s64) rounded.r - wanted.r) <= 1 && abs(cast(s64) rounded.g - wanted.g) <= 1 &&
                 abs(cast(s64) rounded.b - wanted.b) <= 1 && rounded.a == wanted.a;
-            require(near, "% at % as floats became %, the color function gives %", it, amount, rounded, wanted);
+            require(near, "% at % as floats became % instead of %", it, amount, rounded, wanted);
         }
-        release_image(*exact);
-        release_image(*float_image);
+        unload_image(exact);
+        unload_image(float_image);
     }
-    print("Contrast and brightness match the color functions\n");
+    print("Contrast and brightness of every value\n");
 }
 
 expect_convolution :: (name: string, kernel: [] float32, expected: [] u8) {
     image := gray_image(3, 2, SMALL);
-    done, error := convolve_image(*image, kernel);
+    done, error := image_kernel_convolution(*image, kernel);
     expect_grays(name, *image, done, error, expected);
 }
 
@@ -251,37 +257,37 @@ check_kernels :: () {
     expect_convolution("below black", .[-1], u8.[0, 0, 0, 0, 0, 0]);
 
     image := image_of(3, 1, Color.[.{0, 0, 0, 255}, .{0, 0, 0, 255}, .{40, 80, 100, 255}]);
-    done, error := convolve_image(*image, .[0, 0, 0, -1, 0, 1, 0, 0, 0]);
+    done, error := image_kernel_convolution(*image, .[0, 0, 0, -1, 0, 1, 0, 0, 0]);
     accept("an edge kernel", done, error);
     expect_colors("a kernel that sums to 0", image, 3, 1, Color.[.{0, 0, 0, 0}, .{40, 80, 100, 0}, .{40, 80, 100, 0}]);
-    release_image(*image);
+    unload_image(image);
     image = image_of(3, 1, Color.[.{0, 0, 0, 255}, .{0, 0, 0, 255}, .{40, 80, 100, 255}], .UNCOMPRESSED_R8G8B8);
-    convolve_image(*image, .[0, 0, 0, -1, 0, 1, 0, 0, 0]);
+    image_kernel_convolution(*image, .[0, 0, 0, -1, 0, 1, 0, 0, 0]);
     expect_colors("a kernel that sums to 0 without alpha", image, 3, 1, Color.[BLACK, .{40, 80, 100, 255}, .{40, 80, 100, 255}]);
-    release_image(*image);
+    unload_image(image);
 
     image = gray_image(3, 1, u8.[51, 102, 204]);
     convert(*image, .UNCOMPRESSED_R32);
-    convolve_image(*image, .[-2.5]);
-    values := cast(*float32) image.pixels.data;
+    image_kernel_convolution(*image, .[-2.5]);
+    values := cast(*float32) image.data.data;
     for float32.[-0.5, -1, -2] require(abs(values[it_index] - it) < 0.00001, "float convolution gave %", values[it_index]);
     before := image;
     zeros: [9] float32;
     for s64.[0, 2, 3, 5, 8] {
-        done, error = convolve_image(*image, array_view(zeros, 0, it));
+        done, error = image_kernel_convolution(*image, array_view(zeros, 0, it));
         expect_refusal(tprint("a kernel of % values", it), *image, before, done, error);
     }
     for float32.[FLOAT32_NAN, FLOAT32_INFINITY] {
-        done, error = convolve_image(*image, .[1, 0, 0, it]);
+        done, error = image_kernel_convolution(*image, .[1, 0, 0, it]);
         expect_refusal("a kernel that is not finite", *image, before, done, error);
     }
-    release_image(*image);
+    unload_image(image);
     print("Kernels\n");
 }
 
 expect_blur :: (name: string, width: s32, height: s32, source: [] u8, radius: s32, expected: [] u8) {
     image := gray_image(width, height, source);
-    done, error := blur_image(*image, radius);
+    done, error := image_blur_gaussian(*image, radius);
     expect_grays(name, *image, done, error, expected);
 }
 
@@ -295,34 +301,34 @@ check_blurs :: () {
     expect_blur("a huge radius", 3, 2, SMALL, 2147483647, u8.[35, 35, 35, 35, 35, 35]);
 
     image := image_of(3, 1, Color.[.{200, 200, 200, 255}, .{100, 100, 100, 51}, .{50, 50, 50, 0}]);
-    done, error := blur_image(*image, 1);
+    done, error := image_blur_gaussian(*image, 1);
     accept("a blur with alpha", done, error);
     expect_colors("a blur with alpha", image, 3, 1, Color.[.{179, 179, 179, 103}, .{177, 177, 177, 95}, .{175, 175, 175, 87}]);
-    release_image(*image);
+    unload_image(image);
 
     for format: UNCOMPRESSED for s32.[1, 4, 100] {
-        image = create_image(17, 9, .{255, 102, 0, 153}, format);
-        before := copy_image(image);
-        done, error = blur_image(*image, it);
+        image = image_in(17, 9, .{255, 102, 0, 153}, format);
+        before := image_copy(image);
+        done, error = image_blur_gaussian(*image, it);
         accept("a blur of a plain image", done, error);
-        was, now := image_colors(before), image_colors(image);
+        was, now := load_image_colors(before), load_image_colors(image);
         for now require(it == was[it_index], "a blur turned plain % into % in %", was[it_index], it, format);
         array_free(was);
         array_free(now);
-        release_image(*before);
-        release_image(*image);
+        unload_image(before);
+        unload_image(image);
     }
 
-    image = create_image(40, 1, .{255, 0, 0, 255}, .UNCOMPRESSED_R32G32B32A32);
-    values := cast(*Vector4) image.pixels.data;
+    image = image_in(40, 1, .{255, 0, 0, 255}, .UNCOMPRESSED_R32G32B32A32);
+    values := cast(*Vector4) image.data.data;
     values[0].x = FLOAT32_NAN;
     values[1].y = FLOAT32_MAX;
-    blur_image(*image, 2);
+    image_blur_gaussian(*image, 2);
     for 10..39 require(same_value(values[it], .{1, 0, 0, 1}), "a blur spread one bad pixel to %, %", it, values[it]);
     before := image;
-    done, error = blur_image(*image, -1);
+    done, error = image_blur_gaussian(*image, -1);
     expect_refusal("a negative radius", *image, before, done, error);
-    release_image(*image);
+    unload_image(image);
     print("Blurs\n");
 }
 
@@ -340,16 +346,24 @@ step_total :: (image: Image) -> [3] float64 {
     return totals;
 }
 
+DITHER_BITS :: [4] s32.[.[5, 6, 5, 0], .[5, 5, 5, 1], .[4, 4, 4, 4]];
+
+dither_to :: (image: *Image, format: PixelFormat) -> bool, error: string {
+    bits := DITHER_BITS[format_row(format)];
+    done, error := image_dither(image, bits[0], bits[1], bits[2], bits[3]);
+    return done, error;
+}
+
 check_dithering :: () {
     image := gray_image(3, 2, u8.[110, 110, 110, 110, 110, 110]);
-    done, error := dither_image(*image, .UNCOMPRESSED_R4G4B4A4);
+    done, error := image_dither(*image, 4, 4, 4, 4);
     accept("dithering a gray", done, error);
     expect_image("a dithered gray", image, 3, 2, .UNCOMPRESSED_R4G4B4A4);
-    bits := cast(*u16) image.pixels.data;
+    bits := cast(*u16) image.data.data;
     for u16.[0x666f, 0x777f, 0x666f, 0x777f, 0x666f, 0x777f] {
         require(bits[it_index] == it, "dithered pixel % is % instead of %", it_index, formatInt(bits[it_index], base = 16), formatInt(it, base = 16));
     }
-    release_image(*image);
+    unload_image(image);
 
     limits := float64.[31, 63, 31, 31, 31, 31, 15, 15, 15];
     for format: PixelFormat.[.UNCOMPRESSED_R5G6B5, .UNCOMPRESSED_R5G5B5A1, .UNCOMPRESSED_R4G4B4A4] {
@@ -357,44 +371,40 @@ check_dithering :: () {
         for * colors it.* = .{cast(u8) (100 + it_index % 40), 77, cast(u8) (130 + it_index % 29), 255};
         image = image_of(64, 48, colors);
         wanted := step_total(image);
-        done, error = dither_image(*image, format);
+        done, error = dither_to(*image, format);
         accept("dithering", done, error);
         result := step_total(image);
         for channel: 0..2 {
             missing := (result[channel] - wanted[channel]) * limits[format_row(format) * 3 + channel];
             require(abs(missing) < 64, "dithering to % moved channel % by % steps in total", format, channel, missing);
         }
-        again := copy_image(image);
-        dither_image(*again, format);
-        expect_same_bytes("dithering twice", again.pixels, image.pixels);
-        release_image(*again);
-        release_image(*image);
+        again := image_copy(image);
+        dither_to(*again, format);
+        expect_same_bytes("dithering twice", again.data, image.data);
+        unload_image(again);
+        unload_image(image);
     }
 
     image = image_of(4, 1, Color.[.{0, 0, 0, 50}, .{0, 0, 0, 51}, .{0, 0, 0, 0}, WHITE]);
-    dither_image(*image, .UNCOMPRESSED_R5G5B5A1);
-    bits = cast(*u16) image.pixels.data;
-    require(bits[0] == 0 && bits[1] == 1 && bits[2] == 0 && bits[3] == 0xffff, "dithered alpha gave %", image.pixels);
-    release_image(*image);
+    image_dither(*image, 5, 5, 5, 1);
+    bits = cast(*u16) image.data.data;
+    require(bits[0] == 0 && bits[1] == 1 && bits[2] == 0 && bits[3] == 0xffff, "dithered alpha gave %", image.data);
+    unload_image(image);
 
     floats := Vector4.[.{FLOAT32_NAN, FLOAT32_INFINITY, -9, 1}, .{0, 1, 0, 1}, .{0, 1, 0, 1}];
-    image, _ = image_from_pixels(3, 1, .{48, cast(*u8) floats.data}, .UNCOMPRESSED_R32G32B32A32);
-    dither_image(*image, .UNCOMPRESSED_R5G6B5);
-    bits = cast(*u16) image.pixels.data;
+    image, _ = image_copy(.{data = .{48, cast(*u8) floats.data}, width = 3, height = 1, format = .UNCOMPRESSED_R32G32B32A32});
+    image_dither(*image, 5, 6, 5, 0);
+    bits = cast(*u16) image.data.data;
     for 0..2 require(bits[it] == 0x07e0, "a dithered float is %", formatInt(bits[it], base = 16));
-    release_image(*image);
+    unload_image(image);
 
     image = mixed();
     before := image;
-    for type_info(PixelFormat).values {
-        format := cast(PixelFormat) it;
-        if format == .UNCOMPRESSED_R5G6B5 || format == .UNCOMPRESSED_R5G5B5A1 || format == .UNCOMPRESSED_R4G4B4A4 continue;
-        done, error = dither_image(*image, format);
-        expect_refusal(tprint("dithering to %", format), *image, before, done, error);
+    for bits: [4] s32.[.[8, 8, 8, 8], .[8, 8, 8, 0], .[5, 6, 5, 1], .[5, 5, 5, 0], .[6, 5, 5, 0], .[4, 4, 4, 0], .[0, 0, 0, 0], .[-5, 6, 5, 0]] {
+        done, error = image_dither(*image, bits[0], bits[1], bits[2], bits[3]);
+        expect_refusal(tprint("dithering to % bits", bits), *image, before, done, error);
     }
-    done, error = dither_image(*image, xx 99);
-    expect_refusal("dithering to format 99", *image, before, done, error);
-    release_image(*image);
+    unload_image(image);
     print("Dithering\n");
 }
 
@@ -403,45 +413,28 @@ format_row :: (format: PixelFormat) -> s64 {
     return ifx format == .UNCOMPRESSED_R5G5B5A1 then 1 else 2;
 }
 
-add_brightness :: (image: *Image, steps: s32) -> bool {
-    base, valid := image_level(image.*, 0);
-    size := bytes_per_pixel(image.format);
-    if !valid || !size return false;
-
-    change := Vector4.{steps / 255.0, steps / 255.0, steps / 255.0, 0};
-    pixel: [1] Vector4;
-    rest := base.pixels;
-    while rest {
-        read_pixels(rest, image.format, pixel);
-        pixel[0] += change;
-        write_pixels(rest, image.format, pixel);
-        rest = array_view(rest, size);
-    }
-    image.pixels = base.pixels;
-    image.mip_levels = 1;
-    return true;
-}
-
 check_brightness_levels :: () {
-    image := create_image(2, 2, .{100, 100, 100, 255}, mip_levels = 2);
-    defer release_image(*image);
-    require(add_brightness(*image, 51), "adding 51 steps failed");
+    image := gen_image_color(2, 2, .{100, 100, 100, 255});
+    defer unload_image(image);
+    image_mipmaps(*image);
+    done, error := image_color_brightness(*image, 51);
+    accept("adding 51 steps", done, error);
     gray := Color.{151, 151, 151, 255};
     expect_colors("adding 51 steps", image, 2, 2, .[gray, gray, gray, gray]);
     _, stale := image_level(image, 1);
     require(!stale, "adding 51 steps kept a stale mip level");
-    done, error := build_mip_levels(*image);
+    done, error = image_mipmaps(*image);
     accept("rebuilding levels after brightness", done, error);
     expect_colors("rebuilt gray level", image_level(image, 1), 1, 1, .[gray]);
 }
 
 Totals :: struct {
-    gray, tint, invert, contrast, steps, replace, clear, mask, premultiply, kernel: Difference;
+    gray, tint, invert, contrast, brightness, replace, clear, mask, premultiply, kernel: Difference;
 }
 
 compare_edit :: (total: *Difference, name: string, ours: *Image, theirs: *Raylib.Image, lowest: s64, highest: s64) {
     compare_with_raylib(total, tprint("% in %", name, ours.format), ours.*, theirs.*, lowest, highest);
-    release_image(ours);
+    unload_image(ours.*);
     Raylib.UnloadImage(theirs.*);
 }
 
@@ -451,59 +444,58 @@ check_raylib_edits :: () {
         is_gray := format == .UNCOMPRESSED_GRAYSCALE || format == .UNCOMPRESSED_GRAY_ALPHA;
         slack := ifx is_gray then 2 else 1;
         source := noise_image(61, 47, format);
-        defer release_image(*source);
+        defer unload_image(source);
         reference := raylib_copy(source);
         defer Raylib.UnloadImage(reference);
 
-        ours, theirs := copy_image(source), Raylib.ImageCopy(reference);
-        convert(*ours, .UNCOMPRESSED_GRAYSCALE); Raylib.ImageColorGrayscale(*theirs);
+        ours, theirs := image_copy(source), Raylib.ImageCopy(reference);
+        image_color_grayscale(*ours); Raylib.ImageColorGrayscale(*theirs);
         compare_edit(*totals.gray, "ImageColorGrayscale", *ours, *theirs, 0, 1);
 
         for Color.[.{255, 128, 3, 200}, .{90, 90, 90, 255}] {
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            tint_image(*ours, it); Raylib.ImageColorTint(*theirs, raylib_color(it));
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_color_tint(*ours, it); Raylib.ImageColorTint(*theirs, raylib_color(it));
             compare_edit(*totals.tint, "ImageColorTint", *ours, *theirs, 0, slack);
         }
-        ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-        invert_image(*ours); Raylib.ImageColorInvert(*theirs);
+        ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+        image_color_invert(*ours); Raylib.ImageColorInvert(*theirs);
         compare_edit(*totals.invert, "ImageColorInvert", *ours, *theirs, 0, 1);
 
         for s32.[-100, -40, 0, 25, 100, 300] {
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            adjust_image_contrast(*ours, it / 100.0); Raylib.ImageColorContrast(*theirs, it);
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_color_contrast(*ours, it); Raylib.ImageColorContrast(*theirs, it);
             compare_edit(*totals.contrast, "ImageColorContrast", *ours, *theirs, 0, slack);
         }
         for s32.[-255, -60, 0, 51, 255] {
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            require(add_brightness(*ours, it), "adding % steps failed", it);
-            Raylib.ImageColorBrightness(*theirs, it);
-            compare_edit(*totals.steps, "ImageColorBrightness", *ours, *theirs, -1, 1);
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_color_brightness(*ours, it); Raylib.ImageColorBrightness(*theirs, it);
+            compare_edit(*totals.brightness, "ImageColorBrightness", *ours, *theirs, -1, 1);
         }
         if format != .UNCOMPRESSED_GRAY_ALPHA {
-            target := read_pixel(source, 5, 3);
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            replace_image_color(*ours, target, .{40, 40, 40, 255}); Raylib.ImageColorReplace(*theirs, raylib_color(target), .{40, 40, 40, 255});
+            target := get_image_color(source, 5, 3);
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_color_replace(*ours, target, .{40, 40, 40, 255}); Raylib.ImageColorReplace(*theirs, raylib_color(target), .{40, 40, 40, 255});
             compare_edit(*totals.replace, "ImageColorReplace", *ours, *theirs, 0, 1);
         }
         for float32.[0, 0.3, 0.77, 1] {
             if format == .UNCOMPRESSED_GRAYSCALE || format == .UNCOMPRESSED_R8G8B8 continue;
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            clear_transparent(*ours, .{40, 40, 40, 17}, it); Raylib.ImageAlphaClear(*theirs, .{40, 40, 40, 17}, it);
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_alpha_clear(*ours, .{40, 40, 40, 17}, it); Raylib.ImageAlphaClear(*theirs, .{40, 40, 40, 17}, it);
             compare_edit(*totals.clear, "ImageAlphaClear", *ours, *theirs, 0, 0);
         }
         if format != .UNCOMPRESSED_GRAY_ALPHA {
             mask := raylib_copy(source);
             Raylib.ImageFlipVertical(*mask);
-            flipped := copy_image(source);
-            flip_image(*flipped, .TOP_BOTTOM);
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            mask_alpha(*ours, flipped); Raylib.ImageAlphaMask(*theirs, mask);
+            flipped := image_copy(source);
+            image_flip_vertical(*flipped);
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_alpha_mask(*ours, flipped); Raylib.ImageAlphaMask(*theirs, mask);
             compare_edit(*totals.mask, "ImageAlphaMask", *ours, *theirs, 0, 1);
-            release_image(*flipped);
+            unload_image(flipped);
             Raylib.UnloadImage(mask);
         }
-        ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-        premultiply_alpha(*ours); Raylib.ImageAlphaPremultiply(*theirs);
+        ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+        image_alpha_premultiply(*ours); Raylib.ImageAlphaPremultiply(*theirs);
         compare_edit(*totals.premultiply, "ImageAlphaPremultiply", *ours, *theirs, 0, slack);
 
         kernels := [] float32.[
@@ -511,8 +503,8 @@ check_raylib_edits :: () {
             .[0.1, 0, 0, 0, 0.1, 0, 0.1, 0, 0, 0, 0, 0, 0.3, 0, 0, 0, 0.1, 0, 0.1, 0, 0.1, 0, 0, 0, 0.1],
         ];
         for kernels {
-            ours, theirs = copy_image(source), Raylib.ImageCopy(reference);
-            convolve_image(*ours, it); Raylib.ImageKernelConvolution(*theirs, it.data, xx it.count);
+            ours, theirs = image_copy(source), Raylib.ImageCopy(reference);
+            image_kernel_convolution(*ours, it); Raylib.ImageKernelConvolution(*theirs, it.data, xx it.count);
             compare_edit(*totals.kernel, "ImageKernelConvolution", *ours, *theirs, 0, slack);
         }
     }
@@ -520,7 +512,7 @@ check_raylib_edits :: () {
     report("ImageColorTint", totals.tint);
     report("ImageColorInvert", totals.invert);
     report("ImageColorContrast", totals.contrast);
-    report("ImageColorBrightness and the loop in the guide", totals.steps);
+    report("ImageColorBrightness", totals.brightness);
     report("ImageColorReplace", totals.replace);
     report("ImageAlphaClear", totals.clear);
     report("ImageAlphaMask", totals.mask);
@@ -533,13 +525,13 @@ check_raylib_blurs :: () {
     for s32.[1, 3, 10] {
         image := noise_image(61, 47, .UNCOMPRESSED_R8G8B8);
         theirs := raylib_copy(image);
-        blur_image(*image, it); Raylib.ImageBlurGaussian(*theirs, it);
+        image_blur_gaussian(*image, it); Raylib.ImageBlurGaussian(*theirs, it);
         compare_edit(*opaque, "ImageBlurGaussian", *image, *theirs, 0, 5);
 
         image = noise_image(61, 47);
         theirs = raylib_copy(image);
-        blur_image(*image, it); Raylib.ImageBlurGaussian(*theirs, it);
-        ours, other := cast(*Color) image.pixels.data, cast(*Raylib.Color) theirs.data;
+        image_blur_gaussian(*image, it); Raylib.ImageBlurGaussian(*theirs, it);
+        ours, other := cast(*Color) image.data.data, cast(*Raylib.Color) theirs.data;
         for 0..61 * 47 - 1 {
             alpha_difference := cast(s64) ours[it].a - other[it].a;
             red_difference := (cast(s64) ours[it].r * ours[it].a - cast(s64) other[it].r * other[it].a) / 255;
@@ -548,7 +540,7 @@ check_raylib_blurs :: () {
             count_difference(*alpha, alpha_difference);
             count_difference(*premultiplied, red_difference);
         }
-        release_image(*image);
+        unload_image(image);
         Raylib.UnloadImage(theirs);
     }
     report("ImageBlurGaussian of opaque images", opaque);
@@ -557,15 +549,14 @@ check_raylib_blurs :: () {
 }
 
 check_raylib_dithering :: () {
-    bits := s32.[5, 6, 5, 0, 5, 5, 5, 1, 4, 4, 4, 4];
     for format: PixelFormat.[.UNCOMPRESSED_R5G6B5, .UNCOMPRESSED_R5G5B5A1, .UNCOMPRESSED_R4G4B4A4] {
-        depth := array_view(bits, it_index * 4, 4);
-        smooth := gradient_image(64, 48, 1, .{40, 200, 90, 255}, .{220, 60, 130, 255});
+        depth := DITHER_BITS[it_index];
+        smooth := gen_image_gradient_linear(64, 48, 57, .{40, 200, 90, 255}, .{220, 60, 130, 255});
         theirs := raylib_copy(smooth);
-        ours := copy_image(smooth);
-        dither_image(*ours, format);
+        ours := image_copy(smooth);
+        dither_to(*ours, format);
         Raylib.ImageDither(*theirs, depth[0], depth[1], depth[2], depth[3]);
-        other, error := image_from_pixels(64, 48, bytes_of(theirs), format);
+        other, error := image_copy(.{data = bytes_of(theirs), width = 64, height = 48, format = format});
         require(!error && cast(s32) format == theirs.format, "raylib dithered to %", theirs.format);
         wanted, mine, raylib := step_total(smooth), step_total(ours), step_total(other);
         our_average, their_average := (mine[0] - wanted[0]) / 3072 * 255, (raylib[0] - wanted[0]) / 3072 * 255;
@@ -581,9 +572,9 @@ check_raylib_dithering :: () {
         require(largest < 2.5, "dithering to % is % steps from raylib", format, largest);
         print("raylib ImageDither to %: red averages % of 255 too high, ours %, pixels at most % steps apart\n",
             format, their_average, our_average, largest);
-        release_image(*smooth);
-        release_image(*ours);
-        release_image(*other);
+        unload_image(smooth);
+        unload_image(ours);
+        unload_image(other);
         Raylib.UnloadImage(theirs);
     }
 }
@@ -599,7 +590,7 @@ Color_Edit :: struct {
 tinted :: (color: Color) -> Color { return color_tint(color, GOLD); }
 inverted :: (color: Color) -> Color { return .{255 - color.r, 255 - color.g, 255 - color.b, color.a}; }
 contrasted :: (color: Color) -> Color { return color_contrast(color, 0.4); }
-brightened :: (color: Color) -> Color { return color_brightness(color, 0.4); }
+brightened :: (color: Color) -> Color { return brightened_by(color, 102); }
 premultiplied :: (color: Color) -> Color { return color_tint(color, .{color.a, color.a, color.a, 255}); }
 
 largest_step :: (format: PixelFormat) -> s64 {
@@ -614,11 +605,11 @@ check_values_in_every_format :: () {
     ];
     for format: UNCOMPRESSED for test: edits {
         image := noise_image(23, 14, format);
-        wanted := image_colors(image);
+        wanted := load_image_colors(image);
         for * wanted it.* = test.change(it.*);
         encoded := image_of(23, 14, wanted, format);
         test.edit(*image);
-        ours, theirs := image_colors(image), image_colors(encoded);
+        ours, theirs := load_image_colors(image), load_image_colors(encoded);
         for ours {
             other := theirs[it_index];
             largest := max(abs(cast(s64) it.r - other.r), abs(cast(s64) it.g - other.g),
@@ -628,36 +619,36 @@ check_values_in_every_format :: () {
         array_free(ours);
         array_free(theirs);
         array_free(wanted);
-        release_image(*encoded);
-        release_image(*image);
+        unload_image(encoded);
+        unload_image(image);
     }
 
     for UNCOMPRESSED {
         image := image_of_grays(3, 1, .[0, 0, 1], it);
-        blur_image(*image, 1);
+        image_blur_gaussian(*image, 1);
         expect_grays_in_format("a blurred edge", image, .[0.2546296, 0.2854938, 0.3171296]);
-        release_image(*image);
+        unload_image(image);
         image = image_of_grays(2, 1, .[0, 1], it);
-        convolve_image(*image, .[0, 0, 0, 0.2, 0.3, 0.15, 0, 0, 0]);
+        image_kernel_convolution(*image, .[0, 0, 0, 0.2, 0.3, 0.15, 0, 0, 0]);
         expect_grays_in_format("a convolved edge", image, .[0.15, 0.45], 0.65);
-        release_image(*image);
+        unload_image(image);
 
         image = noise_image(23, 14, it);
-        original := copy_image(image);
-        convolve_image(*image, .[0, 0, 0, 0, 1, 0, 0, 0, 0]);
-        expect_same_bytes(tprint("identity kernel in %", it), image.pixels, original.pixels);
-        dithered := copy_image(original);
-        dither_image(*dithered, .UNCOMPRESSED_R5G6B5);
+        original := image_copy(image);
+        image_kernel_convolution(*image, .[0, 0, 0, 0, 1, 0, 0, 0, 0]);
+        expect_same_bytes(tprint("identity kernel in %", it), image.data, original.data);
+        dithered := image_copy(original);
+        image_dither(*dithered, 5, 6, 5, 0);
         gap := step_total(dithered)[1] - step_total(original)[1];
         require(abs(gap) * 63 < 24, "dithering from % moved green by % steps in total", it, gap * 63);
-        release_image(*dithered);
-        color := read_pixel(image, 3, 2);
-        replace_image_color(*image, color, WHITE);
-        require(read_pixel(image, 3, 2) == WHITE && read_pixel(image, 4, 2) == read_pixel(original, 4, 2), "replacing in % gave %", it, read_pixel(image, 3, 2));
-        clear_transparent(*image, BLACK, 2);
-        require(read_pixel(image, 4, 2) == BLACK, "clearing in % gave %", it, read_pixel(image, 4, 2));
-        release_image(*original);
-        release_image(*image);
+        unload_image(dithered);
+        color := get_image_color(image, 3, 2);
+        image_color_replace(*image, color, WHITE);
+        require(get_image_color(image, 3, 2) == WHITE && get_image_color(image, 4, 2) == get_image_color(original, 4, 2), "replacing in % gave %", it, get_image_color(image, 3, 2));
+        image_alpha_clear(*image, BLACK, 2);
+        require(get_image_color(image, 4, 2) == BLACK, "clearing in % gave %", it, get_image_color(image, 4, 2));
+        unload_image(original);
+        unload_image(image);
     }
     print("Values in every format\n");
 }
@@ -665,20 +656,20 @@ check_values_in_every_format :: () {
 mask_case :: (image: *Image) -> bool, string {
     pixels: [13 * 9] u8;
     for * pixels it.* = MASK_PIXELS[it_index % 3];
-    done, error := mask_alpha(image, .{width = 13, height = 9, format = .UNCOMPRESSED_GRAYSCALE, pixels = pixels});
+    done, error := image_alpha_mask(image, .{width = 13, height = 9, format = .UNCOMPRESSED_GRAYSCALE, data = pixels});
     return done, error;
 }
 
-clear_case :: (image: *Image) -> bool, string { done, error := clear_transparent(image, RED, 0.6); return done, error; }
-premultiply_case :: (image: *Image) -> bool, string { done, error := premultiply_alpha(image); return done, error; }
-tint_case :: (image: *Image) -> bool, string { done, error := tint_image(image, GOLD); return done, error; }
-invert_case :: (image: *Image) -> bool, string { done, error := invert_image(image); return done, error; }
-contrast_case :: (image: *Image) -> bool, string { done, error := adjust_image_contrast(image, 0.4); return done, error; }
-brightness_case :: (image: *Image) -> bool, string { done, error := adjust_image_brightness(image, 0.4); return done, error; }
-replace_case :: (image: *Image) -> bool, string { done, error := replace_image_color(image, read_pixel(image.*, 3, 2), RED); return done, error; }
-dither_case :: (image: *Image) -> bool, string { done, error := dither_image(image, .UNCOMPRESSED_R5G6B5); return done, error; }
-blur_case :: (image: *Image) -> bool, string { done, error := blur_image(image, 2); return done, error; }
-kernel_case :: (image: *Image) -> bool, string { done, error := convolve_image(image, .[0.5, 0, 0, 0.5]); return done, error; }
+clear_case :: (image: *Image) -> bool, string { done, error := image_alpha_clear(image, RED, 0.6); return done, error; }
+premultiply_case :: (image: *Image) -> bool, string { done, error := image_alpha_premultiply(image); return done, error; }
+tint_case :: (image: *Image) -> bool, string { done, error := image_color_tint(image, GOLD); return done, error; }
+invert_case :: (image: *Image) -> bool, string { done, error := image_color_invert(image); return done, error; }
+contrast_case :: (image: *Image) -> bool, string { done, error := image_color_contrast(image, 40); return done, error; }
+brightness_case :: (image: *Image) -> bool, string { done, error := image_color_brightness(image, 102); return done, error; }
+replace_case :: (image: *Image) -> bool, string { done, error := image_color_replace(image, get_image_color(image.*, 3, 2), RED); return done, error; }
+dither_case :: (image: *Image) -> bool, string { done, error := image_dither(image, 5, 6, 5, 0); return done, error; }
+blur_case :: (image: *Image) -> bool, string { done, error := image_blur_gaussian(image, 2); return done, error; }
+kernel_case :: (image: *Image) -> bool, string { done, error := image_kernel_convolution(image, .[0.5, 0, 0, 0.5]); return done, error; }
 
 main :: () {
     Raylib.SetTraceLogLevel(7);
@@ -688,7 +679,7 @@ main :: () {
     check_premultiplying();
     check_color_edits();
     check_brightness_levels();
-    check_color_function_agreement();
+    check_contrast_and_brightness();
     check_kernels();
     check_blurs();
     check_dithering();

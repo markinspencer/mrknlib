@@ -160,12 +160,12 @@ main :: () {
     reject("verification/fixtures/quad.obj", "line 6", "triangular");
     reloaded := load_cabin();
 
-    texture, texture_error := mrknlib.create_texture(2, 4, u8.[
+    texture, texture_error := mrknlib.load_texture_from_image(.{data = u8.[
         240, 48, 48, 255,   48, 208, 112, 255,
         252, 176, 64, 255,  24, 199, 211, 255,
         169, 96, 224, 255,  252, 216, 72, 255,
         72, 128, 240, 255,  224, 88, 160, 255
-    ]);
+    ], width = 2, height = 4});
     check(texture.id && !texture_error, texture_error);
     present(title, tprint("%/direct.bmp", args[1]), direct, texture, 4, front);
     present(title, tprint("%/back.bmp", args[1]), loaded, texture, -4, back);

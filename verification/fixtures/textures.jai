@@ -47,8 +47,8 @@ check_rejected :: (name: string, texture: mrknlib.Texture2D, error: string) {
     print("Rejected % (%)\n", name, error);
 }
 
-reject_raw :: (name: string, width: s32, height: s32, pixels: [] u8, stride: s64 = 0) {
-    texture, error := mrknlib.create_texture(width, height, pixels, stride);
+reject_raw :: (name: string, width: s32, height: s32, pixels: [] u8) {
+    texture, error := mrknlib.load_texture_from_image(.{data = pixels, width = width, height = height});
     check_rejected(name, texture, error);
 }
 
@@ -126,19 +126,14 @@ main :: () {
     check_stale(.{});
     reject_raw("zero width", 0, 2, RAW_RGBA);
     reject_raw("negative height", 3, -1, RAW_RGBA);
-    reject_raw("negative stride", 3, 2, RAW_RGBA, -1);
-    reject_raw("short stride", 3, 2, RAW_RGBA, 11);
     reject_raw("short packed data", 3, 2, array_view(RAW_RGBA, 0, 23));
-    reject_raw("stride overflow", 3, 3, RAW_RGBA, 0x7fffffffffffffff);
     reject_raw("size overflow", 0x7fffffff, 0x7fffffff, RAW_RGBA);
 
-    source := u8.[19, 41, 201, 0, 78, 97, 109, 7, 207, 52, 21, 255, 10, 20, 30,
-                  3, 113, 87, 184, 128, 132, 249, 225, 251, 229, 17, 63];
-    reject_raw("short padded data", 3, 2, array_view(source, 0, 26), 15);
+    source := RAW_RGBA;
     raw, image: mrknlib.Texture2D;
     {
         push_allocator(temp);
-        raw, error = mrknlib.create_texture(3, 2, source, stride = 15);
+        raw, error = mrknlib.load_texture_from_image(.{data = source, width = 3, height = 2});
         check(!error, error);
         memset(source.data, 0, source.count);
         image, error = mrknlib.load_texture(BITMAP);
@@ -151,20 +146,20 @@ main :: () {
     small: [23] u8;
     ok, error = backend.read_texture(raw.id, small);
     check(!ok && error.count > 0, "reject short readback buffer");
-    check_pixels("Padded raw", raw, RAW_RGBA);
+    check_pixels("Raw", raw, RAW_RGBA);
     check_pixels("BMP", image, FILE_RGBA);
     check_file_variants(directory);
     present(title, tprint("%/uploaded.bmp", directory), .[17, 83, 211]);
 
     print("BEGIN pending upload\n");
-    pending, reason := mrknlib.create_texture(3, 2, FILE_RGBA);
+    pending, reason := mrknlib.load_texture_from_image(.{data = FILE_RGBA, width = 3, height = 2});
     check(pending.id != 0 && !reason, reason);
     check(mrknlib.unload_texture(pending), "release pending upload");
     print("Released pending id %\n", pending.id);
     check_stale(pending);
     check_stale(.{});
     print("BEGIN replacement\n");
-    replacement, detail := mrknlib.create_texture(3, 2, RAW_RGBA);
+    replacement, detail := mrknlib.load_texture_from_image(.{data = RAW_RGBA, width = 3, height = 2});
     check(replacement.id != 0 && !detail, detail);
     check_stale(pending);
     check_pixels("Packed replacement", replacement, RAW_RGBA);

@@ -73,7 +73,7 @@ def check_scene(frame, alternate):
         (24, 16, LEFT), (35, 16, LEFT), (36, 16, RIGHT), (47, 16, RIGHT),
         (48, 16, BACKGROUND), (24, 28, (240, 16, 64)), (47, 39, (0, 16, 64)),
         (60, 16, (240, 0, 0)), (71, 16, (240, 0, 0)), (72, 16, (0, 0, 240)),
-        (116, 20, (255, 255, 255)), (115, 20, BACKGROUND), (118, 20, BACKGROUND),
+        (112, 20, (255, 255, 255)), (111, 20, BACKGROUND), (114, 20, BACKGROUND),
     ):
         frame.expect(x, y, rgb)
     for center, mode in zip((72, 192, 312), ("nearest", "linear", "trilinear")):

@@ -298,7 +298,7 @@ lighting :: (out: string) {
     check(mesh.id != 0 && !error, error);
     unlit, unlit_error := unlit_surface();
     check(unlit.id != 0 && !unlit_error, unlit_error);
-    texture, texture_error := m.create_texture(1, 1, TEXEL);
+    texture, texture_error := m.load_texture_from_image(.{data = TEXEL, width = 1, height = 1});
     check(texture.id != 0 && !texture_error, texture_error);
     check_renderer(DRAWING_RENDERER, m.renderer_info());
 
@@ -362,7 +362,7 @@ lighting :: (out: string) {
     }
     present(owner, out, "defaults", 2);
 
-    white, white_error := m.create_texture(1, 1, WHITE_TEXEL);
+    white, white_error := m.load_texture_from_image(.{data = WHITE_TEXEL, width = 1, height = 1});
     check(white.id != 0 && !white_error, white_error);
     owner = begin();
     banked_scene(white);

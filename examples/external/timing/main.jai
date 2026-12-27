@@ -8,7 +8,7 @@ run :: () -> string {
     if !ok return error;
     defer m.close_window();
 
-    texture, texture_error := m.create_texture(1, 1, u8.[255, 203, 0, 255]);
+    texture, texture_error := m.load_texture_from_image(.{data = u8.[255, 203, 0, 255], width = 1, height = 1});
     if texture_error return texture_error;
     defer m.unload_texture(texture);
 

@@ -1,5 +1,4 @@
 #load "../draw_data.jai";
-#load "../mipmaps.jai";
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
@@ -108,23 +107,20 @@ shutdown :: () -> string {
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                   width: s32, height: s32, pixels: [] u8, stride: s64, mipmaps := false, supplied_levels: s32 = 1) -> u64, string {
-    if supplied_levels > 1 return 0, "An image with smaller levels needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+                   width: s32, height: s32, pixels: [] u8, supplied_levels: s32 = 1) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Texture dimensions must be positive.";
     row := cast(s64) width * 4;
-    pitch := ifx stride == 0 then row else stride;
-    if pitch < row return 0, "Texture stride must be zero or at least four bytes per pixel.";
-    if !pixels.data || pixels.count < row || (pixels.count - row) / pitch < height - 1 {
-        return 0, "Texture data must contain every row of RGBA8 pixels.";
-    }
-    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, pitch, mipmaps);
+    if !pixels.data || pixels.count < row * height return 0, "Texture data must contain every row of RGBA8 pixels.";
+    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, row, supplied_levels);
 }
 
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                          width: s32, height: s32, float := false) -> u64, string {
     if float return 0, "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.";
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
-    return allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0);
+    id, error := allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0);
+    if !error last_texture_id = renderer_types.depth_id(id);
+    return id, error;
 }
 
 texture_size :: (id: u64) -> s32, s32, bool {
@@ -135,7 +131,7 @@ texture_size :: (id: u64) -> s32, s32, bool {
 
 check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
     if filter == .TRILINEAR && !find_texture(id).mipmapped {
-        return "Trilinear filtering needs a static texture from create_texture_with_mipmaps().";
+        return "Trilinear filtering needs mip levels. Load the texture from an image after image_mipmaps().";
     }
     return "";
 }
@@ -919,7 +915,8 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
 
 Texture_Image :: struct {
     id, queued_id: u64;
-    width, height, levels: u32;
+    width, height: u32;
+    levels: u32 = 1;
     initialized, mipmapped: bool;
     image: *ID3D12Resource;
     rtv: *ID3D12DescriptorHeap;
@@ -1060,8 +1057,8 @@ prepare_resources :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_hei
 }
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                     width: s32, height: s32, pixels: [] u8, pitch: s64, mipmaps := false) -> u64, string {
-    if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
+                     width: s32, height: s32, pixels: [] u8, pitch: s64, supplied_levels: s32 = 1) -> u64, string {
+    if last_texture_id >= 0xfffffffffffffffe return 0, "No more texture IDs are available.";
     if width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION {
         return 0, "RGBA8 texture exceeds Direct3D 12 device limits.";
     }
@@ -1071,7 +1068,8 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture := texture_slot();
     texture.width = xx width;
     texture.height = xx height;
-    texture.mipmapped = mipmaps;
+    texture.mipmapped = supplied_levels > 1 || (pixels.count && width == 1 && height == 1);
+    texture.levels = xx supplied_levels;
     error = create_texture_image(texture, renderable = !pixels.count);
     if !error && pixels.count error = transfer_texture(texture, .UPLOAD, pixels, pitch);
     if error {
@@ -1096,7 +1094,6 @@ create_resource :: (heap: D3D12_HEAP_TYPE, desc: *D3D12_RESOURCE_DESC, state: D3
 }
 
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
-    texture.levels = ifx texture.mipmapped then mip_level_count(texture.width, texture.height) else 1;
     desc: D3D12_RESOURCE_DESC = .{
         Dimension = .TEXTURE2D, Width = texture.width, Height = texture.height,
         DepthOrArraySize = 1, MipLevels = xx texture.levels, Format = FORMAT, SampleDesc = .{Count = 1}
@@ -1127,12 +1124,6 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, pixels: [] 
     size: u64;
     ID3D12Device_GetCopyableFootprints(renderer.device, *desc, 0, levels, 0, layouts.data, null, null, *size);
     if size == 0xffffffffffffffff return "Invalid Direct3D 12 texture layout.";
-    reduced: *u8;
-    if levels > 1 {
-        reduced = xx SDL.SDL_malloc(size - layouts[1].Offset);
-        if !reduced return "Could not allocate memory for texture mipmaps.";
-    }
-    defer SDL.SDL_free(reduced);
     buffer, error := create_buffer(size, heap);
     if error return error;
     defer {
@@ -1144,7 +1135,7 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, pixels: [] 
     if heap == .UPLOAD {
         hr := ID3D12Resource_Map(buffer, 0, *empty, xx *mapped);
         if hr < 0 return failure("Map texture upload", hr);
-        write_levels(mapped, .{levels, layouts.data}, .{pixels.data, texture.width, texture.height, stride}, reduced);
+        write_levels(mapped, .{levels, layouts.data}, pixels, stride);
         ID3D12Resource_Unmap(buffer, 0, null);
     }
     error = reset_commands();
@@ -1182,20 +1173,17 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, pixels: [] 
     return "";
 }
 
-write_levels :: (mapped: *u8, layouts: [] D3D12_PLACED_SUBRESOURCE_FOOTPRINT, base: Mip_Level, reduced: *u8) {
-    level := base;
-    next := reduced;
-    for layout, index: layouts {
-        if index {
-            width := cast(s64) layout.Footprint.Width;
-            smaller := Mip_Level.{next, width, layout.Footprint.Height, width * 4};
-            build_mip_level(level, smaller);
-            level = smaller;
-            next += level.stride * level.height;
-        }
+write_levels :: (mapped: *u8, layouts: [] D3D12_PLACED_SUBRESOURCE_FOOTPRINT, pixels: [] u8, stride: s64) {
+    source := pixels.data;
+    source_pitch := stride;
+    for layout: layouts {
+        row_size := cast(s64) layout.Footprint.Width * 4;
+        if it_index source_pitch = row_size;
         target := mapped + cast(s64) layout.Offset;
-        pitch := cast(s64) layout.Footprint.RowPitch;
-        for y: 0..level.height - 1 memcpy(target + y * pitch, level.pixels + y * level.stride, level.width * 4);
+        for y: 0..cast(s64) layout.Footprint.Height - 1 {
+            memcpy(target + y * layout.Footprint.RowPitch, source + y * source_pitch, row_size);
+        }
+        source += layout.Footprint.Height * source_pitch;
     }
 }
 

@@ -147,7 +147,7 @@ A manual double tap can span two polls. In a disposable checkout,
 copy the 640 × 360 example to `verification/fixtures/replay.jai`.
 Keep the input queries, camera selection and drawing intact. Follow
 the [input fixture](../fixtures/input.jai) to queue each row for the
-example's window ID with `SDL_PeepEvents` before one `poll_events()`.
+example's window ID with `SDL_PeepEvents` before one `poll_input_events()`.
 Each tap includes key down and key up.
 
 Draw a 4 × 4 tag in the top left with RGB (poll number, 5, 173)

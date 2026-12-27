@@ -25,7 +25,7 @@ formats. A 4 bit channel with the value 3, for example, is 3 / 15 of 255.
 
 The squares below come from an image with three mip levels in different colors.
 They show 16, 8, 4 and 2 pixels, so they must have the colors of level 0, 1, 2
-and again 2. On Direct3D 12 the call returns an error instead.
+and again 2.
 
 An empty image, pixels that do not fit the size, a compressed image and a call
 without a window return an error.
@@ -85,6 +85,27 @@ texture of 8 by 8 texels.
 The large picture above is the texture of row 3 at that moment of the frame.
 Later in the frame the fixture turns it back into checkers, which must not show.
 Afterwards it draws one more pixel into the render texture and reads it back.
+
+## Drawings that wait
+
+Build and run [this fixture](../fixtures/waiting_drawings.jai) in the same way with
+`waiting_drawings`, on Vulkan. Expect `PASS waiting drawings`.
+
+A drawing into a render texture waits until the frame ends or until a call needs
+its result. The fixture checks what must not depend on that moment.
+
+- It draws a red picture, turns it blue and draws it again. The first drawing must
+  stay red. The change is an update, new smaller levels or a drawing followed by
+  reading. The picture is a render texture or a loaded one, inside a frame and
+  before `begin_drawing`.
+- A refused update and refused smaller levels, then `cancel_frame`: the render
+  texture must have its picture from before the frame. After a successful reading
+  it keeps the new picture.
+- In `settings.bmp` the wrap mode changes while another render texture is active,
+  which is then read. The three columns must be red, blue and red.
+- Before the first frame it draws, reads and unloads 64 pictures of 4 MB. The
+  video memory of the program, read through DXGI, must not grow by 64 MB or more.
+  Without the release it grew by 256 MB.
 
 ## Render textures with colors above white
 

@@ -86,7 +86,7 @@ phase :: (hwnd: Win.HWND, name: string, cap: s32, work_ms: s32 = 0) -> float64 {
             intervals[index - WARMUPS] = interval;
             print("% % ready_ms % public_ms % work_ms % end_ms %\n", name, index - WARMUPS, interval,
                   delta_ms, milliseconds(work_done - ready), milliseconds(returned - work_done));
-            check(Math.abs(interval - delta_ms) <= 2, "frame_time agrees with successive READY samples");
+            check(Math.abs(interval - delta_ms) <= 2, "get_frame_time agrees with successive READY samples");
             if cap > 0 check(interval >= 98, "successive READY frames respect the 100 ms cap");
         }
         previous = ready;
@@ -106,7 +106,7 @@ check_elapsed :: () {
     measured := (end_time - start_time) * 1000;
     reference := milliseconds(reference_end - reference_start);
     print("elapsed_ms % qpc_ms %\n", measured, reference);
-    check(reference >= 200 && Math.abs(measured - reference) <= 5, "elapsed_time agrees with QPC");
+    check(reference >= 200 && Math.abs(measured - reference) <= 5, "get_time agrees with QPC");
 }
 
 check_pacing :: (hwnd: Win.HWND) {

@@ -76,7 +76,7 @@ folder to the same folder beside the executable and keep the file names.
 | `effects.sha256` | `rectangle.effect.frag`, `sprite.effect.frag` | Effect scopes |
 
 Each mesh draw loads one vertex module and one fragment module. This table
-lists them under the manifest that verifies them. A smooth draw uses `.LINEAR`
+lists them under the manifest that verifies them. A smooth draw uses `.BILINEAR`
 or `.TRILINEAR`.
 
 | Mesh draw | `defaults.sha256` | `lighting.sha256` | `filtering.sha256` |

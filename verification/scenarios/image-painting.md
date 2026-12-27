@@ -1,7 +1,7 @@
-# Verify painting into images on Windows
+# Verify drawing into images on Windows
 
 Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer).
-Run the [painting fixture](../fixtures/image_paint.jai) and the
+Run the [drawing fixture](../fixtures/image_paint.jai) and the
 [comparison with raylib](../fixtures/image_paint_raylib.jai) from the project
 root in PowerShell. The second one imports the raylib 6.2 library bundled with
 Jacket. Neither needs a window.
@@ -87,10 +87,16 @@ The source is 2 wide and 3 high with six colors, `RG`, `BW`, `YK`.
 | Quarter turn at (3, 0) | `YBR` `KWG` `...` |
 | Half turn at (2, 3) | `KY.` `WB.` `GR.` |
 | Quarter turn back at (0, 2) | `GWK` `RBY` `...` |
-| Twice the size | `RRGG.` `RRGG.` `BBWW.` `BBWW.` `YYKK.` `YYKK.` |
-| `RGBW` over `WBGR` at half the size | `BR.` `...` |
+| Scale 2 | `RRGG.` `RRGG.` `BBWW.` `BBWW.` `YYKK.` `YYKK.` |
+| `RGBW` over `WBGR` with scale 0.5 | `BR.` `...` |
 | Region (-1, 0, 2, 1) of the same source into 2 by 1 | `RR` |
 | The same source into (-1.75, -0.5, 4.5, 2.5) | `GBW..` `BGR..` |
+| (0, 0, 2, 2) of the first source into (2, 2, 4, 2), 90 degrees around (2, 1) | `......` `...BR.` `...BR.` `...WG.` `...WG.` `......` |
+
+A region drawn at another size without a rotation must equal the same region after
+`image_resize`, byte for byte. Five cases enlarge, shrink, reach past the image and past
+the source. Two pixels, red and blue, stretched to a width of 2 billion must be
+(115, 81, 148, 255), their average, in the middle.
 
 An atlas check copies two cells from inside a border and turns them by a
 quarter. No border color may appear.
@@ -102,10 +108,10 @@ quarter. No border color may appear.
 | (255, 0, 0, 128) | (9, 9, 9, 0) | (255, 0, 0, 128) |
 | (200, 100, 50, 255) with tint (128, 255, 0, 255) | Black | (100, 100, 0, 255) |
 | (200, 100, 50, 255) with tint alpha 128 | Black | (100, 50, 25, 255) |
-| (255, 255, 255, 128) | Black in `R5G6B5` | `0x8410` |
-| (4, 0.25, -1, 1) as floats | (∞, 0, 0, 1) in `RGBA32F` | (4, 0.25, -1, 1) |
-| (4, 0, 0, 0.5) as floats | (0, 2, 0, 1) in `RGBA32F` | (2, 1, 0, 1) |
-| (7, 7, 7, 0) and (7, 7, 7, NaN) as floats | (0.1, 0.2, 0.3, 0.4) in `RGBA32F` | (0.1, 0.2, 0.3, 0.4) |
+| (255, 255, 255, 128) | Black in `UNCOMPRESSED_R5G6B5` | `0x8410` |
+| (4, 0.25, -1, 1) as floats | (∞, 0, 0, 1) in `UNCOMPRESSED_R32G32B32A32` | (4, 0.25, -1, 1) |
+| (4, 0, 0, 0.5) as floats | (0, 2, 0, 1) in the same format | (2, 1, 0, 1) |
+| (7, 7, 7, 0) and (7, 7, 7, NaN) as floats | (0.1, 0.2, 0.3, 0.4) in the same format | (0.1, 0.2, 0.3, 0.4) |
 
 A sweep of all 256 source opacities over 256 pixels with opacities 0 to 255
 must stay within half a step of the exact fraction. A shape with alpha 128
@@ -119,7 +125,7 @@ must be stored as it is.
   the call must fail and change nothing.
 - Painting an image with four levels must leave one valid level. Painting a
   borrowed level must reach its parent, which keeps its four levels.
-- Each number of each call is replaced by NaN, ∞ and -∞, 273 calls in all. Every
+- Each number with a fraction in each call is replaced by NaN, ∞ and -∞, 267 calls in all. Every
   call must return an error and leave the image struct and its bytes unchanged.
 - An empty image, a wrong size, an unknown format, a compressed image, a bad
   source and a negative region or destination must do the same.
@@ -147,7 +153,7 @@ Image sizes vary from 1 by 1 to 40 by 40. Coordinates run past every edge.
 | `ImageDrawImage` with alpha and tint over opaque pixels | 8514756 channels | 234278 differ by at most 2 |
 | `ImageDrawImageEx` | 10000 images, 412326 pixels | None |
 | `ImageDrawImagePro`, clipped and scaled in one color | 5000 images | None |
-| `ImageDrawImagePro`, scaled region that may reach past the source, against `paint_smoothed` in the guide | 2000 images | -1 to 1. raylib gets the destination without its fractions. |
+| `ImageDrawImagePro`, scaled region that may reach past the source | 2000 images, 3413016 channels | 71 differ by 1. raylib gets the destination without its fractions. |
 | `ImageDrawImage` between formats | 13 sources, 7 targets | 8-bit channels -1 to 2, packed channels one step |
 
 raylib drops the fraction where this library rounds, so its values are lower.
@@ -156,8 +162,7 @@ colors can give 3 there, and the fixture allows it. Blending divides by 256
 instead of 255, which gives the 2.
 
 The fixture gives `ImageDrawLineEx` negative whole coordinates as n - 0.6,
-because raylib moves n itself to n + 1. The first scaled comparison uses one
-color, because raylib smooths scaled images and `paint_image` does not.
+because raylib moves n itself to n + 1.
 
 Save the revision, Jacket version, output, and exit codes in the
 [run folder](../README.md#add-a-product-scenario). After the programs exit,

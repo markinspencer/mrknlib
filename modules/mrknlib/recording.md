@@ -1,216 +1,157 @@
-# Record and play back input
+# Record and play input
 
-Record what a player does, save it as text and play it back later. During playback
-`key_state`, `pointer_position`, `current_gesture` and the other input queries give the
-recorded answers again. Use it to repeat a bug or to check a game without a player.
-[Declarations](recording.jai) · [Keyboard and mouse](input.md) · [Gamepads](gamepads.md) ·
-[Touch and gestures](gestures.md)
+Record what a player does and play it back later. While you play it,
+`is_key_down`, `get_mouse_position` and all other [input calls](input.md) give the
+recorded answers again. This helps to repeat a bug, to show a demo or to test a
+game without a player.
+
+Press S to start and to stop the recording, and P to play it.
 
 ```jai
 #import "Basic";
-m :: #import "mrknlib";
-
-PATH :: "session.txt";
-
-Replay :: struct {
-    events: [] m.Input_Event;
-    next: s64;
-    frame: s64;
-}
-
-play_frame :: (replay: *Replay) -> string {
-    while replay.next < replay.events.count && replay.events[replay.next].frame <= replay.frame {
-        ok, error := m.play_input_event(replay.events[replay.next]);
-        if !ok return error;
-        replay.next += 1;
-    }
-    replay.frame += 1;
-    return "";
-}
-
-run :: (replaying: bool) -> string {
-    ok, error := m.open_window("Recording", 640, 360);
-    if !ok return error;
-    defer m.close_window();
-
-    replay: Replay;
-    defer array_free(replay.events);
-    if replaying replay.events, error = m.load_input_events(PATH);
-    else ok, error = m.start_recording_input();
-    if error return error;
-
-    m.set_target_fps(60);
-    x: float32 = 16;
-    while !m.window_should_close() {
-        reset_temporary_storage();
-        _, diagnostic := m.draw_frame(m.DARKBLUE, #code {
-            play_error := play_frame(*replay);
-            if play_error return play_error;
-
-            if m.key_state(.RIGHT).held x += 4;
-            if m.key_state(.LEFT).held x -= 4;
-            drawn, draw_error := m.draw_rectangle(x, 100, 32, 32, m.GOLD);
-            if !drawn return draw_error;
-        });
-        if diagnostic return diagnostic;
-    }
-    if replaying return "";
-
-    events := m.stop_recording_input();
-    defer array_free(events);
-    ok, error = m.save_input_events(PATH, events);
-    return error;
-}
+#import "mrknlib";
 
 main :: () {
-    arguments := get_command_line_arguments();
-    defer array_free(arguments);
-    error := run(replaying = arguments.count > 1 && arguments[1] == "replay");
-    if error print("%\n", error);
+    init_window(800, 450, "S records, P plays");
+    defer close_window();
+    set_target_fps(60);
+
+    list := load_automation_event_list("");
+    defer unload_automation_event_list(list);
+    set_automation_event_list(*list);
+
+    recording := false;
+    playing := false;
+    frame := 0;
+    next := 0;
+    x: float32 = 400;
+
+    while !window_should_close() {
+        if playing {
+            if next == list.events.count {
+                playing = false;
+                play_automation_event(.{type = .FOCUS_LOST});
+            }
+            while next < list.events.count && list.events[next].frame == frame {
+                play_automation_event(list.events[next]);
+                next += 1;
+            }
+            frame += 1;
+        }
+
+        if is_key_down(.RIGHT) x += 4;
+        if is_key_down(.LEFT) x -= 4;
+
+        if is_key_pressed(.S) && !playing {
+            recording = !recording;
+            if recording {
+                x = 400;
+                list.events.count = 0;
+                set_automation_event_base_frame(0);
+                start_automation_event_recording();
+            } else {
+                stop_automation_event_recording();
+            }
+        }
+        if is_key_pressed(.P) && !recording && !playing {
+            playing = true;
+            frame = 0;
+            next = 0;
+            x = 400;
+        }
+
+        begin_drawing();
+        clear_background(ifx recording then MAROON else DARKBLUE);
+        draw_circle(.{x, 225}, 20, GOLD);
+        end_drawing();
+        reset_temporary_storage();
+    }
 }
 ```
 
-Run it once and move the square. Run it again with `replay` and the square repeats its way.
-
-A [host that owns the SDL queue](events.md) plays the events after `end_poll()`. Its
-drawing stays the same, because every draw before the next poll reads the same input.
-
-```jai
-update :: (replay: *Replay) -> string {
-    sdl_events.begin_poll();
-    event: SDL.SDL_Event;
-    while SDL.SDL_PollEvent(*event) sdl_events.forward_event(*event);
-    sdl_events.end_poll();
-    return play_frame(replay);
-}
-```
-
-Import `Extensions/SDL3` as `SDL` and `mrknlib/sdl_events` as `sdl_events` for
-the host form.
+| Call | What it does |
+| --- | --- |
+| `list, error := load_automation_event_list(file_name)` | Loads a recording. An empty name gives an empty list to record into. |
+| `unload_automation_event_list(list)` | Frees the list. |
+| `ok, error := export_automation_event_list(list, file_name)` | Saves a recording. |
+| `set_automation_event_list(*list)` | Chooses the list that recordings go into. |
+| `set_automation_event_base_frame(frame)` | Gives the next frame this number. |
+| `ok, error := start_automation_event_recording()` | Starts to record. |
+| `stop_automation_event_recording()` | Stops to record. |
+| `ok, error := play_automation_event(event)` | Plays one event, as if the player had done it. |
 
 ## Record
 
-`start_recording_input(first_frame = 0) -> bool, string` needs an open window.
-`stop_recording_input() -> [] Input_Event` ends the recording and hands you the events.
-
-- Every poll is one frame, also a poll whose `draw_frame` skips the drawing. The first poll
-  after the start has the number `first_frame`.
-- Keys, buttons, sticks, fingers and gamepads that are active at the start are written first,
-  with the number of the first frame. Playing them shows them as pressed in that frame.
-- The library holds the list while it records. The list grows as needed with the allocator
-  that was current at the start. The allocator of a later poll does not matter.
-- You own the returned list. Release it with `array_free(events)` under the allocator of the
-  start. Without a recording the list is empty.
-- `close_window()` ends a recording and keeps its events until `stop_recording_input()`, so
-  the last close request is there. Take them before you start another recording.
-- A second start during a recording is refused. So is a start during an open host poll.
-
-Dropped files are not recorded. raylib leaves them out too, and their paths would need
-memory of their own. Calls such as `set_pointer_position` and `set_text_input` are not input
-either. The game makes them again during the playback.
+- A list owns its events. A copy of the variable is not a second list, it shows
+  the same events. Unload a list only once. A second time, also through a copy,
+  frees the memory twice, as in raylib.
+- After `set_automation_event_list(*list)` mrknlib keeps the address of your
+  variable. Until you choose another list or unload this one, do not move the
+  variable and do not free or replace its array `list.events`.
+- To get rid of a list, call `unload_automation_event_list`. It also ends its
+  recording. Load and choose another list before you record again.
+- A new recording is added to the end of the list. Set `list.events.count = 0`
+  before it to start with an empty one.
+- Frames count from the moment the window opened. Set the base frame to 0 before
+  the start, and the first recorded frame is 0.
+- Everything that is held at the start is recorded in the first frame.
+- `close_window` stops the recording. The events stay in the list.
+- Dropped files are not recorded.
 
 ## Play
 
-`play_input_event(event) -> bool, string` changes the input of the latest poll. Poll first,
-then play the events with the number of this frame, in order.
+- Play all events of a frame at the start of one pass of your loop, in order.
+- What the player really does still counts. Leave the keys alone while a
+  recording plays.
+- Keys that were held at the end stay held. `.{type = .FOCUS_LOST}` lets go of
+  everything.
+- The input repeats exactly, the time does not. A game that moves by
+  `get_frame_time()` ends up at a slightly different place. Move by a fixed step
+  if it must be the same.
+- The window needs the same size for the same [gestures](gestures.md).
+- You cannot play events while you record.
+- A played gamepad needs no real one. `get_gamepad_name` calls it
+  `Played gamepad`, and it cannot vibrate. A real one that is plugged in keeps its
+  name.
 
-- Playback adds to live input. Events of a real keyboard or mouse still count. Nobody should
-  touch them during an exact replay.
-- Begin in the state in which the recording began. A key that is already down cannot be
-  pressed. A window of the same size gives the same gestures.
-- Keys and buttons that were down at the end of the recording stay down. Play
-  `.{kind = .FOCUS_LOST}` to let go of every key, button and finger.
-- Input repeats exactly. Time does not. Move by a fixed step per frame, not by
-  `frame_time()`, if the game must reach the same state.
-- `draw_frame` looks for a close request before it runs its block. A close request that you
-  play inside the block ends the loop at the next `window_should_close()`.
-- A played character arrives without `set_text_input(true)`. A played press of the
-  [exit key](input.md#keys) closes the window only if the exit key is set.
-
-These events are refused and change nothing: any event without an open window, during a
-recording or during an open host poll, an unknown kind, a key, button, axis, slot or finger
-that does not exist, a number that is not finite or outside its range, and a gamepad button
-or axis for an empty slot. A move, lift or cancel for a finger that is not down succeeds and
-changes nothing, as in live input after a focus loss.
-
-### Gestures
-
-Gestures come out again from the played fingers and mouse events. Their thresholds use the
-recorded times, so a double tap, drag or swipe is the same however fast the frames run.
-
-- The first pointer, mouse button or finger event of a playback is lined up with the time of
-  the latest poll. Later ones keep their recorded distance from it.
-- A lower frame number, or a time that goes back by more than a second, starts a new
-  playback. It is lined up again. A tap from another playback or a live tap never makes a
-  double tap with a played one. A recording whose pointer events all lie in one frame and
-  less than a second apart cannot be told from its repeat. Its repeated tap can be a double
-  tap.
-- `hold_seconds` counts from the poll in which the hold was played, on the clock of the
-  playback.
-- The recording does not know a tap that ended before it began. The next tap is a first tap
-  on playback.
-
-A played finger keeps its recorded `id` in a window that has not given out that id yet.
-Otherwise it gets the next free one, as a [live finger](gestures.md#contacts) does.
-
-### Gamepads
-
-A played connection fills its slot without a device. The slot stays connected until a played
-disconnection or `close_window()`, and a real pad that is plugged in takes another slot.
-
-| Call | Slot with only a played gamepad | Slot that also holds a real pad |
-| --- | --- | --- |
-| `gamepad_connected` | `true` | `true`, also after a played disconnection |
-| `gamepad_name` | `Played gamepad` | Name of the real pad |
-| `gamepad_axis_count` | 6 | Axes of the real pad |
-| `vibrate_gamepad` | Refused, but stopping succeeds | Vibrates the real pad |
-
-A connection or disconnection puts the buttons and axes of its slot at rest. If you recorded
-with a pad in slot 0, you can replay with the pad plugged in or without it.
+With [host events](events.md), play the events after `end_poll()`.
 
 ## Events
 
-`Input_Event` is a plain value. You can store, change and write events yourself.
+You can also write events yourself.
 
-| Field | Meaning |
-| --- | --- |
-| `kind` | What happened, an `Input_Event_Kind` |
-| `frame` | Number of the poll |
-| `seconds` | Time since the recording began. Negative for something that began earlier. The limit is 1000000000 in both directions. |
-| `source` | Gamepad slot from 0 to 7, or finger id from 1 to 2147483647 |
-| `code` | `Key`, `Mouse_Button`, `Gamepad_Button`, `Gamepad_Axis` or Unicode code point, as in `code = xx m.Key.SPACE` |
-| `x`, `y` | Position in raw window units, wheel steps, or axis position in `x` |
-| `motion_x`, `motion_y` | Relative motion of the pointer |
-| `skips_gestures` | The event moves the pointer or lands the finger without starting a gesture. A finger that lands this way also ends the current gesture. The recorder sets it for mouse events that SDL makes from a touch, and for fingers that were down without a gesture when the recording began. |
+```jai
+play_automation_event(.{type = .KEY_DOWN, code = xx KeyboardKey.SPACE});
+```
 
-| `kind` | Fields |
+| `type` | Fields |
 | --- | --- |
-| `.KEY_DOWN`, `.KEY_UP`, `.KEY_REPEATED` | `code` |
-| `.CHARACTER` | `code` |
-| `.MOUSE_BUTTON_DOWN`, `.MOUSE_BUTTON_UP` | `code`, `x`, `y`, `skips_gestures` |
-| `.POINTER_MOVED` | `x`, `y`, `motion_x`, `motion_y`, `skips_gestures` |
+| `.KEY_DOWN`, `.KEY_UP`, `.KEY_REPEATED` | `code` is a `KeyboardKey` |
+| `.CHARACTER` | `code` is a Unicode number |
+| `.MOUSE_BUTTON_DOWN`, `.MOUSE_BUTTON_UP` | `code` is a `MouseButton`, `x`, `y` |
+| `.POINTER_MOVED` | `x`, `y`, `motion_x`, `motion_y` |
 | `.WHEEL_MOVED` | `x`, `y` |
-| `.GAMEPAD_CONNECTED`, `.GAMEPAD_DISCONNECTED` | `source` |
-| `.GAMEPAD_BUTTON_DOWN`, `.GAMEPAD_BUTTON_UP` | `source`, `code` |
-| `.GAMEPAD_AXIS_MOVED` | `source`, `code`, `x` |
-| `.TOUCH_LANDED` | `source`, `x`, `y`, `skips_gestures` |
-| `.TOUCH_MOVED`, `.TOUCH_LIFTED` | `source`, `x`, `y` |
+| `.GAMEPAD_CONNECTED`, `.GAMEPAD_DISCONNECTED` | `source` is the gamepad |
+| `.GAMEPAD_BUTTON_DOWN`, `.GAMEPAD_BUTTON_UP` | `source`, `code` is a `GamepadButton` |
+| `.GAMEPAD_AXIS_MOVED` | `source`, `code` is a `GamepadAxis`, `x` |
+| `.TOUCH_LANDED`, `.TOUCH_MOVED`, `.TOUCH_LIFTED` | `source` is the finger, from 1 up, `x`, `y` |
 | `.TOUCH_CANCELED` | `source` |
 | `.POINTER_ENTERED`, `.POINTER_LEFT`, `.FOCUS_LOST`, `.CLOSE_REQUESTED` | None |
 
-- Positions are recorded before the [pointer transform](input.md#mouse). The transform of the
-  playing game applies to them.
-- A trigger and its button are two events. An axis event alone never presses
-  `.LEFT_TRIGGER_2`.
-- An exit key press is only a key press. It has no close request of its own.
-- Give events you write yourself increasing `seconds` if they should make gestures.
+- `frame` is the number of the frame. `seconds` is the time since the start of the
+  recording. Gestures need it, so let it grow.
+- Positions are the ones before `set_mouse_offset` and `set_mouse_scale`.
+- A stick and a trigger go from -1 to 1. A trigger at rest is at -1. Moving it does
+  not press `.LEFT_TRIGGER_2` by itself. That is a button event.
+- `skips_gestures` marks an event that makes no gesture. The recorder sets it for
+  mouse events that come from a finger.
+- An event with a wrong number is refused with an error and changes nothing. So is
+  a button or an axis of a gamepad that is not there.
 
 ## Files
 
-`save_input_events(path, events) -> bool, string` writes the events and
-`load_input_events(path) -> [] Input_Event, string` reads them back. Neither needs a window.
-Release the loaded list with `array_free(events)`. Paths, callbacks and errors follow
-[`write_text` and `read_text`](files.md).
+A recording is a text file with one event in each line: the frame, the seconds,
+the type and its fields.
 
 ```text
 mrknlib input events 1
@@ -221,47 +162,20 @@ mrknlib input events 1
 2 0.75 GAMEPAD_AXIS_MOVED 0 LEFT_X -0.5
 ```
 
-- The first line names the format and its version. Another version is refused.
-- Each line holds the frame, the seconds, the kind and the fields of that kind in the order of
-  the table. `NO_GESTURE` at the end stands for `skips_gestures`.
-- Names are the names in Jai. A key without a name is its number.
-- Every number comes back with the same bits. A number with a fraction can have up to 100
-  characters. Fields that the kind does not use are not saved.
-- Windows and Unix line endings, blank lines and a missing last line ending are fine.
-- A bad line gives an error with its line number and no events. An event that
-  `play_input_event` would refuse for its numbers is not saved, and the file stays as it was.
-
-raylib's `.rae` files are not read. They hold GLFW key numbers and actions of raylib itself.
-
-## raylib names
-
-| raylib | mrknlib |
-| --- | --- |
-| `LoadAutomationEventList(fileName)` | `events, error := load_input_events(path)` |
-| `LoadAutomationEventList(NULL)` | Nothing to call. A recording makes its own list. |
-| `UnloadAutomationEventList` | `array_free(events)` |
-| `ExportAutomationEventList` | `save_input_events(path, events)` |
-| `SetAutomationEventList` | No destination argument. Recording starts a new list and `stop_recording_input()` returns it. |
-| `SetAutomationEventBaseFrame` | `start_recording_input(first_frame)` |
-| `StartAutomationEventRecording` | `start_recording_input()` |
-| `StopAutomationEventRecording` | `stop_recording_input()` |
-| `PlayAutomationEvent` | `play_input_event(event)` |
-
-`AutomationEvent` is `Input_Event` and `AutomationEventList` is `[] Input_Event`.
+A line that is wrong gives an error with its number, and you get an empty list.
+Files from before Release 3 have other key names and triggers from 0 to 1. Record
+them again.
 
 ## Differences from raylib
 
-- raylib can also play a window maximize, minimize or resize, a screenshot and a new frame
-  rate. It never records them. Here there are no such events. Call
-  [`set_target_fps`](timing.md) for the frame rate.
-- Events are recorded in the order they arrive. raylib compares the state at two frames, so it
-  misses a tap within one frame and writes a held key in every frame.
-- Characters, key repeats, the pointer entering and leaving, focus loss, gamepad connections
-  and the close request are recorded. raylib leaves them out.
-- Positions and axes keep their fractions. raylib rounds them to integers.
-- A gesture is recognized again. raylib records its kind and loses its vectors.
-- There is no limit on the number of events. raylib stops at 16384.
-- A refused event returns an error. raylib does nothing during a recording and does not check
-  the numbers.
+- The list is `list.events`, a Jai array that grows as needed. raylib stops at
+  16384 events.
+- An event has names for its fields. raylib numbers four of them.
+- raylib's `.rae` files cannot be loaded.
+- Typed characters, repeated keys, lost focus and the close button are recorded
+  too. A held key is one event. raylib writes one in every frame.
+- raylib can also play a new window size, a screenshot and a new frame rate.
+- Gestures are not recorded. They come out of the fingers and the mouse again.
 
-See the [checks](../../verification/scenarios/recording.md) for the expected results.
+See the [checks](../../verification/scenarios/recording.md) for the expected
+results.

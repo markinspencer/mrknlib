@@ -1,7 +1,7 @@
 MAX_GAMEPADS :: 8;
 
-Gamepad_Button :: enum u32 {
-    NONE :: 0;
+GamepadButton :: enum u32 {
+    UNKNOWN :: 0;
     LEFT_FACE_UP; LEFT_FACE_RIGHT; LEFT_FACE_DOWN; LEFT_FACE_LEFT;
     RIGHT_FACE_UP; RIGHT_FACE_RIGHT; RIGHT_FACE_DOWN; RIGHT_FACE_LEFT;
     LEFT_TRIGGER_1; LEFT_TRIGGER_2; RIGHT_TRIGGER_1; RIGHT_TRIGGER_2;
@@ -9,7 +9,7 @@ Gamepad_Button :: enum u32 {
     LEFT_THUMB; RIGHT_THUMB;
 }
 
-Gamepad_Axis :: enum u32 {
+GamepadAxis :: enum u32 {
     LEFT_X        :: SDL_GAMEPAD_AXIS_LEFTX;
     LEFT_Y        :: SDL_GAMEPAD_AXIS_LEFTY;
     RIGHT_X       :: SDL_GAMEPAD_AXIS_RIGHTX;
@@ -18,14 +18,15 @@ Gamepad_Axis :: enum u32 {
     RIGHT_TRIGGER :: SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
 }
 
-GAMEPAD_BUTTON_COUNT :: cast(s64) Gamepad_Button.RIGHT_THUMB + 1;
+GAMEPAD_BUTTON_COUNT :: cast(s64) GamepadButton.RIGHT_THUMB + 1;
+RESTING_AXES :: float32.[0, 0, 0, 0, -1, -1];
 
 Gamepad :: struct {
     id: SDL_JoystickID;
     handle: *SDL_Gamepad;
     played: bool;
     buttons: [GAMEPAD_BUTTON_COUNT] KeyState;
-    axes: [SDL_GAMEPAD_AXIS_COUNT] float32;
+    axes: [SDL_GAMEPAD_AXIS_COUNT] float32 = RESTING_AXES;
 }
 
 start_gamepads :: () {
@@ -65,7 +66,7 @@ connect_gamepad :: (id: SDL_JoystickID, at: Moment) {
     }
     input.gamepads[slot].id = id;
     input.gamepads[slot].handle = handle;
-    change_input(.{kind = .GAMEPAD_CONNECTED, source = cast(u32) slot}, at);
+    change_input(.{type = .GAMEPAD_CONNECTED, source = cast(u32) slot}, at);
     read_gamepad_axes(slot, at);
 }
 
@@ -77,8 +78,8 @@ disconnect_gamepad :: (id: SDL_JoystickID, at: Moment) {
     SDL_CloseGamepad(gamepad.handle);
     gamepad.id = 0;
     gamepad.handle = null;
-    change_input(.{kind = .GAMEPAD_DISCONNECTED, source = cast(u32) slot}, at);
-    if gamepad.played change_input(.{kind = .GAMEPAD_CONNECTED, source = cast(u32) slot}, at);
+    change_input(.{type = .GAMEPAD_DISCONNECTED, source = cast(u32) slot}, at);
+    if gamepad.played change_input(.{type = .GAMEPAD_CONNECTED, source = cast(u32) slot}, at);
 }
 
 remap_gamepad :: (id: SDL_JoystickID, at: Moment) {
@@ -86,7 +87,7 @@ remap_gamepad :: (id: SDL_JoystickID, at: Moment) {
     if slot < 0 return;
 
     for state, button: input.gamepads[slot].buttons {
-        if state.held change_gamepad_button(slot, cast(Gamepad_Button) button, false, at);
+        if state.held change_gamepad_button(slot, cast(GamepadButton) button, false, at);
     }
     read_gamepad_axes(slot, at);
 }
@@ -97,7 +98,7 @@ release_gamepad_buttons :: (gamepad: *Gamepad) {
 
 rest_gamepad :: (gamepad: *Gamepad) {
     release_gamepad_buttons(gamepad);
-    for *axis: gamepad.axes axis.* = 0;
+    gamepad.axes = RESTING_AXES;
 }
 
 press_gamepad_button :: (slot: u32, button: u32) {
@@ -105,20 +106,21 @@ press_gamepad_button :: (slot: u32, button: u32) {
     if state.held return;
 
     set_held(state, true);
-    add_code(*input.pressed_gamepad_buttons, slot * cast(u32) GAMEPAD_BUTTON_COUNT + button);
+    input.pressed_gamepad_button = cast(GamepadButton) button;
+    input.pressed_gamepad = slot;
 }
 
 translate_gamepad_button :: (event: *SDL_GamepadButtonEvent, at: Moment) {
     slot := find_gamepad(event.which);
     button := button_position(event.button);
-    if slot >= 0 && button != .NONE change_gamepad_button(slot, button, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, at);
+    if slot >= 0 && button != .UNKNOWN change_gamepad_button(slot, button, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN, at);
 }
 
 translate_gamepad_axis :: (event: *SDL_GamepadAxisEvent, at: Moment) {
     slot := find_gamepad(event.which);
     if slot < 0 || event.axis >= SDL_GAMEPAD_AXIS_COUNT return;
 
-    axis := cast(Gamepad_Axis) event.axis;
+    axis := cast(GamepadAxis) event.axis;
     before := input.gamepads[slot].axes[event.axis];
     now := axis_position(axis, event.value);
     change_gamepad_axis(slot, axis, now, at);
@@ -129,21 +131,16 @@ translate_gamepad_axis :: (event: *SDL_GamepadAxisEvent, at: Moment) {
     change_gamepad_button(slot, ifx axis == .LEFT_TRIGGER then .LEFT_TRIGGER_2 else .RIGHT_TRIGGER_2, pressed, at);
 }
 
-is_trigger :: (axis: Gamepad_Axis) -> bool {
-    return axis == .LEFT_TRIGGER || axis == .RIGHT_TRIGGER;
-}
-
-take_gamepad_press :: () -> s64, Gamepad_Button, bool {
-    code, ok := take_code(*input.pressed_gamepad_buttons);
-    return code / GAMEPAD_BUTTON_COUNT, cast(Gamepad_Button) (code % GAMEPAD_BUTTON_COUNT), ok;
-}
-
 #scope_file
 
 #import "Basic";
 #import "Extensions/SDL3";
 
-TRIGGER_PRESS_POINT: float32 : 0.55;
+TRIGGER_PRESS_POINT: float32 : 0.1;
+
+is_trigger :: (axis: GamepadAxis) -> bool {
+    return axis == .LEFT_TRIGGER || axis == .RIGHT_TRIGGER;
+}
 
 find_gamepad :: (id: SDL_JoystickID) -> s64 {
     for input.gamepads if it.handle && it.id == id return it_index;
@@ -158,22 +155,22 @@ free_slot :: () -> s64 {
 read_gamepad_axes :: (slot: s64, at: Moment) {
     gamepad := *input.gamepads[slot];
     for before, index: gamepad.axes {
-        axis := cast(Gamepad_Axis) index;
+        axis := cast(GamepadAxis) index;
         now := axis_position(axis, SDL_GetGamepadAxis(gamepad.handle, cast(SDL_GamepadAxis) index));
         if now != before change_gamepad_axis(slot, axis, now, at);
     }
 }
 
-change_gamepad_button :: (slot: s64, button: Gamepad_Button, down: bool, at: Moment) {
-    kind := ifx down then Input_Event_Kind.GAMEPAD_BUTTON_DOWN else .GAMEPAD_BUTTON_UP;
-    change_input(.{kind = kind, source = cast(u32) slot, code = cast(u32) button}, at);
+change_gamepad_button :: (slot: s64, button: GamepadButton, down: bool, at: Moment) {
+    type := ifx down then AutomationEventType.GAMEPAD_BUTTON_DOWN else .GAMEPAD_BUTTON_UP;
+    change_input(.{type = type, source = cast(u32) slot, code = cast(u32) button}, at);
 }
 
-change_gamepad_axis :: (slot: s64, axis: Gamepad_Axis, position: float32, at: Moment) {
-    change_input(.{kind = .GAMEPAD_AXIS_MOVED, source = cast(u32) slot, code = cast(u32) axis, x = position}, at);
+change_gamepad_axis :: (slot: s64, axis: GamepadAxis, position: float32, at: Moment) {
+    change_input(.{type = .GAMEPAD_AXIS_MOVED, source = cast(u32) slot, code = cast(u32) axis, x = position}, at);
 }
 
-button_position :: (button: u8) -> Gamepad_Button {
+button_position :: (button: u8) -> GamepadButton {
     if button == {
         case SDL_GAMEPAD_BUTTON_DPAD_UP;        return .LEFT_FACE_UP;
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT;     return .LEFT_FACE_RIGHT;
@@ -191,10 +188,10 @@ button_position :: (button: u8) -> Gamepad_Button {
         case SDL_GAMEPAD_BUTTON_LEFT_STICK;     return .LEFT_THUMB;
         case SDL_GAMEPAD_BUTTON_RIGHT_STICK;    return .RIGHT_THUMB;
     }
-    return .NONE;
+    return .UNKNOWN;
 }
 
-axis_position :: (axis: Gamepad_Axis, value: s16) -> float32 {
-    if value >= 0 return cast(float32) value / 32767;
-    return ifx is_trigger(axis) then 0 else cast(float32) value / 32768;
+axis_position :: (axis: GamepadAxis, value: s16) -> float32 {
+    if is_trigger(axis) return cast(float32) max(value, 0) / 32767 * 2 - 1;
+    return cast(float32) value / ifx value < 0 then 32768.0 else 32767.0;
 }

@@ -43,9 +43,8 @@ main :: () {
 
 ## Rules for every call
 
-- Presses, releases, repeats, typed characters, mouse movement, the wheel and
-  dropped files count for one pass. The next `end_drawing` starts again with
-  none.
+- Presses, releases, repeats, typed characters, mouse movement and the wheel
+  count for one pass. The next `end_drawing` starts again with none.
 - Held keys and buttons, the mouse position and the settings below stay until
   something changes them.
 - The settings need an open window. They start again when it closes: Escape
@@ -118,7 +117,7 @@ The buttons are `.LEFT`, `.RIGHT`, `.MIDDLE`, `.SIDE` and `.EXTRA`. raylib's
 can move by a part of a step.
 
 A finger on a touch screen also moves the mouse and presses `.LEFT`. Read the
-fingers themselves with [`touch_contacts`](gestures.md#contacts).
+fingers themselves with [`get_touch_position`](gestures.md#fingers).
 
 ## Cursor
 
@@ -141,15 +140,20 @@ The shapes are `.DEFAULT`, `.ARROW`, `.IBEAM`, `.CROSSHAIR`, `.POINTING_HAND`,
 
 ## Dropped files
 
-`dropped_files()` returns the paths of the files that were dropped on the window
-in this pass, in order.
+`is_file_dropped()` is true when files were dropped on the window.
+`load_dropped_files()` returns their paths, in order.
 
 ```jai
-for path: dropped_files() print("%\n", path);
+if is_file_dropped() {
+    files := load_dropped_files();
+    for files print("%\n", it);
+    unload_dropped_files(files);
+}
 ```
 
-The library owns the paths and frees them in the next pass. Copy a path that you
-want to keep. Dropped text is not listed.
+The files stay until you call `unload_dropped_files` or the next ones are
+dropped. The library owns the paths and frees them then. Copy a path that you want
+to keep. Dropped text is not listed.
 
 ## Clipboard and web addresses
 
@@ -183,8 +187,8 @@ want to keep. Dropped text is not listed.
 - When the window loses the focus, all held keys and buttons are released.
 - `set_mouse_position` adds nothing to `get_mouse_delta`. In raylib it does.
 - While the cursor is held, the position stops at the edge. In raylib it goes on.
-- `dropped_files` replaces `IsFileDropped`, `LoadDroppedFiles` and
-  `UnloadDroppedFiles`. The paths last for one pass.
+- `load_dropped_files` returns an array of texts instead of a `FilePathList`. A
+  new drop replaces files that you have not unloaded.
 - `open_url` also accepts `mailto:` and single quotes.
 
 See the [checks](../../verification/scenarios/dummy-input.md) for the expected

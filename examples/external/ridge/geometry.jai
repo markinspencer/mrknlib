@@ -41,5 +41,10 @@ create_checker :: () -> m.Texture2D, string {
             for channel, i: color pixels[(y * edge + x) * 4 + i] = channel;
         }
     }
-    return m.create_texture_with_mipmaps(edge, edge, pixels);
+    image, error := m.image_copy(.{data = pixels, width = edge, height = edge});
+    if error return .{}, error;
+    defer m.unload_image(image);
+    built:, error = m.image_mipmaps(*image);
+    if !built return .{}, error;
+    return m.load_texture_from_image(image);
 }

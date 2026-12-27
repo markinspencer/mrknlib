@@ -94,6 +94,16 @@ check_window :: (from: s32, to: s32) {
     for 1..3 draw_scene();
 }
 
+move_maximized :: (to: s32) {
+    outer, here, there := outer_area(), monitor_area(window_monitor(), without_taskbar = true), monitor_area(monitors[to], without_taskbar = true);
+    margin := here.x - outer.x;
+    flags: u32 = Win.SWP_NOZORDER | Win.SWP_NOACTIVATE;
+    moved := Win.SetWindowPos(hwnd, null, there.x - margin, there.y - margin, there.width + 2 * margin, there.height + 2 * margin, flags);
+    check(moved != 0 && Win.IsZoomed(hwnd) != 0, "move the maximized window from outside");
+    for 1..3 draw_scene();
+    expect_monitor("moved while maximized", to);
+}
+
 check_covering :: (from: s32, to: s32, toggle: () -> (bool, string)) {
     before := outer_area();
     screen := monitor_area(monitors[to]);
@@ -128,7 +138,28 @@ check_covering :: (from: s32, to: s32, toggle: () -> (bool, string)) {
     check(client_area() == maximized, "maximized again: %, expected %", client_area(), maximized);
     succeed("restore_window", #code m.restore_window());
     expect_size("restored", WIDTH, HEIGHT);
-    check(outer_area().y + 20 >= monitor_area(monitors[from]).y, "the title bar is above the monitor at %", outer_area());
+    check(outer_area() == before, "restored: %, expected %", outer_area(), before);
+
+    succeed("maximize_window", #code m.maximize_window());
+    succeed("toggle", #code toggle());
+    succeed("set_window_monitor", #code m.set_window_monitor(to));
+    succeed("set_window_monitor", #code m.set_window_monitor(from));
+    succeed("toggle", #code toggle());
+    check(client_area() == maximized, "maximized after both monitors: %, expected %", client_area(), maximized);
+    succeed("restore_window", #code m.restore_window());
+    check(outer_area() == before, "restored after both monitors: %, expected %", outer_area(), before);
+
+    succeed("maximize_window", #code m.maximize_window());
+    move_maximized(to);
+    elsewhere := client_area();
+    succeed("toggle", #code toggle());
+    covers_monitor("covering after a move while maximized", monitors[to]);
+    succeed("toggle", #code toggle());
+    expect_flags("maximized on the other monitor", maximized = true);
+    check(client_area() == elsewhere, "maximized on the other monitor: %, expected %", client_area(), elsewhere);
+    succeed("restore_window", #code m.restore_window());
+    expect_monitor("restored on the other monitor", to);
+    expect_size("restored on the other monitor", WIDTH, HEIGHT);
     succeed("set_window_monitor", #code m.set_window_monitor(from));
 
     succeed("set_window_state", #code m.set_window_state(.WINDOW_HIDDEN));
@@ -140,6 +171,33 @@ check_covering :: (from: s32, to: s32, toggle: () -> (bool, string)) {
     succeed("toggle", #code toggle());
     expect_centered("back after hiding", from);
     for 1..3 draw_scene();
+}
+
+check_spanning_window :: (left: Win.HMONITOR, right: Win.HMONITOR) {
+    WIDER_PART :: 300;
+    seam := monitor_area(right);
+    top := max(monitor_area(left).y, seam.y) + 200;
+    placements := s32.[seam.x - WIDTH + WIDER_PART, seam.x - WIDER_PART];
+    for x: placements {
+        succeed("set_window_position", #code m.set_window_position(x, top));
+        for 1..3 draw_scene();
+        before := outer_area();
+        monitor := window_monitor();
+        check(monitor == (ifx it_index == 0 then right else left), "the wider part is on the wrong monitor");
+        succeed("maximize_window", #code m.maximize_window());
+        check(window_monitor() == monitor, "maximized on the wrong monitor");
+        succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+        covers_monitor("a window on both monitors", monitor);
+        succeed("set_window_monitor", #code m.set_window_monitor(0));
+        succeed("set_window_monitor", #code m.set_window_monitor(1));
+        succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+        expect_flags("a window on both monitors", maximized = true);
+        check(window_monitor() == monitor, "maximized again on the wrong monitor");
+        succeed("restore_window", #code m.restore_window());
+        check(outer_area() == before, "a window on both monitors: %, expected %", outer_area(), before);
+        expect_picture("a window on both monitors");
+    }
+    print("PASS a window on both monitors\n");
 }
 
 check_closed :: () {
@@ -171,6 +229,10 @@ main :: () {
         check_covering(from, to, m.toggle_fullscreen);
         check_covering(from, to, m.toggle_borderless_windowed);
         print("PASS from monitor % to %\n", from, to);
+    }
+    for left: monitors {
+        area := monitor_area(left);
+        for right: monitors if monitor_area(right).x == area.x + area.width check_spanning_window(left, right);
     }
     m.close_window();
     check_closed();

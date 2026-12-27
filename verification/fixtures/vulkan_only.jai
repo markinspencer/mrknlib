@@ -15,15 +15,56 @@ check :: (ok: bool, action: string) {
 }
 
 check_unsupported :: (ok: bool, error: string, name: string) {
-    expected := tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", name);
+    expected := unsupported(name);
     check(!ok && error == expected, tprint("expected the error '%', got '%'", expected, error));
+}
+
+UNCLEARED :: "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
+CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
+
+warnings: [..] string;
+
+collect_warning :: (level: TraceLogLevel, message: string) {
+    check(level == .WARNING, tprint("a message with the level %: %", level, message));
+    array_add(*warnings, copy_string(message));
+}
+
+check_warnings :: (expected: .. string) {
+    check(warnings.count == expected.count, tprint("% warnings instead of %: %", warnings.count, expected.count, warnings));
+    for expected check(warnings[it_index] == it, tprint("warning % is '%', expected '%'", it_index, warnings[it_index], it));
+    for warnings free(it);
+    warnings.count = 0;
+}
+
+unsupported :: (name: string) -> string {
+    return tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", name);
+}
+
+refuse_without_a_window :: () {
+    ok, error := begin_scissor_mode(0, 0, 40, 40);
+    check(!ok && error.count != 0, "a call without a window must be refused");
+    check_warnings();
+}
+
+check_warnings_of_a_new_window :: () {
+    refuse_without_a_window();
+    ok, error := init_window(WIDTH, HEIGHT, TITLE);
+    check(ok, error);
+    begin_drawing();
+    for 1..2 begin_scissor_mode(0, 0, 40, 40);
+    set_trace_log_level(.ERROR);
+    begin_blend_mode(.ADDITIVE);
+    set_trace_log_level(.INFO);
+    end_drawing();
+    close_window();
+    check_warnings(unsupported("begin_scissor_mode"));
 }
 
 draw_into :: (target: RenderTexture2D) {
     ok, error := begin_texture_mode(target);
     check(ok, error);
     ok, error = draw_rectangle(0, 0, 20, 20, MAGENTA);
-    check(!ok && error == "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.", error);
+    check(!ok && error == UNCLEARED, error);
     ok, error = clear_background(LIME);
     check(ok, error);
     ok, error = end_texture_mode();
@@ -43,6 +84,8 @@ main :: () {
     defer free(args.data);
     check(args.count == 2, "usage: vulkan_only.exe OUTPUT_DIRECTORY");
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
+    set_trace_log_callback(collect_warning);
+    refuse_without_a_window();
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     target:, error = load_render_texture(20, 20);
@@ -50,7 +93,7 @@ main :: () {
     bright:, error = load_render_texture(20, 20, .UNCOMPRESSED_R16G16B16A16);
     check(!bright.id && error == "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.", error);
     old := Color.[.{1, 2, 3, 255}];
-    texture:, error = load_texture_from_image(.{width = 1, height = 1, pixels = .{4, cast(*u8) old.data}});
+    texture:, error = load_texture_from_image(.{width = 1, height = 1, data = .{4, cast(*u8) old.data}});
     check(is_texture_valid(texture), error);
     ok, error = update_texture(texture, u8.[9, 9, 9, 9]);
     check_unsupported(ok, error, "update_texture");
@@ -61,8 +104,12 @@ main :: () {
     ok, error = set_texture_wrap(texture, .CLAMP);
     check_unsupported(ok, error, "set_texture_wrap");
     kept, read_error := load_image_from_texture(texture);
-    check(!read_error && memcmp(kept.pixels.data, old.data, 4) == 0, "a refused update keeps the pixels");
-    release_image(*kept);
+    check(!read_error && memcmp(kept.data.data, old.data, 4) == 0, "a refused update keeps the pixels");
+    unload_image(kept);
+    screen, unreadable := load_image_from_screen();
+    check_unsupported(screen.data.count != 0, unreadable, "load_image_from_screen");
+    ok, error = take_screenshot(tprint("%/screenshot.png", args[1]));
+    check_unsupported(ok, error, "take_screenshot");
     for 1..3 {
         begin_drawing();
         clear_background(DARKBLUE);
@@ -83,12 +130,16 @@ main :: () {
         draw_into(target);
         draw_texture(target.texture, 10, 90);
         ok, error = draw_texture(texture, .{0, 0, 2, 1}, .{0, 0});
-        check(!ok && error == "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.", error);
+        check(!ok && error == CANNOT_REPEAT, error);
         ok, error = end_drawing();
         check(ok, error);
     }
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
+    check_warnings(unsupported("update_texture"), unsupported("gen_texture_mipmaps"), unsupported("set_texture_filter"),
+                   unsupported("set_texture_wrap"), unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
+                   unsupported("set_blend_factors"), unsupported("set_blend_factors_separate"), UNCLEARED, CANNOT_REPEAT);
+    check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }

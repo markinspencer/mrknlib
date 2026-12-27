@@ -18,7 +18,7 @@ main :: () {
     assert(!error, error);
     defer if lit m.release_lit_mesh(lit_mesh); else m.release_mesh(mesh);
 
-    texture, texture_error := m.create_texture(1, 1, TEXEL);
+    texture, texture_error := m.load_texture_from_image(.{data = TEXEL, width = 1, height = 1});
     assert(texture.id != 0 && !texture_error, texture_error);
     defer m.unload_texture(texture);
 

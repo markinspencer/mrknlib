@@ -40,7 +40,7 @@ Select-String -Path "$run\frames.log" -Pattern 'Validation|Synchronization|Objec
 
 Look for a Vulkan device name and the first blue window at 400 by 240.
 For each size, the fixture compares the Windows client area with
-`drawable_size()` and compares it with the typed renderer extent after each
+`get_render_width()` and `get_render_height()`, and compares them with the typed renderer extent after each
 presentation. Before the first frame at the new size, query for the old
 swapchain extent.
 The eighth frame changes the red channel. The
@@ -59,15 +59,16 @@ The numbered files use session 1 or 2.
 
 ## Check suspension
 
-When Windows reports a minimized window and the drawable is 0x0, the
-fixture attempts three magenta clears. Each must return `false, ""`.
+When Windows and the library report a minimized window and the render size is
+still the last one, the fixture attempts three magenta clears. Each must return
+`false, ""`.
 The renderer query reports the previous active swapchain throughout.
 Check that the API dump shows no acquisition, submission or presentation
 in any of the four intervals. Confirm successful work on both sides.
 
 ```powershell
 $trace = Get-Content -Raw -LiteralPath "$run\frames.log"
-$interval = '(?ms)^BEGIN suspended 0x0\r?\n.*?^END suspended\r?$'
+$interval = '(?ms)^BEGIN suspended\r?\n.*?^END suspended\r?$'
 $pauses = [regex]::Matches($trace, $interval)
 if ($pauses.Count -ne 4) { throw 'Missing suspension evidence' }
 foreach ($pause in $pauses) {
@@ -144,10 +145,10 @@ In the [clear fixture](../fixtures/clear.jai), insert this before the
 first `present`. Keep both existing draws to check recovery in the same window.
 
 ```jai
-ok, error = mrknlib.present_clear(.{red = 255, blue = 255});
+ok, error = present_clear(.{r = 255, b = 255});
 print("Probe %\n", error);
 check(!ok && error.count > 0 && !mrknlib.window_should_close(), "recoverable draw failure");
-mrknlib.poll_events();
+mrknlib.poll_input_events();
 ```
 
 Run in each copy's root.

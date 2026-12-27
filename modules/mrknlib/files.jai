@@ -1,112 +1,118 @@
-Read_File_Callback :: #type (path: string, user_data: *void) -> data: [] u8, ok: bool;
-Write_File_Callback :: #type (path: string, data: [] u8, user_data: *void) -> bool;
-Read_Text_Callback :: #type (path: string, user_data: *void) -> text: string, ok: bool;
-Write_Text_Callback :: #type (path: string, text: string, user_data: *void) -> bool;
+LoadFileDataCallback :: #type (file_name: string, user_data: *void) -> data: [] u8, ok: bool;
+SaveFileDataCallback :: #type (file_name: string, data: [] u8, user_data: *void) -> bool;
+LoadFileTextCallback :: #type (file_name: string, user_data: *void) -> text: string, ok: bool;
+SaveFileTextCallback :: #type (file_name: string, text: string, user_data: *void) -> bool;
 
-set_read_file_callback :: (callback: Read_File_Callback, user_data: *void = null) {
-    read_file_callback = callback;
-    read_file_user_data = user_data;
+set_load_file_data_callback :: (callback: LoadFileDataCallback, user_data: *void = null) {
+    load_file_data_callback = callback;
+    load_file_data_user_data = user_data;
 }
 
-set_write_file_callback :: (callback: Write_File_Callback, user_data: *void = null) {
-    write_file_callback = callback;
-    write_file_user_data = user_data;
+set_save_file_data_callback :: (callback: SaveFileDataCallback, user_data: *void = null) {
+    save_file_data_callback = callback;
+    save_file_data_user_data = user_data;
 }
 
-set_read_text_callback :: (callback: Read_Text_Callback, user_data: *void = null) {
-    read_text_callback = callback;
-    read_text_user_data = user_data;
+set_load_file_text_callback :: (callback: LoadFileTextCallback, user_data: *void = null) {
+    load_file_text_callback = callback;
+    load_file_text_user_data = user_data;
 }
 
-set_write_text_callback :: (callback: Write_Text_Callback, user_data: *void = null) {
-    write_text_callback = callback;
-    write_text_user_data = user_data;
+set_save_file_text_callback :: (callback: SaveFileTextCallback, user_data: *void = null) {
+    save_file_text_callback = callback;
+    save_file_text_user_data = user_data;
 }
 
-read_file :: (path: string) -> [] u8, string {
-    if read_file_callback {
-        data, supplied := read_file_callback(path, read_file_user_data);
-        if !supplied return .[], tprint("The file read callback declined %.", path);
+load_file_data :: (file_name: string) -> [] u8, string {
+    if load_file_data_callback {
+        data, supplied := load_file_data_callback(file_name, load_file_data_user_data);
+        if !supplied return .[], tprint("The file load callback declined %.", file_name);
         return data, "";
     }
 
-    bytes, ok := File.read_entire_file(path);
-    if !ok return .[], tprint("Could not read %.", path);
+    bytes, ok := File.read_entire_file(file_name);
+    if !ok return .[], tprint("Could not read %.", file_name);
     return cast([] u8) bytes, "";
 }
 
-write_file :: (path: string, data: [] u8) -> bool, string {
-    if write_file_callback {
-        if write_file_callback(path, data, write_file_user_data) return true, "";
-        return false, tprint("The file write callback declined %.", path);
+save_file_data :: (file_name: string, data: [] u8) -> bool, string {
+    if save_file_data_callback {
+        if save_file_data_callback(file_name, data, save_file_data_user_data) return true, "";
+        return false, tprint("The file save callback declined %.", file_name);
     }
 
-    if File.write_entire_file(path, data.data, data.count) return true, "";
-    return false, tprint("Could not write %.", path);
+    if File.write_entire_file(file_name, data.data, data.count) return true, "";
+    return false, tprint("Could not write %.", file_name);
 }
 
-read_text :: (path: string) -> string, string {
-    if read_text_callback {
-        text, supplied := read_text_callback(path, read_text_user_data);
-        if !supplied return "", tprint("The text read callback declined %.", path);
+load_file_text :: (file_name: string) -> string, string {
+    if load_file_text_callback {
+        text, supplied := load_file_text_callback(file_name, load_file_text_user_data);
+        if !supplied return "", tprint("The text load callback declined %.", file_name);
         return text, "";
     }
 
-    text, ok := File.read_entire_file(path);
-    if !ok return "", tprint("Could not read %.", path);
+    text, ok := File.read_entire_file(file_name);
+    if !ok return "", tprint("Could not read %.", file_name);
     return text, "";
 }
 
-write_text :: (path: string, text: string) -> bool, string {
-    if write_text_callback {
-        if write_text_callback(path, text, write_text_user_data) return true, "";
-        return false, tprint("The text write callback declined %.", path);
+save_file_text :: (file_name: string, text: string) -> bool, string {
+    if save_file_text_callback {
+        if save_file_text_callback(file_name, text, save_file_text_user_data) return true, "";
+        return false, tprint("The text save callback declined %.", file_name);
     }
 
-    if File.write_entire_file(path, text) return true, "";
-    return false, tprint("Could not write %.", path);
+    if File.write_entire_file(file_name, text) return true, "";
+    return false, tprint("Could not write %.", file_name);
 }
 
-copy_file_to :: (source: string, destination: string) -> bool, string {
-    data, error := read_file(source);
+file_copy :: (src_path: string, dst_path: string) -> bool, string {
+    data, error := load_file_data(src_path);
     if error return false, error;
     defer array_free(data);
 
-    if !make_parent_directory(destination) return false, tprint("Could not create the directory for %.", destination);
-    copied, write_error := write_file(destination, data);
+    if !make_parent_directory(dst_path) return false, tprint("Could not create the directory for %.", dst_path);
+    copied, write_error := save_file_data(dst_path, data);
     return copied, write_error;
 }
 
-move_file_to :: (source: string, destination: string) -> bool, string {
-    directory, exists := File_Utilities.is_directory(source);
-    if !exists return false, tprint("Could not move %. It does not exist.", source);
-    if directory return false, tprint("Could not move %. It is a directory.", source);
+file_move :: (src_path: string, dst_path: string) -> bool, string {
+    directory, exists := File_Utilities.is_directory(src_path);
+    if !exists return false, tprint("Could not move %. It does not exist.", src_path);
+    if directory return false, tprint("Could not move %. It is a directory.", src_path);
 
-    if !make_parent_directory(destination) return false, tprint("Could not create the directory for %.", destination);
-    failure := Files.move(source, destination, overwrite = true);
-    if Files.failed(failure) return false, tprint("Could not move % to % (%).", source, destination, Files.describe(failure));
+    if !make_parent_directory(dst_path) return false, tprint("Could not create the directory for %.", dst_path);
+    failure := Files.move(src_path, dst_path, overwrite = true);
+    if Files.failed(failure) return false, tprint("Could not move % to % (%).", src_path, dst_path, Files.describe(failure));
     return true, "";
 }
 
-replace_in_file :: (path: string, search: string, replacement: string) -> s64, string {
-    if !search return 0, "Provide the text to replace.";
+file_text_find_index :: (file_name: string, search: string) -> s64, string {
+    text, error := load_file_text(file_name);
+    if error return -1, error;
+    defer free(text);
+    return ifx search then String.find_index_from_left(text, search) else 0, "";
+}
 
-    text, error := read_text(path);
-    if error return 0, error;
+file_text_replace :: (file_name: string, search: string, replacement: string) -> bool, string {
+    if !search return false, "Provide the text to replace.";
+
+    text, error := load_file_text(file_name);
+    if error return false, error;
     defer free(text);
 
     updated, count := String.replace(text, search, replacement);
     defer free(updated);
-    if count == 0 return 0, "";
+    if count == 0 return true, "";
 
-    saved, write_error := write_text(path, updated);
-    if !saved return 0, write_error;
-    return count, "";
+    saved, write_error := save_file_text(file_name, updated);
+    return saved, write_error;
 }
 
-write_bytes_as_code :: (path: string, data: [] u8) -> bool, string {
+export_data_as_code :: (data: [] u8, file_name: string) -> bool, string {
     source: String_Builder;
-    print_to_builder(*source, "% :: u8.[", constant_name(path));
+    print_to_builder(*source, "% :: u8.[", constant_name(file_name, "_DATA"));
     for byte, i: data {
         append(*source, ifx i % BYTES_PER_LINE == 0 then "\n    " else " ");
         print_to_builder(*source, "0x%,", formatInt(byte, base = 16, minimum_digits = 2));
@@ -115,8 +121,17 @@ write_bytes_as_code :: (path: string, data: [] u8) -> bool, string {
 
     text := builder_to_string(*source);
     defer free(text);
-    saved, error := write_text(path, text);
+    saved, error := save_file_text(file_name, text);
     return saved, error;
+}
+
+#scope_module
+
+constant_name :: (file_name: string, ending: string) -> string {
+    name := tprint("%1%2", String.basename(file_name), ending);
+    for * name it.* = ifx is_alnum(it.*) then to_upper(it.*) else #char "_";
+    if is_digit(name[0]) return tprint("_%", name);
+    return name;
 }
 
 #scope_file
@@ -130,24 +145,17 @@ String :: #import "String";
 
 BYTES_PER_LINE :: 16;
 
-read_file_callback: Read_File_Callback;
-read_file_user_data: *void;
-write_file_callback: Write_File_Callback;
-write_file_user_data: *void;
-read_text_callback: Read_Text_Callback;
-read_text_user_data: *void;
-write_text_callback: Write_Text_Callback;
-write_text_user_data: *void;
+load_file_data_callback: LoadFileDataCallback;
+load_file_data_user_data: *void;
+save_file_data_callback: SaveFileDataCallback;
+save_file_data_user_data: *void;
+load_file_text_callback: LoadFileTextCallback;
+load_file_text_user_data: *void;
+save_file_text_callback: SaveFileTextCallback;
+save_file_text_user_data: *void;
 
 make_parent_directory :: (path: string) -> bool {
     parent := String.path_strip_filename(path);
     if !parent return true;
     return File.make_directory_if_it_does_not_exist(parent, recursive = true);
-}
-
-constant_name :: (path: string) -> string {
-    name := tprint("%_DATA", String.basename(path));
-    for *name  it.* = ifx is_alnum(it.*) then to_upper(it.*) else #char "_";
-    if is_digit(name[0]) return tprint("_%", name);
-    return name;
 }

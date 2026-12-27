@@ -9,11 +9,11 @@ decompress_data :: (data: [] u8, max_size: s64 = 64 * 1024 * 1024) -> [] u8, err
     return result, "";
 }
 
-encode_base64 :: (data: [] u8) -> string {
+encode_data_base64 :: (data: [] u8) -> string {
     return Base64.base64_encode(cast(string) data);
 }
 
-decode_base64 :: (text: string) -> [] u8, error: string {
+decode_data_base64 :: (text: string) -> [] u8, error: string {
     if text.count % 4 return .[], "Base64 text needs a length that is a multiple of 4, including padding.";
     symbols := text;
     for 1..2 {
@@ -28,19 +28,19 @@ decode_base64 :: (text: string) -> [] u8, error: string {
     return cast([] u8) decoded, "";
 }
 
-crc32 :: (data: [] u8) -> u32 {
+compute_crc32 :: (data: [] u8) -> u32 {
     return Digest.crc32(data);
 }
 
-md5 :: (data: [] u8) -> [16] u8 {
+compute_md5 :: (data: [] u8) -> [16] u8 {
     return Digest.digest(.MD5, data).bytes;
 }
 
-sha1 :: (data: [] u8) -> [20] u8 {
+compute_sha1 :: (data: [] u8) -> [20] u8 {
     return Digest.digest(.SHA1, data).bytes;
 }
 
-sha256 :: (data: [] u8) -> [32] u8 {
+compute_sha256 :: (data: [] u8) -> [32] u8 {
     return Digest.digest(.SHA256, data).bytes;
 }
 

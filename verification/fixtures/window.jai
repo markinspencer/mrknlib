@@ -32,6 +32,8 @@ open_fixture :: (width: s32, height: s32) -> Win.HWND {
     return hwnd;
 }
 
+visible_client: Win.RECT;
+
 wait_for_size :: (hwnd: Win.HWND, action: string, width: s32, height: s32, minimized := false) {
     deadline := Win.GetTickCount64() + 5000;
     while true {
@@ -42,9 +44,9 @@ wait_for_size :: (hwnd: Win.HWND, action: string, width: s32, height: s32, minim
         client: Win.RECT;
         check(Win.GetClientRect(hwnd, *client) != 0, "read client area");
         iconic := Win.IsIconic(hwnd) != 0;
-        pixels_match := ifx minimized then pw == 0 && ph == 0 else
-            pw == client.right && ph == client.bottom && pw > 0 && ph > 0;
-        ready := Win.IsWindowVisible(hwnd) != 0 && iconic == minimized &&
+        if !iconic visible_client = client;
+        pixels_match := pw == visible_client.right && ph == visible_client.bottom && pw > 0 && ph > 0;
+        ready := Win.IsWindowVisible(hwnd) != 0 && iconic == minimized && mrknlib.is_window_minimized() == minimized &&
             w == width && h == height && pixels_match;
         if ready || Win.GetTickCount64() >= deadline {
             print("% logical %x% drawable %x% client %x% minimized %\n",

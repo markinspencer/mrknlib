@@ -19,7 +19,7 @@ Format_Name :: struct {
 Size_Case :: struct {
     width, height: s32;
     format: PixelFormat;
-    mip_levels: s32;
+    mipmaps: s32;
     bytes: s64;
 }
 
@@ -153,7 +153,7 @@ noise :: (count: s64) -> [] u8 {
 }
 
 check_formats :: () {
-    require(type_info(PixelFormat).values.count == 24, "Pixel_Format does not have 24 members");
+    require(type_info(PixelFormat).values.count == 24, "PixelFormat does not have 24 members");
     for UNCOMPRESSED {
         require(cast(u32) it.format == it.reference, "% has value %", it.format, cast(s32) it.format);
         require(bytes_per_pixel(it.format) == it.bytes_per_pixel, "% has % bytes", it.format, bytes_per_pixel(it.format));
@@ -167,9 +167,9 @@ check_formats :: () {
 
 check_sizes :: () {
     for SIZES {
-        bytes, error := pixel_data_size(it.width, it.height, it.format, it.mip_levels);
+        bytes, error := get_pixel_data_size(it.width, it.height, it.format, it.mipmaps);
         require(!error && bytes == it.bytes, "% by % % with % levels needs % bytes, got % %",
-            it.width, it.height, it.format, it.mip_levels, it.bytes, bytes, error);
+            it.width, it.height, it.format, it.mipmaps, it.bytes, bytes, error);
     }
 
     rejected := Size_Case.[
@@ -180,8 +180,8 @@ check_sizes :: () {
         .{65536, 65536, .UNCOMPRESSED_GRAYSCALE, 1, 0}, .{65536, 32768, .UNCOMPRESSED_GRAYSCALE, 1, 0}, .{2147483647, 1, .UNCOMPRESSED_GRAYSCALE, 2, 0},
     ];
     for rejected {
-        bytes, error := pixel_data_size(it.width, it.height, it.format, it.mip_levels);
-        require(bytes == 0 && error.count > 0, "% by % % with % levels gave % bytes", it.width, it.height, cast(s32) it.format, it.mip_levels, bytes);
+        bytes, error := get_pixel_data_size(it.width, it.height, it.format, it.mipmaps);
+        require(bytes == 0 && error.count > 0, "% by % % with % levels gave % bytes", it.width, it.height, cast(s32) it.format, it.mipmaps, bytes);
     }
 
     require(full_mip_levels(1, 1) == 1 && full_mip_levels(5, 3) == 3 && full_mip_levels(4, 4) == 3, "full_mip_levels is wrong");
@@ -192,11 +192,11 @@ check_sizes :: () {
 
     for UNCOMPRESSED for side: s32.[1, 3, 8, 17] {
         reference := Raylib.GetPixelDataSize(side, 7, xx it.reference);
-        require(pixel_data_size(side, 7, it.format) == reference, "% by 7 % differs from raylib", side, it.format);
+        require(get_pixel_data_size(side, 7, it.format) == reference, "% by 7 % differs from raylib", side, it.format);
     }
     for COMPRESSED {
         reference := Raylib.GetPixelDataSize(16, 24, xx it.reference);
-        require(pixel_data_size(16, 24, it.format) == reference, "16 by 24 % differs from raylib", it.format);
+        require(get_pixel_data_size(16, 24, it.format) == reference, "16 by 24 % differs from raylib", it.format);
     }
     print("Sizes\n");
 }
@@ -223,14 +223,14 @@ check_known_bytes :: () {
         for colors {
             expect(tprint("% pixel %", test.format, it_index), it, test.read[it_index]);
             pixel := array_view(expected, it_index * test.bytes_per_pixel);
-            single, single_ok := read_pixel(pixel, test.format);
-            require(single_ok, "% single read failed", test.format);
+            single, single_error := get_pixel_color(pixel, test.format);
+            require(!single_error, "% single read failed: %", test.format, single_error);
             expect(tprint("% single pixel %", test.format, it_index), single, test.read[it_index]);
         }
 
         for PALETTE {
             pixel: [16] u8;
-            ok, error = write_pixel(pixel, test.format, it);
+            ok, error = set_pixel_color(pixel, it, test.format);
             require(ok && !error, "% single write failed: %", test.format, error);
             single := array_view(pixel, 0, test.bytes_per_pixel);
             expect_bytes(tprint("% single write %", test.format, it_index), single,
@@ -297,15 +297,15 @@ check_rejected_spans :: () {
         require(!read_pixels(bytes, it.format, values), "% read values past its bytes", it.format);
         require(!write_pixels(bytes, it.format, PALETTE), "% wrote past its bytes", it.format);
         for bytes require(it == 0, "a rejected write changed a byte");
-        color, ok := read_pixel(array_view(short, 0, it.bytes_per_pixel - 1), it.format);
-        require(!ok && color == BLANK, "% read a pixel from too few bytes", it.format);
+        color, error := get_pixel_color(array_view(short, 0, it.bytes_per_pixel - 1), it.format);
+        require(error.count > 0 && color == BLANK, "% read a pixel from too few bytes", it.format);
         require(read_pixels(.[], it.format, cast([] Color) .[]), "% failed on no pixels", it.format);
     }
     for PixelFormat.[.COMPRESSED_DXT1_RGB, .COMPRESSED_ASTC_8x8_RGBA, cast(PixelFormat) 0, cast(PixelFormat) 25, cast(PixelFormat) -1] {
         block: [16] u8;
-        color, ok := read_pixel(block, it);
-        require(!ok && color == BLANK, "format % gave a color", cast(s32) it);
-        written, error := write_pixel(block, it, RED);
+        color, read_error := get_pixel_color(block, it);
+        require(read_error.count > 0 && color == BLANK, "format % gave a color", cast(s32) it);
+        written, error := set_pixel_color(block, RED, it);
         require(!written && error.count > 0, "format % was written", cast(s32) it);
         for block require(it == 0, "a rejected write changed a byte");
     }
@@ -326,7 +326,7 @@ check_lossless_formats :: () {
         require(cast(string) bytes == cast(string) again, "% changed after a trip through Color", it);
         read_pixels(bytes, it, values);
         write_pixels(again, it, values);
-        require(cast(string) bytes == cast(string) again, "% changed after a trip through Vec4", it);
+        require(cast(string) bytes == cast(string) again, "% changed after a trip through Vector4", it);
     }
 
     read_pixels(bytes, .UNCOMPRESSED_R16, values);
@@ -362,7 +362,7 @@ check_raylib_pixels :: () {
                 if floats values[channel] = pixel[channel * 4 + 1] / 255.0;
                 if halves words[channel] &= 0x3bff;
             }
-            color := read_pixel(pixel, test.format);
+            color := get_pixel_color(pixel, test.format);
             reference := Raylib.GetPixelColor(pixel.data, xx test.reference);
             expect_same_or_one_more(tprint("% read", test.format), .{4, *color.r}, .{4, *reference.r});
         }
@@ -377,7 +377,7 @@ check_raylib_pixels :: () {
         for 0..4095 {
             color := (cast(*Color) colors.data)[it];
             ours, theirs: [4] u8;
-            write_pixel(ours, test.format, color);
+            set_pixel_color(ours, color, test.format);
             Raylib.SetPixelColor(theirs.data, .{color.r, color.g, color.b, color.a}, xx test.reference);
             luminance := test.format == .UNCOMPRESSED_GRAYSCALE || test.format == .UNCOMPRESSED_GRAY_ALPHA;
             expect_same_or_one_more(tprint("% write", test.format), ours, theirs, ifx luminance then 1 else 0);

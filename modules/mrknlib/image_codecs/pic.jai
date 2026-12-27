@@ -24,20 +24,20 @@ decode_pic :: (bytes: [] u8) -> Image, error: string {
     }
 
     format := ifx has_alpha then PixelFormat.UNCOMPRESSED_R8G8B8A8 else .UNCOMPRESSED_R8G8B8;
-    size, size_error := pixel_data_size(xx width, xx height, format);
+    size, size_error := get_pixel_data_size(xx width, xx height, format);
     if size_error return .{}, size_error;
     if remaining_bytes(reader) < height * smallest_row return .{}, PIC_CUT_SHORT;
-    image, error := create_image(xx width, xx height, format);
+    image, error := blank_image(xx width, xx height, format);
     if error return .{}, error;
-    memset(image.pixels.data, 255, size);
+    memset(image.data.data, 255, size);
 
     pixel_size := size / (width * height);
     for y: 0..height-1 {
-        row := array_view(image.pixels, y * width * pixel_size, width * pixel_size);
+        row := array_view(image.data, y * width * pixel_size, width * pixel_size);
         for 0..packet_count-1 {
             row_error := read_pic_row(*reader, packets[it], row, pixel_size);
             if row_error {
-                release_image(*image);
+                unload_image(image);
                 return .{}, row_error;
             }
         }

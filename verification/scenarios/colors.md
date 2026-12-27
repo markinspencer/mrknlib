@@ -24,18 +24,18 @@ The expected values below come from hand calculation. The
 ## Check equality and packing
 
 Two equal colors must compare as equal. Changing any one channel must make
-them differ. Both `==` and `!=` are checked.
+them differ. `==`, `!=` and `color_is_equal` are checked.
 
 | Expression | Expected |
 | --- | --- |
-| `color_from_hex(0x12345678)` | (18, 52, 86, 120) |
-| `color_to_hex` of (18, 52, 86, 120) and (255, 0, 128, 1) | `0x12345678`, `0xff008001` |
-| `color_to_vec4` of (0, 51, 255, 102) | (0, 0.2, 1, 0.4) |
-| `color_from_vec4` of (0.5, 0.25, 0.001, 0.999) | (128, 64, 0, 255) |
-| `color_from_vec4` of (1.5, -1, ∞, -∞) | (255, 0, 255, 0) |
-| `color_from_vec4` of (NaN, 1, NaN, NaN) | (0, 255, 0, 0) |
+| `get_color(0x12345678)` | (18, 52, 86, 120) |
+| `color_to_int` of (18, 52, 86, 120) and (255, 0, 128, 1) | `0x12345678`, `0xff008001` |
+| `color_normalize` of (0, 51, 255, 102) | (0, 0.2, 1, 0.4) |
+| `color_from_normalized` of (0.5, 0.25, 0.001, 0.999) | (128, 64, 0, 255) |
+| `color_from_normalized` of (1.5, -1, ∞, -∞) | (255, 0, 255, 0) |
+| `color_from_normalized` of (NaN, 1, NaN, NaN) | (0, 255, 0, 0) |
 
-Each byte from 0 to 255 must survive the trip through `Vec4`.
+Each byte from 0 to 255 must survive the trip through `Vector4`.
 
 ## Check adjustments
 
@@ -72,7 +72,10 @@ For the second row, the weights are 128 × 255 = 32640 and
 128 × 127 = 16256. Red is 255 × 32640 / 48896 = 170.2 and alpha is
 48896 / 255 = 191.7.
 
-`lerp` from (0, 200, 10, 255) to (255, 100, 11, 0) must give
+`color_alpha_blend` without a tint must give the first row. White on (0, 0, 255, 255)
+with the tint (255, 0, 0, 128) must give the same color.
+
+`color_lerp` from (0, 200, 10, 255) to (255, 100, 11, 0) must give
 (128, 150, 11, 128) at 0.5 and (64, 175, 10, 191) at 0.25. Amounts of -4 and
 NaN give the start and 4 gives the end. The scalar and vector forms of `lerp`
 must still give their old results.

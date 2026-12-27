@@ -94,8 +94,8 @@ It must also reject `AP` followed by the two bytes of `é`.
 The fixture holds the full values. Python's `hashlib` and `zlib` give the
 same ones. CRC-32 of `123456789` must be `cbf43926`. All four also match
 raylib for each length from 1 to 200 bytes, which covers one to four blocks
-and every padding case. That check rebuilds raylib's words as the
-[guide](../../modules/mrknlib/codecs.md#checksums) shows.
+and every padding case. raylib returns whole numbers. That check takes their
+bytes lowest first for MD5 and highest first for SHA-1 and SHA-256.
 
 ## Check buffers
 

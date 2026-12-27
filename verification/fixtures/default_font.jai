@@ -225,7 +225,7 @@ main :: () {
     check_metrics(metrics, reason, .{24, 20, 16, 22, 1, 1}, "borrowed font after window close");
     check(m.get_font_default().id == borrowed.id, "same borrowed font after window close");
     open_fixture(title, 384, 176);
-    marker, texture_error := m.create_texture(1, 1, u8.[221, 13, 199, 255]);
+    marker, texture_error := m.load_texture_from_image(.{data = u8.[221, 13, 199, 255], width = 1, height = 1});
     check(marker.id && !texture_error, texture_error);
     draw_scene(384, 176, title, tprint("%/recreated.bmp", args[1]), borrowed, font, release = true, marker = marker);
     check_stale(font);

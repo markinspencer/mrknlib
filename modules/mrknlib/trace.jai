@@ -1,4 +1,4 @@
-Trace_Level :: enum {
+TraceLogLevel :: enum {
     ALL;
     TRACE;
     DEBUG;
@@ -9,17 +9,17 @@ Trace_Level :: enum {
     NONE;
 }
 
-Trace_Callback :: #type (level: Trace_Level, message: string);
+TraceLogCallback :: #type (level: TraceLogLevel, message: string);
 
-set_trace_level :: (level: Trace_Level) {
+set_trace_log_level :: (level: TraceLogLevel) {
     lowest_level = level;
 }
 
-set_trace_callback :: (callback: Trace_Callback) {
+set_trace_log_callback :: (callback: TraceLogCallback) {
     deliver = callback;
 }
 
-trace_log :: (level: Trace_Level, format: string, args: ..Any) {
+trace_log :: (level: TraceLogLevel, format: string, args: ..Any) {
     if level < lowest_level return;
 
     message := sprint(format, ..args);
@@ -38,5 +38,5 @@ trace_log :: (level: Trace_Level, format: string, args: ..Any) {
 
 #import "Basic";
 
-lowest_level := Trace_Level.INFO;
-deliver: Trace_Callback;
+lowest_level := TraceLogLevel.INFO;
+deliver: TraceLogCallback;

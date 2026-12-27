@@ -1,146 +1,114 @@
 # Touch and gestures
 
-`touch_contacts()` lists the fingers on a touch screen. `current_gesture()` tells you what
-they are doing, or what the left mouse button is doing when no finger is down. Both read
-the state of the latest poll, in library and [host](events.md) mode.
-[Declarations](gestures.jai) · [Gamepads](gamepads.md) · [Keyboard and mouse](input.md)
+A gesture is a tap, a swipe or a similar movement. It can come from fingers on a
+touch screen or from the mouse, so you can try all gestures for one finger
+without a touch screen.
 
 ```jai
-draw_fingers :: () {
-    for mrknlib.touch_contacts() draw_marker(it.id, it.x, it.y);
-}
+#import "Basic";
+#import "mrknlib";
 
-turn_page :: (page: *s64) {
-    if mrknlib.current_gesture().kind == {
-        case .SWIPE_LEFT;  page.* += 1;
-        case .SWIPE_RIGHT; page.* -= 1;
+main :: () {
+    init_window(800, 450, "Swipe to turn the page");
+    defer close_window();
+    set_target_fps(60);
+
+    page := 1;
+    while !window_should_close() {
+        if is_gesture_detected(.SWIPE_LEFT) page += 1;
+        if is_gesture_detected(.SWIPE_RIGHT) && page > 1 page -= 1;
+
+        begin_drawing();
+        clear_background(RAYWHITE);
+        draw_text(tprint("Page %", page), 330, 200, 40, DARKBLUE);
+        for 0..get_touch_point_count() - 1 draw_circle(get_touch_position(it), 40, ORANGE);
+        end_drawing();
+        reset_temporary_storage();
     }
 }
 ```
 
-`draw_marker` stands for your own procedure.
-
-## Contacts
-
-`touch_contacts() -> [] Touch_Contact` returns one entry for each finger, in the order the
-fingers landed. There is no limit on their number.
-
-- `id` stays the same until that finger lifts. Ids start at 1 and are not reused while the
-  window is open. After 2147483647 they start again at 1 and skip the ids of fingers that
-  are down.
-- `x` and `y` are logical window units with y down. The
-  [pointer transform](input.md#mouse) does not change them.
-- The library owns the list. Copy what you need after the next poll or `close_window()`.
-- A finger counts when it lands in this window. Motion, lift and cancellation from
-  another window have no effect. With a window ID of zero, SDL can update or end an
-  existing contact on the same device with the same finger ID, but cannot start one.
-- Cancellation ends a contact like a lift. A finger that lands again without lifting
-  ends its old contact and starts a new one.
-- A finger that lands and lifts within one poll never appears in the list. Its tap or
-  swipe is still reported.
-- Losing focus ends every contact and the current gesture. A finger still on the screen
-  counts again once it lifts and lands.
-
-The mouse is never a contact, and a pen acts as the mouse. A touch also moves the pointer
-and presses the left button, because SDL makes mouse events from it. A game that reads
-both contacts and the mouse sees such a touch twice.
-
 ## Gestures
 
-`current_gesture() -> Gesture_State` returns one gesture and its details.
-
-| `kind` | When |
+| Call | What it returns |
 | --- | --- |
-| `.TAP` | In the poll where one finger lands, unless it already drags |
-| `.DOUBLE_TAP` | The same for a second landing less than 0.3 s after the first and less than 0.03 away |
-| `.HOLD` | From the next poll while the finger stays down, and as soon as a second finger lands |
-| `.DRAG` | When the finger moves more than 0.3 s after it landed, until it lifts |
-| `.SWIPE_RIGHT`, `_LEFT`, `_UP`, `_DOWN` | For one poll, when the finger lifts without a drag, faster than 0.2 per second on average |
-| `.PINCH_IN`, `.PINCH_OUT` | When one of two fingers is 0.005 or more from its start. The fingers are closer together than at the start, or not |
-| `.NONE` | Otherwise |
+| `is_gesture_detected(gesture)` | Whether this gesture happens now. |
+| `get_gesture_detected()` | The gesture that happens now, or `.NONE`. |
+| `get_gesture_hold_duration()` | How many seconds a `.HOLD` lasts so far. |
+| `get_gesture_drag_vector()`, `get_gesture_drag_angle()` | How far and in which direction one finger moved since it landed. |
+| `get_gesture_pinch_vector()`, `get_gesture_pinch_angle()` | How far and in which direction the second finger is from the first. |
+| `set_gestures_enabled(flags)` | Nothing. It chooses the gestures that are reported. |
 
-Distances are fractions of the window, so 0.03 is 3 percent of its width along x and 3
-percent of its height along y. Times come from the timestamps of the SDL events, so a slow
-frame does not change a double tap, a drag or a swipe. A [played event](recording.md#gestures)
-brings its recorded time. The fourth tap in a quick row is the
-second double tap.
-
-A swipe goes right within 30 degrees of the right direction and left within 30 degrees of
-the left direction. The rest is up or down.
-
-| Field | Value |
+| `Gesture` | When |
 | --- | --- |
-| `hold_seconds` | Time from the start of the hold to the latest poll during `.HOLD`, else 0 |
-| `drag` | Way from the landing to the finger as a fraction of the window, y down |
-| `drag_angle` | Direction of that way |
-| `pinch` | Way from the first finger to the second as a fraction of the window, y down |
-| `pinch_angle` | Direction of that way |
+| `.TAP` | A finger lands. |
+| `.DOUBLETAP` | A finger lands again at the same place within 0.3 seconds. |
+| `.HOLD` | The finger stays down. |
+| `.DRAG` | The finger moves after more than 0.3 seconds, until it lifts. |
+| `.SWIPE_RIGHT`, `.SWIPE_LEFT`, `.SWIPE_UP`, `.SWIPE_DOWN` | The finger moved fast and lifts. |
+| `.PINCH_IN`, `.PINCH_OUT` | Two fingers move closer together, or apart. |
 
-- One finger fills `drag` and two fingers fill `pinch`. The other pair is 0. All fields are
-  0 when `kind` is `.NONE`.
-- Angles are radians from 0 up to 2π. 0 points right and π/2 points up on the screen. They
-  are measured in window units, so a 45 degree movement reads π/4 in a window of any shape.
-- A hold with one finger starts when it lands. A hold with two fingers starts when the
-  second one lands, and again when a pinch returns to where it started.
-- With two fingers, `.PINCH_IN` and `.PINCH_OUT` compare with the positions when the second
-  finger landed.
-- Moving two fingers side by side at one distance counts as a pinch. Rounding decides
-  whether it is in or out.
-- A third finger ends the gesture. So does lifting one of two fingers. The fingers that
-  remain do nothing more until another finger lands.
-- A finger that lands ends a gesture of the mouse. The mouse makes no gesture while a
-  finger is down. The other mouse buttons never make one.
+- Taps and swipes last for one pass of your loop.
+- There is only one gesture at a time.
+- The vectors count in parts of the window. `0.5` in `x` is half of its width. `y`
+  points down.
+- Angles are in degrees, from 0 to 360. 0 is right and 90 is up on the screen.
+- The left mouse button acts as a finger while no real one is down.
+- A third finger ends the gesture.
 
-`set_enabled_gestures(gestures := ALL_GESTURES)` chooses what `current_gesture()` reports.
-Combine names with `|`, or pass `.NONE` to report nothing. The recognizer keeps running, so
-a swipe is found with holds turned off. The setting needs an open window and returns to
-every gesture when the window closes.
+To get only some gestures, put them together with `|`. `ALL_GESTURES` brings all
+of them back.
 
 ```jai
-mrknlib.set_enabled_gestures(.SWIPE_LEFT | .SWIPE_RIGHT);
+set_gestures_enabled(.SWIPE_LEFT | .SWIPE_RIGHT);
 ```
 
-None of these calls can fail. Without a window there are no contacts and no gesture, and
-`set_enabled_gestures` does nothing.
+You can choose before `init_window`. The choice stays when you close the window and
+open it again. It hides the name of a gesture, but not its vectors and its time.
 
-## raylib names
+## Fingers
 
-| raylib | mrknlib |
+| Call | What it returns |
 | --- | --- |
-| `GetTouchPointCount` | `touch_contacts().count` |
-| `GetTouchPosition`, `GetTouchPointId` | `contacts[index]` has `x`, `y` and `id`. Check `index` against `contacts.count`. |
-| `GetTouchX`, `GetTouchY` | `cast(s32) contacts[0].x`, `cast(s32) contacts[0].y` |
-| `SetGesturesEnabled` | `set_enabled_gestures(gestures)` |
-| `IsGestureDetected` | `current_gesture().kind == .TAP` |
-| `GetGestureDetected` | `current_gesture().kind` |
-| `GetGestureHoldDuration` | `current_gesture().hold_seconds` |
-| `GetGestureDragVector`, `GetGestureDragAngle` | `current_gesture().drag`, `.drag_angle` |
-| `GetGesturePinchVector`, `GetGesturePinchAngle` | `current_gesture().pinch`, `.pinch_angle` |
+| `get_touch_point_count()` | How many fingers are on the screen. |
+| `get_touch_position(index)` | Where a finger is, in window units. |
+| `get_touch_x()`, `get_touch_y()` | Where the first finger is, as whole numbers. |
+| `get_touch_point_id(index)` | A number that stays the same until this finger lifts. |
 
-`contacts` is the result of `touch_contacts()`. The members of `Gesture` have raylib's
-names and values. One call can test several, as in
-`current_gesture().kind & (.PINCH_IN | .PINCH_OUT)`.
+- The index starts at 0 and goes by the order in which the fingers landed. When
+  one lifts, the ones after it move up. Use the id to follow a finger.
+- An index without a finger gives the position -1, -1 and the id -1.
+- Without a finger, `get_touch_position(0)`, `get_touch_x` and `get_touch_y` give
+  the mouse position. The same code then works with both.
+- A finger also moves the mouse and presses its left button. Read either the
+  fingers or the mouse, or you see a touch twice.
+- When the player switches to another window, all fingers and gestures end.
 
 ## Differences from raylib
 
-- raylib copies the mouse into touch point 0 and reports at most 8 points. Read the mouse
-  with [`pointer_position`](input.md#mouse).
-- Angles are radians in window units. raylib returns degrees and first divides x by the
-  width and y by the height, so 45 degrees reads as 59 in a 400 by 240 window. The same
-  change moves the borders between swipe directions.
-- The drag angle is there during a drag. raylib sets it only at the end of a swipe.
-- Any mouse button makes a gesture in raylib.
-- The pointer transform changes nothing here. raylib applies it to the position of a press
-  and not to the movement after it.
-- Hold time starts at the landing. raylib starts it at the next update and starts again on
-  each small movement of two fingers.
+- There is no limit on the number of fingers. raylib reports 8.
+- A tap or swipe that begins and ends between two frames is reported. raylib
+  misses it.
+- raylib stretches angles with the shape of the window, so a movement of 45
+  degrees gives another number there.
+- The angle of a drag is there while you drag. raylib sets it at the end of a
+  swipe. The angle of a pinch is there as soon as the second finger lands. raylib
+  waits until a finger moves.
+- Times are those of the fingers and not of the frames, so a slow frame does not
+  turn a tap into a drag.
+- The time of a hold starts when the finger lands and changes once per frame.
+  raylib starts it one frame later, and with two fingers it starts again at every
+  small movement.
+- Only two taps make a double tap. In raylib the first can also be a swipe or a
+  drag.
+- A third finger ends the gesture. In raylib the old one stays.
+- The finger that is left after a pinch makes no gesture until it lands again, so
+  that lifting it is not a swipe.
+- Only the left mouse button makes gestures. In raylib every button does.
+- When a gesture is over, its vector and angle are 0. A second finger ends the
+  drag of the first. raylib keeps the old numbers.
+- Switching to another window ends all fingers and gestures.
+- `set_mouse_offset` and `set_mouse_scale` do not change fingers and gestures.
 
-These changes replace behavior that looks like a fault in raylib.
-
-- A tap or swipe within one poll is reported. raylib misses it.
-- A third finger ends the gesture. raylib keeps showing the last pinch or hold.
-- The last finger left from a pinch cannot drag or swipe.
-- A tap soon after a swipe, a drag or a pinch is a first tap. raylib calls it a double tap.
-- Vectors and angles return to 0 when the gesture ends. raylib keeps old values.
-
-See the [checks](../../verification/scenarios/gestures.md) for the expected results.
+See the [checks](../../verification/scenarios/gestures.md) for the expected
+results.

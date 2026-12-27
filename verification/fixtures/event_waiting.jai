@@ -100,6 +100,14 @@ check_waiting :: (name: string, draw: ()) {
     print("PASS %\n", name);
 }
 
+draw_first_frame :: () {
+    start := Win.GetTickCount64();
+    draw_scene();
+    taken := Win.GetTickCount64() - start;
+    print("first frame of a new window after % ms\n", taken);
+    check(taken < 5000, "the first frame of a new window took % ms", taken);
+}
+
 expect_running :: (action: string) {
     stop := Win.GetTickCount64() + 500;
     count: s64;
@@ -137,6 +145,7 @@ main :: () {
     check_waiting("draw_frame", draw_with_loop);
 
     open_window(400, 240);
+    draw_first_frame();
     expect_running("a new window");
     succeed("enable_event_waiting", #code m.enable_event_waiting());
     m.disable_event_waiting();

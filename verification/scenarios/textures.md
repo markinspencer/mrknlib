@@ -1,7 +1,8 @@
 # Verify Vulkan textures on Windows
 
 For PNG and JPEG loading, run the [image file checks](image-formats.md)
-on Vulkan and Direct3D 12. Keep the BMP and stride checks below.
+on Vulkan and Direct3D 12. For images in memory, run the
+[texture image checks](texture-images.md). Keep the BMP checks below.
 
 Use a connected Windows x64 desktop with one drawable pixel per logical
 unit. Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
@@ -58,18 +59,17 @@ zero alpha. Count pixels from the upper left.
 
 | Input | Top left | Top right | Bottom left | Bottom right |
 | --- | --- | --- | --- | --- |
-| Raw, stride 15 | 19,41,201,0 | 207,52,21,255 | 3,113,87,184 | 251,229,17,63 |
+| Raw | 19,41,201,0 | 207,52,21,255 | 3,113,87,184 | 251,229,17,63 |
 | [Original BMP](../fixtures/texture.bmp) | 255,17,3,255 | 4,117,57,128 | 31,47,233,64 | 2,5,9,254 |
 
-The raw input has three padding bytes between rows and none at the end.
-The packed replacement must match the padded input. The original 3×2 BMP
+The replacement is uploaded from the same raw bytes again. The original 3×2 BMP
 has a 54-byte header followed by two bottom-up BGRA rows. The fixture
 also writes two variants in `$run` and deletes them before readback.
 Both must keep the same RGB values. Expect alpha 0 for the transparent
 32-bit BMP and alpha 255 for the top-down 24-bit BMP with padded rows.
 
 Check the rejection messages for a missing window, invalid dimensions,
-short buffers, invalid or overflowing strides, bad paths, an invalid BMP
+a buffer one byte too short, a size that overflows, bad paths, an invalid BMP
 signature, and a final pixel missing one byte. Each failed creation must
 return zero for the ID and both dimensions, plus a diagnostic. The fixture
 must be able to delete each malformed file and load the next variant.

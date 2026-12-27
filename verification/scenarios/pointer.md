@@ -108,7 +108,7 @@ double-click can span two polls and miss this regression.
    and queue events for the copy's window ID with `SDL_PeepEvents`.
    Keep the client at 640 by 360.
 2. Run the rows below in order without resetting the color. Before each
-   `poll_events()`, queue the entire row. For zero clicks, queue only
+   `poll_input_events()`, queue the entire row. For zero clicks, queue only
    a motion to the final position. For each click, queue a left button
    down and up at the same position. Place the last click at the listed
    position. Use (140, 88), (160, 96) and (180, 104) in order for any

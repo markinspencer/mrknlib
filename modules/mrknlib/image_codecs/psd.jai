@@ -8,7 +8,7 @@ decode_psd :: (bytes: [] u8) -> Image, error: string {
     if depth != 8 && depth != 16 return .{}, "Only PSD data with 8 or 16 bits per channel is supported.";
     if big16(bytes, 24) != PSD_RGB return .{}, "Only PSD data in RGB mode is supported.";
     if width > MOST_PSD_EDGE || height > MOST_PSD_EDGE return .{}, "A PSD image can have at most 30000 pixels on each edge.";
-    _, size_error := pixel_data_size(xx width, xx height, PixelFormat.UNCOMPRESSED_R8G8B8A8);
+    _, size_error := get_pixel_data_size(xx width, xx height, PixelFormat.UNCOMPRESSED_R8G8B8A8);
     if size_error return .{}, size_error;
 
     reader := Byte_Reader.{bytes = bytes, at = PSD_HEADER_SIZE};
@@ -35,21 +35,21 @@ decode_psd :: (bytes: [] u8) -> Image, error: string {
     row := allocate_bytes(row_size);
     if !row return .{}, OUT_OF_MEMORY;
     defer free(row.data);
-    image, error := create_image(xx width, xx height, PixelFormat.UNCOMPRESSED_R8G8B8A8);
+    image, error := blank_image(xx width, xx height, PixelFormat.UNCOMPRESSED_R8G8B8A8);
     if error return .{}, error;
     for channel: 0..stored_channels-1 for y: 0..height-1 {
         row_error := ifx is_packed then unpack_psd_row(*reader, row) else read_psd_row(*reader, row);
         if row_error {
-            release_image(*image);
+            unload_image(image);
             return .{}, row_error;
         }
-        target := image.pixels.data + y * width * 4 + channel;
+        target := image.data.data + y * width * 4 + channel;
         for x: 0..width-1 target[x * 4] = row[x * depth / 8];
     }
     if stored_channels == 4 {
-        remove_white_matte(image.pixels);
+        remove_white_matte(image.data);
     } else {
-        for 0..width*height-1 image.pixels[it * 4 + 3] = 255;
+        for 0..width*height-1 image.data[it * 4 + 3] = 255;
     }
     return image, "";
 }

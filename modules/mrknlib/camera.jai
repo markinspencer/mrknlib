@@ -49,24 +49,29 @@ get_camera_matrix_2d :: (camera: Camera2D) -> Matrix, bool {
     offset, ok := narrow_point(
         camera.offset.x - (target.x * cosine - target.y * sine),
         camera.offset.y - (target.x * sine + target.y * cosine));
-    x_axis := Vector4.{cast(float32) cosine, cast(float32) sine, 0, 0};
-    if !ok || !Math.is_finite(x_axis.x) || !Math.is_finite(x_axis.y) return .{}, false;
-    return .{x_axis = x_axis, y_axis = .{-x_axis.y, x_axis.x, 0, 0}, offset = .{offset.x, offset.y, 0, 1}}, true;
+    x_axis := Vector2.{cast(float32) cosine, cast(float32) sine};
+    if !ok || !is_finite(x_axis) return matrix_identity(), false;
+    return .{
+        x_axis.x, -x_axis.y, 0, offset.x,
+        x_axis.y, x_axis.x,  0, offset.y,
+        0,        0,         1, 0,
+        0,        0,         0, 1
+    }, true;
 }
 
 camera_matrix :: (camera: Camera3D) -> Matrix, bool {
     axes, ok := view_axes(camera);
-    if !ok return .{}, false;
+    if !ok return matrix_identity(), false;
 
     right, up, forward := narrow(axes.right), narrow(axes.up), narrow(axes.forward);
     eye := widen(camera.position);
     offset := narrow(.{-dot(axes.right, eye), -dot(axes.up, eye), dot(axes.forward, eye)});
-    if !is_finite(offset) return .{}, false;
+    if !is_finite(offset) return matrix_identity(), false;
     return .{
-        .{right.x, up.x, -forward.x, 0},
-        .{right.y, up.y, -forward.y, 0},
-        .{right.z, up.z, -forward.z, 0},
-        .{offset.x, offset.y, offset.z, 1}
+        right.x,    right.y,    right.z,    offset.x,
+        up.x,       up.y,       up.z,       offset.y,
+        -forward.x, -forward.y, -forward.z, offset.z,
+        0,          0,          0,          1
     }, true;
 }
 

@@ -19,8 +19,10 @@ Color :: struct {
 #load "camera_controls.jai";
 #load "pixels.jai";
 #load "image.jai";
+#load "narrowing.jai";
 #load "random.jai";
 #load "trace.jai";
+#load "refusals.jai";
 #load "codecs.jai";
 #load "wait.jai";
 #load "files.jai";

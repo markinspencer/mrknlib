@@ -26,10 +26,29 @@ first section lists what it cannot find. The last two are the
   sounds that overlap, use `load_sound_alias`. Unloading a sound stops it.
 - **Texture parts.** `source` is a `Rectangle` and has no "whole texture"
   default. `dest` gives the size in pixels instead of a scale.
+- **Empty matrices.** `Matrix` is `Matrix4` of Jai's `Math` now. `Matrix.{}` and
+  `m: Matrix;` are all zeros and no longer the identity. Write
+  `matrix_identity()`. Also check `.{}` as an argument and matrices in your own
+  structs.
+- **Numbers of a matrix in memory.** They come row by row now. They used to come
+  column by column, which is `transpose(matrix).floats`.
 - **Results.** `end_frame(owner)` returns `ok, error, presented`. A minimized
   window is no error, so `ok` is true and `presented` is false.
-- **Recorded input.** `save_input_events` writes the new key names and raylib's
-  key numbers. Record old files again.
+- **Triggers.** The triggers of a gamepad go from -1 at rest to 1, as in raylib.
+  They used to go from 0 to 1.
+- **Dropped files.** They stay until you call `unload_dropped_files` or the next
+  files are dropped. They used to be gone after one frame.
+- **Brightness and contrast of an image.** They are whole numbers from -255 to 255
+  and from -100 to 100. They used to go from -1 to 1.
+- **Whole numbers.** Positions, sizes, counts and indexes are `int` and no longer
+  `s32`. Only code that writes the type of a call has to change, for example a
+  variable that holds `draw_rectangle`. `draw_texture(texture, xx position, xx tint)`
+  now takes `xx position` as a whole number and does not compile. Leave out the
+  `xx`, which a `Vector2` and a `Color` do not need.
+- **Freed images.** `unload_image(image)` does not empty your variable. Do not use
+  or free the image again.
+- **Recorded input.** The files contain the new key names, raylib's key numbers
+  and triggers from -1 to 1. Record old files again.
 
 ## Window, time and frames
 
@@ -72,6 +91,7 @@ first section lists what it cannot find. The last two are the
 | `cursor_hidden()` | `is_cursor_hidden()` |
 | `set_cursor_shape` | `set_mouse_cursor` |
 | `clipboard_text()`, `clipboard_image()` | `get_clipboard_text()`, `get_clipboard_image()` |
+| `dropped_files()` | `load_dropped_files()`, then `unload_dropped_files(files)`. `is_file_dropped()` tells whether there are any. |
 | `Key`, `Mouse_Button`, `Cursor_Shape`, `Button_State` | `KeyboardKey`, `MouseButton`, `MouseCursor`, `KeyState` |
 
 ### Keys
@@ -91,6 +111,33 @@ no longer SDL's scancodes. A key without a name is not reported. An
 `.MINUS`, `.CAPS_LOCK` and `.KP_1`. Leave out `#complete` to handle only the keys
 your program uses.
 
+### Gamepads, touch and gestures
+
+| Old | New |
+| --- | --- |
+| `gamepad_connected`, `gamepad_name` | `is_gamepad_available`, `get_gamepad_name` |
+| `gamepad_button_state(gamepad, button)` | Still there. Shorter: `is_gamepad_button_pressed(gamepad, button)` and the like |
+| `next_pressed_gamepad_button()` | `get_gamepad_button_pressed()`. It returns the last button of this pass, the same one on every call. |
+| `gamepad_axis(gamepad, axis)`, `gamepad_axis_count` | `get_gamepad_axis_movement(gamepad, axis)`, `get_gamepad_axis_count` |
+| `add_gamepad_mappings`, `vibrate_gamepad` | `set_gamepad_mappings`, `set_gamepad_vibration` |
+| `Gamepad_Button`, `Gamepad_Axis` | `GamepadButton`, `GamepadAxis` with raylib's names, for example [`.RIGHT_FACE_DOWN`](gamepads.md#buttons) |
+| `touch_contacts()` | `get_touch_point_count()`, then `get_touch_position(index)` and `get_touch_point_id(index)` |
+| `set_enabled_gestures` | `set_gestures_enabled` |
+| `current_gesture()` | `is_gesture_detected(gesture)`, `get_gesture_detected()` and one call for each number, such as `get_gesture_drag_vector()`. [Angles are degrees.](gestures.md#gestures) |
+| `Gesture.DOUBLE_TAP` | `Gesture.DOUBLETAP` |
+
+### Recording
+
+| Old | New |
+| --- | --- |
+| `Input_Event`, `Input_Event_Kind` | `AutomationEvent` with `type` instead of `kind`, `AutomationEventType` |
+| `load_input_events(path)` | `load_automation_event_list(file_name)`. An empty name gives an empty list. |
+| `save_input_events(path, events)` | `export_automation_event_list(list, file_name)` |
+| `start_recording_input(first_frame)` | `set_automation_event_list(*list)`, `set_automation_event_base_frame(frame)`, `start_automation_event_recording()` |
+| `stop_recording_input()` | `stop_automation_event_recording()`. The events are in your list. |
+| `play_input_event(event)` | `play_automation_event(event)` |
+| `array_free(events)` | `unload_automation_event_list(list)` |
+
 ## Drawing
 
 | Old | New |
@@ -102,12 +149,16 @@ your program uses.
 | `create_render_target`, `resize_render_target` | `load_render_texture`, `resize_render_texture` |
 | `release_texture(target)` | `unload_render_texture(target)` |
 | `release_texture(texture)` | `unload_texture(texture)` |
+| `create_texture(width, height, pixels)` | `load_texture_from_image(.{data = pixels, width = width, height = height})`. The rows must follow each other without gaps. |
+| `create_texture_with_mipmaps(width, height, pixels)` | Put the pixels into an image, then call `image_mipmaps(*image)` and `load_texture_from_image(image)`. |
 | `Texture`, `Texture_Filter` | `Texture2D`, `TextureFilter` |
 | Filter `.NEAREST`, `.LINEAR` | `.POINT`, `.BILINEAR` |
 | `Sprite_Source` | `Rectangle` |
 | `begin_effect`, `end_effect` | `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";` |
 
-A render texture is a `RenderTexture2D` and draws as `target.texture`.
+A render texture is a `RenderTexture2D` and draws as `target.texture`. Its third
+field is [`depth`](textures.md#the-depth-of-a-render-texture), so name the fields if
+you write one yourself: `.{id = id, texture = texture}`.
 
 To translate a full `draw_sprite`, multiply the size of the part by the old
 scale for `dest`, and the old origin by the scale too.
@@ -181,12 +232,36 @@ The other camera calls keep their names.
 | `segment_intersection` | `check_collision_lines`, which returns `hit` first and then the point |
 | `quadratic_bezier_point`, `cubic_bezier_point` | `get_spline_point_bezier_quadratic`, `get_spline_point_bezier_cubic` |
 | `catmull_rom_point`, `b_spline_point` | `get_spline_point_catmull_rom`, `get_spline_point_basis` |
-| `random_value` | `get_random_value` |
+| `random_value`, `random_sequence` | `get_random_value`, `load_random_sequence` |
 
 `Rectangle` also names a type in Jacket's `Windows` module. If you import both,
 give one of the imports a name.
 
-## Colors and images
+### Matrices and rotations
+
+The calls have raymath's names now. Angles are still in radians.
+
+| Old | New |
+| --- | --- |
+| `Matrix.{}` | `matrix_identity()` |
+| `matrix.offset.x`, `.y`, `.z` | `matrix._14`, `matrix._24`, `matrix._34` |
+| `matrix.x_axis.y` and the other fields | `matrix._21`, the row first and then the column |
+| `(cast(*[16] float32) *matrix).*` | `transpose(matrix).floats` |
+| `apply(matrix, point)` | `vector2_transform(point, matrix)`, `vector3_transform(point, matrix)`, the other way round. `matrix * v` for a `Vector4`. |
+| `trace`, `determinant`, `inverse_matrix` | `matrix_trace`, `matrix_determinant`, `matrix_invert`. `transpose` keeps its name. If your program also imports `Math`, `determinant` still compiles, but it loses very small and very large scales. |
+| `translation_matrix(offset)`, `scaling_matrix(factors)` | `matrix_translate(x, y, z)`, `matrix_scale(x, y, z)` |
+| `rotation_matrix(axis, radians)`, `rotation_matrix(rotation)` | `matrix_rotate(axis, angle)`, `quaternion_to_matrix(q)` |
+| `frustum_matrix`, `perspective_matrix`, `orthographic_matrix`, `look_at_matrix` | `matrix_frustum`, `matrix_perspective`, `matrix_ortho`, `matrix_look_at` |
+| `compose_matrix`, `decompose_matrix` | `matrix_compose`, `matrix_decompose` |
+| `unproject` | `vector3_unproject` |
+| `rotate(v, axis, radians)` | `vector3_rotate_by_axis_angle(v, axis, angle)`. `rotate(v, radians)` and `rotate(v, rotation)` stay. |
+| `rotation_about(axis, radians)`, `axis_angle(rotation)` | `quaternion_from_axis_angle(axis, angle)`, `quaternion_to_axis_angle(q)` |
+| `rotation_between(from, to)` | `quaternion_from_vector3_to_vector3(from, to)` |
+| `rotation_from_euler(radians)`, `euler_angles(rotation)` | `quaternion_from_euler(pitch, yaw, roll)` with three numbers, `quaternion_to_euler(q)` |
+| `inverse_rotation` | `quaternion_invert` |
+| `cubic_hermite` with a `Quaternion` | `quaternion_cubic_hermite_spline` |
+
+## Colors and pixel formats
 
 | Old | New |
 | --- | --- |
@@ -197,7 +272,7 @@ give one of the imports a name.
 | `with_alpha` | `color_alpha` or `fade` |
 | `tint_color`, `adjust_brightness`, `adjust_contrast` | `color_tint`, `color_brightness`, `color_contrast` |
 | `lerp` of two colors | `color_lerp` |
-| `blend_colors(top, bottom)` | `color_alpha_blend(bottom, top, WHITE)`, the other way round |
+| `blend_colors(top, bottom)` | `color_alpha_blend(bottom, top)`, the other way round |
 | `Pixel_Format` | `PixelFormat` |
 | `.GRAY8`, `.GRAY_ALPHA8` | `.UNCOMPRESSED_GRAYSCALE`, `.UNCOMPRESSED_GRAY_ALPHA` |
 | `.R5G6B5`, `.R5G5B5A1`, `.R4G4B4A4` | The same with `UNCOMPRESSED_` in front |
@@ -206,7 +281,90 @@ give one of the imports a name.
 | `.GRAY16F`, `.RGB16F`, `.RGBA16F` | `.UNCOMPRESSED_R16`, `.UNCOMPRESSED_R16G16B16`, `.UNCOMPRESSED_R16G16B16A16` |
 | Compressed formats such as `.DXT1_RGB` | The same with `COMPRESSED_` in front. PVRTC is spelled `PVRT`. |
 
-The image calls themselves keep their names for now.
+## Images
+
+Every call that changes an image starts with its address, `*image`.
+
+| Old | New |
+| --- | --- |
+| `image.pixels`, `image.mip_levels` | `image.data`, `image.mipmaps` |
+| `release_image(*image)` | `unload_image(image)` |
+| `copy_image` | `image_copy` |
+| `image_is_valid` | `is_image_valid` |
+| `image_from_pixels(pixels, width, height)` | `image_copy(.{data = pixels, width = width, height = height})`. Without `image_copy` the image borrows the pixels. |
+| `create_image(width, height, color)` | `gen_image_color(width, height, color)`, then `image_format` for another format |
+| `decode_image(bytes, type)` | `load_image_from_memory(file_type, file_data)`, the other way round |
+| `load_raw_image` | `load_image_raw` |
+| `load_image_animation`, `decode_image_animation`, `release_image_animation` | `load_image_anim`, `load_image_anim_from_memory`, `unload_image`. All frames are [one after the other in one image](image-files.md#animations). |
+| `export_image(path, image)` | `export_image(image, file_name)`, the other way round |
+| `encode_image(image, type)` | `export_image_to_memory(image, file_type)` |
+| `export_image_code(path, image, name)` | `export_image_as_code(image, file_name)`. The file gives the constant its name. |
+
+### Make images
+
+| Old | New |
+| --- | --- |
+| `gradient_image`, `radial_gradient_image`, `square_gradient_image` | `gen_image_gradient_linear`, `gen_image_gradient_radial`, `gen_image_gradient_square` |
+| `checked_image`, `white_noise_image`, `cellular_image` | `gen_image_checked`, `gen_image_white_noise`, `gen_image_cellular` |
+| `perlin_noise_image` | `gen_image_perlin_noise(width, height, offset_x, offset_y, scale)` |
+| `image_region`, `image_from_channel(image, .RED)` | `image_from_image`, `image_from_channel(image, 0)` |
+
+### Change images
+
+| Old | New |
+| --- | --- |
+| `convert_image` | `image_format` |
+| `resize_image` with `.BICUBIC` or `.NEAREST` | `image_resize`, `image_resize_nn` |
+| `resize_canvas`, `pad_to_power_of_two`, `crop_image` | `image_resize_canvas`, `image_to_pot`, `image_crop` |
+| `build_mip_levels` | `image_mipmaps` |
+| `flip_image` | `image_flip_vertical`, `image_flip_horizontal` |
+| `rotate_image(*image, radians)`, `turn_image` | `image_rotate(*image, degrees)`, `image_rotate_cw`, `image_rotate_ccw` |
+| `tint_image`, `invert_image`, `replace_image_color` | `image_color_tint`, `image_color_invert`, `image_color_replace` |
+| `adjust_image_contrast`, `adjust_image_brightness` | `image_color_contrast`, `image_color_brightness` |
+| `trim_transparent`, `clear_transparent`, `mask_alpha`, `premultiply_alpha` | `image_alpha_crop`, `image_alpha_clear`, `image_alpha_mask`, `image_alpha_premultiply` |
+| `blur_image`, `convolve_image` | `image_blur_gaussian`, `image_kernel_convolution` |
+| `dither_image(*image, .R5G6B5)` | `image_dither(*image, 5, 6, 5, 0)` |
+
+### Read pixels
+
+| Old | New |
+| --- | --- |
+| `color, ok := read_pixel(image, x, y)` | `color, error := get_image_color(image, x, y)` |
+| `color, ok := read_pixel(bytes, format)`, `write_pixel(bytes, format, color)` | `color, error := get_pixel_color(bytes, format)`, `set_pixel_color(bytes, color, format)` |
+| `pixel_data_size` | `get_pixel_data_size` |
+| `image_colors`, `image_palette` | `load_image_colors`, `load_image_palette` |
+| `image_alpha_border` | `get_image_alpha_border` |
+
+### Paint on images
+
+| Old | New |
+| --- | --- |
+| `clear_image` | `image_clear_background` |
+| `paint_pixel`, `paint_line`, `paint_rectangle`, `paint_circle`, `paint_triangle` and the others | `image_draw_pixel`, `image_draw_line` and so on, with the parameters of `draw_pixel`, `draw_line` and so on |
+| `paint_image` | `image_draw_image`, with the parameters of `draw_texture`. [Scaled parts are smooth now.](image-painting.md#draw-one-image-into-another) |
+
+## Files, paths and data
+
+| Old | New |
+| --- | --- |
+| `read_file`, `write_file` | `load_file_data`, `save_file_data` |
+| `read_text`, `write_text` | `load_file_text`, `save_file_text` |
+| `write_bytes_as_code(path, data)` | `export_data_as_code(data, file_name)`, the other way round |
+| `set_read_file_callback`, `set_write_file_callback`, `set_read_text_callback`, `set_write_text_callback` | `set_load_file_data_callback`, `set_save_file_data_callback`, `set_load_file_text_callback`, `set_save_file_text_callback` |
+| `copy_file_to`, `move_file_to` | `file_copy`, `file_move` |
+| `count, error := replace_in_file(...)` | `ok, error := file_text_replace(...)`. It no longer counts. |
+| `scan_directory` | `load_directory_files(dir_path)`, or `load_directory_files(base_path, filter, scan_subdirs)` with a [filter](paths.md#filters) |
+| `release_paths` | `unload_directory_files` |
+| `has_extension(path, ".png", ".jpg")` | `is_file_extension(file_name, ".png;.jpg")` |
+| `is_hidden`, `parent_directory` | `is_file_hidden`, `get_prev_directory_path`. `is_file_hidden` returns an error text and no longer `ok`. |
+| `path_is_absolute`, `file_name_is_valid` | `is_path_absolute`, `is_file_name_valid` |
+| `encode_base64`, `decode_base64` | `encode_data_base64`, `decode_data_base64` |
+| `crc32`, `md5`, `sha1`, `sha256` | `compute_crc32`, `compute_md5`, `compute_sha1`, `compute_sha256` |
+| `set_trace_level`, `set_trace_callback` | `set_trace_log_level`, `set_trace_log_callback` |
+| `Trace_Level`, `Trace_Callback` | `TraceLogLevel`, `TraceLogCallback` |
+
+Jai's `File` module has a `file_move` too. If you import both, give one of the
+imports a name.
 
 ## New calls
 
@@ -220,6 +378,13 @@ The image calls themselves keep their names for now.
 | `set_shapes_texture`, `get_shapes_texture`, `get_shapes_texture_rectangle` | [Fill shapes with a texture](drawing-modes.md#fill-shapes-with-a-texture) |
 | `begin_scissor_mode`, `end_scissor_mode` | [Draw only inside a rectangle](drawing-modes.md#draw-inside-a-rectangle), Vulkan only |
 | `begin_blend_mode`, `end_blend_mode`, `set_blend_factors`, `set_blend_factors_separate` | [Mix colors](drawing-modes.md#mix-colors-with-what-is-already-there) with what is already drawn, Vulkan only |
+| `load_texture_from_image`, `load_image_from_texture`, `update_texture` | Make a texture [from an image](textures.md#from-an-image), [read it back](textures.md#read-a-texture-back) or [change its pixels](textures.md#change-the-pixels), the last one Vulkan only |
+| `set_texture_filter`, `set_texture_wrap`, `gen_texture_mipmaps` | [Smooth](textures.md#filter), [repeated](textures.md#wrap) and [strongly shrunk](textures.md#smaller-levels) textures, Vulkan only |
+| `draw_texture_npatch` | [Frames and buttons of any size](textures.md#frames-and-buttons-of-any-size) |
+| `take_screenshot`, `load_image_from_screen` | [Save or read what the window shows](textures.md#take-a-screenshot), Vulkan only |
+| `toggle_fullscreen`, `set_window_size`, `set_window_title`, `set_window_icon` and others | [Change the open window](windows.md) and ask about the monitors |
+| `image_color_grayscale` | [Takes the color out of an image](image-editing.md#colors-and-alpha) |
+| `file_text_find_index`, `get_directory_file_count` | [Find a text in a file](files.md), [count the files in a directory](paths.md) |
 
 ## Translate a raylib program
 

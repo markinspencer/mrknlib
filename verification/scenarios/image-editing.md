@@ -32,24 +32,24 @@ Values are red channels in rows from the top, from black to white.
 | Image | Expected | Reason |
 | --- | --- | --- |
 | Gradient, 5 by 3, angle 0 | Rows of 0, 128, 255 | 127.5 rounds up |
-| Gradient, 5 by 2, `PI / 2` | 0, 64, 128, 191, 255 | Steps of 63.75 |
-| Gradient, 3 by 2, `PI / 4` | 0, 85, 170 and 85, 170, 255 | Pixel `x + y` of 3 |
-| Gradient, 1 by 1, and 1 by 3 at `PI / 2` | 128 | No length to blend over |
+| Gradient, 5 by 2, angle 90 | 0, 64, 128, 191, 255 | Steps of 63.75 |
+| Gradient, 3 by 2, angle 45 | 0, 85, 170 and 85, 170, 255 | Pixel `x + y` of 3 |
+| Gradient, 1 by 1, and 1 by 3 at 90 | 128 | No length to blend over |
 | Radial, 5 by 4 | Row 2 is 255, 191, 64, 64, 191 | Distance 0.5 / 2 is 0.25 |
-| Radial, solid to 0.5 | Row 2 is 255, 128, 0, 0, 128 | (0.75 - 0.5) / 0.5 |
+| Radial, density 0.5 | Row 2 is 255, 128, 0, 0, 128 | (0.75 - 0.5) / 0.5 |
 | Square, 5 by 4 | Row 2 is 255, 153, 51, 51, 153 | Distance 0.5 / 2.5 is 0.2 |
-| Checks, 5 by 3, cells of 2 by 1 | Red, red, blue, blue, red, then swapped | |
-| Cells of 4 with points at their corners | First row 0, 64, 128, 192, 255 | Distance × 256 / 4 |
+| Checks, 5 by 3, fields of 2 by 1 | Red, red, blue, blue, red, then swapped | |
+| Cellular, fields of 4 with points at their corners | First row 0, 64, 128, 192, 255 | Distance × 256 / 4 |
 | Perlin noise at whole coordinates | 128 | The noise is 0 there |
 
-- White noise with a share of 0 is black and with 1 is white. A share of 0.3
+- White noise with a factor of 0 is black and with 1 is white. A factor of 0.3
   on 20000 pixels must give 5675 to 6325 white pixels, 5 standard deviations.
   The same seed must give the same bytes. A passed generator must leave the
   shared one unchanged.
 - Offsets must move the noise by whole pixels. Scales up to the largest
   `float32` and offsets at both ends of `s32` must work.
-- NaN and infinite angles and scales, shares outside 0 to 1, cells below 1 and
-  bad sizes must fail before anything is allocated.
+- NaN and infinite scales, a density or factor outside 0 to 1, fields below 1
+  and bad sizes must fail before anything is allocated.
 
 ## Check shapes
 
@@ -68,12 +68,13 @@ The test image is 3 by 2 with the grays 10, 20, 30 and 40, 50, 60.
 
 Rectangles outside the image, narrower than one whole pixel, or with NaN or
 infinity must fail. Flips, turns there and back, and four turns must restore
-every byte in every format. `rotate_image` by -5 to 5 quarter turns must give
-the bytes of `turn_image`.
+every byte in every format. `image_rotate` by -450 to 450 degrees in steps of 90
+must give the bytes of as many calls of `image_rotate_cw` or `image_rotate_ccw`.
 
 Alphas of 51, 102 and 255 on a clear 5 by 4 image have the borders
 (1, 1, 2, 2) at 0, (1, 2, 2, 1) at 0.2 and (2, 2, 1, 1) at 0.4. A threshold
-of 1 leaves nothing and must fail.
+of 1 leaves nothing. It must give an empty border without an error, and
+`image_alpha_crop` must keep the image.
 
 The Catmull-Rom and Mitchell formulas give these exact weights.
 
@@ -96,8 +97,8 @@ The Catmull-Rom and Mitchell formulas give these exact weights.
 - A white float image with one clear pixel of infinity or NaN must stay white in
   every pixel that can be seen after resizing, rotating, blurring and in every
   mip level.
-- Pixels of 20 and 200 in turn, 8,500,001 in a row or a column, must not change
-  when they are rotated by 0.00000001.
+- Pixels of 20 and 200 in turn, 8,500,001 in a row or a column, must each appear
+  twice after `image_resize_nn` to twice the length.
 - A NaN must stay within the reach of the filter. It must not cross to other
   rows or columns of an axis that keeps its size.
 - A rotated ramp `10 + 2x + 3y` must be within 0.51 of the exact plane, taken
@@ -110,13 +111,14 @@ The Catmull-Rom and Mitchell formulas give these exact weights.
 | Premultiply | (100, 50, 25, 128) | 100.4, 50.2, 25.1 |
 | Tint (128, 255, 0, 128) | (100, 100, 0, 64) | 100.4, 100, 0, 64.3 |
 | Invert | (55, 155, 205, 128) | |
-| Contrast 0.5 | (255, 66, 0, 128) | (100 - 127.5) × 2.25 + 127.5 is 65.6 |
-| Brightness 0.2 | (211, 131, 91, 128) | 100 + 155 × 0.2 |
-| Brightness -0.5 | (100, 50, 25, 128) | |
+| Contrast 50 | (255, 66, 0, 128) | (100 - 127.5) × 2.25 + 127.5 is 65.6 |
+| Brightness 51 | (251, 151, 101, 128) | 100 + 51 |
+| Brightness -128 | (72, 0, 0, 128) | 200 - 128 |
 
-All 256 values of a channel at 15 amounts, including NaN and values outside
-the range, must equal `adjust_contrast` and `adjust_brightness` exactly. The
-same edits on `RGBA32F` may differ by 1.
+All 256 values of a channel at 16 amounts, including ones outside the range,
+must equal `color_contrast` with a hundredth of the amount, and the channel plus
+the brightness, limited to 0 and 255. The same edits on
+`UNCOMPRESSED_R32G32B32A32` may differ by 1.
 
 Kernels on the 3 by 2 image:
 
@@ -130,8 +132,8 @@ Kernels on the 3 by 2 image:
 | Last of 49 values | All 60 |
 | 9, and -1 | 90, 180, 255 / 255, 255, 255, and all 0 |
 
-An edge kernel that sums to 0 must make an opaque `RGBA8` image clear and keep
-an `RGB8` image visible. Kernels of 0, 2, 3, 5 and 8 values, NaN and infinity
+An edge kernel that sums to 0 must make an opaque `UNCOMPRESSED_R8G8B8A8` image
+clear and keep an `UNCOMPRESSED_R8G8B8` image visible. Kernels of 0, 2, 3, 5 and 8 values, NaN and infinity
 must fail.
 
 Exact fractions give the blurs. 0, 0, 0, 0, 240, 0 with radius 1 becomes
@@ -140,14 +142,14 @@ image or 2147483647 gives the average, 35. Grays 200, 100, 50 with alphas 255,
 51, 0 become 179, 177, 175 with alphas 103, 95, 87. A plain image must stay
 plain in every format.
 
-Six pixels of gray 110 dithered to `R4G4B4A4` must be steps 6, 7, 6 and
+Six pixels of gray 110 dithered to 4 bits per channel must be steps 6, 7, 6 and
 7, 6, 7. The total of each channel over 3072 pixels must move less than 64
-steps. Dithering twice must change nothing. All 21 other formats must fail.
+steps. Dithering twice must change nothing. Eight other sets of bits, such as
+8 8 8 8, 5 5 5 0 and 6 5 5 0, must fail.
 
-Run the [brightness example](../../modules/mrknlib/image-editing.md#change-the-pixels)
-on a 2 by 2 RGBA8 image with two levels of opaque gray 100. Adding 51 steps
-must leave one level of opaque gray 151. Rebuild the mip levels and check
-that the 1 by 1 pixel is now opaque gray 151 too.
+A 2 by 2 image of opaque gray 100 with two mip levels, brightened by 51, must keep
+one level of opaque gray 151. After `image_mipmaps` the 1 by 1 level must be opaque
+gray 151 too.
 
 Masks must take the brightness 255, 0, 76, 150, 29, 77 of white, black, red,
 green, blue and gray, whatever their alpha. Each format must change as the
@@ -190,7 +192,7 @@ The shape and effect fixtures run 24 edits through the same checks.
 | `ImageMipmaps` | 31310 | -2 to 2 | 128 differ by 1 |
 | `ImageColorGrayscale`, `ImageColorInvert`, `ImageColorReplace`, `ImageAlphaMask` | 91744 | 0 to 1 | 0 to 1 |
 | `ImageColorTint`, `ImageColorContrast`, `ImageAlphaPremultiply`, `ImageKernelConvolution` | 372710 | 0 to 1, gray 0 to 2 | 0 to 2 |
-| `ImageColorBrightness` with the loop in the guide | 143350 | -1 to 1 | -1 to 1 |
+| `ImageColorBrightness` | 143350 | -1 to 1 | -1 to 1 |
 | `ImageAlphaClear` | 68808 | None | None |
 | `ImageBlurGaussian`, opaque | 25803 | 0 to 5 | 0 to 3 |
 | `ImageBlurGaussian`, alpha | 8601 | 0 to 4 | 0 to 3 |
@@ -205,7 +207,7 @@ it after each of its four passes. The color edits use the four formats with
 raylib's `ImageRotate` samples half a pixel away, so its pixels are not
 compared directly. Its sizes must match. Its ramp must be within 1.01 of the
 plane taken at pixel corners, which confirms the cause. After 180 degrees it
-leaves blank pixels in the 41 by 23 ramp, and `turn_image` leaves none.
+leaves blank pixels in the 41 by 23 ramp, and `image_rotate` leaves none.
 
 raylib's dithered red averages 2.2 of 255 too high in the 5-bit formats and
 6.2 in the 4-bit format. Here the average must be within 0.05.

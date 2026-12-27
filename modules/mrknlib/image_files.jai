@@ -1,111 +1,97 @@
-Image_Animation :: struct {
-    frames: [] Image;
-    delays: [] float32;
-    allocator: Allocator;
-}
-
-load_image :: (path: string) -> Image, error: string {
-    bytes, unreadable := read_file(path);
+load_image :: (file_name: string) -> Image, error: string {
+    bytes, unreadable := load_file_data(file_name);
     if unreadable return .{}, unreadable;
     defer array_free(bytes);
 
-    image, error := decode_image(bytes, extension_of(path));
-    if error return .{}, tprint("Could not load %. %", path, error);
+    image, error := load_image_from_memory(extension_of(file_name), bytes);
+    if error return .{}, tprint("Could not load %. %", file_name, error);
     return image, "";
 }
 
-load_raw_image :: (path: string, width: s32, height: s32, format: PixelFormat, header_size: s64 = 0) -> Image, error: string {
-    size, size_error := pixel_data_size(width, height, format);
+load_image_raw :: (file_name: string, width: int, height: int, format: PixelFormat, header_size: s64 = 0) -> Image, error: string {
+    size, size_error := get_pixel_data_size(width, height, format);
     if size_error return .{}, size_error;
     if header_size < 0 return .{}, "The header size must be zero or more.";
-    bytes, unreadable := read_file(path);
+    bytes, unreadable := load_file_data(file_name);
     if unreadable return .{}, unreadable;
     defer array_free(bytes);
 
     if bytes.count - header_size < size {
-        return .{}, tprint("Could not load %. It has % bytes and the header and pixels need more.", path, bytes.count);
+        return .{}, tprint("Could not load %. It has % bytes and the header and pixels need more.", file_name, bytes.count);
     }
-    image, error := image_from_pixels(width, height, array_view(bytes, header_size, size), format);
+    image, error := image_copy(.{
+        data = array_view(bytes, header_size, size),
+        width = to_s32(width),
+        height = to_s32(height),
+        format = format
+    });
     return image, error;
 }
 
-decode_image :: (bytes: [] u8, file_type: string = "") -> Image, error: string {
-    type, unknown := detect_type(bytes, file_type);
+load_image_from_memory :: (file_type: string, file_data: [] u8) -> Image, error: string {
+    type, unknown := detect_type(file_data, file_type);
     if unknown return .{}, unknown;
     if type == {
-        case .PNG;  return codecs.decode_png(bytes);
-        case .JPEG; return codecs.decode_jpeg(bytes);
-        case .BMP;  return codecs.decode_bmp(bytes);
-        case .QOI;  return codecs.decode_qoi(bytes);
-        case .PNM;  return codecs.decode_pnm(bytes);
-        case .GIF;  return codecs.decode_gif_image(bytes);
-        case .PSD;  return codecs.decode_psd(bytes);
-        case .PIC;  return codecs.decode_pic(bytes);
-        case .HDR;  return codecs.decode_hdr(bytes);
-        case .DDS;  return codecs.decode_dds(bytes);
+        case .PNG;  return codecs.decode_png(file_data);
+        case .JPEG; return codecs.decode_jpeg(file_data);
+        case .BMP;  return codecs.decode_bmp(file_data);
+        case .QOI;  return codecs.decode_qoi(file_data);
+        case .PNM;  return codecs.decode_pnm(file_data);
+        case .GIF;  return codecs.decode_gif_image(file_data);
+        case .PSD;  return codecs.decode_psd(file_data);
+        case .PIC;  return codecs.decode_pic(file_data);
+        case .HDR;  return codecs.decode_hdr(file_data);
+        case .DDS;  return codecs.decode_dds(file_data);
     }
-    return codecs.decode_tga(bytes);
+    return codecs.decode_tga(file_data);
 }
 
-load_image_animation :: (path: string) -> Image_Animation, error: string {
-    bytes, unreadable := read_file(path);
-    if unreadable return .{}, unreadable;
+load_image_anim :: (file_name: string, delays: *[..] float32 = null) -> Image, frames: s32, error: string {
+    bytes, unreadable := load_file_data(file_name);
+    if unreadable return .{}, 0, unreadable;
     defer array_free(bytes);
 
-    animation, error := decode_image_animation(bytes, extension_of(path));
-    if error return .{}, tprint("Could not load %. %", path, error);
-    return animation, "";
+    image, frames, error := load_image_anim_from_memory(extension_of(file_name), bytes, delays);
+    if error return .{}, 0, tprint("Could not load %. %", file_name, error);
+    return image, frames, "";
 }
 
-decode_image_animation :: (bytes: [] u8, file_type: string = "") -> Image_Animation, error: string {
-    animation := Image_Animation.{allocator = context.allocator};
-    error: string;
-    if detect_type(bytes, file_type) == .GIF {
-        animation.frames, animation.delays, error = codecs.decode_gif_animation(bytes);
-        if error return .{}, error;
-        return animation, "";
+load_image_anim_from_memory :: (file_type: string, file_data: [] u8, delays: *[..] float32 = null) -> Image, frames: s32, error: string {
+    if detect_type(file_data, file_type) == .GIF {
+        image, frames, error := codecs.decode_gif_animation(file_data, delays);
+        return image, frames, error;
     }
-    still: Image;
-    still, error = decode_image(bytes, file_type);
-    if error return .{}, error;
-    animation.frames = .{1, alloc(size_of(Image))};
-    animation.delays = .{1, alloc(size_of(float32))};
-    if !animation.frames.data || !animation.delays.data {
-        release_image(*still);
-        free(animation.frames.data);
-        free(animation.delays.data);
-        return .{}, codecs.OUT_OF_MEMORY;
+    still, error := load_image_from_memory(file_type, file_data);
+    if error return .{}, 0, error;
+    if delays {
+        if !codecs.has_memory(size_of(float32)) {
+            unload_image(still);
+            return .{}, 0, codecs.OUT_OF_MEMORY;
+        }
+        array_resize(delays, 1);
+        delays.*[0] = 0;
     }
-    animation.frames[0] = still;
-    animation.delays[0] = 0;
-    return animation, "";
+    return still, 1, "";
 }
 
-release_image_animation :: (animation: *Image_Animation) {
-    for * animation.frames release_image(it);
-    if animation.frames.data free(animation.frames.data, animation.allocator);
-    if animation.delays.data free(animation.delays.data, animation.allocator);
-    animation.* = .{};
-}
-
-export_image :: (path: string, image: Image) -> bool, error: string {
-    bytes, error := encode_image(image, extension_of(path));
-    if error return false, tprint("Could not export %. %", path, error);
+export_image :: (image: Image, file_name: string) -> bool, error: string {
+    bytes, error := export_image_to_memory(image, extension_of(file_name));
+    if error return false, tprint("Could not export %. %", file_name, error);
     defer array_free(bytes);
-    written, unwritable := write_file(path, bytes);
+    written, unwritable := save_file_data(file_name, bytes);
     return written, unwritable;
 }
 
-encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
-    valid, invalid := image_is_valid(image);
+export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: string {
+    valid, invalid := is_image_valid(image);
     if !valid return .[], invalid;
     level := image_level(image, 0);
 
     type := type_named(file_type);
     if type == .RAW {
-        raw := codecs.allocate_bytes(level.pixels.count);
+        raw := codecs.allocate_bytes(level.data.count);
         if !raw return .[], codecs.OUT_OF_MEMORY;
-        memcpy(raw.data, level.pixels.data, raw.count);
+        memcpy(raw.data, level.data.data, raw.count);
         return raw, "";
     }
     if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi or raw.", file_type);
@@ -116,10 +102,10 @@ encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
     if type == .JPEG && wanted == .UNCOMPRESSED_R8G8B8A8 wanted = .UNCOMPRESSED_R8G8B8;
     if wanted == image.format return encode_bytes(level, type);
 
-    converted, copy_error := copy_image(level);
+    converted, copy_error := image_copy(level);
     if copy_error return .[], copy_error;
-    defer release_image(*converted);
-    changed, convert_error := convert_image(*converted, wanted);
+    defer unload_image(converted);
+    changed, convert_error := image_format(*converted, wanted);
     if !changed return .[], convert_error;
     return encode_bytes(converted, type);
 }
@@ -128,11 +114,7 @@ encode_image :: (image: Image, file_type: string) -> [] u8, error: string {
 
 #import "Basic";
 String :: #import "String";
-codecs :: #import "mrknlib/image_codecs"(Image, PixelFormat, create_blank_image, release_image, pixel_data_size);
-
-create_blank_image :: (width: s32, height: s32, format: PixelFormat) -> Image, error: string {
-    return create_image(width, height, BLANK, format);
-}
+codecs :: #import "mrknlib/image_codecs"(Image, PixelFormat, blank_image, unload_image, get_pixel_data_size);
 
 File_Type :: enum {
     UNKNOWN;

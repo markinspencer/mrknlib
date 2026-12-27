@@ -25,12 +25,10 @@ This prints `{0.6, 0.8}`, `500` and `{130, 240}`.
 | --- | --- | --- |
 | `Vector2`, `Vector3`, `Vector4` | `x, y`, then `z`, then `w` | Zero |
 | `Quaternion` | `x, y, z, w` | `w` is 1, which leaves a point unchanged |
-| `Matrix` | Columns `x_axis`, `y_axis`, `z_axis`, `offset`, each a `Vector4` | Identity |
+| `Matrix` | `_11` to `_44`, the row first and then the column | **All zeros.** Start with [`matrix_identity()`](matrices.md#the-matrix-type). |
 
-`Matrix.offset` holds the translation in `x`, `y` and `z`.
-
-`Vector2`, `Vector3`, `Vector4` and `Quaternion` are the types of Jai's `Math`
-module, so a program can import both modules. `Matrix` belongs to `mrknlib`.
+All five are types of Jai's `Math` module, where `Matrix` is named `Matrix4`. A
+program can import both modules.
 
 ## Operators
 
@@ -69,12 +67,12 @@ an infinity or NaN.
 | `angle_between(a, b)` | `Vector3` angle from 0 to π. |
 | `rotate(v, radians)` | `Vector2` turned about the origin. A positive angle turns +X towards +Y. |
 | `rotate(v, rotation)` | `Vector3` turned by a unit `Quaternion`. |
-| `vector3_rotate_by_quaternion(v, rotation)` | The same turn for a quaternion of any length. Other lengths multiply the result by the squared length. |
-| `rotate(v, axis, radians)` | `Vector3` turned about an axis of any length. A zero axis leaves `v` unchanged. |
+| `vector3_rotate_by_quaternion(v, q)` | The same turn for a quaternion of any length. Other lengths multiply the result by the squared length. |
+| `vector3_rotate_by_axis_angle(v, axis, angle)` | `Vector3` turned about an axis of any length. A zero axis leaves `v` unchanged. |
 | `perpendicular(v)` | `v` crossed with the axis of its smallest component by magnitude. Ties choose x, then y. The result is not normalized. |
 | `orthonormalize(primary, secondary)` | Two unit vectors. The first follows `primary`. The second is at a right angle to it, on the side of `secondary`. |
 | `barycentric(point, a, b, c)` | Weights of `a`, `b` and `c` in `x`, `y` and `z`, then `ok`. The point must lie in the triangle's plane. |
-| `apply(matrix, point)` | `Vector2` or `Vector3` point with translation included. `Vector2` uses z = 0. There is no perspective divide. |
+| `vector2_transform(v, mat)`, `vector3_transform(v, mat)` | The point `v` after a [matrix](matrices.md), with translation. `vector2_transform` uses z = 0. There is no perspective divide. |
 
 ## Cases with no answer
 
@@ -129,22 +127,22 @@ Operators and unqualified names come from `mrknlib`.
 | `VectornClamp`, `VectornClampValue` | `clamp_components(v, low, high)`, `clamp_length(v, low, high)` |
 | `VectornMoveTowards` | `move_towards(v, target, max_distance)` |
 | `VectornReflect`, `VectornRefract` | `reflect(v, normal)`, `refract(v, normal, ratio)` |
-| `VectornTransform` | `apply(matrix, v)` |
+| `Vector2Transform`, `Vector3Transform` | `vector2_transform(v, mat)`, `vector3_transform(v, mat)` |
 | `Vector2Angle`, `Vector2LineAngle`, `Vector3Angle` | `signed_angle(a, b)`, `line_angle(start, end)`, `angle_between(a, b)` |
 | `Vector2Rotate` | `rotate(v, radians)` |
-| `Vector3RotateByQuaternion`, `Vector3RotateByAxisAngle` | `vector3_rotate_by_quaternion(v, rotation)`, `rotate(v, axis, radians)` |
+| `Vector3RotateByQuaternion`, `Vector3RotateByAxisAngle` | `vector3_rotate_by_quaternion(v, q)`, `vector3_rotate_by_axis_angle(v, axis, angle)` |
 | `Vector3Perpendicular`, `Vector3Project`, `Vector3Reject` | `perpendicular(v)`, `project_onto(v, axis)`, `reject_from(v, axis)` |
 | `Vector3OrthoNormalize` | `first, second := orthonormalize(a, b)` |
 | `Vector3CubicHermite` | `cubic_hermite(start, start_tangent, end, end_tangent, amount)` |
 | `Vector3Barycenter` | `weights, ok := barycentric(point, a, b, c)` |
 | `Vector3ToFloatV`, `Vector3ToFloat` | `(cast(*[3] float32) *v).*` copies x, y, z. Without `.*` it points into `v`. |
-| `MatrixToFloatV`, `MatrixToFloat` | `(cast(*[16] float32) *matrix).*` copies the columns in order. The translation is at indices 12 to 14. |
+| `MatrixToFloatV`, `MatrixToFloat` | `transpose(matrix).floats` lists the columns in order. The translation is at indices 12 to 14. Without `transpose` the rows come in order. |
 | `PI` | `PI` from `Math` |
-| `DEG2RAD`, `RAD2DEG` | `degrees * PI / 180`, `radians * 180 / PI` |
+| `DEG2RAD`, `RAD2DEG` | The same names |
 | `EPSILON` | The default `tolerance` of `nearly_equal` |
 | `Vector4UnitW` and the other vector constants | Literals such as `Vector4.{0, 0, 0, 1}` |
 | `QuaternionUnitX`, `QuaternionZeros`, `QuaternionOnes` | `Quaternion.{}`, `Quaternion.{w = 0}`, `Quaternion.{1, 1, 1, 1}` |
-| `MatrixUnit` | `Matrix.{}` |
+| `MatrixUnit` | `matrix_identity()` |
 
 The [matrix guide](matrices.md) covers `Vector3Unproject` and the matrix and
 quaternion functions.

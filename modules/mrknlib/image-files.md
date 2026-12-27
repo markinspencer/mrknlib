@@ -1,185 +1,191 @@
-# Image files
+# Load and save images
 
 These calls read and write files as an [`Image`](pixels.md) in memory. Only
-`clipboard_image` needs a window. To load a PNG, JPEG or BMP file straight to
-the graphics card, use [`load_texture`](images.md).
+`get_clipboard_image` needs a window. To load a picture straight to the graphics
+card, use [`load_texture`](images.md).
 
 ```jai
 #import "Basic";
 #import "mrknlib";
 
 main :: () {
-    image, error := create_image(3, 2, SKYBLUE);
+    image, error := gen_image_color(3, 2, SKYBLUE);
     if error { print("%\n", error); return; }
-    defer release_image(*image);
-    write_pixel(image_row(image, 0), image.format, RED);
+    defer unload_image(image);
+    image_draw_pixel(*image, 0, 0, RED);
 
-    exported, export_error := export_image("sky.png", image);
+    exported, export_error := export_image(image, "sky.png");
     if !exported { print("%\n", export_error); return; }
 
     loaded, load_error := load_image("sky.png");
     if load_error { print("%\n", load_error); return; }
-    defer release_image(*loaded);
-    print("% % % %\n", loaded.width, loaded.height, loaded.format, read_pixel(loaded, 0, 0));
+    defer unload_image(loaded);
+    print("% by %, first pixel %\n", loaded.width, loaded.height, get_image_color(loaded, 0, 0));
 }
 ```
 
-This prints `3 2 RGBA8 {230, 41, 55, 255}`.
+This prints `3 by 2, first pixel {230, 41, 55, 255}`.
 
 | raylib | Jai |
 | --- | --- |
-| `LoadImage` | `image, error := load_image(path);` |
-| `LoadImageFromMemory` | `image, error := decode_image(bytes, file_type);` |
-| `LoadImageRaw` | `image, error := load_raw_image(path, width, height, format, header_size);` |
-| `LoadImageAnim` | `animation, error := load_image_animation(path);` |
-| `LoadImageAnimFromMemory` | `animation, error := decode_image_animation(bytes, file_type);` |
-| `UnloadImage` for an animation | `release_image_animation(*animation);` |
-| `ExportImage` | `ok, error := export_image(path, image);` |
-| `ExportImageToMemory` | `bytes, error := encode_image(image, file_type);` |
-| `ExportImageAsCode` | `ok, error := export_image_code(path, image, name);` |
-| `GetClipboardImage` | `image, error := clipboard_image();` |
+| `LoadImage` | `image, error := load_image(file_name);` |
+| `LoadImageRaw` | `image, error := load_image_raw(file_name, width, height, format, header_size);` |
+| `LoadImageAnim` | `image, frames, error := load_image_anim(file_name);` |
+| `LoadImageAnimFromMemory` | `image, frames, error := load_image_anim_from_memory(file_type, file_data);` |
+| `LoadImageFromMemory` | `image, error := load_image_from_memory(file_type, file_data);` |
+| `UnloadImage` | `unload_image(image);` |
+| `ExportImage` | `ok, error := export_image(image, file_name);` |
+| `ExportImageToMemory` | `file_data, error := export_image_to_memory(image, file_type);` |
+| `ExportImageAsCode` | `ok, error := export_image_as_code(image, file_name);` |
+| `GetClipboardImage` | `image, error := get_clipboard_image();` |
 
-## Reading
+## Load
 
-The first bytes of a file decide its format, so a PNG named `photo.jpg`
-loads. TGA files have no such mark. They need the extension `.tga` or the
-file type `"tga"`. A file type may start with a dot and may use capitals.
+The first bytes of a file decide its format, so a PNG named `photo.jpg` loads.
+Only TGA files have no such mark. They need the ending `.tga`, or the file type
+`"tga"` or `".tga"`.
 
-| Format | Result | Read |
+| Format | What you get | What is read |
 | --- | --- | --- |
-| PNG | `GRAY8`, `GRAY_ALPHA8`, `RGB8` or `RGBA8` | Every color type, bit depth and interlacing. A 16-bit channel keeps its high byte. |
-| JPEG | `GRAY8` or `RGB8` | Baseline and progressive |
-| BMP | `RGB8` or `RGBA8` | 1, 4, 8, 16, 24 and 32 bits without run lengths, in both row orders. A 32-bit file that names no alpha channel is opaque if its fourth byte is 0 everywhere. |
-| QOI | `RGB8` or `RGBA8` | All |
-| PNM | `GRAY8` or `RGB8` | P2, P3, P5 and P6. Values are scaled to 0 to 255. |
-| GIF | `RGBA8` | The first frame, or every frame as an animation |
-| TGA | `GRAY8`, `GRAY_ALPHA8`, `RGB8` or `RGBA8` | Gray, color and palettes, with and without run lengths, from any corner |
-| PSD | `RGBA8` | The merged picture of an RGB file with 8 or 16 bits per channel |
-| PIC | `RGB8` or `RGBA8` | Softimage files with 8 bits per channel. A missing color channel is 255. |
-| HDR | `RGB32F` | Radiance RGBE from the top left. Values can be above 1. The exposure line is ignored. |
-| DDS | See below | DXT1, DXT3, DXT5 and uncompressed color, with their mip levels |
+| PNG | Gray or color with 8 bits, with alpha if the file has it | Everything. A 16-bit channel keeps its high byte. |
+| JPEG | Gray or color | Baseline and progressive files |
+| BMP | Color, with alpha in 32-bit files | 1 to 32 bits per pixel, without run lengths |
+| QOI | Color, with alpha if the file has it | Everything |
+| PNM | Gray or color | P2, P3, P5 and P6 |
+| GIF | Color with alpha | The first frame. `load_image_anim` reads all of them. |
+| TGA | Gray or color, with alpha if the file has it | Gray, color and palettes, also with run lengths |
+| PSD | Color with alpha | The merged picture of an RGB file with 8 or 16 bits per channel |
+| PIC | Color, with alpha if the file has it | Softimage files with 8 bits per channel |
+| HDR | `UNCOMPRESSED_R32G32B32` | Radiance files. Values can be above 1. |
+| DDS | Compressed blocks, or color | DXT1, DXT3, DXT5 and uncompressed files, with their smaller sizes |
 
-A DDS file keeps its blocks as `DXT1_RGB`, `DXT1_RGBA`, `DXT3_RGBA` or
-`DXT5_RGBA`. Uncompressed files become `R5G6B5`, `R5G5B5A1`, `R4G4B4A4`,
-`RGB8` or `RGBA8`. A cube map gives its first face.
-
-`load_raw_image` reads bytes that have no format of their own. It skips
-`header_size` bytes and takes the pixels of one level. Bytes after them are
-ignored.
+`load_image_raw` reads pixels that have no format of their own. It skips
+`header_size` bytes at the start.
 
 ## Animations
 
-`Image_Animation.frames` holds the images. Each entry in `delays` gives the
-seconds to show the corresponding frame. GIF frames are full `RGBA8` images.
-Pixels that no frame has drawn are transparent. A still image gives one frame
-with a delay of 0. It keeps the format and mip levels from `decode_image`.
-Read `animation.frames[0].format` before interpreting its pixels.
+`load_image_anim` puts all frames of a GIF one after the other into `image.data`.
+`width` and `height` are the size of one frame. Load a texture from the image,
+which shows the first frame, and give it the pixels of the next frame when it is
+time:
 
-Call `release_image_animation(*animation)` once for the whole animation.
-It releases the pixels, frames and delays through their original allocators,
-even if `context.allocator` has changed. Keep those allocators alive until
-release. Releasing an empty animation is safe.
+```jai
+#import "Basic";
+#import "mrknlib";
 
-## Writing
+main :: () {
+    init_window(800, 450, "GIF player");
+    defer close_window();
+    set_target_fps(60);
 
-`export_image` takes the format from the extension. `encode_image` takes it
-as an argument. Both write `png`, `bmp`, `tga`, `jpg`, `jpeg`, `qoi` and
-`raw`.
+    frames_of_scarfy, frame_count, error := load_image_anim("scarfy_run.gif");
+    if error { print("%\n", error); return; }
+    defer unload_image(frames_of_scarfy);
+    texture := load_texture_from_image(frames_of_scarfy);
+    defer unload_texture(texture);
 
-- An image with more than 8 bits per channel is converted to 8 bits. Gray
-  stays gray and an image without alpha gets none.
-- BMP and QOI store gray as color.
-- JPEG has quality 90 and no alpha. It keeps the full color resolution.
-- TGA files are not compressed.
-- `raw` writes the bytes as they are in memory. It is the only choice for a
-  compressed image.
-- Only the first mip level is written.
+    frame_size := cast(s64) frames_of_scarfy.width * frames_of_scarfy.height * 4;
+    current_frame, frame_counter := 0, 0;
+    FRAME_DELAY :: 8;
 
-`export_image_code(path, image, name)` writes a Jai file that declares the
-image as a constant with every mip level. Load it next to your own code. The
-importer needs `mrknlib` in its import path. The constant borrows its pixels
-from the program, so copy it before you edit it.
+    while !window_should_close() {
+        frame_counter += 1;
+        if frame_counter >= FRAME_DELAY {
+            frame_counter = 0;
+            current_frame = (current_frame + 1) % frame_count;
+            update_texture(texture, array_view(frames_of_scarfy.data, frame_size * current_frame, frame_size));
+        }
+
+        begin_drawing();
+        clear_background(RAYWHITE);
+        draw_texture(texture, 20, 20);
+        end_drawing();
+        reset_temporary_storage();
+    }
+}
+```
+
+This is raylib's gif example. `update_texture` needs the Vulkan renderer.
+
+A GIF stores how long each frame stays. Pass an array to get these times in
+seconds, and free it afterwards:
+
+```jai
+delays: [..] float32;
+defer array_free(delays);
+image, frame_count, error := load_image_anim("scarfy_run.gif", *delays);
+```
+
+`delays[0]` belongs to the first frame. If the load fails, the array stays empty.
+
+A file with a still picture gives one frame and a delay of 0. It keeps the format
+of `load_image`. The frames of a GIF are always `UNCOMPRESSED_R8G8B8A8`, and
+pixels that no frame has drawn yet are transparent.
+
+## Save
+
+`export_image` takes the format from the ending of the file name, and
+`export_image_to_memory` from `file_type`. Both write `png`, `bmp`, `tga`,
+`jpg`, `jpeg`, `qoi` and `raw`.
+
+- More than 8 bits per channel are rounded to 8.
+- JPEG files have quality 90 and lose the alpha.
+- BMP and QOI files store gray as color.
+- `raw` writes the bytes as they are. It is the only choice for a compressed
+  image.
+- Only the largest size and the first frame are written.
+
+Free the bytes of `export_image_to_memory` with `array_free`.
+
+### As Jai code
+
+`export_image_as_code(image, "sky.jai")` writes a file that builds the image into
+your program. The constant has the name of the file in capitals and ends in
+`_IMAGE`:
 
 ```jai
 #load "sky.jai";
-editable, error := copy_image(SKY);
+
+sky := load_texture_from_image(SKY_IMAGE);
 ```
 
-`name` must be ASCII letters, digits and underscores, must not start with a
-digit and must not be a Jai keyword.
+The image borrows its pixels from the program. Use `image_copy(SKY_IMAGE)` if you
+want to change it. The file imports `mrknlib` itself.
 
 ## Clipboard
 
-`clipboard_image` needs an open window. It reads a PNG, BMP, JPEG or GIF
-picture and prefers PNG, because that keeps alpha. If one kind is damaged it
-tries the next. It returns an error if the clipboard holds no image.
+`get_clipboard_image()` returns the picture that another program copied. It reads
+PNG, BMP, JPEG and GIF, and takes PNG first because it keeps the alpha. It
+returns an error if the clipboard holds no picture or no window is open.
 
-## Ownership and errors
+## Errors and memory
 
-Every image comes from `context.allocator`. Free it with `release_image`.
-Free the bytes of `encode_image` with `array_free`.
+Free every image with `unload_image`. A failed call returns an empty image and a
+reason, and frees everything it used.
 
-A failed call returns an empty result and an error in temporary storage. It
-leaves its arguments as they were and keeps no memory. A failed export of an
-invalid image does not touch the file on disk.
+A damaged or cut file gives an error and not a crash. The size in the file is
+compared with the amount of data first, so a few wrong bytes cannot ask for a
+huge image. An image, or all frames of an animation together, can hold
+`MAX_IMAGE_BYTES`.
 
-Files are read and written through the [file callbacks](files.md), so an
-image can come from a package.
-
-A damaged file is an error, not a crash. The size in a header is compared
-with the amount of data before memory is allocated, so a few bytes cannot
-ask for a large image. Only a GIF may hold small frames on a large empty
-area. A file cut at any point is refused. PNG has checksums, so any changed
-byte that matters is refused. In other formats a changed byte can give wrong
-pixels.
-
-An image can hold at most `MAX_IMAGE_BYTES`, and so can all frames of an
-animation together. A read or write needs extra memory while it runs. For
-PNG, JPEG, BMP, QOI, PNM and GIF the call first asks the allocator for one
-block as large as everything it may need, and gives an error if that fails.
-An allocator that then refuses a smaller request still ends the program.
+Files go through the [file callbacks](files.md#callbacks), so images can come from
+a package.
 
 ## Differences from raylib
 
-- raylib picks PNG, BMP and other stb formats by content once the type is one
-  it knows, and QOI and DDS by the type. It needs the dot in `".png"`. Here
-  the content always decides.
-- raylib 6.2 leaves out JPEG, TGA, PSD, HDR, PIC and PNM unless you build it
-  with their switches. Here they are always included.
-- A GIF without its end mark loads in raylib. Here it counts as cut. raylib
-  also loads frames with too few or too many pixels, and stops without an error
-  at a stray byte after the first frame. Here each is an error.
-- `LoadImageAnim` puts all frames in one buffer and drops the delays.
-- For a GIF frame to be cleared, raylib restores the pixels from before the
-  frame. Here the area becomes transparent, as in web browsers. For a frame
-  to be undone, raylib reads the wrong memory. Here the earlier frame returns.
-- raylib stops an animation at a frame that reaches past the edge. Here the
-  frame is clipped.
-- If a GIF names a background color other than the first, raylib fills
-  undrawn pixels with it. Here they stay transparent.
-- raylib reads a TGA stored from the right as a mirror image, and a palette
-  that does not start at 0 with the wrong colors. An index outside the
-  palette reads as the first color. Here it is an error.
-- raylib refuses a 16-bit PSD with run lengths or gives it wrong pixels. The colors of partly
-  transparent PSD pixels can differ by 1, because raylib drops the fraction.
-- raylib gives wrong pixels for an HDR file in which only some rows have runs.
-  Here each row can have runs or not.
-- raylib does not read P2 and P3 files, and does not scale PNM values with a
-  maximum below 255.
-- raylib swaps red and blue in a 24-bit DDS file stored the usual way, and in
-  a 32-bit one stored red first. It reads 555 as 565 and refuses 32-bit files
-  without alpha. It reserves too little memory for the small mip levels of a
-  compressed file.
-- raylib starts at the first byte if the header and pixels of a raw file do
-  not fit. Here that is an error.
-- `ExportImageToMemory` writes only PNG, and reads other formats as `RGBA8`
-  without converting them. `encode_image` writes every format.
-- `ExportImage` writes QOI only for `RGB8` and `RGBA8`, turns the 16-bit and
-  float formats into `RGBA8`, and drops the alpha of `GRAY_ALPHA8` in a BMP.
-- raylib halves the color resolution of its JPEG files and compresses TGA.
-- `ExportImageAsCode` writes a C header with the first level and takes the
-  names from the file name.
-- `GetClipboardImage` reads only the bitmap on Windows, without PNG, and
-  needs no window.
+- raylib picks some formats by the ending and leaves out JPEG, TGA, PSD, HDR, PIC
+  and PNM unless you build it with their switches. Here the content decides, and
+  all formats are always there.
+- raylib drops the frame times of a GIF. It also loads a GIF without its end
+  mark, and frames with too few pixels. Here these are errors.
+- After a GIF frame that asks to be cleared, the area becomes transparent, as in
+  web browsers. raylib restores the pixels from before the frame.
+- raylib mirrors a TGA file that is stored from the right, swaps red and blue in
+  some DDS files and gives wrong pixels for some 16-bit PSD and mixed HDR files.
+- `ExportImageToMemory` writes only PNG. `ExportImage` drops the alpha of a gray
+  image in a BMP and halves the color resolution of a JPEG.
+- `ExportImageAsCode` writes a C header.
+- `GetClipboardImage` reads only the bitmap on Windows, without alpha.
 
-[Image guide](pixels.md) · [Image file scenario](../../verification/scenarios/image-files.md)
+[Images in memory](pixels.md) ·
+[Image file scenario](../../verification/scenarios/image-files.md)

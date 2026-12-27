@@ -7,6 +7,7 @@ connected desktop. Leave the mouse, the keyboard and the windows alone while the
 from the project root in PowerShell.
 
 ```powershell
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:MRKN_D3D12_DEBUG = '1'
@@ -31,7 +32,7 @@ The loop runs once with `begin_drawing` and once with `draw_frame`.
 | F9 is pressed and released | A few frames are drawn. The key counts as pressed once and released once. Then the loop waits again. |
 | `get_frame_time` after a wait | It does not contain the wait |
 | The close button | The loop ends within half a second, and later frames do not wait |
-| `disable_event_waiting`, or a new window | Frames run without a pause |
+| `disable_event_waiting`, or a new window | Frames run without a pause. The first frame of the new window starts the renderer, so it has its own limit of five seconds. |
 | No window, or a program that reads the events itself | `enable_event_waiting` returns `false` with a reason |
 
 Remove the two folders this run created in `build/`.

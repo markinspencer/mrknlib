@@ -370,38 +370,38 @@ check_unusable_numbers :: () {
         test: (v: [] float32) -> bool;
     }
     probes := Probe.[
-        .{"point_in_rectangle", .[1, 1, 0, 0, 4, 4], (v: [] float32) -> bool {
+        .{"check_collision_point_rec", .[1, 1, 0, 0, 4, 4], (v: [] float32) -> bool {
             return check_collision_point_rec(.{v[0], v[1]}, .{v[2], v[3], v[4], v[5]});
         }},
-        .{"rectangles_overlap", .[0, 0, 4, 4, 3, 2, 4, 4], (v: [] float32) -> bool {
+        .{"check_collision_recs", .[0, 0, 4, 4, 3, 2, 4, 4], (v: [] float32) -> bool {
             return check_collision_recs(.{v[0], v[1], v[2], v[3]}, .{v[4], v[5], v[6], v[7]});
         }},
-        .{"rectangle_intersection", .[0, 0, 4, 4, 3, 2, 4, 4], (v: [] float32) -> bool {
+        .{"get_collision_rec", .[0, 0, 4, 4, 3, 2, 4, 4], (v: [] float32) -> bool {
             shared, hit := overlap_of(.{v[0], v[1], v[2], v[3]}, .{v[4], v[5], v[6], v[7]});
             return hit || !same_rectangle(shared, .{});
         }},
-        .{"point_in_circle", .[1, 1, 0, 0, 5], (v: [] float32) -> bool {
+        .{"check_collision_point_circle", .[1, 1, 0, 0, 5], (v: [] float32) -> bool {
             return check_collision_point_circle(.{v[0], v[1]}, .{v[2], v[3]}, v[4]);
         }},
-        .{"circles_overlap", .[1, 1, 3, 0, 0, 5], (v: [] float32) -> bool {
+        .{"check_collision_circles", .[1, 1, 3, 0, 0, 5], (v: [] float32) -> bool {
             return check_collision_circles(.{v[0], v[1]}, v[2], .{v[3], v[4]}, v[5]);
         }},
-        .{"circle_overlaps_rectangle", .[1, 1, 3, 0, 0, 4, 4], (v: [] float32) -> bool {
+        .{"check_collision_circle_rec", .[1, 1, 3, 0, 0, 4, 4], (v: [] float32) -> bool {
             return check_collision_circle_rec(.{v[0], v[1]}, v[2], .{v[3], v[4], v[5], v[6]});
         }},
-        .{"circle_touches_segment", .[1, 1, 3, 0, 0, 4, 4], (v: [] float32) -> bool {
+        .{"check_collision_circle_line", .[1, 1, 3, 0, 0, 4, 4], (v: [] float32) -> bool {
             return check_collision_circle_line(.{v[0], v[1]}, v[2], .{v[3], v[4]}, .{v[5], v[6]});
         }},
-        .{"point_near_segment", .[1, 1, 0, 0, 4, 4, 2], (v: [] float32) -> bool {
+        .{"check_collision_point_line", .[1, 1, 0, 0, 4, 4, 2], (v: [] float32) -> bool {
             return check_collision_point_line(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, v[6]);
         }},
-        .{"point_in_triangle", .[1, 1, 0, 0, 8, 0, 0, 8], (v: [] float32) -> bool {
+        .{"check_collision_point_triangle", .[1, 1, 0, 0, 8, 0, 0, 8], (v: [] float32) -> bool {
             return check_collision_point_triangle(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]});
         }},
-        .{"point_in_polygon", .[1, 1, 0, 0, 8, 0, 8, 8, 0, 8], (v: [] float32) -> bool {
+        .{"check_collision_point_poly", .[1, 1, 0, 0, 8, 0, 8, 8, 0, 8], (v: [] float32) -> bool {
             return check_collision_point_poly(.{v[0], v[1]}, Vector2.[.{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]}, .{v[8], v[9]}]);
         }},
-        .{"segment_intersection", .[0, 0, 4, 4, 0, 4, 4, 0], (v: [] float32) -> bool {
+        .{"check_collision_lines", .[0, 0, 4, 4, 0, 4, 4, 0], (v: [] float32) -> bool {
             point, hit := meeting_of(.{v[0], v[1]}, .{v[2], v[3]}, .{v[4], v[5]}, .{v[6], v[7]});
             return hit || point.x != 0 || point.y != 0;
         }},
@@ -510,34 +510,34 @@ is_not_parallel :: (c: Case) -> bool {
 }
 
 COMPARISONS :: Comparison.[
-    .{name = "point_in_rectangle",
+    .{name = "check_collision_point_rec",
       ours = (c: Case) -> bool { return check_collision_point_rec(c.point, c.first); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointRec(to_raylib(c.point), to_raylib(c.first)); }},
-    .{name = "rectangles_overlap",
+    .{name = "check_collision_recs",
       ours = (c: Case) -> bool { return check_collision_recs(c.first, c.second); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionRecs(to_raylib(c.first), to_raylib(c.second)); }},
-    .{name = "point_in_circle",
+    .{name = "check_collision_point_circle",
       ours = (c: Case) -> bool { return check_collision_point_circle(c.point, c.vertices[0], c.radius); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointCircle(to_raylib(c.point), to_raylib(c.vertices[0]), c.radius); }},
-    .{name = "circles_overlap",
+    .{name = "check_collision_circles",
       ours = (c: Case) -> bool { return check_collision_circles(c.point, c.radius, c.vertices[0], c.other_radius); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionCircles(to_raylib(c.point), c.radius, to_raylib(c.vertices[0]), c.other_radius); }},
-    .{name = "circle_overlaps_rectangle",
+    .{name = "check_collision_circle_rec",
       ours = (c: Case) -> bool { return check_collision_circle_rec(c.point, c.radius, c.first); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionCircleRec(to_raylib(c.point), c.radius, to_raylib(c.first)); }},
-    .{name = "circle_touches_segment", exact_on_quarters = false,
+    .{name = "check_collision_circle_line", exact_on_quarters = false,
       ours = (c: Case) -> bool { return check_collision_circle_line(c.point, c.radius, c.vertices[0], c.vertices[1]); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionCircleLine(to_raylib(c.point), c.radius, to_raylib(c.vertices[0]), to_raylib(c.vertices[1])); }},
-    .{name = "point_near_segment", comparable = has_length,
+    .{name = "check_collision_point_line", comparable = has_length,
       ours = (c: Case) -> bool { return check_collision_point_line(c.point, c.vertices[0], c.vertices[1], cast(float32) c.threshold); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointLine(to_raylib(c.point), to_raylib(c.vertices[0]), to_raylib(c.vertices[1]), c.threshold); }},
-    .{name = "point_in_triangle", exact_on_quarters = false,
+    .{name = "check_collision_point_triangle", exact_on_quarters = false,
       ours = (c: Case) -> bool { return check_collision_point_triangle(c.point, c.vertices[0], c.vertices[1], c.vertices[2]); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointTriangle(to_raylib(c.point), to_raylib(c.vertices[0]), to_raylib(c.vertices[1]), to_raylib(c.vertices[2])); }},
-    .{name = "point_in_polygon",
+    .{name = "check_collision_point_poly",
       ours = (c: Case) -> bool { return check_collision_point_poly(c.point, c.vertices); },
       theirs = (c: Case) -> bool { return Raylib.CheckCollisionPointPoly(to_raylib(c.point), cast(*Raylib.Vector2) c.vertices.data, 5); }},
-    .{name = "segment_intersection", comparable = is_not_parallel,
+    .{name = "check_collision_lines", comparable = is_not_parallel,
       ours = (c: Case) -> bool { _, hit := meeting_of(c.point, c.vertices[0], c.vertices[1], c.vertices[2]); return hit; },
       theirs = (c: Case) -> bool {
           point: Raylib.Vector2;

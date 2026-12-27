@@ -42,9 +42,9 @@ load_target :: (width: s32, height: s32, format: PixelFormat) -> RenderTexture2D
 
 check_pixels :: (target: RenderTexture2D, expected: [] Pixel, tolerance: float32, name: string) {
     image, error := load_image_from_texture(target.texture);
-    check(!error && image.format == FLOAT && image.pixels.count == expected.count * size_of(Pixel), error);
-    defer release_image(*image);
-    pixels := cast(*Pixel) image.pixels.data;
+    check(!error && image.format == FLOAT && image.data.count == expected.count * size_of(Pixel), error);
+    defer unload_image(image);
+    pixels := cast(*Pixel) image.data.data;
     for wanted, index: expected for channel: 0..3 {
         actual: float32 = pixels[index][channel];
         check(abs(actual - wanted[channel]) <= tolerance, tprint("% pixel % is %, expected %", name, index, pixels[index], wanted));
@@ -76,10 +76,10 @@ check_reading :: () {
     end_texture_mode();
     image, error := load_image_from_texture(target.texture);
     check(!error, error);
-    defer release_image(*image);
-    ok:, error = convert_image(*image, .UNCOMPRESSED_R8G8B8A8);
+    defer unload_image(image);
+    ok:, error = image_format(*image, .UNCOMPRESSED_R8G8B8A8);
     check(ok, error);
-    colors := cast(*Color) image.pixels.data;
+    colors := cast(*Color) image.data.data;
     check(!colors[0].r && !colors[0].a && memcmp(*colors[1], *faint, size_of(Color)) == 0,
           tprint("a faint color comes back as % beside %", colors[1], colors[0]));
 
@@ -96,11 +96,12 @@ check_reading :: () {
 
 check_updates :: () {
     target := load_target(2, 2, FLOAT);
-    pixels := Pixel.[pixel(4, 0.5, 0.25, 0.5), pixel(1, 2, 3, 1), pixel(0, 0, 0, 0), pixel(16, 8, 0, 0.25)];
+    pixels := Pixel.[pixel(4, 0.5, 0.25, 0.5), pixel(0.5, 0.25, 1, 2), pixel(0, 0, 0, 0), pixel(16, 8, 0, 0.25)];
     ok, error := update_texture(target.texture, array_view(bytes_of(pixels), 0, 31));
     check_rejected(ok, error, "The changed part needs 8 bytes for each pixel.");
     ok, error = update_texture(target.texture, bytes_of(pixels));
     check(ok, error);
+    pixels[1] = pixel(0.5, 0.25, 1, 1);
     check_pixels(target, pixels, 0, "whole update");
     changed := Pixel.[pixel(0.5, 0, 32, 1)];
     ok, error = update_texture(target.texture, .{1, 0, 1, 1}, bytes_of(changed));
@@ -195,7 +196,9 @@ main :: () {
     vertices := Mesh_Vertex.[.{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}];
     quad:, error = create_mesh(vertices, u32.[0, 1, 2, 0, 2, 3]);
     check(!error, error);
-    byte_target := load_target(EDGE, EDGE, .UNCOMPRESSED_R8G8B8A8);
+    load_byte_target: (width: int, height: int) -> RenderTexture2D, string = load_render_texture;
+    byte_target:, error = load_byte_target(EDGE, EDGE);
+    check(byte_target.texture.format == .UNCOMPRESSED_R8G8B8A8, error);
     float_target, copy := load_target(EDGE, EDGE, FLOAT), load_target(EDGE, EDGE, FLOAT);
     checkers := load_checkers();
     for 1..3 draw_scene(byte_target, float_target, copy, quad, checkers);

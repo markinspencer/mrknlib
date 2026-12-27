@@ -4,7 +4,7 @@
 
 Position :: struct {
     index: s32;
-    button: m.Gamepad_Button;
+    button: m.GamepadButton;
 }
 
 FACE_AND_MIDDLE_BUTTONS :: Position.[
@@ -24,11 +24,6 @@ JUST_ABOVE_PRESS :: 3277;
 
 PATIENCE_MS :: 20000;
 
-Press :: struct {
-    slot: s64;
-    button: m.Gamepad_Button;
-}
-
 queue_removal :: (pad: Virtual_Pad) {
     event: SDL.SDL_Event;
     event.type = SDL.SDL_EVENT_GAMEPAD_REMOVED;
@@ -36,79 +31,92 @@ queue_removal :: (pad: Virtual_Pad) {
     queue_event(event);
 }
 
-expect_button :: (label: string, slot: s64, button: m.Gamepad_Button, presses: u32, held: bool, released: bool) {
+expect_button :: (label: string, slot: s64, button: m.GamepadButton, presses: u32, held: bool, released: bool) {
     state := m.gamepad_button_state(slot, button);
     check(state.press_count == presses && state.pressed == (presses > 0), "%: % in slot % has % presses", label, button, slot, state.press_count);
     check(state.held == held && state.released == released, "%: % in slot % held % released %", label, button, slot, state.held, state.released);
+    check(m.is_gamepad_button_pressed(slot, button) == (presses > 0), "%: % in slot % pressed", label, button, slot);
+    check(m.is_gamepad_button_down(slot, button) == held, "%: % in slot % down", label, button, slot);
+    check(m.is_gamepad_button_released(slot, button) == released, "%: % in slot % released", label, button, slot);
+    check(m.is_gamepad_button_up(slot, button) == (m.is_gamepad_available(slot) && !held), "%: % in slot % up", label, button, slot);
 }
 
-expect_only_button :: (label: string, slot: s64, button: m.Gamepad_Button, presses: u32, held: bool, released: bool) {
-    for type_info(m.Gamepad_Button).values {
-        other := cast(m.Gamepad_Button) it;
+expect_only_button :: (label: string, slot: s64, button: m.GamepadButton, presses: u32, held: bool, released: bool) {
+    for type_info(m.GamepadButton).values {
+        other := cast(m.GamepadButton) it;
         if other == button expect_button(label, slot, other, presses, held, released);
         else expect_button(label, slot, other, 0, false, false);
     }
 }
 
-expect_presses :: (label: string, expected: .. Press) {
-    for expected {
-        slot, button, ok := m.next_pressed_gamepad_button();
-        check(ok && slot == it.slot && button == it.button, "%: press % is % in slot % (%)", label, it_index, button, slot, ok);
+expect_press :: (label: string, slot: s64, button: m.GamepadButton) {
+    for 1..2 {
+        found, pad := m.get_gamepad_button_pressed();
+        check(found == button && pad == slot, "%: press of % in slot %, expected % in slot %", label, found, pad, button, slot);
     }
-    slot, button, ok := m.next_pressed_gamepad_button();
-    check(!ok && slot == 0 && button == .NONE, "%: extra press % in slot %", label, button, slot);
 }
 
-expect_axis :: (label: string, slot: s64, axis: m.Gamepad_Axis, expected: float32, tolerance: float32 = 0) {
-    actual := m.gamepad_axis(slot, axis);
+expect_no_press :: (label: string) {
+    expect_press(label, 0, .UNKNOWN);
+}
+
+rest_position :: (axis: m.GamepadAxis) -> float32 {
+    return ifx axis == .LEFT_TRIGGER || axis == .RIGHT_TRIGGER then -1 else 0;
+}
+
+expect_axis :: (label: string, slot: s64, axis: m.GamepadAxis, expected: float32, tolerance: float32 = 0) {
+    actual := m.get_gamepad_axis_movement(slot, axis);
     check(abs(actual - expected) <= tolerance, "%: % in slot % is %, expected %", label, axis, slot, actual, expected);
 }
 
 expect_empty :: (label: string, slot: s64) {
-    check(!m.gamepad_connected(slot), "%: slot % is connected", label, slot);
-    check(m.gamepad_name(slot) == "", "%: slot % has a name", label, slot);
-    check(m.gamepad_axis_count(slot) == 0, "%: slot % has axes", label, slot);
-    for type_info(m.Gamepad_Axis).values expect_axis(label, slot, cast(m.Gamepad_Axis) it, 0);
-    expect_only_button(label, slot, .NONE, 0, false, false);
+    check(!m.is_gamepad_available(slot), "%: slot % is connected", label, slot);
+    check(m.get_gamepad_name(slot) == "", "%: slot % has a name", label, slot);
+    check(m.get_gamepad_axis_count(slot) == 0, "%: slot % has axes", label, slot);
+    for type_info(m.GamepadAxis).values {
+        axis := cast(m.GamepadAxis) it;
+        expect_axis(label, slot, axis, rest_position(axis));
+    }
+    expect_only_button(label, slot, .UNKNOWN, 0, false, false);
 }
 
 expect_connected :: (label: string, slot: s64, name: string) {
-    check(m.gamepad_connected(slot) && m.gamepad_name(slot) == name, "%: slot % holds '%', expected '%'", label, slot, m.gamepad_name(slot), name);
+    check(m.is_gamepad_available(slot) && m.get_gamepad_name(slot) == name, "%: slot % holds '%', expected '%'", label, slot, m.get_gamepad_name(slot), name);
 }
 
 expect_vibration_error :: (label: string, slot: s64, left: float32, right: float32, seconds: float32) {
-    ok, error := m.vibrate_gamepad(slot, left, right, seconds);
+    ok, error := m.set_gamepad_vibration(slot, left, right, seconds);
     check(!ok && error, "% must be refused", label);
 }
 
 check_closed :: () {
     expect_empty("closed window", 0);
-    expect_presses("closed window");
+    expect_no_press("closed window");
     expect_vibration_error("vibration without a window", 0, 1, 1, 1);
-    count, error := m.add_gamepad_mappings("");
+    count, error := m.set_gamepad_mappings("");
     check(count == 0 && error, "mappings need a window");
 }
 
 check_buttons :: () {
-    check(type_info(m.Gamepad_Button).values.count == 18, "18 button names");
-    check(type_info(m.Gamepad_Axis).values.count == 6, "6 axis names");
+    check(type_info(m.GamepadButton).values.count == 18, "18 button names");
+    check(type_info(m.GamepadAxis).values.count == 6, "6 axis names");
     for slot: s64.[-1, 0, 7, 8, 1000000] expect_empty("nothing plugged in", slot);
 
     pad := plug_in("Full pad");
     expect_empty("before the poll", 0);
     poll_snapshot();
     expect_connected("full pad", 0, "Full pad");
-    check(m.gamepad_axis_count(0) == 6, "full pad has % axes", m.gamepad_axis_count(0));
-    expect_presses("a new pad has no presses");
+    check(m.get_gamepad_axis_count(0) == 6, "full pad has % axes", m.get_gamepad_axis_count(0));
+    expect_no_press("a new pad has no presses");
 
     for FACE_AND_MIDDLE_BUTTONS {
         set_button(pad, it.index, true);
         poll_snapshot();
         expect_only_button("press", 0, it.button, 1, true, false);
-        expect_presses("press", .{0, it.button});
+        expect_press("press", 0, it.button);
         poll_snapshot();
         expect_only_button("hold", 0, it.button, 0, true, false);
-        expect_presses("hold");
+        expect_no_press("hold");
 
         set_button(pad, it.index, false);
         if it.index == GUIDE wait_for_release(it.button);
@@ -117,13 +125,13 @@ check_buttons :: () {
         poll_snapshot();
         expect_only_button("rest", 0, it.button, 0, false, false);
     }
-    unknown := m.gamepad_button_state(0, cast(m.Gamepad_Button) 999);
+    unknown := m.gamepad_button_state(0, cast(m.GamepadButton) 999);
     check(!unknown.pressed && !unknown.held && !unknown.released, "unknown button");
     unplug(*pad);
     poll_snapshot();
 }
 
-wait_for_release :: (button: m.Gamepad_Button) {
+wait_for_release :: (button: m.GamepadButton) {
     deadline := SDL.SDL_GetTicks() + PATIENCE_MS;
     while m.gamepad_button_state(0, button).held {
         check(SDL.SDL_GetTicks() < deadline, "% was never released", button);
@@ -134,9 +142,12 @@ wait_for_release :: (button: m.Gamepad_Button) {
 check_axes :: () {
     pad := plug_in("Full pad");
     poll_snapshot();
-    for axis: type_info(m.Gamepad_Axis).values expect_axis("rest", 0, cast(m.Gamepad_Axis) axis, 0);
+    for type_info(m.GamepadAxis).values {
+        axis := cast(m.GamepadAxis) it;
+        expect_axis("rest", 0, axis, rest_position(axis));
+    }
 
-    for axis: m.Gamepad_Axis.[.LEFT_X, .LEFT_Y, .RIGHT_X, .RIGHT_Y] {
+    for axis: m.GamepadAxis.[.LEFT_X, .LEFT_Y, .RIGHT_X, .RIGHT_Y] {
         index := cast(s32) it_index;
         expect_raw_axis(pad, index, axis, LEAST, -1);
         expect_raw_axis(pad, index, axis, -16384, -0.5);
@@ -144,29 +155,30 @@ check_axes :: () {
         expect_raw_axis(pad, index, axis, MOST, 1);
         expect_raw_axis(pad, index, axis, 0, 0);
     }
-    for axis: m.Gamepad_Axis.[.LEFT_TRIGGER, .RIGHT_TRIGGER] {
+    for axis: m.GamepadAxis.[.LEFT_TRIGGER, .RIGHT_TRIGGER] {
         index := cast(s32) it_index + LEFT_PULL;
         expect_raw_axis(pad, index, axis, MOST, 1);
-        expect_raw_axis(pad, index, axis, 0, 0.5, 0.0001);
-        expect_raw_axis(pad, index, axis, LEAST, 0);
+        expect_raw_axis(pad, index, axis, 0, 0, 0.0002);
+        expect_raw_axis(pad, index, axis, LEAST, -1);
     }
-    expect_axis("unknown axis", 0, cast(m.Gamepad_Axis) 999, 0);
+    expect_axis("unknown axis", 0, cast(m.GamepadAxis) 999, 0);
     unplug(*pad);
     poll_snapshot();
 
     pad = plug_in("Two axis pad", axes = 2);
     poll_snapshot();
-    check(m.gamepad_axis_count(0) == 2, "two axis pad has % axes", m.gamepad_axis_count(0));
+    check(m.get_gamepad_axis_count(0) == 2, "two axis pad has % axes", m.get_gamepad_axis_count(0));
     unplug(*pad);
     poll_snapshot();
 }
 
-expect_raw_axis :: (pad: Virtual_Pad, index: s32, axis: m.Gamepad_Axis, raw: s64, expected: float32, tolerance: float32 = 0) {
+expect_raw_axis :: (pad: Virtual_Pad, index: s32, axis: m.GamepadAxis, raw: s64, expected: float32, tolerance: float32 = 0) {
     set_axis(pad, index, raw);
     poll_snapshot();
-    for type_info(m.Gamepad_Axis).values {
-        if it == cast(s64) axis expect_axis(tprint("raw %", raw), 0, axis, expected, tolerance);
-        else expect_axis(tprint("raw % on %", raw, axis), 0, cast(m.Gamepad_Axis) it, 0);
+    for type_info(m.GamepadAxis).values {
+        other := cast(m.GamepadAxis) it;
+        if other == axis expect_axis(tprint("raw %", raw), 0, axis, expected, tolerance);
+        else expect_axis(tprint("raw % on %", raw, axis), 0, other, rest_position(other));
     }
 }
 
@@ -174,14 +186,14 @@ check_trigger_buttons :: () {
     pad := plug_in("Full pad");
     poll_snapshot();
     for index: s32.[LEFT_PULL, RIGHT_PULL] {
-        button := ifx index == LEFT_PULL then m.Gamepad_Button.LEFT_TRIGGER_2 else .RIGHT_TRIGGER_2;
+        button := ifx index == LEFT_PULL then m.GamepadButton.LEFT_TRIGGER_2 else .RIGHT_TRIGGER_2;
         set_axis(pad, index, JUST_BELOW_PRESS);
         poll_snapshot();
         expect_only_button("below the press point", 0, button, 0, false, false);
         set_axis(pad, index, JUST_ABOVE_PRESS);
         poll_snapshot();
         expect_only_button("above the press point", 0, button, 1, true, false);
-        expect_presses("trigger press", .{0, button});
+        expect_press("trigger press", 0, button);
         set_axis(pad, index, MOST);
         poll_snapshot();
         expect_only_button("full pull", 0, button, 0, true, false);
@@ -190,7 +202,7 @@ check_trigger_buttons :: () {
         set_axis(pad, index, LEAST);
         poll_snapshot();
         expect_only_button("let go, pull and let go", 0, button, 1, false, true);
-        expect_presses("second trigger press", .{0, button});
+        expect_press("second trigger press", 0, button);
     }
     unplug(*pad);
     poll_snapshot();
@@ -215,12 +227,12 @@ check_press_order :: () {
     expect_button("second pad", 1, .RIGHT_FACE_DOWN, 0, false, false);
     expect_axis("first pad", 0, .LEFT_X, -1);
     expect_axis("second pad", 1, .LEFT_X, 0);
-    expect_presses("press order", .{1, .RIGHT_FACE_RIGHT}, .{0, .RIGHT_FACE_DOWN}, .{1, .LEFT_TRIGGER_2}, .{0, .RIGHT_FACE_DOWN});
+    expect_press("last of four presses", 0, .RIGHT_FACE_DOWN);
 
     set_button(first, B, true);
     poll_snapshot();
     poll_snapshot();
-    expect_presses("unread presses drop");
+    expect_no_press("unread presses drop");
     unplug(*first);
     unplug(*second);
     poll_snapshot();
@@ -238,11 +250,11 @@ check_unplugging :: () {
     poll_snapshot();
     unplug(*first);
     poll_snapshot();
-    check(!m.gamepad_connected(0), "unplugged pad is gone");
+    check(!m.is_gamepad_available(0), "unplugged pad is gone");
     expect_button("unplugged while held", 0, .RIGHT_FACE_DOWN, 0, false, true);
     expect_button("unplugged while pulled", 0, .RIGHT_TRIGGER_2, 0, false, true);
     expect_axis("unplugged", 0, .LEFT_X, 0);
-    expect_axis("unplugged", 0, .RIGHT_TRIGGER, 0);
+    expect_axis("unplugged", 0, .RIGHT_TRIGGER, -1);
     expect_connected("other pad stays", 1, "Second pad");
     expect_button("other pad stays", 1, .RIGHT_FACE_RIGHT, 0, true, false);
     expect_axis("other pad stays", 1, .LEFT_X, -1);
@@ -253,13 +265,13 @@ check_unplugging :: () {
     poll_snapshot();
     expect_connected("lowest free slot", 0, "Third pad");
     expect_connected("lowest free slot", 1, "Second pad");
-    expect_only_button("third pad starts at rest", 0, .NONE, 0, false, false);
+    expect_only_button("third pad starts at rest", 0, .UNKNOWN, 0, false, false);
     set_button(third, B, true);
     set_axis(third, STICK_X, MOST);
     poll_snapshot();
     queue_removal(third);
     poll_snapshot();
-    check(!m.gamepad_connected(0), "removal event alone");
+    check(!m.is_gamepad_available(0), "removal event alone");
     expect_button("removal event alone", 0, .RIGHT_FACE_RIGHT, 0, false, true);
     expect_axis("removal event alone", 0, .LEFT_X, 0);
     unplug(*second);
@@ -280,19 +292,19 @@ check_events_without_a_gamepad :: () {
     queue_event(event);
     poll_snapshot();
     expect_empty("events that name no gamepad", 0);
-    expect_presses("events that name no gamepad");
+    expect_no_press("events that name no gamepad");
 }
 
 check_slot_limit :: () {
     pads: [9] Virtual_Pad;
     for *pads it.* = plug_in("One of many");
     poll_snapshot();
-    for 0..7 check(m.gamepad_connected(it), "slot % is filled", it);
+    for 0..7 check(m.is_gamepad_available(it), "slot % is filled", it);
     expect_empty("ninth pad", 8);
 
     unplug(*pads[3]);
     poll_snapshot();
-    check(!m.gamepad_connected(3), "slot 3 is free");
+    check(!m.is_gamepad_available(3), "slot 3 is free");
     replacement := plug_in("Replacement");
     poll_snapshot();
     expect_connected("freed slot", 3, "Replacement");
@@ -315,15 +327,15 @@ check_focus :: () {
     set_button(pad, B, true);
     set_axis(pad, LEFT_PULL, 30000);
     poll_snapshot();
-    expect_only_button("without focus", 0, .NONE, 0, false, false);
-    expect_axis("letting go without focus", 0, .LEFT_TRIGGER, 0.95776, 0.0001);
-    expect_presses("without focus");
+    expect_only_button("without focus", 0, .UNKNOWN, 0, false, false);
+    expect_axis("letting go without focus", 0, .LEFT_TRIGGER, 0.91552, 0.0002);
+    expect_no_press("without focus");
     set_button(pad, A, false);
     set_button(pad, B, false);
     set_axis(pad, LEFT_PULL, LEAST);
     check(SDL.SDL_ShowWindow(fixture_window) && SDL.SDL_GetKeyboardFocus() == fixture_window, "regain focus");
     poll_snapshot();
-    expect_only_button("focus regained", 0, .NONE, 0, false, false);
+    expect_only_button("focus regained", 0, .UNKNOWN, 0, false, false);
     set_button(pad, A, true);
     poll_snapshot();
     expect_only_button("press after regaining focus", 0, .RIGHT_FACE_DOWN, 1, true, false);
@@ -332,7 +344,7 @@ check_focus :: () {
 }
 
 expect_vibration :: (vibration: *Vibration, left: float32, right: float32, seconds: float32, low: u16, high: u16) {
-    ok, error := m.vibrate_gamepad(1, left, right, seconds);
+    ok, error := m.set_gamepad_vibration(1, left, right, seconds);
     check(ok && !error, "vibrate (%, %) for % s: %", left, right, seconds, error);
     check(vibration.low == low && vibration.high == high, "vibrate (%, %) for % s sent (%, %)", left, right, seconds, vibration.low, vibration.high);
 }
@@ -383,7 +395,7 @@ gamepad_id :: (pad: Virtual_Pad) -> string {
 }
 
 expect_mappings :: (label: string, text: string, count: s64, error_line: string = "") {
-    added, error := m.add_gamepad_mappings(text);
+    added, error := m.set_gamepad_mappings(text);
     check(added == count, "%: % mappings, expected % (%)", label, added, count, error);
     if error_line check(begins_with(error, error_line), "%: error '%', expected one for '%'", label, error, error_line);
     else check(!error, "%: %", label, error);
@@ -409,7 +421,7 @@ check_mappings :: () {
     expect_mappings("two good lines and a bad one", text, 2, "Line 3 ");
     poll_snapshot();
     expect_connected("mapped while plugged in", 0, "Mapped pad");
-    check(m.gamepad_axis_count(0) == 1, "mapped pad has % axes", m.gamepad_axis_count(0));
+    check(m.get_gamepad_axis_count(0) == 1, "mapped pad has % axes", m.get_gamepad_axis_count(0));
     set_button(pad, B, true);
     set_axis(pad, 1, MOST);
     poll_snapshot();
@@ -475,7 +487,7 @@ check_close_while_plugged_in :: () {
     m.close_window();
     plugged = 0;
     expect_empty("after closing", 0);
-    expect_presses("after closing");
+    expect_no_press("after closing");
     check(SDL.SDL_WasInit(0) == subsystems, "closing the window leaves no subsystem running");
 
     open_fixture_window();

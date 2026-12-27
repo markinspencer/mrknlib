@@ -8,7 +8,7 @@ decode_dds :: (bytes: [] u8) -> Image, error: string {
     height, width := little32(bytes, 12), little32(bytes, 16);
     levels := max(little32(bytes, 28), 1);
     if max(width, height, levels) > MOST_DDS_EDGE return .{}, "The DDS data has an impossible size.";
-    size, size_error := pixel_data_size(xx width, xx height, layout.format, xx levels);
+    size, size_error := get_pixel_data_size(xx width, xx height, layout.format, xx levels);
     if size_error return .{}, size_error;
     if bytes.count - DDS_HEADER_SIZE < size return .{}, DDS_CUT_SHORT;
 
@@ -20,8 +20,8 @@ decode_dds :: (bytes: [] u8) -> Image, error: string {
         width = xx width,
         height = xx height,
         format = layout.format,
-        mip_levels = xx levels,
-        pixels = pixels,
+        mipmaps = xx levels,
+        data = pixels,
         allocator = context.allocator
     }, "";
 }

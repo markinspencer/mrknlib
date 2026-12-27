@@ -15,15 +15,21 @@ with spaces. Vulkan uses its default `build` output. Direct3D 12 uses an
 explicit output path and asset source. The Direct3D 12 source includes a
 second image in a subdirectory. The check compares each package's complete
 asset inventory and file contents with its selected source. Each package
-also receives the matching shader folder and SDL3. Vulkan uses `shaders`
-and Direct3D 12 uses `dxil`. Each folder contains exactly fifteen modules
+also receives the matching shader folder. It receives `SDL3.dll` only if
+the program imports it, which is the case when `JAIC_NATIVE_LIBS` points to
+the SDL folder. Vulkan uses `shaders` and Direct3D 12 uses `dxil`. Each folder contains exactly fifteen modules
 and four manifests, `defaults.sha256`, `effects.sha256`, `lighting.sha256`
 and `filtering.sha256`. The check recomputes every manifest from its modules
 in the [documented order](../../shaders/README.md#package-files). It also runs
 `tools/build-shaders.ps1` on its own from `Unrelated Launch` and applies
 the same inventory check to that output.
 Check the logs in `evidence` and the runtime files in `Moved Packages`.
-Use `--build-only` for an isolated build check that skips execution and capture.
+Use `--build-only` for an isolated build check that skips the windows and captures.
+
+It also builds [a program that never opens a window](../fixtures/package_without_window.jai)
+on both backends. That package holds the program, the build marker and, if Jacket
+has FreeType, its notice. It has no SDL and no shaders. The program runs and prints
+the red pixel `{230, 41, 55, 255}`.
 
 Both executables run from `Unrelated Launch`, which has competing shader
 folders and images. The fixture checks the reported renderer and all

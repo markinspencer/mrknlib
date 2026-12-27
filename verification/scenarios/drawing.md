@@ -87,10 +87,10 @@ where the fixture reports it.
 | [Batching](batching.md) | 1, 1000, 5, 1, 1, 3, 0 | The 1,000-rectangle grid and the split match their references |
 | [Camera](camera.md) | 1, 1, 1, 1 | Pick the zoomed and resized markers at their centers |
 | [Textures](textures.md) | 0, 0, 0 | The three clear colors and all uploaded bytes |
-| [Sprites](sprites.md) | 2, 7, 1, 5, 2, 1 | Atlas corners, alpha and queued release |
-| [Shapes](shapes.md) | 13, 13, 8, 1, 1, 5 | Clipped lines, rings and transparent layers |
+| [Sprites](sprites.md) | 2, 7, 1, 5, 2, 1, 1 | Atlas corners, alpha, queued release and mirrored parts |
+| [Shapes](shapes.md) | 13, 13, 8, 3, 1, 1, 5, 1 | Clipped lines, rings, transparent layers and rings that grow outward |
 | [Effects](effects.md) | 3, 3, 8, 6, 2 | Parameter changes and the following plain sprite |
-| [Targets](targets.md) | 13, 5, 10, 5, 2 | Corner colors, alpha, restored tint and viewport |
+| [Targets](targets.md) | 13, 5, 10, 5, 2, 5, 5, 5 | Corner colors, alpha, restored tint and viewport |
 | [Text](text.md) | 0, 23, 32 frames of 3, 28, 32 frames of 5, 1, 5 | Baselines, accents, fallback and the 5 by 11 clipped cell |
 
 Check the fifth batching frame for 6,000 vertices in one draw. In the

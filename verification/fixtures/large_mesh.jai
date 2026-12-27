@@ -116,7 +116,7 @@ main :: () {
     ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     texture_start := ticks();
-    texture, texture_error := mrknlib.create_texture(3, 2, source.pixels);
+    texture, texture_error := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
     texture_end := ticks();
     memset(source.pixels.data, 0, source.pixels.count);
     check(texture.id && !texture_error, texture_error);

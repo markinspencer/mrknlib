@@ -13,7 +13,7 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-wait_for_drawable :: (hwnd: Win.HWND, width: s32, height: s32) {
+wait_for_drawable :: (hwnd: Win.HWND, width: s32, height: s32, minimized := false) {
     deadline := Win.GetTickCount64() + 5000;
     while true {
         mrknlib.poll_input_events();
@@ -21,12 +21,12 @@ wait_for_drawable :: (hwnd: Win.HWND, width: s32, height: s32) {
         w, h := mrknlib.get_render_width(), mrknlib.get_render_height();
         client: Win.RECT;
         check(Win.GetClientRect(hwnd, *client) != 0, "read client area");
-        minimized := Win.IsIconic(hwnd) != 0;
-        ready := ifx width == 0 then minimized else
-            !minimized && client.right == width && client.bottom == height;
+        iconic := Win.IsIconic(hwnd) != 0;
+        shown := minimized || (client.right == width && client.bottom == height);
+        ready := iconic == minimized && mrknlib.is_window_minimized() == minimized && shown;
         if ready && w == width && h == height return;
         check(Win.GetTickCount64() < deadline, tprint("expected %x%, drawable %x%, client %x%, minimized %",
-            width, height, w, h, client.right, client.bottom, minimized));
+            width, height, w, h, client.right, client.bottom, iconic));
         sleep_milliseconds(1);
     }
 }
@@ -75,15 +75,15 @@ visible_frames :: (expected: mrknlib.RendererBackend, title: string, file: strin
     check(capture.check_clear(title, file, rgb), file);
 }
 
-suspend :: (hwnd: Win.HWND) {
+suspend :: (hwnd: Win.HWND, width: s32, height: s32) {
     previous := mrknlib.renderer_info();
     check(previous.active, "expected active swapchain before minimizing");
     previous.device_name = copy_string(previous.device_name);
     defer free(previous.device_name);
     Win.ShowWindow(hwnd, Win.SW_SHOWMINNOACTIVE);
-    wait_for_drawable(hwnd, 0, 0);
+    wait_for_drawable(hwnd, width, height, minimized = true);
     check_previous("minimized", previous);
-    print("BEGIN suspended 0x0\n");
+    print("BEGIN suspended\n");
     for 1..3 {
         mrknlib.poll_input_events();
         ok, error := present_clear(.{r = 255, b = 255});
@@ -128,13 +128,13 @@ main :: () {
         resize(hwnd, 520, 320);
         check_previous("resized-before-presentation", previous);
         visible_frames(expected, title, tprint("grow-%.bmp", session), .[229, 121, 34]);
-        suspend(hwnd);
+        suspend(hwnd, 520, 320);
         wait_for_drawable(hwnd, 520, 320);
         visible_frames(expected, title, tprint("restore-large-%.bmp", session), .[40, 179, 102]);
 
         resize(hwnd, 360, 200);
         visible_frames(expected, title, tprint("shrink-%.bmp", session), .[173, 41, 103]);
-        suspend(hwnd);
+        suspend(hwnd, 360, 200);
         wait_for_drawable(hwnd, 360, 200);
         visible_frames(expected, title, tprint("restore-small-%.bmp", session), .[75, 52, 198]);
 

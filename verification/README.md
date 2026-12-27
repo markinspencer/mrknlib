@@ -71,6 +71,7 @@ them shows a window.
 | Colors | [Colors](scenarios/colors.md) |
 | CPU images, pixel formats | [Pixels](scenarios/pixels.md) |
 | Loading, decoding and exporting images | [Image files](scenarios/image-files.md) |
+| Screenshots and reading the window | [Reading the window](scenarios/reading-window.md) |
 | Generating and editing images | [Image editing](scenarios/image-editing.md) |
 | Painting into images | [Image painting](scenarios/image-painting.md) |
 | File contents | [Files](scenarios/files.md) |
@@ -107,6 +108,9 @@ an effect shader fails to load.
 Run the [drawing mode checks](scenarios/drawing-modes.md) on Windows after
 changing the clip, blend modes, clears, kept render textures or the texture for
 shapes.
+
+Run the [whole number checks](scenarios/whole-numbers.md) on Windows after
+changing a public call that takes a position, size, count, index or limit.
 
 Run the [render target checks](scenarios/targets.md) on Windows after
 changing offscreen drawing, texture sampling, viewport or effect

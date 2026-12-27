@@ -68,7 +68,7 @@ create_arrow :: () -> mrknlib.Texture2D, string {
             pixels[11*y + x] = color;
         }
     }
-    return mrknlib.create_texture(11, 11, .{size_of(pixels), xx pixels.data});
+    return mrknlib.load_texture_from_image(.{data = .{size_of(pixels), xx pixels.data}, width = 11, height = 11});
 }
 
 main :: () {

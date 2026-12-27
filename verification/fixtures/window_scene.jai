@@ -55,17 +55,21 @@ scene_rgb :: (x: s64, y: s64) -> [3] u8 {
 }
 
 draw_scene :: () {
+    succeed("begin_drawing", #code m.begin_drawing());
+    draw_marks();
+    succeed("end_drawing", #code m.end_drawing());
+    check(!m.window_should_close(), "unexpected close request");
+    reset_temporary_storage();
+}
+
+draw_marks :: () {
     right := m.get_screen_width() - MARK;
     bottom := m.get_screen_height() - MARK;
-    succeed("begin_drawing", #code m.begin_drawing());
     m.clear_background(color(BLUE));
     m.draw_rectangle(0, 0, MARK, MARK, color(RED));
     m.draw_rectangle(right, 0, MARK, MARK, color(GREEN));
     m.draw_rectangle(0, bottom, MARK, MARK, color(YELLOW));
     m.draw_rectangle(right, bottom, MARK, MARK, color(WHITE));
-    succeed("end_drawing", #code m.end_drawing());
-    check(!m.window_should_close(), "unexpected close request");
-    reset_temporary_storage();
 }
 
 outer_area :: () -> Area {
@@ -99,6 +103,10 @@ operator == :: (a: Area, b: Area) -> bool {
 expect_size :: (action: string, width: s32, height: s32) {
     client := client_area();
     check(client.width == width && client.height == height, "%: client %, expected %x%", action, client, width, height);
+    expect_reported_size(action, width, height);
+}
+
+expect_reported_size :: (action: string, width: s32, height: s32) {
     check(m.get_screen_width() == width && m.get_screen_height() == height, "%: screen %x%, expected %x%",
           action, m.get_screen_width(), m.get_screen_height(), width, height);
     check(m.get_render_width() == width && m.get_render_height() == height, "%: render %x%, expected %x%",
@@ -134,9 +142,13 @@ wait_for_pointer :: (action: string, x: s32, y: s32) {
 }
 
 expect_picture :: (action: string) {
-    drawn = client_area();
     for 1..3 draw_scene();
-    check(capture.check_image(title, "window.bmp", drawn.width, drawn.height, scene_rgb), "%: picture", action);
+    expect_shown(action, scene_rgb);
+}
+
+expect_shown :: (action: string, expected_rgb: (x: s64, y: s64) -> [3] u8) {
+    drawn = client_area();
+    check(capture.check_image(title, "window.bmp", drawn.width, drawn.height, expected_rgb), "%: picture", action);
 }
 
 expect_visible :: (action: string, width: s32, height: s32) {

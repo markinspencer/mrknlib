@@ -63,21 +63,44 @@ checker :: () -> [] u8 {
     return pixels;
 }
 
-upload :: (width: s32, height: s32, pixels: [] u8, mipmaps: bool, stride: s64 = 0) -> m.Texture2D {
-    texture: m.Texture2D;
-    error: string;
-    if mipmaps texture, error = m.create_texture_with_mipmaps(width, height, pixels, stride);
-    else texture, error = m.create_texture(width, height, pixels, stride);
+upload :: (width: s32, height: s32, pixels: [] u8, mipmaps: bool) -> m.Texture2D {
+    image := ifx mipmaps then with_levels(width, height, pixels) else m.Image.{data = pixels, width = width, height = height};
+    defer m.unload_image(image);
+    texture, error := m.load_texture_from_image(image);
     check(texture.id != 0 && !error, error);
+    check(texture.mipmaps == image.mipmaps, tprint("the texture has % levels", texture.mipmaps));
+    if DRAWING_RENDERER != .D3D12 accept(#code m.set_texture_filter(texture, .POINT));
     return texture;
 }
 
-odd_pixels :: () -> [69] u8 {
-    pixels: [69] u8;
-    memset(pixels.data, 243, pixels.count);
+with_levels :: (width: s32, height: s32, pixels: [] u8) -> m.Image {
+    levels := m.full_mip_levels(width, height);
+    size, error := m.get_pixel_data_size(width, height, .UNCOMPRESSED_R8G8B8A8, levels);
+    check(!error, error);
+    image := m.Image.{NewArray(size, u8), width, height, levels, .UNCOMPRESSED_R8G8B8A8, context.allocator};
+    memcpy(image.data.data, pixels.data, pixels.count);
+    for 1..levels - 1 average_into(m.image_level(image, it - 1), m.image_level(image, it));
+    return image;
+}
+
+average_into :: (source: m.Image, target: m.Image) {
+    for y: 0..cast(s64) target.height - 1 for x: 0..cast(s64) target.width - 1 {
+        left, right := x * source.width / target.width, (x + 1) * source.width / target.width;
+        top, bottom := y * source.height / target.height, (y + 1) * source.height / target.height;
+        count := (right - left) * (bottom - top);
+        for channel: 0..3 {
+            sum := count / 2;
+            for row: top..bottom - 1 for column: left..right - 1 sum += source.data[(row * source.width + column) * 4 + channel];
+            target.data[(y * target.width + x) * 4 + channel] = xx (sum / count);
+        }
+    }
+}
+
+odd_pixels :: () -> [60] u8 {
+    pixels: [60] u8;
     for y: 0..2 {
         for x: 0..4 {
-            start := y * 23 + x * 4;
+            start := y * 20 + x * 4;
             pixels[start + 0] = ifx x < 2 then 24 else 204;
             pixels[start + 1] = ifx y < 2 then 30 else 180;
             pixels[start + 2] = ifx x < 4 then 10 else 250;
@@ -87,19 +110,19 @@ odd_pixels :: () -> [69] u8 {
     return pixels;
 }
 
-verify_base :: (texture: m.Texture2D, original: [] u8, stride: s64) {
+verify_base :: (texture: m.Texture2D, original: [] u8) {
     width, height := texture.width, texture.height;
     row := cast(s64) width * 4;
     actual := NewArray(row * height, u8);
     defer free(actual.data);
     accept(#code backend.read_texture(texture.id, actual));
     for y: 0..height - 1
-        check(memcmp(actual.data + y * row, original.data + y * stride, row) == 0, tprint("base upload row %", y));
+        check(memcmp(actual.data + y * row, original.data + y * row, row) == 0, tprint("base upload row %", y));
     print("Base RGBA matched % bytes\n", actual.count);
 }
 
-reject_mipmaps :: (width: s32, height: s32, pixels: [] u8, stride: s64, words: string) {
-    texture, error := m.create_texture_with_mipmaps(width, height, pixels, stride);
+reject_image :: (image: m.Image, words: string) {
+    texture, error := m.load_texture_from_image(image);
     check(texture.id == 0 && texture.width == 0 && texture.height == 0 && contains(error, words),
           tprint("expected % diagnostic, received %", words, error));
     print("Rejected %\n", error);
@@ -213,9 +236,9 @@ filter_scene :: (checker_texture: m.Texture2D, plain: m.Texture2D, target: m.Ren
 
     if !alternate {
         rejected_copy := copy_at(350, 100);
-        reject(#code m.draw_mesh_instances(mesh, plain, m.Mesh_Instance.[rejected_copy], .TRILINEAR), "create_texture_with_mipmaps");
-        reject(#code m.draw_mesh_instances_in_view(mesh, target.texture, m.Mesh_Instance.[rejected_copy, offscreen], .TRILINEAR), "create_texture_with_mipmaps");
-        reject(#code m.draw_lit_mesh_instances_in_view(lit, plain, m.Mesh_Instance.[], .TRILINEAR), "create_texture_with_mipmaps");
+        reject(#code m.draw_mesh_instances(mesh, plain, m.Mesh_Instance.[rejected_copy], .TRILINEAR), "image_mipmaps()");
+        reject(#code m.draw_mesh_instances_in_view(mesh, target.texture, m.Mesh_Instance.[rejected_copy, offscreen], .TRILINEAR), "image_mipmaps()");
+        reject(#code m.draw_lit_mesh_instances_in_view(lit, plain, m.Mesh_Instance.[], .TRILINEAR), "image_mipmaps()");
         reject(#code m.draw_mesh(mesh, checker_texture, cast(m.TextureFilter) 99, transform = pose(350, 100)), "Choose");
     }
     accept(#code m.draw_mesh(floor, checker_texture, .POINT, transform = receding_pose(72)));
@@ -228,7 +251,7 @@ filter_scene :: (checker_texture: m.Texture2D, plain: m.Texture2D, target: m.Ren
     accept(#code m.draw_text("A", 112, 16, 20, m.WHITE));
 }
 
-variant_scene :: (texture: m.Texture2D) {
+variant_scene :: (texture: m.Texture2D, plain: m.Texture2D) {
     corners := quad_vertices(-13.5 / 64, 18.5 / 64, 2.25 / 64);
     mesh := mesh_from(corners);
     lit := lit_from(corners);
@@ -251,7 +274,7 @@ variant_scene :: (texture: m.Texture2D) {
     accept(#code m.draw_mesh(mesh, transform = pose(300.5, 40.5, 4), tint = .{90, 60, 30, 255}));
     accept(#code m.draw_mesh(mesh, texture, .TRILINEAR, transform = pose(340.5, 40.5, 4)));
     accept(#code m.end_3d());
-    accept(#code m.draw_texture(texture, .{0, 0, 63, 63}, .{300, 88, 63 * (1.0 / 3), 63 * (1.0 / 3)}, .{0, 0}, 0));
+    accept(#code m.draw_texture(plain, .{0, 0, 63, 63}, .{300, 88, 63 * (1.0 / 3), 63 * (1.0 / 3)}, .{0, 0}, 0));
     check(m.release_mesh(mesh) && m.release_lit_mesh(lit), "release variant meshes");
 }
 
@@ -320,13 +343,15 @@ recover_upload :: (out: string, diagnostic: string) {
     corners := quad_vertices(0, 2.0 / 64, 0.5 / 64);
     mesh := mesh_from(corners);
     print("BEGIN failed upload\n");
-    reject_mipmaps(SIZE, SIZE, pixels, 0, diagnostic);
+    with_every_level := with_levels(SIZE, SIZE, pixels);
+    defer m.unload_image(with_every_level);
+    reject_image(with_every_level, diagnostic);
     if !m.renderer_info().active {
         check(!m.release_mesh(mesh), "reset invalidated the mesh");
         mesh = mesh_from(corners);
     }
     image := upload(SIZE, SIZE, pixels, true);
-    verify_base(image, pixels, SIZE * 4);
+    verify_base(image, pixels);
     owner := begin();
     filtered_pair(image, mesh, lit_from(corners));
     present(owner, out, "recovered", 3);
@@ -358,7 +383,7 @@ main :: () {
     floor := receding();
     image := upload(SIZE, SIZE, pixels, true);
     memset(pixels.data, 17, pixels.count);
-    verify_base(image, original, SIZE * 4);
+    verify_base(image, original);
     if args.count == 3 {
         mode := args[2];
         filter: m.TextureFilter;
@@ -373,19 +398,20 @@ main :: () {
 
     odd := odd_pixels();
     print("BEGIN rejected uploads\n");
-    reject_mipmaps(5, 3, .{65, odd.data}, 23, "every row");
-    reject_mipmaps(5, 3, odd, 19, "Texture stride");
-    reject_mipmaps(5, 3, odd, 0x7fffffffffffffff, "every row");
-    reject_mipmaps(0, 3, odd, 23, "dimensions must be positive");
-    reject_mipmaps(5, -3, odd, 23, "dimensions must be positive");
-    oversized := NewArray(4 << 20, u8);
-    defer free(oversized.data);
-    reject_mipmaps(1 << 20, 1, oversized, 0, "device limits");
+    reject_image(.{data = .{59, odd.data}, width = 5, height = 3}, "too short");
+    reject_image(.{data = odd, width = 5, height = 3, mipmaps = 3}, "too short");
+    reject_image(.{data = odd, width = 0, height = 3}, "at least 1");
+    reject_image(.{data = odd, width = 5, height = -3}, "at least 1");
+    single_row := NewArray(4 << 20, u8);
+    defer free(single_row.data);
+    oversized := with_levels(1 << 20, 1, single_row);
+    defer m.unload_image(oversized);
+    reject_image(oversized, "device limits");
     print("END rejected uploads\n");
-    odd_image := upload(5, 3, .{66, odd.data}, true, stride = 23);
+    odd_image := upload(5, 3, odd, true);
     original_odd := odd;
     memset(odd.data, 219, odd.count);
-    verify_base(odd_image, original_odd, 23);
+    verify_base(odd_image, original_odd);
     one := upload(1, 1, u8.[19, 83, 211, 255], true);
     target, target_error := m.load_render_texture(2, 1);
     check(target.id != 0 && !target_error, target_error);
@@ -402,7 +428,7 @@ main :: () {
     filter_scene(image, plain, target, mesh, lit, floor, halfway, true);
     present(owner, out, "alternate", 19);
     owner = begin();
-    variant_scene(image);
+    variant_scene(image, plain);
     present(owner, out, "variants", 41);
 
     owner = begin();

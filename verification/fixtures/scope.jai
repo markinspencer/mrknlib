@@ -130,7 +130,7 @@ main :: () {
     width, height := m.get_render_width(), m.get_render_height();
     check(width == WIDTH && height == HEIGHT, "use one drawable pixel per logical unit");
 
-    texture, texture_error := m.create_texture(1, 1, u8.[255, 255, 255, 255]);
+    texture, texture_error := m.load_texture_from_image(.{data = u8.[255, 255, 255, 255], width = 1, height = 1});
     check(texture.id != 0 && !texture_error, texture_error);
     defer m.unload_texture(texture);
     check_renderer(DRAWING_RENDERER, m.renderer_info());

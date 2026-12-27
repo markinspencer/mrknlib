@@ -248,7 +248,7 @@ check_skip_and_restore :: (window: *SDL.SDL_Window, title: string, output: strin
         check(SDL.SDL_MinimizeWindow(window) && SDL.SDL_SyncWindow(window), "minimize during a frame");
         width := m.get_render_width();
         height := m.get_render_height();
-        check(width == 0 && height == 0, "no drawable during minimize");
+        check(m.is_window_minimized() && width == WIDTH && height == HEIGHT, "the render size stays during minimize");
         print("BEGIN library skip at presentation\n");
     });
     print("END library skip at presentation\n");

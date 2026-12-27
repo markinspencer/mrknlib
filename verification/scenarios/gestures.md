@@ -35,13 +35,14 @@ try {
 
 Expect `PASS touch and gestures` and exit code `0`. A mismatch prints `FAIL`, the mode and
 the observed value, then exits with code `1`. The program runs its whole list twice, first
-with `poll_events` and then from a host loop.
+with `poll_input_events` and then from a host loop.
 
 All positions below are window units in a 400 by 240 window.
 
 ## Contacts
 
-A pointer transform is set throughout. It must not change a contact.
+A mouse offset and scale are set throughout. They must not change a contact. An index
+without a contact must give the position (-1, -1) and the id -1.
 
 | Events | Expected contacts |
 | --- | --- |
@@ -82,24 +83,24 @@ timestamp in the future must read 0. The time must count from the second landing
 fingers, keep counting through a movement of 1 unit, and start again when a pinch returns.
 
 In a window widened to 800 by 240, a finger at a quarter of the width must read x 200. A
-drag of 0.1 right and 0.1 up must read atan2(24, 80), which is 0.2914568.
+drag of 0.1 right and 0.1 up must read atan2(24, 80), which is 16.69924 degrees.
 
 ## Vectors and angles
 
 The vector is the movement divided by 400 and 240. The angle comes from the movement in
-window units.
+window units. It is in degrees and counts counterclockwise.
 
 | From (100, 120) to | Vector | Angle |
 | --- | --- | --- |
-| (140, 96) | (0.1, -0.1) | atan(24 / 40) = 0.5404195 |
-| (140, 80) | (0.1, -0.1666667) | π/4 |
-| (60, 160) | (-0.1, 0.1666667) | 5π/4 |
+| (140, 96) | (0.1, -0.1) | atan(24 / 40) = 30.96376 |
+| (140, 80) | (0.1, -0.1666667) | 45 |
+| (60, 160) | (-0.1, 0.1666667) | 225 |
 
 | First and second finger | Pinch vector | Angle |
 | --- | --- | --- |
 | (100, 120), (240, 120) | (0.35, 0) | 0 |
-| (100, 120), (100, 60) | (0, -0.25) | π/2 |
-| (140, 100), (100, 60) | (-0.1, -0.1666667) | 3π/4 |
+| (100, 120), (100, 60) | (0, -0.25) | 90 |
+| (140, 100), (100, 60) | (-0.1, -0.1666667) | 135 |
 
 ## Swipes
 
@@ -134,12 +135,16 @@ A third finger must end the gesture until another finger lands.
 ## Mouse and settings
 
 - The left button must tap, hold, drag and swipe without making a contact. The right
-  button must make nothing.
+  button must make nothing. Without a finger, `get_touch_x` and `get_touch_y` must give
+  the mouse position.
 - Mouse events that SDL makes from touch must change no gesture.
 - A finger that lands must take over from a held mouse button. Clicks under a finger must
   do nothing. A pen must make one tap through its mouse events.
-- Only `.TAP` and `.SWIPE_LEFT` enabled must hide a hold and a right swipe. `.NONE` must
-  hide every gesture and keep the contacts. Reopening the window must enable all of them.
+- `set_gestures_enabled(.TAP | .SWIPE_LEFT)` must hide a hold and a right swipe, but keep
+  their drag vectors. `.NONE` must hide every gesture and keep the contacts and the time of
+  a hold.
+- A choice made before the window opens must count in it. `.TAP` must report a tap and hide
+  the hold after it. The choice must also outlive closing and reopening the window.
 
 The program polls with temporary storage as the caller's allocator, resets it, overwrites
 it and then reads the contacts. It counts live allocations before opening and after

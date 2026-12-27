@@ -69,7 +69,7 @@ open_fixture :: (title: string) -> mrknlib.Texture2D {
     ok, error := mrknlib.init_window(320, 160, title);
     check(ok && !error, error);
     mrknlib.poll_input_events();
-    sprite, reason := mrknlib.create_texture(1, 1, u8.[42, 60, 102, 255]);
+    sprite, reason := mrknlib.load_texture_from_image(.{data = u8.[42, 60, 102, 255], width = 1, height = 1});
     check(sprite.id && !reason, reason);
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
     return sprite;

@@ -1,4 +1,4 @@
-Input_Event_Kind :: enum u32 {
+AutomationEventType :: enum u32 {
     NONE :: 0;
     KEY_DOWN; KEY_UP; KEY_REPEATED;
     CHARACTER;
@@ -13,8 +13,8 @@ Input_Event_Kind :: enum u32 {
     CLOSE_REQUESTED;
 }
 
-Input_Event :: struct {
-    kind: Input_Event_Kind;
+AutomationEvent :: struct {
+    type: AutomationEventType;
     frame: s64;
     seconds: float64;
     source: u32;
@@ -24,15 +24,13 @@ Input_Event :: struct {
     skips_gestures: bool;
 }
 
-Recording_Status :: enum {
-    NONE;
-    RUNNING;
-    ENDED;
+AutomationEventList :: struct {
+    events: [..] AutomationEvent;
 }
 
 Recording :: struct {
-    status: Recording_Status;
-    events: [..] Input_Event;
+    running: bool;
+    list: *AutomationEventList;
     start_ns: s64;
     frame: s64;
     next_frame: s64;
@@ -47,9 +45,21 @@ Playback :: struct {
     clock_offset_ns: s64;
 }
 
-begin_recording :: (first_frame: s64) {
-    recording = .{status = .RUNNING, start_ns = cast(s64) SDL_GetTicksNS(), frame = first_frame, next_frame = first_frame};
-    recording.events.allocator = context.allocator;
+choose_list :: (list: *AutomationEventList) {
+    if list own_memory(list);
+    recording.list = list;
+}
+
+unchoose_list :: (list: AutomationEventList) {
+    if !recording.list || !list.events.data || recording.list.events.data != list.events.data return;
+    end_recording();
+    recording.list = null;
+}
+
+begin_recording :: () {
+    own_memory(recording.list);
+    recording.running = true;
+    recording.start_ns = cast(s64) SDL_GetTicksNS();
     record_present_state();
 }
 
@@ -58,27 +68,26 @@ begin_recorded_frame :: () {
     recording.next_frame += 1;
 }
 
+set_recorded_frame :: (frame: s64) {
+    recording.frame = frame;
+    recording.next_frame = frame;
+}
+
 end_recording :: () {
-    if recording.status == .RUNNING recording.status = .ENDED;
+    recording.running = false;
 }
 
-take_recording :: () -> [] Input_Event {
-    events := recording.events;
-    recording = .{};
-    return events;
-}
-
-record_change :: (change: Input_Event, at: Moment) {
-    if recording.status != .RUNNING return;
+record_change :: (change: AutomationEvent, at: Moment) {
+    if !recording.running || !recording.list return;
 
     event := change;
     event.frame = recording.frame;
     event.seconds = seconds_between(recording.start_ns, at.event_ns);
-    array_add(*recording.events, event);
+    array_add(*recording.list.events, event);
 }
 
-play_event :: (event: Input_Event) {
-    if event.kind == {
+play_event :: (event: AutomationEvent) {
+    if event.type == {
         case .MOUSE_BUTTON_DOWN; #through;
         case .MOUSE_BUTTON_UP;   #through;
         case .POINTER_MOVED;
@@ -92,7 +101,7 @@ play_event :: (event: Input_Event) {
 
         case .GAMEPAD_CONNECTED; #through;
         case .GAMEPAD_DISCONNECTED;
-            input.gamepads[event.source].played = event.kind == .GAMEPAD_CONNECTED;
+            input.gamepads[event.source].played = event.type == .GAMEPAD_CONNECTED;
             change_input(event, .{});
 
         case;
@@ -108,7 +117,13 @@ play_event :: (event: Input_Event) {
 
 CLOCK_JITTER_NS :: 1000000000;
 
-playback_moment :: (event: Input_Event) -> Moment {
+own_memory :: (list: *AutomationEventList) {
+    if list.events.data return;
+    if !list.events.allocator.proc list.events.allocator = context.allocator;
+    array_reserve(*list.events, 1);
+}
+
+playback_moment :: (event: AutomationEvent) -> Moment {
     playback := *input.playback;
     recorded_ns := cast(s64) floor(event.seconds * 1000000000 + 0.5);
     poll_ns := input.gestures.poll_ns;
@@ -123,10 +138,10 @@ playback_moment :: (event: Input_Event) -> Moment {
     return .{event_ns = recorded_ns + playback.clock_offset_ns, clock_ns = poll_ns, playback = playback.number};
 }
 
-play_touch :: (event: Input_Event) {
+play_touch :: (event: AutomationEvent) {
     finger := Finger.{id = event.source, played = true};
     change := event;
-    if event.kind == .TOUCH_LANDED {
+    if event.type == .TOUCH_LANDED {
         change.source = free_contact_id(max(event.source, input.last_contact_id + 1));
         land_finger(finger, change, playback_moment(event));
         return;
@@ -141,24 +156,24 @@ play_touch :: (event: Input_Event) {
 record_present_state :: () {
     now := Moment.{event_ns = recording.start_ns};
     for gamepad, slot: input.gamepads if gamepad_is_connected(gamepad) record_gamepad(gamepad, cast(u32) slot, now);
-    for state, code: input.keys if state.held record_change(.{kind = .KEY_DOWN, code = cast(u32) code}, now);
+    for state, code: input.keys if state.held record_change(.{type = .KEY_DOWN, code = cast(u32) code}, now);
     record_pointer(now);
     record_contacts(now);
-    if window.close_requested record_change(.{kind = .CLOSE_REQUESTED}, now);
+    if window.close_requested record_change(.{type = .CLOSE_REQUESTED}, now);
 }
 
 record_gamepad :: (gamepad: Gamepad, slot: u32, now: Moment) {
-    record_change(.{kind = .GAMEPAD_CONNECTED, source = slot}, now);
+    record_change(.{type = .GAMEPAD_CONNECTED, source = slot}, now);
     for position, axis: gamepad.axes {
-        if position != 0 record_change(.{kind = .GAMEPAD_AXIS_MOVED, source = slot, code = cast(u32) axis, x = position}, now);
+        if position != RESTING_AXES[axis] record_change(.{type = .GAMEPAD_AXIS_MOVED, source = slot, code = cast(u32) axis, x = position}, now);
     }
     for state, button: gamepad.buttons {
-        if state.held record_change(.{kind = .GAMEPAD_BUTTON_DOWN, source = slot, code = cast(u32) button}, now);
+        if state.held record_change(.{type = .GAMEPAD_BUTTON_DOWN, source = slot, code = cast(u32) button}, now);
     }
 }
 
 record_pointer :: (now: Moment) {
-    if input.pointer_inside record_change(.{kind = .POINTER_ENTERED}, now);
+    if input.pointer_inside record_change(.{type = .POINTER_ENTERED}, now);
     tracker := *input.gestures;
     latest := now;
     if tracker.mouse_held latest.event_ns = ifx has_moved(0) then tracker.moved_ns else tracker.pressed_ns;
@@ -166,20 +181,20 @@ record_pointer :: (now: Moment) {
         if !state.held continue;
         is_left := code == cast(s64) MouseButton.LEFT;
         if is_left && tracker.mouse_held record_mouse_gesture();
-        else record_change(.{kind = .MOUSE_BUTTON_DOWN, code = cast(u32) code, x = input.x, y = input.y, skips_gestures = is_left}, latest);
+        else record_change(.{type = .MOUSE_BUTTON_DOWN, code = cast(u32) code, x = input.x, y = input.y, skips_gestures = is_left}, latest);
     }
     if input.x || input.y || tracker.mouse_held {
-        record_change(.{kind = .POINTER_MOVED, x = input.x, y = input.y, skips_gestures = true}, latest);
+        record_change(.{type = .POINTER_MOVED, x = input.x, y = input.y, skips_gestures = true}, latest);
     }
 }
 
 record_mouse_gesture :: () {
     tracker := *input.gestures;
     start := tracker.start[0];
-    record_change(.{kind = .MOUSE_BUTTON_DOWN, code = cast(u32) MouseButton.LEFT, x = start.x, y = start.y}, .{event_ns = tracker.pressed_ns});
+    record_change(.{type = .MOUSE_BUTTON_DOWN, code = cast(u32) MouseButton.LEFT, x = start.x, y = start.y}, .{event_ns = tracker.pressed_ns});
     if has_moved(0) {
         current := tracker.current[0];
-        record_change(.{kind = .POINTER_MOVED, x = current.x, y = current.y}, .{event_ns = tracker.moved_ns});
+        record_change(.{type = .POINTER_MOVED, x = current.x, y = current.y}, .{event_ns = tracker.moved_ns});
     }
 }
 
@@ -187,17 +202,17 @@ record_contacts :: (now: Moment) {
     tracker := *input.gestures;
     if tracker.kind == .NONE {
         for input.contacts {
-            record_change(.{kind = .TOUCH_LANDED, source = it.id, x = it.x, y = it.y, skips_gestures = true}, now);
+            record_change(.{type = .TOUCH_LANDED, source = it.id, x = it.x, y = it.y, skips_gestures = true}, now);
         }
         return;
     }
 
     for input.contacts {
         start := tracker.start[it_index];
-        record_change(.{kind = .TOUCH_LANDED, source = it.id, x = start.x, y = start.y}, .{event_ns = tracker.pressed_ns});
+        record_change(.{type = .TOUCH_LANDED, source = it.id, x = start.x, y = start.y}, .{event_ns = tracker.pressed_ns});
     }
     for input.contacts if has_moved(it_index) {
-        record_change(.{kind = .TOUCH_MOVED, source = it.id, x = it.x, y = it.y}, .{event_ns = tracker.moved_ns});
+        record_change(.{type = .TOUCH_MOVED, source = it.id, x = it.x, y = it.y}, .{event_ns = tracker.moved_ns});
     }
 }
 

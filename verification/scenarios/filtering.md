@@ -53,7 +53,7 @@ third panels switch filters on the same texture. Their midpoint
 colors swap.
 
 The first and alternate frames each contain a pixel-art sprite using
-a 2 by 2 source region on the same mipmapped texture, a sprite
+a 2 by 2 source region on the same mipmapped texture with `.POINT`, a sprite
 drawn from a render target and a built-in text overlay. Expect exact
 edge and glyph pixels in the oracle. The magenta target mesh
 sample at `(350, 55)` interpolates red and blue after writing the
@@ -86,8 +86,8 @@ linear. The sample point sits a quarter texel from a texel center.
 Unlit nearest is exact and the rest allow one code value. A late nearest draw
 at the same depth must not replace the trilinear panel at `(80, 40)`. The
 untextured mesh at `(300, 40)` keeps its tint and the trilinear draw after it
-still reads level two. The reduced sprite at `(300, 88)` shows exact
-level-zero texels.
+still reads level two. The reduced sprite at `(300, 88)` shows exact texels of a
+texture without smaller levels.
 
 ## Check levels, uploads, rejection and lifetime
 
@@ -109,10 +109,9 @@ edge. Before capture the expected LODs are 1, 1.5 and 2.
 | (252, 46) and (280, 46) | (120, 0, 120) and (0, 0, 240) | Target midpoint under linear and nearest, one and zero code values respectively. |
 | (312, 46) and (340, 46) | (120, 16, 40) and (17, 24, 39) | Ordinary static texture with linear filtering, and unchanged background after a rejected draw with a stale target. |
 
-The fixture expects zero handles for a padded source missing one byte, a
-stride shorter than a row, a stride too large to address, a zero or negative
-dimension and a width beyond the device limit. None of them may create a
-native image or buffer. Both complete source uploads must read back level
+The fixture expects zero handles for an image missing one byte, one with three
+levels but only the pixels of the first, a zero or negative dimension and a width
+beyond the device limit. None of them may create a native image or buffer. Both complete source uploads must read back level
 zero byte for byte after the caller overwrites its originals. A trilinear
 draw with an ordinary static image or render target rejects the whole call,
 including an empty lit group. Draw counts stay unchanged after
@@ -195,7 +194,8 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
 - Each sprite must read level zero of its own texture, which is the
   checkerboard, the render target or the font. On Vulkan a nearest draw or a
   sprite may keep a view of more levels, because its shader loads level zero
-  without a sampler. On Direct3D 12 it must use a view of one level.
+  without a sampler. On Direct3D 12 it must use a view of one level. A sprite whose
+  own filter reads smaller levels is checked by its [pictures](texture-images.md#filter-and-wrap).
 - A pipeline may draw only one of six kinds, which are plain rectangles,
   sprites, and nearest or smooth meshes with or without light. A marker, sprite
   or mesh drawn by the pipeline of another kind fails.

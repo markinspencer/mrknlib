@@ -55,7 +55,9 @@ draw_grid :: (zoom: float32) {
         mrknlib.draw_line(blank, .{blank.x + 12, blank.y}, value, invalid);
         mrknlib.draw_circle(blank, value, invalid);
         mrknlib.draw_circle_lines(blank, value, 4, invalid);
-        mrknlib.draw_circle_lines(blank, 16, value, invalid);
+    }
+    for thick: float32.[0, math.FLOAT32_NAN, math.FLOAT32_INFINITY, -math.FLOAT32_INFINITY] {
+        mrknlib.draw_circle_lines(blank, 16, thick, invalid);
     }
 }
 
@@ -102,6 +104,22 @@ normal :: (x: s64, y: s64) -> [3] u8 {
 
 zoomed :: (x: s64, y: s64) -> [3] u8 {
     return grid(x, y, 2);
+}
+
+draw_outward :: () {
+    mrknlib.draw_circle_lines(.{80, 120}, 24, -8, .{56, 189, 248, 255});
+    mrknlib.draw_circle_lines(.{200, 120}, -8, -40, .{251, 146, 60, 255});
+    mrknlib.draw_circle_lines(.{320, 120}, 0, -20, .{74, 222, 128, 255});
+    mrknlib.draw_circle_lines(.{320, 40}, -40, -8, .{255, 0, 255, 255});
+}
+
+outward :: (x: s64, y: s64) -> [3] u8 {
+    dx := 2*x + 1 - 400;
+    dy := 2*y + 1 - 240;
+    if in_ring(dx + 240, dy, 48, 64) return .[56, 189, 248];
+    if in_ring(dx, dy, 0, 64) return .[251, 146, 60];
+    if in_ring(dx - 240, dy, 0, 40) return .[74, 222, 128];
+    return .[17, 24, 39];
 }
 
 draw_layers :: (texture: mrknlib.Texture2D) {
@@ -161,7 +179,7 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(400, 240, title);
     check(ok && !error, tprint("init_window %", error));
-    texture, reason := mrknlib.create_texture(1, 1, u8.[243, 81, 54, 85]);
+    texture, reason := mrknlib.load_texture_from_image(.{data = u8.[243, 81, 54, 85], width = 1, height = 1});
     check(texture.id != 0 && !reason, reason);
     for limit: s32.[1, 0] {
         suffix := ifx limit == 1 then "-ref" else "";
@@ -174,6 +192,9 @@ main :: () {
         owner = begin(limit);
         draw_layers(texture);
         present(owner, title, tprint("%/layers%.bmp", args[1], suffix), 2, ifx limit == 1 then 8 else 5, layers);
+        owner = begin(limit);
+        draw_outward();
+        present(owner, title, tprint("%/outward%.bmp", args[1], suffix), 0, ifx limit == 1 then 3 else 1, outward);
     }
     check(mrknlib.unload_texture(texture), "release texture");
     mrknlib.close_window();

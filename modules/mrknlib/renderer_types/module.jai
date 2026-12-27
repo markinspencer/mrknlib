@@ -59,6 +59,10 @@ RendererInfo :: struct {
     width, height: u32;
 }
 
+depth_id :: (render_target_id: u64) -> u64 {
+    return render_target_id + 1;
+}
+
 renderer_description :: (info: RendererInfo) -> string {
     name := ifx info.backend == .VULKAN then "Vulkan" else "Direct3D 12";
     if !info.active return tprint("% (no active swapchain)", name);

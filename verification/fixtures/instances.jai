@@ -119,7 +119,7 @@ main :: () {
 
     mesh, mesh_error := mrknlib.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
     check(mesh.id && !mesh_error, mesh_error);
-    white, texture_error := mrknlib.create_texture(1, 1, u8.[255, 255, 255, 0]);
+    white, texture_error := mrknlib.load_texture_from_image(.{data = u8.[255, 255, 255, 0], width = 1, height = 1});
     check(white.id && !texture_error, texture_error);
     target, target_error := mrknlib.load_render_texture(1, 1);
     check(target.id && !target_error, target_error);

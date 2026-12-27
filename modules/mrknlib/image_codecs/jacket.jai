@@ -59,7 +59,7 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
     options := Codec.Decode_Options.{format = file_format, max_pixels = ANY_SIZE};
     info, header_failure := Codec.read_image_info(bytes, options);
     if header_failure.kind != .NONE return .{}, describe(file_format, header_failure);
-    size, size_error := pixel_data_size(info.width, info.height, decoded_format(bytes, info));
+    size, size_error := get_pixel_data_size(info.width, info.height, decoded_format(bytes, info));
     if size_error return .{}, size_error;
     if bytes.count < fewest_bytes(bytes, info) {
         return .{}, tprint("The % data is too short for the size of the image.", file_format);
@@ -78,7 +78,7 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
         width = picture.width,
         height = picture.height,
         format = library_format(picture.format),
-        pixels = picture.pixels,
+        data = picture.pixels,
         allocator = context.allocator
     }, "";
 }
@@ -147,12 +147,12 @@ bmp_bits_per_pixel :: (bytes: [] u8) -> s64 {
 }
 
 encode :: (image: Image, file_format: Codec.Image_File_Format) -> [] u8, error: string {
-    size := image.pixels.count;
+    size := image.data.count;
     pixel_count := cast(s64) image.width * image.height;
     working_memory := ifx file_format == .PNG then 5 * size + image.height else size + 10 * pixel_count;
     if !has_memory(working_memory + SMALL_ALLOCATIONS) return .[], OUT_OF_MEMORY;
 
-    picture := Codec.Image.{image.width, image.height, codec_format(image.format), image.pixels};
+    picture := Codec.Image.{image.width, image.height, codec_format(image.format), image.data};
     bytes, failure := Codec.encode_image(picture, file_format);
     if failure.kind != .NONE return .[], tprint("Could not encode % data: %.", file_format, failure.message);
     if !bytes return .[], tprint("The image is too large for a % file.", file_format);

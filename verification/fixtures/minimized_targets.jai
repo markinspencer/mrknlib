@@ -24,7 +24,7 @@ set_minimized :: (minimized: bool) {
     check(window != null, "find the window of the fixture");
     Win.ShowWindow(window, cast(s32) ifx minimized then Win.SW_SHOWMINNOACTIVE else Win.SW_SHOWNOACTIVATE);
     deadline := Win.GetTickCount64() + 5000;
-    while (IsIconic(window) != 0) != minimized || (get_render_width() == 0) != minimized {
+    while (IsIconic(window) != 0) != minimized || is_window_minimized() != minimized {
         poll_input_events();
         check(Win.GetTickCount64() < deadline, "wait for the window");
         sleep_milliseconds(1);
@@ -54,6 +54,19 @@ extend_trail :: (trail: RenderTexture2D, step: s32) {
     draw_texture(trail.texture, 0, 100);
     ok, error := end_drawing();
     check(ok, error);
+}
+
+check_draw_counts :: (trail: RenderTexture2D) {
+    extend_trail(trail, STEPS - 1);
+    counted := frame_stats().native_draws;
+    check(counted == 1, tprint("end_drawing: one rectangle needs 1 draw, got %", counted));
+
+    begin_texture_mode(trail);
+    draw_rectangle((STEPS - 1) * 10, 0, 10, 20, step_color(STEPS - 1));
+    end_texture_mode();
+    owner, error := begin_frame(BLACK);
+    counted = frame_stats().native_draws;
+    check(owner.status == .SKIPPED && counted == 1, tprint("begin_frame: one rectangle needs 1 draw, got % %", counted, error));
 }
 
 check_pictures :: (badge: RenderTexture2D, trail: RenderTexture2D, file: string) {
@@ -93,7 +106,8 @@ main :: () {
     set_minimized(false);
     extend_trail(trail, STEPS / 2);
     set_minimized(true);
-    for STEPS / 2 + 1..STEPS - 1 extend_trail(trail, xx it);
+    for STEPS / 2 + 1..STEPS - 2 extend_trail(trail, xx it);
+    check_draw_counts(trail);
     set_minimized(false);
     check_pictures(badge, trail, tprint("%/minimized-targets.bmp", args[1]));
     close_window();

@@ -47,7 +47,7 @@ main :: () {
     primer_input := mesh_input(PRIMER, PRIMER_INDICES, workload.lit);
 
     title := compare_open(config);
-    texture, error := mrknlib.create_texture(3, 2, source.pixels);
+    texture, error := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
     check(texture.id && !error, error);
 
     poses: [BURST] mrknlib.Transform3;

@@ -52,7 +52,7 @@ check_collision_circle_line :: (center: Vector2, radius: float32, p1: Vector2, p
     return within_reach(.{rounded(distance), 0}, radius);
 }
 
-check_collision_point_line :: (point: Vector2, p1: Vector2, p2: Vector2, threshold: s32) -> bool {
+check_collision_point_line :: (point: Vector2, p1: Vector2, p2: Vector2, threshold: int) -> bool {
     return check_collision_point_line(point, p1, p2, cast(float32) threshold);
 }
 

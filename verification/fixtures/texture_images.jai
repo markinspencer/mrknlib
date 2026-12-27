@@ -53,7 +53,7 @@ Scene :: struct {
 
 load_formats :: (scene: *Scene) {
     for FORMATS {
-        image := Image.{width = 2, height = 1, format = it.format, pixels = it.bytes};
+        image := Image.{width = 2, height = 1, format = it.format, data = it.bytes};
         texture, error := load_texture_from_image(image);
         check(is_texture_valid(texture), tprint("% %", it.format, error));
         check(texture.width == 2 && texture.height == 1 && texture.mipmaps == 1 && texture.format == .UNCOMPRESSED_R8G8B8A8,
@@ -63,13 +63,14 @@ load_formats :: (scene: *Scene) {
 }
 
 leveled_image :: () -> Image {
-    image, error := create_image(LEVEL_EDGE, LEVEL_EDGE, BLANK, mip_levels = LEVEL_COLORS.count);
+    size, error := get_pixel_data_size(LEVEL_EDGE, LEVEL_EDGE, .UNCOMPRESSED_R8G8B8A8, LEVEL_COLORS.count);
     check(!error, error);
+    image := Image.{NewArray(size, u8), LEVEL_EDGE, LEVEL_EDGE, LEVEL_COLORS.count, .UNCOMPRESSED_R8G8B8A8, context.allocator};
     for color, index: LEVEL_COLORS {
         level, ok := image_level(image, xx index);
         check(ok, "find a level");
         for y: 0..level.height - 1 for x: 0..level.width - 1 {
-            pixel := (cast(*Color) level.pixels.data) + y * level.width + x;
+            pixel := (cast(*Color) level.data.data) + y * level.width + x;
             pixel.* = color;
         }
     }
@@ -78,12 +79,8 @@ leveled_image :: () -> Image {
 
 load_levels :: (scene: *Scene) {
     image := leveled_image();
-    defer release_image(*image);
+    defer unload_image(image);
     texture, error := load_texture_from_image(image);
-    if DRAWING_RENDERER == .D3D12 {
-        reject(texture, error, "Vulkan renderer");
-        return;
-    }
     check(texture.width == LEVEL_EDGE && texture.mipmaps == LEVEL_COLORS.count, tprint("% %", texture, error));
     scene.levels = texture;
     vertices := Mesh_Vertex.[.{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}];
@@ -129,9 +126,9 @@ read :: (texture: Texture2D) -> Image {
 
 check_colors :: (texture: Texture2D, expected: [] Color, name: string) {
     image := read(texture);
-    defer release_image(*image);
-    colors := cast(*Color) image.pixels.data;
-    check(image.pixels.count == expected.count * size_of(Color), name);
+    defer unload_image(image);
+    colors := cast(*Color) image.data.data;
+    check(image.data.count == expected.count * size_of(Color), name);
     for expected {
         actual := colors[it_index];
         check(memcmp(*actual, *it, size_of(Color)) == 0, tprint("% pixel % is %, expected %", name, it_index, actual, it));
@@ -140,12 +137,12 @@ check_colors :: (texture: Texture2D, expected: [] Color, name: string) {
 
 check_uploaded_pixels :: () {
     pixels := Color.[.{10, 20, 30, 40}, .{250, 1, 2, 0}, .{0, 0, 0, 255}, .{255, 254, 253, 252}, .{7, 8, 9, 1}, .{90, 80, 70, 60}];
-    texture, error := load_texture_from_image(.{width = 3, height = 2, pixels = .{size_of(type_of(pixels)), cast(*u8) pixels.data}});
+    texture, error := load_texture_from_image(.{width = 3, height = 2, data = .{size_of(type_of(pixels)), cast(*u8) pixels.data}});
     check(!error, error);
     check_colors(texture, pixels, "uploaded texture");
     unload_texture(texture);
     image:, error = load_image_from_texture(texture);
-    check(!image.pixels.data && contains(error, "live texture"), error);
+    check(!image.data.data && contains(error, "live texture"), error);
 }
 
 FIRST_PICTURE :: Color.[.{200, 100, 50, 255}, .{0, 0, 0, 0}, .{0, 0, 0, 0},
@@ -178,11 +175,11 @@ check_target_pictures :: () {
     target, error := load_render_texture(3, 2);
     check(!error, error);
     image:, error = load_image_from_texture(target.texture);
-    check(!image.pixels.data && contains(error, "no contents"), error);
+    check(!image.data.data && contains(error, "no contents"), error);
     ok:, error = begin_texture_mode(target);
     check(ok, error);
     image, error = load_image_from_texture(target.texture);
-    check(!image.pixels.data && contains(error, "end_texture_mode"), error);
+    check(!image.data.data && contains(error, "end_texture_mode"), error);
     end_texture_mode();
 
     draw_first_picture(target);
@@ -191,7 +188,7 @@ check_target_pictures :: () {
         read_between_the_drawings_of_a_frame(target);
     } else {
         image, error = load_image_from_texture(target.texture);
-        check(!image.pixels.data && contains(error, "after end_drawing()"), error);
+        check(!image.data.data && contains(error, "after end_drawing()"), error);
     }
     draw_first_picture(target);
     show_nothing_new();
@@ -216,7 +213,7 @@ read_between_the_drawings_of_a_frame :: (target: RenderTexture2D) {
     draw_texture(target.texture, .{0, 0, 3, 2}, .{40, 0, 60, 40}, .{}, 0);
     add_a_green_corner(target);
     image, error := load_image_from_texture(target.texture);
-    check(!image.pixels.data && contains(error, "earlier picture"), error);
+    check(!image.data.data && contains(error, "earlier picture"), error);
     ok:, error = end_drawing();
     check(ok, error);
 
@@ -253,7 +250,7 @@ expected :: (x: s64, y: s64) -> [3] u8 {
     if y < CELL color = FORMATS[x / (2 * CELL)].colors[(x / CELL) % 2];
     index := x / CELL;
     size := LEVEL_EDGE >> index;
-    if DRAWING_RENDERER == .VULKAN && y >= LEVELS_TOP && y < LEVELS_TOP + size && index < 4 && (x % CELL) < size {
+    if y >= LEVELS_TOP && y < LEVELS_TOP + size && index < 4 && (x % CELL) < size {
         color = LEVEL_COLORS[min(index, LEVEL_COLORS.count - 1)];
     }
     return .[color.r, color.g, color.b];
@@ -263,9 +260,9 @@ check_rejections :: () {
     four := u8.[1, 2, 3, 4];
     texture, error := load_texture_from_image(.{});
     reject(texture, error, "width and height");
-    texture, error = load_texture_from_image(.{width = 2, height = 1, pixels = four});
-    reject(texture, error, "do not match");
-    texture, error = load_texture_from_image(.{width = 4, height = 4, format = .COMPRESSED_DXT1_RGB, pixels = u8.[0, 0, 0, 0, 0, 0, 0, 0]});
+    texture, error = load_texture_from_image(.{width = 2, height = 1, data = four});
+    reject(texture, error, "too short");
+    texture, error = load_texture_from_image(.{width = 4, height = 4, format = .COMPRESSED_DXT1_RGB, data = u8.[0, 0, 0, 0, 0, 0, 0, 0]});
     reject(texture, error, "Compressed");
 }
 
@@ -274,7 +271,7 @@ main :: () {
     defer free(args.data);
     check(args.count == 2, "usage: texture_images.exe OUTPUT_DIRECTORY");
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    early, reason := load_texture_from_image(.{width = 1, height = 1, pixels = u8.[1, 2, 3, 4]});
+    early, reason := load_texture_from_image(.{width = 1, height = 1, data = u8.[1, 2, 3, 4]});
     reject(early, reason, "init_window");
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);

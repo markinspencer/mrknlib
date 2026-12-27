@@ -1,163 +1,132 @@
 # Gamepads
 
-Up to eight gamepads fill slots 0 to 7. Every query reads the state of the latest poll,
-as [keys and the mouse](input.md) do. `open_window` finds the pads already plugged in.
-Later polls add and remove pads. A host that [owns the SDL queue](events.md) forwards
-its events and gets the same results.
-[Declarations](gamepads.jai) · [Touch and gestures](gestures.md)
+Up to eight gamepads have the numbers 0 to 7. The first one that is plugged in
+is 0.
 
 ```jai
-steer :: (player: *Player, slot: s64) {
+#import "Basic";
+#import "Math";
+#import "mrknlib";
+
+main :: () {
+    init_window(800, 450, "Move with the left stick");
+    defer close_window();
+    set_target_fps(60);
+
+    GAMEPAD :: 0;
     DEAD_ZONE :: 0.2;
-    x := mrknlib.gamepad_axis(slot, .LEFT_X);
-    if abs(x) > DEAD_ZONE player.x += x * player.speed * cast(float32) mrknlib.frame_time();
+    position := Vector2.{400, 225};
+    color := MAROON;
 
-    if mrknlib.gamepad_button_state(slot, .RIGHT_FACE_DOWN).pressed jump(player);
-}
+    while !window_should_close() {
+        x := get_gamepad_axis_movement(GAMEPAD, .LEFT_X);
+        y := get_gamepad_axis_movement(GAMEPAD, .LEFT_Y);
+        if abs(x) > DEAD_ZONE position.x += x * 5;
+        if abs(y) > DEAD_ZONE position.y += y * 5;
+        if is_gamepad_button_pressed(GAMEPAD, .RIGHT_FACE_DOWN) {
+            color = ifx color.r == MAROON.r then DARKGREEN else MAROON;
+        }
 
-join_players :: () {
-    while true {
-        slot, button, ok := mrknlib.next_pressed_gamepad_button();
-        if !ok break;
-        if button == .MIDDLE_RIGHT join(slot);
+        begin_drawing();
+        clear_background(RAYWHITE);
+        if is_gamepad_available(GAMEPAD) draw_text(get_gamepad_name(GAMEPAD), 20, 20, 20, DARKGRAY);
+        else draw_text("Plug in a gamepad", 20, 20, 20, DARKGRAY);
+        draw_circle(position, 30, color);
+        end_drawing();
+        reset_temporary_storage();
     }
 }
 ```
 
-`Player`, `jump` and `join` stand for your own code.
+| Call | What it returns |
+| --- | --- |
+| `is_gamepad_available(gamepad)` | Whether there is a gamepad with this number. |
+| `get_gamepad_name(gamepad)` | Its name. It stays valid until the next `reset_temporary_storage()`. |
+| `is_gamepad_button_pressed(gamepad, button)` | True for one pass when the button goes down. |
+| `is_gamepad_button_down(gamepad, button)`, `is_gamepad_button_up(gamepad, button)` | Whether the button is held. Without a gamepad both are false. |
+| `is_gamepad_button_released(gamepad, button)` | True for one pass when the button goes up. |
+| `gamepad_button_state(gamepad, button)` | All of it at once, as [`key_state`](input.md#keys). |
+| `button, gamepad := get_gamepad_button_pressed()` | The last button that went down in this pass, and on which gamepad. `.UNKNOWN` when there was none. |
+| `get_gamepad_axis_movement(gamepad, axis)` | The position of a [stick or trigger](#sticks-and-triggers). |
+| `get_gamepad_axis_count(gamepad)` | How many of the six axes it has. |
+| `ok, error := set_gamepad_vibration(gamepad, left_motor, right_motor, duration)` | [Shakes the gamepad](#vibration). |
+| `count, error := set_gamepad_mappings(mappings)` | [Teaches new gamepads](#gamepads-that-are-not-recognized). |
 
-## Slots
+- A new gamepad takes the lowest free number. The others keep theirs when one is
+  unplugged.
+- A gamepad that is not there has no name and no pressed buttons. You do not have
+  to ask first.
+- When the player switches to another window, all held buttons are released.
 
-- A new pad takes the lowest free slot. Unplugging a pad leaves the others where they are.
-- An empty slot, and a number outside 0 to 7, reads as not connected with an empty name,
-  no buttons and every axis at 0. Nothing needs a range check first.
-- A [played connection](recording.md#gamepads) fills its slot without a device. `gamepad_name`
-  then returns `Played gamepad`.
-- A ninth pad is ignored. Unplug it and plug it in again once a slot is free.
-- The slots start empty after `open_window` if gamepad support cannot start. The window
-  still opens, and the reason goes to Jai's `log_error`.
+`get_gamepad_button_pressed` is handy to let players join:
 
-`gamepad_connected(slot) -> bool` tells you whether a pad is in the slot.
-`gamepad_name(slot) -> string` returns its name. The name lasts until the next temporary
-storage reset. `MAX_GAMEPADS` is 8.
+```jai
+button, gamepad := get_gamepad_button_pressed();
+if button == .MIDDLE_RIGHT join(gamepad);
+```
 
-SDL must know the layout of a device to treat it as a gamepad. A flight stick or an
-unknown pad takes no slot until you [add a mapping](#mappings) for it.
+`join` stands for your own code.
 
 ## Buttons
 
-`gamepad_button_state(slot, button) -> Button_State` returns `pressed`, `held`, `released`
-and `press_count`, with the same meaning as for a key.
+The names say where a button is. `.RIGHT_FACE_DOWN` is A on an Xbox gamepad and
+the cross on a PlayStation gamepad.
 
-`next_pressed_gamepad_button() -> s64, Gamepad_Button, bool` reads the presses of the poll
-one at a time, in order, for every pad. The first value is the slot. The last value is
-`false` when nothing is left. The next poll drops what you did not read.
-
-Names say where a button is, so `.RIGHT_FACE_DOWN` is A on an Xbox pad and Cross on a
-PlayStation pad.
-
-| `Gamepad_Button` | Position |
+| `GamepadButton` | Place |
 | --- | --- |
-| `.LEFT_FACE_UP`, `_RIGHT`, `_DOWN`, `_LEFT` | Directional pad |
+| `.LEFT_FACE_UP`, `_RIGHT`, `_DOWN`, `_LEFT` | The direction pad |
 | `.RIGHT_FACE_UP`, `_RIGHT`, `_DOWN`, `_LEFT` | The four buttons under the right thumb |
-| `.LEFT_TRIGGER_1`, `.RIGHT_TRIGGER_1` | Shoulder buttons |
-| `.LEFT_TRIGGER_2`, `.RIGHT_TRIGGER_2` | Triggers |
-| `.MIDDLE_LEFT`, `.MIDDLE`, `.MIDDLE_RIGHT` | Back or Select, Guide, Start |
-| `.LEFT_THUMB`, `.RIGHT_THUMB` | Pressing a stick |
+| `.LEFT_TRIGGER_1`, `.RIGHT_TRIGGER_1` | The shoulder buttons |
+| `.LEFT_TRIGGER_2`, `.RIGHT_TRIGGER_2` | The triggers, when pulled more than half |
+| `.MIDDLE_LEFT`, `.MIDDLE`, `.MIDDLE_RIGHT` | Back or Select, the button with the logo, Start |
+| `.LEFT_THUMB`, `.RIGHT_THUMB` | A stick that is pressed down |
 
-- A trigger counts as a button while it is pulled past 0.55 of its travel.
-- A button already held when its pad connects is not reported. Its next press is.
-- Unplugging a pad reports its held buttons as released in that poll.
-- SDL reports the release of `.MIDDLE` at least 250 ms after its press.
-- Paddles, touchpad buttons and other extra buttons have no name here and are ignored.
+## Sticks and triggers
 
-## Axes
+| `GamepadAxis` | Values |
+| --- | --- |
+| `.LEFT_X`, `.RIGHT_X` | -1 is left, 1 is right |
+| `.LEFT_Y`, `.RIGHT_Y` | -1 is up, 1 is down |
+| `.LEFT_TRIGGER`, `.RIGHT_TRIGGER` | -1 at rest, 1 when fully pulled |
 
-`gamepad_axis(slot, axis) -> float32` returns the position at the end of the poll.
-
-| `Gamepad_Axis` | Range | At rest | Conversion from SDL's integer |
-| --- | --- | --- | --- |
-| `.LEFT_X`, `.RIGHT_X` | -1 left to 1 right | 0 | Divided by 32768 below 0 and by 32767 above 0 |
-| `.LEFT_Y`, `.RIGHT_Y` | -1 up to 1 down | 0 | The same |
-| `.LEFT_TRIGGER`, `.RIGHT_TRIGGER` | 0 to 1 | 0 | Divided by 32767 |
-
-Both ends are exact. There is no dead zone. A real stick rarely rests at exactly 0, so
-ignore small values yourself, as `steer` does.
-
-`gamepad_axis_count(slot) -> s64` counts how many of the six axes the pad has. An axis
-the pad lacks reads 0.
-
-## Focus
-
-SDL ignores new gamepad input while no window of the program has keyboard focus. Losing
-focus releases every held button. Sticks and triggers keep their last position and can
-only move back toward rest until focus returns. Hold a button through the change and it
-stays released until you press it again.
+- A stick that nobody touches is rarely exactly 0. Ignore small values, as the
+  example does with `DEAD_ZONE`.
+- A trigger is also -1 when there is no gamepad. For a value from 0 to 1, use
+  `(value + 1) / 2`.
 
 ## Vibration
 
-`vibrate_gamepad(slot, left, right, seconds) -> bool, string` replaces the vibration of
-one pad.
+`set_gamepad_vibration(0, 0.5, 0.5, 0.2)` shakes the first gamepad for 0.2
+seconds. The motors take values from 0 to 1. The left one is heavy and slow, the
+right one light and fast. A duration of 0 stops both. The longest duration is
+65.5 seconds. You get an error when the gamepad has no motors or is not there.
 
-- `left` drives the low frequency motor and `right` the high frequency motor. Both take
-  0 to 1. A larger value counts as 1.
-- SDL stops the motors after `seconds`. The longest time is 65.535 seconds, and a larger
-  value counts as that. Call again to go on longer.
-- Two strengths of 0, or 0 seconds, stop the motors. This also succeeds for a pad without
-  motors.
-- NaN, infinity and negative values are refused. So are an empty slot and any other call
-  for a pad without motors. A refused call changes nothing.
+## Gamepads that are not recognized
 
-## Mappings
+Some gamepads need a line that explains their buttons. The
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) collects
+these lines in one file. Load it after `init_window`:
 
-`add_gamepad_mappings(text) -> s64, string` takes lines in the format of
-[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB). Read the file
-with [`read_text`](files.md) first. The call needs an open window.
+```jai
+text, error := load_file_text("gamecontrollerdb.txt");
+defer free(text);
+count: s64;
+if !error count, error = set_gamepad_mappings(text);
+if error print("%\n", error);
+```
 
-- The count is the number of lines SDL accepted. A line that replaces a known mapping
-  counts too.
-- Blank lines, lines that start with `#` and lines for another platform are skipped. A
-  line without a `platform:` field applies to every platform.
-- A bad line does not stop the rest. The error then names the first bad line, so a count
-  above 0 and an error can come back together.
-- A line starts with an id of 32 hexadecimal digits, or `xinput`, and a comma.
-- A plugged-in device that gains its first mapping takes a slot at the next poll. A pad
-  whose mapping changes releases its held buttons at the next poll.
-- Add the mappings again after you close and reopen the window. SDL forgets them when the
-  last user of its gamepad support stops.
-
-Diagnostics last until the next temporary storage reset.
-
-## raylib names
-
-| raylib | mrknlib |
-| --- | --- |
-| `IsGamepadAvailable` | `gamepad_connected(slot)` |
-| `GetGamepadName` | `gamepad_name(slot)` |
-| `IsGamepadButtonPressed`, `IsGamepadButtonDown`, `IsGamepadButtonReleased` | `gamepad_button_state(slot, button).pressed`, `.held`, `.released` |
-| `IsGamepadButtonUp` | `!gamepad_button_state(slot, button).held` |
-| `GetGamepadButtonPressed` | `slot, button, ok := next_pressed_gamepad_button()` |
-| `GetGamepadAxisCount` | `gamepad_axis_count(slot)` |
-| `GetGamepadAxisMovement` | `gamepad_axis(slot, axis)` |
-| `SetGamepadMappings` | `add_gamepad_mappings(text)` |
-| `SetGamepadVibration` | `vibrate_gamepad(slot, left, right, seconds)` |
-
-`GAMEPAD_BUTTON_UNKNOWN` is `.NONE`. The other button and axis names match without their
-prefix.
+`count` tells how many lines were taken. A line that is wrong does not stop the
+others. The error names the first one.
 
 ## Differences from raylib
 
-- A trigger reads 0 at rest and 1 when fully pulled. raylib returns -1 to 1. The press
-  point is the same: raylib's 0.1 is 0.55 of the travel.
-- There are eight slots. raylib has four.
-- The press queue names the pad and holds every press. raylib keeps only the last button
-  and does not say which pad it came from.
-- `pressed` and `released` both show for a tap within one poll.
-- raylib's default Windows backend reads pads without focus. SDL does not.
-- raylib's default Windows backend cannot vibrate. Its SDL backend stops after 2 seconds.
-- `SetGamepadMappings` returns 1 or 0 on the default backend. This call returns a count.
-- `GetGamepadAxisCount` returns 6 on the default backend for every pad.
-- raylib's default backend also fills a slot for a device whose layout it does not know.
-- An unplugged pad has no name and its buttons and axes return to rest.
+- There are eight gamepads. raylib has four.
+- `get_gamepad_button_pressed` also tells you which gamepad it was.
+- A button that goes down and up between two frames counts as pressed and as
+  released. raylib reports nothing.
+- raylib also reads gamepads while another window is in front.
+- raylib returns 6 axes for every gamepad and leaves the vibration out on Windows.
+- `set_gamepad_mappings` returns the number of lines. raylib returns 1 or 0.
 
-See the [checks](../../verification/scenarios/gamepads.md) for the expected results.
+See the [checks](../../verification/scenarios/gamepads.md) for the expected
+results.

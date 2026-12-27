@@ -46,7 +46,7 @@ draw :: (delayed: Delayed_Scene) {
     ]},
     "late-upload": {DRIVER: [
         (FRAME, """        if number == 3 {
-            late, failure := mrknlib.create_texture(3, 2, source.pixels);
+            late, failure := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
             check(late.id && !failure, failure);
         }
 """ + FRAME),

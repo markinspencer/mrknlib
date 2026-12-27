@@ -51,10 +51,28 @@ def check_shaders(package, backend):
         require((shader_dir / f"{name}.sha256").read_bytes() == hashes, f"incorrect shader digests for {shader_dir / name}")
 
 
+def libraries(package):
+    return {"SDL3.dll"} if b"SDL3.dll" in (package / "main.exe").read_bytes() else set()
+
+
+def check_without_window(library, project, launch, logs, includes_notice):
+    project.mkdir()
+    shutil.copyfile(ROOT / "verification" / "fixtures" / "package_without_window.jai", project / "main.jai")
+    expected_files = {".mrknlib-project", "main.exe"} | ({"FreeType-NOTICE.txt"} if includes_notice else set())
+    for backend in FORMATS:
+        package = project / backend
+        command([*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-Backend", backend,
+                 "-OutputDirectory", package.name], cwd=project, log=logs / f"{backend}-without-window-build.log")
+        files = {path.name for path in package.iterdir()}
+        require(files == expected_files, f"{backend} package without a window contains {files}")
+        output = command([package / "main.exe"], cwd=launch, log=logs / f"{backend}-without-window.log")
+        require("PASS without a window {230, 41, 55, 255}" in output, f"wrong output: {output}")
+
+
 def check_package(package, backend, expected_assets, includes_notice):
     check_shaders(package, backend)
     directory = FORMATS[backend][0]
-    expected_files = {".mrknlib-project", "main.exe", "SDL3.dll", "assets", directory, "unrelated.txt"}
+    expected_files = {".mrknlib-project", "main.exe", "assets", directory, "unrelated.txt"} | libraries(package)
     if includes_notice:
         expected_files.add("FreeType-NOTICE.txt")
         require("work of the FreeType Team" in (package / "FreeType-NOTICE.txt").read_text(),
@@ -196,6 +214,7 @@ def scenario(out, build_only):
             command(args, cwd=launch, log=logs / f"{backend}-decoy-build.log")
             check_shaders(launch / "build", backend)
             shutil.copytree(launch / "build" / directory, launch / directory)
+        check_without_window(library, out / "Console Project", launch, logs, includes_notice)
 
         require(tree(library) == before_library, "library files changed during the build")
         require(tree(caller) == before_caller, "build wrote outside the selected caller output areas")

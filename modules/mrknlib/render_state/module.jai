@@ -17,6 +17,7 @@ Drawing_State :: struct {
     uncleared: bool;
     camera: Camera_Placement;
     clip: backend.Clip;
+    clip_edges: Source_Region;
     blending: bool;
     blend: backend.Blend;
     effect: backend.Effect;
@@ -63,6 +64,7 @@ Frame :: struct {
     custom_blend, separate_blend: Chosen_Blend;
     shapes: Shapes_Texture;
     reported_error: string;
+    given_warnings: [..] string;
 }
 
 frame: Frame;
@@ -88,6 +90,7 @@ release_frame_storage :: () {
     array_free(frame.lit_instances);
     array_free(frame.batches);
     free(frame.reported_error.data, context.default_allocator);
+    array_free(frame.given_warnings);
     frame = .{};
 }
 
@@ -114,14 +117,7 @@ frame_accepts_draws :: () -> bool {
     return frame.active && (frame.stage != .PREPARING || frame.output_id);
 }
 
-draw_2d_scope_error :: ($operation: string) -> string {
-    NO_FRAME :: #run tprint("Call begin_drawing() before %().", operation);
-    IN_3D    :: #run tprint("Call end_3d() before %().", operation);
-    if !frame_accepts_draws() return NO_FRAME;
-    if frame.view.active return IN_3D;
-    if frame.uncleared return "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
-    return "";
-}
+CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
 
 needs_vulkan :: ($operation: string) -> string {
     return #run tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", operation);
@@ -231,15 +227,23 @@ append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
     append_corners(corners, .[vertex, vertex, vertex, vertex]);
 }
 
+is_target_depth :: (texture_id: u64) -> bool {
+    return texture_id > 1 && backend.is_render_target(texture_id - 1);
+}
+
+missing_texture :: (texture_id: u64, error: string) -> string {
+    return ifx is_target_depth(texture_id) then "This is the depth of a render texture. It stays empty until 3D can be drawn into render textures." else error;
+}
+
 texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside: bool, error: string {
     if !finite_region(source) return .[0, 0, 0, 0], false, "The source rectangle of a texture must be finite.";
     width, height, ready := backend.texture_size(texture_id);
-    if width == 0 return .[0, 0, 0, 0], false, "Load a texture before drawing it. This one is empty or already unloaded.";
+    if width == 0 return .[0, 0, 0, 0], false, missing_texture(texture_id, "Load a texture before drawing it. This one is empty or already unloaded.");
     if !ready return .[0, 0, 0, 0], false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     left, top := min(source.left, source.right), min(source.top, source.bottom);
     right, bottom := max(source.left, source.right), max(source.top, source.bottom);
     if left < 0 || top < 0 || right > width || bottom > height {
-        if D3D12 return .[0, 0, 0, 0], false, "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
+        if D3D12 return .[0, 0, 0, 0], false, CANNOT_REPEAT;
         first_x, first_y := Math.floor(left), Math.floor(top);
         return .[first_x, first_y, max(Math.ceil(right) - 1, first_x), max(Math.ceil(bottom) - 1, first_y)], true, "";
     }

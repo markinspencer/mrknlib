@@ -14,30 +14,30 @@ get_current_monitor :: () -> s32 {
     return 0;
 }
 
-get_monitor_position :: (monitor: s32) -> Vector2 {
+get_monitor_position :: (monitor: int) -> Vector2 {
     bounds := monitor_bounds(monitor);
     return .{xx bounds.x, xx bounds.y};
 }
 
-get_monitor_width :: (monitor: s32) -> s32 {
+get_monitor_width :: (monitor: int) -> s32 {
     bounds := monitor_bounds(monitor);
     return bounds.w;
 }
 
-get_monitor_height :: (monitor: s32) -> s32 {
+get_monitor_height :: (monitor: int) -> s32 {
     bounds := monitor_bounds(monitor);
     return bounds.h;
 }
 
-get_monitor_physical_width :: (monitor: s32) -> s32 {
+get_monitor_physical_width :: (monitor: int) -> s32 {
     return device_measure(monitor, Win.HORZSIZE);
 }
 
-get_monitor_physical_height :: (monitor: s32) -> s32 {
+get_monitor_physical_height :: (monitor: int) -> s32 {
     return device_measure(monitor, Win.VERTSIZE);
 }
 
-get_monitor_refresh_rate :: (monitor: s32) -> s32 {
+get_monitor_refresh_rate :: (monitor: int) -> s32 {
     display := monitor_display(monitor);
     if !display return 0;
 
@@ -46,7 +46,7 @@ get_monitor_refresh_rate :: (monitor: s32) -> s32 {
     return cast(s32) (mode.refresh_rate + 0.5);
 }
 
-get_monitor_name :: (monitor: s32) -> string {
+get_monitor_name :: (monitor: int) -> string {
     display := monitor_display(monitor);
     if !display return "";
 
@@ -57,7 +57,7 @@ get_monitor_name :: (monitor: s32) -> string {
 
 #scope_module
 
-monitor_display :: (monitor: s32) -> SDL_DisplayID {
+monitor_display :: (monitor: s64) -> SDL_DisplayID {
     displays := monitors();
     defer SDL_free(displays.data);
     if monitor < 0 || monitor >= displays.count return 0;
@@ -82,14 +82,14 @@ monitors :: () -> [] SDL_DisplayID {
     return .{count, displays};
 }
 
-monitor_bounds :: (monitor: s32) -> SDL_Rect {
+monitor_bounds :: (monitor: s64) -> SDL_Rect {
     bounds: SDL_Rect;
     display := monitor_display(monitor);
     if display SDL_GetDisplayBounds(display, *bounds);
     return bounds;
 }
 
-device_measure :: (monitor: s32, measure: s32) -> s32 {
+device_measure :: (monitor: s64, measure: s32) -> s32 {
     display := monitor_display(monitor);
     if !display return 0;
 

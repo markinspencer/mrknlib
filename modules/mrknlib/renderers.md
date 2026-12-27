@@ -49,9 +49,9 @@ while a renderer is retiring, `active` is false. The format is then
 `.NONE`, the device name is empty and the extent is `0x0`.
 
 Resizing the window changes `get_render_width()` before the next swapchain
-creation. Until then, the query reports the existing swapchain. A
-minimized window can have a zero drawable with the previous swapchain
-still active. After drawing resumes, query again to get the current
+creation. Until then, the query reports the existing swapchain. While the
+window is minimized, `get_render_width()` keeps the last size and the previous
+swapchain can stay active. After drawing resumes, query again to get the current
 swapchain extent.
 
 When Vulkan reports `VK_ERROR_OUT_OF_DATE_KHR`, the swapchain is inactive
@@ -95,6 +95,9 @@ shutdown fails without device loss, the renderer
 handle is invalid. Pictures in render textures are lost, including writes submitted in
 the failed frame. Create the resources again in the same window, then draw
 a new frame.
+
+Some calls [need Vulkan](README.md#what-is-still-missing). They return `false` and
+the reason, change nothing and [log one warning](trace.md) per window.
 
 Drawing uses Shader Model 6.0. The renderer checks each DXIL container
 and manifest entry when it first needs the corresponding pipeline.

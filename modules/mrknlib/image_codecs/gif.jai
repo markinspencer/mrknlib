@@ -1,21 +1,19 @@
 decode_gif_image :: (bytes: [] u8) -> Image, error: string {
     layout, unreadable := read_gif_layout(bytes);
     if unreadable return .{}, unreadable;
-    frames, delays, error := decode_gif_frames(array_view(bytes, 0, layout.first_frame_end), layout, 1);
-    if error return .{}, error;
-    defer array_free(frames);
-    defer array_free(delays);
-    return frames[0], "";
+    image, error := decode_gif_frames(array_view(bytes, 0, layout.first_frame_end), layout, 1);
+    return image, error;
 }
 
-decode_gif_animation :: (bytes: [] u8) -> frames: [] Image, delays: [] float32, error: string {
+decode_gif_animation :: (bytes: [] u8, delays: *[..] float32) -> Image, frames: s32, error: string {
     layout, unreadable := read_gif_layout(bytes);
-    if unreadable return .[], .[], unreadable;
+    if unreadable return .{}, 0, unreadable;
     if layout.frame_count * layout.frame_size > MAX_ANIMATION_BYTES {
-        return .[], .[], tprint("The frames of an animation can hold at most % bytes.", MAX_ANIMATION_BYTES);
+        return .{}, 0, tprint("The frames of an animation can hold at most % bytes.", MAX_ANIMATION_BYTES);
     }
-    frames, delays, error := decode_gif_frames(bytes, layout, layout.frame_count);
-    return frames, delays, error;
+    image, error := decode_gif_frames(bytes, layout, layout.frame_count, delays);
+    if error return .{}, 0, error;
+    return image, xx (image.data.count / layout.frame_size), "";
 }
 
 #scope_file
@@ -59,7 +57,7 @@ end_of_blocks :: (bytes: [] u8, start: s64) -> s64, found: bool {
 read_gif_layout :: (bytes: [] u8) -> Gif_Layout, error: string {
     if bytes.count < GIF_HEADER_SIZE return .{}, GIF_CUT_SHORT;
     layout: Gif_Layout;
-    size, size_error := pixel_data_size(xx little16(bytes, 6), xx little16(bytes, 8), PixelFormat.UNCOMPRESSED_R8G8B8A8);
+    size, size_error := get_pixel_data_size(xx little16(bytes, 6), xx little16(bytes, 8), PixelFormat.UNCOMPRESSED_R8G8B8A8);
     if size_error return .{}, size_error;
     layout.frame_size = size;
 
@@ -95,27 +93,37 @@ read_gif_layout :: (bytes: [] u8) -> Gif_Layout, error: string {
     return .{}, GIF_CUT_SHORT;
 }
 
-decode_gif_frames :: (bytes: [] u8, layout: Gif_Layout, frame_count: s64) -> frames: [] Image, delays: [] float32, error: string {
+decode_gif_frames :: (bytes: [] u8, layout: Gif_Layout, frame_count: s64, delays: *[..] float32 = null) -> Image, error: string {
+    data := allocate_bytes(frame_count * layout.frame_size);
+    if !data return .{}, OUT_OF_MEMORY;
     frame_lists := frame_count * MOST_BYTES_PER_LISTED_FRAME;
     working_memory := (frame_count + 2) * layout.frame_size + layout.largest_frame + frame_lists;
-    if !has_memory(working_memory + SMALL_ALLOCATIONS) return .[], .[], OUT_OF_MEMORY;
+    if !has_memory(working_memory + SMALL_ALLOCATIONS) {
+        array_free(data);
+        return .{}, OUT_OF_MEMORY;
+    }
 
     limits := Codec.Gif_Limits.{max_frames = frame_count, max_bytes = S64_MAX, max_pixels = S64_MAX};
     animation, failure := Codec.decode_gif(bytes, limits);
-    if failure.kind != .NONE return .[], .[], tprint("Could not decode the GIF data: %.", failure.message);
+    if failure.kind != .NONE {
+        array_free(data);
+        return .{}, tprint("Could not decode the GIF data: %.", failure.message);
+    }
     defer array_free(animation.frames);
 
-    frames := NewArray(animation.frames.count, Image);
-    delays := NewArray(animation.frames.count, float32);
-    for animation.frames {
-        frames[it_index] = .{
-            width = it.image.width,
-            height = it.image.height,
-            format = .UNCOMPRESSED_R8G8B8A8,
-            pixels = it.image.pixels,
-            allocator = context.allocator
-        };
-        delays[it_index] = it.delay_ms / 1000.0;
+    decoded := animation.frames.count;
+    width, height := animation.frames[0].image.width, animation.frames[0].image.height;
+    if delays array_resize(delays, decoded);
+    for * animation.frames {
+        memcpy(data.data + it_index * layout.frame_size, it.image.pixels.data, layout.frame_size);
+        Codec.free(*it.image);
+        if delays delays.*[it_index] = it.delay_ms / 1000.0;
     }
-    return frames, delays, "";
+    return .{
+        data = array_view(data, 0, decoded * layout.frame_size),
+        width = width,
+        height = height,
+        format = .UNCOMPRESSED_R8G8B8A8,
+        allocator = context.allocator
+    }, "";
 }

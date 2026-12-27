@@ -10,9 +10,13 @@ quaternion_normalize :: (q: Quaternion) -> Quaternion {
     return quaternion(normalize(components(q)));
 }
 
-quaternion_slerp :: (start: Quaternion, end: Quaternion, amount: float32) -> Quaternion {
-    from := quaternion_normalize(start);
-    to := quaternion_normalize(end);
+quaternion_nlerp :: (q1: Quaternion, q2: Quaternion, amount: float32) -> Quaternion {
+    return quaternion_normalize(lerp(q1, q2, amount));
+}
+
+quaternion_slerp :: (q1: Quaternion, q2: Quaternion, amount: float32) -> Quaternion {
+    from := quaternion_normalize(q1);
+    to := quaternion_normalize(q2);
     if dot(from, to) < 0 to = -to;
     gap := length(to - from);
     if gap == 0 return from;
@@ -23,19 +27,23 @@ quaternion_slerp :: (start: Quaternion, end: Quaternion, amount: float32) -> Qua
     return quaternion_normalize(from * cast(float32) from_weight + to * cast(float32) to_weight);
 }
 
-vector3_rotate_by_quaternion :: (v: Vector3, rotation: Quaternion) -> Vector3 {
-    axis := vector_part(rotation);
-    w := rotation.w;
+vector3_rotate_by_quaternion :: (v: Vector3, q: Quaternion) -> Vector3 {
+    axis := vector_part(q);
+    w := q.w;
     return axis * (2 * dot(axis, v)) + v * (w * w - length_squared(axis)) + cross(axis, v) * (2 * w);
 }
 
-cubic_hermite :: (start: Quaternion, start_tangent: Quaternion, end: Quaternion, end_tangent: Quaternion, amount: float32) -> Quaternion {
-    point := cubic_hermite(components(start), components(start_tangent), components(end), components(end_tangent), amount);
+quaternion_cubic_hermite_spline :: (q1: Quaternion, out_tangent1: Quaternion, q2: Quaternion, in_tangent2: Quaternion, t: float32) -> Quaternion {
+    point := cubic_hermite(components(q1), components(out_tangent1), components(q2), components(in_tangent2), t);
     return quaternion(normalize(point));
 }
 
-inverse_rotation :: (rotation: Quaternion) -> Quaternion, bool {
-    x, y, z, w: float64 = rotation.x, rotation.y, rotation.z, rotation.w;
+quaternion_transform :: (q: Quaternion, mat: Matrix) -> Quaternion {
+    return quaternion(mat * components(q));
+}
+
+quaternion_invert :: (q: Quaternion) -> Quaternion, bool {
+    x, y, z, w: float64 = q.x, q.y, q.z, q.w;
     length_squared := x * x + y * y + z * z + w * w;
     result := Quaternion.{cast(float32) (-x / length_squared), cast(float32) (-y / length_squared),
                           cast(float32) (-z / length_squared), cast(float32) (w / length_squared)};
@@ -43,13 +51,13 @@ inverse_rotation :: (rotation: Quaternion) -> Quaternion, bool {
     return result, true;
 }
 
-rotation_about :: (axis: Vector3, radians: float32) -> Quaternion {
+quaternion_from_axis_angle :: (axis: Vector3, angle: float32) -> Quaternion {
     if length(axis) == 0 return .{};
-    half_turn := normalize(axis) * Math.sin(radians / 2);
-    return .{half_turn.x, half_turn.y, half_turn.z, Math.cos(radians / 2)};
+    half_turn := normalize(axis) * Math.sin(angle / 2);
+    return .{half_turn.x, half_turn.y, half_turn.z, Math.cos(angle / 2)};
 }
 
-rotation_between :: (from: Vector3, to: Vector3) -> Quaternion {
+quaternion_from_vector3_to_vector3 :: (from: Vector3, to: Vector3) -> Quaternion {
     from_x, from_y, from_z: float64 = from.x, from.y, from.z;
     x := from_y * to.z - from_z * to.y;
     y := from_z * to.x - from_x * to.z;
@@ -66,19 +74,24 @@ rotation_between :: (from: Vector3, to: Vector3) -> Quaternion {
     return .{cast(float32) (x / size), cast(float32) (y / size), cast(float32) (z / size), cast(float32) (w / size)};
 }
 
-rotation_from_euler :: (radians: Vector3) -> Quaternion {
-    return rotation_about(Z, radians.z) * rotation_about(Y, radians.y) * rotation_about(X, radians.x);
+quaternion_from_euler :: (pitch: float32, yaw: float32, roll: float32) -> Quaternion {
+    return quaternion_from_axis_angle(Z, roll) * quaternion_from_axis_angle(Y, yaw) * quaternion_from_axis_angle(X, pitch);
 }
 
-axis_angle :: (rotation: Quaternion) -> axis: Vector3, radians: float32 {
-    unit := normalize(rotation);
+quaternion_from_matrix :: (mat: Matrix) -> Quaternion {
+    _, rotation := matrix_decompose(mat);
+    return rotation;
+}
+
+quaternion_to_axis_angle :: (q: Quaternion) -> axis: Vector3, angle: float32 {
+    unit := normalize(q);
     sine := length(vector_part(unit));
-    if sine == 0 return X, ifx rotation.w < 0 then cast(float32) Math.TAU else 0;
-    return normalize(vector_part(rotation)), 2 * Math.atan2(sine, unit.w);
+    if sine == 0 return X, ifx q.w < 0 then cast(float32) Math.TAU else 0;
+    return normalize(vector_part(q)), 2 * Math.atan2(sine, unit.w);
 }
 
-euler_angles :: (rotation: Quaternion) -> Vector3 {
-    x_axis, y_axis, z_axis := axes(normalize(rotation));
+quaternion_to_euler :: (q: Quaternion) -> Vector3 {
+    x_axis, y_axis, z_axis := axes(normalize(q));
     cosine_y := Math.sqrt(y_axis.z * y_axis.z + z_axis.z * z_axis.z);
     x := ifx cosine_y < SMALLEST_COSINE then cast(float32) 0 else Math.atan2(y_axis.z, z_axis.z);
     y := Math.atan2(-x_axis.z, cosine_y);
@@ -87,34 +100,52 @@ euler_angles :: (rotation: Quaternion) -> Vector3 {
     return .{x, y, z};
 }
 
-rotation_matrix :: (rotation: Quaternion) -> Matrix {
-    x, y, z, w := rotation.x, rotation.y, rotation.z, rotation.w;
+quaternion_to_matrix :: (q: Quaternion) -> Matrix {
+    x, y, z, w := q.x, q.y, q.z, q.w;
     return .{
-        x_axis = .{1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y), 0},
-        y_axis = .{2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x), 0},
-        z_axis = .{2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y), 0}
+        1 - 2 * (y * y + z * z), 2 * (x * y - w * z),     2 * (x * z + w * y),     0,
+        2 * (x * y + w * z),     1 - 2 * (x * x + z * z), 2 * (y * z - w * x),     0,
+        2 * (x * z - w * y),     2 * (y * z + w * x),     1 - 2 * (x * x + y * y), 0,
+        0,                       0,                       0,                       1
     };
 }
 
-rotation_matrix :: (axis: Vector3, radians: float32) -> Matrix {
-    return rotation_matrix(rotation_about(axis, radians));
+matrix_rotate :: (axis: Vector3, angle: float32) -> Matrix {
+    return quaternion_to_matrix(quaternion_from_axis_angle(axis, angle));
 }
 
-compose_matrix :: (translation: Vector3, rotation: Quaternion, scale: Vector3) -> Matrix {
+matrix_rotate_x :: (angle: float32) -> Matrix { return matrix_rotate(X, angle); }
+matrix_rotate_y :: (angle: float32) -> Matrix { return matrix_rotate(Y, angle); }
+matrix_rotate_z :: (angle: float32) -> Matrix { return matrix_rotate(Z, angle); }
+
+matrix_rotate_xyz :: (angle: Vector3) -> Matrix {
+    return matrix_rotate_x(angle.x) * matrix_rotate_y(angle.y) * matrix_rotate_z(angle.z);
+}
+
+matrix_rotate_zyx :: (angle: Vector3) -> Matrix {
+    return quaternion_to_matrix(quaternion_from_euler(angle.x, angle.y, angle.z));
+}
+
+matrix_compose :: (translation: Vector3, rotation: Quaternion, scale: Vector3) -> Matrix {
     x := vector3_rotate_by_quaternion(X * scale.x, rotation);
     y := vector3_rotate_by_quaternion(Y * scale.y, rotation);
     z := vector3_rotate_by_quaternion(Z * scale.z, rotation);
-    return .{.{x.x, x.y, x.z, 0}, .{y.x, y.y, y.z, 0}, .{z.x, z.y, z.z, 0}, .{translation.x, translation.y, translation.z, 1}};
+    return .{
+        x.x, y.x, z.x, translation.x,
+        x.y, y.y, z.y, translation.y,
+        x.z, y.z, z.z, translation.z,
+        0,   0,   0,   1
+    };
 }
 
-decompose_matrix :: (matrix: Matrix) -> translation: Vector3, rotation: Quaternion, scale: Vector3, ok: bool {
-    a, b, c := xyz(matrix.x_axis), xyz(matrix.y_axis), xyz(matrix.z_axis);
+matrix_decompose :: (mat: Matrix) -> translation: Vector3, rotation: Quaternion, scale: Vector3, ok: bool {
+    a, b, c := first_columns(mat);
     x, y, z := nearest_axes(a, b, c);
     if dot(c, z) < 0 {
         x = -x;
         y = -y;
     }
-    translation := xyz(matrix.offset);
+    translation := Vector3.{mat._14, mat._24, mat._34};
     rotation := rotation_from_axes(x, y, z);
     scale := Vector3.{dot(a, x), dot(b, y), dot(c, z)};
     if !is_finite(translation) || !is_finite(rotation) || !is_finite(scale) return .{}, .{}, .{1, 1, 1}, false;
@@ -142,8 +173,8 @@ vector_part :: (q: Quaternion) -> Vector3 {
     return .{q.x, q.y, q.z};
 }
 
-xyz :: (v: Vector4) -> Vector3 {
-    return .{v.x, v.y, v.z};
+first_columns :: (mat: Matrix) -> Vector3, Vector3, Vector3 {
+    return .{mat._11, mat._21, mat._31}, .{mat._12, mat._22, mat._32}, .{mat._13, mat._23, mat._33};
 }
 
 is_finite :: (v: Vector3) -> bool {
@@ -155,8 +186,7 @@ is_finite :: (q: Quaternion) -> bool {
 }
 
 axes :: (rotation: Quaternion) -> Vector3, Vector3, Vector3 {
-    matrix := rotation_matrix(rotation);
-    return xyz(matrix.x_axis), xyz(matrix.y_axis), xyz(matrix.z_axis);
+    return first_columns(quaternion_to_matrix(rotation));
 }
 
 nearest_axes :: (a: Vector3, b: Vector3, c: Vector3) -> Vector3, Vector3, Vector3 {
@@ -167,9 +197,9 @@ nearest_axes :: (a: Vector3, b: Vector3, c: Vector3) -> Vector3, Vector3, Vector
     if length(z) != 0 return x, cross(z, x), z;
     y, z = orthonormalize(b, c);
     if length(z) != 0 return cross(y, z), y, z;
-    if length(a) != 0 return axes(rotation_between(X, a));
-    if length(b) != 0 return axes(rotation_between(Y, b));
-    return axes(rotation_between(Z, c));
+    if length(a) != 0 return axes(quaternion_from_vector3_to_vector3(X, a));
+    if length(b) != 0 return axes(quaternion_from_vector3_to_vector3(Y, b));
+    return axes(quaternion_from_vector3_to_vector3(Z, c));
 }
 
 rotation_from_axes :: (x: Vector3, y: Vector3, z: Vector3) -> Quaternion {

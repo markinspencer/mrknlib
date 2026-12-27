@@ -225,7 +225,7 @@ main :: () {
     check(ok && !error, error);
     mesh, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
     check(mesh.id && !mesh_error, mesh_error);
-    texture, texture_error := mrknlib.create_texture(2, 2, PIXELS);
+    texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
     check(texture.id && !texture_error, texture_error);
     backend := mrknlib.renderer_info();
     backend.device_name = copy_string(backend.device_name);

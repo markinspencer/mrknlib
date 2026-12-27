@@ -40,7 +40,7 @@ Copy-Item -LiteralPath "$PSScriptRoot/probe.jai" -Destination (Join-Path $probeD
 
 $clock = Join-Path $projectPath 'modules/mrknlib/timing/module.jai'
 Update-Source $clock ([regex]::Escape('now_ns :: SDL_GetTicksNS;')) 'now_ns :: probe.ticks;'
-Update-Source $clock ([regex]::Escape('SDL_DelayPrecise(clock.period_ns - used);')) 'probe.delay(clock.period_ns - used);'
+Update-Source $clock ([regex]::Escape('SDL_DelayPrecise(period - used);')) 'probe.delay(period - used);'
 Update-Source $clock ([regex]::Escape('#import "Extensions/SDL3";')) 'probe :: #import "timing_probe";'
 
 $present = '(?m)^present :: \([^)]*\) -> bool, string, s64 \{$'

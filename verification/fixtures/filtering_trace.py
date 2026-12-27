@@ -26,7 +26,7 @@ D3D12 = [
     }
 """),
     before("write_levels :: (", DIGEST),
-    after("        write_levels(mapped, .{levels, layouts.data}, .{pixels.data, texture.width, texture.height, stride}, reduced);\n",
+    after("        write_levels(mapped, .{levels, layouts.data}, pixels, stride);\n",
           """        for level: 0..levels - 1 {
             layout := layouts[level];
             trace_level(buffer, level, layout.Offset, mapped + cast(s64) layout.Offset,
@@ -47,12 +47,11 @@ D3D12 = [
 ]
 VULKAN = [
     before("Transfer :: enum { UPLOAD; READBACK; }\n", DIGEST),
-    after("            build_mip_level(packed_level(staging.mapped, copies[level - 1]), packed_level(staging.mapped, copies[level]));\n"
-          "        }\n",
-          """        for level: 0..levels - 1 {
-            packed := packed_level(staging.mapped, copies[level]);
-            trace_level(*staging.mapped, level, copies[level].bufferOffset, packed.pixels, packed.width, packed.height, packed.stride);
-        }
+    before("    return copy_levels(texture, direction, array_view(copies, 0, levels));\n",
+           """    if uploading for level: 0..levels - 1 {
+        packed := packed_level(staging.mapped, copies[level]);
+        trace_level(*staging.mapped, level, copies[level].bufferOffset, packed.pixels, packed.width, packed.height, packed.stride);
+    }
 """),
 ]
 FAULT = """    if {0}levels > 1 && !solid_fault_fired {{
@@ -69,7 +68,7 @@ PROBES = {
                [fault_state(), after("    error := create_host_buffer(*staging, bytes, usage);\n",
                                      FAULT.format("!error && ", 'return failure("mip upload probe", .ERROR_OUT_OF_DEVICE_MEMORY);'))]),
     "base": ([(D3D12_VIEW, "binding := texture.binding;")], [(VULKAN_SAMPLER, "filter_index := 0;")]),
-    "chain": ([(D3D12_VIEW, "binding := ifx batch.filter != .NEAREST && texture.mipmapped then texture.mip_binding else texture.binding;")],
+    "chain": ([(D3D12_VIEW, "binding := ifx batch.filter != .POINT && texture.mipmapped then texture.mip_binding else texture.binding;")],
               [(VULKAN_SAMPLER, "filter_index := 1;")]),
     "signal": ([*solid_mesh.signal_fault(1)[:2], before(STAGED, FAULT.format("", "solid_signal_faults = 1;"))], []),
 }
@@ -280,7 +279,7 @@ class Filtering(Trace):
 
     def identify(self, details, levels, staging, allocated):
         contents = tuple((width, height, texels) for _, width, height, _, texels in levels)
-        name = "font" if details == "TEXTURE2D 96x91" else self.known.get(contents)
+        name = "font" if details == "TEXTURE2D 112x80" else self.known.get(contents)
         require(name, f"the {len(levels)} levels of {details} hold unexpected texels")
         placed, size = place([level[:2] for level in contents], *self.alignment)
         aligned = all(self.same_texels(level[:4], wanted) for level, wanted in zip(levels, placed))
@@ -737,7 +736,7 @@ PLANS = {
         copy("checker x1"), *uploaded(CHECKER), "BEGIN rejected uploads", "END rejected uploads", *uploaded("odd x3"), copy("one x1"),
         copy("font"), "BEGIN first", [MARKER, mesh(NEAREST), mesh(NEAREST), mesh(SMOOTH), *SHARED],
         "BEGIN alternate", [mesh(NEAREST), mesh(SMOOTH), mesh(NEAREST), *SHARED],
-        "BEGIN variants", copy("white x1"), [*VARIANTS, mesh(NEAREST), mesh(NEAREST, WHITE), mesh(SMOOTH, FULL), SPRITES[0], MARKER],
+        "BEGIN variants", copy("white x1"), [*VARIANTS, mesh(NEAREST), mesh(NEAREST, WHITE), mesh(SMOOTH, FULL), ("sprite", (6, "checker x1", 1)), MARKER],
         "BEGIN levels", [*[mesh(SMOOTH, FULL)] * 3, *[mesh(SMOOTH, ("odd x3", 3))] * 4, mesh(SMOOTH, ("one x1", 1)), mesh(SMOOTH),
                          mesh(SMOOTH, TARGET), mesh(NEAREST, TARGET), mesh(SMOOTH, ("checker x1", 1)), MARKER],
         "BEGIN nearest", [mesh(NEAREST, BASE, 3), MARKER], "BEGIN linear", [mesh(SMOOTH, BASE, 3), MARKER],

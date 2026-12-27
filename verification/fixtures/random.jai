@@ -56,7 +56,7 @@ check_wide_range_is_even :: () {
 }
 
 check_sequence :: (count: s64, low: s32, high: s32) {
-    values, error := mrknlib.random_sequence(count, low, high);
+    values, error := mrknlib.load_random_sequence(count, low, high);
     require(!error, "sequence of % from % to % failed: %", count, low, high, error);
     defer array_free(values);
     require(values.count == count, "sequence held % of % values", values.count, count);
@@ -67,7 +67,7 @@ check_sequence :: (count: s64, low: s32, high: s32) {
 }
 
 check_rejected :: (count: s64, low: s32, high: s32) {
-    values, error := mrknlib.random_sequence(count, low, high);
+    values, error := mrknlib.load_random_sequence(count, low, high);
     require(error.count > 0 && values.count == 0 && values.data == null,
         "sequence of % from % to % was accepted", count, low, high);
     print("Rejected % values from % to %: %\n", count, low, high, error);
@@ -77,7 +77,7 @@ first_values_vary :: () -> bool {
     first: s32;
     for seed: 0..19 {
         mrknlib.set_random_seed(cast(u32) seed);
-        values := mrknlib.random_sequence(5, 1, 5);
+        values := mrknlib.load_random_sequence(5, 1, 5);
         defer array_free(values);
         if seed == 0 first = values[0];
         else if values[0] != first return true;
@@ -95,11 +95,11 @@ main :: () {
 
     mrknlib.set_random_seed(42);
     stream := draw_text();
-    sequence := mrknlib.random_sequence(20, -50, 50);
+    sequence := mrknlib.load_random_sequence(20, -50, 50);
     defer array_free(sequence);
     mrknlib.set_random_seed(42);
     require(draw_text() == stream, "seed 42 did not repeat its values");
-    repeated := mrknlib.random_sequence(20, -50, 50);
+    repeated := mrknlib.load_random_sequence(20, -50, 50);
     defer array_free(repeated);
     for sequence require(it == repeated[it_index], "seed 42 did not repeat its sequence");
     mrknlib.set_random_seed(43);
@@ -134,7 +134,7 @@ main :: () {
     Caller_Random.random_seed(cast(u64) 9);
     mrknlib.set_random_seed(1);
     mrknlib.get_random_value(1, 6);
-    array_free(mrknlib.random_sequence(3, 1, 6));
+    array_free(mrknlib.load_random_sequence(3, 1, 6));
     require(Caller_Random.random_get() == undisturbed, "drawing values moved the caller's random state");
     print("PASS random values\n");
 }

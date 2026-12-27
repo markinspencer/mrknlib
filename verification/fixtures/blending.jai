@@ -313,7 +313,7 @@ show_in_a_new_window :: (file: string) {
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     pair := Color.[.{100, 0, 0, 255}, .{0, 100, 0, 128}];
-    texture:, error = create_texture(2, 1, .{8, cast(*u8) pair.data});
+    texture:, error = load_texture_from_image(.{data = .{8, cast(*u8) pair.data}, width = 2, height = 1});
     check(is_texture_valid(texture), error);
     target:, error = load_render_texture(COLUMNS * CELL, ROWS * CELL);
     check(is_render_texture_valid(target), error);

@@ -32,10 +32,10 @@ show :: (unlit: bool) -> string {
     if error return error;
     defer if unlit m.release_mesh(mesh); else m.release_lit_mesh(lit_mesh);
 
-    texture, texture_error := m.create_texture(2, 2, u8.[
+    texture, texture_error := m.load_texture_from_image(.{data = u8.[
         62, 211, 167, 255, 62, 211, 167, 255,
         79, 157, 223, 255, 79, 157, 223, 255
-    ]);
+    ], width = 2, height = 2});
     if texture_error return texture_error;
     defer m.unload_texture(texture);
 

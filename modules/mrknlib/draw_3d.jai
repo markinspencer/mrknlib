@@ -413,7 +413,7 @@ mesh_draw_bounds :: (id: u64, texture: *Texture2D, call: string, filter: Texture
     if !live return .{}, tprint("Provide a live mesh to %().", call);
     if !texture return bounds, "";
     width, _, ready := backend.texture_size(texture.id);
-    if width == 0 return .{}, tprint("Provide a live texture to %().", call);
+    if width == 0 return .{}, missing_texture(texture.id, tprint("Provide a live texture to %().", call));
     if !ready return .{}, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     if filter != .POINT {
         if filter != .BILINEAR && filter != .TRILINEAR return .{}, "Choose POINT, BILINEAR, or TRILINEAR mesh filtering.";

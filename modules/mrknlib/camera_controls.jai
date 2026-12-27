@@ -75,8 +75,8 @@ apply_controls :: (camera: *Camera3D, mode: Camera_Mode, seconds: float64) {
     walk(camera, mode, held(.W, .S) * step, held(.D, .A) * step);
 
     stick_turn := scaled(STICK_TURN_SPEED, seconds);
-    turn_left(camera, -gamepad_axis(FIRST_GAMEPAD, .RIGHT_X) * stick_turn, around_target);
-    turn_up(camera, -gamepad_axis(FIRST_GAMEPAD, .RIGHT_Y) * stick_turn, around_target);
+    turn_left(camera, -get_gamepad_axis_movement(FIRST_GAMEPAD, .RIGHT_X) * stick_turn, around_target);
+    turn_up(camera, -get_gamepad_axis_movement(FIRST_GAMEPAD, .RIGHT_Y) * stick_turn, around_target);
     walk(camera, mode, -pushed(.LEFT_Y) * step, pushed(.LEFT_X) * step);
 
     if mode == .FREE shift(camera, normalize(camera.up), held(.SPACE, .LEFT_CONTROL) * step);
@@ -100,8 +100,8 @@ held :: (positive: KeyboardKey, negative: KeyboardKey) -> float32 {
     return amount;
 }
 
-pushed :: (axis: Gamepad_Axis) -> float32 {
-    position := gamepad_axis(FIRST_GAMEPAD, axis);
+pushed :: (axis: GamepadAxis) -> float32 {
+    position := get_gamepad_axis_movement(FIRST_GAMEPAD, axis);
     return ifx Math.abs(position) >= STICK_PRESS_POINT then sign(position) else 0;
 }
 
@@ -155,13 +155,13 @@ turn_up :: (camera: *Camera3D, radians: float32, around_target := false) {
 turn_view :: (camera: *Camera3D, axis: Vector3, radians: float32, around_target: bool) {
     if radians == 0 return;
 
-    view := rotate(camera.target - camera.position, axis, radians);
+    view := vector3_rotate_by_axis_angle(camera.target - camera.position, axis, radians);
     if around_target camera.position = camera.target - view;
     else camera.target = camera.position + view;
 }
 
 lean_right :: (camera: *Camera3D, radians: float32) {
-    camera.up = rotate(camera.up, forward_axis(camera.*), radians);
+    camera.up = vector3_rotate_by_axis_angle(camera.up, forward_axis(camera.*), radians);
 }
 
 back_away :: (camera: *Camera3D, extra: float32) {

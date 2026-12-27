@@ -34,7 +34,7 @@ The point checks use (2, 10, 4, 3).
 | The second moved to (5, 2), (4, 0), (-4, 0), (0, 4), (0, -4), (4, 4) or (0, 9) | None |
 | The second moved to (3.75, 0), (-3.75, 0), (0, 3.75) or (0, -3.75) | A strip 0.25 wide on that side |
 | The second is (1, 2, 2, 1), (-1, -2, 9, 8) or (1, -5, 2, 20) | (1, 2, 2, 1), (0, 0, 4, 4), (1, 0, 2, 4) |
-| The second is empty at (2, 2), then at (0, 2) | `rectangles_overlap` is true, then false. No intersection either time. |
+| The second is empty at (2, 2), then at (0, 2) | `check_collision_recs` is true, then false. No intersection either time. |
 | A negative width or height | No hit in any test |
 | A tile of 0.3 at 0.1 and the next one at 0.1 + 0.3 | None. The exact sum is above its `float32` value, so comparing without rounding fails. |
 | (3e38, 3e38, 3e38, 3e38) with itself | The same rectangle |
@@ -129,24 +129,25 @@ contacts. Each output line gives the differences and hits for each test.
 
 | Spacing | Differences allowed |
 | --- | --- |
-| Quarters | None for rectangles, circles, polygons, `point_near_segment` and `segment_intersection`. Triangles and circles against segments only on a boundary. |
+| Quarters | None for rectangles, circles, polygons, `check_collision_point_line` and `check_collision_lines`. Triangles and circles against segments only on a boundary. |
 | Random and tenths | Only on a boundary |
 
 On 2026-12-25 with Jacket 0.47.0 the random run had no differences. Quarters
-had 11 for `circle_touches_segment` and 20 for `point_in_triangle`. Tenths had
-887, 62, 14, 260, 543 and 448 for `circle_overlaps_rectangle`,
-`circle_touches_segment`, `point_near_segment`, `point_in_triangle`,
-`point_in_polygon` and `segment_intersection`.
+had 11 for `check_collision_circle_line` and 20 for
+`check_collision_point_triangle`. Tenths had 887, 62, 14, 260, 543 and 448 for
+`check_collision_circle_rec`, `check_collision_circle_line`,
+`check_collision_point_line`, `check_collision_point_triangle`,
+`check_collision_point_poly` and `check_collision_lines`.
 
 A difference counts as a boundary case when raylib gives the same answer as
 mrknlib after the shapes move or grow by at most 0.0002. In these cases a
 rounded division or product in raylib lands on the other side of the
 boundary, or the decimal input is itself slightly off the boundary.
 
-`rectangle_intersection` must match `GetCollisionRec` exactly in every case.
+`get_collision_rec` must match `GetCollisionRec` exactly in every case.
 Intersection points must agree within 0.0001. Two known differences are left
 out here and checked by hand above. They are equal ends in
-`point_near_segment` and parallel segments in `segment_intersection`.
+`check_collision_point_line` and parallel segments in `check_collision_lines`.
 
 Save the revision, Jacket version, output and exit codes in the
 [run folder](../README.md#add-a-product-scenario). After the program exits,

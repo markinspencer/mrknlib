@@ -34,13 +34,12 @@ expect_near :: (name: string, actual: Vector3, expected: Vector3, tolerance: flo
 }
 
 expect_near :: (name: string, actual: Matrix, expected: [16] float32, tolerance: float32 = 0.0001) {
-    expect_near(name, (cast(*[16] float32) *actual).*, expected, tolerance);
+    expect_near(name, transpose(actual).floats, expected, tolerance);
 }
 
 expect_identity :: (name: string, matrix: Matrix, ok: bool) {
-    entries := (cast(*[16] float32) *matrix).*;
     expect(!ok, "%: accepted", name);
-    for entries expect(it == ifx it_index % 5 == 0 then cast(float32) 1 else 0, "%: failure gave %", name, matrix);
+    for matrix.floats expect(it == ifx it_index % 5 == 0 then cast(float32) 1 else 0, "%: failure gave %", name, matrix);
 }
 
 from_middle :: (view: Camera2D, size: Vector2 = VIEWPORT) -> Camera2D {
@@ -55,7 +54,7 @@ expect_mapping :: (name: string, view: Camera2D, world: Vector2, screen: Vector2
     expect_near(name, get_screen_to_world_2d(screen, camera), world);
     matrix, ok := get_camera_matrix_2d(camera);
     expect(ok, "%: get_camera_matrix_2d failed", name);
-    expect_near(name, apply(matrix, world), screen);
+    expect_near(name, vector2_transform(world, matrix), screen);
 }
 
 check_view_2d :: () {

@@ -48,12 +48,13 @@ queue :: (event: *SDL.SDL_Event) {
     check_sdl(SDL.SDL_PeepEvents(event, 1, .ADDEVENT, 0, 0) == 1, "queue a scripted SDL event");
 }
 
-check_size :: (label: string, width: s32, height: s32, minimized := false) {
+check_size :: (label: string, width: s32, height: s32, minimized := false) -> render_width: s32, render_height: s32 {
     w, h := m.get_screen_width(), m.get_screen_height();
     pw, ph := m.get_render_width(), m.get_render_height();
     print("% logical %x% drawable %x%\n", label, w, h, pw, ph);
-    check(w == width && h == height, label);
-    check(ifx minimized then pw == 0 && ph == 0 else pw > 0 && ph > 0, "expected drawable state");
+    check(w == width && h == height && m.is_window_minimized() == minimized, label);
+    check(pw > 0 && ph > 0, "expected a render size");
+    return pw, ph;
 }
 
 host_poll :: (id: SDL.SDL_WindowID, native_event: u32 = 0) {
@@ -223,10 +224,11 @@ check_host_video_session :: (device: SDL.SDL_AudioDeviceID, old_id: SDL.SDL_Wind
 
     check_sdl(SDL.SDL_SetWindowSize(window, 520, 320) && SDL.SDL_SyncWindow(window), "resize host event window");
     host_poll(id, SDL.SDL_EVENT_WINDOW_RESIZED);
-    check_size("resized", 520, 320);
+    shown_width, shown_height := check_size("resized", 520, 320);
     check_sdl(SDL.SDL_MinimizeWindow(window) && SDL.SDL_SyncWindow(window), "minimize host event window");
     host_poll(id, SDL.SDL_EVENT_WINDOW_MINIMIZED);
-    check_size("minimized", 520, 320, minimized = true);
+    kept_width, kept_height := check_size("minimized", 520, 320, minimized = true);
+    check(kept_width == shown_width && kept_height == shown_height, "the render size stays while minimized");
     check_sdl(SDL.SDL_RestoreWindow(window) && SDL.SDL_SyncWindow(window), "restore host event window");
     host_poll(id, SDL.SDL_EVENT_WINDOW_RESTORED);
     check_size("restored", 520, 320);

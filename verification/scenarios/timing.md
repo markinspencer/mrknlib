@@ -56,8 +56,7 @@ if ($LASTEXITCODE) { throw 'See real.log' }
 
 Inspect the blue client area in `real.bmp`. Confirm the renderer and display
 refresh in the log and record the actual refresh rate. The real check compares
-`elapsed_time()` against Windows
-QueryPerformanceCounter over at least 200 ms with a 5 ms tolerance. After
+`get_time()` against Windows QueryPerformanceCounter over at least 200 ms with a 5 ms tolerance. After
 three warmup frames, each phase logs nine intervals measured just after
 successive ready frame starts. The public delta agrees within 2 ms.
 
@@ -105,7 +104,9 @@ Stage a separate source copy outside the checkout. This build substitutes
 a prescribed monotonic clock and models the elapsed time of a wait. It
 can also return a failure from the real presentation boundary. Normal
 window ownership and rendering still run. The controlled caller uses the
-timed sprite example's update and drawing code.
+timed sprite example's update and drawing code. `get_time()` returns the
+clock of Jai's `Basic` and is not controlled here. The real check above
+measures it.
 
 ```powershell
 $stage = Join-Path $env:TEMP ("Timing control " + [guid]::NewGuid())
@@ -115,24 +116,26 @@ $stage = Join-Path $env:TEMP ("Timing control " + [guid]::NewGuid())
 if ($LASTEXITCODE) { throw 'See controlled.log' }
 ```
 
-Use a 1 ns tolerance for controlled seconds and a 0.000001-unit
-tolerance for position. Expect exact integer FPS and exact RGB pixels.
+Times below count on the prescribed clock from the moment the window
+opened. Use a 1 ns tolerance for them and a 0.000001-unit tolerance for
+position. Expect exact integer FPS and exact RGB pixels.
 
 - Start at x=20 and expect x=30 after ten 10 ms updates or five 20 ms
   updates. Check that `100-fps.bmp` and `50-fps.bmp` show the same sprite
-  at x=30 and the corresponding FPS labels. Starting at x=299.5, both
-  update sequences wrap to x=29.5.
+  at x=30 and the corresponding FPS labels. The label pixels are those of
+  raylib's `ImageText` at size 10, drawn twice as large. Starting at
+  x=299.5, both update sequences wrap to x=29.5.
 - The first ready frame gives zero delta. One presentation gives zero
   FPS. The first 20 ms interval produces 91 FPS while the previous
   10 ms intervals age out.
 - Minimize during an active frame, try begin while minimized, restore,
-  cancel, discard an open effect, and reject a presentation. Check that
-  elapsed time stays continuous and only successful presentations enter
-  the FPS window. The recovery frame gives 25 FPS from two intervals
+  cancel, discard an open effect, and reject a presentation. The render size
+  stays 320 by 144 while minimized. Check that
+  none of these calls waits and only successful presentations enter the
+  FPS window. The recovery frame gives 25 FPS from two intervals
   spanning 80 ms. Inspect `recovered.bmp`.
-- Close and reopen. Verify a fresh origin, zero initial delta and FPS,
-  and no initial cap. An interval of 16 ms gives 63 FPS because a
-  half tie rounds up.
+- Close and reopen. Verify zero initial delta and FPS and no initial cap.
+  An interval of 16 ms gives 63 FPS because a half tie rounds up.
 - At 10 FPS, prescribe 60 ms of caller work and 20 ms of presentation.
   The frame ends at 100 ms. A slow frame with 170 ms of caller work
   and 20 ms of presentation ends 190 ms later. Clear the cap with a

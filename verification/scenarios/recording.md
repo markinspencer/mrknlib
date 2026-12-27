@@ -43,19 +43,19 @@ Expect these lines, the first one twice, and exit code `0`. The playback fixture
 about 12 seconds because it waits between frames.
 
 ```text
-PASS recording files, 21 kinds and 44 bad lines
+PASS recording files, 21 kinds and 43 bad lines
 PASS recording and playback, 16 and 36 frames
 ```
 
 A mismatch prints `FAIL` and the observed value, then exits with code `1`. The playback
-fixture runs its whole list twice, first with `poll_events` and then from a host loop.
+fixture runs its whole list twice, first with `poll_input_events` and then from a host loop.
 
 ## Playback of every kind of event
 
 The fixture queues the events of one row, polls and compares with the values below. After
 closing and reopening the window it polls once per row, plays the events of that frame and
 compares with the same values. It then compares every query with what it returned during the
-recording: 512 keys, both queues, five mouse buttons, pointer, wheel, close request, eight
+recording: 512 keys, the key queue, the last gamepad button, seven mouse buttons, pointer, wheel, close request, eight
 gamepad slots, contacts and the gesture. It does all of this again after a save and a load.
 Text input is off during the playback.
 
@@ -63,12 +63,12 @@ Text input is off during the playback.
 | --- | --- | --- |
 | 40 | None | Nothing, pointer at (0, 0) and outside |
 | 41 | A down, `é😀`, pointer enters, motions (3, -2) and (4.5, 5) ending at (17.125, 23) | A held, E9 and 1F600, delta (7.5, 3) |
-| 42 | A up, A down, A up, B down, two repeats of B, A down, A up, key 100 down | Queue A, B, A, 100. A has 2 presses and is up. B repeats 2. |
-| 43 | Wheel (2, 1) and flipped (0.5, -0.25), X1 click, right down at (31.5, 41.25), button 9 at (32.5, 41.25) | Wheel (1.5, 1.25), X1 pressed and released, right held, pointer (32.5, 41.25) |
+| 42 | A up, A down, A up, B down, two repeats of B, A down, A up, a key without a name | Queue A, B, A. A has 2 presses and is up. B repeats. |
+| 43 | Wheel (2, 1) and flipped (0.5, -0.25), side button click, right down at (31.5, 41.25), button 9 at (32.5, 41.25) | Wheel (1.5, 1.25), side button pressed and released, right held, pointer (32.5, 41.25) |
 | 44 | A pad with its stick pushed down | Slot 0, left y 1, no press |
-| 45 | A button, left trigger to its end, left x to raw 1 | Presses `.RIGHT_FACE_DOWN`, `.LEFT_TRIGGER_2`. Left x 0.0000305185. |
+| 45 | A button, left trigger to its end, left x to raw 1 | `.RIGHT_FACE_DOWN` and `.LEFT_TRIGGER_2` pressed, the trigger last. Left x 0.0000305185. |
 | 46 | Second pad | Slot 1 |
-| 47 | Pad 2 B, Space, pad 1 A up and down, Enter, pad 1 trigger let go, pad 2 stick right | Keys Space, Enter. Pad presses from slot 1, then slot 0. |
+| 47 | Pad 2 B, Space, pad 1 A up and down, Enter, pad 1 trigger let go, pad 2 stick right | Keys Space, Enter. Last button A in slot 0. Left trigger -1. |
 | 48 | First pad unplugged | Slot 0 empty, its held button released |
 | 49 | Fingers land at (100, 60) and (200, 120) | Ids 1 and 2, hold |
 | 50 | The second moves to (240.5, 120.25), the first lifts | Id 2 |
@@ -78,7 +78,8 @@ Text input is off during the playback.
 | 54, 55 | Close request, then nothing | `window_should_close()` is `true` in both |
 
 The list of recorded events must hold the nine key events of frame 42 in that order, no event for
-frame 40, and a time of 2 s for the first finger.
+frame 40, and a time of 2 s for the first finger. The two events of the left trigger must be
+at 1 and -1.
 
 ## Gestures
 
@@ -115,17 +116,22 @@ clock counted.
 | Recording stopped while they are held | They stay held after the playback until a played focus loss |
 | A gesture begun before the start: a finger that rests, has moved, drags, or drags and returns, a finger down for 5 s, a pinch, one finger left from a pinch, three fingers, a mouse press, a mouse movement, a mouse press 2.6 s before the start whose release waited for 2 s, a mouse press ended by a finger | The next event gives the same gesture and vectors as live |
 | Press and release on frames 5 and 6, stop, second press | After a save and a load both transitions on their frames, and nothing in frame 7 |
-| Two recordings in a row, from frame 7 and from frame -3 | Each list holds its own events. The first stays intact. |
-| Start during a recording, without a window, in an open host poll | Refused. The running recording goes on. |
-| `close_window` after a close request | Later input is not added. A start is refused until the events are taken. The close request is the last event. |
+| Two recordings into two lists, from frame 7 and from frame -3 | Each list holds its own events. The first stays intact. |
+| A second start with the same list | The new events follow the old ones, and the frame numbers go on |
+| `unload_automation_event_list` while it is being filled | The recording ends, and later input adds nothing |
+| Another empty list unloaded during a recording, once declared and once made with `load_automation_event_list("")` | The recording goes on and gets the key events |
+| The chosen list unloaded and emptied, once without events and once after a recording | A start is refused, and later input adds nothing |
+| Start without a list, during a recording, without a window, in an open host poll | Refused. A running recording goes on. |
+| Stop without a recording | Nothing happens |
+| `close_window` after a close request | Later input is not added. The close request is the last event. |
 | Exit key pressed | Playback closes only with the exit key set |
 | A dropped file, a key for another window | Not recorded |
 
 ## Refused events
 
-The fixture first plays held input. It then plays 35 bad events: unknown kinds, keys 0 and
-512, a code point above U+10FFFF, mouse buttons 0 and 6, slot 8, gamepad buttons 0 and 18,
-axis 6, a stick at 1.5, a trigger at -0.5, fingers 0 and 2147483648, a button and an axis for
+The fixture first plays held input. It then plays 33 bad events: unknown types, keys 0 and
+512, a code point above U+10FFFF, mouse button 7, slot 8, gamepad buttons 0 and 18,
+axis 6, a stick at 1.5, a trigger at -1.5, fingers 0 and 2147483648, a button and an axis for
 an empty slot, a time beyond the limit, and NaN or infinity in every number. Each must return an error, and every
 query must answer as before. The same holds during a recording, in an open host poll and
 without a window.
@@ -150,6 +156,7 @@ second one a double tap.
 | --- | --- |
 | Played connection in slot 0 | Connected, `Played gamepad`, 6 axes, vibration refused, stopping accepted |
 | Played trigger axis at 1 | No button press |
+| Played trigger axis at -1, -0.5, 0 and 1 | `get_gamepad_axis_movement` returns the same number |
 | A virtual pad plugged in | Slot 1 |
 | Played connection over that pad | Its name, axis count and motors stay. Its held input goes to rest. |
 | Played disconnection over that pad | Still connected, played button released |
@@ -169,7 +176,7 @@ and loading must give back the events.
 | Every key, mouse button, gamepad button and axis | The same code |
 | Windows line endings, blank lines, extra spaces, no last line ending | The same events |
 | No events | The title line alone, and an empty list |
-| Each of 44 bad lines, as line 2 and as line 4 after a blank line | No events, and an error that names the line |
+| Each of 43 bad lines, as line 2 and as line 4 after a blank line | No events, and an error that names the line |
 | A number of 100 characters, of 101 and of a million | Read, and the other two refused at once |
 | Empty file, raylib title, wrong case | An error for line 1 that shows the title |
 | Versions 2, 0, 10, 1.0 and none | An error for line 1 |

@@ -54,7 +54,7 @@ expect_wheel :: (label: string, x: float32, y: float32, dominant: float32) {
 }
 
 expect_cursor :: (label: string, hidden: bool, shown_by_system: bool, relative: bool) {
-    check(m.is_cursor_hidden() == hidden, "%: cursor_hidden %", label, m.is_cursor_hidden());
+    check(m.is_cursor_hidden() == hidden, "%: is_cursor_hidden %", label, m.is_cursor_hidden());
     check(SDL.SDL_CursorVisible() == shown_by_system, "%: SDL cursor visibility", label);
     check(SDL.SDL_GetWindowRelativeMouseMode(fixture_window) == relative, "%: SDL relative mode", label);
 }
@@ -101,12 +101,18 @@ check_buttons :: () {
         for buttons {
             state := m.mouse_button_state(it);
             check(state.pressed == (it == button) && state.held == (it == button) && !state.released, "% while % is down", it, button);
+            check(m.is_mouse_button_pressed(it) == (it == button) && m.is_mouse_button_down(it) == (it == button) &&
+                  m.is_mouse_button_up(it) == (it != button) && !m.is_mouse_button_released(it), "queries of % while % is down", it, button);
         }
         expect_pointer("button position", 30, 40, 0, 0);
+        poll_snapshot();
+        check(!m.is_mouse_button_pressed(button) && m.is_mouse_button_down(button) && !m.is_mouse_button_up(button), "% kept down", button);
         queue_button(number, false, 30, 40);
         poll_snapshot();
         state := m.mouse_button_state(button);
         check(!state.held && !state.pressed && state.released, "% up", button);
+        check(!m.is_mouse_button_pressed(button) && !m.is_mouse_button_down(button) &&
+              m.is_mouse_button_up(button) && m.is_mouse_button_released(button), "queries of % after its release", button);
     }
 }
 
@@ -131,9 +137,8 @@ check_motion :: () {
 
     queue_motion(-2.75, 10.75, 0, 0);
     poll_snapshot();
-    position := m.get_mouse_position();
-    x, y := position.x, position.y;
-    check(cast(s32) x == -2 && cast(s32) y == 10, "whole coordinates round toward zero");
+    expect_pointer("fractions", -2.75, 10.75, 0, 0);
+    check(m.get_mouse_x() == -2 && m.get_mouse_y() == 10, "whole coordinates round toward zero");
 }
 
 check_warp :: () {
@@ -143,6 +148,13 @@ check_warp :: () {
     poll_snapshot();
     expect_pointer("warp after its event", 202, 102, 0, 0);
     transform_mouse();
+}
+
+check_warp_past_32_bits :: () {
+    m.set_mouse_position(0x1_0000_0008, -0x1_0000_0008);
+    check(m.get_mouse_x() == 0x7fff_ffff && m.get_mouse_y() == -0x8000_0000, "a far pointer is at % %", m.get_mouse_x(), m.get_mouse_y());
+    m.set_mouse_position(100, 50);
+    poll_snapshot();
 }
 
 check_wheel :: () {
@@ -239,6 +251,7 @@ session :: () {
     check_buttons();
     check_motion();
     check_warp();
+    check_warp_past_32_bits();
     check_wheel();
     check_window_edge();
     check_cursor();

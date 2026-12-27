@@ -130,7 +130,9 @@ texture or 3D view is still open, the frame is thrown away and the error names
 the missing call. The next frame starts without any of them.
 
 `cancel_frame(owner)` returns `ok, error`. Nothing is drawn, and a render texture
-keeps the picture from before.
+keeps the picture from before. One exception: a successful `update_texture`,
+`gen_texture_mipmaps` or `load_image_from_texture` during the frame can carry out
+the drawings into render textures so far. Those stay.
 
 An owner works once. `end_frame` and `cancel_frame` return an error for an owner
 that is not ready, is already used or belongs to another frame. The current

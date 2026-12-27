@@ -115,7 +115,7 @@ main :: () {
     replace(fixture, before_orange, """    previous := mrknlib.renderer_info();
     previous.device_name = copy_string(previous.device_name);
     defer free(previous.device_name);
-    ok, error = mrknlib.present_clear(.{red = 255, blue = 255});
+    ok, error = present_clear(.{r = 255, b = 255});
     check(!ok && !error, tprint("expected skipped clear, got % %", ok, error));
     check(capture.check_clear(title, "retained.bmp", .[17, 83, 211]), "last frame after skipped acquisition");
     check_expired("After out-of-date acquisition");
@@ -124,28 +124,30 @@ main :: () {
     after_orange = '    check(capture.check_clear(title, "orange.bmp", .[229, 121, 34]), "second frame");\n'
     replace(fixture, after_orange, after_orange + """    check(same_renderer(mrknlib.renderer_info(), previous), "renderer metadata after suboptimal acquisition");
 
-    target, reason := mrknlib.create_render_target(1, 1);
+    target, reason := mrknlib.load_render_texture(1, 1);
     check(target.id != 0 && !reason, reason);
-    owner: mrknlib.Frame_Owner;
-    owner, error = mrknlib.begin_frame(.{red = 255, blue = 255});
+    owner: mrknlib.FrameOwner;
+    owner, error = mrknlib.begin_frame(.{r = 255, b = 255});
     check(owner.status == .READY && !error, error);
-    ok, error = mrknlib.begin_target(target, .{39, 170, 99, 255});
+    ok, error = mrknlib.begin_texture_mode(target);
     check(ok && !error, error);
-    ok, error = mrknlib.end_target();
+    ok, error = mrknlib.clear_background(.{39, 170, 99, 255});
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame(owner);
+    ok, error = mrknlib.end_texture_mode();
+    check(ok && !error, error);
+    _, error, ok = mrknlib.end_frame(owner);
     check(!ok && !error, tprint("expected unpresented target frame, got % %", ok, error));
     check_expired("After out-of-date presentation");
 
     owner, error = mrknlib.begin_frame(.{});
     check(owner.status == .READY && !error, error);
-    ok, error = mrknlib.draw_sprite(target, .{}, scale = .{400, 240});
+    ok, error = mrknlib.draw_texture(target.texture, .{0, 0, 1, 1}, .{0, 0, 400, 240}, .{}, 0);
     check(ok && !error, error);
-    ok, error = mrknlib.end_frame(owner);
+    _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, error);
     check(same_renderer(mrknlib.renderer_info(), previous), "renderer metadata after recreation");
     check(capture.check_clear(title, "target.bmp", .[39, 170, 99]), "submitted target after recreation");
-    check(mrknlib.release_texture(target), "release submitted target");
+    check(mrknlib.unload_render_texture(target), "release submitted target");
 """)
 
 

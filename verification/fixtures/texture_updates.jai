@@ -53,7 +53,7 @@ red_part :: () -> [10] Color {
 
 load_tile :: (tile: Tile) -> Texture2D {
     tile := tile;
-    texture, error := load_texture_from_image(.{width = EDGE, height = EDGE, pixels = bytes_of(tile)});
+    texture, error := load_texture_from_image(.{width = EDGE, height = EDGE, data = bytes_of(tile)});
     check(is_texture_valid(texture), error);
     return texture;
 }
@@ -65,9 +65,9 @@ change :: (texture: Texture2D, rec: Rectangle, pixels: [] Color) {
 
 check_picture :: (texture: Texture2D, expected: [] Color, name: string) {
     image, error := load_image_from_texture(texture);
-    check(!error && image.pixels.count == expected.count * size_of(Color), error);
-    defer release_image(*image);
-    colors := cast(*Color) image.pixels.data;
+    check(!error && image.data.count == expected.count * size_of(Color), error);
+    defer unload_image(image);
+    colors := cast(*Color) image.data.data;
     for expected {
         actual := colors[it_index];
         check(memcmp(*actual, *it, size_of(Color)) == 0, tprint("% pixel % is %, expected %", name, it_index, actual, it));
@@ -142,7 +142,7 @@ NEW_LEVEL_COLOR :: Color.{90, 70, 90, 255};
 load_two_levels :: () -> Texture2D {
     colors: [EDGE * EDGE + EDGE * EDGE / 4] Color;
     for * colors it.* = LEVEL_COLORS[ifx it_index < EDGE * EDGE then 0 else 1];
-    texture, error := load_texture_from_image(.{width = EDGE, height = EDGE, mip_levels = 2, pixels = bytes_of(colors)});
+    texture, error := load_texture_from_image(.{width = EDGE, height = EDGE, mipmaps = 2, data = bytes_of(colors)});
     check(is_texture_valid(texture), error);
     return texture;
 }

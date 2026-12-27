@@ -2,13 +2,10 @@ Vector2 :: Math.Vector2;
 Vector3 :: Math.Vector3;
 Vector4 :: Math.Vector4;
 Quaternion :: Math.Quaternion;
+Matrix :: Math.Matrix4;
 
-Matrix :: struct {
-    x_axis: Vector4 = .{1, 0, 0, 0};
-    y_axis: Vector4 = .{0, 1, 0, 0};
-    z_axis: Vector4 = .{0, 0, 1, 0};
-    offset: Vector4 = .{0, 0, 0, 1};
-}
+DEG2RAD :: Math.PI / 180;
+RAD2DEG :: 180 / Math.PI;
 
 operator + :: (v: Vector2, scalar: float32) -> Vector2 #symmetric { return .{v.x + scalar, v.y + scalar}; }
 operator - :: (v: Vector2, scalar: float32) -> Vector2 { return .{v.x - scalar, v.y - scalar}; }
@@ -158,10 +155,10 @@ angle_between :: (a: Vector3, b: Vector3) -> float32 {
     return angle_of(size, wide_dot(a, b));
 }
 
-rotate :: (v: Vector3, axis: Vector3, radians: float32) -> Vector3 {
-    half_turn := normalize(axis) * Math.sin(radians / 2);
+vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> Vector3 {
+    half_turn := normalize(axis) * Math.sin(angle / 2);
     turn := cross(half_turn, v) * 2;
-    return v + turn * Math.cos(radians / 2) + cross(half_turn, turn);
+    return v + turn * Math.cos(angle / 2) + cross(half_turn, turn);
 }
 
 perpendicular :: (v: Vector3) -> Vector3 {
@@ -195,16 +192,6 @@ barycentric :: (point: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3, 
     weights := Vector3.{cast(float32) (1 - weight_b - weight_c), cast(float32) weight_b, cast(float32) weight_c};
     if !is_finite(weights) return .{}, false;
     return weights, true;
-}
-
-apply :: (matrix: Matrix, point: Vector2) -> Vector2 {
-    mapped := apply(matrix, Vector3.{point.x, point.y, 0});
-    return .{mapped.x, mapped.y};
-}
-
-apply :: (matrix: Matrix, point: Vector3) -> Vector3 {
-    mapped := matrix.x_axis * point.x + matrix.y_axis * point.y + matrix.z_axis * point.z + matrix.offset;
-    return .{mapped.x, mapped.y, mapped.z};
 }
 
 #scope_file

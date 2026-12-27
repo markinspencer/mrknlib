@@ -9,7 +9,7 @@ upload_textures :: () -> string {
 
     pixels := u8.[255, 0, 0, 255, 0, 0, 255, 128];
     texture: mrknlib.Texture2D;
-    texture, error = mrknlib.create_texture(2, 1, pixels);
+    texture, error = mrknlib.load_texture_from_image(.{data = pixels, width = 2, height = 1});
     if error return error;
     mrknlib.unload_texture(texture);
     if mrknlib.is_texture_valid(texture) return "Could not release the RGBA texture.";

@@ -88,9 +88,9 @@ leaves the event in the queue for the next poll.
 
 - Start a poll even when the queue is empty. A successful `begin_poll()`
   clears `pressed`, `released`, `press_count`, key repeats, unread keys and
-  characters, gamepad presses, mouse movement, wheel movement and dropped files
-  once. A tap becomes a hold or ends, and a swipe ends. Held buttons and keys,
-  gamepad axes, touch contacts, the last mouse position and the
+  characters, gamepad presses, mouse movement and wheel movement once. A tap
+  becomes a hold or ends, and a swipe ends. Held buttons and keys, gamepad axes,
+  fingers, dropped files, the last mouse position and the
   [input settings](input.md#rules-for-every-call) carry into the new poll. The
   completed snapshot stays available through repeated reads and draws until the
   next poll.
@@ -118,7 +118,8 @@ leaves the event in the queue for the next poll.
   `forward_event(null)` returns `false`. A `true` result from `forward_event`
   also covers events that leave mrknlib state alone.
 - Play [recorded events](recording.md) after `end_poll()`. They change the completed
-  snapshot. `play_input_event` and `start_recording_input` are refused during a poll.
+  snapshot. `play_automation_event` and `start_automation_event_recording` are
+  refused during a poll.
 - Leave `poll_input_events()` out of the host loop. If called with a host-managed
   window, it returns without draining SDL or clearing the snapshot. Closing
   the window ends any active poll. A reopened window needs its own completed

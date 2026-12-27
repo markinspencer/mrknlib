@@ -110,7 +110,7 @@ get_mouse_delta :: () -> Vector2 {
     return .{input.motion_x, input.motion_y};
 }
 
-set_mouse_position :: (x: s32, y: s32) {
+set_mouse_position :: (x: int, y: int) {
     if window.handle == null return;
 
     input.x = xx x;
@@ -118,7 +118,7 @@ set_mouse_position :: (x: s32, y: s32) {
     SDL_WarpMouseInWindow(window.handle, input.x, input.y);
 }
 
-set_mouse_offset :: (offset_x: s32, offset_y: s32) {
+set_mouse_offset :: (offset_x: int, offset_y: int) {
     if window.handle == null return;
 
     input.offset_x = xx offset_x;
@@ -175,8 +175,16 @@ set_mouse_cursor :: (cursor: MouseCursor) -> bool, string {
     return true, "";
 }
 
-dropped_files :: () -> [] string {
+is_file_dropped :: () -> bool {
+    return input.dropped_files.count > 0;
+}
+
+load_dropped_files :: () -> [] string {
     return input.dropped_files;
+}
+
+unload_dropped_files :: (files: [] string) {
+    if files release_dropped_files();
 }
 
 get_clipboard_text :: () -> string, string {

@@ -1,0 +1,35 @@
+#scope_module
+
+draw_2d_scope_error :: ($operation: string) -> string {
+    NO_FRAME :: #run tprint("Call begin_drawing() before %().", operation);
+    IN_3D    :: #run tprint("Call end_3d() before %().", operation);
+    if !frame_accepts_draws() return NO_FRAME;
+    if frame.view.active return IN_3D;
+    if frame.uncleared return warned_once(UNCLEARED);
+    return "";
+}
+
+refused_without_vulkan :: ($operation: string) -> string {
+    return warned_once(needs_vulkan(operation));
+}
+
+warned_about_repeating :: (error: string) -> string {
+    return ifx error == CANNOT_REPEAT then warned_once(CANNOT_REPEAT) else error;
+}
+
+#scope_file
+
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
+using graphics;
+#import "Basic";
+
+UNCLEARED :: "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
+
+warned_once :: (error: string) -> string {
+    if !is_window_ready() return error;
+    for frame.given_warnings if it == error return error;
+    if !frame.given_warnings.data frame.given_warnings.allocator = context.default_allocator;
+    array_add(*frame.given_warnings, error);
+    trace_log(.WARNING, "%", error);
+    return error;
+}

@@ -17,7 +17,7 @@ load_font :: (file_name: string) -> Font, string {
     return load_font(file_name, DEFAULT_TRUETYPE_SIZE);
 }
 
-load_font :: (file_name: string, font_size: s32) -> Font, string {
+load_font :: (file_name: string, font_size: int) -> Font, string {
     face, base_size, error := load_face(file_name, font_size);
     if error {
         log_error("%", error);
@@ -46,7 +46,7 @@ unload_font :: (font: Font) -> bool, string {
     return false, NO_FONT;
 }
 
-measure_text :: (text: string, font_size: s32) -> s32 {
+measure_text :: (text: string, font_size: int) -> s32 {
     size, spacing := default_text_size(font_size);
     return cast(s32) measure_text(get_font_default(), text, size, spacing).x;
 }
@@ -72,7 +72,7 @@ measure_text_lines :: (font: Font, text: string, font_size: float32, spacing: fl
     }, "";
 }
 
-draw_fps :: (x: s32, y: s32) -> bool, string {
+draw_fps :: (x: int, y: int) -> bool, string {
     mark := get_temporary_storage_mark();
     defer set_temporary_storage_mark(mark);
     fps := get_fps();
@@ -80,7 +80,7 @@ draw_fps :: (x: s32, y: s32) -> bool, string {
     return draw_text(tprint("% FPS", formatInt(fps, minimum_digits = 2, padding = #char " ")), x, y, 20, color);
 }
 
-draw_text :: (text: string, x: s32, y: s32, font_size: s32, color: Color) -> bool, string {
+draw_text :: (text: string, x: int, y: int, font_size: int, color: Color) -> bool, string {
     size, spacing := default_text_size(font_size);
     return draw_text(get_font_default(), text, .{xx x, xx y}, size, spacing, color);
 }
@@ -142,7 +142,7 @@ Text_Place :: struct {
     cosine, sine: float64;
 }
 
-default_text_size :: (font_size: s32) -> size: float32, spacing: float32 {
+default_text_size :: (font_size: s64) -> size: float32, spacing: float32 {
     size := max(font_size, DEFAULT_FONT_SIZE);
     return cast(float32) size, cast(float32) (size / DEFAULT_FONT_SIZE);
 }
@@ -190,7 +190,7 @@ text_corners :: (place: Text_Place, left: float64, top: float64, right: float64,
     return .[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
 }
 
-load_face :: (file_name: string, font_size: s32) -> bitmap.Face, base_size: s32, error: string {
+load_face :: (file_name: string, font_size: s64) -> bitmap.Face, base_size: s32, error: string {
     if last_font_id == DEFAULT_FONT_ID - 1 return .{}, 0, "No more font IDs are available.";
     bdf, error := starts_as_bdf(file_name);
     if error return .{}, 0, error;
@@ -198,8 +198,9 @@ load_face :: (file_name: string, font_size: s32) -> bitmap.Face, base_size: s32,
         face, reason := bitmap.load(file_name);
         return face, cast(s32) (face.ascent + face.descent), reason;
     }
-    face, reason := truetype.load(file_name, font_size);
-    return face, font_size, reason;
+    pixel_size := to_s32(font_size);
+    face, reason := truetype.load(file_name, pixel_size);
+    return face, pixel_size, reason;
 }
 
 starts_as_bdf :: (file_name: string) -> bool, string {
@@ -325,7 +326,7 @@ prepare_glyph_page :: (loaded: *Loaded_Font, number: s64) -> string {
             }
         }
     }
-    texture, error := create_texture(width, height, pixels);
+    texture, error := upload_image(.{data = pixels, width = width, height = height});
     if error return error;
     page.texture = texture;
     loaded.release_page = unload_texture;

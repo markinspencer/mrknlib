@@ -139,6 +139,8 @@ draw_scene :: (first: Target, second: Target, yellow: Texture) {
     drawn, diagnostic := mrknlib.draw_texture(first.texture, .{});
     check(!drawn && contains(diagnostic, "no contents"),
           tprint("reject uninitialized target: %", diagnostic));
+    drawn, diagnostic = mrknlib.draw_texture(first.depth, .{});
+    check(!drawn && contains(diagnostic, "depth"), tprint("reject drawing the depth: %", diagnostic));
     ok, error := effects.begin_effect(.[0.5, 1, 0.25, 1]);
     check(ok && !error, error);
     mrknlib.draw_rectangle(0, 0, 160, 160, .{36, 36, 216, 255});
@@ -215,6 +217,29 @@ keep_ordinary_texture :: (texture: Texture) {
     ok, error := mrknlib.unload_render_texture(.{id = texture.id, texture = texture});
     check(!ok && contains(error, "ordinary texture") && mrknlib.is_texture_valid(texture),
           tprint("keep an ordinary texture alive: %", error));
+}
+
+check_depth :: () {
+    target, error := mrknlib.load_render_texture(10, 7);
+    check(target.id && !error, error);
+    depth := target.depth;
+    check(mrknlib.is_texture_valid(depth) && depth.width == 10 && depth.height == 7 && depth.format == .UNCOMPRESSED_R32,
+          tprint("depth of a render texture: %", depth));
+    next:, error = mrknlib.load_texture_from_image(.{data = u8.[1, 2, 3, 255], width = 1, height = 1});
+    check(next.id && next.id != depth.id && depth.id != target.id, tprint("own number for the depth: % % %", target.id, depth.id, next.id));
+
+    image, reason := mrknlib.load_image_from_texture(depth);
+    check(!image.data.data && contains(reason, "depth"), tprint("reject reading the depth: %", reason));
+    ok:, reason = mrknlib.unload_texture(depth);
+    check(!ok && contains(reason, "unload_render_texture()") && mrknlib.is_render_texture_valid(target),
+          tprint("keep the render texture of a depth: %", reason));
+
+    resized:, error = mrknlib.resize_render_texture(target, 5, 3);
+    check(resized.depth.width == 5 && resized.depth.height == 3 && !error, error);
+    check(!mrknlib.is_texture_valid(depth) && mrknlib.is_texture_valid(resized.depth), "a new depth after a resize");
+    check(mrknlib.unload_render_texture(resized) && !mrknlib.is_texture_valid(resized.depth), "release the depth with its render texture");
+    check(mrknlib.is_texture_valid(next) && mrknlib.unload_texture(next), "keep the next texture");
+    print("Depth handles\n");
 }
 
 expect_no_frame :: (operation: string, ok: bool, error: string) {
@@ -307,9 +332,10 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(320, 160, title);
     check(ok && !error, error);
-    yellow, message := mrknlib.create_texture(1, 1, u8.[252, 216, 72, 255]);
+    yellow, message := mrknlib.load_texture_from_image(.{data = u8.[252, 216, 72, 255], width = 1, height = 1});
     check(yellow.id && !message, message);
     keep_ordinary_texture(yellow);
+    check_depth();
     first, reason := mrknlib.load_render_texture(8, 6);
     check(first.id && !reason, reason);
     owner := begin(0, .{});

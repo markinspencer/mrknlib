@@ -40,7 +40,8 @@ asks for the size of the window in every pass.
 | `is_window_fullscreen()` | True in fullscreen. |
 
 Both keep the resolution of the monitor, so switching to another program is
-quick.
+quick. Only one of them is on at a time, and each call switches over from the
+other. Fullscreen that you started from borderless goes back to borderless.
 
 The window has more pixels then, and nothing grows by itself. To show the same
 picture larger, draw your game for one size and let a camera scale it:
@@ -67,11 +68,22 @@ end_mode_2d();
 | `is_window_maximized()`, `is_window_minimized()` | Whether the window is in that state. |
 
 - `get_screen_width()` and `get_screen_height()` are right as soon as a call
-  returns.
+  returns. While the window is minimized, they and `get_render_width()` keep the
+  size from before, so you can always divide by them.
 - A new size or place ends maximized and minimized. In fullscreen it counts for
-  the time after it.
+  the time after it, and so does `maximize_window`.
+- Change the size before `begin_drawing`. If it changes while you draw, the next
+  drawings use the new size and the earlier ones are stretched for that one picture.
 - While the window is minimized, `end_drawing` waits until something happens. Set
   `.WINDOW_ALWAYS_RUN` if your game must go on.
+
+While the player moves the window or drags its edge, Windows stops your loop. The
+next frame time is then the whole pause, as in raylib. Limit it, so that nothing
+jumps:
+
+```jai
+dt := min(get_frame_time(), 0.05);
+```
 
 ## Window flags
 
@@ -105,7 +117,12 @@ init_window(800, 450, "Always in front");
 | `is_window_hidden()`, `is_window_ready()` | Whether the window is hidden, and whether it is open. |
 
 A window that you open later starts with the same flags, also with fullscreen if
-the last one ended there.
+the last one ended there. `.WINDOW_MINIMIZED` and `.WINDOW_MAXIMIZED` count for one
+window only.
+
+`is_window_state(.WINDOW_HIGHDPI)` tells whether you asked for the flag, although its
+effect is always on. `is_window_state(.WINDOW_UNDECORATED)` is also true while the
+window is borderless.
 
 ## Title, icon and opacity
 
@@ -122,11 +139,11 @@ the last one ended there.
 ```jai
 icon, error := load_image("icon.png");
 if !error set_window_icon(icon);
-release_image(*icon);
+unload_image(icon);
 ```
 
 The call copies the picture, so you can free it at once. An icon needs the format
-`.UNCOMPRESSED_R8G8B8A8`. `convert_image` changes an image to it.
+`.UNCOMPRESSED_R8G8B8A8`. `image_format` changes an image to it.
 
 ## Monitors
 

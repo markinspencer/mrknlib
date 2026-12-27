@@ -18,6 +18,8 @@ expect_state :: (label: string, key: m.KeyboardKey, presses: u32, held: bool, re
     state := m.key_state(key);
     check(state.press_count == presses && state.pressed == (presses > 0), "%: % presses", label, state.press_count);
     check(state.held == held && state.released == released, "%: held % released %", label, state.held, state.released);
+    check(m.is_key_pressed(key) == (presses > 0) && m.is_key_down(key) == held && m.is_key_released(key) == released &&
+          m.is_key_up(key) == !held, "%: queries", label);
     check(m.is_key_pressed_repeat(key) == repeats, "%: repeats", label);
 }
 

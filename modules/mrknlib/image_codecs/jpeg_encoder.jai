@@ -244,12 +244,12 @@ read_blocks :: (image: Image, left: s32, top: s32, blocks: *[3][64] float32) {
         pixel := cast(s64) y * image.width + x;
         at := row * 8 + column;
         if is_gray {
-            blocks.*[0][at] = cast(float32) image.pixels[pixel] - 128;
+            blocks.*[0][at] = cast(float32) image.data[pixel] - 128;
             continue;
         }
-        red   := cast(float32) image.pixels[pixel * 3];
-        green := cast(float32) image.pixels[pixel * 3 + 1];
-        blue  := cast(float32) image.pixels[pixel * 3 + 2];
+        red   := cast(float32) image.data[pixel * 3];
+        green := cast(float32) image.data[pixel * 3 + 1];
+        blue  := cast(float32) image.data[pixel * 3 + 2];
         blocks.*[0][at] = 0.299 * red + 0.587 * green + 0.114 * blue - 128;
         blocks.*[1][at] = -0.168736 * red - 0.331264 * green + 0.5 * blue;
         blocks.*[2][at] = 0.5 * red - 0.418688 * green - 0.081312 * blue;

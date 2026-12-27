@@ -52,14 +52,14 @@ noise :: (count: s64) -> [] u8 {
 
 image_of :: (width: s32, height: s32, colors: [] Color, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> Image {
     bytes: [] u8 = .{colors.count * size_of(Color), cast(*u8) colors.data};
-    image, error := image_from_pixels(width, height, bytes);
+    image, error := image_copy(.{data = bytes, width = width, height = height});
     require(!error, "% by % image failed: %", width, height, error);
     convert(*image, format);
     return image;
 }
 
 gray_image :: (width: s32, height: s32, grays: [] u8) -> Image {
-    image, error := image_from_pixels(width, height, grays, .UNCOMPRESSED_GRAYSCALE);
+    image, error := image_copy(.{data = grays, width = width, height = height, format = .UNCOMPRESSED_GRAYSCALE});
     require(!error, "% by % gray image failed: %", width, height, error);
     return image;
 }
@@ -73,7 +73,7 @@ noise_image :: (width: s32, height: s32, format: PixelFormat = .UNCOMPRESSED_R8G
 }
 
 convert :: (image: *Image, format: PixelFormat) {
-    done, error := convert_image(image, format);
+    done, error := image_format(image, format);
     require(done, "conversion to % failed: %", format, error);
 }
 
@@ -87,16 +87,16 @@ expect_same_bytes :: (name: string, actual: [] u8, expected: [] u8) {
 }
 
 expect_image :: (name: string, image: Image, width: s32, height: s32, format: PixelFormat) {
-    valid, error := image_is_valid(image);
+    valid, error := is_image_valid(image);
     require(valid, "% is invalid: %", name, error);
     require(image.width == width && image.height == height, "% is % by % instead of % by %", name, image.width, image.height, width, height);
-    require(image.format == format && image.mip_levels == 1, "% is % with % levels instead of %", name, image.format, image.mip_levels, format);
+    require(image.format == format && image.mipmaps == 1, "% is % with % levels instead of %", name, image.format, image.mipmaps, format);
 }
 
 expect_colors :: (name: string, image: Image, width: s32, height: s32, expected: [] Color) {
     expect_image(name, image, width, height, image.format);
     require(expected.count == cast(s64) width * height, "% expects % colors", name, expected.count);
-    colors, error := image_colors(image);
+    colors, error := load_image_colors(image);
     require(!error, "% has no colors: %", name, error);
     defer array_free(colors);
     for colors {
@@ -109,35 +109,35 @@ expect_reds :: (name: string, image: Image, width: s32, height: s32, expected: [
     require(expected.count == cast(s64) width * height, "% expects % values", name, expected.count);
     for expected {
         x, y := cast(s32) (it_index % width), cast(s32) (it_index / width);
-        color := read_pixel(image, x, y);
+        color := get_image_color(image, x, y);
         require(color.r == it, "% pixel %, % is % instead of %", name, x, y, color.r, it);
     }
 }
 
 expect_no_image :: (name: string, image: Image, error: string) {
     require(error.count > 0, "% gave no error", name);
-    require(!image.pixels.data && image.width == 0 && image.height == 0, "% gave an image with its error", name);
+    require(!image.data.data && image.width == 0 && image.height == 0, "% gave an image with its error", name);
 }
 
 same_fields :: (a: Image, b: Image) -> bool {
-    return a.width == b.width && a.height == b.height && a.format == b.format && a.mip_levels == b.mip_levels &&
-        a.pixels.data == b.pixels.data && a.pixels.count == b.pixels.count &&
+    return a.width == b.width && a.height == b.height && a.format == b.format && a.mipmaps == b.mipmaps &&
+        a.data.data == b.data.data && a.data.count == b.data.count &&
         a.allocator.proc == b.allocator.proc && a.allocator.data == b.allocator.data;
 }
 
 raylib_copy :: (image: Image) -> Raylib.Image {
-    return Raylib.ImageCopy(.{image.pixels.data, image.width, image.height, 1, xx image.format});
+    return Raylib.ImageCopy(.{image.data.data, image.width, image.height, 1, xx image.format});
 }
 
 bytes_of :: (image: Raylib.Image) -> [] u8 {
-    return .{pixel_data_size(image.width, image.height, xx image.format), cast(*u8) image.data};
+    return .{get_pixel_data_size(image.width, image.height, xx image.format), cast(*u8) image.data};
 }
 
 compare_with_raylib :: (total: *Difference, name: string, ours: Image, theirs: Raylib.Image, lowest: s64, highest: s64) {
     require(ours.width == theirs.width && ours.height == theirs.height && cast(s32) ours.format == cast(s32) theirs.format,
         "% is % by % %, raylib gave % by % format %", name, ours.width, ours.height, ours.format, theirs.width, theirs.height, theirs.format);
     expected := bytes_of(theirs);
-    for ours.pixels {
+    for ours.data {
         difference := cast(s64) it - expected[it_index];
         require(difference >= lowest && difference <= highest, "% byte % is %, raylib gave %", name, it_index, it, expected[it_index]);
         count_difference(total, difference);
@@ -178,9 +178,9 @@ check_edit_rules :: (edits: [] Edit_Case) {
 }
 
 layered_image :: (format: PixelFormat) -> Image {
-    pixels := noise(pixel_data_size(13, 9, .UNCOMPRESSED_R8G8B8A8, 4));
+    pixels := noise(get_pixel_data_size(13, 9, .UNCOMPRESSED_R8G8B8A8, 4));
     defer array_free(pixels);
-    image, error := image_from_pixels(13, 9, pixels, .UNCOMPRESSED_R8G8B8A8, 4);
+    image, error := image_copy(.{data = pixels, width = 13, height = 9, mipmaps = 4});
     require(!error, "the layered image failed: %", error);
     convert(*image, format);
     return image;
@@ -196,53 +196,53 @@ check_edit_result :: (test: Edit_Case, format: PixelFormat) {
     push_allocator(track, *user);
     done, error := test.edit(*image);
     accept(tprint("% in %", test.name, format), done, error);
-    valid := image_is_valid(image);
+    valid := is_image_valid(image);
     require(valid, "% in % left an invalid image", test.name, format);
-    require(test.keeps_levels || image.mip_levels == 1, "% in % left % levels", test.name, format, image.mip_levels);
+    require(test.keeps_levels || image.mipmaps == 1, "% in % left % levels", test.name, format, image.mipmaps);
     require(maker.live == 1 && user.requests == 0, "% in % left % allocations and used % of the caller's", test.name, format, maker.live, user.requests);
-    release_image(*image);
+    unload_image(image);
     require(maker.live == 0, "% in % leaked", test.name, format);
 }
 
 check_borrowed_image :: (test: Edit_Case) {
     parent := layered_image(.UNCOMPRESSED_R8G8B8A8);
-    defer release_image(*parent);
-    before := copy_image(parent);
-    defer release_image(*before);
+    defer unload_image(parent);
+    before := image_copy(parent);
+    defer unload_image(before);
     borrowed := image_level(parent, 0);
     done, error := test.edit(*borrowed);
     if test.needs_new_pixels {
         require(!done && error.count > 0, "% replaced the pixels of a borrowed image", test.name);
-        expect_same_bytes(tprint("borrowed image after a refused %", test.name), parent.pixels, before.pixels);
+        expect_same_bytes(tprint("borrowed image after a refused %", test.name), parent.data, before.data);
         return;
     }
     accept(tprint("% of a borrowed image", test.name), done, error);
-    require(cast(string) parent.pixels != cast(string) before.pixels, "% did not reach the borrowed pixels", test.name);
-    start := borrowed.pixels.count;
-    expect_same_bytes(tprint("smaller levels after %", test.name), array_view(parent.pixels, start), array_view(before.pixels, start));
+    require(cast(string) parent.data != cast(string) before.data, "% did not reach the borrowed pixels", test.name);
+    start := borrowed.data.count;
+    expect_same_bytes(tprint("smaller levels after %", test.name), array_view(parent.data, start), array_view(before.data, start));
 }
 
 check_unusable_images :: (test: Edit_Case) {
     tracker := Tracker.{original = context.allocator};
     push_allocator(track, *tracker);
     block := u8.[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-    compressed, _ := image_from_pixels(5, 3, block, .COMPRESSED_DXT1_RGB);
+    compressed, _ := image_copy(.{data = block, width = 5, height = 3, format = .COMPRESSED_DXT1_RGB});
     untouched := compressed;
     tracker.requests = 0;
     done, error := test.edit(*compressed);
     require(!done && error.count > 0 && same_fields(compressed, untouched), "% edited a compressed image", test.name);
-    expect_same_bytes(tprint("compressed image after %", test.name), compressed.pixels, block);
-    release_image(*compressed);
+    expect_same_bytes(tprint("compressed image after %", test.name), compressed.data, block);
+    unload_image(compressed);
 
     pixels: [24] u8;
-    valid := Image.{width = 3, height = 2, pixels = pixels, allocator = context.allocator};
+    valid := Image.{width = 3, height = 2, data = pixels, allocator = context.allocator};
     expect_unusable(test, "an empty image", .{});
     broken := valid; broken.width = 0; expect_unusable(test, "a width of 0", broken);
     broken = valid; broken.height = -2; expect_unusable(test, "a negative height", broken);
     broken = valid; broken.format = xx 0; expect_unusable(test, "format 0", broken);
     broken = valid; broken.format = .UNCOMPRESSED_R32G32B32A32; expect_unusable(test, "too few pixels", broken);
-    broken = valid; broken.mip_levels = 3; expect_unusable(test, "too many mip levels", broken);
-    broken = valid; broken.pixels.data = null; expect_unusable(test, "no pixel memory", broken);
+    broken = valid; broken.mipmaps = 3; expect_unusable(test, "too many mip levels", broken);
+    broken = valid; broken.data.data = null; expect_unusable(test, "no pixel memory", broken);
     require(tracker.requests == 0, "% allocated for an unusable image", test.name);
 }
 
@@ -259,7 +259,7 @@ check_refused_edit :: (test: Edit_Case) -> refusals: s64 {
     while true {
         image := layered_image(.UNCOMPRESSED_R8G8B8A8);
         original := image;
-        before := copy_image(image);
+        before := image_copy(image);
         tracker.requests = 0;
         tracker.refused_request = refusals + 1;
         done, error := test.edit(*image);
@@ -268,11 +268,11 @@ check_refused_edit :: (test: Edit_Case) -> refusals: s64 {
             require(tracker.requests == refusals, "% made % requests after % refusals", test.name, tracker.requests, refusals);
         } else {
             require(error.count > 0 && same_fields(image, original), "refusal % changed the image of %", refusals + 1, test.name);
-            expect_same_bytes(tprint("pixels after refusal % in %", refusals + 1, test.name), image.pixels, before.pixels);
+            expect_same_bytes(tprint("pixels after refusal % in %", refusals + 1, test.name), image.data, before.data);
             require(tracker.live == 2, "refusal % in % left % allocations", refusals + 1, test.name, tracker.live);
         }
-        release_image(*image);
-        release_image(*before);
+        unload_image(image);
+        unload_image(before);
         if done break;
         refusals += 1;
     }
@@ -289,10 +289,16 @@ grays_to_values :: (grays: [] float32, alpha: float32 = 1) -> [] Vector4 {
     return values;
 }
 
+image_in :: (width: s32, height: s32, color: Color, format: PixelFormat) -> Image {
+    image, error := gen_image_color(width, height, color);
+    if !error _, error = image_format(*image, format);
+    require(!error, "a % by % % image failed: %", width, height, format, error);
+    return image;
+}
+
 image_of_grays :: (width: s32, height: s32, grays: [] float32, format: PixelFormat) -> Image {
-    image, error := create_image(width, height, BLANK, format);
-    require(!error, "a % image failed: %", format, error);
-    write_pixels(image.pixels, format, grays_to_values(grays));
+    image := image_in(width, height, BLANK, format);
+    write_pixels(image.data, format, grays_to_values(grays));
     return image;
 }
 
@@ -301,12 +307,12 @@ expect_grays_in_format :: (name: string, image: Image, grays: [] float32, alpha:
     if !array_find(LINEAR_FLOATS, image.format) {
         encoded: [128] u8;
         write_pixels(encoded, image.format, wanted);
-        expect_same_bytes(tprint("% in %", name, image.format), image.pixels, array_view(encoded, 0, grays.count * bytes_per_pixel(image.format)));
+        expect_same_bytes(tprint("% in %", name, image.format), image.data, array_view(encoded, 0, grays.count * bytes_per_pixel(image.format)));
         return;
     }
     values: [16] Vector4;
     view := array_view(values, 0, grays.count);
-    read_pixels(image.pixels, image.format, view);
+    read_pixels(image.data, image.format, view);
     has_alpha := image.format == .UNCOMPRESSED_R32G32B32A32 || image.format == .UNCOMPRESSED_R16G16B16A16;
     for view {
         opacity := ifx has_alpha then alpha else 1;

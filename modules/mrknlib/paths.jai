@@ -1,41 +1,46 @@
-has_extension :: (path: string, extensions: ..string) -> bool {
-    actual, found := String.path_extension(path);
-    if !found return false;
+is_file_extension :: (file_name: string, ext: string) -> bool {
+    dot := String.find_index_from_right(file_name, #char ".");
+    if dot <= 0 return false;
+    actual := String.slice(file_name, dot + 1, file_name.count - dot - 1);
 
-    for extensions {
-        wanted := it;
+    remaining := ext;
+    while remaining {
+        _, wanted, following := String.split_from_left(remaining, #char ";");
+        remaining = following;
         if String.begins_with(wanted, ".") wanted = String.slice(wanted, 1, wanted.count - 1);
         if String.equal_nocase(actual, wanted) return true;
     }
     return false;
 }
 
-is_hidden :: (path: string) -> hidden: bool, ok: bool {
-    _, exists := File_Utilities.is_directory(path);
-    if !exists return false, false;
+is_file_hidden :: (file_path: string) -> hidden: bool, error: string {
+    _, exists := File_Utilities.is_directory(file_path);
+    if !exists return false, tprint("There is no file or directory %.", file_path);
 
-    wide_path := Windows_Utf8.utf8_to_wide(path);
+    wide_path := Windows_Utf8.utf8_to_wide(file_path);
     defer free(wide_path);
     attributes := Win.GetFileAttributesW(wide_path);
-    if attributes == Win.INVALID_FILE_ATTRIBUTES return false, false;
-    return (attributes & Win.FILE_ATTRIBUTE_HIDDEN) != 0, true;
+    if attributes == Win.INVALID_FILE_ATTRIBUTES return false, tprint("Windows cannot read the attributes of %.", file_path);
+    return (attributes & Win.FILE_ATTRIBUTE_HIDDEN) != 0, "";
 }
 
-parent_directory :: (path: string) -> string {
-    return Files.parent(path);
+get_prev_directory_path :: (dir_path: string) -> string {
+    is_directory, exists := File_Utilities.is_directory(dir_path);
+    directory := ifx exists && !is_directory then Files.parent(dir_path) else dir_path;
+    return Files.parent(directory);
 }
 
-path_is_absolute :: (path: string) -> bool {
+is_path_absolute :: (path: string) -> bool {
     return String.is_absolute_path(path) || is_network_path(path);
 }
 
-file_name_is_valid :: (name: string) -> bool {
-    if !name return false;
-    for byte: name  if byte < 32 || String.is_any(byte, "<>:\"/\\|?*") return false;
-    if String.is_any(name[name.count - 1], ". ") return false;
-    if is_device_name(name) return false;
+is_file_name_valid :: (file_name: string) -> bool {
+    if !file_name return false;
+    for byte: file_name  if byte < 32 || String.is_any(byte, "<>:\"/\\|?*") return false;
+    if String.is_any(file_name[file_name.count - 1], ". ") return false;
+    if is_device_name(file_name) return false;
 
-    units, ok := utf16_length(name);
+    units, ok := utf16_length(file_name);
     return ok && units <= MAX_NAME_UNITS;
 }
 

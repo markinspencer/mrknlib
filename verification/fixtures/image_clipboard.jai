@@ -28,22 +28,22 @@ offer :: (choices: [] Offer) {
 
 expect_pixels :: (label: string, format: m.PixelFormat, pixels: [] u8) {
     image, error := m.get_clipboard_image();
-    defer m.release_image(*image);
+    defer m.unload_image(image);
     check(!error && image.width == 2 && image.height == 1 && image.format == format, "%: % by % % (%)", label,
         image.width, image.height, image.format, error);
-    check(cast(string) image.pixels == cast(string) pixels, "%: %, expected %", label, image.pixels, pixels);
+    check(cast(string) image.data == cast(string) pixels, "%: %, expected %", label, image.data, pixels);
 }
 
 expect_no_image :: (label: string, reason: string) {
     image, error := m.get_clipboard_image();
-    check(!image.pixels.data && error == reason, "%: % bytes and '%', expected '%'", label, image.pixels.count, error, reason);
+    check(!image.data.data && error == reason, "%: % bytes and '%', expected '%'", label, image.data.count, error, reason);
 }
 
 encoded :: (pixels: [] u8, format: m.PixelFormat, file_type: string) -> [] u8 {
-    image, error := m.image_from_pixels(2, 1, pixels, format);
+    image, error := m.image_copy(.{data = pixels, width = 2, height = 1, format = format});
     check(!error, "make a fixture image: %", error);
-    defer m.release_image(*image);
-    bytes, encode_error := m.encode_image(image, file_type);
+    defer m.unload_image(image);
+    bytes, encode_error := m.export_image_to_memory(image, file_type);
     check(!encode_error, "encode a fixture image: %", encode_error);
     return bytes;
 }
@@ -73,7 +73,7 @@ session :: () {
     expect_pixels("damaged PNG beside BMP", .UNCOMPRESSED_R8G8B8, BLUE);
     offer(.[.{"image/png", cut}]);
     image, error := m.get_clipboard_image();
-    check(!image.pixels.data && error, "a damaged PNG gave % bytes", image.pixels.count);
+    check(!image.data.data && error, "a damaged PNG gave % bytes", image.data.count);
     offer(.[.{"image/webp", png}]);
     expect_no_image("another image type", NOTHING);
 

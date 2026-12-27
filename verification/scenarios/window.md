@@ -25,8 +25,9 @@ messages. Each transition has a five-second timeout.
 2. Look for `opened` at 400 by 240. A second open must fail and leave the
    resizable window usable. Check for `resized` at 520 by 320. Each visible
    drawable must match the Windows client area in pixels.
-3. Check for `minimized true` with a zero drawable and the last logical size.
-   On restore, expect 520 by 320 logical units and a usable drawable again.
+3. Check for `minimized true` with the last logical size and the last drawable,
+   although Windows reports a client area of 0 by 0. On restore, expect 520 by 320
+   logical units and a drawable that matches the client area again.
 4. Expect `closed` after the close request. The request must survive another
    poll. Explicit shutdown must destroy the native window and clear both
    sizes. A second shutdown must be safe.

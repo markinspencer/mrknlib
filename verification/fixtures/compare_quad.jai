@@ -62,7 +62,7 @@ main :: () {
     title := compare_open(config);
     defer free(title);
     before_texture := ticks();
-    texture, texture_error := mrknlib.create_texture(2, 2, PIXELS);
+    texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
     check(texture.id && !texture_error, texture_error);
     before_mesh := ticks();
     mesh, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);

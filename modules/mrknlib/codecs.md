@@ -1,76 +1,57 @@
-# Compression, Base64, checksums and buffers
+# Compression, Base64 and checksums
 
-These calls work on bytes in memory. They need no window. Cast a string
-with `cast([] u8) text` to pass its bytes.
-
-| raylib | Jai |
-| --- | --- |
-| `CompressData` | `compressed := compress_data(data);` |
-| `DecompressData` | `data, error := decompress_data(compressed);` |
-| `EncodeDataBase64` | `text := encode_base64(data);` |
-| `DecodeDataBase64` | `data, error := decode_base64(text);` |
-| `ComputeCRC32` | `crc32(data)` returns `u32` |
-| `ComputeMD5` | `md5(data)` returns `[16] u8` |
-| `ComputeSHA1` | `sha1(data)` returns `[20] u8` |
-| `ComputeSHA256` | `sha256(data)` returns `[32] u8` |
-| `MemAlloc(size)` | `buffer := NewArray(size, u8);` |
-| `MemRealloc(buffer, size)` | `buffer = .{size, realloc(buffer.data, size, buffer.count)};` |
-| `MemFree(buffer)` | `array_free(buffer);` |
-
-The first four calls allocate their result with `context.allocator`. Release
-byte arrays with `array_free(data)` and Base64 text with `free(text)`, using
-the same allocator. A failed call returns an error and nothing to free.
-
-## Compression
-
-`compress_data` returns raw DEFLATE (RFC 1951) with no zlib or gzip header,
-as raylib does. Empty input gives a short valid stream. The bytes can
-differ from raylib's. Either library expands the other's output. In Python,
-use `zlib.decompress(stream, -15)`.
-
-`decompress_data(data, max_size)` expands one complete stream. It returns an
-error for truncated or damaged data and for bytes after the stream. raylib
-has no error result.
-
-The result can hold at most `max_size` bytes. The default is 64 MiB, the same
-as raylib. A larger stream returns an error, never a shortened result. Pass
-a small limit for data from a network or another user. DEFLATE has no
-checksum, so some damage goes unnoticed. Store a `crc32` or `sha256` of the
-original if that matters.
-
-## Base64
-
-`encode_base64` uses the standard alphabet with padding from RFC 4648. The
-string's count excludes a terminator. raylib adds one and counts it.
-
-`decode_base64` needs complete padding. It rejects line breaks, spaces, the
-URL alphabet and padding before the end. raylib decodes unknown characters
-as zero bits.
-
-## Checksums
-
-The three digests hold their bytes in the standard order, the order in which
-hex text shows them. raylib returns 32-bit words that point to storage
-replaced by the next call. mrknlib returns values.
-
-raylib's MD5 words have the same bytes in memory on Windows x64. Its SHA
-words are big-endian numbers. Rebuild them this way if you need them.
+These calls work on bytes in memory. They need no window. Use
+`cast([] u8) text` to pass a text.
 
 ```jai
-digest := sha256(data);
-words: [8] u32;
-for byte, index: digest words[index / 4] = (words[index / 4] << 8) | byte;
+#import "Basic";
+#import "mrknlib";
+
+main :: () {
+    level := "grass grass grass water water grass grass grass";
+    compressed := compress_data(cast([] u8) level);
+    defer array_free(compressed);
+    print("% bytes instead of %\n", compressed.count, level.count);
+
+    data, error := decompress_data(compressed);
+    if error { print("%\n", error); return; }
+    defer array_free(data);
+    print("%\n", cast(string) data);
+    print("Checksum %\n", compute_crc32(data));
+}
 ```
 
-CRC-32 finds accidental damage only. MD5 and SHA-1 are broken for security.
-Use them only where a format requires them. No plain digest is suitable
-for storing passwords.
+| Call | What it returns |
+| --- | --- |
+| `compress_data(data)` | The compressed bytes. |
+| `data, error := decompress_data(compressed, max_size)` | The original bytes. |
+| `encode_data_base64(data)` | The bytes as Base64 text. |
+| `data, error := decode_data_base64(text)` | The bytes of a Base64 text. |
+| `compute_crc32(data)` | A checksum as `u32`. |
+| `compute_md5(data)`, `compute_sha1(data)`, `compute_sha256(data)` | A checksum of 16, 20 or 32 bytes. |
 
-## Buffers
+Free the results of the first four calls: bytes with `array_free`, the text with
+`free`. A call that failed gives you nothing to free. The checksums are plain
+values.
 
-`Basic` covers raylib's three memory calls. `NewArray` sets the bytes to
-zero, like `MemAlloc`. Plain `alloc` does not. `realloc` needs the old size.
-It keeps the bytes that fit and leaves any new ones unset. Use one allocator
-for all three steps.
+- `decompress_data` stops with an error when the result would be larger than
+  `max_size`. You can leave it out. It is 64 MiB then, as in raylib. Choose a small
+  limit for data that comes from another player.
+- Damaged data gives an error in most cases, but not in all. Save a checksum of
+  the original with it if that matters.
+- `decode_data_base64` accepts no spaces and no line breaks.
+- CRC-32, MD5 and SHA-1 only find accidents. They do not protect against somebody
+  who changes data on purpose. None of the checksums is made for passwords.
 
-[Codec scenario](../../verification/scenarios/codecs.md)
+## Differences from raylib
+
+- raylib gives you the MD5, SHA-1 and SHA-256 checksums as whole numbers. Here
+  they are bytes in the order in which other programs show them.
+- raylib decompresses data that mrknlib compressed, and the other way round. The
+  compressed bytes themselves can differ.
+- A Base64 text has no zero byte at its end. raylib counts one.
+- raylib returns no errors. It turns wrong Base64 characters into zeros.
+- `MemAlloc`, `MemRealloc` and `MemFree` have no copy here. Use Jai's `NewArray`,
+  `realloc` and `array_free`.
+
+See the [checks](../../verification/scenarios/codecs.md) for the expected results.

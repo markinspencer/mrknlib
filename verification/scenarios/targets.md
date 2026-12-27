@@ -58,7 +58,7 @@ Applying alpha twice would give (43, 33, 38) there.
 
 The window tint affects the left background before the target starts.
 Inside the target, only the horizontal line uses an effect. After
-`end_target()`, the window tint must return for the sprite at (192, 32)
+`end_texture_mode()`, the window tint must return for the sprite at (192, 32)
 and disk at (264, 48). Expect (120, 48, 12) and (118, 104, 16).
 The final untinted line reaches the right edge at (319, 80) with
 RGB (120, 200, 248).
@@ -66,11 +66,11 @@ RGB (120, 200, 248).
 ## Check rejection, resize and release
 
 1. The first frame ends with an open target. Expect a diagnostic naming
-   `end_target`, zero recorded draws and an unreadable new target.
+   `end_texture_mode`, zero recorded draws and an unreadable new target.
    A fresh frame must succeed. Check `Rejected feedback` in the log.
    Sampling the [active target](../../modules/mrknlib/textures.md#render-textures)
    must fail with an immediate diagnostic asking the caller to call
-   `end_target()`. Check it with a copy that changes dimensions and
+   `end_texture_mode()`. Check it with a copy that changes dimensions and
    after an earlier frame wrote the image. In the scene, rejected
    feedback between two compatible rectangles leaves their native
    batch and the target bytes unchanged.
@@ -87,7 +87,10 @@ RGB (120, 200, 248).
    at (288, 128) on blue (36, 72, 108).
 
 4. An ordinary texture inside a `RenderTexture2D` must survive
-   `unload_render_texture`, which returns `false`.
+   `unload_render_texture`, which returns `false`. `target.depth` must have the
+   size of its render texture, a number that no other texture gets, and the same
+   lifetime. Reading, drawing and unloading it must return `false` and name the
+   reason. Check `Depth handles` in the log.
 5. The last three frames draw into a target before the frame starts and into
    another one inside it, with `begin_drawing`, `begin_frame` and `draw_frame`.
    Before the first target, between the two passes and after the second one,

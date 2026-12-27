@@ -21,7 +21,7 @@ draw_line_bezier :: (start: Vector2, end: Vector2, thick: float32, color: Color)
     return true, "";
 }
 
-draw_line_dashed :: (start: Vector2, end: Vector2, dash_size: s32, space_size: s32, color: Color) -> bool, string {
+draw_line_dashed :: (start: Vector2, end: Vector2, dash_size: int, space_size: int, color: Color) -> bool, string {
     error := shape_error("draw_line_dashed", start.x, start.y, end.x, end.y);
     if error return false, error;
     length := distance(start, end);
@@ -102,12 +102,12 @@ draw_triangle_strip :: (points: [] Vector2, color: Color) -> bool, string {
     return true, "";
 }
 
-draw_rectangle_gradient_v :: (x: s32, y: s32, width: s32, height: s32, top: Color, bottom: Color) -> bool, string {
+draw_rectangle_gradient_v :: (x: int, y: int, width: int, height: int, top: Color, bottom: Color) -> bool, string {
     ok, error := draw_rectangle_gradient(.{xx x, xx y, xx width, xx height}, top, bottom, bottom, top);
     return ok, error;
 }
 
-draw_rectangle_gradient_h :: (x: s32, y: s32, width: s32, height: s32, left: Color, right: Color) -> bool, string {
+draw_rectangle_gradient_h :: (x: int, y: int, width: int, height: int, left: Color, right: Color) -> bool, string {
     ok, error := draw_rectangle_gradient(.{xx x, xx y, xx width, xx height}, left, left, right, right);
     return ok, error;
 }
@@ -123,7 +123,7 @@ draw_rectangle_gradient :: (rec: Rectangle, top_left: Color, bottom_left: Color,
     return true, "";
 }
 
-draw_rectangle_lines :: (x: s32, y: s32, width: s32, height: s32, color: Color) -> bool, string {
+draw_rectangle_lines :: (x: int, y: int, width: int, height: int, color: Color) -> bool, string {
     error := shape_error("draw_rectangle_lines");
     if error return false, error;
     append_thin_rectangle(.{xx x, xx y, xx width, xx height}, color);
@@ -137,7 +137,7 @@ draw_rectangle_lines :: (rec: Rectangle, thick: float32, color: Color) -> bool, 
     return true, "";
 }
 
-draw_rectangle_rounded :: (rec: Rectangle, roundness: float32, segments: s32, color: Color) -> bool, string {
+draw_rectangle_rounded :: (rec: Rectangle, roundness: float32, segments: s64, color: Color) -> bool, string {
     error := shape_error("draw_rectangle_rounded", rec.x, rec.y, rec.width, rec.height, roundness);
     if !error error = segments_error(segments);
     if error return false, error;
@@ -151,7 +151,7 @@ draw_rectangle_rounded :: (rec: Rectangle, roundness: float32, segments: s32, co
     return true, "";
 }
 
-draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s32, color: Color) -> bool, string {
+draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s64, color: Color) -> bool, string {
     error := shape_error("draw_rectangle_rounded_lines", rec.x, rec.y, rec.width, rec.height, roundness);
     if !error error = segments_error(segments);
     if error return false, error;
@@ -168,7 +168,7 @@ draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s
     return true, "";
 }
 
-draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s32, thick: float32,
+draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s64, thick: float32,
                                  color: Color) -> bool, string {
     error := shape_error("draw_rectangle_rounded_lines", rec.x, rec.y, rec.width, rec.height, roundness, thick);
     if !error error = segments_error(segments);
@@ -188,7 +188,7 @@ draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s
     return true, "";
 }
 
-draw_poly :: (center: Vector2, sides: s32, radius: float32, rotation: float32, color: Color) -> bool, string {
+draw_poly :: (center: Vector2, sides: s64, radius: float32, rotation: float32, color: Color) -> bool, string {
     error := shape_error("draw_poly", center.x, center.y, radius, rotation);
     if !error error = segments_error(sides);
     if error return false, error;
@@ -197,7 +197,7 @@ draw_poly :: (center: Vector2, sides: s32, radius: float32, rotation: float32, c
     return true, "";
 }
 
-draw_poly_lines :: (center: Vector2, sides: s32, radius: float32, rotation: float32, color: Color) -> bool, string {
+draw_poly_lines :: (center: Vector2, sides: s64, radius: float32, rotation: float32, color: Color) -> bool, string {
     error := shape_error("draw_poly_lines", center.x, center.y, radius, rotation);
     if !error error = segments_error(sides);
     if error return false, error;
@@ -208,7 +208,7 @@ draw_poly_lines :: (center: Vector2, sides: s32, radius: float32, rotation: floa
     return true, "";
 }
 
-draw_poly_lines :: (center: Vector2, sides: s32, radius: float32, rotation: float32, thick: float32,
+draw_poly_lines :: (center: Vector2, sides: s64, radius: float32, rotation: float32, thick: float32,
                     color: Color) -> bool, string {
     error := shape_error("draw_poly_lines", center.x, center.y, radius, rotation, thick);
     if !error error = segments_error(sides);
@@ -238,7 +238,7 @@ draw_circle_gradient :: (center: Vector2, radius: float32, inner: Color, outer: 
     return true, "";
 }
 
-draw_circle_sector :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32, segments: s32,
+draw_circle_sector :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32, segments: s64,
                        color: Color) -> bool, string {
     error := shape_error("draw_circle_sector", center.x, center.y, radius, start_angle, end_angle);
     if !error error = segments_error(segments);
@@ -250,7 +250,7 @@ draw_circle_sector :: (center: Vector2, radius: float32, start_angle: float32, e
 }
 
 draw_circle_sector_lines :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32,
-                             segments: s32, color: Color) -> bool, string {
+                             segments: s64, color: Color) -> bool, string {
     error := shape_error("draw_circle_sector_lines", center.x, center.y, radius, start_angle, end_angle);
     if !error error = segments_error(segments);
     if error return false, error;
@@ -261,7 +261,7 @@ draw_circle_sector_lines :: (center: Vector2, radius: float32, start_angle: floa
 }
 
 draw_circle_sector_lines :: (center: Vector2, radius: float32, start_angle: float32, end_angle: float32,
-                             segments: s32, thick: float32, color: Color) -> bool, string {
+                             segments: s64, thick: float32, color: Color) -> bool, string {
     error := shape_error("draw_circle_sector_lines", center.x, center.y, radius, start_angle, end_angle, thick);
     if !error error = segments_error(segments);
     if error return false, error;
@@ -274,7 +274,7 @@ draw_circle_sector_lines :: (center: Vector2, radius: float32, start_angle: floa
 }
 
 draw_ring :: (center: Vector2, inner_radius: float32, outer_radius: float32, start_angle: float32, end_angle: float32,
-              segments: s32, color: Color) -> bool, string {
+              segments: s64, color: Color) -> bool, string {
     error := shape_error("draw_ring", center.x, center.y, inner_radius, outer_radius, start_angle, end_angle);
     if !error error = segments_error(segments);
     if error return false, error;
@@ -286,7 +286,7 @@ draw_ring :: (center: Vector2, inner_radius: float32, outer_radius: float32, sta
 }
 
 draw_ring_lines :: (center: Vector2, inner_radius: float32, outer_radius: float32, start_angle: float32,
-                    end_angle: float32, segments: s32, color: Color) -> bool, string {
+                    end_angle: float32, segments: s64, color: Color) -> bool, string {
     error := shape_error("draw_ring_lines", center.x, center.y, inner_radius, outer_radius, start_angle, end_angle);
     if !error error = segments_error(segments);
     if error return false, error;
@@ -298,7 +298,7 @@ draw_ring_lines :: (center: Vector2, inner_radius: float32, outer_radius: float3
 }
 
 draw_ring_lines :: (center: Vector2, inner_radius: float32, outer_radius: float32, start_angle: float32,
-                    end_angle: float32, segments: s32, thick: float32, color: Color) -> bool, string {
+                    end_angle: float32, segments: s64, thick: float32, color: Color) -> bool, string {
     error := shape_error("draw_ring_lines", center.x, center.y, inner_radius, outer_radius, start_angle, end_angle,
                          thick);
     if !error error = segments_error(segments);
@@ -312,7 +312,7 @@ draw_ring_lines :: (center: Vector2, inner_radius: float32, outer_radius: float3
     return true, "";
 }
 
-draw_ellipse :: (center_x: s32, center_y: s32, radius_h: float32, radius_v: float32, color: Color) -> bool, string {
+draw_ellipse :: (center_x: int, center_y: int, radius_h: float32, radius_v: float32, color: Color) -> bool, string {
     ok, error := draw_ellipse(.{xx center_x, xx center_y}, radius_h, radius_v, color);
     return ok, error;
 }
@@ -327,7 +327,7 @@ draw_ellipse :: (center: Vector2, radius_h: float32, radius_v: float32, color: C
     return true, "";
 }
 
-draw_ellipse_lines :: (center_x: s32, center_y: s32, radius_h: float32, radius_v: float32,
+draw_ellipse_lines :: (center_x: int, center_y: int, radius_h: float32, radius_v: float32,
                        color: Color) -> bool, string {
     ok, error := draw_ellipse_lines(.{xx center_x, xx center_y}, radius_h, radius_v, color);
     return ok, error;
@@ -522,7 +522,7 @@ points_error :: ($operation: string, points: [] Vector2, $least: s64) -> string 
     return "";
 }
 
-segments_error :: (segments: s32) -> string {
+segments_error :: (segments: s64) -> string {
     if segments > MOST_SEGMENTS return #run tprint("A shape can have at most % segments or sides.", MOST_SEGMENTS);
     return "";
 }
@@ -847,7 +847,7 @@ append_rectangle_band :: (rec: Rectangle, outer_inset: float64, inner_inset: flo
     append_piece(.[inner[1], inner[2], .{right, bottom}, .{right, top}], color, WHOLE_PICTURE);
 }
 
-append_rounded :: (rec: Rectangle, radius: float64, segments: s32, color: Color) {
+append_rounded :: (rec: Rectangle, radius: float64, segments: s64, color: Color) {
     count := corner_segments(segments, radius);
     rim, centers := rounded_rim(rec, radius, radius, count), rounded_rim(rec, radius, 0, 0);
     for corner: 0..3 {
@@ -923,7 +923,7 @@ corner_radius :: (rec: Rectangle, roundness: float32) -> float64 {
     return cast(float64) min(rec.width, rec.height) * clamp(roundness, 0, 1) / 2;
 }
 
-corner_segments :: (segments: s32, radius: float64) -> s64 {
+corner_segments :: (segments: s64, radius: float64) -> s64 {
     if segments >= 1 return segments;
     smooth := smooth_segments(radius, 90);
     return ifx smooth > 0 then smooth else 4;
@@ -952,17 +952,17 @@ rounded_rim :: (rec: Rectangle, inset: float64, radius: float64, segments: s64) 
     return rim;
 }
 
-arc_between :: (center: Vector2, start_angle: float32, end_angle: float32, segments: s32, radius: float32) -> Arc {
+arc_between :: (center: Vector2, start_angle: float32, end_angle: float32, segments: s64, radius: float32) -> Arc {
     start, end := cast(float64) min(start_angle, end_angle), cast(float64) max(start_angle, end_angle);
     sweep := min(end - start, 360.0);
     least := cast(s64) Math.ceil(sweep / 90);
-    count := cast(s64) segments;
+    count := segments;
     if count < least count = max(least, smooth_segments(radius, sweep));
     return .{center = center, start = start, step = sweep / count, segments = count, closed = sweep == 360};
 }
 
-polygon_arc :: (center: Vector2, sides: s32, rotation: float32) -> Arc {
-    count := max(cast(s64) sides, 3);
+polygon_arc :: (center: Vector2, sides: s64, rotation: float32) -> Arc {
+    count := max(sides, 3);
     return .{center = center, start = rotation, step = 360.0 / count, segments = count, closed = true};
 }
 

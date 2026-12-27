@@ -188,7 +188,7 @@ main :: () {
     ok, error = init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     corners := CORNERS;
-    texture:, error = create_texture(2, 2, .{size_of(type_of(corners)), cast(*u8) corners.data});
+    texture:, error = load_texture_from_image(.{data = .{size_of(type_of(corners)), cast(*u8) corners.data}, width = 2, height = 2});
     check(is_texture_valid(texture), error);
     target:, error = load_render_texture(16, 16);
     check(is_render_texture_valid(target), error);

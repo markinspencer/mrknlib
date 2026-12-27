@@ -149,7 +149,7 @@ main :: () {
     effect(warm);
     mrknlib.close_window();
     open(title);
-    texture, reason := mrknlib.create_texture(2, 1, u8.[255, 0, 255, 255, 216, 144, 96, 255]);
+    texture, reason := mrknlib.load_texture_from_image(.{data = u8.[255, 0, 255, 255, 216, 144, 96, 255], width = 2, height = 1});
     check(texture.id != 0 && !reason, reason);
     owner := begin();
     effect(cool);

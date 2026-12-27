@@ -13,7 +13,7 @@ BlendFactor :: renderer_types.BlendFactor;
 BlendEquation :: renderer_types.BlendEquation;
 
 begin_blend_mode :: (mode: BlendMode) -> bool, string {
-    if D3D12 return false, needs_vulkan("begin_blend_mode");
+    if D3D12 return false, refused_without_vulkan("begin_blend_mode");
     if !frame_accepts_draws() return false, "Call begin_drawing() before begin_blend_mode().";
     if frame.view.active return false, "Call end_3d() before begin_blend_mode().";
     if frame.blending return false, "Call end_blend_mode() before starting another blend mode.";
@@ -33,7 +33,7 @@ end_blend_mode :: () -> bool, string {
 }
 
 set_blend_factors :: (source: BlendFactor, destination: BlendFactor, equation: BlendEquation) -> bool, string {
-    if D3D12 return false, needs_vulkan("set_blend_factors");
+    if D3D12 return false, refused_without_vulkan("set_blend_factors");
     rule := backend.Blend_Rule.{source, destination, equation};
     if !is_known(rule) return false, UNKNOWN_FACTOR;
     frame.custom_blend = .{chosen = true, blend = .{rule, rule}};
@@ -43,7 +43,7 @@ set_blend_factors :: (source: BlendFactor, destination: BlendFactor, equation: B
 set_blend_factors_separate :: (source_rgb: BlendFactor, destination_rgb: BlendFactor,
                                source_alpha: BlendFactor, destination_alpha: BlendFactor,
                                equation_rgb: BlendEquation, equation_alpha: BlendEquation) -> bool, string {
-    if D3D12 return false, needs_vulkan("set_blend_factors_separate");
+    if D3D12 return false, refused_without_vulkan("set_blend_factors_separate");
     color := backend.Blend_Rule.{source_rgb, destination_rgb, equation_rgb};
     alpha := backend.Blend_Rule.{source_alpha, destination_alpha, equation_alpha};
     if !is_known(color) || !is_known(alpha) return false, UNKNOWN_FACTOR;

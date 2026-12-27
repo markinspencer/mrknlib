@@ -29,49 +29,48 @@ save :: (path: string, text: string, user_data: *void) -> bool {
 
 exported_source :: () -> string {
     saved: Saved;
-    Library.set_write_text_callback(save, *saved);
-    defer Library.set_write_text_callback(null);
-    image: Library.Image = .{width = 5, height = 3, format = .UNCOMPRESSED_R8G8B8, mip_levels = 3, pixels = LEVEL_BYTES};
-    Library.export_image_code("ship.jai", image, "Ship_2");
+    Library.set_save_file_text_callback(save, *saved);
+    defer Library.set_save_file_text_callback(null);
+    image: Library.Image = .{width = 5, height = 3, format = .UNCOMPRESSED_R8G8B8, mipmaps = 3, data = LEVEL_BYTES};
+    Library.export_image_as_code(image, "art/ship 2.jai");
     return saved.source;
 }
 
 check_compiled_image :: () {
-    require(Ship_2.width == 5 && Ship_2.height == 3 && Ship_2.format == .UNCOMPRESSED_R8G8B8 && Ship_2.mip_levels == 3,
-        "the compiled image is %", Ship_2);
-    require(cast(string) Ship_2.pixels == cast(string) LEVEL_BYTES, "the compiled image has the pixels %", Ship_2.pixels);
-    copy, error := Library.copy_image(Ship_2);
-    require(!error && copy.pixels.data != Ship_2.pixels.data, "the compiled image could not be copied: %", error);
-    converted, convert_error := Library.convert_image(*copy, .UNCOMPRESSED_R8G8B8A8);
+    require(SHIP_2_IMAGE.width == 5 && SHIP_2_IMAGE.height == 3 && SHIP_2_IMAGE.format == .UNCOMPRESSED_R8G8B8 && SHIP_2_IMAGE.mipmaps == 3,
+        "the compiled image is %", SHIP_2_IMAGE);
+    require(cast(string) SHIP_2_IMAGE.data == cast(string) LEVEL_BYTES, "the compiled image has the pixels %", SHIP_2_IMAGE.data);
+    copy, error := Library.image_copy(SHIP_2_IMAGE);
+    require(!error && copy.data.data != SHIP_2_IMAGE.data.data, "the compiled image could not be copied: %", error);
+    converted, convert_error := Library.image_format(*copy, .UNCOMPRESSED_R8G8B8A8);
     require(converted, "a copy of the compiled image could not be edited: %", convert_error);
-    color := Library.read_pixel(copy, 1, 0);
+    color := Library.get_image_color(copy, 1, 0);
     require(color == Library.Color.{0x10, 0x7f, 0x80, 255}, "pixel 1 of the compiled image is %", color);
-    Library.release_image(*copy);
+    Library.unload_image(copy);
     print("Compiled image\n");
 }
 
 check_names :: () {
     saved: Saved;
-    Library.set_write_text_callback(save, *saved);
-    defer Library.set_write_text_callback(null);
-    image: Library.Image = .{width = 1, height = 1, format = .UNCOMPRESSED_GRAYSCALE, pixels = .[7]};
+    Library.set_save_file_text_callback(save, *saved);
+    defer Library.set_save_file_text_callback(null);
+    image: Library.Image = .{width = 1, height = 1, format = .UNCOMPRESSED_GRAYSCALE, data = .[7]};
 
-    for name: string.["a", "_a", "PLAYER_2", "If", "u80"] {
+    names := string.["ship.jai", "SHIP_IMAGE", "some/path.v2.jai", "PATH_V2_IMAGE", "2nd-try.jai", "_2ND_TRY_IMAGE",
+                     "if.jai", "IF_IMAGE", "caf\xC3\xA9.jai", "CAF___IMAGE"];
+    for 0..names.count / 2 - 1 {
+        file_name, name := names[it * 2], names[it * 2 + 1];
         saved.source = "";
-        ok, error := Library.export_image_code("some/path.jai", image, name);
-        require(ok && !error && saved.path == "some/path.jai", "the name % failed: %", name, error);
-        require(begins_with(saved.source, tprint("% ::", name)), "the name % gave the source %", name, saved.source);
-    }
-    for name: string.["", "2nd", "a-b", "a b", "a.b", "caf\xC3\xA9", "if", "xx", "u8", "string", "context", "main", "_"] {
-        saved.source = "";
-        ok, error := Library.export_image_code("path.jai", image, name);
-        require(!ok && contains(error, "not a valid name") && !saved.source, "the name \"%\" was accepted", name);
+        ok, error := Library.export_image_as_code(image, file_name);
+        require(ok && !error && saved.path == file_name, "% failed: %", file_name, error);
+        require(begins_with(saved.source, tprint("% ::", name)), "% gave the source %", file_name, saved.source);
     }
 
-    ok, error := Library.export_image_code("path.jai", .{}, "empty");
+    saved.source = "";
+    ok, error := Library.export_image_as_code(.{}, "path.jai");
     require(!ok && error && !saved.source, "an empty image was exported");
     saved.accepts = false;
-    ok, error = Library.export_image_code("path.jai", image, "declined");
+    ok, error = Library.export_image_as_code(image, "path.jai");
     require(!ok && error, "a declined write reported success");
     print("Names and failures\n");
 }

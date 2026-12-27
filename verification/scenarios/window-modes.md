@@ -11,6 +11,7 @@ check [sizes and modes](../fixtures/window_modes.jai),
 PowerShell.
 
 ```powershell
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:MRKN_D3D12_DEBUG = '1'
@@ -44,12 +45,18 @@ position.
 | Change | Expected |
 | --- | --- |
 | Fullscreen, borderless | The window is the whole monitor it was on. The next toggle returns it to the same place and size, or maximized. |
+| From fullscreen to borderless and back, with toggles and flags | Exactly one of the two flags is on. `WINDOW_UNDECORATED` is on in borderless. |
+| Maximized set or cleared in fullscreen | The window comes back maximized or in its old place. A minimized window stays minimized. |
 | Maximize, restore | The work area of the monitor, then the old place and size |
-| Minimize, restore | The old state, also from fullscreen. A minimized window reports no resize. |
-| Any change of size | `is_window_resized` is true in exactly one frame |
+| Minimize, restore | The old state, also from fullscreen. A minimized window reports no resize and keeps its size. |
+| A window without height, pushed together from outside | The size it had before, no resize and no error from the frames. Then the old size and picture |
+| Any change of size | `is_window_resized` is true in exactly one frame. In that frame a mouse that rests has its new position. |
 | `set_window_size` | The new client size at the same corner, also from maximized and minimized. In fullscreen it applies after the return. |
 | Size limits | A resize from outside stops at them. Fullscreen ignores them. |
 | Toggle after `end_texture_mode` or during a frame | The next frame fills the window |
+| Drawing after a toggle in the same frame, also when it came inside `begin_texture_mode` | The marks are in the new corners of that frame. The render texture keeps its size. |
+| Toggle between `begin_scissor_mode` and `end_scissor_mode`, on Vulkan | The clip keeps its pixels |
+| Toggle between `begin_3d` and `end_3d` | A square stays a square |
 | `set_window_position` | The client area starts at that point, also from maximized and minimized. In fullscreen it applies after the return. |
 | Each flag before `init_window`, set and cleared later | The window opens in that state and leaves it. A frame does not move the picture. |
 | Hidden | Drawing goes on. Size, place and fullscreen changed meanwhile are there when the window appears. |
@@ -59,7 +66,7 @@ position.
 | Icons | Windows uses the image closest to its small and big icon size, with the right corners and colors |
 | Renderer flags, or maximized without `WINDOW_RESIZABLE` | `init_window` opens the window without them and names them in one log line. On an open window the call returns `false` with a reason and changes no flag. |
 | Place, size and refresh rate of a monitor | The numbers of Windows. A number without a monitor gives `0` and `""`. |
-| `set_window_monitor` | The window is centered in the work area, or starts at its corner when it is too large. In fullscreen it covers the new monitor and returns to its old place. |
+| `set_window_monitor` | The window is centered in the work area, or starts at its corner when it is too large. In fullscreen it covers the new monitor and returns to its old place, also after restoring from maximized and for a window that lies on both monitors. |
 | No window, a wrong size or a null byte in the title | `false` with a reason and no change |
 
 The monitor fixture prints the name and the size in millimeters of each monitor.

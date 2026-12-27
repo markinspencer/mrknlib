@@ -45,7 +45,7 @@ changes one component at a time to show that every component counts.
 
 ## Check components
 
-`Vec2` uses the first two columns and `Vec3` the first three.
+`Vector2` uses the first two columns and `Vector3` the first three.
 The inputs are a = (6, -8, 12, -24) and b = (2, 4, -3, 6).
 
 | Expression | x | y | z | w |
@@ -117,11 +117,11 @@ start, start tangent, end and end tangent.
 
 The columns are (1, 2, 3, 9), (4, 5, 6, 9), (7, 8, 10, 9) and (11, 12, 13, 1).
 The point (1, 2) maps to (20, 24) and (1, 2, 3) maps to (41, 48, 58).
-The nines in the last row must have no effect. The packed matrix must
+The nines in the last row must have no effect. `transpose(matrix).floats` must
 list the 16 values in the order above.
 
-`Quaternion.{}` must hold 0, 0, 0, 1 and `Matrix.{}` must hold the identity.
-Ninety degrees converts to 1.5707963 and 1.0471976 radians to 60 degrees.
+`Quaternion.{}` must hold 0, 0, 0, 1 and `matrix_identity()` must hold the identity.
+`90 * DEG2RAD` is 1.5707963 and `1.0471976 * RAD2DEG` is 60.
 
 ## Draw with open imports
 

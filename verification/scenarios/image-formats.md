@@ -99,12 +99,12 @@ are original color grids.
   naming the path and cause. Check the per-edge limit on PNG and JPEG and
   the total-pixel limit on PNG. The fixture overwrites the truncated test
   file with a valid image and reads all its pixels in the same window.
-- Keep the [existing BMP and raw-stride checks](textures.md) on each
+- Keep the [existing BMP and raw-pixel checks](textures.md) on each
   backend. Build `verification/fixtures/textures.jai` with
   `build-project.ps1 -Backend $backend` and run `textures.exe` from the
   library root with a fresh output directory. Expect the original BMP
-  variants and the packed and padded inputs to match their 24 expected
-  RGBA bytes. Check the release, resize and reopen captures.
+  variants and the pixels from memory to match their 24 expected RGBA
+  bytes. Check the release, resize and reopen captures.
 
 Both image checks must print `PASS` with the selected renderer. Record the
 tested revision, GPU and driver, codec and reference versions, logs and

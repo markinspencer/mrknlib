@@ -52,8 +52,8 @@ frustum. Both accept the same arguments. The renderer draws up to 1,024
 instances per native draw, with a second draw for 1,025 copies.
 
 The textured overloads accept the same [per-draw filter](3d.md#choose-a-texture-filter)
-as unlit meshes. For example, pass the following inside a 3D view, with
-`image` created by `create_texture_with_mipmaps()`.
+as unlit meshes. For example, pass the following inside a 3D view, with a
+texture `image` that has [smaller levels](textures.md#smaller-levels).
 
 ```jai
 filtered, filter_error := mrknlib.draw_lit_mesh(mesh, image, filter = .TRILINEAR,
@@ -111,7 +111,7 @@ Depth testing and texture coordinate handling follow the
   Previously queued draws keep their data until cancellation or completion.
 - The renderer loads shaders on the first presentation that uses them.
   A nearest lit draw loads `lit_mesh.vert` and `lit_mesh.frag` and checks both
-  against `lighting.sha256`. A `.LINEAR` or `.TRILINEAR` lit draw checks
+  against `lighting.sha256`. A `.BILINEAR` or `.TRILINEAR` lit draw checks
   `lit_mesh.vert` against `lighting.sha256` and `lit_mesh.filtered.frag`
   against `filtering.sha256`. It does not load `lit_mesh.frag`.
 - Keep all the [package files](../../shaders/README.md#package-files) together.

@@ -29,6 +29,10 @@ operator == :: (a: Color, b: Color) -> bool {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
+color_is_equal :: (a: Color, b: Color) -> bool {
+    return a == b;
+}
+
 get_color :: (rgba: u32) -> Color {
     return .{cast,trunc(u8) (rgba >> 24), cast,trunc(u8) (rgba >> 16), cast,trunc(u8) (rgba >> 8), cast,trunc(u8) rgba};
 }
@@ -88,7 +92,7 @@ color_contrast :: (color: Color, amount: float32) -> Color {
     };
 }
 
-color_alpha_blend :: (dst: Color, src: Color, tint: Color) -> Color {
+color_alpha_blend :: (dst: Color, src: Color, tint := WHITE) -> Color {
     top := color_tint(src, tint);
     bottom := dst;
     top_weight := cast(s64) top.a * 255;

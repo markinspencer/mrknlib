@@ -279,21 +279,21 @@ check_rotations :: () {
     expect("quarter turn quaternion", rotate(v, .{0, 0, 0.70710678, 0.70710678}), .{-2, 1, 3});
     expect("third turn quaternion", rotate(v, .{0.5, 0.5, 0.5, 0.5}), .{3, 1, 2});
     expect("quaternion length scales", vector3_rotate_by_quaternion(v, .{0, 0, 0, 2}), .{4, 8, 12});
-    expect("long axis", rotate(v, .{0, 0, 5}, QUARTER_TURN), .{-2, 1, 3});
-    expect("diagonal axis", rotate(v, .{1, 1, 1}, 2.0943951), .{3, 1, 2});
-    expect("zero axis", rotate(v, .{}, QUARTER_TURN), v);
+    expect("long axis", vector3_rotate_by_axis_angle(v, .{0, 0, 5}, QUARTER_TURN), .{-2, 1, 3});
+    expect("diagonal axis", vector3_rotate_by_axis_angle(v, .{1, 1, 1}, 2.0943951), .{3, 1, 2});
+    expect("zero axis", vector3_rotate_by_axis_angle(v, .{}, QUARTER_TURN), v);
     print("Rotations\n");
 }
 
 check_matrix :: () {
-    matrix := Matrix.{.{1, 2, 3, 9}, .{4, 5, 6, 9}, .{7, 8, 10, 9}, .{11, 12, 13, 1}};
-    expect("Vector2 apply", apply(matrix, Vector2.{1, 2}), .{20, 24});
-    expect("Vector3 apply", apply(matrix, Vector3.{1, 2, 3}), .{41, 48, 58});
-    expect("identity apply", apply(.{}, Vector3.{1, 2, 3}), .{1, 2, 3});
+    matrix := Matrix.{1, 4, 7, 11, 2, 5, 8, 12, 3, 6, 10, 13, 9, 9, 9, 1};
+    expect("vector2_transform", vector2_transform(.{1, 2}, matrix), .{20, 24});
+    expect("vector3_transform", vector3_transform(.{1, 2, 3}, matrix), .{41, 48, 58});
+    expect("matrix_identity keeps a point", vector3_transform(.{1, 2, 3}, matrix_identity()), .{1, 2, 3});
 
     v := Vector3.{1, 2, 3};
     expect("Vector3 floats", (cast(*[3] float32) *v).*, float32.[1, 2, 3], 0);
-    expect("Matrix floats", (cast(*[16] float32) *matrix).*, float32.[1, 2, 3, 9, 4, 5, 6, 9, 7, 8, 10, 9, 11, 12, 13, 1], 0);
+    expect("Matrix floats", transpose(matrix).floats, float32.[1, 2, 3, 9, 4, 5, 6, 9, 7, 8, 10, 9, 11, 12, 13, 1], 0);
     print("Matrix points and packed floats\n");
 }
 
@@ -304,11 +304,10 @@ check_constants :: () {
     expect("QuaternionUnitX", (cast(*[4] float32) *identity).*, float32.[0, 0, 0, 1], 0);
     expect("QuaternionZeros", (cast(*[4] float32) *zero).*, float32.[0, 0, 0, 0], 0);
     expect("QuaternionOnes", vector3_rotate_by_quaternion(Vector3.{1, 2, 3}, .{1, 1, 1, 1}), .{12, 4, 8});
-    unit := Matrix.{};
-    expect("MatrixUnit", (cast(*[16] float32) *unit).*, float32.[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 0);
+    expect("MatrixUnit", matrix_identity().floats, float32.[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], 0);
     expect("PI", PI, 3.1415927);
-    expect("degrees to radians", 90 * PI / 180, 1.5707963);
-    expect("radians to degrees", 1.0471976 * 180 / PI, 60);
+    expect("DEG2RAD", 90 * DEG2RAD, 1.5707963);
+    expect("RAD2DEG", 1.0471976 * RAD2DEG, 60);
     print("Constants\n");
 }
 

@@ -37,6 +37,32 @@ function Assert-OwnedPaths($paths, $owned) {
     }
 }
 
+function Get-ImportedLibraries($program) {
+    $bytes = [IO.File]::ReadAllBytes($program)
+    $header = [BitConverter]::ToInt32($bytes, 0x3c)
+    $optionalHeader = $header + 24
+    $sectionCount = [BitConverter]::ToUInt16($bytes, $header + 6)
+    $sectionTable = $optionalHeader + [BitConverter]::ToUInt16($bytes, $header + 20)
+    $sections = for ($i = 0; $i -lt $sectionCount; $i++) {
+        $entry = $sectionTable + 40 * $i
+        [pscustomobject]@{
+            Address = [BitConverter]::ToUInt32($bytes, $entry + 12)
+            Size = [BitConverter]::ToUInt32($bytes, $entry + 16)
+            Offset = [BitConverter]::ToUInt32($bytes, $entry + 20)
+        }
+    }
+    function Get-FileOffset($address) {
+        $section = $sections | Where-Object { $address -ge $_.Address -and $address -lt $_.Address + $_.Size }
+        [int]($address - $section.Address + $section.Offset)
+    }
+    $import = Get-FileOffset ([BitConverter]::ToUInt32($bytes, $optionalHeader + 120))
+    while ($nameAddress = [BitConverter]::ToUInt32($bytes, $import + 12)) {
+        $name = Get-FileOffset $nameAddress
+        [Text.Encoding]::ASCII.GetString($bytes, $name, [Array]::IndexOf($bytes, [byte]0, $name) - $name)
+        $import += 20
+    }
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $sourceFile = Get-Item -LiteralPath $Source
 if ($sourceFile -isnot [IO.FileInfo] -or $sourceFile.Extension -ne '.jai') {
@@ -122,7 +148,6 @@ try {
         Copy-Item -LiteralPath $assetPath -Destination (Join-Path $staging 'assets') -Recurse -Force
     }
 
-    & "$PSScriptRoot\build-shaders.ps1" @shaderArgs -OutputDirectory $staging
     $compiler = Get-Command jaic.exe -CommandType Application
     $compilerNative = Join-Path (Split-Path -Parent $compiler.Source) 'native-libs\windows-x64'
     $hasFreeType = Test-Path -LiteralPath (Join-Path $compilerNative 'freetype.lib') -PathType Leaf
@@ -151,8 +176,17 @@ try {
         $env:LIB = $libraryPath
         Pop-Location
     }
-    if (!(Test-Path -LiteralPath (Join-Path $staging 'SDL3.dll') -PathType Leaf)) {
+    $imports = @(Get-ImportedLibraries (Join-Path $staging $exe))
+    $sdl = Join-Path $staging 'SDL3.dll'
+    if ($imports -notcontains 'SDL3.dll') {
+        [IO.File]::Delete($sdl)
+    }
+    elseif (!(Test-Path -LiteralPath $sdl -PathType Leaf)) {
         throw 'Jacket did not copy SDL3.dll. Set JAIC_NATIVE_LIBS to the SDL3 lib\x64 folder.'
+    }
+    $graphicsLibrary = @{ vulkan = 'vulkan-1.dll'; d3d12 = 'd3d12.dll' }[$Backend]
+    if ($imports -contains $graphicsLibrary) {
+        & "$PSScriptRoot\build-shaders.ps1" @shaderArgs -OutputDirectory $staging
     }
 
     $previous = @(Get-OutputPaths $output $managed)

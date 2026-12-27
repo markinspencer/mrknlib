@@ -14,7 +14,7 @@ Finger :: struct {
 Gesture :: enum_flags u32 {
     NONE        :: 0;
     TAP         :: 1;
-    DOUBLE_TAP  :: 2;
+    DOUBLETAP   :: 2;
     HOLD        :: 4;
     DRAG        :: 8;
     SWIPE_RIGHT :: 16;
@@ -27,12 +27,13 @@ Gesture :: enum_flags u32 {
 
 ALL_GESTURES :: cast(Gesture) 1023;
 
+enabled_gestures := ALL_GESTURES;
+
 Point :: struct {
     x, y: float32;
 }
 
 Gesture_Tracker :: struct {
-    enabled := ALL_GESTURES;
     kind: Gesture;
     points: s64;
     start, current: [2] Point;
@@ -67,15 +68,15 @@ translate_landing :: (event: *SDL_TouchFingerEvent, at: Moment) {
     land_finger(.{device = event.touchID, id = event.fingerID}, landing, at);
 }
 
-translate_finger :: (event: *SDL_TouchFingerEvent, kind: Input_Event_Kind, at: Moment) {
+translate_finger :: (event: *SDL_TouchFingerEvent, type: AutomationEventType, at: Moment) {
     if event.windowID && event.windowID != window.id return;
     index := find_finger(.{device = event.touchID, id = event.fingerID});
-    if index >= 0 change_input(finger_change(event, kind, input.contacts[index].id), at);
+    if index >= 0 change_input(finger_change(event, type, input.contacts[index].id), at);
 }
 
-land_finger :: (finger: Finger, landing: Input_Event, at: Moment) {
+land_finger :: (finger: Finger, landing: AutomationEvent, at: Moment) {
     index := find_finger(finger);
-    if index >= 0 change_input(.{kind = .TOUCH_CANCELED, source = input.contacts[index].id}, at);
+    if index >= 0 change_input(.{type = .TOUCH_CANCELED, source = input.contacts[index].id}, at);
 
     if !input.fingers.data input.fingers.allocator = context.default_allocator;
     array_add(*input.fingers, finger);
@@ -95,7 +96,7 @@ free_contact_id :: (first: u32) -> u32 {
     return id;
 }
 
-add_contact :: (change: Input_Event, at: Moment) {
+add_contact :: (change: AutomationEvent, at: Moment) {
     if !input.contacts.data input.contacts.allocator = context.default_allocator;
     array_add(*input.contacts, .{change.source, change.x, change.y});
     input.last_contact_id = change.source;
@@ -104,25 +105,25 @@ add_contact :: (change: Input_Event, at: Moment) {
     else press_gesture(input.contacts, at);
 }
 
-move_contact :: (change: Input_Event, at: Moment) {
+move_contact :: (change: AutomationEvent, at: Moment) {
     place_contact(change);
     move_gesture(input.contacts, at);
 }
 
-lift_contact :: (change: Input_Event, at: Moment) {
+lift_contact :: (change: AutomationEvent, at: Moment) {
     index := place_contact(change);
     lift_gesture(input.contacts, at);
     remove_contact(index);
 }
 
-cancel_contact :: (change: Input_Event) {
+cancel_contact :: (change: AutomationEvent) {
     end_gesture();
     remove_contact(find_contact(change.source));
 }
 
-change_mouse_gesture :: (change: Input_Event, at: Moment) {
+change_mouse_gesture :: (change: AutomationEvent, at: Moment) {
     if change.code != cast(u32) MouseButton.LEFT || change.skips_gestures || input.contacts.count return;
-    down := change.kind == .MOUSE_BUTTON_DOWN;
+    down := change.type == .MOUSE_BUTTON_DOWN;
     if down == input.gestures.mouse_held return;
 
     input.gestures.mouse_held = down;
@@ -130,7 +131,7 @@ change_mouse_gesture :: (change: Input_Event, at: Moment) {
     update(.[.{x = change.x, y = change.y}], at);
 }
 
-move_mouse_gesture :: (change: Input_Event, at: Moment) {
+move_mouse_gesture :: (change: AutomationEvent, at: Moment) {
     if input.gestures.mouse_held && !change.skips_gestures move_gesture(.[.{x = change.x, y = change.y}], at);
 }
 
@@ -162,7 +163,7 @@ seconds_between :: (from_ns: s64, to_ns: s64) -> float64 {
 #import "Math";
 #import "Extensions/SDL3";
 
-TAPS :: Gesture.TAP | .DOUBLE_TAP;
+TAPS :: Gesture.TAP | .DOUBLETAP;
 SWIPES :: Gesture.SWIPE_RIGHT | .SWIPE_LEFT | .SWIPE_UP | .SWIPE_DOWN;
 
 DOUBLE_TAP_SECONDS :: 0.3;
@@ -175,10 +176,10 @@ is_emulated_touch :: (device: SDL_TouchID) -> bool {
     return device == SDL_MOUSE_TOUCHID || device == SDL_PEN_TOUCHID;
 }
 
-finger_change :: (event: *SDL_TouchFingerEvent, kind: Input_Event_Kind, contact: u32) -> Input_Event {
-    if kind == .TOUCH_CANCELED return .{kind = kind, source = contact};
+finger_change :: (event: *SDL_TouchFingerEvent, type: AutomationEventType, contact: u32) -> AutomationEvent {
+    if type == .TOUCH_CANCELED return .{type = type, source = contact};
     size := window_extent();
-    return .{kind = kind, source = contact, x = event.x * size.x, y = event.y * size.y};
+    return .{type = type, source = contact, x = event.x * size.x, y = event.y * size.y};
 }
 
 find_contact :: (id: u32) -> s64 {
@@ -186,7 +187,7 @@ find_contact :: (id: u32) -> s64 {
     return -1;
 }
 
-place_contact :: (change: Input_Event) -> s64 {
+place_contact :: (change: AutomationEvent) -> s64 {
     index := find_contact(change.source);
     contact := *input.contacts[index];
     contact.x = change.x;
@@ -225,7 +226,7 @@ press_gesture :: (contacts: [] Touch_Contact, at: Moment) {
         case 1;
             tracker.second_tap = follows_tap && since_press < DOUBLE_TAP_SECONDS &&
                 distance(previous, tracker.start[0]) < DOUBLE_TAP_DISTANCE;
-            tracker.kind = ifx tracker.second_tap then .DOUBLE_TAP else .TAP;
+            tracker.kind = ifx tracker.second_tap then .DOUBLETAP else .TAP;
         case 2;
             tracker.kind = .HOLD;
         case;

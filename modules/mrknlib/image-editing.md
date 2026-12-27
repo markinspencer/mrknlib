@@ -1,260 +1,172 @@
-# Generate and edit images
+# Make and edit images
 
-These calls make and change an `Image` in memory. They need no window. The
-[image guide](pixels.md) explains the type, its formats and who owns the
-pixels.
+These calls make and change an [`Image`](pixels.md) in memory. They need no
+window.
 
 ```jai
 #import "Basic";
-#import "Math";
 #import "mrknlib";
 
 main :: () {
-    image, error := gradient_image(6, 4, PI / 2, RED, BLUE);
+    image, error := gen_image_gradient_linear(6, 4, 90, RED, BLUE);
     if error { print("%\n", error); return; }
-    defer release_image(*image);
+    defer unload_image(image);
 
-    done, edit_error := crop_image(*image, .{1, 0, 4, 3});
-    if !done { print("%\n", edit_error); return; }
-    turn_image(*image);
-    adjust_image_brightness(*image, 0.5);
-    print("% by %, first pixel %\n", image.width, image.height, read_pixel(image, 0, 0));
+    image_crop(*image, .{1, 0, 4, 3});
+    image_rotate_cw(*image);
+    image_color_brightness(*image, 50);
+    print("% by %, first pixel %\n", image.width, image.height, get_image_color(image, 0, 0));
 }
 ```
 
-This prints `3 by 4, first pixel {220, 156, 174, 255}`.
+This prints `3 by 4, first pixel {234, 107, 142, 255}`.
 
-## Rules for every edit
-
-- An edit takes the address of an image and returns `bool` and an error. A
-  call that makes an image returns it with an error. Release a new image with
-  `release_image(*image)`.
-- A failed call leaves the image exactly as it was and frees its own memory.
-  Bad arguments give an error. raylib often ignores them.
-- All 13 uncompressed formats work and an edit keeps the format. Only
-  `mask_alpha` and `dither_image` can change it. Compressed images give an
-  error.
-- Edits calculate with floats and round once at the end, to the nearest value.
-  Float formats keep results outside 0 to 1. Integer formats clamp them.
-- An edit works on the largest mip level and drops the others. The memory of
-  dropped levels can stay reserved until you release the image. Call
-  `build_mip_levels` last.
-- New pixels and working memory come from the allocator stored in the image.
-- `flip_image`, half turns and the calls that [change the
-  pixels](#change-the-pixels) also work on an image that borrows its pixels,
-  such as an `image_level`. Their working memory then comes from
-  `context.allocator`. `dither_image`, `mask_alpha` with a change of format
-  and the other edits need new pixels and return an error. A crop, a trim, a
-  turn, a rotation or a resize that changes nothing succeeds and only drops
-  the smaller levels from your `Image`.
-- Angles are radians.
-
-## Generate
-
-Every call returns an `.RGBA8` image from `context.allocator`.
+## Make an image
 
 | raylib | Jai |
 | --- | --- |
-| `GenImageGradientLinear` | `image, error := gradient_image(width, height, angle, start, end);` |
-| `GenImageGradientRadial` | `image, error := radial_gradient_image(width, height, solid_share, inner, outer);` |
-| `GenImageGradientSquare` | `image, error := square_gradient_image(width, height, solid_share, inner, outer);` |
-| `GenImageChecked` | `image, error := checked_image(width, height, cell_width, cell_height, first, second);` |
-| `GenImageWhiteNoise` | `image, error := white_noise_image(width, height, white_share);` |
-| `GenImagePerlinNoise` | `image, error := perlin_noise_image(width, height, scale, offset_x, offset_y);` |
-| `GenImageCellular` | `image, error := cellular_image(width, height, cell_size);` |
+| `GenImageColor` | `image, error := gen_image_color(width, height, color);` |
+| `GenImageGradientLinear` | `image, error := gen_image_gradient_linear(width, height, direction, start, end);` |
+| `GenImageGradientRadial` | `image, error := gen_image_gradient_radial(width, height, density, inner, outer);` |
+| `GenImageGradientSquare` | `image, error := gen_image_gradient_square(width, height, density, inner, outer);` |
+| `GenImageChecked` | `image, error := gen_image_checked(width, height, checks_x, checks_y, col1, col2);` |
+| `GenImageWhiteNoise` | `image, error := gen_image_white_noise(width, height, factor);` |
+| `GenImagePerlinNoise` | `image, error := gen_image_perlin_noise(width, height, offset_x, offset_y, scale);` |
+| `GenImageCellular` | `image, error := gen_image_cellular(width, height, tile_size);` |
 
-- `gradient_image` runs from top to bottom at angle 0 and from left to right
-  at `PI / 2`. The two outermost pixels along the angle get exactly `start`
-  and `end`. An image that is one pixel long in that direction gets the middle
-  color.
-- `solid_share` is raylib's density, from 0 to 1. The inner color fills that
-  share of the way to the edge before it fades. At 1 the edge is hard. The
-  center is at `width / 2`, `height / 2`, measured from the corner of each
-  pixel as raylib does, so the right and bottom sides end a little earlier.
-- `white_share` is the chance of a white pixel, from 0 to 1. raylib uses only
-  whole percents of it.
-- `perlin_noise_image` always gives the same pixels for the same arguments.
-  `scale` is the number of noise cells along the shorter side. The offsets
-  move the view in pixels. The pattern uses the tables of `stb_perlin`, which
-  is in the public domain.
-- `cellular_image` puts one point in each whole cell and makes a pixel
-  brighter with its distance to the nearest point. Partial cells on the right
-  and bottom have no point. An image smaller than one cell is white.
+Free each image with `unload_image(image)`.
 
-White noise and cells draw from `random_value`. Call `set_random_seed` first
-to get the same image again. The pixels differ from raylib's for the same
-seed. To use another generator, pass a procedure that takes the lowest and
-highest value and returns one between them:
-`white_noise_image(64, 64, 0.5, my_random_value)`.
+- **Linear gradient.** `direction` is in whole degrees. At 0 the colors run from
+  top to bottom, at 90 from left to right.
+- **Radial and square gradient.** `density` goes from 0 to 1. The inner color
+  fills that part of the way to the edge before it fades. At 1 the edge is hard.
+- **Checked.** `checks_x` and `checks_y` are the size of one field in pixels.
+- **White noise.** `factor` is the chance of a white pixel, from 0 to 1.
+- **Perlin noise.** The same arguments always give the same picture. `scale` is
+  the number of waves along the shorter side. The offsets move the view.
+- **Cellular.** A pixel is brighter the further it is from the nearest point.
+  Each field of `tile_size` pixels has one point.
 
-## Change the shape
+White noise and cells use `get_random_value`. Call `set_random_seed` first to get
+the same picture again. To use a generator of your own, pass it as the last
+argument: `gen_image_white_noise(64, 64, 0.5, my_random_value)`. It takes the
+lowest and the highest value and returns one between them:
+`my_random_value :: (low: int, high: int) -> s32`.
 
-| raylib | Jai |
-| --- | --- |
-| `ImageFromImage` | `region, error := image_region(image, rectangle);` |
-| `ImageCrop` | `done, error := crop_image(*image, rectangle);` |
-| `ImageResizeCanvas` | `done, error := resize_canvas(*image, width, height, x, y, fill);` |
-| `ImageToPOT` | `done, error := pad_to_power_of_two(*image, fill);` |
-| `GetImageAlphaBorder` | `border, error := image_alpha_border(image, threshold);` |
-| `ImageAlphaCrop` | `done, error := trim_transparent(*image, threshold);` |
-| `ImageFlipHorizontal` | `done, error := flip_image(*image, .LEFT_RIGHT);` |
-| `ImageFlipVertical` | `done, error := flip_image(*image, .TOP_BOTTOM);` |
-| `ImageRotateCW` | `done, error := turn_image(*image);` |
-| `ImageRotateCCW` | `done, error := turn_image(*image, -1);` |
-| `ImageRotate` | `done, error := rotate_image(*image, clockwise_angle);` |
-| `ImageResize` | `done, error := resize_image(*image, width, height);` |
-| `ImageResizeNN` | `done, error := resize_image(*image, width, height, .NEAREST);` |
-| `ImageMipmaps` | `done, error := build_mip_levels(*image);` |
+## Change an image
 
-- Position, width and height of a rectangle each drop their fraction, as in
-  raylib. `crop_image` first clips the rectangle to the image. `image_region`
-  returns an error if the rectangle reaches outside. Both return an error if
-  less than one whole pixel is left. The region is a copy from
-  `context.allocator`.
-- `resize_canvas` puts the image at `x`, `y` on a new canvas. Negative values
-  cut off the left and top. The defaults are 0, 0 and transparent black.
-- A pixel is visible if its alpha is above the threshold, which is 0 by
-  default. Formats without alpha are fully visible. If nothing is visible,
-  both calls return an error.
-- `turn_image` takes any number of clockwise quarter turns. It moves pixels
-  without changing them.
-- `rotate_image` grows the image to hold the result and leaves the corners
-  transparent black, or black without alpha. It blends the four nearest
-  pixels. Quarter turns give the same pixels as `turn_image`.
-- `.BICUBIC` uses the filters that raylib uses, chosen for each axis.
-  Catmull-Rom grows and Mitchell shrinks. Edge pixels repeat. A growing edge
-  can overshoot slightly.
-- `.NEAREST` copies whole pixels, so it never makes a new color.
-- `build_mip_levels` replaces all smaller levels down to 1 by 1. Each is a
-  Mitchell reduction of the one before.
+Every call below takes the address of an image and returns `ok, error`. If it
+fails, the image stays as it was.
 
-## Change the pixels
+### Size and direction
 
 | raylib | Jai |
 | --- | --- |
-| `ImageColorTint` | `done, error := tint_image(*image, tint);` |
-| `ImageColorInvert` | `done, error := invert_image(*image);` |
-| `ImageColorGrayscale` | `done, error := convert_image(*image, .GRAY8);` |
-| `ImageColorContrast` | `done, error := adjust_image_contrast(*image, contrast / 100.0);` |
-| `ImageColorBrightness` | The loop below. `adjust_image_brightness` works differently. |
-| `ImageColorReplace` | `done, error := replace_image_color(*image, color, replacement);` |
-| `ImageAlphaClear` | `done, error := clear_transparent(*image, color, threshold);` |
-| `ImageAlphaMask` | `done, error := mask_alpha(*image, mask);` |
-| `ImageAlphaPremultiply` | `done, error := premultiply_alpha(*image);` |
-| `ImageBlurGaussian` | `done, error := blur_image(*image, radius);` |
-| `ImageKernelConvolution` | `done, error := convolve_image(*image, kernel);` |
-| `ImageDither` | `done, error := dither_image(*image, .R5G6B5);` |
+| `ImageFromImage` | `part, error := image_from_image(image, rec);` |
+| `ImageCrop` | `image_crop(*image, crop);` |
+| `ImageResize` | `image_resize(*image, new_width, new_height);` |
+| `ImageResizeNN` | `image_resize_nn(*image, new_width, new_height);` |
+| `ImageResizeCanvas` | `image_resize_canvas(*image, new_width, new_height, offset_x, offset_y, fill);` |
+| `ImageToPOT` | `image_to_pot(*image, fill);` |
+| `ImageFlipVertical`, `ImageFlipHorizontal` | `image_flip_vertical(*image);`, `image_flip_horizontal(*image);` |
+| `ImageRotate` | `image_rotate(*image, degrees);` |
+| `ImageRotateCW`, `ImageRotateCCW` | `image_rotate_cw(*image);`, `image_rotate_ccw(*image);` |
+| `ImageMipmaps` | `image_mipmaps(*image);` |
+| `GetImageAlphaBorder` | `border, error := get_image_alpha_border(image, threshold);` |
+| `ImageAlphaCrop` | `image_alpha_crop(*image, threshold);` |
 
-- `adjust_image_contrast` and `adjust_image_brightness` take the amounts of
-  the [color functions](colors.md), from -1 to 1. In the formats with 8 bits
-  per channel each pixel becomes exactly what `color_contrast` or
-  `color_brightness` returns. raylib's contrast from -100 to 100 is the same
-  formula with 100 times the amount.
-- raylib brightens a color and an image in different ways. `ColorBrightness`
-  moves it toward white or black. `ImageColorBrightness` adds a number from
-  -255 to 255. A gray of 100 becomes 131 at an amount of 0.2 and 151 with 51
-  added. The example below adds steps to a valid uncompressed image.
-  It returns `false` for an invalid or compressed image without changing it.
+- `image_resize` is smooth. `image_resize_nn` copies the nearest pixel and never
+  makes a new color, which suits pixel art.
+- `image_resize_canvas` puts the picture on a larger or smaller sheet. A negative
+  offset cuts off the left or the top. `image_to_pot` makes both sides a power of
+  two. Both fill with `BLANK` if you leave `fill` out.
+- `image_rotate` takes whole degrees, clockwise. The image grows to hold the
+  turned picture, and the corners become transparent. Multiples of 90 degrees
+  only move pixels.
+- `image_crop` ignores the part of `crop` outside the image. `image_from_image`
+  returns an error if `rec` reaches outside.
+- `get_image_alpha_border` returns the smallest rectangle around all pixels with
+  an alpha above `threshold`, which goes from 0 to 1 and is 0 if you leave it
+  out. `image_alpha_crop` cuts the image to it. If no pixel is visible, the
+  rectangle is empty and the image stays as it is.
+- `image_mipmaps` adds all smaller sizes, down to 1 by 1. Call it last, because
+  every other edit drops them again. `load_texture_from_image` takes them along.
+
+### Colors and alpha
+
+| raylib | Jai |
+| --- | --- |
+| `ImageColorTint` | `image_color_tint(*image, color);` |
+| `ImageColorInvert` | `image_color_invert(*image);` |
+| `ImageColorGrayscale` | `image_color_grayscale(*image);` |
+| `ImageColorContrast` | `image_color_contrast(*image, contrast);` |
+| `ImageColorBrightness` | `image_color_brightness(*image, brightness);` |
+| `ImageColorReplace` | `image_color_replace(*image, color, replace);` |
+| `ImageAlphaClear` | `image_alpha_clear(*image, color, threshold);` |
+| `ImageAlphaMask` | `image_alpha_mask(*image, alpha_mask);` |
+| `ImageAlphaPremultiply` | `image_alpha_premultiply(*image);` |
+| `ImageBlurGaussian` | `image_blur_gaussian(*image, blur_size);` |
+| `ImageKernelConvolution` | `image_kernel_convolution(*image, kernel);` |
+| `ImageDither` | `image_dither(*image, r_bpp, g_bpp, b_bpp, a_bpp);` |
+
+- `contrast` goes from -100 to 100. `brightness` goes from -255 to 255 and is
+  added to red, green and blue. This is not the same as
+  [`color_brightness`](colors.md), which moves a color towards black or white.
+- `image_color_grayscale` changes the format to `UNCOMPRESSED_GRAYSCALE`.
+- `image_color_replace` changes only pixels that have exactly `color`, with the
+  same alpha.
+- `image_alpha_clear` writes `color` to all pixels with an alpha up to
+  `threshold`.
+- `image_alpha_mask` takes the brightness of `alpha_mask` as the new alpha. The
+  mask must have the size of the image. An image without alpha changes to a
+  format that has it.
+- `blur_size` is the reach in pixels.
+- `kernel` is a square of numbers, row by row, for example 9 numbers for 3 by 3:
 
 ```jai
-add_brightness :: (image: *Image, steps: s32) -> bool {
-    base, valid := image_level(image.*, 0);
-    size := bytes_per_pixel(image.format);
-    if !valid || !size return false;
-
-    change := Vector4.{steps / 255.0, steps / 255.0, steps / 255.0, 0};
-    pixel: [1] Vector4;
-    rest := base.pixels;
-    while rest {
-        read_pixels(rest, image.format, pixel);
-        pixel[0] += change;
-        write_pixels(rest, image.format, pixel);
-        rest = array_view(rest, size);
-    }
-    image.pixels = base.pixels;
-    image.mip_levels = 1;
-    return true;
-}
+edges := float32.[-1, -1, -1,
+                  -1,  8, -1,
+                  -1, -1, -1];
+image_kernel_convolution(*image, edges);
 ```
 
-Call `add_brightness(*image, 51)` on the owning image. It keeps the original
-allocation and drops the smaller levels. To use them again, call
-`done, error := build_mip_levels(*image);` after the last edit. A borrowed
-view cannot update its owner's level count.
+  The kernel counts for all four channels. The numbers above add up to 0, so an
+  opaque image becomes transparent. Convert it to `.UNCOMPRESSED_R8G8B8` first.
+- `image_dither` stores fewer bits per channel and hides the steps. It takes
+  5 6 5 0, 5 5 5 1 or 4 4 4 4 bits and changes the format to match.
 
-- `replace_image_color` compares 8-bit colors, including alpha. Pixels that do
-  not match keep their exact bytes.
-- `clear_transparent` overwrites pixels whose alpha is at or below the
-  threshold. The defaults are transparent black and 0.
-- `mask_alpha` uses the brightness of `mask` as the new alpha. The mask must
-  have the size of the image. Its own alpha is ignored. Formats that cannot
-  hold the mask change to one that can. If the mask shares pixels with the
-  image, the edit uses the mask values from before the first write.
+## Good to know
 
-| Format | After `mask_alpha` |
-| --- | --- |
-| `GRAY8`, `GRAY_ALPHA8` | `GRAY_ALPHA8` |
-| `RGB8`, `RGBA8`, `R5G6B5`, `R5G5B5A1`, `R4G4B4A4` | `RGBA8` |
-| `GRAY32F`, `RGB32F`, `RGBA32F` | `RGBA32F` |
-| `GRAY16F`, `RGB16F`, `RGBA16F` | `RGBA16F` |
-
-- `blur_image` averages each pixel with its neighbors up to `radius` away, four
-  times in each direction. At the borders it averages the pixels that exist.
-- `convolve_image` takes a square kernel, row by row from the top left. The
-  middle value weighs the pixel itself. With an even width the middle is the
-  first pixel right of and below the center. Edge pixels repeat.
-- `dither_image` spreads rounding errors to nearby pixels with the
-  Floyd-Steinberg weights. It converts to `R5G6B5`, `R5G5B5A1` or `R4G4B4A4`.
-  Alpha is not dithered and rounds as in `convert_image`.
-
-## Alpha and hidden colors
-
-Resizing with `.BICUBIC`, mip levels, rotation and blur weigh each color by its
-alpha. The color of a clear pixel never shows in the result. A result with no
-alpha becomes transparent black. The images themselves are not premultiplied
-before or after.
-
-`convolve_image` applies the kernel to all four channels alike, as raylib
-does. A kernel that sums to 0, such as an edge filter, makes an opaque image
-transparent. Convert to a format without alpha to see the result. Call
-`premultiply_alpha` first if hidden colors must not count.
-
-## Limits
-
-An image can hold `MAX_IMAGE_BYTES`. Rotation and blur also need the image to
-fit that limit as `RGBA32F`, which allows 134217727 pixels. For mip levels the
-second level must fit it. A NaN or infinite
-pixel in a float format affects only the pixels within reach of the filter.
+- All 13 uncompressed formats work. An edit keeps the format if nothing else is
+  said above. Compressed images give an error.
+- Results are calculated with fractions and rounded once at the end.
+- Resizing, turning and blurring weigh each color by its alpha. The color of an
+  invisible pixel never shows.
+- Edits use the largest size and the first frame, and drop the rest.
+- An image that borrows its pixels, such as one from `image_level`, can be
+  flipped and recolored. Edits that need new pixels return an error.
 
 ## Differences from raylib
 
-- raylib drops fractions and often converts to 8 bits between steps. Its
-  8-bit results are usually the same or 1 lower, and up to 2 lower in gray
-  formats. After a blur they are up to 3 lower in the compared images.
-- A linear gradient at other angles than 0 and 90 degrees misses its end
-  colors in raylib. At 180 degrees an image of 3 rows stops halfway.
-- raylib samples `ImageRotate` at pixel corners. A rotation by 90 or 180
-  degrees loses a row or column and leaves a blank one. It also blends bytes,
-  which breaks formats with more than 8 bits per channel or packed channels.
-- raylib lets hidden colors bleed when it resizes `GRAY_ALPHA8`.
-- `ImageResizeNN` adds up a rounded step. In images wider or higher than 256
-  pixels some columns and rows can come from the next source pixel.
-- `ImageMipmaps` blanks smaller levels that were already stored. Other raylib
-  edits keep a level count that no longer matches the pixels.
-- `ImageColorReplace` changes gray float formats and formats with alpha to
-  RGBA8. `ImageAlphaMask` changes every format except `GRAY8` to RGBA8.
-- `ImageColorBrightness` gives 1 instead of 0 for channels below black.
-- `ImageAlphaClear` writes wrong colors to `R4G4B4A4` and `R5G5B5A1` and
-  ignores formats without alpha. Here those pixels have an alpha of 1, so only
-  a threshold of 1 or more clears them. In `GRAY_ALPHA8` raylib stores the red
-  of the color. Here it is the gray value.
-- `ImageDither` cuts off bits instead of rounding, which brightens the image
-  by about 2 to 6 of 255. It sets the one-bit alpha from 128 up. Here it is
-  above 50, as in `convert_image`. Other bit depths give raylib an image
-  without a valid format. Here they are an error.
-- `ImageResizeCanvas` ignores the offset if the size stays the same. It writes
-  outside its memory if the image lies fully outside the canvas.
-- `ImageBlurGaussian` reads outside the image if the blur is larger than it.
+- raylib drops fractions and often rounds to 8 bits between steps. Its colors
+  are usually the same or one lower.
+- A linear gradient at other angles than 0 and 90 degrees misses its end colors
+  in raylib.
+- `ImageRotate` loses a row or column at 90 and 180 degrees, and mixes the bytes
+  of formats with other than 8 bits per channel. At other angles the corners can
+  differ by a pixel, because `image_rotate` works from the centers of the pixels.
+- `image_resize_nn` copies the exact source pixel. raylib counts in rounded steps
+  and can be one further. From 59 to 265 pixels, pixel 256 comes from pixel 56
+  here and from 57 there.
+- `gen_image_white_noise` uses `factor` as it is. raylib cuts it to whole percent.
+- `ImageColorBrightness` gives 1 instead of 0 for a channel that falls below 0.
+- `ImageColorReplace` and `ImageAlphaMask` change the format to
+  `UNCOMPRESSED_R8G8B8A8` in more cases.
+- `ImageDither` cuts bits off, which brightens the image a little. For other
+  numbers of bits it leaves an image without a valid format. Here that is an
+  error.
+- `ImageResizeCanvas` ignores the offset if the size stays the same.
+- raylib ignores many wrong arguments. Here they give an error.
 
-[Color guide](colors.md) · [Random values](random.md) ·
+[Images in memory](pixels.md) · [Colors](colors.md) · [Random numbers](random.md) ·
 [Editing scenario](../../verification/scenarios/image-editing.md)

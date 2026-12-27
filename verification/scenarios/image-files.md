@@ -9,7 +9,7 @@ Run these four fixtures from the project root in PowerShell.
   library leaves out with Jacket's `stb_image`. The two libraries define the
   same names, so they need separate programs.
 - [image_code.jai](../fixtures/image_code.jai) compiles the source that
-  `export_image_code` writes.
+  `export_image_as_code` writes.
 - [image_clipboard.jai](../fixtures/image_clipboard.jai) uses the clipboard
   inside SDL's dummy driver. It never touches the desktop clipboard.
 
@@ -123,7 +123,8 @@ stb, and for progressive JPEG, HDR and PIC as well.
 | Empty input, text, unknown types and a PNG with the wrong type | An error, and the PNG still loads |
 
 The memory limits cover every sample, and encoding and decoding of 301 by 203
-pixels of `GRAY8`, `RGBA8` and `RGB32F` in each writable format.
+pixels of `UNCOMPRESSED_GRAYSCALE`, `UNCOMPRESSED_R8G8B8A8` and
+`UNCOMPRESSED_R32G32B32` in each writable format.
 
 ## Check writing
 
@@ -143,8 +144,9 @@ pixels of `GRAY8`, `RGBA8` and `RGB32F` in each writable format.
 - JPEG and TGA must accept 65535 pixels on an edge and refuse 65536.
 - `raw` must keep DXT blocks. Every other type must refuse them. An unknown
   type and an empty image must give an error.
-- The source from `export_image_code` must compile and hold the same size,
-  format, levels and bytes. Keywords, spaces and an empty name are refused.
+- The source from `export_image_as_code` must compile and hold the same size,
+  format, levels and bytes. `art/ship 2.jai` must give the constant
+  `SHIP_2_IMAGE`, and `2nd-try.jai` must give `_2ND_TRY_IMAGE`.
 
 ## Check files and the clipboard
 

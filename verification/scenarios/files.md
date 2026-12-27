@@ -48,7 +48,7 @@ named before the null byte.
 | Decline a write | `false`, an error and no file |
 
 Copy, replace and code export must reach the callbacks named in the
-[guide](../../modules/mrknlib/files.md#supply-files-from-your-own-storage).
+[guide](../../modules/mrknlib/files.md#callbacks).
 A move must still move the real file while the binary callbacks are set.
 
 ## Check file operations
@@ -63,15 +63,16 @@ A move must still move the real file while the binary callbacks are set.
 | Copy or move a directory | An error |
 | `File.file_move` to an existing name | `false` and two unchanged files |
 | `File.file_delete` of a missing file or a directory | `false` |
-| Replace `one` with `one more` in `one\r\ntwo one\n` | Two replacements |
-| Replace `aa` with nothing in `aaaaa` | Two replacements that leave `a` |
-| Replace absent text in a read-only file | Zero and no error, because nothing is saved |
+| Replace `one` with `one more` in `one\r\ntwo one\n` | `one more\r\ntwo one more\n` |
+| Replace `aa` with nothing in `aaaaa` | `a` |
+| Replace absent text in a read-only file | Success, because nothing is saved |
 | Replace present text in a read-only file | An error and unchanged contents |
 | Find `two` in `one more\r\ntwo one more\n` | Index 10. `one more` has 8 bytes and the line ending has 2. |
+| Find `three`, empty text, and anything in a missing file | -1, 0, and -1 with an error |
 
 ## Check the exported source
 
-The compiler inserts source that `write_bytes_as_code` produced for three
+The compiler inserts source that `export_data_as_code` produced for three
 names while it builds the fixture. The running program then checks the
 constants. A name or literal that Jai rejects fails the build.
 
@@ -93,7 +94,7 @@ of a file onto itself returned 0 and deleted the file. `FileTextReplace`
 returned 0 without a match and -1 for an empty search.
 
 A separate program moved a file to the same disk through `\\localhost\C$`.
-A plain replacing rename failed there. `move_file_to` replaced the
+A plain replacing rename failed there. `file_move` replaced the
 destination and removed the source. The fixture leaves this out because the
 administrative share is not available on every machine.
 

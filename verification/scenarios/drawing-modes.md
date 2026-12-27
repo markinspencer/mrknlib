@@ -112,7 +112,9 @@ Test-DrawingMode minimized_targets
 
 [This fixture](../fixtures/minimized_targets.jai) minimizes its window before the
 first frame. It then draws a badge without a frame and half of a trail, restores
-the window, minimizes it again and draws the rest. Expect all 64,000 pixels of
+the window, minimizes it again and draws the rest. `frame_stats` must count the one
+rectangle of a minimized frame, with `end_drawing` and with `begin_frame`. Expect all
+64,000 pixels of
 `minimized-targets.bmp` to match, with the badge and six boxes of the trail, and
 `PASS minimized targets`.
 
@@ -181,5 +183,7 @@ Test-DrawingMode shapes_texture d3d12
 must return `NAME() needs the Vulkan renderer. Direct3D 12 does not support it
 yet.` The rectangles drawn before and after the calls must appear unchanged. A
 render texture must reject a drawing before `clear_background` and then show the
-clear.
+clear. In three frames each refusal must reach the callback of
+`set_trace_log_callback` once, as a warning, in the order of the calls. A new window
+warns again. With the level `.ERROR` no warning comes.
 Expect `PASS Vulkan only`.

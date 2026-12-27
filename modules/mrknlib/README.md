@@ -115,7 +115,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | Topic | Guides |
 | --- | --- |
 | Coming from an older version | [Old and new names](names.md) |
-| Window and loop | [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
+| Window and loop | [Windows, fullscreen and monitors](windows.md), [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
 | Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
 | Drawing | [Shapes, outlines and curves](shapes.md), [textures and render textures](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md), [clip and blend modes](drawing-modes.md) |
 | 3D | [Views, meshes and models](3d.md), [directional light](lighting.md) |
@@ -128,12 +128,20 @@ The same program runs on Direct3D 12. Build it into a second folder.
 
 - Call mrknlib from one thread, the one that opened the window.
 - A call that can fail returns `ok, error`. You can ignore both. `init_window`
-  and the `load_` calls also write their error to the log.
+  and the calls that load a texture, a font or a sound also
+  [print their error](trace.md#send-messages-somewhere-else).
 - Texts that the library returns are in temporary storage. Call
   `reset_temporary_storage()` once per pass of your loop, as above. Copy a text
   that you want to keep.
 - Positions and sizes are window units from the top left corner. X grows to the
   right and Y grows down. Whole numbers and `Vector2` both work.
+- Whole numbers are `int`, so you can calculate them, as in `column * 32` or
+  `it * 40` in a loop. For fractions take the `Vector2` form, as in
+  `draw_rectangle(.{x, y}, .{10, 10}, RED)`, or cut the fraction off with `xx x`.
+  A radius is a `float32`. A whole number needs `xx` there, as in `xx (cell / 2)`.
+- Positions and sizes up to 16,777,216 are exact. Larger ones are rounded to
+  `float32` while drawing, as in raylib, so an edge can be off. In images
+  lines and rectangles are exact up to 32 bits.
 - Angles of 2D calls are degrees. Positive angles turn clockwise.
 - Colors are `Color.{r, g, b, a}` with values from 0 to 255. Without `a` the
   color is solid. raylib's color names such as `GOLD` and `SKYBLUE` are there.
@@ -147,15 +155,18 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | `window_should_close()` | True after Escape, the close button or a failed `init_window`. |
 | `set_exit_key(.NULL)` | Changes the key that closes, here to none. |
 | `close_window()` | Closes the window and frees what the library loaded for it. |
+| `toggle_fullscreen()` | Covers the monitor, or goes back. |
+| `set_window_size(width, height)`, `set_window_title(title)` | Changes the open window. |
+| `set_window_monitor(monitor)` | Moves the window to another monitor. The first one is 0. |
 | `get_screen_width()`, `get_screen_height()` | Size in window units. |
 | `get_render_width()`, `get_render_height()` | Size in pixels, or the size of the render texture you draw into. |
 | `set_target_fps(60)` | Limits the frame rate. 0 removes the limit. |
 | `get_frame_time()` | Seconds between the last two frames. |
 | `get_time()`, `get_fps()` | Seconds since `init_window` and the frame rate. |
 
-The window keeps its size unless you set `.WINDOW_RESIZABLE`. `.VSYNC_HINT`,
-`.WINDOW_ALWAYS_RUN` and `.WINDOW_HIGHDPI` are accepted too. Other flags return
-an error for now.
+The window keeps its size unless you set `.WINDOW_RESIZABLE`. The
+[window guide](windows.md) lists the other flags and the calls for fullscreen,
+monitors and the icon.
 
 ## Input
 
@@ -176,7 +187,17 @@ of the loop.
 | `disable_cursor()`, `enable_cursor()` | Locks the mouse for a 3D camera and frees it. |
 
 [KeyboardKey](platform/keys.jai) lists every key. Letters are `.A` to `.Z` and
-the number row is `.ZERO` to `.NINE`. The [input guide](input.md) has the rest.
+the number row is `.ZERO` to `.NINE`. The [input guide](input.md) has the rest,
+also the clipboard and files that are dropped on the window.
+
+| Call | What it does |
+| --- | --- |
+| `is_gamepad_button_pressed(0, .RIGHT_FACE_DOWN)` | True for one pass when the lower button of the first gamepad goes down. |
+| `get_gamepad_axis_movement(0, .LEFT_X)` | The left stick, from -1 to 1. |
+| `get_touch_point_count()`, `get_touch_position(index)` | The fingers on a touch screen. |
+| `is_gesture_detected(.TAP)` | Taps, swipes, drags and pinches, also with the mouse. |
+
+[Gamepads](gamepads.md) · [Touch and gestures](gestures.md)
 
 ## Draw a frame
 
@@ -184,8 +205,9 @@ Draw between `begin_drawing()` and `end_drawing()`. Start with
 `clear_background(color)`. Later drawings cover earlier ones, and a color with
 `a` below 255 lets them show through.
 
-`end_drawing` shows the frame and waits for the target frame rate. A minimized
-window shows nothing, but the loop goes on. `frame_stats()` tells how many draw
+`end_drawing` shows the frame and waits for the target frame rate. While the
+window is minimized, `end_drawing` waits until something happens. Set
+`.WINDOW_ALWAYS_RUN` if your game must go on. `frame_stats()` tells how many draw
 commands the last frame needed.
 
 Every begin call needs its end call. If one is missing, for example
@@ -206,7 +228,7 @@ Every begin call needs its end call. If one is missing, for example
 | `draw_rectangle(rec, color)` | A `Rectangle.{x, y, width, height}`. |
 | `draw_rectangle(rec, origin, rotation, color)` | A rectangle turned around `origin`. The point `origin` of the rectangle lands on `rec.x, rec.y`. |
 | `draw_circle(center_x, center_y, radius, color)`, `draw_circle(center, radius, color)` | A filled circle. |
-| `draw_circle_lines(center, radius, color)`, `draw_circle_lines(center, radius, thick, color)` | The edge of a circle. `thick` grows inward. |
+| `draw_circle_lines(center, radius, color)`, `draw_circle_lines(center, radius, thick, color)` | The edge of a circle. `thick` grows inward, a negative one outward. |
 
 ### More filled shapes
 
@@ -281,15 +303,43 @@ draw_texture(player, 40, 60);
 | `draw_texture(texture, source, dest, origin, rotation, tint)` | A part, stretched to `dest` and turned around `origin`. A negative width or height in `source` mirrors it. |
 | `unload_texture(texture)` | Frees it. |
 | `load_render_texture(width, height)`, `begin_texture_mode(target)`, `end_texture_mode()` | A texture you can draw into. Draw it with `target.texture`. |
+| `load_texture_from_image(image)` | Makes a texture [from an image](textures.md#from-an-image) in memory. |
+| `draw_texture_npatch(texture, info, dest, origin, rotation, tint)` | A button or a frame of any size [with sharp borders](textures.md#frames-and-buttons-of-any-size). |
+
+These need Vulkan for now:
+
+| Call | What it does |
+| --- | --- |
+| `set_texture_filter(texture, .BILINEAR)` | [Smooth](textures.md#filter) instead of sharp pixels. |
+| `set_texture_wrap(texture, .REPEAT)` | What appears [beyond the edges](textures.md#wrap). |
+| `update_texture(texture, pixels)` | [New pixels](textures.md#change-the-pixels) for a loaded texture. |
+| `load_image_from_texture(texture)` | [Reads the pixels](textures.md#read-a-texture-back) of a texture. |
+| `take_screenshot("screenshot.png")`, `load_image_from_screen()` | [Saves or reads](textures.md#take-a-screenshot) what the window shows. |
 
 Load textures after `init_window`. `texture.width` and `texture.height` are the
-size in pixels. The [texture guide](textures.md) covers pixels from memory,
-mipmaps and render textures. With Vulkan a render texture keeps its picture, so
-you can [paint a little more in every frame](textures.md#render-textures).
+size in pixels. With Vulkan a render texture keeps its picture, so you can
+[paint a little more in every frame](textures.md#render-textures). The
+[texture guide](textures.md) has the rest.
 
 A path starts at the folder you run the program from. The build copies an
 `assets` folder beside `main.jai` into `build`. To find it from everywhere, use
 `load_texture(package_asset_path("player.png"))`.
+
+### Images
+
+An image is a picture in memory that you can change pixel by pixel. It needs no
+window until you make a texture from it.
+
+```jai
+image, error := gen_image_gradient_linear(256, 256, 0, SKYBLUE, DARKBLUE);
+image_draw_circle(*image, 180, 70, 30, GOLD);
+sky := load_texture_from_image(image);
+unload_image(image);
+```
+
+`load_image` reads a picture from a file and `export_image` saves one. Guides:
+[images in memory](pixels.md), [files](image-files.md),
+[editing](image-editing.md), [painting](image-painting.md).
 
 ## Drawing text
 
@@ -408,8 +458,8 @@ nothing. Lower the volumes if sounds that overlap distort.
 length in seconds is
 `cast(float32) sound.frame_count / sound.stream.sample_rate`.
 
-`init_audio_device`, `load_sound` and `load_sound_alias` also write their error
-to the log. Without an output you can keep drawing and try again later. Errors
+`init_audio_device`, `load_sound` and `load_sound_alias` also print their error.
+Without an output you can keep drawing and try again later. Errors
 that contain a file name or a reason from the system are in temporary storage.
 Copy them before you reset it.
 
@@ -429,11 +479,7 @@ left and right, starting with the left channel.
 
 | Part | Not there yet |
 | --- | --- |
-| Window | Fullscreen, a new size, title or icon for an open window, the monitors |
-| Textures | Smooth or repeated textures, borders that stretch (nine-patch), new pixels for a loaded texture, screenshots |
-| Direct3D 12 | Clip, blend modes and painting on an old render texture |
+| Images | Text on images |
+| Direct3D 12 | Clip, blend modes, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots |
 | Shaders | Your own shaders in 2D |
 | Sound | Music, other files than WAV, pitch, pan and pause |
-
-Gamepads, touch, gestures, images in memory, files and input recording work.
-Their calls get raylib's names later.

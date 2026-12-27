@@ -47,9 +47,9 @@ check_rejected :: (ok: bool, error: string, expected: string) {
     check(!ok && error == expected, tprint("expected the error '%', got '%'", expected, error));
 }
 
-load_pixels :: (width: s32, height: s32, colors: [] Color, mip_levels: s32 = 1) -> Texture2D {
-    texture, error := load_texture_from_image(.{width = width, height = height, mip_levels = mip_levels,
-                                                pixels = .{colors.count * size_of(Color), cast(*u8) colors.data}});
+load_pixels :: (width: s32, height: s32, colors: [] Color, mipmaps: s32 = 1) -> Texture2D {
+    texture, error := load_texture_from_image(.{width = width, height = height, mipmaps = mipmaps,
+                                                data = .{colors.count * size_of(Color), cast(*u8) colors.data}});
     check(is_texture_valid(texture), error);
     return texture;
 }
@@ -67,7 +67,7 @@ load_tile :: () -> Texture2D {
 load_levels :: () -> Texture2D {
     colors: [64 + 16 + 4] Color;
     for * colors it.* = LEVEL_COLORS[ifx it_index < 64 then 0 else ifx it_index < 80 then 1 else 2];
-    return load_pixels(8, 8, colors, mip_levels = 3);
+    return load_pixels(8, 8, colors, mipmaps = 3);
 }
 
 load_generated_levels :: () -> Texture2D {
@@ -240,11 +240,11 @@ check_errors :: (tile: Texture2D) {
     check_rejected(ok, error, "Choose one of the TextureFilter values.");
     ok, error = set_texture_wrap(tile, cast(TextureWrap) 4);
     check_rejected(ok, error, "Choose one of the TextureWrap values.");
-    set_trace_callback((level: Trace_Level, message: string) { warning = copy_string(message); });
+    set_trace_log_callback((level: TraceLogLevel, message: string) { warning = copy_string(message); });
     use_filter(tile, .TRILINEAR);
-    set_trace_callback(null);
+    set_trace_log_callback(null);
     check(warning == "set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.", warning);
-    set_trace_level(.ERROR);
+    set_trace_log_level(.ERROR);
 }
 
 main :: () {

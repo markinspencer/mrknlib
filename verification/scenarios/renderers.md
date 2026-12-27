@@ -121,12 +121,12 @@ Insert this before the first `present` in the clear fixture. Keep the
 existing successful draws to test recovery in the same window.
 
 ```jai
-ok, error = mrknlib.present_clear(.{red = 255, blue = 255});
+ok, error = present_clear(.{r = 255, b = 255});
 print("Probe %\n", error);
 check(!ok && contains(error, "Direct3D 12") && contains(error, "D3D12CreateDevice") &&
       contains(error, "HRESULT"), "expected a Direct3D 12 device failure");
 check(!mrknlib.renderer_info().active && !mrknlib.window_should_close(), "failed startup state");
-mrknlib.poll_events();
+mrknlib.poll_input_events();
 ```
 
 Run from the second copy's root with the previous diagnostic settings.

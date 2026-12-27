@@ -41,9 +41,9 @@ exercise 8-bit RGBA PNG and 8-bit baseline 4:4:4 color JPEG.
 
 PNG and JPEG inputs are limited to 128 MiB on disk, 16384 pixels on
 each edge and 16777216 pixels total. The renderer applies its texture
-limits too. [Raw RGBA uploads](textures.md#pixels-from-memory) still take
-an optional row stride. Call `unload_texture` when finished. The texture
-cannot be drawn any more, but what you drew before still appears.
+limits too. [Pixels from memory](textures.md#pixels-from-memory) need no file.
+Call `unload_texture` when finished. The texture cannot be drawn any more, but
+what you drew before still appears.
 
 Jacket 0.47.0 supplies the CPU decoder in its bundled
 `Extensions/Image` module. Use the [normal Windows toolchain setup](../../README.md#set-up-window-and-graphics-tools)

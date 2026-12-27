@@ -8,7 +8,7 @@ Run these commands from the project root in a fresh PowerShell session.
 ## Capture the grid and overlapping shapes
 
 Keep the [fixture](../fixtures/shapes.jai) visible at its original
-400 by 240 size. It closes its window after six frames.
+400 by 240 size. It closes its window after eight frames.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -31,7 +31,7 @@ if ($LASTEXITCODE) { throw "Check $log" }
 Select-String -LiteralPath $log -Pattern ' draws |pixels matched|^Vulkan |^PASS|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD|^vkDestroyInstance'
 ```
 
-Expect a Vulkan device name, a UNORM format, six matches of 96,000
+Expect a Vulkan device name, a UNORM format, eight matches of 96,000
 pixels each, and `PASS Vulkan shapes`. The [capture helper](../fixtures/capture/module.jai)
 checks every RGB byte with zero tolerance. Inspect the BMPs in `$run`.
 Start at the top left and count from zero.
@@ -39,7 +39,7 @@ Start at the top left and count from zero.
 ## Inspect both camera scales
 
 The camera centers world point (0, 0) at (200, 120). The fixture converts
-each point with `world_to_screen` and scales radii and widths by zoom.
+each point with `get_world_to_screen_2d` and scales radii and widths by zoom.
 The expected image measures distances at pixel centers in half-pixel
 units. The diagonal lines use perpendicular distance and projection
 along a 3-4-5 triangle to check both width and flat ends.
@@ -59,7 +59,21 @@ The two rightmost circles have strokes equal to and greater than the
 radius. Check for solid blue and orange centers. The blank cell stays
 at background RGB (17, 24, 39). Zero-length lines and circles with
 zero radius add no pixels or draws. The same holds for negative,
-infinite, or NaN dimensions and zero stroke widths.
+infinite, or NaN dimensions. A circle stroke of zero, infinity, or NaN
+adds nothing either.
+
+## Check strokes that grow outward
+
+A negative stroke of a circle grows outward, as in raylib. `outward.bmp`
+has the background everywhere except for these three shapes on row 120.
+
+| Shape | Radius and stroke | Columns |
+| --- | --- | --- |
+| Blue ring | 24 and -8 | 48 to 55 and 104 to 111 |
+| Orange disk | -8 and -40 | 168 to 231 |
+| Green disk | 0 and -20 | 300 to 339 |
+
+A fourth circle with radius -40 and stroke -8 must not appear.
 
 ## Check painter order
 
@@ -80,7 +94,7 @@ below the disk and above the line. Each translucent draw uses alpha
 
 ## Compare the reference and batched draws
 
-The first three frames limit each draw to one item. The next three
+The first four frames limit each draw to one item. The next four
 use the default batch limit. Count native draws between successful
 presentations and compare each BMP pair byte for byte.
 
@@ -94,9 +108,9 @@ $counts = foreach ($line in Get-Content -LiteralPath $log) {
         $draws = 0
     }
 }
-if ($draws -or ($counts -join ',') -ne '13,13,8,1,1,5') { throw "Unexpected draw counts $counts" }
+if ($draws -or ($counts -join ',') -ne '13,13,8,3,1,1,5,1') { throw "Unexpected draw counts $counts" }
 "Native draws $counts"
-foreach ($name in 'grid', 'zoom', 'layers') {
+foreach ($name in 'grid', 'zoom', 'layers', 'outward') {
     $reference = Get-FileHash -ErrorAction Stop -LiteralPath "$run\$name-ref.bmp"
     $batched = Get-FileHash -ErrorAction Stop -LiteralPath "$run\$name.bmp"
     if ($reference.Hash -ne $batched.Hash) { throw "Image mismatch for $name" }
@@ -104,7 +118,7 @@ foreach ($name in 'grid', 'zoom', 'layers') {
 }
 ```
 
-Compare the six counts with `frame_stats()` in the log. Each grid
+Compare the eight counts with `frame_stats()` in the log. Each grid
 has six lines, seven circles, and zero rectangle calls. With default
 batching the whole grid fits in one draw. The overlap scene has two
 rectangle calls. Expect five batches in this order.
@@ -121,7 +135,7 @@ In a disposable copy, find the first `draw_line` call in `draw_grid`.
 Change only its thickness from `6 * zoom` to `8 * zoom`. Rebuild and
 capture again. Expect exit code 1 and a blue pixel at (120, 74) where
 the background belongs. Restore the original fixture, rebuild, and
-check that all six images pass.
+check that all eight images pass.
 
 ## Check the example
 

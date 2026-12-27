@@ -32,9 +32,11 @@ Window_State :: struct {
     reader: Event_Reader;
     stop_renderer: #type () -> string;
     clock: timing.Frame_Clock;
-    seen_width, seen_height: s32;
+    last_size, last_pixels, seen_pixels: Window_Size;
     resized: bool;
     ordinary: Window_Area;
+    ordinary_monitor: Win.HMONITOR;
+    returns_maximized: bool;
     event_waiting: Event_Waiting;
 }
 
@@ -42,6 +44,10 @@ Event_Waiting :: enum {
     OFF;
     AFTER_NEXT_POLL;
     ON;
+}
+
+Window_Size :: struct {
+    width, height: s32;
 }
 
 Window_Area :: struct {
@@ -56,11 +62,9 @@ window_has :: (state: SDL_WindowFlags) -> bool {
 }
 
 notice_window_size :: () -> changed: bool {
-    width, height: s32;
-    if !SDL_GetWindowSizeInPixels(window.handle, *width, *height) return false;
-    if width == window.seen_width && height == window.seen_height return false;
-    window.seen_width = width;
-    window.seen_height = height;
+    width, height := window_pixels();
+    if width == window.seen_pixels.width && height == window.seen_pixels.height return false;
+    window.seen_pixels = .{width, height};
     return true;
 }
 
@@ -73,10 +77,29 @@ sdl_result :: (ok: bool, action: string) -> bool, string {
     return false, sdl_failure(action);
 }
 
+native_window :: () -> Win.HWND {
+    if window.handle == null return null;
+    return SDL_GetPointerProperty(SDL_GetWindowProperties(window.handle), SDL_PROP_WINDOW_WIN32_HWND_POINTER, null);
+}
+
 window_size :: () -> s32, s32 {
     width, height: s32;
     if window.handle == null || !SDL_GetWindowSize(window.handle, *width, *height) return 0, 0;
+    if width <= 0 || height <= 0 return window.last_size.width, window.last_size.height;
     return width, height;
+}
+
+window_pixels :: () -> s32, s32 {
+    width, height := drawable_size();
+    if width <= 0 || height <= 0 return window.last_pixels.width, window.last_pixels.height;
+    return width, height;
+}
+
+remember_size :: () {
+    width, height := window_size();
+    window.last_size = .{width, height};
+    width, height = window_pixels();
+    window.last_pixels = .{width, height};
 }
 
 drawable_size :: () -> s32, s32 {
@@ -117,10 +140,12 @@ Input_State :: struct {
     cursors: [SDL_SystemCursor.COUNT] *SDL_Cursor;
 
     dropped_files: [..] string;
+    new_drop: bool;
 
     gamepads_started: bool;
     gamepads: [MAX_GAMEPADS] Gamepad;
-    pressed_gamepad_buttons: Code_Queue;
+    pressed_gamepad_button: GamepadButton;
+    pressed_gamepad: s64;
 
     contacts: [..] Touch_Contact;
     fingers: [..] Finger;
@@ -199,10 +224,10 @@ clear_poll_state :: () {
     for *count: input.key_repeats count.* = 0;
     empty_queue(*input.pressed_keys);
     empty_queue(*input.characters);
-    empty_queue(*input.pressed_gamepad_buttons);
+    input.pressed_gamepad_button = .UNKNOWN;
+    input.pressed_gamepad = 0;
     input.motion_x, input.motion_y = 0;
     input.wheel_x, input.wheel_y = 0;
-    release_dropped_files();
     window.resized = false;
     begin_gesture_poll();
     begin_recorded_frame();
@@ -210,6 +235,7 @@ clear_poll_state :: () {
 
 release_input :: () {
     end_recording();
+    set_recorded_frame(0);
     if input.text_enabled SDL_StopTextInput(window.handle);
     if input.cursor_locked SDL_SetWindowRelativeMouseMode(window.handle, false);
     if input.cursor_hidden SDL_ShowCursor();
@@ -220,24 +246,28 @@ release_input :: () {
     array_free(input.dropped_files);
     array_free(input.pressed_keys.codes);
     array_free(input.characters.codes);
-    array_free(input.pressed_gamepad_buttons.codes);
     array_free(input.contacts);
     array_free(input.fingers);
     input = .{};
 }
 
+release_dropped_files :: () {
+    for path: input.dropped_files free(path.data, input.dropped_files.allocator);
+    array_reset_keeping_memory(*input.dropped_files);
+}
+
 apply_event :: (event: *SDL_Event) {
     if event.type == SDL_EVENT_QUIT ||
         (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == window.id) {
-        change_input(.{kind = .CLOSE_REQUESTED}, live_moment(event.common.timestamp));
+        change_input(.{type = .CLOSE_REQUESTED}, live_moment(event.common.timestamp));
     } else {
         translate_event(event, window.id, live_moment(event.common.timestamp));
     }
 }
 
-change_input :: (change: Input_Event, at: Moment) {
+change_input :: (change: AutomationEvent, at: Moment) {
     record_change(change, at);
-    if change.kind == {
+    if change.type == {
         case .KEY_DOWN;     press_key(change.code);
         case .KEY_UP;       set_held(*input.keys[change.code], false);
         case .KEY_REPEATED; if input.keys[change.code].held input.key_repeats[change.code] += 1;
@@ -245,7 +275,7 @@ change_input :: (change: Input_Event, at: Moment) {
 
         case .MOUSE_BUTTON_DOWN; #through;
         case .MOUSE_BUTTON_UP;
-            set_held(*input.buttons[change.code], change.kind == .MOUSE_BUTTON_DOWN);
+            set_held(*input.buttons[change.code], change.type == .MOUSE_BUTTON_DOWN);
             place_pointer(change);
             change_mouse_gesture(change, at);
 
@@ -290,6 +320,7 @@ change_input :: (change: Input_Event, at: Moment) {
 #import "Basic";
 #import "Extensions/SDL3";
 #import "Unicode";
+Win :: #import "Windows";
 timing :: #import "mrknlib/timing";
 
 clear_edges :: (states: [] KeyState) {
@@ -316,18 +347,24 @@ translate_event :: (event: *SDL_Event, id: SDL_WindowID, at: Moment) {
         case SDL_EVENT_MOUSE_MOTION;
             motion := *event.motion;
             if motion.windowID != id return;
-            change_input(.{kind = .POINTER_MOVED, x = motion.x, y = motion.y, motion_x = motion.xrel, motion_y = motion.yrel,
+            change_input(.{type = .POINTER_MOVED, x = motion.x, y = motion.y, motion_x = motion.xrel, motion_y = motion.yrel,
                            skips_gestures = motion.which == SDL_TOUCH_MOUSEID}, at);
 
         case SDL_EVENT_MOUSE_WHEEL;
             if belongs_to_window(event.wheel.windowID, id) translate_wheel(*event.wheel, at);
 
-        case SDL_EVENT_WINDOW_MOUSE_ENTER; if event.window.windowID == id change_input(.{kind = .POINTER_ENTERED}, at);
-        case SDL_EVENT_WINDOW_MOUSE_LEAVE; if event.window.windowID == id change_input(.{kind = .POINTER_LEFT}, at);
-        case SDL_EVENT_WINDOW_FOCUS_LOST;  if event.window.windowID == id change_input(.{kind = .FOCUS_LOST}, at);
+        case SDL_EVENT_WINDOW_MOUSE_ENTER; if event.window.windowID == id change_input(.{type = .POINTER_ENTERED}, at);
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE; if event.window.windowID == id change_input(.{type = .POINTER_LEFT}, at);
+        case SDL_EVENT_WINDOW_FOCUS_LOST;  if event.window.windowID == id change_input(.{type = .FOCUS_LOST}, at);
 
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
-            if event.window.windowID == id && notice_window_size() window.resized = true;
+            if event.window.windowID == id && notice_window_size() {
+                window.resized = true;
+                find_resting_pointer(at);
+            }
+
+        case SDL_EVENT_DROP_BEGIN;
+            if belongs_to_window(event.drop.windowID, id) input.new_drop = true;
 
         case SDL_EVENT_DROP_FILE;
             if belongs_to_window(event.drop.windowID, id) record_dropped_file(event.drop.data);
@@ -358,33 +395,45 @@ translate_key :: (event: *SDL_KeyboardEvent, at: Moment) {
     key := key_from_scancode(event.scancode);
     if key == .NULL return;
 
-    kind := Input_Event_Kind.KEY_UP;
-    if event.repeat kind = .KEY_REPEATED;
-    else if event.type == SDL_EVENT_KEY_DOWN kind = .KEY_DOWN;
-    change_input(.{kind = kind, code = cast(u32) key}, at);
+    type := AutomationEventType.KEY_UP;
+    if event.repeat type = .KEY_REPEATED;
+    else if event.type == SDL_EVENT_KEY_DOWN type = .KEY_DOWN;
+    change_input(.{type = type, code = cast(u32) key}, at);
 }
 
 translate_text :: (utf8: *u8, at: Moment) {
     if !input.text_enabled || utf8 == null return;
 
     remaining := to_string(utf8);
-    while remaining change_input(.{kind = .CHARACTER, code = utf8_next_character(*remaining)}, at);
+    while remaining change_input(.{type = .CHARACTER, code = utf8_next_character(*remaining)}, at);
 }
 
 translate_mouse_button :: (event: *SDL_MouseButtonEvent, at: Moment) {
     button, known := mouse_button(event.button);
-    change := Input_Event.{kind = .POINTER_MOVED, x = event.x, y = event.y, skips_gestures = true};
+    change := AutomationEvent.{type = .POINTER_MOVED, x = event.x, y = event.y, skips_gestures = true};
     if known {
         change.code = cast(u32) button;
         change.skips_gestures = event.which == SDL_TOUCH_MOUSEID;
-        change.kind = ifx event.type == SDL_EVENT_MOUSE_BUTTON_DOWN then .MOUSE_BUTTON_DOWN else .MOUSE_BUTTON_UP;
+        change.type = ifx event.type == SDL_EVENT_MOUSE_BUTTON_DOWN then .MOUSE_BUTTON_DOWN else .MOUSE_BUTTON_UP;
     }
     change_input(change, at);
 }
 
 translate_wheel :: (event: *SDL_MouseWheelEvent, at: Moment) {
     direction: float32 = ifx event.direction == .FLIPPED then -1 else 1;
-    change_input(.{kind = .WHEEL_MOVED, x = event.x * direction, y = event.y * direction}, at);
+    change_input(.{type = .WHEEL_MOVED, x = event.x * direction, y = event.y * direction}, at);
+}
+
+find_resting_pointer :: (at: Moment) {
+    hwnd := native_window();
+    pointer: Win.POINT;
+    if input.cursor_locked || !hwnd || !Win.GetCursorPos(*pointer) || Win.WindowFromPoint(pointer) != hwnd return;
+    if !Win.ScreenToClient(hwnd, *pointer) return;
+
+    client: Win.RECT;
+    if Win.GetClientRect(hwnd, *client) && Win.PtInRect(*client, pointer) {
+        change_input(.{type = .POINTER_MOVED, x = xx pointer.x, y = xx pointer.y, skips_gestures = true}, at);
+    }
 }
 
 press_key :: (code: u32) {
@@ -396,7 +445,7 @@ press_key :: (code: u32) {
     if code == cast(u32) input.exit_key window.close_requested = true;
 }
 
-place_pointer :: (change: Input_Event) {
+place_pointer :: (change: AutomationEvent) {
     input.x = change.x;
     input.y = change.y;
 }
@@ -404,14 +453,11 @@ place_pointer :: (change: Input_Event) {
 record_dropped_file :: (path: *u8) {
     if path == null return;
 
+    if input.new_drop release_dropped_files();
+    input.new_drop = false;
     if !input.dropped_files.data input.dropped_files.allocator = context.default_allocator;
     push_allocator(input.dropped_files.allocator);
     array_add(*input.dropped_files, copy_string(to_string(path)));
-}
-
-release_dropped_files :: () {
-    for path: input.dropped_files free(path.data, input.dropped_files.allocator);
-    array_reset_keeping_memory(*input.dropped_files);
 }
 
 empty_queue :: (queue: *Code_Queue) {

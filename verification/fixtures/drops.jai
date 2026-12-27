@@ -21,7 +21,8 @@ poll_drops :: () {
 }
 
 expect_drops :: (label: string, expected: .. string) {
-    paths := m.dropped_files();
+    paths := m.load_dropped_files();
+    check(m.is_file_dropped() == (expected.count > 0), "%: a file is dropped: %", label, m.is_file_dropped());
     check(paths.count == expected.count, "%: % paths, expected %", label, paths.count, expected.count);
     for expected check(paths[it_index] == it, "%: path % is '%', expected '%'", label, it_index, paths[it_index], it);
 }
@@ -48,20 +49,39 @@ session :: () {
     expect_drops("two paths", FIRST, SECOND);
     expect_drops("same snapshot", FIRST, SECOND);
     poll_drops();
-    expect_drops("poll without events");
+    expect_drops("poll without events", FIRST, SECOND);
+
+    queue_drop(SDL.SDL_EVENT_DROP_BEGIN, "");
+    queue_drop(SDL.SDL_EVENT_DROP_FILE, THIRD);
+    queue_drop(SDL.SDL_EVENT_DROP_COMPLETE, "");
+    poll_drops();
+    expect_drops("next drop", THIRD);
+    m.unload_dropped_files(m.load_dropped_files());
+    expect_drops("unloaded");
+    poll_drops();
+    expect_drops("poll after unloading");
 
     queue_two_paths();
     queue_drop(SDL.SDL_EVENT_DROP_BEGIN, "");
     queue_drop(SDL.SDL_EVENT_DROP_FILE, THIRD);
     queue_drop(SDL.SDL_EVENT_DROP_COMPLETE, "");
     poll_drops();
-    expect_drops("two drops in one poll", FIRST, SECOND, THIRD);
+    expect_drops("two drops in one poll", THIRD);
 
+    queue_drop(SDL.SDL_EVENT_DROP_BEGIN, "", id = fixture_id + 1);
     queue_drop(SDL.SDL_EVENT_DROP_FILE, FIRST, id = fixture_id + 1);
+    queue_drop(SDL.SDL_EVENT_DROP_COMPLETE, "", id = fixture_id + 1);
+    queue_drop(SDL.SDL_EVENT_DROP_BEGIN, "");
     queue_drop(SDL.SDL_EVENT_DROP_TEXT, "dragged words");
-    queue_drop(SDL.SDL_EVENT_DROP_FILE, THIRD, id = 0);
+    queue_drop(SDL.SDL_EVENT_DROP_COMPLETE, "");
     poll_drops();
-    expect_drops("another window, text and no window", THIRD);
+    expect_drops("another window and text", THIRD);
+
+    queue_drop(SDL.SDL_EVENT_DROP_BEGIN, "", id = 0);
+    queue_drop(SDL.SDL_EVENT_DROP_FILE, FIRST, id = 0);
+    queue_drop(SDL.SDL_EVENT_DROP_COMPLETE, "", id = 0);
+    poll_drops();
+    expect_drops("no window", FIRST);
 
     m.close_window();
     expect_drops("closed after a drop");

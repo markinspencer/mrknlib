@@ -17,7 +17,7 @@ The [fixture](../fixtures/input.jai) resizes its own window and checks the
 [public input queries](../../modules/mrknlib/README.md#input). Its SDL filter
 excludes live keyboard, pointer, and focus events from the fixture queue.
 It adds scripted events directly with `SDL_PeepEvents` so the normal
-`poll_events()` loop processes them without interference from the desktop.
+`poll_input_events()` loop processes them without interference from the desktop.
 
 Run the same executable with `--host-events` to replay the same events through
 the host-owned queue reader. Expect identical output for both modes. To run
@@ -107,8 +107,8 @@ try {
    mrknlib window. Calling the ordinary poller during a host poll leaves
    the queue and snapshot alone.
 4. Check 400 by 240 on reopen and 520 by 320 after resize. Minimize keeps
-   520 by 320 logical units and reports a zero drawable. Restore makes the
-   drawable usable again. The host sees each corresponding native event.
+   520 by 320 logical units and the drawable size from before. Restore reports
+   the same size. The host sees each corresponding native event.
    Expect `PASS host SDL event stream and lifetime` and exit code `0`.
 
 The fixture injects input, controller and close events. Resize, minimize and

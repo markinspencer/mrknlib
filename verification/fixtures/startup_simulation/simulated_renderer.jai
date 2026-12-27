@@ -1,6 +1,6 @@
 #load "native_probe.jai";
 
-Vec3 :: struct {
+Vector3 :: struct {
     x, y, z: float32;
 }
 
@@ -13,12 +13,17 @@ Mesh_Vertex :: struct {
     u, v: float32;
 }
 
-Camera3 :: struct {
+Camera3D :: struct {
     fov_y: float32;
 }
 
-Texture :: struct {
+Texture2D :: struct {
     id: s64;
+}
+
+Image :: struct {
+    data: [] u8;
+    width, height: s64;
 }
 
 Bench_State :: struct {
@@ -40,13 +45,13 @@ bench_native :: () -> *Native_State {
     return *native;
 }
 
-create_texture :: (width: s64, height: s64, pixels: [] u8) -> Texture2D, string {
+load_texture_from_image :: (image: Image) -> Texture2D, string {
     native.work.copies += 1;
-    native.work.copied_image_bytes += width * height * 4;
+    native.work.copied_image_bytes += image.width * image.height * 4;
     return .{1}, "";
 }
 
-release_texture :: (texture: Texture2D) -> bool {
+unload_texture :: (texture: Texture2D) -> bool {
     return true;
 }
 

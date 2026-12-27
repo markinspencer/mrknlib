@@ -176,7 +176,7 @@ main :: () {
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     texels := PICTURE;
-    texture:, error = create_texture(2, 2, .{size_of(type_of(texels)), cast(*u8) texels.data});
+    texture:, error = load_texture_from_image(.{data = .{size_of(type_of(texels)), cast(*u8) texels.data}, width = 2, height = 2});
     check(is_texture_valid(texture), error);
     ok, error = set_shapes_texture(texture, .{0, 0, 2, 2});
     check(ok, error);

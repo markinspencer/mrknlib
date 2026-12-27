@@ -2,7 +2,7 @@
 #import "Process";
 #import "System";
 mrknlib :: #import "mrknlib";
-Level :: mrknlib.Trace_Level;
+Level :: mrknlib.TraceLogLevel;
 
 MESSAGE_LEVELS :: Level.[.TRACE, .DEBUG, .INFO, .WARNING, .ERROR, .FATAL];
 
@@ -46,7 +46,7 @@ count_point :: (builder: *String_Builder, item: Any, data: *void) -> bool {
 }
 
 check_threshold :: (threshold: Level, delivered: s64) {
-    mrknlib.set_trace_level(threshold);
+    mrknlib.set_trace_log_level(threshold);
     received.count = 0;
     for MESSAGE_LEVELS mrknlib.trace_log(it, "message %", it_index);
     require(received.count == delivered, "threshold % delivered % messages, expected %", threshold, received.count, delivered);
@@ -72,14 +72,14 @@ write_default_output :: () {
     trace_log(.DEBUG, "hidden by default");
     trace_log(.INFO, "loaded % files", 3);
     trace_log(.WARNING, "%\% of \"%\"", 100, "a%b.png");
-    set_trace_level(.ALL);
+    set_trace_log_level(.ALL);
     trace_log(.TRACE, "one");
     trace_log(.DEBUG, "two");
     trace_log(.ERROR, "three");
     trace_log(.ALL, "unlabelled");
-    set_trace_callback(receive);
+    set_trace_log_callback(receive);
     trace_log(.INFO, "sent to the callback");
-    set_trace_callback(null);
+    set_trace_log_callback(null);
     trace_log(.INFO, "default again");
 }
 
@@ -89,8 +89,8 @@ main :: () {
         if arguments[1] == {
             case "output"; write_default_output(); return;
             case "fatal";
-            case "fatal-callback"; mrknlib.set_trace_callback(receive);
-            case "fatal-disabled"; mrknlib.set_trace_level(.NONE);
+            case "fatal-callback"; mrknlib.set_trace_log_callback(receive);
+            case "fatal-disabled"; mrknlib.set_trace_log_level(.NONE);
             case; exit(2);
         }
         mrknlib.trace_log(.FATAL, "cannot open %", "level.dat");
@@ -98,7 +98,7 @@ main :: () {
         return;
     }
 
-    mrknlib.set_trace_callback(receive);
+    mrknlib.set_trace_log_callback(receive);
     mrknlib.trace_log(.DEBUG, "below the default");
     mrknlib.trace_log(.INFO, "at the default");
     require(received.count == 1 && received[0].text == "at the default", "the default threshold is not INFO");
@@ -113,7 +113,7 @@ main :: () {
     check_threshold(.NONE, 0);
 
     context.print_style.struct_printer = count_point;
-    mrknlib.set_trace_level(.WARNING);
+    mrknlib.set_trace_log_level(.WARNING);
     mrknlib.trace_log(.INFO, "at %", Point.{1, 2});
     require(points_printed == 0, "a suppressed message was formatted");
     received.count = 0;

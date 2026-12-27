@@ -27,16 +27,16 @@ PixelFormat :: enum s32 {
 
 MAX_IMAGE_BYTES :: 0x7fff_ffff;
 
-pixel_data_size :: (width: s32, height: s32, format: PixelFormat, mip_levels: s32 = 1) -> s64, error: string {
+get_pixel_data_size :: (width: int, height: int, format: PixelFormat, mipmaps: int = 1) -> s64, error: string {
     if width < 1 || height < 1 return 0, "An image needs a width and height of at least 1.";
     if !block_of(format).bytes return 0, UNKNOWN_FORMAT;
-    if mip_levels < 1 || mip_levels > full_mip_levels(width, height) {
+    if mipmaps < 1 || mipmaps > full_mip_levels(width, height) {
         return 0, "The number of mip levels must be from 1 to the count that ends at 1 by 1 pixel.";
     }
 
     size: s64;
     level_width, level_height := width, height;
-    for 1..mip_levels {
+    for 1..mipmaps {
         size += level_size(level_width, level_height, format);
         if size > MAX_IMAGE_BYTES return 0, "The pixels of an image must fit in 2147483647 bytes.";
         level_width, level_height = next_mip_size(level_width, level_height);
@@ -44,7 +44,7 @@ pixel_data_size :: (width: s32, height: s32, format: PixelFormat, mip_levels: s3
     return size, "";
 }
 
-full_mip_levels :: (width: s32, height: s32) -> s32 {
+full_mip_levels :: (width: int, height: int) -> s32 {
     levels: s32;
     edge := max(width, height);
     while edge > 0 {
@@ -54,8 +54,8 @@ full_mip_levels :: (width: s32, height: s32) -> s32 {
     return levels;
 }
 
-next_mip_size :: (width: s32, height: s32) -> width: s32, height: s32 {
-    return max(width / 2, cast(s32) 1), max(height / 2, cast(s32) 1);
+next_mip_size :: (width: int, height: int) -> width: s32, height: s32 {
+    return to_s32(max(width / 2, 1)), to_s32(max(height / 2, 1));
 }
 
 bytes_per_pixel :: (format: PixelFormat) -> s64 {
@@ -63,14 +63,14 @@ bytes_per_pixel :: (format: PixelFormat) -> s64 {
     return ifx block.edge == 1 then block.bytes else 0;
 }
 
-read_pixel :: (bytes: [] u8, format: PixelFormat) -> Color, ok: bool {
+get_pixel_color :: (bytes: [] u8, format: PixelFormat) -> Color, error: string {
     color: [1] Color;
     color[0] = BLANK;
-    ok := read_pixels(bytes, format, color);
-    return color[0], ok;
+    _, error := read_pixels(bytes, format, color);
+    return color[0], error;
 }
 
-write_pixel :: (bytes: [] u8, format: PixelFormat, color: Color) -> bool, error: string {
+set_pixel_color :: (bytes: [] u8, color: Color, format: PixelFormat) -> bool, error: string {
     return write_pixels(bytes, format, Color.[color]);
 }
 
@@ -289,7 +289,8 @@ block_of :: (format: PixelFormat) -> Block {
     return .{};
 }
 
-level_size :: (width: s32, height: s32, format: PixelFormat) -> s64 {
+level_size :: (width: s64, height: s64, format: PixelFormat) -> s64 {
+    if max(width, height) > MAX_IMAGE_BYTES return MAX_IMAGE_BYTES + 1;
     block := block_of(format);
     columns := max((width + block.edge - 1) / block.edge, block.least_per_axis);
     rows := max((height + block.edge - 1) / block.edge, block.least_per_axis);

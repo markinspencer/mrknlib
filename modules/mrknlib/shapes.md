@@ -46,6 +46,7 @@ round corners and a dark edge, and a red curve.
 - Angles are in degrees. 0 points to the right and larger angles turn clockwise.
 - `segments` is the number of straight pieces in the arc, or in one round corner
   of a rectangle. Pass 0 and the library picks enough for a smooth edge.
+- `segments` and `sides` are `int`, so the `count` of an array fits without a cast.
 
 ## Color gradients
 

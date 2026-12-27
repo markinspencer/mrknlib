@@ -700,6 +700,7 @@ check_errors :: () {
     rejected(draw_line_bezier(here, there, FLOAT32_INFINITY, INK), NUMBERS);
     rejected(draw_line_strip(.[here, nowhere], INK), POINTS);
     rejected(draw_poly(here, 65537, 10, 0, INK), SEGMENTS);
+    rejected(draw_poly(here, 1 << 32, 10, 0, INK), SEGMENTS);
     rejected(draw_circle_sector(here, 10, 0, 90, 65537, INK), SEGMENTS);
     begin_shape("a call with too few points");
     rejected(draw_line_strip(.[here], INK), "draw_line_strip() needs at least 2 points.");

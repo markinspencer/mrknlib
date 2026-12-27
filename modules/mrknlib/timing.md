@@ -36,7 +36,8 @@ window closes or another one opens.
 
 While the window is minimized, `end_drawing` waits until something happens.
 Set `.WINDOW_ALWAYS_RUN` before `init_window` to go on without the wait. The
-pause is not part of the next frame time.
+pause is not part of the next frame time. The pause while the player drags the
+window [is part of it](windows.md#size-and-place).
 
 Each window has its own frame times. They start again when a window opens, and
 the frame limit is off then. Without a window, `get_frame_time` and `get_fps`

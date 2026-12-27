@@ -14,7 +14,7 @@ seconds :: (ns: u64) -> float64 {
     return cast(float64) ns / NANOS_PER_SECOND;
 }
 
-limit :: (clock: *Frame_Clock, fps: s32) {
+limit :: (clock: *Frame_Clock, fps: s64) {
     clock.period_ns = ifx fps > 0 then (NANOS_PER_SECOND - 1) / cast(u64) fps + 1 else 0;
 }
 

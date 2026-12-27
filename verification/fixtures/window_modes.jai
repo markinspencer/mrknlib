@@ -47,8 +47,10 @@ check_borderless :: (monitor: Win.HMONITOR) {
 
     succeed("toggle_fullscreen", #code m.toggle_fullscreen());
     expect_flags("fullscreen from borderless", fullscreen = true);
+    expect_modes("fullscreen from borderless", fullscreen = true);
     succeed("toggle_fullscreen", #code m.toggle_fullscreen());
     expect_flags("borderless again");
+    expect_modes("borderless again", borderless = true);
     covers_monitor("borderless again", monitor);
 
     succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
@@ -62,6 +64,45 @@ check_borderless :: (monitor: Win.HMONITOR) {
     succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
     check(outer_area() == before, "back from both modes: %, expected %", outer_area(), before);
     for 1..3 draw_scene();
+}
+
+expect_modes :: (action: string, fullscreen := false, borderless := false) {
+    check(m.is_window_state(.FULLSCREEN_MODE) == fullscreen, "%: FULLSCREEN_MODE", action);
+    check(m.is_window_state(.BORDERLESS_WINDOWED_MODE) == borderless, "%: BORDERLESS_WINDOWED_MODE", action);
+    check(m.is_window_state(.WINDOW_UNDECORATED) == borderless, "%: WINDOW_UNDECORATED", action);
+}
+
+check_modes_by_flag :: (monitor: Win.HMONITOR) {
+    before := outer_area();
+    expect_modes("a window");
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("set_window_state", #code m.set_window_state(.BORDERLESS_WINDOWED_MODE));
+    expect_modes("borderless by flag from fullscreen", borderless = true);
+    covers_monitor("borderless by flag from fullscreen", monitor);
+    succeed("clear_window_state", #code m.clear_window_state(.BORDERLESS_WINDOWED_MODE));
+    expect_modes("borderless cleared");
+    check(outer_area() == before, "borderless cleared: %, expected %", outer_area(), before);
+
+    succeed("set_window_state", #code m.set_window_state(.BORDERLESS_WINDOWED_MODE));
+    succeed("set_window_state", #code m.set_window_state(.FULLSCREEN_MODE));
+    expect_modes("fullscreen by flag from borderless", fullscreen = true);
+    succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
+    expect_modes("borderless from fullscreen from borderless", borderless = true);
+    succeed("set_window_state", #code m.set_window_state(.FULLSCREEN_MODE));
+    succeed("clear_window_state", #code m.clear_window_state(.BORDERLESS_WINDOWED_MODE));
+    expect_modes("borderless cleared in fullscreen", fullscreen = true);
+    succeed("clear_window_state", #code m.clear_window_state(.FULLSCREEN_MODE));
+    expect_modes("both cleared");
+    check(outer_area() == before, "both cleared: %, expected %", outer_area(), before);
+
+    succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_UNDECORATED));
+    succeed("toggle_borderless_windowed", #code m.toggle_borderless_windowed());
+    check(m.is_window_state(.WINDOW_UNDECORATED) && outer_area() == client_area(), "undecorated while borderless must last");
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_UNDECORATED));
+    check(outer_area() == before, "decorated again: %, expected %", outer_area(), before);
+    expect_picture("modes by flag");
+    print("PASS modes by flag\n");
 }
 
 check_maximized :: (monitor: Win.HMONITOR) {
@@ -87,6 +128,84 @@ check_maximized :: (monitor: Win.HMONITOR) {
     check(outer_area() == before, "back from maximized: %, expected %", outer_area(), before);
     for 1..3 draw_scene();
     expect_picture("back from maximized");
+}
+
+check_states_kept_for_the_return :: () {
+    before := outer_area();
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_MAXIMIZED));
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_flags("maximized during fullscreen", maximized = true);
+    succeed("restore_window", #code m.restore_window());
+    check(outer_area() == before, "restored after fullscreen: %, expected %", outer_area(), before);
+
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_MAXIMIZED));
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_MAXIMIZED));
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_flags("maximized set and cleared during fullscreen");
+    check(outer_area() == before, "maximized set and cleared: %, expected %", outer_area(), before);
+
+    succeed("maximize_window", #code m.maximize_window());
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_MAXIMIZED));
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_flags("maximized before and cleared during fullscreen");
+    check(outer_area() == before, "maximized cleared: %, expected %", outer_area(), before);
+
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_MINIMIZED | .WINDOW_MAXIMIZED));
+    expect_flags("minimized during fullscreen", fullscreen = true, minimized = true);
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_MAXIMIZED));
+    expect_flags("still minimized during fullscreen", fullscreen = true, minimized = true);
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_MINIMIZED));
+    expect_flags("minimized cleared during fullscreen", fullscreen = true);
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    expect_flags("after both were cleared");
+    check(outer_area() == before, "after both were cleared: %, expected %", outer_area(), before);
+
+    place := client_area();
+    succeed("maximize_window", #code m.maximize_window());
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("clear_window_state", #code m.clear_window_state(.WINDOW_RESIZABLE));
+    succeed("toggle_fullscreen without WINDOW_RESIZABLE", #code m.toggle_fullscreen());
+    expect_flags("fixed during fullscreen");
+    check(client_area() == place, "fixed during fullscreen: %, expected %", client_area(), place);
+    succeed("set_window_state", #code m.set_window_state(.WINDOW_RESIZABLE));
+    check(outer_area() == before, "resizable again: %, expected %", outer_area(), before);
+    expect_picture("states kept for the return");
+    print("PASS states kept for the return\n");
+}
+
+expect_resting_pointer :: (action: string) {
+    for 1..6 {
+        draw_scene();
+        if !m.is_window_resized() continue;
+        pointer: Win.POINT;
+        check(Win.GetCursorPos(*pointer) != 0 && Win.WindowFromPoint(pointer) == hwnd, "%: the pointer left the window", action);
+        check(Win.ScreenToClient(hwnd, *pointer) != 0, "%: read the pointer", action);
+        position := m.get_mouse_position();
+        check(position.x == xx pointer.x && position.y == xx pointer.y, "%: pointer % in the resized frame, expected %", action, position, pointer);
+        return;
+    }
+    check(false, "%: no resize was reported", action);
+}
+
+check_resting_pointer :: () {
+    client := client_area();
+    check(Win.SetCursorPos(client.x + 105, client.y + 91) != 0, "move the pointer");
+    wait_for_pointer("resting pointer", 105, 91);
+    for 1..3 {
+        succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+        expect_resting_pointer("fullscreen");
+        succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+        expect_resting_pointer("back from fullscreen");
+        succeed("maximize_window", #code m.maximize_window());
+        expect_resting_pointer("maximized");
+        succeed("restore_window", #code m.restore_window());
+        expect_resting_pointer("restored");
+    }
+    print("PASS resting pointer\n");
 }
 
 check_title :: () {
@@ -128,10 +247,36 @@ check_size :: () {
     expect_visible("640x360 after fullscreen", 640, 360);
 }
 
+check_size_without_a_picture :: () {
+    before := outer_area();
+    succeed("minimize_window", #code m.minimize_window());
+    expect_reported_size("minimized", 640, 360);
+    succeed("restore_window", #code m.restore_window());
+    expect_size("restored", 640, 360);
+
+    set_outer_size(before.width, 1);
+    client := client_area();
+    check(client.width > 0 && client.height == 0 && !m.is_window_minimized(), "a flat window has the client %", client);
+    expect_reported_size("flat", 640, 360);
+    for 1..3 {
+        draw_scene();
+        check(!m.is_window_resized(), "a flat window reports a new size");
+    }
+    expect_reported_size("flat after three frames", 640, 360);
+    set_outer_size(before.width, before.height);
+    expect_picture("raised again");
+    expect_size("raised again", 640, 360);
+    print("PASS size without a picture\n");
+}
+
+set_outer_size :: (width: s32, height: s32) {
+    flags: u32 = Win.SWP_NOMOVE | Win.SWP_NOZORDER | Win.SWP_NOACTIVATE;
+    check(Win.SetWindowPos(hwnd, null, 0, 0, width, height, flags) != 0, "resize the window from outside");
+}
+
 drag_to_size :: (width: s32, height: s32) {
     outer, client := outer_area(), client_area();
-    flags: u32 = Win.SWP_NOMOVE | Win.SWP_NOZORDER | Win.SWP_NOACTIVATE;
-    check(Win.SetWindowPos(hwnd, null, 0, 0, width + outer.width - client.width, height + outer.height - client.height, flags) != 0, "resize from outside");
+    set_outer_size(width + outer.width - client.width, height + outer.height - client.height);
     for 1..3 draw_scene();
 }
 
@@ -164,8 +309,74 @@ check_limits :: () {
     print("PASS limits\n");
 }
 
+TARGET_SIDE :: 64;
+TARGET_PLACE :: 100;
+
+scene_with_target_rgb :: (x: s64, y: s64) -> [3] u8 {
+    across, down := x - TARGET_PLACE, y - TARGET_PLACE;
+    if across >= TARGET_SIDE - 16 && across < TARGET_SIDE && down >= 0 && down < TARGET_SIDE return RED;
+    return scene_rgb(x, y);
+}
+
+top_strip_rgb :: (x: s64, y: s64) -> [3] u8 {
+    return ifx y < MARK then RED else BLUE;
+}
+
+check_draws_after_change :: (action: string) {
+    succeed("begin_drawing", #code m.begin_drawing());
+    m.clear_background(m.BLACK);
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    draw_marks();
+    succeed("end_drawing", #code m.end_drawing());
+    expect_shown(tprint("drawn after a toggle during a frame, %", action), scene_rgb);
+}
+
+check_draws_after_change_in_target :: (action: string, target: m.RenderTexture2D) {
+    succeed("begin_drawing", #code m.begin_drawing());
+    succeed("begin_texture_mode", #code m.begin_texture_mode(target));
+    m.clear_background(color(BLUE));
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    check(m.get_render_width() == TARGET_SIDE && m.get_render_height() == TARGET_SIDE, "the target changed its size");
+    succeed("draw into the target", #code m.draw_rectangle(TARGET_SIDE - 16, 0, 16, TARGET_SIDE, color(RED)));
+    succeed("end_texture_mode", #code m.end_texture_mode());
+    draw_marks();
+    succeed("draw_texture", #code m.draw_texture(target.texture, TARGET_PLACE, TARGET_PLACE, m.WHITE));
+    succeed("end_drawing", #code m.end_drawing());
+    expect_shown(tprint("drawn after a toggle in a target, %", action), scene_with_target_rgb);
+}
+
+check_clip_after_change :: (action: string) {
+    if m.renderer_info().backend != .VULKAN return;
+    succeed("begin_drawing", #code m.begin_drawing());
+    m.clear_background(color(BLUE));
+    succeed("begin_scissor_mode", #code m.begin_scissor_mode(0, 0, 10_000, MARK));
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    m.draw_rectangle(0, 0, m.get_screen_width(), m.get_screen_height(), color(RED));
+    succeed("end_scissor_mode", #code m.end_scissor_mode());
+    succeed("end_drawing", #code m.end_drawing());
+    expect_shown(tprint("clip over a toggle, %", action), top_strip_rgb);
+}
+
+square_rgb :: (x: s64, y: s64) -> [3] u8 {
+    left, top, side := drawn.width / 2 - drawn.height / 4, drawn.height / 4, drawn.height / 2;
+    inside := x >= left && x < left + side && y >= top && y < top + side;
+    return ifx inside then RED else BLUE;
+}
+
+check_view_after_change :: (action: string) {
+    succeed("begin_drawing", #code m.begin_drawing());
+    m.clear_background(color(BLUE));
+    succeed("begin_3d", #code m.begin_3d(.{position = .{0, 0, 2}, target = .{0, 0, 0}, fov_y = 1.5707963}));
+    succeed("toggle_fullscreen", #code m.toggle_fullscreen());
+    succeed("draw_triangle_3d", #code m.draw_triangle_3d(.{-1, -1, 0}, .{1, -1, 0}, .{1, 1, 0}, color(RED)));
+    succeed("draw_triangle_3d", #code m.draw_triangle_3d(.{-1, -1, 0}, .{1, 1, 0}, .{-1, 1, 0}, color(RED)));
+    succeed("end_3d", #code m.end_3d());
+    succeed("end_drawing", #code m.end_drawing());
+    expect_shown(tprint("3D view over a toggle, %", action), square_rgb);
+}
+
 check_change_during_frame :: () {
-    target, error := m.load_render_texture(64, 64);
+    target, error := m.load_render_texture(TARGET_SIDE, TARGET_SIDE);
     check(!error, "load_render_texture %", error);
     succeed("begin_texture_mode", #code m.begin_texture_mode(target));
     m.clear_background(m.BLACK);
@@ -180,6 +391,19 @@ check_change_during_frame :: () {
     succeed("toggle_fullscreen", #code m.toggle_fullscreen());
     succeed("end_drawing", #code m.end_drawing());
     expect_picture("toggled during a frame");
+    for action: string.["to fullscreen", "to a window"] {
+        check_draws_after_change(action);
+    }
+    for action: string.["to fullscreen", "to a window"] {
+        check_draws_after_change_in_target(action, target);
+    }
+    for action: string.["to fullscreen", "to a window"] {
+        check_clip_after_change(action);
+    }
+    for action: string.["to fullscreen", "to a window"] {
+        check_view_after_change(action);
+    }
+    expect_picture("after the changes during a frame");
     m.unload_render_texture(target);
     print("PASS changes during a frame\n");
 }
@@ -238,9 +462,13 @@ main :: () {
         check(window_monitor() == it, "the window is on the wrong monitor");
         check_fullscreen(it);
         check_borderless(it);
+        check_modes_by_flag(it);
         check_maximized(it);
+        check_states_kept_for_the_return();
+        check_resting_pointer();
         check_size();
         check_limits();
+        check_size_without_a_picture();
         check_change_during_frame();
     }
     m.close_window();

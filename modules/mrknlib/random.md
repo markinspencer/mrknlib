@@ -1,59 +1,43 @@
-# Random values
+# Random numbers
 
-These calls share one private stream of random values. They need no window.
-
-| raylib | Jai |
-| --- | --- |
-| `SetRandomSeed(seed)` | `set_random_seed(seed)` |
-| `GetRandomValue(min, max)` | `random_value(low, high)` |
-| `LoadRandomSequence(count, min, max)` | `values, error := random_sequence(count, low, high);` |
-| `UnloadRandomSequence(sequence)` | `array_free(values);` |
+These calls need no window.
 
 ```jai
 #import "Basic";
 #import "mrknlib";
 
 main :: () {
-    set_random_seed(42);
-    roll := random_value(1, 6);
-    order, error := random_sequence(5, 1, 5);
+    print("You rolled %\n", get_random_value(1, 6));
+
+    order, error := load_random_sequence(5, 1, 5);
     if error { print("%\n", error); return; }
     defer array_free(order);
-    print("Rolled %, then visited %\n", roll, order);
+    print("Visit the rooms in this order: %\n", order);
 }
 ```
 
-`random_value` returns an `s32`. Both ends can occur and every value in
-the range is equally likely. The ends can be negative and can come in either
-order. The full `s32` range works.
+| Call | What it does |
+| --- | --- |
+| `get_random_value(min, max)` | Returns a whole number from `min` to `max`. Both can come. |
+| `values, error := load_random_sequence(count, min, max)` | Returns `count` different numbers from `min` to `max` in random order. Free them with `array_free(values)`. |
+| `set_random_seed(seed)` | Starts the numbers at a fixed place. |
 
-`random_sequence` returns distinct integers from the range in random order.
-A count of zero gives an empty result. A negative count, or a count larger
-than the range, returns an error and no values. The result belongs to the
-caller. Free it with the allocator that was in `context.allocator` during
-the call. Memory and time grow with the count, not the range.
-
-## Seeds
-
-The same seed gives the same values in every run. The numbers differ from
-raylib's for the same seed. A new release of the Jai `PCG` module could
-change them, so save the values themselves if a file format depends on them.
-
-Without a seed, the first draw seeds the stream from the clock. Each run
-then differs, as it does after raylib's `InitWindow`. `open_window` leaves
-the stream alone, so a seed set before it stays in effect. In raylib,
-`InitWindow` replaces an earlier seed.
-
-The stream is separate from the `Random` module. These calls never read
-or change `context.random_state`. All threads share the stream without a
-lock. Draw from one thread, or use `Random` with your own state elsewhere.
-Neither is suitable for passwords, keys or tokens.
+- Each run gives other numbers. After `set_random_seed(42)` you get the same
+  numbers in every run, which helps to repeat a level or a bug.
+- You can set the seed before or after `init_window`.
+- Every number in the range is equally likely. `min` and `max` can be negative.
+  A limit beyond the range of `s32` counts as the nearest `s32`.
+- `load_random_sequence` returns an error when the range has fewer than `count`
+  numbers.
+- Do not use these numbers for passwords or keys.
+- All threads share the numbers without a lock. Use Jai's `Random` module in other
+  threads.
 
 ## Differences from raylib
 
-raylib 6.2 overflows when the range spans more than half of `s32`. It also
-favors low values slightly because it takes a remainder. mrknlib does
-neither. raylib returns a null pointer for an impossible count. mrknlib
-returns an error string.
+- The same seed gives other numbers than in raylib.
+- `InitWindow` replaces the seed in raylib. Here it stays.
+- raylib gives wrong numbers when `min` and `max` are more than 2147483647 apart,
+  and small numbers come slightly more often.
 
-[Random value scenario](../../verification/scenarios/random.md)
+See the [checks](../../verification/scenarios/random.md) for the expected results.

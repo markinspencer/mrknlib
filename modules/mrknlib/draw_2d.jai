@@ -6,7 +6,7 @@ set_shapes_texture :: (texture: Texture2D, source: Rectangle) -> bool, string {
     if texture.id == frame.output_id return false, "Call end_texture_mode() before using this render texture for shapes.";
     shapes := Shapes_Texture.{texture, source.x, source.y, source.width, source.height};
     _, _, error := texel_bounds(texture.id, shapes_region(shapes));
-    if error return false, error;
+    if error return false, warned_about_repeating(error);
     frame.shapes = shapes;
     return true, "";
 }
@@ -21,7 +21,7 @@ get_shapes_texture_rectangle :: () -> Rectangle {
     return .{x, y, width, height};
 }
 
-draw_pixel :: (x: s32, y: s32, color: Color) -> bool, string {
+draw_pixel :: (x: int, y: int, color: Color) -> bool, string {
     ok, error := draw_pixel(.{xx x, xx y}, color);
     return ok, error;
 }
@@ -33,7 +33,7 @@ draw_pixel :: (position: Vector2, color: Color) -> bool, string {
     return true, "";
 }
 
-draw_rectangle :: (x: s32, y: s32, width: s32, height: s32, color: Color) -> bool, string {
+draw_rectangle :: (x: int, y: int, width: int, height: int, color: Color) -> bool, string {
     ok, error := draw_rectangle(Rectangle.{xx x, xx y, xx width, xx height}, color);
     return ok, error;
 }
@@ -56,7 +56,7 @@ draw_rectangle :: (rec: Rectangle, origin: Vector2, rotation: float32, color: Co
     return true, "";
 }
 
-draw_line :: (start_x: s32, start_y: s32, end_x: s32, end_y: s32, color: Color) -> bool, string {
+draw_line :: (start_x: int, start_y: int, end_x: int, end_y: int, color: Color) -> bool, string {
     ok, error := draw_line(.{xx start_x, xx start_y}, .{xx end_x, xx end_y}, color);
     return ok, error;
 }
@@ -104,7 +104,7 @@ draw_line :: (start: Vector2, end: Vector2, thick: float32, color: Color) -> boo
     return true, "";
 }
 
-draw_circle :: (center_x: s32, center_y: s32, radius: float32, color: Color) -> bool, string {
+draw_circle :: (center_x: int, center_y: int, radius: float32, color: Color) -> bool, string {
     ok, error := draw_circle(.{xx center_x, xx center_y}, radius, color);
     return ok, error;
 }
@@ -120,7 +120,7 @@ draw_circle :: (center: Vector2, radius: float32, color: Color) -> bool, string 
     return true, "";
 }
 
-draw_circle_lines :: (center_x: s32, center_y: s32, radius: float32, color: Color) -> bool, string {
+draw_circle_lines :: (center_x: int, center_y: int, radius: float32, color: Color) -> bool, string {
     ok, error := draw_circle_lines(.{xx center_x, xx center_y}, radius, color);
     return ok, error;
 }
@@ -140,7 +140,8 @@ draw_circle_lines :: (center: Vector2, radius: float32, thick: float32, color: C
         ok:, error = draw_ring(center, radius - thick, radius, 0, 360, CIRCLE_SEGMENTS, color);
         return ok, error;
     }
-    append_ring(to_screen(center), to_screen_length(radius), to_screen_length(thick), color);
+    edge, width := to_screen_length(radius), to_screen_length(thick);
+    append_ring(to_screen(center), max(edge, edge - width), Math.abs(width), color);
     return true, "";
 }
 

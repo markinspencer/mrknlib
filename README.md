@@ -36,9 +36,11 @@ as `main.jai`. Set `$library` to the absolute path of the mrknlib checkout.
 ```
 
 Launch `build\main.exe` by its path from any working directory. The package
-includes `SDL3.dll`, the selected renderer's shaders with their manifests,
-and a copy of your `assets` folder if present. Move the whole `build` directory
-to move the package. The library checkout can be read-only.
+holds the program and a copy of your `assets` folder if present. It also holds
+what the program needs: the selected renderer's shaders with their manifests if
+it draws, and `SDL3.dll` if it imports SDL. If Jacket has FreeType, its notice is
+there too. Move the whole `build` directory to move the package. The library
+checkout can be read-only.
 
 To select Direct3D 12 and build into a custom output folder with a custom effect,
 pass the supplied HLSL file to the build command.
@@ -500,10 +502,10 @@ See the [instance checks](verification/scenarios/instances.md)
 for ordering and depth across calls.
 
 Use [mesh texture filtering](modules/mrknlib/3d.md#choose-a-texture-filter)
-to soften a textured surface. Pass `filter = .LINEAR` to use
-bilinear sampling, or create the image with `create_texture_with_mipmaps()`
-and pass `filter = .TRILINEAR` for receding geometry. Ordinary draws use
-nearest sampling. The [filtering fixture](verification/scenarios/filtering.md)
+to soften a textured surface. Pass `filter = .BILINEAR` to mix the four
+nearest pixels. For a surface that recedes, call `image_mipmaps(*image)`
+before `load_texture_from_image(image)` and pass `filter = .TRILINEAR`.
+Ordinary draws use nearest sampling. The [filtering fixture](verification/scenarios/filtering.md)
 shows all three modes in one frame alongside a sprite and text.
 
 To shade a mesh with one light, follow the
@@ -612,9 +614,9 @@ for `Extensions/SDL3` (SDL 3.4.22), `Vulkan` (headers 1.4.371), and `d3d12`.
 The Windows SDK supplies the Direct3D 12 and DXGI import libraries.
 
 For SDL, use the same PowerShell session. Set `JAIC_NATIVE_LIBS` so Jacket
-copies the matching `SDL3.dll` next to the executable. A program that calls
-`load_font` also links `freetype.lib`. It comes with Jacket in
-`native-libs\windows-x64`.
+copies the matching `SDL3.dll` next to the executable. `build-project.ps1` keeps
+it only if the program imports it. A program that calls `load_font` also links
+`freetype.lib`. It comes with Jacket in `native-libs\windows-x64`.
 
 ```powershell
 $env:SDL3_DIR = Read-Host 'Folder containing SDL lib and include'

@@ -25,7 +25,7 @@ open_fixture :: (title: string) -> mrknlib.Texture2D {
     mrknlib.poll_input_events();
     w, h := mrknlib.get_screen_width(), mrknlib.get_screen_height();
     check(w == 400 && h == 240, tprint("expected 400x240 logical units, got %x%", w, h));
-    atlas, reason := mrknlib.create_texture(4, 4, ATLAS);
+    atlas, reason := mrknlib.load_texture_from_image(.{data = ATLAS, width = 4, height = 4});
     check(atlas.id != 0 && !reason, reason);
     drawn, diagnostic := mrknlib.draw_texture(atlas, .{});
     check(!drawn && contains(diagnostic, "begin_drawing()"), tprint("reject draw outside frame: %", diagnostic));
@@ -199,7 +199,7 @@ main :: () {
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
 
     a := open_fixture(title);
-    b, error := mrknlib.create_texture(1, 1, u8.[216, 54, 189, 85]);
+    b, error := mrknlib.load_texture_from_image(.{data = u8.[216, 54, 189, 85], width = 1, height = 1});
     check(b.id != 0 && !error, error);
     for limit: s32.[1, 0] {
         suffix := ifx limit == 1 then "-ref" else "";
@@ -235,7 +235,7 @@ main :: () {
     print("Released queued atlas %\n", a.id);
     drawn, diagnostic = mrknlib.draw_texture(a, .{});
     check(!drawn && diagnostic, tprint("reject released atlas: %", diagnostic));
-    c, reason := mrknlib.create_texture(1, 1, u8.[24, 223, 199, 255]);
+    c, reason := mrknlib.load_texture_from_image(.{data = u8.[24, 223, 199, 255], width = 1, height = 1});
     check(c.id != 0 && !reason, reason);
     drawn, diagnostic = mrknlib.draw_texture(a, .{});
     check(!drawn && diagnostic && !mrknlib.unload_texture(a), tprint("reject stale atlas after replacement: %", diagnostic));
