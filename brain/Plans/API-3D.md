@@ -14,7 +14,6 @@ describe the calls that `main` has.
 | --- | --- |
 | No mark | Built on the preview branch |
 | **Not ready** | The call exists on the preview branch and returns an error that says so. The signature stays. |
-| **In progress** | Accepted and part of [#109](https://github.com/markinspencer/mrknlib/issues/109). The preview branch does not have the call yet. |
 | **Later** | Accepted. No branch has the call yet. |
 
 ## Rules for 3D
@@ -235,7 +234,7 @@ These calls come from raylib's `rcamera.h`:
 - A mesh follows the filter and wrap mode of its texture.
 - `Material.{}` is a plain white material too. It has no number and needs no release.
 - Errors: a map or number that does not exist, a texture that is unloaded, a second release, and a release while the program draws into one of the textures.
-- `material.shader` belongs to [the light example](Release-6.md#packages). Until then a draw with a shader in its material returns an error.
+- `material.shader` is **not ready**. A draw with a shader in its material returns an error until [#120](https://github.com/markinspencer/mrknlib/issues/120).
 
 ## Animation
 
@@ -274,9 +273,9 @@ These calls come from raylib's `rcamera.h`:
 
 ## Shaders
 
-**In progress in [#109](https://github.com/markinspencer/mrknlib/issues/109).** Only `Shader` exists on the preview branch so far.
+Built on the preview branch in [#109](https://github.com/markinspencer/mrknlib/issues/109) for 2D draws, 3D shapes and lines. Meshes and models follow with [#120](https://github.com/markinspencer/mrknlib/issues/120).
 
-| raylib 6.2 | mrknlib, in progress |
+| raylib 6.2 | mrknlib |
 | --- | --- |
 | `BeginShaderMode` | `begin_shader_mode :: (shader: Shader) -> bool, string` |
 | `EndShaderMode` | `end_shader_mode :: () -> bool, string` |
@@ -311,6 +310,8 @@ Shader :: struct { id: u64; locs: [] s32; }
 - **Names.** The library connects raylib's default names by itself: `vertexPosition`, `vertexTexCoord`, `vertexColor`, `fragTexCoord`, `fragColor`, `mvp`,
   `texture0`, `colDiffuse` and `finalColor`.
 - **Scope.** `begin_shader_mode` changes 2D draws, 3D shapes and lines. `draw_mesh` and `draw_model` take the shader of their material.
+  A render texture starts without a shader, even inside `begin_shader_mode`.
+- **Textures** in a shader are `sampler2D`. A second one stays set until it is changed.
 - **Values** stay until they are changed. A draw uses the values that were set before it. A location belongs to one loaded shader. With -1 the call changes nothing and returns `false`.
 - **`set_shader_value`** takes `float32`, `s32`, `u32`, `Vector2`, `Vector3`, `Vector4`, small arrays and slices. The type decides, or `uniform_type` with a pointer or a slice.
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
@@ -416,7 +417,7 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 | A model | `unload_model`. It releases its meshes, materials and lists. Textures and shaders stay, as in raylib. |
 | A model that the program put together itself | The program, part by part. `unload_model` refuses it, because it has no number. |
 | Animations | `unload_model_animations` with the whole list |
-| A shader | `unload_shader`. Once shaders exist, `unload_material` releases the shader of its material too. |
+| A shader | `unload_shader`. With [#120](https://github.com/markinspencer/mrknlib/issues/120) `unload_material` releases the shader of its material too. |
 | `depth` of a render texture | `unload_render_texture` releases both textures. `unload_texture(target.depth)` returns `false`. |
 | Everything that is left | `close_window` |
 
@@ -471,6 +472,8 @@ These cases return the common error there. A ticket after R6 adds them.
 | Missing normals or colors in an OBJ or IQM file | Filled in | The array stays empty |
 | Generated meshes with more than 65,535 corners | Break | Work |
 | A ray that leaves a box from its side | Hits with a negative distance | No hit |
+| A shader that does not load | The default shader takes its place | An empty shader and a reason |
+| A value for a shader that is set after a draw | Can change earlier draws of the frame | Changes only later draws |
 | Bad input, such as a missing file | A line in the log, or a crash | A reason as a result |
 
 ## What changes for a program written for `v0.2.1`
@@ -516,7 +519,7 @@ works on both renderers.
 
 | What | Where it goes |
 | --- | --- |
-| Shaders, and `material.shader` | [#109](https://github.com/markinspencer/mrknlib/issues/109), then the [light example](Release-6.md#packages) |
+| `material.shader` | [#120](https://github.com/markinspencer/mrknlib/issues/120), with the [light example](Release-6.md#packages) |
 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code` and cubemaps | [The rest of R6](Release-6.md#what-may-wait) |
 | `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
 | The new drawing on Direct3D 12 | A ticket [after R6](Roadmap.md#performance-after-3d) |

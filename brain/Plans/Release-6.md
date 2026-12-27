@@ -11,9 +11,8 @@ R6 is phase M16.
 | Part | State |
 | --- | --- |
 | Packages 1 to 9, 11 and 12: matrices, cameras, 3D view, shapes, meshes, materials, models, rays, generators, model files and animation | Built on the preview branch |
-| Corrections from two reviews, one of the model files and one of the animations | In progress on the preview branch. They change no call. |
-| [#109](https://github.com/markinspencer/mrknlib/issues/109), shaders for 2D and 3D shapes | In progress |
-| Package 10, shaders on meshes and the light example | Open. It waits for #109. |
+| [#109](https://github.com/markinspencer/mrknlib/issues/109), shaders for 2D and 3D shapes | Built on the preview branch |
+| Package 10, shaders on meshes and the light example | Open |
 | Package 14, the joint check | Open. It waits for package 10. |
 | Package 15, the rest | Open. It follows the joint check. |
 
@@ -70,9 +69,9 @@ There is no package 13 in this plan. It takes out the old calls for lit meshes. 
 
 ### What comes next
 
-1. The corrections of the readers and animations, then a second look by their reviewers
-2. #109, because package 10 needs its calls
-3. Package 10, then package 14 with its fixes
+1. The review of #109 and the second look at the corrected model files and animations
+2. Package 10 and its review
+3. Package 14 with its fixes
 4. Package 15
 
 The full checks run beside the [performance work](Roadmap.md#performance-after-3d) that follows.

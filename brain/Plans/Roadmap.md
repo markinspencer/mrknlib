@@ -43,7 +43,7 @@ The [R6 plan](Release-6.md) has the packages, their order and their checks.
 
 1. **3D takes raylib's shape**, as 2D does. The existing 3D calls change to it, with all examples, checks and guides.
 2. **Each package is seen on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after). Most of them are
-   [built on the preview branch](Release-6.md#where-it-stands). Shaders and light are still open.
+   [built on the preview branch](Release-6.md#where-it-stands). Shaders on meshes and light are still open.
 3. **A joint check** looks at all scenes on one commit, with small programs such as a viewer for an animated model.
 4. **The [steps to `main`](Release-6.md#from-the-preview-to-main)** follow for each ticket.
 5. **The 3D calls are locked** after the review of R6. Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
