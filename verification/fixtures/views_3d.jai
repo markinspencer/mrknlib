@@ -2,136 +2,30 @@
 #import "Math";
 #import "mrknlib";
 Win :: #import "Windows";
-capture :: #import,dir "capture";
 effects :: #import "mrknlib/effects";
 #load "renderer_check.jai";
+#load "pictures_3d.jai";
+#load "mesh_shared.jai";
 
 TITLE :: "mrknlib 3D views";
 WIDTH :: 400;
 HEIGHT :: 200;
 VULKAN :: #run DRAWING_RENDERER != .D3D12;
-BACKGROUND :: Color.{17, 24, 39, 255};
-HIDDEN :: MAGENTA;
 SHEER_RED :: Color.{255, 0, 0, 128};
 SHEER_GREEN :: Color.{0, 255, 0, 128};
-FAR_AWAY :: 500;
 ROOT_HALF :: 0.70710678118;
 ROOT_THIRD :: 0.57735026919;
 ROOT_TWO_THIRDS :: 0.81649658093;
 NOT_FINITE :: float32.[FLOAT32_NAN, FLOAT32_INFINITY, -FLOAT32_INFINITY];
-QUAD_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
-Picture :: struct {
-    width, height: s64;
-    pixels: [..] Color;
-}
-
-expected: Picture;
 quad: Mesh;
 lit_quad: Lit_Mesh;
-output: string;
-round: string;
-
-check :: (ok: bool, reason: string) {
-    if ok return;
-    print("FAIL %\n", reason);
-    close_window();
-    exit(1);
-}
-
-accept :: (action: Code) #expand {
-    ok, error := #insert action;
-    check(ok && !error, error);
-}
-
-refuse :: (reason: string, action: Code) #expand {
-    ok, error := #insert action;
-    check(!ok && error == reason, tprint("expected the error '%', got % '%'", reason, ok, error));
-}
-
-new_target :: (width: s32, height: s32) -> RenderTexture2D {
-    target, error := load_render_texture(width, height);
-    check(!error, error);
-    return target;
-}
-
-new_quad :: () -> Mesh {
-    mesh, error := create_mesh(QUAD_CORNERS, QUAD_INDICES);
-    check(!error, error);
-    return mesh;
-}
-
 new_lit_quad :: () -> Lit_Mesh {
     corners: [4] Lit_Mesh_Vertex;
     for QUAD_CORNERS corners[it_index] = .{it.position, it.uv, .{0, 0, 1}};
     mesh, error := create_lit_mesh(corners, QUAD_INDICES);
     check(!error, error);
     return mesh;
-}
-
-start_picture :: (picture: *Picture, width: s64, height: s64, color: Color) {
-    picture.width, picture.height = width, height;
-    array_resize(*picture.pixels, width * height, initialize = false);
-    for * picture.pixels it.* = color;
-}
-
-paint :: (picture: *Picture, x: s64, y: s64, width: s64, height: s64, color: Color) {
-    for row: max(y, 0)..min(y + height, picture.height) - 1 for column: max(x, 0)..min(x + width, picture.width) - 1 {
-        picture.pixels[row * picture.width + column] = color;
-    }
-}
-
-copy_picture :: (picture: *Picture, source: Picture, x: s64, y: s64) {
-    for source.pixels paint(picture, x + it_index % source.width, y + it_index / source.width, 1, 1, it);
-}
-
-expected_rgb :: (x: s64, y: s64) -> [3] u8 {
-    color := expected.pixels[y * expected.width + x];
-    return .[color.r, color.g, color.b];
-}
-
-start_frame :: () {
-    accept(#code begin_drawing());
-    accept(#code clear_background(BACKGROUND));
-    start_picture(*expected, get_screen_width(), get_screen_height(), BACKGROUND);
-}
-
-show :: (name: string) {
-    accept(#code end_drawing());
-    width, height := get_screen_width(), get_screen_height();
-    check(capture.check_image(TITLE, tprint("%/%-%.bmp", output, round, name), width, height, expected_rgb), name);
-}
-
-pixel_camera :: (width: float32, height: float32) -> Camera3D {
-    middle := Vector3.{width / 2, -height / 2, 0};
-    return .{position = .{middle.x, middle.y, FAR_AWAY}, target = middle, fovy = height, projection = .ORTHOGRAPHIC};
-}
-
-window_camera :: () -> Camera3D {
-    return pixel_camera(xx get_screen_width(), xx get_screen_height());
-}
-
-at :: (x: float32, y: float32, distance: float32) -> Vector3 {
-    return .{x, -y, FAR_AWAY - distance};
-}
-
-draw_box :: (x: float32, y: float32, width: float32, height: float32, distance: float32, color: Color) {
-    top_left, bottom_left := at(x, y, distance), at(x, y + height, distance);
-    top_right, bottom_right := at(x + width, y, distance), at(x + width, y + height, distance);
-    accept(#code draw_triangle_3d(top_left, bottom_left, bottom_right, color));
-    accept(#code draw_triangle_3d(top_left, bottom_right, top_right, color));
-}
-
-box_transform :: (x: float32, y: float32, width: float32, height: float32, distance: float32) -> Transform3 {
-    return .{x_axis = .{width, 0, 0}, y_axis = .{0, height, 0}, offset = at(x, y + height, distance)};
-}
-
-begin_view :: () {
-    accept(#code begin_mode_3d(window_camera()));
-}
-
-end_view :: () {
-    accept(#code end_mode_3d());
 }
 
 check_shared_depth :: () {
@@ -157,10 +51,10 @@ check_shared_depth :: () {
     paint(*expected, 120, 20, 20, 40, ORANGE);
     paint(*expected, 140, 20, 20, 40, GREEN);
 
-    accept(#code draw_mesh(quad, transform = box_transform(180, 20, 40, 40, 100), tint = HIDDEN));
-    accept(#code draw_mesh(quad, transform = box_transform(180, 20, 40, 40, 100), tint = LIME));
-    accept(#code draw_mesh_instances(quad, Mesh_Instance.[.{box_transform(240, 20, 40, 40, 100), HIDDEN}, .{box_transform(240, 20, 40, 40, 100), VIOLET}]));
-    accept(#code draw_mesh(quad, transform = box_transform(190, 30, 20, 20, 101), tint = HIDDEN));
+    accept(#code draw_mesh(quad, colored(HIDDEN), matrix_of(box(180, 20, 40, 40, 100))));
+    accept(#code draw_mesh(quad, colored(LIME), matrix_of(box(180, 20, 40, 40, 100))));
+    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[matrix_of(box(240, 20, 40, 40, 100)), matrix_of(box(240, 20, 40, 40, 100))], .[HIDDEN, VIOLET]));
+    accept(#code draw_mesh(quad, colored(HIDDEN), matrix_of(box(190, 30, 20, 20, 101))));
     paint(*expected, 180, 20, 40, 40, LIME);
     paint(*expected, 240, 20, 40, 40, VIOLET);
     end_view();
@@ -427,8 +321,8 @@ check_blending :: () {
     paint(*expected, 170, 10, 100, 80, BASE);
     accept(#code begin_blend_mode(.ADDITIVE));
     draw_box(180, 20, 20, 20, 90, LAMP);
-    accept(#code draw_mesh(quad, transform = box_transform(210, 20, 20, 20, 90), tint = LAMP));
-    accept(#code draw_mesh_instances(quad, Mesh_Instance.[.{box_transform(240, 20, 20, 20, 90), LAMP}]));
+    accept(#code draw_mesh(quad, colored(LAMP), matrix_of(box(210, 20, 20, 20, 90))));
+    accept(#code draw_mesh_instanced(quad, colored(LAMP), .[matrix_of(box(240, 20, 20, 20, 90))]));
     accept(#code end_blend_mode());
     draw_box(180, 60, 20, 20, 90, LAMP);
     end_view();
@@ -436,7 +330,7 @@ check_blending :: () {
     accept(#code begin_blend_mode(.ADDITIVE));
     begin_view();
     draw_box(210, 60, 20, 20, 90, LAMP);
-    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box_transform(240, 60, 20, 20, 90), tint = LAMP));
+    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box(240, 60, 20, 20, 90), tint = LAMP));
     draw_box(170, 85, 100, 2, 110, HIDDEN);
     end_view();
     accept(#code end_blend_mode());
@@ -451,7 +345,7 @@ check_clipping :: () {
     accept(#code begin_scissor_mode(20, 20, 50, 50));
     begin_view();
     draw_box(0, 0, 45, 45, 100, BLUE);
-    accept(#code draw_mesh(quad, transform = box_transform(45, 45, 45, 45, 100), tint = GREEN));
+    accept(#code draw_mesh(quad, colored(GREEN), matrix_of(box(45, 45, 45, 45, 100))));
     accept(#code draw_line_3d(at(0, 30.5, 90), at(100, 30.5, 90), GOLD));
     end_view();
     accept(#code end_scissor_mode());
@@ -463,9 +357,9 @@ check_clipping :: () {
     accept(#code begin_scissor_mode(120, 20, 30, 30));
     draw_box(100, 0, 100, 100, 100, RED);
     accept(#code end_scissor_mode());
-    accept(#code draw_mesh_instances(quad, Mesh_Instance.[.{box_transform(100, 40, 100, 20, 110), LIME}]));
+    accept(#code draw_mesh_instanced(quad, colored(LIME), .[matrix_of(box(100, 40, 100, 20, 110))]));
     accept(#code begin_scissor_mode(160, 20, 30, 30));
-    accept(#code draw_mesh_instances(quad, Mesh_Instance.[.{box_transform(100, 0, 100, 100, 90), VIOLET}]));
+    accept(#code draw_mesh_instanced(quad, colored(VIOLET), .[matrix_of(box(100, 0, 100, 100, 90))]));
     accept(#code end_scissor_mode());
     end_view();
     paint(*expected, 100, 40, 100, 20, LIME);
@@ -474,20 +368,11 @@ check_clipping :: () {
     show("clipping");
 }
 
-begin_target :: (target: RenderTexture2D, color: Color) {
-    accept(#code begin_texture_mode(target));
-    accept(#code clear_background(color));
-}
-
-begin_target_view :: (target: RenderTexture2D) {
-    accept(#code begin_mode_3d(pixel_camera(xx target.texture.width, xx target.texture.height)));
-}
-
 draw_mixed_scene :: () {
     draw_sheer_scene();
-    accept(#code draw_mesh(quad, transform = box_transform(80, 10, 30, 30, 100), tint = ORANGE));
-    accept(#code draw_mesh_instances(quad, Mesh_Instance.[.{box_transform(100, 20, 30, 30, 110), LIME}, .{box_transform(120, 30, 30, 30, 95), VIOLET}]));
-    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box_transform(90, 20, 10, 10, 90), tint = SKYBLUE));
+    accept(#code draw_mesh(quad, colored(ORANGE), matrix_of(box(80, 10, 30, 30, 100))));
+    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[matrix_of(box(100, 20, 30, 30, 110)), matrix_of(box(120, 30, 30, 30, 95))], .[LIME, VIOLET]));
+    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box(90, 20, 10, 10, 90), tint = SKYBLUE));
 }
 
 paint_mixed_scene :: (picture: *Picture) {
@@ -534,8 +419,8 @@ check_tall_target :: () {
     draw_box(5, 10, 40, 40, 1, BLUE);
     draw_box(5, 60, 40, 40, 21, GREEN);
     draw_box(5, 110, 40, 30, 101, GOLD);
-    refuse("A render texture cannot be drawn into itself. Call end_texture_mode() first.", #code draw_mesh(quad, target.texture));
-    refuse("A render texture cannot be drawn into itself. Call end_texture_mode() first.", #code draw_mesh(quad, target.depth));
+    refuse("A render texture cannot be drawn into itself. Call end_texture_mode() first.", #code draw_mesh(quad, showing(target.texture), .{}));
+    refuse("A render texture cannot be drawn into itself. Call end_texture_mode() first.", #code draw_mesh(quad, showing(target.depth), .{}));
     refuse("Call end_mode_3d() before end_texture_mode().", #code end_texture_mode());
     accept(#code end_mode_3d());
     refuse("A render texture cannot be drawn into itself. Call end_texture_mode() first.", #code draw_texture(target.depth, 0, 0));
@@ -551,7 +436,7 @@ check_tall_target :: () {
     paint(*expected, 135, 70, 40, 40, Color.{51, 0, 0, 255});
 
     begin_view();
-    accept(#code draw_mesh(quad, target.depth, transform = box_transform(190, 10, 50, 150, 50)));
+    accept(#code draw_mesh(quad, showing(target.depth), matrix_of(box(190, 10, 50, 150, 50))));
     end_view();
     paint(*expected, 190, 10, 50, 150, Color.{255, 0, 0, 255});
     paint(*expected, 195, 20, 40, 40, BLACK);
@@ -691,14 +576,14 @@ check_reading_with_waiting_draws :: () {
     begin_target(target, BACKGROUND);
     begin_target_view(target);
     draw_mixed_scene();
-    accept(#code draw_mesh(waiting, transform = box_transform(10, 140, 20, 10, 50), tint = GOLD));
+    accept(#code draw_mesh(waiting, colored(GOLD), matrix_of(box(10, 140, 20, 10, 50))));
     accept(#code end_mode_3d());
     accept(#code end_texture_mode());
     begin_view();
     draw_mixed_scene();
-    accept(#code draw_mesh(waiting, transform = box_transform(10, 140, 20, 10, 50), tint = GOLD));
+    accept(#code draw_mesh(waiting, colored(GOLD), matrix_of(box(10, 140, 20, 10, 50))));
     end_view();
-    check(release_mesh(waiting), "release a mesh that waits to be drawn");
+    check(unload_mesh(waiting), "release a mesh that waits to be drawn");
 
     begin_view();
     draw_box(80, 10, 30, 10, 105, HIDDEN);
@@ -860,7 +745,7 @@ check_refusals_on_direct3d12 :: (first_in_window: bool) {
         begin_view();
         refuse(NEED_VULKAN[0], #code draw_triangle_3d(at(10, 10, 50), at(10, 50, 50), at(50, 50, 50), SHEER_RED));
         refuse(NEED_VULKAN[1], #code draw_line_3d(at(10, 10, 50), at(10, 50, 50), SHEER_RED));
-        refuse(NEED_VULKAN[2], #code draw_mesh(quad, target.depth));
+        refuse(NEED_VULKAN[2], #code draw_mesh(quad, showing(target.depth), .{}));
         end_view();
         begin_target(target, GRAY);
         refuse(NEED_VULKAN[3], #code begin_mode_3d(pixel_camera(20, 20)));
@@ -916,8 +801,6 @@ check_canceled_frames :: () {
     show("after-canceled-view");
 }
 
-QUAD_CORNERS :: Mesh_Vertex.[.{.{0, 0, 0}, .{0, 1}}, .{.{1, 0, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{0, 1, 0}, .{0, 0}}];
-
 check_all :: (name: string) {
     round = name;
     quad = new_quad();
@@ -941,7 +824,7 @@ check_all :: (name: string) {
         check_colors_above_white();
     } else check_refusals_on_direct3d12(first_in_window = name != "resized");
     check_canceled_frames();
-    check(release_mesh(quad) && release_lit_mesh(lit_quad), "release the meshes");
+    check(unload_mesh(quad) && release_lit_mesh(lit_quad), "release the meshes");
     reset_temporary_storage();
 }
 

@@ -5,7 +5,7 @@ BACKGROUND :: mrknlib.Color.{17, 24, 39, 255};
 CLIP_NEAR :: 0.1;
 CLIP_FAR :: 1000;
 
-VERTICES :: mrknlib.Mesh_Vertex.[
+VERTICES :: Mesh_Vertex.[
     .{.{-1, -1, 0}, .{0, 1}}, .{.{ 1, -1, 0}, .{1, 1}},
     .{.{ 1,  1, 0}, .{1, 0}}, .{.{-1,  1, 0}, .{0, 0}}
 ];

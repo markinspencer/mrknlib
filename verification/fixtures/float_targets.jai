@@ -3,6 +3,7 @@
 #import "mrknlib";
 Win :: #import "Windows";
 capture :: #import,dir "capture";
+#load "mesh_shared.jai";
 
 TITLE :: "mrknlib float render textures";
 WIDTH :: 240;
@@ -120,8 +121,8 @@ check_updates :: () {
 draw_shrunken :: (quad: Mesh, target: RenderTexture2D, x: float32, y: float32, size: float32) {
     half := size / 2;
     begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
-    ok, error := draw_mesh(quad, target.texture, .TRILINEAR, transform = .{
-        x_axis = .{half, 0, 0}, y_axis = .{0, half, 0}, offset = .{x + half - WIDTH / 2, HEIGHT / 2 - y - half, -HEIGHT / 2}});
+    ok, error := draw_mesh(quad, showing(target.texture), matrix_of(.{
+        x_axis = .{half, 0, 0}, y_axis = .{0, half, 0}, offset = .{x + half - WIDTH / 2, HEIGHT / 2 - y - half, -HEIGHT / 2}}));
     check(ok, error);
     end_mode_3d();
 }
@@ -137,6 +138,10 @@ load_checkers :: () -> RenderTexture2D {
     check(ok, error);
     ok, error = gen_texture_mipmaps(*target.texture);
     check(ok && target.texture.mipmaps == 4, error);
+    ok, error = set_texture_filter(target.texture, .TRILINEAR);
+    check(ok, error);
+    ok, error = set_texture_wrap(target.texture, .CLAMP);
+    check(ok, error);
     return target;
 }
 
@@ -194,8 +199,7 @@ main :: () {
     check_reading();
     check_updates();
 
-    vertices := Mesh_Vertex.[.{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}];
-    quad:, error = create_mesh(vertices, u32.[0, 1, 2, 0, 2, 3]);
+    quad:, error = mesh_from(WIDE_QUAD, QUAD_INDICES);
     check(!error, error);
     load_byte_target: (width: int, height: int) -> RenderTexture2D, string = load_render_texture;
     byte_target:, error = load_byte_target(EDGE, EDGE);

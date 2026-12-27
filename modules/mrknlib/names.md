@@ -27,6 +27,9 @@ first section lists what it cannot find. The last two are the
   so the first one can cover things in the second. Call `clear_background` between
   them to start over. At the same distance the later drawing wins and no longer the
   first. A point exactly on the far plane is visible.
+- **Meshes.** They follow `set_texture_filter` and `set_texture_wrap` of their texture
+  now, and the alpha of the texture counts. Places outside of 0 to 1 repeat the
+  texture. `set_texture_wrap(texture, .CLAMP)` brings the old edges back.
 - **3D camera movement.** `update_camera` takes its time from `get_frame_time()`.
   The right stick turns by up to 0.006 radians per call at any frame rate.
 - **Rays.** `Ray.{}` has no direction. It used to point along -Z.
@@ -244,6 +247,32 @@ camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
 `false`. `project_to_screen` used to give (0, 0). A failed
 `get_screen_to_world_ray` gives a `Ray` of zeros.
 
+## Meshes
+
+| Old | New |
+| --- | --- |
+| `create_mesh(vertices, indices)` | Fill in a [`Mesh`](3d.md#the-arrays-of-a-mesh) and call `upload_mesh(*mesh, false)` |
+| `Mesh_Vertex.position`, `.uv` | The arrays `Mesh.vertices` with three numbers and `Mesh.texcoords` with two numbers for each vertex |
+| `release_mesh(mesh)` | `unload_mesh(mesh)` |
+| `draw_mesh(mesh, texture, filter, transform, tint)` | `draw_mesh(mesh, material, transform)`. Texture and tint are the texture and the color of the [material](3d.md#materials). The filter belongs to the texture: `set_texture_filter`. |
+| `draw_mesh(mesh, transform = pose, tint = color)` | The same with a material without a texture |
+| `draw_mesh_instances(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints)` with two lists |
+| `draw_mesh_instances_in_view(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints, cull = true)` |
+| `Transform3` of a mesh | A `Matrix`, for example from `matrix_translate` and `matrix_multiply` |
+| `load_obj(path)` with `vertices` and `indices` | The same call. The arrays are in `mesh`, ready for `upload_mesh`. |
+
+The [lit mesh calls](lighting.md) keep their names, `Transform3` and `Mesh_Instance`.
+This gives the matrix of a `Transform3`:
+
+```jai
+matrix_of :: (using transform: Transform3) -> Matrix {
+    return .{x_axis.x, y_axis.x, z_axis.x, offset.x,
+             x_axis.y, y_axis.y, z_axis.y, offset.y,
+             x_axis.z, y_axis.z, z_axis.z, offset.z,
+             0, 0, 0, 1};
+}
+```
+
 ## Sound
 
 | Old | New |
@@ -410,6 +439,7 @@ imports a name.
 | `set_clip_planes`, `Camera3D.projection`, `get_camera_projection_matrix` | [The near and far plane](cameras.md#near-and-far) and [cameras without perspective](cameras.md#3d-camera) |
 | `camera_yaw`, `camera_pitch`, `camera_move_forward` and others, `get_camera_forward` | [Single steps of a 3D camera](cameras.md#move-the-camera-yourself) |
 | `draw_line_3d`, `target.depth` | [Lines in a 3D view](3d.md#3d-view) and [the depth of a render texture](textures.md#the-depth-of-a-render-texture). `begin_mode_3d` also works in render textures, clips and blend modes. |
+| `upload_mesh`, `update_mesh_buffer`, `load_material_default`, `set_material_texture`, `load_model_from_mesh` | [Meshes and materials](3d.md#meshes) as open values, with colors on the vertices and transparency. Changing a mesh needs Vulkan. |
 | `begin_mode_2d`, `end_mode_2d` | Draw through a [2D camera](cameras.md#2d-camera). You no longer move each point yourself. |
 | `draw_triangle`, `draw_triangle_fan`, `draw_triangle_strip`, `draw_poly`, `draw_rectangle_rounded`, `draw_circle_sector`, `draw_ring`, `draw_ellipse` | [Filled shapes](shapes.md#filled-shapes) |
 | `draw_rectangle_gradient_v`, `draw_rectangle_gradient_h`, `draw_rectangle_gradient`, `draw_triangle_gradient`, `draw_circle_gradient` | [Shapes that change color](shapes.md#color-gradients) |
@@ -420,7 +450,7 @@ imports a name.
 | `begin_scissor_mode`, `end_scissor_mode` | [Draw only inside a rectangle](drawing-modes.md#draw-inside-a-rectangle), Vulkan only |
 | `begin_blend_mode`, `end_blend_mode`, `set_blend_factors`, `set_blend_factors_separate` | [Mix colors](drawing-modes.md#mix-colors-with-what-is-already-there) with what is already drawn, Vulkan only |
 | `load_texture_from_image`, `load_image_from_texture`, `update_texture` | Make a texture [from an image](textures.md#from-an-image), [read it back](textures.md#read-a-texture-back) or [change its pixels](textures.md#change-the-pixels), the last one Vulkan only |
-| `set_texture_filter`, `set_texture_wrap`, `gen_texture_mipmaps` | [Smooth](textures.md#filter), [repeated](textures.md#wrap) and [strongly shrunk](textures.md#smaller-levels) textures, Vulkan only |
+| `set_texture_filter`, `set_texture_wrap`, `gen_texture_mipmaps` | [Smooth](textures.md#filter), [repeated](textures.md#wrap) and [strongly shrunk](textures.md#smaller-levels) textures, in 2D with Vulkan only |
 | `draw_texture_npatch` | [Frames and buttons of any size](textures.md#frames-and-buttons-of-any-size) |
 | `take_screenshot`, `load_image_from_screen` | [Save or read what the window shows](textures.md#take-a-screenshot), Vulkan only |
 | `toggle_fullscreen`, `set_window_size`, `set_window_title`, `set_window_icon` and others | [Change the open window](windows.md) and ask about the monitors |

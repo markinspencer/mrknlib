@@ -87,32 +87,27 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
 }
 
 set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, string {
-    #if D3D12 {
-        return false, refused_without_vulkan("set_texture_filter");
-    } else {
-        error := setting_error(texture);
-        if error return false, error;
-        if filter > .ANISOTROPIC_16X return false, "Choose one of the TextureFilter values.";
-        close_batch();
-        has_smaller_levels := backend.set_texture_filter(texture.id, filter);
-        if filter == .TRILINEAR && !has_smaller_levels {
-            trace_log(.WARNING, "set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
-        }
-        return true, "";
+    error := setting_error(texture);
+    if error return false, error;
+    if filter > .ANISOTROPIC_16X return false, "Choose one of the TextureFilter values.";
+    if D3D12 && filter > .TRILINEAR return false, refused_without_vulkan("set_texture_filter", " with an anisotropic filter");
+    close_batch();
+    has_smaller_levels := backend.set_texture_filter(texture.id, filter);
+    #if D3D12 { if filter != .POINT warn_about_filtered_pictures(); }
+    if filter == .TRILINEAR && !has_smaller_levels {
+        trace_log(.WARNING, "set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
     }
+    return true, "";
 }
 
 set_texture_wrap :: (texture: Texture2D, wrap: TextureWrap) -> bool, string {
-    #if D3D12 {
-        return false, refused_without_vulkan("set_texture_wrap");
-    } else {
-        error := setting_error(texture);
-        if error return false, error;
-        if wrap > .MIRROR_CLAMP return false, "Choose one of the TextureWrap values.";
-        close_batch();
-        backend.set_texture_wrap(texture.id, wrap);
-        return true, "";
-    }
+    error := setting_error(texture);
+    if error return false, error;
+    if wrap > .MIRROR_CLAMP return false, "Choose one of the TextureWrap values.";
+    if D3D12 && wrap > .CLAMP return false, refused_without_vulkan("set_texture_wrap", " with a mirrored texture");
+    close_batch();
+    backend.set_texture_wrap(texture.id, wrap);
+    return true, "";
 }
 
 load_render_texture :: (width: int, height: int) -> RenderTexture2D, string {
@@ -131,11 +126,9 @@ resize_render_texture :: (target: RenderTexture2D, width: int, height: int) -> R
     if target.id == frame.output_id return .{}, "Call end_texture_mode() before resizing the active render texture.";
     replacement, error := create_render_texture(width, height, stored_format(target.id));
     if error return .{}, error;
-    #if !D3D12 {
-        sampling := backend.texture_sampling(target.id);
-        backend.set_texture_filter(replacement.id, sampling.filter);
-        backend.set_texture_wrap(replacement.id, sampling.wrap);
-    }
+    sampling := backend.texture_sampling(target.id);
+    backend.set_texture_filter(replacement.id, sampling.filter);
+    backend.set_texture_wrap(replacement.id, sampling.wrap);
     unload_render_texture(target);
     return replacement, "";
 }
@@ -226,7 +219,7 @@ upload_image :: (image: Image) -> Texture2D, string {
     id, error = backend.create_texture(window.handle, drawable_width, drawable_height, image.width, image.height,
                                        source.data, supplied_levels = image.mipmaps);
     if error return .{}, error;
-    #if !D3D12 { if image.mipmaps > 1 backend.set_texture_filter(id, .TRILINEAR); }
+    if image.mipmaps > 1 backend.set_texture_filter(id, .TRILINEAR);
     return .{id = id, width = image.width, height = image.height, mipmaps = image.mipmaps}, "";
 }
 

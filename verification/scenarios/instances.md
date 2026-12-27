@@ -67,7 +67,7 @@ vertical field. One world unit at distance 128 spans one pixel.
 | (240, 80) | 45, 212, 191 | Teal covers purple at 144, across the split. |
 | (320, 96) | 169, 96, 224 | The last instance extends beyond teal and hides the farther gray mesh. |
 | (344, 96) | 88, 96, 112 | The right mesh remains visible at its edge. |
-| (288, 116) | 60, 180, 246 | The second view shows a stamp at distance 16 in front of the first view. It samples the translucent target as straight RGB. |
+| (288, 116) | 60, 180, 246 | The second view shows a stamp at distance 16 in front of the first view. It shows the render texture. |
 | (288, 128) | 255, 255, 255 | The 2D rectangle covers both views. |
 
 The second camera moves 16 units right. At distance 16, the target
@@ -81,10 +81,10 @@ Check the `Rejected` lines. A missing 3D view, an uninitialized target,
 null data with a positive count and a negative count must each fail.
 An empty array with valid handles in a view must succeed without a draw.
 
-In four calls the first 1,024 instances are valid. The last has a
-translucent tint, NaN, infinity, or finite values beyond the projected
-range. Each call must fail without changing the queued panels. A partial
-submission would expose magenta at (176, 8) or add draws to the trace.
+In three calls the first 1,024 instances are valid. The last has NaN, infinity, or
+finite values beyond the projected range. Each call must fail without changing the
+queued panels. A partial submission would expose magenta at (176, 8) or add draws to the
+trace.
 
 The fixture overwrites the first input and reuses temporary storage
 before presentation. It releases the uploaded texture, mesh, and

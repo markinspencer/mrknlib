@@ -1,10 +1,4 @@
-Model :: struct {
-    vertices: [] Mesh_Vertex;
-    indices: [] u32;
-    min, max: Vector3;
-}
-
-load_obj :: (path: string) -> Model, string {
+load_obj :: (path: string) -> Obj_Model, string {
     if !path return .{}, "Provide an OBJ file path.";
     for byte: path if !byte return .{}, "Model path cannot contain a null byte.";
 
@@ -30,24 +24,35 @@ load_obj :: (path: string) -> Model, string {
     error := decode_obj(*obj, .{size, data});
     if error {
         array_free(obj.vertices);
+        array_free(obj.texcoords);
         array_free(obj.indices);
         return .{}, tprint("Could not load %. %", path, error);
     }
 
-    low := obj.vertices[0].position;
-    high := low;
-    for vertex: obj.vertices {
-        p := vertex.position;
-        low = .{min(low.x, p.x), min(low.y, p.y), min(low.z, p.z)};
-        high = .{max(high.x, p.x), max(high.y, p.y), max(high.z, p.z)};
+    model := Obj_Model.{mesh = .{
+        vertex_count = obj.vertices.count / 3, triangle_count = obj.indices.count / 3,
+        vertices = obj.vertices, texcoords = obj.texcoords, indices = obj.indices
+    }};
+    points: [] Vector3 = .{model.mesh.vertex_count, xx obj.vertices.data};
+    model.min = points[0];
+    model.max = points[0];
+    for points {
+        model.min = .{min(model.min.x, it.x), min(model.min.y, it.y), min(model.min.z, it.z)};
+        model.max = .{max(model.max.x, it.x), max(model.max.y, it.y), max(model.max.z, it.z)};
     }
-    return .{obj.vertices, obj.indices, low, high}, "";
+    return model, "";
 }
 
-release_model :: (model: *Model) {
-    if model.vertices.data free(model.vertices.data, context.default_allocator);
-    if model.indices.data free(model.indices.data, context.default_allocator);
+release_model :: (model: *Obj_Model) {
+    free_arrays(*model.mesh);
     model.* = .{};
+}
+
+#scope_module
+
+Obj_Model :: struct {
+    mesh: Mesh;
+    min, max: Vector3;
 }
 
 #scope_file
@@ -62,7 +67,7 @@ Obj :: struct {
     positions: [..] Vector3;
     uvs: [..] Vector2;
     pairs: Table(u64, u32);
-    vertices: [..] Mesh_Vertex;
+    vertices, texcoords: [..] float32;
     indices: [..] u32;
 }
 
@@ -143,9 +148,11 @@ obj_corner :: (obj: *Obj, corner: string) -> string {
     key := ((cast(u64) position) << 32) | uv;
     found, index := table_find(*obj.pairs, key);
     if !found {
-        index = cast(u32) obj.vertices.count;
+        index = cast(u32) (obj.vertices.count / 3);
         table_add(*obj.pairs, key, index);
-        array_add(*obj.vertices, Mesh_Vertex.{obj.positions[position-1], obj.uvs[uv-1]});
+        point, texel := obj.positions[position-1], obj.uvs[uv-1];
+        array_add(*obj.vertices, point.x, point.y, point.z);
+        array_add(*obj.texcoords, texel.x, texel.y);
     }
     array_add(*obj.indices, index);
     return "";

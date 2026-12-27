@@ -91,6 +91,31 @@ get_ray_collision_quad :: (ray: Ray, p1: Vector3, p2: Vector3, p3: Vector3, p4: 
     return public(nearer(ray, triangle_contact(ray, p1, p2, p4), triangle_contact(ray, p2, p3, p4)));
 }
 
+get_ray_collision_mesh :: (ray: Ray, mesh: Mesh, transform: Matrix) -> RayCollision {
+    points := points_of(mesh);
+    corners := ifx mesh.indices.count then mesh.indices.count else points.count;
+    nearest: Contact;
+    for triangle: 0..min(mesh.triangle_count, corners / 3) - 1 {
+        places: [3] Vector3;
+        for * places {
+            corner := 3 * triangle + it_index;
+            if mesh.indices.count corner = mesh.indices[corner];
+            if corner >= points.count continue triangle;
+            it.* = vector3_transform(points[corner], transform);
+        }
+        nearest = nearer(ray, nearest, triangle_contact(ray, places[0], places[1], places[2]));
+    }
+    return public(nearest);
+}
+
+get_mesh_bounding_box :: (mesh: Mesh) -> BoundingBox {
+    points := points_of(mesh);
+    if !points.count return .{};
+    box := BoundingBox.{points[0], points[0]};
+    for points box = .{min_components(box.min, it), max_components(box.max, it)};
+    return box;
+}
+
 #scope_file
 
 #import "Basic";
@@ -119,6 +144,10 @@ nearer :: (ray: Ray, first: Contact, second: Contact) -> Contact {
     if !Math.is_finite(first.distance) return second;
     if !Math.is_finite(second.distance) return first;
     return ifx dot(second.point - first.point, widen(ray.direction)) < 0 then second else first;
+}
+
+points_of :: (mesh: Mesh) -> [] Vector3 {
+    return .{clamp(mesh.vertex_count, 0, mesh.vertices.count / 3), cast(*Vector3) mesh.vertices.data};
 }
 
 triangle_contact :: (ray: Ray, p1: Vector3, p2: Vector3, p3: Vector3) -> Contact {

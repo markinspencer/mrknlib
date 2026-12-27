@@ -8,10 +8,9 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         error := shutdown();
         if error return false, error, 0;
     }
-    for mesh: meshes {
-        if !find_mesh(mesh.mesh_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the meshes.", 0;
-        }
+    for meshes {
+        kept := it.slot < renderer.meshes.count && renderer.meshes[it.slot].queued_id == it.mesh_id;
+        if !kept return false, "Renderer reset before presentation. Recreate the meshes.", 0;
     }
     for batch: batches {
         if batch.output_id && !find_texture(batch.output_id, queued = true) {
@@ -119,7 +118,6 @@ create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_
     if float return 0, "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.";
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
     id, error := allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0);
-    if !error last_texture_id = renderer_types.depth_id(id);
     return id, error;
 }
 
@@ -129,11 +127,16 @@ texture_size :: (id: u64) -> s32, s32, bool {
     return xx texture.width, xx texture.height, texture.initialized || texture.queued_id != 0;
 }
 
-check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
-    if filter == .TRILINEAR && !find_texture(id).mipmapped {
-        return "Trilinear filtering needs mip levels. Load the texture from an image after image_mipmaps().";
-    }
+check_mesh_filter :: (id: u64) -> string {
     return "";
+}
+
+has_mip_levels :: (id: u64) -> bool {
+    return find_texture(id).mipmapped;
+}
+
+is_opaque_texture :: (id: u64) -> bool {
+    return find_texture(id).opaque || is_render_target(id);
 }
 
 is_render_target :: (id: u64) -> bool {
@@ -146,7 +149,19 @@ is_float_texture :: (id: u64) -> bool {
 }
 
 texture_sampling :: (id: u64, queued := false) -> Sampling {
-    return .{};
+    texture := find_texture(id, queued);
+    return ifx texture then texture.sampling else .{};
+}
+
+set_texture_filter :: (id: u64, filter: TextureFilter) -> has_smaller_levels: bool {
+    texture := find_texture(id);
+    texture.sampling.filter = filter;
+    texture.sampling.smaller_levels = filter == .TRILINEAR && texture.levels > 1;
+    return texture.levels > 1;
+}
+
+set_texture_wrap :: (id: u64, wrap: TextureWrap) {
+    find_texture(id).sampling.wrap = wrap;
 }
 
 queue_texture :: (id: u64) -> picture_id: u64 {
@@ -187,72 +202,36 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
 }
 
 create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                vertices: [] [5] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
-    bytes: [] u8 = .{vertices.count * size_of([5] float32), xx vertices.data};
-    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = false);
+                arrays: Mesh_Arrays, facts: Mesh_Facts) -> u64, string {
+    mesh, mapped, error := prepare_mesh(window, drawable_width, drawable_height, facts);
+    if error return 0, error;
+    interleave_vertices(mapped, arrays, facts.vertex_count);
+    return finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES]), "";
 }
 
 create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                    vertices: [] [8] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
-    bytes: [] u8 = .{vertices.count * size_of([8] float32), xx vertices.data};
-    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = true);
-}
-
-upload_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                vertices: [] u8, indices: [] u32, bounds: [3] float32, lit: bool) -> u64, string {
-    if last_mesh_id == 0xffffffffffffffff return 0, "No more mesh IDs are available.";
-    error := prepare_resources(window, drawable_width, drawable_height);
+                    vertices: [] [8] float32, indices: [] u32, facts: Mesh_Facts) -> u64, string {
+    mesh, mapped, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
-
-    vertex_bytes := vertices.count;
-    index_bytes := indices.count * size_of(u32);
-    storage: *ID3D12Resource;
-    storage, error = create_buffer(xx (vertex_bytes + index_bytes), .UPLOAD);
-    if !error {
-        mapped: *void;
-        empty: D3D12_RANGE;
-        hr := ID3D12Resource_Map(storage, 0, *empty, *mapped);
-        if hr < 0 {
-            error = failure("Map mesh upload", hr);
-        } else {
-            copy_mesh_vertices(mapped, vertices, lit);
-            memcpy(cast(*u8) mapped + vertex_bytes, indices.data, index_bytes);
-            ID3D12Resource_Unmap(storage, 0, null);
-        }
-    }
-    if error {
-        release(storage);
-        if renderer.retiring return 0, shutdown_after_error(error);
-        return 0, error;
-    }
-
-    mesh := mesh_slot();
-    address := ID3D12Resource_GetGPUVirtualAddress(storage);
-    mesh.storage = storage;
-    stride: u32 = ifx lit then size_of([8] float32) else size_of([5] float32);
-    mesh.vertices = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = stride};
-    mesh.indices = .{BufferLocation = address + cast(u64) vertex_bytes, SizeInBytes = xx index_bytes, Format = .R32_UINT};
-    mesh.bounds = bounds;
-    mesh.lit = lit;
-    last_mesh_id += 1;
-    mesh.id = last_mesh_id;
-    return mesh.id, "";
+    copy_lit_vertices(mapped, vertices);
+    return finish_mesh(mesh, mapped, .{indices.count * size_of(u32), xx indices.data}), "";
 }
 
-mesh_bounds :: (id: u64, lit := false) -> [3] float32, bool {
+mesh_facts :: (id: u64) -> *Mesh_Facts {
     mesh := find_mesh(id);
-    if !mesh || mesh.lit != lit return .{}, false;
-    return mesh.bounds, true;
+    return ifx mesh then *mesh.facts else null;
 }
 
-queue_mesh :: (id: u64) {
-    mesh := find_mesh(id);
+queue_mesh :: (id: u64) -> slot: s64 {
+    mesh, slot := find_mesh(id);
     if mesh mesh.queued_id = id;
+    return slot;
 }
 
 release_mesh :: (id: u64, lit := false) -> bool {
     mesh := find_mesh(id);
-    if !mesh || mesh.lit != lit return false;
+    if !mesh || mesh.facts.lit != lit return false;
+    table_remove(*renderer.mesh_slots, id);
     mesh.id = 0;
     if !mesh.queued_id && renderer.work == .IDLE destroy_mesh(mesh);
     return true;
@@ -261,6 +240,7 @@ release_mesh :: (id: u64, lit := false) -> bool {
 #scope_file
 
 #import "Basic";
+#import "Hash_Table";
 renderer_types :: #import "mrknlib/renderer_types";
 #import "d3d12";
 #import "dxgi";
@@ -349,7 +329,7 @@ Renderer :: struct {
     messages: *Info_Queue;
     images: Images;
     meshes: [..] Mesh_Buffer;
-    mesh_id_base: u64;
+    mesh_slots: Table(u64, s64);
     root: *ID3D12RootSignature;
     pipelines: [2] struct {
         solid, sprite: *ID3D12PipelineState;
@@ -667,8 +647,8 @@ create_root_signature :: () -> string {
     return "";
 }
 
-load_shader :: (name: string, effect := false, lit := false, filtered := false) -> D3D12_SHADER_BYTECODE, string {
-    bytes, error := shader_files.load(.D3D12, name, effect, lit, filtered);
+load_shader :: (name: string, set: shader_files.Shader_Set) -> D3D12_SHADER_BYTECODE, string {
+    bytes, error := shader_files.load(.D3D12, name, set);
     if error return .{}, error;
     return .{bytes.data, xx bytes.count}, "";
 }
@@ -676,7 +656,7 @@ load_shader :: (name: string, effect := false, lit := false, filtered := false) 
 pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
     if batch.mesh {
         pair := *renderer.mesh_pipelines[ifx batch.lit then 2 else cast(int) batch.instanced];
-        return ifx batch.filter == .POINT then *pair.nearest else *pair.filtered;
+        return ifx batch.smooth then *pair.filtered else *pair.nearest;
     }
     if batch.depth return *renderer.triangle_pipeline;
     pair := *renderer.pipelines[cast(int) batch.effect.active];
@@ -693,17 +673,19 @@ instance_element :: (index: u32, format: DXGI_FORMAT, offset: s64) -> D3D12_INPU
 create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     name := ifx batch.texture_id then "sprite" else "rectangle";
     effect := batch.effect.active;
-    filtered := batch.filter != .POINT;
-    suffix := ifx filtered then ".filtered" else ifx effect then ".effect" else "";
+    suffix := ifx batch.smooth then ".filtered" else ifx effect then ".effect" else "";
     if batch.depth name = ifx batch.mesh then "mesh" else "triangle";
     if batch.lit name = "lit_mesh";
     vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
     vertex_file := tprint("%.vert", vertex_name);
     pixel_file := tprint("%%.frag", name, suffix);
-    vertex, error := load_shader(vertex_file, lit = batch.lit);
+    set := ifx batch.lit then shader_files.Shader_Set.LIGHTING else .DEFAULTS;
+    vertex, error := load_shader(vertex_file, set);
     if error return error;
     defer SDL.SDL_free(vertex.pShaderBytecode);
-    pixel, reason := load_shader(pixel_file, effect, batch.lit, filtered);
+    if effect set = .EFFECTS;
+    if batch.smooth set = .FILTERING;
+    pixel, reason := load_shader(pixel_file, set);
     if reason return reason;
     defer SDL.SDL_free(pixel.pShaderBytecode);
 
@@ -873,7 +855,7 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
         }
         texture := batch_texture(batch);
         if texture {
-            binding := ifx batch.filter == .TRILINEAR then texture.mip_binding else texture.binding;
+            binding := ifx batch.smooth && batch.sampling.smaller_levels then texture.mip_binding else texture.binding;
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, binding);
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(commands, PREMULTIPLIED, xx (texture.view.ptr != 0), 0);
         } else if !batch.depth {
@@ -920,7 +902,8 @@ Texture_Image :: struct {
     id, queued_id: u64;
     width, height: u32;
     levels: u32 = 1;
-    initialized, mipmapped: bool;
+    initialized, mipmapped, opaque: bool;
+    sampling: Sampling;
     image: *ID3D12Resource;
     rtv: *ID3D12DescriptorHeap;
     view: D3D12_CPU_DESCRIPTOR_HANDLE;
@@ -1017,8 +1000,6 @@ create_buffer :: (size: u64, heap: D3D12_HEAP_TYPE) -> *ID3D12Resource, string {
     return create_resource(heap, *desc, state);
 }
 
-last_texture_id: u64;
-
 destroy_texture :: (texture: *Texture_Image) {
     release(texture.rtv);
     release(texture.image);
@@ -1061,7 +1042,6 @@ prepare_resources :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_hei
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                      width: s32, height: s32, pixels: [] u8, pitch: s64, supplied_levels: s32 = 1) -> u64, string {
-    if last_texture_id >= 0xfffffffffffffffe return 0, "No more texture IDs are available.";
     if width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION {
         return 0, "RGBA8 texture exceeds Direct3D 12 device limits.";
     }
@@ -1080,8 +1060,9 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
         destroy_texture(texture);
         return 0, error;
     }
-    last_texture_id += 1;
-    texture.id = last_texture_id;
+    TEXTURE_AND_DEPTH :: 2;
+    texture.id = renderer_types.take_ids(ifx pixels.count then 1 else TEXTURE_AND_DEPTH);
+    texture.opaque = pixels.count && all_opaque(pixels);
     texture.initialized = pixels.count != 0;
     return texture.id, "";
 }
@@ -1195,11 +1176,47 @@ Mesh_Buffer :: struct {
     storage: *ID3D12Resource;
     vertices: D3D12_VERTEX_BUFFER_VIEW;
     indices: D3D12_INDEX_BUFFER_VIEW;
-    bounds: [3] float32;
-    lit: bool;
+    facts: Mesh_Facts;
 }
 
-last_mesh_id: u64;
+prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, facts: Mesh_Facts)
+                -> *Mesh_Buffer, mapped: *void, error: string {
+    error := prepare_resources(window, drawable_width, drawable_height);
+    if error return null, null, error;
+
+    stride := ifx facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
+    vertex_bytes := facts.vertex_count * stride;
+    index_bytes := facts.index_count * size_of(u32);
+    storage: *ID3D12Resource;
+    storage, error = create_buffer(xx (vertex_bytes + index_bytes), .UPLOAD);
+    mapped: *void;
+    if !error {
+        empty: D3D12_RANGE;
+        hr := ID3D12Resource_Map(storage, 0, *empty, *mapped);
+        if hr < 0 error = failure("Map mesh upload", hr);
+    }
+    if error {
+        release(storage);
+        return null, null, ifx renderer.retiring then shutdown_after_error(error) else error;
+    }
+
+    mesh := mesh_slot();
+    address := ID3D12Resource_GetGPUVirtualAddress(storage);
+    mesh.storage = storage;
+    mesh.facts = facts;
+    mesh.vertices = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = xx stride};
+    mesh.indices = .{BufferLocation = address + cast(u64) vertex_bytes, SizeInBytes = xx index_bytes, Format = .R32_UINT};
+    return mesh, mapped, "";
+}
+
+finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {
+    memcpy(cast(*u8) mapped + mesh.vertices.SizeInBytes, indices.data, indices.count);
+    ID3D12Resource_Unmap(mesh.storage, 0, null);
+    mesh.id = renderer_types.take_ids();
+    if !renderer.mesh_slots.allocator.proc renderer.mesh_slots.allocator = context.default_allocator;
+    table_set(*renderer.mesh_slots, mesh.id, mesh - renderer.meshes.data);
+    return mesh.id;
+}
 
 mesh_slot :: () -> *Mesh_Buffer {
     using renderer;
@@ -1208,27 +1225,11 @@ mesh_slot :: () -> *Mesh_Buffer {
     return array_add(*meshes);
 }
 
-find_mesh :: (id: u64, queued := false) -> *Mesh_Buffer {
-    if !id || renderer.retiring return null;
-    meshes := renderer.meshes;
-    base := renderer.mesh_id_base;
-    if id >= base {
-        index := id - base;
-        if index < cast(u64) meshes.count {
-            mesh := *meshes[index];
-            key := ifx queued then mesh.queued_id else mesh.id;
-            if key == id return mesh;
-        }
-    }
-    for *mesh, index: meshes {
-        key := ifx queued then mesh.queued_id else mesh.id;
-        if key == id {
-            slot := cast(u64) index;
-            if id >= slot renderer.mesh_id_base = id - slot;
-            return mesh;
-        }
-    }
-    return null;
+find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
+    if renderer.retiring return null, 0;
+    slot := table_find_pointer(*renderer.mesh_slots, id);
+    if !slot return null, 0;
+    return *renderer.meshes[slot.*], slot.*;
 }
 
 destroy_mesh :: (mesh: *Mesh_Buffer) {
@@ -1251,18 +1252,18 @@ collect_meshes :: () {
 destroy_meshes :: () {
     for *mesh: renderer.meshes destroy_mesh(mesh);
     array_free(renderer.meshes);
+    deinit(*renderer.mesh_slots);
 }
 
 draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFER_VIEW, native_draws: *s64) {
     INSTANCES_PER_DRAW :: 1024;
     commands := renderer.commands;
-    mesh := find_mesh(call.mesh_id, queued = true);
+    mesh := *renderer.meshes[call.slot];
     ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);
     ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);
-    index_count := mesh.indices.SizeInBytes / size_of(u32);
     if !batch.instanced {
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, VERTEX_DATA, size_of(Mesh_Data) / 4, *call.data, 0);
-        ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, index_count, 1, 0, 0, 0);
+        ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, 1, 0, 0, 0);
         native_draws.* += 1;
         return;
     }
@@ -1271,7 +1272,7 @@ draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFE
     while remaining {
         count := min(remaining, INSTANCES_PER_DRAW);
         ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 1, 1, instance_view);
-        ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, index_count, count, 0, 0, 0);
+        ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, count, 0, 0, 0);
         native_draws.* += 1;
         bytes := count * instance_view.StrideInBytes;
         instance_view.BufferLocation += bytes;

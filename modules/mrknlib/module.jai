@@ -57,7 +57,9 @@ Color :: struct {
 #load "mesh_generators.jai";
 #load "collisions_3d.jai";
 #load "animation.jai";
+#load "model_files/shared.jai";
 #load "model_files/gltf.jai";
 #load "model_files/json.jai";
 #load "model_files/iqm.jai";
+#load "model_files/obj.jai";
 #load "package.jai";

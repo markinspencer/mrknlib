@@ -2,8 +2,8 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Drawing in 3D](../../../modules/mrknlib/3d.md) · [Lighting](../../../modules/mrknlib/lighting.md) · [Signal Ridge sample](../../../examples/external/ridge/README.md)
 
-[What the columns mean](../Parity.md#coverage-rules). The 3D calls of today run on both renderers and stay as they are until the 3D interface, which gives
-them raylib's names. They draw meshes with an optional texture and one directional light. The checks for
+[What the columns mean](../Parity.md#coverage-rules). Views, meshes and materials have raylib's names. `load_obj` and the light keep their own calls until
+models and shaders follow. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
 [geometry](../../../verification/scenarios/geometry.md), [lighting](../../../verification/scenarios/lighting.md) and [filtering](../../../verification/scenarios/filtering.md) compare the renderers.
 
 ## Shapes in a 3D view
@@ -40,10 +40,10 @@ Check the [cabin fixture](../../../verification/scenarios/model.md) against its 
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadModel` | `load_obj(path)` | Both | R6 | OBJ files with triangles and texture coordinates. Upload the mesh with `create_mesh`. The name changes with the 3D interface. |
-| `LoadModelFromMesh` | | Later | R6 | Create a model around an existing mesh with a default material. |
+| `LoadModel` | `load_obj(path)` | Both | R6 | OBJ files with triangles and texture coordinates. Upload its `mesh` with `upload_mesh`. The name changes with the 3D interface. |
+| `LoadModelFromMesh` | `load_model_from_mesh(mesh)` | Both | R6 | One default material. Draw its parts with `draw_mesh` until `draw_model` exists. |
 | `IsModelValid` | | Later | R6 | Report whether the model has the resources required to draw its meshes. |
-| `UnloadModel` | `release_model(*model)` | Both | R6 | Frees the arrays. The uploaded mesh needs `release_mesh`. The name changes with the 3D interface. |
+| `UnloadModel` | `unload_model(model)` | Both | R6 | Releases the meshes, materials and lists of a model once. `release_model(*model)` frees the arrays of `load_obj`. |
 | `GetModelBoundingBox` | | Later | R6 | `load_obj` gives the corners as `min` and `max` of the model. |
 
 ## Model views and billboards
@@ -53,7 +53,7 @@ Check a billboard with distinct corner colors from two camera angles. It must fa
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `DrawModel` | | Later | R6 | Until then upload the mesh of `load_obj` and draw it with `draw_mesh`. |
-| `DrawModelEx` | | Later | R6 | Until then `draw_mesh` takes the rotation and the scale as a `Transform3`. |
+| `DrawModelEx` | | Later | R6 | Until then `draw_mesh` takes the rotation and the scale as a `Matrix`. |
 | `DrawModelWires` | | Later | R6 | Show the edges of a translated, uniformly scaled model. |
 | `DrawModelWiresEx` | | Later | R6 | Apply axis rotation and separate scale factors to a model wireframe. |
 | `DrawBoundingBox` | | Later | R6 | Outline the box between the minimum and maximum corners. |
@@ -67,33 +67,33 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `UploadMesh` | `create_mesh(vertices, indices)` | Both | R6 | Positions, texture coordinates and indices. `create_lit_mesh` also takes normals. The name changes with the 3D interface. |
-| `UpdateMeshBuffer` | | Later | R6 | Replace a byte range in a selected mesh buffer. |
-| `UnloadMesh` | `release_mesh(mesh)` | Both | R6 | `release_lit_mesh` for a lit mesh. The name changes with the 3D interface. |
-| `DrawMesh` | `draw_mesh(mesh, texture, transform, tint)` | Both | R6 | Opaque, with one texture or without. `draw_lit_mesh` adds one directional light. Materials come with R6. |
-| `DrawMeshInstanced` | `draw_mesh_instances(mesh, texture, instances)` | Both | R6 | Each copy has its own transform and tint. The name changes with the 3D interface. |
-| `GetMeshBoundingBox` | | Later | R6 | Return local bounds for arbitrary mesh geometry, including caller uploads. |
-| `GenMeshTangents` | | Later | R6 | Derive tangent vectors from vertex positions, normals, and UVs. |
+| `UploadMesh` | `upload_mesh(*mesh, dynamic)` | Both | R6 | The arrays stay with the program. `create_lit_mesh` makes a mesh for `draw_lit_mesh`. |
+| `UpdateMeshBuffer` | `update_mesh_buffer(mesh, index, data, offset)` | Vulkan | R6 | `index` is a `MeshBuffer`. What was drawn before keeps its shape. |
+| `UnloadMesh` | `unload_mesh(mesh)` | Both | R6 | Leaves arrays of the program alone. `release_lit_mesh` for a lit mesh. |
+| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Transparency, vertex colors and repeated textures need Vulkan. `draw_lit_mesh` adds one directional light. |
+| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. Transparency, vertex colors and repeated textures need Vulkan. |
+| `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
+| `GenMeshTangents` | `gen_mesh_tangents(mesh)` | Both | R6 | For a mesh that is uploaded without tangents they stay in memory. New ones for a mesh uploaded with tangents need Vulkan. |
 | `ExportMesh` | | Later | R6 | Save mesh geometry to a file and report whether the write succeeded. |
 | `ExportMeshAsCode` | | Later | R6 | Emit the mesh attributes as arrays in a C header. |
 
 ## Generated meshes
 
-Check a box of size `(2, 4, 6)` centered at the origin. Its corners must reach `(±1, ±2, ±3)`. The underside of a hemisphere must have no cap.
+Check a box of size `(2, 4, 6)` centered at the origin. Its corners must reach `(±1, ±2, ±3)`. The underside of a hemisphere must have no cap. The [guide](../../../modules/mrknlib/generated-meshes.md#differences-from-raylib) lists every difference from raylib, and the [mesh generator checks](../../../verification/scenarios/mesh-generators.md) compare both.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `GenMeshPoly` | | Later | R6 | Build a regular polygon given its radius and side count. |
-| `GenMeshPlane` | | Later | R6 | Subdivide a rectangular plane independently along X and Z. |
-| `GenMeshCube` | | Later | R6 | Build a box mesh with three independent dimensions. |
-| `GenMeshSphere` | | Later | R6 | Build a sphere mesh with the chosen radius, rings, and slices. |
-| `GenMeshHemiSphere` | | Later | R6 | Build an open hemisphere with a configurable resolution. |
-| `GenMeshCylinder` | | Later | R6 | Build a cylindrical mesh given its radius, height, and slice count. |
-| `GenMeshCone` | | Later | R6 | Build a cone with a selectable number of sides. |
-| `GenMeshTorus` | | Later | R6 | Build a torus with separate controls for ring and tube resolution. |
-| `GenMeshKnot` | | Later | R6 | Build a tube along a trefoil knot with configurable size and resolution. |
-| `GenMeshHeightmap` | | Later | R6 | Convert image values to terrain elevations within the requested dimensions. |
-| `GenMeshCubicmap` | | Later | R6 | Convert image cells to block geometry at the requested cube size. |
+| `GenMeshPoly` | `gen_mesh_poly(sides, radius)` | Both | R6 | Flat, faces up. |
+| `GenMeshPlane` | `gen_mesh_plane(width, length, res_x, res_z)` | Both | R6 | Can have more than 65,536 corners. |
+| `GenMeshCube` | `gen_mesh_cube(width, height, length)` | Both | R6 | 24 corners with indices. |
+| `GenMeshSphere` | `gen_mesh_sphere(radius, rings, slices)` | Both | R6 | Poles on the Z axis. |
+| `GenMeshHemiSphere` | `gen_mesh_hemi_sphere(radius, rings, slices)` | Both | R6 | Open below. |
+| `GenMeshCylinder` | `gen_mesh_cylinder(radius, height, slices)` | Both | R6 | Stands on the origin, closed. |
+| `GenMeshCone` | `gen_mesh_cone(radius, height, slices)` | Both | R6 | Stands on the origin, closed. |
+| `GenMeshTorus` | `gen_mesh_torus(radius, size, rad_seg, sides)` | Both | R6 | `radius` from 0.1 to 1, in parts of half the size. |
+| `GenMeshKnot` | `gen_mesh_knot(radius, size, rad_seg, sides)` | Both | R6 | `radius` from 0.5 to 3, in tenths of the size. |
+| `GenMeshHeightmap` | `gen_mesh_heightmap(heightmap, size)` | Both | R6 | Height is the mean of red, green and blue. |
+| `GenMeshCubicmap` | `gen_mesh_cubicmap(cubicmap, cube_size)` | Both | R6 | White is a block, black a room. |
 
 ## Materials
 
@@ -102,10 +102,10 @@ Check two meshes with different solid textures. Reassigning the second mesh to t
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `LoadMaterials` | | Later | R6 | Read the material list and its count from a file. |
-| `LoadMaterialDefault` | | Later | R6 | Supply a ready material with default shader and texture settings. |
-| `IsMaterialValid` | | Later | R6 | Check the shader and textures a material needs. |
-| `UnloadMaterial` | | Later | R6 | Release the resources the material owns. |
-| `SetMaterialTexture` | | Later | R6 | Assign a texture to a specific material map. |
+| `LoadMaterialDefault` | `load_material_default()` | Both | R6 | White, without a texture. |
+| `IsMaterialValid` | `is_material_valid(material)` | Both | R6 | False after `unload_material`. |
+| `UnloadMaterial` | `unload_material(material)` | Both | R6 | Releases the textures it shows too, as raylib does. |
+| `SetMaterialTexture` | `set_material_texture(*material, map_type, texture)` | Both | R6 | Only the `.DIFFUSE` map changes the picture so far. |
 | `SetModelMeshMaterial` | | Later | R6 | Select a model material for an individual mesh. |
 
 ## Skeletal animation
@@ -117,7 +117,7 @@ Check a single joint that translates from 0 to 2 units. An equal blend of those 
 | `LoadModelAnimations` | | Later | R6 | Read animation clips and their count from a model file. |
 | `UpdateModelAnimation` | | Later | R6 | Pose the skeleton and deform the mesh at a given frame. |
 | `UpdateModelAnimationEx` | | Later | R6 | Blend poses from two clips at independently selected frames. |
-| `UnloadModelAnimations` | | Later | R6 | Release all clips and their pose data. |
+| `UnloadModelAnimations` | | Later | R6 | `unload_model_animations(animations)` exists, but nothing loads a list for it yet. |
 | `IsModelAnimationValid` | | Later | R6 | Compare a clip's skeleton with the model's bone hierarchy. |
 
 ## Overlap and ray hits
@@ -131,6 +131,6 @@ Check a unit sphere at the origin. A ray from `(0, 0, 3)` along negative Z must 
 | `CheckCollisionBoxSphere` | `check_collision_box_sphere(box, center, radius)` | Both | R6 | Measures to the nearest point of the box. |
 | `GetRayCollisionSphere` | `get_ray_collision_sphere(ray, center, radius)` | Both | R6 | The direction can have any length. |
 | `GetRayCollisionBox` | `get_ray_collision_box(ray, box)` | Both | R6 | A ray that leaves the surface does not hit. |
-| `GetRayCollisionMesh` | | Later | R6 | Find the nearest ray hit on a transformed mesh. |
+| `GetRayCollisionMesh` | `get_ray_collision_mesh(ray, mesh, transform)` | Both | R6 | The nearest triangle from either side. Reads the arrays in memory. |
 | `GetRayCollisionTriangle` | `get_ray_collision_triangle(ray, p1, p2, p3)` | Both | R6 | Hits from both sides. |
 | `GetRayCollisionQuad` | `get_ray_collision_quad(ray, p1, p2, p3, p4)` | Both | R6 | The nearer half counts. |

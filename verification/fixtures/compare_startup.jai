@@ -39,7 +39,7 @@ main :: () {
 
     source := make_grid(workload.grid);
     camera := CAMERA;
-    fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, source.vertices.count * size_of(mrknlib.Mesh_Vertex)),
+    fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, source.vertices.count * size_of(Mesh_Vertex)),
                           fnv1a_hash(source.indices.data, source.indices.count * size_of(u32)),
                           fnv1a_hash(source.pixels.data, source.pixels.count),
                           fnv1a_hash(*camera, size_of(mrknlib.Camera3D)));

@@ -5,6 +5,7 @@ mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
 #load "benchmark_scene.jai";
+#load "mesh_shared.jai";
 
 ROUNDS :: 3;
 WARMUP :: 15;
@@ -49,8 +50,24 @@ ticks :: () -> s64 {
     return now;
 }
 
+Copies :: struct {
+    transforms: [] mrknlib.Matrix;
+    tints: [] mrknlib.Color;
+}
+
+copies_of :: (objects: [] mrknlib.Mesh_Instance) -> Copies {
+    copies := Copies.{NewArray(objects.count, mrknlib.Matrix), NewArray(objects.count, mrknlib.Color)};
+    for objects copies.transforms[it_index], copies.tints[it_index] = matrix_of(it.transform), it.tint;
+    return copies;
+}
+
+free_copies :: (copies: Copies) {
+    free(copies.transforms.data);
+    free(copies.tints.data);
+}
+
 render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camera3D,
-           objects: [] mrknlib.Mesh_Instance, backend: mrknlib.RendererInfo, path: Draw_Path, visible: s64) -> Sample {
+           objects: Copies, backend: mrknlib.RendererInfo, path: Draw_Path, visible: s64) -> Sample {
     reset_temporary_storage();
     mrknlib.poll_input_events();
     check(!mrknlib.window_should_close(), "window closed during run");
@@ -61,6 +78,8 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     }
 
     sample: Sample;
+    count := objects.transforms.count;
+    material := showing(texture);
     start := ticks();
     owner, error := mrknlib.begin_frame(BACKGROUND);
     if owner.status != .READY || error check(false, tprint("begin_frame %", error));
@@ -69,18 +88,15 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     ok, error = mrknlib.begin_mode_3d(camera);
     check(ok && !error, error);
     if path != .REFERENCE {
-        if path == .CULLED {
-            ok, error = mrknlib.draw_mesh_instances_in_view(mesh, texture, objects);
-        } else {
-            ok, error = mrknlib.draw_mesh_instances(mesh, texture, objects);
-        }
+        ok, error = mrknlib.draw_mesh_instanced(mesh, material, objects.transforms, objects.tints, cull = path == .CULLED);
         check(ok && !error, error);
         sample.submissions = 1;
-        sample.accepted = objects.count;
+        sample.accepted = count;
     } else {
-        for *object, i: objects {
-            ok, error = mrknlib.draw_mesh(mesh, texture, object.transform, object.tint);
-            if !ok || error check(false, tprint("draw_mesh object % of % %", i + 1, objects.count, error));
+        for * transform, i: objects.transforms {
+            material.maps[0].color = objects.tints[i];
+            ok, error = mrknlib.draw_mesh(mesh, material, transform.*);
+            if !ok || error check(false, tprint("draw_mesh object % of % %", i + 1, count, error));
             sample.submissions += 1;
         }
         sample.accepted = sample.submissions;
@@ -97,11 +113,11 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     sample.native_draws = mrknlib.frame_stats().native_draws;
     check(start <= submit && submit < submitted && submitted <= finish, "invalid frame timestamps");
     check(same_renderer(mrknlib.renderer_info(), backend), "renderer or swapchain size changed during run");
-    retained := ifx path == .CULLED then visible else objects.count;
-    draws := ifx path == .REFERENCE then objects.count else (retained + 1023) / 1024;
-    if sample.accepted != objects.count || sample.native_draws != draws {
+    retained := ifx path == .CULLED then visible else count;
+    draws := ifx path == .REFERENCE then count else (retained + 1023) / 1024;
+    if sample.accepted != count || sample.native_draws != draws {
         check(false, tprint("expected % objects in % draws, got % accepted in % draws",
-                            objects.count, draws, sample.accepted, sample.native_draws));
+                            count, draws, sample.accepted, sample.native_draws));
     }
     return sample;
 }
@@ -143,6 +159,8 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.Ren
             objects := NewArray(workload.count, mrknlib.Mesh_Instance);
             defer free(objects.data);
             camera, visible := set_scene(objects, workload.sparse);
+            copies := copies_of(objects);
+            defer free_copies(copies);
             for j: 0..paths.count-1 {
                 path := paths[ifx round % 2 then j else paths.count - 1 - j];
                 run := *runs[next];
@@ -151,8 +169,8 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.Ren
                 run.workload = workload;
                 run.visible = visible;
                 run.path = path;
-                for 1..WARMUP render(mesh, texture, camera, objects, backend, path, visible);
-                for *sample: run.samples sample.* = render(mesh, texture, camera, objects, backend, path, visible);
+                for 1..WARMUP render(mesh, texture, camera, copies, backend, path, visible);
+                for *sample: run.samples sample.* = render(mesh, texture, camera, copies, backend, path, visible);
             }
         }
     }
@@ -164,7 +182,9 @@ inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, 
     objects := NewArray(workload.count, mrknlib.Mesh_Instance);
     defer free(objects.data);
     camera, visible := set_scene(objects, workload.sparse);
-    sample := render(mesh, texture, camera, objects, backend, path, visible);
+    copies := copies_of(objects);
+    defer free_copies(copies);
+    sample := render(mesh, texture, camera, copies, backend, path, visible);
     view := view_name(workload);
     print("% % % visible % submissions % accepted % native draws %\n", objects.count, view,
           path_name(path), visible, sample.submissions, sample.accepted, sample.native_draws);
@@ -224,7 +244,7 @@ main :: () {
     ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
     check(mrknlib.set_clip_planes(CLIP_NEAR, CLIP_FAR), "set clip planes");
-    mesh, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
+    mesh, mesh_error := mesh_from(VERTICES, INDICES);
     check(mesh.id && !mesh_error, mesh_error);
     texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
     check(texture.id && !texture_error, texture_error);
@@ -250,7 +270,7 @@ main :: () {
         }
     }
 
-    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
+    check(mrknlib.unload_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     if timed {

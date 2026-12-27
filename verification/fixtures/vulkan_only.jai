@@ -14,8 +14,8 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_unsupported :: (ok: bool, error: string, name: string) {
-    expected := unsupported(name);
+check_unsupported :: (ok: bool, error: string, name: string, circumstance := "") {
+    expected := unsupported(name, circumstance);
     check(!ok && error == expected, tprint("expected the error '%', got '%'", expected, error));
 }
 
@@ -37,8 +37,11 @@ check_warnings :: (expected: .. string) {
     warnings.count = 0;
 }
 
-unsupported :: (name: string) -> string {
-    return tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", name);
+ANISOTROPIC :: " with an anisotropic filter";
+MIRRORED :: " with a mirrored texture";
+
+unsupported :: (name: string, circumstance := "") -> string {
+    return tprint("%()% needs the Vulkan renderer. Direct3D 12 does not support it yet.", name, circumstance);
 }
 
 refuse_without_a_window :: () {
@@ -100,10 +103,10 @@ main :: () {
     check_unsupported(ok, error, "update_texture");
     ok, error = gen_texture_mipmaps(*texture);
     check_unsupported(ok, error, "gen_texture_mipmaps");
-    ok, error = set_texture_filter(texture, .BILINEAR);
-    check_unsupported(ok, error, "set_texture_filter");
-    ok, error = set_texture_wrap(texture, .CLAMP);
-    check_unsupported(ok, error, "set_texture_wrap");
+    ok, error = set_texture_filter(texture, .ANISOTROPIC_4X);
+    check_unsupported(ok, error, "set_texture_filter", ANISOTROPIC);
+    ok, error = set_texture_wrap(texture, .MIRROR_REPEAT);
+    check_unsupported(ok, error, "set_texture_wrap", MIRRORED);
     kept, read_error := load_image_from_texture(texture);
     check(!read_error && memcmp(kept.data.data, old.data, 4) == 0, "a refused update keeps the pixels");
     unload_image(kept);
@@ -140,8 +143,8 @@ main :: () {
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(unsupported("update_texture"), unsupported("gen_texture_mipmaps"), unsupported("set_texture_filter"),
-                   unsupported("set_texture_wrap"), unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
+    check_warnings(unsupported("update_texture"), unsupported("gen_texture_mipmaps"), unsupported("set_texture_filter", ANISOTROPIC),
+                   unsupported("set_texture_wrap", MIRRORED), unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
                    unsupported("set_blend_factors"), unsupported("set_blend_factors_separate"), UNCLEARED, CANNOT_REPEAT, DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");

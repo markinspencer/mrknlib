@@ -1,13 +1,6 @@
 #import "Basic";
 mrknlib :: #import "mrknlib";
 
-load_cabin :: () -> mrknlib.Mesh, string {
-    model, error := mrknlib.load_obj("assets/models/cabin.obj");
-    if error return .{}, error;
-    defer mrknlib.release_model(*model);
-    return mrknlib.create_mesh(model.vertices, model.indices);
-}
-
 create_facade :: () -> mrknlib.Texture2D, string {
     red :: mrknlib.Color.{245, 101, 78, 255};
     oak :: mrknlib.Color.{185, 104, 77, 255};
@@ -34,15 +27,20 @@ show_model :: () -> string {
     if !ok return error;
     defer mrknlib.close_window();
 
-    cabin: mrknlib.Mesh;
-    cabin, error = load_cabin();
+    cabin:, error = mrknlib.load_obj("assets/models/cabin.obj");
     if error return error;
-    defer mrknlib.release_mesh(cabin);
+    defer mrknlib.release_model(*cabin);
+    ok, error = mrknlib.upload_mesh(*cabin.mesh, dynamic = false);
+    if !ok return error;
+    defer mrknlib.unload_mesh(cabin.mesh);
 
     facade: mrknlib.Texture2D;
     facade, error = create_facade();
     if error return error;
-    defer mrknlib.unload_texture(facade);
+    material := mrknlib.load_material_default();
+    defer mrknlib.unload_material(material);
+    ok, error = mrknlib.set_material_texture(*material, .DIFFUSE, facade);
+    if !ok return error;
 
     font: mrknlib.Font;
     font, error = mrknlib.load_font("assets/fonts/6x13.bdf");
@@ -58,7 +56,7 @@ show_model :: () -> string {
         mrknlib.clear_background(.{21, 34, 58, 255});
         ok, error = mrknlib.begin_mode_3d(camera);
         if !ok return error;
-        ok, error = mrknlib.draw_mesh(cabin, facade);
+        ok, error = mrknlib.draw_mesh(cabin.mesh, material, mrknlib.matrix_identity());
         if !ok return error;
         ok, error = mrknlib.draw_triangle_3d(.{-2.25, -1, 1.75}, .{2.25, -1, 1.75},
                                             .{-2.25, -1, -1.75}, .{62, 178, 152, 255});

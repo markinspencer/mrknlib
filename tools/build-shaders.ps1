@@ -164,6 +164,12 @@ $filtering = @(
     @{ Name = 'fragment'; Module = 'mesh.filtered.frag'; Profile = 'ps_6_0' }
     @{ Name = 'fragment'; Module = 'lit_mesh.filtered.frag'; Profile = 'ps_6_0' }
 )
+$vertexColors = @(
+    @{ Name = 'vertex'; Module = 'colored_mesh.vert'; Profile = 'vs_6_0' }
+    @{ Name = 'vertex'; Module = 'colored_instances.vert'; Profile = 'vs_6_0' }
+    @{ Name = 'fragment'; Module = 'colored_mesh.frag'; Profile = 'ps_6_0' }
+    @{ Name = 'fragment'; Module = 'colored_mesh.filtered.frag'; Profile = 'ps_6_0' }
+)
 $effects = @(
     @{ Name = 'fragment'; Module = 'rectangle.effect.frag'; Profile = 'ps_6_0'; Descriptors = 0 }
     @{ Name = 'fragment'; Module = 'sprite.effect.frag'; Profile = 'ps_6_0'; Descriptors = 1 }
@@ -195,12 +201,14 @@ try {
     $defaultManifest = "$output\defaults.sha256"
     $lightingManifest = "$output\lighting.sha256"
     $filteringManifest = "$output\filtering.sha256"
+    $vertexColorManifest = "$output\vertex-colors.sha256"
     [IO.File]::Delete($lightingManifest)
     [IO.File]::Delete($filteringManifest)
+    [IO.File]::Delete($vertexColorManifest)
     [IO.File]::Delete($effectManifest)
     [IO.File]::Delete($defaultManifest)
     [IO.File]::Delete($header)
-    foreach ($stage in $effects + $defaults + $lighting + $filtering) {
+    foreach ($stage in $effects + $defaults + $lighting + $filtering + $vertexColors) {
         [IO.File]::Delete("$output\$($stage.Module).$extension")
         [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
         [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
@@ -221,6 +229,7 @@ try {
     Build-ShaderSet $defaults $options $defaultManifest
     Build-ShaderSet $lighting $options $lightingManifest
     Build-ShaderSet $filtering $options $filteringManifest
+    Build-ShaderSet $vertexColors $options $vertexColorManifest
     if (!(Test-Path -LiteralPath $Effect -PathType Leaf)) { throw "$Backend ($format): cannot read effect source $Effect" }
     $Effect = (Get-Item -LiteralPath $Effect).FullName
     Write-Output "Effect $Effect"

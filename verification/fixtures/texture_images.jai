@@ -4,6 +4,7 @@
 Win :: #import "Windows";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 TITLE :: "mrknlib texture images";
 WIDTH :: 320;
@@ -82,8 +83,9 @@ load_levels :: (scene: *Scene) {
     texture, error := load_texture_from_image(image);
     check(texture.width == LEVEL_EDGE && texture.mipmaps == LEVEL_COLORS.count, tprint("% %", texture, error));
     scene.levels = texture;
-    vertices := Mesh_Vertex.[.{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}];
-    scene.quad, error = create_mesh(vertices, u32.[0, 1, 2, 0, 2, 3]);
+    ok:, error = set_texture_wrap(texture, .CLAMP);
+    check(ok, error);
+    scene.quad, error = mesh_from(WIDE_QUAD, QUAD_INDICES);
     check(!error, error);
 }
 
@@ -95,7 +97,7 @@ draw_levels :: (scene: Scene) {
         half := cast(float32) (LEVEL_EDGE >> index) / 2;
         placed := Transform3.{x_axis = .{half, 0, 0}, y_axis = .{0, half, 0},
                               offset = .{index * CELL + half - WIDTH / 2, HEIGHT / 2 - LEVELS_TOP - half, -HEIGHT / 2}};
-        ok, error = draw_mesh(scene.quad, scene.levels, .TRILINEAR, transform = placed);
+        ok, error = draw_mesh(scene.quad, showing(scene.levels), matrix_of(placed));
         check(ok, error);
     }
     ok, error = end_mode_3d();

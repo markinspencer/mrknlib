@@ -14,7 +14,7 @@ LARGE :: Grid.{1536, 1008};
 SMALL :: Grid.{192, 126};
 
 Mesh_Source :: struct {
-    vertices: [] mrknlib.Mesh_Vertex;
+    vertices: [] Mesh_Vertex;
     indices: [] u32;
     pixels: [24] u8 = .[
         221, 65, 46, 255,   28, 175, 117, 255,   44, 105, 231, 255,
@@ -27,7 +27,7 @@ make_grid :: (grid: Grid) -> Mesh_Source {
     columns := grid.columns;
     rows := grid.rows;
     stride := columns + 1;
-    source.vertices = NewArray(8 + stride * (rows + 1), mrknlib.Mesh_Vertex);
+    source.vertices = NewArray(8 + stride * (rows + 1), Mesh_Vertex);
     source.indices = NewArray(12 + 6 * columns * rows, u32);
 
     for vertex, i: MARKERS source.vertices[i] = vertex;
@@ -79,7 +79,7 @@ later_pixel :: (x: s64, y: s64) -> [3] u8 {
 #scope_file
 
 
-MARKERS :: mrknlib.Mesh_Vertex.[
+MARKERS :: Mesh_Vertex.[
     .{.{-248, 115, -180}, .{0.5, 0.75}}, .{.{-248, 35, -180}, .{0.5, 0.75}},
     .{.{-168,  35, -180}, .{0.5, 0.75}}, .{.{-168,115, -180}, .{0.5, 0.75}},
     .{.{ 168, 115, -180}, .{0.5, 0.75}}, .{.{ 168, 35, -180}, .{0.5, 0.75}},

@@ -189,15 +189,12 @@ This example reads its own events without maintaining mrknlib input snapshots.
 For a host that also wants library snapshots, see the [event-forwarding guide](../../modules/mrknlib/events.md).
 
 The quad uses four positions in world units, normalized UVs and six
-zero-based indices. Create it once. The renderer copies the input arrays.
-Draw the solid square with `draw_mesh(mesh, transform = pose, tint = mint)`.
-It needs no texture handle or release, because the renderer uploads one white
-pixel itself and uses it again.
-Add `texture = tile` for the center square at the default identity
-transform. Pass `instances = copies` and `texture = tile` to draw the
-four smaller squares in one call. Each instance supplies its transform.
-Mesh tints must be opaque. End the view before drawing the label in
-window units.
+zero-based indices. Upload it once. The renderer copies the input arrays.
+Draw the solid square with `draw_mesh(quad, plain, pose)`. The color is in the
+material `plain`, which has no texture. A second material shows the tile. Draw the
+center square with it at `matrix_identity()` and the four smaller squares with one
+`draw_mesh_instanced` call that takes a matrix for each. End the view before
+drawing the label in window units.
 
 Each successful load or creation gets a matching `defer`. The frame's
 cancellation defer runs on a scene draw error before Jai releases the

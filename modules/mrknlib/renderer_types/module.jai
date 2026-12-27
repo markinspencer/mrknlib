@@ -45,6 +45,20 @@ BlendEquation :: enum s32 {
     REVERSE_SUBTRACT;
 }
 
+MeshBuffer :: enum s32 {
+    POSITION;
+    TEXCOORD;
+    NORMAL;
+    COLOR;
+    TANGENT;
+    TEXCOORD2;
+    INDICES;
+    BONEINDICES;
+    BONEWEIGHTS;
+}
+
+MESH_BUFFERS :: 9;
+
 SwapchainFormat :: enum {
     NONE;
     RGBA8_UNORM;
@@ -59,6 +73,12 @@ RendererInfo :: struct {
     width, height: u32;
 }
 
+take_ids :: (count: u64 = 1) -> first: u64 {
+    first := last_id + 1;
+    last_id += count;
+    return first;
+}
+
 depth_id :: (render_target_id: u64) -> u64 {
     return render_target_id + 1;
 }
@@ -70,5 +90,7 @@ renderer_description :: (info: RendererInfo) -> string {
 }
 
 #scope_file
+
+last_id: u64;
 
 #import "Basic";

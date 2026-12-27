@@ -29,8 +29,22 @@ Lit_Mesh_Data :: struct {
 
 Mesh_Draw :: struct {
     mesh_id: u64;
+    slot: s64;
+    index_count: u32;
     data: Mesh_Data;
 }
+
+Mesh_Arrays :: [draw_renderer_types.MESH_BUFFERS] [] u8;
+
+Mesh_Facts :: struct {
+    vertex_count, index_count: s64;
+    array_bytes: [draw_renderer_types.MESH_BUFFERS] s64;
+    bounds: [3] float32;
+    lit, indexed, colored, transparent, repeats: bool;
+}
+
+MESH_VERTEX_BYTES :: size_of([5] float32);
+LIT_MESH_VERTEX_BYTES :: size_of([8] float32);
 
 Effect :: struct {
     active: bool;
@@ -76,7 +90,7 @@ Batch :: struct {
     output_id: u64;
     clear: [4] u8;
     depth, clear_depth, mesh, instanced, lit: bool;
-    filter: TextureFilter;
+    smooth, opaque, colored: bool;
     sampling: Sampling;
     closed: bool;
 }
@@ -84,14 +98,36 @@ Batch :: struct {
 TextureFilter :: draw_renderer_types.TextureFilter;
 TextureWrap :: draw_renderer_types.TextureWrap;
 
-copy_mesh_vertices :: (mapped: *void, vertices: [] u8, lit: bool) {
-    if !lit {
-        memcpy(mapped, vertices.data, vertices.count);
-        return;
+interleave_vertices :: (mapped: *void, arrays: Mesh_Arrays, vertex_count: s64) {
+    using draw_renderer_types.MeshBuffer;
+    texcoords := arrays[TEXCOORD];
+    if !texcoords.count memset(mapped, 0, vertex_count * MESH_VERTEX_BYTES);
+    write_values(mapped, MESH_VERTEX_BYTES, 3, 0, arrays[POSITION]);
+    write_values(cast(*u8) mapped + size_of([3] float32), MESH_VERTEX_BYTES, 2, 0, texcoords);
+}
+
+write_values :: (first_vertex: *void, stride: s64, values_per_vertex: s64, first_value: s64, data: [] u8) {
+    values: [] float32 = .{data.count / size_of(float32), xx data.data};
+    vertex := cast(*float32) (cast(*u8) first_vertex + first_value / values_per_vertex * stride);
+    place := first_value % values_per_vertex;
+    for values {
+        vertex[place] = it;
+        place += 1;
+        if place < values_per_vertex continue;
+        place = 0;
+        vertex = cast(*float32) (cast(*u8) vertex + stride);
     }
-    provided: [] [8] float32 = .{vertices.count / size_of([8] float32), xx vertices.data};
+}
+
+all_opaque :: (pixels: [] u8) -> bool {
+    colors: [] [4] u8 = .{pixels.count / 4, xx pixels.data};
+    for colors if it[3] != 255 return false;
+    return true;
+}
+
+copy_lit_vertices :: (mapped: *void, vertices: [] [8] float32) {
     output := cast(*[8] float32) mapped;
-    for vertex, index: provided {
+    for vertex, index: vertices {
         x: float64 = vertex[5];
         y: float64 = vertex[6];
         z: float64 = vertex[7];

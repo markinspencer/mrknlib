@@ -2,6 +2,7 @@
 #import "String";
 m :: #import "mrknlib";
 capture :: #import,dir "../capture";
+#load "../mesh_shared.jai";
 
 RGB :: [3] u8;
 VERTEX_LIMIT :: 0x1000000;
@@ -22,26 +23,36 @@ main :: () {
     assert(m.set_clip_planes(0.1, 1000), "set clip planes");
     defer m.close_window();
 
-    vertices := NewArray(VERTEX_LIMIT, m.Mesh_Vertex);
+    vertices := NewArray(VERTEX_LIMIT, m.Vector3);
     defer free(vertices.data);
-    for *vertex: vertices vertex.* = .{};
-    vertices[0].position = .{-1, -1, -4};
-    vertices[1].position = .{1, -1, -4};
-    vertices[VERTEX_LIMIT - 1].position = .{-1, 0.984375, -4};
+    texcoords := NewArray(VERTEX_LIMIT, m.Vector2);
+    defer free(texcoords.data);
+    vertices[0] = .{-1, -1, -4};
+    vertices[1] = .{1, -1, -4};
+    vertices[VERTEX_LIMIT - 1] = .{-1, 0.984375, -4};
     indices := u32.[0, 1, VERTEX_LIMIT - 1];
+    mesh := m.Mesh.{
+        vertex_count = VERTEX_LIMIT, triangle_count = 1, indices = indices,
+        vertices = .{3 * VERTEX_LIMIT, xx vertices.data}, texcoords = .{2 * VERTEX_LIMIT, xx texcoords.data}
+    };
 
-    oversized: [] m.Mesh_Vertex = .{VERTEX_LIMIT + 1, vertices.data};
-    too_many_vertices, vertex_error := m.create_mesh(oversized, indices);
-    assert(too_many_vertices.id == 0 && contains(vertex_error, "16,777,216"), vertex_error);
-    indices_limit :: (0x40000000 - VERTEX_LIMIT * size_of(m.Mesh_Vertex)) / size_of(u32);
-    over_limit := indices_limit / 3 * 3 + 3;
-    oversized_indices: [] u32 = .{over_limit, indices.data};
-    too_many_indices, index_error := m.create_mesh(vertices, oversized_indices);
-    assert(too_many_indices.id == 0 && contains(index_error, "1 GiB"), index_error);
+    oversized := mesh;
+    oversized.vertex_count += 1;
+    oversized.vertices.count += 3;
+    oversized.texcoords.count += 2;
+    ok, error = m.upload_mesh(*oversized, false);
+    assert(!ok && contains(error, "16,777,216"), error);
+    BYTES_PER_VERTEX :: 20;
+    TRIANGLES_THAT_FIT :: (0x40000000 - VERTEX_LIMIT * BYTES_PER_VERTEX) / size_of([3] u32);
+    oversized = mesh;
+    oversized.triangle_count = TRIANGLES_THAT_FIT + 1;
+    oversized.indices.count = 3 * oversized.triangle_count;
+    ok, error = m.upload_mesh(*oversized, false);
+    assert(!ok && contains(error, "1 GiB"), error);
 
-    mesh, mesh_error := m.create_mesh(vertices, indices);
-    assert(mesh.id != 0 && !mesh_error, mesh_error);
-    defer m.release_mesh(mesh);
+    ok, error = m.upload_mesh(*mesh, false);
+    assert(ok && !error, error);
+    defer m.unload_mesh(mesh);
     texture, texture_error := m.load_texture_from_image(.{data = u8.[65, 211, 175, 255], width = 1, height = 1});
     assert(texture.id != 0 && !texture_error, texture_error);
     defer m.unload_texture(texture);
@@ -51,7 +62,7 @@ main :: () {
     assert(owner.status == .READY && !begin_error, begin_error);
     ok, error = m.begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     assert(ok && !error, error);
-    ok, error = m.draw_mesh(mesh, texture);
+    ok, error = m.draw_mesh(mesh, showing(texture), m.matrix_identity());
     assert(ok && !error, error);
     ok, error = m.end_mode_3d();
     assert(ok && !error, error);

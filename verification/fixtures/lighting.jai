@@ -3,6 +3,7 @@ Win :: #import "Windows";
 math :: #import "Math";
 capture :: #import,dir "lighting";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 #load "lighting_scene.jai";
 
 TITLE :: "mrknlib directional mesh checks";
@@ -163,10 +164,10 @@ reject_draws :: (mesh: m.Lit_Mesh, unlit: m.Mesh, texture: m.Texture2D) {
         rejected(ok, error, "live mesh");
     }
     {
-        ok, error := m.draw_mesh(m.Mesh.{id = mesh.id});
-        rejected(ok, error, "live mesh");
+        ok, error := m.draw_mesh(m.Mesh.{id = mesh.id}, colored(WRONG), m.matrix_identity());
+        rejected(ok, error, "uploaded mesh");
     }
-    check(!m.release_lit_mesh(.{id = unlit.id}) && !m.release_mesh(.{id = mesh.id}), "reject release through the wrong handle type");
+    check(!m.release_lit_mesh(.{id = unlit.id}) && !m.unload_mesh(.{id = mesh.id}), "reject release through the wrong handle type");
     {
         ok, error := m.draw_lit_mesh(mesh, lighting = .{direction = .{}});
         rejected(ok, error, "Light direction");
@@ -270,7 +271,7 @@ copy_at :: (x: float32, y: float32, tint: m.Color, distance: float32 = 4) -> m.M
 
 interleaved_scene :: (mesh: m.Lit_Mesh, unlit: m.Mesh, texture: m.Texture2D) {
     {
-        ok, error := m.draw_mesh_instances(unlit, texture, m.Mesh_Instance.[
+        ok, error := draw_copies(unlit, showing(texture), m.Mesh_Instance.[
             copy_at(-2, 2.5, .{240, 80, 80, 255}), copy_at(2, 2.5, .{80, 240, 80, 255})]);
         checked(ok, error);
     }
@@ -280,7 +281,7 @@ interleaved_scene :: (mesh: m.Lit_Mesh, unlit: m.Mesh, texture: m.Texture2D) {
         checked(ok, error);
     }
     {
-        ok, error := m.draw_mesh_instances(unlit, texture, m.Mesh_Instance.[copy_at(-2, -0.5, .{80, 240, 240, 255})]);
+        ok, error := draw_copies(unlit, showing(texture), m.Mesh_Instance.[copy_at(-2, -0.5, .{80, 240, 240, 255})]);
         checked(ok, error);
     }
     {
@@ -313,12 +314,15 @@ lighting :: (out: string) {
     draw_scene(mesh, texture, .CULLED);
     present(owner, out, "culled", 4, overlay = true);
 
+    opaque, opaque_error := m.load_texture_from_image(.{data = OPAQUE_TEXEL, width = 1, height = 1});
+    check(opaque.id != 0 && !opaque_error, opaque_error);
     owner = begin();
     {
-        ok, error := m.draw_mesh(unlit, texture = texture, transform = BASE_POSE, tint = TINT);
+        ok, error := m.draw_mesh(unlit, showing(opaque, TINT), matrix_of(BASE_POSE));
         checked(ok, error);
     }
     present(owner, out, "unlit", 2);
+    check(m.unload_texture(opaque), "release the opaque texture");
 
     owner = begin(MOVED_CAMERA);
     {
@@ -377,7 +381,7 @@ lighting :: (out: string) {
     interleaved_scene(replacement, unlit, white);
     present(owner, out, "interleaved", 5);
     check(m.release_lit_mesh(replacement), "release lit mesh after submission");
-    check(m.release_mesh(unlit), "release unlit mesh after submission");
+    check(m.unload_mesh(unlit), "release unlit mesh after submission");
 
     reject_uploads();
     recovered := uneven_surface();
@@ -416,7 +420,7 @@ recovery :: (out: string, diagnostic: string, held: string) {
     if held {
         owner = begin();
         {
-            ok, error := m.draw_mesh(unlit, transform = BASE_POSE, tint = BASE_COLOR);
+            ok, error := m.draw_mesh(unlit, colored(BASE_COLOR), matrix_of(BASE_POSE));
             checked(ok, error);
         }
         present(owner, out, "unlit-only", 2);
@@ -427,7 +431,7 @@ recovery :: (out: string, diagnostic: string, held: string) {
         stale := mesh;
         mesh, error = lit_surface();
         check(mesh.id != 0 && mesh.id != stale.id && !error, error);
-        check(!m.release_lit_mesh(stale) && !m.release_mesh(unlit), "reset invalidated both meshes");
+        check(!m.release_lit_mesh(stale) && !m.unload_mesh(unlit), "reset invalidated both meshes");
     }
 
     owner = begin();

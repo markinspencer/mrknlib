@@ -8,8 +8,8 @@ size :: 2;
 Scene :: struct {
     camera: m.Camera3D = .{position = .{0, 0, 5}, fovy = 60};
     quad: m.Mesh;
-    tile: m.Texture2D;
-    copies: [4] m.Mesh_Instance;
+    plain, tiled: m.Material;
+    copies: [4] m.Matrix;
     font: m.Font;
     label_width: s32;
 }
@@ -17,13 +17,11 @@ Scene :: struct {
 draw :: (scene: *Scene) -> string {
     ok, error := m.begin_mode_3d(scene.camera);
     if !ok return error;
-    pose := m.Transform3.{offset = .{-2, 0, 0}};
-    mint := m.Color.{65, 211, 175, 255};
-    ok, error = m.draw_mesh(scene.quad, transform = pose, tint = mint);
+    ok, error = m.draw_mesh(scene.quad, scene.plain, m.matrix_translate(-2, 0, 0));
     if !ok return error;
-    ok, error = m.draw_mesh(scene.quad, texture = scene.tile);
+    ok, error = m.draw_mesh(scene.quad, scene.tiled, m.matrix_identity());
     if !ok return error;
-    ok, error = m.draw_mesh_instances(scene.quad, instances = scene.copies, texture = scene.tile);
+    ok, error = m.draw_mesh_instanced(scene.quad, scene.tiled, scene.copies);
     if !ok return error;
     ok, error = m.end_mode_3d();
     if !ok return error;
@@ -42,21 +40,27 @@ show :: (explicit_tile: string) -> string {
     defer m.close_window();
 
     scene: Scene;
-    vertices := m.Mesh_Vertex.[
-        .{.{-0.75,  0.75, 0}, .{0, 0}}, .{.{-0.75, -0.75, 0}, .{0, 1}},
-        .{.{ 0.75, -0.75, 0}, .{1, 1}}, .{.{ 0.75,  0.75, 0}, .{1, 0}}
-    ];
-    indices := u32.[0, 1, 2, 0, 2, 3];
-    scene.quad, error = m.create_mesh(vertices, indices);
-    if error return error;
-    defer m.release_mesh(scene.quad);
+    scene.quad = .{
+        vertex_count = 4, triangle_count = 2, indices = u32.[0, 1, 2, 0, 2, 3],
+        vertices = float32.[-0.75, 0.75, 0, -0.75, -0.75, 0, 0.75, -0.75, 0, 0.75, 0.75, 0],
+        texcoords = float32.[0, 0, 0, 1, 1, 1, 1, 0]
+    };
+    ok, error = m.upload_mesh(*scene.quad, dynamic = false);
+    if !ok return error;
+    defer m.unload_mesh(scene.quad);
 
     tile_path: string;
     tile_path, error = m.package_asset_path("tile.bmp", explicit_tile);
     if error return error;
-    scene.tile, error = m.load_texture(tile_path);
+    tile:, error = m.load_texture(tile_path);
     if error return error;
-    defer m.unload_texture(scene.tile);
+    scene.tiled = m.load_material_default();
+    defer m.unload_material(scene.tiled);
+    ok, error = m.set_material_texture(*scene.tiled, .DIFFUSE, tile);
+    if !ok return error;
+    scene.plain = m.load_material_default();
+    defer m.unload_material(scene.plain);
+    scene.plain.maps[m.MaterialMapIndex.DIFFUSE].color = .{65, 211, 175, 255};
 
     font_path: string;
     font_path, error = m.package_asset_path("6x13.bdf");
@@ -69,7 +73,7 @@ show :: (explicit_tile: string) -> string {
     for *copy, i: scene.copies {
         x := 1.6 + cast(float32) (i % 2) * 0.8;
         y := 0.4 - cast(float32) (i / 2) * 0.8;
-        copy.transform = .{x_axis = .{0.44, 0, 0}, y_axis = .{0, 0.44, 0}, offset = .{x, y, 0}};
+        copy.* = m.matrix_multiply(m.matrix_scale(0.44, 0.44, 1), m.matrix_translate(x, y, 0));
     }
     while true {
         reset_temporary_storage();

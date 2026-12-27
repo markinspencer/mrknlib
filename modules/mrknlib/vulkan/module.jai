@@ -12,12 +12,8 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         reason := shutdown();
         if reason return false, reason, 0;
     }
-    for mesh: meshes {
-        if !find_mesh(mesh.mesh_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the meshes.", 0;
-        }
-    }
-    lost := lost_textures(batches);
+    lost := lost_meshes(meshes);
+    if !lost lost = lost_textures(batches);
     if lost return false, lost, 0;
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
     error: string;
@@ -70,59 +66,61 @@ draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Tria
 }
 
 create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                vertices: [] [5] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
-    bytes: [] u8 = .{vertices.count * size_of(vertices[0]), xx vertices.data};
-    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = false);
+                arrays: Mesh_Arrays, facts: Mesh_Facts) -> u64, string {
+    mesh, error := prepare_mesh(window, drawable_width, drawable_height, facts);
+    if error return 0, error;
+    interleave_vertices(mesh.mapped, arrays, facts.vertex_count);
+    for SEPARATE_ARRAYS if facts.array_bytes[it] memcpy(cast(*u8) mesh.mapped + mesh.offsets[it], arrays[it].data, arrays[it].count);
+    INDICES :: cast(s64) renderer_types.MeshBuffer.INDICES;
+    memcpy(cast(*u8) mesh.mapped + mesh.offsets[INDICES], arrays[INDICES].data, arrays[INDICES].count);
+    return number_mesh(mesh), "";
 }
 
 create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                    vertices: [] [8] float32, indices: [] u32, bounds: [3] float32) -> u64, string {
-    bytes: [] u8 = .{vertices.count * size_of(vertices[0]), xx vertices.data};
-    return upload_mesh(window, drawable_width, drawable_height, bytes, indices, bounds, lit = true);
-}
-
-upload_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                vertices: [] u8, indices: [] u32, bounds: [3] float32, lit: bool) -> u64, string {
-    if last_mesh_id == 0xffffffffffffffff return 0, "No more mesh IDs are available.";
-    error := prepare_resource(window, drawable_width, drawable_height);
+                    vertices: [] [8] float32, indices: [] u32, facts: Mesh_Facts) -> u64, string {
+    mesh, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
-
-    mesh := resource_slot(*renderer.meshes);
-    vertex_bytes := vertices.count;
-    index_bytes := indices.count * size_of(u32);
-    error = create_host_buffer(*mesh.storage, vertex_bytes + index_bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
-    if error {
-        if renderer.retiring return 0, shutdown_after_error(error);
-        destroy_resource(mesh);
-        return 0, error;
-    }
-    copy_mesh_vertices(mesh.storage.mapped, vertices, lit);
-    memcpy(cast(*u8) mesh.storage.mapped + vertex_bytes, indices.data, index_bytes);
-    vkUnmapMemory(renderer.device, mesh.storage.memory);
-    mesh.storage.mapped = null;
-    mesh.index_offset = xx vertex_bytes;
-    mesh.index_count = xx indices.count;
-    mesh.bounds = bounds;
-    mesh.lit = lit;
-    last_mesh_id += 1;
-    mesh.id = last_mesh_id;
-    return mesh.id, "";
+    copy_lit_vertices(mesh.mapped, vertices);
+    offset := mesh.offsets[renderer_types.MeshBuffer.INDICES];
+    memcpy(cast(*u8) mesh.mapped + offset, indices.data, indices.count * size_of(u32));
+    return number_mesh(mesh), "";
 }
 
-mesh_bounds :: (id: u64, lit := false) -> [3] float32, bool {
+mesh_facts :: (id: u64) -> *Mesh_Facts {
     mesh := find_mesh(id);
-    if !mesh || mesh.lit != lit return .{}, false;
-    return mesh.bounds, true;
+    return ifx mesh then *mesh.facts else null;
 }
 
-queue_mesh :: (id: u64) {
-    mesh := find_mesh(id);
+queue_mesh :: (id: u64) -> slot: s64 {
+    mesh, slot := find_mesh(id);
     if mesh mesh.queued_id = id;
+    return slot;
+}
+
+update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
+    error := recycle_commands();
+    if error return shutdown_after_error(error);
+    mesh := find_mesh(id);
+    if mesh.queued_id {
+        mesh, error = copy_queued_mesh(id);
+        if error return ifx renderer.retiring then shutdown_after_error(error) else error;
+    }
+    using renderer_types.MeshBuffer;
+    first_value := offset / size_of(float32);
+    if buffer == {
+        case .POSITION; write_values(mesh.mapped, MESH_VERTEX_BYTES, 3, first_value, data);
+        case .TEXCOORD; write_values(cast(*u8) mesh.mapped + size_of([3] float32), MESH_VERTEX_BYTES, 2, first_value, data);
+        case;           memcpy(cast(*u8) mesh.mapped + mesh.offsets[buffer] + offset, data.data, data.count);
+    }
+    mesh.facts = facts;
+    return "";
 }
 
 release_mesh :: (id: u64, lit := false) -> bool {
     mesh := find_mesh(id);
-    return mesh && mesh.lit == lit && release_resource(mesh);
+    if !mesh || mesh.facts.lit != lit return false;
+    table_remove(*renderer.mesh_slots, id);
+    return release_resource(mesh);
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
@@ -138,7 +136,6 @@ create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
     format := ifx float then FLOAT_FORMAT else .R8G8B8A8_UNORM;
     id, error := allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0, format = format);
-    if !error last_texture_id = renderer_types.depth_id(id);
     return id, error;
 }
 
@@ -158,13 +155,18 @@ texture_size :: (id: u64) -> s32, s32, bool {
     return xx texture.extent.width, xx texture.extent.height, texture.initialized || texture.queued_id != 0;
 }
 
-check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
+check_mesh_filter :: (id: u64) -> string {
     if find_texture(id).format == renderer.depth_format return "A mesh can show the depth of a render texture with .POINT only.";
-    if filter == .TRILINEAR && !find_texture(id).mipmapped {
-        return "Trilinear filtering needs mip levels. Call gen_texture_mipmaps() first or load the texture from an image after image_mipmaps().";
-    }
     if !renderer.linear_filtering return "This Vulkan device cannot linearly filter RGBA8 textures.";
     return "";
+}
+
+has_mip_levels :: (id: u64) -> bool {
+    return find_texture(id).mipmapped;
+}
+
+is_opaque_texture :: (id: u64) -> bool {
+    return find_texture(id).opaque;
 }
 
 is_render_target :: (id: u64) -> bool {
@@ -316,6 +318,7 @@ shutdown :: () -> string {
         array_free(textures);
         for *mesh: meshes destroy_resource(mesh);
         array_free(meshes);
+        deinit(*mesh_slots);
         destroy_swapchain();
         destroy_mesh_samplers(device, *mesh_samplers);
         destroy_passes(byte_passes);
@@ -332,6 +335,7 @@ shutdown :: () -> string {
 #scope_file
 
 #import "Basic";
+#import "Hash_Table";
 #import "Vulkan";
 renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
@@ -342,7 +346,6 @@ EFFECT_BYTES :: size_of([4] float32);
 INSTANCES_PER_DRAW :: 1024;
 MESH_BYTES :: size_of(Mesh_Data);
 LIT_MESH_BYTES :: size_of(Lit_Mesh_Data);
-LIT_MESH_VERTEX_BYTES :: size_of([8] float32);
 #assert LIT_MESH_BYTES == 132;
 #assert offset_of(Lit_Mesh_Data, "normal") == MESH_BYTES;
 #assert offset_of(Lit_Mesh_Data, "light") == 116;
@@ -366,7 +369,7 @@ Texture_Image :: struct {
     binding: VkDescriptorSet;
     framebuffer, depth_framebuffer: VkFramebuffer;
     levels: u32;
-    initialized, mipmapped: bool;
+    initialized, mipmapped, opaque: bool;
 }
 
 Host_Buffer :: struct {
@@ -378,12 +381,12 @@ Host_Buffer :: struct {
 
 Mesh_Buffer :: struct {
     id, queued_id: u64;
-    storage: Host_Buffer;
-    index_offset: VkDeviceSize;
-    index_count: u32;
-    bounds: [3] float32;
-    lit: bool;
+    using storage: Host_Buffer;
+    offsets: [renderer_types.MESH_BUFFERS] s64;
+    facts: Mesh_Facts;
 }
+
+SEPARATE_ARRAYS :: renderer_types.MeshBuffer.[.NORMAL, .COLOR, .TANGENT, .TEXCOORD2, .BONEINDICES, .BONEWEIGHTS];
 
 Image :: struct {
     handle: VkImage;
@@ -399,12 +402,11 @@ Pipeline_Key :: struct {
     blend: Blend;
     output: Output;
     source: Source;
-    filter: TextureFilter;
-    effect, depth, instanced, lit: bool;
+    effect, depth, instanced, lit, smooth, opaque, colored: bool;
     sampling: Sampling;
-    padding: u8;
+    padding: [3] u8;
 }
-#assert size_of(Pipeline_Key) == size_of(Blend) + 12;
+#assert size_of(Pipeline_Key) == size_of(Blend) + 16;
 
 Pipeline :: struct {
     key: Pipeline_Key;
@@ -450,7 +452,7 @@ Renderer :: struct {
     shown_copy: s64;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
-    mesh_id_base: u64;
+    mesh_slots: Table(u64, s64);
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
@@ -462,11 +464,10 @@ Renderer :: struct {
     pending: [3] VkFence;
     pending_count: u32;
     retiring, linear_filtering: bool;
+    strongest_anisotropy: float32;
 }
 
 renderer: Renderer;
-last_texture_id: u64;
-last_mesh_id: u64;
 
 shutdown_after_error :: (error: string) -> string {
     reason := shutdown();
@@ -549,12 +550,12 @@ failure :: (operation: string, result: VkResult) -> string {
     return tprint("Vulkan % failed (%).", operation, result);
 }
 
-#scope_file
-
 creation_failure :: (operation: string, result: VkResult, output: *$Handle) -> string {
     output.* = null;
     return failure(operation, result);
 }
+
+#scope_file
 
 has_extension :: (extensions: [] VkExtensionProperties, name: string) -> bool {
     for extension: extensions if to_string(extension.extensionName) == name return true;
@@ -735,8 +736,11 @@ create_device :: (family: u32, maintenance: string) -> string {
     fences: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR = .{
         sType = .PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR, swapchainMaintenance1 = VK_TRUE
     };
+    available: VkPhysicalDeviceFeatures;
+    vkGetPhysicalDeviceFeatures(physical, *available);
+    wanted := VkPhysicalDeviceFeatures.{samplerAnisotropy = available.samplerAnisotropy};
     device_info: VkDeviceCreateInfo = .{
-        sType = .DEVICE_CREATE_INFO, queueCreateInfoCount = 1, pQueueCreateInfos = *queue_info,
+        sType = .DEVICE_CREATE_INFO, queueCreateInfoCount = 1, pQueueCreateInfos = *queue_info, pEnabledFeatures = *wanted,
         enabledExtensionCount = 2, ppEnabledExtensionNames = extensions.data, pNext = *fences
     };
     result := vkCreateDevice(physical, *device_info, null, *device);
@@ -745,6 +749,9 @@ create_device :: (family: u32, maintenance: string) -> string {
     rgba: VkFormatProperties;
     vkGetPhysicalDeviceFormatProperties(physical, .R8G8B8A8_UNORM, *rgba);
     linear_filtering = (rgba.optimalTilingFeatures & .SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+    properties: VkPhysicalDeviceProperties;
+    vkGetPhysicalDeviceProperties(physical, *properties);
+    strongest_anisotropy = ifx available.samplerAnisotropy then properties.limits.maxSamplerAnisotropy else 1;
     depth_format = find_depth_format();
 
     pool_info: VkCommandPoolCreateInfo = .{
@@ -947,6 +954,14 @@ create_depth_buffer :: () -> string {
     return error;
 }
 
+lost_meshes :: (draws: [] Mesh_Draw) -> error: string {
+    for draws {
+        kept := it.slot < renderer.meshes.count && renderer.meshes[it.slot].queued_id == it.mesh_id;
+        if !kept return "Renderer reset before presentation. Recreate the meshes.";
+    }
+    return "";
+}
+
 lost_textures :: (batches: [] Batch) -> error: string {
     for batch: batches {
         if batch.output_id && !find_texture(batch.output_id, queued = true) {
@@ -966,6 +981,10 @@ prepare_pipelines :: (batches: [] Batch) -> error: string, harmless: bool {
         if batch.mesh && !batch.texture_id && !renderer.solid_texture.image {
             error = prepare_solid_texture();
             if error return error, false;
+        }
+        if batch.smooth {
+            error = prepare_mesh_sampler(renderer.device, *renderer.mesh_samplers, batch.sampling, renderer.strongest_anisotropy);
+            if error return error, !renderer.retiring;
         }
         texture := batch_texture(batch);
         pipeline := pipeline_slot(batch, texture);
@@ -991,11 +1010,12 @@ output_of :: (batch: Batch) -> Output {
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     using renderer.target;
     key := Pipeline_Key.{
-        blend = batch.blend, output = output_of(batch), source = source_of(texture), filter = batch.filter,
+        blend = batch.blend, output = output_of(batch), source = source_of(texture),
         effect = batch.effect.active, depth = batch.depth, instanced = batch.instanced, lit = batch.lit,
-        sampling = batch.sampling
+        smooth = batch.smooth, opaque = batch.opaque, colored = batch.colored, sampling = batch.sampling
     };
-    if !batch.sampling.outside key.sampling.wrap = .REPEAT;
+    if batch.smooth key.sampling = .{wrap = batch.sampling.wrap, outside = batch.sampling.outside && batch.sampling.wrap == .MIRROR_CLAMP};
+    if !key.sampling.outside key.sampling.wrap = .REPEAT;
     matches :: (candidate: *Pipeline) -> bool #expand {
         return memcmp(*candidate.key, *key, size_of(Pipeline_Key)) == 0;
     }
@@ -1079,8 +1099,8 @@ allocate_memory :: (requirements: VkMemoryRequirements, required: VkMemoryProper
     return tprint("Vulkan has no compatible memory with flags %.", required);
 }
 
-load_shader :: (name: string, effect := false, lit := false, filtered := false) -> VkShaderModule, string {
-    bytes, error := shader_files.load(.VULKAN, name, effect, lit, filtered);
+load_shader :: (name: string, set: shader_files.Shader_Set) -> VkShaderModule, string {
+    bytes, error := shader_files.load(.VULKAN, name, set);
     if error return null, error;
     defer SDL.SDL_free(bytes.data);
     info: VkShaderModuleCreateInfo = .{sType = .SHADER_MODULE_CREATE_INFO, codeSize = xx bytes.count, pCode = xx bytes.data};
@@ -1129,14 +1149,23 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     effect := batch.effect.active;
     name := ifx textured then "sprite" else "rectangle";
     if batch.depth name = ifx textured then "mesh" else "triangle";
-    if batch.lit name = "lit_mesh";
-    vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
-    filtered := batch.filter != .POINT;
-    vertex, error := load_shader(tprint("%.vert", vertex_name), lit = batch.lit);
+    vertex_name := ifx batch.instanced then "instances" else name;
+    set := shader_files.Shader_Set.DEFAULTS;
+    if batch.lit {
+        name, vertex_name = "lit_mesh", "lit_mesh";
+        set = .LIGHTING;
+    } else if batch.colored {
+        name = "colored_mesh";
+        vertex_name = ifx batch.instanced then "colored_instances" else name;
+        set = .VERTEX_COLORS;
+    }
+    vertex, error := load_shader(tprint("%.vert", vertex_name), set);
     if error return error;
     defer vkDestroyShaderModule(device, vertex, null);
-    suffix := ifx filtered then ".filtered" else ifx effect then ".effect" else "";
-    fragment, reason := load_shader(tprint("%%.frag", name, suffix), effect, lit = batch.lit, filtered = filtered);
+    suffix := ifx batch.smooth then ".filtered" else ifx effect then ".effect" else "";
+    if effect set = .EFFECTS;
+    if batch.smooth && !batch.colored set = .FILTERING;
+    fragment, reason := load_shader(tprint("%%.frag", name, suffix), set);
     if reason return reason;
     defer vkDestroyShaderModule(device, fragment, null);
 
@@ -1167,9 +1196,10 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     };
     if textured stages[1].pSpecializationInfo = *texture_reading;
 
-    bindings: [2] VkVertexInputBindingDescription = .[
+    bindings: [3] VkVertexInputBindingDescription = .[
         .{stride = size_of(Vertex), inputRate = .VERTEX},
-        .{binding = 3, stride = MESH_BYTES, inputRate = .INSTANCE}
+        .{binding = 3, stride = MESH_BYTES, inputRate = .INSTANCE},
+        .{}
     ];
     attributes: [12] VkVertexInputAttributeDescription = .[
         .{location = 0, format = .R32G32_SFLOAT, offset = offset_of(Vertex, "position")},
@@ -1209,20 +1239,15 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     blend: VkPipelineColorBlendStateCreateInfo = .{
         sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment
     };
-    pipeline_layout := ifx filtered then *target.filtered_layout else *target.layout;
+    pipeline_layout := ifx batch.smooth then *target.filtered_layout else *target.layout;
     if !pipeline_layout.* {
         layouts := VkDescriptorSetLayout.[texture_layout, mesh_samplers.layout];
-        if filtered {
-            error = prepare_mesh_samplers(device, *mesh_samplers);
-            if error return error;
-            layouts[1] = mesh_samplers.layout;
-        }
         constants: [2] VkPushConstantRange = .[
             .{stageFlags = .FRAGMENT_BIT, size = EFFECT_BYTES},
             .{stageFlags = .VERTEX_BIT, offset = EFFECT_BYTES, size = MESH_BYTES}
         ];
         layout_info: VkPipelineLayoutCreateInfo = .{
-            sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = ifx filtered then 2 else 1, pSetLayouts = layouts.data,
+            sType = .PIPELINE_LAYOUT_CREATE_INFO, setLayoutCount = ifx batch.smooth then 2 else 1, pSetLayouts = layouts.data,
             pushConstantRangeCount = constants.count, pPushConstantRanges = constants.data
         };
         result := vkCreatePipelineLayout(device, *layout_info, null, pipeline_layout);
@@ -1243,16 +1268,24 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     if batch.depth {
         input.vertexAttributeDescriptionCount = 2;
         if textured {
-            bindings[0] = .{binding = 2, stride = size_of([5] float32), inputRate = .VERTEX};
+            bindings[0] = .{binding = 2, stride = MESH_VERTEX_BYTES, inputRate = .VERTEX};
             attributes[0] = .{binding = 2, location = 0, format = .R32G32B32_SFLOAT};
             attributes[1] = .{binding = 2, location = 1, format = .R32G32_SFLOAT, offset = size_of([3] float32)};
             if batch.instanced {
-                input.vertexBindingDescriptionCount = bindings.count;
+                input.vertexBindingDescriptionCount = 2;
                 input.vertexAttributeDescriptionCount = 7;
                 for i: 0..4 {
                     attributes[2+i] = .{binding = 3, location = xx (2+i), format = .R32G32B32A32_SFLOAT,
                                          offset = xx (i * size_of([4] float32))};
                 }
+            }
+            if batch.colored {
+                bindings[input.vertexBindingDescriptionCount] = .{binding = 4, stride = size_of([4] u8), inputRate = .VERTEX};
+                attributes[input.vertexAttributeDescriptionCount] = .{
+                    binding = 4, location = input.vertexAttributeDescriptionCount, format = .R8G8B8A8_UNORM
+                };
+                input.vertexBindingDescriptionCount += 1;
+                input.vertexAttributeDescriptionCount += 1;
             }
             if batch.lit {
                 bindings[0].stride = LIT_MESH_VERTEX_BYTES;
@@ -1273,8 +1306,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         }
         raster.cullMode = .BACK_BIT;
         raster.frontFace = .COUNTER_CLOCKWISE;
-        opaque := batch.mesh && same_blend(batch.blend, .{});
-        if opaque attachment.blendEnable = VK_FALSE;
+        if batch.opaque && same_blend(batch.blend, .{}) attachment.blendEnable = VK_FALSE;
         info.pDepthStencilState = *tests;
     }
     result := vkCreateGraphicsPipelines(device, null, 1, *info, null, pipeline);
@@ -1549,10 +1581,9 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
             bound = pipeline;
         }
         draw_layout := layout;
-        if batch.filter != .POINT {
+        if batch.smooth {
             draw_layout = filtered_layout;
-            filter_index := ifx batch.filter == .TRILINEAR then 1 else 0;
-            sets := VkDescriptorSet.[texture.binding, mesh_samplers.sets[filter_index]];
+            sets := VkDescriptorSet.[texture.binding, mesh_samplers.sets[mesh_sampler_index(batch.sampling)]];
             vkCmdBindDescriptorSets(commands, .GRAPHICS, draw_layout, 0, sets.count, sets.data, 0, null);
         } else if texture {
             vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
@@ -1563,10 +1594,14 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
         if batch.mesh {
             call := *mesh_draws[next_mesh];
             next_mesh += 1;
-            mesh := find_mesh(call.mesh_id, queued = true);
+            mesh := *renderer.meshes[call.slot];
             offset: VkDeviceSize;
-            vkCmdBindVertexBuffers(commands, 2, 1, *mesh.storage.buffer, *offset);
-            vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
+            vkCmdBindVertexBuffers(commands, 2, 1, *mesh.buffer, *offset);
+            vkCmdBindIndexBuffer(commands, mesh.buffer, xx mesh.offsets[renderer_types.MeshBuffer.INDICES], .UINT32);
+            if batch.colored {
+                offset = xx mesh.offsets[renderer_types.MeshBuffer.COLOR];
+                vkCmdBindVertexBuffers(commands, 4, 1, *mesh.buffer, *offset);
+            }
             if batch.instanced {
                 remaining := batch.count;
                 offset := ifx batch.lit then *lit_start else *instance_start;
@@ -1574,7 +1609,7 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
                 while remaining {
                     count := min(remaining, INSTANCES_PER_DRAW);
                     vkCmdBindVertexBuffers(commands, 3, 1, *upload.buffer, offset);
-                    vkCmdDrawIndexed(commands, mesh.index_count, count, 0, 0, 0);
+                    vkCmdDrawIndexed(commands, call.index_count, count, 0, 0, 0);
                     native_draws.* += 1;
                     offset.* += cast(VkDeviceSize) (count * stride);
                     remaining -= count;
@@ -1582,7 +1617,7 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
                 continue;
             }
             vkCmdPushConstants(commands, draw_layout, .VERTEX_BIT, EFFECT_BYTES, MESH_BYTES, *call.data);
-            vkCmdDrawIndexed(commands, mesh.index_count, 1, 0, 0, 0);
+            vkCmdDrawIndexed(commands, call.index_count, 1, 0, 0, 0);
         } else if batch.depth {
             count := batch.count * VERTICES_PER_TRIANGLE;
             vkCmdDraw(commands, count, 1, first_3d, 0);
@@ -1606,24 +1641,60 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
     return null;
 }
 
-find_mesh :: (id: u64, queued := false) -> *Mesh_Buffer {
-    if !id || renderer.retiring return null;
-    meshes := renderer.meshes;
-    base := renderer.mesh_id_base;
-    if id >= base {
-        index := id - base;
-        if index < cast(u64) meshes.count {
-            mesh := *meshes[index];
-            key := ifx queued then mesh.queued_id else mesh.id;
-            if key == id return mesh;
-        }
+find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
+    if renderer.retiring return null, 0;
+    slot := table_find_pointer(*renderer.mesh_slots, id);
+    if !slot return null, 0;
+    return *renderer.meshes[slot.*], slot.*;
+}
+
+prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, facts: Mesh_Facts) -> *Mesh_Buffer, string {
+    error := prepare_resource(window, drawable_width, drawable_height);
+    if error return null, error;
+    mesh := resource_slot(*renderer.meshes);
+    mesh.facts = facts;
+    bytes := facts.vertex_count * ifx facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
+    for SEPARATE_ARRAYS {
+        mesh.offsets[it] = bytes;
+        bytes += facts.array_bytes[it];
     }
-    mesh := find_resource(meshes, id, queued);
-    if mesh {
-        index := cast(u64) (mesh - meshes.data);
-        if id >= index renderer.mesh_id_base = id - index;
+    mesh.offsets[renderer_types.MeshBuffer.INDICES] = bytes;
+    bytes += facts.index_count * size_of(u32);
+    error = create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
+    if !error return mesh, "";
+    if renderer.retiring return null, shutdown_after_error(error);
+    destroy_resource(mesh);
+    return null, error;
+}
+
+number_mesh :: (mesh: *Mesh_Buffer) -> id: u64 {
+    mesh.id = renderer_types.take_ids();
+    place_mesh(mesh);
+    return mesh.id;
+}
+
+place_mesh :: (mesh: *Mesh_Buffer) {
+    if !renderer.mesh_slots.allocator.proc renderer.mesh_slots.allocator = context.default_allocator;
+    table_set(*renderer.mesh_slots, mesh.id, mesh - renderer.meshes.data);
+}
+
+copy_queued_mesh :: (id: u64) -> *Mesh_Buffer, error: string {
+    error := check_allocation_limit();
+    if error return null, error;
+    copy := resource_slot(*renderer.meshes);
+    queued := find_mesh(id);
+    error = create_host_buffer(*copy.storage, queued.capacity, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
+    if error {
+        if !renderer.retiring destroy_resource(copy);
+        return null, error;
     }
-    return mesh;
+    memcpy(copy.mapped, queued.mapped, queued.capacity);
+    copy.offsets = queued.offsets;
+    copy.facts = queued.facts;
+    copy.id = id;
+    queued.id = 0;
+    place_mesh(copy);
+    return copy, "";
 }
 
 find_texture :: (id: u64, queued := false) -> *Texture_Image {
@@ -1688,7 +1759,6 @@ resource_slot :: (resources: *[..] $Resource) -> *Resource {
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                      width: s32, height: s32, pixels: [] u8, pitch: s64, supplied_levels: s32 = 1,
                      format := VkFormat.R8G8B8A8_UNORM) -> u64, string {
-    if last_texture_id >= 0xfffffffffffffffe return 0, "No more texture IDs are available.";
     error := prepare_resource(window, drawable_width, drawable_height);
     if error return 0, error;
 
@@ -1704,10 +1774,10 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
         destroy_resource(texture);
         return 0, error;
     }
-    last_texture_id += 1;
-    texture.id = last_texture_id;
-    texture.picture_id = last_texture_id;
+    texture.id = renderer_types.take_ids(ifx pixels.count then 1 else 2);
+    texture.picture_id = texture.id;
     texture.initialized = pixels.count != 0;
+    texture.opaque = pixels.count && all_opaque(pixels);
     return texture.id, "";
 }
 
@@ -1735,7 +1805,10 @@ change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) ->
         imageSubresource = .{aspectMask = .COLOR_BIT, layerCount = 1}
     };
     error = copy_levels(texture, .UPLOAD, VkBufferImageCopy.[copy]);
-    if !error texture.initialized = true;
+    if !error {
+        texture.initialized = true;
+        texture.opaque &= all_opaque(pixels);
+    }
     return error;
 }
 
@@ -1795,12 +1868,12 @@ replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32
         replacement.queued_id = previous.queued_id;
         previous.queued_id = 0;
     } else {
-        last_texture_id += 1;
-        replacement.picture_id = last_texture_id;
+        replacement.picture_id = renderer_types.take_ids();
     }
     release_resource(previous);
     replacement.id = id;
     replacement.initialized = true;
+    replacement.opaque = !renderable && all_opaque(pixels);
     return "";
 }
 

@@ -3,7 +3,9 @@
 Use the [3D comparison](geometry.md) to run the same fixture on both
 renderers. The commands below show the Vulkan checks. For optional vertex
 normals and directional lighting, run the [lighting checks](lighting.md).
-For per-draw sampling modes, use the [filtering checks](filtering.md).
+The [3D mesh checks](meshes-3d.md) cover colors on the vertices, transparency,
+repeated textures, changes and who frees what. For filters, use the
+[filtering checks](filtering.md).
 
 Use a connected Windows x64 desktop with one pixel per logical unit.
 Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer)
@@ -47,8 +49,7 @@ down negative Z with a 90-degree vertical field of view. At distance
 [cube](../../examples/shared/cube.jai) and 2 by 2 image. The cube
 spans -1 to 1 on each local axis.
 Red (240, 48, 48) and green (48, 208, 112) form the top row. Blue
-(72, 128, 240) and yellow (252, 216, 72) form the bottom row. Expect
-opaque colors even where the uploaded alpha is 0 or 85.
+(72, 128, 240) and yellow (252, 216, 72) form the bottom row.
 
 | Cube center | Local face | Columns | Upper left and right | Lower left and right |
 | --- | --- | --- | --- | --- |
@@ -86,8 +87,8 @@ changes these samples. The background is (17, 24, 39).
 3. Inspect `replacement.bmp`. The replacement scales the two local axes
    unequally and rotates them by about 26.6 degrees. Its projected
    corners are (220, 240), (316, 192), and (196, 192). Expect 2,880
-   pixels of RGB (24, 128, 160) on the same background. UV (-1, 2)
-   clamps to blue. The tint multiplies red by one third and blue by
+   pixels of RGB (24, 128, 160) on the same background. The texture has the wrap
+   mode `.CLAMP`, so UV (-1, 2) shows blue. The tint multiplies red by one third and blue by
    two thirds. Both the mesh and the texture were released before
    the second submission.
 

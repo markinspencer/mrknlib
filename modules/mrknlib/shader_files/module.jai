@@ -1,6 +1,14 @@
 Backend :: enum { VULKAN; D3D12; }
 
-load :: (backend: Backend, module: string, effect := false, lit := false, filtered := false) -> [] u8, string {
+Shader_Set :: enum {
+    DEFAULTS;
+    LIGHTING;
+    FILTERING;
+    EFFECTS;
+    VERTEX_COLORS;
+}
+
+load :: (backend: Backend, module: string, set: Shader_Set) -> [] u8, string {
     base := paths.executable_directory();
     format := ifx backend == .VULKAN then "Vulkan SPIR-V" else "Direct3D 12 DXIL";
     folder := ifx backend == .VULKAN then "shaders" else "dxil";
@@ -16,7 +24,7 @@ load :: (backend: Backend, module: string, effect := false, lit := false, filter
     if !code return .{}, tprint("%: could not load % (%). %", format, path, to_string(SDL.SDL_GetError()), help);
 
     bytes: [] u8 = .{xx size, xx code};
-    error := validate(backend, format, folder, base, path, module, bytes, effect, lit, filtered, help);
+    error := validate(backend, format, folder, base, path, module, bytes, set, help);
     if error {
         SDL.SDL_free(code);
         return .{}, error;
@@ -37,22 +45,27 @@ default_modules :: string.["rectangle.vert", "rectangle.frag", "sprite.vert", "s
 lighting_modules :: string.["lit_mesh.vert", "lit_mesh.frag"];
 filtered_modules :: string.["mesh.filtered.frag", "lit_mesh.filtered.frag"];
 effect_modules :: string.["rectangle.effect.frag", "sprite.effect.frag"];
+vertex_color_modules :: string.["colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag"];
+
+manifest_of :: (set: Shader_Set) -> file_name: string, modules: [] string {
+    if set == {
+        case .LIGHTING;      return "lighting.sha256", lighting_modules;
+        case .FILTERING;     return "filtering.sha256", filtered_modules;
+        case .EFFECTS;       return "effects.sha256", effect_modules;
+        case .VERTEX_COLORS; return "vertex-colors.sha256", vertex_color_modules;
+    }
+    return "defaults.sha256", default_modules;
+}
 
 validate :: (backend: Backend, format: string, folder: string, base: string, path: string,
-             module: string, bytes: [] u8, effect: bool, lit: bool, filtered: bool, help: string) -> string {
+             module: string, bytes: [] u8, set: Shader_Set, help: string) -> string {
     words := cast(*u32) bytes.data;
     valid := ifx backend == .VULKAN then bytes.count >= 20 && bytes.count % 4 == 0 && words[0] == 0x07230203
                                   else is_dxil_container(bytes);
     if !valid return tprint("%: invalid shader format in %. %", format, path, help);
 
-    manifest_name := ifx filtered then "filtering.sha256" else ifx lit then "lighting.sha256"
-                     else ifx effect then "effects.sha256" else "defaults.sha256";
+    manifest_name, names := manifest_of(set);
     manifest := tprint("%%/%", base, folder, manifest_name);
-    names: [] string;
-    if filtered names = filtered_modules;
-    else if lit names = lighting_modules;
-    else if effect names = effect_modules;
-    else names = default_modules;
     length: u64;
     sums := cast(*Digest.Sha256_Sum) SDL.SDL_LoadFile(temp_c_string(manifest), *length);
     defer SDL.SDL_free(sums);

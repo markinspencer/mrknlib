@@ -3,6 +3,7 @@
 #import "mrknlib";
 Win :: #import "Windows";
 capture :: #import,dir "capture";
+#load "mesh_shared.jai";
 
 TITLE :: "mrknlib texture updates";
 WIDTH :: 320;
@@ -147,11 +148,20 @@ load_two_levels :: () -> Texture2D {
     return texture;
 }
 
-draw_level :: (quad: Mesh, texture: Texture2D, x: float32, size: float32, y: float32 = 0) {
-    half := size / 2;
-    ok, error := draw_mesh(quad, texture, .TRILINEAR, transform = .{
-        x_axis = .{half, 0, 0}, y_axis = .{0, half, 0}, offset = .{x + half - WIDTH / 2, HEIGHT / 2 - 100 - y - half, -HEIGHT / 2}});
+set_sampling :: (texture: Texture2D, filter: TextureFilter, wrap: TextureWrap) {
+    ok, error := set_texture_filter(texture, filter);
     check(ok, error);
+    ok, error = set_texture_wrap(texture, wrap);
+    check(ok, error);
+}
+
+draw_level :: (quad: Mesh, texture: Texture2D, x: float32, size: float32, y: float32 = 0) {
+    set_sampling(texture, .TRILINEAR, .CLAMP);
+    half := size / 2;
+    ok, error := draw_mesh(quad, showing(texture), matrix_of(.{
+        x_axis = .{half, 0, 0}, y_axis = .{0, half, 0}, offset = .{x + half - WIDTH / 2, HEIGHT / 2 - 100 - y - half, -HEIGHT / 2}}));
+    check(ok, error);
+    set_sampling(texture, .POINT, .REPEAT);
 }
 
 draw_scene :: (quad: Mesh, tile: Texture2D, leveled: Texture2D) {
@@ -197,8 +207,7 @@ expected :: (x: s64, y: s64) -> [3] u8 {
 }
 
 check_scene :: (directory: string) {
-    vertices := Mesh_Vertex.[.{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}];
-    quad, error := create_mesh(vertices, u32.[0, 1, 2, 0, 2, 3]);
+    quad, error := mesh_from(WIDE_QUAD, QUAD_INDICES);
     check(!error, error);
     tile := load_tile(blue_tile());
     leveled := load_two_levels();
@@ -256,8 +265,7 @@ draw_checkers_into :: (target: RenderTexture2D) {
 }
 
 check_mipmaps :: (directory: string) {
-    vertices := Mesh_Vertex.[.{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}];
-    quad, error := create_mesh(vertices, u32.[0, 1, 2, 0, 2, 3]);
+    quad, error := mesh_from(WIDE_QUAD, QUAD_INDICES);
     check(!error, error);
     ok:, error = gen_texture_mipmaps(null);
     check_rejected(ok, error, "Provide a live texture. This one is empty or already unloaded.");

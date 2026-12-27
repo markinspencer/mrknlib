@@ -462,16 +462,16 @@ Look at the front faces. The mint arrow points up and the peach arrow
 points left. Resize the window to see the same view at a new aspect
 ratio. Press **Escape** or close the window to quit.
 
-See [indexed meshes](modules/mrknlib/3d.md#indexed-meshes) for
-vertex layout, UV coordinates, and resource lifetime. The
+See [meshes](modules/mrknlib/3d.md#meshes) for the arrays, materials and who
+releases what. The
 [mesh checks](verification/scenarios/mesh.md) compare visible faces,
 depth, and texture orientation and trace the shared allocation.
 
 ## Load a static OBJ model
 
 The [model example](examples/model.jai) loads a [cabin](assets/models/cabin.obj)
-with `load_obj()`. It uploads the vertices and indices with `create_mesh()`,
-then releases the CPU copy with `release_model()`. The cabin and its
+with `load_obj()`. It uploads the mesh with `upload_mesh()` and releases the CPU copy
+with `release_model()` at the end. The cabin and its
 16 by 8 pixel texture are original to this example.
 
 Set up [Jacket and MSVC](#build-the-standalone-consumer) and
@@ -512,23 +512,22 @@ camera, meshes, overlays and instance draws on both renderers.
 
 ## Measure mesh submission and frame time
 
-Inside a 3D view, call `draw_mesh(mesh)` for a solid mesh.
-Add `tint = color` to color it or `texture = image` to sample an image.
-For repeated geometry, pass the transforms and tints to
-[`draw_mesh_instances(mesh, instances = copies)`](modules/mrknlib/3d.md#draw-several-copies).
-Use `draw_mesh_instances_in_view()` to skip copies whose bounds lie
-outside the camera view. Supply `texture = image` for textured groups.
-The [frustum checks](verification/scenarios/frustum.md) compare
-the visible pixels as the camera moves past the edges of those bounds.
-See the [instance checks](verification/scenarios/instances.md)
-for ordering and depth across calls.
+Inside a 3D view, call `draw_mesh(mesh, material, transform)`. The
+[material](modules/mrknlib/3d.md#materials) holds the color and the texture. For
+repeated geometry, pass the transforms and tints to
+[`draw_mesh_instanced(mesh, material, transforms, tints)`](modules/mrknlib/3d.md#draw-several-copies).
+Add `cull = true` to skip copies whose bounds lie outside the camera view. The
+[frustum checks](verification/scenarios/frustum.md) compare the visible pixels as the
+camera moves past the edges of those bounds. See the
+[instance checks](verification/scenarios/instances.md) for ordering and depth across
+calls.
 
-Use [mesh texture filtering](modules/mrknlib/3d.md#choose-a-texture-filter)
-to soften a textured surface. Pass `filter = .BILINEAR` to mix the four
-nearest pixels. For a surface that recedes, call `image_mipmaps(*image)`
-before `load_texture_from_image(image)` and pass `filter = .TRILINEAR`.
-Ordinary draws use nearest sampling. The [filtering fixture](verification/scenarios/filtering.md)
-shows all three modes in one frame alongside a sprite and text.
+Use [`set_texture_filter`](modules/mrknlib/3d.md#the-texture-on-a-mesh) to soften a
+textured surface. `.BILINEAR` mixes the four nearest pixels. For a surface that recedes,
+call `image_mipmaps(*image)` before `load_texture_from_image(image)`, which then starts
+with `.TRILINEAR`. Other textures start with the nearest pixel. The
+[filtering fixture](verification/scenarios/filtering.md) shows all three modes in one
+frame alongside a sprite and text.
 
 To shade a mesh with one light, follow the
 [directional lighting guide](modules/mrknlib/lighting.md). Both renderers

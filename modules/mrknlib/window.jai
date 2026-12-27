@@ -281,6 +281,7 @@ close_window :: () {
             return;
         }
     }
+    ownership.release_all();
     reader := window.reader;
     release_input();
     SDL_RemoveEventWatch(follow_window, null);
@@ -318,6 +319,7 @@ renderer_types :: #import "mrknlib/renderer_types";
 
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
+ownership :: #import "mrknlib/ownership";
 platform :: #import "mrknlib/platform";
 using platform;
 timing :: #import "mrknlib/timing";

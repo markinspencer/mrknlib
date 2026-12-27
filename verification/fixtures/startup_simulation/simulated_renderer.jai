@@ -8,11 +8,6 @@ Transform3 :: struct {
     x, y, z, position: Vector3;
 }
 
-Mesh_Vertex :: struct {
-    position: Vector3;
-    u, v: float32;
-}
-
 Camera3D :: struct {
     fov_y: float32;
 }

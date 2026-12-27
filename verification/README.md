@@ -69,8 +69,10 @@ them shows a window.
 | Default 3D camera, clip planes and orthographic views in the window | [Camera views](scenarios/camera-views.md) |
 | Depth, lines, blending, clipping and render textures in 3D views | [3D views](scenarios/views-3d.md) |
 | Cubes, spheres, cylinders and other 3D shapes in the window | [3D shapes](scenarios/shapes-3d.md) |
+| Meshes, materials, changes to a mesh and who frees what | [Meshes and materials](scenarios/meshes-3d.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
 | Rays, boxes and spheres in 3D | [3D collisions](scenarios/collisions-3d.md) |
+| Generated meshes, tangents, rays at a mesh, in a window | [Generated meshes](scenarios/mesh-generators.md) |
 | Curves | [Splines](scenarios/splines.md) |
 | Colors | [Colors](scenarios/colors.md) |
 | CPU images, pixel formats | [Pixels](scenarios/pixels.md) |
@@ -78,6 +80,9 @@ them shows a window.
 | Screenshots and reading the window | [Reading the window](scenarios/reading-window.md) |
 | Generating and editing images | [Image editing](scenarios/image-editing.md) |
 | Painting into images | [Image painting](scenarios/image-painting.md) |
+| Reading glTF and GLB models | [glTF](scenarios/gltf.md) |
+| Reading IQM models and animations | [IQM](scenarios/iqm.md) |
+| Reading OBJ models and MTL materials | [OBJ](scenarios/obj.md) |
 | File contents | [Files](scenarios/files.md) |
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
@@ -158,7 +163,8 @@ to projection, triangle drawing, depth, or the 3D example. Compare both
 draw orders, clipped edges, face visibility, and the 2D overlay before
 and after a resize.
 
-Run the [indexed mesh checks](scenarios/mesh.md) on Windows after changes
+Run the [indexed mesh checks](scenarios/mesh.md) and the
+[mesh and material checks](scenarios/meshes-3d.md) on Windows after changes
 to mesh creation, transforms, sampling, 3D depth, or resource lifetime.
 Compare the textured cubes and their replacement. Trace the shared
 vertex and index buffer through its last use.

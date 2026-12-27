@@ -16,6 +16,7 @@ FRONT :: m.Vector3.{0, 0, 1};
 DARK :: m.Color.{17, 24, 39, 255};
 TINT :: m.Color.{255, 170, 255, 255};
 TEXEL :: u8.[200, 120, 80, 0];
+OPAQUE_TEXEL :: u8.[200, 120, 80, 255];
 LIGHT :: m.Directional_Light.{direction = .{0, 0, 3}, intensity = 0.75, ambient = 0.25};
 BASE_POSE :: m.Transform3.{offset = .{0, 0, -4}};
 
@@ -41,9 +42,10 @@ surface :: () -> [SURFACE_COUNT] V {
 
 unlit_surface :: () -> m.Mesh, string {
     provided := surface();
-    vertices: [SURFACE_COUNT] m.Mesh_Vertex;
+    vertices: [SURFACE_COUNT] Mesh_Vertex;
     for *vertex, i: provided vertices[i] = .{vertex.position, vertex.uv};
-    return m.create_mesh(vertices, INDICES);
+    mesh, error := mesh_from(vertices, INDICES);
+    return mesh, error;
 }
 
 lit_surface :: () -> m.Lit_Mesh, string {

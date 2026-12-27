@@ -12,9 +12,9 @@ Supply a position, UV and object-space normal for each vertex. Use the
 same indices as an unlit mesh when each vertex already has the right
 normal for every face that shares it. Duplicate a vertex at a hard crease
 if the adjacent faces have different normals there. At a smooth join,
-share the vertex and normal. All faces of a material can use one indexed
-mesh and one draw. The [OBJ loader](3d.md#static-obj-models) produces
-unlit positions and UVs. Callers supply normals when constructing a lit mesh.
+share the vertex and normal. All faces with one texture can use one indexed
+mesh and one draw. The [OBJ loader](3d.md#static-obj-models) gives positions and
+UVs only. Supply the normals yourself.
 
 Both excerpts fit in one function that returns a diagnostic string. Open
 a window before uploading the mesh.
@@ -51,9 +51,11 @@ Each `Mesh_Instance` supplies its own tint and transform. Use
 frustum. Both accept the same arguments. The renderer draws up to 1,024
 instances per native draw, with a second draw for 1,025 copies.
 
-The textured overloads accept the same [per-draw filter](3d.md#choose-a-texture-filter)
-as unlit meshes. For example, pass the following inside a 3D view, with a
-texture `image` that has [smaller levels](textures.md#smaller-levels).
+The textured overloads take the filter as an argument: `.POINT`, `.BILINEAR` or
+`.TRILINEAR`. Without it they use `.POINT`. They do not follow `set_texture_filter` or
+`set_texture_wrap`. Places outside of the texture always show its outer pixels.
+`.TRILINEAR` needs a texture with [smaller levels](textures.md#smaller-levels). For
+example, pass the following inside a 3D view.
 
 ```jai
 filtered, filter_error := mrknlib.draw_lit_mesh(mesh, image, filter = .TRILINEAR,
@@ -83,23 +85,24 @@ copy that should preserve the original visible faces.
 
 The shading factor is `clamp(ambient + intensity * max(0, dot(N, L)), 0, 1)`.
 RGB output is the texture's RGB times the tint RGB times this factor. Both
-colors use the same encoded 8-bit channel values as unlit meshes. The shader
-uses normalized channel values directly and writes opaque pixels.
+colors use the same encoded 8-bit channel values as other [meshes](3d.md#meshes).
+The shader uses normalized channel values directly and writes opaque pixels.
+The alpha of the texture does not count.
 
 For example, a linear gray of 0.6 is 203 in sRGB. Draw a white texture with
 that tint and `ambient = 0.3`. A face turned away from the light shows
 `203 * 0.3`, which rounds to 61. Scaling the linear value before encoding
 would give about 118. Choose `ambient` for the encoded result you want.
 
-Depth testing and texture coordinate handling follow the
-[indexed mesh rules](3d.md#indexed-meshes).
+The depth works as for [everything in a 3D view](3d.md#what-covers-what). Texture
+coordinates count from the top left corner, (0, 0), to the bottom right one, (1, 1).
 
 ## Limits and errors
 
 - Supply at most 16,777,216 vertices and at most 1 GiB of vertex and index
   data per upload, subject to available memory. Each lit vertex uses 32
   bytes. A frame can record up to 1 GiB of lit instance data, currently
-  132 bytes per copy. This limit is independent of unlit instance capacity.
+  132 bytes per copy. The copies of other meshes have a limit of their own.
 - A bad normal, position, UV or index returns a zero handle before allocating
   mesh storage. On a draw, invalid light data, stale handles, translucent
   tint and invalid transforms reject the entire call, including instances

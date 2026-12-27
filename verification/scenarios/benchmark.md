@@ -625,7 +625,7 @@ In sparse view the eye and target move right by 720 units. The last
 the sparse image. Expect background (17, 24, 39) everywhere else.
 The visible counts follow from this geometry. All three paths accept
 every object. The scalar reference and `instanced` send every object to
-the GPU. The `culled` path calls `draw_mesh_instances_in_view()`.
+the GPU. The `culled` path calls `draw_mesh_instanced()` with `cull = true`.
 Each invisible square in this scene lies entirely outside the view.
 Expect culling to skip 90, 900 and 9,000 copies in the sparse views.
 In full view expect the same draws and instances on both bulk paths.
@@ -708,8 +708,8 @@ objects in sparse view, expect 800,000 bytes of instance data in
 records addressed by the draws. Buffer capacity and memory traffic
 can differ.
 
-As a negative control, replace `draw_mesh_instances_in_view` with
-`draw_mesh_instances` in a disposable fixture. Rerun `trace culled`.
+As a negative control, replace `cull = path == .CULLED` with `cull = false`
+in a disposable fixture. Rerun `trace culled`.
 Expect 100 and 1,000 instances in the first two sparse frames.
 Expect exit 1 at 10,000 sparse with ten draws instead of one.
 Return to the original binary before measuring.

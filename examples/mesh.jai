@@ -11,20 +11,21 @@ show_mesh :: () -> string {
     cube: mrknlib.Mesh;
     cube, error = create_cube();
     if error return error;
-    defer mrknlib.release_mesh(cube);
+    defer mrknlib.unload_mesh(cube);
 
     arrow: mrknlib.Texture2D;
     arrow, error = create_arrow();
     if error return error;
-    defer mrknlib.unload_texture(arrow);
+    material := mrknlib.load_material_default();
+    defer mrknlib.unload_material(material);
+    ok, error = mrknlib.set_material_texture(*material, .DIFFUSE, arrow);
+    if !ok return error;
 
     camera := mrknlib.Camera3D.{position = .{0, 3, 5}, target = .{0, 0, 0}, fovy = 60};
-    left := mrknlib.Transform3.{
-        x_axis = .{0.8, 0, -0.6}, z_axis = .{0.6, 0, 0.8}, offset = .{-1.8, 0, 0}
-    };
-    right := mrknlib.Transform3.{
-        x_axis = .{0, 1, 0}, y_axis = .{-0.8, 0, -0.6}, z_axis = .{-0.6, 0, 0.8}, offset = .{1.8, 0, 0}
-    };
+    turn :: 36.87 * mrknlib.DEG2RAD;
+    left := mrknlib.matrix_multiply(mrknlib.matrix_rotate_y(turn), mrknlib.matrix_translate(-1.8, 0, 0));
+    right := mrknlib.matrix_multiply(mrknlib.matrix_rotate_z(90 * mrknlib.DEG2RAD), mrknlib.matrix_rotate_y(-turn));
+    right = mrknlib.matrix_multiply(right, mrknlib.matrix_translate(1.8, 0, 0));
     while !mrknlib.window_should_close() {
         reset_temporary_storage();
 
@@ -33,9 +34,11 @@ show_mesh :: () -> string {
         mrknlib.clear_background(.{17, 24, 39, 255});
         ok, error = mrknlib.begin_mode_3d(camera);
         if !ok return error;
-        ok, error = mrknlib.draw_mesh(cube, arrow, left, .{74, 237, 220, 255});
+        material.maps[mrknlib.MaterialMapIndex.DIFFUSE].color = .{74, 237, 220, 255};
+        ok, error = mrknlib.draw_mesh(cube, material, left);
         if !ok return error;
-        ok, error = mrknlib.draw_mesh(cube, arrow, right, .{255, 151, 101, 255});
+        material.maps[mrknlib.MaterialMapIndex.DIFFUSE].color = .{255, 151, 101, 255};
+        ok, error = mrknlib.draw_mesh(cube, material, right);
         if !ok return error;
         ok, error = mrknlib.end_mode_3d();
         if !ok return error;

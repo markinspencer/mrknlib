@@ -1,0 +1,67 @@
+# Verify IQM models and animations on Windows
+
+Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer).
+Run the [fixture](../fixtures/iqm.jai) from the project root in PowerShell. It needs no
+window and builds its own file in memory. For a picture beside the model it makes a
+temporary folder `mrknlib-iqm…` and removes it at the end.
+
+```powershell
+foreach ($backend in 'vulkan', 'd3d12') {
+    jaic verification/fixtures/iqm.jai -import_dir modules -exe build/iqm.exe - "mrkn_backend=$backend"
+    if ($LASTEXITCODE) { throw "The IQM fixture build failed for $backend" }
+    .\build\iqm.exe
+    if ($LASTEXITCODE) { throw "The IQM check failed for $backend" }
+}
+```
+
+Expect `2016 changed bits refused, 7296 still a model` and then `PASS IQM models`. The
+program exits with code `0` on success. The first mismatch prints `FAIL` with the values
+and exits with code `1`. A read outside the file data hits a protected page and ends the
+program.
+
+Run the [glTF checks](gltf.md) too after a change to `model_files/shared.jai`. Both readers
+use it.
+
+## Check the model
+
+The file has two meshes with 3 and 4 vertices and three bones. The expected values are
+calculated by hand from the numbers in the file. The
+[guide](../../modules/mrknlib/iqm.md) states each rule.
+
+| Case | Expected |
+| --- | --- |
+| Values of both meshes | Each mesh gets its own vertices. The corners of each triangle are reversed, as in raylib. |
+| Weights 255, 204 and 51 | 1, 0.8 and 0.2 |
+| Bone 9 of 3 with the weight 0 | Bone 0 |
+| Root at (1, 0, 0), turned by 90° around Z, twice as large | The same place |
+| Arm at (1, 0, 0) from the root, turned by 90° around X | (1, 2, 0), rotation (0.5, 0.5, 0.5, 0.5), size 2 |
+| Hand at (0, 0, 3) from the arm, half as high | (7, 2, 0), size (2, 1, 2) |
+| The hand in the frames 0 and 1 of `wave` and in `rest` | (4, 0, 6), (4, 2, 2) and (5, 0, 4) |
+| The same file without meshes and bones | Both animations. The model gives an error. |
+| A mesh without triangles, unusual number types, no bones | Left out, with a warning for the first two |
+| `skin.png` beside the model, `../skin.png` | The picture, then an error |
+
+## Check damaged files
+
+| Input | Expected |
+| --- | --- |
+| 55 wrong numbers | An error that names the place, less than 64 KiB requested, nothing left in memory. If only the animations are damaged, the model still loads, and the other way round. |
+| The file cut at every length, with the old and with the matching file size | An error if a needed part is missing |
+| Each bit flipped | An error, or a model whose vertices and bones exist. Nothing left in memory. |
+| 4294967295 frames without numbers, a limit reached in the first frame | An error about 1 GiB, nothing left in memory |
+
+## Look at a model on the screen
+
+Build a small program with `tools/build-project.ps1` and [Vulkan validation](clear.md). It
+loads `guy.iqm` and draws it with `guytex.png` as its `DIFFUSE` texture. The files come from the
+[raylib examples](https://github.com/raysan5/raylib/tree/master/examples/models/resources/models/iqm).
+[@culacant](https://github.com/culacant) made them and gave them away under
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/). They are not in this repository.
+
+Expect a yellow figure with a face, arms stretched out to the sides and readable letters
+`R` and `L` on its legs. Expect no validation message until the program has exited.
+
+On 2026-12-26 a comparison program read both files with raylib 6.2 as well. The mesh, all 14
+bones, the bind pose and the 61 frames of `jump` agreed within 0.000001. The frames of `dance`
+differ because of the size of the parent bones. An independent calculation with matrices gave
+the places that this reader returns.

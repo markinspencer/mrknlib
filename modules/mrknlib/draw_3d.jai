@@ -1,12 +1,3 @@
-Mesh :: struct {
-    id: u64;
-}
-
-Mesh_Vertex :: struct {
-    position: Vector3;
-    uv: Vector2;
-}
-
 Mesh_Instance :: struct {
     transform: Transform3;
     tint: Color = .{255, 255, 255, 255};
@@ -28,21 +19,8 @@ Directional_Light :: struct {
     ambient: float32 = 0.2;
 }
 
-create_mesh :: (vertices: [] Mesh_Vertex, indices: [] u32) -> Mesh, string {
-    bounds, error := validate_mesh(vertices, indices);
-    if error return .{}, error;
-
-    #assert size_of(Mesh_Vertex) == size_of([5] float32);
-    #assert offset_of(Mesh_Vertex, "uv") == size_of([3] float32);
-    packed: [] [5] float32 = .{vertices.count, xx vertices.data};
-    width, height := drawable_size();
-    window.stop_renderer = backend.shutdown;
-    id, upload_error := backend.create_mesh(window.handle, width, height, packed, indices, bounds);
-    return .{id}, upload_error;
-}
-
 create_lit_mesh :: (vertices: [] Lit_Mesh_Vertex, indices: [] u32) -> Lit_Mesh, string {
-    bounds, error := validate_mesh(vertices, indices);
+    facts, error := lit_mesh_facts(vertices, indices);
     if error return .{}, error;
 
     #assert size_of(Lit_Mesh_Vertex) == size_of([8] float32);
@@ -51,12 +29,8 @@ create_lit_mesh :: (vertices: [] Lit_Mesh_Vertex, indices: [] u32) -> Lit_Mesh, 
     packed: [] [8] float32 = .{vertices.count, xx vertices.data};
     width, height := drawable_size();
     window.stop_renderer = backend.shutdown;
-    id, upload_error := backend.create_lit_mesh(window.handle, width, height, packed, indices, bounds);
+    id, upload_error := backend.create_lit_mesh(window.handle, width, height, packed, indices, facts);
     return .{id}, upload_error;
-}
-
-release_mesh :: (mesh: Mesh) -> bool {
-    return window.handle != null && backend.release_mesh(mesh.id);
 }
 
 release_lit_mesh :: (mesh: Lit_Mesh) -> bool {
@@ -90,93 +64,88 @@ draw_triangle_3d :: (v1: Vector3, v2: Vector3, v3: Vector3, color: Color) -> boo
     return !error, error;
 }
 
-draw_mesh :: (mesh: Mesh, texture: Texture2D, transform: Transform3 = .{},
-              tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    return capture_mesh(mesh, *texture, transform, tint);
+draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string {
+    look, error := look_of(mesh, material, "draw_mesh");
+    if error return false, error;
+    if !look.index_count return true, "";
+    data: backend.Mesh_Data;
+    _, error = project_mesh(*data, look, columns_of(transform));
+    if error return false, error;
+    append_mesh(mesh.id, look, data);
+    return true, "";
 }
 
-draw_mesh :: (mesh: Mesh, texture: Texture2D, filter: TextureFilter, transform: Transform3 = .{},
-              tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    return capture_mesh(mesh, *texture, transform, tint, filter);
-}
+draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, tints: [] Color = .[], cull := false) -> bool, string {
+    look, error := look_of(mesh, material, "draw_mesh_instanced");
+    if error return false, error;
+    if tints.count && tints.count != transforms.count return false, "Provide one tint for each transform, or none.";
+    if transforms.count < 0 || (transforms.count && !transforms.data) || (tints.count && !tints.data) return false, "Provide valid transforms and tints.";
+    #if D3D12 for tints if it.a != 255 return false, refused_without_vulkan("draw_mesh_instanced", " with a transparent color");
+    if !transforms.count || !look.index_count return true, "";
 
-draw_mesh :: (mesh: $Mesh_Type/Mesh, transform: Transform3 = .{},
-              tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    return capture_mesh(mesh, null, transform, tint);
-}
-
-draw_mesh_instances :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance) -> bool, string {
-    return capture_mesh_instances(mesh, *texture, instances, cull = false);
-}
-
-draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance) -> bool, string {
-    return capture_mesh_instances(mesh, *texture, instances, cull = true);
-}
-
-draw_mesh_instances :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance, filter: TextureFilter) -> bool, string {
-    return capture_mesh_instances(mesh, *texture, instances, cull = false, filter = filter);
-}
-
-draw_mesh_instances_in_view :: (mesh: Mesh, texture: Texture2D, instances: [] Mesh_Instance, filter: TextureFilter) -> bool, string {
-    return capture_mesh_instances(mesh, *texture, instances, cull = true, filter = filter);
-}
-
-draw_mesh_instances :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string {
-    return capture_mesh_instances(mesh, null, instances, cull = false);
-}
-
-draw_mesh_instances_in_view :: (mesh: Mesh, instances: [] Mesh_Instance) -> bool, string {
-    return capture_mesh_instances(mesh, null, instances, cull = true);
+    next:, error = reserve_copies(*frame.instances, transforms.count);
+    if error return false, error;
+    count: s64;
+    for * transform: transforms {
+        draw := next + count;
+        tint := ifx tints.count then tints[it_index] else WHITE;
+        maximum:, error = project_mesh(draw, look, columns_of(transform.*), tint);
+        if error return false, error;
+        if cull && outside_view(draw.clip[3], maximum) continue;
+        if tint.a != 255 look.opaque = false;
+        count += 1;
+    }
+    if !count return true, "";
+    frame.instances.count += count;
+    append_mesh(mesh.id, look, copies = xx count);
+    return true, "";
 }
 
 draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture2D, lighting: Directional_Light = .{},
                   transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
-                                 call = "draw_lit_mesh");
+    return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false);
 }
 
 draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture2D, filter: TextureFilter, lighting: Directional_Light = .{},
                   transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
-                                 call = "draw_lit_mesh", filter = filter);
+    return capture_lit_instances(mesh, *texture, lighting, Mesh_Instance.[.{transform, tint}], cull = false, filter = filter);
 }
 
 draw_lit_mesh :: (mesh: $Mesh_Type/Lit_Mesh, lighting: Directional_Light = .{},
                   transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string {
-    return capture_lit_instances(mesh, null, lighting, Mesh_Instance.[.{transform, tint}], cull = false,
-                                 call = "draw_lit_mesh");
+    return capture_lit_instances(mesh, null, lighting, Mesh_Instance.[.{transform, tint}], cull = false);
 }
 
 draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
                             lighting: Directional_Light = .{}) -> bool, string {
-    return capture_lit_instances(mesh, *texture, lighting, instances, cull = false, call = "draw_lit_mesh_instances");
+    return capture_lit_instances(mesh, *texture, lighting, instances, cull = false);
 }
 
 draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
                                     lighting: Directional_Light = .{}) -> bool, string {
-    return capture_lit_instances(mesh, *texture, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view");
+    return capture_lit_instances(mesh, *texture, lighting, instances, cull = true);
 }
 
 draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
                             filter: TextureFilter, lighting: Directional_Light = .{}) -> bool, string {
-    return capture_lit_instances(mesh, *texture, lighting, instances, cull = false, call = "draw_lit_mesh_instances",
+    return capture_lit_instances(mesh, *texture, lighting, instances, cull = false,
                                  filter = filter);
 }
 
 draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance,
                                     filter: TextureFilter, lighting: Directional_Light = .{}) -> bool, string {
-    return capture_lit_instances(mesh, *texture, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view",
+    return capture_lit_instances(mesh, *texture, lighting, instances, cull = true,
                                  filter = filter);
 }
 
 draw_lit_mesh_instances :: (mesh: Lit_Mesh, instances: [] Mesh_Instance,
                             lighting: Directional_Light = .{}) -> bool, string {
-    return capture_lit_instances(mesh, null, lighting, instances, cull = false, call = "draw_lit_mesh_instances");
+    return capture_lit_instances(mesh, null, lighting, instances, cull = false);
 }
 
 draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, instances: [] Mesh_Instance,
                                     lighting: Directional_Light = .{}) -> bool, string {
-    return capture_lit_instances(mesh, null, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view");
+    return capture_lit_instances(mesh, null, lighting, instances, cull = true);
 }
 
 end_mode_3d :: () -> bool, string {
@@ -239,37 +208,129 @@ using platform;
 
 OUT_OF_RANGE :: "A 3D position must be finite and not too far away to calculate with.";
 
-validate_mesh :: (vertices: [] $Vertex, indices: [] u32) -> [3] float32, string {
-    if window.handle == null return .{}, "Open a window before creating a mesh.";
+Mesh_Look :: struct {
+    bounds: [3] float32;
+    index_count: u32;
+    texture_id: u64;
+    color: Color_Factors = .[1, 1, 1, 1];
+    sampling: backend.Sampling;
+    lit, opaque, smooth, colored: bool;
+}
+
+Color_Factors :: [4] float32;
+
+UNKNOWN_MESH :: "Provide an uploaded mesh. This one was never uploaded or is already unloaded.";
+
+look_of :: (mesh: Mesh, material: Material, $call: string) -> Mesh_Look, error: string {
+    NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
+    look: Mesh_Look;
+    if !frame.view.active return look, NO_VIEW;
+    facts := backend.mesh_facts(mesh.id);
+    if !facts || facts.lit return look, UNKNOWN_MESH;
+    error := material_error(material);
+    if error return look, error;
+    index_count := ifx facts.indexed then VERTICES_OF_A_TRIANGLE * mesh.triangle_count else mesh.vertex_count;
+    if index_count < 0 || index_count > facts.index_count return look, "A mesh cannot draw more triangles than it had in upload_mesh().";
+
+    shown := ifx material.maps.count then material.maps[MaterialMapIndex.DIFFUSE] else .{color = WHITE};
+    look.bounds = facts.bounds;
+    look.index_count = xx index_count;
+    look.color = color_factors(shown.color);
+    look.colored = facts.colored;
+    look.opaque = shown.color.a == 255 && !facts.transparent;
+    if shown.texture.id {
+        error = show_texture(*look, shown.texture);
+        if error return look, error;
+        look.sampling = backend.texture_sampling(shown.texture.id);
+        look.sampling.outside = facts.repeats;
+        look.smooth = look.sampling.filter != .POINT || look.sampling.smaller_levels;
+        if look.smooth error = backend.check_mesh_filter(shown.texture.id);
+        look.opaque &= backend.is_opaque_texture(shown.texture.id);
+    }
+    #if D3D12 {
+        if look.colored return look, refused_without_vulkan(call, " with colors on the vertices");
+        if !look.opaque return look, refused_without_vulkan(call, " with a transparent color");
+        if look.sampling.outside && look.sampling.wrap != .CLAMP return look, refused_without_vulkan(call, " with a repeated texture");
+    }
+    return look, error;
+}
+
+VERTICES_OF_A_TRIANGLE :: 3;
+
+look_of_lit :: (id: u64, texture: *Texture2D, filter: TextureFilter) -> Mesh_Look, error: string {
+    look := Mesh_Look.{lit = true, opaque = true, sampling = .{filter = filter, wrap = .CLAMP}};
+    if !frame.view.active return look, "Call begin_mode_3d() before drawing a mesh.";
+    facts := backend.mesh_facts(id);
+    if !facts || !facts.lit return look, "Provide a live mesh from create_lit_mesh().";
+    look.bounds = facts.bounds;
+    look.index_count = xx facts.index_count;
+    if !texture return look, "";
+    error := show_texture(*look, texture.*);
+    if error || filter == .POINT return look, error;
+    if filter != .BILINEAR && filter != .TRILINEAR return look, "Choose POINT, BILINEAR, or TRILINEAR mesh filtering.";
+    look.smooth = true;
+    look.sampling.smaller_levels = filter == .TRILINEAR;
+    if look.sampling.smaller_levels && !backend.has_mip_levels(texture.id) {
+        return look, "Trilinear filtering needs mip levels. Load the texture from an image after image_mipmaps().";
+    }
+    return look, backend.check_mesh_filter(texture.id);
+}
+
+show_texture :: (look: *Mesh_Look, texture: Texture2D) -> error: string {
+    if is_drawn_into(texture.id) return DRAWN_INTO_ITSELF;
+    error := prepare_depth(texture.id);
+    if error return warned_about_texture(error);
+    width, _, ready := backend.texture_size(texture.id);
+    if width == 0 return "Provide a live texture. This one is already unloaded.";
+    if !ready return "This render texture has no contents. Draw into it after begin_texture_mode() first.";
+    look.texture_id = texture.id;
+    return "";
+}
+
+lit_mesh_facts :: (vertices: [] Lit_Mesh_Vertex, indices: [] u32) -> backend.Mesh_Facts, error: string {
+    facts := backend.Mesh_Facts.{lit = true, indexed = true, vertex_count = vertices.count, index_count = indices.count};
+    if window.handle == null return facts, "Open a window before creating a mesh.";
     if !vertices.data || vertices.count <= 0 || vertices.count > 0x1000000 {
-        return .{}, "Provide between 1 and 16,777,216 mesh vertices.";
+        return facts, "Provide between 1 and 16,777,216 mesh vertices.";
     }
     if !indices.data || indices.count <= 0 || indices.count % 3 {
-        return .{}, "Provide mesh indices in groups of three.";
+        return facts, "Provide mesh indices in groups of three.";
     }
-    vertex_bytes := vertices.count * size_of(Vertex);
+    vertex_bytes := vertices.count * size_of(Lit_Mesh_Vertex);
     if indices.count > (0x40000000 - vertex_bytes) / size_of(u32) {
-        return .{}, "Mesh vertices and indices cannot exceed 1 GiB.";
+        return facts, "Mesh vertices and indices cannot exceed 1 GiB.";
     }
     for index: indices {
-        if index >= vertices.count return .{}, "Mesh index outside the vertex array.";
+        if index >= vertices.count return facts, "Mesh index outside the vertex array.";
     }
-
-    bounds: [3] float32;
     for *vertex: vertices {
         if !finite_vector(vertex.position) || !finite_point(vertex.uv) {
-            return .{}, "Mesh positions and texture coordinates must be finite.";
+            return facts, "Mesh positions and texture coordinates must be finite.";
         }
-        #if Vertex == Lit_Mesh_Vertex {
-            if !finite_vector(vertex.normal) || (vertex.normal.x == 0 && vertex.normal.y == 0 && vertex.normal.z == 0) {
-                return .{}, "Mesh normals must be finite and nonzero.";
-            }
+        if !finite_vector(vertex.normal) || (vertex.normal.x == 0 && vertex.normal.y == 0 && vertex.normal.z == 0) {
+            return facts, "Mesh normals must be finite and nonzero.";
         }
-        bounds[0] = max(bounds[0], Math.abs(vertex.position.x));
-        bounds[1] = max(bounds[1], Math.abs(vertex.position.y));
-        bounds[2] = max(bounds[2], Math.abs(vertex.position.z));
+        facts.bounds[0] = max(facts.bounds[0], Math.abs(vertex.position.x));
+        facts.bounds[1] = max(facts.bounds[1], Math.abs(vertex.position.y));
+        facts.bounds[2] = max(facts.bounds[2], Math.abs(vertex.position.z));
     }
-    return bounds, "";
+    return facts, "";
+}
+
+color_factors :: (color: Color) -> Color_Factors {
+    return .[color.r / 255.0, color.g / 255.0, color.b / 255.0, color.a / 255.0];
+}
+
+columns_of :: (matrix: Matrix) -> [4] Vector4 {
+    columns: [4] Vector4 = ---;
+    for * columns it.* = .{matrix.coef[0][it_index], matrix.coef[1][it_index], matrix.coef[2][it_index], matrix.coef[3][it_index]};
+    return columns;
+}
+
+columns_of :: (transform: Transform3) -> [4] Vector4 {
+    using transform;
+    return .[.{x_axis.x, x_axis.y, x_axis.z, 0}, .{y_axis.x, y_axis.y, y_axis.z, 0},
+             .{z_axis.x, z_axis.y, z_axis.z, 0}, .{offset.x, offset.y, offset.z, 1}];
 }
 
 finite_vector :: (v: Vector3) -> bool {
@@ -422,92 +483,48 @@ view_through :: (camera: Camera3D, width: float64, height: float64) -> View_3D, 
              scale_z = (ifx orthographic then 1.0 else far) / (far - near)}, "";
 }
 
-project :: (view: *View_3D, point: Vector3, direction := false) -> [4] float32 {
-    offset: Direction = .{point.x, point.y, point.z};
-    near: float64;
-    if !direction {
-        offset = difference(point, view.position);
-        near = view.near;
-    }
+project :: (view: *View_3D, point: Vector3, w: float64 = 1) -> [4] float32 {
+    offset := Direction.{point.x - w * view.position.x, point.y - w * view.position.y, point.z - w * view.position.z};
     distance := dot(offset, view.forward);
-    w := ifx !view.orthographic then distance else ifx direction then 0.0 else 1.0;
     return .[cast(float32) (dot(offset, view.right) * view.scale_x),
              cast(float32) (dot(offset, view.up) * view.scale_y),
-             cast(float32) ((distance - near) * view.scale_z),
-             cast(float32) w];
+             cast(float32) ((distance - w * view.near) * view.scale_z),
+             cast(float32) (ifx view.orthographic then w else distance)];
 }
 
-capture_mesh :: (mesh: Mesh, texture: *Texture2D, transform: Transform3, tint: Color,
-                 filter: TextureFilter = .POINT) -> bool, string {
-    bounds, error := mesh_draw_bounds(mesh.id, texture, "draw_mesh", filter);
-    if error return false, error;
-    draw := backend.Mesh_Draw.{mesh_id = mesh.id};
-    _, error = project_mesh(*draw.data, bounds, transform, tint);
-    if error return false, error;
-    append_mesh(draw, texture, filter = filter);
-    return true, "";
-}
-
-capture_mesh_instances :: (mesh: Mesh, texture: *Texture2D, instances: [] Mesh_Instance, cull: bool,
-                           filter: TextureFilter = .POINT) -> bool, string {
-    call := ifx cull then "draw_mesh_instances_in_view" else "draw_mesh_instances";
-    bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter);
-    if error return false, error;
-    if !instances.count return true, "";
-    if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
-
-    LIMIT :: 0x40000000 / size_of(backend.Mesh_Data);
-    if instances.count > LIMIT - frame.instances.count return false, "Mesh instance data cannot exceed 1 GiB per frame.";
-    total := frame.instances.count + instances.count;
-    if total > frame.instances.allocated {
-        array_reserve(*frame.instances, min(LIMIT, max(total, 2 * frame.instances.allocated)));
-    }
-    next := frame.instances.data + frame.instances.count;
-    count: s64;
-    for *instance: instances {
-        draw := next + count;
-        maximum, projection_error := project_mesh(draw, bounds, instance.transform, instance.tint);
-        if projection_error return false, projection_error;
-        if cull && outside_view(draw.clip[3], maximum) continue;
-        count += 1;
-    }
-    if !count return true, "";
-    frame.instances.count += count;
-    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, filter = filter);
-    return true, "";
+reserve_copies :: (copies: *[..] $Copy, added: s64) -> next: *Copy, error: string {
+    LIMIT :: 0x40000000 / size_of(Copy);
+    if added > LIMIT - copies.count return null, "The copies of all meshes in a frame cannot exceed 1 GiB.";
+    total := copies.count + added;
+    if total > copies.allocated array_reserve(copies, min(LIMIT, max(total, 2 * copies.allocated)));
+    return copies.data + copies.count, "";
 }
 
 capture_lit_instances :: (mesh: Lit_Mesh, texture: *Texture2D, lighting: Directional_Light,
-                          instances: [] Mesh_Instance, cull: bool, call: string,
-                          filter: TextureFilter = .POINT) -> bool, string {
-    bounds, error := mesh_draw_bounds(mesh.id, texture, call, filter, lit = true);
+                          instances: [] Mesh_Instance, cull: bool, filter: TextureFilter = .POINT) -> bool, string {
+    look, error := look_of_lit(mesh.id, texture, filter);
     if error return false, error;
-    light, light_error := light_data(lighting);
-    if light_error return false, light_error;
+    light:, error = light_data(lighting);
+    if error return false, error;
     if !instances.count return true, "";
     if instances.count < 0 || !instances.data return false, "Provide a valid mesh instance array.";
 
-    LIMIT :: 0x40000000 / size_of(backend.Lit_Mesh_Data);
-    if instances.count > LIMIT - frame.lit_instances.count return false, "Lit mesh instance data cannot exceed 1 GiB per frame.";
-    total := frame.lit_instances.count + instances.count;
-    if total > frame.lit_instances.allocated {
-        array_reserve(*frame.lit_instances, min(LIMIT, max(total, 2 * frame.lit_instances.allocated)));
-    }
-    next := frame.lit_instances.data + frame.lit_instances.count;
+    next:, error = reserve_copies(*frame.lit_instances, instances.count);
+    if error return false, error;
     count: s64;
     for *instance: instances {
+        if instance.tint.a != 255 return false, "A lit mesh needs an opaque tint.";
         draw := next + count;
-        maximum, projection_error := project_mesh(*draw.mesh, bounds, instance.transform, instance.tint);
-        if projection_error return false, projection_error;
-        normal_error := project_normals(*draw.normal, instance.transform);
-        if normal_error return false, normal_error;
+        maximum:, error = project_mesh(*draw.mesh, look, columns_of(instance.transform), instance.tint);
+        if !error error = project_normals(*draw.normal, instance.transform);
+        if error return false, error;
         if cull && outside_view(draw.mesh.clip[3], maximum) continue;
         draw.light = light;
         count += 1;
     }
     if !count return true, "";
     frame.lit_instances.count += count;
-    append_mesh(.{mesh_id = mesh.id}, texture, cast(u32) count, lit = true, filter = filter);
+    append_mesh(mesh.id, look, copies = xx count);
     return true, "";
 }
 
@@ -546,39 +563,15 @@ project_normals :: (normal: *[3] [3] float32, transform: Transform3) -> string {
     return "";
 }
 
-mesh_draw_bounds :: (id: u64, texture: *Texture2D, call: string, filter: TextureFilter, lit := false) -> [3] float32, string {
-    if !frame.view.active return .{}, "Call begin_mode_3d() before drawing a mesh.";
-    bounds, live := backend.mesh_bounds(id, lit);
-    if !live return .{}, tprint("Provide a live mesh to %().", call);
-    if !texture return bounds, "";
-    if is_drawn_into(texture.id) return .{}, DRAWN_INTO_ITSELF;
-    error := prepare_depth(texture.id);
-    if error return .{}, warned_about_texture(error);
-    width, _, ready := backend.texture_size(texture.id);
-    if width == 0 return .{}, tprint("Provide a live texture to %().", call);
-    if !ready return .{}, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
-    if filter != .POINT {
-        if filter != .BILINEAR && filter != .TRILINEAR return .{}, "Choose POINT, BILINEAR, or TRILINEAR mesh filtering.";
-        error = backend.check_mesh_filter(texture.id, filter);
-        if error return .{}, error;
-    }
-    return bounds, "";
-}
-
-project_mesh :: (draw: *backend.Mesh_Data, bounds: [3] float32, transform: Transform3, tint: Color) -> [4] float64, string {
-    if tint.a != 255 return .{}, "A mesh needs an opaque tint.";
-    draw.tint = .[tint.r / 255.0, tint.g / 255.0, tint.b / 255.0, 1];
-    for axis, i: Vector3.[transform.x_axis, transform.y_axis, transform.z_axis] {
-        draw.clip[i] = project(*frame.view, axis, direction = true);
-    }
-    draw.clip[3] = project(*frame.view, transform.offset);
+project_mesh :: (draw: *backend.Mesh_Data, look: Mesh_Look, columns: [4] Vector4, tint := WHITE) -> [4] float64, error: string {
+    factors := color_factors(tint);
+    for * draw.tint it.* = look.color[it_index] * factors[it_index];
+    for columns draw.clip[it_index] = project(*frame.view, .{it.x, it.y, it.z}, it.w);
     maximum: [4] float64;
     for *value, row: maximum {
         value.* = Math.abs(draw.clip[3][row]);
-        for bound, i: bounds value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
-        if !Math.is_finite(value.*) || value.* > 3.4e38 {
-            return .{}, "Mesh transform exceeds the finite clip coordinate range.";
-        }
+        for bound, i: look.bounds value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
+        if !Math.is_finite(value.*) || value.* > 3.4e38 return maximum, "Mesh transform exceeds the finite clip coordinate range.";
     }
     return maximum, "";
 }
@@ -596,13 +589,10 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
-append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture2D, instances: u32 = 0, lit := false,
-                       filter: TextureFilter = .POINT) {
-    backend.queue_mesh(draw.mesh_id);
-    picture_id: u64;
-    if texture picture_id = backend.queue_texture(texture.id);
-    append_inline(*frame.meshes, draw);
-    append_3d(max(instances, 1), picture_id, mesh = true, instanced = instances > 0, lit = lit, filter = filter);
+append_mesh :: inline (id: u64, look: Mesh_Look, data := backend.Mesh_Data.{}, copies: u32 = 0) {
+    append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, data});
+    append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
+                lit = look.lit, smooth = look.smooth, opaque = look.opaque, colored = look.colored, sampling = look.sampling});
 }
 
 queue_triangles :: (count: s64) {
@@ -615,16 +605,19 @@ queue_triangles :: (count: s64) {
             return;
         }
     }
-    append_3d(xx count);
+    append_3d(.{count = xx count});
 }
 
-append_3d :: inline (count: u32, texture_id: u64 = 0, mesh := false, instanced := false, lit := false,
-                     filter: TextureFilter = .POINT) {
+append_3d :: inline (added: backend.Batch) {
+    batch := added;
     first_in_window := !frame.output_id && !frame.window_has_depth;
     if first_in_window frame.window_has_depth = true;
-    append_inline(*frame.batches, backend.Batch.{output_id = frame.output_id, depth = true, clear_depth = first_in_window,
-                                                 clip = frame.clip, blend = frame.blend, count = count, mesh = mesh,
-                                                 texture_id = texture_id, instanced = instanced, lit = lit, filter = filter});
+    batch.output_id = frame.output_id;
+    batch.depth = true;
+    batch.clear_depth = first_in_window;
+    batch.clip = frame.clip;
+    batch.blend = frame.blend;
+    append_inline(*frame.batches, batch);
 }
 
 append_inline :: inline (items: *[..] $T, item: T) {

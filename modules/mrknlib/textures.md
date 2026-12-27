@@ -46,7 +46,8 @@ format become 255. Compressed formats return an error.
 
 An image with `mipmaps` above 1 brings its own smaller levels along, for example
 after [`image_mipmaps`](image-editing.md#size-and-direction). `tiles.mipmaps` has
-the same number. `.TRILINEAR` [meshes](3d.md#choose-a-texture-filter) need them.
+the same number. On Direct3D 12 this is the only way to smaller levels for a
+[mesh](3d.md#the-texture-on-a-mesh).
 
 ### Pixels from memory
 
@@ -291,8 +292,9 @@ set_texture_filter(map, .TRILINEAR);
 - Without smaller levels, `.TRILINEAR` looks like `.BILINEAR` and prints a
   warning.
 - An image that brings its own smaller levels starts with `.TRILINEAR`.
-- [Meshes](3d.md#choose-a-texture-filter) have a filter argument of their own and
-  do not follow this setting. Text always stays sharp.
+- [Meshes](3d.md#the-texture-on-a-mesh) follow the filter and the wrap mode too.
+  [Lit meshes](lighting.md) have a filter argument of their own. Text always stays
+  sharp.
 
 No filter reads pixels outside of `source`, so you can enlarge one picture of an
 atlas without a trace of its neighbors. This differs from raylib,
@@ -322,8 +324,12 @@ picture of 100 by 100 pixels appears eight times side by side.
 | `.MIRROR_CLAMP` | The texture appears mirrored once, then its outer pixels go on. |
 
 `set_texture_filter` and `set_texture_wrap` return `ok, error`. They need a live
-texture and the Vulkan renderer. For a render texture use `target.texture`.
-`resize_render_texture` keeps both settings.
+texture. For a render texture use `target.texture`. `resize_render_texture` keeps
+both settings.
+
+On Direct3D 12 the two settings change [meshes](3d.md#the-texture-on-a-mesh) only, and
+2D pictures stay sharp. The anisotropic filters and the mirrored wrap modes return an
+error there.
 
 ## Render textures
 
@@ -426,8 +432,8 @@ camera most of the picture is nearly 255, so bring the planes closer with
   drawing of the depth or a change of its filter or wrap. It takes 4 bytes per pixel,
   or 2 if the graphics card has no finer depth to offer. A new depth is 255 everywhere.
 - It stays from frame to frame. `clear_background` in the target clears it.
-- You can also draw it on a mesh, with the filter `.POINT`, and set its filter and
-  wrap. It cannot be changed or loaded as an image.
+- You can also draw it on a mesh, there with the filter `.POINT` only, and set its
+  filter and wrap. It cannot be changed or loaded as an image.
 - While you draw into the target, neither of its two textures can be drawn.
 - `is_texture_valid(target.depth)` is true while the target lives.
 - `unload_render_texture(target)` frees both textures, and `unload_texture(target.depth)`

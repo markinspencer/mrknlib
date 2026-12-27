@@ -19,15 +19,15 @@ RIDGE :: V.[
 ];
 RIDGE_INDICES :: u32.[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11];
 
-QUAD :: m.Mesh_Vertex.[
-    .{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}},
-    .{.{ 1,  1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}
-];
-QUAD_INDICES :: u32.[0, 1, 2, 0, 2, 3];
+QUAD :: m.Mesh.{
+    vertex_count = 4, triangle_count = 2, indices = u32.[0, 1, 2, 0, 2, 3],
+    vertices = float32.[-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
+    texcoords = float32.[0, 1, 1, 1, 1, 0, 0, 0]
+};
 
 panel_at :: (x: float32, y: float32, z: float32, half_width: float32,
-             half_height: float32) -> m.Transform3 {
-    return .{x_axis = .{half_width, 0, 0}, y_axis = .{0, half_height, 0}, offset = .{x, y, z}};
+             half_height: float32) -> m.Matrix {
+    return m.matrix_multiply(m.matrix_scale(half_width, half_height, 1), m.matrix_translate(x, y, z));
 }
 
 create_checker :: () -> m.Texture2D, string {

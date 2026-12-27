@@ -202,14 +202,14 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 
 Guide: [filter](../../../modules/mrknlib/textures.md#filter) · [wrap](../../../modules/mrknlib/textures.md#wrap) · [smaller levels](../../../modules/mrknlib/textures.md#smaller-levels)
 
-The [mesh check](../../../verification/scenarios/mesh.md) uses UV (-1, 2), which clamps to the blue edge texel. Meshes do that until they follow `set_texture_wrap`.
+The [mesh check](../../../verification/scenarios/mesh.md) uses UV (-1, 2) with the wrap mode `.CLAMP`, which shows the blue edge texel.
 The [filtering checks](../../../verification/scenarios/filtering.md) cover nearest, linear and trilinear mesh draws on a single texture and sharp sprite atlas bounds, targets and text in the same frame, on both renderers.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `GenTextureMipmaps` | `gen_texture_mipmaps(*texture)` | Vulkan | R4 | |
-| `SetTextureFilter` | `set_texture_filter(texture, filter)` | Vulkan | R4 | Meshes still take their filter in the draw call. |
-| `SetTextureWrap` | `set_texture_wrap(texture, wrap)` | Vulkan | R4 | |
+| `SetTextureFilter` | `set_texture_filter(texture, filter)` | Vulkan | R4 | On Direct3D 12 for meshes only, without the anisotropic filters. |
+| `SetTextureWrap` | `set_texture_wrap(texture, wrap)` | Vulkan | R4 | On Direct3D 12 for meshes only, `.REPEAT` and `.CLAMP`. |
 
 ## Sprite drawing
 

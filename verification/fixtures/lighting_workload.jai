@@ -1,4 +1,5 @@
 #load "lighting_scene.jai";
+#load "mesh_shared.jai";
 
 main :: () {
     args := get_command_line_arguments();
@@ -17,9 +18,9 @@ main :: () {
     if lit lit_mesh, error = lit_surface();
     else mesh, error = unlit_surface();
     assert(!error, error);
-    defer if lit m.release_lit_mesh(lit_mesh); else m.release_mesh(mesh);
+    defer if lit m.release_lit_mesh(lit_mesh); else m.unload_mesh(mesh);
 
-    texture, texture_error := m.load_texture_from_image(.{data = TEXEL, width = 1, height = 1});
+    texture, texture_error := m.load_texture_from_image(.{data = ifx lit then TEXEL else OPAQUE_TEXEL, width = 1, height = 1});
     assert(texture.id != 0 && !texture_error, texture_error);
     defer m.unload_texture(texture);
 
@@ -28,6 +29,9 @@ main :: () {
         copy.transform = .{offset = .{cast(float32) (i % 41 - 20) * 7, cast(float32) (i / 41 - 12) * 5, -110}};
         copy.tint = TINT;
     }
+    transforms: [copies.count] m.Matrix;
+    tints: [copies.count] m.Color;
+    for copies transforms[it_index], tints[it_index] = matrix_of(it.transform), it.tint;
 
     presented: s64;
     while !m.window_should_close() && presented < 120 {
@@ -43,7 +47,7 @@ main :: () {
         ok, error = m.begin_mode_3d(.{target = .{0, 0, -1}, fovy = 60});
         assert(ok && !error, error);
         if lit ok, error = m.draw_lit_mesh_instances(lit_mesh, texture, copies, LIGHT);
-        else ok, error = m.draw_mesh_instances(mesh, texture, copies);
+        else ok, error = m.draw_mesh_instanced(mesh, showing(texture), transforms, tints);
         assert(ok && !error, error);
         ok, error = m.end_mode_3d();
         assert(ok && !error, error);

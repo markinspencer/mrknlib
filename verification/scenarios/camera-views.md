@@ -49,8 +49,8 @@ because no target is given.
 - **`orthographic.bmp`** With `fovy` 10, one unit covers 20 pixels at every
   distance. The green square at distance 5 and the orange one at 95 have edges of 40
   pixels. The blue square covers the larger red one behind it, although red was
-  drawn later. The gold squares come from `draw_mesh_instances_in_view`, and one is
-  cut by the right edge. The magenta one behind the camera is not visible.
+  drawn later. The gold squares come from `draw_mesh_instanced` with `cull = true`, and
+  one is cut by the right edge. The magenta one behind the camera is not visible.
 
 - **`default-in-second-window.bmp`** The program closes the window, sets planes at 1
   and 2 and opens a second one. It must show the same picture as `default.bmp`.

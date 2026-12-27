@@ -74,8 +74,12 @@ The marker identifies the presentation and differs with its frame order.
 In `variants.bmp` every panel shrinks the checkerboard to four base texels
 per pixel. The rows from 40 to 160 use one draw, an instanced group and a
 culled group, first unlit and then lit. The columns from 40 to 240 switch
-the same texture between nearest, trilinear, linear, trilinear, nearest and
-linear. The sample point sits a quarter texel from a texel center.
+between nearest, trilinear, linear, trilinear, nearest and linear. The lit
+rows switch the same texture. The unlit rows take a texture with smaller
+levels for trilinear and one without them for the others, because a mesh
+reads the levels that its texture has. [`meshes_3d`](meshes-3d.md) switches the
+filter of one texture with levels. The sample point sits a quarter texel
+from a texel center.
 
 | Filter | Unlit RGB | Lit RGB | Meaning |
 | --- | --- | --- | --- |

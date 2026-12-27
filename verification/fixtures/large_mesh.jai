@@ -5,6 +5,7 @@ Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 #load "large_mesh_scene.jai";
 
 WARMUP :: 30;
@@ -36,7 +37,7 @@ describe :: (name: string, source: *Mesh_Source, camera: mrknlib.Camera3D) {
         lo = .{min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)};
         hi = .{max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)};
     }
-    vertex_bytes := source.vertices.count * size_of(mrknlib.Mesh_Vertex);
+    vertex_bytes := source.vertices.count * size_of(Mesh_Vertex);
     index_bytes := source.indices.count * size_of(u32);
     print("scene % width % height % vertices % indices % triangles %\n", name, WIDTH, HEIGHT,
           source.vertices.count, source.indices.count, source.indices.count / 3);
@@ -66,7 +67,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     ok: bool;
     ok, error = mrknlib.begin_mode_3d(camera);
     check(ok && !error, error);
-    ok, error = mrknlib.draw_mesh(mesh, texture);
+    ok, error = mrknlib.draw_mesh(mesh, showing(texture), mrknlib.matrix_identity());
     check(ok && !error, error);
     ok, error = mrknlib.end_mode_3d();
     submitted := ticks();
@@ -121,19 +122,21 @@ main :: () {
     texture_end := ticks();
     memset(source.pixels.data, 0, source.pixels.count);
     check(texture.id && !texture_error, texture_error);
+    mesh := arrays_from(source.vertices, source.indices);
     mesh_start := ticks();
-    mesh, mesh_error := mrknlib.create_mesh(source.vertices, source.indices);
+    uploaded, mesh_error := mrknlib.upload_mesh(*mesh, false);
     mesh_end := ticks();
-    vertex_bytes := source.vertices.count * size_of(mrknlib.Mesh_Vertex);
+    vertex_bytes := source.vertices.count * size_of(Mesh_Vertex);
     index_bytes := source.indices.count * size_of(u32);
     memset(source.vertices.data, 0, vertex_bytes);
     memset(source.indices.data, 0, index_bytes);
     print("overwritten_fnv1a64 vertices % indices % rgba %\n",
           fnv1a_hash(source.vertices.data, vertex_bytes), fnv1a_hash(source.indices.data, index_bytes),
           fnv1a_hash(source.pixels.data, source.pixels.count));
+    free_vertices(*mesh);
     free(source.vertices.data);
     free(source.indices.data);
-    check(mesh.id && !mesh_error, mesh_error);
+    check(uploaded && mesh.id && !mesh_error, mesh_error);
     backend := mrknlib.renderer_info();
     backend.device_name = copy_string(backend.device_name);
     defer free(backend.device_name);
@@ -160,7 +163,7 @@ main :: () {
     memory: Win.PROCESS_MEMORY_COUNTERS;
     check(Win.K32GetProcessMemoryInfo(Win.GetCurrentProcess(), *memory, size_of(Win.PROCESS_MEMORY_COUNTERS)) != 0,
           "read process memory");
-    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
+    check(mrknlib.unload_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("bytes working_set % peak_working_set %\n", memory.WorkingSetSize, memory.PeakWorkingSetSize);

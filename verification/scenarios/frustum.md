@@ -12,8 +12,8 @@ Start in a disposable checkout in a fresh PowerShell session.
 
 Run from the project root. Leave the [fixture](../fixtures/frustum.jai)
 visible until it closes. It draws the same five groups at four camera
-poses with `draw_mesh_instances`, then repeats the path with
-`draw_mesh_instances_in_view`.
+poses with `draw_mesh_instanced`, then repeats the path with
+`cull = true`.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
@@ -112,7 +112,7 @@ in a new output folder each time. Restore the original after each trial.
 - Before `for view: path`, insert `if cull slivers[4] = outside[6];`.
   Expect exit 1 and background instead of orange at (120, 48) in
   `on-left.bmp`.
-- Replace `draw_mesh_instances_in_view` with `draw_mesh_instances`.
+- In the call of `draw_copies`, replace `cull` with `false`.
   Expect exit 1 and seven draws instead of six for the first culled view.
 - Before `for view: path`, insert `if cull touches[5] = outside[6];`.
   Expect matching images and exit 0. The trace check must fail on

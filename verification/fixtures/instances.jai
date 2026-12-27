@@ -5,10 +5,11 @@ Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 Instance :: mrknlib.Mesh_Instance;
 MAGENTA :: mrknlib.Color.{255, 0, 255, 255};
-QUAD :: mrknlib.Mesh_Vertex.[
+QUAD :: Mesh_Vertex.[
     .{.{-1, -1, 1}, .{0, 1}}, .{.{1, -1, 1}, .{1, 1}},
     .{.{ 1,  1, 1}, .{1, 0}}, .{.{-1, 1, 1}, .{0, 0}}
 ];
@@ -39,7 +40,7 @@ panel :: (x: float32, half_width: float32, half_height: float32, tint: mrknlib.C
 }
 
 reject :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, data: [] Instance, reason: string) {
-    ok, error := mrknlib.draw_mesh_instances(mesh, texture, data);
+    ok, error := draw_copies(mesh, showing(texture), data);
     check(!ok && contains(error, reason), tprint("expected % diagnostic, got %", reason, error));
     print("Rejected %\n", error);
 }
@@ -53,14 +54,16 @@ first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, target: mrknlib.R
     ok, error = mrknlib.begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     check(ok && !error, error);
     reject(mesh, target.texture, Instance.[.{}], "no contents");
-    reject(mesh, texture, .{count = 1}, "array");
-    single: Instance;
-    reject(mesh, texture, .{count = -1, data = *single}, "array");
-    ok, error = mrknlib.draw_mesh_instances(mesh, texture, .{});
+    single: mrknlib.Matrix;
+    for wrong: ([] mrknlib.Matrix).[.{count = 1}, .{count = -1, data = *single}] {
+        ok, error = mrknlib.draw_mesh_instanced(mesh, showing(texture), wrong);
+        check(!ok && error == "Provide valid transforms and tints.", error);
+    }
+    ok, error = mrknlib.draw_mesh_instanced(mesh, showing(texture), .[]);
     check(ok && !error, error);
 
     left := panel(-90, 30, 48, .{56, 120, 248, 255}, depth = 96);
-    ok, error = mrknlib.draw_mesh(mesh, texture, left.transform, left.tint);
+    ok, error = mrknlib.draw_mesh(mesh, showing(texture, left.tint), matrix_of(left.transform));
     check(ok && !error, error);
     panels := Instance.[
         panel(-56, 42, 42, .{251, 146, 60, 255}, depth = 112),
@@ -69,7 +72,7 @@ first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, target: mrknlib.R
         panel(0, -16, 16, MAGENTA, y = 104),
         panel(0, 0, 16, MAGENTA, y = 104)
     ];
-    ok, error = mrknlib.draw_mesh_instances(mesh, texture, panels);
+    ok, error = draw_copies(mesh, showing(texture), panels);
     check(ok && !error, error);
     for *panel_data: panels panel_data.* = .{};
 
@@ -78,9 +81,6 @@ first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, target: mrknlib.R
     for *item: split item.* = panel(500, 16, 16, MAGENTA);
     split[0] = panel(0, 16, 16, MAGENTA, y = 104);
     split[1023] = panel(64, 48, 48, .{45, 212, 191, 255});
-    split[1024].tint.a = 128;
-    reject(mesh, texture, split, "opaque");
-    split[1024].tint.a = 255;
     for invalid: float32.[math.FLOAT32_NAN, math.FLOAT32_INFINITY, 3.0e38] {
         split[1024].transform.x_axis.x = invalid;
         split[1024].transform.offset.x = invalid;
@@ -91,11 +91,11 @@ first_view :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, target: mrknlib.R
     check(ok && !error, error);
     split[0] = split[1];
     split[1024] = panel(108, 54, 54, .{169, 96, 224, 255}, depth = 144);
-    ok, error = mrknlib.draw_mesh_instances(mesh, texture, split);
+    ok, error = draw_copies(mesh, showing(texture), split);
     check(ok && !error, error);
 
     right := panel(256, 64, 128, .{88, 96, 112, 255}, depth = 256);
-    ok, error = mrknlib.draw_mesh(mesh, texture, right.transform, right.tint);
+    ok, error = mrknlib.draw_mesh(mesh, showing(texture, right.tint), matrix_of(right.transform));
     check(ok && !error, error);
     check(mrknlib.unload_texture(texture), "release queued texture");
     reject(mesh, texture, split, "live texture");
@@ -118,9 +118,9 @@ main :: () {
     mrknlib.poll_input_events();
     print("ready %\n", title);
 
-    mesh, mesh_error := mrknlib.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
+    mesh, mesh_error := mesh_from(QUAD, QUAD_INDICES);
     check(mesh.id && !mesh_error, mesh_error);
-    white, texture_error := mrknlib.load_texture_from_image(.{data = u8.[255, 255, 255, 0], width = 1, height = 1});
+    white, texture_error := mrknlib.load_texture_from_image(.{data = u8.[255, 255, 255, 255], width = 1, height = 1});
     check(white.id && !texture_error, texture_error);
     target, target_error := mrknlib.load_render_texture(1, 1);
     check(target.id && !target_error, target_error);
@@ -132,7 +132,7 @@ main :: () {
 
     ok, error = mrknlib.begin_texture_mode(target);
     check(ok && !error, error);
-    ok, error = mrknlib.clear_background(.{60, 180, 246, 85});
+    ok, error = mrknlib.clear_background(.{60, 180, 246, ifx DRAWING_RENDERER == .D3D12 then cast(u8) 85 else 255});
     check(ok && !error, error);
     ok, error = mrknlib.end_texture_mode();
     check(ok && !error, error);
@@ -140,10 +140,10 @@ main :: () {
     ok, error = mrknlib.begin_mode_3d(.{position = .{16, 0, 0}, target = .{16, 0, -1}, fovy = 90});
     check(ok && !error, error);
     stamp := Instance.[.{transform = .{x_axis = .{3, 0, 0}, y_axis = .{0, 2, 0}, offset = .{29, 0, -17}}}];
-    ok, error = mrknlib.draw_mesh_instances(mesh, target.texture, stamp);
+    ok, error = draw_copies(mesh, showing(target.texture), stamp);
     check(ok && !error, error);
-    check(mrknlib.release_mesh(mesh), "release queued mesh");
-    reject(mesh, target.texture, stamp, "live mesh");
+    check(mrknlib.unload_mesh(mesh), "release queued mesh");
+    reject(mesh, target.texture, stamp, "uploaded mesh");
     check(mrknlib.unload_render_texture(target), "release queued target");
     ok, error = mrknlib.end_mode_3d();
     check(ok && !error, error);

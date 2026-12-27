@@ -6,7 +6,7 @@ REUSED_SLOT :: 499;
 CHECK_CLEAR :: mrknlib.Color.{231, 43, 197, 255};
 
 Distinct_Scene :: struct {
-    objects: [DISTINCT_DRAWS] mrknlib.Mesh_Instance;
+    objects: Copies;
     meshes: [DISTINCT_DRAWS] mrknlib.Mesh;
     texture: mrknlib.Texture2D;
     camera: mrknlib.Camera3D;
@@ -40,6 +40,7 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
     detail := mrknlib.bench_mesh_detail();
     detail.mesh_count = 0;
     detail.record_start = 0;
+    material := showing(scene.texture);
     start := ticks();
     owner, error := mrknlib.begin_frame(background);
     check(owner.status == .READY && !error, error);
@@ -48,22 +49,22 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
     ok, error = mrknlib.begin_mode_3d(scene.camera);
     check(ok && !error, error);
     for mesh, index: assignment {
-        object := *scene.objects[index];
-        ok, error = mrknlib.draw_mesh(mesh, scene.texture, object.transform, object.tint);
+        material.maps[0].color = scene.objects.tints[index];
+        ok, error = mrknlib.draw_mesh(mesh, material, scene.objects.transforms[index]);
         check(ok && !error, error);
     }
     replacement: mrknlib.Mesh;
     if retired.id {
-        check(mrknlib.release_mesh(retired), "retire an already queued mesh");
+        check(mrknlib.unload_mesh(retired), "retire an already queued mesh");
         vertices := VERTICES;
         for *vertex: vertices {
             vertex.position.x *= 0.5;
             vertex.position.y *= 0.5;
         }
-        replacement, error = mrknlib.create_mesh(vertices, INDICES);
+        replacement, error = mesh_from(vertices, INDICES);
         check(replacement.id && replacement.id != retired.id && !error, "create a smaller replacement mesh");
-        ok, error = mrknlib.draw_mesh(retired, scene.texture, scene.objects[0].transform);
-        check(!ok && error && !mrknlib.release_mesh(retired), "reject the stale mesh after replacement");
+        ok, error = mrknlib.draw_mesh(retired, material, scene.objects.transforms[0]);
+        check(!ok && error && !mrknlib.unload_mesh(retired), "reject the stale mesh after replacement");
     }
     ok, error = mrknlib.end_mode_3d();
     queue_end := ticks();
@@ -159,10 +160,13 @@ main :: () {
     check(config.selection == "distinct", "expected distinct");
     scene: Distinct_Scene;
     before_scene := ticks();
-    scene.camera = set_scene(scene.objects, false);
+    objects: [DISTINCT_DRAWS] mrknlib.Mesh_Instance;
+    scene.camera = set_scene(objects, false);
+    scene.objects = copies_of(objects);
+    defer free_copies(scene.objects);
     scene.fingerprint = sprint("%:%:%:%:%:%", SEED,
         Benchmark_Hash.fnv1a_hash(*scene.camera, size_of(mrknlib.Camera3D)),
-        Benchmark_Hash.fnv1a_hash(scene.objects.data, size_of(type_of(scene.objects))),
+        Benchmark_Hash.fnv1a_hash(objects.data, size_of(type_of(objects))),
         Benchmark_Hash.fnv1a_hash(VERTICES.data, size_of(type_of(VERTICES))),
         Benchmark_Hash.fnv1a_hash(INDICES.data, size_of(type_of(INDICES))),
         Benchmark_Hash.fnv1a_hash(PIXELS.data, size_of(type_of(PIXELS))));
@@ -175,11 +179,13 @@ main :: () {
     texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});
     check(texture.id && !texture_error, texture_error);
     scene.texture = texture;
+    quad := arrays_from(VERTICES, INDICES);
+    defer free_vertices(*quad);
     before_mesh := ticks();
     for *mesh: scene.meshes {
-        live, error := mrknlib.create_mesh(VERTICES, INDICES);
-        check(live.id && !error, error);
-        mesh.* = live;
+        mesh.* = quad;
+        uploaded, error := mrknlib.upload_mesh(mesh, false);
+        check(uploaded && mesh.id && !error, error);
     }
     mesh_done := ticks();
     compare_device();
@@ -203,7 +209,7 @@ main :: () {
         scene.meshes[0] = replacement;
     }
     write_memory();
-    for mesh: scene.meshes check(mrknlib.release_mesh(mesh), "release a live mesh");
+    for mesh: scene.meshes check(mrknlib.unload_mesh(mesh), "release a live mesh");
     check(mrknlib.unload_texture(scene.texture), "release shared texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");

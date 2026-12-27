@@ -20,8 +20,9 @@ Orbit :: struct {
 Scene :: struct {
     ridge: m.Lit_Mesh;
     quad: m.Mesh;
-    patches, checker, indicator: m.Texture2D;
-    copies: [24] m.Mesh_Instance;
+    patches, indicator: m.Texture2D;
+    pattern, plain: m.Material;
+    copies: [24] m.Matrix;
     orbit: Orbit;
     phase: float32;
     filter: m.TextureFilter = .TRILINEAR;
@@ -43,6 +44,7 @@ update :: (scene: *Scene) {
     if m.is_key_pressed(.HOME) scene.orbit = .{};
     if m.is_key_pressed(.F) {
         scene.filter = ifx scene.filter == .TRILINEAR then .POINT else .TRILINEAR;
+        m.set_texture_filter(diffuse(scene.pattern).texture, scene.filter);
         if scene.recovery == .RECOVERED scene.recovery = .NORMAL;
     }
     if m.is_key_pressed(.L) scene.light_from_left = !scene.light_from_left;
@@ -58,6 +60,16 @@ camera_at :: (orbit: Orbit) -> m.Camera3D {
                      horizontal * Math.cos(orbit.yaw)},
         fovy = 0.82 * m.RAD2DEG
     };
+}
+
+diffuse :: (material: m.Material) -> *m.MaterialMap {
+    return *material.maps[m.MaterialMapIndex.DIFFUSE];
+}
+
+draw_panel :: (scene: *Scene, color: m.Color, transform: m.Matrix) -> bool, string {
+    diffuse(scene.plain).color = color;
+    ok, error := m.draw_mesh(scene.quad, scene.plain, transform);
+    return ok, error;
 }
 
 draw_ridge :: (scene: *Scene) -> string {
@@ -85,14 +97,11 @@ draw_scene :: (scene: *Scene) -> string {
     if !ok return error;
     error = draw_ridge(scene);
     if error return error;
-    ok, error = m.draw_mesh_instances(scene.quad, texture = scene.checker,
-                                      instances = scene.copies, filter = scene.filter);
+    ok, error = m.draw_mesh_instanced(scene.quad, scene.pattern, scene.copies);
     if !ok return error;
-    ok, error = m.draw_mesh(scene.quad, transform = panel_at(-1.65, 0.18, -0.20, 1.95, 1.52),
-                            tint = BACKPLATE);
+    ok, error = draw_panel(scene, BACKPLATE, panel_at(-1.65, 0.18, -0.20, 1.95, 1.52));
     if !ok return error;
-    ok, error = m.draw_mesh(scene.quad, transform = panel_at(-1.65, -0.78, 0.90, 1.12, 0.07),
-                            tint = m.SKYBLUE);
+    ok, error = draw_panel(scene, m.SKYBLUE, panel_at(-1.65, -0.78, 0.90, 1.12, 0.07));
     if !ok return error;
     ok, error = m.end_mode_3d();
     if !ok return error;
@@ -145,9 +154,10 @@ show :: () -> string {
     scene.ridge, error = m.create_lit_mesh(RIDGE, RIDGE_INDICES);
     if error return error;
     defer m.release_lit_mesh(scene.ridge);
-    scene.quad, error = m.create_mesh(QUAD, QUAD_INDICES);
-    if error return error;
-    defer m.release_mesh(scene.quad);
+    scene.quad = QUAD;
+    ok, error = m.upload_mesh(*scene.quad, dynamic = false);
+    if !ok return error;
+    defer m.unload_mesh(scene.quad);
 
     path: string;
     path, error = m.package_asset_path("patches.jpg");
@@ -160,16 +170,23 @@ show :: () -> string {
     scene.indicator, error = m.load_texture(path);
     if error return error;
     defer m.unload_texture(scene.indicator);
-    scene.checker, error = create_checker();
+    scene.plain = m.load_material_default();
+    defer m.unload_material(scene.plain);
+    scene.pattern = m.load_material_default();
+    defer m.unload_material(scene.pattern);
+    checker:, error = create_checker();
     if error return error;
-    defer m.unload_texture(scene.checker);
+    ok, error = m.set_material_texture(*scene.pattern, .DIFFUSE, checker);
+    if !ok return error;
+    ok, error = m.set_texture_wrap(checker, .CLAMP);
+    if !ok return error;
 
     for *copy, i: scene.copies {
         column := cast(float32) (i % 6);
         row := cast(float32) (i / 6);
         x := 0.70 + column * 0.60 + column * column * 0.055;
-        copy.transform = panel_at(x, 1.10 - row * 0.68,
-                                  -column * 0.54, 0.26, 0.26);
+        copy.* = panel_at(x, 1.10 - row * 0.68,
+                         -column * 0.54, 0.26, 0.26);
     }
 
     info := m.renderer_info();

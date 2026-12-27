@@ -196,8 +196,10 @@ ray meets its top after 4 units.
 | `get_ray_collision_box(ray, box)` | The ray meets the box |
 | `get_ray_collision_triangle(ray, p1, p2, p3)` | The ray meets the triangle, from either side |
 | `get_ray_collision_quad(ray, p1, p2, p3, p4)` | The ray meets the triangle `p1`, `p2`, `p4` or `p2`, `p3`, `p4`. Give the corners in order around the outline. |
+| `get_ray_collision_mesh(ray, mesh, transform)` | The ray meets a triangle of the [mesh](#rays-at-a-mesh). `transform` is the matrix with which you draw it. |
 
 The first three return `bool`, the others a `RayCollision`.
+`get_mesh_bounding_box(mesh)` returns the smallest `BoundingBox` around all vertices of a mesh.
 
 `BoundingBox` holds the corners `min` and `max`. The sides are parallel to the axes. For
 a cube that you draw with `draw_cube(position, size, color)` this is the box:
@@ -248,6 +250,29 @@ counterclockwise, also if the ray comes from the other side. Neighboring triangl
 have no gap at a shared edge or corner, so no ray passes between them. The same goes for
 the two halves of a quad. In a folded quad the nearer half counts.
 
+### Rays at a mesh
+
+```jai
+ground := gen_mesh_plane(10, 10, 4, 4);
+pose := matrix_translate(0, 2, 0);
+collision := get_ray_collision_mesh(.{.{1, 5, 1}, .{0, -1, 0}}, ground, pose);
+box := get_mesh_bounding_box(ground);
+```
+
+Now `collision` has the distance 3, the point (1, 2, 1) and the normal (0, 1, 0), and
+`box` reaches from (-5, 0, -5) to (5, 0, 5). The box knows no matrix. It belongs to the mesh
+as its `vertices` say.
+
+- The nearest triangle counts, from both sides. The [table above](#what-a-ray-hits) says
+  when a ray hits one. `point` and `normal` are in the world, after `transform`.
+- Both calls read `mesh.vertices` in memory, and the ray also `mesh.indices`. Keep the arrays
+  of a mesh you made yourself as long as you use them here. `update_mesh_buffer` does not
+  change them, and `anim_vertices` does not count.
+- A mesh without vertices is never hit, and its box is zero. Triangles without all three
+  corners in the arrays are left out.
+- A ray tests every triangle. On one PC, 1000 triangles took 0.6 ms in a normal build
+  and 0.03 ms with `-o`. With many meshes, test a box around each of them first.
+
 ### Unusual input in 3D
 
 | Input | Result |
@@ -288,6 +313,7 @@ The 3D tests with rays use `float64` inside and return `float32`. These limits r
 | Direction of zero | Can hit a box, with an infinite distance, and hits a sphere from inside, at a wrong point | No hit |
 | Triangle or quad that is small, very thin or seen almost from its edge, or a short direction | No hit if twice the area of the triangle, as seen along the ray, times the length of the direction is below 0.000001. For a direction of length 1 this leaves out triangles with sides up to about 0.001. | Hit |
 | Ray through an edge that two triangles share, such as the one between the halves of a quad | Can pass between them | Hit |
+| Mesh whose `triangle_count` is larger than its arrays | Reads past their end | The missing triangles are left out |
 | Folded quad | The first half counts, even if the other one is nearer | The nearer half counts |
 | Negative radius | Counts as positive near a box and for a ray from outside, and is added as negative for two spheres | No hit |
 | NaN or infinity | Can hit | No hit |

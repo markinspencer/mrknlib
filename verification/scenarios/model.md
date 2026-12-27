@@ -97,12 +97,12 @@ and shutdown reaches `vkDestroyInstance`.
 ## Detect a missing face
 
 In the disposable fixture, insert these lines before the line that
-calls `mrknlib.create_mesh` in `load_cabin`.
+calls `mrknlib.upload_mesh` in `load_cabin`.
 This reverses one front triangle after the CPU checks.
 
 ```jai
-model.indices[1] = 2;
-model.indices[2] = 1;
+mesh.indices[1] = 2;
+mesh.indices[2] = 1;
 ```
 
 Build and run the fixture again in a new output folder. Expect exit

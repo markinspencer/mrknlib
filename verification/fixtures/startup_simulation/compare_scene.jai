@@ -9,17 +9,22 @@ HEIGHT :: 720;
 SMALL :: Grid.{24_519, 145_164};
 LARGE :: Grid.{1_550_841, 9_289_740};
 CAMERA :: mrknlib.Camera3D.{};
-PRIMER :: mrknlib.Mesh_Vertex.[.{}, .{}, .{}, .{}];
+PRIMER :: Mesh_Vertex.[.{}, .{}, .{}, .{}];
 PRIMER_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
 clock: s64;
+
+Mesh_Vertex :: struct {
+    position: mrknlib.Vector3;
+    u, v: float32;
+}
 
 Grid :: struct {
     vertices, indices: s64;
 }
 
 Mesh_Source :: struct {
-    vertices: [] mrknlib.Mesh_Vertex;
+    vertices: [] Mesh_Vertex;
     indices: [] u32;
     pixels: [24] u8;
 }
@@ -82,7 +87,7 @@ fnv1a_hash :: (data: *void, count: s64) -> u64 {
     return 0;
 }
 
-mesh_input :: (vertices: [] mrknlib.Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {
+mesh_input :: (vertices: [] Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {
     return .{vertices.count * (ifx lit then 32 else 20), indices.count};
 }
 

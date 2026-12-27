@@ -4,14 +4,11 @@ Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 Instance :: mrknlib.Mesh_Instance;
 Color :: mrknlib.Color;
 RGB :: [3] u8;
-QUAD :: mrknlib.Mesh_Vertex.[
-    .{.{-1, -1, 0}, .{0, 1}}, .{.{1, -1, 0}, .{1, 1}},
-    .{.{ 1,  1, 0}, .{1, 0}}, .{.{-1, 1, 0}, .{0, 0}}
-];
 
 check :: (ok: bool, action: string) {
     if ok return;
@@ -74,7 +71,7 @@ main :: () {
     check(ok && !error, error);
     check(mrknlib.set_clip_planes(64, 256), "set clip planes");
     print("ready %\n", title);
-    mesh, mesh_error := mrknlib.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
+    mesh, mesh_error := mesh_from(WIDE_QUAD, QUAD_INDICES);
     check(mesh.id && !mesh_error, mesh_error);
     white, texture_error := mrknlib.load_texture_from_image(.{data = u8.[255, 255, 255, 255], width = 1, height = 1});
     check(white.id && !texture_error, texture_error);
@@ -132,8 +129,7 @@ main :: () {
                                            up = view.up, fovy = 90});
             check(ok && !error, error);
             for copies: groups {
-                if cull ok, error = mrknlib.draw_mesh_instances_in_view(mesh, white, copies);
-                else ok, error = mrknlib.draw_mesh_instances(mesh, white, copies);
+                ok, error = draw_copies(mesh, showing(white), copies, cull);
                 check(ok && !error, error);
             }
             ok, error = mrknlib.end_mode_3d();
@@ -152,7 +148,7 @@ main :: () {
             reset_temporary_storage();
         }
     }
-    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(white), "release resources");
+    check(mrknlib.unload_mesh(mesh) && mrknlib.unload_texture(white), "release resources");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS % frustum\n", renderer_protocol_backend(DRAWING_RENDERER));

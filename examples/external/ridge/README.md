@@ -104,7 +104,7 @@ try {
 ```
 
 Press R once. The model draw uses a translucent tint for this exercise
-and reports `A mesh needs an opaque tint.` in the terminal. The finished
+and reports `A lit mesh needs an opaque tint.` in the terminal. The finished
 frame still has the rail, backplate, markers and measured
 `Draw rejected - press R to retry` label. Press R again. The same mesh and
 texture draw with an opaque tint in the same window, and the label changes
@@ -117,19 +117,16 @@ block after the checked draw of `scene.copies`, before the backplate.
 It adds one more checker under the near end of the bank.
 
 ```jai
-    extra := m.Mesh_Instance.[.{transform = panel_at(0.70, -1.62, 0, 0.26, 0.26)}];
-    ok, error = m.draw_mesh_instances(scene.quad, texture = scene.checker,
-                                      instances = extra, filter = .POINT);
+    checker_place := panel_at(0.70, -1.62, 0, 0.26, 0.26);
+    ok, error = m.draw_mesh(scene.quad, scene.pattern, checker_place);
     if !ok return error;
 ```
 
 Run the build command again and launch the new `build\main.exe`.
-The added checker uses nearest sampling while the original bank starts
-in trilinear mode. Change the added draw to `filter = .TRILINEAR`, rebuild
-and compare. Use `.BILINEAR` for smooth sampling of a one-level texture like
-the JPEG. The generated checker has a complete mip chain and can use
-`.TRILINEAR` as it recedes. Each instance group shares one texture and
-filter. [Sampling and mipmaps](../../../modules/mrknlib/3d.md#choose-a-texture-filter)
+The added checker shares its material with the bank, so F changes the filter of
+both. The generated checker has all smaller levels and can use `.TRILINEAR` as it
+recedes. The JPEG has one level and uses `.BILINEAR`.
+[The texture on a mesh](../../../modules/mrknlib/3d.md#the-texture-on-a-mesh)
 
 ## Convert a model
 
@@ -170,8 +167,8 @@ in the draw's `Transform3`.
 The [#55 trial](../../../verification/scenarios/first-use-reference.md#apply-the-choice-to-the-scene)
 used an explicit frame owner, an unlit quad and nearest sampling. The
 trial moved the white placeholder texture out of the caller and into
-the prototype. Signal Ridge uses the public solid mesh draw without a
-texture argument. Its `draw_frame` call handles polling, ready-frame input
+the prototype. Signal Ridge draws its solid panels with a material
+without a texture. Its `draw_frame` call handles polling, ready-frame input
 and timing, and presentation. The caller still owns its loop, scene
 update and deferred releases.
 

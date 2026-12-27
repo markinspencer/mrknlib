@@ -60,11 +60,10 @@ In `mixed.bmp`, find blue at (64, 64), teal at (128, 64) and gold at
 (192, 64). The solid teal panel sits between two panels with their own
 textures, which the fixture releases while the draws are queued.
 
-Read the rejection diagnostics. A default, released or forged
-texture is an error, including on an empty call. The final instance of
-a 1,025-copy array is translucent and outside the view. Both instance
-forms reject it before submitting any of the preceding magenta copies.
-The pixel at (128, 208) and the native counts detect a partial draw.
+Read the rejection diagnostics. A released or forged texture is an error,
+including on a call without copies. An empty mesh and lists without memory or with a
+negative length are refused too. The pixel at (128, 208) and the native counts
+detect a draw that should have been refused.
 
 ## Check native draws and uploads
 

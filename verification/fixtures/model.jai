@@ -4,10 +4,10 @@ Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 Vec2 :: mrknlib.Vector2;
 Vec3 :: mrknlib.Vector3;
-Vertex :: mrknlib.Mesh_Vertex;
 RGB :: [3] u8;
 
 WALL   :: Vec2.{0.03125, 0.3125};
@@ -15,7 +15,7 @@ SHADOW :: Vec2.{0.03125, 0.1875};
 ROOF   :: Vec2.{0.03125, 0.0625};
 BASE   :: Vec2.{0.03125, 0.9375};
 
-VERTICES :: Vertex.[
+VERTICES :: Mesh_Vertex.[
     .{.{-1.5,  -1, 1}, .{0, 1}}, .{.{ 1.5,  -1, 1}, .{1, 1}},
     .{.{ 1.5, 0.5, 1}, .{1, 0}}, .{.{-1.5, 0.5, 1}, .{0, 0}},
 
@@ -54,8 +54,9 @@ same :: (a: Vec3, b: Vec3) -> bool {
     return a.x == b.x && a.y == b.y && a.z == b.z;
 }
 
-empty :: (model: mrknlib.Model) -> bool {
-    return !model.vertices.count && !model.vertices.data && !model.indices.count && !model.indices.data &&
+empty :: (model: mrknlib.Obj_Model) -> bool {
+    using model.mesh;
+    return !vertex_count && !triangle_count && !vertices.data && !texcoords.data && !indices.data &&
            same(model.min, .{}) && same(model.max, .{});
 }
 
@@ -76,23 +77,25 @@ load_cabin :: () -> mrknlib.Mesh {
     print("Reused % temporary bytes after load\n", bytes);
     check(same(model.min, .{-1.5, -1, -1}) && same(model.max, .{1.5, 1.5, 1}),
           tprint("bounds % to %", model.min, model.max));
-    check(model.vertices.count == VERTICES.count && model.indices.count == INDICES.count,
-          tprint("got % vertices and % indices", model.vertices.count, model.indices.count));
-    for v, i: model.vertices {
-        ref := VERTICES[i];
-        check(same(v.position, ref.position) && v.uv.x == ref.uv.x && v.uv.y == ref.uv.y,
-              tprint("vertex % expected %, got %", i, ref, v));
+    mesh := model.mesh;
+    check(mesh.vertex_count == VERTICES.count && mesh.vertices.count == 3 * VERTICES.count &&
+          mesh.texcoords.count == 2 * VERTICES.count && mesh.triangle_count == INDICES.count / 3 && mesh.indices.count == INDICES.count,
+          tprint("got % vertices and % indices", mesh.vertex_count, mesh.indices.count));
+    for ref, i: VERTICES {
+        position := Vec3.{mesh.vertices[3 * i], mesh.vertices[3 * i + 1], mesh.vertices[3 * i + 2]};
+        check(same(position, ref.position) && mesh.texcoords[2 * i] == ref.uv.x && mesh.texcoords[2 * i + 1] == ref.uv.y,
+              tprint("vertex % expected %, got %", i, ref, position));
     }
-    for index, i: model.indices {
+    for index, i: mesh.indices {
         check(index == INDICES[i], tprint("index % expected %, got %", i, INDICES[i], index));
     }
     print("% vertices, % indices, bounds % to % matched\n",
-          model.vertices.count, model.indices.count, model.min, model.max);
+          mesh.vertex_count, mesh.indices.count, model.min, model.max);
 
-    mesh, upload_error := mrknlib.create_mesh(model.vertices, model.indices);
+    uploaded, upload_error := mrknlib.upload_mesh(*mesh, false);
     mrknlib.release_model(*model);
     check(empty(model), "clear released model");
-    check(mesh.id && !upload_error, upload_error);
+    check(uploaded && mesh.id && !upload_error, upload_error);
     return mesh;
 }
 
@@ -127,11 +130,11 @@ present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Te
     ok: bool;
     ok, error = mrknlib.begin_mode_3d(.{position = .{0, 0, z}, fovy = 90});
     check(ok && !error, error);
-    ok, error = mrknlib.draw_mesh(mesh, texture);
+    ok, error = mrknlib.draw_mesh(mesh, showing(texture), mrknlib.matrix_identity());
     check(ok && !error, error);
     ok, error = mrknlib.end_mode_3d();
     check(ok && !error, error);
-    check(mrknlib.release_mesh(mesh), "release queued mesh");
+    check(mrknlib.unload_mesh(mesh), "release queued mesh");
     _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, error);
     check(mrknlib.frame_stats().native_draws == 1, "one indexed draw");
@@ -151,7 +154,7 @@ main :: () {
     check(mrknlib.set_clip_planes(0.1, 1000), "set clip planes");
     print("ready %\n", title);
 
-    direct, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
+    direct, mesh_error := mesh_from(VERTICES, INDICES);
     check(direct.id && !mesh_error, mesh_error);
     check_renderer(DRAWING_RENDERER, mrknlib.renderer_info());
 

@@ -466,9 +466,9 @@ class BenchmarkAdapterTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             for change, before, after in (
-                ("full view bypass", "if path == .CULLED {", "if path == .CULLED && visible != objects.count {"),
-                ("prefiltered instances", "draw_mesh_instances_in_view(mesh, texture, objects)",
-                 "draw_mesh_instances(mesh, texture, objects[0:visible])"),
+                ("full view bypass", "cull = path == .CULLED", "cull = path == .CULLED && visible != objects.transforms.count"),
+                ("prefiltered instances", "objects.transforms, objects.tints, cull = path == .CULLED",
+                 "objects.transforms[0:visible], objects.tints[0:visible], cull = false"),
             ):
                 with self.subTest(change=change):
                     changed = contents[self.quad].replace(before, after)
@@ -483,7 +483,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             stage, prepared = save_sources(Path(directory), "candidate", plan, self.identity, self.contents())
             for name, mutate in (
                 (self.quad, lambda source: source.replace(
-                    b"if path == .CULLED {", b"if path == .CULLED && visible != objects.count {", 1)),
+                    b"cull = path == .CULLED", b"cull = path == .CULLED && visible != objects.transforms.count", 1)),
                 (self.probe, lambda source: source.replace(b"if bench.trace_draws", b"if !bench.trace_draws", 1)),
                 ("modules/mrknlib/render_state/module.jai", lambda source: source + b"\n"),
             ):

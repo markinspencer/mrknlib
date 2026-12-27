@@ -4,6 +4,7 @@ Win :: #import "Windows";
 m :: #import "mrknlib";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 WIDTH :: 256;
 HEIGHT :: 256;
@@ -18,7 +19,7 @@ GOLD :: m.Color.{252, 216, 72, 255};
 TEAL :: m.Color.{45, 212, 191, 255};
 PURPLE :: m.Color.{169, 96, 224, 255};
 MAGENTA :: m.Color.{255, 0, 255, 255};
-QUAD :: m.Mesh_Vertex.[
+QUAD :: Mesh_Vertex.[
     .{.{-1, -1, 0}, .{-2, 3}}, .{.{1, -1, 0}, .{3, 3}},
     .{.{ 1,  1, 0}, .{ 3,-2}}, .{.{-1, 1, 0}, .{-2,-2}}
 ];
@@ -43,8 +44,13 @@ open :: (title: string) {
     m.poll_input_events();
 }
 
+clamp_texture :: (texture: m.Texture2D) {
+    ok, error := m.set_texture_wrap(texture, .CLAMP);
+    check(ok && !error, error);
+}
+
 make_mesh :: () -> m.Mesh {
-    mesh, error := m.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
+    mesh, error := mesh_from(QUAD, QUAD_INDICES);
     check(mesh.id != 0 && !error, error);
     return mesh;
 }
@@ -87,25 +93,17 @@ finish :: (owner: m.FrameOwner, draws: s64) {
     check(m.frame_stats().native_draws == draws, tprint("expected % draws, got %", draws, m.frame_stats().native_draws));
 }
 
+material_of :: (reference: *m.Texture2D, tint := WHITE) -> m.Material {
+    return showing(ifx reference then reference.* else .{}, tint);
+}
+
 draw_panel :: (mesh: m.Mesh, reference: *m.Texture2D, panel: m.Mesh_Instance) {
-    ok: bool;
-    error: string;
-    if reference ok, error = m.draw_mesh(mesh, reference.*, panel.transform, panel.tint);
-    else ok, error = m.draw_mesh(mesh, transform = panel.transform, tint = panel.tint);
+    ok, error := m.draw_mesh(mesh, material_of(reference, panel.tint), matrix_of(panel.transform));
     check(ok && !error, error);
 }
 
 draw_group :: (mesh: m.Mesh, reference: *m.Texture2D, copies: [] m.Mesh_Instance, culled: bool) {
-    textured: (m.Mesh, m.Texture2D, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;
-    solid: (m.Mesh, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;
-    if culled {
-        textured = m.draw_mesh_instances_in_view;
-        solid = m.draw_mesh_instances_in_view;
-    }
-    ok: bool;
-    error: string;
-    if reference ok, error = textured(mesh, reference.*, copies);
-    else ok, error = solid(mesh, copies);
+    ok, error := draw_copies(mesh, material_of(reference), copies, culled);
     check(ok && !error, error);
 }
 
@@ -130,8 +128,7 @@ scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
     check(ok && !error, error);
     ok, error = m.begin_mode_3d(camera);
     check(ok && !error, error);
-    if reference ok, error = m.draw_mesh(mesh, reference.*);
-    else ok, error = m.draw_mesh(mesh);
+    ok, error = m.draw_mesh(mesh, material_of(reference), m.matrix_identity());
     check(ok && !error, error);
     ok, error = m.end_mode_3d();
     check(ok && !error, error);
@@ -162,46 +159,29 @@ reject_bad_draws :: (mesh: m.Mesh, stale: m.Texture2D) {
     bad: [1025] m.Mesh_Instance;
     for *item: bad item.* = visible;
     forged := m.Texture2D.{id = stale.id + 1, width = 1, height = 1};
-    values := m.Texture2D.[.{}, stale, forged, .{id = 0xffffffffffffffff}];
+    values := m.Texture2D.[stale, forged, .{id = 0xffffffffffffffff}];
     for texture: values {
-        ok, error := m.draw_mesh(mesh, texture = texture, transform = visible.transform, tint = visible.tint);
+        ok, error := m.draw_mesh(mesh, showing(texture, visible.tint), matrix_of(visible.transform));
         reject(ok, error, "live texture");
-        ok, error = m.draw_mesh_instances(mesh, texture, bad);
+        ok, error = draw_copies(mesh, showing(texture), bad);
         reject(ok, error, "live texture");
-        ok, error = m.draw_mesh_instances_in_view(mesh, texture, .{});
+        ok, error = draw_copies(mesh, showing(texture), .[], cull = true);
         reject(ok, error, "live texture");
         check(!m.unload_texture(texture), "invalid texture cannot be released");
     }
 
-    ok, error := m.draw_mesh(mesh, .{});
-    reject(ok, error, "live texture");
-    ok, error = m.draw_mesh(mesh, .{}, tint = MAGENTA);
-    reject(ok, error, "live texture");
-    typed_scalar: (m.Mesh, m.Texture2D, m.Transform3, m.Color) -> bool, string = m.draw_mesh;
-    ok, error = typed_scalar(mesh, m.Texture2D.{}, visible.transform, visible.tint);
-    reject(ok, error, "live texture");
-
-    bad[1024].tint.a = 127;
-    bad[1024].transform.offset.z = 32;
-    ok, error = m.draw_mesh(mesh, transform = visible.transform, tint = bad[1024].tint);
-    reject(ok, error, "opaque tint");
-    ok, error = m.draw_mesh_instances(mesh, instances = bad);
-    reject(ok, error, "opaque tint");
-    ok, error = m.draw_mesh_instances_in_view(mesh, instances = bad);
-    reject(ok, error, "opaque tint");
-
-    ok, error = m.draw_mesh(m.Mesh.{}, transform = visible.transform);
-    reject(ok, error, "live mesh");
-    ok, error = m.draw_mesh_instances(mesh, instances = .{count = 1});
-    reject(ok, error, "valid mesh instance array");
-    ok, error = m.draw_mesh_instances_in_view(mesh, instances = .{count = -1, data = bad.data});
-    reject(ok, error, "valid mesh instance array");
+    ok, error := m.draw_mesh(.{}, colored(MAGENTA), matrix_of(visible.transform));
+    reject(ok, error, "uploaded mesh");
+    transform := matrix_of(visible.transform);
+    ok, error = m.draw_mesh_instanced(mesh, colored(MAGENTA), .{count = 1});
+    reject(ok, error, "valid transforms");
+    ok, error = m.draw_mesh_instanced(mesh, colored(MAGENTA), .{count = -1, data = *transform}, cull = true);
+    reject(ok, error, "valid transforms");
 }
 
 full_view :: (mesh: m.Mesh, tint: m.Color) {
-    draw: (m.Mesh, m.Transform3, m.Color) -> bool, string = m.draw_mesh;
-    transform := m.Transform3.{x_axis = .{16, 0, 0}, y_axis = .{0, 16, 0}, offset = .{0, 0, -4}};
-    ok, error := draw(mesh, transform, tint);
+    transform := matrix_of(.{x_axis = .{16, 0, 0}, y_axis = .{0, 16, 0}, offset = .{0, 0, -4}});
+    ok, error := m.draw_mesh(mesh, colored(tint), transform);
     check(ok && !error, error);
 }
 
@@ -254,14 +234,14 @@ failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, sha
 
     retry := begin_view();
     if !shader {
-        ok, error = m.draw_mesh(mesh);
-        reject(ok, error, "live mesh");
+        ok, error = m.draw_mesh(mesh, colored(MAGENTA), m.matrix_identity());
+        reject(ok, error, "uploaded mesh");
     }
     full_view(retry_mesh, TEAL);
     print("BEGIN retry\n");
     finish(retry, 1);
     visible(title, tprint("%/failure-retry.bmp", output), TEAL);
-    check(m.release_mesh(retry_mesh), "release frame mesh");
+    check(m.unload_mesh(retry_mesh), "release frame mesh");
 }
 
 expected_mixed :: (x: s64, y: s64) -> [3] u8 {
@@ -280,6 +260,7 @@ mixed_textures :: (title: string, output: string, mesh: m.Mesh) {
         error: string;
         images[index], error = m.load_texture_from_image(.{data = u8.[color.r, color.g, color.b, 255], width = 1, height = 1});
         check(images[index].id != 0 && !error, error);
+        clamp_texture(images[index]);
     }
     owner := begin_view();
     draw_panel(mesh, *images[0], panel(64, 64, 16, WHITE));
@@ -294,6 +275,7 @@ mixed_textures :: (title: string, output: string, mesh: m.Mesh) {
 verify_scene :: (title: string, output: string, mesh: m.Mesh) {
     white, error := m.load_texture_from_image(.{data = u8.[255, 255, 255, 255], width = 1, height = 1});
     check(white.id != 0 && !error, error);
+    clamp_texture(white);
     reference := begin_view();
     scene(mesh, *white, culled = false);
     check(m.unload_texture(white), "release queued reference texture");
@@ -329,20 +311,20 @@ verify_scene :: (title: string, output: string, mesh: m.Mesh) {
         finish(resized, 1);
         visible(title, tprint("%/resized-%.bmp", output, index), color, RESIZED_WIDTH, RESIZED_HEIGHT);
     }
-    check(m.release_mesh(mesh), "release before close");
+    check(m.unload_mesh(mesh), "release before close");
     print("BEGIN restart\n");
     m.close_window();
     check(!m.renderer_info().active, "renderer stopped");
     open(title);
     replacement := make_mesh();
     restarted := begin_view();
-    ok, reason = m.draw_mesh(mesh);
-    reject(ok, reason, "live mesh");
+    ok, reason = m.draw_mesh(mesh, colored(MAGENTA), m.matrix_identity());
+    reject(ok, reason, "uploaded mesh");
     full_view(replacement, BLUE);
     print("BEGIN restarted frame\n");
     finish(restarted, 1);
     visible(title, tprint("%/restarted.bmp", output), BLUE);
-    check(m.release_mesh(replacement), "release restarted mesh");
+    check(m.unload_mesh(replacement), "release restarted mesh");
 }
 
 main :: () {

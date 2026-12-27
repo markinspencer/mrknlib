@@ -4,6 +4,7 @@
 Win :: #import "Windows";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 TITLE :: "mrknlib camera views";
 WIDTH :: 400;
@@ -118,10 +119,10 @@ check_orthographic_camera :: (directory: string, quad: Mesh) {
     draw_square(.{7, 0, -90}, 1, ORANGE);
     draw_square(.{0, 0, 0}, 1, BLUE);
     draw_square(.{0, 0, -10}, 2, RED);
-    accept(#code draw_mesh_instances_in_view(quad, Mesh_Instance.[
+    accept(#code draw_copies(quad, colored(WHITE), Mesh_Instance.[
         .{transform = .{offset = .{-7, -3, -40}}, tint = GOLD}, .{transform = .{offset = .{10, 3, 2}}, tint = GOLD},
         .{transform = .{offset = .{-12, 3, 0}}, tint = HIDDEN}, .{transform = .{offset = .{0, 3, 6}}, tint = HIDDEN}
-    ]));
+    ], cull = true));
     accept(#code end_mode_3d());
     show(directory, "orthographic", orthographic_view);
 
@@ -152,8 +153,7 @@ main :: () {
     expect_near_plane("a window that did not open keeps the planes", 2);
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     expect_near_plane("the first window has the default planes", 0.05);
-    quad, error := create_mesh(Mesh_Vertex.[.{position = .{-1, -1, 0}}, .{position = .{1, -1, 0}},
-                                            .{position = .{1, 1, 0}}, .{position = .{-1, 1, 0}}], u32.[0, 1, 2, 0, 2, 3]);
+    quad, error := mesh_from(WIDE_QUAD, QUAD_INDICES);
     check(!error, error);
 
     check_default_camera(args[1], "default");

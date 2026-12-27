@@ -16,7 +16,7 @@ main :: () {
     start := ticks();
     source := make_grid(ifx name == "large" then LARGE else SMALL);
     generated := ticks();
-    vertex_bytes := source.vertices.count * size_of(mrknlib.Mesh_Vertex);
+    vertex_bytes := source.vertices.count * size_of(Mesh_Vertex);
     index_bytes := source.indices.count * size_of(u32);
     fingerprint := sprint("%:%:%:%", fnv1a_hash(source.vertices.data, vertex_bytes),
                           fnv1a_hash(source.indices.data, index_bytes),
@@ -30,22 +30,24 @@ main :: () {
     before_texture := ticks();
     texture, texture_error := mrknlib.load_texture_from_image(.{data = source.pixels, width = 3, height = 2});
     check(texture.id && !texture_error, texture_error);
+    uploadable := arrays_from(source.vertices, source.indices);
     before_mesh := ticks();
     meshes: [8] mrknlib.Mesh;
     upload_count := ifx name == "upload" then meshes.count else 1;
     for i: 0..upload_count - 1 {
-        mesh, error := mrknlib.create_mesh(source.vertices, source.indices);
-        check(mesh.id && !error, error);
-        meshes[i] = mesh;
+        meshes[i] = uploadable;
+        uploaded, error := mrknlib.upload_mesh(*meshes[i], false);
+        check(uploaded && meshes[i].id && !error, error);
     }
     mesh_done := ticks();
     mesh := meshes[upload_count - 1];
     for i: 0..upload_count - 1 {
-        if i != upload_count - 1 check(mrknlib.release_mesh(meshes[i]), "release one mesh from the upload burst");
+        if i != upload_count - 1 check(mrknlib.unload_mesh(meshes[i]), "release one mesh from the upload burst");
     }
     memset(source.vertices.data, 0, vertex_bytes);
     memset(source.indices.data, 0, index_bytes);
     memset(source.pixels.data, 0, source.pixels.count);
+    free_vertices(*uploadable);
     free(source.vertices.data);
     free(source.indices.data);
 
@@ -77,7 +79,7 @@ main :: () {
         write_case(first, end_comparison(config.mode), samples);
     }
     write_memory();
-    check(mrknlib.release_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
+    check(mrknlib.unload_mesh(mesh) && mrknlib.unload_texture(texture), "release shared mesh and texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");
     print("PASS\n");

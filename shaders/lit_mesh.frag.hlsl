@@ -13,5 +13,5 @@ float4 main(
     if (largest > 0) {
         diffuse = max(0, dot(normalize(normal / largest), light.xyz));
     }
-    return float4(readMeshTexel(uv) * tint.rgb * saturate(light.w + diffuse), 1);
+    return float4(readMeshTexel(uv).rgb * tint.rgb * saturate(light.w + diffuse), 1);
 }

@@ -6,6 +6,7 @@ m :: #import "mrknlib";
 effects :: #import "mrknlib/effects";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
+#load "mesh_shared.jai";
 
 WIDTH :: 320;
 HEIGHT :: 192;
@@ -74,9 +75,9 @@ inside_scope :: (scope: Scope, target: m.RenderTexture2D, mesh: m.Mesh, image: m
     if scope == .VIEW {
         ok, error := m.begin_mode_3d(CAMERA);
         if !ok return error;
-        ok, error = m.draw_mesh(mesh, image, tint = ABANDONED);
+        ok, error = m.draw_mesh(mesh, showing(image, ABANDONED), m.matrix_identity());
         if !ok return error;
-        check(m.release_mesh(mesh) && m.unload_texture(image), "release both queued resources");
+        check(m.unload_mesh(mesh) && m.unload_texture(image), "release both queued resources");
         ok, error = m.draw_triangle_3d(.{0, 0, -2}, .{1, 0, -2}, .{0, FLOAT32_NAN, -2}, ABANDONED);
         check(!ok, "reject a triangle without a position after the queued mesh");
         return error;
@@ -137,9 +138,8 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
     fresh, fresh_error := m.load_render_texture(2, 2);
     check(fresh.id != 0 && !fresh_error, fresh_error);
     defer m.unload_render_texture(fresh);
-    mesh, mesh_error := m.create_mesh(m.Mesh_Vertex.[.{.{-16, -16, -2}, .{0, 1}}, .{.{16, -16, -2}, .{1, 1}},
-                                                    .{.{16, 16, -2}, .{1, 0}}, .{.{-16, 16, -2}, .{0, 0}}],
-                                     u32.[0, 1, 2, 0, 2, 3]);
+    mesh, mesh_error := mesh_from(Mesh_Vertex.[.{.{-16, -16, -2}, .{0, 1}}, .{.{16, -16, -2}, .{1, 1}},
+                                                .{.{16, 16, -2}, .{1, 0}}, .{.{-16, 16, -2}, .{0, 0}}], QUAD_INDICES);
     check(mesh.id != 0 && !mesh_error, mesh_error);
     image, image_error := m.load_texture_from_image(.{data = u8.[17, 83, 211, 255], width = 1, height = 1});
     check(image.id != 0 && !image_error, image_error);
@@ -153,7 +153,7 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
     check(ok && !error, error);
     ok, error = m.begin_mode_3d(CAMERA);
     check(ok && !error, error);
-    ok, error = m.draw_mesh(mesh, image);
+    ok, error = m.draw_mesh(mesh, showing(image), m.matrix_identity());
     check(ok && !error, error);
     ok, error = m.end_mode_3d();
     check(ok && !error, error);
@@ -165,7 +165,7 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
     phase("END cancel", .VIEW);
     check(reason == "A 3D position must be finite and not too far away to calculate with.", reason);
     check(stats_are(1, 0), "cancel view with one rectangle and zero native draws");
-    check(!m.release_mesh(mesh) && !m.unload_texture(image), "released handles stay invalid");
+    check(!m.unload_mesh(mesh) && !m.unload_texture(image), "released handles stay invalid");
     check(capture.check_clear(title, tprint("%/prior-mesh.bmp", output), .[17, 83, 211]),
           "prior GPU submission survives cancel and retirement");
     check_target(target);
