@@ -1119,8 +1119,10 @@ lost_textures :: (batches: [] Batch) -> error: string {
 }
 
 prepare_pipelines :: (batches: [] Batch, shaders: Shader_Draws) -> error: string, harmless: bool {
-    for batch: batches {
-        if !batch.count continue;
+    for *entry, i: batches {
+        if !entry.count continue;
+        if entry.mesh && !entry.shader_setup && i && memcmp(entry, entry - 1, size_of(Batch)) == 0 continue;
+        batch := entry.*;
         error: string;
         if batch.shader_setup {
             error = prepare_shader_pipeline(batch, shaders);
@@ -1777,7 +1779,8 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, places: Up
     bound: VkPipeline;
     open := Open_Pass.{};
     wrote_target: bool;
-    for batch: batches {
+    for *entry, i: batches {
+        batch := entry.*;
         open_pass_for(batch, image, rgba, *open);
         if batch.output_id wrote_target = true;
         if !batch.count {
@@ -1798,39 +1801,44 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, places: Up
             native_draws.* += 1;
             continue;
         }
-        texture := batch_texture(batch);
-        pipeline := pipeline_slot(batch, texture).*;
-        if pipeline != bound {
-            vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
-            bound = pipeline;
-        }
-        draw_layout := layout;
-        if batch.smooth {
-            draw_layout = filtered_layout;
-            sets := VkDescriptorSet.[texture.binding, mesh_samplers.sets[mesh_sampler_index(batch.sampling)]];
-            vkCmdBindDescriptorSets(commands, .GRAPHICS, draw_layout, 0, sets.count, sets.data, 0, null);
-        } else if texture {
-            vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
-        }
-        if batch.effect.active {
-            vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
+        reuse := batch.mesh && !batch.square && !batch.clear_depth && i > 0 &&
+                 memcmp(entry, entry - 1, size_of(Batch)) == 0;
+        draw_layout := ifx batch.smooth then filtered_layout else layout;
+        if !reuse {
+            texture := batch_texture(batch);
+            pipeline := pipeline_slot(batch, texture).*;
+            if pipeline != bound {
+                vkCmdBindPipeline(commands, .GRAPHICS, pipeline);
+                bound = pipeline;
+            }
+            if batch.smooth {
+                sets := VkDescriptorSet.[texture.binding, mesh_samplers.sets[mesh_sampler_index(batch.sampling)]];
+                vkCmdBindDescriptorSets(commands, .GRAPHICS, draw_layout, 0, sets.count, sets.data, 0, null);
+            } else if texture {
+                vkCmdBindDescriptorSets(commands, .GRAPHICS, layout, 0, 1, *texture.binding, 0, null);
+            }
+            if batch.effect.active {
+                vkCmdPushConstants(commands, layout, .FRAGMENT_BIT, 0, size_of(batch.effect.parameters), batch.effect.parameters.data);
+            }
         }
         if batch.mesh {
             call := *mesh_draws[next_mesh];
-            next_mesh += 1;
             mesh := *renderer.meshes[call.slot];
-            offset: VkDeviceSize;
-            if batch.square {
-                vkCmdBindVertexBuffers(commands, 2, 1, *upload.buffer, *square_start);
-                square_start += size_of(Square);
-            } else {
-                vkCmdBindVertexBuffers(commands, 2, 1, *mesh.buffer, *offset);
+            if !reuse || call.slot != mesh_draws[next_mesh - 1].slot {
+                offset: VkDeviceSize;
+                if batch.square {
+                    vkCmdBindVertexBuffers(commands, 2, 1, *upload.buffer, *square_start);
+                    square_start += size_of(Square);
+                } else {
+                    vkCmdBindVertexBuffers(commands, 2, 1, *mesh.buffer, *offset);
+                }
+                vkCmdBindIndexBuffer(commands, mesh.buffer, xx mesh.offsets[renderer_types.MeshBuffer.INDICES], .UINT32);
+                if batch.colored {
+                    offset = xx mesh.offsets[renderer_types.MeshBuffer.COLOR];
+                    vkCmdBindVertexBuffers(commands, 4, 1, *mesh.buffer, *offset);
+                }
             }
-            vkCmdBindIndexBuffer(commands, mesh.buffer, xx mesh.offsets[renderer_types.MeshBuffer.INDICES], .UINT32);
-            if batch.colored {
-                offset = xx mesh.offsets[renderer_types.MeshBuffer.COLOR];
-                vkCmdBindVertexBuffers(commands, 4, 1, *mesh.buffer, *offset);
-            }
+            next_mesh += 1;
             if batch.instanced {
                 remaining := batch.count;
                 offset := ifx batch.lit then *lit_start else *instance_start;
