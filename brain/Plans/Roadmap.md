@@ -1,6 +1,6 @@
 # Roadmap to raylib parity
 
-[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 3 and 4 plan](Release-3-4.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask)
+[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 3 and 4 plan](Release-3-4.md) · [Release 6 plan](Release-6.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask)
 
 **Finish the Windows library before starting a game.** Each release below has a public example that a fresh developer can extend. Examples exercise the library in isolation. They require no game repository or private assets.
 
@@ -13,14 +13,14 @@
 | [R2b · Direct3D 12 and performance](Release-2b.md) | Use the same project on both renderers. Draw scoped frames with host-managed events. | Verify both event modes and renderers, compare drawing times with R2, and review frame pacing independently. |
 | [R3 · Core](Parity/Core.md) and [math](Parity/Math.md) | Control windows and monitors, process keyboard, mouse, gamepad, touch and gestures, use files and utilities, and work with vectors, matrices, cameras and quaternions. | Replay an input sequence across resize and focus changes. Round-trip a file, handle an invalid path and verify a projected point against a known camera. Check each math operation with independent inputs. Tests with physical controllers and touch screens are [#102](https://github.com/markinspencer/mrknlib/issues/102), outside R3. |
 | [R4 · Shapes](Parity/Shapes.md) and [images](Parity/Textures.md) | Draw and collide 2D shapes, edit pixels, use atlases, blend, clip and apply shaders and render targets. | Compare CPU image pixels and rendered output with fixed references. Test rotated sprites, borders, touching shapes, texture updates, custom uniforms and restoration of drawing state on Vulkan. |
-| [R6 · 3D](Parity/Models.md) | Build or load meshes, use materials, animate skeletons, pick objects and run 3D collision queries. | Compare known bone poses at fixed times and a ray hit at a known distance. Render a textured model into a target, sample it in a second view and verify depth and an overlay. |
+| [R6 · 3D](Release-6.md) | Build meshes or [load models](Parity/Models.md) from OBJ, glTF, GLB and IQM files, use materials and shaders, animate skeletons, pick objects and run 3D collision queries. | Compare known bone poses at fixed times and a ray hit at a known distance. Render a textured model into a target, sample it in a second view and verify depth and an overlay. |
 | [R4b · Direct3D 12 for R4](https://github.com/markinspencer/mrknlib/issues/110) | Use the same 2D calls on Direct3D 12. | Every R4 drawing check passes there with the same expected pixels. |
 | [R5 · Text](Parity/Text.md) | Load fonts from files and memory, manage glyphs, draw and measure Unicode text and use text utilities. | Compare known glyph positions, line breaks and fallback. Test invalid sequences, glyph atlases and text drawn into CPU images as well as windows. |
 | [R7 · Audio](Parity/Audio.md) | Load and edit waves, stream music, mix sounds and use audio callbacks. | Capture a known mix across seek, pause, buffer boundaries and shutdown. Verify duration, channels, device failure and restart while drawing continues. |
-| [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
+| [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo, VOX and M3D models and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
 | R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
 
-R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) gives the 2D calls the shape of raylib's.
+R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) gives the 2D calls the shape of raylib's. [R6 has its own plan](Release-6.md) and [interface note](API-3D.md).
 
 ## What comes after 2D
 
@@ -30,7 +30,7 @@ The maintainer chose this order on 2026-12-26. First everything works, with call
 | --- | --- |
 | 1 | The [2D preview](Release-3-4.md#preview-first-full-checks-after) works on Vulkan. |
 | 2 | The 2D interface is finished: its calls are [locked](Release-3-4.md#how-the-lock-works), and #109 has added custom shaders. |
-| 3 | 3D (R6) takes the same path. The full checks and fixes for 2D run beside it and bring the tickets to `main`. |
+| 3 | 3D takes the same path, with its own [interface](API-3D.md) and [plan for R6](Release-6.md). The full checks and fixes for 2D run beside it and bring the tickets to `main`. |
 | 4 | [Performance](#performance-after-3d) for 2D and 3D together, and the new drawing calls on Direct3D 12 |
 
 Text (R5) and audio (R7) follow after that. The calls a 2D game needs from both are part of step 1.
@@ -38,20 +38,19 @@ R6 keeps its number although it comes before R5. Settle both versions when their
 
 ### The path for 3D
 
-1. **Write the interface first.** A note like the [one for 2D](API-2D.md) lists all calls of [R6](Parity/Models.md), the 3D cameras and `Matrix` in
-   raylib's shape. raylib's own 3D examples, translated line by line, must type-check against it on both renderers. Show the list to the maintainer
-   before the module changes.
-2. **Change the existing 3D calls to it**, with all examples, checks and guides, before anything new is built.
-3. **Build a simple implementation on Vulkan** in packages with separate files: shapes and lines, meshes and their generators, models and
-   materials with their file formats, animation, billboards, picking and collisions, shaders and cube maps in 3D. Existing Direct3D 12 behavior stays.
-   A new call returns the common error there.
-4. **See each package on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after), on a preview branch of its own that
-   starts from the 2D preview.
-5. **Prove it with small programs**, such as a first-person room and a viewer for an animated model.
-6. **Lock the 3D calls.** Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
+The [interface note](API-3D.md) names every 3D, camera and shader call of raylib with its Jai call. The maintainer accepted the list on 2026-12-26.
+The [R6 plan](Release-6.md) has the packages, their order and their checks.
+
+1. **3D takes raylib's shape**, as 2D does. The existing 3D calls change to it, with all examples, checks and guides.
+2. **Each package is seen on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after). Most of them are
+   [built on the preview branch](Release-6.md#where-it-stands). Shaders and light are still open.
+3. **A joint check** looks at all scenes on one commit, with small programs such as a viewer for an animated model.
+4. **The [steps to `main`](Release-6.md#from-the-preview-to-main)** follow for each ticket.
+5. **The 3D calls are locked** after the review of R6. Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
    performance work changes no call.
 
-Turn these steps into tickets and packages with times once the call list exists.
+VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll`, which has the Apache 2.0 license, and the Visual C++ runtime
+beside the game. A build of shaderc without that runtime is a later task.
 
 ### Performance after 3D
 
@@ -74,7 +73,7 @@ The full checks for 3D run beside it. Frame overlap (#79) stays separate. It nee
 | [R3 · Core and Math](https://github.com/markinspencer/mrknlib/milestone/16) | M14 | v0.3.0 |
 | [R4 · Shapes and Images](https://github.com/markinspencer/mrknlib/milestone/17) | M15 | v0.4.0 |
 | [R5 · Text](https://github.com/markinspencer/mrknlib/milestone/18) | To plan | v0.5.0 |
-| [R6 · 3D](https://github.com/markinspencer/mrknlib/milestone/19) | To plan | v0.6.0 |
+| [R6 · 3D](https://github.com/markinspencer/mrknlib/milestone/19) | M16 | v0.6.0 |
 | [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | To plan | v0.7.0 |
 | [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | To plan | v1.0.0 |
 

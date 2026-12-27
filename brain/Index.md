@@ -21,7 +21,8 @@ Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability.
 
 The current work is [[Plans/Release-3-4|Release 3 and Release 4]], with 2D drawing on Vulkan first.
 It builds the [[Plans/API-2D|interface for 2D programs]] in the shape of raylib's.
-[[Plans/Roadmap#What comes after 2D|3D follows on the same path]], then the performance work.
+[[Plans/Roadmap#What comes after 2D|3D follows on the same path]], with the [[Plans/API-3D|interface for 3D programs]]
+and the [[Plans/Release-6|plan for Release 6]]. Then comes the performance work.
 Open the [[Plans/Release-2|Vulkan first project]], [[Plans/Release-2b|Direct3D 12 and performance follow-up]],
 [[Plans/Mesh-storage|static mesh storage]] and [[Plans/API-review|API review]].
 Planning does not start implementation.
