@@ -58,7 +58,7 @@ Frame :: struct {
     lit_instances: [..] backend.Lit_Mesh_Data;
     batches: [..] backend.Batch;
     batch_limit: u32;
-    rectangle_calls: s64;
+    rectangle_calls, early_draws: s64;
     last_stats: FrameStats;
     custom_blend, separate_blend: Chosen_Blend;
     shapes: Shapes_Texture;
@@ -106,6 +106,8 @@ finish_frame :: (native_draws: s64) {
     frame.window_drawing = .{};
     frame.last_stats = .{rectangle_calls = frame.rectangle_calls, native_draws = native_draws};
     backend.discard_draws();
+    _, _, has_contents := backend.texture_size(frame.shapes.texture.id);
+    if !has_contents frame.shapes = .{};
 }
 
 frame_accepts_draws :: () -> bool {
@@ -272,8 +274,7 @@ append_shape :: (corners: [4] Vector2, vertices: [4] backend.Vertex, first_corne
         vertex.bounds = bounds;
         vertex.texel = around[(index + first_corner) % around.count];
     }
-    backend.queue_texture(id);
-    append_corners(corners, textured, id);
+    append_corners(corners, textured, backend.queue_texture(id));
 }
 
 append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rectangle, tint: Color) -> bool, string {
@@ -295,8 +296,7 @@ append_texture :: (texture: Texture2D, source: Source_Region, corners: [4] Vecto
     vertices[3].texel = .[source.left, source.bottom];
     for corners if !finite_point(it) return false, "The corners of a drawn texture must be finite.";
     if outside_frame(corners) return true, "";
-    backend.queue_texture(texture.id);
-    append_corners(corners, vertices, texture.id);
+    append_corners(corners, vertices, backend.queue_texture(texture.id));
     return true, "";
 }
 

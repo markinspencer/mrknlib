@@ -70,8 +70,10 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> FrameOwner
     if rectangle_batch_limit < 0 return .{}, "Rectangle batch limit must be zero or positive.";
     width, height := drawable_size();
     if width <= 0 || height <= 0 {
-        if frame.active finish_frame(0);
-        return .{status = .SKIPPED}, "";
+        if !frame.active return .{status = .SKIPPED}, "";
+        error := draw_only_into_targets();
+        finish_frame(0);
+        return .{status = ifx error then .FAILED else .SKIPPED}, error;
     }
 
     if !frame.active open_frame();
@@ -177,6 +179,30 @@ cancel_frame :: (owner: FrameOwner) -> bool, string {
     return true, "";
 }
 
+#scope_module
+
+finish_drawings_into :: (texture_id: u64) -> error: string {
+    if !frame.active return "";
+    waiting := false;
+    for frame.batches if it.output_id == texture_id waiting = true;
+    if !waiting return "";
+    #if D3D12 {
+        return "This render texture was drawn in the current frame. Read it after end_drawing(). Reading it at once needs the Vulkan renderer.";
+    } else {
+        if frame.view.active return "Call end_3d() before reading or changing a render texture.";
+        if window_shows_an_earlier_picture() {
+            return "The window shows an earlier picture of a render texture that was drawn again in this frame. Call end_drawing() first.";
+        }
+        return submit_target_drawings();
+    }
+}
+
+window_shows :: (texture_id: u64) -> bool {
+    if !frame.active return false;
+    for frame.batches if !it.output_id && it.texture_id == texture_id return true;
+    return false;
+}
+
 #scope_file
 
 #import "Basic";
@@ -210,6 +236,7 @@ open_frame :: () {
     frame.drawing = .{width = xx max(width, 1), height = xx max(height, 1)};
     frame.batch_limit = 0xffffffff;
     frame.rectangle_calls = 0;
+    frame.early_draws = 0;
     restart(*frame.rectangles);
     restart(*frame.triangles);
     restart(*frame.meshes);
@@ -223,9 +250,65 @@ open_frame :: () {
     }
 }
 
+#if !D3D12 {
+    window_shows_an_earlier_picture :: () -> bool {
+        Last_Drawing :: struct { output_id: u64; batch: s64; }
+        drawings: [..] Last_Drawing;
+        defer array_free(drawings);
+        for batch, index: frame.batches {
+            if !batch.output_id continue;
+            known := false;
+            for *drawings if it.output_id == batch.output_id {
+                it.batch = index;
+                known = true;
+            }
+            if !known array_add(*drawings, .{batch.output_id, index});
+        }
+        for batch, index: frame.batches {
+            if batch.output_id || !batch.texture_id continue;
+            for drawings if it.output_id == batch.texture_id && it.batch > index return true;
+        }
+        return false;
+    }
+
+    submit_target_drawings :: () -> error: string {
+        batches: [..] backend.Batch;
+        rectangles: [..] backend.Rectangle;
+        defer array_free(batches);
+        defer array_free(rectangles);
+        first, kept_rectangles, kept_batches: s64;
+        for batch: frame.batches {
+            count := ifx batch.depth then 0 else cast(s64) batch.count;
+            drawn := array_view(frame.rectangles, first, count);
+            first += count;
+            if batch.output_id {
+                array_add(*batches, batch);
+                array_add(*rectangles, ..drawn);
+                continue;
+            }
+            for drawn frame.rectangles[kept_rectangles + it_index] = it;
+            kept_rectangles += count;
+            frame.batches[kept_batches] = batch;
+            kept_batches += 1;
+        }
+        frame.rectangles.count = kept_rectangles;
+        frame.batches.count = kept_batches;
+        error, draws := backend.draw_targets(rectangles, batches);
+        frame.early_draws += draws;
+        return error;
+    }
+}
+
 window_is_untouched :: () -> bool {
     for frame.batches if !it.output_id return false;
     return true;
+}
+
+draw_only_into_targets :: () -> error: string {
+    #if !D3D12 {
+        for frame.batches if it.output_id return submit_target_drawings();
+    }
+    return "";
 }
 
 present_frame :: () -> error: string, presented: bool {
@@ -238,7 +321,7 @@ present_frame :: () -> error: string, presented: bool {
     if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.", false;
     if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.", false;
     width, height := drawable_size();
-    if width <= 0 || height <= 0 return "", false;
+    if width <= 0 || height <= 0 return draw_only_into_targets(), false;
 
     window.stop_renderer = backend.shutdown;
     presented: bool;
@@ -246,5 +329,6 @@ present_frame :: () -> error: string, presented: bool {
     presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
                                               frame.rectangles, frame.batches, frame.triangles, frame.meshes,
                                               frame.instances, frame.lit_instances);
+    draws += frame.early_draws;
     return error, presented && !error;
 }

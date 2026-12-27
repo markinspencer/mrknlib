@@ -83,8 +83,8 @@ that `.ALPHA` shares the draw command of the drawings around it.
 Test-DrawingMode kept_targets
 ```
 
-Expect all 64,000 pixels of `kept-targets.bmp` and of
-`kept-targets-reopened.bmp` to match, and `PASS kept targets`.
+Expect all 64,000 pixels of `kept-targets.bmp`, of `kept-targets-reopened.bmp`
+and of `after-lost-renderer.bmp` to match, and `PASS kept targets`.
 [The fixture](../fixtures/kept_targets.jai) shows from left to right:
 
 - A trail of eight boxes. Each frame drew one box into the same render texture.
@@ -101,6 +101,20 @@ Every frame starts with a magenta rectangle that a full clear must cover. Betwee
 the frames a discarded frame clears and fills the trail and a second target. The
 trail must keep its picture, and the second target must still count as empty.
 Render textures are drawn both before and after `begin_drawing`.
+
+At the end the fixture shuts the renderer down while a drawing for a kept render
+texture waits. `end_drawing` must return a reason, and the next frames must show
+their color.
+
+```powershell
+Test-DrawingMode minimized_targets
+```
+
+[This fixture](../fixtures/minimized_targets.jai) minimizes its window before the
+first frame. It then draws a badge without a frame and half of a trail, restores
+the window, minimizes it again and draws the rest. Expect all 64,000 pixels of
+`minimized-targets.bmp` to match, with the badge and six boxes of the trail, and
+`PASS minimized targets`.
 
 ## Shapes texture
 
@@ -123,7 +137,8 @@ four colors and a gray cell:
 
 A sprite, a rectangle, a circle and another sprite from the same texture must
 share one draw command. The fixture also checks the errors, the two queries and
-that a closed window forgets the texture.
+that a closed window forgets the texture. A render texture whose only picture was
+in a discarded frame must be forgotten too, and a loaded texture must stay.
 
 ## Direct3D 12
 

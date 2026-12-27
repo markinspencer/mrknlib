@@ -47,6 +47,16 @@ main :: () {
     check(ok, error);
     target:, error = load_render_texture(20, 20);
     check(is_render_texture_valid(target), error);
+    old := Color.[.{1, 2, 3, 255}];
+    texture:, error = load_texture_from_image(.{width = 1, height = 1, pixels = .{4, cast(*u8) old.data}});
+    check(is_texture_valid(texture), error);
+    ok, error = update_texture(texture, u8.[9, 9, 9, 9]);
+    check_unsupported(ok, error, "update_texture");
+    ok, error = gen_texture_mipmaps(*texture);
+    check_unsupported(ok, error, "gen_texture_mipmaps");
+    kept, read_error := load_image_from_texture(texture);
+    check(!read_error && memcmp(kept.pixels.data, old.data, 4) == 0, "a refused update keeps the pixels");
+    release_image(*kept);
     for 1..3 {
         begin_drawing();
         clear_background(DARKBLUE);

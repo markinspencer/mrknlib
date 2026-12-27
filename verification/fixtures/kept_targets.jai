@@ -1,6 +1,7 @@
 #import "Basic";
 #import "mrknlib";
 Win :: #import "Windows";
+backend :: #import "mrknlib/vulkan";
 capture :: #import,dir "capture";
 
 TITLE :: "mrknlib kept targets";
@@ -196,6 +197,33 @@ draw_in_a_new_window :: (file: string) {
     close_window();
 }
 
+lose_the_renderer_with_a_waiting_drawing :: (file: string) {
+    ok, error := init_window(WIDTH, HEIGHT, TITLE);
+    check(ok, error);
+    target := new_target(16, 16);
+    begin_drawing();
+    start(target);
+    box(0, 0, 16, 16, PAPER);
+    finish();
+    present();
+    begin_drawing();
+    start(target);
+    box(0, 0, 8, 8, PANEL);
+    finish();
+    error = backend.shutdown();
+    check(!error, error);
+    ok, error = end_drawing();
+    check_rejected(ok, error, "Renderer reset before presentation. Recreate the render targets.");
+    check(!is_render_texture_valid(target), "a lost renderer takes its render textures along");
+    for 1..3 {
+        begin_drawing();
+        clear_background(PAPER);
+        present();
+    }
+    check(capture.check_clear(TITLE, file, .[PAPER.r, PAPER.g, PAPER.b]), file);
+    close_window();
+}
+
 main :: () {
     args := get_command_line_arguments();
     defer free(args.data);
@@ -203,5 +231,6 @@ main :: () {
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     draw_in_a_new_window(tprint("%/kept-targets.bmp", args[1]));
     draw_in_a_new_window(tprint("%/kept-targets-reopened.bmp", args[1]));
+    lose_the_renderer_with_a_waiting_drawing(tprint("%/after-lost-renderer.bmp", args[1]));
     print("PASS kept targets\n");
 }

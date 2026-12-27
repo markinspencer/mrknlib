@@ -143,6 +143,7 @@ draw_rectangle(20, 120, 128, 64, MAROON);
 - You keep the texture. After `unload_texture` or `close_window` shapes are plain
   again.
 - A render texture works too. Choose another texture before you draw into it.
+  If a discarded frame held its only picture, shapes are plain again.
 
 ## Errors
 

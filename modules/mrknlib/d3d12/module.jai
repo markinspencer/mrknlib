@@ -15,7 +15,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         }
     }
     for batch: batches {
-        if !batch.count && !find_texture(batch.output_id, queued = true) {
+        if batch.output_id && !find_texture(batch.output_id, queued = true) {
             return false, "Renderer reset before presentation. Recreate the render targets.", 0;
         }
         if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
@@ -108,7 +108,8 @@ shutdown :: () -> string {
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                   width: s32, height: s32, pixels: [] u8, stride: s64, mipmaps := false) -> u64, string {
+                   width: s32, height: s32, pixels: [] u8, stride: s64, mipmaps := false, supplied_levels: s32 = 1) -> u64, string {
+    if supplied_levels > 1 return 0, "An image with smaller levels needs the Vulkan renderer. Direct3D 12 does not support it yet.";
     if width <= 0 || height <= 0 return 0, "Texture dimensions must be positive.";
     row := cast(s64) width * 4;
     pitch := ifx stride == 0 then row else stride;
@@ -143,9 +144,11 @@ is_render_target :: (id: u64) -> bool {
     return texture != null && texture.view.ptr != 0;
 }
 
-queue_texture :: (id: u64) {
+queue_texture :: (id: u64) -> picture_id: u64 {
     texture := find_texture(id);
-    if texture texture.queued_id = id;
+    if !texture return 0;
+    texture.queued_id = id;
+    return id;
 }
 
 discard_draws :: () {

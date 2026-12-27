@@ -272,7 +272,7 @@ find_font :: (font: Font) -> *Loaded_Font {
 draw_glyph_cells :: (texture: Texture2D, region: Glyph_Region, place: Text_Place, left: float64, top: float64,
                      scale: float64, tint: Color) {
     rgba := color_bytes(tint);
-    backend.queue_texture(texture.id);
+    picture := backend.queue_texture(texture.id);
     for row: 0..region.height-1 {
         above := top + cast(float64) row * scale;
         below := top + cast(float64) (row + 1) * scale;
@@ -283,7 +283,7 @@ draw_glyph_cells :: (texture: Texture2D, region: Glyph_Region, place: Text_Place
             cell := backend.Vertex.{color = rgba, texel = .[u, v], bounds = .[u, v, u, v]};
             corners := text_corners(place, left + cast(float64) column * scale, above,
                                     left + cast(float64) (column + 1) * scale, below);
-            append_rectangle(corners, cell, texture.id);
+            append_rectangle(corners, cell, picture);
         }
     }
 }

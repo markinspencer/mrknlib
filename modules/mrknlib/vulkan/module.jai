@@ -15,14 +15,8 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             return false, "Renderer reset before presentation. Recreate the meshes.", 0;
         }
     }
-    for batch: batches {
-        if !batch.count && !find_texture(batch.output_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the render targets.", 0;
-        }
-        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the textures.", 0;
-        }
-    }
+    lost := lost_textures(batches);
+    if lost return false, lost, 0;
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
     error: string;
     presented: bool;
@@ -34,21 +28,9 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             error = create_depth_buffer();
             if error break;
         }
-        for batch: batches {
-            if !batch.count continue;
-            if batch.mesh && !batch.texture_id && !renderer.solid_texture.image {
-                error = prepare_solid_texture();
-                if error break;
-            }
-            texture := batch_texture(batch);
-            pipeline := pipeline_slot(batch, texture);
-            if pipeline.* continue;
-            error = create_pipeline(pipeline, batch, texture);
-            if error {
-                if (batch.effect.active || batch.depth) && !renderer.retiring return false, error, native_draws;
-                break;
-            }
-        }
+        harmless: bool;
+        error, harmless = prepare_pipelines(batches);
+        if harmless return false, error, native_draws;
         if error break;
         wrote_target: bool;
         presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, instances, lit_instances, batches, *native_draws);
@@ -56,6 +38,26 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     }
     if error error = shutdown_after_error(error);
     return presented, error, native_draws;
+}
+
+draw_targets :: (rectangles: [] Rectangle, batches: [] Batch) -> error: string, native_draws: s64 {
+    lost := lost_textures(batches);
+    if lost return lost, 0;
+    error := recycle_commands();
+    harmless: bool;
+    if !error error, harmless = prepare_pipelines(batches);
+    if harmless return error, 0;
+    native_draws: s64;
+    if !error _, _, error = prepare_vertices(rectangles, .[], .[], .[]);
+    if !error error = begin_commands();
+    if !error {
+        record_batches(null, .[0, 0, 0, 0], .{rectangles = rectangles, batches = batches}, *native_draws);
+        end_pass();
+        submit := VkSubmitInfo.{sType = .SUBMIT_INFO, commandBufferCount = 1, pCommandBuffers = *renderer.commands};
+        error = submit_commands(*submit);
+    }
+    if error error = shutdown_after_error(error);
+    return error, native_draws;
 }
 
 create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
@@ -115,7 +117,7 @@ release_mesh :: (id: u64, lit := false) -> bool {
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                   width: s32, height: s32, pixels: [] u8, stride: s64, mipmaps := false) -> u64, string {
+                   width: s32, height: s32, pixels: [] u8, stride: s64, mipmaps := false, supplied_levels: s32 = 1) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Texture dimensions must be positive.";
     row := cast(s64) width * 4;
     pitch := ifx stride == 0 then row else stride;
@@ -123,7 +125,7 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
     if !pixels.data || pixels.count < row || (pixels.count - row) / pitch < height - 1 {
         return 0, "Texture data must contain every row of RGBA8 pixels.";
     }
-    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, pitch, mipmaps);
+    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, pitch, mipmaps, supplied_levels);
 }
 
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
@@ -140,7 +142,7 @@ texture_size :: (id: u64) -> s32, s32, bool {
 
 check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
     if filter == .TRILINEAR && !find_texture(id).mipmapped {
-        return "Trilinear filtering needs a static texture from create_texture_with_mipmaps().";
+        return "Trilinear filtering needs mip levels. Call gen_texture_mipmaps() first or load the texture with create_texture_with_mipmaps().";
     }
     if !renderer.linear_filtering return "This Vulkan device cannot linearly filter RGBA8 textures.";
     return "";
@@ -151,9 +153,11 @@ is_render_target :: (id: u64) -> bool {
     return texture != null && texture.framebuffer != null;
 }
 
-queue_texture :: (id: u64) {
+queue_texture :: (id: u64) -> picture_id: u64 {
     texture := find_texture(id);
-    if texture texture.queued_id = id;
+    if !texture return 0;
+    texture.queued_id = texture.picture_id;
+    return texture.picture_id;
 }
 
 discard_draws :: () {
@@ -180,6 +184,39 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
     error = recycle_commands(pixels);
     if error return false, shutdown_after_error(error);
     return true, "";
+}
+
+Pixel_Area :: struct {
+    x, y, width, height: s32;
+}
+
+update_texture :: (id: u64, area: Pixel_Area, pixels: [] u8) -> bool, string {
+    texture := find_texture(id);
+    if !texture return false, "Invalid or released texture.";
+    error := recycle_commands();
+    if error return false, shutdown_after_error(error);
+    keeps_queued_picture := texture.queued_id && !texture.framebuffer;
+    error = ifx keeps_queued_picture then change_a_copy(texture, area, pixels) else change_in_place(texture, area, pixels);
+    if error && renderer.retiring error = shutdown_after_error(error);
+    return !error, error;
+}
+
+generate_mipmaps :: (id: u64) -> levels: s32, error: string {
+    texture := find_texture(id);
+    if !texture return 0, "Invalid or released texture.";
+    error := recycle_commands();
+    if error return 0, shutdown_after_error(error);
+    pixels: [] u8;
+    pixels, error = read_levels(texture, 1);
+    if !error {
+        error = replace_picture(texture, pixels, 1, mipmaps = true);
+        free(pixels.data);
+    }
+    if error {
+        if renderer.retiring error = shutdown_after_error(error);
+        return 0, error;
+    }
+    return xx find_texture(id).levels, "";
 }
 
 renderer_info :: () -> renderer_types.RendererInfo {
@@ -252,9 +289,10 @@ Device_Image :: struct {
 }
 
 Texture_Image :: struct {
-    id, queued_id: u64;
+    id, picture_id, queued_id: u64;
     extent: VkExtent3D;
     using storage: Device_Image;
+    drawn_level: VkImageView;
     descriptors: VkDescriptorPool;
     binding: VkDescriptorSet;
     framebuffer: VkFramebuffer;
@@ -339,6 +377,7 @@ Renderer :: struct {
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
+    in_pass: bool;
     pass_extent: VkExtent2D;
     pass_clip: Clip;
     acquired, ready: VkSemaphore;
@@ -846,6 +885,35 @@ drawing_pipelines :: (blend: Blend) -> *Drawing_Pipelines {
     return *added.pipelines;
 }
 
+lost_textures :: (batches: [] Batch) -> error: string {
+    for batch: batches {
+        if batch.output_id && !find_texture(batch.output_id, queued = true) {
+            return "Renderer reset before presentation. Recreate the render targets.";
+        }
+        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
+            return "Renderer reset before presentation. Recreate the textures.";
+        }
+    }
+    return "";
+}
+
+prepare_pipelines :: (batches: [] Batch) -> error: string, harmless: bool {
+    for batch: batches {
+        if !batch.count continue;
+        error: string;
+        if batch.mesh && !batch.texture_id && !renderer.solid_texture.image {
+            error = prepare_solid_texture();
+            if error return error, false;
+        }
+        texture := batch_texture(batch);
+        pipeline := pipeline_slot(batch, texture);
+        if pipeline.* continue;
+        error = create_pipeline(pipeline, batch, texture);
+        if error return error, (batch.effect.active || batch.depth) && !renderer.retiring;
+    }
+    return "", false;
+}
+
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     depth_index := ifx batch.lit then 2 else cast(int) batch.instanced;
     depth := *renderer.target.depth.pipelines[depth_index];
@@ -1196,12 +1264,18 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
         render.clearValueCount = 2;
     }
     vkCmdBeginRenderPass(renderer.commands, *render, .INLINE);
+    renderer.in_pass = true;
     viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
     scissor: VkRect2D = .{extent = extent};
     vkCmdSetViewport(renderer.commands, 0, 1, *viewport);
     vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
     renderer.pass_extent = extent;
     renderer.pass_clip = .{};
+}
+
+end_pass :: () {
+    if renderer.in_pass vkCmdEndRenderPass(renderer.commands);
+    renderer.in_pass = false;
 }
 
 draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw,
@@ -1222,6 +1296,44 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
     if error return false, error, false;
 
     begin_pass(pass, image.framebuffer, extent, rgba);
+    lists := Drawing_Lists.{rectangles, triangles, mesh_draws, instance_offset, lit_offset, batches};
+    wrote_target := record_batches(image, rgba, lists, native_draws);
+    end_pass();
+
+    wait_stage: VkPipelineStageFlags = .COLOR_ATTACHMENT_OUTPUT_BIT;
+    submit: VkSubmitInfo = .{
+        sType = .SUBMIT_INFO, waitSemaphoreCount = 1, pWaitSemaphores = *acquired, pWaitDstStageMask = *wait_stage,
+        commandBufferCount = 1, pCommandBuffers = *commands, signalSemaphoreCount = 1, pSignalSemaphores = *ready
+    };
+    error = submit_commands(*submit);
+    if error return false, error, false;
+
+    fence_info: VkSwapchainPresentFenceInfoKHR = .{
+        sType = .SWAPCHAIN_PRESENT_FENCE_INFO_KHR, swapchainCount = 1, pFences = *presented
+    };
+    presentation: VkPresentInfoKHR = .{
+        sType = .PRESENT_INFO_KHR, pNext = *fence_info, waitSemaphoreCount = 1, pWaitSemaphores = *ready,
+        swapchainCount = 1, pSwapchains = *swapchain, pImageIndices = *index
+    };
+    result = vkQueuePresentKHR(queue, *presentation);
+    track_fence(presented, result);
+    accepted, reason := swapchain_result("presentation", result);
+    return accepted, reason, wrote_target;
+}
+
+Drawing_Lists :: struct {
+    rectangles: [] Rectangle;
+    triangles: [] Triangle;
+    mesh_draws: [] Mesh_Draw;
+    instance_offset, lit_offset: VkDeviceSize;
+    batches: [] Batch;
+}
+
+record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_draws: *s64) -> wrote_target: bool {
+    using renderer;
+    using target;
+    using lists;
+    instance_start, lit_start := instance_offset, lit_offset;
     if rectangles.count {
         offset: VkDeviceSize;
         vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
@@ -1234,17 +1346,16 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
     next_mesh: s64;
     bound: VkPipeline;
     open_output: u64;
-    in_depth_pass: bool;
-    wrote_target: bool;
+    in_depth_pass, wrote_target: bool;
     for batch: batches {
         clears_target := !batch.count && !batch.clip.active;
         if batch.clear_depth {
-            vkCmdEndRenderPass(commands);
+            end_pass();
             begin_pass(depth.pass, image.depth_framebuffer, extent, rgba);
             in_depth_pass = true;
             open_output = 0;
         } else if clears_target || (!batch.depth && (in_depth_pass || batch.output_id != open_output)) {
-            vkCmdEndRenderPass(commands);
+            end_pass();
             if batch.output_id {
                 output := find_texture(batch.output_id, queued = true);
                 target_pass := ifx clears_target then texture_pass else texture_resume_pass;
@@ -1289,7 +1400,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
             vkCmdBindIndexBuffer(commands, mesh.storage.buffer, mesh.index_offset, .UINT32);
             if batch.instanced {
                 remaining := batch.count;
-                offset := ifx batch.lit then *lit_offset else *instance_offset;
+                offset := ifx batch.lit then *lit_start else *instance_start;
                 stride := ifx batch.lit then LIT_MESH_BYTES else MESH_BYTES;
                 while remaining {
                     count := min(remaining, INSTANCES_PER_DRAW);
@@ -1314,27 +1425,7 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
         }
         native_draws.* += 1;
     }
-    vkCmdEndRenderPass(commands);
-
-    wait_stage: VkPipelineStageFlags = .COLOR_ATTACHMENT_OUTPUT_BIT;
-    submit: VkSubmitInfo = .{
-        sType = .SUBMIT_INFO, waitSemaphoreCount = 1, pWaitSemaphores = *acquired, pWaitDstStageMask = *wait_stage,
-        commandBufferCount = 1, pCommandBuffers = *commands, signalSemaphoreCount = 1, pSignalSemaphores = *ready
-    };
-    error = submit_commands(*submit);
-    if error return false, error, false;
-
-    fence_info: VkSwapchainPresentFenceInfoKHR = .{
-        sType = .SWAPCHAIN_PRESENT_FENCE_INFO_KHR, swapchainCount = 1, pFences = *presented
-    };
-    presentation: VkPresentInfoKHR = .{
-        sType = .PRESENT_INFO_KHR, pNext = *fence_info, waitSemaphoreCount = 1, pWaitSemaphores = *ready,
-        swapchainCount = 1, pSwapchains = *swapchain, pImageIndices = *index
-    };
-    result = vkQueuePresentKHR(queue, *presentation);
-    track_fence(presented, result);
-    accepted, reason := swapchain_result("presentation", result);
-    return accepted, reason, wrote_target;
+    return wrote_target;
 }
 
 find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resource {
@@ -1380,6 +1471,7 @@ prepare_solid_texture :: () -> string {
     if error return error;
     texture := *renderer.solid_texture;
     texture.extent = .{1, 1, 1};
+    texture.levels = 1;
     error = create_texture_image(texture, renderable = false);
     if error return error;
     white := u8.[255, 255, 255, 255];
@@ -1425,16 +1517,17 @@ resource_slot :: (resources: *[..] $Resource) -> *Resource {
 }
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                     width: s32, height: s32, pixels: [] u8, pitch: s64, mipmaps := false) -> u64, string {
+                     width: s32, height: s32, pixels: [] u8, pitch: s64, mipmaps := false, supplied_levels: s32 = 1) -> u64, string {
     if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
     error := prepare_resource(window, drawable_width, drawable_height);
     if error return 0, error;
 
     texture := resource_slot(*renderer.textures);
     texture.extent = .{xx width, xx height, 1};
-    texture.mipmapped = mipmaps;
+    texture.mipmapped = mipmaps || supplied_levels > 1;
+    texture.levels = ifx mipmaps then mip_level_count(xx width, xx height) else xx supplied_levels;
     error = create_texture_image(texture, renderable = !pixels.count);
-    if !error && pixels.count error = transfer_texture(texture, .UPLOAD, pixels, pitch);
+    if !error && pixels.count error = transfer_texture(texture, .UPLOAD, pixels, pitch, supplied_levels);
     if error {
         if renderer.retiring return 0, shutdown_after_error(error);
         destroy_resource(texture);
@@ -1442,8 +1535,81 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     }
     last_texture_id += 1;
     texture.id = last_texture_id;
+    texture.picture_id = last_texture_id;
     texture.initialized = pixels.count != 0;
     return texture.id, "";
+}
+
+change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> string {
+    using renderer;
+    defer if !pending_count destroy_host_buffer(*staging);
+    error := create_host_buffer(*staging, pixels.count, .TRANSFER_SRC_BIT);
+    if error return error;
+    memcpy(staging.mapped, pixels.data, pixels.count);
+    copy := VkBufferImageCopy.{
+        imageOffset = .{x = area.x, y = area.y}, imageExtent = .{xx area.width, xx area.height, 1},
+        imageSubresource = .{aspectMask = .COLOR_BIT, layerCount = 1}
+    };
+    error = copy_levels(texture, .UPLOAD, VkBufferImageCopy.[copy]);
+    if !error texture.initialized = true;
+    return error;
+}
+
+change_a_copy :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> string {
+    picture, error := read_levels(texture, texture.levels);
+    if error return error;
+    defer free(picture.data);
+    row, changed_row := cast(s64) texture.extent.width * 4, cast(s64) area.width * 4;
+    for y: 0..cast(s64) area.height - 1 {
+        memcpy(picture.data + (area.y + y) * row + area.x * 4, pixels.data + y * changed_row, changed_row);
+    }
+    return replace_picture(texture, picture, xx texture.levels, mipmaps = false);
+}
+
+read_levels :: (texture: *Texture_Image, levels: u32) -> pixels: [] u8, error: string {
+    copies: [MAX_MIP_LEVELS] VkBufferImageCopy;
+    bytes := texture_copies(texture.extent, levels, copies.data);
+    pixels: [] u8 = .{bytes, alloc(bytes)};
+    if !pixels.data return .{}, "Could not allocate memory for the texture pixels.";
+    error := transfer_texture(texture, .READBACK, pixels, 0, xx levels);
+    if !error error = recycle_commands(pixels);
+    if error {
+        free(pixels.data);
+        return .{}, error;
+    }
+    return pixels, "";
+}
+
+replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32, mipmaps: bool) -> string {
+    error := check_allocation_limit();
+    if error return error;
+    id := texture.id;
+    extent := texture.extent;
+    renderable := texture.framebuffer != null;
+    mipmapped := mipmaps || texture.mipmapped;
+    replacement := resource_slot(*renderer.textures);
+    replacement.extent = extent;
+    replacement.mipmapped = mipmapped;
+    replacement.levels = ifx mipmaps then mip_level_count(extent.width, extent.height) else xx supplied_levels;
+    error = create_texture_image(replacement, renderable);
+    if !error error = transfer_texture(replacement, .UPLOAD, pixels, cast(s64) extent.width * 4, supplied_levels);
+    if error {
+        if !renderer.retiring destroy_resource(replacement);
+        return error;
+    }
+    previous := find_texture(id);
+    if renderable {
+        replacement.picture_id = id;
+        replacement.queued_id = previous.queued_id;
+        previous.queued_id = 0;
+    } else {
+        last_texture_id += 1;
+        replacement.picture_id = last_texture_id;
+    }
+    release_resource(previous);
+    replacement.id = id;
+    replacement.initialized = true;
+    return "";
 }
 
 texture_bytes :: (texture: *Texture_Image) -> s64 {
@@ -1478,6 +1644,7 @@ destroy_resource :: (mesh: *Mesh_Buffer) {
 destroy_resource :: (texture: *Texture_Image) {
     if !texture.image return;
     vkDestroyFramebuffer(renderer.device, texture.framebuffer, null);
+    vkDestroyImageView(renderer.device, texture.drawn_level, null);
     vkDestroyDescriptorPool(renderer.device, texture.descriptors, null);
     destroy_device_image(*texture.storage);
     texture.* = .{};
@@ -1499,25 +1666,28 @@ create_device_image :: (storage: *Device_Image, info: *VkImageCreateInfo, aspect
     if error return error;
     result = vkBindImageMemory(device, storage.image, storage.memory, 0);
     if result != .SUCCESS return failure("image memory binding", result);
+    return create_view(storage.image, info, aspect, *storage.view);
+}
+
+create_view :: (image: VkImage, info: *VkImageCreateInfo, aspect: VkImageAspectFlags, output: *VkImageView) -> string {
     view_info: VkImageViewCreateInfo = .{
-        sType = .IMAGE_VIEW_CREATE_INFO, image = storage.image, viewType = ._2D, format = info.format,
+        sType = .IMAGE_VIEW_CREATE_INFO, image = image, viewType = ._2D, format = info.format,
         subresourceRange = .{aspectMask = aspect, levelCount = info.mipLevels, layerCount = 1}
     };
-    result = vkCreateImageView(device, *view_info, null, *storage.view);
-    if result != .SUCCESS return creation_failure("image view creation", result, *storage.view);
+    result := vkCreateImageView(renderer.device, *view_info, null, output);
+    if result != .SUCCESS return creation_failure("image view creation", result, output);
     return "";
 }
 
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     using renderer;
-    texture.levels = ifx texture.mipmapped then mip_level_count(texture.extent.width, texture.extent.height) else 1;
     info: VkImageCreateInfo = .{
         sType = .IMAGE_CREATE_INFO, imageType = ._2D, format = .R8G8B8A8_UNORM, extent = texture.extent,
         mipLevels = texture.levels, arrayLayers = 1, samples = ._1_BIT, tiling = .OPTIMAL,
         usage = .TRANSFER_SRC_BIT | .TRANSFER_DST_BIT | .SAMPLED_BIT, sharingMode = .EXCLUSIVE
     };
     if renderable {
-        info.usage = .COLOR_ATTACHMENT_BIT | .SAMPLED_BIT | .TRANSFER_SRC_BIT;
+        info.usage |= .COLOR_ATTACHMENT_BIT;
         properties: VkPhysicalDeviceProperties;
         vkGetPhysicalDeviceProperties(physical, *properties);
         limits := *properties.limits;
@@ -1547,7 +1717,14 @@ create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
             error = create_pass(info.format, .RESUME_TEXTURE, *texture_resume_pass);
             if error return error;
         }
-        error = create_framebuffer(texture_pass, texture.view, .{info.extent.width, info.extent.height}, *texture.framebuffer);
+        output := texture.view;
+        if texture.levels > 1 {
+            info.mipLevels = 1;
+            error = create_view(texture.image, *info, .COLOR_BIT, *texture.drawn_level);
+            if error return error;
+            output = texture.drawn_level;
+        }
+        error = create_framebuffer(texture_pass, output, .{info.extent.width, info.extent.height}, *texture.framebuffer);
         if error return error;
     }
 
@@ -1574,17 +1751,19 @@ create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
 
 Transfer :: enum { UPLOAD; READBACK; }
 
-transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8, pitch: s64) -> string {
+transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8, pitch: s64, supplied_levels: s32 = 1) -> string {
     using renderer;
     uploading := direction == .UPLOAD;
     usage: VkBufferUsageFlags = ifx uploading then .TRANSFER_SRC_BIT else .TRANSFER_DST_BIT;
-    levels := ifx uploading then texture.levels else 1;
+    levels := ifx uploading then texture.levels else xx supplied_levels;
     copies: [MAX_MIP_LEVELS] VkBufferImageCopy;
     bytes := texture_copies(texture.extent, levels, copies.data);
     defer if !pending_count destroy_host_buffer(*staging);
     error := create_host_buffer(*staging, bytes, usage);
     if error return error;
-    if uploading {
+    if uploading && supplied_levels > 1 {
+        memcpy(staging.mapped, pixels.data, bytes);
+    } else if uploading {
         row := cast(s64) texture.extent.width * 4;
         for y: 0..cast(s64) texture.extent.height - 1 {
             memcpy(cast(*u8) staging.mapped + y * row, pixels.data + y * pitch, row);
@@ -1593,27 +1772,34 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
             build_mip_level(packed_level(staging.mapped, copies[level - 1]), packed_level(staging.mapped, copies[level]));
         }
     }
+    return copy_levels(texture, direction, array_view(copies, 0, levels));
+}
 
-    error = begin_commands();
+copy_levels :: (texture: *Texture_Image, direction: Transfer, copies: [] VkBufferImageCopy) -> string {
+    using renderer;
+    error := begin_commands();
     if error return error;
     barrier: VkImageMemoryBarrier = .{
         sType = .IMAGE_MEMORY_BARRIER, image = texture.image,
         srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        subresourceRange = .{aspectMask = .COLOR_BIT, levelCount = levels, layerCount = 1}
+        subresourceRange = .{aspectMask = .COLOR_BIT, levelCount = xx copies.count, layerCount = 1}
     };
-    if uploading {
-        barrier.oldLayout = .UNDEFINED;
+    earlier_use: VkPipelineStageFlags = .TOP_OF_PIPE_BIT;
+    if texture.initialized {
+        earlier_use = .FRAGMENT_SHADER_BIT | .COLOR_ATTACHMENT_OUTPUT_BIT;
+        barrier.oldLayout = .SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcAccessMask = .SHADER_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT;
+    }
+    if direction == .UPLOAD {
         barrier.newLayout = .TRANSFER_DST_OPTIMAL;
         barrier.dstAccessMask = .TRANSFER_WRITE_BIT;
-        vkCmdPipelineBarrier(commands, .TOP_OF_PIPE_BIT, .TRANSFER_BIT, 0, 0, null, 0, null, 1, *barrier);
-        vkCmdCopyBufferToImage(commands, staging.buffer, texture.image, barrier.newLayout, levels, copies.data);
+        vkCmdPipelineBarrier(commands, earlier_use, .TRANSFER_BIT, 0, 0, null, 0, null, 1, *barrier);
+        vkCmdCopyBufferToImage(commands, staging.buffer, texture.image, barrier.newLayout, xx copies.count, copies.data);
     } else {
-        barrier.oldLayout = .SHADER_READ_ONLY_OPTIMAL;
         barrier.newLayout = .TRANSFER_SRC_OPTIMAL;
-        barrier.srcAccessMask = .SHADER_READ_BIT | .COLOR_ATTACHMENT_WRITE_BIT;
         barrier.dstAccessMask = .TRANSFER_READ_BIT;
-        vkCmdPipelineBarrier(commands, .FRAGMENT_SHADER_BIT | .COLOR_ATTACHMENT_OUTPUT_BIT, .TRANSFER_BIT, 0, 0, null, 0, null, 1, *barrier);
-        vkCmdCopyImageToBuffer(commands, texture.image, barrier.newLayout, staging.buffer, 1, copies.data);
+        vkCmdPipelineBarrier(commands, earlier_use, .TRANSFER_BIT, 0, 0, null, 0, null, 1, *barrier);
+        vkCmdCopyImageToBuffer(commands, texture.image, barrier.newLayout, staging.buffer, xx copies.count, copies.data);
         host: VkMemoryBarrier = .{
             sType = .MEMORY_BARRIER, srcAccessMask = .TRANSFER_WRITE_BIT, dstAccessMask = .HOST_READ_BIT
         };

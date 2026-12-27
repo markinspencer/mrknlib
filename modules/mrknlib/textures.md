@@ -16,6 +16,7 @@ draw_texture(player, 40, 60);
 | Call | What it does |
 | --- | --- |
 | `load_texture(file_name)` | Loads a PNG, JPEG or BMP file. [Supported files](images.md) |
+| `load_texture_from_image(image)` | Makes a texture from an [image](image-editing.md) in memory. |
 | `create_texture(width, height, pixels, stride)` | Takes RGBA bytes from memory. |
 | `create_texture_with_mipmaps(width, height, pixels, stride)` | The same with smaller copies for `.TRILINEAR` [meshes](3d.md#choose-a-texture-filter). |
 | `is_texture_valid(texture)` | True while the texture can be used. |
@@ -30,6 +31,24 @@ after an error that shuts the renderer down, such as a lost graphics card. A
 drawing call then says that the texture is empty or already unloaded. Load
 them again and go on.
 
+### From an image
+
+```jai
+image, error := checked_image(64, 64, 8, 8, ORANGE, BEIGE);
+defer release_image(*image);
+tiles := load_texture_from_image(image);
+defer unload_texture(tiles);
+```
+
+The texture is a copy. You can change or free the image right after the call.
+
+Every uncompressed `PixelFormat` works. The texture itself always stores
+`UNCOMPRESSED_R8G8B8A8`, and `tiles.format` says so. Values above 1 in a float
+format become 255. Compressed formats return an error.
+
+An image with `mip_levels` above 1 brings its own smaller levels along.
+`tiles.mipmaps` has the same number. This needs the Vulkan renderer.
+
 ### Pixels from memory
 
 Supply four bytes per pixel in the order red, green, blue, alpha, with the top
@@ -42,7 +61,22 @@ its own pixels.
 Alpha is straight. Do not multiply the colors by it. The library stores the
 bytes as they are, without gamma conversion.
 
-### Generate mipmaps
+### Smaller levels
+
+A texture that is drawn much smaller than it is flickers and loses details.
+Smaller copies of the picture, the mip levels, help with that.
+
+```jai
+floor := load_texture("floor.png");
+gen_texture_mipmaps(*floor);
+```
+
+`gen_texture_mipmaps(*texture)` makes all levels from the full-size picture and
+sets `mipmaps`. The handle stays the same. It returns `ok, error` and needs the
+Vulkan renderer. It waits for the graphics card, so call it while loading.
+
+It works for render textures too. After you draw into one or change a texture,
+the smaller levels still show the old picture until you call it again.
 
 Each level has half the width and height of the one before, rounded down, until
 both are 1. Each pixel is the average of the box it covers, rounded to the
@@ -51,6 +85,82 @@ Colors are averaged as stored, without regard to alpha.
 
 A 64 by 64 texture grows from 16,384 to 21,844 bytes. `draw_texture` always
 uses the full-size level.
+
+## Change the pixels
+
+| Call | What it does |
+| --- | --- |
+| `update_texture(texture, pixels)` | Replaces the whole picture. |
+| `update_texture(texture, rec, pixels)` | Replaces the part `rec`, in pixels from the top left corner. |
+
+```jai
+noise: [32 * 32] Color;
+screen := load_texture_from_image(.{width = 32, height = 32, pixels = .{size_of(type_of(noise)), xx noise.data}});
+
+while !window_should_close() {
+    for * noise {
+        gray := cast(u8) get_random_value(0, 255);
+        it.* = .{gray, gray, gray, 255};
+    }
+    update_texture(screen, .{size_of(type_of(noise)), xx noise.data});
+
+    begin_drawing();
+    draw_texture(screen, .{0, 0, 32, 32}, .{0, 0, 320, 320}, .{}, 0);
+    end_drawing();
+}
+```
+
+- Supply four bytes per pixel, top row first and without gaps between the rows.
+  Fractions in `rec` are dropped. The rest of the texture stays as it is.
+- The size and the handle never change. Load a new texture for another size.
+- You can call it anywhere, also between two drawings of one frame. Drawings
+  from before the call show the old pixels.
+- Only the full-size level changes. Call `gen_texture_mipmaps` again afterwards if
+  you use smaller levels.
+- For a render texture, supply straight alpha as for any other. If the window
+  already shows it in the current frame, change it after `end_drawing`. A render
+  texture without a picture needs a whole update first.
+- `update_texture` returns `ok, error`. After an error the old picture stays. The
+  part must lie inside the texture, and the pixels must be enough for it.
+- This needs the Vulkan renderer.
+
+## Read a texture back
+
+`load_image_from_texture(texture)` copies the pixels of a texture into an
+[image](image-editing.md). You own the image. Free it with `release_image`.
+
+This draws a badge once and saves it, without a frame:
+
+```jai
+badge := load_render_texture(64, 64);
+begin_texture_mode(badge);
+clear_background(BLANK);
+draw_circle(32, 32, 30, GOLD);
+end_texture_mode();
+
+image, error := load_image_from_texture(badge.texture);
+defer release_image(*image);
+if !error export_image("badge.png", image);
+```
+
+- The top row comes first, also for render textures. Do not flip the image.
+- The image has the `format` of the texture and only its full-size level.
+- A loaded texture comes back byte for byte.
+- A render texture comes back with straight alpha. Where alpha is zero, the
+  pixel is black. Dark or nearly transparent colors can differ by a step.
+- The program waits for the graphics card. Do not read large textures in every
+  frame.
+
+A failed call returns an empty image and a reason, and prints the reason:
+
+| Error | What to do |
+| --- | --- |
+| `Provide a live texture. This one is empty or already unloaded.` | Load it first. |
+| `This render texture has no contents. Draw into it after begin_texture_mode() first.` | A new render texture has no picture yet. |
+| `Call end_texture_mode() before reading this render texture.` | You are still drawing into it. |
+| `The window shows an earlier picture of a render texture that was drawn again in this frame. Call end_drawing() first.` | Read it after the frame, or draw it to the window after its last change. |
+| `Call end_3d() before reading or changing a render texture.` | End the 3D view first. |
+| `This render texture was drawn in the current frame. Read or change it after end_drawing(). ...` | Only on Direct3D 12. |
 
 ## Draw a texture
 
@@ -124,8 +234,9 @@ while !window_should_close() {
 - `target.texture` is the picture. It is not upside down. raylib programs draw
   it with a negative height, so leave the minus out when you port one.
 - You cannot draw a target into itself, or before its first `begin_texture_mode`.
-- If a frame is discarded, the target keeps the picture from before. While the
-  window is minimized nothing is drawn, also not into targets.
+- If a frame is discarded, the target keeps the picture from before.
+- While the window is minimized, only drawings for the window are ignored. A
+  target still gets its drawings. Direct3D 12 ignores both.
 - A target starts without a camera, clip, blend mode or effect. After
   `end_texture_mode` the ones from before are active again.
 
@@ -159,8 +270,7 @@ main :: () {
 ```
 
 The library stores the colors multiplied by alpha, so that transparent pictures
-blend correctly later. Reading them back can change dark or nearly transparent
-colors by a step.
+blend correctly later.
 
 The [render texture example](../../examples/targets.jai) draws one picture
 twice.

@@ -457,13 +457,10 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
 append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture2D, instances: u32 = 0, lit := false,
                        filter: TextureFilter = .POINT) {
     backend.queue_mesh(draw.mesh_id);
-    texture_id: u64;
-    if texture {
-        texture_id = texture.id;
-        backend.queue_texture(texture_id);
-    }
+    picture_id: u64;
+    if texture picture_id = backend.queue_texture(texture.id);
     append_inline(*frame.meshes, draw);
-    append_3d(texture_id, instances, mesh = true, lit = lit, filter = filter);
+    append_3d(picture_id, instances, mesh = true, lit = lit, filter = filter);
 }
 
 append_3d :: inline (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,

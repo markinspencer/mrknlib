@@ -191,6 +191,40 @@ share_one_draw_with_sprites :: (atlas: Texture2D) {
     check(frame_stats().native_draws == 1, tprint("shapes must share the draw of sprites from the same atlas, got %", frame_stats()));
 }
 
+discard_the_only_picture_of_the_shapes_texture :: () {
+    target, error := load_render_texture(2, 2);
+    check(is_render_texture_valid(target), error);
+    begin_drawing();
+    begin_texture_mode(target);
+    clear_background(MAROON);
+    end_texture_mode();
+    use(target.texture, .{0, 0, 2, 2});
+    begin_mode_2d(.{});
+    ok:, error = end_drawing();
+    check_rejected(ok, error, "Frame discarded. Call end_mode_2d() before the frame ends.");
+    check(!get_shapes_texture().id, "forget a shapes texture whose only picture was discarded");
+    ok, error = begin_texture_mode(target);
+    check(ok, error);
+    clear_background(LIME);
+    end_texture_mode();
+    use(target.texture, .{0, 0, 2, 2});
+    begin_drawing();
+    begin_mode_2d(.{});
+    end_drawing();
+    check(!get_shapes_texture().id, "forget the second discarded picture as well");
+    ok, error = unload_render_texture(target);
+    check(ok, error);
+}
+
+keep_a_shapes_texture_through_a_discarded_frame :: (atlas: Texture2D) {
+    use(atlas, PICTURE);
+    begin_drawing();
+    draw_rectangle(0, 0, 40, 40, WHITE);
+    begin_mode_2d(.{});
+    end_drawing();
+    check(get_shapes_texture().id == atlas.id, "keep a loaded shapes texture through a discarded frame");
+}
+
 main :: () {
     args := get_command_line_arguments();
     defer free(args.data);
@@ -201,6 +235,8 @@ main :: () {
     use_plain_shapes();
     atlas := create_atlas();
     share_one_draw_with_sprites(atlas);
+    discard_the_only_picture_of_the_shapes_texture();
+    keep_a_shapes_texture_through_a_discarded_frame(atlas);
     for 1..3 {
         begin_drawing();
         clear_background(PANEL);
