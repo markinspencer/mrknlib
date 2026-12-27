@@ -13,8 +13,8 @@ same indices as an unlit mesh when each vertex already has the right
 normal for every face that shares it. Duplicate a vertex at a hard crease
 if the adjacent faces have different normals there. At a smooth join,
 share the vertex and normal. All faces with one texture can use one indexed
-mesh and one draw. The [OBJ loader](3d.md#static-obj-models) gives positions and
-UVs only. Supply the normals yourself.
+mesh and one draw. A mesh from [`load_model`](models.md) keeps its `vertices`,
+`texcoords` and `normals`, so you can fill in these values from a file.
 
 Both excerpts fit in one function that returns a diagnostic string. Open
 a window before uploading the mesh.

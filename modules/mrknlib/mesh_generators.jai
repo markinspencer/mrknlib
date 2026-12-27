@@ -53,6 +53,7 @@ gen_mesh_sphere :: (radius: float32, rings: int, slices: int) -> Mesh, string {
 
 gen_mesh_hemi_sphere :: (radius: float32, rings: int, slices: int) -> Mesh, string {
     if rings < 3 || slices < 3 return .{}, "gen_mesh_hemi_sphere() needs at least 3 rings and 3 slices.";
+    if !Math.is_finite(radius) return .{}, "The sizes for gen_mesh_hemi_sphere() must be finite.";
     grid := Grid.{rows = rings, columns = slices, starts_in_a_point = true, ends_in_a_point = true, place = on_a_hemisphere};
     size := ifx radius < 0 then 0.0 else radius;
     mesh, error := mesh_of(grid, .{size, size, size}, "gen_mesh_hemi_sphere");
@@ -148,11 +149,14 @@ gen_mesh_cubicmap :: (cubicmap: Image, cube_size: Vector3) -> Mesh, string {
 
 gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
     vertex_count := mesh.vertex_count;
-    if mesh.id && !ownership.is_live(mesh.id, .MESH) return false, "This mesh is already unloaded.";
+    if is_unloaded(mesh.*) return false, MESH_UNLOADED;
     if vertex_count < 1 || mesh.vertices.count != 3 * vertex_count || mesh.normals.count != 3 * vertex_count || mesh.texcoords.count != 2 * vertex_count {
         return false, "gen_mesh_tangents() needs vertices, texture coordinates and normals for each vertex of Mesh.vertex_count.";
     }
     if mesh.tangents.count && mesh.tangents.count != 4 * vertex_count return false, "Mesh.tangents needs 4 numbers for each vertex of Mesh.vertex_count.";
+    if !mesh.id && !mesh.tangents.count {
+        return false, "Before upload_mesh(), put an array with 4 numbers for each vertex into Mesh.tangents. gen_mesh_tangents() fills it.";
+    }
     if mesh.triangle_count < 0 || mesh.triangle_count > (ifx mesh.indices.count then mesh.indices.count else vertex_count) / 3 {
         return false, "Mesh.triangle_count is larger than the arrays of the mesh.";
     }
@@ -166,6 +170,7 @@ gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
     defer {
         free(along_u.data, context.default_allocator);
         free(along_v.data, context.default_allocator);
+        free(tangents.data, context.default_allocator);
     }
     for * along_u it.* = .{};
     for * along_v it.* = .{};
@@ -188,16 +193,16 @@ gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
         it.* = .{tangent.x, tangent.y, tangent.z, ifx dot(cross(normal, tangent), along_v[it_index]) < 0 then -1.0 else 1.0};
     }
     values := ([] float32).{4 * vertex_count, xx tangents.data};
+    if uploaded {
+        ok, error := update_mesh_buffer(mesh.*, .TANGENT, values, 0);
+        if !ok return false, error;
+    }
     if !mesh.tangents.count {
-        mesh.tangents = values;
-        if mesh.id ownership.keep(mesh.id, values.data);
-        return true, "";
+        mesh.tangents = new_array(values.count, float32);
+        ownership.keep(mesh.id, mesh.tangents.data);
     }
     memcpy(mesh.tangents.data, values.data, values.count * size_of(float32));
-    free(values.data, context.default_allocator);
-    if !uploaded return true, "";
-    ok, error := update_mesh_buffer(mesh.*, .TANGENT, mesh.tangents, 0);
-    return ok, error;
+    return true, "";
 }
 
 #scope_file

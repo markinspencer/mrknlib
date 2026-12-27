@@ -268,8 +268,9 @@ as its `vertices` say.
 - Both calls read `mesh.vertices` in memory, and the ray also `mesh.indices`. Keep the arrays
   of a mesh you made yourself as long as you use them here. `update_mesh_buffer` does not
   change them, and `anim_vertices` does not count.
-- A mesh without vertices is never hit, and its box is zero. Triangles without all three
-  corners in the arrays are left out.
+- A mesh without vertices is never hit, and its box is zero. The same goes for a mesh
+  after `unload_mesh`, also if its arrays are yours. Triangles without all three corners
+  in the arrays are left out.
 - A ray tests every triangle. On one PC, 1000 triangles took 0.6 ms in a normal build
   and 0.03 ms with `-o`. With many meshes, test a box around each of them first.
 
@@ -314,6 +315,7 @@ The 3D tests with rays use `float64` inside and return `float32`. These limits r
 | Triangle or quad that is small, very thin or seen almost from its edge, or a short direction | No hit if twice the area of the triangle, as seen along the ray, times the length of the direction is below 0.000001. For a direction of length 1 this leaves out triangles with sides up to about 0.001. | Hit |
 | Ray through an edge that two triangles share, such as the one between the halves of a quad | Can pass between them | Hit |
 | Mesh whose `triangle_count` is larger than its arrays | Reads past their end | The missing triangles are left out |
+| Mesh after `unload_mesh` | Reads memory that is already free | No hit, and a box of zero |
 | Folded quad | The first half counts, even if the other one is nearer | The nearer half counts |
 | Negative radius | Counts as positive near a box and for a ray from outside, and is added as negative for two spheres | No hit |
 | NaN or infinity | Can hit | No hit |

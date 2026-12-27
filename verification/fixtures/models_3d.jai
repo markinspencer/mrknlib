@@ -46,6 +46,12 @@ load :: (file_name: string) -> Model {
     return model;
 }
 
+model_of :: (mesh: Mesh) -> Model {
+    model, error := load_model_from_mesh(mesh);
+    check(!error, error);
+    return model;
+}
+
 check_quarter_turns :: () {
     start_frame();
     begin_view();
@@ -96,6 +102,37 @@ check_files :: () {
     wave, error := load_model_animations(tprint("%/arms.iqm", output));
     check(!error && wave.count == 1 && wave[0].name == "wave", error);
     accept(#code unload_model_animations(wave));
+}
+
+check_animations_of_a_file :: () {
+    file := tprint("%/arms.GLB", output);
+    model := load(file);
+    turns, error := load_model_animations(file);
+    check(!error && turns.count == 3 && turns[0].name == "x" && turns[2].keyframe_poses.count == 61, error);
+    if turns.count != 3 return;
+
+    start_frame();
+    begin_view();
+    accept(#code draw_model(model, middle(20, 60), 10));
+    expect_arms(20, 60, 10, UNTURNED);
+    if VULKAN {
+        for turns {
+            accept(#code update_model_animation(model, it, 60));
+            accept(#code draw_model(model, middle(xx (100 + 100 * it_index), 60), 10));
+        }
+        expect_arms(100, 60, 10, TURNED_X);
+        expect_arms(200, 60, 10, TURNED_Y);
+        expect_arms(300, 60, 10, TURNED_Z);
+        accept(#code update_model_animation(model, turns[0], 0));
+    } else {
+        refuse("update_model_animation() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code update_model_animation(model, turns[0], 60));
+    }
+    accept(#code draw_model(model, middle(20, 160), 10));
+    expect_arms(20, 160, 10, UNTURNED);
+    end_view();
+    show("animations-of-a-file");
+    accept(#code unload_model_animations(turns));
+    accept(#code unload_model(model));
 }
 
 CABIN_COLORS :: Color.[
@@ -201,6 +238,10 @@ check_refused_models :: () {
     without_mesh := load(CABIN);
     accept(#code unload_mesh(without_mesh.meshes[0]));
     check(!is_model_valid(without_mesh), "a model with an unloaded mesh is not valid");
+    without_material := load(tprint("%/arms.obj", output));
+    accept(#code unload_material(without_material.materials[2]));
+    without_material.materials[2].maps.data = null;
+    check(!is_model_valid(without_material), "a model that uses an unloaded material is not valid");
 
     accept(#code begin_drawing());
     begin_view();
@@ -225,11 +266,17 @@ check_refused_models :: () {
     last_part_fails.mesh_material.count = 2;
     refuse("Model.mesh_material needs one number for each mesh.", #code draw_model(last_part_fails, middle(100, 60), 10));
     refuse("Provide an uploaded mesh. This one was never uploaded or is already unloaded.", #code draw_model(without_mesh, middle(100, 60), 10));
+    refuse("This material is already unloaded.", #code draw_model(without_material, middle(100, 60), 10));
+    accept(#code set_model_mesh_material(*without_material, 2, 0));
+    check(is_model_valid(without_material), "an unloaded material that no mesh uses does no harm");
+    accept(#code draw_model(without_material, middle(200, 60), 10));
     accept(#code draw_model(.{}, middle(100, 60), 10));
     end_view();
     accept(#code unload_model(without_mesh));
+    accept(#code unload_model(without_material));
     expect_arms(30, 60, 10, UNTURNED);
     expect_arms(20, 60, 10, UNTURNED);
+    expect_arms(200, 60, 10, UNTURNED, Color.[ARMS[0].color, ARMS[1].color, ARMS[0].color]);
     show("refused-models");
 }
 
@@ -274,6 +321,17 @@ check_model_boxes :: () {
     expect_box("the box of an unloaded model", get_model_bounding_box(cabin), .{}, .{});
     empty := Model.{transform = matrix_translate(1, 2, 3)};
     expect_box("the box of a model without meshes", get_model_bounding_box(empty), .{1, 2, 3}, .{1, 2, 3});
+
+    corners := float32.[1, 1, 1, 3, 1, 1, 1, 3, 1];
+    shared := Mesh.{vertex_count = 3, triangle_count = 1, vertices = corners};
+    accept(#code upload_mesh(*shared, false));
+    first, second := model_of(shared), model_of(shared);
+    second.transform = matrix_translate(1, 2, 3);
+    expect_box("the box of a shared mesh", get_model_bounding_box(second), .{2, 3, 4}, .{4, 5, 4});
+    accept(#code unload_model(first));
+    expect_box("the box of a model with an unloaded mesh", get_model_bounding_box(second), .{}, .{});
+    expect_box("the box of the red arm and an unloaded mesh", get_model_bounding_box(.{meshes = Mesh.[arms.meshes[0], shared]}), .{}, .{});
+    accept(#code unload_model(second));
 
     NOT_A_NUMBER :: FLOAT32_NAN;
     refuse("Call begin_mode_3d() before draw_bounding_box().", #code draw_bounding_box(.{}, HIDDEN));
@@ -393,6 +451,21 @@ check_hundred_parts :: () {
     accept(#code unload_texture(strip));
 }
 
+check_billboard_of_a_render_texture :: () {
+    target := new_target(20, 20);
+    start_frame();
+    begin_target(target, PICTURE[0]);
+    accept(#code draw_rectangle(0, 10, 20, 10, PICTURE[1]));
+    accept(#code end_texture_mode());
+    begin_view();
+    accept(#code draw_billboard(window_camera(), target.texture, middle(40, 40), 40));
+    end_view();
+    paint(*expected, 20, 20, 40, 20, PICTURE[0]);
+    paint(*expected, 20, 40, 40, 20, PICTURE[1]);
+    show("billboard-of-a-render-texture");
+    accept(#code unload_render_texture(target));
+}
+
 check_depth_of_billboards :: (picture: Texture2D) {
     camera := window_camera();
     start_frame();
@@ -472,15 +545,15 @@ check_refused_files :: () {
     model, error := load_model("missing.obj");
     check(contains(error, "missing.obj") && !model.meshes.count && model.materials.count == 1, error);
     accept(#code unload_model(model));
-    for string.["wave.glb", "wave.gltf", "wave.m3d"] {
-        list:, error = load_model_animations(it);
-        check(!list && error == tprint("Could not load %. mrknlib cannot read the animations of .gltf, .glb and .m3d files yet.", it), error);
-    }
-    list:, error = load_model_animations("");
+    list:, error = load_model_animations("missing.gltf");
+    check(!list && contains(error, "missing.gltf"), error);
+    list, error = load_model_animations("wave.M3D");
+    check(!list && error == "Could not load wave.M3D. mrknlib cannot read .m3d files yet.", error);
+    list, error = load_model_animations("");
     check(!list && error == "Provide a file name to load_model_animations().", error);
     check(last_printed_error == error, "a failed load_model_animations prints its error");
     list, error = load_model_animations("wave.obj");
-    check(!list && error == "Could not load wave.obj. load_model_animations() reads files that end with .iqm.", error);
+    check(!list && error == "Could not load wave.obj. load_model_animations() reads files that end with .gltf, .glb or .iqm.", error);
 }
 
 check_twenty_rounds :: () {
@@ -516,6 +589,7 @@ check_all :: (name: string) {
     picture := new_picture(PICTURE_WIDTH, PICTURE);
     check_quarter_turns();
     check_files();
+    check_animations_of_a_file();
     check_cabin();
     check_materials();
     check_refused_models();
@@ -524,6 +598,7 @@ check_all :: (name: string) {
     check_billboards_from_all_sides(picture);
     check_billboard_parts(picture);
     check_hundred_parts();
+    check_billboard_of_a_render_texture();
     check_depth_of_billboards(picture);
     check_refused_billboards(picture);
     check_refused_files();

@@ -504,6 +504,26 @@ The [model guide](modules/mrknlib/models.md) explains the calls and who frees wh
 [model checks](verification/scenarios/models-3d.md) compare models and billboards with
 positions worked out by hand.
 
+## Play an animation
+
+The [animation example](examples/animation.jai) shows a [figure](assets/models/guy/README.md)
+that jumps. Press **Space** and it blends into a dance. Up and down change the speed. It
+needs Vulkan. On Direct3D 12 the figure stands still and the last line says why.
+
+Build and run it like the [models example](#load-a-model).
+
+```powershell
+powershell.exe -NoProfile -File tools\build-shaders.ps1
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic examples/animation.jai -import_dir modules -exe build/animation.exe
+if ($LASTEXITCODE) { throw 'Animation example build failed' }
+.\build\animation.exe
+```
+
+The [animation guide](modules/mrknlib/animation.md) explains frames, blending and errors.
+The [animation checks](verification/scenarios/animation.md) compare bent bones with places
+worked out by hand.
+
 ## Measure mesh submission and frame time
 
 Inside a 3D view, call `draw_mesh(mesh, material, transform)`. The

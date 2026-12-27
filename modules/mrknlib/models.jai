@@ -75,6 +75,7 @@ set_model_mesh_material :: (model: *Model, mesh_id: int, material_id: int) -> bo
 
 get_model_bounding_box :: (model: Model) -> BoundingBox {
     if model.id && !ownership.is_live(model.id, .MODEL) return .{};
+    for model.meshes if is_unloaded(it) return .{};
     around: BoundingBox;
     for model.meshes {
         box := get_mesh_bounding_box(it);
@@ -148,6 +149,8 @@ export_mesh_as_code :: (mesh: Mesh, file_name: string) -> bool, string {
 
 #scope_module
 
+MODEL_UNLOADED :: "This model is already unloaded.";
+
 adopt_model :: (model: *Model) -> error: string {
     if model.id return "This model already has an id.";
     error: string;
@@ -166,7 +169,6 @@ adopt_model :: (model: *Model) -> error: string {
 #scope_file
 
 MATERIAL_MAPS :: 12;
-MODEL_UNLOADED :: "This model is already unloaded.";
 NO_WIRES :: "draw_model_wires() is not ready yet. draw_bounding_box() draws a box around the model.";
 
 read_model :: (file_name: string) -> Model, error: string {
@@ -188,10 +190,12 @@ read_animations :: (file_name: string) -> [] ModelAnimation, error: string {
         animations, error := load_iqm_animations(file_name);
         return animations, error;
     }
-    if is_file_extension(file_name, ".gltf;.glb;.m3d") {
-        return .[], tprint("Could not load %. mrknlib cannot read the animations of .gltf, .glb and .m3d files yet.", file_name);
+    if is_file_extension(file_name, ".gltf;.glb") {
+        animations, error := load_gltf_animations(file_name);
+        return animations, error;
     }
-    return .[], tprint("Could not load %. load_model_animations() reads files that end with .iqm.", file_name);
+    if is_file_extension(file_name, ".m3d") return .[], tprint("Could not load %. mrknlib cannot read .m3d files yet.", file_name);
+    return .[], tprint("Could not load %. load_model_animations() reads files that end with .gltf, .glb or .iqm.", file_name);
 }
 
 model_with :: (mesh: Mesh) -> Model {
@@ -215,6 +219,8 @@ model_error :: (model: Model) -> error: string {
     for 0..model.meshes.count - 1 {
         material := model.mesh_material[it];
         if material < 0 || material >= model.materials.count return "Model.mesh_material names a material that the model does not have.";
+        error := material_error(model.materials[material]);
+        if error return error;
     }
     return "";
 }

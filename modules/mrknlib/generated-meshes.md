@@ -76,6 +76,9 @@ origin, but a cylinder and a cone stand on it.
   so it shows one color of a texture. So do the ends of cylinders and cones.
 - Normals have length 1 and point to the visible side. Curved surfaces have smooth
   normals. No shader for `draw_mesh` uses them yet.
+- Very coarse rings and knots are an exception, as in raylib. Some normals of
+  `gen_mesh_knot(1, 2, 3, 3)` point to the other side. With more parts, as in
+  `gen_mesh_knot(1, 2, 8, 16)`, all are right.
 - A size of 0 gives a flat mesh. A negative size mirrors the mesh, which turns some
   shapes inside out. The hemisphere takes a negative radius as 0.
 
@@ -124,17 +127,24 @@ and `texcoords`. Four numbers for each vertex go into `mesh.tangents`. The first
 are the direction in which the texture runs to the right, the last one is 1 or -1 for the
 side of the other direction.
 
+Give a mesh of your own an array for them before the upload:
+
 ```jai
+mesh.tangents = NewArray(4 * mesh.vertex_count, float32);
+defer free(mesh.tangents.data);
 ok, error := gen_mesh_tangents(*mesh);
-upload_mesh(*mesh, dynamic = false);
+if ok upload_mesh(*mesh, dynamic = false);
 ```
 
-- It needs no window. Call it before `upload_mesh`, so that the graphics card gets
-  the tangents too.
-- After the upload, and for every mesh from a `gen_mesh_*` call, only `mesh.tangents`
-  changes. If the mesh already had tangents in `upload_mesh`, the graphics card gets
-  the new ones. That needs Vulkan.
+- Before the upload the call needs no window, but it needs your array. It fills the
+  array, and `upload_mesh` sends the tangents to the graphics card.
+- After the upload, and for every mesh from a `gen_mesh_*` call, you need no array. If
+  there is none, the library makes one.
 - If `mesh.tangents` already has an array, the call writes into it.
+- After the upload the graphics card gets new tangents only if the mesh already had
+  some in `upload_mesh`. That needs Vulkan. Otherwise only `mesh.tangents` changes.
+- If the call returns `false`, nothing has changed, neither your array nor the graphics
+  card.
 
 ## Who frees what
 
@@ -142,23 +152,27 @@ upload_mesh(*mesh, dynamic = false);
   those that are left. Do not free the arrays yourself, and do not read them afterwards.
 - [`load_model_from_mesh`](3d.md) takes the mesh over. Then call only `unload_model`.
 - The image stays yours. You can unload it right after the call.
-- The tangents of a mesh that you have not uploaded are yours. Release them with
-  `free(mesh.tangents.data)`. If the mesh is uploaded, `unload_mesh` releases them.
+- An array that you put into `mesh.tangents` stays yours. `unload_mesh` releases the one
+  that `gen_mesh_tangents` made.
 
 ## Errors
 
-If a call fails, the mesh is empty and nothing has to be released.
+If a `gen_mesh_*` call that makes a mesh fails, the mesh is empty and nothing has to be
+released. If `gen_mesh_tangents` fails, your mesh stays as it was.
 
 | Error | Reason |
 | --- | --- |
 | `Call init_window() before gen_mesh_cube().` | The window is not open. The other calls name themselves. |
 | `gen_mesh_sphere() needs at least 3 rings and 3 slices.` | Too few parts. Every round shape needs at least 3 of each, a plane 1. |
-| `The sizes for gen_mesh_cube() must be finite.` | A size is NaN or infinite |
+| `The sizes for gen_mesh_cube() must be finite.` | A size is NaN, infinity or minus infinity |
 | `gen_mesh_heightmap() needs an image of at least 2 by 2 pixels.` | One pixel has no surface |
 | `gen_mesh_cubicmap() needs an image with at least one white or black pixel.` | The mesh would be empty |
 | `A generated mesh can have at most 16,777,216 corners. Ask for fewer parts.` | Corners are the vertices of the mesh. This is the limit of `upload_mesh`. |
 | `gen_mesh_tangents() needs vertices, texture coordinates and normals for each vertex of Mesh.vertex_count.` | An array is missing or has another length |
 | `Mesh.tangents needs 4 numbers for each vertex of Mesh.vertex_count.` | The array in `mesh.tangents` has another length |
+| `Before upload_mesh(), put an array with 4 numbers for each vertex into Mesh.tangents. gen_mesh_tangents() fills it.` | The mesh is not uploaded and `mesh.tangents` is empty |
+| `The new values must lie inside the array of the mesh.` | The mesh has more vertices now than in `upload_mesh` |
+| `gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. ...` | Direct3D 12 cannot change an uploaded mesh |
 | `Mesh.triangle_count is larger than the arrays of the mesh.` | There are fewer corners than the count says |
 | `A mesh index points past the last vertex.` | A value in `indices` is too large |
 | `This mesh is already unloaded.` | `gen_mesh_tangents` got a mesh after its `unload_mesh` |
@@ -173,14 +187,19 @@ raylib 6.2, except here:
 | Input | raylib 6.2 | Here |
 | --- | --- | --- |
 | Fewer than 3 parts, a plane with 0 parts, an image with one row | An empty or broken mesh | Error |
-| NaN or infinite size | A mesh with such positions | Error |
+| NaN or infinite size | A mesh with such positions. A hemisphere takes minus infinity as 0. | Error |
 | More than 65,535 corners | Indices have 16 bits. A finer plane connects wrong corners, and `GenMeshSphere(1, 300, 300)` ends the program. | Works up to 16,777,216 corners |
 | Negative size | Normals stay those of the positive size | Normals point to the visible side |
 | Ring with `radius` 1 or more | The corners in the middle point share one normal | Each side keeps its own |
 | Seams and poles of round shapes | Neighbors can differ in the last digit | They are equal, so there is no gap |
 | Hemisphere before the first sphere of the program | Has `6 * slices` corners less, because the triangles without area at the poles are missing | Always the same mesh |
 | Tangents of triangles with a very small part of the texture | Left out | Count. Only triangles without any area in the texture are left out. |
+| Tangents of very small triangles, such as those of `gen_mesh_plane(0.00001, 0.00002, 1, 1)` | Do not follow the texture. This plane has (-1, 0, 0, 1). | Follow the texture at any size. This plane has (1, 0, 0, -1). |
+| Fourth number of a tangent where the normal lies in the plane of its triangle, as at three corners of `gen_mesh_cylinder(1, 5, 3)` | 1 or -1, as rounding decides | Can have the other sign |
 | Tangent where the texture has no direction | Can lean out of the surface | Lies in the surface |
 | Tangents for a mesh that is already uploaded without them | Go to the graphics card | Stay in `mesh.tangents` |
+| Tangents for a mesh that already has an array | Frees the array and makes a new one | Writes into the array. If it is yours, it stays yours. |
+| Tangents before the upload without an array | Makes one | Error |
+| Tangents after `unload_mesh` | Reads memory that is already free | Error |
 
 See the [scenario](../../verification/scenarios/mesh-generators.md) for the checks.

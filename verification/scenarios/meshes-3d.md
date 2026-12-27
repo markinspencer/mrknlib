@@ -76,7 +76,7 @@ that says so and changes nothing. Each logs one warning for each window.
 The fixture goes through [the table in the guide](../../modules/mrknlib/3d.md#who-frees-what)
 with real meshes: one mesh in two models, copies of released values, a mesh copied
 before the upload, a material released before its model, a mesh of the program in the
-list of a model, and everything after `close_window`. Each release works once. It runs
+list of a model, and everything after `close_window`, also if no window was ever open. Each release works once. It runs
 all of this a second time under the memory debugger of Jai's `Basic` module. That stops
 the program at a second `free` and reports every array that was not freed.
 

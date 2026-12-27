@@ -1,6 +1,9 @@
 # Verify glTF and GLB models on Windows
 
-Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer).
+Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and the
+[graphics setup](../../README.md#set-up-window-and-graphics-tools) in the same PowerShell. The
+link step needs `SDL3.lib` and `vulkan.lib` from there.
+Skins and animations have [their own checks](gltf-bones.md).
 Run the [fixture](../fixtures/gltf.jai) from the project root in PowerShell. It
 needs no window and builds its own files in memory. For files beside a model it
 makes a temporary folder `mrknlib-gltf…` and removes it at the end.
@@ -17,7 +20,8 @@ foreach ($backend in 'vulkan', 'd3d12') {
 Expect `5391 changed bits refused, 1425 still a model` and then `PASS glTF models`
 after about ten seconds. The program exits with code `0` on success. The first
 mismatch prints `FAIL` with the values and exits with code `1`. A read outside the
-file data hits a protected page and ends the program.
+file data hits a protected page and ends the program. The counts are those of 2026-12-26. A
+change to the reader can move them.
 
 The expected values follow from the glTF 2.0 format and from geometry. The
 [guide](../../modules/mrknlib/gltf.md) states each rule.
@@ -31,7 +35,8 @@ The expected values follow from the glTF 2.0 format and from geometry. The
 | A matrix that doubles X | Moved corners. The normal (0.707, 0.707, 0) becomes (0.447, 0.894, 0). |
 | A node with the scale (-1, 1, 1), with and without indices | The front of the triangle points to (-1, 1, 1). The sign of the tangents flips. |
 | Positions as `u16`, normalized `s16` and `s8` | 65535 stays 65535, -32768 becomes -1, -128 stays -128 |
-| Texture coordinates as `float32`, `u8` and `u16` | 255 and 65535 become 1 |
+| Texture coordinates as `float32`, `u8` and `u16`, with and without `normalized` | 255 and 65535 become 1 |
+| Texture coordinates as `u8` and `u16` without `normalized`, in a file that names `KHR_mesh_quantization` | 255 stays 255, 65535 stays 65535. Normalized ones and colors still become fractions. |
 | Colors as `u8`, `u16` and `float32`, with three and four numbers | 0.2 becomes 51, a missing alpha 255, and 9 becomes 255 |
 | Indices as `u8`, `u16` and `u32`, one index too many, five loose corners | Whole triangles only |
 | Mixed positions and texture coordinates in one block, sparse values with and without a base | Each value at its place |

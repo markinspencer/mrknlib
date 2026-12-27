@@ -68,7 +68,7 @@ applicable feature checks.
 ### Inspect geometry and native work
 
 1. Run [geometry](geometry.md), [camera](camera3.md), [mesh](mesh.md),
-   [model](model.md), [instances](instances.md) and [frustum](frustum.md)
+   [models](models-3d.md), [instances](instances.md) and [frustum](frustum.md)
    checks. Compare equivalent settings with the reference images and check
    intentional defaults against their own expected pixels. Check upload bytes,
    indexed work, instance counts, ordering, culling, invalid inputs and

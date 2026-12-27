@@ -100,11 +100,14 @@ iqm_animations :: (file: *Iqm_File) -> [] ModelAnimation, error: string {
     error = check_bones(bones, header.numbers_per_frame);
     if error return .[], error;
 
+    worlds:, error = allocate_values(*file.allowance, bones.count, Placement);
+    if error return .[], error;
+    defer array_free(worlds);
     animations:, error = allocate_values(*file.allowance, stored.count, ModelAnimation);
     if error return .[], error;
     for * animations it.* = .{};
     for stored {
-        error = read_animation(file, it, bones, .{numbers.count / size_of(u16), xx numbers.data}, *animations[it_index]);
+        error = read_animation(file, it, bones, .{numbers.count / size_of(u16), xx numbers.data}, worlds, *animations[it_index]);
         if !error continue;
         for animations {
             free(it.name);
@@ -255,12 +258,15 @@ read_skeleton :: (file: *Iqm_File, model: *Model) -> error: string {
     if !error model.current_pose, error = allocate_values(*file.allowance, stored.count, Transform);
     if !error model.bone_matrices, error = allocate_values(*file.allowance, stored.count, Matrix);
     if error return error;
+    worlds:, error = allocate_values(*file.allowance, stored.count, Placement);
+    if error return error;
+    defer array_free(worlds);
 
     for bone, i: stored {
         info := *skeleton.bones[i];
         info.name, error = stored_name(file, bone.name);
         info.parent = max(bone.parent, -1);
-        if !error error = place_bone(skeleton.bind_pose, i, info.parent, bone.place);
+        if !error error = place_bone(skeleton.bind_pose, worlds, i, info.parent, bone.place);
         if error return tprint("bones[%]: %", i, error);
         model.current_pose[i] = skeleton.bind_pose[i];
         model.bone_matrices[i] = Math.Matrix4_Identity;
@@ -268,16 +274,17 @@ read_skeleton :: (file: *Iqm_File, model: *Model) -> error: string {
     return "";
 }
 
-place_bone :: (pose: ModelAnimPose, bone: s64, parent: s64, place: Iqm_Place) -> error: string {
+place_bone :: (pose: ModelAnimPose, worlds: [] Placement, bone: s64, parent: s64, place: Iqm_Place) -> error: string {
     if parent >= bone return tprint("Its parent % does not come before it.", parent);
-    pose[bone] = .{
+    local := placement_of(.{
         translation = .{place[0], place[1], place[2]},
-        rotation = quaternion_normalize(.{place[3], place[4], place[5], place[6]}),
+        rotation = unit_rotation(.[place[3], place[4], place[5], place[6]]),
         scale = .{place[7], place[8], place[9]},
-    };
-    attach_to_parent(pose, bone, parent);
-    for (cast(*Iqm_Place) *pose[bone]).* if !Math.is_finite(it) return "Its place is not a finite number.";
-    return "";
+    });
+    worlds[bone] = ifx parent < 0 then local else placed_below(worlds[parent], local);
+    finite: bool;
+    pose[bone], finite = transform_of(worlds[bone]);
+    return ifx finite then "" else "Its place is not a finite number.";
 }
 
 open_vertices :: (file: *Iqm_File) -> Iqm_Vertices, error: string {
@@ -395,7 +402,7 @@ check_bones :: (bones: [] Iqm_Pose, numbers_per_frame: s64) -> error: string {
     return tprint("Each of its frames has % numbers, but its bones need %.", numbers_per_frame, used);
 }
 
-read_animation :: (file: *Iqm_File, stored: Iqm_Animation, bones: [] Iqm_Pose, numbers: [] u16, animation: *ModelAnimation) -> error: string {
+read_animation :: (file: *Iqm_File, stored: Iqm_Animation, bones: [] Iqm_Pose, numbers: [] u16, worlds: [] Placement, animation: *ModelAnimation) -> error: string {
     frames := cast(s64) stored.first_frame + stored.frame_count;
     if frames > file.header.frame_count return tprint("It uses the frames up to %, but there are only %.", frames - 1, file.header.frame_count);
     animation.bone_count = bones.count;
@@ -415,22 +422,11 @@ read_animation :: (file: *Iqm_File, stored: Iqm_Animation, bones: [] Iqm_Pose, n
                 it.* += numbers[next] * bone.step[it_index];
                 next += 1;
             }
-            error = place_bone(pose.*, i, bone.parent, place);
+            error = place_bone(pose.*, worlds, i, bone.parent, place);
             if error return tprint("frame %, bone %: %", frame, i, error);
         }
     }
     return "";
-}
-
-free_parts :: (model: *Model) {
-    for * model.meshes free_mesh_arrays(it);
-    array_free(model.meshes);
-    array_free(model.mesh_material);
-    for model.skeleton.bones free(it.name);
-    array_free(model.skeleton.bones);
-    array_free(model.skeleton.bind_pose);
-    array_free(model.current_pose);
-    array_free(model.bone_matrices);
 }
 
 load_picture :: (file: *Iqm_File, mesh: s64) -> Texture2D, error: string {

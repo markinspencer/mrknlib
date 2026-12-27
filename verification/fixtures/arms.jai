@@ -59,9 +59,12 @@ arms_as_obj :: (folder: string) -> string {
 
 arms_as_glb :: () -> string {
     ARM_BYTES :: CORNERS_OF_AN_ARM * size_of(Vector3);
-    BUFFER :: #run ARM_BYTES * ARMS.count;
-    materials, views, accessors, parts, binary, file: String_Builder;
-    for *String_Builder.[*materials, *views, *accessors, *parts, *binary, *file] it.*.allocator = temp;
+    TURN_BYTES :: size_of([2] Quaternion);
+    TIMES :: #run ARM_BYTES * ARMS.count;
+    TURNS :: #run TIMES + size_of([2] float32);
+    BUFFER :: #run TURNS + 3 * TURN_BYTES;
+    materials, views, accessors, parts, animations, binary, file: String_Builder;
+    for *String_Builder.[*materials, *views, *accessors, *parts, *animations, *binary, *file] it.*.allocator = temp;
     for ARMS {
         comma := ifx it_index then "," else "";
         print_to_builder(*materials, "%0{'pbrMetallicRoughness':{'baseColorFactor':[%0,%0,%0,1]}}", comma, it.color.r / 255.0, it.color.g / 255.0, it.color.b / 255.0);
@@ -71,8 +74,21 @@ arms_as_glb :: () -> string {
         corners := corners_of(it);
         append(*binary, bytes_of(corners));
     }
-    text := tprint("{'asset':{'version':'2.0'},'buffers':[{'byteLength':%0}],'bufferViews':[%0],'accessors':[%0],'materials':[%0],'meshes':[{'primitives':[%0]}],'nodes':[{'mesh':0}]}",
-        BUFFER, builder_to_string(*views,, temp), builder_to_string(*accessors,, temp), builder_to_string(*materials,, temp), builder_to_string(*parts,, temp));
+
+    print_to_builder(*views, ",{'buffer':0,'byteOffset':%0,'byteLength':%0}", TIMES, BUFFER - TIMES);
+    print_to_builder(*accessors, ",{'bufferView':%0,'componentType':5126,'count':2,'type':'SCALAR'}", ARMS.count);
+    append(*binary, bytes_of(float32.[0, 1]));
+    for string.["x", "y", "z"] {
+        comma := ifx it_index then "," else "";
+        print_to_builder(*accessors, ",{'bufferView':%0,'byteOffset':%0,'componentType':5126,'count':2,'type':'VEC4'}", ARMS.count, TURNS - TIMES + it_index * TURN_BYTES);
+        print_to_builder(*animations, "%0{'name':'%0','samplers':[{'input':%0,'output':%0}],'channels':[{'sampler':0,'target':{'node':0,'path':'rotation'}}]}",
+            comma, it, ARMS.count, ARMS.count + 1 + it_index);
+        turns := Quaternion.[.{0, 0, 0, 1}, .{0, 0, 0, 0.70710677}];
+        turns[1].component[it_index] = turns[1].w;
+        append(*binary, bytes_of(turns));
+    }
+    text := tprint("{'asset':{'version':'2.0'},'buffers':[{'byteLength':%0}],'bufferViews':[%0],'accessors':[%0],'materials':[%0],'meshes':[{'primitives':[%0]}],'nodes':[{'mesh':0}],'animations':[%0]}",
+        BUFFER, builder_to_string(*views,, temp), builder_to_string(*accessors,, temp), builder_to_string(*materials,, temp), builder_to_string(*parts,, temp), builder_to_string(*animations,, temp));
     for * cast([] u8) text if it.* == #char "'" it.* = #char "\"";
     while text.count % 4 text = tprint("% ", text);
     append(*file, bytes_of(u32.[0x46546c67, 2, xx (28 + text.count + BUFFER), xx text.count, 0x4e4f534a]));

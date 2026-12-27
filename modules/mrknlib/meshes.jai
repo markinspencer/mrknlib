@@ -39,6 +39,12 @@ unload_mesh :: (mesh: Mesh) -> bool, string {
 
 ALREADY_UPLOADED :: "This mesh already has an id from an earlier upload_mesh(). Change it with update_mesh_buffer().";
 
+MESH_UNLOADED :: "This mesh is already unloaded.";
+
+is_unloaded :: (mesh: Mesh) -> bool {
+    return mesh.id && !ownership.is_live(mesh.id, .MESH);
+}
+
 adopt_mesh :: (mesh: *Mesh, dynamic := false) -> error: string {
     if mesh.id return ALREADY_UPLOADED;
     error := upload(mesh);

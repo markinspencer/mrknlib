@@ -167,10 +167,10 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `TTF` | On | Both | R5 | [TrueType file checks](../../../verification/scenarios/truetype.md) cover a fixed Unicode face at two sizes with grayscale masks, metrics and failure recovery. Memory input, explicit glyph selection and other TrueType variants remain open. |
 | `FNT` | On | Later | R5 | Descriptor and atlas pairing |
 | `BDF` | Off | Both | R5 | A part of BDF. [What a file may contain](../../../modules/mrknlib/fonts.md#bdf-text) |
-| `OBJ` | On | Both | R6 | Files with triangles and texture coordinates. [Limits](../../../modules/mrknlib/3d.md#static-obj-models) |
-| `MTL` | On | Later | R6 | Material assignment and relative texture paths |
-| `IQM` | On | Later | R6 | Joints and animated poses |
-| `GLTF` | On | Later | R6 | JSON and binary GLB with materials and animation |
+| `OBJ` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover parts, faces of any size, normals and damaged files. |
+| `MTL` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover colors, pictures beside the model and missing files. |
+| `IQM` | On | Both | R6 | [IQM checks](../../../verification/scenarios/iqm.md) cover meshes, bones and animations. Playing them follows. |
+| `GLTF` | On | Both | R6 | [glTF checks](../../../verification/scenarios/gltf.md) cover text and binary files with materials. Bones and animations remain. |
 | `VOX` | On | Later | R6 | Palette index and axis order |
 | `M3D` | On | Later | R6 | Geometry and hierarchy |
 | `WAV` | On | Both | R7 | Signed 16-bit samples, mono or stereo. Other encodings remain. |

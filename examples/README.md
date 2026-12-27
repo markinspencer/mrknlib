@@ -47,6 +47,12 @@ The camera moves around the shapes. **Space** stops it and starts it again.
 [main README](../README.md#load-a-model) lists the keys. The [model guide](../modules/mrknlib/models.md) explains
 the calls.
 
+## Animation
+
+[animation.jai](animation.jai) plays the animations of a model. **Space** blends into the other one, and up and
+down change the speed. It needs Vulkan. The [model](../assets/models/guy/README.md) is by @culacant and free
+(CC0). The [animation guide](../modules/mrknlib/animation.md) explains the calls.
+
 ## Cubes and balls
 
 [cubes_and_balls.jai](cubes_and_balls.jai) is a small 3D game written for mrknlib. Move the cube with the arrow

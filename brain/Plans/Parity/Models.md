@@ -2,8 +2,8 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Drawing in 3D](../../../modules/mrknlib/3d.md) · [Lighting](../../../modules/mrknlib/lighting.md) · [Signal Ridge sample](../../../examples/external/ridge/README.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Views, meshes and materials have raylib's names. `load_obj` and the light keep their own calls until
-models and shaders follow. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
+[What the columns mean](../Parity.md#coverage-rules). Views, meshes, models and materials have raylib's names. The light keeps its own calls until
+shaders follow. The [model guide](../../../modules/mrknlib/models.md) lists every difference from raylib. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
 [geometry](../../../verification/scenarios/geometry.md), [lighting](../../../verification/scenarios/lighting.md) and [filtering](../../../verification/scenarios/filtering.md) compare the renderers.
 
 ## Shapes in a 3D view
@@ -36,30 +36,30 @@ The [guide](../../../modules/mrknlib/shapes-3d.md) lists every difference from r
 
 ## Model loading and ownership
 
-Check the [cabin fixture](../../../verification/scenarios/model.md) against its authored bounds of `(-1.5, -1, -1)` to `(1.5, 1.5, 1)`. A bad face must leave no partial model.
+The [model checks](../../../verification/scenarios/models-3d.md) draw the same shape from an OBJ, a GLB and an IQM file and compare the box of the cabin with `(-1.5, -1, -1)` to `(1.5, 1.5, 1)`.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadModel` | `load_obj(path)` | Both | R6 | OBJ files with triangles and texture coordinates. Upload its `mesh` with `upload_mesh`. The name changes with the 3D interface. |
-| `LoadModelFromMesh` | `load_model_from_mesh(mesh)` | Both | R6 | One default material. Draw its parts with `draw_mesh` until `draw_model` exists. |
-| `IsModelValid` | | Later | R6 | Report whether the model has the resources required to draw its meshes. |
-| `UnloadModel` | `unload_model(model)` | Both | R6 | Releases the meshes, materials and lists of a model once. `release_model(*model)` frees the arrays of `load_obj`. |
-| `GetModelBoundingBox` | | Later | R6 | `load_obj` gives the corners as `min` and `max` of the model. |
+| `LoadModel` | `load_model(file_name)` | Both | R6 | OBJ, glTF, GLB and IQM. VOX and M3D follow. |
+| `LoadModelFromMesh` | `load_model_from_mesh(mesh)` | Both | R6 | One default material. |
+| `IsModelValid` | `is_model_valid(model)` | Both | R6 | Also checks the material numbers. |
+| `UnloadModel` | `unload_model(model)` | Both | R6 | Releases the meshes, materials and lists of a model once. The textures stay. |
+| `GetModelBoundingBox` | `get_model_bounding_box(model)` | Both | R6 | With `model.transform`, also after a turn. |
 
 ## Model views and billboards
 
-Check a billboard with distinct corner colors from two camera angles. It must face the camera and preserve the selected texture region. A front view of a wireframe box must leave its center clear.
+The [model checks](../../../verification/scenarios/models-3d.md) compare every pixel with positions worked out by hand: a model turned about each axis, billboards from eight directions and the edges of a box.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `DrawModel` | | Later | R6 | Until then upload the mesh of `load_obj` and draw it with `draw_mesh`. |
-| `DrawModelEx` | | Later | R6 | Until then `draw_mesh` takes the rotation and the scale as a `Matrix`. |
-| `DrawModelWires` | | Later | R6 | Show the edges of a translated, uniformly scaled model. |
-| `DrawModelWiresEx` | | Later | R6 | Apply axis rotation and separate scale factors to a model wireframe. |
-| `DrawBoundingBox` | | Later | R6 | Outline the box between the minimum and maximum corners. |
-| `DrawBillboard` | | Later | R6 | Draw a tinted texture facing the camera at a world position. |
-| `DrawBillboardRec` | | Later | R6 | Place a selected texture region on a billboard with a given width and height. |
-| `DrawBillboardPro` | | Later | R6 | Control billboard orientation, pivot, and rotation for a texture region. |
+| `DrawModel` | `draw_model(model, position, scale, tint)` | Both | R6 | Transparency, vertex colors and repeated textures need Vulkan. |
+| `DrawModelEx` | `draw_model(model, position, rotation_axis, rotation_angle, scale, tint)` | Both | R6 | The angle is in degrees. |
+| `DrawModelWires` | | Later | R6 | `draw_model_wires` returns an error for now. |
+| `DrawModelWiresEx` | | Later | R6 | The same with a rotation and three scales. |
+| `DrawBoundingBox` | `draw_bounding_box(box, color)` | Both | R6 | The 12 edges. |
+| `DrawBillboard` | `draw_billboard(camera, texture, position, scale, tint)` | Both | R6 | `scale` is the height. Transparent pictures need Vulkan. |
+| `DrawBillboardRec` | `draw_billboard(camera, texture, source, position, size, tint)` | Both | R6 | Transparent pictures need Vulkan. |
+| `DrawBillboardPro` | `draw_billboard(camera, texture, source, position, up, size, origin, rotation, tint)` | Both | R6 | Transparent pictures need Vulkan. |
 
 ## Mesh upload, drawing, and export
 
@@ -74,8 +74,8 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 | `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. Transparency, vertex colors and repeated textures need Vulkan. |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
 | `GenMeshTangents` | `gen_mesh_tangents(mesh)` | Both | R6 | For a mesh that is uploaded without tangents they stay in memory. New ones for a mesh uploaded with tangents need Vulkan. |
-| `ExportMesh` | | Later | R6 | Save mesh geometry to a file and report whether the write succeeded. |
-| `ExportMeshAsCode` | | Later | R6 | Emit the mesh attributes as arrays in a C header. |
+| `ExportMesh` | | Later | R6 | `export_mesh` returns an error for now. |
+| `ExportMeshAsCode` | | Later | R6 | `export_mesh_as_code` returns an error for now. |
 
 ## Generated meshes
 
@@ -97,28 +97,28 @@ Check a box of size `(2, 4, 6)` centered at the origin. Its corners must reach `
 
 ## Materials
 
-Check two meshes with different solid textures. Reassigning the second mesh to the first material must change only the second mesh's color.
+The [model checks](../../../verification/scenarios/models-3d.md) give one mesh of a model another material. Only this mesh changes its color.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadMaterials` | | Later | R6 | Read the material list and its count from a file. |
+| `LoadMaterials` | | Later | R6 | `load_materials` returns an error for now. `load_model` loads the materials of a model. |
 | `LoadMaterialDefault` | `load_material_default()` | Both | R6 | White, without a texture. |
 | `IsMaterialValid` | `is_material_valid(material)` | Both | R6 | False after `unload_material`. |
 | `UnloadMaterial` | `unload_material(material)` | Both | R6 | Releases the textures it shows too, as raylib does. |
 | `SetMaterialTexture` | `set_material_texture(*material, map_type, texture)` | Both | R6 | Only the `.DIFFUSE` map changes the picture so far. |
-| `SetModelMeshMaterial` | | Later | R6 | Select a model material for an individual mesh. |
+| `SetModelMeshMaterial` | `set_model_mesh_material(*model, mesh_id, material_id)` | Both | R6 | Both numbers start at 0. |
 
 ## Skeletal animation
 
-Check a single joint that translates from 0 to 2 units. An equal blend of those poses must move its attached vertex 1 unit. An incompatible skeleton must fail validation.
+Check a single joint that translates from 0 to 2 units. An equal blend of those poses must move its attached vertex 1 unit. An incompatible skeleton must fail validation. The [guide](../../../modules/mrknlib/animation.md#differences-from-raylib) lists every difference from raylib, and the [animation checks](../../../verification/scenarios/animation.md) compare bent, scaled and blended bones with places worked out by hand.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadModelAnimations` | | Later | R6 | Read animation clips and their count from a model file. |
-| `UpdateModelAnimation` | | Later | R6 | Pose the skeleton and deform the mesh at a given frame. |
-| `UpdateModelAnimationEx` | | Later | R6 | Blend poses from two clips at independently selected frames. |
-| `UnloadModelAnimations` | | Later | R6 | `unload_model_animations(animations)` exists, but nothing loads a list for it yet. |
-| `IsModelAnimationValid` | | Later | R6 | Compare a clip's skeleton with the model's bone hierarchy. |
+| `LoadModelAnimations` | `load_model_animations(file_name)` | Both | R6 | IQM, glTF and GLB. M3D follows. |
+| `UpdateModelAnimation` | `update_model_animation(model, anim, frame)` | Vulkan | R6 | Negative frames count back from the end. The processor moves the vertices. |
+| `UpdateModelAnimationEx` | `update_model_animation(model, anim_a, frame_a, anim_b, frame_b, blend)` | Vulkan | R6 | Both animations need the bones of the model. |
+| `UnloadModelAnimations` | `unload_model_animations(animations)` | Both | R6 | Takes the whole list. |
+| `IsModelAnimationValid` | `is_model_animation_valid(model, anim)` | Both | R6 | Compares the number of bones, as raylib does. Also false for an unloaded model or animation. |
 
 ## Overlap and ray hits
 

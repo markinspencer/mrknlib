@@ -237,6 +237,58 @@ check_skeleton :: () {
     free_model(model);
 }
 
+Chain :: struct {
+    name: string;
+    size_of_root: Vector3;
+    turn_of_arm: [4] float32;
+    size_of_arm: Vector3;
+    arm, hand: [10] float32;
+}
+
+CHAINS :: Chain.[
+    .{"a chain that is twice as large", .{2, 2, 2}, .[0, 0, HALF_ROOT, HALF_ROOT], .{1, 1, 1},
+        .[2, 0, 0, 0, 0, HALF_ROOT, HALF_ROOT, 2, 2, 2], .[2, 2, 0, 0, 0, HALF_ROOT, HALF_ROOT, 2, 2, 2]},
+    .{"a quarter turn in a chain that is twice as wide", .{2, 1, 1}, .[0, 0, HALF_ROOT, HALF_ROOT], .{1, 1, 1},
+        .[2, 0, 0, 0, 0, HALF_ROOT, HALF_ROOT, 1, 2, 1], .[2, 1, 0, 0, 0, HALF_ROOT, HALF_ROOT, 1, 2, 1]},
+    .{"an eighth of a turn in a chain that is twice as wide", .{2, 1, 1}, .[0, 0, 0.3826834, 0.9238795], .{1, 1, 1},
+        .[2, 0, 0, 0, 0, 0.2297529, 0.9732490, 1.5811388, 1.264911, 1], .[3.4142137, 0.7071068, 0, 0, 0, 0.2297529, 0.9732490, 1.5811388, 1.264911, 1]},
+    .{"a turn of zeros", .{1, 1, 1}, .[0, 0, 0, 0], .{1, 1, 1},
+        .[1, 0, 0, 0, 0, 0, 1, 1, 1, 1], .[2, 0, 0, 0, 0, 0, 1, 1, 1, 1]},
+    .{"a mirrored arm", .{1, 1, 1}, .[0, 0, 0, 1], .{-1, 1, 1},
+        .[1, 0, 0, 0, 0, 0, 1, -1, 1, 1], .[0, 0, 0, 0, 0, 0, 1, -1, 1, 1]},
+    .{"a quarter turn in a mirrored chain", .{-1, 1, 1}, .[0, 0, HALF_ROOT, HALF_ROOT], .{1, 1, 1},
+        .[-1, 0, 0, 0, 0, -HALF_ROOT, HALF_ROOT, -1, 1, 1], .[-1, 1, 0, 0, 0, -HALF_ROOT, HALF_ROOT, -1, 1, 1]},
+    .{"a mirror along X inside a mirror along Y", .{1, -1, 1}, .[0, 0, 0, 1], .{-2, 1, 1},
+        .[1, 0, 0, 0, 0, 0, 1, -2, -1, 1], .[-1, 0, 0, 0, 0, 0, 1, -2, -1, 1]},
+];
+
+check_chains :: () {
+    set_place :: (sample: Sample, bone: s64, place: ..float32) {
+        for place {
+            (cast(*float32) number_at(sample, .BONES, 12 * bone + 2 + it_index)).* = it;
+            (cast(*float32) number_at(sample, .POSES, 22 * bone + 2 + it_index)).* = it;
+        }
+        number_at(sample, .POSES, 22 * bone + 1).* = 0;
+    }
+    for CHAINS {
+        sample := make_sample();
+        number_at(sample, .HEADER, FRAME_NUMBERS).* = 0;
+        size, turn, arm := it.size_of_root, it.turn_of_arm, it.size_of_arm;
+        set_place(sample, 0, 0, 0, 0, 0, 0, 0, 1, size.x, size.y, size.z);
+        set_place(sample, 1, 1, 0, 0, turn[0], turn[1], turn[2], turn[3], arm.x, arm.y, arm.z);
+        set_place(sample, 2, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1);
+        model := expect_model(it.name, sample, 2);
+        animations, error := animations_from(sample.bytes);
+        require(!error && animations.count == 2, "%: %", it.name, error);
+        for pose: ModelAnimPose.[model.skeleton.bind_pose, animations[0].keyframe_poses[1]] {
+            expect_place(tprint("the arm of %", it.name), pose[1], ..it.arm);
+            expect_place(tprint("the hand of %", it.name), pose[2], ..it.hand);
+        }
+        free_animations(animations);
+        free_model(model);
+    }
+}
+
 check_animations :: () {
     animations, error := animations_from(place_before_guard_page(make_sample().bytes));
     require(!error && animations.count == 2, "the sample gives % animations and the error \"%\"", animations.count, error);
@@ -373,7 +425,8 @@ DAMAGES :: Damage.[
     .{.BONES, 1, 0, "bones[0]: Its parent 0", ""},
     .{.BONES, 13, 2, "bones[1]: Its parent 2", ""},
     .{.BONES, 2, INFINITY_BITS, "bones[0]: Its place is not a finite number", ""},
-    .{.BONES, 11, 0x7f00_0000, "bones[2]: Its place is not a finite number", ""},
+    .{.BONES, 5, INFINITY_BITS, "bones[0]: Its place is not a finite number", ""},
+    .{.BONES, 10, 0x7f00_0000, "bones[2]: Its place is not a finite number", ""},
     .{.POSES, 0, 0, "", "bones[0] of the animations: Its parent 0"},
     .{.POSES, 22, 1, "", "bones[1] of the animations: Its parent 1"},
     .{.POSES, 1, 3, "", "its bones need 6"},
@@ -489,6 +542,7 @@ main :: () {
 
     check_meshes();
     check_skeleton();
+    check_chains();
     check_animations();
     make_folder("mrknlib-iqm");
     check_pictures();

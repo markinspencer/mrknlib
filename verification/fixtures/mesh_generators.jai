@@ -326,12 +326,16 @@ check_tangents :: () {
     compare_tangents(#code gen_mesh_heightmap(gray_image(3, 2, SLOPE), .{4, 10, 6}), #code Raylib.GenMeshHeightmap(to_raylib(gray_image(3, 2, SLOPE)), .{4, 10, 6}));
     compare_tangents(#code gen_mesh_hemi_sphere(2, 9, 9), #code Raylib.GenMeshHemiSphere(2, 9, 9));
 
-    vertices, normals, texcoords := float32.[0, 0, 0, 1, 0, 0, 0, 1, 0], float32.[0, 0, 1, 0, 0, 1, 0, 0, 1], float32.[0, 0, 1, 0, 0, 1];
-    by_hand := Mesh.{vertex_count = 3, triangle_count = 1, vertices = vertices, normals = normals, texcoords = texcoords};
+    vertices := float32.[0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0];
+    normals := float32.[0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+    texcoords := float32.[0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+    by_hand := Mesh.{vertex_count = 3, triangle_count = 1, vertices = .{9, vertices.data}, normals = .{9, normals.data}, texcoords = .{6, texcoords.data}};
+    refuse_tangents("Before upload_mesh(), put an array with 4 numbers for each vertex into Mesh.tangents. gen_mesh_tangents() fills it.", by_hand);
+    own: [12] float32;
+    by_hand.tangents = own;
     accept(#code gen_mesh_tangents(*by_hand));
-    check(by_hand.tangents.count == 12 && by_hand.tangents[0] == 1 && by_hand.tangents[3] == 1, "tangents of a mesh without a window");
-    free(by_hand.tangents.data);
-    by_hand.tangents = .[];
+    check(by_hand.tangents.data == own.data, "the tangents before the upload stay in the array of the program");
+    for own check(it == float32.[1, 0, 0, 1][it_index % 4], tprint("the tangents before the upload are %", own));
     without := by_hand;
     without.texcoords = .[];
     refuse_tangents("gen_mesh_tangents() needs vertices, texture coordinates and normals for each vertex of Mesh.vertex_count.", without);
@@ -350,11 +354,18 @@ check_tangents :: () {
     uploaded := by_hand;
     uploaded.tangents = before;
     accept(#code upload_mesh(*uploaded, false));
+    ON_DIRECT3D12 :: "gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+    refused := ifx renderer_info().backend == .VULKAN then "The new values must lie inside the array of the mesh." else ON_DIRECT3D12;
+    zeros: [24] float32;
+    larger := Mesh.{id = uploaded.id, vertex_count = 6, triangle_count = 2, vertices = vertices, normals = normals, texcoords = texcoords, tangents = zeros};
+    refuse_tangents(refused, larger);
+    larger.tangents = .[];
+    refuse_tangents(refused, larger);
     ok, error := gen_mesh_tangents(*uploaded);
     if renderer_info().backend == .VULKAN {
         check(ok && uploaded.tangents[0] == 1 && uploaded.tangents[1] == 0 && uploaded.tangents[3] == 1, "new tangents of an uploaded mesh");
     } else {
-        check(error == "gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. Direct3D 12 does not support it yet." && uploaded.tangents[1] == 1,
+        check(error == ON_DIRECT3D12 && uploaded.tangents[1] == 1,
               tprint("the refusal of Direct3D 12 is '%'", error));
     }
     accept(#code unload_mesh(uploaded));
@@ -368,8 +379,11 @@ has_no_area :: (mesh: Mesh, corner: s64) -> bool {
 
 refuse_tangents :: (reason: string, mesh: Mesh) {
     broken := mesh;
+    before := array_copy(mesh.tangents,, temp);
     ok, error := gen_mesh_tangents(*broken);
-    check(!ok && error == reason && !broken.tangents.count, tprint("expected the error '%', got '%'", reason, error));
+    check(!ok && error == reason, tprint("expected the error '%', got '%'", reason, error));
+    check(broken.tangents.count == before.count, "a refused call gives the mesh no new array");
+    for before check(broken.tangents[it_index] == it, tprint("a refused call changes the tangents from % to %", before, broken.tangents));
 }
 
 RAYS :: 4000;
@@ -399,6 +413,18 @@ check_rays :: () {
     empty: Mesh;
     check(!hit_at(empty, .{0, 0, 9}, .{0, 0, -1}).hit && get_mesh_bounding_box(empty) == .{}, "an empty mesh");
     accept(#code unload_mesh(cube));
+
+    corners := float32.[1, 1, 1, 3, 1, 1, 1, 3, 1];
+    triangle := Mesh.{vertex_count = 3, triangle_count = 1, vertices = corners};
+    FRONT :: BoundingBox.{.{1, 1, 1}, .{3, 3, 1}};
+    for 1..2 {
+        expect_hit("ray at a triangle", hit_at(triangle, .{1.5, 1.5, 4}, .{0, 0, -1}), 3, .{1.5, 1.5, 1}, .{0, 0, 1});
+        check(get_mesh_bounding_box(triangle) == FRONT, "the box of a triangle");
+        if it == 1 accept(#code upload_mesh(*triangle, false));
+    }
+    accept(#code unload_mesh(triangle));
+    check(!hit_at(triangle, .{1.5, 1.5, 4}, .{0, 0, -1}).hit, "a ray meets an unloaded mesh");
+    check(get_mesh_bounding_box(triangle) == .{}, "an unloaded mesh has a box");
 
     ring := made(#code gen_mesh_torus(0.25, 4, 16, 32));
     reference := Raylib.GenMeshTorus(0.25, 4, 16, 32);
@@ -454,7 +480,7 @@ check_refusals :: () {
         refuse(TOO_MANY, #code gen_mesh_cone(1, 1, many));
         refuse(TOO_MANY, #code gen_mesh_poly(many, 1));
     }
-    for bad: float32.[FLOAT32_NAN, FLOAT32_INFINITY] {
+    for bad: float32.[FLOAT32_NAN, FLOAT32_INFINITY, -FLOAT32_INFINITY] {
         refuse("The sizes for gen_mesh_poly() must be finite.", #code gen_mesh_poly(3, bad));
         refuse("The sizes for gen_mesh_plane() must be finite.", #code gen_mesh_plane(1, bad, 1, 1));
         refuse("The sizes for gen_mesh_cube() must be finite.", #code gen_mesh_cube(1, 1, bad));

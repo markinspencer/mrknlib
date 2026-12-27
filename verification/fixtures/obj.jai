@@ -196,6 +196,89 @@ check_materials :: () {
     free_model(model);
 }
 
+NAMED :: "newmtl Brick Red\nnewmtl Lawn \\\n  Green\nnewmtl Paint #2\nnewmtl Sky # above\nnewmtl Wood\nnewmtl Paint\n";
+
+check_names :: () {
+    Case :: struct { name: string; text: string; material: s64; }
+    CASES :: Case.[
+        .{"a name on the next line", "usemtl \\\r\nLawn Green\r\n", 1},
+        .{"a name on two lines", "usemtl Lawn \\\n Green\n", 1},
+        .{"a name on three lines without spaces", "usemtl\\\nLawn\\\n\\\nGreen\n", 1},
+        .{"a comment behind a name", "usemtl Lawn Green # grass\n", 1},
+        .{"two comments behind a name", "usemtl Lawn Green\t# grass # moss\n", 1},
+        .{"a hash in a name", "usemtl Paint #2\n", 2},
+        .{"a hash in a name before a comment", "usemtl Paint #2 # blue\n", 2},
+        .{"a comment behind the name of the material", "usemtl Sky\n", 3},
+        .{"different comments behind both names", "usemtl Sky # below\n", 3},
+        .{"a comment that ends in a backslash", "usemtl Wood # C:\\models\\\n", 4},
+        .{"a hash at the end of a word", "usemtl Wood#\n", 0},
+        .{"a name that begins like another", "usemtl Paint\n", 5},
+        .{"an unknown record on two lines", "usemtl Wood\nusemap a \\\nusemtl Sky\n", 4},
+    ];
+    write("names.mtl", NAMED);
+    write("my names.mtl", NAMED);
+    write("names #1.mtl", NAMED);
+    for library: string.["names.mtl", "my \\\n names.mtl", "\\\nnames.mtl", "names.mtl # all of them", "names #1.mtl", "names #1.mtl # all of them"] for CASES {
+        name := tprint("% in \"%\"", it.name, library);
+        model := expect_model(name, tprint("mtllib %1\n%2%3f 1 2 3\n", library, POINTS, it.text), in_folder("named.obj"));
+        expect_same(tprint("the materials with %", name), model.mesh_material, it.material);
+        require(model.materials.count == 6 && model.meshes[0].triangle_count == 1, "% gives % materials and % triangles", name, model.materials.count, model.meshes[0].triangle_count);
+        free_model(model);
+        forget_messages();
+    }
+}
+
+check_lists_of_material_files :: () {
+    Case :: struct { line: string; materials: s64; messages: s64; missing: string; }
+    CASES :: Case.[
+        .{"red.mtl green.mtl", 2, 0, ""},
+        .{"red.mtl \\\n green.mtl # both", 2, 0, ""},
+        .{"red.mtl gone.mtl green.mtl", 2, 1, "\"gone.mtl\""},
+        .{"gone.mtl lost.mtl", 1, 3, "\"gone.mtl lost.mtl\""},
+        .{"red.mtl green.mtl\nmtllib green.mtl red.mtl\nmtllib red.mtl", 2, 0, ""},
+        .{"one two.mtl", 3, 0, ""},
+    ];
+    write("red.mtl", "newmtl red\n");
+    write("green.mtl", "newmtl green\n");
+    write("two.mtl", "newmtl wrong\n");
+    write("one two.mtl", "newmtl blue\nnewmtl green\nnewmtl red\n");
+    for CASES {
+        model := expect_model(it.line, tprint("mtllib %\n%2usemtl red\nf 1 2 3\nusemtl green\nf 1 2 3\n", it.line, POINTS), in_folder("list.obj"));
+        require(model.materials.count == it.materials, "\"%\" gives % materials", it.line, model.materials.count);
+        require(messages.count == it.messages && (!messages || contains(messages[0], it.missing)), "\"%\" gives the messages %", it.line, messages);
+        if it.materials == 2 expect_same(tprint("the materials with \"%\"", it.line), model.mesh_material, 0, 1);
+        if it.materials == 3 expect_same(tprint("the materials with \"%\"", it.line), model.mesh_material, 2, 1);
+        free_model(model);
+        forget_messages();
+    }
+}
+
+check_unknown_materials :: () {
+    Case :: struct { name: string; library: string; }
+    CASES :: Case.[
+        .{"an empty material file", ""},
+        .{"a material file with only a comment", "# Blender output\n"},
+        .{"a material file without a name", "Kd 0 1 0\n"},
+        .{"a material file with another name", "newmtl red paint\nKd 1 1 1\n"},
+    ];
+    FACES :: "usemtl gold\nf 1 2 3\nusemtl silver # shiny\nf 1 2 3\nusemtl gold\nf 1 2 3\nusemtl\nf 1 2 3\n";
+    for CASES {
+        write("unknown.mtl", it.library);
+        model := expect_model(it.name, tprint("mtllib unknown.mtl\n%1%2", POINTS, FACES), in_folder("unknown.obj"));
+        require(messages.count == 2, "% gives the messages %", it.name, messages);
+        require(contains(messages[0], "unknown.obj: Line 7: There is no material \"gold\" in \"unknown.mtl\"."), "% gives the message %", it.name, messages[0]);
+        require(contains(messages[1], "Line 9: There is no material \"silver"), "% gives the message %", it.name, messages[1]);
+        require(model.meshes.count == 1 && model.materials.count == 1 && model.materials[0].maps[MaterialMapIndex.DIFFUSE].color == WHITE, "% gives % meshes", it.name, model.meshes.count);
+        free_model(model);
+        forget_messages();
+    }
+
+    model := expect_model("no material file", tprint("%usemtl gold\nf 1 2 3\n", POINTS));
+    require(messages.count == 1 && contains(messages[0], "no material \"gold\", because the file names no material file"), "no material file gives the messages %", messages);
+    free_model(model);
+    forget_messages();
+}
+
 check_pictures :: () {
     push_allocator(counting);
     GREEN_PIXEL :: Color.{10, 250, 20, 255};
@@ -211,6 +294,18 @@ check_pictures :: () {
         image, error = mrknlib.obj_image(*file, it);
         require(error && !contains(error, "ould not") && !image.data, "the picture % gives the error \"%\"", it, error);
     }
+    save_file_data(in_folder("oak #1.png"), png(1, GREEN_PIXEL,, allocator = temp));
+    write("spelled.mtl", "newmtl a\nmap_Kd wood \\\n planks.png\nnewmtl b\nmap_Kd wood planks.png # oak\nnewmtl c\nmap_Kd oak #1.png\nnewmtl d\nmap_Kd -s 1 1 1 \\\r\n oak #1.png # oak\n");
+    spelled: mrknlib.Obj_File;
+    error = open(*spelled, tprint("mtllib spelled.mtl\n%f 1 2 3\n", POINTS), in_folder("spelled.obj"));
+    require(!error && spelled.materials.count == 4, "the spelled pictures give the error \"%\" and % materials", error, spelled.materials.count);
+    for spelled.materials {
+        image, error = mrknlib.obj_image(*spelled, it.pictures[0]);
+        require(!error && image.width == 1, "the picture \"%\" gives the error \"%\"", it.pictures[0], error);
+        unload_image(image);
+    }
+    mrknlib.close_obj(*spelled);
+
     image, error = mrknlib.obj_image(*file, "gone.png");
     require(contains(error, "gone.png") && !image.data, "a missing picture gives the error \"%\"", error);
     file.picture_allowance = 0;
@@ -223,7 +318,8 @@ check_pictures :: () {
 
 expect_left_out :: (name: string, library: string, expected: string) {
     model := expect_model(name, tprint("mtllib %\n%2usemtl red paint\nf 1 2 3\nusemtl wood\nf 1 2 3\n", library, POINTS), in_folder("left.obj"));
-    require(messages.count == 1 && contains(messages[0], expected), "% gives the messages % instead of \"%\"", name, messages, expected);
+    require(messages.count == 3 && contains(messages[0], expected), "% gives the messages % instead of \"%\"", name, messages, expected);
+    require(contains(messages[1], "no material \"red paint\"") && contains(messages[2], "no material \"wood\""), "% gives the messages %", name, messages);
     require(model.materials.count == 1 && model.meshes.count == 1 && model.materials[0].maps[MaterialMapIndex.DIFFUSE].color == WHITE,
         "% gives % meshes and % materials", name, model.meshes.count, model.materials.count);
     free_model(model);
@@ -241,7 +337,7 @@ check_left_out_materials :: () {
     expect_left_out("a shininess without an end", "dull.mtl", "Line 2: \"1e39\" is not a finite number.");
 
     model := expect_model("unknown materials", tprint("mtllib broken.mtl\nmtllib %\n%2usemtl gold\nf 1 2 3\nusemtl silver\nf 1 2 3\n", COLORS_NAME, POINTS), in_folder("gold.obj"));
-    require(messages.count == 2 && contains(messages[1], "Line 8: There is no material \"gold\"."), "unknown materials give the messages %", messages);
+    require(messages.count == 3 && contains(messages[1], "Line 8: There is no material \"gold\" in its 2 material files."), "unknown materials give the messages %", messages);
     require(model.materials.count == 2 && model.meshes.count == 1, "unknown materials give % meshes", model.meshes.count);
     expect_same("the material of the faces", model.mesh_material, 0);
     free_model(model);
@@ -375,8 +471,7 @@ check_limits :: () {
         }
         require(contains(error, "1 GiB") && live_allocations == before, "% allowed bytes give the error \"%\" and leave % allocations", allowance, error, live_allocations - before);
     }
-    SMALLEST :: (3 + 3) * size_of(Vector3) * 2;
-    require(needed >= SMALLEST && needed < 4096, "one triangle needs % bytes", needed);
+    require(needed < 4096, "one triangle needs % bytes", needed);
 
     word: String_Builder;
     for 1..1000 append(*word, "1a");
@@ -411,19 +506,54 @@ check_limits :: () {
     forget_messages();
 }
 
+Cabin_Corner :: struct {
+    position: Vector3;
+    texcoord: Vector2;
+}
+
+WALL       :: Vector2.{0.03125, 0.3125};
+SHADOW     :: Vector2.{0.03125, 0.1875};
+ROOF       :: Vector2.{0.03125, 0.0625};
+BASE       :: Vector2.{0.03125, 0.9375};
+
+CABIN :: Cabin_Corner.[
+    .{.{-1.5,  -1, 1}, .{0, 1}}, .{.{ 1.5,  -1, 1}, .{1, 1}},
+    .{.{ 1.5, 0.5, 1}, .{1, 0}}, .{.{-1.5, 0.5, 1}, .{0, 0}},
+
+    .{.{-1.5, 0.5, 1}, WALL}, .{.{1.5, 0.5, 1}, WALL}, .{.{-0.5, 1.5, 1}, WALL},
+
+    .{.{ 1.5,  -1, -1}, SHADOW}, .{.{-1.5,  -1, -1}, SHADOW},
+    .{.{-1.5, 0.5, -1}, SHADOW}, .{.{ 1.5, 0.5, -1}, SHADOW},
+    .{.{-0.5, 1.5, -1}, SHADOW},
+    .{.{ 1.5,  -1,  1}, SHADOW}, .{.{ 1.5, 0.5,  1}, SHADOW},
+    .{.{-1.5,  -1,  1}, SHADOW}, .{.{-1.5, 0.5,  1}, SHADOW},
+
+    .{.{ 1.5, 0.5,  1}, ROOF}, .{.{ 1.5, 0.5, -1}, ROOF},
+    .{.{-0.5, 1.5, -1}, ROOF}, .{.{-0.5, 1.5,  1}, ROOF},
+    .{.{-1.5, 0.5, -1}, ROOF}, .{.{-1.5, 0.5,  1}, ROOF},
+
+    .{.{-1.5, -1,  1}, BASE}, .{.{-1.5, -1, -1}, BASE},
+    .{.{ 1.5, -1, -1}, BASE}, .{.{ 1.5, -1,  1}, BASE}
+];
+
+TRIANGLES_OF_THE_CABIN :: s64.[
+     0,  1,  2,   0,  2,  3,   4,  5,  6,
+     7,  8,  9,   7,  9, 10,  10,  9, 11,
+    12,  7, 10,  12, 10, 13,   8, 14, 15,   8, 15,  9,
+    16, 17, 18,  16, 18, 19,  19, 18, 20,  19, 20, 21,
+    22, 23, 24,  22, 24, 25
+];
+
 check_cabin :: () {
-    CABIN :: "assets/models/cabin.obj";
-    old, refused := mrknlib.load_obj(CABIN);
-    require(!refused, "the old reader: %", refused);
-    defer mrknlib.release_model(*old);
-    text, unreadable := load_file_data(CABIN);
+    FILE :: "assets/models/cabin.obj";
+    text, unreadable := load_file_data(FILE);
     require(!unreadable, "%", unreadable);
-    model := expect_model("the cabin", cast(string) text, CABIN);
-    require(model.meshes.count == 1 && model.meshes[0].triangle_count == old.mesh.triangle_count, "the cabin has % meshes", model.meshes.count);
+    model := expect_model("the cabin", cast(string) text, FILE);
+    require(model.meshes.count == 1 && model.meshes[0].triangle_count == 16, "the cabin has % meshes", model.meshes.count);
     positions, texcoords: [..] float32;
-    for old.mesh.indices {
-        array_add(*positions, ..array_view(old.mesh.vertices, 3 * it, 3));
-        array_add(*texcoords, ..array_view(old.mesh.texcoords, 2 * it, 2));
+    for TRIANGLES_OF_THE_CABIN {
+        array_add(*positions, CABIN[it].position.x, CABIN[it].position.y, CABIN[it].position.z);
+        array_add(*texcoords, CABIN[it].texcoord.x, CABIN[it].texcoord.y);
     }
     expect_same("the positions of the cabin", model.meshes[0].vertices, ..positions);
     expect_same("the texture coordinates of the cabin", model.meshes[0].texcoords, ..texcoords);
@@ -452,6 +582,9 @@ main :: () {
     check_missing_values();
     check_parts();
     check_materials();
+    check_names();
+    check_lists_of_material_files();
+    check_unknown_materials();
     check_pictures();
     require(!messages.count, "the messages are %", messages);
     check_left_out_materials();

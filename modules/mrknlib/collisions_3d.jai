@@ -92,6 +92,7 @@ get_ray_collision_quad :: (ray: Ray, p1: Vector3, p2: Vector3, p3: Vector3, p4: 
 }
 
 get_ray_collision_mesh :: (ray: Ray, mesh: Mesh, transform: Matrix) -> RayCollision {
+    if is_unloaded(mesh) return .{};
     points := points_of(mesh);
     corners := ifx mesh.indices.count then mesh.indices.count else points.count;
     nearest: Contact;
@@ -109,6 +110,7 @@ get_ray_collision_mesh :: (ray: Ray, mesh: Mesh, transform: Matrix) -> RayCollis
 }
 
 get_mesh_bounding_box :: (mesh: Mesh) -> BoundingBox {
+    if is_unloaded(mesh) return .{};
     points := points_of(mesh);
     if !points.count return .{};
     box := BoundingBox.{points[0], points[0]};

@@ -22,11 +22,11 @@ Open a category and search for the exact raylib name. Each row names the call, i
 | [2D shapes and collisions](Parity/Shapes.md) | 75 | 75 | 0 | 0 | 0 |
 | [Images, textures and colors](Parity/Textures.md) | 125 | 110 | 6 | 2 | 7 |
 | [Fonts, Unicode and strings](Parity/Text.md) | 59 | 11 | 0 | 3 | 45 |
-| [3D models, animation and collision](Parity/Models.md) | 73 | 53 | 1 | 0 | 19 |
+| [3D models, animation and collision](Parity/Models.md) | 73 | 65 | 3 | 0 | 5 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 14 | 0 | 0 | 52 |
-| **raylib.h** | **619** | **439** | **12** | **28** | **140** |
+| **raylib.h** | **619** | **451** | **14** | **28** | **126** |
 | [Math](Parity/Math.md) | 146 | 81 | 0 | 65 | 0 |
-| **Combined** | **765** | **520** | **12** | **93** | **140** |
+| **Combined** | **765** | **532** | **14** | **93** | **126** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. They do not count as functions.
 

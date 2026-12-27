@@ -774,6 +774,9 @@ main :: () {
     material := load_material_default();
     accept(#code unload_material(material));
     material = load_material_default();
+    close_window();
+    refuse(NO_MATERIAL_TO_UNLOAD, #code unload_material(material));
+    material = load_material_default();
 
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     accept(#code upload_mesh(*early, false));

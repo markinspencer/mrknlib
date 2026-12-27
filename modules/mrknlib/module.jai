@@ -48,7 +48,6 @@ Color :: struct {
 #load "capture.jai";
 #load "audio.jai";
 #load "font.jai";
-#load "model.jai";
 #load "shapes_3d.jai";
 #load "meshes.jai";
 #load "materials.jai";
@@ -59,6 +58,7 @@ Color :: struct {
 #load "animation.jai";
 #load "model_files/shared.jai";
 #load "model_files/gltf.jai";
+#load "model_files/gltf_bones.jai";
 #load "model_files/json.jai";
 #load "model_files/iqm.jai";
 #load "model_files/obj.jai";

@@ -271,7 +271,10 @@ renderer_info :: () -> RendererInfo {
 }
 
 close_window :: () {
-    if window.handle == null return;
+    if window.handle == null {
+        ownership.release_all();
+        return;
+    }
 
     release_frame_storage();
     if window.stop_renderer != null {

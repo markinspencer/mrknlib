@@ -1,6 +1,8 @@
 # Verify IQM models and animations on Windows
 
-Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer).
+Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and the
+[graphics setup](../../README.md#set-up-window-and-graphics-tools) in the same PowerShell. The
+link step needs `SDL3.lib` and `vulkan.lib` from there.
 Run the [fixture](../fixtures/iqm.jai) from the project root in PowerShell. It needs no
 window and builds its own file in memory. For a picture beside the model it makes a
 temporary folder `mrknlib-iqm…` and removes it at the end.
@@ -14,13 +16,13 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect `2016 changed bits refused, 7296 still a model` and then `PASS IQM models`. The
+Expect `2015 changed bits refused, 7297 still a model` and then `PASS IQM models`. The
 program exits with code `0` on success. The first mismatch prints `FAIL` with the values
 and exits with code `1`. A read outside the file data hits a protected page and ends the
-program.
+program. The counts are those of 2026-12-26. A change to the reader can move them.
 
-Run the [glTF checks](gltf.md) too after a change to `model_files/shared.jai`. Both readers
-use it.
+Run the [glTF checks](gltf.md) and the [checks of its bones](gltf-bones.md) too after a change
+to `model_files/shared.jai`. Both readers use it.
 
 ## Check the model
 
@@ -36,6 +38,11 @@ calculated by hand from the numbers in the file. The
 | Root at (1, 0, 0), turned by 90° around Z, twice as large | The same place |
 | Arm at (1, 0, 0) from the root, turned by 90° around X | (1, 2, 0), rotation (0.5, 0.5, 0.5, 0.5), size 2 |
 | Hand at (0, 0, 3) from the arm, half as high | (7, 2, 0), size (2, 1, 2) |
+| Root twice as wide, arm at 1 turned by 90° around Z, hand at 1 from the arm | Arm at (2, 0, 0) with the size (1, 2, 1), hand at (2, 1, 0) |
+| The same with 45° | Hand at (3.41, 0.71, 0). The arm is 1.58 long and 1.26 wide, without the slant. |
+| The same with 90° and a root mirrored along X | Hand at (-1, 1, 0). Arm and hand have the size (-1, 1, 1) and are turned by -90°. |
+| Arm mirrored along X, below a root mirrored along Y | Both signs stay on their axes |
+| A rotation of four zeros | No turn |
 | The hand in the frames 0 and 1 of `wave` and in `rest` | (4, 0, 6), (4, 2, 2) and (5, 0, 4) |
 | The same file without meshes and bones | Both animations. The model gives an error. |
 | A mesh without triangles, unusual number types, no bones | Left out, with a warning for the first two |
@@ -45,7 +52,7 @@ calculated by hand from the numbers in the file. The
 
 | Input | Expected |
 | --- | --- |
-| 55 wrong numbers | An error that names the place, less than 64 KiB requested, nothing left in memory. If only the animations are damaged, the model still loads, and the other way round. |
+| 56 wrong numbers | An error that names the place, less than 64 KiB requested, nothing left in memory. If only the animations are damaged, the model still loads, and the other way round. |
 | The file cut at every length, with the old and with the matching file size | An error if a needed part is missing |
 | Each bit flipped | An error, or a model whose vertices and bones exist. Nothing left in memory. |
 | 4294967295 frames without numbers, a limit reached in the first frame | An error about 1 GiB, nothing left in memory |
@@ -56,12 +63,14 @@ Build a small program with `tools/build-project.ps1` and [Vulkan validation](cle
 loads `guy.iqm` and draws it with `guytex.png` as its `DIFFUSE` texture. The files come from the
 [raylib examples](https://github.com/raysan5/raylib/tree/master/examples/models/resources/models/iqm).
 [@culacant](https://github.com/culacant) made them and gave them away under
-[CC0](https://creativecommons.org/publicdomain/zero/1.0/). They are not in this repository.
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/). The
+[animation example](../../README.md#play-an-animation) has a copy.
 
 Expect a yellow figure with a face, arms stretched out to the sides and readable letters
 `R` and `L` on its legs. Expect no validation message until the program has exited.
 
 On 2026-12-26 a comparison program read both files with raylib 6.2 as well. The mesh, all 14
-bones, the bind pose and the 61 frames of `jump` agreed within 0.000001. The frames of `dance`
-differ because of the size of the parent bones. An independent calculation with matrices gave
-the places that this reader returns.
+bones, the bind pose and the 61 frames of `jump` agreed within 0.000002. The frames of `dance`
+have the same turns and sizes, but places that differ by up to 3.41, because children follow
+the size of their parent only here. An independent calculation with matrices gave the places
+that this reader returns.

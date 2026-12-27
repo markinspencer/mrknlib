@@ -117,7 +117,12 @@ obj_model :: (file: *Obj_File) -> Model, error: string {
 
 obj_image :: (file: *Obj_File, name: string) -> Image, error: string {
     if file.picture_allowance < 0 return .{}, TOO_MANY_PICTURES;
-    path, outside := path_beside(file.name, name);
+    found := name;
+    for spellings(name) if is_file_beside(file.name, it) {
+        found = it;
+        break;
+    }
+    path, outside := path_beside(file.name, found);
     if outside return .{}, outside;
     image, error := load_image(path);
     if error return .{}, error;
@@ -133,6 +138,8 @@ Math :: #import "Math";
 String :: #import "String";
 
 NONE :: -1;
+MOST_LIBRARIES :: 256;
+NAME_BYTES :: 128;
 
 Reader :: struct {
     rest: string;
@@ -179,20 +186,61 @@ next_word :: (reader: *Reader) -> string {
     return word;
 }
 
-rest_of_line :: (reader: *Reader) -> string {
+starts_comment :: (text: string, at: s64) -> bool {
+    return text[at] == #char "#" && (at == 0 || is_blank(text[at - 1]));
+}
+
+rest_of_one_line :: (reader: *Reader) -> string, continues: bool {
     line := reader.rest;
     for byte: reader.rest if byte == #char "\n" || byte == #char "\r" {
         line.count = it_index;
         break;
     }
     advance(*reader.rest, line.count);
-    return String.trim(line, " \t");
+    if !reader.rest || !line || line[line.count - 1] != #char "\\" return line, false;
+    for 0..line.count - 1 if starts_comment(line, it) return line, false;
+    line.count -= 1;
+    return line, true;
+}
+
+end_line :: (reader: *Reader) {
+    advance(*reader.rest, line_end(reader.rest));
+    reader.line += 1;
 }
 
 next_line :: (reader: *Reader) {
-    rest_of_line(reader);
-    advance(*reader.rest, line_end(reader.rest));
-    reader.line += 1;
+    continues := true;
+    while continues {
+        _, continues = rest_of_one_line(reader);
+        end_line(reader);
+    }
+}
+
+rest_of_line :: (reader: *Reader) -> string {
+    part, continues := rest_of_one_line(reader);
+    part = String.trim(part, " \t");
+    if !continues return part;
+
+    push_allocator(temp);
+    joined: String_Builder;
+    append(*joined, part);
+    while continues {
+        end_line(reader);
+        part, continues = rest_of_one_line(reader);
+        part = String.trim(part, " \t");
+        if part && builder_string_length(*joined) append(*joined, " ");
+        append(*joined, part);
+    }
+    return builder_to_string(*joined);
+}
+
+spellings :: (name: string) -> [3] string {
+    before_first, before_last := name, name;
+    for 1..name.count - 1 if starts_comment(name, it) {
+        before_last = String.trim(String.slice(name, 0, it), " \t");
+        if before_first.count == name.count before_first = before_last;
+    }
+    return .[name, before_last, before_first];
 }
 
 at_line :: (reader: Reader, error: string) -> string {
@@ -249,7 +297,7 @@ count_records :: (file: *Obj_File) -> Counts, error: string {
             case "g";      #through;
             case "usemtl"; counts.changes += 1;
             case "mtllib";
-                error := add_library(file, rest_of_line(*reader));
+                error := add_libraries(file, rest_of_line(*reader));
                 if error return counts, at_line(reader, error);
             case "f";
                 corners := 0;
@@ -266,7 +314,7 @@ read_records :: (file: *Obj_File) -> error: string {
     seen: Counts;
     material := NONE;
     starts_part := true;
-    warned := false;
+    add_names_before_comments(file);
     reader := Reader.{rest = file.text};
     while reader.rest {
         error: string;
@@ -286,13 +334,7 @@ read_records :: (file: *Obj_File) -> error: string {
             case "o"; #through;
             case "g"; starts_part = true;
             case "usemtl";
-                name := rest_of_line(*reader);
-                known, number := table_find(*file.material_numbers, name);
-                material = ifx known then number else NONE;
-                if !known && file.materials && !warned {
-                    trace_log(.WARNING, "%: Line %: There is no material \"%\". These faces get the first material.", file.name, reader.line, name);
-                    warned = true;
-                }
+                material, error = find_material(file, reader.line, rest_of_line(*reader));
             case "f";
                 number := max(material, 0);
                 if starts_part || file.parts[file.part_count - 1].material != number {
@@ -347,8 +389,58 @@ find_value :: (text: string, name: string, count: s64, seen: s64) -> s32, error:
     return cast(s32) index, "";
 }
 
+find_material :: (file: *Obj_File, line: s64, name: string) -> number: s64, error: string {
+    if !name return NONE, "";
+    for spellings(name) {
+        known, number := table_find(*file.material_numbers, it);
+        if known return number, "";
+    }
+    error := spend(*file.allowance, NAME_BYTES);
+    if error return NONE, error;
+    table_add(*file.material_numbers, name, NONE);
+    place := tprint(" in its % material files", file.libraries.count);
+    if file.libraries.count == 1 place = tprint(" in \"%\"", file.libraries[0].name);
+    if file.libraries.count == 0 place = ", because the file names no material file";
+    trace_log(.WARNING, "%: Line %: There is no material \"%\"%. These faces get the first material.", file.name, line, name, place);
+    return NONE, "";
+}
+
+add_names_before_comments :: (file: *Obj_File) {
+    for material, number: file.materials for name: spellings(material.name) {
+        if !table_contains(*file.material_numbers, name) table_add(*file.material_numbers, name, number);
+    }
+}
+
+add_libraries :: (file: *Obj_File, names: string) -> error: string {
+    for spellings(names) if is_library(file, it) return add_library(file, it);
+
+    if !lists_a_library(file, names) return add_library(file, names);
+    words := Reader.{rest = names};
+    while true {
+        name := next_word(*words);
+        if !name return "";
+        error := add_library(file, name);
+        if error return error;
+    }
+    return "";
+}
+
+lists_a_library :: (file: *Obj_File, names: string) -> bool {
+    words := Reader.{rest = names};
+    for 1..MOST_LIBRARIES {
+        name := next_word(*words);
+        if !name return false;
+        if is_library(file, name) return true;
+    }
+    return false;
+}
+
+is_library :: (file: *Obj_File, name: string) -> bool {
+    for file.libraries if it.name == name return true;
+    return is_file_beside(file.name, name);
+}
+
 add_library :: (file: *Obj_File, name: string) -> error: string {
-    MOST_LIBRARIES :: 256;
     for file.libraries if it.name == name return "";
     if file.libraries.count == MOST_LIBRARIES return "It names more than 256 material files.";
     library := array_add(*file.libraries);
@@ -390,7 +482,7 @@ read_material_record :: (file: *Obj_File, reader: *Reader, known: s64) -> error:
     is :: String.equal_nocase;
     key := next_word(reader);
     if is(key, "newmtl") {
-        error := spend(*file.allowance, size_of(Obj_Material) + MATERIAL_BYTES);
+        error := spend(*file.allowance, size_of(Obj_Material) + MATERIAL_BYTES + 2 * NAME_BYTES);
         if !error array_add(*file.materials, .{name = rest_of_line(reader)});
         return error;
     }

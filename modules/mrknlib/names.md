@@ -259,7 +259,11 @@ camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
 | `draw_mesh_instances(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints)` with two lists |
 | `draw_mesh_instances_in_view(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints, cull = true)` |
 | `Transform3` of a mesh | A `Matrix`, for example from `matrix_translate` and `matrix_multiply` |
-| `load_obj(path)` with `vertices` and `indices` | The same call. The arrays are in `mesh`, ready for `upload_mesh`. |
+| `Obj_Model` | [`Model`](models.md) |
+| `model.mesh` | The elements of `model.meshes`. A file with several materials gives several meshes. |
+| `load_obj(path)` | [`load_model(file_name)`](models.md). Call `init_window` first. The meshes are uploaded, and `model.meshes[0].vertices` and `texcoords` have the corners. There are three for each triangle and no `indices`. |
+| `min` and `max` of a loaded model | `get_model_bounding_box(model)` |
+| `release_model(*model)` | `unload_model(model)` |
 
 The [lit mesh calls](lighting.md) keep their names, `Transform3` and `Mesh_Instance`.
 This gives the matrix of a `Transform3`:

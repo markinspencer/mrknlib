@@ -25,9 +25,13 @@ load_gltf :: (file_name: string) -> Model, error: string {
 Gltf_File :: struct {
     name: string;
     document: Gltf_Document;
+    quantized: bool;
     buffers: [] [] u8;
     parents: [] s64;
-    worlds: [] Matrix;
+    worlds: [] Placement;
+    order: [] s64;
+    bones: Gltf_Bones;
+    steps: s64 = MOST_STEPS;
     pictures: [..] Gltf_Picture;
     allocator: Allocator;
     pool: Pools.Pool;
@@ -61,9 +65,12 @@ open_gltf :: (file: *Gltf_File, bytes: [] u8, file_name: string) -> error: strin
     if error return error;
     version := file.document.asset.version;
     if !String.begins_with(version, "2.") return tprint("It has glTF version \"%\". Only version 2 can be read.", version);
+    QUANTIZATION :: "KHR_mesh_quantization";
+    file.quantized = array_find(file.document.extensions_used, QUANTIZATION) || array_find(file.document.extensions_required, QUANTIZATION);
 
     error = open_buffers(file, binary);
     if !error error = place_nodes(file);
+    if !error error = find_bones(file);
     if !error error = find_pictures(file);
     return error;
 }
@@ -78,16 +85,19 @@ gltf_model :: (file: *Gltf_File) -> Model, error: string {
     push_allocator(file.allocator);
     meshes: [..] Mesh;
     mesh_material: [..] s64;
-    error := add_meshes(file, *meshes, *mesh_material);
+    model: Model;
+    error := make_skeleton(file, *model);
+    if !error error = add_meshes(file, *meshes, *mesh_material);
     if !error && !meshes.count error = "It has no mesh made of triangles.";
     if !error error = spend(*file.allowance, file.document.materials.count * MATERIAL_BYTES);
+    model.meshes, model.mesh_material = meshes, mesh_material;
     if error {
-        for * meshes free_mesh_arrays(it);
-        array_free(meshes);
-        array_free(mesh_material);
+        free_parts(*model);
         return .{}, error;
     }
-    return .{meshes = meshes, mesh_material = mesh_material, materials = make_materials(file.document)}, "";
+    if file.bones.too_many warn(file, #run tprint("% The model stands still.", TOO_MANY_BONES));
+    model.materials = make_materials(file.document);
+    return model, "";
 }
 
 gltf_image :: (file: *Gltf_File, picture: Gltf_Picture) -> Image, error: string {
@@ -131,6 +141,45 @@ read_accessor :: (file: *Gltf_File, index: s64, $T: Type, count: s64, bytes_are_
     if !error return values, "";
     array_free(values);
     return .[], error;
+}
+
+accessor_at :: (file: *Gltf_File, index: s64) -> Gltf_Accessor, error: string {
+    accessors := file.document.accessors;
+    if index < 0 || index >= accessors.count return .{}, tprint("It uses the accessor %, but there are only %.", index, accessors.count);
+    return accessors[index], "";
+}
+
+read_attribute :: (file: *Gltf_File, index: s64, count: s64, types: ..string, bytes_are_fractions := true) -> [] float32, error: string {
+    if index == GLTF_NONE return .[], "";
+    accessor, missing := accessor_at(file, index);
+    if missing return .[], missing;
+    if !array_find(types, accessor.type) {
+        warn(file, "Normals, tangents, texture coordinates, colors and weights of an unusual type are left out.");
+        return .[], "";
+    }
+    values, error := read_accessor(file, index, float32, count, bytes_are_fractions = bytes_are_fractions);
+    return values, error;
+}
+
+local_transform :: (node: Gltf_Node) -> Transform {
+    if node.matrix return transform_of(local_placement(node));
+    t, r, s := node.translation, unit_rotation(node.rotation), node.scale;
+    return .{.{t[0], t[1], t[2]}, r, .{s[0], s[1], s[2]}};
+}
+
+local_placement :: (node: Gltf_Node) -> Placement {
+    if !node.matrix return placement_of(local_transform(node));
+    return .{transpose((cast(*Matrix) node.matrix).*), .{1, 1, 1}};
+}
+
+warn :: (file: *Gltf_File, $text: string) {
+    for file.warnings if it == text return;
+    array_add(*file.warnings, text);
+    trace_log(.WARNING, "%: %", file.name, text);
+}
+
+is_unsigned :: (type: u32) -> bool {
+    return type == UNSIGNED_BYTE || type == UNSIGNED_SHORT || type == UNSIGNED_INT;
 }
 
 #scope_file
@@ -238,7 +287,7 @@ percent_decoded :: (uri: string) -> string {
 
 place_nodes :: (file: *Gltf_File) -> error: string {
     nodes := file.document.nodes;
-    file.worlds = NewArray(nodes.count, Matrix);
+    file.worlds = NewArray(nodes.count, Placement);
     file.parents = NewArray(nodes.count, s64);
     for * file.parents it.* = GLTF_NONE;
     for node, i: nodes for child: node.children {
@@ -255,18 +304,13 @@ place_nodes :: (file: *Gltf_File) -> error: string {
         index := placed[next];
         next += 1;
         parent := file.parents[index];
-        local := local_matrix(nodes[index]);
-        file.worlds[index] = ifx parent == GLTF_NONE then local else file.worlds[parent] * local;
+        local := local_placement(nodes[index]);
+        file.worlds[index] = ifx parent == GLTF_NONE then local else placed_below(file.worlds[parent], local);
         for nodes[index].children array_add(*placed, it);
     }
+    file.order = placed;
     if placed.count < nodes.count return "Some of its nodes are children of themselves.";
     return "";
-}
-
-local_matrix :: (node: Gltf_Node) -> Matrix {
-    if node.matrix return transpose((cast(*Matrix) node.matrix).*);
-    t, r, s := node.translation, node.rotation, node.scale;
-    return matrix_compose(.{t[0], t[1], t[2]}, .{r[0], r[1], r[2], r[3]}, .{s[0], s[1], s[2]});
 }
 
 find_pictures :: (file: *Gltf_File) -> error: string {
@@ -305,12 +349,6 @@ find_pictures :: (file: *Gltf_File) -> error: string {
         }
     }
     return "";
-}
-
-warn :: (file: *Gltf_File, $text: string) {
-    for file.warnings if it == text return;
-    array_add(*file.warnings, text);
-    trace_log(.WARNING, "%: %", file.name, text);
 }
 
 stored_image :: (file: *Gltf_File, stored: Gltf_Image) -> Image, error: string {
@@ -369,11 +407,18 @@ add_meshes :: (file: *Gltf_File, meshes: *[..] Mesh, mesh_material: *[..] s64) -
         if node.mesh < 0 || node.mesh >= file.document.meshes.count {
             return tprint("nodes[%] uses the mesh %, but there are only %.", n, node.mesh, file.document.meshes.count);
         }
+        if node.skin < GLTF_NONE || node.skin >= file.document.skins.count {
+            return tprint("nodes[%] uses the skin %, but there are only %.", n, node.skin, file.document.skins.count);
+        }
         for primitive, p: file.document.meshes[node.mesh].primitives {
             mesh: Mesh;
             error := spend(*file.allowance, size_of(Mesh));
             if !error error = read_primitive(file, primitive, *mesh);
-            if !error && mesh.triangle_count error = place_mesh(file, *mesh, file.worlds[n]);
+            if !error && mesh.triangle_count {
+                place: Matrix;
+                place, error = hang_on_bones(file, n, primitive.attributes, *mesh);
+                if !error error = place_mesh(file, *mesh, place);
+            }
             if error {
                 free_mesh_arrays(*mesh);
                 return tprint("meshes[%].primitives[%]: %", node.mesh, p, error);
@@ -419,8 +464,8 @@ read_primitive :: (file: *Gltf_File, primitive: Gltf_Primitive, mesh: *Mesh) -> 
     mesh.vertices, error = read_accessor(file, POSITION, float32, vertex_count);
     if !error mesh.normals, error = read_attribute(file, NORMAL, vertex_count, "VEC3");
     if !error mesh.tangents, error = read_attribute(file, TANGENT, vertex_count, "VEC4");
-    if !error mesh.texcoords, error = read_attribute(file, TEXCOORD_0, vertex_count, "VEC2");
-    if !error mesh.texcoords2, error = read_attribute(file, TEXCOORD_1, vertex_count, "VEC2");
+    if !error mesh.texcoords, error = read_attribute(file, TEXCOORD_0, vertex_count, "VEC2", bytes_are_fractions = !file.quantized);
+    if !error mesh.texcoords2, error = read_attribute(file, TEXCOORD_1, vertex_count, "VEC2", bytes_are_fractions = !file.quantized);
     if !error mesh.colors, error = read_colors(file, COLOR_0, vertex_count);
     if error return error;
     if primitive.indices != GLTF_NONE {
@@ -430,18 +475,6 @@ read_primitive :: (file: *Gltf_File, primitive: Gltf_Primitive, mesh: *Mesh) -> 
     }
     mesh.triangle_count = triangle_count;
     return "";
-}
-
-read_attribute :: (file: *Gltf_File, index: s64, count: s64, types: ..string) -> [] float32, error: string {
-    if index == GLTF_NONE return .[], "";
-    accessor, missing := accessor_at(file, index);
-    if missing return .[], missing;
-    if !array_find(types, accessor.type) {
-        warn(file, "Normals, tangents, texture coordinates and colors of an unusual type are left out.");
-        return .[], "";
-    }
-    values, error := read_accessor(file, index, float32, count, bytes_are_fractions = true);
-    return values, error;
 }
 
 read_colors :: (file: *Gltf_File, index: s64, count: s64) -> [] u8, error: string {
@@ -498,12 +531,6 @@ Stored_Elements :: struct {
     all: Elements;
     replaced: Elements;
     replacements: Elements;
-}
-
-accessor_at :: (file: *Gltf_File, index: s64) -> Gltf_Accessor, error: string {
-    accessors := file.document.accessors;
-    if index < 0 || index >= accessors.count return .{}, tprint("It uses the accessor %, but there are only %.", index, accessors.count);
-    return accessors[index], "";
 }
 
 stored_elements :: (file: *Gltf_File, accessor: Gltf_Accessor, components: s64) -> Stored_Elements, error: string {
@@ -603,8 +630,4 @@ component_count :: (type: string) -> s64 {
         case "MAT4";   return 16;
     }
     return 0;
-}
-
-is_unsigned :: (type: u32) -> bool {
-    return type == UNSIGNED_BYTE || type == UNSIGNED_SHORT || type == UNSIGNED_INT;
 }

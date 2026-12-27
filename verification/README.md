@@ -70,6 +70,8 @@ them shows a window.
 | Depth, lines, blending, clipping and render textures in 3D views | [3D views](scenarios/views-3d.md) |
 | Cubes, spheres, cylinders and other 3D shapes in the window | [3D shapes](scenarios/shapes-3d.md) |
 | Meshes, materials, changes to a mesh and who frees what | [Meshes and materials](scenarios/meshes-3d.md) |
+| Models from files, boxes and billboards in the window | [Models](scenarios/models-3d.md) |
+| Playing and blending animations in the window | [Animations](scenarios/animation.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
 | Rays, boxes and spheres in 3D | [3D collisions](scenarios/collisions-3d.md) |
 | Generated meshes, tangents, rays at a mesh, in a window | [Generated meshes](scenarios/mesh-generators.md) |
@@ -81,6 +83,7 @@ them shows a window.
 | Generating and editing images | [Image editing](scenarios/image-editing.md) |
 | Painting into images | [Image painting](scenarios/image-painting.md) |
 | Reading glTF and GLB models | [glTF](scenarios/gltf.md) |
+| Reading bones and animations of glTF and GLB models | [Bones of glTF](scenarios/gltf-bones.md) |
 | Reading IQM models and animations | [IQM](scenarios/iqm.md) |
 | Reading OBJ models and MTL materials | [OBJ](scenarios/obj.md) |
 | File contents | [Files](scenarios/files.md) |
@@ -169,10 +172,10 @@ to mesh creation, transforms, sampling, 3D depth, or resource lifetime.
 Compare the textured cubes and their replacement. Trace the shared
 vertex and index buffer through its last use.
 
-Run the [OBJ model checks](scenarios/model.md) on Windows after changes
-to the loader, model ownership, or the cabin example. Compare the
-authored mesh with the loaded data and rendered pixels. Reject bad
-faces and reload the cabin in the same process.
+Run the [model checks](scenarios/models-3d.md) on Windows after changes
+to `load_model`, `draw_model`, billboards, model ownership, or the models
+example. Compare the pictures of all three kinds of files, and load and
+unload them twenty times in the same process.
 
 Run the [instance checks](scenarios/instances.md) on Windows after
 changes to bulk mesh drawing, command order or instance storage.

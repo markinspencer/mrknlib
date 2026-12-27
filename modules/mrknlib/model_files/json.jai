@@ -4,6 +4,8 @@ GLTF_NONE :: -1;
 
 Gltf_Document :: struct @json(rename_all=camelCase) {
     asset: Gltf_Asset;
+    extensions_used: [] string;
+    extensions_required: [] string;
     buffers: [] Gltf_Buffer;
     buffer_views: [] Gltf_Buffer_View;
     accessors: [] Gltf_Accessor;
@@ -12,6 +14,8 @@ Gltf_Document :: struct @json(rename_all=camelCase) {
     materials: [] Gltf_Material;
     textures: [] Gltf_Texture;
     images: [] Gltf_Image;
+    skins: [] Gltf_Skin;
+    animations: [] Gltf_Animation;
 }
 
 Gltf_Asset :: struct {
@@ -64,6 +68,7 @@ Gltf_Sparse_Part :: struct @json(rename_all=camelCase) {
 Gltf_Node :: struct {
     name: string;
     mesh: s64 = GLTF_NONE;
+    skin: s64 = GLTF_NONE;
     children: [] u32;
     matrix: *[16] float32;
     translation: [3] float32;
@@ -96,6 +101,10 @@ Gltf_Attributes :: struct {
     TEXCOORD_0: s64 = GLTF_NONE;
     TEXCOORD_1: s64 = GLTF_NONE;
     COLOR_0: s64 = GLTF_NONE;
+    JOINTS_0: s64 = GLTF_NONE;
+    JOINTS_1: s64 = GLTF_NONE;
+    WEIGHTS_0: s64 = GLTF_NONE;
+    WEIGHTS_1: s64 = GLTF_NONE;
 }
 
 Gltf_Material :: struct @json(rename_all=camelCase) {
@@ -131,6 +140,33 @@ Gltf_Texture :: struct {
 Gltf_Image :: struct @json(rename_all=camelCase) {
     uri: string;
     buffer_view: s64 = GLTF_NONE;
+}
+
+Gltf_Skin :: struct @json(rename_all=camelCase) {
+    inverse_bind_matrices: s64 = GLTF_NONE;
+    joints: [] u32;
+}
+
+Gltf_Animation :: struct {
+    name: string;
+    channels: [] Gltf_Channel;
+    samplers: [] Gltf_Sampler;
+}
+
+Gltf_Channel :: struct {
+    sampler: s64 = GLTF_NONE;
+    target: Gltf_Target;
+}
+
+Gltf_Target :: struct {
+    node: s64 = GLTF_NONE;
+    path: string;
+}
+
+Gltf_Sampler :: struct {
+    input: s64 = GLTF_NONE;
+    output: s64 = GLTF_NONE;
+    interpolation := "LINEAR";
 }
 
 read_gltf_document :: (text: string) -> Gltf_Document, error: string {

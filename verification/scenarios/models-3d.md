@@ -31,7 +31,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 26 matches on each renderer, `PASS models`, the line that loads
+Expect 30 matches on each renderer, `PASS models`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/models_3d.jai) compares every pixel with zero tolerance, once in a
 first window and once more after it was closed and opened again.
@@ -54,21 +54,26 @@ The arms have different lengths, so each turn gives another picture. After 90 de
 about X a point (x, y, z) is at (x, -z, y), about Y at (z, y, -x) and about Z at (-y, x, z).
 The tables in the fixture follow from that, not from the calls.
 
+The GLB also has three animations without a skin. Each turns the model by 90 degrees in
+one second, about X, Y and Z.
+
 ## Pictures
 
 | Picture | Expected result |
 | --- | --- |
 | `quarter-turns` | The arms without a turn and after 90 degrees about each axis. With the scale (10, 20, 5) the model is scaled before it turns and moves. Two models have a `transform` that comes before the call. A tint of (100, 200, 50) gives (80, 40, 10), (20, 160, 20) and (20, 80, 40). An axis of length 0 does not turn, and a scale of 0 shows nothing. |
 | `three-kinds-of-files` | The three files look the same, also after a turn. |
+| `animations-of-a-file` | On Vulkan the GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. On Direct3D 12 it stands still twice, and `update_model_animation` gives its error. |
 | `front-of-the-cabin`, `back-of-the-cabin` | [cabin.obj](../../assets/models/cabin.obj) with a texture of 2 by 4 colors in perspective. The wall covers the columns 160 to 351 and the rows 160 to 255, with four rows of two colors. The gable is orange with its tip in row 96. The back is red. |
 | `materials-of-a-model` | The red arm turns blue with another material. A model that the program put together shows an own material and an empty one, which is white and takes the tint. |
-| `refused-models` | Every refused model has one mistake and gives the documented error. No part of it shows, although only its last mesh is wrong. The models drawn after it are in the right order, although the frame before was nearer. |
+| `refused-models` | Every refused model has one mistake and gives the documented error. No part of it shows, although only its last mesh is wrong. One uses an unloaded material whose maps are gone. After its mesh gets another material, it shows. The models drawn after it are in the right order, although the frame before was nearer. |
 | `transparent-model` (Vulkan) | A tint with alpha 51 shows a fifth of each color. |
 | `refused-on-direct3d12` (Direct3D 12) | A model with one transparent material is refused and shows nothing. |
 | `bounding-boxes` | Two outlines, one pixel wide. One box has its corners swapped. |
 | `billboards-from-all-sides` | Seven cameras look at the middle from the front, the back, both sides, between two sides, 60 degrees above and 60 degrees below. The picture with 4 by 2 colors is upright and not mirrored each time. From 60 degrees it is half as high. From straight above only the billboard with an own `up` shows. |
 | `parts-of-a-picture` | Mirrored in both directions, through `size` and through `source`. A single color, a tint, an origin in the lower left corner, a turn by 90 degrees about the origin (10, 10), and an `up` of length 2 that doubles the height. |
 | `hundred-parts` | 100 different parts of one texture in one frame, twice |
+| `billboard-of-a-render-texture` | The upper half of the render texture is at the top. |
 | `depth-of-billboards` | The nearer billboard and the billboard before a solid box win in any order. On Vulkan a billboard hides what is drawn later behind its transparent half, and shows what was drawn earlier. |
 | `refused-billboards` | Dead and empty textures, wrong numbers, a camera without a direction, and on Direct3D 12 transparency |
 
@@ -76,6 +81,9 @@ The fixture also compares these numbers.
 
 - The box of the arms reaches from (0, 0, 0) to (6, 4, 3). After a turn by 45 degrees
   about Z it is 7.07 wide and high.
+- Two models share a triangle with its box from (1, 1, 1) to (3, 3, 1). After the first is
+  unloaded, the box of the second is zero. So is the box of a model with a live and an
+  unloaded mesh.
 - All wrong file names give their error and a model without meshes and with one material.
 - It loads four files, draws and unloads them, twenty times. Their meshes are refused
   afterwards. The memory debugger of Jai's `Basic` module finds no array that is left.
@@ -93,6 +101,8 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 | Take the name of a file as it is, with capital letters | The file `arms.GLB` does not load |
 | Keep the meshes, the drawings or the depth of a refused model | `refused-models` |
 | Draw an unloaded model, or trust `mesh_material` | The call that must be refused returns `true` |
+| Leave out the check for unloaded materials | `a model that uses an unloaded material is not valid`. If only `draw_model` lacks it, the fixture ends with an access violation. |
+| Leave out the check for unloaded meshes in the box | The box of a model with an unloaded mesh |
 | Move only two corners of the box with `model.transform` | The box of the turned arms |
 | Start the box at the origin | The box of the blue arm |
 | Take a fixed direction for the billboard, or the `up` of the camera | `billboards-from-all-sides` |

@@ -13,8 +13,8 @@ main :: () {
     defer close_window();
 
     windmill:, error = load_model("models/windmill.obj");
-    if error { print("%\n", error); return; }
     defer unload_model(windmill);
+    if error { print("%\n", error); return; }
 
     camera := Camera3D.{position = .{4, 3, 6}, target = .{0, 1, 0}};
     while !window_should_close() {
@@ -48,7 +48,8 @@ new entry in `model.meshes`. Objects and groups without faces are left out.
   corners have them, the others get `(0, 0)` and `(0, 1, 0)`.
 - Corners can be written as `1`, `1/2`, `1//3` or `1/2/3`. Negative numbers count
   back from the last line of that kind, so `-1` is the newest one.
-- A `\` at the end of a line continues it on the next line.
+- A `\` at the end of a line continues it on the next line, also in names and in the
+  material file. The parts of a name are joined with one space.
 
 Faces that bend inwards can look wrong, because the cut goes across the gap. Export such a
 model with triangles only.
@@ -70,19 +71,32 @@ The line `mtllib windmill.mtl` names a file with materials. All its materials ar
 
 - Without a material file the model has one white default material.
 - Faces without a material, or with a name that no file has, get the first material. The
-  log shows a warning for the first unknown name.
+  log shows a warning for each unknown name once, also if the material file is empty or
+  missing.
 - If two materials have the same name, the faces get the first one.
 - Options such as `-s 2 2 1` before the name of a picture are skipped. They do not change
   the model.
 
 Material files and pictures have to be in the folder of the OBJ file or in a folder
-inside it. All names start at the folder of the OBJ file and can contain spaces. Every format of
+inside it. All names start at the folder of the OBJ file. Every format of
 [`load_image`](image-files.md) works.
+
+Names of materials, pictures and material files can contain spaces and `#`:
+
+| Line | Meaning |
+| --- | --- |
+| `usemtl Lawn Green` | The material `Lawn Green` |
+| `usemtl Paint #2` | The material `Paint #2`, or `Paint` if there is no `Paint #2` |
+| `usemtl Lawn Green # grass` | `Lawn Green`, if no material has the whole text as its name |
+| `map_Kd planks.png # oak` | The picture `planks.png`, if no file has the whole text as its name |
+| `mtllib my colors.mtl` | The file `my colors.mtl` |
+| `mtllib red.mtl green.mtl` | Both files in this order, if there is no file `red.mtl green.mtl` |
 
 ## Errors
 
-After an error the model is empty and nothing has to be freed. The text names the file,
-the line and the reason:
+After an error you get a model with one material and no mesh. `unload_model` frees it too,
+so `defer unload_model(model);` goes directly after `load_model`. The text names the file,
+the line and the reason, and is also printed:
 
 ```text
 Could not load windmill.obj. Line 812: A corner uses the position 90, but there are only 24.
@@ -109,14 +123,14 @@ colors behind a position, transparency (`d`, `Tr`) and all other lines.
 
 ## Differences from raylib
 
-- raylib writes a line into the log if a file cannot be read, and returns an empty
-  model. Here you get an error.
+- raylib only writes a line into the log if a file cannot be read. Here you get an error
+  too.
 - raylib leaves out faces with more than five corners. Here they are drawn.
 - raylib starts a new mesh at the wrong place if the file has faces with four or five corners.
 - raylib gives faces before the first `usemtl` the material that comes next. Here they
   get the first material.
 - raylib does not find materials with a space in their name.
-- raylib reads only the last `mtllib` line.
+- raylib reads only the last `mtllib` line, as the name of a single file.
 - raylib does not read `map_Bump` with a capital letter, as Blender writes it, and does
   not find pictures behind an option.
 - raylib loses faces that go on in the next line.

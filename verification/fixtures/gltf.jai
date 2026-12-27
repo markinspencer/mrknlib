@@ -2,98 +2,9 @@
 #import "Math";
 #import "String";
 #import "mrknlib";
-#load "model_checks.jai";
+#load "gltf_samples.jai";
 File :: #import "File";
-mrknlib :: #import "mrknlib";
 
-HALF_ROOT :: 0.70710678;
-
-Sample :: struct {
-    bytes: [..] u8;
-    views: [..] string;
-    accessors: [..] string;
-    text: string;
-}
-
-json :: (text: string) -> string {
-    copy := copy_string(text,, temp);
-    for * cast([] u8) copy if it.* == #char "'" it.* = #char "\"";
-    return copy;
-}
-
-joined :: (parts: [] string) -> string {
-    return join(..parts, separator = ",",, temp);
-}
-
-add_view :: (sample: *Sample, bytes: [] u8, more := "") -> s64 {
-    while sample.bytes.count % 4 array_add(*sample.bytes, 0);
-    offset := sample.bytes.count;
-    array_add(*sample.bytes, ..bytes);
-    array_add(*sample.views, tprint("{'buffer':0,'byteOffset':%,'byteLength':% %}", offset, bytes.count, more));
-    return sample.views.count - 1;
-}
-
-add_accessor :: (sample: *Sample, text: string) -> s64 {
-    array_add(*sample.accessors, tprint("{%}", text));
-    return sample.accessors.count - 1;
-}
-
-component_type_of :: ($T: Type) -> s64 {
-    #if T == s8      return 5120;
-    #if T == u8      return 5121;
-    #if T == s16     return 5122;
-    #if T == u16     return 5123;
-    #if T == u32     return 5125;
-    #if T == float32 return 5126;
-}
-
-add_values :: (sample: *Sample, values: [] $T, type: string, count: s64, more := "") -> s64 {
-    view := add_view(sample, as_bytes(values));
-    return add_accessor(sample, tprint("'bufferView':%,'componentType':%,'count':%,'type':'%'%", view, component_type_of(T), count, type, more));
-}
-
-glb :: (sample: Sample, rest: string) -> [] u8 {
-    push_allocator(temp);
-    binary := sample.bytes;
-    while binary.count % 4 array_add(*binary, 0);
-    text := json(tprint("{'asset':{'version':'2.0'},'buffers':[{'byteLength':%}],'bufferViews':[%],'accessors':[%],%}",
-        sample.bytes.count, joined(sample.views), joined(sample.accessors), rest));
-    while text.count % 4 text = tprint("% ", text);
-
-    bytes: [..] u8;
-    add_text :: (bytes: *[..] u8, text: string) { array_add(bytes, ..cast([] u8) text); }
-    add_number :: (bytes: *[..] u8, number: s64) { small := cast(u32) number; array_add(bytes, ..as_bytes(u32.[small])); }
-    add_text(*bytes, "glTF");
-    add_number(*bytes, 2);
-    add_number(*bytes, 12 + 8 + text.count + 8 + binary.count);
-    add_number(*bytes, text.count);
-    add_text(*bytes, "JSON");
-    add_text(*bytes, text);
-    add_number(*bytes, binary.count);
-    add_text(*bytes, "BIN\0");
-    array_add(*bytes, ..binary);
-    return bytes;
-}
-
-model_from :: (bytes: [] u8, file_name := "sample.glb") -> Model, error: string {
-    push_allocator(counting);
-    file: mrknlib.Gltf_File;
-    defer mrknlib.close_gltf(*file);
-    error := mrknlib.open_gltf(*file, bytes, file_name);
-    if error return .{}, error;
-    model:, error = mrknlib.gltf_model(*file);
-    return model, error;
-}
-
-expect_model :: (name: string, bytes: [] u8, meshes: s64) -> Model {
-    model, error := model_from(place_before_guard_page(bytes));
-    require(!error, "%: %", name, error);
-    require(model.meshes.count == meshes && model.mesh_material.count == meshes, "% has % meshes and % material numbers instead of %",
-        name, model.meshes.count, model.mesh_material.count, meshes);
-    return model;
-}
-
-TRIANGLE :: float32.[0, 0, 0, 2, 0, 0, 0, 3, 0];
 ONE_MESH :: "'nodes':[{'mesh':0}],'meshes':[{'primitives':[{'attributes':{%}}]}]";
 
 check_triangle :: () {
@@ -163,7 +74,7 @@ check_component_types :: () {
 
     add_part(*parts, "'POSITION':%,'TEXCOORD_0':%,'TEXCOORD_1':%", floats,
         add_values(*sample, float32.[0, 0.25, 1, 2, -1, 0.5], "VEC2", 3), add_values(*sample, u8.[0, 255, 51, 0, 0, 0], "VEC2", 3, ",'normalized':true"));
-    add_part(*parts, "'POSITION':%,'TEXCOORD_0':%", floats, add_values(*sample, u16.[0, 65535, 13107, 0, 0, 0], "VEC2", 3));
+    add_part(*parts, "'POSITION':%,'TEXCOORD_0':%", floats, add_values(*sample, u16.[0, 65535, 13107, 0, 0, 0], "VEC2", 3, ",'normalized':true"));
 
     add_part(*parts, "'POSITION':%,'COLOR_0':%", floats, add_values(*sample, u8.[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "VEC4", 3));
     add_part(*parts, "'POSITION':%,'COLOR_0':%", floats, add_values(*sample, u16.[0, 65535, 257, 514, 0, 0, 0, 0, 0], "VEC3", 3));
@@ -181,6 +92,31 @@ check_component_types :: () {
     expect_same("u16 colors", meshes[6].colors, 0, 255, 1, 255, 2, 0, 0, 255, 0, 0, 0, 255);
     expect_same("float colors", meshes[7].colors, 0, 255, 51, 255, 102, 0, 0, 255, 0, 0, 255, 255);
     free_model(model);
+}
+
+check_quantized_texture_coordinates :: () {
+    Case :: struct { extension: string; words, bytes: [6] float32; }
+    CASES :: Case.[
+        .{"", .[0, 0.0000153, 0.0000305, 1, 0.2, 0], .[0, 1, 0.2, 0.4, 0, 0]},
+        .{"'extensionsUsed':['KHR_texture_transform'],", .[0, 0.0000153, 0.0000305, 1, 0.2, 0], .[0, 1, 0.2, 0.4, 0, 0]},
+        .{"'extensionsUsed':['KHR_texture_transform','KHR_mesh_quantization'],", .[0, 1, 2, 65535, 13107, 0], .[0, 255, 51, 102, 0, 0]},
+        .{"'extensionsRequired':['KHR_mesh_quantization'],", .[0, 1, 2, 65535, 13107, 0], .[0, 255, 51, 102, 0, 0]},
+    ];
+    for CASES {
+        sample: Sample;
+        add_values(*sample, TRIANGLE, "VEC3", 3);
+        add_values(*sample, u16.[0, 1, 2, 65535, 13107, 0], "VEC2", 3);
+        add_values(*sample, u8.[0, 255, 51, 102, 0, 0], "VEC2", 3);
+        add_values(*sample, u8.[51, 255, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0], "VEC4", 3);
+        add_values(*sample, u16.[0, 65535, 13107, 0, 0, 0], "VEC2", 3, ",'normalized':true");
+        text := tprint("%1%2", it.extension, "'nodes':[{'mesh':0}],'meshes':[{'primitives':[{'attributes':{'POSITION':0,'TEXCOORD_0':1,'TEXCOORD_1':2,'COLOR_0':3}},{'attributes':{'POSITION':0,'TEXCOORD_0':4}}]}]");
+        model := expect_model("quantized texture coordinates", glb(sample, text), 2);
+        expect_floats(tprint("u16 texture coordinates with %", it.extension), model.meshes[0].texcoords, ..it.words);
+        expect_floats(tprint("u8 texture coordinates with %", it.extension), model.meshes[0].texcoords2, ..it.bytes);
+        expect_same(tprint("colors with %", it.extension), array_view(model.meshes[0].colors, 0, 4), 51, 255, 0, 255);
+        expect_floats(tprint("normalized texture coordinates with %", it.extension), model.meshes[1].texcoords, 0, 1, 0.2, 0, 0, 0);
+        free_model(model);
+    }
 }
 
 check_indices :: () {
@@ -398,12 +334,6 @@ HEALTHY :: #string END
     {'bufferView':0,'componentType':5126,'count':2,'type':'VEC3'}]}
 END
 
-Damage :: struct {
-    healthy: string;
-    damaged: string;
-    reason: string;
-}
-
 DAMAGES :: Damage.[
     .{"'2.0'", "'1.0'", "version"},
     .{"{'version':'2.0'}", "{}", "version"},
@@ -498,10 +428,6 @@ damage_sample :: () -> [] u8 {
     add_values(*sample, u8.[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "VEC4", 3);
     text := "'nodes':[{'mesh':0},{'scale':[-1,2,1],'children':[0]}],'meshes':[{'primitives':[{'attributes':{'POSITION':2,'NORMAL':0,'COLOR_0':3},'indices':1}]}]";
     return glb(sample, text);
-}
-
-number_in :: (bytes: [] u8, offset: s64) -> s64 {
-    return (cast(*u32) *bytes[offset]).*;
 }
 
 check_damaged_glb :: () {
@@ -607,6 +533,7 @@ main :: () {
     check_triangle();
     check_nodes();
     check_component_types();
+    check_quantized_texture_coordinates();
     check_indices();
     check_layouts();
     check_materials();

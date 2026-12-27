@@ -24,7 +24,7 @@ $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_DETAILED = 'true'
 $env:VK_APIDUMP_FLUSH = 'true'
-$captures = [ordered]@{camera3 = 4; mesh = 2; model = 3; instances = 1; frustum = 8}
+$captures = [ordered]@{camera3 = 4; mesh = 2; instances = 1; frustum = 8}
 foreach ($backend in 'vulkan', 'd3d12') {
     $out = New-Item -ItemType Directory -Path "$run\$backend"
     powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend > "$out\shaders.log" 2>&1
@@ -50,7 +50,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 ```
 
-Inspect all 18 captures per renderer. Use the linked scenarios for
+Inspect all 15 captures per renderer. Use the linked scenarios for
 pixel locations and deliberate failures. Keep the same checks for
 both renderers. For Direct3D 12 use `-Backend d3d12` on the shader
 build, `- mrkn_backend=d3d12` on the Jai build and `build\dxil`
@@ -60,7 +60,6 @@ with its `.dxil` files and digests for shader failure checks.
 | --- | --- | --- |
 | [Camera](camera3.md) | 3, 3, 3, 3 | Orange stays in front in both orders. Check the turquoise near cut, hidden back face, resized marker and second view. |
 | [Mesh](mesh.md) | 3, 1 | Check both cubes, the white triangle, texture orientation and the replacement mesh. |
-| [OBJ](model.md) | 1, 1, 1 | Compare the direct and reloaded front images and the view from behind. |
 | [Instances](instances.md) | 8 | Check the rectangle over the panels, the triangle between mesh draws and the overlap across a split. |
 | [Frustum](frustum.md) | 7, 7, 7, 7, 6, 5, 6, 5 | Each camera pose must match with culling off and on, including single-row slivers. |
 
@@ -84,16 +83,10 @@ Inspect [diagnostics](renderers.md#inspect-diagnostics) for each
 renderer through shutdown. Record unavailable debug layers and
 investigate warnings, errors, hazards, unfinished fences or live objects.
 
-## Check the example overlay
+## Check models and the example
 
-Keep the API dump off for interactive examples. Build and run the
-[model example](../../README.md#load-a-static-obj-model) on each
-renderer. Save lossless client images at 640 by 400 and 800 by 480.
-Minimize and restore the window. Wait for a fresh frame at the new
-size. Check the [cabin colors and label](model.md#check-the-example).
-The facade sprite stays 64 by 32 pixels at (20, 20). The label has
-488 white pixels. Compare RGB exactly across renderers at each size
-and across restore. The cabin must hide the ground where they overlap.
+The [model checks](models-3d.md) compare models and billboards on both renderers. They
+also describe what the [models example](../../README.md#load-a-model) shows.
 
 Keep the logs and images locally. Stop only hung fixtures you started.
 Close the session to clear diagnostics. Run the [benchmark](benchmark.md)
