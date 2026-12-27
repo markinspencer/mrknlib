@@ -8,21 +8,16 @@ R6 is phase M16.
 
 ## Where it stands
 
-| Part | State |
-| --- | --- |
-| Packages 1 to 9, 11 and 12: matrices, cameras, 3D view, shapes, meshes, materials, models, rays, generators, model files and animation | Built on the preview branch |
-| [#109](https://github.com/markinspencer/mrknlib/issues/109), shaders for 2D and 3D shapes | Built on the preview branch |
-| Package 10, shaders on meshes and the light example | Open |
-| Package 14, the joint check | Open. It waits for package 10. |
-| Package 15, the rest | Open. It follows the joint check. |
+- **Built on the preview branch:** packages 1 to 9, 11 and 12, and the shaders for 2D and 3D shapes of [#109](https://github.com/markinspencer/mrknlib/issues/109)
+- **Not built there yet:** package 10, shaders on meshes and the light example, and package 15, the rest. Using them returns an error that says so.
 
-**Nothing of this is on `main` yet.** Every ticket of R6 stays open until its [full checks](#from-the-preview-to-main) pass.
+**Nothing of this is on `main` yet.** Every ticket of R6 stays open until its [full checks](#from-the-preview-to-main) pass. The [tickets](#tickets) show progress, corrections and reviews.
 
 ## Vulkan first
 
-New 3D work goes to Vulkan. What Direct3D 12 can draw today it still draws, under the new names. Two kinds of meshes are an exception on the preview
-branch, and the [compatibility review](#from-the-preview-to-main) covers them.
-A new drawing call returns the common error there. The [interface note](API-3D.md#direct3d-12) lists the cases.
+New 3D work goes to Vulkan. New calls that need nothing new from Direct3D 12 draw there too, such as a solid cube. What it cannot do yet returns the common error.
+The [interface note](API-3D.md#direct3d-12) lists these cases. What Direct3D 12 can draw today it still draws, under the new names. Two kinds of meshes are an exception
+on the preview branch, and the [compatibility review](#from-the-preview-to-main) covers them.
 A ticket of its own adds them after R6, as [#110](https://github.com/markinspencer/mrknlib/issues/110) does for 2D.
 
 ## Tickets
@@ -37,9 +32,9 @@ A ticket of its own adds them after R6, as [#110](https://github.com/markinspenc
 | [#119](https://github.com/markinspencer/mrknlib/issues/119) | 12b, 12c | Animations of IQM and glTF files |
 | [#109](https://github.com/markinspencer/mrknlib/issues/109) | | Shaders for 2D, 3D shapes and lines. The ticket belongs to R4. |
 | [#120](https://github.com/markinspencer/mrknlib/issues/120) | 10 | Shaders on meshes and models, light example |
-| [#121](https://github.com/markinspencer/mrknlib/issues/121) | | Independent review of the release |
+| [#121](https://github.com/markinspencer/mrknlib/issues/121) | | Independent review of the release, after #119, #120 and package 15 |
 
-Package 14 is the joint check of the preview. It closes no ticket. Package 15 gets a ticket of its own.
+Package 14 is the joint check of the preview. It closes no ticket. Package 15 gets a ticket of its own, which has to block #121.
 
 ## Packages
 
@@ -62,19 +57,12 @@ Each package has one writer, its own files and one fresh reviewer, who runs a mo
 | 12b | 6, 12a | Playing one animation or blending two | Two animations at half blend |
 | 12c | 11, 12b | Bones and animations of glTF | An animated file. A hat fixed to a bone stays on the head. |
 | 10 | 4, 6, #109 | `material.shader` and the light example | raylib's basic lighting with four lamps, and a loaded model with the same shader. Today's lit scene looks the same with it. |
-| 14 | 10 | Joint check by a fresh agent | All scenes above on one commit, with validation until each program exits, and a short check on Direct3D 12 |
-| 15 | 14 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code`, cubemaps | Edges of a model. A sky from a cubemap. An exported mesh looks the same after loading. |
+| 15 | 10 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code`, cubemaps | Edges of a model. A sky from a cubemap. An exported mesh looks the same after loading. |
+| 14 | All others and #109, with their corrections, on one commit | Joint check by a fresh agent | All scenes above, with validation until each program exits, and a short check on Direct3D 12 |
 
 There is no package 13 in this plan. It takes out the old calls for lit meshes. That has to wait until light by shader works on Direct3D 12 too, so it belongs to the ticket after R6.
 
-### What comes next
-
-1. The review of #109 and the second look at the corrected model files and animations
-2. Package 10 and its review
-3. Package 14 with its fixes
-4. Package 15
-
-The full checks run beside the [performance work](Roadmap.md#performance-after-3d) that follows.
+A package counts as finished after its review and the second look at its corrections. The full checks run beside the [performance work](Roadmap.md#performance-after-3d) that follows.
 
 ### What each renderer package must check
 
@@ -84,23 +72,23 @@ The full checks run beside the [performance work](Roadmap.md#performance-after-3
 - Changing a camera, a material or a list of matrices after a call does not change that draw.
 - A mesh with only positions and texture coordinates keeps its size in memory and its shader, so that the benchmark still measures the same work.
 
-## Shaders need two more files
+## What a program with shaders needs
 
-`load_shader` translates raylib's GLSL while the program runs. For that a game needs `shaderc_shared.dll`, which has the Apache 2.0 license, and the Visual C++ runtime beside it.
-A program without shaders needs neither. A build of shaderc that does not need the runtime is a later task. It changes no call.
+`load_shader` translates raylib's GLSL while the program runs. For that a game needs `shaderc_shared.dll` beside it, with its Apache 2.0 license, and the Visual C++ runtime,
+installed or beside the game. A program without shaders needs none of this. A build of shaderc that does not need the runtime is a later task. It changes no call.
 
 ## From the preview to `main`
 
 The preview proves that the calls work. These steps still stand between it and `main`:
 
 1. **The 2D part goes first.** R6 builds on #103 to #107 and on the [2D lock](Release-3-4.md#how-the-lock-works) of #104, with `Matrix` and `RenderTexture2D.depth`.
-2. **The full checks for each ticket.** They are the same [as in R3 and R4](Release-3-4.md#full-checks-per-ticket): an independent review of the exact commit,
+2. **The benchmark files.** The comparison knows its programs by their hash and refuses all others. The new names changed them, so they have to be registered again,
+   once for all packages and before the first comparison.
+3. **The full checks for each ticket.** They are the same [as in R3 and R4](Release-3-4.md#full-checks-per-ticket): an independent review of the exact commit,
    rendered output on Vulkan with validation, a short check on Direct3D 12 and the quick benchmark selection.
-3. **A second look at the mesh package.** An agent of the same vendor as the writer finished the review of package 5. A reviewer of another vendor still has to read it.
-4. **The compatibility review.** Removing `load_obj` breaks programs, and so do the new names. The review also covers the
+4. **A second look at the mesh package.** An agent of the same vendor as the writer finished the review of package 5. A reviewer of another vendor still has to read it.
+5. **The compatibility review.** Removing `load_obj` breaks programs, and so do the new names. The review also covers the
    [silent changes](API-3D.md#what-changes-for-a-program-written-for-v021) and the two kinds of meshes that Direct3D 12 draws in `v0.2.1` and refuses with the new calls.
-5. **The benchmark files.** The comparison knows its programs by their hash. The new names changed them, so they have to be registered again, once for all packages.
-   Until then no comparison with an older version is valid.
 6. **The parity tables.** The rows of R6 get their evidence. The rows for VOX and M3D move to R8 with #118.
 
 ### Extra checks for each ticket

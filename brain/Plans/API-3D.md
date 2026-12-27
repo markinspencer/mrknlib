@@ -8,7 +8,7 @@ order, units, defaults and behavior. The maintainer accepted this list on 2026-1
 
 **`main` does not have these calls yet.** They are built on the preview branch, except where a mark says otherwise. Their signatures below are copied from that code.
 [Release 6](Release-6.md#from-the-preview-to-main) says what has to happen before they reach `main`. Until then the [module guides](../../modules/mrknlib/README.md)
-describe the calls that `main` has.
+describe the calls that `main` has. The guides for 3D come with the calls. This note names them without a link.
 
 | Mark | Meaning |
 | --- | --- |
@@ -22,13 +22,15 @@ describe the calls that `main` has.
    Clipping and blending work around a view and inside it.
 2. **Directions.** X points right, Y up, and Z toward the viewer when the camera looks along -Z. The world is right-handed. Triangles are visible from the
    side where their corners go counterclockwise. Lines are visible from everywhere.
-3. **Depth.** The nearer thing covers the farther one in any order of the calls. At the same distance the later drawing covers the earlier one.
+3. **Depth.** Between solid things the nearer one covers the farther one, in any order of the calls. At the same distance the later drawing wins.
+   A transparent surface hides what is drawn behind it later. Draw solid things first, then transparent ones from far to near.
    Depth stays from one view to the next in a frame. `clear_background` clears it together with the picture, inside a clip only in that part.
+   Clear it between views with another `projection` or other clip planes, because their depths do not compare. `3d.md` shows how.
 4. **Units.** Angles are degrees in drawing calls, in `fovy` and in `update_camera` with movements. They are radians in matrices, quaternions and the
    camera steps such as `camera_yaw`. With `.ORTHOGRAPHIC`, `fovy` is the height of the view in units of the world.
 5. **Counts and indexes** are `int`, which is `s64`. Pixel sizes and shader locations are `s32`. A frame of an animation is a `float32`.
 6. **Parameters** keep raylib's order. A pointer with a count is a slice. The rectangle of a billboard is called `source`, as in `draw_texture`.
-7. **Vulkan first.** The calls exist on both renderers. [Direct3D 12](#direct3d-12) draws what it could draw before and returns the common error for the rest.
+7. **Vulkan first.** The calls exist on both renderers. [Direct3D 12](#direct3d-12) returns the common error for what it cannot do yet.
 
 ## Types
 
@@ -110,10 +112,12 @@ These calls come from raylib's `rcamera.h`:
 | `GetCameraProjectionMatrix` | `get_camera_projection_matrix :: (camera: *Camera3D, aspect: float32) -> Matrix, bool` |
 
 - The second result of `get_world_to_screen` is false for a point behind the camera or level with it. Do not draw a label there.
-- The second result of the rays and matrices is false when the camera has no view. The ray is then all zeros and the matrix is the identity.
+- The second result of the rays and view matrices is false when the camera has no view, for example with `position` equal to `target`. The ray is then all zeros
+  and the matrix is the identity. `get_camera_projection_matrix` looks only at `fovy`, `projection` and `aspect`.
 - The clip planes are 0.05 and 4000. They hold for every camera until the next call. A view that has begun keeps its own. Every new window starts with
   0.05 and 4000 again. `get_camera_projection_matrix` follows them.
-- `begin_mode_3d` returns an error when position and target are equal, when `up` points along the view, when a number is not finite, or when `fovy` is out of range.
+- Errors of `begin_mode_3d`: no open frame, a 3D or 2D view that is already open, and a camera without a view. That is when position and target are equal,
+  `up` points along the view, a number is not finite or `fovy` is out of range.
 - `update_camera` and the steps return nothing. They leave the camera as it was when it has no view, an amount is not finite or the result would have no view.
 - `BeginMode2D`, `EndMode2D`, `GetWorldToScreen2D` and `GetScreenToWorld2D` are in the [2D interface](API-2D.md).
 
@@ -203,9 +207,11 @@ These calls come from raylib's `rcamera.h`:
 | `GenMeshHeightmap` | `gen_mesh_heightmap :: (heightmap: Image, size: Vector3) -> Mesh, string` |
 | `GenMeshCubicmap` | `gen_mesh_cubicmap :: (cubicmap: Image, cube_size: Vector3) -> Mesh, string` |
 
-- `upload_mesh` copies the arrays and writes the number into `mesh.id`. You can change or free the arrays afterwards. `dynamic` has no effect today.
+- `upload_mesh` copies the arrays to the graphics card and writes the number into `mesh.id`. Drawing uses only that copy. `dynamic` has no effect today.
+- **These calls still read the arrays in memory:** `get_mesh_bounding_box`, `get_model_bounding_box`, `get_ray_collision_mesh`, `gen_mesh_tangents` and
+  `update_model_animation`. Keep your arrays as long as you use one of them.
 - Errors of `upload_mesh`: no window, an array of the wrong length, an index past the last vertex, a position or texture coordinate that is not finite, a mesh that is
-  uploaded already, more than 16,777,216 vertices or 1 GiB. The mesh then stays without a number.
+  uploaded already, more than 16,777,216 vertices or 1 GiB. The mesh stays as it was: without a number after a failed first upload, and uploaded after a second one.
 - `update_mesh_buffer` changes an array that the mesh had in `upload_mesh`. `offset` counts bytes. `data` has the type of the array: `u8` for colors and bone numbers,
   `u32` for indices and `float32` for the rest. Earlier draws of the same frame keep the old shape. The arrays in `mesh` stay as they are.
 - `draw_mesh_instanced` needs no shader. `tints` is empty or as long as `transforms`. With `cull = true` it leaves out copies outside the view. raylib has neither.
@@ -213,8 +219,8 @@ These calls come from raylib's `rcamera.h`:
   that is being drawn into, a matrix with numbers that are not finite, and lists of different length.
 - The generators upload the mesh, so they need an open window. They return an error for a size that is not finite, for too few parts, and for an image that is too small or, in
   `gen_mesh_cubicmap`, has no black or white pixel. A plane needs 1 part along each side, the other shapes 3.
+  The image stays yours.
 - `gen_mesh_tangents` writes into `mesh.tangents`. Before the upload the program provides that array. A refused call changes nothing.
-- `get_mesh_bounding_box` reads the arrays in memory, not the graphics card.
 
 ## Materials
 
@@ -229,7 +235,7 @@ These calls come from raylib's `rcamera.h`:
 
 - `load_material_default` gives a plain white material with 12 maps. `texture.id` and `shader.id` are 0. It works before the window is open too.
 - Use the names of the list as an index: `material.maps[MaterialMapIndex.DIFFUSE].color = RED;`
-- The color of the material, its texture, the colors of the vertices and the tint are multiplied. Only the `.DIFFUSE` map changes the picture. The others are for shaders.
+- The color of the material, its texture, the colors of the vertices and the tint are multiplied. Only the `.DIFFUSE` map changes the picture. The others are for shaders in a material.
 - A mesh follows the filter and wrap mode of its texture.
 - `Material.{}` is a plain white material too. It has no number and needs no release.
 - Errors: a map or number that does not exist, a texture that is unloaded, a second release, and a release while the program draws into one of the textures.
@@ -265,14 +271,15 @@ These calls come from raylib's `rcamera.h`:
 | `GetRayCollisionQuad` | `get_ray_collision_quad :: (ray: Ray, p1: Vector3, p2: Vector3, p3: Vector3, p4: Vector3) -> RayCollision` |
 
 - These calls need no window and return no error text. Without a hit all fields of `RayCollision` are zero.
-- `distance` counts in lengths of `ray.direction`, which can have any length except 0. `normal` has length 1.
+- `distance` counts in lengths of `ray.direction`, which can have any length except 0. `normal` has length 1. It is zero for a sphere with radius 0.
 - Numbers that are not finite, a negative radius and a box with `min` and `max` swapped give no hit.
 - A ray that starts inside a sphere or box hits the inner side. A ray that leaves the surface it starts on gives no hit.
-- `get_ray_collision_mesh` reads the arrays in memory. Give it the matrix that `draw_mesh` gets.
+- `get_ray_collision_mesh` takes the matrix that `draw_mesh` gets.
 
 ## Shaders
 
-Built on the preview branch in [#109](https://github.com/markinspencer/mrknlib/issues/109) for 2D draws, 3D shapes and lines. Meshes and models follow with [#120](https://github.com/markinspencer/mrknlib/issues/120).
+Built on the preview branch in [#109](https://github.com/markinspencer/mrknlib/issues/109) for 2D draws, 3D shapes and lines. Shaders for meshes, models and billboards are **not ready**. They belong to [#120](https://github.com/markinspencer/mrknlib/issues/120).
+The guide is `shaders.md`.
 
 | raylib 6.2 | mrknlib |
 | --- | --- |
@@ -304,19 +311,23 @@ ShaderAttributeDataType :: enum s32 { FLOAT; VEC2; VEC3; VEC4; }
 Shader :: struct { id: u64; locs: [] s32; }
 ```
 
-- **The language is raylib's GLSL 330**, translated while the program runs. raylib's own shader files need no change.
-- **Loading.** An empty name or text means raylib's built-in stage. An error brings the message of the compiler with the file and the line. The shader then has `id` 0 and 32 locations of -1.
+- **The language is raylib's GLSL 330**, translated while the program runs. raylib's files need no change if they stay within the part that works.
+- **Refused with a reason:** textures other than `sampler2D`, such as cubemaps, lists of textures, more than 16 textures, named uniform blocks, more than 16 KiB of uniforms in
+  one stage, and a uniform that has another type or start value in the other stage.
+- **Loading.** An empty name or text means raylib's built-in stage. What the compiler refuses is reported with the file and the line. Other errors, such as a missing file or
+  window, have no line. After any error the shader has `id` 0 and 32 locations of -1.
 - **Names.** The library connects raylib's default names by itself: `vertexPosition`, `vertexTexCoord`, `vertexColor`, `fragTexCoord`, `fragColor`, `mvp`,
   `texture0`, `colDiffuse` and `finalColor`.
-- **Scope.** `begin_shader_mode` changes 2D draws, 3D shapes and lines. `draw_mesh` and `draw_model` take the shader of their material.
-  A render texture starts without a shader, even inside `begin_shader_mode`.
-- **Textures** in a shader are `sampler2D`. A second one stays set until it is changed.
+- **Scope.** `begin_shader_mode` changes 2D draws, 3D shapes and lines. A render texture starts without a shader, even inside `begin_shader_mode`.
+  With an empty or unloaded shader `begin_shader_mode` returns `false` and also ends the one that was active.
+- **A second texture** stays set until it is changed.
 - **Values** stay until they are changed. A draw uses the values that were set before it. A location belongs to one loaded shader. With -1 the call changes nothing and returns `false`.
 - **`set_shader_value`** takes `float32`, `s32`, `u32`, `Vector2`, `Vector3`, `Vector4`, small arrays and slices. The type decides, or `uniform_type` with a pointer or a slice.
+  A value of the wrong type is refused.
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
-- **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll`, which has the Apache 2.0 license, and the Visual C++ runtime. Put both beside the game.
-  The library loads the compiler with the first shader and says so if a file is missing. A program without shaders needs neither.
-- Direct3D 12 returns the common error for all of them.
+- **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game, and that needs the Visual C++ runtime, installed or beside the game.
+  Pass on its Apache 2.0 license too. The library loads it with the first shader and says so if something is missing. A program without shaders needs none of this.
+- Direct3D 12 returns the common error. `is_shader_valid` has no reason to return and is `false` there.
 
 ## Cubemaps and stereo
 
@@ -409,30 +420,36 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 
 | What | Who releases it |
 | --- | --- |
-| Arrays that the program put into a `Mesh` | The program. `unload_mesh` releases only what the library made. |
+| Arrays that the program put into a `Mesh` | The program |
+| Arrays that the library made: those of generated and loaded meshes, new `tangents`, `anim_vertices` and `anim_normals` | `unload_mesh` or `unload_model`, together with the mesh. Never free them yourself. |
 | A mesh from `upload_mesh` or `gen_mesh_*` | `unload_mesh`, or `unload_model` for a model that contains it |
 | A material from `load_material_default` | `unload_material`. It also releases the textures in its maps, as in raylib. Take one out with `Texture2D.{}` to keep it. |
 | A material that the program wrote itself | Nobody. It has no number. |
 | A model | `unload_model`. It releases its meshes, materials and lists. Textures and shaders stay, as in raylib. |
 | A model that the program put together itself | The program, part by part. `unload_model` refuses it, because it has no number. |
-| Animations | `unload_model_animations` with the whole list |
+| Animations | `unload_model_animations`, once, with the original whole list |
+| The list of `load_materials`, **not ready** | The program: `unload_material` for each one, then `array_free` for the list. `model.materials` belongs to its model instead. |
 | A shader | `unload_shader`. With [#120](https://github.com/markinspencer/mrknlib/issues/120) `unload_material` releases the shader of its material too. |
+| The second texture of a shader | The program, with `unload_texture`. The shader only borrows it. |
+| A shader that did not load | `close_window`. It has no number, so `unload_shader` returns `false`. |
 | `depth` of a render texture | `unload_render_texture` releases both textures. `unload_texture(target.depth)` returns `false`. |
 | Everything that is left | `close_window` |
 
-- A number in `id` belongs to one thing and is never used again. A copy of the value has the same number. After the release every copy is refused.
-- A second release returns `false` and does nothing.
+- A number in `id` is never used again. Calls that check it refuse every copy after the release, and a second release returns `false`.
+- **The list of animations is known by its address, not by a number.** A later list can get the same address. Throw away every copy of the list after the release,
+  also after `close_window`. A copy of a single animation has a number and is refused.
 - A copy made before `upload_mesh` has no number and cannot be drawn.
 - A release does not disturb what was drawn before it in the frame.
 - Two models can contain the same mesh. The first `unload_model` takes it along, and the other model can no longer be drawn.
 - `unload_model` does not release a mesh that the program put into `model.meshes` later.
-- Do not read the lists of a model or the maps of a material after the release. Their memory is gone.
+- Do not read arrays, lists or maps of the library after their release. Their memory is gone.
 
 ## What happens after an error
 
-- A call that can fail returns `false` or an empty value and the reason. A program may ignore both and must not crash.
-- A refused draw draws nothing, changes nothing and leaves the view open. The frame goes on.
-- When `begin_mode_3d` fails, no view is open. The draws after it return `false` too.
+- A call that can fail also returns the reason. A program may ignore it and must not crash. The first result is `false` or an empty value. Only a failed
+  `load_model` or `load_model_from_mesh` returns something to release, a [model without meshes](#models-and-billboards).
+- A refused draw draws nothing, and the frame goes on.
+- A refused `begin_mode_3d` changes nothing. A view that was open stays open and needs its one `end_mode_3d`. If none was open, the draws after it return `false` too.
 - When a view is still open at `end_drawing`, the frame is not shown and the call returns an error. The next frame starts in 2D.
 - `load_model` and `load_model_animations` also write the reason into the log.
 - The first refusal that needs the Vulkan renderer writes one warning into the log for each window.
@@ -502,12 +519,14 @@ works on both renderers.
 | What | `v0.2.1` | New |
 | --- | --- | --- |
 | Angle of view | Radians, 60 degrees by default | Degrees, 45 by default. `fovy = PI / 3` is now an angle of about 1 degree. |
-| A camera without a target | Looks along -Z | Looks at (0, 0, 0). `Camera3D.{}` has no direction, and `begin_mode_3d` returns an error. |
+| A camera without a target | Looks at (0, 0, -1) | Looks at (0, 0, 0). `Camera3D.{}` has no direction, and `begin_mode_3d` returns an error. |
 | Near and far | 0.1 and 1000 for each camera | 0.05 and 4000 for all |
 | An empty transform | `Transform3.{}` changes nothing | `Matrix.{}` is all zeros. Write `matrix_identity()`. |
-| Several views in one frame | Each starts with an empty depth | They share the depth. `clear_background` between them clears it, and the picture too. |
+| Several views in one frame | Each starts with an empty depth | They share the [depth](#rules-for-3d). `clear_background` between them clears it, and the picture too. |
 | Two surfaces at the same distance | The earlier one stays | The later one covers it |
-| A transparent color | An error | Mixed with what is behind it on Vulkan, still an error on Direct3D 12 |
+| A point exactly on the far plane | Hidden | Visible |
+| `draw_mesh(mesh, .{id = texture.id}, .{})` | Draws with this texture | `false`, because the second value is a material now. Put the texture into the `.DIFFUSE` map of a material and pass `matrix_identity()`. |
+| A transparent color | An error | Mixed on Vulkan with what was drawn behind it before, still an error on Direct3D 12 |
 | A picture with transparent parts on a mesh | Drawn solid | Mixed on Vulkan, an error on Direct3D 12 |
 | Texture coordinates outside of 0 to 1 | The border of the texture | The texture repeats on Vulkan, an error on Direct3D 12. `set_texture_wrap(texture, .CLAMP)` brings the border back. |
 | A triangle without area | An error | `true`, and nothing is drawn |

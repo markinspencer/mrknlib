@@ -42,15 +42,15 @@ The [interface note](API-3D.md) names every 3D, camera and shader call of raylib
 The [R6 plan](Release-6.md) has the packages, their order and their checks.
 
 1. **3D takes raylib's shape**, as 2D does. The existing 3D calls change to it, with all examples, checks and guides.
-2. **Each package is seen on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after). Most of them are
-   [built on the preview branch](Release-6.md#where-it-stands). Shaders on meshes and light are still open.
+2. **Each package is seen on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after). The plan says what is
+   [built on the preview branch](Release-6.md#where-it-stands).
 3. **A joint check** looks at all scenes on one commit, with small programs such as a viewer for an animated model.
 4. **The [steps to `main`](Release-6.md#from-the-preview-to-main)** follow for each ticket.
 5. **The 3D calls are locked** after the review of R6. Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
    performance work changes no call.
 
-VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll`, which has the Apache 2.0 license, and the Visual C++ runtime
-beside the game. A build of shaderc without that runtime is a later task.
+VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll` beside the game, with its Apache 2.0 license, and the Visual C++
+runtime, installed or beside the game. A build of shaderc without that runtime is a later task.
 
 ### Performance after 3D
 
