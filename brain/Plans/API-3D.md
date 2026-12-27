@@ -6,14 +6,13 @@
 order, units, defaults and behavior. The maintainer accepted this list on 2026-12-26. The rules of the
 [2D interface](API-2D.md) for names and for Jai hold here too.
 
-**`main` does not have these calls yet.** They are built on the preview branch, except where a mark says otherwise. Their signatures below are copied from that code.
-[Release 6](Release-6.md#from-the-preview-to-main) says what has to happen before they reach `main`. Until then the [module guides](../../modules/mrknlib/README.md)
-describe the calls that `main` has. The guides for 3D come with the calls. This note names them without a link.
+**These calls are built and [locked](Roadmap.md#which-calls-stay-stable),** except where a mark says otherwise. Their signatures below are copied from the code.
+The [module guides](../../modules/mrknlib/README.md) explain them with examples.
 
 | Mark | Meaning |
 | --- | --- |
-| No mark | Built on the preview branch |
-| **Not ready** | The call exists on the preview branch and returns an error that says so. The signature stays. |
+| No mark | Built |
+| **Not ready** | The call exists and returns an error that says so. The signature stays. |
 
 ## Rules for 3D
 

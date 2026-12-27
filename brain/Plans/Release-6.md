@@ -8,16 +8,14 @@ R6 is phase M16.
 
 ## Where it stands
 
-- **Built on the preview branch:** packages 1 to 12 and 15, and the shaders for 2D and 3D shapes of [#109](https://github.com/markinspencer/mrknlib/issues/109)
-
-**Nothing of this is on `main` yet.** Every ticket of R6 stays open until its [full checks](#from-the-preview-to-main) pass. The [tickets](#tickets) show progress, corrections and reviews.
+**R6 passed on 2026-12-27.** All packages are on `main`, together with the shaders of [#109](https://github.com/markinspencer/mrknlib/issues/109). The [tickets](#tickets) hold the checks and reviews.
+The steps [from the preview to `main`](#from-the-preview-to-main) are done, and the 3D calls are [locked](Roadmap.md#which-calls-stay-stable).
 
 ## Vulkan first
 
 New 3D work goes to Vulkan. New calls that need nothing new from Direct3D 12 draw there too, such as a solid cube. What it cannot do yet returns the common error.
-The [interface note](API-3D.md#direct3d-12) lists these cases. What Direct3D 12 can draw today it still draws, under the new names. Two kinds of meshes are an exception
-on the preview branch, and the [compatibility review](#from-the-preview-to-main) covers them.
-A ticket of its own adds them after R6, as [#110](https://github.com/markinspencer/mrknlib/issues/110) does for 2D.
+The [interface note](API-3D.md#direct3d-12) lists these cases. What Direct3D 12 can draw today it still draws, under the new names. Two kinds of meshes are an exception.
+[#123](https://github.com/markinspencer/mrknlib/issues/123) adds them after R6, as [#110](https://github.com/markinspencer/mrknlib/issues/110) does for 2D.
 
 ## Tickets
 
@@ -37,8 +35,7 @@ Package 14 is the joint check of the preview. It closes no ticket. Package 15 is
 
 ## Packages
 
-Each package has one writer, its own files and one fresh reviewer, who runs a model of another vendor than the writer's. Package 5 still needs
-[such a look](#from-the-preview-to-main). Only one package at a time edits the Vulkan backend.
+Each package has one writer, its own files and one fresh reviewer, who runs a model of another vendor than the writer's. Package 5 received a second review from another vendor. Only one package at a time edits the Vulkan backend.
 
 | Package | After | Content | Seen on the screen |
 | --- | --- | --- | --- |
@@ -61,7 +58,7 @@ Each package has one writer, its own files and one fresh reviewer, who runs a mo
 
 There is no package 13 in this plan. It takes out the old calls for lit meshes. That has to wait until light by shader works on Direct3D 12 too, so it belongs to the ticket after R6.
 
-A package counts as finished after its review and the second look at its corrections. The full checks run beside the [performance work](Roadmap.md#performance-after-3d) that follows.
+A package counts as finished after its review and the second look at its corrections. The full checks passed before the [performance work](Roadmap.md#performance-after-3d) began.
 
 ### What each renderer package must check
 
@@ -79,17 +76,17 @@ installed or beside the game. A program without shaders needs no compiler, but e
 
 ## From the preview to `main`
 
-The preview proves that the calls work. These steps still stand between it and `main`:
+The preview proved that the calls work. The following steps brought it to `main`:
 
 1. **2D and 3D go [together](Release-3-4.md#one-way-to-main).** The shaders of #109 belong to R4 and are built on the 3D shapes and meshes.
-2. **The benchmark files.** The comparison knows its programs by their hash and refuses all others. The new names changed them, so they have to be registered again,
+2. **The benchmark files.** The comparison knows its programs by their hash and refuses all others. The new names changed them, so they were registered again,
    once for all packages and before the first comparison.
 3. **The full checks for each ticket.** They are the same [as in R3 and R4](Release-3-4.md#full-checks-per-ticket): an independent review of the exact commit,
    rendered output on Vulkan with validation, a short check on Direct3D 12 and the quick benchmark selection.
-4. **A second look at the mesh package.** An agent of the same vendor as the writer finished the review of package 5. A reviewer of another vendor still has to read it.
+4. **A second look at the mesh package.** A reviewer from another vendor checked package 5 after its first review by an agent of the writer's vendor.
 5. **The compatibility review.** Removing `load_obj` breaks programs, and so do the new names. The review also covers the
    [silent changes](API-3D.md#what-changes-for-a-program-written-for-v021) and the two kinds of meshes that Direct3D 12 draws in `v0.2.1` and refuses with the new calls.
-6. **The parity tables.** The rows of R6 get their evidence. The rows for VOX and M3D move to R8 with #118.
+6. **The parity tables.** The rows of R6 have their evidence. The rows for VOX and M3D moved to R8 with #118.
 
 ### Extra checks for each ticket
 

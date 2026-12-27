@@ -2,7 +2,7 @@
 
 [Release 3 and Release 4](Release-3-4.md) · [Module guide](../../modules/mrknlib/README.md) · [Every call on one page](../../modules/mrknlib/calls.md) · [Feature tracker](Parity.md)
 
-This note lists the calls for 2D drawing, the window and the monitors, and the rules they follow. [#104](https://github.com/markinspencer/mrknlib/issues/104) locks them.
+This note lists the calls for 2D drawing, the window and the monitors, and the rules they follow. [#104](https://github.com/markinspencer/mrknlib/issues/104) locked them.
 The [guides](../../modules/mrknlib/README.md) explain the calls with examples. The [feature tracker](Parity.md) names the
 call for every raylib function, also for input, files, images, math and sound.
 

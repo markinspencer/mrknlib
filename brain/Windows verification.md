@@ -47,3 +47,18 @@ name in stderr. On 2026-12-26, `vulkaninfoSDK.exe --summary` exited 0 even when
 the requested layer was missing. Without `VK_ADD_LAYER_PATH`, stderr reported
 that the layer was not found. With the SDK path and layer request set, the
 loader logged its insertion. Recheck both cases with `VK_LOADER_DEBUG=layer`.
+
+## Draw the same scene with raylib and with the last release
+
+All calculated checks of R4 passed before its final review on 2026-12-27. The reviewer then drew the
+same scenes with raylib 6.2 and found wrong rows in a repeated texture. A comparison with
+the pictures of `v0.2.1` found text that had moved. Before a drawing call counts as finished,
+compare one ordinary scene and one with extreme numbers with raylib's own picture, and
+the old examples with the last release. Use raylib's commit from the [inventory guide](Plans/Parity/Audit.md).
+
+## Test the tools after a merge
+
+On 2026-12-27, after two branches came together, 41 of the 302 verification tests failed in the
+comparison tools, although every program still ran. The tools keep their own lists of shader files, native commands
+and accepted drivers. Run `python -B -m unittest discover -s verification -p "test_*.py"`
+on each joined commit, not only on the branch that changes the tools.

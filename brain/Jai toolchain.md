@@ -60,6 +60,12 @@ both backends.
 Use a distinct name when extending an operation that must preserve an
 unambiguous inferred assignment.
 
+## Put parentheses around a remainder beside a product
+
+On 2026-12-27, Jacket 0.47.0 on Windows gave 7 for `7 % 4 * 3`. It multiplies
+first, as in `7 % (4 * 3)`. C and raylib's sources give 9. When you port C code, write
+`(a % b) * c`. To recheck, print both forms with three variables.
+
 ## Check Direct3D bindings from a library
 
 On 2026-12-22 with Jacket 0.47.0 for Windows x64, an entry point

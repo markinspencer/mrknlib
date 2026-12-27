@@ -3,7 +3,11 @@
 Finish everything a 2D program needs, on Vulkan first, and fix its calls early.
 R3 covers [core](Parity/Core.md) and [math](Parity/Math.md). R4 covers [shapes](Parity/Shapes.md) and [images](Parity/Textures.md).
 
-**The maintainer authorized both releases on 2026-12-26.** They run side by side and do not wait for the
+**Both releases passed on 2026-12-27.** This plan records their order, the lock and the checks. The preview branches
+are no longer needed. Tests with physical devices ([#102](https://github.com/markinspencer/mrknlib/issues/102)) and the new drawing on Direct3D 12
+([#110](https://github.com/markinspencer/mrknlib/issues/110)) are still open.
+
+The maintainer authorized both releases on 2026-12-26. They ran side by side and did not wait for the
 [last R2b checks](Release-2b.md#scope-and-order).
 
 ## Vulkan first
@@ -205,7 +209,7 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
 
 ## Expected dates
 
-These are expectations of 2026-12-26, not promises. Development started at 08:46.
+These were the expectations of 2026-12-26. Development started at 08:46. R3, R4 and R6 passed on 2026-12-27.
 
 | Result | Expected |
 | --- | --- |

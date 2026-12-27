@@ -18,3 +18,11 @@ recipe specifies. See [the scenario](../verification/scenarios/lighting.md#run-t
 Recheck the inventories and failure recovery with the
 [shader scenario](../verification/scenarios/shaders.md) and the
 [package scenario](../verification/scenarios/package.md).
+
+## Take a remainder only of numbers that are not negative
+
+Without the extension `VK_KHR_maintenance8`, Vulkan leaves a signed remainder undefined when either
+number is negative. On 2026-12-27 a texture
+that repeats showed wrong rows above its top edge on an RTX 2060. [The sampling code](../shaders/sampling.hlsli)
+now takes the remainder of the unsigned distance from the edge. Check a wrap or tile
+calculation with coordinates below 0, as the [texture sampling fixture](../verification/fixtures/texture_sampling.jai) does.

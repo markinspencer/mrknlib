@@ -20,7 +20,7 @@
 | [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo, VOX and M3D models and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
 | R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
 
-R3 and R4 run side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) gives the 2D calls the shape of raylib's. [R6 has its own plan](Release-6.md) and [interface note](API-3D.md).
+R3 and R4 ran side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) gives the 2D calls the shape of raylib's. [R6 has its own plan](Release-6.md) and [interface note](API-3D.md).
 
 ## What comes after 2D
 
@@ -33,20 +33,22 @@ The maintainer chose this order on 2026-12-26. First everything works, with call
 | 3 | 3D takes the same path, with its own [interface](API-3D.md) and [plan for R6](Release-6.md). The full checks and fixes for 2D run beside it and bring the tickets to `main`. |
 | 4 | [Performance](#performance-after-3d) for 2D and 3D together, and the new drawing calls on Direct3D 12 |
 
+**Steps 1 to 3 were finished on 2026-12-27.** Step 4 is next.
+
 Text (R5) and audio (R7) follow after that. The calls a 2D game needs from both are part of step 1.
-R6 keeps its number although it comes before R5. Settle both versions when their tags are approved.
+R6 kept its number although it came before R5. Settle the versions of R5 and R7 before R5 starts, because they come after `v0.6.0`.
 
 ### The path for 3D
 
 The [interface note](API-3D.md) names every 3D, camera and shader call of raylib with its Jai call. The maintainer accepted the list on 2026-12-26.
-The [R6 plan](Release-6.md) has the packages, their order and their checks.
+The [R6 plan](Release-6.md) has the packages, their order and their checks. All five steps are done.
 
 1. **3D takes raylib's shape**, as 2D does. The existing 3D calls change to it, with all examples, checks and guides.
-2. **Each package is seen on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after). The plan says what is
-   [built on the preview branch](Release-6.md#where-it-stands).
+2. **Each package is seen on the screen** under the same [rules as in 2D](Release-3-4.md#preview-first-full-checks-after). The plan says
+   [where it stands](Release-6.md#where-it-stands).
 3. **A joint check** looks at all scenes on one commit, with small programs such as a viewer for an animated model.
 4. **The [steps to `main`](Release-6.md#from-the-preview-to-main)** follow for each ticket.
-5. **The 3D calls are locked** after the review of R6. Each one needs a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
+5. **The 3D calls are locked** since the review of R6. Each one has a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
    performance work changes no call.
 
 VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll` beside the game, with its Apache 2.0 license. Every
@@ -56,10 +58,11 @@ game needs the Visual C++ runtime, installed or beside it. [#124](https://github
 
 - Samplers instead of texel reads for filter and wrap
 - [Static mesh storage](Mesh-storage.md) with #57 and #58, and the long timing comparison with R2b
-- Whatever the measurements of the finished 2D and 3D calls show
-- The new drawing of R4 on Direct3D 12 with [#110](https://github.com/markinspencer/mrknlib/issues/110), and a ticket like it for 3D
+- Single `draw_mesh` calls. The [comparison for #104](https://github.com/markinspencer/mrknlib/issues/104) measured about 2.2 ms per Vulkan frame with 10,000 of them, against 1.8 ms with `v0.2.1`.
+- Whatever else the measurements of the finished 2D and 3D calls show
+- The new drawing of R4 on Direct3D 12 with [#110](https://github.com/markinspencer/mrknlib/issues/110), and that of R6 with [#123](https://github.com/markinspencer/mrknlib/issues/123)
 
-The full checks for 3D run beside it. Frame overlap (#79) stays separate. It needs a proven stall and its own authorization.
+Frame overlap (#79) stays separate. It needs a proven stall and its own authorization.
 
 ## GitHub milestones and versions
 
@@ -72,22 +75,22 @@ The full checks for 3D run beside it. Frame overlap (#79) stays separate. It nee
 | [R2b · Direct3D 12 and Performance](https://github.com/markinspencer/mrknlib/milestone/22) | M12 | v0.2.1 |
 | [R3 · Core and Math](https://github.com/markinspencer/mrknlib/milestone/16) | M14 | v0.3.0 |
 | [R4 · Shapes and Images](https://github.com/markinspencer/mrknlib/milestone/17) | M15 | v0.4.0 |
-| [R5 · Text](https://github.com/markinspencer/mrknlib/milestone/18) | To plan | v0.5.0 |
+| [R5 · Text](https://github.com/markinspencer/mrknlib/milestone/18) | To plan | To settle |
 | [R6 · 3D](https://github.com/markinspencer/mrknlib/milestone/19) | M16 | v0.6.0 |
-| [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | To plan | v0.7.0 |
+| [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | To plan | To settle |
 | [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | To plan | v1.0.0 |
 
-These are version targets. The maintainer approved the annotated tags `v0.2.1`, `v0.3.0` and `v0.4.0` on 2026-12-26. Set each one after #80, R3 or R4 has passed and the library is usable. `v0.2.1` goes on the commit that #80 reviewed. Create no GitHub release page. Any other tag needs a new approval.
+These are version targets. The maintainer approved the annotated tags `v0.2.1`, `v0.3.0` and `v0.4.0` on 2026-12-26 and `v0.6.0` on 2026-12-27. Set each one after #80, R3, R4 or R6 has passed and the library is usable. `v0.2.1` goes on the commit that #80 reviewed. R3, R4 and R6 passed on one commit, which gets all three tags. Create no GitHub release page. Any other tag needs a new approval.
 
 Reserve v1.0.0 for verified Windows parity and a stable public API. R4b has no milestone and no version yet. Keep setup, [static mesh storage](Mesh-storage.md) and conditional frame overlap outside the release totals.
 
 ## Which calls stay stable
 
-Once the [interface for 2D work is locked](Release-3-4.md#how-the-lock-works), its areas only get additions. R5 only adds to text and R7 only adds to sound. Both follow raylib's names, and R6 brings the 3D calls to them. A later break needs the maintainer's approval and a serious reason. 3D may change until [its own lock](#the-path-for-3d) in R6. The whole interface is stable at `v1.0.0`.
+The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-path-for-3d) are locked. They only get additions. The old calls for lit meshes are the one exception. They [go away](API-3D.md#what-changes-for-a-program-written-for-v021) when light by shader works on both renderers. R5 only adds to text and R7 only adds to sound, both with raylib's names. A later break needs the maintainer's approval and a serious reason. The whole interface is stable at `v1.0.0`.
 
 ## How work moves between releases
 
-1. Start only the release the user authorizes. R3 and R4 are authorized, and R6 follows as soon as the [2D interface is finished](#what-comes-after-2d). Follow [their order](Release-3-4.md#order-of-the-tickets) and finish [R2b](Release-2b.md#scope-and-order) beside them. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
+1. Start only the release the user authorizes. R3, R4 and R6 are finished, and the [performance work](#performance-after-3d) is authorized. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
 3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Use the [Vulkan release checklist](../../verification/scenarios/release-2.md) for R2. R2b uses the [full Windows checklist](../../verification/scenarios/windows.md) on both renderers. R3 and R4 use the [checks of their plan](Release-3-4.md#full-checks-per-ticket). Run the affected checks for every release. Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.
