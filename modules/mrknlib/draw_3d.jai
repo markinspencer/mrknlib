@@ -49,6 +49,7 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
     if !error && frame.output_id error = prepare_depth(renderer_types.depth_id(frame.output_id));
     if error return false, error;
     frame.view = view;
+    projected_basis_count = 0;
     return true, "";
 }
 
@@ -64,7 +65,7 @@ draw_triangle_3d :: (v1: Vector3, v2: Vector3, v3: Vector3, color: Color) -> boo
     return !error, error;
 }
 
-draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string {
+draw_mesh :: inline (mesh: Mesh, material: Material, transform: Matrix) -> bool, string {
     look: Mesh_Look;
     error := prepare_look(*look, mesh, material, "draw_mesh");
     if error return false, error;
@@ -74,8 +75,20 @@ draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string
         return !error, error;
     }
     data: backend.Mesh_Data;
-    _, error = project_mesh(*data, look, columns_of(transform));
-    if error return false, error;
+    data.tint = look.color;
+    columns := columns_of(transform);
+    key := Basis_Key.{bounds = look.bounds};
+    for * key.axes it.* = columns[it_index];
+    basis := projected_basis(*key);
+    for basis.clip data.clip[it_index] = it;
+    point := columns[3];
+    data.clip[3] = project(*frame.view, .{point.x, point.y, point.z}, point.w);
+    safe := basis.small_extent;
+    for data.clip[3] safe &= Math.abs(it) < SMALL_CLIP_TERM;
+    if !safe {
+        _, error = clip_bounds(*data, look.bounds);
+        if error return false, error;
+    }
     append_mesh(mesh.id, look, data);
     return true, "";
 }
@@ -628,13 +641,54 @@ project_mesh :: (draw: *backend.Mesh_Data, look: Mesh_Look, columns: [4] Vector4
     factors := color_factors(tint);
     for * draw.tint it.* = look.color[it_index] * factors[it_index];
     for columns draw.clip[it_index] = project(*frame.view, .{it.x, it.y, it.z}, it.w);
+    return clip_bounds(draw, look.bounds);
+}
+
+CLIP_LIMIT :: 3.4e38;
+SMALL_CLIP_TERM :: CLIP_LIMIT / 8;
+
+Basis_Key :: struct {
+    axes: [3] Vector4;
+    bounds: [3] float32;
+}
+
+Projected_Basis :: struct {
+    key: Basis_Key;
+    clip: [3] [4] float32;
+    small_extent: bool;
+}
+
+projected_bases: [4] Projected_Basis;
+projected_basis_count: s64;
+basis_scale_x: float64;
+
+projected_basis :: (key: *Basis_Key) -> *Projected_Basis {
+    if basis_scale_x != frame.view.scale_x {
+        projected_basis_count = 0;
+        basis_scale_x = frame.view.scale_x;
+    }
+    for i: 0..min(projected_basis_count, projected_bases.count) - 1 {
+        if memcmp(*projected_bases[i].key, key, size_of(Basis_Key)) == 0 return *projected_bases[i];
+    }
+    basis := *projected_bases[projected_basis_count % projected_bases.count];
+    projected_basis_count += 1;
+    basis.key = key.*;
+    basis.small_extent = true;
+    for axis, i: key.axes {
+        basis.clip[i] = project(*frame.view, .{axis.x, axis.y, axis.z}, axis.w);
+        for value: basis.clip[i] basis.small_extent &= cast(float64) Math.abs(value) * key.bounds[i] < SMALL_CLIP_TERM;
+    }
+    return basis;
+}
+
+clip_bounds :: (draw: *backend.Mesh_Data, bounds: [3] float32) -> [4] float64, string {
     maximum: [4] float64;
     for *value, row: maximum value.* = Math.abs(draw.clip[3][row]);
-    for bound, i: look.bounds {
+    for bound, i: bounds {
         for *value, row: maximum value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
     }
     for value: maximum {
-        if !Math.is_finite(value) || value > 3.4e38 return maximum, "Mesh transform exceeds the finite clip coordinate range.";
+        if !Math.is_finite(value) || value > CLIP_LIMIT return maximum, "Mesh transform exceeds the finite clip coordinate range.";
     }
     return maximum, "";
 }
