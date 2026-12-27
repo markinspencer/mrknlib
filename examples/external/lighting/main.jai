@@ -39,7 +39,7 @@ show :: (unlit: bool) -> string {
     if texture_error return texture_error;
     defer m.unload_texture(texture);
 
-    camera := m.Camera3D.{position = .{0, 0, 4}, target = .{}};
+    camera := m.Camera3D.{position = .{0, 0, 4}, fovy = 60};
     lighting := m.Directional_Light.{direction = .{-0.8, 0.3, 1}};
     while !m.window_should_close() {
         reset_temporary_storage();
@@ -47,12 +47,12 @@ show :: (unlit: bool) -> string {
         ok, error = m.begin_drawing();
         if error return error;
         m.clear_background(.{17, 24, 39, 255});
-        ok, error = m.begin_3d(camera);
+        ok, error = m.begin_mode_3d(camera);
         if !ok return error;
         if unlit ok, error = m.draw_mesh(mesh, texture);
         else ok, error = m.draw_lit_mesh(lit_mesh, texture, lighting);
         if !ok return error;
-        ok, error = m.end_3d();
+        ok, error = m.end_mode_3d();
         if !ok return error;
         ok, error = m.end_drawing();
         if error return error;

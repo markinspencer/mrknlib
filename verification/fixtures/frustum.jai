@@ -1,6 +1,5 @@
 #import "Basic";
 #import "String";
-math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
@@ -26,6 +25,7 @@ expected :: (column: s64, row: s64, eye: s64) -> RGB {
     y := 127 - row;
     if y == 79 && -24 <= x + 2*eye && x + 2*eye < 24 return .[251, 146, 60];
     if y == -81 && -24 <= x + eye/2 && x + eye/2 < 24 return .[56, 120, 248];
+    if -108 <= y && y < -100 && -4 <= x + eye/2 && x + eye/2 < 4 return .[252, 216, 72];
     if 56 <= y && y < 72 && -72 <= x + 2*eye && x + 2*eye < -56 return .[252, 216, 72];
     if -64 <= y && y < -32 {
         height := -2*y - 1;
@@ -72,6 +72,7 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(256, 256, title);
     check(ok && !error, error);
+    check(mrknlib.set_clip_planes(64, 256), "set clip planes");
     print("ready %\n", title);
     mesh, mesh_error := mrknlib.create_mesh(QUAD, u32.[0, 1, 2, 0, 2, 3]);
     check(mesh.id && !mesh_error, mesh_error);
@@ -111,9 +112,9 @@ main :: () {
         split[2*it] = panel(x, y, .{88, 96, 112, 255}, half = 1);
         split[2*it+1] = outside[6];
     }
-    split[2046] = .{.{x_axis = .{0, 24, 0}, y_axis = .{-12, 0, 0}, offset = .{52, 0, -128}}, .{45, 212, 191, 255}};
+    split[2046] = .{.{x_axis = .{12, 0, 0}, y_axis = .{0, 24, 0}, offset = .{64, 0, -128}}, .{169, 96, 224, 255}};
     split[2047] = outside[6];
-    split[2048] = .{.{x_axis = .{12, 0, 0}, y_axis = .{0, 24, 0}, offset = .{64, 0, -128}}, .{169, 96, 224, 255}};
+    split[2048] = .{.{x_axis = .{0, 24, 0}, y_axis = .{-12, 0, 0}, offset = .{52, 0, -128}}, .{45, 212, 191, 255}};
     groups: [][] Instance = .[outside, touches, slivers, crossing, split];
     path := View.[
         .{"left",  -8, .{0, 1, 0}, left,   6},
@@ -127,15 +128,15 @@ main :: () {
             mrknlib.poll_input_events();
             owner, start_error := mrknlib.begin_frame(.{17, 24, 39, 255});
             check(owner.status == .READY && !start_error, start_error);
-            ok, error = mrknlib.begin_3d(.{position = .{view.eye, 0, 0}, target = .{view.eye, 0, -1},
-                                           up = view.up, fov_y = math.PI/2, near = 64, far = 256});
+            ok, error = mrknlib.begin_mode_3d(.{position = .{view.eye, 0, 0}, target = .{view.eye, 0, -1},
+                                           up = view.up, fovy = 90});
             check(ok && !error, error);
             for copies: groups {
                 if cull ok, error = mrknlib.draw_mesh_instances_in_view(mesh, white, copies);
                 else ok, error = mrknlib.draw_mesh_instances(mesh, white, copies);
                 check(ok && !error, error);
             }
-            ok, error = mrknlib.end_3d();
+            ok, error = mrknlib.end_mode_3d();
             check(ok && !error, error);
             _, error, ok = mrknlib.end_frame(owner);
             check(ok && !error, error);

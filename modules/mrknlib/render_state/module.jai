@@ -21,12 +21,17 @@ Drawing_State :: struct {
     blending: bool;
     blend: backend.Blend;
     effect: backend.Effect;
-    view: Perspective;
+    view: View_3D;
 }
 
 Shapes_Texture :: struct {
     texture: Texture2D;
     x, y, width, height: float32;
+}
+
+Clip_Planes :: struct {
+    near: float64 = 0.05;
+    far: float64 = 4000;
 }
 
 Chosen_Blend :: struct {
@@ -59,10 +64,12 @@ Frame :: struct {
     lit_instances: [..] backend.Lit_Mesh_Data;
     batches: [..] backend.Batch;
     batch_limit: u32;
+    window_has_depth: bool;
     rectangle_calls, early_draws: s64;
     last_stats: FrameStats;
     custom_blend, separate_blend: Chosen_Blend;
     shapes: Shapes_Texture;
+    clip_planes: Clip_Planes;
     reported_error: string;
     given_warnings: [..] string;
 }
@@ -73,9 +80,10 @@ Direction :: struct {
     x, y, z: float64;
 }
 
-Perspective :: struct {
+View_3D :: struct {
     active: bool;
-    first_batch: s64;
+    orthographic: bool;
+    width, height: float64;
     position: Vector3;
     right, up, forward: Direction;
     scale_x, scale_y, near, scale_z: float64;
@@ -231,14 +239,27 @@ is_target_depth :: (texture_id: u64) -> bool {
     return texture_id > 1 && backend.is_render_target(texture_id - 1);
 }
 
-missing_texture :: (texture_id: u64, error: string) -> string {
-    return ifx is_target_depth(texture_id) then "This is the depth of a render texture. It stays empty until 3D can be drawn into render textures." else error;
+prepare_depth :: (texture_id: u64) -> error: string {
+    if !is_target_depth(texture_id) return "";
+    #if D3D12 {
+        return "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+    } else {
+        return backend.prepare_depth(texture_id - 1);
+    }
 }
+
+is_drawn_into :: (texture_id: u64) -> bool {
+    return frame.output_id && (texture_id == frame.output_id || texture_id == renderer_types.depth_id(frame.output_id));
+}
+
+DRAWN_INTO_ITSELF :: "A render texture cannot be drawn into itself. Call end_texture_mode() first.";
 
 texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside: bool, error: string {
     if !finite_region(source) return .[0, 0, 0, 0], false, "The source rectangle of a texture must be finite.";
+    error := prepare_depth(texture_id);
+    if error return .[0, 0, 0, 0], false, error;
     width, height, ready := backend.texture_size(texture_id);
-    if width == 0 return .[0, 0, 0, 0], false, missing_texture(texture_id, "Load a texture before drawing it. This one is empty or already unloaded.");
+    if width == 0 return .[0, 0, 0, 0], false, "Load a texture before drawing it. This one is empty or already unloaded.";
     if !ready return .[0, 0, 0, 0], false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     left, top := min(source.left, source.right), min(source.top, source.bottom);
     right, bottom := max(source.left, source.right), max(source.top, source.bottom);
@@ -293,7 +314,7 @@ append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rec
 }
 
 append_texture :: (texture: Texture2D, source: Source_Region, corners: [4] Vector2, tint: Color) -> bool, string {
-    if frame.output_id && texture.id == frame.output_id return false, DRAWN_INTO_ITSELF;
+    if is_drawn_into(texture.id) return false, DRAWN_INTO_ITSELF;
     bounds, outside, error := texel_bounds(texture.id, source);
     if error return false, error;
     for corners if !finite_point(it) return false, "The corners of a drawn texture must be finite.";
@@ -318,7 +339,7 @@ Patch_Axis :: struct {
 
 append_patches :: (texture: Texture2D, columns: Patch_Axis, rows: Patch_Axis, placed: Placed_Rectangle, tint: Color) -> bool, string {
     if !finite_placement(placed) return false, "The position, size, origin and rotation of a texture must be finite.";
-    if frame.output_id && texture.id == frame.output_id return false, DRAWN_INTO_ITSELF;
+    if is_drawn_into(texture.id) return false, DRAWN_INTO_ITSELF;
     whole := Source_Region.{columns.source[0], rows.source[0], columns.source[3], rows.source[3]};
     for columns.source whole.left, whole.right = min(whole.left, it), max(whole.right, it);
     for rows.source whole.top, whole.bottom = min(whole.top, it), max(whole.bottom, it);
@@ -389,6 +410,12 @@ append_clear :: (color: [4] u8) {
     array_add(*frame.batches, clear);
 }
 
+clear_window_depth :: () {
+    if !frame.window_has_depth return;
+    if frame.clip.active array_add(*frame.batches, backend.Batch.{depth = true, clip = frame.clip});
+    else frame.window_has_depth = false;
+}
+
 color_bytes :: (color: Color) -> [4] u8 {
     return .[color.r, color.g, color.b, color.a];
 }
@@ -397,12 +424,11 @@ color_bytes :: (color: Color) -> [4] u8 {
 
 #import "Basic";
 #import "mrknlib/angles";
+renderer_types :: #import "mrknlib/renderer_types";
 
 Math :: #import "Math";
 Vector2 :: Math.Vector2;
 Vector3 :: Math.Vector3;
-
-DRAWN_INTO_ITSELF :: "A render texture cannot be drawn into itself. Call end_texture_mode() first.";
 
 finite_region :: (region: Source_Region) -> bool {
     return finite_point(.{region.left, region.top}) && finite_point(.{region.right, region.bottom});

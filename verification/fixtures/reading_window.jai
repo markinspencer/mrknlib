@@ -1,7 +1,6 @@
 #import "Basic";
 #import "mrknlib";
 File_Utilities :: #import "File_Utilities";
-Math :: #import "Math";
 Win :: #import "Windows";
 capture :: #import,dir "capture";
 backend :: #import "mrknlib/vulkan";
@@ -221,9 +220,9 @@ check_files :: () {
 check_3d :: () {
     begin_drawing();
     clear_background(DARKBLUE);
-    begin_3d(.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = Math.PI / 2, near = 1, far = 8});
+    begin_mode_3d(.{position = .{4, 2, 1}, target = .{0, 2, 1}, fovy = 90});
     draw_triangle_3d(.{0, 0, 3}, .{0, 0, -1}, .{0, 5, 1}, ORANGE);
-    end_3d();
+    end_mode_3d();
     ok, error := end_drawing();
     check(ok, error);
     image := read_window("3D");
@@ -236,6 +235,7 @@ check_3d :: () {
 open_window :: (width: s32, height: s32) {
     ok, error := init_window(width, height, TITLE);
     check(ok, error);
+    check(set_clip_planes(1, 8), "set clip planes");
     set_exit_key(.NULL);
     expect_error("open without a frame", "The window has not shown a frame yet. Read it after the first end_drawing().");
     stamp, error = load_render_texture(20, 30);

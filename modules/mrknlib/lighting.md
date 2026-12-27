@@ -30,7 +30,7 @@ if upload_error return upload_error;
 defer mrknlib.release_lit_mesh(mesh);
 ```
 
-Between `begin_3d()` and `end_3d()`, draw the mesh by itself or with a live
+Between `begin_mode_3d()` and `end_mode_3d()`, draw the mesh by itself or with a live
 texture.
 
 ```jai

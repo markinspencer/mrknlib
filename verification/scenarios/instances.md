@@ -60,17 +60,17 @@ vertical field. One world unit at distance 128 spans one pixel.
 
 | Pixel | Expected RGB | Reason |
 | --- | --- | --- |
-| (96, 96) | 56, 120, 248 | The left mesh wins a tie with the orange panel. |
+| (96, 96) | 56, 120, 248 | The left mesh at distance 96 covers the orange panel at 112. |
 | (64, 112) | 96, 224, 128 | The green panel at distance 64 covers the left mesh. |
-| (168, 160) | 251, 146, 60 | Orange wins ties with magenta and the triangle. |
-| (224, 160) | 252, 216, 72 | The triangle wins a tie with the teal panel. |
-| (240, 80) | 45, 212, 191 | Teal precedes purple across the split. |
+| (168, 160) | 251, 146, 60 | Orange covers magenta at 128 and the triangle at 120, both drawn later. |
+| (224, 160) | 252, 216, 72 | The triangle covers the teal panel at 128. |
+| (240, 80) | 45, 212, 191 | Teal covers purple at 144, across the split. |
 | (320, 96) | 169, 96, 224 | The last instance extends beyond teal and hides the farther gray mesh. |
 | (344, 96) | 88, 96, 112 | The right mesh remains visible at its edge. |
-| (288, 116) | 60, 180, 246 | The second view resets depth and samples the translucent target as straight RGB. |
+| (288, 116) | 60, 180, 246 | The second view shows a stamp at distance 16 in front of the first view. It samples the translucent target as straight RGB. |
 | (288, 128) | 255, 255, 255 | The 2D rectangle covers both views. |
 
-The second camera moves 16 units right. At distance 256, the target
+The second camera moves 16 units right. At distance 16, the target
 spans columns 272 through 319 and rows 112 through 143 before the
 overlay. The background is (17, 24, 39). Expect no magenta. The
 reflected quad faces away, and the collapsed quad covers no pixels.

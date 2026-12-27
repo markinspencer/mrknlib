@@ -13,7 +13,7 @@ BACKGROUND :: m.Color.{17, 24, 39, 255};
 TAG :: m.Color.{251, 146, 60, 255};
 TRIANGLE :: m.Color.{45, 212, 191, 255};
 ABANDONED :: m.Color.{255, 0, 255, 255};
-VIEW :: m.Camera3D.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = Math.PI/2, near = 1, far = 8};
+VIEW :: m.Camera3D.{position = .{4, 2, 1}, target = .{0, 2, 1}, fovy = 90};
 WIDTH :: 320;
 HEIGHT :: 192;
 RESIZED_WIDTH :: 400;
@@ -77,11 +77,11 @@ resized_pixel :: (x: s64, y: s64) -> RGB {
 draw_scene :: () {
     ok, error := m.draw_rectangle(8, 12, 24, 16, TAG);
     check(ok && !error, error);
-    ok, error = m.begin_3d(VIEW);
+    ok, error = m.begin_mode_3d(VIEW);
     check(ok && !error, error);
     ok, error = m.draw_triangle_3d(.{2, 1.5, 1.5}, .{2, 1.5, 0.5}, .{2, 2.5, 1}, TRIANGLE);
     check(ok && !error, error);
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     check(ok && !error, error);
     w, h := m.get_screen_width(), m.get_screen_height();
     ok, error = m.draw_rectangle(.{cast(float32) (w/2 - 6), cast(float32) (h/2 - 3), 12, 6}, m.WHITE);
@@ -127,10 +127,10 @@ check_explicit_and_nested :: (window: *SDL.SDL_Window, title: string, output: st
         check(!m.is_key_pressed(.A) && m.key_state(.A).press_count == 0, "same key edge consumed once");
         check(just_pressed(.B), "nested rejection left input queued for the next update");
         draw_scene();
-        ok, error := m.begin_3d(VIEW);
+        ok, error := m.begin_mode_3d(VIEW);
         check(ok && !error, error);
         defer {
-            ok, error := m.end_3d();
+            ok, error := m.end_mode_3d();
             check(ok && !error, error);
         }
     });
@@ -141,7 +141,7 @@ check_explicit_and_nested :: (window: *SDL.SDL_Window, title: string, output: st
 draw_then_return_error :: () -> string {
     _, diagnostic := m.draw_frame(ABANDONED, #code {
         m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, ABANDONED);
-        ok, error := m.begin_3d(VIEW);
+        ok, error := m.begin_mode_3d(VIEW);
         check(ok && !error, error);
         ok, error = m.draw_circle(.{24, 24}, 8, ABANDONED);
         if !ok return error;
@@ -154,7 +154,7 @@ check_abandoned_frames :: (title: string, output: string) {
     prior_fps := m.get_fps();
     print("BEGIN abandoned frames\n");
     reason := draw_then_return_error();
-    check(contains(reason, "draw_circle") && contains(reason, "end_3d"), "return preserves the original draw error");
+    check(contains(reason, "draw_circle") && contains(reason, "end_mode_3d"), "return preserves the original draw error");
     print("draw error %\n", reason);
     check(m.frame_stats().native_draws == 0, "the early return submitted no work");
 
@@ -171,10 +171,10 @@ check_abandoned_frames :: (title: string, output: string) {
     check(visits == 2, "continue and break each target the caller's loop");
 
     status, diagnostic := m.draw_frame(ABANDONED, #code {
-        ok, error := m.begin_3d(VIEW);
+        ok, error := m.begin_mode_3d(VIEW);
         check(ok && !error, error);
     });
-    check(status == .FAILED && contains(diagnostic, "end_3d"), "unfinished view returns the presentation diagnostic");
+    check(status == .FAILED && contains(diagnostic, "end_mode_3d"), "unfinished view returns the presentation diagnostic");
     check(m.frame_stats().native_draws == 0 && m.get_fps() == prior_fps, "discarded frames never present");
     print("END abandoned frames\n");
     check(capture.check_image(title, tprint("%/retained.bmp", output), WIDTH, HEIGHT, first_size_pixel),
@@ -202,7 +202,7 @@ leave_camera_open :: () {
 }
 
 leave_view_open :: () {
-    ok, error := m.begin_3d(VIEW);
+    ok, error := m.begin_mode_3d(VIEW);
     check(ok, error);
 }
 
@@ -220,10 +220,10 @@ discard_and_present_frames :: () {
     for 1..2 check(m.draw_frame(ABANDONED, #code leave_camera_open()) == .FAILED, "discard an open camera in draw_frame");
     expect_reports(1, "end_mode_2d()", "five frames with the same reason");
     for 1..2 check(!end_drawing_after(leave_view_open), "discard an open view");
-    expect_reports(2, "end_3d()", "two frames with another reason");
+    expect_reports(2, "end_mode_3d()", "two frames with another reason");
     check(end_drawing_after(nothing), "present between the discards");
     for 1..2 check(m.draw_frame(ABANDONED, #code leave_view_open()) == .FAILED, "discard an open view in draw_frame");
-    expect_reports(3, "end_3d()", "the same reason after a presented frame");
+    expect_reports(3, "end_mode_3d()", "the same reason after a presented frame");
     owner, error := m.begin_frame(ABANDONED);
     check(owner.status == .READY, error);
     leave_camera_open();
@@ -290,6 +290,7 @@ check_close_and_timing :: (window: *SDL.SDL_Window, title: string, output: strin
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error && !m.window_should_close() && m.get_fps() == 0 && m.get_frame_time() == 0, "reopen with fresh timing");
+    check(m.set_clip_planes(1, 8), "set clip planes");
     m.set_target_fps(8);
     previous_before, previous_update: u64;
     x: float32 = 16;
@@ -500,6 +501,7 @@ main :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    check(m.set_clip_planes(1, 8), "set clip planes");
     window := ready_window();
     check(SDL.SDL_GetWindowDisplayScale(window) == 1, "use 100% display scaling");
     print("ready SDL % scale %\n", SDL.SDL_GetVersion(), SDL.SDL_GetWindowDisplayScale(window));

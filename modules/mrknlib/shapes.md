@@ -110,7 +110,7 @@ none of your points, and there is nothing to free.
 | Error | What to do |
 | --- | --- |
 | `Call begin_drawing() before draw_poly().` | Start a frame first. The message names the call. |
-| `Call end_3d() before draw_poly().` | Leave the 3D view first. |
+| `Call end_mode_3d() before draw_poly().` | Leave the 3D view first. |
 | `The positions, sizes, angles and widths of a shape must be finite.` | One number is infinite or invalid, often after a division by 0. |
 | `The points of a shape must be finite.` | The same for a list of points. |
 | `draw_spline_basis() needs at least 4 points.` | Pass more points. The message names the call and the number. |

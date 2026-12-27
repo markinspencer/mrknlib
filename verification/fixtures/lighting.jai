@@ -7,8 +7,8 @@ capture :: #import,dir "lighting";
 
 TITLE :: "mrknlib directional mesh checks";
 SIZE :: 256;
-CAMERA :: m.Camera3D.{fov_y = math.PI/2};
-MOVED_CAMERA :: m.Camera3D.{position = .{0, 3, 0}, target = .{0, 0, -4}, fov_y = math.PI/2};
+CAMERA :: m.Camera3D.{target = .{0, 0, -1}, fovy = 90};
+MOVED_CAMERA :: m.Camera3D.{position = .{0, 3, 0}, target = .{0, 0, -4}, fovy = 90};
 TURNED :: m.Transform3.{x_axis = .{1.6, 0, -1.2}, y_axis = .{0, 0.75, 0}, z_axis = .{0.3, 0, 0.4},
                         offset = .{0, 0, -10}};
 REFLECTED :: m.Transform3.{x_axis = .{-1, 0, 0}, offset = .{0, 0, -4}};
@@ -50,7 +50,7 @@ begin :: (camera: m.Camera3D = CAMERA) -> m.FrameOwner {
     owner, error := m.begin_frame(DARK);
     check(owner.status == .READY && !error, error);
     {
-        ok, error := m.begin_3d(camera);
+        ok, error := m.begin_mode_3d(camera);
         checked(ok, error);
     }
     return owner;
@@ -58,7 +58,7 @@ begin :: (camera: m.Camera3D = CAMERA) -> m.FrameOwner {
 
 present :: (owner: m.FrameOwner, out: string, name: string, draws: s64, overlay := false) {
     {
-        ok, error := m.end_3d();
+        ok, error := m.end_mode_3d();
         checked(ok, error);
     }
     if overlay {
@@ -264,7 +264,7 @@ banked_scene :: (texture: m.Texture2D) {
 
 copy_at :: (x: float32, y: float32, tint: m.Color, distance: float32 = 4) -> m.Mesh_Instance {
     scale := distance / 4;
-    return .{.{x_axis = .{0.35 * scale, 0, 0}, y_axis = .{0, 0.35 * scale, 0},
+    return .{.{x_axis = .{0.35 * scale, 0, 0}, y_axis = .{0, 0.35 * scale, 0}, z_axis = .{0, 0, scale},
                offset = .{x * scale, y * scale, -distance}}, tint};
 }
 
@@ -285,7 +285,7 @@ interleaved_scene :: (mesh: m.Lit_Mesh, unlit: m.Mesh, texture: m.Texture2D) {
     }
     {
         ok, error := m.draw_lit_mesh_instances(mesh, texture, m.Mesh_Instance.[
-            copy_at(2, -0.5, .{240, 80, 240, 255}), copy_at(2, 1, WRONG),
+            copy_at(2, -0.5, .{240, 80, 240, 255}), copy_at(2, 1, WRONG, distance = 5),
             copy_at(-2, -0.5, WRONG, distance = 5)], LIGHT);
         checked(ok, error);
     }
@@ -402,7 +402,7 @@ recovery :: (out: string, diagnostic: string, held: string) {
         checked(ok, error);
     }
     {
-        ok, error := m.end_3d();
+        ok, error := m.end_mode_3d();
         checked(ok, error);
     }
     print("BEGIN failed presentation\n");
@@ -448,6 +448,7 @@ main :: () {
         m.set_config_flags(.WINDOW_RESIZABLE);
         ok, error := m.init_window(SIZE, SIZE, TITLE);
         checked(ok, error);
+        check(m.set_clip_planes(0.1, 1000), "set clip planes");
     }
     if args.count == 2 lighting(args[1]);
     else recovery(args[1], args[2], ifx args.count == 4 then args[3] else "");

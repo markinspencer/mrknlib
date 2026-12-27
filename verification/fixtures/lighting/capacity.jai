@@ -19,6 +19,7 @@ main :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(256, 256, TITLE);
     assert(ok && !error, error);
+    assert(m.set_clip_planes(0.1, 1000), "set clip planes");
     defer m.close_window();
 
     vertices := NewArray(VERTEX_LIMIT, m.Mesh_Vertex);
@@ -48,12 +49,11 @@ main :: () {
     m.poll_input_events();
     owner, begin_error := m.begin_frame(.{17, 24, 39, 255});
     assert(owner.status == .READY && !begin_error, begin_error);
-    Math :: #import "Math";
-    ok, error = m.begin_3d(.{fov_y = Math.PI/2});
+    ok, error = m.begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     assert(ok && !error, error);
     ok, error = m.draw_mesh(mesh, texture);
     assert(ok && !error, error);
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     assert(ok && !error, error);
     _, error, ok = m.end_frame(owner);
     assert(ok && !error && m.frame_stats().native_draws == 1, error);

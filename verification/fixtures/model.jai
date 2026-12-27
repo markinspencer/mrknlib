@@ -1,6 +1,5 @@
 #import "Basic";
 #import "String";
-math :: #import "Math";
 Win :: #import "Windows";
 mrknlib :: #import "mrknlib";
 capture :: #import,dir "capture";
@@ -126,11 +125,11 @@ present :: (title: string, file: string, mesh: mrknlib.Mesh, texture: mrknlib.Te
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, error);
     ok: bool;
-    ok, error = mrknlib.begin_3d(.{position = .{0, 0, z}, target = .{}, fov_y = math.PI/2});
+    ok, error = mrknlib.begin_mode_3d(.{position = .{0, 0, z}, fovy = 90});
     check(ok && !error, error);
     ok, error = mrknlib.draw_mesh(mesh, texture);
     check(ok && !error, error);
-    ok, error = mrknlib.end_3d();
+    ok, error = mrknlib.end_mode_3d();
     check(ok && !error, error);
     check(mrknlib.release_mesh(mesh), "release queued mesh");
     _, error, ok = mrknlib.end_frame(owner);
@@ -149,6 +148,7 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(512, 384, title);
     check(ok && !error, error);
+    check(mrknlib.set_clip_planes(0.1, 1000), "set clip planes");
     print("ready %\n", title);
 
     direct, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);

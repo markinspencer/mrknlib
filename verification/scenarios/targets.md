@@ -89,12 +89,12 @@ RGB (120, 200, 248).
 4. An ordinary texture inside a `RenderTexture2D` must survive
    `unload_render_texture`, which returns `false`. `target.depth` must have the
    size of its render texture, a number that no other texture gets, and the same
-   lifetime. Reading, drawing and unloading it must return `false` and name the
-   reason. Check `Depth handles` in the log.
+   lifetime. Reading and unloading it must return `false` and name the
+   reason. The [3D view scenario](views-3d.md) covers its picture. Check `Depth handles` in the log.
 5. The last three frames draw into a target before the frame starts and into
    another one inside it, with `begin_drawing`, `begin_frame` and `draw_frame`.
    Before the first target, between the two passes and after the second one,
-   rectangles, textures, text, `clear_background`, `begin_effect` and `begin_3d`
+   rectangles, textures, text, `clear_background`, `begin_effect` and `begin_mode_3d`
    must fail with `Call begin_drawing() before`. `begin_drawing.bmp`,
    `begin_frame.bmp` and `draw_frame.bmp` show a red, a green, a blue and a
    yellow column, each 80 by 120, over blue (36, 72, 108).

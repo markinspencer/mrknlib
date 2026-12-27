@@ -58,10 +58,10 @@ with its `.dxil` files and digests for shader failure checks.
 
 | Scenario | Draws per frame | What to inspect |
 | --- | --- | --- |
-| [Camera](camera3.md) | 3, 3, 3, 3 | Orange stays in front in both orders. Check the turquoise near cut, hidden back face, equal-depth tie, resized marker and second view. |
+| [Camera](camera3.md) | 3, 3, 3, 3 | Orange stays in front in both orders. Check the turquoise near cut, hidden back face, resized marker and second view. |
 | [Mesh](mesh.md) | 3, 1 | Check both cubes, the white triangle, texture orientation and the replacement mesh. |
 | [OBJ](model.md) | 1, 1, 1 | Compare the direct and reloaded front images and the view from behind. |
-| [Instances](instances.md) | 8 | Check the rectangle over the panels, the triangle between mesh draws and the tie across a split. |
+| [Instances](instances.md) | 8 | Check the rectangle over the panels, the triangle between mesh draws and the overlap across a split. |
 | [Frustum](frustum.md) | 7, 7, 7, 7, 6, 5, 6, 5 | Each camera pose must match with culling off and on, including single-row slivers. |
 
 ## Check native work and lifetimes
@@ -78,7 +78,8 @@ dropping a contact would leave all pixels unchanged.
 Follow each queued mesh, texture and upload through the submission
 that uses it. Check that stale handles fail immediately. Require a
 completed fence before the backend overwrites or releases GPU data.
-Check depth recreation on resize and the clear at each new 3D view.
+Check depth recreation on resize. The first 3D draw of a frame clears the depth, and
+later views of the frame do not.
 Inspect [diagnostics](renderers.md#inspect-diagnostics) for each
 renderer through shutdown. Record unavailable debug layers and
 investigate warnings, errors, hazards, unfinished fences or live objects.

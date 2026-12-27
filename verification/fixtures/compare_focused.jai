@@ -1,6 +1,5 @@
 #load "compare_scene.jai";
 #load "lighting_scene.jai";
-math :: #import "Math";
 
 CHECK_FRAMES :: 2;
 CHECKER_SIZE :: 64;
@@ -35,6 +34,7 @@ Focused_Scene :: struct {
     width: s32 = WIDTH;
     height: s32 = HEIGHT;
     camera: m.Camera3D;
+    near: float32 = 0.1;
     input: Mesh_Input;
     image: Image;
     copies: [] m.Mesh_Instance;
@@ -61,7 +61,7 @@ sprite_scene :: () -> Focused_Scene {
 
 mosaic_scene :: (explicit_white: bool) -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MOSAIC, width = 640, height = 360, explicit_white = explicit_white};
-    scene.camera = .{position = .{0, 0, 5}, target = .{}};
+    scene.camera = .{position = .{0, 0, 5}, fovy = 60};
     scene.input = mesh_input(TILE_QUAD, QUAD_INDICES, lit = false);
     scene.image = image_from(2, 2, TILE_TEXELS);
     scene.copies = NewArray(4, m.Mesh_Instance);
@@ -75,6 +75,7 @@ mosaic_scene :: (explicit_white: bool) -> Focused_Scene {
 
 matched_scene :: (lit: bool) -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MESH, width = 800, height = 600, light = LIGHT};
+    scene.camera = .{target = .{0, 0, -1}, fovy = 60};
     surfaces := surface();
     vertices: [SURFACE_COUNT] m.Mesh_Vertex;
     for *vertex, i: vertices vertex.* = .{surfaces[i].position, surfaces[i].uv};
@@ -91,7 +92,7 @@ matched_scene :: (lit: bool) -> Focused_Scene {
 
 filtered_scene :: (filter: m.TextureFilter) -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MESH, width = 384, height = 256, filter = filter};
-    scene.camera = .{position = .{0, 0, 1}, target = .{0, 0, 0}, fov_y = math.PI / 2};
+    scene.camera = .{position = .{0, 0, 1}, target = .{0, 0, 0}, fovy = 90};
     scene.input = mesh_input(FLOOR, QUAD_INDICES, lit = false);
     scene.image = image_from(CHECKER_SIZE, CHECKER_SIZE, checker(), mipmaps = filter == .TRILINEAR);
     scene.copies = NewArray(3, m.Mesh_Instance);
@@ -116,7 +117,7 @@ checker :: () -> [] u8 {
 
 grid_scene :: (grid: Grid, lit := false, tiled := false) -> Focused_Scene {
     TILE_SCALE :: 1.0 / 8;
-    scene := Focused_Scene.{drawing = .MESH, camera = CAMERA, light = SURFACE_LIGHT};
+    scene := Focused_Scene.{drawing = .MESH, camera = CAMERA, near = CLIP_NEAR, light = SURFACE_LIGHT};
     source := make_grid(grid);
     scene.input = mesh_input(source.vertices, source.indices, lit);
     scene.image = image_from(3, 2, array_copy(source.pixels));
@@ -154,10 +155,10 @@ draw :: (scene: Focused_Scene) {
         accept(#code m.draw_text("30 FPS", 16, 16, 20, m.RAYWHITE));
         return;
     }
-    accept(#code m.begin_3d(scene.camera));
+    accept(#code m.begin_mode_3d(scene.camera));
     if scene.drawing == .MOSAIC draw_mosaic(scene);
     else draw_meshes(scene);
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     if scene.drawing == .MOSAIC accept(#code m.draw_text(scene.font, "Scroll to zoom", .{236, 16}, xx (scene.font.base_size * 2), 0, m.WHITE));
 }
 
@@ -240,6 +241,7 @@ main :: () {
 
     window_start := ticks();
     title := open_scene(config, scene.width, scene.height);
+    check(m.set_clip_planes(scene.near, CLIP_FAR), "set clip planes");
     scene.white = upload_image(image_from(1, 1, WHITE_TEXEL));
     error: string;
     if scene.drawing == .MOSAIC scene.font, error = m.load_font("assets/fonts/6x13.bdf");

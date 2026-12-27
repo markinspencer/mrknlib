@@ -69,7 +69,8 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
     } else {
         if window.handle == null return false, NO_WINDOW;
         if !texture return false, NOT_LIVE;
-        if !backend.texture_size(texture.id) return false, missing_texture(texture.id, NOT_LIVE);
+        if is_target_depth(texture.id) return false, ONLY_DRAWN;
+        if !backend.texture_size(texture.id) return false, NOT_LIVE;
         if texture.id == frame.output_id return false, STILL_DRAWN;
         error: string;
         if backend.is_render_target(texture.id) {
@@ -246,6 +247,7 @@ platform :: #import "mrknlib/platform";
 using platform;
 
 NOT_LIVE :: "Provide a live texture. This one is empty or already unloaded.";
+ONLY_DRAWN :: "This is the depth of a render texture. It can be drawn, but not changed or loaded as an image.";
 NO_CONTENTS :: "This render texture has no contents. Draw into it after begin_texture_mode() first.";
 MAX_TEXTURE_FILE_BYTES :: 128 * 1024 * 1024;
 MAX_TEXTURE_FILE_EDGE :: 16384;
@@ -267,8 +269,9 @@ open_texture_file :: (file_name: string) -> Texture2D, string {
 
 download_image :: (texture: Texture2D) -> Image, string {
     if window.handle == null return .{}, NO_WINDOW;
+    if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
     width, height, has_contents := backend.texture_size(texture.id);
-    if !width return .{}, missing_texture(texture.id, NOT_LIVE);
+    if !width return .{}, NOT_LIVE;
     if texture.id == frame.output_id return .{}, "Call end_texture_mode() before reading this render texture.";
     if !has_contents return .{}, NO_CONTENTS;
 
@@ -296,8 +299,9 @@ pixels_as :: (bytes: [] u8, $Pixel: Type) -> [] Pixel {
 
 setting_error :: (texture: Texture2D) -> string {
     if window.handle == null return NO_WINDOW;
-    if !backend.texture_size(texture.id) return missing_texture(texture.id, NOT_LIVE);
-    return "";
+    error := prepare_depth(texture.id);
+    if error return error;
+    return ifx backend.texture_size(texture.id) then "" else NOT_LIVE;
 }
 
 #if !D3D12 {
@@ -308,8 +312,9 @@ setting_error :: (texture: Texture2D) -> string {
 
     changed_area :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> backend.Pixel_Area, error: string {
         if window.handle == null return .{}, NO_WINDOW;
+        if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
         width, height := backend.texture_size(texture.id);
-        if !width return .{}, missing_texture(texture.id, NOT_LIVE);
+        if !width return .{}, NOT_LIVE;
         if texture.id == frame.output_id return .{}, STILL_DRAWN;
         edges := float64.[rec.x, rec.y, rec.width, rec.height];
         for edges if !(it >= 0) || it > 0x7fff_ffff return .{}, OUTSIDE;

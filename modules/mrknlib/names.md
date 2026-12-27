@@ -9,8 +9,8 @@ first section lists what it cannot find. The last two are the
 ## What changed without a new name
 
 - **Angles.** 2D drawing calls take degrees, as raylib does. `Camera2D.rotation`
-  is in degrees too. `rotation(radians)` of a `Transform2`, `fov_y` of a
-  `Camera3D` and the matrix and quaternion calls still take radians.
+  is in degrees too, and so is `Camera3D.fovy`. `rotation(radians)` of a
+  `Transform2` and the matrix and quaternion calls still take radians.
 - **Window size.** The title moved to the end. The window keeps its size unless
   you call `set_config_flags(.WINDOW_RESIZABLE)` first.
 - **Exit key.** Escape closes the window. `set_exit_key(.NULL)` turns that off.
@@ -18,6 +18,18 @@ first section lists what it cannot find. The last two are the
   off.
 - **2D camera.** `offset` counts from the top left corner of the window and no
   longer from the middle. The camera no longer follows a resize by itself.
+- **3D camera.** Without a `target` it looks at the origin and no longer at
+  (0, 0, -1).
+  `Camera3D.{}` therefore has no direction, and `begin_mode_3d` returns an error.
+  The angle of view is 45 degrees and no longer 60. The camera shows what is
+  between 0.05 and 4000 units away. That used to be 0.1 and 1000.
+- **3D views.** Several views of one frame share their depth. Something near from the
+  first view covers something far in the second. Call `clear_background` between
+  them to start over. At the same distance the later drawing wins and no longer the
+  first. A point exactly on the far plane is visible.
+- **3D camera movement.** `update_camera` takes its time from `get_frame_time()`.
+  The right stick turns by up to 0.006 radians per call at any frame rate.
+- **Rays.** `Ray.{}` has no direction. It used to point along -Z.
 - **Text size.** `font_size` is a height in pixels and no longer a multiple. The
   first `draw_text` argument is the text, or the font if you pass one.
 - **Mouse.** `get_mouse_delta()` ignores the scale of `set_mouse_scale`. Mouse
@@ -205,7 +217,32 @@ becomes:
 camera := Camera2D.{target = .{18, 4}, offset = .{400, 225}, zoom = 2};
 ```
 
-The other camera calls keep their names.
+### 3D camera
+
+| Old | New |
+| --- | --- |
+| `begin_3d(camera)`, `end_3d()` | `begin_mode_3d(camera)`, `end_mode_3d()` |
+| `Camera3D.fov_y` in radians | `Camera3D.fovy` in degrees |
+| `Camera3D.near`, `Camera3D.far` | `set_clip_planes(near, far)` for every camera |
+| `project_to_screen(camera, world, size)` | `get_world_to_screen(position, camera)`, or with `width` and `height` at the end |
+| `screen_to_ray(camera, screen, size)` | `get_screen_to_world_ray(position, camera)`, or with `width` and `height` at the end |
+| `camera_matrix(camera)` | `get_camera_matrix(camera)` |
+| `update_camera(*camera, mode, seconds)` | `update_camera(*camera, mode)` |
+| `move_camera(*camera, forward, right, up, yaw, pitch, roll, zoom)` | `update_camera(*camera, .{forward, right, up}, .{yaw, pitch, roll}, zoom)` with the turns in degrees |
+| `Camera_Mode` | `CameraMode` |
+
+To keep the picture of an old camera, write its defaults down. The old `target` was
+the fixed point (0, 0, -1), wherever the camera stood. Set the planes after
+`init_window`:
+
+```jai
+set_clip_planes(0.1, 1000);
+camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
+```
+
+`get_world_to_screen` gives the mirrored place for a point behind the camera, with
+`false`. `project_to_screen` used to give (0, 0). A failed
+`get_screen_to_world_ray` gives a `Ray` of zeros.
 
 ## Sound
 
@@ -370,6 +407,9 @@ imports a name.
 
 | Calls | What they do |
 | --- | --- |
+| `set_clip_planes`, `Camera3D.projection`, `get_camera_projection_matrix` | [The near and far plane](cameras.md#near-and-far) and [cameras without perspective](cameras.md#3d-camera) |
+| `camera_yaw`, `camera_pitch`, `camera_move_forward` and others, `get_camera_forward` | [Single steps of a 3D camera](cameras.md#move-the-camera-yourself) |
+| `draw_line_3d`, `target.depth` | [Lines in a 3D view](3d.md#3d-view) and [the depth of a render texture](textures.md#the-depth-of-a-render-texture). `begin_mode_3d` also works in render textures, clips and blend modes. |
 | `begin_mode_2d`, `end_mode_2d` | Draw through a [2D camera](cameras.md#2d-camera). You no longer move each point yourself. |
 | `draw_triangle`, `draw_triangle_fan`, `draw_triangle_strip`, `draw_poly`, `draw_rectangle_rounded`, `draw_circle_sector`, `draw_ring`, `draw_ellipse` | [Filled shapes](shapes.md#filled-shapes) |
 | `draw_rectangle_gradient_v`, `draw_rectangle_gradient_h`, `draw_rectangle_gradient`, `draw_triangle_gradient`, `draw_circle_gradient` | [Shapes that change color](shapes.md#color-gradients) |

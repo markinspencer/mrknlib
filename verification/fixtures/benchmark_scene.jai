@@ -2,6 +2,8 @@ WIDTH :: 800;
 HEIGHT :: 600;
 SEED :: 173;
 BACKGROUND :: mrknlib.Color.{17, 24, 39, 255};
+CLIP_NEAR :: 0.1;
+CLIP_FAR :: 1000;
 
 VERTICES :: mrknlib.Mesh_Vertex.[
     .{.{-1, -1, 0}, .{0, 1}}, .{.{ 1, -1, 0}, .{1, 1}},
@@ -36,7 +38,7 @@ set_scene :: (objects: [] mrknlib.Mesh_Instance, sparse: bool) -> mrknlib.Camera
         object.tint = object_tint(index);
     }
 
-    camera := mrknlib.Camera3D.{fov_y = math.PI/2};
+    camera := mrknlib.Camera3D.{target = .{0, 0, -1}, fovy = 90};
     if sparse {
         camera.position.x = 720;
         camera.target.x = 720;
@@ -76,7 +78,6 @@ expected_pixel :: (x: s64, y: s64) -> [3] u8 {
 
 #scope_file
 
-math :: #import "Math";
 
 Grid :: struct {
     columns, rows, half_side: s64;

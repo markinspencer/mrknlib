@@ -6,7 +6,7 @@ label :: "Scroll to zoom";
 size :: 2;
 
 Scene :: struct {
-    camera: m.Camera3D = .{position = .{0, 0, 5}, target = .{}};
+    camera: m.Camera3D = .{position = .{0, 0, 5}, fovy = 60};
     quad: m.Mesh;
     tile: m.Texture2D;
     copies: [4] m.Mesh_Instance;
@@ -15,7 +15,7 @@ Scene :: struct {
 }
 
 draw :: (scene: *Scene) -> string {
-    ok, error := m.begin_3d(scene.camera);
+    ok, error := m.begin_mode_3d(scene.camera);
     if !ok return error;
     pose := m.Transform3.{offset = .{-2, 0, 0}};
     mint := m.Color.{65, 211, 175, 255};
@@ -25,7 +25,7 @@ draw :: (scene: *Scene) -> string {
     if !ok return error;
     ok, error = m.draw_mesh_instances(scene.quad, instances = scene.copies, texture = scene.tile);
     if !ok return error;
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     if !ok return error;
 
     width := m.get_screen_width();

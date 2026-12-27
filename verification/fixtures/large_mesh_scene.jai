@@ -1,6 +1,8 @@
 WIDTH :: 1280;
 HEIGHT :: 720;
-CAMERA :: mrknlib.Camera3D.{fov_y = math.PI/2, near = 1, far = 1000};
+CAMERA :: mrknlib.Camera3D.{target = .{0, 0, -1}, fovy = 90};
+CLIP_NEAR :: 1;
+CLIP_FAR :: 1000;
 BACKGROUND :: mrknlib.Color.{17, 24, 39, 255};
 LATER_BACKGROUND :: mrknlib.Color.{39, 17, 24, 255};
 
@@ -76,7 +78,6 @@ later_pixel :: (x: s64, y: s64) -> [3] u8 {
 
 #scope_file
 
-math :: #import "Math";
 
 MARKERS :: mrknlib.Mesh_Vertex.[
     .{.{-248, 115, -180}, .{0.5, 0.75}}, .{.{-248, 35, -180}, .{0.5, 0.75}},

@@ -480,6 +480,6 @@ left and right, starting with the left channel.
 | Part | Not there yet |
 | --- | --- |
 | Images | Text on images |
-| Direct3D 12 | Clip, blend modes, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots |
+| Direct3D 12 | Clip, blend modes, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots, transparent colors in 3D, 3D in a render texture and its depth |
 | Shaders | Your own shaders in 2D |
 | Sound | Music, other files than WAV, pitch, pan and pause |

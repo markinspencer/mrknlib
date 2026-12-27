@@ -66,7 +66,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
     if owner.status != .READY || error check(false, tprint("begin_frame %", error));
     submit := ticks();
     ok: bool;
-    ok, error = mrknlib.begin_3d(camera);
+    ok, error = mrknlib.begin_mode_3d(camera);
     check(ok && !error, error);
     if path != .REFERENCE {
         if path == .CULLED {
@@ -85,7 +85,7 @@ render :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, camera: mrknlib.Camer
         }
         sample.accepted = sample.submissions;
     }
-    ok, error = mrknlib.end_3d();
+    ok, error = mrknlib.end_mode_3d();
     submitted := ticks();
     check(ok && !error, error);
     _, error, ok = mrknlib.end_frame(owner);
@@ -223,6 +223,7 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    check(mrknlib.set_clip_planes(CLIP_NEAR, CLIP_FAR), "set clip planes");
     mesh, mesh_error := mrknlib.create_mesh(VERTICES, INDICES);
     check(mesh.id && !mesh_error, mesh_error);
     texture, texture_error := mrknlib.load_texture_from_image(.{data = PIXELS, width = 2, height = 2});

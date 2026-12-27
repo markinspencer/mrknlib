@@ -32,7 +32,7 @@ BMPs and check the renderer and format in `recovery.log`.
 
 | Check | Expected result |
 | --- | --- |
-| Abandon a view while the prior frame used its mesh and texture | The collinear triangle reports its original diagnostic. Both released handles become invalid. `prior-mesh.bmp` is solid RGB 17, 83, 211 from the preceding submission. |
+| Abandon a view while the prior frame used its mesh and texture | The triangle with a corner that is not a number reports its original diagnostic. Both released handles become invalid. `prior-mesh.bmp` is solid RGB 17, 83, 211 from the preceding submission. |
 | Abandon an initialized and a fresh target | The two retained images match the previous frame. The initialized target contains exactly RGBA 39, 170, 99, 255 at each texel. Reading the fresh target reports that it has no submitted contents. In the first ready frame after abandoning it, `draw_texture(fresh.texture, ...)` fails with an uninitialized-target diagnostic before valid recovery drawing. |
 | Abandon an active effect | The diagnostic about a position that is not a number reaches the caller after cancellation. A copy survives a temporary storage reset. `retained-after-effect.bmp` matches the previous frame. The next sprite succeeds with an empty diagnostic. |
 | Draw the next frame after each error | The RGB 17, 24, 39 background surrounds an orange 48 by 32 rectangle at (8, 12) and a green 32 by 32 sprite at (96, 16). No canceled work appears. |

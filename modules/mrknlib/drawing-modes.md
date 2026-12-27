@@ -43,7 +43,9 @@ main :: () {
 
 - The rectangle is in pixels of the window, or of the render texture you draw
   into. A camera does not move it.
-- `clear_background` clears only the inside.
+- `clear_background` clears only the inside, also the depth of 3D there.
+- It cuts off a [3D view](3d.md#what-covers-what) too. You can call it before the
+  view or inside it.
 - The rectangle may reach past the edges. If it is empty, nothing is drawn.
 - A render texture starts without a rectangle. After `end_texture_mode` the one
   from before is active again.
@@ -83,6 +85,8 @@ end_drawing();
 | `set_blend_factors_separate(source_rgb, destination_rgb, source_alpha, destination_alpha, equation_rgb, equation_alpha)` | Chooses the factors for `.CUSTOM_SEPARATE`. |
 
 - `clear_background` ignores the mode.
+- It also applies to a [3D view](3d.md#transparent-colors). You can call it before
+  the view or inside it.
 - A render texture starts without a mode. After `end_texture_mode` the one from
   before is active again.
 - In a render texture, `.ALPHA` and `.ALPHA_PREMULTIPLY` put the alpha of a
@@ -158,12 +162,12 @@ it was.
 | `Call end_scissor_mode() before starting another clip.` | Only one rectangle is active at a time. |
 | `The width and height of a clip cannot be negative.` | Swap the edges. |
 | `Call begin_scissor_mode() before end_scissor_mode().` | There is no active rectangle. |
-| `Call end_scissor_mode() before end_texture_mode().`, `Call end_scissor_mode() before begin_3d().` | End the mode first. |
+| `Call end_scissor_mode() before end_texture_mode().` | End the clip first. |
 | `Call begin_drawing() before begin_blend_mode().` | Start a frame first. |
 | `Call end_blend_mode() before starting another blend mode.` | Only one mode is active at a time. |
 | `Call set_blend_factors() before begin_blend_mode(.CUSTOM).`, `Call set_blend_factors_separate() before begin_blend_mode(.CUSTOM_SEPARATE).` | Choose the factors first. |
 | `Call begin_blend_mode() before end_blend_mode().` | There is no active mode. |
-| `Call end_blend_mode() before end_texture_mode().`, `Call end_blend_mode() before begin_3d().` | End the mode first. |
+| `Call end_blend_mode() before end_texture_mode().` | End the mode first. |
 | `Frame discarded. Call end_scissor_mode() before the frame ends.`, `Frame discarded. Call end_blend_mode() before the frame ends.` | `end_drawing` shows nothing, because the end call is missing. This error is also printed once. |
 | `begin_scissor_mode() needs the Vulkan renderer. Direct3D 12 does not support it yet.` | Build with Vulkan, the default. The calls for clips and blending return this on Direct3D 12. |
 | `Load a texture before drawing it. This one is empty or already unloaded.` | `set_shapes_texture` got an unloaded texture. |

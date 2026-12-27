@@ -59,10 +59,13 @@ Expect the first run to name `triangle.frag.spv` in the executable's `shaders` f
 a Vulkan device, four matching images, and `PASS Vulkan 3D camera`
 in the second log.
 
-Check that invalid views and vertices fail. The first frame lacks
-`end_3d()`. Expect a diagnostic naming that call and zero native draws.
-In the next frames, a nested view, an effect, a rectangle and a
-translucent triangle inside the first view must leave the image intact.
+Check that invalid views and vertices fail. Each refused camera has one mistake: no
+target, `up` along the view, a `fovy` of NaN, 180 degrees, and an orthographic
+height of 0. The fixture compares each error with the
+[guide](../../modules/mrknlib/cameras.md#errors-of-the-3d-camera). The first frame
+lacks `end_mode_3d()`. Expect a diagnostic naming that call and zero native draws.
+In the next frames, a second view with a valid camera, an effect and a rectangle
+inside the first view must leave the image intact.
 Use the [2D drawing scope checks](scope.md) to verify the rectangle's
 direct diagnostic and retry.
 
@@ -97,14 +100,13 @@ unit spans `height / (2*d)` pixels on either axis.
   of the way from base to tip in world space. The projected cut is
   one third of the way up the triangle. Check for a flat top and the
   following exact rows. The background is (17, 24, 39).
-- At upper right, a green front face (74, 222, 128) at distance 2
-  wins against a later magenta copy at equal depth. The reversed
-  winding at lower right leaves the background visible. The two
+- At upper right, check a green front face (74, 222, 128) at distance 2. The
+  reversed winding at lower right leaves the background visible. The two
   magenta faces at distances 0.5 and 16 lie outside the range 1 to 8.
   No magenta pixel may appear.
 - The second view looks down negative Z from the origin. A yellow
-  triangle (255, 216, 72) at distance 4 covers the middle of the
-  green face. If the first view's depth survives, yellow disappears.
+  triangle (255, 216, 72) at distance 1.5 covers the middle of the
+  green face.
 
 | Column | Background above cut | Teal rows inclusive | Background below base |
 | --- | --- | --- | --- |
@@ -113,11 +115,11 @@ unit spans `height / (2*d)` pixels on either axis.
 
 ## Check that the comparison detects a wrong near plane
 
-In a disposable copy, change only `SIDE_VIEW.near` in the fixture's
-camera literal from 1 to 0.25. Rebuild and run the fixture in that
+In a disposable copy, change only the 1 in the fixture's
+`set_clip_planes(1, 8)` to 0.25. Rebuild and run the fixture in that
 copy with a new output directory. Expect exit code 1 and magenta at
 (127, 33) in `near-first.bmp`. At (128, 140), teal now extends above
-the expected cut. Restore the camera, rebuild, and check all four
+the expected cut. Restore the number, rebuild, and check all four
 images again.
 
 ## Check the example

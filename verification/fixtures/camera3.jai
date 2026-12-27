@@ -12,7 +12,7 @@ RGB :: [3] u8;
 Color :: mrknlib.Color;
 Vec3 :: mrknlib.Vector3;
 Camera3 :: mrknlib.Camera3D;
-SIDE_VIEW :: Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}, fov_y = math.PI/2, near = 1, far = 8};
+SIDE_VIEW :: Camera3.{position = .{4, 2, 1}, target = .{0, 2, 1}, fovy = 90};
 MAGENTA :: Color.{255, 0, 255, 255};
 
 check :: (ok: bool, action: string) {
@@ -61,26 +61,37 @@ triangle :: (a: Vec3, b: Vec3, c: Vec3, color: Color) {
     check(ok && !error, tprint("draw_triangle_3d %", error));
 }
 
+Refused_View :: struct {
+    camera: Camera3;
+    reason: string;
+}
+
+AHEAD :: Vec3.{0, 0, -1};
+REFUSED_VIEWS :: Refused_View.[
+    .{.{}, "Camera position and target must differ."},
+    .{.{target = AHEAD, up = .{0, 0, 1}}, "Camera up must be nonzero and not parallel to the viewing direction."},
+    .{.{target = AHEAD, fovy = math.FLOAT32_NAN}, "fovy of a perspective camera must be between 0 and 180 degrees."},
+    .{.{target = AHEAD, fovy = 180}, "fovy of a perspective camera must be between 0 and 180 degrees."},
+    .{.{target = AHEAD, fovy = 0, projection = .ORTHOGRAPHIC}, "fovy of an orthographic camera must be finite and above 0."}
+];
+
 check_recovery :: () {
     mrknlib.poll_input_events();
     owner, error := mrknlib.begin_frame(MAGENTA);
     check(owner.status == .READY && !error, error);
     ok: bool;
-    for invalid: Camera3.[.{target = .{}}, .{up = .{0, 0, 1}}, .{fov_y = math.FLOAT32_NAN},
-                         .{near = 0}, .{near = 2, far = 1}] {
-        ok, error = mrknlib.begin_3d(invalid);
-        check(!ok && error, tprint("reject camera %", invalid));
+    for REFUSED_VIEWS {
+        ok, error = mrknlib.begin_mode_3d(it.camera);
+        check(!ok && error == it.reason, tprint("% gave %, %", it.camera, ok, error));
         print("Rejected camera %\n", error);
     }
-    ok, error = mrknlib.begin_3d(SIDE_VIEW);
+    ok, error = mrknlib.begin_mode_3d(SIDE_VIEW);
     check(ok && !error, error);
-    ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, 1, 1}, MAGENTA);
-    check(!ok && error, "reject collinear vertices");
     ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, math.FLOAT32_INFINITY, 1}, MAGENTA);
     check(!ok && error, "reject nonfinite vertex");
     triangle(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, MAGENTA);
     _, error, ok = mrknlib.end_frame(owner);
-    check(!ok && contains(error, "end_3d") && mrknlib.frame_stats().native_draws == 0,
+    check(!ok && contains(error, "end_mode_3d") && mrknlib.frame_stats().native_draws == 0,
           "discard unfinished 3D frame");
     print("Rejected frame %\n", error);
 }
@@ -94,15 +105,13 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, error);
     ok: bool;
-    ok, error = mrknlib.begin_3d(SIDE_VIEW);
+    ok, error = mrknlib.begin_mode_3d(SIDE_VIEW);
     check(ok && !error, error);
-    ok, error = mrknlib.begin_3d(.{});
-    check(!ok && error, "reject nested 3D");
+    ok, error = mrknlib.begin_mode_3d(SIDE_VIEW);
+    check(!ok && error == "Call end_mode_3d() before starting another 3D view.", tprint("nested view gave %, %", ok, error));
     ok, error = effects.begin_effect(.[1, 1, 1, 1]);
     check(!ok && error, "reject effect during 3D");
     mrknlib.draw_rectangle(0, 0, 64, 64, MAGENTA);
-    ok, error = mrknlib.draw_triangle_3d(.{2, 1, 2}, .{2, 1, 0}, .{2, 3, 1}, .{255, 0, 255, 128});
-    check(!ok && error, "reject translucent triangle");
 
     orange := Color.{251, 146, 60, 255};
     blue := Color.{56, 120, 248, 255};
@@ -116,15 +125,14 @@ check_frame :: (title: string, file: string, width: s32, height: s32, near_first
     triangle(.{-12, -12, 19}, .{-12, -12, 15}, .{-12, -8, 17}, MAGENTA);
 
     triangle(.{2, 2.5, -0.5}, .{2, 2.5, -1.5}, .{2, 3.5, -1}, .{74, 222, 128, 255});
-    triangle(.{2, 2.5, -0.5}, .{2, 2.5, -1.5}, .{2, 3.5, -1}, MAGENTA);
     triangle(.{2, 0.5, -0.5}, .{2, 1.5, -1}, .{2, 0.5, -1.5}, MAGENTA);
-    ok, error = mrknlib.end_3d();
+    ok, error = mrknlib.end_mode_3d();
     check(ok && !error, error);
 
-    ok, error = mrknlib.begin_3d(.{fov_y = math.PI/2, near = 1, far = 8});
+    ok, error = mrknlib.begin_mode_3d(.{target = AHEAD, fovy = 90});
     check(ok && !error, error);
-    triangle(.{3.5, 1.5, -4}, .{4.5, 1.5, -4}, .{4, 2.5, -4}, .{255, 216, 72, 255});
-    ok, error = mrknlib.end_3d();
+    triangle(.{1.3125, 0.5625, -1.5}, .{1.6875, 0.5625, -1.5}, .{1.5, 0.9375, -1.5}, .{255, 216, 72, 255});
+    ok, error = mrknlib.end_mode_3d();
     check(ok && !error, error);
     mrknlib.draw_rectangle(.{cast(float32) w/2 - 6, cast(float32) h/2 - 3, 12, 6}, .{255, 255, 255, 255});
     mrknlib.draw_rectangle(8, 8, 16, 8, ifx near_first then orange else blue);
@@ -144,6 +152,7 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(512, 256, title);
     check(ok && !error, error);
+    check(mrknlib.set_clip_planes(1, 8), "set clip planes");
     count: s32;
     windows := SDL.SDL_GetWindows(*count);
     check(windows != null && count == 1, "one fixture window");

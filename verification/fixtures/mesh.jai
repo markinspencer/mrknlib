@@ -57,13 +57,13 @@ begin_scene :: () -> mrknlib.FrameOwner {
     owner, error := mrknlib.begin_frame(.{17, 24, 39, 255});
     check(owner.status == .READY && !error, error);
     ok: bool;
-    ok, error = mrknlib.begin_3d(.{fov_y = math.PI/2});
+    ok, error = mrknlib.begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     check(ok && !error, error);
     return owner;
 }
 
 present :: (owner: mrknlib.FrameOwner, title: string, file: string, draws: s64, expected: (x: s64, y: s64) -> RGB) {
-    ok, error := mrknlib.end_3d();
+    ok, error := mrknlib.end_mode_3d();
     check(ok && !error, error);
     _, error, ok = mrknlib.end_frame(owner);
     check(ok && !error, error);
@@ -90,6 +90,7 @@ main :: () {
     mrknlib.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := mrknlib.init_window(512, 384, title);
     check(ok && !error, error);
+    check(mrknlib.set_clip_planes(0.1, 1000), "set clip planes");
     print("ready %\n", title);
 
     reject_indices(u32.[0, 1, 2, 0, 1, 3]);

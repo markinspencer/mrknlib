@@ -162,13 +162,13 @@ draw_scene :: (quad: Mesh, tile: Texture2D, leveled: Texture2D) {
 
     new_colors: Tile;
     for * new_colors it.* = NEW_LEVEL_COLOR;
-    begin_3d(.{fov_y = PI / 2});
+    begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     draw_level(quad, leveled, 0, EDGE);
     ok, error = update_texture(leveled, bytes_of(new_colors));
     check(ok, error);
     draw_level(quad, leveled, 20, EDGE);
     draw_level(quad, leveled, 40, EDGE / 2);
-    end_3d();
+    end_mode_3d();
 
     draw_texture(tile, .{0, 0}, 0, 8);
     change(tile, CHANGED, red_part());
@@ -277,13 +277,13 @@ check_mipmaps :: (directory: string) {
         change(tile, .{0, 0, EDGE, EDGE}, quarters());
         begin_drawing();
         clear_background(PANEL);
-        begin_3d(.{fov_y = PI / 2});
+        begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
         draw_shrunken(quad, checked, 0);
         draw_shrunken(quad, tile, 20);
         generate(*tile);
         draw_shrunken(quad, tile, 40);
         draw_shrunken(quad, target.texture, 60);
-        end_3d();
+        end_mode_3d();
         draw_texture(tile, .{0, 0}, 0, 8);
         change(tile, .{0, 0, EDGE, EDGE}, checkers());
         generate(*tile);
@@ -328,6 +328,7 @@ main :: () {
     check(!ok && error, "an update needs a window");
     ok, error = init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
+    check(set_clip_planes(0.1, 1000), "set clip planes");
     check_texture_pixels();
     check_target_pixels();
     check_scene(args[1]);

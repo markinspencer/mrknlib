@@ -43,7 +43,7 @@ Require an exact RGB match for each pair.
 
 - Expect the same black image for `reference.bmp` and `misplaced.bmp`.
   Look for a diagnostic naming each rectangle, line, circle, outline,
-  sprite, text or default text call and directing the caller to `end_3d()`.
+  sprite, text or default text call and directing the caller to `end_mode_3d()`.
 - In `corrected.bmp`, pixels in columns 8 through 19 and rows 12 through
   17 are white. The other 12,216 pixels stay black. The clipped draws
   return success with an empty diagnostic and add zero vertices.
@@ -104,8 +104,8 @@ if ($LASTEXITCODE) { throw "Scope example failed for $backend" }
 Expect a blue triangle on black and a 12 by 6 white rectangle at (8, 12).
 Save the client image and close the window with Escape or its close button.
 In a disposable copy of the [example](../../examples/scope.jai), move the
-rectangle draw and its error check above `end_3d()`. Rebuild and run.
-Expect exit code 1 and `Call end_3d() before draw_rectangle().` in the log.
+rectangle draw and its error check above `end_mode_3d()`. Rebuild and run.
+Expect exit code 1 and `Call end_mode_3d() before draw_rectangle().` in the log.
 This copy exits before its first frame ends. It creates no renderer, so expect
 no Vulkan validation or Direct3D 12 debug layer output.
 

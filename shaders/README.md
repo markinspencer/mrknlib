@@ -251,12 +251,16 @@ while the renderer is open. A missing or mismatched effect file causes
 Triangles use Vulkan binding 1 or Direct3D 12 input slot 0 with a
 20-byte stride. Vulkan location 0 holds a homogeneous clip position
 (`VK_FORMAT_R32G32B32A32_SFLOAT`) at
-offset 0. Location 1 holds opaque RGBA (`VK_FORMAT_R8G8B8A8_UNORM`) at
+offset 0. Location 1 holds RGBA (`VK_FORMAT_R8G8B8A8_UNORM`) at
 offset 16. Direct3D 12 uses `POSITION` and `COLOR0` at the same offsets.
 The fragment shader writes the flat color from location 0 to attachment
-0 with blending disabled. Its HLSL signature includes `SV_Position`
-before `COLOR0` so the DXIL stages agree on register 1 for the color.
-DXC omits the unused position from the SPIR-V fragment inputs.
+0. Its HLSL signature includes `SV_Position` before `COLOR0` so the DXIL
+stages agree on register 1 for the color. DXC omits the unused position
+from the SPIR-V fragment inputs.
+
+Vulkan mixes the color by alpha or by the blend mode. Direct3D 12 blends
+nothing here and only takes opaque colors. A line is two such triangles, one
+pixel wide.
 
 The camera already inverts Y for Vulkan's positive viewport height.
 The DXIL vertex shaders negate clip Y for triangles and meshes to keep
@@ -264,13 +268,18 @@ the same window coordinates. Both renderers clip depth to
 `0 <= Z <= W` before the perspective divide.
 Counterclockwise triangles face the viewer. The pipeline culls back faces.
 
-Each nonempty 3D scope keeps the window color and clears depth to 1.
-Only a smaller depth passes and writes a new value. Equal depths keep
-the first color. A fragment at depth 1 fails even on a clear pixel.
+The first 3D drawing of a frame clears the depth of the window to 1. So does the
+first one after `clear_background`. All views in between share the depth. A
+smaller or equal depth passes and writes its value. A fragment at depth 1 passes on
+a clear pixel.
 Vulkan tries `D32_SFLOAT`, `X8_D24_UNORM_PACK32`, then `D16_UNORM`
 for the current window size. Direct3D 12 uses `DXGI_FORMAT_D32_FLOAT`
 and keeps the depth image in `DEPTH_WRITE` until the window buffers
 are released. The next 2D batch draws without depth testing.
+
+On Vulkan a render texture gets a depth image of the same format with its first 3D
+view. It keeps its values between frames and rests in
+`SHADER_READ_ONLY_OPTIMAL`, so that `target.depth` can be drawn like a texture.
 
 ## Indexed meshes
 
@@ -312,7 +321,7 @@ at the bottom right. Multiply UV by the image dimensions, clamp to the
 first and last texels, then truncate to select one texel. The fragment
 stage reads mip 0 at set 0, binding 0. It converts render targets to
 straight RGB as for sprites. It multiplies RGB by the tint and writes
-alpha 1. The pipeline disables blending.
+alpha 1. The pipeline blends only inside `begin_blend_mode`.
 
 In DXIL, the vertex output and pixel input use registers 0, 1 and 2
 for `SV_Position`, `TEXCOORD0` and `COLOR0`, respectively. The same five

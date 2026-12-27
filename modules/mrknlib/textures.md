@@ -165,11 +165,10 @@ A failed call returns an empty image and a reason, and prints the reason:
 | Error | What to do |
 | --- | --- |
 | `Provide a live texture. This one is empty or already unloaded.` | Load it first. |
-| `This is the depth of a render texture. ...` | Use `target.texture`. [The depth](#the-depth-of-a-render-texture) comes later. |
+| `This is the depth of a render texture. ...` | Use `target.texture`. The [depth](#the-depth-of-a-render-texture) can only be drawn. |
 | `This render texture has no contents. Draw into it after begin_texture_mode() first.` | A new render texture has no picture yet. |
 | `Call end_texture_mode() before reading this render texture.` | You are still drawing into it. |
 | `The window shows an earlier picture of a render texture that was drawn again in this frame. Call end_drawing() first.` | Read it after the frame, or draw it to the window after its last change. |
-| `Call end_3d() before reading or changing a render texture.` | End the 3D view first. |
 | `This render texture was drawn in the current frame. Read or change it after end_drawing(). ...` | Only on Direct3D 12. |
 
 ## Take a screenshot
@@ -410,15 +409,30 @@ blend correctly later.
 
 ### The depth of a render texture
 
-`target.depth` is a texture of its own, as in raylib, with the size of the target
-and the format `UNCOMPRESSED_R32`. 3D cannot be drawn into render textures yet, so
-it is empty and takes no memory.
+`target.depth` is a texture of its own, as in raylib. It shows how far away the
+things in the [3D view](3d.md#draw-into-a-render-texture) of this target are:
 
+```jai
+draw_texture(target.depth, 0, 0);
+```
+
+Only red is used. It is 0 on the near plane and 255 on the far plane and where
+nothing was drawn. An orthographic camera shows distances evenly. With a perspective
+camera most of the picture is nearly 255, so bring the planes closer with
+[`set_clip_planes`](cameras.md#near-and-far).
+
+- The depth has the size of the target and the format `UNCOMPRESSED_R32`. It takes
+  memory, 4 bytes per pixel, only from the first 3D view or the first drawing of the
+  depth on. A new depth is 255 everywhere.
+- It stays from frame to frame. `clear_background` in the target clears it.
+- You can also draw it on a mesh, with the filter `.POINT`, and set its filter and
+  wrap. It cannot be changed or loaded as an image.
+- While you draw into the target, neither of its two textures can be drawn.
 - `is_texture_valid(target.depth)` is true while the target lives.
-- `draw_texture(target.depth, ...)` and every other call that needs its picture
-  return `false` and say so. Later they will show the distances of the 3D view.
 - `unload_render_texture(target)` frees both textures, and `unload_texture(target.depth)`
   returns `false`. `resize_render_texture` returns a target with a new depth.
+- This needs the Vulkan renderer. On Direct3D 12 a call that needs the depth returns
+  `false`.
 
 ### Colors above white
 

@@ -56,7 +56,7 @@ position.
 | Toggle after `end_texture_mode` or during a frame | The next frame fills the window |
 | Drawing after a toggle in the same frame, also when it came inside `begin_texture_mode` | The marks are in the new corners of that frame. The render texture keeps its size. |
 | Toggle between `begin_scissor_mode` and `end_scissor_mode`, on Vulkan | The clip keeps its pixels |
-| Toggle between `begin_3d` and `end_3d` | A square stays a square |
+| Toggle between `begin_mode_3d` and `end_mode_3d` | A square stays a square |
 | `set_window_position` | The client area starts at that point, also from maximized and minimized. In fullscreen it applies after the return. |
 | Each flag before `init_window`, set and cleared later | The window opens in that state and leaves it. A frame does not move the picture. |
 | Hidden | Drawing goes on. Size, place and fullscreen changed meanwhile are there when the window appears. |

@@ -90,11 +90,7 @@ draw_lights :: (texture: Texture2D, small: RenderTexture2D) {
 
     ok, error = begin_blend_mode(.ALPHA);
     check_rejected(ok, error, "Call end_blend_mode() before starting another blend mode.");
-    ok, error = begin_3d(.{position = .{0, 0, 5}});
-    check_rejected(ok, error, "Call end_scissor_mode() before begin_3d().");
     end_scissor_mode();
-    ok, error = begin_3d(.{position = .{0, 0, 5}});
-    check_rejected(ok, error, "Call end_blend_mode() before begin_3d().");
 
     ok, error = begin_texture_mode(small);
     check(ok, error);

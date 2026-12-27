@@ -1,7 +1,8 @@
 # Cameras, picking and camera movement
 
 A 2D camera moves, turns and zooms everything you draw inside
-`begin_mode_2d`. The 3D calls build picking rays and move a 3D camera.
+`begin_mode_2d`. A [3D camera](#3d-camera) shows a world with depth, tells you what
+the mouse points at and moves with the keyboard, the mouse and a gamepad.
 
 ## 2D camera
 
@@ -85,107 +86,127 @@ stays as it was.
 | `Call end_mode_2d() before starting another camera.` | Only one camera is active at a time. |
 | `The offset, target, rotation and zoom of a camera must be finite.` | One of them is infinite or not a number, often after a division by zero. |
 | `Call begin_mode_2d() before end_mode_2d().` | There is no active camera. |
-| `Call end_mode_2d() before end_texture_mode().`, `Call end_mode_2d() before begin_3d().` | End the camera first. |
+| `Call end_mode_2d() before end_texture_mode().`, `Call end_mode_2d() before begin_mode_3d().` | End the camera first. |
 | `Frame discarded. Call end_mode_2d() before the frame ends.` | `end_drawing` shows nothing, because `end_mode_2d` is missing. This error is also printed once. |
 
 With a zoom of 0 nothing appears. The two position calls return (0, 0) when the
 result is not a finite number, for example `get_screen_to_world_2d` with a zoom
 of 0. The matrix call returns the identity matrix and `false`.
 
-## Viewport size of the 3D calls
-
-The 3D conversions take the size of the viewport and work without a window.
-For the window, use its current size:
-
-```jai
-window_viewport :: () -> Vector2 {
-    return .{xx get_screen_width(), xx get_screen_height()};
-}
-```
-
-Then `screen_to_ray(camera, get_mouse_position(), window_viewport())` is
-raylib's `GetScreenToWorldRay`. For a render texture, pass its size. Angles of a
-3D camera are in radians.
+## 3D camera
 
 ```jai
 #import "Basic";
 #import "mrknlib";
 
 main :: () {
-    camera := Camera3D.{position = .{0, 0, 5}, target = .{0, 0, 0}, fov_y = 1.5707963};
-    size := Vector2.{200, 100};
-    pixel, visible := project_to_screen(camera, .{1, 0, 0}, size);
-    if visible print("%\n", pixel);
+    init_window(800, 450, "A camera in a 3D world");
+    defer close_window();
+    set_target_fps(60);
+    disable_cursor();
 
-    ray, ok := screen_to_ray(camera, .{100, 50}, size);
-    if ok print("%\n", ray.direction);
+    camera := Camera3D.{position = .{0, 2, 4}, target = .{0, 2, 0}, fovy = 60};
+    while !window_should_close() {
+        update_camera(*camera, .FIRST_PERSON);
+
+        begin_drawing();
+        clear_background(RAYWHITE);
+        begin_mode_3d(camera);
+        draw_triangle_3d(.{-1, 1, 0}, .{1, 1, 0}, .{0, 3, 0}, MAROON);
+        end_mode_3d();
+
+        place, in_front := get_world_to_screen(.{0, 3.2, 0}, camera);
+        if in_front draw_text("Tree", xx place.x, xx place.y, 20, DARKGREEN);
+        end_drawing();
+        reset_temporary_storage();
+    }
 }
 ```
 
-This prints `{110, 50}` and `{0, 0, -1}`.
+W, A, S, D and the mouse move you around the triangle. The label is drawn after
+`end_mode_3d` and stays above it.
 
-## 3D camera
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `position` | Where the camera is | (0, 0, 0) |
+| `target` | The point it looks at | (0, 0, 0) |
+| `up` | Which way is up in the picture | (0, 1, 0) |
+| `fovy` | Perspective: the vertical angle of view in degrees. Orthographic: the height of the view in units of the world. | 45 |
+| `projection` | `.PERSPECTIVE` or `.ORTHOGRAPHIC` | `.PERSPECTIVE` |
+
+Set `position` or `target`. A camera that looks at its own position shows
+nothing, and `begin_mode_3d` returns an error. `Camera` is a second name for
+`Camera3D`, as in raylib.
+
+With `.PERSPECTIVE` far things are smaller. With `.ORTHOGRAPHIC` everything keeps
+its size at any distance, as in a plan or an isometric game. `fovy = 10` then
+shows 10 units from the bottom to the top of the picture.
+
+What you can draw between `begin_mode_3d` and `end_mode_3d` is in the
+[3D guide](3d.md).
+
+### Near and far
+
+A camera shows what is between 0.05 and 4000 units in front of it. Change that
+with `set_clip_planes`:
+
+```jai
+set_clip_planes(1, 20000);
+```
+
+The planes hold for every camera until the next call. Every new window starts with
+0.05 and 4000 again, so call `set_clip_planes` after `init_window`. Closing the
+window sets them back too. An `init_window` that fails leaves them alone. A view
+that has begun keeps the planes it started with. raylib's name is
+`rlSetClipPlanes`.
+
+Keep `near` as large as your scene allows. With a very small `near` and a large
+`far`, surfaces that are close together flicker in the distance.
+
+### From the world to the window and back
 
 | Call | Result |
 | --- | --- |
-| `project_to_screen(camera, world, size)` | Screen position of a 3D point, then `ok` |
-| `screen_to_ray(camera, screen, size)` | `Ray` through a screen position, then `ok` |
-| `camera_matrix(camera)` | View matrix, then `ok` |
+| `get_world_to_screen(position, camera)` | The place in the window where a point of the world appears, then `in_front` |
+| `get_world_to_screen(position, camera, width, height)` | The same in a picture of this size, such as a render texture |
+| `get_screen_to_world_ray(position, camera)` | A `Ray` that starts at the camera and goes through a place in the window, then `ok` |
+| `get_screen_to_world_ray(position, camera, width, height)` | The same in a picture of this size |
+| `get_camera_matrix(camera)` | The view as a `Matrix`, then `ok` |
+| `get_camera_view_matrix(*camera)` | The same |
+| `get_camera_projection_matrix(*camera, aspect)` | The projection as a `Matrix`, then `ok`. `aspect` is width divided by height. |
 
-A `Ray` has a `position` and a `direction`. The ray starts at the camera and
-its direction has length 1, so `ray.position + ray.direction * distance` is the
-point at that distance.
-
-`project_to_screen` returns `false` for a point behind the camera or level with
-it. Points outside the viewport, nearer than `near` or past `far` still return
-a position and `true`. The renderer does not draw them. Compare the result with
-the viewport before you place a label.
-
-Positions match where `begin_3d` draws in a viewport of the same shape. These
-calls accept and reject the same cameras as `begin_3d`.
-
-`camera_matrix` is the view only. X points right, Y points up
-and the camera looks along -Z, as with `matrix_look_at`.
-
-## Move a camera yourself
+Find what the mouse points at with a ray:
 
 ```jai
-seconds := get_frame_time();
-move_camera(*camera, forward = 3 * seconds, yaw = 0.5 * seconds);
+ray, ok := get_screen_to_world_ray(get_mouse_position(), camera);
+if ok print("% %\n", ray.position, ray.direction);
 ```
 
-Every amount defaults to zero.
+`ray.direction` has length 1, so `ray.position + ray.direction * distance` is the
+point at that distance. The ray of an orthographic camera starts on the near
+plane, right behind the place in the window.
 
-| Argument | A positive amount |
-| --- | --- |
-| `forward`, `right` | Moves along the ground |
-| `up` | Moves along `camera.up` |
-| `yaw` | Turns right |
-| `pitch` | Looks down |
-| `roll` | Leans right |
-| `zoom` | Moves away from the target. A negative amount moves closer. |
+`in_front` is false for a point behind the camera and for a point level with it. Do
+not draw a label there. A point beside the window or beyond the near and far plane
+still has a place, and `in_front` is true. The place without `in_front` depends on
+the projection:
 
-The turns come first, in the order pitch, yaw, roll. Then come forward, right,
-up and zoom. Turns keep `position` and move `target`. Zoom keeps `target` and
-stops 0.001 in front of it.
+| Point | `.PERSPECTIVE` | `.ORTHOGRAPHIC` |
+| --- | --- | --- |
+| Level with the camera | (0, 0) | The same place as in front of it |
+| Behind the camera | The mirrored place, as in raylib | The same place as in front of it |
 
-Pitch stops 0.001 radians before straight up or straight down along
-`camera.up`. A camera that starts closer than that is moved to the limit.
+The forms with a size work without a window.
 
-The ground ignores one coordinate. It is Z if `up` leans mostly toward Z, X if
-it leans mostly toward X, and otherwise Y. "Mostly" means more than 0.7071 of
-its length. The step keeps its full length when you look down. A camera that
-looks straight along the ignored coordinate does not move forward.
-
-## Move a camera from the keyboard, mouse and gamepad
+## Move the camera with keyboard, mouse and gamepad
 
 ```jai
-update_camera(*camera, .FIRST_PERSON, get_frame_time());
+update_camera(*camera, .FREE);
 ```
 
-Call it once per frame. `seconds` is the time to move for. Pass a fixed step if
-your game uses one. Call `disable_cursor()` so the pointer cannot leave the
-window.
+Call it once per frame. It uses `get_frame_time()`, so the camera moves at the
+same speed at any frame rate. Call `disable_cursor()` first, so that the pointer
+cannot leave the window.
 
 | Input | Effect | `.FREE` | `.FIRST_PERSON` | `.THIRD_PERSON` | `.ORBITAL` |
 | --- | --- | --- | --- | --- | --- |
@@ -194,83 +215,115 @@ window.
 | Arrow keys | Look, 0.03 radians per second | In place | In place | Around the target | |
 | Q, E | Lean left or right, 0.03 radians per second | Yes | Yes | Yes | |
 | Left stick of gamepad 0 | 5.4 units per second once pushed past 0.25 | Along the view | Along the ground | Along the ground | |
-| Pointer motion | Look, 0.003 radians per unit | In place | In place | Around the target | |
-| Right stick of gamepad 0 | Look, up to 0.36 radians per second | In place | In place | Around the target | |
-| Middle button and motion | Pan, 2 units per second at any pointer speed | Yes | Looks | Looks | |
+| Mouse | Look, 0.003 radians per unit | In place | In place | Around the target | |
+| Right stick of gamepad 0 | Look, up to 0.006 radians per call | In place | In place | Around the target | |
+| Middle button and mouse | Move sideways, 2 units per second | Yes | Looks | Looks | |
 | Wheel | 1 unit per step, up is closer | Yes | | Yes | Yes |
 | Keypad plus, minus | 2 units closer or away per press | Yes | | Yes | Yes |
 | None | Circles the target at 0.5 radians per second | | | | Yes |
 
 `.CUSTOM` changes nothing. Use it when you move the camera yourself.
 
-Pointer motion does not depend on `seconds`. It comes from `get_mouse_delta()`,
-so `set_mouse_scale` changes the look speed. Opposite keys held together cancel.
+As in raylib, the mouse and the right stick do not depend on the frame time. The
+right stick turns faster at a higher frame rate. `set_mouse_scale` does not change
+the speed of the mouse here. W and the left stick together move at twice the speed.
 
-W and the left stick together move at twice the speed. The right stick has no
-dead zone, so a worn stick can turn the view slowly. Only
-[gamepad 0](gamepads.md) counts.
+## Move the camera yourself
 
-## Failures
+```jai
+step := 3 * get_frame_time();
+update_camera(*camera, .{step, 0, 0}, .{45 * get_frame_time(), 0, 0}, 0);
+```
 
-The 3D conversions return `false` with zero, the identity matrix or a default
-`Ray`.
+This form is raylib's `UpdateCameraPro`. The camera above walks forward and turns
+right by 45 degrees per second.
 
-| Call | Returns `false` for |
+| Argument | A positive amount |
 | --- | --- |
-| All 3D calls | A target at the camera, an `up` that is zero or parallel to the view, a field of view outside 0 to π, distances that break `0 < near < far`, or any NaN or infinity |
-| `project_to_screen` | Also a bad size, a point behind the camera or level with it, or a result that overflows |
-| `screen_to_ray` | Also a bad size |
-| `camera_matrix(camera)` | Also an offset that overflows |
+| `movement.x` | Moves forward along the ground |
+| `movement.y` | Moves right along the ground |
+| `movement.z` | Moves along `up` |
+| `rotation.x` | Turns right, in degrees |
+| `rotation.y` | Looks down, in degrees |
+| `rotation.z` | Leans right, in degrees |
+| `zoom` | Moves away from the target. A negative amount moves closer. |
 
-`move_camera` and `update_camera` return nothing. They leave the camera exactly
-as it was if:
+The turns come first, in the order y, x, z. Then come the movements and the zoom.
 
-- the target is at the camera, or `up` is zero or parallel to the view
-- any amount, `seconds` or part of the pose is NaN or infinite
-- the result would overflow or lose its view direction. An example is a zoom
-  onto the target a million units from the origin, where 0.001 is too small for
-  `float32`.
+There is also one call for each step. **Their angles are in radians**, as in
+raylib. Multiply degrees by `DEG2RAD`.
+
+| Call | What it does |
+| --- | --- |
+| `camera_move_forward(*camera, distance, move_in_world_plane)` | Moves along the view, or along the ground with `true` |
+| `camera_move_right(*camera, distance, move_in_world_plane)` | Moves to the right, along the ground with `true` |
+| `camera_move_up(*camera, distance)` | Moves along `up` |
+| `camera_move_to_target(*camera, delta)` | Changes the distance to the target. A negative amount moves closer. |
+| `camera_yaw(*camera, angle, rotate_around_target)` | Turns left. With `true` the camera circles the target. |
+| `camera_pitch(*camera, angle, lock_view, rotate_around_target, rotate_up)` | Looks up. `lock_view` stops before straight up and straight down. `rotate_up` turns `up` with the view. |
+| `camera_roll(*camera, angle)` | Leans right |
+| `get_camera_forward(*camera)`, `get_camera_right(*camera)`, `get_camera_up(*camera)` | The three directions of the camera, each with length 1 |
+
+The ground ignores one coordinate. It is Z if `up` leans mostly toward Z, X if it
+leans mostly toward X, and otherwise Y. Looking down does not make a step along
+the ground shorter.
+
+A camera never moves onto its target or past it. If a step would leave a distance
+of zero or less, the camera stops 0.001 in front of the target. It can still get
+closer than that with small steps.
+
+## Errors of the 3D camera
+
+`begin_mode_3d` and `set_clip_planes` return `ok, error`:
+
+| Error | What to do |
+| --- | --- |
+| `Camera position and target must differ.` | Set `position` or `target`. |
+| `Camera up must be nonzero and not parallel to the viewing direction.` | The camera looks straight along `up`. Choose another `up`, for example (0, 0, -1) for a view from above. |
+| `Camera position, target and up must be finite.` | A number is infinite or not a number, often after a division by zero. |
+| `fovy of a perspective camera must be between 0 and 180 degrees.` | Both ends are not allowed. |
+| `fovy of an orthographic camera must be finite and above 0.` | It is the height of the view. |
+| `Use the values of CameraProjection.` | `projection` holds another number. |
+| `The clip planes must be finite and satisfy 0 < near < far.` | The planes stay as they were. |
+
+The [3D guide](3d.md#errors-of-a-view) lists the errors about the order of calls.
+
+For a camera that `begin_mode_3d` refuses, the other calls return `false` with
+(0, 0), a `Ray` of zeros or the identity matrix. So do a width or height of 0 and
+a place that is not a finite number. `get_camera_projection_matrix` looks only at
+`fovy`, `projection` and `aspect`.
+
+`update_camera` and the steps return nothing. They leave the camera as it was if
+it has no view, if an amount is not a finite number, or if the result would have
+no view.
 
 ## Differences from raylib
 
-- `GetWorldToScreenEx` returns a mirrored position for a point behind the
-  camera and infinity for one level with it.
-- raylib starts a second camera while one is active and accepts infinite values.
-  `GetScreenToWorld2D` returns NaN for a zoom of 0.
-- raylib accepts every 3D camera and size. A target at the camera gives a view
-  matrix of zeros.
-- raylib works in `float32`. A million units from the origin,
-  `GetWorldToScreenEx` can be wrong by more than half a pixel in a 200 by 100
-  viewport.
-- Its ray directions also lose accuracy because they pass through a projection
-  with its own near and far distances. With the defaults of 0.05 and 4000,
-  components in the checks were off by about 0.0001.
-- `UpdateCameraPro` takes degrees and can change a camera when every amount is
-  zero, through rounding. `move_camera` leaves it alone unless its pitch is
-  past the limit.
+- raylib starts a second 2D camera while one is active and accepts infinite
+  values. `GetScreenToWorld2D` returns NaN for a zoom of 0.
+- raylib accepts every 3D camera and size, and gives matrices of zeros or NaN for
+  a camera without a view.
+- `GetWorldToScreen` does not tell you that a point is behind the camera. For a
+  point level with a perspective camera, raylib gives infinity.
+- The calculation here is more exact far away from the origin. raylib can be off by
+  half a pixel a million units away.
+- `GetCameraProjectionMatrix` of raylib always uses 0.05 and 4000. Here it follows
+  `set_clip_planes`.
 - raylib compares `up` with 0.7071 without scaling it to length 1. With an `up`
   of (0, 0, 0.5) it treats Y as height.
-- `UpdateCamera` turns by up to 0.006 radians per frame for the right stick, so
-  the view turns faster at a higher frame rate. `update_camera` turns by 0.36
-  radians per second, which is the same at 60 frames per second.
-- raylib can zoom onto the target and lose the view direction for good.
-- `Camera3D` has no orthographic projection yet.
+- raylib can zoom onto the target and lose the view for good.
 
 ## raylib to Jai
 
-The 2D calls have raylib's names. `size` is the viewport and `window` is
-`window_viewport()` from above.
-
 | raylib | Jai |
 | --- | --- |
-| `GetCameraMatrix` | `camera_matrix(camera)` |
-| `GetWorldToScreen` | `project_to_screen(camera, point, window)` |
-| `GetWorldToScreenEx` | `project_to_screen(camera, point, size)` |
-| `GetScreenToWorldRay` | `screen_to_ray(camera, position, window)` |
-| `GetScreenToWorldRayEx` | `screen_to_ray(camera, position, size)` |
-| `UpdateCamera(&camera, mode)` | `update_camera(*camera, mode, get_frame_time())` |
-| `UpdateCameraPro(&camera, movement, rotation, zoom)` | `move_camera(*camera, movement.x, movement.y, movement.z, yaw, pitch, roll, zoom)` with `rotation.x`, `rotation.y` and `rotation.z` in radians |
-| `CAMERA_CUSTOM`, `CAMERA_FREE`, `CAMERA_ORBITAL`, `CAMERA_FIRST_PERSON`, `CAMERA_THIRD_PERSON` | `Camera_Mode.CUSTOM`, `.FREE`, `.ORBITAL`, `.FIRST_PERSON`, `.THIRD_PERSON` |
+| `GetWorldToScreen`, `GetWorldToScreenEx` | `get_world_to_screen` |
+| `GetScreenToWorldRay`, `GetScreenToWorldRayEx`, `GetMouseRay` | `get_screen_to_world_ray` |
+| `UpdateCamera`, `UpdateCameraPro` | `update_camera` |
+| `CAMERA_FIRST_PERSON` and the other modes | `.FIRST_PERSON` and so on |
+| `CAMERA_PERSPECTIVE`, `CAMERA_ORTHOGRAPHIC` | `.PERSPECTIVE`, `.ORTHOGRAPHIC` |
+| `CameraYaw`, `GetCameraForward` and the others | `camera_yaw`, `get_camera_forward` and so on |
 
-See the [camera math scenario](../../verification/scenarios/camera-math.md) for
-the checks and the [3D guide](3d.md) for drawing.
+The [camera math scenario](../../verification/scenarios/camera-math.md) and the
+[camera view scenario](../../verification/scenarios/camera-views.md) describe the
+checks.

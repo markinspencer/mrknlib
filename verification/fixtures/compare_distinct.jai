@@ -45,7 +45,7 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
     check(owner.status == .READY && !error, error);
     queue_start := ticks();
     ok: bool;
-    ok, error = mrknlib.begin_3d(scene.camera);
+    ok, error = mrknlib.begin_mode_3d(scene.camera);
     check(ok && !error, error);
     for mesh, index: assignment {
         object := *scene.objects[index];
@@ -65,7 +65,7 @@ distinct_frame :: (scene: *Distinct_Scene, assignment: [] mrknlib.Mesh, serializ
         ok, error = mrknlib.draw_mesh(retired, scene.texture, scene.objects[0].transform);
         check(!ok && error && !mrknlib.release_mesh(retired), "reject the stale mesh after replacement");
     }
-    ok, error = mrknlib.end_3d();
+    ok, error = mrknlib.end_mode_3d();
     queue_end := ticks();
     check(ok && !error, error);
     _, error, ok = mrknlib.end_frame(owner);

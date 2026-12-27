@@ -44,7 +44,7 @@ end_drawing :: () -> bool, string {
 
 clear_background :: (color: Color) -> bool, string {
     if !frame_accepts_draws() return false, "Call begin_drawing() before clear_background().";
-    if frame.view.active return false, "Call end_3d() before clear_background().";
+    if frame.view.active return false, "Call end_mode_3d() before clear_background().";
     if frame.output_id {
         frame.uncleared = false;
         append_clear(color_bytes(color));
@@ -60,6 +60,7 @@ clear_background :: (color: Color) -> bool, string {
         append_box(0, 0, frame.width, frame.height, .{color = rgba});
         frame.blend = blend;
         frame.effect = effect;
+        clear_window_depth();
     }
     return true, "";
 }
@@ -88,10 +89,11 @@ begin_frame :: (background: Color, rectangle_batch_limit: int = 0) -> FrameOwner
 
 begin_texture_mode :: (target: RenderTexture2D) -> bool, string {
     if window.handle == null return false, NO_WINDOW;
-    if frame.view.active return false, "Call end_3d() before begin_texture_mode().";
+    if frame.view.active return false, "Call end_mode_3d() before begin_texture_mode().";
     if frame.output_id return false, "Call end_texture_mode() before starting another render texture.";
     if !backend.is_render_target(target.id) return false, "Provide a live render texture to begin_texture_mode().";
-    if target.id == frame.shapes.texture.id return false, "Choose another texture with set_shapes_texture() before drawing into this one.";
+    shapes_id := frame.shapes.texture.id;
+    if shapes_id && (shapes_id == target.id || shapes_id == renderer_types.depth_id(target.id)) return false, "Choose another texture with set_shapes_texture() before drawing into this one.";
 
     if !frame.active open_frame();
     width, height, has_contents := backend.texture_size(target.id);
@@ -105,6 +107,7 @@ begin_texture_mode :: (target: RenderTexture2D) -> bool, string {
 
 end_texture_mode :: () -> bool, string {
     if !frame.output_id return false, "Call begin_texture_mode() before end_texture_mode().";
+    if frame.view.active return false, "Call end_mode_3d() before end_texture_mode().";
     if frame.camera.active return false, "Call end_mode_2d() before end_texture_mode().";
     if frame.clip.active return false, "Call end_scissor_mode() before end_texture_mode().";
     if frame.blending return false, "Call end_blend_mode() before end_texture_mode().";
@@ -115,7 +118,7 @@ end_texture_mode :: () -> bool, string {
 
 begin_mode_2d :: (camera: Camera2D) -> bool, string {
     if !frame_accepts_draws() return false, "Call begin_drawing() before begin_mode_2d().";
-    if frame.view.active return false, "Call end_3d() before begin_mode_2d().";
+    if frame.view.active return false, "Call end_mode_3d() before begin_mode_2d().";
     if frame.camera.active return false, "Call end_mode_2d() before starting another camera.";
     if !finite_point(camera.offset) || !finite_point(camera.target) ||
        !Math.is_finite(camera.rotation) || !Math.is_finite(camera.zoom) {
@@ -145,7 +148,6 @@ end_mode_2d :: () -> bool, string {
 begin_scissor_mode :: (x: int, y: int, width: int, height: int) -> bool, string {
     if D3D12 return false, refused_without_vulkan("begin_scissor_mode");
     if !frame_accepts_draws() return false, "Call begin_drawing() before begin_scissor_mode().";
-    if frame.view.active return false, "Call end_3d() before begin_scissor_mode().";
     if frame.clip.active return false, "Call end_scissor_mode() before starting another clip.";
     if width < 0 || height < 0 return false, "The width and height of a clip cannot be negative.";
     frame.clip_edges = .{xx x, xx y, xx (cast(float64) x + width), xx (cast(float64) y + height)};
@@ -184,7 +186,17 @@ fit_drawing_to_window :: () {
     drawing.width = xx max(width, 1);
     drawing.height = xx max(height, 1);
     if drawing.clip.active drawing.clip = clip_inside(drawing.*);
-    if drawing.view.active drawing.view.scale_x = -drawing.view.scale_y * drawing.height / drawing.width;
+    if drawing.view.active {
+        using drawing.view;
+        width, height = pixels_of_window();
+        scale_x = -scale_y * height / width;
+    }
+}
+
+pixels_of_window :: () -> width: float64, height: float64 {
+    width, height := drawable_size();
+    if width <= 0 || height <= 0 width, height = window_size();
+    return max(width, 1), max(height, 1);
 }
 
 finish_drawings_into :: (texture_id: u64) -> error: string {
@@ -212,6 +224,7 @@ using graphics;
 platform :: #import "mrknlib/platform";
 using platform;
 timing :: #import "mrknlib/timing";
+renderer_types :: #import "mrknlib/renderer_types";
 #import "mrknlib/angles";
 
 finish_drawings :: (texture_id: u64, readers: bool) -> error: string {
@@ -222,7 +235,6 @@ finish_drawings :: (texture_id: u64, readers: bool) -> error: string {
     #if D3D12 {
         return "This render texture was drawn in the current frame. Read it after end_drawing(). Reading it at once needs the Vulkan renderer.";
     } else {
-        if frame.view.active return "Call end_3d() before reading or changing a render texture.";
         if window_shows_an_earlier_picture() {
             return "The window shows an earlier picture of a render texture that was drawn again in this frame. Call end_drawing() first.";
         }
@@ -250,6 +262,7 @@ open_frame :: () {
     frame.batch_limit = 0xffffffff;
     frame.rectangle_calls = 0;
     frame.early_draws = 0;
+    frame.window_has_depth = false;
     restart(*frame.rectangles);
     restart(*frame.triangles);
     restart(*frame.meshes);
@@ -279,26 +292,26 @@ open_frame :: () {
         }
         for batch, index: frame.batches {
             if batch.output_id || !batch.texture_id continue;
-            for drawings if it.output_id == batch.texture_id && it.batch > index return true;
+            for drawings {
+                shown := it.output_id == batch.texture_id || renderer_types.depth_id(it.output_id) == batch.texture_id;
+                if shown && it.batch > index return true;
+            }
         }
         return false;
     }
 
     submit_target_drawings :: () -> error: string {
         batches: [..] backend.Batch;
-        rectangles: [..] backend.Rectangle;
         defer array_free(batches);
+        for frame.batches if it.output_id array_add(*batches, it);
+        rectangles, triangles := drawn_into_targets(frame.rectangles), drawn_into_targets(frame.triangles);
+        meshes, instances, lit_instances := drawn_into_targets(frame.meshes), drawn_into_targets(frame.instances), drawn_into_targets(frame.lit_instances);
         defer array_free(rectangles);
-        first: s64;
-        for batch: frame.batches {
-            count := rectangle_count(batch);
-            if batch.output_id {
-                array_add(*batches, batch);
-                array_add(*rectangles, ..array_view(frame.rectangles, first, count));
-            }
-            first += count;
-        }
-        error, draws := backend.draw_targets(rectangles, batches);
+        defer array_free(triangles);
+        defer array_free(meshes);
+        defer array_free(instances);
+        defer array_free(lit_instances);
+        error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, lit_instances);
         frame.early_draws += draws;
         if error return error;
         keep_window_drawings();
@@ -306,25 +319,51 @@ open_frame :: () {
         return "";
     }
 
-    keep_window_drawings :: () {
-        first, kept_rectangles, kept_batches: s64;
-        for batch: frame.batches {
-            count := rectangle_count(batch);
-            if !batch.output_id {
-                for 0..count - 1 frame.rectangles[kept_rectangles + it] = frame.rectangles[first + it];
-                kept_rectangles += count;
-                frame.batches[kept_batches] = batch;
-                kept_batches += 1;
-            }
+    drawn_into_targets :: (items: [] $Item) -> [..] Item {
+        drawn: [..] Item;
+        first: s64;
+        for * frame.batches {
+            count := count_of(it, Item);
+            if it.output_id array_add(*drawn, ..array_view(items, first, count));
             first += count;
         }
-        frame.rectangles.count = kept_rectangles;
-        frame.batches.count = kept_batches;
-        close_batch();
+        return drawn;
     }
 
-    rectangle_count :: (batch: backend.Batch) -> s64 {
-        return ifx batch.depth then 0 else cast(s64) batch.count;
+    keep_window_drawings :: () {
+        keep(*frame.rectangles);
+        keep(*frame.triangles);
+        keep(*frame.meshes);
+        keep(*frame.instances);
+        keep(*frame.lit_instances);
+        kept: s64;
+        for batch: frame.batches {
+            if batch.output_id continue;
+            frame.batches[kept] = batch;
+            kept += 1;
+        }
+        frame.batches.count = kept;
+        close_batch();
+
+        keep :: (items: *[..] $Item) {
+            first, kept: s64;
+            for * frame.batches {
+                count := count_of(it, Item);
+                if !it.output_id {
+                    for first..first + count - 1 { items.data[kept] = items.data[it]; kept += 1; }
+                }
+                first += count;
+            }
+            items.count = kept;
+        }
+    }
+
+    count_of :: (batch: *backend.Batch, $Item: Type) -> s64 {
+        #if Item == backend.Rectangle    return ifx !batch.depth then batch.count else 0;
+        #if Item == backend.Triangle     return ifx batch.depth && !batch.mesh then batch.count else 0;
+        #if Item == backend.Mesh_Draw    return ifx batch.mesh then 1 else 0;
+        #if Item == backend.Mesh_Data    return ifx batch.instanced && !batch.lit then batch.count else 0;
+        #if Item == backend.Lit_Mesh_Data return ifx batch.lit then batch.count else 0;
     }
 }
 
@@ -354,7 +393,7 @@ draw_only_into_targets :: () -> error: string {
 present_frame :: () -> error: string, presented: bool {
     draws: s64;
     defer finish_frame(draws);
-    if frame.view.active return "Frame discarded. Call end_3d() before the frame ends.", false;
+    if frame.view.active return "Frame discarded. Call end_mode_3d() before the frame ends.", false;
     if frame.output_id return "Frame discarded. Call end_texture_mode() before the frame ends.", false;
     if frame.camera.active return "Frame discarded. Call end_mode_2d() before the frame ends.", false;
     if frame.clip.active return "Frame discarded. Call end_scissor_mode() before the frame ends.", false;

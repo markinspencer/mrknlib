@@ -13,6 +13,7 @@ WHITE :: m.Color.{255, 255, 255, 255};
 RED :: m.Color.{255, 0, 0, 255};
 GREEN :: m.Color.{0, 255, 0, 255};
 BLUE :: m.Color.{0, 0, 255, 255};
+VIEW :: m.Camera3D.{target = .{0, 0, -1}, fovy = 60};
 
 check :: (ok: bool, detail: string) {
     if ok return;
@@ -126,6 +127,7 @@ main :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(WIDTH, HEIGHT, TITLE);
     check(ok && !error, error);
+    check(m.set_clip_planes(0.1, 1000), "set clip planes");
     defer m.close_window();
     width, height := m.get_render_width(), m.get_render_height();
     check(width == WIDTH && height == HEIGHT, "use one drawable pixel per logical unit");
@@ -148,10 +150,10 @@ main :: () {
 
     print("BEGIN misplaced\n");
     owner = start();
-    ok, error = m.begin_3d(.{});
+    ok, error = m.begin_mode_3d(VIEW);
     check(ok && !error, error);
-    check_rejections(texture, "end_3d()");
-    ok, error = m.end_3d();
+    check_rejections(texture, "end_mode_3d()");
+    ok, error = m.end_mode_3d();
     check(ok && !error, error);
     finish(owner, 1, 0);
     check(capture.check_clear(TITLE, tprint("%/misplaced.bmp", output), .[0, 0, 0]), "misplaced capture");
@@ -159,9 +161,9 @@ main :: () {
 
     print("BEGIN corrected\n");
     owner = start();
-    ok, error = m.begin_3d(.{});
+    ok, error = m.begin_mode_3d(VIEW);
     check(ok && !error, error);
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     check(ok && !error, error);
     check_clipping(texture);
     ok, error = m.draw_rectangle(8, 12, 12, 6, WHITE);
@@ -173,7 +175,7 @@ main :: () {
     print("BEGIN cancelled\n");
     owner = start();
     m.draw_rectangle(.{0, 0, WIDTH, HEIGHT}, RED);
-    ok, error = m.begin_3d(.{});
+    ok, error = m.begin_mode_3d(VIEW);
     check(ok && !error, error);
     ok, error = m.cancel_frame(owner);
     check(ok && !error, error);

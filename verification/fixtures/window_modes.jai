@@ -366,11 +366,11 @@ square_rgb :: (x: s64, y: s64) -> [3] u8 {
 check_view_after_change :: (action: string) {
     succeed("begin_drawing", #code m.begin_drawing());
     m.clear_background(color(BLUE));
-    succeed("begin_3d", #code m.begin_3d(.{position = .{0, 0, 2}, target = .{0, 0, 0}, fov_y = 1.5707963}));
+    succeed("begin_mode_3d", #code m.begin_mode_3d(.{position = .{0, 0, 2}, target = .{0, 0, 0}, fovy = 90}));
     succeed("toggle_fullscreen", #code m.toggle_fullscreen());
     succeed("draw_triangle_3d", #code m.draw_triangle_3d(.{-1, -1, 0}, .{1, -1, 0}, .{1, 1, 0}, color(RED)));
     succeed("draw_triangle_3d", #code m.draw_triangle_3d(.{-1, -1, 0}, .{1, 1, 0}, .{-1, 1, 0}, color(RED)));
-    succeed("end_3d", #code m.end_3d());
+    succeed("end_mode_3d", #code m.end_mode_3d());
     succeed("end_drawing", #code m.end_drawing());
     expect_shown(tprint("3D view over a toggle, %", action), square_rgb);
 }

@@ -1,7 +1,6 @@
 #import "Basic";
 #import "String";
 #import "mrknlib";
-Math :: #import "Math";
 Win :: #import "Windows";
 capture :: #import,dir "capture";
 #load "renderer_check.jai";
@@ -90,7 +89,7 @@ load_levels :: (scene: *Scene) {
 
 draw_levels :: (scene: Scene) {
     if !scene.levels.id return;
-    ok, error := begin_3d(.{fov_y = Math.PI / 2});
+    ok, error := begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     check(ok, error);
     for index: 0..3 {
         half := cast(float32) (LEVEL_EDGE >> index) / 2;
@@ -99,7 +98,7 @@ draw_levels :: (scene: Scene) {
         ok, error = draw_mesh(scene.quad, scene.levels, .TRILINEAR, transform = placed);
         check(ok, error);
     }
-    ok, error = end_3d();
+    ok, error = end_mode_3d();
     check(ok, error);
 }
 
@@ -275,6 +274,7 @@ main :: () {
     reject(early, reason, "init_window");
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
+    check(set_clip_planes(0.1, 1000), "set clip planes");
     check_rejections();
     output = args[1];
     check_uploaded_pixels();

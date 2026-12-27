@@ -5,18 +5,24 @@ Camera2D :: struct {
     zoom: float32 = 1;
 }
 
+CameraProjection :: enum s32 {
+    PERSPECTIVE;
+    ORTHOGRAPHIC;
+}
+
 Camera3D :: struct {
     position: Vector3;
-    target: Vector3 = .{0, 0, -1};
+    target: Vector3;
     up: Vector3 = .{0, 1, 0};
-    fov_y: float32 = Math.PI / 3;
-    near: float32 = 0.1;
-    far: float32 = 1000;
+    fovy: float32 = 45;
+    projection: CameraProjection = .PERSPECTIVE;
 }
+
+Camera :: Camera3D;
 
 Ray :: struct {
     position: Vector3;
-    direction: Vector3 = .{0, 0, -1};
+    direction: Vector3;
 }
 
 get_world_to_screen_2d :: (position: Vector2, camera: Camera2D) -> Vector2 {
@@ -59,9 +65,15 @@ get_camera_matrix_2d :: (camera: Camera2D) -> Matrix, bool {
     }, true;
 }
 
-camera_matrix :: (camera: Camera3D) -> Matrix, bool {
-    axes, ok := view_axes(camera);
-    if !ok return matrix_identity(), false;
+set_clip_planes :: (near: float64, far: float64) -> bool, string {
+    if !(near > 0 && near < far) || !Math.is_finite(far) return false, "The clip planes must be finite and satisfy 0 < near < far.";
+    frame.clip_planes = .{near, far};
+    return true, "";
+}
+
+get_camera_matrix :: (camera: Camera3D) -> Matrix, bool {
+    axes, error := camera_axes(camera);
+    if error return matrix_identity(), false;
 
     right, up, forward := narrow(axes.right), narrow(axes.up), narrow(axes.forward);
     eye := widen(camera.position);
@@ -75,27 +87,82 @@ camera_matrix :: (camera: Camera3D) -> Matrix, bool {
     }, true;
 }
 
-project_to_screen :: (camera: Camera3D, world: Vector3, size: Vector2) -> Vector2, bool {
-    axes, ok := view_axes(camera);
-    if !ok || !is_viewport(size) return .{}, false;
-
-    path := widen(world) - widen(camera.position);
-    depth := dot(path, axes.forward);
-    if !(depth > 0) return .{}, false;
-
-    middle_x, middle_y := middle(size);
-    scale := pixels_at_unit_depth(camera, size) / depth;
-    return narrow_point(middle_x + dot(path, axes.right) * scale, middle_y - dot(path, axes.up) * scale);
+get_camera_view_matrix :: (camera: *Camera3D) -> Matrix, bool {
+    return get_camera_matrix(camera.*);
 }
 
-screen_to_ray :: (camera: Camera3D, screen: Vector2, size: Vector2) -> Ray, bool {
-    axes, ok := view_axes(camera);
-    if !ok || !is_viewport(size) || !is_finite(screen) return .{}, false;
+get_camera_projection_matrix :: (camera: *Camera3D, aspect: float32) -> Matrix, bool {
+    if lens_error(camera.*) || !(aspect > 0) return matrix_identity(), false;
 
-    middle_x, middle_y := middle(size);
-    direction := axes.right * (screen.x - middle_x) + axes.up * (middle_y - screen.y) +
-        axes.forward * pixels_at_unit_depth(camera, size);
-    return .{camera.position, narrow(unit(direction))}, true;
+    planes := frame.clip_planes;
+    if camera.projection == .PERSPECTIVE return matrix_perspective(camera.fovy * RADIANS, aspect, planes.near, planes.far);
+    top := camera.fovy * 0.5;
+    right := cast(float64) top * aspect;
+    return matrix_ortho(-right, right, -top, top, planes.near, planes.far);
+}
+
+get_world_to_screen :: (position: Vector3, camera: Camera3D) -> Vector2, bool {
+    return get_world_to_screen(position, camera, get_screen_width(), get_screen_height());
+}
+
+get_world_to_screen :: (position: Vector3, camera: Camera3D, width: int, height: int) -> Vector2, bool {
+    axes, error := camera_axes(camera);
+    if error || width <= 0 || height <= 0 return .{}, false;
+
+    path := widen(position) - widen(camera.position);
+    view := widen(camera.target) - widen(camera.position);
+    depth := dot(path, view) / Math.sqrt(dot(view, view));
+    pixels := pixels_per_unit(camera, height);
+    if camera.projection == .PERSPECTIVE {
+        if depth == 0 return .{}, false;
+        pixels /= depth;
+    }
+    screen, ok := narrow_point(width * 0.5 + dot(path, axes.right) * pixels, height * 0.5 - dot(path, axes.up) * pixels);
+    return screen, ok && depth > 0;
+}
+
+get_screen_to_world_ray :: (position: Vector2, camera: Camera3D) -> Ray, bool {
+    return get_screen_to_world_ray(position, camera, get_screen_width(), get_screen_height());
+}
+
+get_screen_to_world_ray :: (position: Vector2, camera: Camera3D, width: int, height: int) -> Ray, bool {
+    axes, error := camera_axes(camera);
+    if error || width <= 0 || height <= 0 || !is_finite(position) return .{}, false;
+
+    from_middle := axes.right * (position.x - width * 0.5) + axes.up * (height * 0.5 - position.y);
+    pixels := pixels_per_unit(camera, height);
+    if camera.projection == .PERSPECTIVE return .{camera.position, narrow(unit(from_middle + axes.forward * pixels))}, true;
+
+    start := narrow(widen(camera.position) + from_middle * (1 / pixels) + axes.forward * frame.clip_planes.near);
+    if !is_finite(start) return .{}, false;
+    return .{start, narrow(axes.forward)}, true;
+}
+
+#scope_module
+
+Camera_Axes :: struct {
+    right, up, forward: Direction;
+}
+
+camera_axes :: (camera: Camera3D) -> Camera_Axes, error: string {
+    if !is_finite(camera.position) || !is_finite(camera.target) || !is_finite(camera.up) {
+        return .{}, "Camera position, target and up must be finite.";
+    }
+    error := lens_error(camera);
+    if error return .{}, error;
+
+    forward := widen(camera.target) - widen(camera.position);
+    if dot(forward, forward) == 0 return .{}, "Camera position and target must differ.";
+    right := cross(forward, widen(camera.up));
+    if dot(right, right) == 0 return .{}, "Camera up must be nonzero and not parallel to the viewing direction.";
+    forward = unit(forward);
+    right = unit(right);
+    return .{right, cross(right, forward), forward}, "";
+}
+
+half_pictures_per_unit :: (camera: Camera3D) -> float64 {
+    if camera.projection == .ORTHOGRAPHIC return 2.0 / camera.fovy;
+    return 1.0 / Math.tan(camera.fovy * RADIANS * 0.5);
 }
 
 #scope_file
@@ -103,17 +170,14 @@ screen_to_ray :: (camera: Camera3D, screen: Vector2, size: Vector2) -> Ray, bool
 Math :: #import "Math";
 #import "mrknlib/angles";
 
-Wide3 :: struct {
-    x, y, z: float64;
-}
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
+using graphics;
 
-View_Axes :: struct {
-    right, up, forward: Wide3;
-}
+RADIANS :: Math.PI64 / 180;
 
-operator + :: (a: Wide3, b: Wide3) -> Wide3 { return .{a.x + b.x, a.y + b.y, a.z + b.z}; }
-operator - :: (a: Wide3, b: Wide3) -> Wide3 { return .{a.x - b.x, a.y - b.y, a.z - b.z}; }
-operator * :: (v: Wide3, scalar: float64) -> Wide3 { return .{v.x * scalar, v.y * scalar, v.z * scalar}; }
+operator + :: (a: Direction, b: Direction) -> Direction { return .{a.x + b.x, a.y + b.y, a.z + b.z}; }
+operator - :: (a: Direction, b: Direction) -> Direction { return .{a.x - b.x, a.y - b.y, a.z - b.z}; }
+operator * :: (v: Direction, scalar: float64) -> Direction { return .{v.x * scalar, v.y * scalar, v.z * scalar}; }
 
 shift_from_turn :: (cosine: float64, sine: float64, x: float64, y: float64) -> float64, float64 {
     return x * (cosine - 1) - y * sine, x * sine + y * (cosine - 1);
@@ -125,30 +189,20 @@ sum_largest_first :: (a: float64, b: float64, c: float64) -> float64 {
     return a + b + c;
 }
 
-view_axes :: (camera: Camera3D) -> View_Axes, bool {
-    if !is_finite(camera.position) || !is_finite(camera.target) || !is_finite(camera.up) return .{}, false;
-    if !(camera.fov_y > 0 && camera.fov_y < Math.PI) return .{}, false;
-    if !(camera.near > 0 && camera.near < camera.far) || !Math.is_finite(camera.far) return .{}, false;
-
-    forward := widen(camera.target) - widen(camera.position);
-    right := cross(forward, widen(camera.up));
-    if dot(right, right) == 0 return .{}, false;
-    forward = unit(forward);
-    right = unit(right);
-    return .{right, cross(right, forward), forward}, true;
+lens_error :: (camera: Camera3D) -> string {
+    if camera.projection == {
+        case .PERSPECTIVE;
+            if !(camera.fovy > 0 && camera.fovy < 180) return "fovy of a perspective camera must be between 0 and 180 degrees.";
+        case .ORTHOGRAPHIC;
+            if !(camera.fovy > 0) || !Math.is_finite(camera.fovy) return "fovy of an orthographic camera must be finite and above 0.";
+        case;
+            return "Use the values of CameraProjection.";
+    }
+    return "";
 }
 
-pixels_at_unit_depth :: (camera: Camera3D, size: Vector2) -> float64 {
-    _, middle_y := middle(size);
-    return middle_y / Math.tan(cast(float64) camera.fov_y * 0.5);
-}
-
-middle :: (size: Vector2) -> float64, float64 {
-    return cast(float64) size.x * 0.5, cast(float64) size.y * 0.5;
-}
-
-is_viewport :: (size: Vector2) -> bool {
-    return size.x > 0 && size.y > 0 && is_finite(size);
+pixels_per_unit :: (camera: Camera3D, height: int) -> float64 {
+    return height * 0.5 * half_pictures_per_unit(camera);
 }
 
 is_finite :: (v: Vector2) -> bool {
@@ -159,23 +213,24 @@ is_finite :: (v: Vector3) -> bool {
     return Math.is_finite(v.x) && Math.is_finite(v.y) && Math.is_finite(v.z);
 }
 
-dot :: (a: Wide3, b: Wide3) -> float64 {
+dot :: (a: Direction, b: Direction) -> float64 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-cross :: (a: Wide3, b: Wide3) -> Wide3 {
+cross :: (a: Direction, b: Direction) -> Direction {
     return .{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
-unit :: (v: Wide3) -> Wide3 {
-    return v * (1 / Math.sqrt(dot(v, v)));
+unit :: (v: Direction) -> Direction {
+    length := Math.sqrt(dot(v, v));
+    return .{v.x / length, v.y / length, v.z / length};
 }
 
-widen :: (v: Vector3) -> Wide3 {
+widen :: (v: Vector3) -> Direction {
     return .{v.x, v.y, v.z};
 }
 
-narrow :: (v: Wide3) -> Vector3 {
+narrow :: (v: Direction) -> Vector3 {
     return .{cast(float32) v.x, cast(float32) v.y, cast(float32) v.z};
 }
 

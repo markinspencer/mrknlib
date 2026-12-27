@@ -56,8 +56,9 @@ Count from zero at the top left.
 | Top and bottom edges | Blue at rows 0 and 255 on columns 152 to 167 |
 | Near and far cuts | Orange on row 48 and blue on row 208, both at columns 104 to 151 |
 | Near contact | Gold at (64, 64) |
+| Far contact | Gold on rows 228 to 235 at columns 124 to 131 |
 | Panel crossing the eye | Green trapezoid on rows 160 to 191 |
-| Grid and equal-depth overlap | A 2 by 2 gap at (94, 96), teal at (180, 128), purple at (192, 128) |
+| Grid and equal-depth overlap | A 2 by 2 gap at (94, 96), teal at (180, 128) over the purple drawn before it, purple at (192, 128) |
 
 At distance `d`, one world unit spans `128/d` pixels. The upper
 orange panel at Y = 40 reaches distance 65. The near plane at 64
@@ -69,8 +70,7 @@ collapsed panels at the center cover no pixels.
 ## Check every indexed draw
 
 Use the same log. An object touching a side can cover zero pixels.
-The far contact also fails the strict depth test. Check the Vulkan
-instance counts to catch a missing contact.
+Check the Vulkan instance counts to catch a missing contact.
 
 ```powershell
 $all = '7,6,6,3,1024,1024,1'

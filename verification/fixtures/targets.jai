@@ -139,8 +139,6 @@ draw_scene :: (first: Target, second: Target, yellow: Texture) {
     drawn, diagnostic := mrknlib.draw_texture(first.texture, .{});
     check(!drawn && contains(diagnostic, "no contents"),
           tprint("reject uninitialized target: %", diagnostic));
-    drawn, diagnostic = mrknlib.draw_texture(first.depth, .{});
-    check(!drawn && contains(diagnostic, "depth"), tprint("reject drawing the depth: %", diagnostic));
     ok, error := effects.begin_effect(.[0.5, 1, 0.25, 1]);
     check(ok && !error, error);
     mrknlib.draw_rectangle(0, 0, 160, 160, .{36, 36, 216, 255});
@@ -258,8 +256,8 @@ reject_window_draws :: (texture: Texture) {
     expect_no_frame("clear_background()", ok, error);
     ok, error = effects.begin_effect(.[1, 1, 1, 1]);
     expect_no_frame("begin_effect()", ok, error);
-    ok, error = mrknlib.begin_3d(.{position = .{0, 0, 5}});
-    expect_no_frame("begin_3d()", ok, error);
+    ok, error = mrknlib.begin_mode_3d(.{position = .{0, 0, 5}});
+    expect_no_frame("begin_mode_3d()", ok, error);
 }
 
 fill_halves :: (target: Target, left: mrknlib.Color, right: mrknlib.Color) {

@@ -44,10 +44,9 @@ foreach ($image in Get-ChildItem $vk -Filter *.bmp) {
 
 The [fixture](../fixtures/solid_mesh.jai) compares all 65,536 RGB pixels
 in each scene with its expected colors. Look for blue at (64, 64), which
-has a nearer depth than the green panel and wins a tie with the later
-magenta panel. Green remains visible at (84, 64). Gold at (112, 64)
-comes from triangles that keep their color against a mesh at the same
-depth. The reflected panel leaves (152, 64) at the background color.
+has a nearer depth than the green panel and wins a tie with the magenta panel
+drawn before it. Green remains visible at (84, 64). Gold at (112, 64)
+comes from triangles that cover a later mesh behind them. The reflected panel leaves (152, 64) at the background color.
 The shortest scalar draw produces white at (192, 64).
 
 Find three pairs of teal and purple panels. Across the 1,025-copy split,

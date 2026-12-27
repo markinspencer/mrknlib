@@ -63,41 +63,31 @@ release_lit_mesh :: (mesh: Lit_Mesh) -> bool {
     return window.handle != null && backend.release_mesh(mesh.id, lit = true);
 }
 
-begin_3d :: (camera: Camera3D) -> bool, string {
-    if !frame_accepts_draws() return false, "Call begin_drawing() before begin_3d().";
-    if frame.view.active return false, "Call end_3d() before starting another 3D view.";
-    if frame.output_id return false, "Call end_texture_mode() before begin_3d().";
-    if frame.camera.active return false, "Call end_mode_2d() before begin_3d().";
-    if frame.clip.active return false, "Call end_scissor_mode() before begin_3d().";
-    if frame.blending return false, "Call end_blend_mode() before begin_3d().";
-    if frame.effect.active return false, "Call end_effect() before begin_3d().";
-    width, height := drawable_size();
-    shape := ifx width > 0 && height > 0 then cast(float64) width / height else cast(float64) frame.width / frame.height;
-    view, error := perspective(camera, shape);
+begin_mode_3d :: (camera: Camera3D) -> bool, string {
+    if !frame_accepts_draws() return false, "Call begin_drawing() before begin_mode_3d().";
+    if frame.view.active return false, "Call end_mode_3d() before starting another 3D view.";
+    if frame.camera.active return false, "Call end_mode_2d() before begin_mode_3d().";
+    if frame.effect.active return false, "Call end_effect() before begin_mode_3d().";
+    if D3D12 && frame.output_id return false, "begin_mode_3d() in a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+    width, height: float64 = frame.width, frame.height;
+    if !frame.output_id width, height = pixels_of_window();
+    view, error := view_through(camera, width, height);
+    if !error && frame.output_id error = prepare_depth(renderer_types.depth_id(frame.output_id));
     if error return false, error;
     frame.view = view;
-    frame.view.first_batch = frame.batches.count;
     return true, "";
 }
 
-draw_triangle_3d :: (a: Vector3, b: Vector3, c: Vector3, color: Color) -> bool, string {
-    if !frame.view.active return false, "Call begin_3d() before draw_triangle_3d().";
-    if color.a != 255 return false, "A 3D triangle needs an opaque color.";
-    if !finite_vector(a) || !finite_vector(b) || !finite_vector(c) {
-        return false, "Triangle vertices must be finite.";
-    }
-    normal := cross_product(difference(b, a), difference(c, a));
-    if dot(normal, normal) == 0 return false, "A 3D triangle needs three noncollinear points.";
+draw_line_3d :: (start: Vector3, end: Vector3, color: Color) -> bool, string {
+    error := draw_3d_error("draw_line_3d", color);
+    if !error error = append_lines_3d(Vector3.[start, end], color);
+    return !error, error;
+}
 
-    triangle: backend.Triangle;
-    for point, index: Vector3.[a, b, c] {
-        clip := project(*frame.view, point);
-        for clip if !Math.is_finite(it) return false, "Triangle exceeds the clip coordinate range.";
-        triangle[index] = .{position = clip, color = color_bytes(color)};
-    }
-    array_add(*frame.triangles, triangle);
-    append_3d(0);
-    return true, "";
+draw_triangle_3d :: (v1: Vector3, v2: Vector3, v3: Vector3, color: Color) -> bool, string {
+    error := draw_3d_error("draw_triangle_3d", color);
+    if !error error = append_triangles_3d(Vector3.[v1, v2, v3], color);
+    return !error, error;
 }
 
 draw_mesh :: (mesh: Mesh, texture: Texture2D, transform: Transform3 = .{},
@@ -189,10 +179,51 @@ draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, instances: [] Mesh_Instance,
     return capture_lit_instances(mesh, null, lighting, instances, cull = true, call = "draw_lit_mesh_instances_in_view");
 }
 
-end_3d :: () -> bool, string {
-    if !frame.view.active return false, "Call begin_3d() before end_3d().";
+end_mode_3d :: () -> bool, string {
+    if !frame.view.active return false, "Call begin_mode_3d() before end_mode_3d().";
     frame.view = .{};
     return true, "";
+}
+
+#scope_module
+
+draw_3d_error :: ($call: string, color: Color) -> string {
+    NO_VIEW     :: #run tprint("Call begin_mode_3d() before %().", call);
+    TRANSPARENT :: #run tprint("%() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.", call);
+    if !frame.view.active return NO_VIEW;
+    if D3D12 && color.a != 255 return TRANSPARENT;
+    return "";
+}
+
+append_triangles_3d :: (corners: [] Vector3, color: Color) -> error: string {
+    first := frame.triangles.count;
+    for 0..corners.count / 3 - 1 {
+        points: [3] [4] float32;
+        for * point, corner: points {
+            point.* = project(*frame.view, corners[3 * it + corner]);
+            if is_finite(point.*) continue;
+            frame.triangles.count = first;
+            return OUT_OF_RANGE;
+        }
+        append_triangle(points, color);
+    }
+    queue_triangles(frame.triangles.count - first);
+    return "";
+}
+
+append_lines_3d :: (points: [] Vector3, color: Color) -> error: string {
+    first := frame.triangles.count;
+    for 0..points.count / 2 - 1 {
+        start := project(*frame.view, points[2 * it]);
+        end := project(*frame.view, points[2 * it + 1]);
+        if !is_finite(start) || !is_finite(end) {
+            frame.triangles.count = first;
+            return OUT_OF_RANGE;
+        }
+        append_line(start, end, color);
+    }
+    queue_triangles(frame.triangles.count - first);
+    return "";
 }
 
 #scope_file
@@ -203,8 +234,11 @@ Math :: #import "Math";
 
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
+renderer_types :: #import "mrknlib/renderer_types";
 platform :: #import "mrknlib/platform";
 using platform;
+
+OUT_OF_RANGE :: "A 3D position must be finite and not too far away to calculate with.";
 
 validate_mesh :: (vertices: [] $Vertex, indices: [] u32) -> [3] float32, string {
     if window.handle == null return .{}, "Open a window before creating a mesh.";
@@ -243,6 +277,65 @@ finite_vector :: (v: Vector3) -> bool {
     return Math.is_finite(v.x) && Math.is_finite(v.y) && Math.is_finite(v.z);
 }
 
+is_finite :: (point: [4] float32) -> bool {
+    for point if !Math.is_finite(it) return false;
+    return true;
+}
+
+append_triangle :: (points: [3] [4] float32, color: Color) {
+    triangle: backend.Triangle;
+    for * triangle it.* = .{position = points[it_index], color = color_bytes(color)};
+    array_add(*frame.triangles, triangle);
+}
+
+append_line :: (start: [4] float32, end: [4] float32, color: Color) {
+    size := float64.[frame.view.width, frame.view.height];
+    first, last := visible_part(start, end, size);
+    if first >= last return;
+    ends: [2] [4] float64;
+    for * ends for * value, axis: it.* {
+        value.* = start[axis] + (cast(float64) end[axis] - start[axis]) * (ifx it_index == 0 then first else last);
+    }
+    pixel :: (point: [4] float64, axis: int) -> float64 #expand {
+        return point[axis] / point[3] * size[axis] / 2;
+    }
+    major := ifx Math.abs(pixel(ends[1], 1) - pixel(ends[0], 1)) > Math.abs(pixel(ends[1], 0) - pixel(ends[0], 0)) then 1 else 0;
+    minor := 1 - major;
+    length := pixel(ends[1], major) - pixel(ends[0], major);
+    if length == 0 return;
+    if length < 0 ends[0], ends[1] = ends[1], ends[0];
+
+    SUBPIXEL :: 1.0 / 256;
+    left_or_down := ifx minor == 0 then -SUBPIXEL else SUBPIXEL;
+    corner :: (end: int, side: float64) -> [4] float32 #expand {
+        point := ends[end];
+        point[minor] += (side + left_or_down) * 2 / size[minor] * point[3];
+        return .[xx point[0], xx point[1], xx point[2], xx point[3]];
+    }
+    corners := .[corner(0, -0.5), corner(0, 0.5), corner(1, 0.5), corner(1, -0.5)];
+    if major == 1 corners[1], corners[3] = corners[3], corners[1];
+    append_triangle(.[corners[0], corners[1], corners[2]], color);
+    append_triangle(.[corners[0], corners[2], corners[3]], color);
+}
+
+visible_part :: (start: [4] float32, end: [4] float32, size: [2] float64) -> first: float64, last: float64 {
+    first: float64 = 0;
+    last: float64 = 1;
+    keep_inside :: (from: float64, to: float64) #expand {
+        if from < 0 && to < 0 `return 0.0, 0.0;
+        if from < 0 first = max(first, from / (from - to));
+        if to < 0 last = min(last, from / (from - to));
+    }
+    for axis: 0..1 {
+        PIXELS_BEYOND_THE_EDGE :: 2;
+        reach := 1 + PIXELS_BEYOND_THE_EDGE * 2 / size[axis];
+        keep_inside(reach * start[3] + start[axis], reach * end[3] + end[axis]);
+        keep_inside(reach * start[3] - start[axis], reach * end[3] - end[axis]);
+    }
+    keep_inside(start[2], end[2]);
+    return first, last;
+}
+
 difference :: (a: Vector3, b: Vector3) -> Direction {
     return .{cast(float64) a.x - b.x, cast(float64) a.y - b.y, cast(float64) a.z - b.z};
 }
@@ -260,31 +353,20 @@ unit :: (v: Direction) -> Direction {
     return .{v.x / length, v.y / length, v.z / length};
 }
 
-perspective :: (camera: Camera3D, aspect: float64) -> Perspective, string {
-    if !finite_vector(camera.position) || !finite_vector(camera.target) || !finite_vector(camera.up) {
-        return .{}, "Camera position, target and up must be finite.";
-    }
-    if !Math.is_finite(camera.fov_y) || camera.fov_y <= 0 || camera.fov_y >= Math.PI {
-        return .{}, "Vertical field of view must be between zero and pi radians.";
-    }
-    if !Math.is_finite(camera.near) || !Math.is_finite(camera.far) || camera.near <= 0 || camera.near >= camera.far {
-        return .{}, "Camera distances must satisfy 0 < near < far and be finite.";
-    }
-    forward := difference(camera.target, camera.position);
-    if dot(forward, forward) == 0 return .{}, "Camera position and target must differ.";
-    right := cross_product(forward, .{camera.up.x, camera.up.y, camera.up.z});
-    if dot(right, right) == 0 return .{}, "Camera up must be nonzero and not parallel to the viewing direction.";
+view_through :: (camera: Camera3D, width: float64, height: float64) -> View_3D, string {
+    axes, error := camera_axes(camera);
+    if error return .{}, error;
 
-    forward = unit(forward);
-    right = unit(right);
-    scale := 1.0 / Math.tan(cast(float64) camera.fov_y * 0.5);
-    far: float64 = camera.far;
-    return .{active = true, position = camera.position, right = right, up = cross_product(right, forward),
-             forward = forward, scale_x = scale / aspect, scale_y = -scale, near = camera.near,
-             scale_z = far / (far - camera.near)}, "";
+    near, far := frame.clip_planes.near, frame.clip_planes.far;
+    orthographic := camera.projection == .ORTHOGRAPHIC;
+    scale := half_pictures_per_unit(camera);
+    return .{active = true, orthographic = orthographic, position = camera.position,
+             right = axes.right, up = axes.up, forward = axes.forward,
+             width = width, height = height, scale_x = scale * height / width, scale_y = -scale, near = near,
+             scale_z = (ifx orthographic then 1.0 else far) / (far - near)}, "";
 }
 
-project :: (view: *Perspective, point: Vector3, direction := false) -> [4] float32 {
+project :: (view: *View_3D, point: Vector3, direction := false) -> [4] float32 {
     offset: Direction = .{point.x, point.y, point.z};
     near: float64;
     if !direction {
@@ -292,10 +374,11 @@ project :: (view: *Perspective, point: Vector3, direction := false) -> [4] float
         near = view.near;
     }
     distance := dot(offset, view.forward);
+    w := ifx !view.orthographic then distance else ifx direction then 0.0 else 1.0;
     return .[cast(float32) (dot(offset, view.right) * view.scale_x),
              cast(float32) (dot(offset, view.up) * view.scale_y),
              cast(float32) ((distance - near) * view.scale_z),
-             cast(float32) distance];
+             cast(float32) w];
 }
 
 capture_mesh :: (mesh: Mesh, texture: *Texture2D, transform: Transform3, tint: Color,
@@ -408,16 +491,19 @@ project_normals :: (normal: *[3] [3] float32, transform: Transform3) -> string {
 }
 
 mesh_draw_bounds :: (id: u64, texture: *Texture2D, call: string, filter: TextureFilter, lit := false) -> [3] float32, string {
-    if !frame.view.active return .{}, "Call begin_3d() before drawing a mesh.";
+    if !frame.view.active return .{}, "Call begin_mode_3d() before drawing a mesh.";
     bounds, live := backend.mesh_bounds(id, lit);
     if !live return .{}, tprint("Provide a live mesh to %().", call);
     if !texture return bounds, "";
+    if is_drawn_into(texture.id) return .{}, DRAWN_INTO_ITSELF;
+    error := prepare_depth(texture.id);
+    if error return .{}, error;
     width, _, ready := backend.texture_size(texture.id);
-    if width == 0 return .{}, missing_texture(texture.id, tprint("Provide a live texture to %().", call));
+    if width == 0 return .{}, tprint("Provide a live texture to %().", call);
     if !ready return .{}, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     if filter != .POINT {
         if filter != .BILINEAR && filter != .TRILINEAR return .{}, "Choose POINT, BILINEAR, or TRILINEAR mesh filtering.";
-        error := backend.check_mesh_filter(texture.id, filter);
+        error = backend.check_mesh_filter(texture.id, filter);
         if error return .{}, error;
     }
     return bounds, "";
@@ -460,22 +546,29 @@ append_mesh :: inline (draw: backend.Mesh_Draw, texture: *Texture2D, instances: 
     picture_id: u64;
     if texture picture_id = backend.queue_texture(texture.id);
     append_inline(*frame.meshes, draw);
-    append_3d(picture_id, instances, mesh = true, lit = lit, filter = filter);
+    append_3d(max(instances, 1), picture_id, mesh = true, instanced = instances > 0, lit = lit, filter = filter);
 }
 
-append_3d :: inline (texture_id: u64, instances: u32 = 0, mesh := false, lit := false,
-                     filter: TextureFilter = .POINT) {
-    first := frame.batches.count == frame.view.first_batch;
-    if !first && !mesh {
+queue_triangles :: (count: s64) {
+    if !count return;
+    if frame.batches.count && (frame.output_id || frame.window_has_depth) {
         last := *frame.batches[frame.batches.count - 1];
-        if !last.mesh {
-            last.count += 1;
+        if last.depth && !last.mesh && !last.closed && last.output_id == frame.output_id &&
+           backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) {
+            last.count += xx count;
             return;
         }
     }
-    append_inline(*frame.batches, backend.Batch.{depth = true, clear_depth = first, mesh = mesh,
-                                                 texture_id = texture_id, count = max(instances, 1),
-                                                 instanced = instances > 0, lit = lit, filter = filter});
+    append_3d(xx count);
+}
+
+append_3d :: inline (count: u32, texture_id: u64 = 0, mesh := false, instanced := false, lit := false,
+                     filter: TextureFilter = .POINT) {
+    first_in_window := !frame.output_id && !frame.window_has_depth;
+    if first_in_window frame.window_has_depth = true;
+    append_inline(*frame.batches, backend.Batch.{output_id = frame.output_id, depth = true, clear_depth = first_in_window,
+                                                 clip = frame.clip, blend = frame.blend, count = count, mesh = mesh,
+                                                 texture_id = texture_id, instanced = instanced, lit = lit, filter = filter});
 }
 
 append_inline :: inline (items: *[..] $T, item: T) {

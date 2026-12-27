@@ -1,6 +1,5 @@
 #import "Basic";
 #import "String";
-math :: #import "Math";
 Win :: #import "Windows";
 m :: #import "mrknlib";
 capture :: #import,dir "capture";
@@ -10,7 +9,7 @@ WIDTH :: 256;
 HEIGHT :: 256;
 RESIZED_WIDTH :: 320;
 RESIZED_HEIGHT :: 192;
-CAMERA :: m.Camera3D.{fov_y = math.PI/2, near = 1, far = 257};
+CAMERA :: m.Camera3D.{target = .{0, 0, -1}, fovy = 90};
 BACKGROUND :: m.Color.{17, 24, 39, 255};
 WHITE :: m.Color.{255, 255, 255, 255};
 BLUE :: m.Color.{56, 120, 248, 255};
@@ -40,6 +39,7 @@ open :: (title: string) {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    check(m.set_clip_planes(1, 257), "set clip planes");
     m.poll_input_events();
 }
 
@@ -74,13 +74,13 @@ expected_scene :: (x: s64, y: s64) -> [3] u8 {
 begin_view :: (background: m.Color = BACKGROUND, camera: m.Camera3D = CAMERA) -> m.FrameOwner {
     owner, error := m.begin_frame(background);
     check(owner.status == .READY && !error, error);
-    ok, reason := m.begin_3d(camera);
+    ok, reason := m.begin_mode_3d(camera);
     check(ok && !reason, reason);
     return owner;
 }
 
 finish :: (owner: m.FrameOwner, draws: s64) {
-    ok, error := m.end_3d();
+    ok, error := m.end_mode_3d();
     check(ok && !error, error);
     _, error, ok = m.end_frame(owner);
     check(ok && !error, error);
@@ -110,9 +110,9 @@ draw_group :: (mesh: m.Mesh, reference: *m.Texture2D, copies: [] m.Mesh_Instance
 }
 
 scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
+    draw_panel(mesh, reference, panel(64, 64, 16, MAGENTA, 64));
     draw_panel(mesh, reference, panel(64, 64, 16, BLUE, 64));
     draw_panel(mesh, reference, panel(80, 64, 8, GREEN));
-    draw_panel(mesh, reference, panel(64, 64, 16, MAGENTA, 64));
     reflected := panel(152, 64, 8, MAGENTA);
     reflected.transform.x_axis.x = -reflected.transform.x_axis.x;
     draw_panel(mesh, reference, reflected);
@@ -121,21 +121,21 @@ scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
     check(ok && !error, error);
     ok, error = m.draw_triangle_3d(.{-24, 56, -128}, .{-8, 72, -128}, .{-24, 72, -128}, GOLD);
     check(ok && !error, error);
-    draw_panel(mesh, reference, panel(112, 64, 8, MAGENTA, 128));
+    draw_panel(mesh, reference, panel(112, 64, 8, MAGENTA, 256));
 
     camera := CAMERA;
     camera.position = .{-64, -64, 128};
     camera.target = .{-64, -64, 127};
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     check(ok && !error, error);
-    ok, error = m.begin_3d(camera);
+    ok, error = m.begin_mode_3d(camera);
     check(ok && !error, error);
     if reference ok, error = m.draw_mesh(mesh, reference.*);
     else ok, error = m.draw_mesh(mesh);
     check(ok && !error, error);
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     check(ok && !error, error);
-    ok, error = m.begin_3d(CAMERA);
+    ok, error = m.begin_mode_3d(CAMERA);
     check(ok && !error, error);
 
     copies: [2050] m.Mesh_Instance;
@@ -149,7 +149,7 @@ scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
             copies[step*i] = first;
             if culled copies[step*i+1] = outside;
         }
-        copies[step*(count-1)] = panel(x+8, 152, 8, PURPLE);
+        copies[step*(count-1)] = panel(x+8, 152, 8, PURPLE, 256);
         group_copies: [] m.Mesh_Instance = .{step*count, copies.data};
         draw_group(mesh, reference, group_copies, culled);
     }
@@ -234,7 +234,7 @@ visible :: (title: string, path: string, color: m.Color, width: u32 = WIDTH, hei
 failure :: (title: string, output: string, mesh: m.Mesh, diagnostic: string, shader: string) {
     owner := begin_view();
     full_view(mesh, MAGENTA);
-    ok, error := m.end_3d();
+    ok, error := m.end_mode_3d();
     check(ok && !error, error);
     print("BEGIN failed presentation\n");
     _, error, ok = m.end_frame(owner);

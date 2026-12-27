@@ -55,7 +55,7 @@ and [Draw in a 3D view](../modules/mrknlib/3d.md#draw-in-a-3d-view).
 Import `mrknlib` as `m`. For example, store
 `draw: (m.Mesh, m.Texture, [] m.Mesh_Instance) -> bool, string = m.draw_mesh_instances;`
 and call it outside a view. Expect
-`Call begin_3d() before draw_mesh_instances().` Then check the other typed
+`Call begin_mode_3d() before drawing a mesh.` Then check the other typed
 forms and repeat with `draw := m.draw_mesh_instances;` and the other inferred
 names. Test each solid and textured signature on both backends.
 Use a distinct name when extending an operation that must preserve an

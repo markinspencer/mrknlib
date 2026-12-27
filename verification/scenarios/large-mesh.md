@@ -176,7 +176,7 @@ Confirm the originals still pass.
 
 Keep generation, window creation, renderer startup with texture upload and
 mesh creation separate. Peak working set covers the process through the last
-frame. The CPU submission interval spans `begin_3d` through `end_3d`.
+frame. The CPU submission interval spans `begin_mode_3d` through `end_mode_3d`.
 The whole frame spans `begin_frame` through `end_frame`, including presentation.
 Both intervals exclude polling, captures and reporting. Convert counter ticks
 to milliseconds using `1000 × ticks / frequency`. The median averages ranks

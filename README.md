@@ -415,9 +415,9 @@ keeps this view. Two quick taps return to the same view, even if both
 arrive between polls. Resize the window and watch the cross stay centered.
 Press **Escape** or close the window to quit.
 
-See the [3D camera](modules/mrknlib/3d.md#3d-camera) for axes,
-projection, and depth. The [3D camera checks](verification/scenarios/camera3.md)
-compare both draw orders, clipping, and the 2D overlay.
+See the [3D view](modules/mrknlib/3d.md#3d-view) for directions and depth.
+The [3D camera checks](verification/scenarios/camera3.md) compare both draw
+orders, clipping, and the 2D overlay.
 
 ## Draw an indexed mesh
 

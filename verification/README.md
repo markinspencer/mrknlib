@@ -66,6 +66,8 @@ them shows a window.
 | Vectors, scalars | [Vectors](scenarios/vectors.md) |
 | Matrices, quaternions | [Matrices](scenarios/matrices.md) |
 | Camera conversions, picking rays, camera movement | [Camera math](scenarios/camera-math.md) |
+| Default 3D camera, clip planes and orthographic views in the window | [Camera views](scenarios/camera-views.md) |
+| Depth, lines, blending, clipping and render textures in 3D views | [3D views](scenarios/views-3d.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
 | Curves | [Splines](scenarios/splines.md) |
 | Colors | [Colors](scenarios/colors.md) |

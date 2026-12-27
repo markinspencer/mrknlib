@@ -728,7 +728,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
                         AlignedByteOffset = offset_of(Vertex, "bounds")};
     } else {
         desc.DSVFormat = DEPTH_FORMAT;
-        desc.DepthStencilState = .{DepthEnable = 1, DepthWriteMask = .ALL, DepthFunc = .LESS};
+        desc.DepthStencilState = .{DepthEnable = 1, DepthWriteMask = .ALL, DepthFunc = .LESS_EQUAL};
         desc.BlendState.RenderTarget[0].BlendEnable = 0;
         desc.RasterizerState.CullMode = .BACK;
         desc.RasterizerState.FrontCounterClockwise = 1;
@@ -839,7 +839,7 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
     target: *Texture_Image;
     first, first_3d: u32;
     next_mesh: s64;
-    resume_window: bool;
+    resume_window, with_depth: bool;
     bound: *ID3D12PipelineState;
     for batch: batches {
         if target && (!batch.count || !batch.output_id) {
@@ -852,15 +852,18 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
             set_output(target.view, target.width, target.height);
             clear(target.view, batch.clear, premultiplied = true);
             resume_window = true;
+            with_depth = false;
             continue;
         }
-        if batch.clear_depth {
-            set_output(buffer.view, width, height, *depth.view);
-            ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);
+        if batch.depth {
+            if !with_depth set_output(buffer.view, width, height, *depth.view);
+            if batch.clear_depth ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);
             resume_window = true;
-        } else if resume_window && !batch.depth && !batch.output_id {
+            with_depth = true;
+        } else if resume_window && !batch.output_id {
             set_output(buffer.view, width, height);
             resume_window = false;
+            with_depth = false;
         }
 
         pipeline := pipeline_slot(batch).*;

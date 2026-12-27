@@ -9,6 +9,7 @@ main :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(800, 600, "Directional light workload");
     assert(ok && !error, error);
+    assert(m.set_clip_planes(0.1, 1000), "set clip planes");
     defer m.close_window();
 
     mesh: m.Mesh;
@@ -39,12 +40,12 @@ main :: () {
             continue;
         }
         defer m.cancel_frame(owner);
-        ok, error = m.begin_3d(.{});
+        ok, error = m.begin_mode_3d(.{target = .{0, 0, -1}, fovy = 60});
         assert(ok && !error, error);
         if lit ok, error = m.draw_lit_mesh_instances(lit_mesh, texture, copies, LIGHT);
         else ok, error = m.draw_mesh_instances(mesh, texture, copies);
         assert(ok && !error, error);
-        ok, error = m.end_3d();
+        ok, error = m.end_mode_3d();
         assert(ok && !error, error);
         _, error, ok = m.end_frame(owner);
         assert(!error, error);

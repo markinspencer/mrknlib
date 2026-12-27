@@ -49,14 +49,14 @@ show_model :: () -> string {
     if error return error;
     defer mrknlib.unload_font(font);
 
-    camera := mrknlib.Camera3D.{position = .{3, 2.5, 5}, target = .{0, 0, 0}};
+    camera := mrknlib.Camera3D.{position = .{3, 2.5, 5}, target = .{0, 0, 0}, fovy = 60};
     while !mrknlib.window_should_close() {
         reset_temporary_storage();
 
         ok, error = mrknlib.begin_drawing();
         if error return error;
         mrknlib.clear_background(.{21, 34, 58, 255});
-        ok, error = mrknlib.begin_3d(camera);
+        ok, error = mrknlib.begin_mode_3d(camera);
         if !ok return error;
         ok, error = mrknlib.draw_mesh(cabin, facade);
         if !ok return error;
@@ -66,7 +66,7 @@ show_model :: () -> string {
         ok, error = mrknlib.draw_triangle_3d(.{2.25, -1, 1.75}, .{2.25, -1, -1.75},
                                             .{-2.25, -1, -1.75}, .{28, 130, 122, 255});
         if !ok return error;
-        ok, error = mrknlib.end_3d();
+        ok, error = mrknlib.end_mode_3d();
         if !ok return error;
 
         ok, error = mrknlib.draw_texture(facade, .{20, 20}, 0, 4);

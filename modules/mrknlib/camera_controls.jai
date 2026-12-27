@@ -1,4 +1,4 @@
-Camera_Mode :: enum {
+CameraMode :: enum s32 {
     CUSTOM;
     FREE;
     ORBITAL;
@@ -6,25 +6,10 @@ Camera_Mode :: enum {
     THIRD_PERSON;
 }
 
-move_camera :: (camera: *Camera3D, forward: float32 = 0, right: float32 = 0, up: float32 = 0,
-                yaw: float32 = 0, pitch: float32 = 0, roll: float32 = 0, zoom: float32 = 0) {
-    if !has_view(camera.*) return;
-    for float32.[forward, right, up, yaw, pitch, roll, zoom] if !Math.is_finite(it) return;
+update_camera :: (camera: *Camera3D, mode: CameraMode) {
+    if mode == .CUSTOM return;
 
-    moved := camera.*;
-    turn_up(*moved, -pitch);
-    turn_left(*moved, -yaw);
-    lean_right(*moved, roll);
-    shift(*moved, along_ground(moved, forward_axis(moved)), forward);
-    shift(*moved, along_ground(moved, right_axis(moved)), right);
-    shift(*moved, normalize(moved.up), up);
-    back_away(*moved, zoom);
-    if has_view(moved) camera.* = moved;
-}
-
-update_camera :: (camera: *Camera3D, mode: Camera_Mode, seconds: float64) {
-    if mode == .CUSTOM || !has_view(camera.*) return;
-
+    seconds := get_frame_time();
     moved := camera.*;
     if mode == .ORBITAL turn_left(*moved, scaled(ORBIT_SPEED, seconds), around_target = true);
     else apply_controls(*moved, mode, seconds);
@@ -33,7 +18,73 @@ update_camera :: (camera: *Camera3D, mode: Camera_Mode, seconds: float64) {
         if key_state(.KP_SUBTRACT).pressed back_away(*moved, KEYPAD_ZOOM);
         if key_state(.KP_ADD).pressed back_away(*moved, -KEYPAD_ZOOM);
     }
-    if has_view(moved) camera.* = moved;
+    keep_view(camera, moved);
+}
+
+update_camera :: (camera: *Camera3D, movement: Vector3, rotation: Vector3, zoom: float32) {
+    if !is_finite(movement) || !is_finite(rotation) || !Math.is_finite(zoom) return;
+
+    moved := camera.*;
+    turn_up(*moved, -rotation.y * DEG2RAD);
+    turn_left(*moved, -rotation.x * DEG2RAD);
+    lean_right(*moved, rotation.z * DEG2RAD);
+    shift(*moved, along_ground(moved, forward_axis(moved)), movement.x);
+    shift(*moved, along_ground(moved, right_axis(moved)), movement.y);
+    shift(*moved, normalize(moved.up), movement.z);
+    back_away(*moved, zoom);
+    keep_view(camera, moved);
+}
+
+get_camera_forward :: (camera: *Camera3D) -> Vector3 {
+    return forward_axis(camera.*);
+}
+
+get_camera_up :: (camera: *Camera3D) -> Vector3 {
+    return normalize(camera.up);
+}
+
+get_camera_right :: (camera: *Camera3D) -> Vector3 {
+    return right_axis(camera.*);
+}
+
+camera_move_forward :: (camera: *Camera3D, distance: float32, move_in_world_plane: bool) {
+    move_along(camera, forward_axis(camera.*), distance, move_in_world_plane);
+}
+
+camera_move_up :: (camera: *Camera3D, distance: float32) {
+    move_along(camera, normalize(camera.up), distance, false);
+}
+
+camera_move_right :: (camera: *Camera3D, distance: float32, move_in_world_plane: bool) {
+    move_along(camera, right_axis(camera.*), distance, move_in_world_plane);
+}
+
+camera_move_to_target :: (camera: *Camera3D, delta: float32) {
+    if !Math.is_finite(delta) return;
+    moved := camera.*;
+    back_away(*moved, delta);
+    keep_view(camera, moved);
+}
+
+camera_yaw :: (camera: *Camera3D, angle: float32, rotate_around_target: bool) {
+    if !Math.is_finite(angle) return;
+    moved := camera.*;
+    turn_left(*moved, angle, rotate_around_target);
+    keep_view(camera, moved);
+}
+
+camera_pitch :: (camera: *Camera3D, angle: float32, lock_view: bool, rotate_around_target: bool, rotate_up: bool) {
+    if !Math.is_finite(angle) return;
+    moved := camera.*;
+    turn_up(*moved, angle, rotate_around_target, lock_view, rotate_up);
+    keep_view(camera, moved);
+}
+
+camera_roll :: (camera: *Camera3D, angle: float32) {
+    if !Math.is_finite(angle) return;
+    moved := camera.*;
+    lean_right(*moved, angle);
+    keep_view(camera, moved);
 }
 
 #scope_file
@@ -44,7 +95,7 @@ MOVE_SPEED  : float64 : 5.4;
 TURN_SPEED  : float64 : 0.03;
 PAN_SPEED   : float64 : 2;
 ORBIT_SPEED : float64 : 0.5;
-STICK_TURN_SPEED : float64 : 0.36;
+RADIANS_PER_STICK_UPDATE : float32 : 0.006;
 STICK_PRESS_POINT : float32 : 0.25;
 FIRST_GAMEPAD :: 0;
 RADIANS_PER_POINTER_UNIT : float32 : 0.003;
@@ -53,10 +104,11 @@ CLOSEST_TARGET : float32 : 0.001;
 PITCH_MARGIN : float32 : 0.001;
 GROUND_AXIS_SHARE : float32 : 0.7071;
 
-apply_controls :: (camera: *Camera3D, mode: Camera_Mode, seconds: float64) {
+apply_controls :: (camera: *Camera3D, mode: CameraMode, seconds: float64) {
     around_target := mode == .THIRD_PERSON;
     turn := scaled(TURN_SPEED, seconds);
-    turn_up(camera, held(.UP, .DOWN) * turn, around_target);
+    if is_key_down(.DOWN) turn_up(camera, -turn, around_target);
+    if is_key_down(.UP) turn_up(camera, turn, around_target);
     turn_left(camera, held(.LEFT, .RIGHT) * turn, around_target);
     lean_right(camera, held(.E, .Q) * turn);
 
@@ -74,15 +126,14 @@ apply_controls :: (camera: *Camera3D, mode: Camera_Mode, seconds: float64) {
     step := scaled(MOVE_SPEED, seconds);
     walk(camera, mode, held(.W, .S) * step, held(.D, .A) * step);
 
-    stick_turn := scaled(STICK_TURN_SPEED, seconds);
-    turn_left(camera, -get_gamepad_axis_movement(FIRST_GAMEPAD, .RIGHT_X) * stick_turn, around_target);
-    turn_up(camera, -get_gamepad_axis_movement(FIRST_GAMEPAD, .RIGHT_Y) * stick_turn, around_target);
+    turn_left(camera, -get_gamepad_axis_movement(FIRST_GAMEPAD, .RIGHT_X) * RADIANS_PER_STICK_UPDATE, around_target);
+    turn_up(camera, -get_gamepad_axis_movement(FIRST_GAMEPAD, .RIGHT_Y) * RADIANS_PER_STICK_UPDATE, around_target);
     walk(camera, mode, -pushed(.LEFT_Y) * step, pushed(.LEFT_X) * step);
 
     if mode == .FREE shift(camera, normalize(camera.up), held(.SPACE, .LEFT_CONTROL) * step);
 }
 
-walk :: (camera: *Camera3D, mode: Camera_Mode, forward: float32, right: float32) {
+walk :: (camera: *Camera3D, mode: CameraMode, forward: float32, right: float32) {
     ahead := forward_axis(camera.*);
     aside := right_axis(camera.*);
     if mode != .FREE {
@@ -142,14 +193,18 @@ turn_left :: (camera: *Camera3D, radians: float32, around_target := false) {
     turn_view(camera, camera.up, radians, around_target);
 }
 
-turn_up :: (camera: *Camera3D, radians: float32, around_target := false) {
-    view := camera.target - camera.position;
-    highest := angle_between(camera.up, view) - PITCH_MARGIN;
-    lowest := PITCH_MARGIN - angle_between(-camera.up, view);
+turn_up :: (camera: *Camera3D, radians: float32, around_target := false, lock_view := true, rotate_up := false) {
     allowed := radians;
-    if allowed > highest allowed = highest;
-    if allowed < lowest allowed = lowest;
-    turn_view(camera, right_axis(camera.*), allowed, around_target);
+    if lock_view {
+        view := camera.target - camera.position;
+        highest := angle_between(camera.up, view) - PITCH_MARGIN;
+        lowest := PITCH_MARGIN - angle_between(-camera.up, view);
+        if allowed > highest allowed = highest;
+        if allowed < lowest allowed = lowest;
+    }
+    axis := right_axis(camera.*);
+    turn_view(camera, axis, allowed, around_target);
+    if rotate_up camera.up = vector3_rotate_by_axis_angle(camera.up, axis, allowed);
 }
 
 turn_view :: (camera: *Camera3D, axis: Vector3, radians: float32, around_target: bool) {
@@ -170,6 +225,17 @@ back_away :: (camera: *Camera3D, extra: float32) {
     remaining := distance(camera.position, camera.target) + extra;
     if remaining <= 0 remaining = CLOSEST_TARGET;
     camera.position = camera.target - forward_axis(camera.*) * remaining;
+}
+
+move_along :: (camera: *Camera3D, direction: Vector3, distance: float32, in_world_plane: bool) {
+    if !Math.is_finite(distance) return;
+    moved := camera.*;
+    shift(*moved, ifx in_world_plane then along_ground(moved, direction) else direction, distance);
+    keep_view(camera, moved);
+}
+
+keep_view :: (camera: *Camera3D, moved: Camera3D) {
+    if has_view(camera.*) && has_view(moved) camera.* = moved;
 }
 
 has_view :: (camera: Camera3D) -> bool {

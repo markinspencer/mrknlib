@@ -12,10 +12,10 @@ Check a triangle strip against the same two triangles drawn separately. Both fac
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `DrawLine3D` | | Later | R6 | Draw a colored segment between world coordinates. |
+| `DrawLine3D` | `draw_line_3d(start, end, color)` | Both | R6 | Transparent colors need Vulkan. |
 | `DrawPoint3D` | | Later | R6 | Mark a single world position in the view. |
 | `DrawCircle3D` | | Later | R6 | Orient a circle with a rotation axis and angle. |
-| `DrawTriangle3D` | `draw_triangle_3d(a, b, c, color)` | Both | R6 | Opaque colors only. |
+| `DrawTriangle3D` | `draw_triangle_3d(v1, v2, v3, color)` | Both | R6 | Transparent colors need Vulkan. |
 | `DrawTriangleStrip3D` | | Later | R6 | Until then draw each triangle with `draw_triangle_3d`. |
 | `DrawCube` | | Later | R6 | Draw a solid box with independent width, height, and depth. |
 | `DrawCubeV` | | Later | R6 | Size a solid box with one vector. |

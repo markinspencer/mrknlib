@@ -16,7 +16,7 @@ BACKGROUND :: m.Color.{17, 24, 39, 255};
 MARKER :: m.Color.{240, 168, 96, 255};
 TARGET :: m.Color.{39, 170, 99, 255};
 ABANDONED :: m.Color.{255, 0, 255, 255};
-CAMERA :: m.Camera3D.{near = 1, far = 8};
+CAMERA :: m.Camera3D.{target = .{0, 0, -1}, fovy = 60};
 Scope :: enum { VIEW; TARGET; EFFECT; }
 BAD_PLACEMENT :: "The position, size, origin and rotation of a texture must be finite.";
 
@@ -72,13 +72,13 @@ finish_recovery :: (owner: m.FrameOwner, target: m.RenderTexture2D) {
 
 inside_scope :: (scope: Scope, target: m.RenderTexture2D, mesh: m.Mesh, image: m.Texture2D) -> string {
     if scope == .VIEW {
-        ok, error := m.begin_3d(CAMERA);
+        ok, error := m.begin_mode_3d(CAMERA);
         if !ok return error;
         ok, error = m.draw_mesh(mesh, image, tint = ABANDONED);
         if !ok return error;
         check(m.release_mesh(mesh) && m.unload_texture(image), "release both queued resources");
-        ok, error = m.draw_triangle_3d(.{0, 0, -2}, .{1, 0, -2}, .{2, 0, -2}, ABANDONED);
-        check(!ok, "reject collinear triangle after queued mesh");
+        ok, error = m.draw_triangle_3d(.{0, 0, -2}, .{1, 0, -2}, .{0, FLOAT32_NAN, -2}, ABANDONED);
+        check(!ok, "reject a triangle without a position after the queued mesh");
         return error;
     }
     if scope == .TARGET {
@@ -86,8 +86,8 @@ inside_scope :: (scope: Scope, target: m.RenderTexture2D, mesh: m.Mesh, image: m
         if !ok return error;
         m.clear_background(ABANDONED);
         m.draw_rectangle(0, 0, 2, 2, ABANDONED);
-        ok, error = m.begin_3d(CAMERA);
-        check(!ok, "reject view inside target");
+        ok, error = m.begin_texture_mode(target);
+        check(!ok, "reject a target inside a target");
         return error;
     }
 
@@ -151,11 +151,11 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
     m.clear_background(TARGET);
     ok, error = m.end_texture_mode();
     check(ok && !error, error);
-    ok, error = m.begin_3d(CAMERA);
+    ok, error = m.begin_mode_3d(CAMERA);
     check(ok && !error, error);
     ok, error = m.draw_mesh(mesh, image);
     check(ok && !error, error);
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     check(ok && !error, error);
     finish(prior);
     check(stats_are(0, 1), "prior frame records a mesh draw");
@@ -163,7 +163,7 @@ scopes :: (title: string, output: string) -> m.RenderTexture2D {
     phase("BEGIN cancel", .VIEW);
     reason := draw_or_abandon(.VIEW, target, mesh, image);
     phase("END cancel", .VIEW);
-    check(reason == "A 3D triangle needs three noncollinear points.", reason);
+    check(reason == "A 3D position must be finite and not too far away to calculate with.", reason);
     check(stats_are(1, 0), "cancel view with one rectangle and zero native draws");
     check(!m.release_mesh(mesh) && !m.unload_texture(image), "released handles stay invalid");
     check(capture.check_clear(title, tprint("%/prior-mesh.bmp", output), .[17, 83, 211]),
@@ -286,6 +286,7 @@ main :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    check(m.set_clip_planes(1, 8), "set clip planes");
     m.poll_input_events();
     target := scopes(title, args[1]);
     resize_abort(title, args[1], target);
@@ -299,6 +300,7 @@ main :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error = m.init_window(WIDTH, HEIGHT, title);
     check(ok && !error, error);
+    check(m.set_clip_planes(1, 8), "set clip planes");
     m.poll_input_events();
     new_owner := start(OLD);
     reject_owner(closing, "different frame");

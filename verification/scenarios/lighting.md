@@ -54,7 +54,7 @@ markers. Inspect the captures from both renderers as well as the oracle output.
 | `banked.bmp` | Reverse-wound patches are mirrored in X, then rotated about Z by 30 degrees on the left and -30 degrees on the right. The world light stays fixed. Expect `(103, 41, 41)` around `(64, 80)` and `(167, 67, 67)` around `(192, 80)`. The samples near the tips and outside the edges detect a rotation in the wrong direction. |
 | `banked.bmp` | A mirrored patch with ordinary winding at `(64, 176)` and an unmirrored patch with reversed winding at `(192, 176)` are culled. Both areas stay at the background. |
 | `shadow.bmp` | A white texture with tint 203 and ambient 0.3 gives `(61, 61, 61)` at `(96, 128)`, where the patch faces away from the light. The facing patch shows 203 at `(48, 128)`. See the [encoded color example](../../modules/mrknlib/lighting.md#light-and-transforms). |
-| `interleaved.bmp` | Unlit and lit groups alternate with six different tints. Each group must read its own instance data. A later lit copy at an equal depth and one behind an unlit copy are magenta. No sample may show them. |
+| `interleaved.bmp` | Unlit and lit groups alternate with six different tints. Each group must read its own instance data. Two later lit copies are magenta, one behind a lit copy and one behind an unlit copy. No sample may show them. |
 | `recovered.bmp` | The same window rejects three bad uploads, then draws a valid mesh whose normals have lengths from 1e-30 to 1e30. The patches and strip match the colors in `scalar.bmp`. |
 
 A zero normal, a nonfinite normal and a bad index must fail before the

@@ -196,7 +196,7 @@ window focused. The fixture checks focus on every measured frame.
   measured block with ordinary slot reuse and waits for completion once
   at the end. Completed milliseconds per frame includes that wait.
 
-The CPU interval starts at `begin_3d` and ends after `end_3d`.
+The CPU interval starts at `begin_mode_3d` and ends after `end_mode_3d`.
 The frame interval starts before `begin_frame` and ends after `end_frame`.
 Independent clocks at the frame and 3D API calls bound both caller intervals.
 Each revision takes the same six API readings and copies the actual camera's
@@ -407,7 +407,7 @@ Pop-Location
 ```
 
 Add a new local commit in the disposable checkout inserting
-`Win.Sleep(12);` immediately before `ok, error = mrknlib.end_3d();` in that driver.
+`Win.Sleep(12);` immediately before `ok, error = mrknlib.end_mode_3d();` in that driver.
 Compare the new commit with the same control base. Expect exit 1 for the
 repeated grid CPU regression. The comparison rejects this driver in a
 release profile.
@@ -504,7 +504,7 @@ RGB and a rejection for the native mesh IDs when parsing the evidence.
 Restore the reviewed driver before timing. An edited driver also fails the
 source provenance check in a normal comparison.
 
-Read `cpu` for public queueing from before `begin_3d` through `end_3d`.
+Read `cpu` for public queueing from before `begin_mode_3d` through `end_mode_3d`.
 Read `mesh_validation` for the backend's queued-mesh validation at the start
 of presentation. Read `recording` for command buffer or list reset through
 native close, following slot wait, preparation and image acquisition where
@@ -806,7 +806,7 @@ Paired CSVs add `path` and `accepted` to the reference format.
   and queue submissions.
 - `native_draws` comes from `frame_stats()` after `end_frame(owner)`.
 - `submission_ticks` measures elapsed CPU time to queue the scene in
-  mrknlib from just before `begin_3d` through `end_3d`. It includes
+  mrknlib from just before `begin_mode_3d` through `end_mode_3d`. It includes
   the API calls, checks and call counting. It also covers the object
   loop in the reference path.
 - `frame_ticks` runs from just before `begin_frame` through `end_frame`.

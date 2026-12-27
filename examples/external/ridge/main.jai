@@ -56,8 +56,7 @@ camera_at :: (orbit: Orbit) -> m.Camera3D {
     return .{
         position = .{horizontal * Math.sin(orbit.yaw), orbit.distance * Math.sin(orbit.pitch),
                      horizontal * Math.cos(orbit.yaw)},
-        target = .{},
-        fov_y = 0.82
+        fovy = 0.82 * m.RAD2DEG
     };
 }
 
@@ -82,7 +81,7 @@ draw_ridge :: (scene: *Scene) -> string {
 }
 
 draw_scene :: (scene: *Scene) -> string {
-    ok, error := m.begin_3d(camera_at(scene.orbit));
+    ok, error := m.begin_mode_3d(camera_at(scene.orbit));
     if !ok return error;
     error = draw_ridge(scene);
     if error return error;
@@ -95,7 +94,7 @@ draw_scene :: (scene: *Scene) -> string {
     ok, error = m.draw_mesh(scene.quad, transform = panel_at(-1.65, -0.78, 0.90, 1.12, 0.07),
                             tint = m.SKYBLUE);
     if !ok return error;
-    ok, error = m.end_3d();
+    ok, error = m.end_mode_3d();
     if !ok return error;
     return draw_overlay(scene);
 }

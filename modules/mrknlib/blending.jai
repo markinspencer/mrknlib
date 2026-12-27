@@ -15,7 +15,6 @@ BlendEquation :: renderer_types.BlendEquation;
 begin_blend_mode :: (mode: BlendMode) -> bool, string {
     if D3D12 return false, refused_without_vulkan("begin_blend_mode");
     if !frame_accepts_draws() return false, "Call begin_drawing() before begin_blend_mode().";
-    if frame.view.active return false, "Call end_3d() before begin_blend_mode().";
     if frame.blending return false, "Call end_blend_mode() before starting another blend mode.";
     blend, error := blend_of(mode);
     if error return false, error;

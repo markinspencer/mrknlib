@@ -590,6 +590,7 @@ create_window :: (width: s64, height: s64, title: string, reader: Event_Reader) 
         return false, error;
     }
     window.clock.ready_ns = timing.now_ns();
+    frame.clip_planes = .{};
     notice_window_size();
     remember_screenshot_folder();
     input.text_enabled = SDL_StartTextInput(handle);

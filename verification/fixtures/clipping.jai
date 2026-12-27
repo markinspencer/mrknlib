@@ -64,8 +64,6 @@ clear_in_a_clip :: () {
     check(ok, error);
     ok, error = begin_scissor_mode(0, 0, WIDTH, HEIGHT);
     check_rejected(ok, error, "Call end_scissor_mode() before starting another clip.");
-    ok, error = begin_3d(.{position = .{0, 0, 5}});
-    check_rejected(ok, error, "Call end_scissor_mode() before begin_3d().");
     ok, error = draw_rectangle(180, 0, 200, 40, MAROON);
     check(ok, error);
     finish_clip();

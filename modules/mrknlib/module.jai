@@ -49,4 +49,15 @@ Color :: struct {
 #load "audio.jai";
 #load "font.jai";
 #load "model.jai";
+#load "shapes_3d.jai";
+#load "meshes.jai";
+#load "materials.jai";
+#load "models.jai";
+#load "billboards.jai";
+#load "mesh_generators.jai";
+#load "collisions_3d.jai";
+#load "animation.jai";
+#load "model_files/gltf.jai";
+#load "model_files/json.jai";
+#load "model_files/iqm.jai";
 #load "package.jai";

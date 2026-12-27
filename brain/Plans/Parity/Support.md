@@ -16,7 +16,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Vector2`, `Vector3`, `Vector4`, `Quaternion` | The same names | Jai | R3 | The types of Jai's `Math`. |
 | `Matrix`, `float3`, `float16` | `Matrix` | Jai | R3 | `Matrix4` of Jai's `Math`. Empty, it is all zeros. The [vector guide](../../../modules/mrknlib/vectors.md#raymath-to-jai) gives the packed floats. |
 | `Camera2D` | `Camera2D` | Both | R3 | The same fields. `zoom` starts at 1. |
-| `Camera3D`, `Camera` | `Camera3D` | Both | R6 | Perspective only, with the angle in radians and near and far planes of its own. The fields change with the 3D interface. |
+| `Camera3D`, `Camera` | `Camera3D`, `Camera` | Both | R6 | The same fields. `up` starts at (0, 1, 0) and `fovy` at 45. |
 | `FilePathList`, `AutomationEvent`, `AutomationEventList` | `[] string`, `AutomationEvent`, `AutomationEventList` | Both | R3 | The events are a Jai array with [names for their fields](../../../modules/mrknlib/recording.md#events). |
 | `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | The same names | Both | R3 | The file callbacks also get a pointer of yours. [Which calls use them](../../../modules/mrknlib/files.md#callbacks) |
 | `Rectangle`, `NPatchInfo` | The same names | Both | R4 | The same fields. |
@@ -62,8 +62,8 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Later | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
 | [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Vulkan | R4 | |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Both | R3 | A real touch screen waits for #102. |
-| [`CameraMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L945) | 5 | Both | R3 | Here it is called `Camera_Mode` until the 3D interface. |
-| [`CameraProjection`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L954) | 2 | Later | R6 | Check equal sizes at different depths under orthographic projection. |
+| [`CameraMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L945) | 5 | Both | R3 | |
+| [`CameraProjection`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L954) | 2 | Both | R6 | |
 | [`NPatchLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L960) | 3 | Both | R4 | |
 
 Names that share a value need one behavior check. Cover `MOUSE_LEFT_BUTTON`, `MOUSE_RIGHT_BUTTON` and `MOUSE_MIDDLE_BUTTON` through the matching mouse buttons. Cover `MATERIAL_MAP_DIFFUSE` and `MATERIAL_MAP_SPECULAR` through albedo and metalness. Apply the same alias rule to `SHADER_LOC_MAP_DIFFUSE` and `SHADER_LOC_MAP_SPECULAR`.

@@ -17,7 +17,7 @@ WIDTH :: 384;
 HEIGHT :: 256;
 SIZE :: 64;
 BACKGROUND :: m.Color.{17, 24, 39, 255};
-CAMERA :: m.Camera3D.{fov_y = math.PI / 2};
+CAMERA :: m.Camera3D.{target = .{0, 0, -1}, fovy = 90};
 LIGHT :: m.Directional_Light.{ambient = 0.5, intensity = 0};
 INDICES :: u32.[0, 1, 2, 0, 2, 3];
 ORDER :: m.TextureFilter.[.POINT, .TRILINEAR, .BILINEAR, .TRILINEAR, .POINT, .BILINEAR];
@@ -45,6 +45,7 @@ reject :: (action: Code, words: string) #expand {
 open :: () {
     m.set_config_flags(.WINDOW_RESIZABLE);
     accept(#code m.init_window(WIDTH, HEIGHT, TITLE));
+    accept(#code m.set_clip_planes(0.1, 1000));
     m.poll_input_events();
 }
 
@@ -153,6 +154,10 @@ pose :: (x: float32, y: float32, half: float32 = 8) -> m.Transform3 {
              offset = .{x - dw / 2, dh / 2 - y, -cast(float32) dh / 2}};
 }
 
+behind :: (nearer: m.Transform3) -> m.Transform3 {
+    return .{x_axis = nearer.x_axis * 2, y_axis = nearer.y_axis * 2, offset = nearer.offset * 2};
+}
+
 copy_at :: (x: float32, y: float32) -> m.Mesh_Instance {
     return .{transform = pose(x, y)};
 }
@@ -216,7 +221,7 @@ filter_scene :: (checker_texture: m.Texture2D, plain: m.Texture2D, target: m.Ren
         accept(#code m.draw_rectangle(0, 0, 1, 1, .{240, 0, 0, 255}));
         accept(#code m.end_texture_mode());
     }
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, checker_texture, transform = pose(32.5, 55.5)));
     first: m.TextureFilter = ifx alternate then .BILINEAR else .POINT;
     second: m.TextureFilter = ifx alternate then .POINT else .BILINEAR;
@@ -226,7 +231,7 @@ filter_scene :: (checker_texture: m.Texture2D, plain: m.Texture2D, target: m.Ren
     accept(#code m.draw_lit_mesh(lit, checker_texture, .BILINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
     accept(#code m.draw_lit_mesh(lit, checker_texture, .TRILINEAR, lighting = LIGHT, transform = pose(312.5, 55.5)));
     accept(#code m.draw_mesh(halfway, target.texture, .BILINEAR, transform = pose(350.5, 55.5)));
-    accept(#code m.draw_mesh(mesh, checker_texture, .BILINEAR, transform = pose(32.5, 55.5)));
+    accept(#code m.draw_mesh(mesh, checker_texture, .BILINEAR, transform = behind(pose(32.5, 55.5))));
 
     offscreen := copy_at(20000, 90);
     accept(#code m.draw_mesh_instances(mesh, checker_texture, m.Mesh_Instance.[copy_at(32.5, 90.5), copy_at(88.5, 90.5)], .TRILINEAR));
@@ -244,7 +249,7 @@ filter_scene :: (checker_texture: m.Texture2D, plain: m.Texture2D, target: m.Ren
     accept(#code m.draw_mesh(floor, checker_texture, .POINT, transform = receding_pose(72)));
     accept(#code m.draw_mesh(floor, checker_texture, .BILINEAR, transform = receding_pose(192)));
     accept(#code m.draw_mesh(floor, checker_texture, .TRILINEAR, transform = receding_pose(312)));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
 
     accept(#code m.draw_texture(checker_texture, .{0, 0, 2, 2}, .{24, 16, 24, 24}, .{0, 0}, 0));
     accept(#code m.draw_texture(target.texture, .{60, 16}, 0, 12));
@@ -255,7 +260,7 @@ variant_scene :: (texture: m.Texture2D, plain: m.Texture2D) {
     corners := quad_vertices(-13.5 / 64, 18.5 / 64, 2.25 / 64);
     mesh := mesh_from(corners);
     lit := lit_from(corners);
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     for row: 0..5 {
         for filter, column: ORDER {
             transform := pose(40.5 + 40 * column, 40.5 + 24 * row, 4);
@@ -270,10 +275,10 @@ variant_scene :: (texture: m.Texture2D, plain: m.Texture2D) {
             }
         }
     }
-    accept(#code m.draw_mesh(mesh, texture, .POINT, transform = pose(80.5, 40.5, 4)));
+    accept(#code m.draw_mesh(mesh, texture, .POINT, transform = behind(pose(80.5, 40.5, 4))));
     accept(#code m.draw_mesh(mesh, transform = pose(300.5, 40.5, 4), tint = .{90, 60, 30, 255}));
     accept(#code m.draw_mesh(mesh, texture, .TRILINEAR, transform = pose(340.5, 40.5, 4)));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     accept(#code m.draw_texture(plain, .{0, 0, 63, 63}, .{300, 88, 63 * (1.0 / 3), 63 * (1.0 / 3)}, .{0, 0}, 0));
     check(m.release_mesh(mesh) && m.release_lit_mesh(lit), "release variant meshes");
 }
@@ -290,26 +295,26 @@ draw_levels :: (texture: m.Texture2D) {
 
 workload :: (out: string, texture: m.Texture2D, floor: m.Mesh, filter: m.TextureFilter, name: string) {
     owner := begin();
-    accept(#code m.begin_3d(.{position = .{0, 0, 1}, target = .{0, 0, 0}, fov_y = math.PI / 2}));
+    accept(#code m.begin_mode_3d(.{position = .{0, 0, 1}, target = .{0, 0, 0}, fovy = 90}));
     copies := m.Mesh_Instance.[.{transform = receding_pose(72)}, .{transform = receding_pose(192)},
                               .{transform = receding_pose(312)}];
     accept(#code m.draw_mesh_instances(floor, texture, copies, filter));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     present(owner, out, name, 2);
 }
 
 filtered_pair :: (texture: m.Texture2D, mesh: m.Mesh, lit: m.Lit_Mesh) {
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, texture, .BILINEAR, transform = pose(88.5, 55.5)));
     accept(#code m.draw_lit_mesh(lit, texture, .TRILINEAR, lighting = LIGHT, transform = pose(256.5, 55.5)));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
 }
 
 nearest_frame :: (out: string, name: string, texture: m.Texture2D, mesh: m.Mesh) {
     owner := begin();
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, texture, .POINT, transform = pose(88.5, 55.5)));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     present(owner, out, name, 2);
 }
 
@@ -432,7 +437,7 @@ main :: () {
     present(owner, out, "variants", 41);
 
     owner = begin();
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     draw_levels(image);
     odd_l1 := mesh_from(quad_vertices(-1.35, 1.85, 0.5));
     odd_l2 := mesh_from(quad_vertices(-3, 5, 0.5));
@@ -450,7 +455,7 @@ main :: () {
     accept(#code m.draw_mesh(mesh, plain, .BILINEAR, transform = pose(312.5, 46.5)));
     check(m.unload_texture(odd_image) && m.unload_render_texture(target), "queued releases");
     reject(#code m.draw_mesh(halfway, target.texture, .BILINEAR, transform = pose(340.5, 46.5)), "live texture");
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     present(owner, out, "levels", 13);
 
     workload(out, image, floor, .POINT, "nearest");
@@ -458,28 +463,28 @@ main :: () {
     workload(out, image, floor, .TRILINEAR, "trilinear");
 
     cancelled := begin();
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, image, .TRILINEAR, transform = pose(88.5, 55.5)));
     brief := upload(SIZE, SIZE, original, true);
     accept(#code m.draw_mesh(mesh, brief, .TRILINEAR, transform = pose(32.5, 55.5)));
     check(m.unload_texture(brief), "release a mipmapped texture queued by the cancelled frame");
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     accept(#code m.cancel_frame(cancelled));
     resize();
     owner = begin();
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     accept(#code m.draw_mesh(mesh, image, .BILINEAR, transform = pose(88.5, 55.5)));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     present(owner, out, "resized", 2);
     m.close_window();
     open();
     restarted := upload(1, 1, u8.[203, 71, 31, 255], true);
     mesh = mesh_from(corners);
     owner = begin();
-    accept(#code m.begin_3d(CAMERA));
+    accept(#code m.begin_mode_3d(CAMERA));
     reject(#code m.draw_mesh(mesh, image, .TRILINEAR, transform = pose(32, 32)), "live texture");
     accept(#code m.draw_mesh(mesh, restarted, .TRILINEAR, transform = pose(88.5, 55.5)));
-    accept(#code m.end_3d());
+    accept(#code m.end_mode_3d());
     present(owner, out, "restarted", 2);
     finish();
 }

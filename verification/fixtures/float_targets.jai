@@ -119,11 +119,11 @@ check_updates :: () {
 
 draw_shrunken :: (quad: Mesh, target: RenderTexture2D, x: float32, y: float32, size: float32) {
     half := size / 2;
-    begin_3d(.{fov_y = PI / 2});
+    begin_mode_3d(.{target = .{0, 0, -1}, fovy = 90});
     ok, error := draw_mesh(quad, target.texture, .TRILINEAR, transform = .{
         x_axis = .{half, 0, 0}, y_axis = .{0, half, 0}, offset = .{x + half - WIDTH / 2, HEIGHT / 2 - y - half, -HEIGHT / 2}});
     check(ok, error);
-    end_3d();
+    end_mode_3d();
 }
 
 load_checkers :: () -> RenderTexture2D {
@@ -188,6 +188,7 @@ main :: () {
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
+    check(set_clip_planes(0.1, 1000), "set clip planes");
     unsupported:, error = load_render_texture(4, 4, .UNCOMPRESSED_R32G32B32A32);
     check_rejected(unsupported.id != 0, error, "A render texture needs the format UNCOMPRESSED_R8G8B8A8 or UNCOMPRESSED_R16G16B16A16.");
     check_reading();

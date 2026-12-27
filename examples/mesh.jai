@@ -18,7 +18,7 @@ show_mesh :: () -> string {
     if error return error;
     defer mrknlib.unload_texture(arrow);
 
-    camera := mrknlib.Camera3D.{position = .{0, 3, 5}, target = .{0, 0, 0}};
+    camera := mrknlib.Camera3D.{position = .{0, 3, 5}, target = .{0, 0, 0}, fovy = 60};
     left := mrknlib.Transform3.{
         x_axis = .{0.8, 0, -0.6}, z_axis = .{0.6, 0, 0.8}, offset = .{-1.8, 0, 0}
     };
@@ -31,13 +31,13 @@ show_mesh :: () -> string {
         ok, error = mrknlib.begin_drawing();
         if error return error;
         mrknlib.clear_background(.{17, 24, 39, 255});
-        ok, error = mrknlib.begin_3d(camera);
+        ok, error = mrknlib.begin_mode_3d(camera);
         if !ok return error;
         ok, error = mrknlib.draw_mesh(cube, arrow, left, .{74, 237, 220, 255});
         if !ok return error;
         ok, error = mrknlib.draw_mesh(cube, arrow, right, .{255, 151, 101, 255});
         if !ok return error;
-        ok, error = mrknlib.end_3d();
+        ok, error = mrknlib.end_mode_3d();
         if !ok return error;
         ok, error = mrknlib.end_drawing();
         if error return error;

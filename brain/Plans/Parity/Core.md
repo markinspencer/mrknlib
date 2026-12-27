@@ -117,8 +117,8 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndDrawing` | `end_drawing()` | Both | R2 | |
 | `BeginMode2D` | `begin_mode_2d(camera)` | Both | R4 | |
 | `EndMode2D` | `end_mode_2d()` | Both | R4 | |
-| `BeginMode3D` | `begin_3d(camera)` | Both | R6 | Perspective cameras, for the window only. The name changes with the 3D interface. |
-| `EndMode3D` | `end_3d()` | Both | R6 | The name changes with the 3D interface. |
+| `BeginMode3D` | `begin_mode_3d(camera)` | Both | R6 | In a render texture it needs Vulkan. |
+| `EndMode3D` | `end_mode_3d()` | Both | R6 | |
 | `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | Direct3D 12 needs `clear_background` right after it. Keeping the earlier picture needs Vulkan (#110). |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
 | `BeginShaderMode` | | Later | R4 | Own shaders for 2D come with #109. Until then `mrknlib/effects` has one ready-made effect. |
@@ -169,13 +169,13 @@ The inverse must recover (0, 0). A center ray through a perspective view must po
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `GetScreenToWorldRay` | `screen_to_ray(camera, screen, size)` | Both | R3 | `size` is the size of the window. Perspective only. The name changes with the 3D interface. |
-| `GetScreenToWorldRayEx` | `screen_to_ray(camera, screen, size)` | Both | R3 | Perspective only. The name changes with the 3D interface. |
-| `GetWorldToScreen` | `project_to_screen(camera, world, size)` | Both | R3 | `size` is the size of the window. Perspective only. The name changes with the 3D interface. |
-| `GetWorldToScreenEx` | `project_to_screen(camera, world, size)` | Both | R3 | Perspective only. The name changes with the 3D interface. |
+| `GetScreenToWorldRay` | `get_screen_to_world_ray(position, camera)` | Both | R3 | |
+| `GetScreenToWorldRayEx` | `get_screen_to_world_ray(position, camera, width, height)` | Both | R3 | |
+| `GetWorldToScreen` | `get_world_to_screen(position, camera)` | Both | R3 | The second result is `false` for a point behind the camera. |
+| `GetWorldToScreenEx` | `get_world_to_screen(position, camera, width, height)` | Both | R3 | The same second result. |
 | `GetWorldToScreen2D` | `get_world_to_screen_2d(position, camera)` | Both | R3 | |
 | `GetScreenToWorld2D` | `get_screen_to_world_2d(position, camera)` | Both | R3 | |
-| `GetCameraMatrix` | `camera_matrix(camera)` | Both | R3 | The name changes with the 3D interface. |
+| `GetCameraMatrix` | `get_camera_matrix(camera)` | Both | R3 | |
 | `GetCameraMatrix2D` | `get_camera_matrix_2d(camera)` | Both | R3 | |
 
 ## Frame timing and manual control
@@ -438,5 +438,5 @@ The custom mode must leave the pose unchanged.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `UpdateCamera` | `update_camera(*camera, mode, seconds)` | Both | R3 | `seconds` is the time of the frame. The call changes with the 3D interface. |
-| `UpdateCameraPro` | `move_camera(*camera, forward, right, up, yaw, pitch, roll, zoom)` | Both | R3 | The angles are in radians. The name changes with the 3D interface. |
+| `UpdateCamera` | `update_camera(*camera, mode)` | Both | R3 | |
+| `UpdateCameraPro` | `update_camera(*camera, movement, rotation, zoom)` | Both | R3 | |

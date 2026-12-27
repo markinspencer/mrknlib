@@ -84,7 +84,7 @@ linear. The sample point sits a quarter texel from a texel center.
 | Trilinear | (120, 48, 82) | (60, 24, 41) | Level two, where the red checks average out. |
 
 Unlit nearest is exact and the rest allow one code value. A late nearest draw
-at the same depth must not replace the trilinear panel at `(80, 40)`. The
+right behind the trilinear panel at `(80, 40)` must not show. The
 untextured mesh at `(300, 40)` keeps its tint and the trilinear draw after it
 still reads level two. The reduced sprite at `(300, 88)` shows exact texels of a
 texture without smaller levels.

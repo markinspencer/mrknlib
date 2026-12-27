@@ -165,8 +165,8 @@ check_rejections :: () {
 check_rejections_inside :: () {
     ok, error := begin_mode_2d(.{});
     check_rejected(ok, error, "Call end_mode_2d() before starting another camera.");
-    ok, error = begin_3d(.{position = .{0, 0, 5}});
-    check_rejected(ok, error, "Call end_mode_2d() before begin_3d().");
+    ok, error = begin_mode_3d(.{position = .{0, 0, 5}});
+    check_rejected(ok, error, "Call end_mode_2d() before begin_mode_3d().");
 }
 
 leave_camera_open :: () {

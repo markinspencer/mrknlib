@@ -45,7 +45,7 @@ Expect all 64,000 pixels of `clipping.bmp` to match and `PASS clipping`.
   ends at the edges.
 - A render texture that is drawn while a clip is active ignores it. The clip is
   active again afterwards.
-- A second clip, a negative size, a 3D view and `end_texture_mode` inside a clip
+- A second clip, a negative size and `end_texture_mode` inside a clip
   fail without changing the picture. A frame with an open clip is discarded.
 
 ## Blend modes

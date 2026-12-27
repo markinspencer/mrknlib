@@ -83,12 +83,12 @@ release_scene_mesh :: (mesh: Scene_Mesh) {
 }
 
 draw :: (scene: Scene) {
-    accept(#code mrknlib.begin_3d(CAMERA));
+    accept(#code mrknlib.begin_mode_3d(CAMERA));
     for mesh, i: scene.meshes {
         if mesh.lit accept(#code mrknlib.draw_lit_mesh(mesh.lit_mesh, scene.texture, SURFACE_LIGHT, scene.poses[i]));
         else accept(#code mrknlib.draw_mesh(mesh.unlit_mesh, scene.texture, scene.poses[i]));
     }
-    accept(#code mrknlib.end_3d());
+    accept(#code mrknlib.end_mode_3d());
 }
 
 scene_frame :: (scene: $Drawn_Scene, background: mrknlib.Color, serialized: bool) -> Compare_Frame {

@@ -99,7 +99,7 @@ and the camera looks along -Z. `near_plane` and `far_plane` are distances in
 front of the camera. After the perspective divide, x, y and z run from -1 to 1, with z = -1
 on the near plane.
 
-They are for your own math. The renderer does not use them. `begin_3d` takes a
+They are for your own math. The renderer does not use them. `begin_mode_3d` takes a
 `Camera3D` and applies its own depth range and vertical direction, so do not
 combine these matrices with positions the renderer has projected.
 
