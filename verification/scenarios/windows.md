@@ -62,13 +62,14 @@ Run this block for Vulkan. For R2b, repeat it with `'d3d12'`
 in the first line. Close each example to start the next one.
 Compare the controls, images and terminal output with the
 [example descriptions](../../README.md#run-the-pointer-example).
+The effects example has [a check of its own](own-shaders.md#run-the-example).
 Check [resized frames](#check-resized-frames) before closing each relevant window.
 
 ```powershell
 $backend = 'vulkan'
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
 if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
-$examples = 'pointer', 'camera', 'shapes', 'texture', 'sprites', 'effects', 'targets'
+$examples = 'pointer', 'camera', 'shapes', 'texture', 'sprites', 'targets'
 $examples += 'measure', 'text', 'camera3', 'scope', 'mesh', 'model'
 foreach ($name in $examples) {
     $exe = ".\build\$name-$backend.exe"

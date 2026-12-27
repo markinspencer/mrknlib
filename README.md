@@ -38,7 +38,8 @@ as `main.jai`. Set `$library` to the absolute path of the mrknlib checkout.
 Launch `build\main.exe` by its path from any working directory. The package
 holds the program and a copy of your `assets` folder if present. It also holds
 what the program needs: the selected renderer's shaders with their manifests if
-it draws, and `SDL3.dll` if it imports SDL. If Jacket has FreeType, its notice is
+it draws, `SDL3.dll` if it imports SDL, and `shaderc_shared.dll` with its license if it
+[loads its own shaders](modules/mrknlib/shaders.md#give-your-program-to-others). If Jacket has FreeType, its notice is
 there too. Move the whole `build` directory to move the package. The library
 checkout can be read-only.
 
@@ -292,24 +293,22 @@ compare overlapping sprites with an unbatched reference.
 ## Apply a color effect
 
 The [effects example](examples/effects.jai) draws three peach disks
-and tints the middle disk orange. Follow the [pointer setup](#run-the-pointer-example)
-for your renderer.
+and tints the middle disk orange with its [own shader](modules/mrknlib/shaders.md). It needs the
+Vulkan renderer. Follow the [pointer setup](#run-the-pointer-example), then build the program
+with its shader compiler.
 
 ```powershell
-powershell.exe -NoProfile -File tools\build-shaders.ps1
-if ($LASTEXITCODE) { throw 'Shader build failed' }
-jaic examples/effects.jai -import_dir modules -exe build/effects.exe
-if ($LASTEXITCODE) { throw 'Effects build failed' }
-.\build\effects.exe
+& .\tools\build-project.ps1 -Source examples\effects.jai -OutputDirectory build\effects
+.\build\effects\effects.exe
 ```
 
 Press **Space** to switch the middle disk between orange and green.
 The outer disks stay peach. Press **Escape** or close the window to quit.
+The [shader checks](verification/scenarios/own-shaders.md) compare every pixel of shapes, textures,
+values and 3D shapes with the formulas in their shaders.
 
-To [use your own HLSL effect](shaders/README.md#custom-color-effect),
-pass `-Effect` and a file path to the shader build. Restart the example
-to see the change. The [effect checks](verification/scenarios/effects.md)
-compare both shapes and sprites with a shader that swaps red and blue.
+Direct3D 12 has one [ready-made color effect](shaders/README.md#custom-color-effect)
+until it gets own shaders. The [effect checks](verification/scenarios/effects.md) cover it on both renderers.
 
 ## Draw into a texture
 

@@ -69,6 +69,32 @@ def check_without_window(library, project, launch, logs, includes_notice):
         require("PASS without a window {230, 41, 55, 255}" in output, f"wrong output: {output}")
 
 
+def check_own_shader(library, project, launch, logs, includes_notice, build_only):
+    project.mkdir()
+    shutil.copyfile(ROOT / "verification" / "fixtures" / "package_own_shader.jai", project / "main.jai")
+    shutil.copytree(ROOT / "verification" / "fixtures" / "capture", project / "capture")
+    compiler_files = {"vulkan": {"shaderc_shared.dll", "shaderc-LICENSE.txt"}, "d3d12": set()}
+    for backend, (directory, _, _) in FORMATS.items():
+        package = project / backend
+        command([*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-Backend", backend,
+                 "-OutputDirectory", package.name], cwd=project, log=logs / f"{backend}-own-shader-build.log")
+        expected_files = {".mrknlib-project", "main.exe", directory} | libraries(package) | compiler_files[backend]
+        if includes_notice:
+            expected_files.add("FreeType-NOTICE.txt")
+        files = {path.name for path in package.iterdir()}
+        require(files == expected_files, f"{backend} package with an own shader contains {files}")
+        if build_only:
+            continue
+        launched = [package / "main.exe", logs / f"{backend}-own-shader.bmp"]
+        output = command(launched, cwd=launch, log=logs / f"{backend}-own-shader.log", expected_exit=int(backend == "d3d12"))
+        expected = "PASS package with an own shader" if backend == "vulkan" else "Direct3D 12 does not support it yet"
+        require(expected in output, f"wrong output: {output}")
+        if backend == "vulkan":
+            (package / "shaderc_shared.dll").unlink()
+            output = command(launched, cwd=launch, log=logs / "vulkan-own-shader-missing.log", expected_exit=1)
+            require("Own shaders need shaderc_shared.dll beside the program" in output, f"wrong output: {output}")
+
+
 def check_package(package, backend, expected_assets, includes_notice):
     check_shaders(package, backend)
     directory = FORMATS[backend][0]
@@ -215,6 +241,7 @@ def scenario(out, build_only):
             check_shaders(launch / "build", backend)
             shutil.copytree(launch / "build" / directory, launch / directory)
         check_without_window(library, out / "Console Project", launch, logs, includes_notice)
+        check_own_shader(library, out / "Shader Project", launch, logs, includes_notice, build_only)
 
         require(tree(library) == before_library, "library files changed during the build")
         require(tree(caller) == before_caller, "build wrote outside the selected caller output areas")

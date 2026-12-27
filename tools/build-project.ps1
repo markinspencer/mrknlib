@@ -63,6 +63,12 @@ function Get-ImportedLibraries($program) {
     }
 }
 
+function Test-LoadsShaders($program) {
+    $bytes = [IO.File]::ReadAllBytes($program)
+    $errorOfTheLoadingPath = 'Own shaders need shaderc_shared.dll beside the program.'
+    return [Text.Encoding]::GetEncoding(28591).GetString($bytes).Contains($errorOfTheLoadingPath)
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $sourceFile = Get-Item -LiteralPath $Source
 if ($sourceFile -isnot [IO.FileInfo] -or $sourceFile.Extension -ne '.jai') {
@@ -82,7 +88,9 @@ if (!$PSBoundParameters.ContainsKey('Assets') -and (Test-Path -LiteralPath 'asse
 }
 $assetPath = if ($Assets) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Assets) }
 $freeTypeNotice = 'FreeType-NOTICE.txt'
-$managed = @($exe, 'SDL3.dll', 'shaders', 'dxil', 'assets', $freeTypeNotice)
+$shaderCompiler = 'shaderc_shared.dll'
+$shaderCompilerLicense = 'shaderc-LICENSE.txt'
+$managed = @($exe, 'SDL3.dll', 'shaders', 'dxil', 'assets', $freeTypeNotice, $shaderCompiler, $shaderCompilerLicense)
 foreach ($name in $managed) {
     $destination = Join-Path $output $name
     if ((Test-Within $sourceFile.FullName $destination) -or
@@ -187,6 +195,14 @@ try {
     $graphicsLibrary = @{ vulkan = 'vulkan-1.dll'; d3d12 = 'd3d12.dll' }[$Backend]
     if ($imports -contains $graphicsLibrary) {
         & "$PSScriptRoot\build-shaders.ps1" @shaderArgs -OutputDirectory $staging
+    }
+    if ($Backend -eq 'vulkan' -and (Test-LoadsShaders (Join-Path $staging $exe))) {
+        $compilerLibrary = "$env:VULKAN_SDK\Bin\$shaderCompiler"
+        if (!$env:VULKAN_SDK -or !(Test-Path -LiteralPath $compilerLibrary -PathType Leaf)) {
+            throw "This program loads its own shaders and needs $shaderCompiler. Set VULKAN_SDK to the folder of the Vulkan SDK."
+        }
+        Copy-Item -LiteralPath $compilerLibrary -Destination $staging
+        Copy-Item -LiteralPath "$root\modules\mrknlib\shader_compiler\$shaderCompilerLicense" -Destination $staging
     }
 
     $previous = @(Get-OutputPaths $output $managed)

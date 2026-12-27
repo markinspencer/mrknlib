@@ -3,7 +3,7 @@
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
             meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{},
-            lit_instances: [] Lit_Mesh_Data = .{}) -> bool, string, s64 {
+            lit_instances: [] Lit_Mesh_Data = .{}, shaders: Shader_Draws = .{}) -> bool, string, s64 {
     if renderer.retiring {
         error := shutdown();
         if error return false, error, 0;

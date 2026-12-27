@@ -20,8 +20,7 @@ draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, posi
     }
     axes:, error = camera_axes(camera);
     if error return false, error;
-    square:, error = square_with(part_of_picture(texture, source, mirrored = size.x < 0, upside_down = size.y < 0));
-    if error return false, error;
+    part := part_of_picture(texture, source, mirrored = size.x < 0, upside_down = size.y < 0);
 
     right := Vector3.{xx axes.right.x, xx axes.right.y, xx axes.right.z};
     upright := ifx length(up) > 0 then normalize(up) else up;
@@ -34,12 +33,23 @@ draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, posi
         0, 0, 0, 1
     };
     turned := matrix_multiply(flat, matrix_rotate(cross(right, up), rotation * DEG2RAD));
+    placed := matrix_multiply(turned, matrix_translate(position.x, position.y, position.z));
+    if shader_is_active() {
+        corners: [4] Vector3;
+        for SQUARE corners[it_index] = vector3_transform(it, placed);
+        error = append_shaded_picture_3d(texture, corners, texcoords_of(part), tint);
+        return !error, error;
+    }
+    square:, error = square_with(part);
+    if error return false, error;
     maps := MaterialMap.[.{texture = texture, color = tint}];
-    ok:, error = draw_mesh(square, .{maps = maps}, matrix_multiply(turned, matrix_translate(position.x, position.y, position.z)));
+    ok:, error = draw_mesh(square, .{maps = maps}, placed);
     return ok, error;
 }
 
 #scope_file
+
+SQUARE :: Vector3.[.{0, 0, 0}, .{1, 0, 0}, .{1, 1, 0}, .{0, 1, 0}];
 
 Picture_Part :: struct {
     left, top, right, bottom: float32;
@@ -78,11 +88,9 @@ places_in :: (start: float32, length: float32, size: float32, repeats: bool) -> 
 square_with :: (part: Picture_Part) -> Mesh, error: string {
     TRIANGLES :: 2;
     for kept_squares if same_part(it.part, part) && backend.mesh_facts(it.id) return .{triangle_count = TRIANGLES, id = it.id}, "";
-    using part;
-    vertices  := float32.[0, 0, 0,  1, 0, 0,  1, 1, 0,  0, 1, 0];
-    texcoords := float32.[left, bottom,  right, bottom,  right, top,  left, top];
-    indices   := u32.[0, 1, 2,  0, 2, 3];
-    square := Mesh.{vertex_count = 4, triangle_count = TRIANGLES, vertices = vertices, texcoords = texcoords, indices = indices};
+    corners, texcoords := SQUARE, texcoords_of(part);
+    indices := u32.[0, 1, 2,  0, 2, 3];
+    square := Mesh.{vertex_count = 4, triangle_count = TRIANGLES, vertices = .{12, xx corners.data}, texcoords = .{8, xx texcoords.data}, indices = indices};
     ok, error := upload_mesh(*square, dynamic = false);
     if !ok return .{}, error;
     kept := *kept_squares[oldest_square];
@@ -90,6 +98,10 @@ square_with :: (part: Picture_Part) -> Mesh, error: string {
     kept.* = .{part, square.id};
     oldest_square = (oldest_square + 1) % kept_squares.count;
     return .{triangle_count = TRIANGLES, id = square.id}, "";
+}
+
+texcoords_of :: (using part: Picture_Part) -> [4] [2] float32 {
+    return .[.[left, bottom], .[right, bottom], .[right, top], .[left, top]];
 }
 
 same_part :: (a: Picture_Part, b: Picture_Part) -> bool {

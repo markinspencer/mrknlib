@@ -51,6 +51,7 @@ Color :: struct {
 #load "shapes_3d.jai";
 #load "meshes.jai";
 #load "materials.jai";
+#load "shaders.jai";
 #load "models.jai";
 #load "billboards.jai";
 #load "mesh_generators.jai";

@@ -2,9 +2,7 @@ draw_line_strip :: (points: [] Vector2, color: Color) -> bool, string {
     error := points_error("draw_line_strip", points, 2);
     if error return false, error;
     scratch();
-    pixels := pixel_runs();
-    trace(*pixels, points);
-    append_runs(pixels, color);
+    append_traces(color, points);
     return true, "";
 }
 
@@ -31,7 +29,8 @@ draw_line_dashed :: (start: Vector2, end: Vector2, dash_size: int, space_size: i
         append_thin_line(to_screen(start), to_screen(end), color);
         return true, "";
     }
-    first, last := visible_part(to_screen(start), to_screen(end));
+    first, last: float64 = 0, 1;
+    if !shader_moves_vertices() || length / period > MOST_MOVED_DASHES first, last = visible_part(to_screen(start), to_screen(end));
     first_dash := Math.floor(first * length / period);
     dashes := cast(s64) Math.ceil(last * length / period - first_dash);
     for 0..dashes-1 {
@@ -60,9 +59,7 @@ draw_triangle_lines :: (v1: Vector2, v2: Vector2, v3: Vector2, color: Color) -> 
     error := shape_error("draw_triangle_lines", v1.x, v1.y, v2.x, v2.y, v3.x, v3.y);
     if error return false, error;
     scratch();
-    pixels := pixel_runs();
-    trace(*pixels, .[v1, v2, v3, v1]);
-    append_runs(pixels, color);
+    append_traces(color, .[v1, v2, v3, v1]);
     return true, "";
 }
 
@@ -162,9 +159,7 @@ draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s
     if rec.width <= 0 || rec.height <= 0 return true, "";
     scratch();
     radius := corner_radius(rec, roundness);
-    pixels := pixel_runs();
-    trace(*pixels, rounded_rim(rec, radius + 0.5, radius, corner_segments(segments, radius)));
-    append_runs(pixels, color);
+    append_traces(color, rounded_rim(rec, radius + 0.5, radius, corner_segments(segments, radius)));
     return true, "";
 }
 
@@ -202,9 +197,7 @@ draw_poly_lines :: (center: Vector2, sides: s64, radius: float32, rotation: floa
     if !error error = segments_error(sides);
     if error return false, error;
     scratch();
-    pixels := pixel_runs();
-    trace(*pixels, arc_rim(polygon_arc(center, sides, rotation), radius));
-    append_runs(pixels, color);
+    append_traces(color, arc_rim(polygon_arc(center, sides, rotation), radius));
     return true, "";
 }
 
@@ -231,7 +224,7 @@ draw_circle_gradient :: (center: Vector2, radius: float32, inner: Color, outer: 
     without_shapes_texture();
     size := Math.abs(radius);
     arc := Arc.{center = center, step = 360.0 / CIRCLE_SEGMENTS, segments = CIRCLE_SEGMENTS, closed = true};
-    rim := arc_rim(arc, corner_reach(arc, size));
+    rim := arc_rim(arc, ifx shader_is_active() then size else corner_reach(arc, size));
     middle, shown := to_screen(center), to_screen_length(size);
     vertex := backend.Vertex.{texel = .[frame.width, frame.height], bounds = .[middle.x, middle.y, shown, 0]};
     for 1..rim.count-1 append_colored(.[center, rim[it - 1], rim[it], rim[it]], .[inner, outer, outer, outer], vertex);
@@ -337,9 +330,7 @@ draw_ellipse_lines :: (center: Vector2, radius_h: float32, radius_v: float32, co
     error := shape_error("draw_ellipse_lines", center.x, center.y, radius_h, radius_v);
     if error return false, error;
     scratch();
-    pixels := pixel_runs();
-    trace(*pixels, ellipse_rim(center, radius_h, radius_v));
-    append_runs(pixels, color);
+    append_traces(color, ellipse_rim(center, radius_h, radius_v));
     return true, "";
 }
 
@@ -464,6 +455,7 @@ using graphics;
 MOST_SEGMENTS :: 65536;
 CIRCLE_SEGMENTS :: 36;
 CURVE_STEPS :: 24;
+MOST_MOVED_DASHES :: 100000;
 CAP_STEPS :: 18;
 SMOOTH_JOINT :: 0.98;
 SHARP_TURN :: -0.98;
@@ -588,17 +580,15 @@ append_thin_rectangle :: (rec: Rectangle, color: Color) {
 }
 
 append_thin_arc :: (arc: Arc, inner: float64, outer: float64, color: Color) {
-    pixels := pixel_runs();
-    path := point_list();
+    path, hole := point_list(), point_list();
     array_add(*path, ..arc_rim(arc, outer));
-    if arc.closed && inner > 0 trace(*pixels, arc_rim(arc, inner));
+    if arc.closed && inner > 0 array_add(*hole, ..arc_rim(arc, inner));
     if !arc.closed {
         if inner > 0 for < arc_rim(arc, inner) array_add(*path, it);
         else array_add(*path, arc.center);
         array_add(*path, path[0]);
     }
-    trace(*pixels, path);
-    append_runs(pixels, color);
+    append_traces(color, hole, path);
 }
 
 append_inward_outline :: (arc: Arc, inner: float64, wall: float64, outer: float64, thick: float32, color: Color) {
@@ -1128,10 +1118,15 @@ point_list :: () -> [..] Vector2 {
     return points;
 }
 
-pixel_runs :: () -> [..] Pixel_Run {
+append_traces :: (color: Color, paths: ..[] Vector2) {
+    if shader_moves_vertices() {
+        for path: paths for 1..path.count-1 append_thin_line(to_screen(path[it - 1]), to_screen(path[it]), color);
+        return;
+    }
     runs: [..] Pixel_Run;
     runs.allocator = temp;
-    return runs;
+    for paths if it.count trace(*runs, it);
+    append_runs(runs, color);
 }
 
 trace :: (runs: *[..] Pixel_Run, points: [] Vector2) {

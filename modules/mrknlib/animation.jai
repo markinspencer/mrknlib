@@ -20,9 +20,11 @@ update_model_animation :: (model: Model, anim_a: ModelAnimation, frame_a: float3
     error = meshes_error(model);
     if !error error = move_model(model, first, second, blend);
     if error return false, error;
-    for mesh: model.meshes if hangs_on_bones(mesh) {
-        ok:, error = update_mesh_buffer(mesh, .POSITION, mesh.anim_vertices, 0);
-        if ok && mesh.normals ok, error = update_mesh_buffer(mesh, .NORMAL, mesh.anim_normals, 0);
+    for mesh, i: model.meshes if hangs_on_bones(mesh) && mesh.anim_vertices {
+        points, normals := mesh.anim_vertices, mesh.anim_normals;
+        if shader_moves(model, i) points, normals = mesh.vertices, mesh.normals;
+        ok:, error = update_mesh_buffer(mesh, .POSITION, points, 0);
+        if ok && mesh.normals ok, error = update_mesh_buffer(mesh, .NORMAL, normals, 0);
         if !ok return false, error;
     }
     return true, "";
@@ -94,18 +96,18 @@ move_model :: (model: Model, first: Moment, second: Moment, blend: float32) -> e
     }
 
     numbers: s64;
-    for model.meshes if hangs_on_bones(it) numbers += it.vertices.count + it.normals.count;
+    for mesh, i: model.meshes if hangs_on_bones(mesh) && !shader_moves(model, i) numbers += mesh.vertices.count + mesh.normals.count;
     moved := NewArray(numbers, float32, initialize = false);
     defer array_free(moved);
     rest := moved;
-    for mesh, i: model.meshes if hangs_on_bones(mesh) {
+    for mesh, i: model.meshes if hangs_on_bones(mesh) && !shader_moves(model, i) {
         vertices := take(*rest, mesh.vertices.count);
         if !move_vertices(mesh, points, vertices) return tprint("meshes[%]: The animation moves a vertex to a place that is not a finite number.", i);
         turn_normals(mesh, normals, take(*rest, mesh.normals.count));
     }
 
     rest = moved;
-    for * mesh: model.meshes if hangs_on_bones(mesh.*) {
+    for * mesh, i: model.meshes if hangs_on_bones(mesh.*) && !shader_moves(model, i) {
         keep_moved(mesh.id, *mesh.anim_vertices, take(*rest, mesh.vertices.count));
         keep_moved(mesh.id, *mesh.anim_normals, take(*rest, mesh.normals.count));
     }
@@ -136,6 +138,14 @@ animation_error :: (model: Model, anim: ModelAnimation) -> error: string {
 
 hangs_on_bones :: (mesh: Mesh) -> bool {
     return mesh.bone_indices.count && mesh.bone_weights.count;
+}
+
+shader_moves :: (model: Model, mesh_index: s64) -> bool {
+    if mesh_index >= model.mesh_material.count return false;
+    material := model.mesh_material[mesh_index];
+    if material < 0 || material >= model.materials.count return false;
+    shader := model.materials[material].shader;
+    return is_shader_valid(shader) && shader.locs.count > cast(s64) ShaderLocationIndex.VERTEX_BONEIDS && shader.locs[ShaderLocationIndex.VERTEX_BONEIDS] >= 0;
 }
 
 meshes_error :: (model: Model) -> error: string {

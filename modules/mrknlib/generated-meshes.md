@@ -141,8 +141,9 @@ if ok upload_mesh(*mesh, dynamic = false);
 - After the upload, and for every mesh from a `gen_mesh_*` call, you need no array. If
   there is none, the library makes one.
 - If `mesh.tangents` already has an array, the call writes into it.
-- After the upload the graphics card gets new tangents only if the mesh already had
-  some in `upload_mesh`. That needs Vulkan. Otherwise only `mesh.tangents` changes.
+- After the upload the graphics card gets the tangents too, also if the mesh had none
+  in `upload_mesh`. What you have already drawn in this frame stays as it is.
+- On Direct3D 12 only `mesh.tangents` changes, and only if the mesh had none in `upload_mesh`.
 - If the call returns `false`, nothing has changed, neither your array nor the graphics
   card.
 
@@ -171,7 +172,7 @@ released. If `gen_mesh_tangents` fails, your mesh stays as it was.
 | `gen_mesh_tangents() needs vertices, texture coordinates and normals for each vertex of Mesh.vertex_count.` | An array is missing or has another length |
 | `Mesh.tangents needs 4 numbers for each vertex of Mesh.vertex_count.` | The array in `mesh.tangents` has another length |
 | `Before upload_mesh(), put an array with 4 numbers for each vertex into Mesh.tangents. gen_mesh_tangents() fills it.` | The mesh is not uploaded and `mesh.tangents` is empty |
-| `The new values must lie inside the array of the mesh.` | The mesh has more vertices now than in `upload_mesh` |
+| `Mesh.vertex_count has changed since the upload.` | Set it back to the number of `upload_mesh` |
 | `gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. ...` | Direct3D 12 cannot change an uploaded mesh |
 | `Mesh.triangle_count is larger than the arrays of the mesh.` | There are fewer corners than the count says |
 | `A mesh index points past the last vertex.` | A value in `indices` is too large |

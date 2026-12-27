@@ -117,11 +117,13 @@ draw_model :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation
     placed := matrix_multiply(turned, matrix_translate(position.x, position.y, position.z));
     transform := matrix_multiply(model.transform, placed);
 
-    meshes, batches, window_has_depth := frame.meshes.count, frame.batches.count, frame.window_has_depth;
+    before := mark_drawings();
     for model.meshes {
-        ok:, error = draw_tinted(it, model.materials[model.mesh_material[it_index]], transform, tint);
+        material := model.materials[model.mesh_material[it_index]];
+        #if !D3D12 if material.shader.id set_bone_matrices(material.shader, model.bone_matrices);
+        ok:, error = draw_tinted(it, material, transform, tint);
         if ok continue;
-        frame.meshes.count, frame.batches.count, frame.window_has_depth = meshes, batches, window_has_depth;
+        drop_drawings_after(before);
         return false, error;
     }
     return true, "";

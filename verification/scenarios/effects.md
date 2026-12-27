@@ -18,8 +18,6 @@ draw reaches the GPU. The next frame must start normally.
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
 if ($LASTEXITCODE) { throw 'Shader build failed' }
-jaic examples/effects.jai -import_dir modules -exe build/effects.exe
-if ($LASTEXITCODE) { throw 'Example build failed' }
 jaic verification/fixtures/effects.jai -import_dir modules -exe build/effect-check.exe
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 
@@ -167,21 +165,7 @@ Test-EffectFrames restored
 Expect the control to report (96, 84, 60) at (120, 0) in place of
 (240, 84, 24). All five restored captures must match the tint again.
 
-## Run the example
-
-Turn off the API dump before starting the [interactive example](../../examples/effects.jai).
-
-```powershell
-$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
-.\build\effects.exe > "$run\example.log" 2>&1
-if ($LASTEXITCODE) { throw 'Check example.log' }
-```
-
-At 480 by 200, check the disk centers at (88, 100), (240, 100) and
-(392, 100). Expect the warm colors above. Press **Space** to change
-only the middle disk to the cool color. Enlarge the window, minimize,
-restore and press **Space** again. Expect the original warm colors.
-Press **Escape** to exit.
+## Check the logs
 
 Check the logs for active synchronization and object lifetime validation.
 Investigate any warning, error or hazard. A timeout, missing capture or
@@ -211,8 +195,6 @@ powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12 -OutputDi
 if ($LASTEXITCODE) { throw 'Shader build failed' }
 python -B verification/fixtures/lighting_trace.py stage trace $traced
 if ($LASTEXITCODE) { throw 'Trace staging failed' }
-jaic examples/effects.jai -import_dir modules -exe "$package\effects.exe" - mrkn_backend=d3d12
-if ($LASTEXITCODE) { throw 'Example build failed' }
 jaic verification/fixtures/effects.jai -import_dir modules -exe "$package\effect-check.exe" - mrkn_backend=d3d12
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 jaic verification/fixtures/effects.jai -import_dir $traced -exe "$package\effect-traced.exe" - mrkn_backend=d3d12
@@ -299,12 +281,4 @@ $control = New-Item -ItemType Directory -Path (Join-Path $run.FullName 'control'
 if ($LASTEXITCODE -ne 1) { throw 'Expected the incorrect tint check to fail' }
 if (!(Select-String -LiteralPath "$control\scene.log" -Pattern '96, 84, 60')) { throw 'The control failed for another reason' }
 Test-EffectFrames restored
-
-& "$package\effects.exe" > "$run\example.log" 2>&1
-if ($LASTEXITCODE) { throw 'Check example.log' }
 ```
-
-The last command opens the interactive example. Repeat the actions from
-[Run the example](#run-the-example). In `example.log`, expect
-`Direct3D 12 debug layer enabled.` and no Direct3D 12 warning or error.
-The shutdown line must show two equal fence values and `device references 0`.

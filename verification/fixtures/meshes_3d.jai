@@ -582,7 +582,9 @@ check_refusals :: () {
     refuse(UNKNOWN_MESH, #code draw_mesh_instanced(valid, colored(HIDDEN), .[everywhere]));
     shaded := colored(HIDDEN);
     shaded.shader.id = 1;
-    refuse("Own shaders in a material are not ready yet. Leave material.shader empty.", #code draw_mesh(square, shaded, everywhere));
+    refuse(ifx VULKAN then "The shader of this material is already unloaded."
+           else "draw_mesh() with a shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.",
+           #code draw_mesh(square, shaded, everywhere));
     refuse("Provide a live texture. This one is already unloaded.", #code draw_mesh(square, showing(gone), everywhere));
     refuse("This render texture has no contents. Draw into it after begin_texture_mode() first.", #code draw_mesh(square, showing(empty.texture), everywhere));
     refuse("Provide one tint for each transform, or none.", #code draw_mesh_instanced(square, colored(WHITE), .[everywhere, everywhere], .[HIDDEN]));

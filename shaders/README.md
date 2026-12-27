@@ -198,6 +198,10 @@ See [the texture on a mesh](../modules/mrknlib/3d.md#the-texture-on-a-mesh).
 
 ## Custom color effect
 
+Direct3D 12 has no [own shaders](../modules/mrknlib/shaders.md) yet. This effect is the way to
+change colors there. It also works on Vulkan, where own shaders can do more. Draw between
+`begin_effect(parameters)` and `end_effect()` from `mrknlib/effects`.
+
 One build selects one HLSL function for both shapes and sprites.
 The default [tint](tint.hlsl) multiplies all four color channels by
 the corresponding parameters. This alternative swaps red and blue
@@ -211,7 +215,7 @@ float4 effect(float4 color, float4 parameters) {
 
 Save the function in a standalone UTF-8 file, such as `swap colors.hlsl`.
 Close the renderer before rebuilding. Run this command from the project
-root, then restart the [effect example](../examples/effects.jai).
+root, then restart your program.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Effect 'swap colors.hlsl'

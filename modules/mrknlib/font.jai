@@ -123,7 +123,7 @@ draw_text :: (font: Font, text: string, position: Vector2, origin: Vector2, rota
             }
             page := *loaded.pages[number];
             region := glyph_region(page, slot % GLYPHS_PER_PAGE, glyph);
-            if to_screen_length(cast(float32) cursor.scale) > MAX_SINGLE_GLYPH_SCALE {
+            if !shader_is_active() && to_screen_length(cast(float32) cursor.scale) > MAX_SINGLE_GLYPH_SCALE {
                 draw_glyph_cells(page.texture, region, place, left, top, cursor.scale, tint);
                 continue;
             }

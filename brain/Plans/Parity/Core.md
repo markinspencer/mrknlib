@@ -121,8 +121,8 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndMode3D` | `end_mode_3d()` | Both | R6 | |
 | `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | Direct3D 12 needs `clear_background` right after it. Keeping the earlier picture needs Vulkan (#110). |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
-| `BeginShaderMode` | | Later | R4 | Own shaders for 2D come with #109. Until then `mrknlib/effects` has one ready-made effect. |
-| `EndShaderMode` | | Later | R4 | Own shaders for 2D come with #109. |
+| `BeginShaderMode` | `begin_shader_mode(shader)` | Vulkan | R4 | For 2D and for shapes and lines in 3D. Direct3D 12 has one ready-made effect in `mrknlib/effects`. |
+| `EndShaderMode` | `end_shader_mode()` | Vulkan | R4 | |
 | `BeginBlendMode` | `begin_blend_mode(mode)` | Vulkan | R4 | |
 | `EndBlendMode` | `end_blend_mode()` | Vulkan | R4 | |
 | `BeginScissorMode` | `begin_scissor_mode(x, y, width, height)` | Vulkan | R4 | |
@@ -142,23 +142,24 @@ After stereo ends, a single marker must appear at the window center.
 
 ## Shader loading and bindings
 
-In the [effect scenario](../../../verification/scenarios/effects.md), swapping red and blue changes the warm center from RGB (240, 84, 24) to (96, 84, 60).
-The outer rectangles stay at (240, 168, 96).
-A Jai binding must identify the same shader input on either renderer without exposing an OpenGL location.
-Shaders for 2D come with [#109](https://github.com/markinspencer/mrknlib/issues/109), those for meshes with R6.
+Guide: [own shaders](../../../modules/mrknlib/shaders.md)
+
+raylib's files for GLSL 330 work without a change if they stay inside the [limits](../../../modules/mrknlib/shaders.md#limits). The [shader scenario](../../../verification/scenarios/own-shaders.md) expects a shader
+that swaps red and blue to turn RGB (200, 100, 50) into (50, 100, 200). A value set between two drawings changes only the later one.
+Materials do not take a shader yet. That comes with the rest of the 3D interface.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadShader` | | Later | R4 | Own shaders for 2D come with #109. Load a shader from files and find its default inputs. |
-| `LoadShaderFromMemory` | | Later | R4 | Own shaders for 2D come with #109. The same from text in memory. |
-| `IsShaderValid` | | Later | R4 | Own shaders for 2D come with #109. |
-| `GetShaderLocation` | | Later | R4 | Own shaders for 2D come with #109. Find a parameter by its name. |
-| `GetShaderLocationAttrib` | | Later | R6 | Resolve a named vertex input against the mesh layout. |
-| `SetShaderValue` | | Later | R4 | Own shaders for 2D come with #109. |
-| `SetShaderValueV` | | Later | R6 | Supply an array of typed values to one shader parameter. |
-| `SetShaderValueMatrix` | | Later | R6 | Pass a 4 by 4 matrix to the selected shader input. |
-| `SetShaderValueTexture` | | Later | R4 | Own shaders for 2D come with #109. Bind a texture to a named sampler. |
-| `UnloadShader` | | Later | R4 | Own shaders for 2D come with #109. Drawings that wait keep their shader. |
+| `LoadShader` | `load_shader(vs_file_name, fs_file_name)` | Vulkan | R4 | Only `sampler2D` textures. |
+| `LoadShaderFromMemory` | `load_shader_from_memory(vs_code, fs_code)` | Vulkan | R4 | |
+| `IsShaderValid` | `is_shader_valid(shader)` | Vulkan | R4 | |
+| `GetShaderLocation` | `get_shader_location(shader, uniform_name)` | Vulkan | R4 | |
+| `GetShaderLocationAttrib` | `get_shader_location_attrib(shader, attrib_name)` | Vulkan | R6 | |
+| `SetShaderValue` | `set_shader_value(shader, loc_index, value)` | Vulkan | R4 | |
+| `SetShaderValueV` | `set_shader_value(shader, loc_index, values)` | Vulkan | R6 | |
+| `SetShaderValueMatrix` | `set_shader_value_matrix(shader, loc_index, mat)` | Vulkan | R6 | |
+| `SetShaderValueTexture` | `set_shader_value_texture(shader, loc_index, texture)` | Vulkan | R4 | |
+| `UnloadShader` | `unload_shader(shader)` | Vulkan | R4 | |
 
 ## Camera projection and picking
 

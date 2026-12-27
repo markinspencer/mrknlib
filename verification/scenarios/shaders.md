@@ -21,7 +21,7 @@ $LASTEXITCODE
 ```
 
 Expect exit code `0`, the selected DXC path and version, `tint.hlsl`,
-and fifteen validated modules. Compare the printed inputs, entry points,
+and nineteen validated modules. Compare the printed inputs, entry points,
 and profiles with the [shader interface](../../shaders/README.md).
 
 ```powershell
@@ -30,14 +30,15 @@ $stages += 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mes
 $effects = 'rectangle.effect.frag', 'sprite.effect.frag'
 $lighting = 'lit_mesh.vert', 'lit_mesh.frag'
 $filtering = 'mesh.filtered.frag', 'lit_mesh.filtered.frag'
-foreach ($stage in $stages + $effects + $lighting + $filtering) {
+$colored = 'colored_mesh.vert', 'colored_instances.vert', 'colored_mesh.frag', 'colored_mesh.filtered.frag'
+foreach ($stage in $stages + $effects + $lighting + $filtering + $colored) {
     $module = "build\shaders\$stage.spv"
     spirv-val.exe --target-env vulkan1.0 $module
     if ($LASTEXITCODE) { throw "Invalid $module" }
     spirv-dis.exe $module
     if ($LASTEXITCODE) { throw "Cannot disassemble $module" }
 }
-$sets = @{ defaults = $stages; effects = $effects; lighting = $lighting; filtering = $filtering }
+$sets = @{ defaults = $stages; effects = $effects; lighting = $lighting; filtering = $filtering; 'vertex-colors' = $colored }
 foreach ($name in $sets.Keys) {
     $sums = foreach ($stage in $sets[$name]) {
         (Get-FileHash -LiteralPath "build\shaders\$stage.spv").Hash
@@ -104,7 +105,7 @@ If both SDK compilers are available, open a separate PowerShell session.
 Keep both SDKs on `PATH` with the Windows SDK first. Run the build again
 with `$env:VULKAN_SDK = $null` in that session. The Windows SDK DXC
 1.8.2502.11 fails the SPIR-V probe. Expect the build to skip it, select
-the Vulkan SDK DXC 1.10.0.5607, and validate all fifteen modules. Close that session.
+the Vulkan SDK DXC 1.10.0.5607, and validate all nineteen modules. Close that session.
 
 Compile all nine 3D stages to DXIL as a separate source check.
 Expect all nine builds to succeed.
@@ -163,7 +164,7 @@ including the effect and shared headers.
 $before = (Get-ChildItem build\shaders | Sort-Object Name | Get-FileHash).Hash
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
 if ($LASTEXITCODE) { throw 'DXIL build failed' }
-foreach ($stage in $stages + $effects + $lighting + $filtering) {
+foreach ($stage in $stages + $effects + $lighting + $filtering + $colored) {
     & "$env:VULKAN_SDK\Bin\dxc.exe" -dumpbin "build\dxil\$stage.dxil"
     if ($LASTEXITCODE) { throw "Cannot inspect $stage" }
 }
@@ -263,8 +264,8 @@ foreach ($path in $bad, 'missing-input.hlsl') {
     if (!$LASTEXITCODE) { throw "Accepted invalid effect $path" }
     $remaining = (Get-ChildItem build\shaders | Sort-Object Name).Name
     $ordinary = @($stages | ForEach-Object { "$_.spv" })
-    $ordinary += 'defaults.sha256', 'lighting.sha256', 'filtering.sha256'
-    $ordinary += @(($lighting + $filtering) | ForEach-Object { "$_.spv" })
+    $ordinary += 'defaults.sha256', 'lighting.sha256', 'filtering.sha256', 'vertex-colors.sha256'
+    $ordinary += @(($lighting + $filtering + $colored) | ForEach-Object { "$_.spv" })
     if (Compare-Object $ordinary $remaining) { throw "Wrong files after rejecting $path" }
     powershell.exe -NoProfile -File tools\build-shaders.ps1
     if ($LASTEXITCODE) { throw 'Tint rebuild failed' }
@@ -315,14 +316,15 @@ Check the remaining rendered pixels with the
 from each source archive to choose the expected files. It normalizes line
 endings and matches the builder's SHA-256 against the revisions below.
 Any other builder, including an edited copy of one of these, must
-supply all fifteen modules and four manifests on each backend.
+supply all nineteen modules and five manifests on each backend.
 
 | Builder revision | SPIR-V manifests | DXIL manifests |
 | --- | --- | --- |
 | `be67218` | `effects` | `defaults`, `effects` |
 | `e6fe86e` and `8e16e60` | `defaults`, `effects` | `defaults`, `effects` |
 | `2e5afce` (#67) | `defaults`, `effects`, `lighting` | `defaults`, `effects` |
-| `2da82f6` (#82), also used at #70 | All four | `defaults`, `effects` |
+| `2da82f6` (#82), also used at #70 | `defaults`, `effects`, `lighting`, `filtering` | `defaults`, `effects` |
+| `c75667d` (#93) and `f3f2c39` (#106) | `defaults`, `effects`, `lighting`, `filtering` | The same four |
 
 Every revision builds the ordinary and effect modules. `be67218` writes no
 `defaults.sha256` for SPIR-V. The [saved builders](../fixtures/package)

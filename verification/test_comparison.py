@@ -46,6 +46,7 @@ ORDINARY_STAGES = (
 )
 LIT_STAGES = ("lit_mesh.vert", "lit_mesh.frag")
 FILTERED_STAGES = ("mesh.filtered.frag", "lit_mesh.filtered.frag")
+COLORED_STAGES = ("colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag")
 
 
 def spirv_files(stages, *manifests):
@@ -56,9 +57,11 @@ def dxil_files(stages, *manifests):
     return {*(f"build/dxil/{stage}.dxil" for stage in stages), *(f"build/dxil/{name}.sha256" for name in manifests)}
 
 
+FILTERED_SPIRV = spirv_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering")
+FILTERED_DXIL = dxil_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering")
 COMPLETE_SHADERS = {
-    "vulkan": spirv_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering"),
-    "d3d12": dxil_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering"),
+    "vulkan": FILTERED_SPIRV | spirv_files(COLORED_STAGES, "vertex-colors"),
+    "d3d12": FILTERED_DXIL | dxil_files(COLORED_STAGES, "vertex-colors"),
 }
 ORDINARY_DXIL = dxil_files(ORDINARY_STAGES, "defaults", "effects")
 
@@ -781,15 +784,17 @@ class BenchmarkMetadataTest(unittest.TestCase):
 
     def test_archived_builders_keep_their_original_shader_inventories(self):
         fixtures = Path(__file__).resolve().parent / "fixtures/package"
-        for name, spirv in (
-            ("legacy-shader-builder.zip", spirv_files(ORDINARY_STAGES, "effects")),
-            ("shader-builder-e6fe86e.zip", spirv_files(ORDINARY_STAGES, "defaults", "effects")),
-            ("shader-builder-8e16e60.zip", spirv_files(ORDINARY_STAGES, "defaults", "effects")),
-            ("shader-builder-2e5afce.zip", spirv_files(ORDINARY_STAGES + LIT_STAGES, "defaults", "effects", "lighting")),
-            ("shader-builder-2da82f6.zip", COMPLETE_SHADERS["vulkan"]),
+        for name, spirv, dxil in (
+            ("legacy-shader-builder.zip", spirv_files(ORDINARY_STAGES, "effects"), ORDINARY_DXIL),
+            ("shader-builder-e6fe86e.zip", spirv_files(ORDINARY_STAGES, "defaults", "effects"), ORDINARY_DXIL),
+            ("shader-builder-8e16e60.zip", spirv_files(ORDINARY_STAGES, "defaults", "effects"), ORDINARY_DXIL),
+            ("shader-builder-2e5afce.zip", spirv_files(ORDINARY_STAGES + LIT_STAGES, "defaults", "effects", "lighting"), ORDINARY_DXIL),
+            ("shader-builder-2da82f6.zip", FILTERED_SPIRV, ORDINARY_DXIL),
+            ("shader-builder-c75667d.zip", FILTERED_SPIRV, FILTERED_DXIL),
+            ("shader-builder-f3f2c39.zip", FILTERED_SPIRV, FILTERED_DXIL),
         ):
             with self.subTest(builder=name):
-                self.assert_exact_shader_inventory(fixtures / name, {"vulkan": spirv, "d3d12": ORDINARY_DXIL})
+                self.assert_exact_shader_inventory(fixtures / name, {"vulkan": spirv, "d3d12": dxil})
 
     def test_current_and_unrecognized_builders_require_every_shader_file_on_both_backends(self):
         verification = Path(__file__).resolve().parent
@@ -801,7 +806,7 @@ class BenchmarkMetadataTest(unittest.TestCase):
                 ("current", (verification.parent / BUILDER).read_bytes(), COMPLETE_SHADERS),
                 ("edited #82 builder", reviewed + b"Write-Output 'edited'\n", COMPLETE_SHADERS),
                 ("#82 builder with Windows line endings", reviewed.replace(b"\n", b"\r\n"),
-                 {"vulkan": COMPLETE_SHADERS["vulkan"], "d3d12": ORDINARY_DXIL}),
+                 {"vulkan": FILTERED_SPIRV, "d3d12": ORDINARY_DXIL}),
             ):
                 with self.subTest(builder=builder):
                     with ZipFile(path, "w") as archive:

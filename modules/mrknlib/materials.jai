@@ -57,6 +57,7 @@ unload_material :: (material: Material) -> bool, string {
             return false, "Call end_texture_mode() before unloading a material that shows the active render texture.";
         }
         for material.maps if it.texture.id unload_texture(it.texture);
+        #if !D3D12 if is_shader_valid(material.shader) unload_shader(material.shader);
     }
     ownership.release(material.id, .MATERIAL);
     return true, "";
@@ -74,8 +75,9 @@ set_material_texture :: (material: *Material, map_type: MaterialMapIndex, textur
 
 material_error :: (material: Material) -> string {
     if material.id && !ownership.is_live(material.id, .MATERIAL) return MATERIAL_UNLOADED;
-    if material.shader.id return "Own shaders in a material are not ready yet. Leave material.shader empty.";
-    return "";
+    if !material.shader.id return "";
+    #if D3D12 return needs_vulkan("draw_mesh", " with a shader in the material");
+    return ifx is_shader_valid(material.shader) then "" else "The shader of this material is already unloaded.";
 }
 
 adopt_material :: (material: *Material) -> error: string {

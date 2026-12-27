@@ -169,7 +169,7 @@ your program uses.
 | `Texture`, `Texture_Filter` | `Texture2D`, `TextureFilter` |
 | Filter `.NEAREST`, `.LINEAR` | `.POINT`, `.BILINEAR` |
 | `Sprite_Source` | `Rectangle` |
-| `begin_effect`, `end_effect` | `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";` |
+| `begin_effect`, `end_effect` | [Own shaders](shaders.md) with `begin_shader_mode`. On Direct3D 12 still `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";` |
 
 A render texture is a `RenderTexture2D` and draws as `target.texture`. Its third
 field is [`depth`](textures.md#the-depth-of-a-render-texture), so name the fields if

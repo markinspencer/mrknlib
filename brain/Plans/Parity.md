@@ -18,15 +18,15 @@ Open a category and search for the exact raylib name. Each row names the call, i
 
 | Area | Functions | Both | Vulkan | Jai | Later |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Core, input, gestures and cameras](Parity/Core.md) | 221 | 176 | 5 | 23 | 17 |
+| [Core, input, gestures and cameras](Parity/Core.md) | 221 | 176 | 17 | 23 | 5 |
 | [2D shapes and collisions](Parity/Shapes.md) | 75 | 75 | 0 | 0 | 0 |
 | [Images, textures and colors](Parity/Textures.md) | 125 | 110 | 6 | 2 | 7 |
 | [Fonts, Unicode and strings](Parity/Text.md) | 59 | 11 | 0 | 3 | 45 |
 | [3D models, animation and collision](Parity/Models.md) | 73 | 65 | 3 | 0 | 5 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 14 | 0 | 0 | 52 |
-| **raylib.h** | **619** | **451** | **14** | **28** | **126** |
+| **raylib.h** | **619** | **451** | **26** | **28** | **114** |
 | [Math](Parity/Math.md) | 146 | 81 | 0 | 65 | 0 |
-| **Combined** | **765** | **532** | **14** | **93** | **126** |
+| **Combined** | **765** | **532** | **26** | **93** | **114** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. They do not count as functions.
 

@@ -3,6 +3,7 @@ Kind :: enum u8 {
     MATERIAL;
     MODEL;
     ANIMATIONS;
+    SHADER;
 }
 
 own :: (id: u64, kind: Kind, items := 0) {

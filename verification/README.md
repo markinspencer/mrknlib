@@ -117,6 +117,10 @@ middle draw and overlapping sprites with both the standard tint and
 a custom HLSL function. Verify that ordinary drawing still works after
 an effect shader fails to load.
 
+Run the [own shader checks](scenarios/own-shaders.md) on Windows after changing
+the shader calls, the compiler, their values and textures, or how shapes and 3D
+shapes are drawn with a shader.
+
 Run the [drawing mode checks](scenarios/drawing-modes.md) on Windows after
 changing the clip, blend modes, clears, kept render textures or the texture for
 shapes.

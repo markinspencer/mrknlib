@@ -355,7 +355,7 @@ check_tangents :: () {
     uploaded.tangents = before;
     accept(#code upload_mesh(*uploaded, false));
     ON_DIRECT3D12 :: "gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-    refused := ifx renderer_info().backend == .VULKAN then "The new values must lie inside the array of the mesh." else ON_DIRECT3D12;
+    refused := ifx renderer_info().backend == .VULKAN then "Mesh.vertex_count has changed since the upload." else ON_DIRECT3D12;
     zeros: [24] float32;
     larger := Mesh.{id = uploaded.id, vertex_count = 6, triangle_count = 2, vertices = vertices, normals = normals, texcoords = texcoords, tangents = zeros};
     refuse_tangents(refused, larger);

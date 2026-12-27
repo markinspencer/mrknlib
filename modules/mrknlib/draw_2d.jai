@@ -4,7 +4,7 @@ set_shapes_texture :: (texture: Texture2D, source: Rectangle) -> bool, string {
         return true, "";
     }
     if is_drawn_into(texture.id) return false, "Call end_texture_mode() before using this render texture for shapes.";
-    shapes := Shapes_Texture.{texture, source.x, source.y, source.width, source.height};
+    shapes := Shapes_Texture.{texture = texture, x = source.x, y = source.y, width = source.width, height = source.height};
     _, _, error := texel_bounds(texture.id, shapes_region(shapes));
     if error return false, warned_about_texture(error);
     frame.shapes = shapes;
@@ -12,11 +12,11 @@ set_shapes_texture :: (texture: Texture2D, source: Rectangle) -> bool, string {
 }
 
 get_shapes_texture :: () -> Texture2D {
-    return ifx shapes_are_textured() then frame.shapes.texture else .{};
+    return ifx has_shapes_texture() then frame.shapes.texture else .{};
 }
 
 get_shapes_texture_rectangle :: () -> Rectangle {
-    if !shapes_are_textured() return .{0, 0, 1, 1};
+    if !has_shapes_texture() return .{0, 0, 1, 1};
     using frame.shapes;
     return .{x, y, width, height};
 }
@@ -84,15 +84,18 @@ draw_line :: (start: Vector2, end: Vector2, thick: float32, color: Color) -> boo
     x := dx / length;
     y := dy / length;
     half := cast(float64) width * 0.5;
-    reach_x := Math.abs(y) * half;
-    reach_y := Math.abs(x) * half;
-    if max(from.x, to.x) <= -reach_x || min(from.x, to.x) >= frame.width + reach_x return true, "";
-    if max(from.y, to.y) <= -reach_y || min(from.y, to.y) >= frame.height + reach_y return true, "";
-
     offset := (cast(float64) from.y * to.x - cast(float64) from.x * to.y) / length;
-    first, last := clip_line_axis(x, y, x * from.x + y * from.y, x * to.x + y * to.y);
-    near, far := clip_line_axis(-y, x, offset - half, offset + half);
-    if first >= last || near >= far return true, "";
+    first, last := x * from.x + y * from.y, x * to.x + y * to.y;
+    near, far := offset - half, offset + half;
+    if !shader_moves_vertices() {
+        reach_x := Math.abs(y) * half;
+        reach_y := Math.abs(x) * half;
+        if max(from.x, to.x) <= -reach_x || min(from.x, to.x) >= frame.width + reach_x return true, "";
+        if max(from.y, to.y) <= -reach_y || min(from.y, to.y) >= frame.height + reach_y return true, "";
+        first, last = clip_line_axis(x, y, first, last);
+        near, far = clip_line_axis(-y, x, near, far);
+        if first >= last || near >= far return true, "";
+    }
 
     rgba := color_bytes(color);
     append_quad(0, .[
@@ -129,6 +132,11 @@ draw_circle_lines :: (center: Vector2, radius: float32, color: Color) -> bool, s
     error := draw_2d_scope_error("draw_circle_lines");
     if error return false, error;
     drawn_radius := to_screen_length(radius);
+    if shader_is_active() {
+        half_a_pixel := 0.5 / to_screen_length(1);
+        ok:, error = draw_ring(center, radius - half_a_pixel, radius + half_a_pixel, 0, 360, CIRCLE_SEGMENTS, color);
+        return ok, error;
+    }
     if drawn_radius > 0 append_ring(to_screen(center), drawn_radius + 0.5, 1, color);
     return true, "";
 }

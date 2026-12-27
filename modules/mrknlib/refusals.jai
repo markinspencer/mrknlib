@@ -6,7 +6,7 @@ draw_2d_scope_error :: ($operation: string) -> string {
     if !frame_accepts_draws() return NO_FRAME;
     if frame.view.active return IN_3D;
     if frame.uncleared return warned_once(UNCLEARED);
-    return "";
+    return shader_error();
 }
 
 refused_without_vulkan :: ($operation: string, $circumstance := "") -> string {

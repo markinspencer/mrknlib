@@ -1,19 +1,21 @@
 #load "../draw_data.jai";
 #load "mipmaps.jai";
 #load "mesh_samplers.jai";
+#load "shaders.jai";
 
 #no_reset keeps_shown_frames := false;
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
             meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{},
-            lit_instances: [] Lit_Mesh_Data = .{}) -> bool, string, s64 {
+            lit_instances: [] Lit_Mesh_Data = .{}, shaders: Shader_Draws = .{}) -> bool, string, s64 {
     if renderer.retiring {
         reason := shutdown();
         if reason return false, reason, 0;
     }
     lost := lost_meshes(meshes);
     if !lost lost = lost_textures(batches);
+    if !lost lost = lost_shaders(batches, shaders);
     if lost return false, lost, 0;
     drawable: VkExtent2D = .{cast(u32) width, cast(u32) height};
     error: string;
@@ -31,11 +33,11 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             if error break;
         }
         harmless: bool;
-        error, harmless = prepare_pipelines(batches);
+        error, harmless = prepare_pipelines(batches, shaders);
         if harmless return false, error, native_draws;
         if error break;
         wrote_target: bool;
-        presented, error, wrote_target = draw(rgba, rectangles, triangles, meshes, instances, lit_instances, batches, *native_draws);
+        presented, error, wrote_target = draw(rgba, .{rectangles, triangles, meshes, instances, lit_instances, shaders, batches}, *native_draws);
         if presented || error || wrote_target break;
     }
     if error error = shutdown_after_error(error);
@@ -43,20 +45,22 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
 }
 
 draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Triangle, meshes: [] Mesh_Draw,
-                 instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data) -> error: string, native_draws: s64 {
+                 instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data, shaders: Shader_Draws) -> error: string, native_draws: s64 {
     lost := lost_textures(batches);
+    if !lost lost = lost_shaders(batches, shaders);
     if lost return lost, 0;
     error := recycle_commands();
     harmless: bool;
-    if !error error, harmless = prepare_pipelines(batches);
+    if !error error, harmless = prepare_pipelines(batches, shaders);
     if harmless return error, 0;
     native_draws: s64;
-    instance_offset, lit_offset: VkDeviceSize;
-    if !error instance_offset, lit_offset, error = prepare_vertices(rectangles, triangles, instances, lit_instances);
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, shaders, batches};
+    places: Upload_Places;
+    if !error places, error = prepare_vertices(lists);
     if !error error = begin_commands();
+    if !error renderer.vertex_stage_reads_pictures = any_vertex_stage_reads_pictures(lists);
+    if !error _, error = record_batches(null, .[0, 0, 0, 0], lists, places, *native_draws);
     if !error {
-        lists := Drawing_Lists.{rectangles, triangles, meshes, instance_offset, lit_offset, batches};
-        record_batches(null, .[0, 0, 0, 0], lists, *native_draws);
         end_pass();
         submit := VkSubmitInfo.{sType = .SUBMIT_INFO, commandBufferCount = 1, pCommandBuffers = *renderer.commands};
         error = submit_commands(*submit);
@@ -70,7 +74,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     mesh, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
     interleave_vertices(mesh.mapped, arrays, facts.vertex_count);
-    for SEPARATE_ARRAYS if facts.array_bytes[it] memcpy(cast(*u8) mesh.mapped + mesh.offsets[it], arrays[it].data, arrays[it].count);
+    for SEPARATE_ARRAYS write_array(mesh, it, 0, arrays[it]);
     INDICES :: cast(s64) renderer_types.MeshBuffer.INDICES;
     memcpy(cast(*u8) mesh.mapped + mesh.offsets[INDICES], arrays[INDICES].data, arrays[INDICES].count);
     return number_mesh(mesh), "";
@@ -110,10 +114,40 @@ update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [
     if buffer == {
         case .POSITION; write_values(mesh.mapped, MESH_VERTEX_BYTES, 3, first_value, data);
         case .TEXCOORD; write_values(cast(*u8) mesh.mapped + size_of([3] float32), MESH_VERTEX_BYTES, 2, first_value, data);
-        case;           memcpy(cast(*u8) mesh.mapped + mesh.offsets[buffer] + offset, data.data, data.count);
+        case;           write_array(mesh, buffer, offset, data);
     }
     mesh.facts = facts;
     return "";
+}
+
+add_mesh_array :: (id: u64, buffer: renderer_types.MeshBuffer, data: [] u8) -> error: string {
+    error := recycle_commands();
+    if error return shutdown_after_error(error);
+    error = check_allocation_limit();
+    if error return error;
+    grown := resource_slot(*renderer.meshes);
+    mesh := find_mesh(id);
+    grown.facts = mesh.facts;
+    grown.facts.array_bytes[buffer] = data.count;
+    error = create_mesh_storage(grown);
+    if error {
+        if renderer.retiring return shutdown_after_error(error);
+        destroy_resource(grown);
+        return error;
+    }
+    using mesh.facts;
+    memcpy(grown.mapped, mesh.mapped, vertex_count * MESH_VERTEX_BYTES);
+    for SEPARATE_ARRAYS copy_stored(mesh, grown, it, stored_bytes(it, array_bytes[it]));
+    copy_stored(mesh, grown, .INDICES, index_count * size_of(u32));
+    write_array(grown, buffer, 0, data);
+    release_resource(mesh);
+    grown.id = id;
+    place_mesh(grown);
+    return "";
+
+    copy_stored :: (from: *Mesh_Buffer, to: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, bytes: s64) {
+        memcpy(cast(*u8) to.mapped + to.offsets[buffer], cast(*u8) from.mapped + from.offsets[buffer], bytes);
+    }
 }
 
 release_mesh :: (id: u64, lit := false) -> bool {
@@ -203,22 +237,28 @@ queue_texture :: (id: u64) -> picture_id: u64 {
     return texture.picture_id;
 }
 
-release_finished_textures :: (waiting: [] Batch, output_id: u64) {
+release_finished_textures :: (waiting: [] Batch, shaders: Shader_Draws, output_id: u64) {
     for *texture: renderer.textures {
         if !texture.queued_id continue;
         needed := belongs_to(texture, output_id);
-        for waiting if !needed needed = it.texture_id == texture.queued_id || belongs_to(texture, it.output_id);
+        for waiting if !needed needed = it.texture_id == texture.queued_id || belongs_to(texture, it.output_id) || is_read(texture, shaders, it);
         if !needed unqueue_resource(texture);
     }
 
     belongs_to :: (texture: *Texture_Image, output_id: u64) -> bool {
         return output_id && (texture.queued_id == output_id || texture.queued_id == renderer_types.depth_id(output_id));
     }
+
+    is_read :: (texture: *Texture_Image, shaders: Shader_Draws, batch: Batch) -> bool {
+        for textures_of_setup(shaders, batch.shader_setup) if it.picture_id == texture.queued_id return true;
+        return false;
+    }
 }
 
 discard_draws :: () {
     discard_queue(renderer.textures);
     discard_queue(renderer.meshes);
+    discard_queue(renderer.shaders);
 }
 
 release_texture :: (id: u64) -> bool {
@@ -319,6 +359,9 @@ shutdown :: () -> string {
         for *mesh: meshes destroy_resource(mesh);
         array_free(meshes);
         deinit(*mesh_slots);
+        for *shader: shaders destroy_resource(shader);
+        array_free(shaders);
+        destroy_shader_resources();
         destroy_swapchain();
         destroy_mesh_samplers(device, *mesh_samplers);
         destroy_passes(byte_passes);
@@ -340,6 +383,8 @@ shutdown :: () -> string {
 renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
+
+#scope_module
 
 FLOAT_FORMAT :: VkFormat.R16G16B16A16_SFLOAT;
 EFFECT_BYTES :: size_of([4] float32);
@@ -453,6 +498,9 @@ Renderer :: struct {
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
     mesh_slots: Table(u64, s64);
+    shaders: [..] Native_Shader;
+    shader_resources: Shader_Resources;
+    vertex_stage_reads_pictures: bool;
     pending_releases: bool;
     pool: VkCommandPool;
     commands: VkCommandBuffer;
@@ -538,12 +586,11 @@ recycle_commands :: (readback: [] u8 = .{}) -> string {
     if pending_releases {
         for *texture: textures if !texture.id && !texture.queued_id destroy_resource(texture);
         for *mesh: meshes if !mesh.id && !mesh.queued_id destroy_resource(mesh);
+        for *shader: shaders if !shader.id && !shader.queued_id destroy_resource(shader);
         pending_releases = false;
     }
     return "";
 }
-
-#scope_module
 
 failure :: (operation: string, result: VkResult) -> string {
     if result == .ERROR_DEVICE_LOST renderer.retiring = true;
@@ -554,8 +601,6 @@ creation_failure :: (operation: string, result: VkResult, output: *$Handle) -> s
     output.* = null;
     return failure(operation, result);
 }
-
-#scope_file
 
 has_extension :: (extensions: [] VkExtensionProperties, name: string) -> bool {
     for extension: extensions if to_string(extension.extensionName) == name return true;
@@ -974,10 +1019,15 @@ lost_textures :: (batches: [] Batch) -> error: string {
     return "";
 }
 
-prepare_pipelines :: (batches: [] Batch) -> error: string, harmless: bool {
+prepare_pipelines :: (batches: [] Batch, shaders: Shader_Draws) -> error: string, harmless: bool {
     for batch: batches {
         if !batch.count continue;
         error: string;
+        if batch.shader_setup {
+            error = prepare_shader_pipeline(batch, shaders);
+            if error return error, !renderer.retiring;
+            continue;
+        }
         if batch.mesh && !batch.texture_id && !renderer.solid_texture.image {
             error = prepare_solid_texture();
             if error return error, false;
@@ -1032,28 +1082,45 @@ pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     return *added.pipeline;
 }
 
-prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data,
-                     lit_instances: [] Lit_Mesh_Data) -> VkDeviceSize, VkDeviceSize, string {
+Upload_Places :: struct {
+    instances, lit_instances, shader_vertices, shader_copies, constant_inputs, shader_values: VkDeviceSize;
+}
+
+prepare_vertices :: (lists: Drawing_Lists) -> Upload_Places, string {
     using renderer;
-    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return 0, 0, "Too many rectangle vertices for one Vulkan frame.";
-    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return 0, 0, "Too many triangle vertices for one Vulkan frame.";
+    using lists;
+    if rectangles.count > 0xffffffff / VERTICES_PER_RECTANGLE return .{}, "Too many rectangle vertices for one Vulkan frame.";
+    if triangles.count > 0xffffffff / VERTICES_PER_TRIANGLE return .{}, "Too many triangle vertices for one Vulkan frame.";
+    if lists.shaders.vertices.count > 0xffffffff || lists.shaders.instances.count > 0xffffffff || lists.shaders.values.count > 0xffffffff return .{}, "Too many shader draws for one Vulkan frame.";
 
     triangle_offset := rectangles.count * size_of(Rectangle);
     instance_offset := triangle_offset + triangles.count * size_of(Triangle);
     lit_offset := instance_offset + instances.count * MESH_BYTES;
-    bytes := lit_offset + lit_instances.count * LIT_MESH_BYTES;
+    drawn_bytes := lit_offset + lit_instances.count * LIT_MESH_BYTES;
+    copies_offset := drawn_bytes + lists.shaders.vertices.count * size_of(Shader_Vertex);
+    constant_offset := copies_offset + lists.shaders.instances.count * size_of(Shader_Instance);
+    value_offset := (constant_offset + size_of(Constant_Inputs) + VALUE_ALIGNMENT - 1) / VALUE_ALIGNMENT * VALUE_ALIGNMENT;
+    shaded := lists.shaders.setups.count != 0;
+    bytes := ifx shaded then value_offset + lists.shaders.values.count + LARGEST_VALUE_BLOCK else drawn_bytes;
     if bytes > upload.capacity {
         capacity := max(bytes, 2 * upload.capacity);
         destroy_host_buffer(*upload);
-        error := create_host_buffer(*upload, capacity, .VERTEX_BUFFER_BIT);
-        if error return 0, 0, error;
+        error := create_host_buffer(*upload, capacity, .VERTEX_BUFFER_BIT | .UNIFORM_BUFFER_BIT);
+        if error return .{}, error;
     }
     base := cast(*u8) upload.mapped;
     if rectangles.count memcpy(base, rectangles.data, triangle_offset);
     if triangles.count memcpy(base + triangle_offset, triangles.data, instance_offset - triangle_offset);
     if instances.count memcpy(base + instance_offset, instances.data, lit_offset - instance_offset);
-    if lit_instances.count memcpy(base + lit_offset, lit_instances.data, bytes - lit_offset);
-    return xx instance_offset, xx lit_offset, "";
+    if lit_instances.count memcpy(base + lit_offset, lit_instances.data, drawn_bytes - lit_offset);
+    if shaded {
+        constants := Constant_Inputs.{};
+        memcpy(base + drawn_bytes, lists.shaders.vertices.data, copies_offset - drawn_bytes);
+        memcpy(base + copies_offset, lists.shaders.instances.data, constant_offset - copies_offset);
+        memcpy(base + constant_offset, *constants, size_of(Constant_Inputs));
+        memcpy(base + value_offset, lists.shaders.values.data, lists.shaders.values.count);
+    }
+    return .{xx instance_offset, xx lit_offset, xx drawn_bytes, xx copies_offset, xx constant_offset, xx value_offset}, prepare_shader_sets(batches, xx value_offset);
 }
 
 destroy_host_buffer :: (buffer: *Host_Buffer) {
@@ -1140,6 +1207,16 @@ native_equation :: (equation: renderer_types.BlendEquation) -> VkBlendOp {
         case .REVERSE_SUBTRACT; return .REVERSE_SUBTRACT;
     }
     return .ADD;
+}
+
+blend_attachment :: (rules: Blend) -> VkPipelineColorBlendAttachmentState {
+    color, alpha := rules.color, rules.alpha;
+    return .{
+        blendEnable = VK_TRUE, srcColorBlendFactor = native_factor(color.source),
+        dstColorBlendFactor = native_factor(color.destination), colorBlendOp = native_equation(color.equation),
+        srcAlphaBlendFactor = native_factor(alpha.source), dstAlphaBlendFactor = native_factor(alpha.destination),
+        alphaBlendOp = native_equation(alpha.equation), colorWriteMask = .R_BIT | .G_BIT | .B_BIT | .A_BIT
+    };
 }
 
 create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image) -> string {
@@ -1229,13 +1306,7 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
     sampling: VkPipelineMultisampleStateCreateInfo = .{
         sType = .PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, rasterizationSamples = ._1_BIT
     };
-    color, alpha := batch.blend.color, batch.blend.alpha;
-    attachment: VkPipelineColorBlendAttachmentState = .{
-        blendEnable = VK_TRUE, srcColorBlendFactor = native_factor(color.source),
-        dstColorBlendFactor = native_factor(color.destination), colorBlendOp = native_equation(color.equation),
-        srcAlphaBlendFactor = native_factor(alpha.source), dstAlphaBlendFactor = native_factor(alpha.destination),
-        alphaBlendOp = native_equation(alpha.equation), colorWriteMask = .R_BIT | .G_BIT | .B_BIT | .A_BIT
-    };
+    attachment := blend_attachment(batch.blend);
     blend: VkPipelineColorBlendStateCreateInfo = .{
         sType = .PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, attachmentCount = 1, pAttachments = *attachment
     };
@@ -1399,6 +1470,7 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
         sType = .RENDER_PASS_BEGIN_INFO, renderPass = pass, framebuffer = framebuffer,
         renderArea = .{extent = extent}, clearValueCount = clear.count, pClearValues = clear.data
     };
+    if renderer.vertex_stage_reads_pictures pictures_reach_vertex_stage();
     vkCmdBeginRenderPass(renderer.commands, *render, .INLINE);
     renderer.in_pass = true;
     viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
@@ -1414,12 +1486,10 @@ end_pass :: () {
     renderer.in_pass = false;
 }
 
-draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_draws: [] Mesh_Draw,
-         instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data,
-         batches: [] Batch, native_draws: *s64) -> bool, string, bool {
+draw :: (rgba: [4] u8, lists: Drawing_Lists, native_draws: *s64) -> bool, string, bool {
     using renderer;
     using target;
-    instance_offset, lit_offset, upload_error := prepare_vertices(rectangles, triangles, instances, lit_instances);
+    places, upload_error := prepare_vertices(lists);
     if upload_error return false, upload_error, false;
     index: u32;
     result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);
@@ -1431,10 +1501,11 @@ draw :: (rgba: [4] u8, rectangles: [] Rectangle, triangles: [] Triangle, mesh_dr
     error = begin_commands();
     if error return false, error, false;
 
+    vertex_stage_reads_pictures = any_vertex_stage_reads_pictures(lists);
     begin_pass(passes.clear, image.framebuffer, extent, rgba);
-    lists := Drawing_Lists.{rectangles, triangles, mesh_draws, instance_offset, lit_offset, batches};
-    wrote_target := record_batches(image, rgba, lists, native_draws);
+    wrote_target:, error = record_batches(image, rgba, lists, places, native_draws);
     end_pass();
+    if error return false, error, wrote_target;
     if readable copy_frame(image.handle);
 
     wait_stage: VkPipelineStageFlags = .COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1513,7 +1584,9 @@ Drawing_Lists :: struct {
     rectangles: [] Rectangle;
     triangles: [] Triangle;
     mesh_draws: [] Mesh_Draw;
-    instance_offset, lit_offset: VkDeviceSize;
+    instances: [] Mesh_Data;
+    lit_instances: [] Lit_Mesh_Data;
+    shaders: Shader_Draws;
     batches: [] Batch;
 }
 
@@ -1548,11 +1621,11 @@ open_pass_for :: (batch: Batch, image: *Image, rgba: [4] u8, open: *Open_Pass) {
     open.* = .{batch.output_id, with_depth};
 }
 
-record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_draws: *s64) -> wrote_target: bool {
+record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, places: Upload_Places, native_draws: *s64) -> wrote_target: bool, error: string {
     using renderer;
     using target;
     using lists;
-    instance_start, lit_start := instance_offset, lit_offset;
+    instance_start, lit_start := places.instances, places.lit_instances;
     if rectangles.count {
         offset: VkDeviceSize;
         vkCmdBindVertexBuffers(commands, 0, 1, *upload.buffer, *offset);
@@ -1561,7 +1634,13 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
         offset: VkDeviceSize = xx (rectangles.count * size_of(Rectangle));
         vkCmdBindVertexBuffers(commands, 1, 1, *upload.buffer, *offset);
     }
-    first, first_3d: u32;
+    copies_start := places.shader_copies;
+    if lists.shaders.setups.count {
+        buffers := VkBuffer.[upload.buffer, upload.buffer];
+        offsets := VkDeviceSize.[places.shader_vertices, places.constant_inputs];
+        vkCmdBindVertexBuffers(commands, SHADER_VERTEX_PLACE, buffers.count, buffers.data, offsets.data);
+    }
+    first, first_3d, first_shaded: u32;
     next_mesh: s64;
     bound: VkPipeline;
     open := Open_Pass.{};
@@ -1574,6 +1653,19 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
             continue;
         }
         set_clip(batch.clip);
+        if batch.shader_setup {
+            error := bind_shader(batch, lists.shaders, *bound);
+            if error return wrote_target, error;
+            if batch.mesh {
+                draw_shaded_mesh(batch, mesh_draws[next_mesh], *copies_start);
+                next_mesh += 1;
+            } else {
+                vkCmdDraw(commands, batch.count, 1, first_shaded, 0);
+                first_shaded += batch.count;
+            }
+            native_draws.* += 1;
+            continue;
+        }
         texture := batch_texture(batch);
         pipeline := pipeline_slot(batch, texture).*;
         if pipeline != bound {
@@ -1629,7 +1721,7 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
         }
         native_draws.* += 1;
     }
-    return wrote_target;
+    return wrote_target, "";
 }
 
 find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resource {
@@ -1653,18 +1745,38 @@ prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: 
     if error return null, error;
     mesh := resource_slot(*renderer.meshes);
     mesh.facts = facts;
-    bytes := facts.vertex_count * ifx facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
-    for SEPARATE_ARRAYS {
-        mesh.offsets[it] = bytes;
-        bytes += facts.array_bytes[it];
-    }
-    mesh.offsets[renderer_types.MeshBuffer.INDICES] = bytes;
-    bytes += facts.index_count * size_of(u32);
-    error = create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
+    error = create_mesh_storage(mesh);
     if !error return mesh, "";
     if renderer.retiring return null, shutdown_after_error(error);
     destroy_resource(mesh);
     return null, error;
+}
+
+create_mesh_storage :: (mesh: *Mesh_Buffer) -> error: string {
+    using mesh.facts;
+    bytes := vertex_count * ifx lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
+    for SEPARATE_ARRAYS {
+        mesh.offsets[it] = bytes;
+        bytes += stored_bytes(it, array_bytes[it]);
+    }
+    mesh.offsets[renderer_types.MeshBuffer.INDICES] = bytes;
+    bytes += index_count * size_of(u32);
+    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
+}
+
+stored_bytes :: (buffer: renderer_types.MeshBuffer, bytes: s64) -> s64 {
+    return ifx buffer == .BONEINDICES then bytes * size_of(float32) else bytes;
+}
+
+write_array :: (mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8) {
+    if !data.count return;
+    place := cast(*u8) mesh.mapped + mesh.offsets[buffer] + stored_bytes(buffer, offset);
+    if buffer != .BONEINDICES {
+        memcpy(place, data.data, data.count);
+        return;
+    }
+    numbers := cast(*float32) place;
+    for data numbers[it_index] = xx it;
 }
 
 number_mesh :: (mesh: *Mesh_Buffer) -> id: u64 {
@@ -1721,6 +1833,11 @@ prepare_solid_texture :: () -> string {
 }
 
 prepare_resource :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32) -> string {
+    error := prepare_device(window, drawable_width, drawable_height);
+    return ifx error then error else check_allocation_limit();
+}
+
+prepare_device :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32) -> string {
     if renderer.retiring {
         reason := shutdown();
         if reason return reason;
@@ -1731,8 +1848,7 @@ prepare_resource :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     } else {
         error = recycle_commands();
     }
-    if error return shutdown_after_error(error);
-    return check_allocation_limit();
+    return ifx error then shutdown_after_error(error) else "";
 }
 
 check_allocation_limit :: () -> string {

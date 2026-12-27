@@ -46,6 +46,53 @@ Mesh_Facts :: struct {
 MESH_VERTEX_BYTES :: size_of([5] float32);
 LIT_MESH_VERTEX_BYTES :: size_of([8] float32);
 
+Shader_Vertex :: struct {
+    position: [3] float32;
+    texcoord: [2] float32;
+    normal: [3] float32;
+    color: [4] u8;
+}
+
+Shader_Instance :: struct {
+    transform: [4] [4] float32;
+    tint: [4] u8;
+}
+
+SHADER_STAGES :: 2;
+SHADER_INPUTS :: 10;
+
+Shader_Facts :: struct {
+    value_bytes: [SHADER_STAGES] s64;
+    texture_count: s64;
+    input_places: [SHADER_INPUTS] s64;
+    vertex_reads_textures: bool;
+}
+
+Shader_Texture :: struct {
+    picture_id: u64;
+    sampling: Sampling;
+}
+
+Shader_Setup :: struct {
+    shader_id: u64;
+    first_value_byte, first_texture: s64;
+}
+
+Shader_Draws :: struct {
+    vertices: [..] Shader_Vertex;
+    instances: [..] Shader_Instance;
+    setups: [..] Shader_Setup;
+    values: [..] u8;
+    textures: [..] Shader_Texture;
+}
+
+textures_of_setup :: (draws: Shader_Draws, setup: u32) -> [] Shader_Texture {
+    if !setup return .[];
+    first := draws.setups[setup - 1].first_texture;
+    last := ifx cast(s64) setup < draws.setups.count then draws.setups[setup].first_texture else draws.textures.count;
+    return array_view(draws.textures, first, last - first);
+}
+
 Effect :: struct {
     active: bool;
     parameters: [4] float32;
@@ -93,6 +140,13 @@ Batch :: struct {
     smooth, opaque, colored: bool;
     sampling: Sampling;
     closed: bool;
+    lines: bool;
+    mesh_arrays: u16;
+    shader_setup: u32;
+}
+
+array_bit :: (buffer: draw_renderer_types.MeshBuffer) -> u16 {
+    return cast(u16) (1 << cast(u16) buffer);
 }
 
 TextureFilter :: draw_renderer_types.TextureFilter;

@@ -51,15 +51,17 @@ clear_background :: (color: Color) -> bool, string {
     } else if window_is_untouched() && !frame.clip.active {
         frame.background = color;
     } else {
-        blend, effect := frame.blend, frame.effect;
+        blend, effect, shader := frame.blend, frame.effect, frame.shader;
         frame.blend = .{};
         frame.effect = .{};
+        frame.shader = .{};
         rgba := color_bytes(color);
         if D3D12 rgba[3] = 255;
         if rgba[3] != 255 frame.blend = REPLACE;
         append_box(0, 0, frame.width, frame.height, .{color = rgba});
         frame.blend = blend;
         frame.effect = effect;
+        frame.shader = shader;
         clear_window_depth();
     }
     return true, "";
@@ -112,6 +114,7 @@ end_texture_mode :: () -> bool, string {
     if frame.clip.active return false, "Call end_scissor_mode() before end_texture_mode().";
     if frame.blending return false, "Call end_blend_mode() before end_texture_mode().";
     if frame.effect.active return false, "Call end_effect() before end_texture_mode().";
+    if shader_is_active() return false, "Call end_shader_mode() before end_texture_mode().";
     frame.drawing = frame.window_drawing;
     return true, "";
 }
@@ -186,6 +189,7 @@ fit_drawing_to_window :: () {
     drawing.width = xx max(width, 1);
     drawing.height = xx max(height, 1);
     if drawing.clip.active drawing.clip = clip_inside(drawing.*);
+    drawing.shader.pixel_width, drawing.shader.pixel_height = pixels_of_window();
     if drawing.view.active {
         using drawing.view;
         width, height = pixels_of_window();
@@ -209,7 +213,7 @@ finish_drawings_with :: (texture_id: u64) -> error: string {
 
 window_shows :: (texture_id: u64) -> bool {
     if !frame.active return false;
-    for frame.batches if !it.output_id && it.texture_id == texture_id return true;
+    for frame.batches if !it.output_id && reads_texture(it, texture_id) return true;
     return false;
 }
 
@@ -227,10 +231,16 @@ timing :: #import "mrknlib/timing";
 renderer_types :: #import "mrknlib/renderer_types";
 #import "mrknlib/angles";
 
+reads_texture :: (batch: backend.Batch, texture_id: u64) -> bool {
+    if batch.texture_id == texture_id return true;
+    for backend.textures_of_setup(frame.shaders, batch.shader_setup) if it.picture_id == texture_id return true;
+    return false;
+}
+
 finish_drawings :: (texture_id: u64, readers: bool) -> error: string {
     if !frame.active return "";
     waiting := false;
-    for frame.batches if it.output_id waiting |= it.output_id == texture_id || (readers && it.texture_id == texture_id);
+    for frame.batches if it.output_id waiting |= it.output_id == texture_id || (readers && reads_texture(it, texture_id));
     if !waiting return "";
     #if D3D12 {
         return "This render texture was drawn in the current frame. Read it after end_drawing(). Reading it at once needs the Vulkan renderer.";
@@ -263,11 +273,17 @@ open_frame :: () {
     frame.rectangle_calls = 0;
     frame.early_draws = 0;
     frame.window_has_depth = false;
+    frame.prepared = .{};
     restart(*frame.rectangles);
     restart(*frame.triangles);
     restart(*frame.meshes);
     restart(*frame.instances);
     restart(*frame.lit_instances);
+    restart(*frame.shaders.vertices);
+    restart(*frame.shaders.instances);
+    restart(*frame.shaders.setups);
+    restart(*frame.shaders.values);
+    restart(*frame.shaders.textures);
     restart(*frame.batches);
 
     restart :: (items: *[..] $T) {
@@ -291,9 +307,9 @@ open_frame :: () {
             if !known array_add(*drawings, .{batch.output_id, index});
         }
         for batch, index: frame.batches {
-            if batch.output_id || !batch.texture_id continue;
+            if batch.output_id continue;
             for drawings {
-                shown := it.output_id == batch.texture_id || renderer_types.depth_id(it.output_id) == batch.texture_id;
+                shown := reads_texture(batch, it.output_id) || reads_texture(batch, renderer_types.depth_id(it.output_id));
                 if shown && it.batch > index return true;
             }
         }
@@ -311,11 +327,16 @@ open_frame :: () {
         defer array_free(meshes);
         defer array_free(instances);
         defer array_free(lit_instances);
-        error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, lit_instances);
+        shaders := frame.shaders;
+        shaders.vertices = drawn_into_targets(frame.shaders.vertices);
+        defer array_free(shaders.vertices);
+        shaders.instances = drawn_into_targets(frame.shaders.instances);
+        defer array_free(shaders.instances);
+        error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, lit_instances, shaders);
         frame.early_draws += draws;
         if error return error;
         keep_window_drawings();
-        backend.release_finished_textures(frame.batches, frame.output_id);
+        backend.release_finished_textures(frame.batches, frame.shaders, frame.output_id);
         return "";
     }
 
@@ -336,6 +357,8 @@ open_frame :: () {
         keep(*frame.meshes);
         keep(*frame.instances);
         keep(*frame.lit_instances);
+        keep(*frame.shaders.vertices);
+        keep(*frame.shaders.instances);
         kept: s64;
         for batch: frame.batches {
             if batch.output_id continue;
@@ -359,9 +382,12 @@ open_frame :: () {
     }
 
     count_of :: (batch: *backend.Batch, $Item: Type) -> s64 {
+        #if Item == backend.Mesh_Draw       return ifx batch.mesh then 1 else 0;
+        #if Item == backend.Shader_Vertex   return ifx batch.shader_setup && !batch.mesh then batch.count else 0;
+        #if Item == backend.Shader_Instance return ifx batch.shader_setup && batch.instanced then batch.count else 0;
+        if batch.shader_setup return 0;
         #if Item == backend.Rectangle    return ifx !batch.depth then batch.count else 0;
         #if Item == backend.Triangle     return ifx batch.depth && !batch.mesh then batch.count else 0;
-        #if Item == backend.Mesh_Draw    return ifx batch.mesh then 1 else 0;
         #if Item == backend.Mesh_Data    return ifx batch.instanced && !batch.lit then batch.count else 0;
         #if Item == backend.Lit_Mesh_Data return ifx batch.lit then batch.count else 0;
     }
@@ -399,6 +425,7 @@ present_frame :: () -> error: string, presented: bool {
     if frame.clip.active return "Frame discarded. Call end_scissor_mode() before the frame ends.", false;
     if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.", false;
     if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.", false;
+    if shader_is_active() return "Frame discarded. Call end_shader_mode() before the frame ends.", false;
     width, height := drawable_size();
     if width <= 0 || height <= 0 {
         error := draw_only_into_targets();
@@ -411,7 +438,7 @@ present_frame :: () -> error: string, presented: bool {
     error: string;
     presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
                                               frame.rectangles, frame.batches, frame.triangles, frame.meshes,
-                                              frame.instances, frame.lit_instances);
+                                              frame.instances, frame.lit_instances, frame.shaders);
     draws += frame.early_draws;
     return error, presented && !error;
 }

@@ -15,6 +15,7 @@ SHADER_SETS = {
     "effects": ("rectangle.effect.frag", "sprite.effect.frag"),
     "lighting": ("lit_mesh.vert", "lit_mesh.frag"),
     "filtering": ("mesh.filtered.frag", "lit_mesh.filtered.frag"),
+    "vertex-colors": ("colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag"),
 }
 SHADER_MANIFESTS = {backend: tuple(SHADER_SETS) for backend in BACKENDS}
 

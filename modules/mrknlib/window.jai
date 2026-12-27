@@ -284,6 +284,7 @@ close_window :: () {
             return;
         }
     }
+    release_shaders();
     ownership.release_all();
     reader := window.reader;
     release_input();

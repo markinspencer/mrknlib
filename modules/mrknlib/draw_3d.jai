@@ -68,6 +68,10 @@ draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string
     look, error := look_of(mesh, material, "draw_mesh");
     if error return false, error;
     if !look.index_count return true, "";
+    if material.shader.id {
+        error = append_shaded_mesh(mesh.id, look, material, transform);
+        return !error, error;
+    }
     data: backend.Mesh_Data;
     _, error = project_mesh(*data, look, columns_of(transform));
     if error return false, error;
@@ -82,6 +86,10 @@ draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, t
     if transforms.count < 0 || (transforms.count && !transforms.data) || (tints.count && !tints.data) return false, "Provide valid transforms and tints.";
     #if D3D12 for tints if it.a != 255 return false, refused_without_vulkan("draw_mesh_instanced", " with a transparent color");
     if !transforms.count || !look.index_count return true, "";
+    if material.shader.id {
+        error = append_shaded_copies(mesh.id, look, material, transforms, tints);
+        return !error, error;
+    }
 
     next:, error = reserve_copies(*frame.instances, transforms.count);
     if error return false, error;
@@ -160,10 +168,15 @@ draw_3d_error :: ($call: string, color: Color) -> string {
     NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
     if !frame.view.active return NO_VIEW;
     if D3D12 && color.a != 255 return refused_without_vulkan(call, " with a transparent color");
-    return "";
+    return shader_error();
 }
 
 append_triangles_3d :: (corners: [] Vector3, color: Color) -> error: string {
+    if shader_is_active() {
+        if !are_in_range(corners) return OUT_OF_RANGE;
+        append_shader_triangles(corners, color);
+        return "";
+    }
     first := frame.triangles.count;
     for 0..corners.count / 3 - 1 {
         points: [3] [4] float32;
@@ -179,7 +192,21 @@ append_triangles_3d :: (corners: [] Vector3, color: Color) -> error: string {
     return "";
 }
 
+append_shaded_picture_3d :: (texture: Texture2D, corners: [4] Vector3, texcoords: [4] [2] float32, color: Color) -> error: string {
+    look: Mesh_Look;
+    error := show_texture(*look, texture);
+    if error return error;
+    if !are_in_range(corners) return OUT_OF_RANGE;
+    append_shader_picture(backend.queue_texture(texture.id), corners, texcoords, color);
+    return "";
+}
+
 append_lines_3d :: (points: [] Vector3, color: Color) -> error: string {
+    if shader_is_active() {
+        if !are_in_range(points) return OUT_OF_RANGE;
+        append_shader_lines(points, color);
+        return "";
+    }
     first := frame.triangles.count;
     for 0..points.count / 2 - 1 {
         start := project(*frame.view, points[2 * it]);
@@ -205,6 +232,11 @@ using graphics;
 renderer_types :: #import "mrknlib/renderer_types";
 platform :: #import "mrknlib/platform";
 using platform;
+
+are_in_range :: (points: [] Vector3) -> bool {
+    for points if !is_finite(project(*frame.view, it)) return false;
+    return true;
+}
 
 OUT_OF_RANGE :: "A 3D position must be finite and not too far away to calculate with.";
 
@@ -589,6 +621,64 @@ outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
+#if D3D12 {
+    append_shaded_mesh :: (id: u64, look: Mesh_Look, material: Material, transform: Matrix) -> error: string { return ""; }
+    append_shaded_copies :: (id: u64, look: Mesh_Look, material: Material, transforms: [] Matrix, tints: [] Color) -> error: string { return ""; }
+} else {
+    append_shaded_mesh :: no_inline (id: u64, look: Mesh_Look, material: Material, transform: Matrix) -> error: string {
+        surface, error := shader_on(material);
+        if error return error;
+        if !is_finite(transform) return NOT_FINITE;
+        append_shaded(id, look, setup_of_mesh(surface, transform, transpose(matrix_invert(transform))));
+        return "";
+    }
+
+    append_shaded_copies :: no_inline (id: u64, look: Mesh_Look, material: Material, transforms: [] Matrix, tints: [] Color) -> error: string {
+        surface, error := shader_on(material);
+        if error return error;
+        if tints.count && !reads_input(material.shader, "instanceTint") {
+            return "The shader of this material does not read 'instanceTint'. Add that input, or leave out the tints.";
+        }
+        next:, error = reserve_copies(*frame.shaders.instances, transforms.count);
+        if error return error;
+        for * transforms {
+            if !is_finite(it.*) return NOT_FINITE;
+            copy := next + it_index;
+            for * columns_of(it.*) copy.transform[it_index] = it.component;
+            copy.tint = color_bytes(ifx tints.count then tints[it_index] else WHITE);
+        }
+        frame.shaders.instances.count += transforms.count;
+        append_shaded(id, look, setup_of_mesh(surface, matrix_identity(), matrix_identity()), xx transforms.count);
+        return "";
+    }
+
+    NOT_FINITE :: "The transform of a mesh must be finite.";
+
+    is_finite :: (matrix: Matrix) -> bool {
+        sum: float32;
+        for matrix.floats sum += 0 * it;
+        return sum == 0;
+    }
+
+    shader_on :: (material: Material) -> Surface_Shader, error: string {
+        surface := surface_shader(material);
+        for shown_textures(surface) if it {
+            look: Mesh_Look;
+            error := show_texture(*look, .{id = it});
+            if error return surface, error;
+        }
+        return surface, "";
+    }
+
+    append_shaded :: (id: u64, look: Mesh_Look, setup: u32, copies: u32 = 0) {
+        arrays: u16;
+        for backend.mesh_facts(id).array_bytes if it arrays |= backend.array_bit(cast(renderer_types.MeshBuffer) it_index);
+        append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, .{}});
+        append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
+                    sampling = look.sampling, shader_setup = setup, mesh_arrays = arrays});
+    }
+}
+
 append_mesh :: inline (id: u64, look: Mesh_Look, data := backend.Mesh_Data.{}, copies: u32 = 0) {
     append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, data});
     append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
@@ -599,7 +689,7 @@ queue_triangles :: (count: s64) {
     if !count return;
     if frame.batches.count && (frame.output_id || frame.window_has_depth) {
         last := *frame.batches[frame.batches.count - 1];
-        if last.count && last.depth && !last.mesh && !last.closed && last.output_id == frame.output_id &&
+        if last.count && last.depth && !last.mesh && !last.closed && !last.shader_setup && last.output_id == frame.output_id &&
            backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) {
             last.count += xx count;
             return;

@@ -17,9 +17,9 @@ second image in a subdirectory. The check compares each package's complete
 asset inventory and file contents with its selected source. Each package
 also receives the matching shader folder. It receives `SDL3.dll` only if
 the program imports it, which is the case when `JAIC_NATIVE_LIBS` points to
-the SDL folder. Vulkan uses `shaders` and Direct3D 12 uses `dxil`. Each folder contains exactly fifteen modules
-and four manifests, `defaults.sha256`, `effects.sha256`, `lighting.sha256`
-and `filtering.sha256`. The check recomputes every manifest from its modules
+the SDL folder. Vulkan uses `shaders` and Direct3D 12 uses `dxil`. Each folder contains exactly nineteen modules
+and five manifests, `defaults.sha256`, `effects.sha256`, `lighting.sha256`,
+`filtering.sha256` and `vertex-colors.sha256`. The check recomputes every manifest from its modules
 in the [documented order](../../shaders/README.md#package-files). It also runs
 `tools/build-shaders.ps1` on its own from `Unrelated Launch` and applies
 the same inventory check to that output.
@@ -30,6 +30,13 @@ It also builds [a program that never opens a window](../fixtures/package_without
 on both backends. That package holds the program, the build marker and, if Jacket
 has FreeType, its notice. It has no SDL and no shaders. The program runs and prints
 the red pixel `{230, 41, 55, 255}`.
+
+[A program with its own shader](../fixtures/package_own_shader.jai) checks the shader
+compiler. Its Vulkan package holds `shaderc_shared.dll` from the SDK and
+`shaderc-LICENSE.txt`. The other packages hold neither. The program draws the left half of
+its window through the shader, which swaps red and blue. Without the DLL it reports
+`Own shaders need shaderc_shared.dll beside the program.` The Direct3D 12 package has no compiler and
+reports that Direct3D 12 does not support own shaders yet.
 
 Both executables run from `Unrelated Launch`, which has competing shader
 folders and images. The fixture checks the reported renderer and all

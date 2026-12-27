@@ -7,6 +7,8 @@ D3D12 :: #run use_d3d12();
     backend :: #import "mrknlib/vulkan";
 }
 
+#load "shader_drawing.jai";
+
 Source_Region :: struct {
     left, top, right, bottom: float32;
 }
@@ -22,11 +24,13 @@ Drawing_State :: struct {
     blend: backend.Blend;
     effect: backend.Effect;
     view: View_3D;
+    shader: Active_Shader;
 }
 
 Shapes_Texture :: struct {
     texture: Texture2D;
     x, y, width, height: float32;
+    plain: bool;
 }
 
 Clip_Planes :: struct {
@@ -62,6 +66,8 @@ Frame :: struct {
     meshes: [..] backend.Mesh_Draw;
     instances: [..] backend.Mesh_Data;
     lit_instances: [..] backend.Lit_Mesh_Data;
+    shaders: backend.Shader_Draws;
+    prepared: Prepared_Shader;
     batches: [..] backend.Batch;
     batch_limit: u32;
     window_has_depth: bool;
@@ -96,6 +102,11 @@ release_frame_storage :: () {
     array_free(frame.meshes);
     array_free(frame.instances);
     array_free(frame.lit_instances);
+    array_free(frame.shaders.vertices);
+    array_free(frame.shaders.instances);
+    array_free(frame.shaders.setups);
+    array_free(frame.shaders.values);
+    array_free(frame.shaders.textures);
     array_free(frame.batches);
     free(frame.reported_error.data, context.default_allocator);
     array_free(frame.given_warnings);
@@ -129,6 +140,22 @@ CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a 
 
 DEPTH_NEEDS_VULKAN :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
+Drawing_Mark :: struct {
+    meshes, batches, setups, values, textures: s64;
+    window_has_depth: bool;
+}
+
+mark_drawings :: () -> Drawing_Mark {
+    using frame.shaders;
+    return .{frame.meshes.count, frame.batches.count, setups.count, values.count, textures.count, frame.window_has_depth};
+}
+
+drop_drawings_after :: (mark: Drawing_Mark) {
+    frame.meshes.count, frame.batches.count, frame.window_has_depth = mark.meshes, mark.batches, mark.window_has_depth;
+    using frame.shaders;
+    setups.count, values.count, textures.count = mark.setups, mark.values, mark.textures;
+}
+
 needs_vulkan :: ($operation: string, $circumstance := "") -> string {
     return #run tprint("%()% needs the Vulkan renderer. Direct3D 12 does not support it yet.", operation, circumstance);
 }
@@ -161,6 +188,7 @@ Placed_Rectangle :: struct {
 }
 
 outside_frame :: (corners: [4] Vector2) -> bool {
+    if shader_is_active() return false;
     minimum := corners[0];
     maximum := corners[0];
     for corner: corners {
@@ -203,7 +231,10 @@ append_rectangle :: (corners: [4] Vector2, vertex: backend.Vertex, texture_id: u
 }
 
 append_corners :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id: u64 = 0, outside := false) {
-    if outside_frame(corners) return;
+    if !outside_frame(corners) append_placed(corners, vertices, texture_id, outside);
+}
+
+append_placed :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id: u64, outside: bool) {
     placed := vertices;
     for *vertex, index: placed {
         vertex.position = clip_position(corners[index]);
@@ -221,8 +252,11 @@ append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
     minor := 1 - major;
     if start[major] > end[major] start, end = end, start;
     length := end[major] - start[major];
-    first := max(start[major], 0.0);
-    last := min(end[major], cast(float64) (ifx major == 0 then frame.width else frame.height));
+    first, last := start[major], end[major];
+    if !shader_moves_vertices() {
+        first = max(first, 0.0);
+        last = min(last, cast(float64) (ifx major == 0 then frame.width else frame.height));
+    }
     if !(length > 0) || !(first < last) return;
 
     slope := (end[minor] - start[minor]) / length;
@@ -277,13 +311,17 @@ shapes_region :: (shapes: Shapes_Texture) -> Source_Region {
     return .{shapes.x, shapes.y, shapes.x + shapes.width, shapes.y + shapes.height};
 }
 
-shapes_are_textured :: () -> bool {
+has_shapes_texture :: () -> bool {
     return backend.texture_size(frame.shapes.texture.id) != 0;
+}
+
+shapes_are_textured :: () -> bool {
+    return has_shapes_texture() || (shader_is_active() && !frame.shapes.plain);
 }
 
 without_shapes_texture :: () #expand {
     shapes := frame.shapes;
-    frame.shapes = .{};
+    frame.shapes = .{plain = true};
     `defer frame.shapes = shapes;
 }
 
@@ -297,7 +335,8 @@ append_shape :: (corners: [4] Vector2, vertices: [4] backend.Vertex, picture := 
     error := "plain";
     if id bounds, outside, error = texel_bounds(id, region);
     if error {
-        append_corners(corners, vertices);
+        if shader_is_active() append_shader_shape(corners, vertices, picture);
+        else append_corners(corners, vertices);
         return;
     }
     if outside_frame(corners) return;
@@ -307,7 +346,13 @@ append_shape :: (corners: [4] Vector2, vertices: [4] backend.Vertex, picture := 
         vertex.texel = .[region.left + (region.right - region.left) * picture[index].x,
                          region.top + (region.bottom - region.top) * picture[index].y];
     }
-    append_corners(corners, textured, backend.queue_texture(id), outside);
+    append_placed(corners, textured, backend.queue_texture(id), outside);
+}
+
+append_shader_shape :: no_inline (corners: [4] Vector2, vertices: [4] backend.Vertex, picture: [4] Vector2) {
+    pictured := vertices;
+    for * pictured it.texel = .[picture[it_index].x, picture[it_index].y];
+    append_corners(corners, pictured);
 }
 
 append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rectangle, tint: Color) -> bool, string {
@@ -332,7 +377,7 @@ append_sprite :: (texture_id: u64, source: Source_Region, bounds: [4] float32, o
     vertices[1].texel = .[source.right, source.top];
     vertices[2].texel = .[source.right, source.bottom];
     vertices[3].texel = .[source.left, source.bottom];
-    append_corners(corners, vertices, backend.queue_texture(texture_id), outside);
+    append_placed(corners, vertices, backend.queue_texture(texture_id), outside);
 }
 
 Patch_Axis :: struct {
@@ -377,11 +422,15 @@ append_box :: (left: float32, top: float32, right: float32, bottom: float32, ver
 }
 
 append_quad :: (texture_id: u64, corners: [4] backend.Vertex, outside := false) {
+    if shader_is_active() {
+        append_shader_quad(texture_id, corners);
+        return;
+    }
     rectangle: backend.Rectangle = .[corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
     array_add(*frame.rectangles, rectangle);
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if !last.depth && !last.closed && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
+        if !last.depth && !last.closed && !last.shader_setup && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
            last.texture_id == texture_id && backend.same_clip(last.clip, frame.clip) &&
            backend.same_blend(last.blend, frame.blend) && same_effect(*last.effect, *frame.effect) {
             last.count += 1;
