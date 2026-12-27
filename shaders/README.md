@@ -35,7 +35,8 @@ Rebuild after changing any source, include, effect or compiler.
 Both mesh vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
 and output signature. The shape and sprite fragments include
 [effect.hlsli](effect.hlsli). The sprite and mesh fragments include
-[texture.hlsli](texture.hlsli). The build checks all nine ordinary
+[texture.hlsli](texture.hlsli). [sampling.hlsli](sampling.hlsli) applies the
+filter and wrap mode of a texture to sprites on Vulkan. The build checks all nine ordinary
 modules before publishing them in the selected output folder.
 It then builds the lighting pair, the smooth filtering pair and the two
 effect modules. It checks each pair before publishing it. Rectangles, lines
@@ -228,7 +229,8 @@ prints the selected source path.
 For both effects the build snapshots the selected file once in the output
 folder and uses `-D MRKN_EFFECT -I <output> -WX`. The Vulkan build adds
 `-fspv-preserve-bindings`. It checks DXC's `-Fc` disassembly for extra
-descriptors, extensions, and capabilities beyond `Shader`. DXC rejects
+descriptors, extensions, and capabilities beyond `Shader`. The sprite effect
+also needs `ImageQuery` for the size of the texture. DXC rejects
 duplicate push constants. The DXIL build checks the resource table in
 `dxc -dumpbin` for unexpected bindings. Unused bindings can disappear
 when the compiler optimizes the effect.

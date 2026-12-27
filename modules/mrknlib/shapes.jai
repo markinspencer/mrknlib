@@ -82,14 +82,15 @@ draw_triangle_lines :: (v1: Vector2, v2: Vector2, v3: Vector2, thick: float32, c
         cast(float32) (center[0] + (it.x - center[0]) * scale),
         cast(float32) (center[1] + (it.y - center[1]) * scale)
     };
-    append_band(corners, offset, color);
+    if thick < 0 append_band(offset, corners, color, WHOLE_PICTURE);
+    else         append_band(corners, offset, color, WHOLE_PICTURE);
     return true, "";
 }
 
 draw_triangle_fan :: (points: [] Vector2, color: Color) -> bool, string {
     error := points_error("draw_triangle_fan", points, 3);
     if error return false, error;
-    append_fan(points[0], array_view(points, 1), color);
+    append_fan(points[0], array_view(points, 1), color, .[TOP_LEFT, BOTTOM_LEFT, BOTTOM_RIGHT]);
     return true, "";
 }
 
@@ -179,15 +180,11 @@ draw_rectangle_rounded_lines :: (rec: Rectangle, roundness: float32, segments: s
     if rec.width <= 0 || rec.height <= 0 return true, "";
     scratch();
     radius := corner_radius(rec, roundness);
-    if thick >= min(rec.width, rec.height) / 2 {
-        append_rounded(rec, radius, segments, color);
-        return true, "";
-    }
     count := corner_segments(segments, radius);
-    edge := rounded_rim(rec, radius, radius, count);
-    if thick < 0           append_band(rounded_rim(rec, radius, radius - thick, count), edge, color, OUTER_EDGE_AT_BOTTOM);
-    else if thick < radius append_band(edge, rounded_rim(rec, radius, radius - thick, count), color, OUTER_EDGE_AT_BOTTOM);
-    else                   append_band(edge, rounded_rim(rec, thick, 0, count), color, OUTER_EDGE_AT_BOTTOM);
+    outer := rounded_rim(rec, radius, radius - min(thick, 0), count);
+    inner := rounded_rim(rec, radius, max(radius - max(thick, 0), 0.0), count);
+    append_rounded_band(outer, inner, count, color);
+    if thick > radius append_rectangle_band(rec, radius, min(thick, min(rec.width, rec.height) / 2), color);
     return true, "";
 }
 
@@ -196,7 +193,7 @@ draw_poly :: (center: Vector2, sides: s32, radius: float32, rotation: float32, c
     if !error error = segments_error(sides);
     if error return false, error;
     scratch();
-    append_fan(center, arc_rim(polygon_arc(center, sides, rotation), radius), color);
+    append_fan(center, arc_rim(polygon_arc(center, sides, rotation), radius), color, .[TOP_LEFT, BOTTOM_RIGHT, TOP_RIGHT]);
     return true, "";
 }
 
@@ -220,7 +217,9 @@ draw_poly_lines :: (center: Vector2, sides: s32, radius: float32, rotation: floa
     arc := polygon_arc(center, sides, rotation);
     other_radius := max(radius - corner_reach(arc, thick), 0.0);
     edge := ifx thick < 0 then max(radius, 0) else radius;
-    append_band(arc_rim(arc, edge), arc_rim(arc, other_radius), color, OUTER_EDGE_AT_BOTTOM);
+    outer, inner := arc_rim(arc, edge), arc_rim(arc, other_radius);
+    if thick < 0 outer, inner = inner, outer;
+    append_band(outer, inner, color, .[BOTTOM_LEFT, TOP_RIGHT, BOTTOM_RIGHT, TOP_LEFT]);
     return true, "";
 }
 
@@ -355,7 +354,10 @@ draw_ellipse_lines :: (center: Vector2, radius_h: float32, radius_v: float32, th
     other_h, other_v := radius_h - thick, radius_v - thick;
     if other_h <= 0 || other_v <= 0 return true, "";
     scratch();
-    append_band(ellipse_rim(center, max(radius_h, 0), max(radius_v, 0)), ellipse_rim(center, other_h, other_v), color);
+    inner := ellipse_rim(center, max(radius_h, 0), max(radius_v, 0));
+    outer := ellipse_rim(center, other_h, other_v);
+    if thick > 0 inner, outer = outer, inner;
+    append_band(inner, outer, color, WHOLE_PICTURE);
     return true, "";
 }
 
@@ -364,7 +366,7 @@ draw_spline_linear :: (points: [] Vector2, thick: float32, color: Color) -> bool
     if !error error = shape_error("draw_spline_linear", thick);
     if error return false, error;
     scratch();
-    append_stroke(points, thick, color, mitered = true);
+    append_stroke_parts(distinct(points), 1, SHARP_TURN, thick, color, mitered = true);
     return true, "";
 }
 
@@ -464,9 +466,15 @@ CIRCLE_SEGMENTS :: 36;
 CURVE_STEPS :: 24;
 CAP_STEPS :: 18;
 SMOOTH_JOINT :: 0.98;
+SHARP_TURN :: -0.98;
 SMOOTH_ERROR :: 0.5;
 CORNER_COSINE :: 0.72;
-OUTER_EDGE_AT_BOTTOM :: 1;
+
+TOP_LEFT :: Vector2.{0, 0};
+BOTTOM_LEFT :: Vector2.{0, 1};
+BOTTOM_RIGHT :: Vector2.{1, 1};
+TOP_RIGHT :: Vector2.{1, 0};
+OUTER_EDGE_AT_BOTTOM :: Vector2.[BOTTOM_LEFT, BOTTOM_RIGHT, TOP_RIGHT, TOP_LEFT];
 
 Arc :: struct {
     center: Vector2;
@@ -478,6 +486,14 @@ Arc :: struct {
 Limit :: struct {
     center, normal: [2] float64;
     depth: float64;
+}
+
+Bar :: struct {
+    side: Limit;
+    starts_shape, around_hole, crosses_rim: bool;
+    corner, line_end: Vector2;
+    last_segment: s64;
+    picture: [4] Vector2;
 }
 
 Curve :: enum { BASIS; CATMULL_ROM; BEZIER_QUADRATIC; BEZIER_CUBIC; }
@@ -511,32 +527,43 @@ segments_error :: (segments: s32) -> string {
     return "";
 }
 
-append_colored :: (corners: [4] Vector2, colors: [4] Color, vertex: backend.Vertex = .{}, first_corner := 0) {
+append_colored :: (corners: [4] Vector2, colors: [4] Color, vertex: backend.Vertex = .{}, picture := WHOLE_PICTURE) {
     placed: [4] Vector2;
     vertices := backend.Vertex.[vertex, vertex, vertex, vertex];
     for corners placed[it_index] = to_screen(it);
     for colors vertices[it_index].color = color_bytes(it);
-    append_shape(placed, vertices, first_corner);
+    append_shape(placed, vertices, picture);
+}
+
+append_piece :: (corners: [4] Vector2, color: Color, picture: [4] Vector2) {
+    append_colored(corners, .[color, color, color, color], picture = picture);
 }
 
 append_triangle :: (a: Vector2, b: Vector2, c: Vector2, color: Color) {
-    append_colored(.[a, b, c, c], .[color, color, color, color]);
+    append_piece(.[a, b, c, c], color, WHOLE_PICTURE);
 }
 
 append_fan :: (center: Vector2, rim: [] Vector2, color: Color) {
     index := 0;
     while index + 1 < rim.count {
         last := min(index + 2, rim.count - 1);
-        append_colored(.[center, rim[index], rim[index + 1], rim[last]], .[color, color, color, color]);
+        append_piece(.[center, rim[index], rim[index + 1], rim[last]], color, WHOLE_PICTURE);
         index += 2;
     }
 }
 
-append_band :: (edge: [] Vector2, other: [] Vector2, color: Color, first_corner := 0) {
-    for 1..edge.count-1 {
-        append_colored(.[edge[it - 1], edge[it], other[it], other[it - 1]], .[color, color, color, color],
-                       first_corner = first_corner);
+append_fan :: (center: Vector2, rim: [] Vector2, color: Color, picture: [3] Vector2) {
+    if !shapes_are_textured() {
+        append_fan(center, rim, color);
+        return;
     }
+    for 1..rim.count-1 {
+        append_piece(.[center, rim[it - 1], rim[it], rim[it]], color, .[picture[0], picture[1], picture[2], picture[2]]);
+    }
+}
+
+append_band :: (edge: [] Vector2, other: [] Vector2, color: Color, picture: [4] Vector2) {
+    for 1..edge.count-1 append_piece(.[edge[it - 1], edge[it], other[it], other[it - 1]], color, picture);
 }
 
 append_ring_piece :: (arc: Arc, inner: float64, outer: float64, color: Color) {
@@ -545,6 +572,7 @@ append_ring_piece :: (arc: Arc, inner: float64, outer: float64, color: Color) {
 }
 
 append_thin_rectangle :: (rec: Rectangle, color: Color) {
+    without_shapes_texture();
     pixel := 1 / to_screen_length(1);
     if !Math.is_finite(pixel) return;
     drawn := rec;
@@ -575,14 +603,20 @@ append_thin_arc :: (arc: Arc, inner: float64, outer: float64, color: Color) {
 
 append_inward_outline :: (arc: Arc, inner: float64, wall: float64, outer: float64, thick: float32, color: Color) {
     roof := outer - corner_reach(arc, thick);
-    if roof <= wall {
+    start_side, end_side := side_limits(arc, thick);
+    roof_rim := arc_rim(arc, max(roof, 0));
+    if roof <= wall || first_half_within(start_side, roof_rim) {
         append_ring_piece(arc, inner, outer, color);
         return;
     }
-    inner_rim, wall_rim := arc_rim(arc, inner), arc_rim(arc, wall);
-    roof_rim, outer_rim := arc_rim(arc, roof), arc_rim(arc, outer);
-    start_side, end_side := side_limits(arc, thick);
+    inner_rim, wall_rim, outer_rim := arc_rim(arc, inner), arc_rim(arc, wall), arc_rim(arc, outer);
     has_hole := wall > 0;
+    start_bar := Bar.{side = start_side, starts_shape = true, around_hole = has_hole};
+    end_bar := Bar.{side = end_side, around_hole = has_hole};
+    if !has_hole && shapes_are_textured() {
+        measure(*start_bar, arc.center, roof_rim);
+        measure(*end_bar, arc.center, reversed(roof_rim));
+    }
     for 0..arc.segments-1 {
         near := Vector2.[wall_rim[it], roof_rim[it]];
         far := Vector2.[wall_rim[it + 1], roof_rim[it + 1]];
@@ -593,41 +627,109 @@ append_inward_outline :: (arc: Arc, inner: float64, wall: float64, outer: float6
         floor, ceiling := point_list(), point_list();
         array_add(*floor, near[0]);
         array_add(*ceiling, near[1]);
+        beyond: [4] Vector2;
+        if start_bar.crosses_rim beyond = picture_beyond(start_bar, end_bar, roof_rim, it);
         if beyond_middle <= 0 {
             stop := ifx beyond_middle then far else middle;
-            if at_start || !has_hole append_side_piece(start_side, near, stop, *floor, *ceiling, color);
+            if at_start || !has_hole append_side_piece(start_bar, near, stop, beyond, *floor, *ceiling, color);
             array_add(*floor, stop[0]);
             array_add(*ceiling, stop[1]);
         }
         if beyond_middle >= 0 {
             begin := ifx beyond_middle then near else middle;
-            if at_end || !has_hole append_side_piece(end_side, begin, far, *floor, *ceiling, color);
+            if at_end || !has_hole append_side_piece(end_bar, begin, far, beyond, *floor, *ceiling, color);
             array_add(*floor, far[0]);
             array_add(*ceiling, far[1]);
         }
-        if wall > inner append_facing(inner_rim[it], inner_rim[it + 1], floor, color);
-        append_facing(outer_rim[it], outer_rim[it + 1], ceiling, color);
+        if wall > inner {
+            append_facing(inner_rim[it + 1], inner_rim[it], reversed(floor), color,
+                          .[wall_rim[it], inner_rim[it], inner_rim[it + 1], wall_rim[it + 1]]);
+        }
+        append_facing(outer_rim[it], outer_rim[it + 1], ceiling, color,
+                      .[outer_rim[it], roof_rim[it], roof_rim[it + 1], outer_rim[it + 1]]);
     }
 }
 
-append_side_piece :: (side: Limit, near: [2] Vector2, far: [2] Vector2, floor: *[..] Vector2, ceiling: *[..] Vector2,
-                      color: Color) {
-    append_polygon(clipped(.[near[0], near[1], far[1], far[0]], side), color);
+first_half_within :: (side: Limit, rim: [] Vector2) -> bool {
+    for 0..(rim.count - 1) / 2 if !within(side, rim[it]) return false;
+    return within(side, middle_of(rim));
+}
+
+middle_of :: (rim: [] Vector2) -> Vector2 {
+    return between(rim[(rim.count - 1) / 2], rim[rim.count / 2], 0.5);
+}
+
+append_side_piece :: (bar: Bar, near: [2] Vector2, far: [2] Vector2, beyond: [4] Vector2, floor: *[..] Vector2,
+                      ceiling: *[..] Vector2, color: Color) {
+    side := bar.side;
+    corners := clipped(.[near[0], near[1], far[1], far[0]], side);
+    if bar.around_hole       append_polygon(corners, color, ring_bar_picture(bar, near, far));
+    else if !bar.crosses_rim append_polygon(corners, color, bar.picture);
+    else for 2..corners.count-1 {
+        piece := Vector2.[corners[0], corners[it - 1], corners[it]];
+        past_line := winding(corners[0], bar.line_end, between(piece[1], piece[2], 0.5));
+        same_side := past_line * winding(corners[0], bar.line_end, bar.corner) > 0;
+        append_polygon(piece, color, ifx same_side then bar.picture else beyond);
+    }
     if within(side, near[0]) != within(side, far[0]) array_add(floor, crossing(side, near[0], far[0]));
     if within(side, near[1]) != within(side, far[1]) array_add(ceiling, crossing(side, near[1], far[1]));
 }
 
-append_facing :: (from: Vector2, to: Vector2, edge: [] Vector2, color: Color) {
-    rim := point_list();
-    array_add(*rim, to);
-    for < edge array_add(*rim, it);
-    append_fan(from, rim, color);
+measure :: (bar: *Bar, center: Vector2, rim: [] Vector2) {
+    middle := middle_of(rim);
+    crossings: [2] Vector2;
+    count := 0;
+    for 1..rim.count-1 {
+        if count == 2 || within(bar.side, rim[it - 1]) == within(bar.side, rim[it]) continue;
+        crossings[count] = crossing(bar.side, rim[it - 1], rim[it]);
+        count += 1;
+        bar.last_segment = it - 1;
+    }
+    bar.crosses_rim = within(bar.side, middle);
+    bar.corner = crossings[0];
+    bar.line_end = ifx bar.crosses_rim then crossings[1] else crossing(bar.side, center, middle);
+    bar.picture = .[center, rim[0], bar.corner, bar.line_end];
+    if bar.starts_shape bar.picture = .[center, bar.line_end, bar.corner, rim[0]];
+}
+
+picture_beyond :: (start_bar: Bar, end_bar: Bar, rim: [] Vector2, segment: s64) -> [4] Vector2 {
+    center := start_bar.picture[0];
+    from, to := rim[segment], rim[segment + 1];
+    first, last := start_bar.last_segment, rim.count - 2 - end_bar.last_segment;
+    if segment == first from = start_bar.line_end;
+    if segment == last  to = end_bar.line_end;
+    second_of_pair := segment > first && segment < last && (segment - first) % 2 == 0;
+    if second_of_pair return .[center, to, from, from];
+    return .[center, center, to, from];
+}
+
+ring_bar_picture :: (bar: Bar, near: [2] Vector2, far: [2] Vector2) -> [4] Vector2 {
+    side := bar.side;
+    low, high, low_end, high_end := near[0], near[1], far[0], far[1];
+    if !bar.starts_shape low, high, low_end, high_end = far[0], far[1], near[0], near[1];
+    if within(side, high_end) {
+        if bar.starts_shape return .[low, low_end, high_end, high];
+        return .[low, high, high_end, low_end];
+    }
+    if within(side, high)         high_end = crossing(side, high, high_end);
+    else if within(side, low_end) high_end = crossing(side, low_end, high_end);
+    if !within(side, low_end)     low_end = crossing(side, low, low_end);
+    if !within(side, high)        high = crossing(side, low, high);
+    if bar.starts_shape return .[high, low, low_end, high_end];
+    return .[high, high_end, low_end, low];
+}
+
+append_facing :: (from: Vector2, to: Vector2, edge: [] Vector2, color: Color, picture: [4] Vector2) {
+    outline := point_list();
+    array_add(*outline, from, to);
+    for < edge array_add(*outline, it);
+    append_polygon(outline, color, picture);
 }
 
 append_outward_outline :: (arc: Arc, inner: float64, outer: float64, thick: float32, color: Color) {
     reach := -corner_reach(arc, thick);
     lowest, highest := max(inner - reach, 0.0), outer + reach;
-    append_band(arc_rim(arc, highest), arc_rim(arc, outer), color);
+    append_band(arc_rim(arc, highest), arc_rim(arc, outer), color, OUTER_EDGE_AT_BOTTOM);
     if inner > 0 append_ring_piece(arc, lowest, inner, color);
     if arc.closed return;
 
@@ -647,15 +749,36 @@ append_outward_outline :: (arc: Arc, inner: float64, outer: float64, thick: floa
         half_gap := Limit.{center = side.center, normal = .[
             -gap_sine * along[0] - gap_cosine * across[0], -gap_sine * along[1] - gap_cosine * across[1]
         ]};
-        corners := Vector2.[place(back, width), place(lowest, 0), place(inner, 0), place(outer, 0), place(highest, 0),
-                            place(tip, width)];
-        append_polygon(starting_farthest(clipped(corners, half_gap), side), color);
+        low, high, high_end, low_end := place(lowest, 0), place(highest, 0), place(tip, width), place(back, width);
+        corners := clipped(.[low_end, low, place(inner, 0), place(outer, 0), high, high_end], half_gap);
+        if !within(half_gap, low_end) {
+            low_end = crossing(half_gap, ifx within(half_gap, high_end) then high_end else low, low_end);
+        }
+        if !within(half_gap, high_end) high_end = crossing(half_gap, high, high_end);
+        picture := Vector2.[low, high, high_end, low_end];
+        if it_index picture = .[low, low_end, high_end, high];
+        append_polygon(starting_at(high_end, corners), color, picture);
     }
 }
 
 append_stroke :: (points: [] Vector2, thick: float32, color: Color, mitered := false, capped := false) {
     path := distinct(points);
     if path.count < 2 || thick <= 0 return;
+    if !capped || !shapes_are_textured() {
+        append_ribbon(path, thick, color, mitered, capped);
+        return;
+    }
+    append_circle(path[0], thick / 2, color);
+    append_ribbon(path, thick, color);
+    append_circle(path[path.count - 1], thick / 2, color);
+}
+
+append_circle :: (center: Vector2, radius: float32, color: Color) {
+    arc := Arc.{center = center, step = 360.0 / CIRCLE_SEGMENTS, segments = CIRCLE_SEGMENTS, closed = true};
+    append_fan(center, arc_rim(arc, radius), color);
+}
+
+append_ribbon :: (path: [] Vector2, thick: float32, color: Color, mitered := false, capped := false) {
     without_shapes_texture();
     edges := stroke_edges(path, thick, mitered);
     for 1..path.count-1 {
@@ -684,34 +807,104 @@ append_cap :: (center: Vector2, from: Vector2, to: Vector2, color: Color) {
 }
 
 append_bezier :: (curve: Curve, points: [] Vector2, thick: float32, color: Color) {
-    path := curve_path(curve, points);
+    append_stroke_parts(curve_path(curve, points), CURVE_STEPS, SMOOTH_JOINT, thick, color);
+}
+
+append_stroke_parts :: (path: [] Vector2, joint_distance: s64, cosine: float64, thick: float32, color: Color,
+                        mitered := false) {
     start := 0;
-    joint := CURVE_STEPS;
+    joint := joint_distance;
     while joint < path.count - 1 {
         before, after := path[joint] - path[joint - 1], path[joint + 1] - path[joint];
-        if turns_more(before, after, SMOOTH_JOINT) {
-            append_stroke(array_view(path, start, joint - start + 1), thick, color);
+        if turns_more(before, after, cosine) {
+            append_stroke(array_view(path, start, joint - start + 1), thick, color, mitered);
             start = joint;
         }
-        joint += CURVE_STEPS;
+        joint += joint_distance;
     }
-    append_stroke(array_view(path, start), thick, color);
+    append_stroke(array_view(path, start), thick, color, mitered);
 }
 
 append_rectangle_lines :: (rec: Rectangle, thick: float32, color: Color) {
     if rec.width < 0 || rec.height < 0 return;
     scratch();
     width := min(thick, min(rec.width, rec.height) / 2);
-    append_band(rounded_rim(rec, 0, 0, 0), rounded_rim(rec, width, 0, 0), color);
+    append_rectangle_band(rec, min(width, 0), max(width, 0), color);
+}
+
+append_rectangle_band :: (rec: Rectangle, outer_inset: float64, inner_inset: float64, color: Color) {
+    outer, inner := rounded_rim(rec, outer_inset, 0, 0), rounded_rim(rec, inner_inset, 0, 0);
+    if !shapes_are_textured() {
+        append_band(outer, inner, color, WHOLE_PICTURE);
+        return;
+    }
+    left, right, top, bottom := outer[0].x, outer[1].x, inner[0].y, inner[2].y;
+    append_polygon(.[outer[0], .{left, top}, inner[0], inner[1], .{right, top}, outer[1]], color,
+                   .[.{left, top}, outer[0], outer[1], .{right, top}]);
+    append_polygon(.[outer[3], .{left, bottom}, inner[3], inner[2], .{right, bottom}, outer[2]], color,
+                   .[outer[3], .{left, bottom}, .{right, bottom}, outer[2]]);
+    append_piece(.[.{left, top}, .{left, bottom}, inner[3], inner[0]], color, WHOLE_PICTURE);
+    append_piece(.[inner[1], inner[2], .{right, bottom}, .{right, top}], color, WHOLE_PICTURE);
 }
 
 append_rounded :: (rec: Rectangle, radius: float64, segments: s32, color: Color) {
-    center := Vector2.{rec.x + rec.width / 2, rec.y + rec.height / 2};
-    append_fan(center, rounded_rim(rec, radius, radius, corner_segments(segments, radius)), color);
+    count := corner_segments(segments, radius);
+    rim, centers := rounded_rim(rec, radius, radius, count), rounded_rim(rec, radius, 0, 0);
+    for corner: 0..3 {
+        append_fan(centers[corner], array_view(rim, corner * (count + 1), count + 1), color);
+        side, next := corner * (count + 1) + count, corner + 1;
+        append_piece(.[rim[side], centers[corner], centers[next], rim[side + 1]], color, SIDES_IN_PICTURE[corner]);
+    }
+    append_piece(.[centers[0], centers[3], centers[2], centers[1]], color, WHOLE_PICTURE);
 }
 
-append_polygon :: (corners: [] Vector2, color: Color) {
-    if corners.count >= 3 append_fan(corners[0], array_view(corners, 1), color);
+append_rounded_band :: (outer: [] Vector2, inner: [] Vector2, segments: s64, color: Color) {
+    for 1..outer.count-1 {
+        corner, step := (it - 1) / (segments + 1), (it - 1) % (segments + 1);
+        if step < segments {
+            append_piece(.[inner[it - 1], inner[it], outer[it], outer[it - 1]], color,
+                         .[TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT]);
+        } else {
+            append_piece(.[outer[it - 1], inner[it - 1], inner[it], outer[it]], color, SIDES_IN_OUTLINE[corner]);
+        }
+    }
+}
+
+SIDES_IN_PICTURE :: [4] Vector2.[
+    WHOLE_PICTURE, WHOLE_PICTURE,
+    .[BOTTOM_RIGHT, TOP_RIGHT, TOP_LEFT, BOTTOM_LEFT], .[BOTTOM_LEFT, BOTTOM_RIGHT, TOP_RIGHT, TOP_LEFT]
+];
+SIDES_IN_OUTLINE :: [4] Vector2.[
+    WHOLE_PICTURE, WHOLE_PICTURE,
+    .[BOTTOM_RIGHT, TOP_RIGHT, TOP_LEFT, BOTTOM_LEFT], .[BOTTOM_RIGHT, TOP_RIGHT, TOP_LEFT, BOTTOM_LEFT]
+];
+
+append_polygon :: (corners: [] Vector2, color: Color, picture: [4] Vector2) {
+    if corners.count < 3 return;
+    if !shapes_are_textured() {
+        append_fan(corners[0], array_view(corners, 1), color);
+        return;
+    }
+    for 2..corners.count-1 {
+        piece := Vector2.[corners[0], corners[it - 1], corners[it], corners[it]];
+        texels: [4] Vector2;
+        for piece texels[it_index] = texel_at(it, picture);
+        append_piece(piece, color, texels);
+    }
+}
+
+texel_at :: (point: Vector2, picture: [4] Vector2) -> Vector2 {
+    bottom_left, top_left, top_right, bottom_right := picture[0], picture[1], picture[2], picture[3];
+    upper := winding(bottom_left, top_right, top_left);
+    lower := winding(bottom_left, top_right, bottom_right);
+    beside := winding(bottom_left, top_right, point);
+    if lower != 0 && (upper == 0 || beside * lower > 0) {
+        up := winding(bottom_left, point, bottom_right) / lower;
+        return .{xx (up + beside / lower), xx (1 - up)};
+    }
+    if upper == 0 return BOTTOM_LEFT;
+    across := winding(bottom_left, point, top_left) / upper;
+    return .{xx across, xx (1 - across - beside / upper)};
 }
 
 whole :: (value: float32) -> float32 {
@@ -828,12 +1021,18 @@ clipped :: (corners: [] Vector2, limit: Limit) -> [] Vector2 {
     return kept;
 }
 
-starting_farthest :: (corners: [] Vector2, side: Limit) -> [] Vector2 {
-    farthest := 0;
-    for corners if depth_of(side, it) < depth_of(side, corners[farthest]) farthest = it_index;
+starting_at :: (first: Vector2, corners: [] Vector2) -> [] Vector2 {
+    start := 0;
+    for corners if it.x == first.x && it.y == first.y start = it_index;
     ordered := point_list();
-    for 0..corners.count-1 array_add(*ordered, corners[(farthest + it) % corners.count]);
+    for 0..corners.count-1 array_add(*ordered, corners[(start + it) % corners.count]);
     return ordered;
+}
+
+reversed :: (points: [] Vector2) -> [] Vector2 {
+    backwards := point_list();
+    for < points array_add(*backwards, it);
+    return backwards;
 }
 
 curve_path :: (curve: Curve, points: [] Vector2) -> [] Vector2 {

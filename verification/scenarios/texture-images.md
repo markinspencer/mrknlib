@@ -86,5 +86,88 @@ The large picture above is the texture of row 3 at that moment of the frame.
 Later in the frame the fixture turns it back into checkers, which must not show.
 Afterwards it draws one more pixel into the render texture and reads it back.
 
-On Direct3D 12 `update_texture` and `gen_texture_mipmaps` return the common error,
-which [the drawing mode checks](drawing-modes.md#direct3d-12) cover.
+## Render textures with colors above white
+
+Build and run [the third fixture](../fixtures/float_targets.jai) in the same way
+with `float_targets`, on Vulkan. Expect `PASS float render textures`.
+
+Three lights with the color 153, 102, 51 add up in a normal render texture and in
+one with `UNCOMPRESSED_R16G16B16A16`. In `float_targets.bmp` the top row shows
+each one untinted and at a third of its brightness.
+
+| Picture | Expected top half |
+| --- | --- |
+| Normal | 255, 255, 153 |
+| Normal at a third | 85, 85, 51, because the excess is lost |
+| Float | 255, 255, 153 |
+| Float at a third | 153, 102, 51, the color of one light |
+
+The left half has an opaque background and the right half none. The light must
+look the same on both. In the row below, a fourth light in the same frame makes
+204, 136, 68 at a third, also after a copy into another float target. The small
+square is level 2 of checkers of 1.2 and 0, so it must have the value 0.6 or 153.
+
+The fixture also reads the values back, changes them as a whole and in part,
+resizes the target and checks that other formats return an error.
+
+## Filter and wrap
+
+Build and run [the fourth fixture](../fixtures/texture_sampling.jai) in the same
+way with `texture_sampling`, on Vulkan. Expect `PASS texture sampling`.
+
+The texture of the first two rows has 4 by 4 pixels. Red grows from left to right
+and green from top to bottom, each in equal steps, so a smooth mix must be an even
+ramp. `COLUMNS` and `ROWS` in the fixture list by hand which pixel each wrap mode
+must show from 6 pixels left of and 1 pixel above the texture.
+
+| Row | Pictures |
+| --- | --- |
+| 1 | 2.5 textures with `.POINT`, once per wrap mode, then a rectangle filled through `set_shapes_texture` |
+| 2, large | The same source with `.BILINEAR` and `.REPEAT`, then `.MIRROR_REPEAT` |
+| 2, small | With `.BILINEAR`: the whole texture, mirrored on both axes, a source from 0.5 to 3.5, half a pixel, the inner 2 by 2 pixels. Last the whole texture with `.TRILINEAR` and no smaller levels |
+
+The outer pixels of the small pictures must stay flat at the edges. The source of
+half a pixel must have one color.
+
+Below, a texture with three levels in different colors appears at 8, 4, 2 and
+3 pixels and squeezed to 2 by 8. The first five lines show the state before any
+`set_texture_filter`, then `.POINT`, `.BILINEAR`, `.TRILINEAR` and
+`.ANISOTROPIC_4X`. The last line shows a texture whose levels come from
+`gen_texture_mipmaps`, also before any `set_texture_filter`.
+
+- An image with levels must start as with `.TRILINEAR`. The generated levels must
+  not appear in the last line.
+- At 3 pixels `.POINT` and `.BILINEAR` show the second level, the others a mix of
+  the second and third.
+- Squeezed, only `.ANISOTROPIC_4X` shows the full-size level.
+
+To the right, a red pixel fades into a transparent one without a dark edge. It is
+a render texture that got its filter before `resize_render_texture`. The two dark
+red dots average four stripes with `.ANISOTROPIC_4X` and two with `.BILINEAR`.
+
+## Stretched patches
+
+Build and run [the fifth fixture](../fixtures/npatch.jai) in the same way with
+`npatch`, on both renderers. Expect `PASS stretched patches`.
+
+The patch has 16 by 16 pixels, each with its own color, and a red margin around it
+in the texture. The borders are 3, 4, 5 and 2 pixels wide. Red must not appear
+anywhere in `npatch.bmp`. From left to right it shows
+
+- the patch at 16 by 16, 32 by 36 and 88 by 26 pixels, with equal corners
+- 4 by 4 pixels with borders of 8 by 8, which show the outer half of each corner
+- the second one mirrored from left to right
+- a horizontal and a vertical three-patch, which ignore the other size of `dest`
+- on Vulkan one with `.BILINEAR`, which must blend across the inner borders
+- below, the second one turned by 90 degrees around the point 8, 4
+
+A patch half a pixel wide must not appear. A released texture, a negative border,
+an unknown layout, a size that is not a number and a call outside a frame return
+an error.
+
+## Direct3D 12
+
+`update_texture`, `gen_texture_mipmaps`, `set_texture_filter`, `set_texture_wrap`,
+a source outside the texture and a render texture with colors above
+white return an error, which [the drawing mode checks](drawing-modes.md#direct3d-12)
+cover.

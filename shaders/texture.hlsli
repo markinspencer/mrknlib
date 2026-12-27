@@ -9,7 +9,9 @@ cbuffer TextureParameters : register(b1) {
 
 float4 straightColor(float4 sampleColor) {
     if (premultiplied != 0 && sampleColor.a > 0) {
-        sampleColor.rgb = saturate(sampleColor.rgb / sampleColor.a);
+        sampleColor.a = min(sampleColor.a, 1);
+        sampleColor.rgb /= sampleColor.a;
+        if (premultiplied == 1) sampleColor.rgb = saturate(sampleColor.rgb);
     }
     return sampleColor;
 }

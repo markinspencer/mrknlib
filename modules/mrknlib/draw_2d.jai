@@ -5,7 +5,7 @@ set_shapes_texture :: (texture: Texture2D, source: Rectangle) -> bool, string {
     }
     if texture.id == frame.output_id return false, "Call end_texture_mode() before using this render texture for shapes.";
     shapes := Shapes_Texture.{texture, source.x, source.y, source.width, source.height};
-    _, error := texel_bounds(texture.id, shapes_region(shapes));
+    _, _, error := texel_bounds(texture.id, shapes_region(shapes));
     if error return false, error;
     frame.shapes = shapes;
     return true, "";

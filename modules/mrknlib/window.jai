@@ -20,6 +20,221 @@ window_should_close :: () -> bool {
     return window.handle == null || window.close_requested;
 }
 
+is_window_ready :: () -> bool {
+    return window.handle != null;
+}
+
+is_window_fullscreen :: () -> bool {
+    return cast(bool) (covering_modes() & .FULLSCREEN_MODE);
+}
+
+is_window_hidden :: () -> bool {
+    return window_has(.HIDDEN);
+}
+
+is_window_minimized :: () -> bool {
+    return window_has(.MINIMIZED);
+}
+
+is_window_maximized :: () -> bool {
+    return window_has(.MAXIMIZED);
+}
+
+is_window_focused :: () -> bool {
+    return window.handle != null && Win.GetForegroundWindow() == get_window_handle();
+}
+
+is_window_resized :: () -> bool {
+    return window.resized;
+}
+
+is_window_state :: (flag: ConfigFlags) -> bool {
+    return (window_states() & flag) == flag;
+}
+
+set_window_state :: (flags: ConfigFlags) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if flags & RENDERER_FLAGS return false, NEEDS_RENDERER;
+    states := window_states();
+    if flags & .WINDOW_MAXIMIZED && !((states | flags) & .WINDOW_RESIZABLE) return false, FIXED_SIZE;
+    keep_flags(flags & LASTING_FLAGS, true);
+    return change_states(flags & ~states, true);
+}
+
+clear_window_state :: (flags: ConfigFlags) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if flags & .VSYNC_HINT return false, NEEDS_RENDERER;
+    states := window_states();
+    keep_flags(flags & LASTING_FLAGS, false);
+    return change_states(flags & states, false);
+}
+
+toggle_fullscreen :: () -> bool, string {
+    return cover_monitor(covering_modes() ^ .FULLSCREEN_MODE);
+}
+
+toggle_borderless_windowed :: () -> bool, string {
+    return cover_monitor(~covering_modes() & .BORDERLESS_WINDOWED_MODE);
+}
+
+maximize_window :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if !window_has(.RESIZABLE) return false, FIXED_SIZE;
+    return sdl_result(SDL_MaximizeWindow(window.handle), "maximize the window");
+}
+
+minimize_window :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    return sdl_result(SDL_MinimizeWindow(window.handle), "minimize the window");
+}
+
+restore_window :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if window_has(.MINIMIZED) && !window_has(.HIDDEN) && covering_modes() {
+        Win.ShowWindow(get_window_handle(), Win.SW_RESTORE);
+        return true, "";
+    }
+    return sdl_result(SDL_RestoreWindow(window.handle), "restore the window");
+}
+
+set_window_title :: (title: string) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    for byte: title if byte == 0 return false, NULL_IN_TITLE;
+
+    c_title := to_c_string(title);
+    defer free(c_title);
+    return sdl_result(SDL_SetWindowTitle(window.handle, c_title), "change the window title");
+}
+
+set_window_icon :: (image: Image) -> bool, string {
+    if !image.pixels.data return set_window_icons(.[]);
+    return set_window_icons(.[image]);
+}
+
+set_window_icons :: (images: [] Image) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    for images {
+        valid, error := image_is_valid(it);
+        if !valid return false, error;
+        if it.format != .UNCOMPRESSED_R8G8B8A8 return false, "A window icon needs the format UNCOMPRESSED_R8G8B8A8.";
+    }
+    icons: Window_Icons;
+    if images {
+        small_ok, big_ok: bool;
+        icons.small, small_ok = create_icon(images, .SM_CXSMICON);
+        icons.big, big_ok = create_icon(images, .SM_CXICON);
+        if !small_ok || !big_ok {
+            destroy_icons(icons);
+            return false, "Windows could not make an icon from the image.";
+        }
+    }
+    hwnd := cast(Win.HWND) get_window_handle();
+    Win.SendMessageW(hwnd, Win.WM_SETICON, Win.ICON_SMALL, cast(Win.LPARAM) icons.small);
+    Win.SendMessageW(hwnd, Win.WM_SETICON, Win.ICON_BIG, cast(Win.LPARAM) icons.big);
+    destroy_icons(window_icons);
+    window_icons = icons;
+    return true, "";
+}
+
+set_window_opacity :: (opacity: float32) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if !SDL_SetWindowOpacity(window.handle, opacity) return false, sdl_failure("change the window opacity");
+    if window.flags & .WINDOW_MOUSE_PASSTHROUGH pass_mouse_through(true);
+    return true, "";
+}
+
+set_window_focused :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    SDL_RaiseWindow(window.handle);
+    if !is_window_focused() return false, "Windows did not give the focus to the window.";
+    return true, "";
+}
+
+set_window_position :: (x: s32, y: s32) -> bool, string {
+    movable, error := make_movable();
+    if !movable return false, error;
+    if covering_modes() {
+        window.ordinary.x = x;
+        window.ordinary.y = y;
+        return true, "";
+    }
+    return sdl_result(SDL_SetWindowPosition(window.handle, x, y), "move the window");
+}
+
+set_window_min_size :: (width: s32, height: s32) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if width < 0 || height < 0 return false, NEGATIVE_LIMIT;
+    max_width, max_height: s32;
+    SDL_GetWindowMaximumSize(window.handle, *max_width, *max_height);
+    if (max_width && width > max_width) || (max_height && height > max_height) return false, CROSSED_LIMITS;
+    return sdl_result(SDL_SetWindowMinimumSize(window.handle, width, height), "limit the window size");
+}
+
+set_window_max_size :: (width: s32, height: s32) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if width < 0 || height < 0 return false, NEGATIVE_LIMIT;
+    min_width, min_height: s32;
+    SDL_GetWindowMinimumSize(window.handle, *min_width, *min_height);
+    if (width && width < min_width) || (height && height < min_height) return false, CROSSED_LIMITS;
+    max_width := ifx height && !width then ANY_SIZE else width;
+    max_height := ifx width && !height then ANY_SIZE else height;
+    return sdl_result(SDL_SetWindowMaximumSize(window.handle, max_width, max_height), "limit the window size");
+}
+
+set_window_size :: (width: s32, height: s32) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if width <= 0 || height <= 0 return false, SIZE_NOT_POSITIVE;
+
+    movable, error := make_movable();
+    if !movable return false, error;
+    if covering_modes() {
+        window.ordinary.width = width;
+        window.ordinary.height = height;
+        return true, "";
+    }
+    return sdl_result(SDL_SetWindowSize(window.handle, width, height), "resize the window");
+}
+
+set_window_monitor :: (monitor: s32) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    display := monitor_display(monitor);
+    if !display return false, "No monitor has this number. Count them with get_monitor_count(), the first is 0.";
+
+    if covering_modes() {
+        if window_has(.MINIMIZED) restore_window();
+        bounds: SDL_Rect;
+        moved := SDL_GetDisplayBounds(display, *bounds) && SDL_SetWindowPosition(window.handle, bounds.x, bounds.y);
+        return sdl_result(moved, "move the window to the monitor");
+    }
+    movable, error := make_movable();
+    if !movable return false, error;
+
+    free_area: SDL_Rect;
+    if !SDL_GetDisplayUsableBounds(display, *free_area) return false, sdl_failure("read the size of the monitor");
+    width, height := window_size();
+    if width >= free_area.w || height >= free_area.h return set_window_position(free_area.x, free_area.y);
+    return set_window_position(free_area.x + (free_area.w - width) / 2, free_area.y + (free_area.h - height) / 2);
+}
+
+get_window_position :: () -> Vector2 {
+    if window.handle == null return .{};
+
+    x, y: s32;
+    SDL_GetWindowPosition(window.handle, *x, *y);
+    return .{xx x, xx y};
+}
+
+get_window_scale_dpi :: () -> Vector2 {
+    if window.handle == null return .{1, 1};
+    scale := SDL_GetWindowDisplayScale(window.handle);
+    return ifx scale > 0 then .{scale, scale} else .{1, 1};
+}
+
+get_window_handle :: () -> *void {
+    if window.handle == null return null;
+    return SDL_GetPointerProperty(SDL_GetWindowProperties(window.handle), SDL_PROP_WINDOW_WIN32_HWND_POINTER, null);
+}
+
 get_screen_width :: () -> s32 {
     width := window_size();
     return width;
@@ -64,6 +279,8 @@ close_window :: () {
     release_input();
     SDL_DestroyWindow(window.handle);
     window = .{};
+    destroy_icons(window_icons);
+    window_icons = .{};
     SDL_QuitSubSystem(.VIDEO);
     quit_sdl_if_idle(reader);
 }
@@ -87,6 +304,8 @@ get_fps :: () -> s32 {
 #import "Basic";
 #import "Extensions/SDL3";
 
+Math :: #import "Math";
+Win :: #import "Windows";
 renderer_types :: #import "mrknlib/renderer_types";
 
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
@@ -97,7 +316,176 @@ timing :: #import "mrknlib/timing";
 
 requested_flags: ConfigFlags;
 
-SUPPORTED_FLAGS :: ConfigFlags.WINDOW_RESIZABLE | .VSYNC_HINT | .WINDOW_ALWAYS_RUN | .WINDOW_HIGHDPI;
+SIZE_NOT_POSITIVE :: "Window width and height must be positive.";
+NULL_IN_TITLE :: "Window title cannot contain a null byte.";
+NEGATIVE_LIMIT :: "A window size limit cannot be negative. 0 removes it.";
+ANY_SIZE :: 0x7fff;
+CROSSED_LIMITS :: "The smallest window size cannot exceed the largest.";
+FIXED_SIZE :: "Only a window with WINDOW_RESIZABLE can be maximized.";
+NEEDS_RENDERER :: "MSAA_4X_HINT, WINDOW_TRANSPARENT, INTERLACED_HINT and turning VSYNC_HINT off are not supported yet.";
+
+RENDERER_FLAGS :: ConfigFlags.MSAA_4X_HINT | .WINDOW_TRANSPARENT | .INTERLACED_HINT;
+ONE_TIME_FLAGS :: ConfigFlags.WINDOW_MINIMIZED | .WINDOW_MAXIMIZED;
+LASTING_FLAGS :: ~(COVERING_MODES | ONE_TIME_FLAGS);
+REMEMBERED_FLAGS :: ConfigFlags.WINDOW_ALWAYS_RUN | .WINDOW_HIGHDPI | .WINDOW_MOUSE_PASSTHROUGH;
+
+drop_unusable_flags :: () {
+    unsupported := requested_flags & RENDERER_FLAGS;
+    if unsupported trace_log(.WARNING, "init_window() ignores flags that are not supported yet: %.", unsupported);
+    requested_flags &= ~unsupported;
+
+    if (requested_flags & .WINDOW_MAXIMIZED) && !(requested_flags & .WINDOW_RESIZABLE) {
+        trace_log(.WARNING, "init_window() ignores WINDOW_MAXIMIZED. %", FIXED_SIZE);
+        requested_flags &= ~.WINDOW_MAXIMIZED;
+    }
+}
+
+window_states :: () -> ConfigFlags {
+    if window.handle == null return 0;
+
+    states := (window.flags & REMEMBERED_FLAGS) | .VSYNC_HINT | covering_modes();
+    current := SDL_GetWindowFlags(window.handle);
+    if current & .RESIZABLE      states |= .WINDOW_RESIZABLE;
+    if current & .BORDERLESS     states |= .WINDOW_UNDECORATED;
+    if current & .ALWAYS_ON_TOP  states |= .WINDOW_TOPMOST;
+    if current & .HIDDEN         states |= .WINDOW_HIDDEN;
+    if current & .MINIMIZED      states |= .WINDOW_MINIMIZED;
+    if current & .MAXIMIZED      states |= .WINDOW_MAXIMIZED;
+    if !is_window_focused()      states |= .WINDOW_UNFOCUSED;
+    return states;
+}
+
+keep_flags :: (flags: ConfigFlags, on: bool) {
+    if on {
+        window.flags |= flags;
+        requested_flags |= flags;
+    } else {
+        window.flags &= ~flags;
+        requested_flags &= ~flags;
+    }
+}
+
+change_states :: (flags: ConfigFlags, on: bool) -> bool, string {
+    if flags & COVERING_MODES {
+        modes := flags & COVERING_MODES;
+        covered, error := cover_monitor(ifx on then covering_modes() | modes else covering_modes() & ~modes);
+        if !covered return false, error;
+    }
+    if flags & .WINDOW_MOUSE_PASSTHROUGH pass_mouse_through(on);
+    ok := true;
+    if flags & .WINDOW_RESIZABLE   ok &= SDL_SetWindowResizable(window.handle, on);
+    if flags & .WINDOW_UNDECORATED ok &= SDL_SetWindowBordered(window.handle, !on);
+    if flags & .WINDOW_TOPMOST     ok &= SDL_SetWindowAlwaysOnTop(window.handle, on);
+    if flags & .WINDOW_HIDDEN      ok &= ifx on then SDL_HideWindow(window.handle) else show_window();
+    if flags & .WINDOW_MINIMIZED   ok &= ifx on then minimize_window() else restore_window();
+    if flags & .WINDOW_MAXIMIZED   ok &= ifx on then maximize_window() else restore_window();
+    return sdl_result(ok, "change the window state");
+}
+
+show_window :: () -> bool {
+    if !(window.flags & .WINDOW_UNFOCUSED) return SDL_ShowWindow(window.handle);
+    SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+    defer SDL_ResetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+    return SDL_ShowWindow(window.handle);
+}
+
+pass_mouse_through :: (on: bool) {
+    hwnd := cast(Win.HWND) get_window_handle();
+    opaque := SDL_GetWindowOpacity(window.handle) == 1;
+    style := Win.GetWindowLongW(hwnd, .GWL_EXSTYLE);
+    if on {
+        Win.SetWindowLongW(hwnd, .GWL_EXSTYLE, style | Win.WS_EX_TRANSPARENT | Win.WS_EX_LAYERED);
+        if opaque Win.SetLayeredWindowAttributes(hwnd, 0, 255, Win.LWA_ALPHA);
+    } else {
+        style &= ~Win.WS_EX_TRANSPARENT;
+        if opaque style &= ~Win.WS_EX_LAYERED;
+        Win.SetWindowLongW(hwnd, .GWL_EXSTYLE, style);
+    }
+}
+
+make_movable :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if window_has(.HIDDEN) && window_has(.MINIMIZED | .MAXIMIZED) {
+        return false, "The window was hidden while it was maximized or minimized. Show it before moving or resizing it.";
+    }
+    if window_has(.MINIMIZED) restore_window();
+    if window_has(.MAXIMIZED | .FULLSCREEN) SDL_RestoreWindow(window.handle);
+    return true, "";
+}
+
+Window_Icons :: struct {
+    small, big: Win.HICON;
+}
+
+window_icons: Window_Icons;
+
+create_icon :: (images: [] Image, metric: Win.SYSTEM_METRICS_INDEX) -> Win.HICON, bool {
+    side := Win.GetSystemMetrics(metric);
+    closest := images[0];
+    for images if size_distance(it, side) < size_distance(closest, side) closest = it;
+
+    width, height := cast(s64) closest.width, cast(s64) closest.height;
+    colors := alloc(width * height * 4);
+    defer free(colors);
+    for 0..width * height - 1 {
+        from, to := closest.pixels.data + it * 4, cast(*u8) colors + it * 4;
+        to[0], to[1], to[2], to[3] = from[2], from[1], from[0], from[3];
+    }
+    mask_size := (width + 15) / 16 * 2 * height;
+    mask := alloc(mask_size);
+    defer free(mask);
+    memset(mask, 0xff, mask_size);
+    icon := Win.CreateIcon(null, closest.width, closest.height, 1, 32, mask, colors);
+    return icon, icon != null;
+}
+
+size_distance :: (image: Image, side: s32) -> s64 {
+    return Math.abs(cast(s64) image.width * image.height - cast(s64) side * side);
+}
+
+destroy_icons :: (icons: Window_Icons) {
+    if icons.small Win.DestroyIcon(icons.small);
+    if icons.big Win.DestroyIcon(icons.big);
+}
+
+COVERING_MODES :: ConfigFlags.FULLSCREEN_MODE | .BORDERLESS_WINDOWED_MODE;
+
+covering_modes :: () -> ConfigFlags {
+    if !window_has(.FULLSCREEN | .HIDDEN) return 0;
+    return window.flags & COVERING_MODES;
+}
+
+cover_monitor :: (modes: ConfigFlags) -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+
+    if window_has(.MINIMIZED) restore_window();
+    covered := covering_modes();
+    if !covered window.ordinary = window_area();
+    if !covered || !modes {
+        if !SDL_SetWindowFullscreen(window.handle, cast(bool) modes) return false, sdl_failure("change the fullscreen mode");
+    }
+    keep_flags(COVERING_MODES, false);
+    keep_flags(modes, true);
+    if modes return true, "";
+
+    using window.ordinary;
+    placed: bool;
+    if is_window_maximized() {
+        returned := window_area();
+        if returned.x == x && returned.y == y return true, "";
+        placed = SDL_RestoreWindow(window.handle) && SDL_SetWindowPosition(window.handle, x, y) && SDL_MaximizeWindow(window.handle);
+    } else {
+        placed = SDL_SetWindowSize(window.handle, width, height) && SDL_SetWindowPosition(window.handle, x, y);
+    }
+    return sdl_result(placed, "return the window to its place");
+}
+
+window_area :: () -> Window_Area {
+    area: Window_Area;
+    SDL_GetWindowPosition(window.handle, *area.x, *area.y);
+    SDL_GetWindowSize(window.handle, *area.width, *area.height);
+    return area;
+}
 
 render_size :: () -> s32, s32 {
     if frame.output_id return cast(s32) frame.width, cast(s32) frame.height;
@@ -107,13 +495,8 @@ render_size :: () -> s32, s32 {
 
 create_window :: (width: s32, height: s32, title: string, reader: Event_Reader) -> bool, string {
     if window.handle != null return false, "Close the current window before opening another.";
-    unsupported := requested_flags & ~SUPPORTED_FLAGS;
-    if unsupported {
-        requested_flags &= SUPPORTED_FLAGS;
-        return false, tprint("These window flags are not supported yet: %.", unsupported);
-    }
-    if width <= 0 || height <= 0 return false, "Window width and height must be positive.";
-    for byte: title if byte == 0 return false, "Window title cannot contain a null byte.";
+    if width <= 0 || height <= 0 return false, SIZE_NOT_POSITIVE;
+    for byte: title if byte == 0 return false, NULL_IN_TITLE;
 
     SDL_SetMainReady();
     if reader == .LIBRARY && SDL_WasInit(.VIDEO) {
@@ -128,8 +511,11 @@ create_window :: (width: s32, height: s32, title: string, reader: Event_Reader) 
         return false, tprint("Could not initialize SDL video (%).", to_string(SDL_GetError()));
     }
 
-    flags := SDL_WindowFlags.HIGH_PIXEL_DENSITY;
-    if requested_flags & .WINDOW_RESIZABLE flags |= .RESIZABLE;
+    drop_unusable_flags();
+    flags := SDL_WindowFlags.HIGH_PIXEL_DENSITY | .HIDDEN;
+    if requested_flags & .WINDOW_RESIZABLE   flags |= .RESIZABLE;
+    if requested_flags & .WINDOW_UNDECORATED flags |= .BORDERLESS;
+    if requested_flags & .WINDOW_TOPMOST     flags |= .ALWAYS_ON_TOP;
     #if !D3D12 flags |= .VULKAN;
     handle := SDL_CreateWindow(temp_c_string(title), width, height, flags);
     if handle == null {
@@ -142,8 +528,18 @@ create_window :: (width: s32, height: s32, title: string, reader: Event_Reader) 
     window.handle = handle;
     window.id = SDL_GetWindowID(handle);
     window.reader = reader;
-    window.flags = requested_flags;
+    start_states := requested_flags & (COVERING_MODES | ONE_TIME_FLAGS | .WINDOW_MOUSE_PASSTHROUGH);
+    window.flags = requested_flags & ~COVERING_MODES;
+    requested_flags &= ~ONE_TIME_FLAGS;
+    opened, error := change_states(start_states, true);
+    if opened && !(requested_flags & .WINDOW_HIDDEN) opened, error = sdl_result(show_window(), "show the window");
+    if !opened {
+        SDL_DestroyWindow(handle);
+        window = .{};
+        return false, error;
+    }
     window.clock.ready_ns = timing.now_ns();
+    notice_window_size();
     input.text_enabled = SDL_StartTextInput(handle);
     get_time();
     start_gamepads();

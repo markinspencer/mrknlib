@@ -23,6 +23,7 @@ begin_drawing :: () -> bool, string {
     if frame.active && frame.stage != .PREPARING return false, "End the current frame before begin_drawing().";
     if frame.output_id return false, "Call end_texture_mode() before begin_drawing().";
     if !frame.active open_frame();
+    fit_drawing_to_window();
     frame.stage = .DRAWING;
     return true, "";
 }
@@ -77,6 +78,7 @@ begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> FrameOwner
     }
 
     if !frame.active open_frame();
+    fit_drawing_to_window();
     frame.stage = .OWNED;
     frame.background = background;
     if rectangle_batch_limit frame.batch_limit = xx rectangle_batch_limit;
@@ -228,12 +230,11 @@ frame_ownership_error :: (owner: FrameOwner) -> string {
 }
 
 open_frame :: () {
-    width, height := window_size();
     last_frame_generation += 1;
     frame.active = last_frame_generation;
     frame.stage = .PREPARING;
     frame.background = BLACK;
-    frame.drawing = .{width = xx max(width, 1), height = xx max(height, 1)};
+    frame.drawing = .{};
     frame.batch_limit = 0xffffffff;
     frame.rectangle_calls = 0;
     frame.early_draws = 0;
@@ -297,6 +298,12 @@ open_frame :: () {
         frame.early_draws += draws;
         return error;
     }
+}
+
+fit_drawing_to_window :: () {
+    width, height := window_size();
+    frame.width = xx max(width, 1);
+    frame.height = xx max(height, 1);
 }
 
 window_is_untouched :: () -> bool {

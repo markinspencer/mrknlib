@@ -591,10 +591,34 @@ boxes_depth :: (union_of: Boxes, x: float64, y: float64) -> float64 {
     return depth;
 }
 
+segment_box :: (from: Vector2, to: Vector2, thick: float32) -> Polygon {
+    along := to - from;
+    across := Vector2.{-along.y, along.x} * (thick / (2 * length(along)));
+    polygon: Polygon;
+    polygon.corners.allocator = temp;
+    array_add(*polygon.corners, from - across, to - across, to + across, from + across);
+    return polygon;
+}
+
+expect_kept_width :: (boxes: [] Polygon) {
+    rasterize();
+    for row: 0..SIZE-1 for column: 0..SIZE-1 {
+        depth := boxes_depth(.{boxes}, column + 0.5, row + 0.5);
+        count := counts[row * SIZE + column];
+        if depth > 0.01 && !count fail("left out pixel (%, %), % inside", column, row, depth);
+        if depth < -0.01 && count fail("drew pixel (%, %), % outside", column, row, -depth);
+    }
+}
+
 check_straight_strokes :: () {
     begin_shape("draw_spline_linear around a corner");
     drawn(draw_spline_linear(.[.{20, 20}, .{100, 20}, .{100, 20}, .{100, 90}], 10, INK));
     expect_area(Boxes.{.[box(20, 15, 105, 25), box(95, 15, 105, 90)]}, 0, boxes_depth);
+    for back: Vector2.[.{25, 25}, .{25, 25.001}, .{25, 28}] {
+        begin_shape(tprint("draw_spline_linear back to %", back));
+        drawn(draw_spline_linear(.[.{15, 25}, .{80, 25}, back], 8, INK));
+        expect_kept_width(.[box(15, 21, 80, 29), segment_box(.{80, 25}, back, 8)]);
+    }
     begin_shape("draw_spline_segment_linear");
     drawn(draw_spline_segment_linear(.{20, 40}, .{90, 40}, 6, INK));
     expect_area(box(20, 37, 90, 43), 0, polygon_depth);

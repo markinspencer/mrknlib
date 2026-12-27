@@ -43,8 +43,10 @@ function Assert-SpirvEffect($listing, $descriptorCount) {
     if ($bindings.Count -ne 2 * $descriptorCount -or ($bindings -notmatch '\s0\s*$')) {
         throw "$Backend ($format): Incompatible binding in $Effect. Effects cannot declare descriptors. $bindings"
     }
-    $capabilities = @($assembly -match '^\s*Op(Capability|Extension) ')
-    if ($capabilities.Count -ne 1 -or $capabilities[0].Trim() -ne 'OpCapability Shader') {
+    $capabilities = @($assembly -match '^\s*Op(Capability|Extension) ') | ForEach-Object { $_.Trim() }
+    $needed = @('OpCapability Shader')
+    if ($descriptorCount) { $needed += 'OpCapability ImageQuery' }
+    if (Compare-Object $needed $capabilities) {
         throw "${Backend}: Unsupported SPIR-V features in $Effect. $capabilities"
     }
 }

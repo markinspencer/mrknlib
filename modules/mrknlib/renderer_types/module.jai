@@ -12,6 +12,13 @@ TextureFilter :: enum u8 {
     ANISOTROPIC_16X;
 }
 
+TextureWrap :: enum u8 {
+    REPEAT;
+    CLAMP;
+    MIRROR_REPEAT;
+    MIRROR_CLAMP;
+}
+
 BlendFactor :: enum s32 {
     ZERO                     :: 0;
     ONE                      :: 1;

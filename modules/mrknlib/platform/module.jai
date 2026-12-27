@@ -32,9 +32,46 @@ Window_State :: struct {
     reader: Event_Reader;
     stop_renderer: #type () -> string;
     clock: timing.Frame_Clock;
+    seen_width, seen_height: s32;
+    resized: bool;
+    ordinary: Window_Area;
+    event_waiting: Event_Waiting;
+}
+
+Event_Waiting :: enum {
+    OFF;
+    AFTER_NEXT_POLL;
+    ON;
+}
+
+Window_Area :: struct {
+    x, y: s32;
+    width, height: s32;
 }
 
 window: Window_State;
+
+window_has :: (state: SDL_WindowFlags) -> bool {
+    return window.handle != null && cast(bool) (SDL_GetWindowFlags(window.handle) & state);
+}
+
+notice_window_size :: () -> changed: bool {
+    width, height: s32;
+    if !SDL_GetWindowSizeInPixels(window.handle, *width, *height) return false;
+    if width == window.seen_width && height == window.seen_height return false;
+    window.seen_width = width;
+    window.seen_height = height;
+    return true;
+}
+
+sdl_failure :: (action: string) -> string {
+    return tprint("Could not % (%).", action, to_string(SDL_GetError()));
+}
+
+sdl_result :: (ok: bool, action: string) -> bool, string {
+    if ok return true, "";
+    return false, sdl_failure(action);
+}
 
 window_size :: () -> s32, s32 {
     width, height: s32;
@@ -43,7 +80,7 @@ window_size :: () -> s32, s32 {
 }
 
 drawable_size :: () -> s32, s32 {
-    if window.handle == null || is_minimized() return 0, 0;
+    if window.handle == null || window_has(.MINIMIZED) return 0, 0;
 
     width, height: s32;
     if !SDL_GetWindowSizeInPixels(window.handle, *width, *height) return 0, 0;
@@ -143,8 +180,12 @@ Event_Reader :: enum {
 
 read_events :: (rest_while_minimized: bool) {
     clear_poll_state();
+    rests := rest_while_minimized && window_has(.MINIMIZED) && !(window.flags & .WINDOW_ALWAYS_RUN);
+    waits := (rests || window.event_waiting == .ON) && !window.close_requested;
+    if window.event_waiting == .AFTER_NEXT_POLL window.event_waiting = .ON;
+
     event: SDL_Event;
-    if rest_while_minimized && is_minimized() && !(window.flags & .WINDOW_ALWAYS_RUN) && SDL_WaitEvent(*event) {
+    if waits && SDL_WaitEvent(*event) {
         apply_event(*event);
         timing.skip_pause(*window.clock);
     }
@@ -162,6 +203,7 @@ clear_poll_state :: () {
     input.motion_x, input.motion_y = 0;
     input.wheel_x, input.wheel_y = 0;
     release_dropped_files();
+    window.resized = false;
     begin_gesture_poll();
     begin_recorded_frame();
 }
@@ -250,10 +292,6 @@ change_input :: (change: Input_Event, at: Moment) {
 #import "Unicode";
 timing :: #import "mrknlib/timing";
 
-is_minimized :: () -> bool {
-    return cast(bool) (SDL_GetWindowFlags(window.handle) & .MINIMIZED);
-}
-
 clear_edges :: (states: [] KeyState) {
     for *state: states {
         state.pressed = false;
@@ -287,6 +325,9 @@ translate_event :: (event: *SDL_Event, id: SDL_WindowID, at: Moment) {
         case SDL_EVENT_WINDOW_MOUSE_ENTER; if event.window.windowID == id change_input(.{kind = .POINTER_ENTERED}, at);
         case SDL_EVENT_WINDOW_MOUSE_LEAVE; if event.window.windowID == id change_input(.{kind = .POINTER_LEFT}, at);
         case SDL_EVENT_WINDOW_FOCUS_LOST;  if event.window.windowID == id change_input(.{kind = .FOCUS_LOST}, at);
+
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+            if event.window.windowID == id && notice_window_size() window.resized = true;
 
         case SDL_EVENT_DROP_FILE;
             if belongs_to_window(event.drop.windowID, id) record_dropped_file(event.drop.data);

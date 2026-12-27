@@ -127,5 +127,10 @@ A shape without a size draws nothing and is not an error.
   negative. raylib draws displaced pieces.
 - `draw_line_dashed` draws a solid line if `space_size` is 0 or less, or if a dash
   and its space are shorter than a pixel. raylib can loop forever.
+- `draw_spline_linear` joins its segments with pointed corners. raylib leaves a
+  notch at each corner unless it is built with `SUPPORT_SPLINE_MITERS`. A turn
+  back with less than about 11 degrees between the segments ends square, so the
+  point cannot grow without limit.
 - The round ends of a see-through curve have the color of the curve. raylib's
-  cover it a second time and look stronger.
+  cover it a second time and look stronger. With a
+  [shapes texture](drawing-modes.md#fill-shapes-with-a-texture) they do so here too.

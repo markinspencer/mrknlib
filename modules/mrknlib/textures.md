@@ -83,8 +83,8 @@ both are 1. Each pixel is the average of the box it covers, rounded to the
 nearest byte with halves up. For an odd size the last box takes the extra pixel.
 Colors are averaged as stored, without regard to alpha.
 
-A 64 by 64 texture grows from 16,384 to 21,844 bytes. `draw_texture` always
-uses the full-size level.
+A 64 by 64 texture grows from 16,384 to 21,844 bytes. `draw_texture` uses the
+smaller levels only after [`set_texture_filter`](#filter).
 
 ## Change the pixels
 
@@ -111,6 +111,7 @@ while !window_should_close() {
 ```
 
 - Supply four bytes per pixel, top row first and without gaps between the rows.
+  Only [one kind of render texture](#colors-above-white) takes eight.
   Fractions in `rec` are dropped. The rest of the texture stays as it is.
 - The size and the handle never change. Load a new texture for another size.
 - You can call it anywhere, also between two drawings of one frame. Drawings
@@ -185,12 +186,98 @@ multiplies each channel, so `.{255, 255, 255, 128}` makes the texture half
 transparent.
 
 A negative width or height in `source` mirrors the part. The sign of a size in
-`dest` does not matter. Enlarged pixels keep sharp edges, and neighbors of
-`source` never bleed in.
+`dest` does not matter. Numbers that are not finite return an error. After an
+error you can go on drawing in the same frame.
 
-`source` must lie inside the texture. Repeating a texture is not supported yet
-and returns an error. So do numbers that are not finite. After an error you can
-go on drawing in the same frame.
+`source` may be larger than the texture or cross its edge. The
+[wrap mode](#wrap) decides what appears there. Direct3D 12 returns an error
+instead.
+
+## Frames and buttons of any size
+
+`draw_texture_npatch` stretches a picture but keeps its borders. A window frame
+or a button keeps its corners at any size.
+
+```jai
+info := NPatchInfo.{source = .{0, 0, 48, 48}, left = 12, top = 12, right = 12, bottom = 12};
+draw_texture_npatch(button, info, .{100, 80, 300, 60}, .{}, 0);
+```
+
+`left`, `top`, `right` and `bottom` are the borders of `source` in pixels. The
+corners keep their size. The edges stretch in one direction, the middle in both.
+`dest`, `origin`, `rotation` and `tint` work as in `draw_texture`.
+
+| Layout | What it does |
+| --- | --- |
+| `.NINE_PATCH` | Stretches both ways. The start value |
+| `.THREE_PATCH_HORIZONTAL` | Stretches the width only. The height is that of `source`, and `top`, `bottom` and `dest.height` do not count. |
+| `.THREE_PATCH_VERTICAL` | Stretches the height only. The width is that of `source`, and `left`, `right` and `dest.width` do not count. |
+
+- If `dest` is smaller than two borders together, both shrink in proportion and
+  show only their outer part. Nothing is left of the middle.
+- A `dest` narrower or lower than 1 draws nothing.
+- A negative width or height in `source` mirrors the whole patch with its
+  borders.
+- Negative borders return an error.
+
+## Filter
+
+The filter decides how a texture looks when it is drawn larger or smaller. It
+belongs to the texture, stays until you change it and counts from the next
+drawing on.
+
+```jai
+map := load_texture("map.png");
+gen_texture_mipmaps(*map);
+set_texture_filter(map, .TRILINEAR);
+```
+
+| Filter | Look | Good for |
+| --- | --- | --- |
+| `.POINT` | The nearest pixel, with sharp edges. The start value | Pixel art, drawings at full size |
+| `.BILINEAR` | A smooth mix of the four nearest pixels | Enlarged or turned pictures |
+| `.TRILINEAR` | As `.BILINEAR`, and a mix of the two smaller levels that fit best | Pictures that shrink a lot |
+| `.ANISOTROPIC_4X`, `_8X`, `_16X` | As `.TRILINEAR`, but with up to 4, 8 or 16 samples along the axis that shrinks more | Pictures squeezed in one direction |
+
+- Call `set_texture_filter` after `gen_texture_mipmaps`. A filter set earlier
+  goes on using the full-size picture only.
+- With smaller levels, `.POINT` and `.BILINEAR` take the one that fits best.
+- Without smaller levels, `.TRILINEAR` looks like `.BILINEAR` and prints a
+  warning.
+- An image that brings its own smaller levels starts with `.TRILINEAR`.
+- [Meshes](3d.md#choose-a-texture-filter) have a filter argument of their own and
+  do not follow this setting. Text always stays sharp.
+
+No filter reads pixels outside of `source`, so you can enlarge one picture of an
+atlas without a trace of its neighbors. This differs from raylib,
+where `.BILINEAR` blends them in at the edges, or the opposite edge of the
+texture. To blend repeated edges, use a `source` that reaches beyond the texture.
+In the smaller levels neighbors can still show, because each pixel there is an
+average of several.
+
+## Wrap
+
+The wrap mode decides what a `source` shows beyond the edges of the texture. It
+belongs to the texture like the filter.
+
+```jai
+set_texture_wrap(grass, .REPEAT);
+draw_texture(grass, .{scroll, 0, 800, 450}, .{0, 0});
+```
+
+This fills a window of 800 by 450 with grass that moves when `scroll` grows. A
+picture of 100 by 100 pixels appears eight times side by side.
+
+| Wrap mode | Beyond the edge |
+| --- | --- |
+| `.REPEAT` | The texture starts again. The start value |
+| `.CLAMP` | The outer pixels go on. |
+| `.MIRROR_REPEAT` | The texture appears mirrored, then normal again, and so on. |
+| `.MIRROR_CLAMP` | The texture appears mirrored once, then its outer pixels go on. |
+
+`set_texture_filter` and `set_texture_wrap` return `ok, error`. They need a live
+texture and the Vulkan renderer. For a render texture use `target.texture`.
+`resize_render_texture` keeps both settings.
 
 ## Render textures
 
@@ -217,9 +304,10 @@ while !window_should_close() {
 | Call | What it does |
 | --- | --- |
 | `load_render_texture(width, height)` | Creates a `RenderTexture2D`. |
+| `load_render_texture(width, height, .UNCOMPRESSED_R16G16B16A16)` | The same for [colors above white](#colors-above-white). |
 | `begin_texture_mode(target)` | Sends all drawing to the texture. |
 | `end_texture_mode()` | Goes back to the window. |
-| `resize_render_texture(target, width, height)` | Returns a new, empty target and unloads the old one. If it fails, the old one stays. |
+| `resize_render_texture(target, width, height)` | Returns a new, empty target of the same format and unloads the old one. If it fails, the old one stays. |
 | `is_render_texture_valid(target)` | True while the target can be used. |
 | `unload_render_texture(target)` | Frees it. End the texture mode first. |
 
@@ -271,6 +359,33 @@ main :: () {
 
 The library stores the colors multiplied by alpha, so that transparent pictures
 blend correctly later.
+
+### Colors above white
+
+A normal render texture stops at 255. If three lights add up to more, the excess
+is lost. A target with `UNCOMPRESSED_R16G16B16A16` keeps it, up to 65504 times
+as bright as 255. Draw it darker with `tint` to see the difference:
+
+```jai
+lights := load_render_texture(800, 450, .UNCOMPRESSED_R16G16B16A16);
+
+begin_texture_mode(lights);
+clear_background(BLACK);
+begin_blend_mode(.ADDITIVE);
+for 0..4 draw_circle(xx (300 + it * 50), 225, 120, ORANGE);
+end_blend_mode();
+end_texture_mode();
+
+draw_texture(lights.texture, 0, 0, .{70, 70, 70, 255});
+```
+
+- It also keeps faint and nearly transparent colors more exactly.
+- Each pixel takes 8 bytes instead of 4, four `float16` in the order red, green,
+  blue, alpha. 1 stands for 255. `update_texture` expects such pixels, and
+  `load_image_from_texture` returns them.
+- Alpha never counts as more than 1.
+- The window still shows everything above 255 as 255.
+- Other formats return an error. This needs the Vulkan renderer.
 
 The [render texture example](../../examples/targets.jai) draws one picture
 twice.

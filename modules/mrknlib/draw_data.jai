@@ -60,6 +60,13 @@ same_blend :: (a: Blend, b: Blend) -> bool {
     return memcmp(*a, *b, size_of(Blend)) == 0;
 }
 
+Sampling :: struct {
+    filter: TextureFilter;
+    wrap: TextureWrap;
+    smaller_levels: bool;
+    outside: bool;
+}
+
 Batch :: struct {
     texture_id: u64;
     count: u32;
@@ -70,9 +77,12 @@ Batch :: struct {
     clear: [4] u8;
     depth, clear_depth, mesh, instanced, lit: bool;
     filter: TextureFilter;
+    sampling: Sampling;
+    closed: bool;
 }
 
 TextureFilter :: draw_renderer_types.TextureFilter;
+TextureWrap :: draw_renderer_types.TextureWrap;
 
 copy_mesh_vertices :: (mapped: *void, vertices: [] u8, lit: bool) {
     if !lit {

@@ -211,6 +211,7 @@ main :: () {
     }
     check(ok, error);
     defer mrknlib.close_window();
+    mrknlib.set_exit_key(.NULL);
 
     driver := to_string(SDL.SDL_GetCurrentVideoDriver());
     check(driver == "windows", "Windows desktop required");

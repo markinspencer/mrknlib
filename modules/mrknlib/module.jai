@@ -42,6 +42,7 @@ Color :: struct {
 #load "regions.jai";
 #load "draw_3d.jai";
 #load "textures.jai";
+#load "npatch.jai";
 #load "capture.jai";
 #load "audio.jai";
 #load "font.jai";

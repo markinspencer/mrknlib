@@ -171,9 +171,13 @@ place_corners :: (placed: Placed_Rectangle) -> [4] Vector2 {
     left, top: float64 = -placed.origin.x, -placed.origin.y;
     right, bottom := left + placed.width, top + placed.height;
     corner :: (across: float64, down: float64) -> Vector2 #expand {
-        return to_screen(placed.x + across * cosine - down * sine, placed.y + across * sine + down * cosine);
+        return place_point(placed, cosine, sine, across, down);
     }
     return .[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
+}
+
+place_point :: (placed: Placed_Rectangle, cosine: float64, sine: float64, across: float64, down: float64) -> Vector2 {
+    return to_screen(placed.x + across * cosine - down * sine, placed.y + across * sine + down * cosine);
 }
 
 clip_position :: (point: Vector2) -> [2] float32 {
@@ -192,14 +196,14 @@ append_rectangle :: (corners: [4] Vector2, vertex: backend.Vertex, texture_id: u
     if right > left && bottom > top append_box(left, top, right, bottom, vertex, texture_id);
 }
 
-append_corners :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id: u64 = 0) {
+append_corners :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id: u64 = 0, outside := false) {
     if outside_frame(corners) return;
     placed := vertices;
     for *vertex, index: placed {
         vertex.position = clip_position(corners[index]);
         if !Math.is_finite(vertex.position[0]) || !Math.is_finite(vertex.position[1]) return;
     }
-    append_quad(texture_id, placed);
+    append_quad(texture_id, placed, outside);
 }
 
 TOWARDS_NEXT_PIXEL :: 1.0 / 64;
@@ -227,17 +231,19 @@ append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
     append_corners(corners, .[vertex, vertex, vertex, vertex]);
 }
 
-texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, error: string {
-    if !finite_region(source) return .[0, 0, 0, 0], "The source rectangle of a texture must be finite.";
+texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside: bool, error: string {
+    if !finite_region(source) return .[0, 0, 0, 0], false, "The source rectangle of a texture must be finite.";
     width, height, ready := backend.texture_size(texture_id);
-    if width == 0 return .[0, 0, 0, 0], "Load a texture before drawing it. This one is empty or already unloaded.";
-    if !ready return .[0, 0, 0, 0], "This render texture has no contents. Draw into it after begin_texture_mode() first.";
+    if width == 0 return .[0, 0, 0, 0], false, "Load a texture before drawing it. This one is empty or already unloaded.";
+    if !ready return .[0, 0, 0, 0], false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     left, top := min(source.left, source.right), min(source.top, source.bottom);
     right, bottom := max(source.left, source.right), max(source.top, source.bottom);
     if left < 0 || top < 0 || right > width || bottom > height {
-        return .[0, 0, 0, 0], "The source rectangle must lie inside the texture. Repeating a texture is not supported yet.";
+        if D3D12 return .[0, 0, 0, 0], false, "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
+        first_x, first_y := Math.floor(left), Math.floor(top);
+        return .[first_x, first_y, max(Math.ceil(right) - 1, first_x), max(Math.ceil(bottom) - 1, first_y)], true, "";
     }
-    return .[first_texel(left, width), first_texel(top, height), last_texel(right), last_texel(bottom)], "";
+    return .[first_texel(left, width), first_texel(top, height), last_texel(right), last_texel(bottom)], false, "";
 }
 
 shapes_region :: (shapes: Shapes_Texture) -> Source_Region {
@@ -254,27 +260,27 @@ without_shapes_texture :: () #expand {
     `defer frame.shapes = shapes;
 }
 
-append_shape :: (corners: [4] Vector2, vertices: [4] backend.Vertex, first_corner := 0) {
+WHOLE_PICTURE :: Vector2.[.{0, 0}, .{0, 1}, .{1, 1}, .{1, 0}];
+
+append_shape :: (corners: [4] Vector2, vertices: [4] backend.Vertex, picture := WHOLE_PICTURE) {
     id := frame.shapes.texture.id;
     region := shapes_region(frame.shapes);
     bounds: [4] float32;
+    outside: bool;
     error := "plain";
-    if id bounds, error = texel_bounds(id, region);
+    if id bounds, outside, error = texel_bounds(id, region);
     if error {
         append_corners(corners, vertices);
         return;
     }
     if outside_frame(corners) return;
-    around := [2] float32.[
-        .[region.left, region.top], .[region.left, region.bottom],
-        .[region.right, region.bottom], .[region.right, region.top]
-    ];
     textured := vertices;
     for *vertex, index: textured {
         vertex.bounds = bounds;
-        vertex.texel = around[(index + first_corner) % around.count];
+        vertex.texel = .[region.left + (region.right - region.left) * picture[index].x,
+                         region.top + (region.bottom - region.top) * picture[index].y];
     }
-    append_corners(corners, textured, backend.queue_texture(id));
+    append_corners(corners, textured, backend.queue_texture(id), outside);
 }
 
 append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rectangle, tint: Color) -> bool, string {
@@ -283,20 +289,53 @@ append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rec
 }
 
 append_texture :: (texture: Texture2D, source: Source_Region, corners: [4] Vector2, tint: Color) -> bool, string {
-    if frame.output_id && texture.id == frame.output_id {
-        return false, "A render texture cannot be drawn into itself. Call end_texture_mode() first.";
-    }
-    bounds, error := texel_bounds(texture.id, source);
+    if frame.output_id && texture.id == frame.output_id return false, DRAWN_INTO_ITSELF;
+    bounds, outside, error := texel_bounds(texture.id, source);
     if error return false, error;
+    for corners if !finite_point(it) return false, "The corners of a drawn texture must be finite.";
+    append_sprite(texture.id, source, bounds, outside, corners, tint);
+    return true, "";
+}
+
+append_sprite :: (texture_id: u64, source: Source_Region, bounds: [4] float32, outside: bool, corners: [4] Vector2, tint: Color) {
+    if outside_frame(corners) return;
     vertex := backend.Vertex.{color = color_bytes(tint), bounds = bounds};
     vertices := backend.Vertex.[vertex, vertex, vertex, vertex];
     vertices[0].texel = .[source.left, source.top];
     vertices[1].texel = .[source.right, source.top];
     vertices[2].texel = .[source.right, source.bottom];
     vertices[3].texel = .[source.left, source.bottom];
-    for corners if !finite_point(it) return false, "The corners of a drawn texture must be finite.";
-    if outside_frame(corners) return true, "";
-    append_corners(corners, vertices, backend.queue_texture(texture.id));
+    append_corners(corners, vertices, backend.queue_texture(texture_id), outside);
+}
+
+Patch_Axis :: struct {
+    source, placed: [4] float32;
+}
+
+append_patches :: (texture: Texture2D, columns: Patch_Axis, rows: Patch_Axis, placed: Placed_Rectangle, tint: Color) -> bool, string {
+    if !finite_placement(placed) return false, "The position, size, origin and rotation of a texture must be finite.";
+    if frame.output_id && texture.id == frame.output_id return false, DRAWN_INTO_ITSELF;
+    whole := Source_Region.{columns.source[0], rows.source[0], columns.source[3], rows.source[3]};
+    for columns.source whole.left, whole.right = min(whole.left, it), max(whole.right, it);
+    for rows.source whole.top, whole.bottom = min(whole.top, it), max(whole.bottom, it);
+    bounds, outside, error := texel_bounds(texture.id, whole);
+    if error return false, error;
+
+    points: [4] [4] Vector2;
+    cosine, sine := turn(placed.rotation);
+    for * line, row: points for * point, column: line.* {
+        point.* = place_point(placed, cosine, sine, cast(float64) columns.placed[column] - placed.origin.x,
+                              cast(float64) rows.placed[row] - placed.origin.y);
+        if !finite_point(point.*) return false, "The corners of a drawn texture must be finite.";
+    }
+    sharp := backend.texture_sampling(texture.id).filter == .POINT;
+    for row: 0..2 for column: 0..2 {
+        if columns.placed[column] == columns.placed[column + 1] || rows.placed[row] == rows.placed[row + 1] continue;
+        region := Source_Region.{columns.source[column], rows.source[row], columns.source[column + 1], rows.source[row + 1]};
+        if sharp bounds = texel_bounds(texture.id, region);
+        append_sprite(texture.id, region, bounds, outside,
+                      .[points[row][column], points[row][column + 1], points[row + 1][column + 1], points[row + 1][column]], tint);
+    }
     return true, "";
 }
 
@@ -310,20 +349,27 @@ append_box :: (left: float32, top: float32, right: float32, bottom: float32, ver
     append_quad(texture_id, corners);
 }
 
-append_quad :: (texture_id: u64, corners: [4] backend.Vertex) {
+append_quad :: (texture_id: u64, corners: [4] backend.Vertex, outside := false) {
     rectangle: backend.Rectangle = .[corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
     array_add(*frame.rectangles, rectangle);
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if !last.depth && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
+        if !last.depth && !last.closed && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
            last.texture_id == texture_id && backend.same_clip(last.clip, frame.clip) &&
            backend.same_blend(last.blend, frame.blend) && same_effect(*last.effect, *frame.effect) {
             last.count += 1;
+            last.sampling.outside |= outside;
             return;
         }
     }
-    array_add(*frame.batches, backend.Batch.{output_id = frame.output_id, texture_id = texture_id,
+    sampling := backend.texture_sampling(texture_id, queued = true);
+    sampling.outside = outside;
+    array_add(*frame.batches, backend.Batch.{output_id = frame.output_id, texture_id = texture_id, sampling = sampling,
                                              count = 1, clip = frame.clip, blend = frame.blend, effect = frame.effect});
+}
+
+close_batch :: () {
+    if frame.batches.count frame.batches[frame.batches.count - 1].closed = true;
 }
 
 append_clear :: (color: [4] u8) {
@@ -351,6 +397,8 @@ color_bytes :: (color: Color) -> [4] u8 {
 Math :: #import "Math";
 Vector2 :: Math.Vector2;
 Vector3 :: Math.Vector3;
+
+DRAWN_INTO_ITSELF :: "A render texture cannot be drawn into itself. Call end_texture_mode() first.";
 
 finite_region :: (region: Source_Region) -> bool {
     return finite_point(.{region.left, region.top}) && finite_point(.{region.right, region.bottom});

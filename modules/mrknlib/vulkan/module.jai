@@ -129,9 +129,10 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
 }
 
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                         width: s32, height: s32) -> u64, string {
+                         width: s32, height: s32, float := false) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
-    return allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0);
+    format := ifx float then FLOAT_FORMAT else .R8G8B8A8_UNORM;
+    return allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0, format = format);
 }
 
 texture_size :: (id: u64) -> s32, s32, bool {
@@ -151,6 +152,27 @@ check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
 is_render_target :: (id: u64) -> bool {
     texture := find_texture(id);
     return texture != null && texture.framebuffer != null;
+}
+
+is_float_texture :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && texture.format == FLOAT_FORMAT;
+}
+
+texture_sampling :: (id: u64, queued := false) -> Sampling {
+    texture := find_texture(id, queued);
+    return ifx texture then texture.sampling else .{};
+}
+
+set_texture_filter :: (id: u64, filter: TextureFilter) -> has_smaller_levels: bool {
+    texture := find_texture(id);
+    texture.sampling.filter = filter;
+    texture.sampling.smaller_levels = texture.levels > 1;
+    return texture.sampling.smaller_levels;
+}
+
+set_texture_wrap :: (id: u64, wrap: TextureWrap) {
+    find_texture(id).sampling.wrap = wrap;
 }
 
 queue_texture :: (id: u64) -> picture_id: u64 {
@@ -252,8 +274,10 @@ shutdown :: () -> string {
         array_free(meshes);
         destroy_swapchain();
         destroy_mesh_samplers(device, *mesh_samplers);
-        vkDestroyRenderPass(device, texture_pass, null);
-        vkDestroyRenderPass(device, texture_resume_pass, null);
+        for Texture_Passes.[byte_passes, float_passes] {
+            vkDestroyRenderPass(device, it.clear, null);
+            vkDestroyRenderPass(device, it.resume, null);
+        }
         vkDestroyDescriptorSetLayout(device, texture_layout, null);
         vkDestroyDevice(device, null);
     }
@@ -271,6 +295,7 @@ renderer_types :: #import "mrknlib/renderer_types";
 shader_files :: #import "mrknlib/shader_files";
 SDL :: #import "Extensions/SDL3";
 
+FLOAT_FORMAT :: VkFormat.R16G16B16A16_SFLOAT;
 EFFECT_BYTES :: size_of([4] float32);
 INSTANCES_PER_DRAW :: 1024;
 MESH_BYTES :: size_of(Mesh_Data);
@@ -290,6 +315,8 @@ Device_Image :: struct {
 
 Texture_Image :: struct {
     id, picture_id, queued_id: u64;
+    sampling: Sampling;
+    format: VkFormat = .R8G8B8A8_UNORM;
     extent: VkExtent3D;
     using storage: Device_Image;
     drawn_level: VkImageView;
@@ -324,23 +351,30 @@ Image :: struct {
 Depth_Buffer :: struct {
     storage: Device_Image;
     pass: VkRenderPass;
-    pipelines: [3] Mesh_Pipelines;
 }
 
-Pipelines :: struct {
-    solid, textured, sampled_target: VkPipeline;
-}
+Output :: enum u8 { WINDOW; BYTE_TEXTURE; FLOAT_TEXTURE; }
 
-Drawing_Pipelines :: [2] [2] Pipelines;
+Source :: enum u8 { NONE; STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; }
 
-Blended_Pipelines :: struct {
+Pipeline_Key :: struct {
     blend: Blend;
-    pipelines: Drawing_Pipelines;
+    output: Output;
+    source: Source;
+    filter: TextureFilter;
+    effect, depth, instanced, lit: bool;
+    sampling: Sampling;
+    padding: u8;
+}
+#assert size_of(Pipeline_Key) == size_of(Blend) + 12;
+
+Pipeline :: struct {
+    key: Pipeline_Key;
+    pipeline: VkPipeline;
 }
 
-Mesh_Pipelines :: struct {
-    ordinary: Pipelines;
-    filtered, filtered_target: VkPipeline;
+Texture_Passes :: struct {
+    clear, resume: VkRenderPass;
 }
 
 Swapchain_Status :: enum u8 { CURRENT; SUBOPTIMAL; OUT_OF_DATE; }
@@ -352,8 +386,8 @@ Swapchain :: struct {
     pass, resume_pass: VkRenderPass;
     depth: Depth_Buffer;
     layout, filtered_layout: VkPipelineLayout;
-    pipelines: Drawing_Pipelines;
-    blended: [..] Blended_Pipelines;
+    pipelines: [..] Pipeline;
+    last_pipeline: s64;
     images: [..] Image;
     status: Swapchain_Status;
 }
@@ -369,7 +403,7 @@ Renderer :: struct {
     upload, staging: Host_Buffer;
     texture_layout: VkDescriptorSetLayout;
     mesh_samplers: Mesh_Samplers;
-    texture_pass, texture_resume_pass: VkRenderPass;
+    byte_passes, float_passes: Texture_Passes;
     solid_texture: Texture_Image;
     textures: [..] Texture_Image;
     meshes: [..] Mesh_Buffer;
@@ -413,16 +447,6 @@ wait_for_frame :: () -> VkResult {
     return vkWaitForFences(device, pending_count, pending.data, VK_TRUE, 0xffffffffffffffff);
 }
 
-destroy_pipelines :: (pipelines: Pipelines) {
-    vkDestroyPipeline(renderer.device, pipelines.solid, null);
-    vkDestroyPipeline(renderer.device, pipelines.textured, null);
-    vkDestroyPipeline(renderer.device, pipelines.sampled_target, null);
-}
-
-destroy_pipelines :: (outputs: Drawing_Pipelines) {
-    for effects: outputs for pipelines: effects destroy_pipelines(pipelines);
-}
-
 destroy_swapchain :: () {
     using renderer;
     for image: target.images {
@@ -432,17 +456,11 @@ destroy_swapchain :: () {
     }
     array_free(target.images);
     if target.depth.storage.image {
-        for pipelines: target.depth.pipelines {
-            destroy_pipelines(pipelines.ordinary);
-            vkDestroyPipeline(device, pipelines.filtered, null);
-            vkDestroyPipeline(device, pipelines.filtered_target, null);
-        }
         vkDestroyRenderPass(device, target.depth.pass, null);
         destroy_device_image(*target.depth.storage);
     }
-    destroy_pipelines(target.pipelines);
-    for target.blended destroy_pipelines(it.pipelines);
-    array_free(target.blended);
+    for target.pipelines vkDestroyPipeline(device, it.pipeline, null);
+    array_free(target.pipelines);
     vkDestroyPipelineLayout(device, target.layout, null);
     vkDestroyPipelineLayout(device, target.filtered_layout, null);
     vkDestroyRenderPass(device, target.pass, null);
@@ -875,16 +893,6 @@ create_depth_buffer :: () -> string {
     return "";
 }
 
-drawing_pipelines :: (blend: Blend) -> *Drawing_Pipelines {
-    using renderer.target;
-    if same_blend(blend, .{}) return *pipelines;
-    for *blended if same_blend(it.blend, blend) return *it.pipelines;
-    if !blended.data blended.allocator = context.default_allocator;
-    added := array_add(*blended);
-    added.blend = blend;
-    return *added.pipelines;
-}
-
 lost_textures :: (batches: [] Batch) -> error: string {
     for batch: batches {
         if batch.output_id && !find_texture(batch.output_id, queued = true) {
@@ -914,14 +922,40 @@ prepare_pipelines :: (batches: [] Batch) -> error: string, harmless: bool {
     return "", false;
 }
 
+source_of :: (texture: *Texture_Image) -> Source {
+    if !texture return .NONE;
+    if !texture.framebuffer return .STRAIGHT;
+    return ifx texture.format == FLOAT_FORMAT then .PREMULTIPLIED_FLOAT else .PREMULTIPLIED;
+}
+
+output_of :: (batch: Batch) -> Output {
+    if !batch.output_id return .WINDOW;
+    texture := find_texture(batch.output_id, queued = true);
+    return ifx texture.format == FLOAT_FORMAT then .FLOAT_TEXTURE else .BYTE_TEXTURE;
+}
+
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
-    depth_index := ifx batch.lit then 2 else cast(int) batch.instanced;
-    depth := *renderer.target.depth.pipelines[depth_index];
-    if batch.filter != .POINT return ifx texture.framebuffer then *depth.filtered_target else *depth.filtered;
-    group := ifx batch.depth then *depth.ordinary else
-        *drawing_pipelines(batch.blend).*[cast(int) (batch.output_id != 0)][cast(int) batch.effect.active];
-    if !texture return *group.solid;
-    return ifx texture.framebuffer then *group.sampled_target else *group.textured;
+    using renderer.target;
+    key := Pipeline_Key.{
+        blend = batch.blend, output = output_of(batch), source = source_of(texture), filter = batch.filter,
+        effect = batch.effect.active, depth = batch.depth, instanced = batch.instanced, lit = batch.lit,
+        sampling = batch.sampling
+    };
+    if !batch.sampling.outside key.sampling.wrap = .REPEAT;
+    matches :: (candidate: *Pipeline) -> bool #expand {
+        return memcmp(*candidate.key, *key, size_of(Pipeline_Key)) == 0;
+    }
+    if last_pipeline < pipelines.count && matches(*pipelines[last_pipeline]) return *pipelines[last_pipeline].pipeline;
+    for * pipelines {
+        if !matches(it) continue;
+        last_pipeline = it_index;
+        return *it.pipeline;
+    }
+    if !pipelines.data pipelines.allocator = context.default_allocator;
+    last_pipeline = pipelines.count;
+    added := array_add(*pipelines);
+    added.key = key;
+    return *added.pipeline;
 }
 
 prepare_vertices :: (rectangles: [] Rectangle, triangles: [] Triangle, instances: [] Mesh_Data,
@@ -1065,12 +1099,19 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         mapEntryCount = dimensions.count, pMapEntries = dimensions.data, dataSize = size_of(VkExtent2D), pData = *extent
     };
     if !textured && !batch.output_id && !batch.depth stages[0].pSpecializationInfo = *drawable;
-    associated: u32 = 1;
-    alpha_mode: VkSpecializationMapEntry = .{constantID = 0, size = size_of(u32)};
-    sampled_target: VkSpecializationInfo = .{
-        mapEntryCount = 1, pMapEntries = *alpha_mode, dataSize = size_of(u32), pData = *associated
+    source := source_of(texture);
+    stored_alpha: u32 = ifx source == .PREMULTIPLIED_FLOAT then 2 else ifx source == .PREMULTIPLIED then 1 else 0;
+    sampling_constants := u32.[
+        stored_alpha, xx batch.sampling.filter, ifx batch.sampling.outside then cast(u32) batch.sampling.wrap + 1 else 0,
+        xx batch.sampling.smaller_levels
+    ];
+    sampling_entries: [sampling_constants.count] VkSpecializationMapEntry;
+    for * sampling_entries it.* = .{constantID = xx it_index, offset = xx (it_index * size_of(u32)), size = size_of(u32)};
+    texture_reading: VkSpecializationInfo = .{
+        mapEntryCount = sampling_entries.count, pMapEntries = sampling_entries.data,
+        dataSize = size_of(type_of(sampling_constants)), pData = sampling_constants.data
     };
-    if texture && texture.framebuffer stages[1].pSpecializationInfo = *sampled_target;
+    if textured stages[1].pSpecializationInfo = *texture_reading;
 
     bindings: [2] VkVertexInputBindingDescription = .[
         .{stride = size_of(Vertex), inputRate = .VERTEX},
@@ -1137,8 +1178,9 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         sType = .GRAPHICS_PIPELINE_CREATE_INFO, stageCount = 2, pStages = stages.data,
         pVertexInputState = *input, pInputAssemblyState = *assembly, pViewportState = *view,
         pRasterizationState = *raster, pMultisampleState = *sampling, pColorBlendState = *blend,
-        pDynamicState = *dynamic, layout = pipeline_layout.*, renderPass = ifx batch.output_id then texture_pass else pass
+        pDynamicState = *dynamic, layout = pipeline_layout.*, renderPass = pass
     };
+    if batch.output_id info.renderPass = passes_of(find_texture(batch.output_id, queued = true)).clear;
     tests: VkPipelineDepthStencilStateCreateInfo = .{
         sType = .PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, depthTestEnable = VK_TRUE,
         depthWriteEnable = VK_TRUE, depthCompareOp = .LESS
@@ -1252,9 +1294,9 @@ clear_clip :: (clip: Clip, rgba: [4] u8) {
     vkCmdClearAttachments(commands, 1, *clear, 1, *area);
 }
 
-begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2D, rgba: [4] u8) {
+begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2D, rgba: [4] u8, into_texture := false) {
     clear: [2] VkClearValue;
-    clear[0] = clear_value(rgba, premultiplied = pass == renderer.texture_pass);
+    clear[0] = clear_value(rgba, premultiplied = into_texture);
     render: VkRenderPassBeginInfo = .{
         sType = .RENDER_PASS_BEGIN_INFO, renderPass = pass, framebuffer = framebuffer,
         renderArea = .{extent = extent}, clearValueCount = 1, pClearValues = clear.data
@@ -1358,8 +1400,9 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, native_dra
             end_pass();
             if batch.output_id {
                 output := find_texture(batch.output_id, queued = true);
-                target_pass := ifx clears_target then texture_pass else texture_resume_pass;
-                begin_pass(target_pass, output.framebuffer, .{output.extent.width, output.extent.height}, batch.clear);
+                passes := passes_of(output);
+                target_pass := ifx clears_target then passes.clear else passes.resume;
+                begin_pass(target_pass, output.framebuffer, .{output.extent.width, output.extent.height}, batch.clear, into_texture = true);
                 output.initialized = true;
                 wrote_target = true;
             } else {
@@ -1517,12 +1560,14 @@ resource_slot :: (resources: *[..] $Resource) -> *Resource {
 }
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                     width: s32, height: s32, pixels: [] u8, pitch: s64, mipmaps := false, supplied_levels: s32 = 1) -> u64, string {
+                     width: s32, height: s32, pixels: [] u8, pitch: s64, mipmaps := false, supplied_levels: s32 = 1,
+                     format := VkFormat.R8G8B8A8_UNORM) -> u64, string {
     if last_texture_id == 0xffffffffffffffff return 0, "No more texture IDs are available.";
     error := prepare_resource(window, drawable_width, drawable_height);
     if error return 0, error;
 
     texture := resource_slot(*renderer.textures);
+    texture.format = format;
     texture.extent = .{xx width, xx height, 1};
     texture.mipmapped = mipmaps || supplied_levels > 1;
     texture.levels = ifx mipmaps then mip_level_count(xx width, xx height) else xx supplied_levels;
@@ -1559,16 +1604,17 @@ change_a_copy :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> s
     picture, error := read_levels(texture, texture.levels);
     if error return error;
     defer free(picture.data);
-    row, changed_row := cast(s64) texture.extent.width * 4, cast(s64) area.width * 4;
+    pixel := pixel_bytes(texture);
+    row, changed_row := cast(s64) texture.extent.width * pixel, cast(s64) area.width * pixel;
     for y: 0..cast(s64) area.height - 1 {
-        memcpy(picture.data + (area.y + y) * row + area.x * 4, pixels.data + y * changed_row, changed_row);
+        memcpy(picture.data + (area.y + y) * row + area.x * pixel, pixels.data + y * changed_row, changed_row);
     }
     return replace_picture(texture, picture, xx texture.levels, mipmaps = false);
 }
 
 read_levels :: (texture: *Texture_Image, levels: u32) -> pixels: [] u8, error: string {
     copies: [MAX_MIP_LEVELS] VkBufferImageCopy;
-    bytes := texture_copies(texture.extent, levels, copies.data);
+    bytes := texture_copies(texture.extent, pixel_bytes(texture), levels, copies.data);
     pixels: [] u8 = .{bytes, alloc(bytes)};
     if !pixels.data return .{}, "Could not allocate memory for the texture pixels.";
     error := transfer_texture(texture, .READBACK, pixels, 0, xx levels);
@@ -1585,14 +1631,19 @@ replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32
     if error return error;
     id := texture.id;
     extent := texture.extent;
+    format := texture.format;
+    sampling := texture.sampling;
+    pitch := cast(s64) extent.width * pixel_bytes(texture);
     renderable := texture.framebuffer != null;
     mipmapped := mipmaps || texture.mipmapped;
     replacement := resource_slot(*renderer.textures);
+    replacement.format = format;
+    replacement.sampling = sampling;
     replacement.extent = extent;
     replacement.mipmapped = mipmapped;
     replacement.levels = ifx mipmaps then mip_level_count(extent.width, extent.height) else xx supplied_levels;
     error = create_texture_image(replacement, renderable);
-    if !error error = transfer_texture(replacement, .UPLOAD, pixels, cast(s64) extent.width * 4, supplied_levels);
+    if !error error = transfer_texture(replacement, .UPLOAD, pixels, pitch, supplied_levels);
     if error {
         if !renderer.retiring destroy_resource(replacement);
         return error;
@@ -1613,7 +1664,7 @@ replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32
 }
 
 texture_bytes :: (texture: *Texture_Image) -> s64 {
-    return cast(s64) texture.extent.width * texture.extent.height * 4;
+    return cast(s64) texture.extent.width * texture.extent.height * pixel_bytes(texture);
 }
 
 release_resource :: (resource: *$Resource) -> bool {
@@ -1679,10 +1730,18 @@ create_view :: (image: VkImage, info: *VkImageCreateInfo, aspect: VkImageAspectF
     return "";
 }
 
+passes_of :: (texture: *Texture_Image) -> *Texture_Passes {
+    return ifx texture.format == FLOAT_FORMAT then *renderer.float_passes else *renderer.byte_passes;
+}
+
+pixel_bytes :: (texture: *Texture_Image) -> s64 {
+    return ifx texture.format == FLOAT_FORMAT then 8 else 4;
+}
+
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     using renderer;
     info: VkImageCreateInfo = .{
-        sType = .IMAGE_CREATE_INFO, imageType = ._2D, format = .R8G8B8A8_UNORM, extent = texture.extent,
+        sType = .IMAGE_CREATE_INFO, imageType = ._2D, format = texture.format, extent = texture.extent,
         mipLevels = texture.levels, arrayLayers = 1, samples = ._1_BIT, tiling = .OPTIMAL,
         usage = .TRANSFER_SRC_BIT | .TRANSFER_DST_BIT | .SAMPLED_BIT, sharingMode = .EXCLUSIVE
     };
@@ -1698,23 +1757,24 @@ create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     }
     limits: VkImageFormatProperties;
     result := vkGetPhysicalDeviceImageFormatProperties(physical, info.format, info.imageType, info.tiling, info.usage, 0, *limits);
-    if result != .SUCCESS return failure("RGBA8 texture support query", result);
+    if result != .SUCCESS return failure("texture support query", result);
     if info.extent.width > limits.maxExtent.width || info.extent.height > limits.maxExtent.height ||
-        info.mipLevels > limits.maxMipLevels return "RGBA8 texture dimensions or mip levels exceed Vulkan device limits.";
+        info.mipLevels > limits.maxMipLevels return "The texture dimensions or mip levels exceed Vulkan device limits.";
     copies: [MAX_MIP_LEVELS] VkBufferImageCopy;
-    bytes := texture_copies(texture.extent, texture.levels, copies.data);
-    if bytes == 0 || cast(u64) bytes > limits.maxResourceSize return "RGBA8 texture storage exceeds Vulkan device limits.";
+    bytes := texture_copies(texture.extent, pixel_bytes(texture), texture.levels, copies.data);
+    if bytes == 0 || cast(u64) bytes > limits.maxResourceSize return "The texture storage exceeds Vulkan device limits.";
 
     error := create_device_image(*texture.storage, *info, .COLOR_BIT);
     if error return error;
 
     if renderable {
-        if !texture_pass {
-            error = create_pass(info.format, .TEXTURE, *texture_pass);
+        passes := passes_of(texture);
+        if !passes.clear {
+            error = create_pass(info.format, .TEXTURE, *passes.clear);
             if error return error;
         }
-        if !texture_resume_pass {
-            error = create_pass(info.format, .RESUME_TEXTURE, *texture_resume_pass);
+        if !passes.resume {
+            error = create_pass(info.format, .RESUME_TEXTURE, *passes.resume);
             if error return error;
         }
         output := texture.view;
@@ -1724,7 +1784,7 @@ create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
             if error return error;
             output = texture.drawn_level;
         }
-        error = create_framebuffer(texture_pass, output, .{info.extent.width, info.extent.height}, *texture.framebuffer);
+        error = create_framebuffer(passes.clear, output, .{info.extent.width, info.extent.height}, *texture.framebuffer);
         if error return error;
     }
 
@@ -1757,18 +1817,22 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
     usage: VkBufferUsageFlags = ifx uploading then .TRANSFER_SRC_BIT else .TRANSFER_DST_BIT;
     levels := ifx uploading then texture.levels else xx supplied_levels;
     copies: [MAX_MIP_LEVELS] VkBufferImageCopy;
-    bytes := texture_copies(texture.extent, levels, copies.data);
+    bytes := texture_copies(texture.extent, pixel_bytes(texture), levels, copies.data);
     defer if !pending_count destroy_host_buffer(*staging);
     error := create_host_buffer(*staging, bytes, usage);
     if error return error;
     if uploading && supplied_levels > 1 {
         memcpy(staging.mapped, pixels.data, bytes);
     } else if uploading {
-        row := cast(s64) texture.extent.width * 4;
+        row := cast(s64) texture.extent.width * pixel_bytes(texture);
         for y: 0..cast(s64) texture.extent.height - 1 {
             memcpy(cast(*u8) staging.mapped + y * row, pixels.data + y * pitch, row);
         }
         for level: 1..levels - 1 {
+            if texture.format == FLOAT_FORMAT {
+                build_float_mip_level(staging.mapped, copies[level - 1], copies[level]);
+                continue;
+            }
             build_mip_level(packed_level(staging.mapped, copies[level - 1]), packed_level(staging.mapped, copies[level]));
         }
     }

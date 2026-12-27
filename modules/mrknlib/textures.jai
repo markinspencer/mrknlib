@@ -11,6 +11,7 @@ RenderTexture2D :: struct {
 }
 
 TextureFilter :: renderer_types.TextureFilter;
+TextureWrap :: renderer_types.TextureWrap;
 
 create_texture :: (width: s32, height: s32, pixels: [] u8, stride: s64 = 0) -> Texture2D, string {
     if window.handle == null return .{}, NO_WINDOW;
@@ -62,7 +63,8 @@ update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, s
         area, error := changed_area(texture, rec, pixels);
         if error return false, error;
         if !area.width || !area.height return true, "";
-        changed := array_view(pixels, 0, cast(s64) area.width * area.height * size_of(Color));
+        format := stored_format(texture.id);
+        changed := array_view(pixels, 0, cast(s64) area.width * area.height * bytes_per_pixel(format));
         if !backend.is_render_target(texture.id) {
             ok:, error = backend.update_texture(texture.id, area, changed);
             return ok, error;
@@ -71,9 +73,10 @@ update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, s
         if error return false, error;
         width, height, has_contents := backend.texture_size(texture.id);
         if !has_contents && (area.width < width || area.height < height) return false, NO_CONTENTS;
-        stored := premultiplied_copy(changed);
+        stored := array_copy(changed);
         defer array_free(stored);
-        ok:, error = backend.update_texture(texture.id, area, .{changed.count, cast(*u8) stored.data});
+        multiply_by_alpha(stored, format);
+        ok:, error = backend.update_texture(texture.id, area, stored);
         return ok, error;
     }
 }
@@ -99,8 +102,37 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
     }
 }
 
-load_render_texture :: (width: s32, height: s32) -> RenderTexture2D, string {
-    target, error := create_render_texture(width, height);
+set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, string {
+    #if D3D12 {
+        return false, needs_vulkan("set_texture_filter");
+    } else {
+        error := setting_error(texture);
+        if error return false, error;
+        if filter > .ANISOTROPIC_16X return false, "Choose one of the TextureFilter values.";
+        close_batch();
+        has_smaller_levels := backend.set_texture_filter(texture.id, filter);
+        if filter == .TRILINEAR && !has_smaller_levels {
+            trace_log(.WARNING, "set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
+        }
+        return true, "";
+    }
+}
+
+set_texture_wrap :: (texture: Texture2D, wrap: TextureWrap) -> bool, string {
+    #if D3D12 {
+        return false, needs_vulkan("set_texture_wrap");
+    } else {
+        error := setting_error(texture);
+        if error return false, error;
+        if wrap > .MIRROR_CLAMP return false, "Choose one of the TextureWrap values.";
+        close_batch();
+        backend.set_texture_wrap(texture.id, wrap);
+        return true, "";
+    }
+}
+
+load_render_texture :: (width: s32, height: s32, format: PixelFormat = .UNCOMPRESSED_R8G8B8A8) -> RenderTexture2D, string {
+    target, error := create_render_texture(width, height, format);
     if error log_error("%", error);
     return target, error;
 }
@@ -108,8 +140,13 @@ load_render_texture :: (width: s32, height: s32) -> RenderTexture2D, string {
 resize_render_texture :: (target: RenderTexture2D, width: s32, height: s32) -> RenderTexture2D, string {
     if !is_render_texture_valid(target) return .{}, "Provide a live render texture to resize_render_texture().";
     if target.id == frame.output_id return .{}, "Call end_texture_mode() before resizing the active render texture.";
-    replacement, error := create_render_texture(width, height);
+    replacement, error := create_render_texture(width, height, stored_format(target.id));
     if error return .{}, error;
+    #if !D3D12 {
+        sampling := backend.texture_sampling(target.id);
+        backend.set_texture_filter(replacement.id, sampling.filter);
+        backend.set_texture_wrap(replacement.id, sampling.wrap);
+    }
     unload_render_texture(target);
     return replacement, "";
 }
@@ -175,6 +212,7 @@ draw_texture :: (texture: Texture2D, source: Rectangle, dest: Rectangle, origin:
 #import "Extensions/SDL3";
 
 Math :: #import "Math";
+Half :: #import "Float16";
 Win :: #import "Windows";
 renderer_types :: #import "mrknlib/renderer_types";
 Image_Codec :: #import "Extensions/Image";
@@ -227,6 +265,7 @@ upload_image :: (image: Image) -> Texture2D, string {
     id, error = backend.create_texture(window.handle, drawable_width, drawable_height, image.width, image.height,
                                        source.pixels, 0, supplied_levels = image.mip_levels);
     if error return .{}, error;
+    #if !D3D12 { if image.mip_levels > 1 backend.set_texture_filter(id, .TRILINEAR); }
     return .{id = id, width = image.width, height = image.height, mipmaps = image.mip_levels}, "";
 }
 
@@ -240,18 +279,30 @@ download_image :: (texture: Texture2D) -> Image, string {
     _, _, has_contents := backend.texture_size(texture.id);
     if !has_contents return .{}, NO_CONTENTS;
 
-    image:, error = create_image(width, height);
+    format := stored_format(texture.id);
+    image:, error = create_image(width, height, format = format);
     if error return .{}, error;
     ok:, error = backend.read_texture(texture.id, image.pixels);
     if !ok {
         release_image(*image);
         return .{}, error;
     }
-    if backend.is_render_target(texture.id) {
-        colors: [] Color = .{image.pixels.count / size_of(Color), cast(*Color) image.pixels.data};
-        for * colors it.* = undo_premultiplying(it.*);
-    }
+    if backend.is_render_target(texture.id) divide_by_alpha(image.pixels, format);
     return image, "";
+}
+
+stored_format :: (texture_id: u64) -> PixelFormat {
+    return ifx backend.is_float_texture(texture_id) then .UNCOMPRESSED_R16G16B16A16 else .UNCOMPRESSED_R8G8B8A8;
+}
+
+pixels_as :: (bytes: [] u8, $Pixel: Type) -> [] Pixel {
+    return .{bytes.count / size_of(Pixel), cast(*Pixel) bytes.data};
+}
+
+setting_error :: (texture: Texture2D) -> string {
+    if window.handle == null return NO_WINDOW;
+    if !backend.texture_size(texture.id) return NOT_LIVE;
+    return "";
 }
 
 #if !D3D12 {
@@ -271,43 +322,64 @@ download_image :: (texture: Texture2D) -> Image, string {
         for edges if !(it >= 0) || it > 0x7fff_ffff return .{}, OUTSIDE;
         area := backend.Pixel_Area.{cast(s32) rec.x, cast(s32) rec.y, cast(s32) rec.width, cast(s32) rec.height};
         if area.x > width - area.width || area.y > height - area.height return .{}, OUTSIDE;
-        bytes := cast(s64) area.width * area.height * size_of(Color);
-        if pixels.count < bytes || (bytes && !pixels.data) return .{}, "The changed part needs 4 bytes for each pixel.";
-        return area, "";
+        format := stored_format(texture.id);
+        bytes := cast(s64) area.width * area.height * bytes_per_pixel(format);
+        if pixels.count >= bytes && (!bytes || pixels.data) return area, "";
+        return .{}, ifx format == .UNCOMPRESSED_R16G16B16A16 then "The changed part needs 8 bytes for each pixel." else
+            "The changed part needs 4 bytes for each pixel.";
     }
 
-    premultiplied_copy :: (pixels: [] u8) -> [] Color {
-        colors := NewArray(pixels.count / size_of(Color), Color, false);
-        memcpy(colors.data, pixels.data, pixels.count);
-        for * colors {
-            alpha: s64 = it.a;
-            it.r = cast(u8) ((it.r * alpha + 127) / 255);
-            it.g = cast(u8) ((it.g * alpha + 127) / 255);
-            it.b = cast(u8) ((it.b * alpha + 127) / 255);
+    multiply_by_alpha :: (bytes: [] u8, format: PixelFormat) {
+        if format == .UNCOMPRESSED_R16G16B16A16 {
+            for * color: pixels_as(bytes, Half_Color) {
+                alpha: float32 = color.*[3];
+                for 0..2 color.*[it] = Half.float32_to_float16(color.*[it] * alpha);
+            }
+            return;
         }
-        return colors;
+        for * color: pixels_as(bytes, Color) {
+            alpha: s64 = color.a;
+            color.r = cast(u8) ((color.r * alpha + 127) / 255);
+            color.g = cast(u8) ((color.g * alpha + 127) / 255);
+            color.b = cast(u8) ((color.b * alpha + 127) / 255);
+        }
     }
 
     STILL_DRAWN :: "Call end_texture_mode() before changing this render texture.";
     OUTSIDE :: "The changed part must lie inside the texture.";
 }
 
-undo_premultiplying :: (stored: Color) -> Color {
-    if !stored.a return BLANK;
-    alpha: s64 = stored.a;
-    channel :: (value: s64) -> u8 #expand {
-        return cast(u8) min((value * 255 + alpha / 2) / alpha, 255);
+Half_Color :: [4] Half.Float16;
+
+divide_by_alpha :: (bytes: [] u8, format: PixelFormat) {
+    if format == .UNCOMPRESSED_R16G16B16A16 {
+        for * color: pixels_as(bytes, Half_Color) {
+            alpha: float32 = min(cast(float32) color.*[3], 1);
+            for 0..2 color.*[it] = Half.float32_to_float16(ifx alpha > 0 then color.*[it] / alpha else 0);
+            color.*[3] = Half.float32_to_float16(alpha);
+        }
+        return;
     }
-    return .{channel(stored.r), channel(stored.g), channel(stored.b), stored.a};
+    for * color: pixels_as(bytes, Color) {
+        alpha: s64 = color.a;
+        straight :: (value: s64) -> u8 #expand {
+            return cast(u8) min((value * 255 + alpha / 2) / alpha, 255);
+        }
+        color.* = ifx alpha then .{straight(color.r), straight(color.g), straight(color.b), color.a} else BLANK;
+    }
 }
 
-create_render_texture :: (width: s32, height: s32) -> RenderTexture2D, string {
+create_render_texture :: (width: s32, height: s32, format: PixelFormat) -> RenderTexture2D, string {
     if window.handle == null return .{}, NO_WINDOW;
+    float := format == .UNCOMPRESSED_R16G16B16A16;
+    if !float && format != .UNCOMPRESSED_R8G8B8A8 {
+        return .{}, "A render texture needs the format UNCOMPRESSED_R8G8B8A8 or UNCOMPRESSED_R16G16B16A16.";
+    }
     drawable_width, drawable_height := drawable_size();
     window.stop_renderer = backend.shutdown;
-    id, error := backend.create_render_target(window.handle, drawable_width, drawable_height, width, height);
+    id, error := backend.create_render_target(window.handle, drawable_width, drawable_height, width, height, float);
     if error return .{}, error;
-    return .{id, .{id = id, width = width, height = height}}, "";
+    return .{id, .{id = id, width = width, height = height, format = format}}, "";
 }
 
 upload_texture_file :: (file: *SDL_IOStream) -> Texture2D, string {

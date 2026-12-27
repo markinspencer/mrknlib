@@ -140,6 +140,32 @@ share one draw command. The fixture also checks the errors, the two queries and
 that a closed window forgets the texture. A render texture whose only picture was
 in a discarded frame must be forgotten too, and a loaded texture must stay.
 
+### Compare textured shapes with raylib
+
+The [raylib comparison](../fixtures/shapes_raylib.jai) runs from the library
+root. raylib draws into a texture in a hidden window first. Its pixels are the
+expected picture. The build needs the raylib library bundled with Jacket.
+
+```powershell
+$output = New-Item -ItemType Directory -Force build/shapes-raylib
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+jaic verification/fixtures/shapes_raylib.jai -import_dir modules -exe build/shapes-raylib.exe - "mrkn_backend=$backend"
+if ($LASTEXITCODE) { throw 'Comparison build failed' }
+.\build\shapes-raylib.exe $output.FullName
+if ($LASTEXITCODE) { throw 'Shapes differ from raylib' }
+```
+
+Run it with `$backend` set to `vulkan` and to `d3d12`. Expect all 450,000 pixels
+to match and `PASS shapes like raylib`. The texture has a red, a green, a blue and
+a yellow corner, so a mirrored or turned piece shows.
+
+- The rows show filled shapes, outlines of 6 pixels inward and outward, and
+  outlines of 40 pixels.
+- The last row shows two outlines that stay plain, a rounded outline thicker than
+  its corners, the round ends of two splines, a linear spline that turns back, a
+  closed sector outline, a ring across 0 degrees and a full circle.
+
 ## Direct3D 12
 
 ```powershell

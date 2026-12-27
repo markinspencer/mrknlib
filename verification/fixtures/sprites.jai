@@ -110,17 +110,17 @@ fresh :: (x: s64, y: s64) -> [3] u8 {
 }
 
 reject_invalid :: (atlas: mrknlib.Texture2D, stale: mrknlib.Texture2D) {
-    sources := mrknlib.Rectangle.[.{-1,0,1,1}, .{0,-1,1,1}, .{3,1,2,1}, .{1,3,1,2},
-                                 .{0x7fffffff,0,2,1}, .{0,2,1,0x7fffffff}];
-    for source: sources {
-        drawn, diagnostic := mrknlib.draw_texture(atlas, source, .{});
-        check(!drawn && contains(diagnostic, "source rectangle"), tprint("reject source %: %", source, diagnostic));
+    for mrknlib.Rectangle.[.{math.FLOAT32_NAN,0,1,1}, .{0,math.FLOAT32_INFINITY,1,1}] {
+        reject_source(atlas, it);
     }
-    altered := atlas;
-    altered.width = 1000;
-    drawn, diagnostic := mrknlib.draw_texture(altered, .{4, 0, 1, 1}, .{});
-    check(!drawn && diagnostic, tprint("check bounds against uploaded texture: %", diagnostic));
-    drawn, diagnostic = mrknlib.draw_texture(.{}, .{});
+    if DRAWING_RENDERER == .D3D12 {
+        for mrknlib.Rectangle.[.{-1,0,1,1}, .{0,-1,1,1}, .{3,1,2,1}, .{1,3,1,2},
+                               .{0x7fffffff,0,2,1}, .{0,2,1,0x7fffffff}] reject_source(atlas, it);
+        altered := atlas;
+        altered.width = 1000;
+        reject_source(altered, .{4, 0, 1, 1});
+    }
+    drawn, diagnostic := mrknlib.draw_texture(.{}, .{});
     check(!drawn && diagnostic, tprint("reject zero texture: %", diagnostic));
     drawn, diagnostic = mrknlib.draw_texture(stale, .{});
     check(!drawn && diagnostic, tprint("reject texture from closed window: %", diagnostic));
@@ -134,7 +134,12 @@ reject_invalid :: (atlas: mrknlib.Texture2D, stale: mrknlib.Texture2D) {
     check(!drawn && diagnostic, tprint("reject infinite size: %", diagnostic));
     drawn, diagnostic = mrknlib.draw_texture(atlas, .{0, 0, 4, 4}, .{math.FLOAT32_MAX, 0, math.FLOAT32_MAX, 4}, .{}, 0);
     check(!drawn && diagnostic, tprint("reject transformed overflow: %", diagnostic));
-    print("Rejected % source rectangles, invalid textures and transforms\n", sources.count);
+    print("Rejected source rectangles, invalid textures and transforms\n");
+}
+
+reject_source :: (texture: mrknlib.Texture2D, source: mrknlib.Rectangle) {
+    drawn, diagnostic := mrknlib.draw_texture(texture, source, .{});
+    check(!drawn && contains(diagnostic, "source rectangle"), tprint("reject source %: %", source, diagnostic));
 }
 
 check_mirrors :: (atlas: mrknlib.Texture2D, title: string, output: string) {
@@ -156,8 +161,8 @@ stale_reason :: (stale: mrknlib.Texture2D) -> string {
 }
 
 check_bad_region :: (atlas: mrknlib.Texture2D) {
-    drawn, diagnostic := mrknlib.draw_texture(atlas, .{3, 1, 2, 1}, .{300, 80, 40, 20}, .{0, 0}, 0);
-    check(!drawn && contains(diagnostic, "source rectangle") && contains(diagnostic, "inside the texture"),
+    drawn, diagnostic := mrknlib.draw_texture(atlas, .{math.FLOAT32_NAN, 1, 2, 1}, .{300, 80, 40, 20}, .{0, 0}, 0);
+    check(!drawn && contains(diagnostic, "source rectangle") && contains(diagnostic, "finite"),
           tprint("reject region with a corrective diagnostic: %", diagnostic));
     print("Rejected source region: %\n", diagnostic);
 }

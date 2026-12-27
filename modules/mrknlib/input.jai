@@ -214,6 +214,17 @@ poll_input_events :: () {
     if window.handle != null && window.reader == .LIBRARY read_events(rest_while_minimized = false);
 }
 
+enable_event_waiting :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if window.reader != .LIBRARY return false, "This program reads the events itself, so it waits for them itself.";
+    if window.event_waiting == .OFF window.event_waiting = .AFTER_NEXT_POLL;
+    return true, "";
+}
+
+disable_event_waiting :: () {
+    window.event_waiting = .OFF;
+}
+
 #scope_file
 
 #import "Basic";
@@ -227,10 +238,6 @@ using platform;
 
 DELETE_BYTE :: 0x7f;
 LAST_CODE_POINT :: 0x10ffff;
-
-sdl_failure :: (action: string) -> string {
-    return tprint("Could not % (%).", action, to_string(SDL_GetError()));
-}
 
 is_printable :: (code: SDL_Keycode) -> bool {
     return code > #char " " && code <= LAST_CODE_POINT && code != SDLK_DELETE;

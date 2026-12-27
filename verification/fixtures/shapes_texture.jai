@@ -4,6 +4,8 @@
 Win :: #import "Windows";
 capture :: #import,dir "capture";
 
+#load "renderer_check.jai";
+
 TITLE :: "mrknlib shapes texture";
 WIDTH :: 320;
 HEIGHT :: 200;
@@ -115,8 +117,10 @@ draw_with_other_textures :: () {
     use(target.texture, .{0, 0, 2, 2});
     ok, error = begin_texture_mode(target);
     check_rejected(ok, error, "Choose another texture with set_shapes_texture() before drawing into this one.");
-    ok, error = set_shapes_texture(target.texture, .{1, 0, 2, 2});
-    check_rejected(ok, error, "The source rectangle must lie inside the texture. Repeating a texture is not supported yet.");
+    if DRAWING_RENDERER == .D3D12 {
+        ok, error = set_shapes_texture(target.texture, .{1, 0, 2, 2});
+        check_rejected(ok, error, "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.");
+    }
     draw_rectangle(90, 160, 30, 30, WHITE);
     ok, error = unload_render_texture(target);
     check(ok, error);

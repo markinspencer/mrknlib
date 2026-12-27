@@ -121,7 +121,8 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
 }
 
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                         width: s32, height: s32) -> u64, string {
+                         width: s32, height: s32, float := false) -> u64, string {
+    if float return 0, "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.";
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
     return allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0);
 }
@@ -142,6 +143,14 @@ check_mesh_filter :: (id: u64, filter: TextureFilter) -> string {
 is_render_target :: (id: u64) -> bool {
     texture := find_texture(id);
     return texture != null && texture.view.ptr != 0;
+}
+
+is_float_texture :: (id: u64) -> bool {
+    return false;
+}
+
+texture_sampling :: (id: u64, queued := false) -> Sampling {
+    return .{};
 }
 
 queue_texture :: (id: u64) -> picture_id: u64 {

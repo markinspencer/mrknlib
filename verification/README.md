@@ -229,6 +229,13 @@ Run the [window scenario](scenarios/window.md) on Windows after changes to windo
 creation, event handling, size queries, or shutdown. It requires a connected
 desktop and checks recovery from failed startup in the same process.
 
+Run the [window modes scenario](scenarios/window-modes.md) after changes to
+fullscreen, borderless, maximized, minimized or hidden windows, window flags,
+positions, sizes, opacity, icons or monitors. It checks every connected monitor.
+
+Run the [event waiting scenario](scenarios/event-waiting.md) after changes to
+`read_events`, the frame clock or event waiting.
+
 ## Check keyboard and pointer input
 
 Run the [input scenario](scenarios/input.md) on Windows after changes to

@@ -135,8 +135,10 @@ draw_rectangle(20, 120, 128, 64, MAROON);
 - Rectangles, pixels and triangles show the part once. Circles, sectors, rings,
   polygons, rounded corners and thick outlines are made of pieces, and each piece
   shows it. A circle then has 36 straight sides. All this is as in raylib.
-- Lines, curves, filled ellipses, triangle strips, `draw_circle_gradient` and
-  thin outlines of round shapes stay plain.
+- The round ends of `draw_spline_basis` and `draw_spline_catmull_rom` show the
+  part too. The curves themselves stay plain.
+- Lines, filled ellipses, triangle strips, `draw_circle_gradient` and all outlines
+  without `thick` stay plain.
 - A negative width or height mirrors the part.
 - If your texture has a white spot, use it as `source`. Shapes look plain then and
   share one draw command with sprites from the same texture.
@@ -165,5 +167,5 @@ it was.
 | `Frame discarded. Call end_scissor_mode() before the frame ends.`, `Frame discarded. Call end_blend_mode() before the frame ends.` | `end_drawing` shows nothing, because the end call is missing. This error is also printed once. |
 | `begin_scissor_mode() needs the Vulkan renderer. Direct3D 12 does not support it yet.` | Build with Vulkan, the default. The calls for clips and blending return this on Direct3D 12. |
 | `Load a texture before drawing it. This one is empty or already unloaded.` | `set_shapes_texture` got an unloaded texture. |
-| `The source rectangle must lie inside the texture. Repeating a texture is not supported yet.` | Make the part smaller. |
+| `The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.` | Only on Direct3D 12. Make the part smaller. |
 | `Call end_texture_mode() before using this render texture for shapes.`, `Choose another texture with set_shapes_texture() before drawing into this one.` | A render texture cannot fill shapes while you draw into it. |
