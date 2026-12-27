@@ -254,7 +254,8 @@ These calls come from raylib's `rcamera.h`:
 
 - Animations come from `.iqm`, `.gltf` and `.glb`. `.m3d` returns an error until [R8](Roadmap.md#release-order). `load_model_animations` works without a window.
 - `frame` can lie between two poses. It repeats after the last one, and a negative frame counts back from the end. `blend` goes from 0 to 1.
-- `update_model_animation` moves the vertices on the processor, except for a mesh whose shader reads the bones and moves them itself. It changes `current_pose`, `bone_matrices`, `anim_vertices` and `anim_normals` of the model, and the meshes on the graphics card.
+- `update_model_animation` changes `current_pose` and `bone_matrices` of the model. The processor then also moves the vertices, into `anim_vertices` and `anim_normals`,
+  and sends them to the graphics card. If the vertex shader of a mesh reads `vertexBoneIndices`, it has to move the vertices itself, and both arrays stay as they are.
 - Errors: a file without animations, an animation or model that is unloaded, another number of bones than in the model, a frame that is not finite and a `blend` outside of 0 to 1.
   The model then keeps its pose.
 
