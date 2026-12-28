@@ -41,12 +41,12 @@ counted_ID3D12GraphicsCommandList_CopyBufferRegion :: (commands: *ID3D12Graphics
 
 counted_ID3D12GraphicsCommandList_CopyTextureRegion :: (commands: *ID3D12GraphicsCommandList, target: *D3D12_TEXTURE_COPY_LOCATION,
                                                         x: u32, y: u32, z: u32, source: *D3D12_TEXTURE_COPY_LOCATION, box: *D3D12_BOX) {
-    RGBA_BYTES :: 4;
     buffer := ifx source.Type == .PLACED_FOOTPRINT then source else target;
     assert(!box && buffer.Type == .PLACED_FOOTPRINT, "only whole footprint copies are counted");
     footprint := buffer.PlacedFootprint.Footprint;
+    pixel_bytes := ifx footprint.Format == .R16G16B16A16_FLOAT then 8 else 4;
     native.work.copies += 1;
-    native.work.copied_image_bytes += cast(s64) footprint.Width * footprint.Height * footprint.Depth * RGBA_BYTES;
+    native.work.copied_image_bytes += cast(s64) footprint.Width * footprint.Height * footprint.Depth * pixel_bytes;
     ID3D12GraphicsCommandList_CopyTextureRegion(commands, target, x, y, z, source, box);
 }
 

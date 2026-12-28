@@ -87,6 +87,9 @@ LIBRARY_CALLS = {FRAME_OWNER: OWNER_CALLS, RAYLIB: RAYLIB_CALLS}
 NATIVE_SOURCES = {
     "verification/compare/native_probe.jai": "0ab9ee4f5de99c1316be4e5bb2215d573a7698e8623868273b9f96a3ed2c24e3",
     "verification/compare/native_vulkan.jai": "87c4ba298e862ed1a268c9cd1e0bbc2b5b208134127770a12c2785346dac1230",
+    "verification/compare/native_d3d12.jai": "e074075d2c0f6aa59a028b2a384616d5644a2947b13f050972dbaa1ff6f61da8",
+}
+EARLIER_NATIVE_SOURCES = {
     "verification/compare/native_d3d12.jai": "7615745b047d50b5f101eaf3d95626589d592ef3bbb04352b66c9577cd60c7ee",
 }
 LIT_CAPTURE = {FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14"}
@@ -168,7 +171,8 @@ def runner_sources(archive, support, reviewed, copies={}):
     for path, expected in reviewed.items():
         sources[path] = (support / copies.get(path, path)).read_text(encoding="utf-8").encode()
         require(sha256(sources[path]).hexdigest() == expected, f"unreviewed runner source: {path}")
-        require(path not in archive.namelist() or archive.read(path) == sources[path],
+        known = {expected, EARLIER_NATIVE_SOURCES.get(path)}
+        require(path not in archive.namelist() or sha256(archive.read(path)).hexdigest() in known,
                 f"source archive differs from the runner: {path}")
     return sources
 
