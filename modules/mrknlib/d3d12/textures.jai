@@ -408,7 +408,9 @@ change_a_copy :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> s
     for y: 0..cast(s64) area.height - 1 {
         memcpy(data + (area.y + y) * levels[0].stride + area.x * pixel, pixels.data + y * row, row);
     }
-    return replace_picture(texture, .{texture.levels, levels.data}, texture.mipmapped);
+    changed := array_view(levels, 0, texture.levels);
+    opacity := ifx texture.opacity == .OPAQUE then opacity_of(pixels) else opacity_of(changed);
+    return replace_picture(texture, changed, texture.mipmapped, opacity);
 }
 
 build_levels :: (texture: *Texture_Image, count: u32) -> string {
@@ -419,7 +421,8 @@ build_levels :: (texture: *Texture_Image, count: u32) -> string {
     if error return error;
     build := ifx texture.format == FLOAT_FORMAT then build_float_mip_level else build_mip_level;
     for 1..cast(s64) count - 1 build(levels[it - 1], levels[it]);
-    return replace_picture(texture, .{count, levels.data}, mipmapped = true);
+    opacity := ifx texture.opacity == .OPAQUE then .OPAQUE else opacity_of(array_view(levels, 0, 1));
+    return replace_picture(texture, .{count, levels.data}, mipmapped = true, opacity);
 }
 
 NO_MEMORY :: "Could not allocate memory for the texture pixels.";
@@ -431,7 +434,7 @@ allocate_levels :: (texture: *Texture_Image, count: u32) -> [D3D12_REQ_MIP_LEVEL
     return levels, data;
 }
 
-replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bool) -> string {
+replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bool, opacity: Opacity) -> string {
     previous := texture.*;
     renderable := is_drawable(texture);
     replacement := texture_slot();
@@ -457,7 +460,7 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bo
     release_texture(previous.id);
     replacement.id = previous.id;
     replacement.initialized = true;
-    if !renderable replacement.opacity = opacity_of(levels);
+    replacement.opacity = opacity;
     return "";
 }
 
