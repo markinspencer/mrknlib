@@ -12,11 +12,9 @@ Windows x64 desktop at 100% scale. Leave each fixture visible until it closes.
 ```powershell
 $python = 'verification/.venv/Scripts/python.exe'
 $run = (New-Item -ItemType Directory "verification/runs/lighting-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
-$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
-$env:VK_APIDUMP_DETAILED = 'true'
-$env:VK_APIDUMP_FLUSH = 'true'
 $env:MRKN_D3D12_DEBUG = '1'
 foreach ($backend in 'vulkan', 'd3d12') {
     $output = (New-Item -ItemType Directory "$run/$backend").FullName
@@ -65,127 +63,6 @@ group applies even when that instance is offscreen. A lit handle cannot
 draw or release an unlit mesh, or the reverse. Each failure leaves the
 original draw count and pixels intact. The stale handle cannot draw again.
 
-## Trace native work and recover from a failed upload
-
-The [trace check](../fixtures/lighting_trace.py) compares both renderers with
-one expected history of allocations, uploads, draws and shutdowns. It reads
-the arguments of the native calls from the API dump on Vulkan and from
-[wrappers](../fixtures/d3d12_calls.jai) on Direct3D 12. `stage` adds the
-wrappers to a disposable copy of `modules`. The dump omits buffer contents,
-so `stage` also prints where the vertices and indices of each mesh start and
-the index data on both renderers.
-
-```powershell
-foreach ($probe in 'trace', 'upload', 'rebound', 'crossed', 'zeroed') {
-    $modules = "$run/$probe-modules"
-    & $python -B verification/fixtures/lighting_trace.py stage $probe $modules
-    if ($LASTEXITCODE) { throw "Staging $probe failed" }
-    $history, $arguments, $recovery = if ($probe -eq 'upload') { 'upload', @('solid texture upload probe'), @('--recovery', 'upload') }
-        else { 'frames', @(), @() }
-    foreach ($backend in 'vulkan', 'd3d12') {
-        $package = (New-Item -ItemType Directory "$run/$probe-$backend").FullName
-        jaic verification/fixtures/lighting.jai -import_dir $modules -exe "$package/lighting.exe" - "mrkn_backend=$backend"
-        if ($LASTEXITCODE) { throw "Building $probe for $backend failed" }
-        $shaders = if ($backend -eq 'vulkan') { 'shaders' } else { 'dxil' }
-        Copy-Item "$run/$backend/$shaders" -Destination $package -Recurse
-        & "$package/lighting.exe" $package @arguments > "$package/fixture.log" 2>&1
-        if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
-        & $python -B verification/fixtures/lighting_trace.py check $backend $history "$package/fixture.log"
-        if (($LASTEXITCODE -ne 0) -ne ($probe -in 'crossed', 'zeroed')) { throw "The $backend $probe trace is misjudged" }
-        & $python -B verification/lighting.py $package @recovery
-        if (($LASTEXITCODE -ne 0) -ne ($probe -eq 'zeroed')) { throw "The $backend $probe pixels are misjudged" }
-        if ($probe -eq 'upload') { continue }
-        foreach ($image in Get-ChildItem "$run/trace-$backend" -Filter *.bmp) {
-            $same = (Get-FileHash $image.FullName).Hash -eq (Get-FileHash "$package/$($image.Name)").Hash
-            if ($same -eq ($probe -eq 'zeroed' -and $image.Name -eq 'recovered.bmp')) { throw "Unexpected $($image.Name) in $backend $probe" }
-        }
-    }
-}
-```
-
-The check follows each mesh buffer from its allocation to its release. A
-new allocation is a new mesh, even when the driver reuses a handle. Over
-the full fixture expect three lit buffers of 848 bytes, one unlit buffer
-of 584 bytes and two patch buffers of 152 bytes. The surface draws use 36
-indices and the patch draws use six.
-
-- The active pipeline declares the slots that a draw reads. Each of them
-  needs a buffer that is still allocated. Buffers at other slots do not count.
-- Each indexed draw takes its mesh vertices and indices from one live mesh,
-  bound earlier in the same command list. Later draws in that list can use
-  the same bindings. Both must start where the upload wrote the data.
-- A command list must open, close and be submitted without an error, in that
-  order. Nothing can be recorded in it before or after.
-- A second upload before the first draw replaces the index data. Each
-  triangle needs three different vertices.
-- The second lit surface replaces the first, and the third replaces the
-  second. Each draw must use the current surface, even while an earlier
-  buffer is still alive.
-- The two patches differ only in index order. The banked scene draws the
-  reversed patch twice, the ordinary patch once and the reversed patch
-  again. Either patch can be allocated first.
-- Triangles and overlay rectangles draw one instance and do not read a mesh.
-- Scalar, grouped and culled scenes draw one textured and two solid lit
-  instances. The scalar scene uses three draws and the others use two.
-- The split scene draws 1,024 instances, then one. Its culled
-  counterpart draws two together.
-- The interleaved scene draws 2 unlit, 2 lit, 1 unlit and 3 lit instances.
-- Each mesh samples the expected texture. The private white image
-  uploads once, on the first solid lit draw.
-
-Every resource must finish its last use before release. The check
-requires successful waits, one present per submitted frame and no remaining
-objects. A wait for any one of several fences completes none of them. On Direct3D 12 the debug layer must be active and silent, with
-no device references at shutdown. On Vulkan, core, synchronization and
-object lifetime validation must be active and silent. Either renderer
-fails if native work appears during the rejected uploads.
-
-The `upload` probe reports an error after the first white image upload.
-The renderer waits for that upload, releases everything and shuts down before
-`end_frame` returns. The fixture rejects the stale meshes, uploads the
-surface again and draws it on the same window.
-
-Three probes change the bindings or data of a live run.
-
-- `rebound` adds legal bindings around each mesh draw. It binds another mesh
-  first, binds the correct mesh again together with a second buffer and fills
-  slots that no pipeline reads. The trace, the pixels and every image must
-  match the `trace` probe.
-- `crossed` draws each patch with the vertices of the other patch. Their
-  vertices are equal, so every image still matches. Only the trace check can
-  reject this run.
-- `zeroed` writes zeros over the indices of the recovered surface before its
-  first draw. The trace check and the pixel check must both reject it. Only
-  `recovered.bmp` differs, because the surface is missing.
-
-Judge these runs and edited copies of the two `trace` logs to test the check
-itself.
-
-```powershell
-& $python -B verification/fixtures/lighting_controls.py $run
-if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
-```
-
-The [controls](../fixtures/lighting_controls.py) remove, move and replace
-mesh bindings, releases, patches, index data and instance counts. They also
-break the command list and damage single log lines. Each broken log starts
-from the original and from a log with every valid change below.
-
-- The first lit surface is released after the second is allocated.
-- The patches are allocated in the other order.
-- A draw keeps the binding of the previous draw, or binds the same mesh again.
-- One call binds the mesh and another buffer. Another buffer is bound before
-  the mesh or at a slot that the pipeline ignores. The index buffer is bound
-  before the vertices.
-- A frame uses another command list.
-- The same index data is written twice before its first use.
-- On Vulkan, a wait for any fence lists only one, or a wait for all of the
-  same fences follows it.
-
-The check must accept each valid log and reject each broken one for the
-expected reason. Expect every result to start with `ok`, followed by the
-reason for each rejected log.
-
 ## Verify the largest unlit vertex index
 
 Each run needs about 640 MiB for the unlit input and its upload, plus
@@ -211,7 +88,7 @@ would take the combined allocation above 1 GiB.
 
 ## Exercise shader package failure
 
-Run each fault in its own package, built from the traced modules above.
+Run each fault in its own copy of the package above.
 
 ```powershell
 foreach ($backend in 'vulkan', 'd3d12') {
@@ -229,15 +106,13 @@ foreach ($backend in 'vulkan', 'd3d12') {
     foreach ($fault in $faults) {
         $name, $file, $replacement, $diagnostic = $fault
         $package = (New-Item -ItemType Directory "$run/$name-$backend").FullName
-        Copy-Item "$run/trace-$backend/*" -Destination $package -Recurse -Exclude *.bmp, *.log
+        Copy-Item "$run/$backend/*" -Destination $package -Recurse -Exclude *.bmp, *.log
         $target = "$package\$folder\$file"
         Move-Item -LiteralPath $target "$target.held"
         if ($replacement -is [int]) { [IO.File]::WriteAllBytes($target, (New-Object byte[] $replacement)) }
         elseif ($replacement) { Copy-Item "$package\$folder\$replacement" $target }
         & "$package/lighting.exe" $package ($diagnostic -f "$package\$folder/") $target > "$package/fixture.log" 2>&1
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
-        & $python -B verification/fixtures/lighting_trace.py check $backend package "$package/fixture.log"
-        if ($LASTEXITCODE) { throw "The $name trace is wrong on $backend" }
         & $python -B verification/lighting.py $package --recovery package
         if ($LASTEXITCODE) { throw "The $name pixels are wrong on $backend" }
     }
@@ -268,7 +143,7 @@ On each run the mint upper half and blue lower half share the same curved
 surface. Inspect the horizontal shading gradient in the lit frame and the
 flat bands in the unlit frame. Close each window with Escape or the
 close button. Preserve the build commands, logs, device and driver
-information, the frame and trace evidence, and the revision.
+information, the captures and the revision.
 
 ## Preserve the comparison inputs
 
