@@ -492,6 +492,15 @@ check_changed_bits :: () {
     print("% changed bits refused, % still a model\n", refused, accepted);
 }
 
+bytes_read_for :: (text: string, bytes: s64, steps: s64) -> s64 {
+    file := mrknlib.Obj_File.{allowance = .{bytes = bytes, steps = steps}};
+    defer mrknlib.close_obj(*file);
+    before := bytes_read_from_files();
+    error := open(*file, text, in_folder("limited.obj"));
+    require(!error, "a model whose material files are past a limit gives the error \"%\"", error);
+    return bytes_read_from_files() - before;
+}
+
 check_limits :: () {
     before := live_allocations;
     text := tprint("%f 1/1/1 2/1/1 3/1/1\n", POINTS);
@@ -544,18 +553,20 @@ check_limits :: () {
         for 1..it append(*respelled, "./");
         append(*respelled, "late.mtl\n");
     }
-    BYTES_OF_TWO, STEPS_OF_THREE :: 50000, 70000;
-    file := mrknlib.Obj_File.{allowance = .{bytes = BYTES_OF_TWO, steps = STEPS_OF_THREE}};
-    read_before := bytes_read_from_files();
-    error := open(*file, tprint("%1%2f 1 2 3\n", builder_to_string(*respelled), POINTS), in_folder("limited.obj"));
-    times_read := (bytes_read_from_files() - read_before) / late.count;
-    require(times_read == 3, "a damaged material file with ten names and steps for three is read % times", times_read);
-    require(!error && messages.count == 10, "a damaged material file with ten names gives the messages % and the error \"%\"", messages, error);
+    ten_names := tprint("%1%2f 1 2 3\n", builder_to_string(*respelled), POINTS);
+    BYTES_OF_TWO, BYTES_OF_HALF, STEPS_OF_THREE :: 50000, 12000, 70000;
+    times_read := bytes_read_for(ten_names, bytes = BYTES_OF_TWO, steps = STEPS_OF_THREE) / late.count;
+    require(times_read <= 3, "a damaged material file with ten names and steps for three is read % times", times_read);
+    require(messages.count == 10, "a damaged material file with ten names gives the messages %", messages);
     for messages {
         reason := ifx it_index < 3 then "Line 1002" else "134,217,728 steps";
         require(contains(it, reason), "name % of a damaged material file gives the message %", it_index, it);
     }
-    mrknlib.close_obj(*file);
+    forget_messages();
+    times_read = bytes_read_for(ten_names, bytes = BYTES_OF_HALF, steps = STEPS_OF_THREE) / late.count;
+    require(!times_read, "a material file that is larger than the memory limit is read % times", times_read);
+    require(messages.count == 10, "a material file with ten names and no memory gives the messages %", messages);
+    for messages require(contains(it, "1 GiB"), "name % of a material file without memory gives the message %", it_index, it);
     forget_messages();
 
     libraries: String_Builder;

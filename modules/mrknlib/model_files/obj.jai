@@ -473,10 +473,9 @@ add_library :: (file: *Obj_File, name: string) -> error: string {
 
     path, unusable := path_beside(file.name, name);
     before_reading := file.allowance;
-    if !unusable unusable = spend_steps(*before_reading, size_on_disk(path));
+    if !unusable unusable = spend_on_text(*before_reading, size_on_disk(path));
     if !unusable library.bytes, unusable = read_file_data(path);
-    if !unusable unusable = spend(*file.allowance, library.bytes.count);
-    if !unusable unusable = spend_steps(*file.allowance, library.bytes.count);
+    if !unusable unusable = spend_on_text(*file.allowance, library.bytes.count);
     if !unusable unusable = read_materials(file, cast(string) library.bytes);
     if unusable {
         logging.warn("%: The materials of \"%\" are left out. %", file.name, name, unusable);
@@ -485,6 +484,11 @@ add_library :: (file: *Obj_File, name: string) -> error: string {
         file.allowance.bytes = bytes_left;
     }
     return "";
+}
+
+spend_on_text :: (allowance: *Allowance, bytes: s64) -> error: string {
+    refused := spend_steps(allowance, bytes);
+    return ifx refused then refused else spend(allowance, bytes);
 }
 
 read_materials :: (file: *Obj_File, text: string) -> error: string {
