@@ -10,7 +10,6 @@ Win :: #import "Windows";
 TITLE :: "mrknlib own shaders";
 WIDTH :: 400;
 HEIGHT :: 200;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 
 NO_SHADER :: "Provide a loaded shader. This one is empty or already unloaded.";
 PURE_RED :: Color.{255, 0, 0, 255};
@@ -1351,30 +1350,6 @@ GLSL);
     accept(#code unload_shader(skies));
 }
 
-check_refused_3d :: () {
-    refused :: ($call: string) -> string {
-        return #run tprint("% needs the Vulkan renderer. Direct3D 12 does not support it yet.", call);
-    }
-    dot := solid_texture(PURE_GREEN);
-    camera := window_camera();
-    start_frame();
-    begin_view();
-    begin(swap);
-    refuse(refused("draw_cube() with an own shader"), #code draw_cube(at(20, 20, 100), 40, 40, 40, HIDDEN));
-    refuse(refused("draw_triangle_3d() with an own shader"), #code draw_triangle_3d(at(0, 0, 100), at(0, 50, 100), at(50, 50, 100), HIDDEN));
-    refuse(refused("draw_line_3d() with an own shader"), #code draw_line_3d(at(0, 0, 100), at(50, 50, 100), HIDDEN));
-    refuse(refused("draw_billboard() with an own shader"), #code draw_billboard(camera, dot, at(20, 20, 100), 20));
-    end();
-    draw_box(60, 0, 20, 20, 100, PURE_RED);
-    paint(*expected, 60, 0, 20, 20, PURE_RED);
-    end_view();
-    begin(swap);
-    fill(100, 0, 20, 20, BRICK, SWAPPED_BRICK);
-    end();
-    show("refused-3d");
-    accept(#code unload_texture(dot));
-}
-
 check_depth_in_a_shader :: () {
     target := new_target(20, 20);
     nearness := shader_from("", NEARNESS);
@@ -1417,11 +1392,9 @@ check_all :: (name: string) {
     check_numbers_of_corners();
     check_front_faces();
     check_moved_lines();
-    if VULKAN {
-        check_3d_shapes();
-        check_billboards();
-        check_normals();
-    } else check_refused_3d();
+    check_3d_shapes();
+    check_billboards();
+    check_normals();
     check_depth_in_a_shader();
     check_with_other_scopes();
     check_nested_and_missing_ends();
