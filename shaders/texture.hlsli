@@ -4,6 +4,9 @@ Texture2D<float4> image : register(t0);
 #else
 cbuffer TextureParameters : register(b1) {
     uint premultiplied;
+    uint textureFilter;
+    uint textureWrap;
+    uint textureSmallerLevels;
 };
 #endif
 

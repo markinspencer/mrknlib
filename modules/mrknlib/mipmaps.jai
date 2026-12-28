@@ -34,6 +34,25 @@ build_mip_level :: (source: Mip_Level, target: Mip_Level) {
     }
 }
 
+build_float_mip_level :: (source: Mip_Level, target: Mip_Level) {
+    Pixel :: [4] Half.Float16;
+    for y: 0..target.height - 1 {
+        top, bottom := y * source.height / target.height, (y + 1) * source.height / target.height;
+        for x: 0..target.width - 1 {
+            left, right := x * source.width / target.width, (x + 1) * source.width / target.width;
+            sum: [4] float64;
+            for sy: top..bottom - 1 for sx: left..right - 1 {
+                color := cast(*Pixel) (source.pixels + sy * source.stride + sx * size_of(Pixel));
+                for *channel, c: sum channel.* += ifx c == 3 then min(color.*[c], 1) else color.*[c];
+            }
+            count := cast(float64) ((right - left) * (bottom - top));
+            output := cast(*Pixel) (target.pixels + y * target.stride + x * size_of(Pixel));
+            for channel, c: sum output.*[c] = Half.float32_to_float16(cast(float32) (channel / count));
+        }
+    }
+}
+
 #scope_file
 
 #import "Basic";
+Half :: #import "Float16";

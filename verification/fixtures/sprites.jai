@@ -113,13 +113,6 @@ reject_invalid :: (atlas: mrknlib.Texture2D, stale: mrknlib.Texture2D) {
     for mrknlib.Rectangle.[.{math.FLOAT32_NAN,0,1,1}, .{0,math.FLOAT32_INFINITY,1,1}] {
         reject_source(atlas, it);
     }
-    if DRAWING_RENDERER == .D3D12 {
-        for mrknlib.Rectangle.[.{-1,0,1,1}, .{0,-1,1,1}, .{3,1,2,1}, .{1,3,1,2},
-                               .{0x7fffffff,0,2,1}, .{0,2,1,0x7fffffff}] reject_source(atlas, it);
-        altered := atlas;
-        altered.width = 1000;
-        reject_source(altered, .{4, 0, 1, 1});
-    }
     drawn, diagnostic := mrknlib.draw_texture(.{}, .{});
     check(!drawn && diagnostic, tprint("reject zero texture: %", diagnostic));
     drawn, diagnostic = mrknlib.draw_texture(stale, .{});

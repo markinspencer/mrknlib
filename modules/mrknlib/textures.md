@@ -49,8 +49,7 @@ the image. There `UpdateTexture` takes one byte per pixel for a gray image, here
 
 An image with `mipmaps` above 1 brings its own smaller levels along, for example
 after [`image_mipmaps`](image-editing.md#size-and-direction). `tiles.mipmaps` has
-the same number. On Direct3D 12 this is the only way to smaller levels for a
-[mesh](3d.md#the-texture-on-a-mesh).
+the same number.
 
 ### Pixels from memory
 
@@ -94,8 +93,8 @@ texture_with_gaps :: (pixels: [] u8, width: int, height: int, stride: int) -> Te
 }
 ```
 
-If you want [smaller levels](#averages-on-both-renderers), make them in `image` before
-`load_texture_from_image`.
+If you want [smaller levels](#smaller-levels), call `gen_texture_mipmaps(*texture)`
+after it.
 
 ### Smaller levels
 
@@ -108,8 +107,8 @@ gen_texture_mipmaps(*floor);
 ```
 
 `gen_texture_mipmaps(*texture)` makes all levels from the full-size picture and
-sets `mipmaps`. The handle stays the same. It returns `ok, error` and needs the
-Vulkan renderer. It waits for the graphics card, so call it while loading.
+sets `mipmaps`. The handle stays the same. It returns `ok, error`. It waits for the
+graphics card, so call it while loading.
 
 It works for render textures too. After you draw into one or change a texture,
 the smaller levels still show the old picture until you call it again.
@@ -122,46 +121,12 @@ Colors are averaged as stored, without regard to alpha.
 A 64 by 64 texture grows from 16,384 to 21,844 bytes. `draw_texture` uses the
 smaller levels only after [`set_texture_filter`](#filter).
 
-### Averages on both renderers
+### Smaller levels from an image
 
-[`image_mipmaps`](image-editing.md#size-and-direction) works on both renderers, but it
-resizes smoothly and gives slightly other colors. A row of eight pixels, the first one
-with red 255 and the rest black, starts with red 128, 64 and 32 in the smaller levels of
+[`image_mipmaps`](image-editing.md#size-and-direction) makes them in memory. It resizes
+smoothly and gives slightly other colors. A row of eight pixels, the first one with red
+255 and the rest black, starts with red 128, 64 and 32 in the smaller levels of
 `gen_texture_mipmaps`. With `image_mipmaps` it is 128, 62 and 29.
-
-If you need the averages on Direct3D 12 too, let `image_mipmaps` make the room and write
-the levels yourself. This procedure gives the bytes of `gen_texture_mipmaps`:
-
-```jai
-average_levels :: (image: Image) {
-    for 1..image.mipmaps - 1 {
-        large, small := image_level(image, it - 1), image_level(image, it);
-        for y: 0..small.height - 1 for x: 0..small.width - 1 {
-            left, right := x * large.width / small.width, (x + 1) * large.width / small.width;
-            top, bottom := y * large.height / small.height, (y + 1) * large.height / small.height;
-            count := (right - left) * (bottom - top);
-            for channel: 0..3 {
-                sum := count / 2;
-                for from_y: top..bottom - 1 for from_x: left..right - 1 {
-                    sum += large.data[(from_y * large.width + from_x) * 4 + channel];
-                }
-                small.data[(y * small.width + x) * 4 + channel] = xx (sum / count);
-            }
-        }
-    }
-}
-```
-
-It expects four bytes per pixel, so choose that format first:
-
-```jai
-image, error := load_image("floor.png");
-defer unload_image(image);
-image_format(*image, .UNCOMPRESSED_R8G8B8A8);
-image_mipmaps(*image);
-average_levels(image);
-floor := load_texture_from_image(image);
-```
 
 You can also put finished levels behind the picture in `data`, from large to small, and
 write their number into `mipmaps`:
@@ -213,14 +178,13 @@ while !window_should_close() {
 - A successful `update_texture`, `gen_texture_mipmaps` or `load_image_from_texture`
   can carry out the drawings into render textures so far, and `cancel_frame`
   cannot take those back. A refused call changes nothing.
-- This needs the Vulkan renderer.
 
 ## Read a texture back
 
 `load_image_from_texture(texture)` copies the pixels of a texture into an
 [image](image-editing.md). You own the image. Free it with `unload_image`.
 
-This draws a badge once and saves it, without a frame. It needs Vulkan:
+This draws a badge once and saves it, without a frame:
 
 ```jai
 badge := load_render_texture(64, 64);
@@ -319,8 +283,7 @@ A negative width or height in `source` mirrors the part. The sign of a size in
 error you can go on drawing in the same frame.
 
 `source` may be larger than the texture or cross its edge. The
-[wrap mode](#wrap) decides what appears there. Direct3D 12 returns an error
-instead.
+[wrap mode](#wrap) decides what appears there.
 
 ## Frames and buttons of any size
 
@@ -408,10 +371,6 @@ picture of 100 by 100 pixels appears eight times side by side.
 `set_texture_filter` and `set_texture_wrap` return `ok, error`. They need a live
 texture. For a render texture use `target.texture`. `resize_render_texture` keeps
 both settings.
-
-On Direct3D 12 the two settings change [meshes](3d.md#the-texture-on-a-mesh) only, and
-2D pictures stay sharp. The anisotropic filters and the mirrored wrap modes return an
-error there.
 
 ## Render textures
 
@@ -546,7 +505,7 @@ draw_texture(lights.texture, 0, 0, .{70, 70, 70, 255});
   `load_image_from_texture` returns them.
 - Alpha never counts as more than 1.
 - The window still shows everything above 255 as 255.
-- Other formats return an error. This needs the Vulkan renderer.
+- Other formats return an error.
 
 The [render texture example](../../examples/targets.jai) draws one picture
 twice.

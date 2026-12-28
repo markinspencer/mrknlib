@@ -132,8 +132,7 @@ The fixture needs no rounding tolerance.
 3. The fixture closes the first window with an unsubmitted sprite and
    reopens it. Check for rejection of a stale texture, of source rectangles,
    positions, sizes, origins and angles that are not finite, and of overflow.
-   Direct3D 12 must also reject a source outside the texture, even with a
-   forged texture width. On Vulkan it [repeats](texture-images.md#filter-and-wrap).
+   A source outside the texture [repeats](texture-images.md#filter-and-wrap).
    In `restart.bmp`, expect the full 4 by 4 atlas at
    (200, 120) and two 64 by 64 cells starting at (136, 148).
 

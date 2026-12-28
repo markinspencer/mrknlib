@@ -18,7 +18,7 @@ The program builds as soon as it uses the new names, and then it does something 
 | Inside `begin_texture_mode`, `get_render_width()` and `get_render_height()` give the size of the [render texture](textures.md#render-textures). `drawable_size()` always gave that of the window. | Save the size before `begin_texture_mode`. |
 | While the window is minimized, they [keep the size from before](windows.md#size-and-place). `drawable_size()` gave 0. | Ask `is_window_minimized()`. |
 | `draw_circle_lines` with a negative `thick` draws [outside of the circle](shapes.md#outlines). `draw_circle_outline` drew nothing. | Call it only if `thick` is positive. |
-| With Vulkan a texture loaded from an image that already has smaller levels starts with [`.TRILINEAR`](textures.md#filter), so an enlarged sprite gets smooth. | Load the sprite from `image_level(image, 0)` alone. If you never shrink it, `.POINT` is enough. |
+| A texture loaded from an image that already has smaller levels starts with [`.TRILINEAR`](textures.md#filter), so an enlarged sprite gets smooth. | Load the sprite from `image_level(image, 0)` alone. If you never shrink it, `.POINT` is enough. |
 
 **Window and time**
 
@@ -64,7 +64,7 @@ The program builds as soon as it uses the new names, and then it does something 
 | --- | --- |
 | A 32-bit BMP whose fourth bytes are all 0 is solid. As a sprite it used to be invisible. | Do not draw the sprite. |
 | `load_texture` no longer refuses PNG and JPEG files above 128 MiB or 16777216 pixels. | [Set limits of your own.](images.md#large-files) |
-| `image_mipmaps` makes smooth smaller sizes of a picture. They used to be averages. | [Averages of the pixels](textures.md#averages-on-both-renderers) |
+| `image_mipmaps` makes smooth smaller sizes of a picture. They used to be averages. | [Averages of the pixels](textures.md#smaller-levels) with `gen_texture_mipmaps` |
 | `load_model` returns a model with an `id` even after an error. | Check the error, and [unload that model too](models.md#errors). |
 | `unload_model(model)` does not empty your variable. `release_model(*model)` did. | `model = .{}` afterwards |
 
@@ -250,7 +250,7 @@ your program uses.
 | `release_texture(texture)` | `unload_texture(texture)` |
 | `load_texture(path = path)` | `load_texture(file_name = path)`, without the old [limits for PNG and JPEG](images.md#large-files) |
 | `create_texture(width, height, pixels)` | `load_texture_from_image(.{data = pixels, width = width, height = height})` |
-| `create_texture_with_mipmaps(width, height, pixels)` | An image with [averages of the pixels](textures.md#averages-on-both-renderers), then `load_texture_from_image(image)` |
+| `create_texture_with_mipmaps(width, height, pixels)` | `load_texture_from_image(image)`, then [`gen_texture_mipmaps(*texture)`](textures.md#smaller-levels) |
 | The `stride` of both calls | 0 meant `width * 4`. For a larger one [copy the first `width * 4` bytes of each row](textures.md#rows-with-gaps). Make smaller levels from that copy before you upload it. |
 | `Texture` | `Texture2D`, now with `mipmaps` and `format` |
 | `Texture_Filter` | `TextureFilter` |
@@ -388,7 +388,7 @@ camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
 | `min` and `max` of a loaded model | `get_model_bounding_box(model)` |
 | `release_model(*model)` | `unload_model(model)`, also [after an error](models.md#errors). Your variable keeps its values. Textures and shaders [stay loaded](models.md#who-frees-what). |
 
-The old filters `.NEAREST` and `.LINEAR` read only the full-size picture. With Vulkan
+The old filters `.NEAREST` and `.LINEAR` read only the full-size picture.
 `.POINT` and `.BILINEAR` also take smaller levels, so load a texture without them for
 the old look.
 
@@ -587,8 +587,8 @@ imports a name.
 | `draw_cube`, `draw_sphere`, `draw_cylinder`, `draw_capsule`, `draw_plane`, `draw_grid` and others, `draw_cube_wires` and others with `_wires` | [Shapes in 3D](shapes-3d.md) |
 | `begin_scissor_mode`, `end_scissor_mode` | [Draw only inside a rectangle](drawing-modes.md#draw-inside-a-rectangle) |
 | `begin_blend_mode`, `end_blend_mode`, `set_blend_factors`, `set_blend_factors_separate` | [Mix colors](drawing-modes.md#mix-colors-with-what-is-already-there) with what is already drawn |
-| `load_texture_from_image`, `load_image_from_texture`, `update_texture` | Make a texture [from an image](textures.md#from-an-image), [read it back](textures.md#read-a-texture-back) or [change its pixels](textures.md#change-the-pixels), the last one Vulkan only |
-| `set_texture_filter`, `set_texture_wrap`, `gen_texture_mipmaps` | [Smooth](textures.md#filter), [repeated](textures.md#wrap) and [strongly shrunk](textures.md#smaller-levels) textures, in 2D with Vulkan only |
+| `load_texture_from_image`, `load_image_from_texture`, `update_texture` | Make a texture [from an image](textures.md#from-an-image), [read it back](textures.md#read-a-texture-back) or [change its pixels](textures.md#change-the-pixels) |
+| `set_texture_filter`, `set_texture_wrap`, `gen_texture_mipmaps` | [Smooth](textures.md#filter), [repeated](textures.md#wrap) and [strongly shrunk](textures.md#smaller-levels) textures |
 | `draw_texture_npatch` | [Frames and buttons of any size](textures.md#frames-and-buttons-of-any-size) |
 | `take_screenshot`, `load_image_from_screen` | [Save or read what the window shows](textures.md#take-a-screenshot), Vulkan only |
 | `toggle_fullscreen`, `set_window_size`, `set_window_title`, `set_window_icon` and others | [Change the open window](windows.md) and ask about the monitors |

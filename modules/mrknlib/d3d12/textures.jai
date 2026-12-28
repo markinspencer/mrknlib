@@ -1,0 +1,499 @@
+create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                   width: s32, height: s32, pixels: [] u8, supplied_levels: s32 = 1) -> u64, string {
+    if width <= 0 || height <= 0 return 0, "Texture dimensions must be positive.";
+    if !pixels.data || pixels.count < cast(s64) width * height * 4 return 0, "Texture data must contain every row of RGBA8 pixels.";
+    id, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels, supplied_levels);
+    return id, error;
+}
+
+create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                         width: s32, height: s32, float := false) -> u64, string {
+    if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
+    format := ifx float then FLOAT_FORMAT else FORMAT;
+    id, error := allocate_texture(window, drawable_width, drawable_height, width, height, .{}, format = format);
+    return id, error;
+}
+
+texture_size :: (id: u64) -> s32, s32, bool {
+    texture := find_texture(id);
+    if !texture return 0, 0, false;
+    return xx texture.width, xx texture.height, texture.initialized || texture.queued_id != 0;
+}
+
+check_mesh_filter :: (id: u64) -> string {
+    return "";
+}
+
+has_mip_levels :: (id: u64) -> bool {
+    return find_texture(id).mipmapped;
+}
+
+is_opaque_texture :: (id: u64) -> bool {
+    return find_texture(id).opaque || is_render_target(id);
+}
+
+is_render_target :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && is_drawable(texture);
+}
+
+is_float_texture :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && texture.format == FLOAT_FORMAT;
+}
+
+texture_sampling :: (id: u64, queued := false) -> Sampling {
+    texture := find_texture(id, queued);
+    return ifx texture then texture.sampling else .{};
+}
+
+set_texture_filter :: (id: u64, filter: TextureFilter) -> has_smaller_levels: bool {
+    texture := find_texture(id);
+    texture.sampling.filter = filter;
+    texture.sampling.smaller_levels = texture.levels > 1;
+    return texture.sampling.smaller_levels;
+}
+
+set_texture_wrap :: (id: u64, wrap: TextureWrap) {
+    find_texture(id).sampling.wrap = wrap;
+}
+
+queue_texture :: (id: u64) -> picture_id: u64 {
+    texture := find_texture(id);
+    if !texture return 0;
+    texture.queued_id = texture.picture_id;
+    return texture.picture_id;
+}
+
+release_finished_textures :: (waiting: [] Batch, shaders: Shader_Draws, output_id: u64) {
+    for *texture: renderer.images.textures {
+        if !texture.queued_id || texture.queued_id == output_id continue;
+        needed := false;
+        for waiting if !needed needed = it.texture_id == texture.queued_id || it.output_id == texture.queued_id;
+        if !needed unqueue_texture(texture);
+    }
+}
+
+discard_draws :: () {
+    discard_meshes();
+    for *texture: renderer.images.textures if texture.queued_id unqueue_texture(texture);
+}
+
+release_texture :: (id: u64) -> bool {
+    texture := find_texture(id);
+    if !texture return false;
+    texture.id = 0;
+    if !texture.queued_id && renderer.work == .IDLE destroy_texture(texture);
+    return true;
+}
+
+read_texture :: (id: u64, pixels: [] u8) -> bool, string {
+    texture := find_texture(id);
+    if !texture return false, "Invalid or released texture.";
+    if !texture.initialized return false, "The render target has no submitted contents.";
+    levels, bytes := packed_levels(texture, 1, pixels.data);
+    if !pixels.data || pixels.count < bytes return false, "Texture readback buffer is too short.";
+    error := wait_for_frame();
+    if error return false, shutdown_after_error(error);
+    error = transfer_texture(texture, .READBACK, .{1, levels.data});
+    if error && renderer.retiring error = shutdown_after_error(error);
+    return !error, error;
+}
+
+Pixel_Area :: struct {
+    x, y, width, height: s32;
+}
+
+update_texture :: (id: u64, area: Pixel_Area, pixels: [] u8) -> bool, string {
+    texture := find_texture(id);
+    if !texture return false, "Invalid or released texture.";
+    error := wait_for_frame();
+    if error return false, shutdown_after_error(error);
+    keeps_queued_picture := texture.queued_id && !is_drawable(texture);
+    error = ifx keeps_queued_picture then change_a_copy(texture, area, pixels) else change_in_place(texture, area, pixels);
+    if error && renderer.retiring error = shutdown_after_error(error);
+    return !error, error;
+}
+
+generate_mipmaps :: (id: u64) -> levels: s32, error: string {
+    texture := find_texture(id);
+    if !texture return 0, "Invalid or released texture.";
+    error := wait_for_frame();
+    if error return 0, shutdown_after_error(error);
+    count := mip_level_count(texture.width, texture.height);
+    error = build_levels(texture, count);
+    if error && renderer.retiring error = shutdown_after_error(error);
+    return ifx error then 0 else xx count, error;
+}
+
+#scope_module
+
+FLOAT_FORMAT :: DXGI_FORMAT.R16G16B16A16_FLOAT;
+
+Texture_Image :: struct {
+    id, picture_id, queued_id: u64;
+    width, height: u32;
+    levels: u32 = 1;
+    format: DXGI_FORMAT = FORMAT;
+    initialized, mipmapped, opaque: bool;
+    sampling: Sampling;
+    image: *ID3D12Resource;
+    state: D3D12_RESOURCE_STATES;
+    rtv: *ID3D12DescriptorHeap;
+    view: D3D12_CPU_DESCRIPTOR_HANDLE;
+    binding: D3D12_GPU_DESCRIPTOR_HANDLE;
+}
+
+Images :: struct {
+    textures: [..] Texture_Image;
+    heap: *ID3D12DescriptorHeap;
+    capacity: u32;
+    staging: *ID3D12Resource;
+    solid_texture: Texture_Image;
+}
+
+find_texture :: (id: u64, queued := false) -> *Texture_Image {
+    if !id || renderer.retiring return null;
+    for *texture: renderer.images.textures {
+        key := ifx queued then texture.queued_id else texture.id;
+        if key == id return texture;
+    }
+    return null;
+}
+
+lost_textures :: (batches: [] Batch) -> error: string {
+    for batch: batches {
+        if batch.output_id && !find_texture(batch.output_id, queued = true) {
+            return "Renderer reset before presentation. Recreate the render targets.";
+        }
+        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
+            return "Renderer reset before presentation. Recreate the textures.";
+        }
+    }
+    return "";
+}
+
+batch_texture :: (batch: Batch) -> *Texture_Image {
+    if batch.mesh && !batch.texture_id return *renderer.images.solid_texture;
+    return find_texture(batch.texture_id, queued = true);
+}
+
+draws_into_floats :: (batch: Batch) -> bool {
+    return batch.output_id && find_texture(batch.output_id, queued = true).format == FLOAT_FORMAT;
+}
+
+sampling_values :: (texture: *Texture_Image, batch: Batch) -> [4] u32 {
+    Stored_Alpha :: enum u32 { STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; }
+    stored := Stored_Alpha.STRAIGHT;
+    if is_drawable(texture) stored = ifx texture.format == FLOAT_FORMAT then .PREMULTIPLIED_FLOAT else .PREMULTIPLIED;
+    if batch.mesh return .[xx stored, 0, 0, 0];
+    using batch.sampling;
+    return .[xx stored, xx filter, ifx outside then cast(u32) wrap + 1 else 0, xx smaller_levels];
+}
+
+move :: (texture: *Texture_Image, wanted: D3D12_RESOURCE_STATES) {
+    if texture.state == wanted return;
+    transition(texture.image, texture.state, wanted);
+    texture.state = wanted;
+}
+
+collect_images :: () {
+    using renderer.images;
+    release(staging);
+    staging = null;
+    for *texture: textures if texture.image && !texture.id && !texture.queued_id destroy_texture(texture);
+}
+
+destroy_images :: () {
+    using renderer.images;
+    release(staging);
+    release(heap);
+    destroy_texture(*solid_texture);
+    for *texture: textures destroy_texture(texture);
+    array_free(textures);
+}
+
+prepare_bindings :: () -> string {
+    using renderer.images;
+    count := cast(u32) (solid_texture.image != null);
+    for *texture: textures if texture.queued_id count += 1;
+    if !count return "";
+    if count > capacity {
+        desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .CBV_SRV_UAV, NumDescriptors = count, Flags = .SHADER_VISIBLE};
+        iid := #run guid_from_text(ID3D12DescriptorHeap_UUID);
+        replacement: *ID3D12DescriptorHeap;
+        hr := ID3D12Device_CreateDescriptorHeap(renderer.device, *desc, *iid, xx *replacement);
+        if hr < 0 return failure("CreateDescriptorHeap for texture bindings", hr);
+        release(heap);
+        heap = replacement;
+        capacity = count;
+    }
+    cpu: D3D12_CPU_DESCRIPTOR_HANDLE;
+    gpu: D3D12_GPU_DESCRIPTOR_HANDLE;
+    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(heap, *cpu);
+    ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(heap, *gpu);
+    stride := ID3D12Device_GetDescriptorHandleIncrementSize(renderer.device, .CBV_SRV_UAV);
+    if solid_texture.image bind_texture(*solid_texture, *cpu, *gpu, stride);
+    for *texture: textures if texture.queued_id bind_texture(texture, *cpu, *gpu, stride);
+    return "";
+}
+
+prepare_solid_texture :: () -> string {
+    texture := *renderer.images.solid_texture;
+    texture.width = 1;
+    texture.height = 1;
+    error := create_texture_image(texture, renderable = false);
+    if error return error;
+    white := u8.[255, 255, 255, 255];
+    level := Mip_Level.{white.data, 1, 1, white.count};
+    error = transfer_texture(texture, .UPLOAD, .{1, *level});
+    if error return error;
+    return wait_for_frame();
+}
+
+#scope_file
+
+is_drawable :: (texture: *Texture_Image) -> bool {
+    return texture.view.ptr != 0;
+}
+
+pixel_bytes :: (texture: *Texture_Image) -> s64 {
+    return ifx texture.format == FLOAT_FORMAT then 8 else 4;
+}
+
+packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [D3D12_REQ_MIP_LEVELS] Mip_Level, bytes: s64 {
+    levels: [D3D12_REQ_MIP_LEVELS] Mip_Level;
+    width, height: s64 = texture.width, texture.height;
+    bytes: s64;
+    for * array_view(levels, 0, count) {
+        it.* = .{pixels + bytes, width, height, width * pixel_bytes(texture)};
+        bytes += it.stride * height;
+        width = max(1, width >> 1);
+        height = max(1, height >> 1);
+    }
+    return levels, bytes;
+}
+
+unqueue_texture :: (texture: *Texture_Image) {
+    texture.queued_id = 0;
+    if !texture.id && renderer.work == .IDLE destroy_texture(texture);
+}
+
+destroy_texture :: (texture: *Texture_Image) {
+    release(texture.rtv);
+    release(texture.image);
+    texture.* = .{};
+}
+
+texture_slot :: () -> *Texture_Image {
+    using renderer.images;
+    for *texture: textures if !texture.image return texture;
+    if !textures.data textures.allocator = context.default_allocator;
+    return array_add(*textures);
+}
+
+bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu: *D3D12_GPU_DESCRIPTOR_HANDLE, stride: u32) {
+    desc: D3D12_SHADER_RESOURCE_VIEW_DESC = .{
+        Format = texture.format, ViewDimension = .TEXTURE2D, Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
+    };
+    desc.Texture2D.MipLevels = texture.levels;
+    ID3D12Device_CreateShaderResourceView(renderer.device, texture.image, *desc, cpu.*);
+    texture.binding = gpu.*;
+    cpu.ptr += stride;
+    gpu.ptr += stride;
+}
+
+allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, width: s32, height: s32,
+                     pixels: [] u8, supplied_levels: s32 = 1, format := FORMAT) -> u64, string {
+    if width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION {
+        return 0, "The texture dimensions exceed Direct3D 12 device limits.";
+    }
+    error := prepare_resources(window, drawable_width, drawable_height);
+    if error return 0, error;
+
+    texture := texture_slot();
+    texture.width = xx width;
+    texture.height = xx height;
+    texture.format = format;
+    texture.mipmapped = supplied_levels > 1 || (pixels.count && width == 1 && height == 1);
+    texture.levels = xx supplied_levels;
+    error = create_texture_image(texture, renderable = !pixels.count);
+    if !error && pixels.count {
+        levels := packed_levels(texture, texture.levels, pixels.data);
+        error = transfer_texture(texture, .UPLOAD, .{texture.levels, levels.data});
+    }
+    if error {
+        if renderer.retiring return 0, shutdown_after_error(error);
+        destroy_texture(texture);
+        return 0, error;
+    }
+    TEXTURE_AND_DEPTH :: 2;
+    texture.id = renderer_types.take_ids(ifx pixels.count then 1 else TEXTURE_AND_DEPTH);
+    texture.picture_id = texture.id;
+    texture.opaque = pixels.count && all_opaque(pixels);
+    texture.initialized = pixels.count != 0;
+    return texture.id, "";
+}
+
+create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
+    desc: D3D12_RESOURCE_DESC = .{
+        Dimension = .TEXTURE2D, Width = texture.width, Height = texture.height,
+        DepthOrArraySize = 1, MipLevels = xx texture.levels, Format = texture.format, SampleDesc = .{Count = 1}
+    };
+    texture.state = .COPY_DEST;
+    if renderable {
+        desc.Flags = .ALLOW_RENDER_TARGET;
+        texture.state = .PIXEL_SHADER_RESOURCE;
+    }
+    error: string;
+    texture.image, error = create_resource(.DEFAULT, *desc, texture.state);
+    if error || !renderable return error;
+
+    view_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .RTV, NumDescriptors = 1};
+    iid := #run guid_from_text(ID3D12DescriptorHeap_UUID);
+    hr := ID3D12Device_CreateDescriptorHeap(renderer.device, *view_desc, *iid, xx *texture.rtv);
+    if hr < 0 return failure("CreateDescriptorHeap for render target", hr);
+    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(texture.rtv, *texture.view);
+    ID3D12Device_CreateRenderTargetView(renderer.device, texture.image, null, texture.view);
+    return "";
+}
+
+change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> string {
+    changed := Mip_Level.{pixels.data, area.width, area.height, area.width * pixel_bytes(texture)};
+    error := transfer_texture(texture, .UPLOAD, .{1, *changed}, xx area.x, xx area.y);
+    if error return error;
+    texture.initialized = true;
+    texture.opaque &= all_opaque(pixels);
+    return "";
+}
+
+change_a_copy :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> string {
+    levels, data := allocate_levels(texture, texture.levels);
+    if !data return NO_MEMORY;
+    defer free(data);
+    error := transfer_texture(texture, .READBACK, .{texture.levels, levels.data});
+    if error return error;
+    pixel := pixel_bytes(texture);
+    row := area.width * pixel;
+    for y: 0..cast(s64) area.height - 1 {
+        memcpy(data + (area.y + y) * levels[0].stride + area.x * pixel, pixels.data + y * row, row);
+    }
+    return replace_picture(texture, .{texture.levels, levels.data}, texture.mipmapped);
+}
+
+build_levels :: (texture: *Texture_Image, count: u32) -> string {
+    levels, data := allocate_levels(texture, count);
+    if !data return NO_MEMORY;
+    defer free(data);
+    error := transfer_texture(texture, .READBACK, .{1, levels.data});
+    if error return error;
+    build := ifx texture.format == FLOAT_FORMAT then build_float_mip_level else build_mip_level;
+    for 1..cast(s64) count - 1 build(levels[it - 1], levels[it]);
+    return replace_picture(texture, .{count, levels.data}, mipmapped = true);
+}
+
+NO_MEMORY :: "Could not allocate memory for the texture pixels.";
+
+allocate_levels :: (texture: *Texture_Image, count: u32) -> [D3D12_REQ_MIP_LEVELS] Mip_Level, *u8 {
+    levels, bytes := packed_levels(texture, count, null);
+    data := cast(*u8) alloc(bytes);
+    if data for * array_view(levels, 0, count) it.pixels = data + cast(s64) it.pixels;
+    return levels, data;
+}
+
+replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bool) -> string {
+    previous := texture.*;
+    renderable := is_drawable(texture);
+    replacement := texture_slot();
+    replacement.format = previous.format;
+    replacement.sampling = previous.sampling;
+    replacement.width = previous.width;
+    replacement.height = previous.height;
+    replacement.mipmapped = mipmapped;
+    replacement.levels = xx levels.count;
+    error := create_texture_image(replacement, renderable);
+    if !error error = transfer_texture(replacement, .UPLOAD, levels);
+    if error {
+        if !renderer.retiring destroy_texture(replacement);
+        return error;
+    }
+    if renderable {
+        replacement.picture_id = previous.id;
+        replacement.queued_id = previous.queued_id;
+        find_texture(previous.id).queued_id = 0;
+    } else {
+        replacement.picture_id = renderer_types.take_ids();
+    }
+    release_texture(previous.id);
+    replacement.id = previous.id;
+    replacement.initialized = true;
+    replacement.opaque = !renderable && all_opaque(.{levels[0].stride * levels[0].height, levels[0].pixels});
+    return "";
+}
+
+transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] Mip_Level, x: u32 = 0, y: u32 = 0) -> string {
+    desc: D3D12_RESOURCE_DESC;
+    ID3D12Resource_GetDesc(texture.image, *desc);
+    desc.Width = xx levels[0].width;
+    desc.Height = xx levels[0].height;
+    desc.MipLevels = xx levels.count;
+    layouts: [D3D12_REQ_MIP_LEVELS] D3D12_PLACED_SUBRESOURCE_FOOTPRINT;
+    size: u64;
+    ID3D12Device_GetCopyableFootprints(renderer.device, *desc, 0, xx levels.count, 0, layouts.data, null, null, *size);
+    if size == 0xffffffffffffffff return "Invalid Direct3D 12 texture layout.";
+    buffer, error := create_buffer(size, heap);
+    if error return error;
+    defer {
+        if renderer.work == .IDLE release(buffer);
+        else renderer.images.staging = buffer;
+    }
+    mapped: *u8;
+    empty: D3D12_RANGE;
+    if heap == .UPLOAD {
+        hr := ID3D12Resource_Map(buffer, 0, *empty, xx *mapped);
+        if hr < 0 return failure("Map texture upload", hr);
+        for level, index: levels {
+            layout := *layouts[index];
+            target := mapped + cast(s64) layout.Offset;
+            for row: 0..level.height - 1 memcpy(target + row * layout.Footprint.RowPitch, level.pixels + row * level.stride, level.stride);
+        }
+        ID3D12Resource_Unmap(buffer, 0, null);
+    }
+    error = reset_commands();
+    if !error {
+        image: D3D12_TEXTURE_COPY_LOCATION = .{pResource = texture.image, Type = .SUBRESOURCE_INDEX};
+        copy: D3D12_TEXTURE_COPY_LOCATION = .{pResource = buffer, Type = .PLACED_FOOTPRINT};
+        move(texture, ifx heap == .UPLOAD then .COPY_DEST else .COPY_SOURCE);
+        for 0..levels.count - 1 {
+            image.SubresourceIndex = xx it;
+            copy.PlacedFootprint = layouts[it];
+            if heap == .UPLOAD ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *image, x, y, 0, *copy, null);
+            else               ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *copy, 0, 0, 0, *image, null);
+        }
+        move(texture, .PIXEL_SHADER_RESOURCE);
+        error = submit_commands();
+    }
+    if !error error = signal_frame();
+    if !error && heap == .READBACK error = wait_for_frame();
+    if error {
+        renderer.retiring = true;
+        return error;
+    }
+    if heap == .READBACK {
+        hr := ID3D12Resource_Map(buffer, 0, null, xx *mapped);
+        if hr < 0 return failure("Map texture readback", hr);
+        for level, index: levels {
+            layout := *layouts[index];
+            source := mapped + cast(s64) layout.Offset;
+            for row: 0..level.height - 1 memcpy(level.pixels + row * level.stride, source + row * layout.Footprint.RowPitch, level.stride);
+        }
+        ID3D12Resource_Unmap(buffer, 0, *empty);
+    }
+    return "";
+}
+
+#import "Basic";
+#import "d3d12";
+#import "dxgi";
+SDL :: #import "Extensions/SDL3";
+renderer_types :: #import "mrknlib/renderer_types";

@@ -93,7 +93,7 @@ fails, the image stays as it was.
   every other edit drops them again. `load_texture_from_image` takes them along.
   They are as smooth as with `image_resize`, so their colors differ a little from
   those of `gen_texture_mipmaps`, which are
-  [averages](textures.md#averages-on-both-renderers).
+  [averages](textures.md#smaller-levels).
 
 ### Colors and alpha
 

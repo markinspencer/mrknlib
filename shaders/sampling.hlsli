@@ -7,9 +7,9 @@ namespace sampling {
 [[vk::constant_id(2)]] const uint wrap = 0;
 [[vk::constant_id(3)]] const uint smallerLevels = 0;
 #else
-static const uint filter = 0;
-static const uint wrap = 0;
-static const uint smallerLevels = 0;
+static const uint filter = textureFilter;
+static const uint wrap = textureWrap;
+static const uint smallerLevels = textureSmallerLevels;
 #endif
 
 static const uint POINT = 0;

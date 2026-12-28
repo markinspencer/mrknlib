@@ -113,8 +113,6 @@ pixel of a very long line can be rounded to its neighbor. A value beyond that ne
     - Without smaller levels only `TRILINEAR` looks like `BILINEAR`, and the call prints a warning. The anisotropic filters
       then take up to 4, 8 or 16 smooth samples of the full-size picture along the axis that shrinks more. They print none.
     - `gen_texture_mipmaps` leaves the filter as it is. Set the filter after it.
-    - On Direct3D 12 `POINT`, `BILINEAR`, `TRILINEAR`, `REPEAT` and `CLAMP` succeed but count only for meshes. 2D pictures
-      stay sharp, and the first smooth filter prints a warning. The anisotropic filters and the mirrored wrap modes are errors.
 12. **Textures.** `load_texture_from_image` copies any uncompressed image and converts it to `UNCOMPRESSED_R8G8B8A8`.
     `update_texture` keeps the handle and changes the full-size level only. Render textures come in `UNCOMPRESSED_R8G8B8A8`
     and `UNCOMPRESSED_R16G16B16A16`. Other formats stay out.
@@ -412,4 +410,4 @@ disable_event_waiting :: ();
 | Textures from compressed DDS files | R8, with KTX, ASTC, PKM and PVR. Until then `load_texture` returns an error, and `load_image` reads them. |
 | A filter for text | R5, as new calls |
 | Pausing, pitch and pan of sounds | R7, as new calls |
-| On Direct3D 12: `UNCOMPRESSED_R16G16B16A16`, `update_texture`, `gen_texture_mipmaps`, filter and wrap for 2D pictures, the anisotropic filters, the mirrored wrap modes, a `source` beyond the texture, `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |
+| On Direct3D 12: `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |

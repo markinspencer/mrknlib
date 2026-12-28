@@ -194,5 +194,5 @@ Expect seven rows: filled shapes, gradients, one-pixel outlines, outlines that g
 inward, outlines that grow outward, and two rows of curves. Sectors and rings start
 on the right and turn clockwise. Look for gaps or darker lines between pieces. Only
 the wide loop, the joint of the two arches and very sharp bends may be darker. The
-last curve is cut to a square on Vulkan. Direct3D 12 shows it whole, because it
-has no clipping yet. Hold the space bar to see the shapes through a turned camera.
+last curve is cut to a square. Hold the space bar to see the shapes through a turned
+camera.

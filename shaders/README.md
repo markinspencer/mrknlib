@@ -36,7 +36,7 @@ Both mesh vertex stages include [mesh.hlsli](mesh.hlsli) for the same projection
 output signature. The shape and sprite fragments include [effect.hlsli](effect.hlsli).
 The sprite and mesh fragments include [texture.hlsli](texture.hlsli).
 [sampling.hlsli](sampling.hlsli) applies the filter and wrap mode of a texture to
-sprites on Vulkan. Meshes share its wrap modes. The build checks all nine ordinary
+sprites. Meshes on Vulkan share its wrap modes. The build checks all nine ordinary
 modules before publishing them in the selected output folder. It then builds the
 lighting pair, the smooth filtering pair, the four modules for vertex colors and the two
 effect modules. It checks each set before publishing it. Rectangles, lines and circles
@@ -114,8 +114,9 @@ The 2D vertex outputs and pixel inputs use registers 0 through 3 for
 shader reads the drawable width and height as two unsigned integers
 at `b0`. Both effect pixel shaders read the four parameters at `b0`.
 The sprite and mesh pixel shaders use `t0` for the texture and `b1`
-for the premultiplied flag. The filtered mesh pixel shaders also declare
-a sampler at `s0`. The [mesh vertex stages](#indexed-meshes)
+for four unsigned integers: how the texture stores its alpha, its filter,
+its wrap mode and whether it has smaller levels. The filtered mesh pixel
+shaders also declare a sampler at `s0`. The [mesh vertex stages](#indexed-meshes)
 share their output signature.
 
 The lit vertex shader has no constant buffer. It reads `POSITION`, `TEXCOORD0`,
@@ -130,11 +131,12 @@ Direct3D 12 shares a root signature across all pipelines. Parameter 0
 holds up to twenty 32-bit vertex constants at `b0`. Solid shapes use the
 first two for the drawable size. Single meshes use all twenty for the
 transform and tint. Parameter 1 holds the four effect constants at
-pixel `b0`. Parameter 2 holds the 32-bit pixel flag at `b1`. Parameter 3
-selects a single shader resource view at `t0`. The renderer binds the
-image before each sprite or mesh batch. A static sampler at pixel `s0`
-clamps to the image edge and blends between texels and levels. Only the
-filtered mesh shaders use it. The other shaders use `Texture2D.Load`.
+pixel `b0`. Parameter 2 holds the four texture constants at pixel `b1`.
+Parameter 3 selects a single shader resource view at `t0`. The renderer
+binds the image before each sprite or mesh batch. Parameter 4 selects one
+of twelve samplers at pixel `s0`, one for each filter with and without
+smaller levels. They clamp to the image edge. Only the filtered mesh
+shaders use them. The other shaders use `Texture2D.Load`.
 
 Each backend writes `defaults.sha256` in its shader directory with nine
 32-byte binary SHA-256 digests in the ordinary module order above.
@@ -185,9 +187,8 @@ convert target alpha like the ordinary fragments.
 Vulkan binds the ordinary sampled image at set 0, binding 0 and a sampler
 at set 1, binding 0. There is one sampler for each filter and wrap mode, with smaller
 levels and without, made when a draw first needs it. For `.MIRROR_CLAMP` the
-fragment mirrors the UV and the sampler clamps. Direct3D 12 uses the
-same static sampler for both modes and changes the view at `t0`. The linear
-view contains only level zero. The trilinear view contains every level.
+fragment mirrors the UV and the sampler clamps. Direct3D 12 has one sampler for
+each filter, with smaller levels and without. The view at `t0` contains every level.
 
 `filtering.sha256` contains two binary SHA-256 digests in the order
 `mesh.filtered.frag`, then `lit_mesh.filtered.frag`. A smooth draw loads
@@ -347,8 +348,8 @@ In DXIL, the vertex output and pixel input use registers 0, 1 and 2
 for `SV_Position`, `TEXCOORD0` and `COLOR0`, respectively. The same five
 vectors start at byte 0 of `b0` for a single draw. The instanced vertex
 shader takes `INSTANCE0` through `INSTANCE3` and `COLOR0` at input
-registers 2 through 6. The pixel shader reads `t0` and a
-32-bit unsigned premultiplied flag at `b1`.
+registers 2 through 6. The pixel shader reads `t0` and the
+[texture constants](#dxil-stage-bindings) at `b1`.
 The [instance checks](../verification/scenarios/instances.md) compare
 the rendered transforms, colors and draw order.
 
@@ -431,7 +432,7 @@ one minus source alpha. Both operations add the weighted values.
 Render targets store premultiplied RGBA8. A clear multiplies each RGB
 channel by alpha, so a transparent clear stores transparent black.
 When a sprite samples a target, the renderer passes 1 in Vulkan
-specialization constant 0 or Direct3D 12 pixel constant buffer `b1`.
+specialization constant 0 or in the first number at `b1` in Direct3D 12.
 The shader divides RGB by nonzero alpha and clamps the result to the
 range 0 to 1 before tint and effects.
 The 8-bit storage can lose color precision at low alpha. Uploaded textures

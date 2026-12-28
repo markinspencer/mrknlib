@@ -85,11 +85,9 @@ draw_scene :: (atlas: Texture2D) {
     three.layout = .THREE_PATCH_VERTICAL;
     draw(atlas, three, .{250, 0, 999, 36});
     draw(atlas, FRAME, .{60, 60, 32, 36}, .{8, 4}, 90);
-    if DRAWING_RENDERER == .VULKAN {
-        set_texture_filter(atlas, .BILINEAR);
-        draw(atlas, FRAME, .{270, 0, 24, 26});
-        set_texture_filter(atlas, .POINT);
-    }
+    set_texture_filter(atlas, .BILINEAR);
+    draw(atlas, FRAME, .{270, 0, 24, 26});
+    set_texture_filter(atlas, .POINT);
     ok, error = end_drawing();
     check(ok, error);
     reset_temporary_storage();
@@ -124,7 +122,7 @@ expected :: (x: s64, y: s64) -> [3] u8 {
     if x >= 160 && x < 164 && y < 4 color = patch_color(SMALL_COLUMNS[x - 160], SMALL_ROWS[y]);
     if x >= 210 && x < 242 && y < 16 color = patch_color(shown_texel(x - 210, 32, 3, 5), xx y);
     if x >= 250 && x < 266 && y < 36 color = patch_color(xx (x - 250), shown_texel(y, 36, 4, 2));
-    if DRAWING_RENDERER == .VULKAN && x >= 270 && x < 294 && y < 26 {
+    if x >= 270 && x < 294 && y < 26 {
         color = patch_color(smooth_texel(x - 270, 24, 3, 5), smooth_texel(y, 26, 4, 2));
     }
     return .[color.r, color.g, color.b];

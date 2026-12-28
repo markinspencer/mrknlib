@@ -2,13 +2,14 @@
 
 VERTEX_DATA :: 0;
 EFFECT :: 1;
-PREMULTIPLIED :: 2;
+SAMPLING :: 2;
 TEXTURE :: 3;
+MESH_SAMPLER :: 4;
 
 Pipeline_Key :: struct {
     blend: Blend;
-    textured, effect, depth, instanced, lit, smooth: bool;
-    padding: [2] u8;
+    textured, effect, depth, instanced, lit, smooth, float_output: bool;
+    padding: u8;
 }
 #assert size_of(Pipeline_Key) == size_of(Blend) + 8;
 
@@ -21,7 +22,8 @@ pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
     using renderer;
     key := Pipeline_Key.{
         blend = batch.blend, textured = batch.mesh || batch.texture_id != 0, effect = batch.effect.active,
-        depth = batch.depth, instanced = batch.instanced, lit = batch.lit, smooth = batch.smooth
+        depth = batch.depth, instanced = batch.instanced, lit = batch.lit, smooth = batch.smooth,
+        float_output = draws_into_floats(batch)
     };
     matches :: (candidate: *Pipeline) -> bool #expand {
         return memcmp(*candidate.key, *key, size_of(Pipeline_Key)) == 0;
@@ -63,27 +65,27 @@ destroy_pipelines :: () {
 }
 
 create_root_signature :: () -> string {
-    params: [4] D3D12_ROOT_PARAMETER;
+    params: [5] D3D12_ROOT_PARAMETER;
     params[VERTEX_DATA].ParameterType = ._32BIT_CONSTANTS;
     params[VERTEX_DATA].ShaderVisibility = .VERTEX;
     params[VERTEX_DATA].Constants = .{ShaderRegister = 0, Num32BitValues = size_of(Mesh_Data) / 4};
     params[EFFECT].ParameterType = ._32BIT_CONSTANTS;
     params[EFFECT].ShaderVisibility = .PIXEL;
     params[EFFECT].Constants = .{ShaderRegister = 0, Num32BitValues = 4};
-    params[PREMULTIPLIED].ParameterType = ._32BIT_CONSTANTS;
-    params[PREMULTIPLIED].ShaderVisibility = .PIXEL;
-    params[PREMULTIPLIED].Constants = .{ShaderRegister = 1, Num32BitValues = 1};
+    params[SAMPLING].ParameterType = ._32BIT_CONSTANTS;
+    params[SAMPLING].ShaderVisibility = .PIXEL;
+    params[SAMPLING].Constants = .{ShaderRegister = 1, Num32BitValues = 4};
     srv: D3D12_DESCRIPTOR_RANGE = .{RangeType = .SRV, NumDescriptors = 1};
     params[TEXTURE].ParameterType = .DESCRIPTOR_TABLE;
     params[TEXTURE].ShaderVisibility = .PIXEL;
     params[TEXTURE].DescriptorTable = .{1, *srv};
-    sampler: D3D12_STATIC_SAMPLER_DESC = .{
-        Filter = .MIN_MAG_MIP_LINEAR, AddressU = .CLAMP, AddressV = .CLAMP, AddressW = .CLAMP,
-        ComparisonFunc = .NEVER, MaxLOD = D3D12_FLOAT32_MAX, ShaderVisibility = .PIXEL
-    };
+    sampler: D3D12_DESCRIPTOR_RANGE = .{RangeType = .SAMPLER, NumDescriptors = 1};
+    params[MESH_SAMPLER].ParameterType = .DESCRIPTOR_TABLE;
+    params[MESH_SAMPLER].ShaderVisibility = .PIXEL;
+    params[MESH_SAMPLER].DescriptorTable = .{1, *sampler};
 
     desc: D3D12_ROOT_SIGNATURE_DESC = .{
-        NumParameters = params.count, pParameters = params.data, NumStaticSamplers = 1, pStaticSamplers = *sampler,
+        NumParameters = params.count, pParameters = params.data,
         Flags = .ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
     };
     blob, diagnostic: *ID3DBlob;
@@ -143,7 +145,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
         InputLayout = .{elements.data, 4}, PrimitiveTopologyType = .TRIANGLE,
         NumRenderTargets = 1, SampleDesc = .{Count = 1}
     };
-    desc.RTVFormats[0] = FORMAT;
+    desc.RTVFormats[0] = ifx draws_into_floats(batch) then FLOAT_FORMAT else FORMAT;
     desc.BlendState.RenderTarget[0] = blend_of(batch.blend);
     if !batch.depth {
         elements[0] = .{SemanticName = "POSITION", Format = .R32G32_FLOAT, AlignedByteOffset = offset_of(Vertex, "position")};

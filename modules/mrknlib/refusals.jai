@@ -13,13 +13,7 @@ refused_without_vulkan :: ($operation: string, $circumstance := "") -> string {
 }
 
 warned_about_texture :: (error: string) -> string {
-    return ifx error == CANNOT_REPEAT || error == DEPTH_NEEDS_VULKAN then warned_once(error) else error;
-}
-
-#if D3D12 {
-    warn_about_filtered_pictures :: () {
-        warned_once("On Direct3D 12 set_texture_filter() changes meshes only. Pictures keep .POINT.");
-    }
+    return ifx error == DEPTH_NEEDS_VULKAN then warned_once(error) else error;
 }
 
 #scope_file

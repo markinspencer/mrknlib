@@ -56,9 +56,10 @@ REVIEWED_CALLS = {
         ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart
         ID3D12Device_CreateCommandAllocator ID3D12Device_CreateCommandList ID3D12Device_CreateCommandQueue
         ID3D12Device_CreateDepthStencilView ID3D12Device_CreateDescriptorHeap ID3D12Device_CreateFence
-        ID3D12Device_CreateRenderTargetView ID3D12Device_CreateRootSignature ID3D12Device_CreateShaderResourceView
-        ID3D12Device_GetAdapterLuid ID3D12Device_GetCopyableFootprints ID3D12Device_GetDescriptorHandleIncrementSize
-        ID3D12Device_GetDeviceRemovedReason ID3D12Fence_GetCompletedValue ID3D12Fence_SetEventOnCompletion
+        ID3D12Device_CreateRenderTargetView ID3D12Device_CreateRootSignature ID3D12Device_CreateSampler
+        ID3D12Device_CreateShaderResourceView ID3D12Device_GetAdapterLuid ID3D12Device_GetCopyableFootprints
+        ID3D12Device_GetDescriptorHandleIncrementSize ID3D12Device_GetDeviceRemovedReason
+        ID3D12Fence_GetCompletedValue ID3D12Fence_SetEventOnCompletion
         ID3D12GraphicsCommandList_ClearDepthStencilView ID3D12GraphicsCommandList_ClearRenderTargetView
         ID3D12GraphicsCommandList_Close ID3D12GraphicsCommandList_IASetPrimitiveTopology
         ID3D12GraphicsCommandList_OMSetRenderTargets ID3D12GraphicsCommandList_RSSetScissorRects

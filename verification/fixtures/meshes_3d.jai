@@ -166,17 +166,15 @@ check_smaller_levels :: () {
     paint_sizes(20, GREEN, BLUE);
     accept(#code set_texture_filter(texture, .POINT));
     draw_sizes(texture, 40);
-    paint_sizes(40, ifx VULKAN then GREEN else RED, ifx VULKAN then BLUE else RED);
+    paint_sizes(40, GREEN, BLUE);
     accept(#code set_texture_filter(texture, .BILINEAR));
     draw_sizes(texture, 80);
-    paint_sizes(80, ifx VULKAN then GREEN else RED, ifx VULKAN then BLUE else RED);
+    paint_sizes(80, GREEN, BLUE);
     accept(#code draw_mesh(quad, showing(texture), place(50, 80, 3, 3)));
     paint(*expected, 50, 80, 3, 3, RED);
-    if VULKAN {
-        accept(#code set_texture_filter(texture, .ANISOTROPIC_16X));
-        draw_sizes(texture, 60);
-        paint_sizes(60, GREEN, BLUE);
-    }
+    accept(#code set_texture_filter(texture, .ANISOTROPIC_16X));
+    draw_sizes(texture, 60);
+    paint_sizes(60, GREEN, BLUE);
     end_view();
     show("smaller-levels");
     accept(#code unload_texture(texture));
@@ -651,8 +649,6 @@ NEED_VULKAN :: string.[
     "draw_mesh() with colors on the vertices needs the Vulkan renderer. Direct3D 12 does not support it yet.",
     "draw_mesh() with a repeated texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
     "update_mesh_buffer() needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "set_texture_filter() with an anisotropic filter needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "set_texture_wrap() with a mirrored texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
 ];
 
 check_refusals_on_direct3d12 :: (first_in_window: bool) {
@@ -670,8 +666,6 @@ check_refusals_on_direct3d12 :: (first_in_window: bool) {
         refuse(NEED_VULKAN[2], #code draw_mesh(with_colors, colored(WHITE), everywhere));
         refuse(NEED_VULKAN[3], #code draw_mesh(twice, showing(panel), everywhere));
         refuse(NEED_VULKAN[4], #code update_mesh_buffer(quad, .POSITION, float32.[5], 0));
-        refuse(NEED_VULKAN[5], #code set_texture_filter(panel, .ANISOTROPIC_4X));
-        refuse(NEED_VULKAN[6], #code set_texture_wrap(panel, .MIRROR_REPEAT));
     }
     set_trace_log_callback(null);
     count := ifx first_in_window then NEED_VULKAN.count else 0;

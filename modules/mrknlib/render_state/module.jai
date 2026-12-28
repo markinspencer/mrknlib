@@ -139,8 +139,6 @@ frame_accepts_draws :: () -> bool {
     return frame.active && (frame.stage != .PREPARING || frame.output_id);
 }
 
-CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
-
 DEPTH_NEEDS_VULKAN :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
 Drawing_Mark :: struct {
@@ -317,7 +315,6 @@ texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside
     left, top := min(source.left, source.right), min(source.top, source.bottom);
     right, bottom := max(source.left, source.right), max(source.top, source.bottom);
     if left < 0 || top < 0 || right > width || bottom > height {
-        if D3D12 return .[0, 0, 0, 0], false, CANNOT_REPEAT;
         first_x, first_y := outside_texel(Math.floor(left)), outside_texel(Math.floor(top));
         last_x, last_y := outside_texel(Math.ceil(right) - 1), outside_texel(Math.ceil(bottom) - 1);
         return .[first_x, first_y, max(last_x, first_x), max(last_y, first_y)], true, "";

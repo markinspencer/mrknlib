@@ -44,61 +44,51 @@ update_texture :: (texture: Texture2D, pixels: [] u8) -> bool, string {
 }
 
 update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, string {
-    #if D3D12 {
-        return false, refused_without_vulkan("update_texture");
-    } else {
-        area, error := changed_area(texture, rec, pixels);
-        if error return false, error;
-        if !area.width || !area.height return true, "";
-        format := stored_format(texture.id);
-        changed := array_view(pixels, 0, cast(s64) area.width * area.height * bytes_per_pixel(format));
-        if !backend.is_render_target(texture.id) {
-            ok:, error = backend.update_texture(texture.id, area, changed);
-            return ok, error;
-        }
-        width, height, has_contents := backend.texture_size(texture.id);
-        if !has_contents && (area.width < width || area.height < height) return false, NO_CONTENTS;
-        error = make_changeable(texture.id);
-        if error return false, error;
-        stored := array_copy(changed);
-        defer array_free(stored);
-        multiply_by_alpha(stored, format);
-        ok:, error = backend.update_texture(texture.id, area, stored);
+    area, error := changed_area(texture, rec, pixels);
+    if error return false, error;
+    if !area.width || !area.height return true, "";
+    format := stored_format(texture.id);
+    changed := array_view(pixels, 0, cast(s64) area.width * area.height * bytes_per_pixel(format));
+    if !backend.is_render_target(texture.id) {
+        ok:, error = backend.update_texture(texture.id, area, changed);
         return ok, error;
     }
+    width, height, has_contents := backend.texture_size(texture.id);
+    if !has_contents && (area.width < width || area.height < height) return false, NO_CONTENTS;
+    error = make_changeable(texture.id);
+    if error return false, error;
+    stored := array_copy(changed);
+    defer array_free(stored);
+    multiply_by_alpha(stored, format);
+    ok:, error = backend.update_texture(texture.id, area, stored);
+    return ok, error;
 }
 
 gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
-    #if D3D12 {
-        return false, refused_without_vulkan("gen_texture_mipmaps");
-    } else {
-        if window.handle == null return false, NO_WINDOW;
-        if !texture return false, NOT_LIVE;
-        if is_target_depth(texture.id) return false, ONLY_DRAWN;
-        if !backend.texture_size(texture.id) return false, not_a_flat_texture(texture.id, NOT_LIVE);
-        if texture.id == frame.output_id return false, STILL_DRAWN;
-        error: string;
-        if backend.is_render_target(texture.id) {
-            _, _, has_contents := backend.texture_size(texture.id);
-            if !has_contents return false, NO_CONTENTS;
-            error = make_changeable(texture.id);
-            if error return false, error;
-        }
-        levels:, error = backend.generate_mipmaps(texture.id);
+    if window.handle == null return false, NO_WINDOW;
+    if !texture return false, NOT_LIVE;
+    if is_target_depth(texture.id) return false, ONLY_DRAWN;
+    if !backend.texture_size(texture.id) return false, not_a_flat_texture(texture.id, NOT_LIVE);
+    if texture.id == frame.output_id return false, STILL_DRAWN;
+    error: string;
+    if backend.is_render_target(texture.id) {
+        _, _, has_contents := backend.texture_size(texture.id);
+        if !has_contents return false, NO_CONTENTS;
+        error = make_changeable(texture.id);
         if error return false, error;
-        texture.mipmaps = levels;
-        return true, "";
     }
+    levels:, error = backend.generate_mipmaps(texture.id);
+    if error return false, error;
+    texture.mipmaps = levels;
+    return true, "";
 }
 
 set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, string {
     error := ifx is_cubemap(texture.id) then "" else setting_error(texture);
     if error return false, error;
     if filter > .ANISOTROPIC_16X return false, "Choose one of the TextureFilter values.";
-    if D3D12 && filter > .TRILINEAR return false, refused_without_vulkan("set_texture_filter", " with an anisotropic filter");
     close_batch();
     has_smaller_levels := backend.set_texture_filter(texture.id, filter);
-    #if D3D12 { if filter != .POINT warn_about_filtered_pictures(); }
     if filter == .TRILINEAR && !has_smaller_levels {
         logging.warn("set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
     }
@@ -109,7 +99,6 @@ set_texture_wrap :: (texture: Texture2D, wrap: TextureWrap) -> bool, string {
     error := setting_error(texture);
     if error return false, error;
     if wrap > .MIRROR_CLAMP return false, "Choose one of the TextureWrap values.";
-    if D3D12 && wrap > .CLAMP return false, refused_without_vulkan("set_texture_wrap", " with a mirrored texture");
     close_batch();
     backend.set_texture_wrap(texture.id, wrap);
     return true, "";
@@ -284,49 +273,47 @@ setting_error :: (texture: Texture2D) -> string {
     return ifx backend.texture_size(texture.id) then "" else not_a_flat_texture(texture.id, NOT_LIVE);
 }
 
-#if !D3D12 {
-    make_changeable :: (render_texture_id: u64) -> error: string {
-        if window_shows(render_texture_id) return "The window already shows this render texture in the current frame. Change it after end_drawing().";
-        return finish_drawings_with(render_texture_id);
-    }
-
-    changed_area :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> backend.Pixel_Area, error: string {
-        if window.handle == null return .{}, NO_WINDOW;
-        if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
-        width, height := backend.texture_size(texture.id);
-        if !width return .{}, not_a_flat_texture(texture.id, NOT_LIVE);
-        if texture.id == frame.output_id return .{}, STILL_DRAWN;
-        edges := float64.[rec.x, rec.y, rec.width, rec.height];
-        for edges if !(it >= 0) || it > 0x7fff_ffff return .{}, OUTSIDE;
-        area := backend.Pixel_Area.{cast(s32) rec.x, cast(s32) rec.y, cast(s32) rec.width, cast(s32) rec.height};
-        if area.x > width - area.width || area.y > height - area.height return .{}, OUTSIDE;
-        format := stored_format(texture.id);
-        bytes := cast(s64) area.width * area.height * bytes_per_pixel(format);
-        if pixels.count >= bytes && (!bytes || pixels.data) return area, "";
-        return .{}, ifx format == .UNCOMPRESSED_R16G16B16A16 then "The changed part needs 8 bytes for each pixel." else
-            "The changed part needs 4 bytes for each pixel.";
-    }
-
-    multiply_by_alpha :: (bytes: [] u8, format: PixelFormat) {
-        if format == .UNCOMPRESSED_R16G16B16A16 {
-            for * color: pixels_as(bytes, Half_Color) {
-                alpha := counted_alpha(color.*);
-                for 0..2 color.*[it] = Half.float32_to_float16(color.*[it] * alpha);
-                color.*[3] = Half.float32_to_float16(alpha);
-            }
-            return;
-        }
-        for * color: pixels_as(bytes, Color) {
-            alpha: s64 = color.a;
-            color.r = cast(u8) ((color.r * alpha + 127) / 255);
-            color.g = cast(u8) ((color.g * alpha + 127) / 255);
-            color.b = cast(u8) ((color.b * alpha + 127) / 255);
-        }
-    }
-
-    STILL_DRAWN :: "Call end_texture_mode() before changing this render texture.";
-    OUTSIDE :: "The changed part must lie inside the texture.";
+make_changeable :: (render_texture_id: u64) -> error: string {
+    if window_shows(render_texture_id) return "The window already shows this render texture in the current frame. Change it after end_drawing().";
+    return finish_drawings_with(render_texture_id);
 }
+
+changed_area :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> backend.Pixel_Area, error: string {
+    if window.handle == null return .{}, NO_WINDOW;
+    if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
+    width, height := backend.texture_size(texture.id);
+    if !width return .{}, not_a_flat_texture(texture.id, NOT_LIVE);
+    if texture.id == frame.output_id return .{}, STILL_DRAWN;
+    edges := float64.[rec.x, rec.y, rec.width, rec.height];
+    for edges if !(it >= 0) || it > 0x7fff_ffff return .{}, OUTSIDE;
+    area := backend.Pixel_Area.{cast(s32) rec.x, cast(s32) rec.y, cast(s32) rec.width, cast(s32) rec.height};
+    if area.x > width - area.width || area.y > height - area.height return .{}, OUTSIDE;
+    format := stored_format(texture.id);
+    bytes := cast(s64) area.width * area.height * bytes_per_pixel(format);
+    if pixels.count >= bytes && (!bytes || pixels.data) return area, "";
+    return .{}, ifx format == .UNCOMPRESSED_R16G16B16A16 then "The changed part needs 8 bytes for each pixel." else
+        "The changed part needs 4 bytes for each pixel.";
+}
+
+multiply_by_alpha :: (bytes: [] u8, format: PixelFormat) {
+    if format == .UNCOMPRESSED_R16G16B16A16 {
+        for * color: pixels_as(bytes, Half_Color) {
+            alpha := counted_alpha(color.*);
+            for 0..2 color.*[it] = Half.float32_to_float16(color.*[it] * alpha);
+            color.*[3] = Half.float32_to_float16(alpha);
+        }
+        return;
+    }
+    for * color: pixels_as(bytes, Color) {
+        alpha: s64 = color.a;
+        color.r = cast(u8) ((color.r * alpha + 127) / 255);
+        color.g = cast(u8) ((color.g * alpha + 127) / 255);
+        color.b = cast(u8) ((color.b * alpha + 127) / 255);
+    }
+}
+
+STILL_DRAWN :: "Call end_texture_mode() before changing this render texture.";
+OUTSIDE :: "The changed part must lie inside the texture.";
 
 Half_Color :: [4] Half.Float16;
 

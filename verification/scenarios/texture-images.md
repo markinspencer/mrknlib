@@ -50,7 +50,7 @@ two colors at the same places and black with alpha zero elsewhere.
 ## A texture gets new pixels
 
 Build and run [the second fixture](../fixtures/texture_updates.jai) in the same way
-with `texture_updates`, on Vulkan. Expect `PASS texture updates`.
+with `texture_updates`. Expect `PASS texture updates`.
 
 `updates.bmp` shows a blue tile four times. Within the same frame, part of it
 turned red after the first drawing and back to blue after the third. So a red bar
@@ -87,7 +87,7 @@ Afterwards it draws one more pixel into the render texture and reads it back.
 ## Drawings that wait
 
 Build and run [this fixture](../fixtures/waiting_drawings.jai) in the same way with
-`waiting_drawings`, on Vulkan. Expect `PASS waiting drawings`.
+`waiting_drawings`. Expect `PASS waiting drawings`.
 
 A drawing into a render texture waits until the frame ends or until a call needs
 its result. The fixture checks what must not depend on that moment.
@@ -108,7 +108,7 @@ its result. The fixture checks what must not depend on that moment.
 ## Render textures with colors above white
 
 Build and run [the third fixture](../fixtures/float_targets.jai) in the same way
-with `float_targets`, on Vulkan. Expect `PASS float render textures`.
+with `float_targets`. Expect `PASS float render textures`.
 
 Three lights with the color 153, 102, 51 add up in a normal render texture and in
 one with `UNCOMPRESSED_R16G16B16A16`. In `float_targets.bmp` the top row shows
@@ -132,7 +132,7 @@ resizes the target and checks that other formats return an error.
 ## Filter and wrap
 
 Build and run [the fourth fixture](../fixtures/texture_sampling.jai) in the same
-way with `texture_sampling`, on Vulkan. Expect `PASS texture sampling`.
+way with `texture_sampling`. Expect `PASS texture sampling`.
 
 The texture of the first two rows has 4 by 4 pixels. Red grows from left to right
 and green from top to bottom, each in equal steps, so a smooth mix must be an even
@@ -180,7 +180,7 @@ past the bottom right one. The fixture calculates each pixel from the number of 
 ## Stretched patches
 
 Build and run [the fifth fixture](../fixtures/npatch.jai) in the same way with
-`npatch`, on both renderers. Expect `PASS stretched patches`.
+`npatch`. Expect `PASS stretched patches`.
 
 The patch has 16 by 16 pixels, each with its own color, and a red margin around it
 in the texture. The borders are 3, 4, 5 and 2 pixels wide. Red must not appear
@@ -190,16 +190,9 @@ anywhere in `npatch.bmp`. From left to right it shows
 - 4 by 4 pixels with borders of 8 by 8, which show the outer half of each corner
 - the second one mirrored from left to right
 - a horizontal and a vertical three-patch, which ignore the other size of `dest`
-- on Vulkan one with `.BILINEAR`, which must blend across the inner borders
+- one with `.BILINEAR`, which must blend across the inner borders
 - below, the second one turned by 90 degrees around the point 8, 4
 
 A patch half a pixel wide must not appear. A released texture, a negative border,
 an unknown layout, a size that is not a number and a call outside a frame return
 an error.
-
-## Direct3D 12
-
-`update_texture`, `gen_texture_mipmaps`, `set_texture_filter`, `set_texture_wrap`,
-a source outside the texture and a render texture with colors above
-white return an error, which [the drawing mode checks](drawing-modes.md#direct3d-12)
-cover.

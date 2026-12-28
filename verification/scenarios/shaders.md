@@ -131,7 +131,7 @@ Expect an 80-byte vertex constant buffer at `b0` for `mesh.vert`.
 For `instances.vert`, expect no constant buffer. Check the four-float
 `INSTANCE` inputs with indices 0 to 3 in registers 2 to 5, then
 four-float `COLOR` index 0 in register 6. Both vertex shaders feed
-`mesh.frag`, which reads a texture at `t0` and a premultiplied flag
+`mesh.frag`, which reads a texture at `t0` and four unsigned integers
 in a pixel constant buffer at `b1`. `mesh.filtered.frag` has the same inputs
 and adds a sampler at `s0`.
 

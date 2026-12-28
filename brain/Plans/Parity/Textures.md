@@ -190,13 +190,13 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 | `LoadTextureFromImage` | `load_texture_from_image(image)` | Both | R4 | |
 | `LoadTextureCubemap` | `load_texture_cubemap(image, layout)` | Vulkan | R6 | 8 bits for each channel. The image has to consist of equal squares. |
 | `LoadRenderTexture` | `load_render_texture(width, height)` | Both | R4 | |
-| `LoadRenderTextureEx` | `load_render_texture(width, height, format)` | Both | R4 | `UNCOMPRESSED_R8G8B8A8` on both. `UNCOMPRESSED_R16G16B16A16` needs Vulkan (#110). Other formats are refused. |
+| `LoadRenderTextureEx` | `load_render_texture(width, height, format)` | Both | R4 | `UNCOMPRESSED_R8G8B8A8` and `UNCOMPRESSED_R16G16B16A16`. Other formats are refused. |
 | `IsTextureValid` | `is_texture_valid(texture)` | Both | R4 | |
 | `UnloadTexture` | `unload_texture(texture)` | Both | R4 | |
 | `IsRenderTextureValid` | `is_render_texture_valid(target)` | Both | R4 | |
 | `UnloadRenderTexture` | `unload_render_texture(target)` | Both | R4 | |
-| `UpdateTexture` | `update_texture(texture, pixels)` | Vulkan | R4 | |
-| `UpdateTextureRec` | `update_texture(texture, rec, pixels)` | Vulkan | R4 | |
+| `UpdateTexture` | `update_texture(texture, pixels)` | Both | R4 | |
+| `UpdateTextureRec` | `update_texture(texture, rec, pixels)` | Both | R4 | |
 
 ## Texture sampling
 
@@ -207,9 +207,9 @@ The [filtering checks](../../../verification/scenarios/filtering.md) cover neare
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `GenTextureMipmaps` | `gen_texture_mipmaps(*texture)` | Vulkan | R4 | |
-| `SetTextureFilter` | `set_texture_filter(texture, filter)` | Vulkan | R4 | On Direct3D 12 for meshes only, without the anisotropic filters. |
-| `SetTextureWrap` | `set_texture_wrap(texture, wrap)` | Vulkan | R4 | On Direct3D 12 for meshes only, `.REPEAT` and `.CLAMP`. |
+| `GenTextureMipmaps` | `gen_texture_mipmaps(*texture)` | Both | R4 | |
+| `SetTextureFilter` | `set_texture_filter(texture, filter)` | Both | R4 | |
+| `SetTextureWrap` | `set_texture_wrap(texture, wrap)` | Both | R4 | On Direct3D 12 a mesh that leaves the texture needs `.CLAMP` (#123). |
 
 ## Sprite drawing
 
@@ -223,8 +223,8 @@ Its pivot lands at (100, 95). No magenta border texels appear.
 | `DrawTexture` | `draw_texture(texture, x, y, tint = WHITE)` | Both | R4 | |
 | `DrawTextureV` | `draw_texture(texture, position, tint = WHITE)` | Both | R4 | |
 | `DrawTextureEx` | `draw_texture(texture, position, rotation, scale, tint = WHITE)` | Both | R4 | |
-| `DrawTextureRec` | `draw_texture(texture, source, position, tint = WHITE)` | Both | R4 | A source that leaves the texture follows the wrap mode. That needs Vulkan (#110). |
-| `DrawTexturePro` | `draw_texture(texture, source, dest, origin, rotation, tint = WHITE)` | Both | R4 | A source that leaves the texture follows the wrap mode. That needs Vulkan (#110). |
+| `DrawTextureRec` | `draw_texture(texture, source, position, tint = WHITE)` | Both | R4 | A source that leaves the texture follows the wrap mode. |
+| `DrawTexturePro` | `draw_texture(texture, source, dest, origin, rotation, tint = WHITE)` | Both | R4 | A source that leaves the texture follows the wrap mode. |
 | `DrawTextureNPatch` | `draw_texture_npatch(texture, info, dest, origin, rotation, tint = WHITE)` | Both | R4 | |
 
 ## Colors and pixel formats

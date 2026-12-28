@@ -105,7 +105,7 @@ main :: () {
 }
 ```
 
-This is raylib's gif example. `update_texture` needs the Vulkan renderer.
+This is raylib's gif example.
 
 A GIF stores how long each frame stays. Pass an array to get these times in
 seconds, and free it afterwards:

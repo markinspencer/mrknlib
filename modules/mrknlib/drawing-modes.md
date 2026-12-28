@@ -169,5 +169,4 @@ it was.
 | `Call end_blend_mode() before end_texture_mode().` | End the mode first. |
 | `Frame discarded. Call end_scissor_mode() before the frame ends.`, `Frame discarded. Call end_blend_mode() before the frame ends.` | `end_drawing` shows nothing, because the end call is missing. This error is also printed once. |
 | `Load a texture before drawing it. This one is empty or already unloaded.` | `set_shapes_texture` got an unloaded texture. |
-| `The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.` | Only on Direct3D 12. Make the part smaller. |
 | `Call end_texture_mode() before using this render texture for shapes.`, `Choose another texture with set_shapes_texture() before drawing into this one.` | A render texture cannot fill shapes while you draw into it. |

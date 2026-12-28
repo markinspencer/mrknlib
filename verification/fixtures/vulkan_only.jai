@@ -14,14 +14,12 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_unsupported :: (ok: bool, error: string, name: string, circumstance := "") {
-    expected := unsupported(name, circumstance);
+check_unsupported :: (ok: bool, error: string, name: string) {
+    expected := unsupported(name);
     check(!ok && error == expected, tprint("expected the error '%', got '%'", expected, error));
 }
 
 DEPTH :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-FLOAT_TARGET :: "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
 
 warnings: [..] string;
 
@@ -37,11 +35,8 @@ check_warnings :: (expected: .. string) {
     warnings.count = 0;
 }
 
-ANISOTROPIC :: " with an anisotropic filter";
-MIRRORED :: " with a mirrored texture";
-
-unsupported :: (name: string, circumstance := "") -> string {
-    return tprint("%()% needs the Vulkan renderer. Direct3D 12 does not support it yet.", name, circumstance);
+unsupported :: (name: string) -> string {
+    return tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", name);
 }
 
 refuse_without_a_window :: () {
@@ -92,22 +87,6 @@ main :: () {
     check(ok, error);
     target:, error = load_render_texture(20, 20);
     check(is_render_texture_valid(target), error);
-    bright:, error = load_render_texture(20, 20, .UNCOMPRESSED_R16G16B16A16);
-    check(!bright.id && error == FLOAT_TARGET, error);
-    old := Color.[.{1, 2, 3, 255}];
-    texture:, error = load_texture_from_image(.{width = 1, height = 1, data = .{4, cast(*u8) old.data}});
-    check(is_texture_valid(texture), error);
-    ok, error = update_texture(texture, u8.[9, 9, 9, 9]);
-    check_unsupported(ok, error, "update_texture");
-    ok, error = gen_texture_mipmaps(*texture);
-    check_unsupported(ok, error, "gen_texture_mipmaps");
-    ok, error = set_texture_filter(texture, .ANISOTROPIC_4X);
-    check_unsupported(ok, error, "set_texture_filter", ANISOTROPIC);
-    ok, error = set_texture_wrap(texture, .MIRROR_REPEAT);
-    check_unsupported(ok, error, "set_texture_wrap", MIRRORED);
-    kept, read_error := load_image_from_texture(texture);
-    check(!read_error && memcmp(kept.data.data, old.data, 4) == 0, "a refused update keeps the pixels");
-    unload_image(kept);
     screen, unreadable := load_image_from_screen();
     check_unsupported(screen.data.count != 0, unreadable, "load_image_from_screen");
     ok, error = take_screenshot(tprint("%/screenshot.png", args[1]));
@@ -123,8 +102,6 @@ main :: () {
         draw_rectangle(60, 40, 80, 60, MAROON);
         draw_into(target);
         draw_texture(target.texture, 10, 90);
-        ok, error = draw_texture(texture, .{0, 0, 2, 1}, .{0, 0});
-        check(!ok && error == CANNOT_REPEAT, error);
         ok, error = draw_texture(target.depth, 0, 0);
         check(!ok && error == DEPTH, error);
         ok, error = end_drawing();
@@ -133,10 +110,7 @@ main :: () {
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(FLOAT_TARGET, unsupported("update_texture"), unsupported("gen_texture_mipmaps"),
-                   unsupported("set_texture_filter", ANISOTROPIC), unsupported("set_texture_wrap", MIRRORED),
-                   unsupported("load_image_from_screen"), unsupported("take_screenshot"),
-                   unsupported("begin_shader_mode"), CANNOT_REPEAT, DEPTH);
+    check_warnings(unsupported("load_image_from_screen"), unsupported("take_screenshot"), unsupported("begin_shader_mode"), DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }
