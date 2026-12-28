@@ -18,13 +18,19 @@ ROOT_TWO_THIRDS :: 0.81649658093;
 NOT_FINITE :: float32.[FLOAT32_NAN, FLOAT32_INFINITY, -FLOAT32_INFINITY];
 
 quad: Mesh;
-lit_quad: Lit_Mesh;
-new_lit_quad :: () -> Lit_Mesh {
-    corners: [4] Lit_Mesh_Vertex;
-    for QUAD_CORNERS corners[it_index] = .{it.position, it.uv, .{0, 0, 1}};
-    mesh, error := create_lit_mesh(corners, QUAD_INDICES);
-    check(!error, error);
-    return mesh;
+flat_shader: Shader;
+
+FLAT :: #string GLSL
+#version 330
+uniform vec4 colDiffuse;
+out vec4 finalColor;
+void main() { finalColor = colDiffuse; }
+GLSL
+
+shaded :: (color: Color) -> Material {
+    material := colored(color);
+    material.shader = flat_shader;
+    return material;
 }
 
 check_shared_depth :: () {
@@ -50,10 +56,10 @@ check_shared_depth :: () {
     paint(*expected, 120, 20, 20, 40, ORANGE);
     paint(*expected, 140, 20, 20, 40, GREEN);
 
-    accept(#code draw_mesh(quad, colored(HIDDEN), matrix_of(box(180, 20, 40, 40, 100))));
-    accept(#code draw_mesh(quad, colored(LIME), matrix_of(box(180, 20, 40, 40, 100))));
-    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[matrix_of(box(240, 20, 40, 40, 100)), matrix_of(box(240, 20, 40, 40, 100))], .[HIDDEN, VIOLET]));
-    accept(#code draw_mesh(quad, colored(HIDDEN), matrix_of(box(190, 30, 20, 20, 101))));
+    accept(#code draw_mesh(quad, colored(HIDDEN), box(180, 20, 40, 40, 100)));
+    accept(#code draw_mesh(quad, colored(LIME), box(180, 20, 40, 40, 100)));
+    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[box(240, 20, 40, 40, 100), box(240, 20, 40, 40, 100)], .[HIDDEN, VIOLET]));
+    accept(#code draw_mesh(quad, colored(HIDDEN), box(190, 30, 20, 20, 101)));
     paint(*expected, 180, 20, 40, 40, LIME);
     paint(*expected, 240, 20, 40, 40, VIOLET);
     end_view();
@@ -318,8 +324,8 @@ check_blending :: () {
     paint(*expected, 170, 10, 100, 80, BASE);
     accept(#code begin_blend_mode(.ADDITIVE));
     draw_box(180, 20, 20, 20, 90, LAMP);
-    accept(#code draw_mesh(quad, colored(LAMP), matrix_of(box(210, 20, 20, 20, 90))));
-    accept(#code draw_mesh_instanced(quad, colored(LAMP), .[matrix_of(box(240, 20, 20, 20, 90))]));
+    accept(#code draw_mesh(quad, colored(LAMP), box(210, 20, 20, 20, 90)));
+    accept(#code draw_mesh_instanced(quad, colored(LAMP), .[box(240, 20, 20, 20, 90)]));
     accept(#code end_blend_mode());
     draw_box(180, 60, 20, 20, 90, LAMP);
     end_view();
@@ -327,7 +333,7 @@ check_blending :: () {
     accept(#code begin_blend_mode(.ADDITIVE));
     begin_view();
     draw_box(210, 60, 20, 20, 90, LAMP);
-    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box(240, 60, 20, 20, 90), tint = LAMP));
+    accept(#code draw_mesh(quad, shaded(LAMP), box(240, 60, 20, 20, 90)));
     draw_box(170, 85, 100, 2, 110, HIDDEN);
     end_view();
     accept(#code end_blend_mode());
@@ -342,7 +348,7 @@ check_clipping :: () {
     accept(#code begin_scissor_mode(20, 20, 50, 50));
     begin_view();
     draw_box(0, 0, 45, 45, 100, BLUE);
-    accept(#code draw_mesh(quad, colored(GREEN), matrix_of(box(45, 45, 45, 45, 100))));
+    accept(#code draw_mesh(quad, colored(GREEN), box(45, 45, 45, 45, 100)));
     accept(#code draw_line_3d(at(0, 30.5, 90), at(100, 30.5, 90), GOLD));
     end_view();
     accept(#code end_scissor_mode());
@@ -354,9 +360,9 @@ check_clipping :: () {
     accept(#code begin_scissor_mode(120, 20, 30, 30));
     draw_box(100, 0, 100, 100, 100, RED);
     accept(#code end_scissor_mode());
-    accept(#code draw_mesh_instanced(quad, colored(LIME), .[matrix_of(box(100, 40, 100, 20, 110))]));
+    accept(#code draw_mesh_instanced(quad, colored(LIME), .[box(100, 40, 100, 20, 110)]));
     accept(#code begin_scissor_mode(160, 20, 30, 30));
-    accept(#code draw_mesh_instanced(quad, colored(VIOLET), .[matrix_of(box(100, 0, 100, 100, 90))]));
+    accept(#code draw_mesh_instanced(quad, colored(VIOLET), .[box(100, 0, 100, 100, 90)]));
     accept(#code end_scissor_mode());
     end_view();
     paint(*expected, 100, 40, 100, 20, LIME);
@@ -367,9 +373,9 @@ check_clipping :: () {
 
 draw_mixed_scene :: () {
     draw_sheer_scene();
-    accept(#code draw_mesh(quad, colored(ORANGE), matrix_of(box(80, 10, 30, 30, 100))));
-    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[matrix_of(box(100, 20, 30, 30, 110)), matrix_of(box(120, 30, 30, 30, 95))], .[LIME, VIOLET]));
-    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box(90, 20, 10, 10, 90), tint = SKYBLUE));
+    accept(#code draw_mesh(quad, colored(ORANGE), box(80, 10, 30, 30, 100)));
+    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[box(100, 20, 30, 30, 110), box(120, 30, 30, 30, 95)], .[LIME, VIOLET]));
+    accept(#code draw_mesh(quad, shaded(SKYBLUE), box(90, 20, 10, 10, 90)));
 }
 
 paint_mixed_scene :: (picture: *Picture) {
@@ -433,7 +439,7 @@ check_tall_target :: () {
     paint(*expected, 135, 70, 40, 40, Color.{51, 0, 0, 255});
 
     begin_view();
-    accept(#code draw_mesh(quad, showing(target.depth), matrix_of(box(190, 10, 50, 150, 50))));
+    accept(#code draw_mesh(quad, showing(target.depth), box(190, 10, 50, 150, 50)));
     end_view();
     paint(*expected, 190, 10, 50, 150, Color.{255, 0, 0, 255});
     paint(*expected, 195, 20, 40, 40, BLACK);
@@ -573,12 +579,12 @@ check_reading_with_waiting_draws :: () {
     begin_target(target, BACKGROUND);
     begin_target_view(target);
     draw_mixed_scene();
-    accept(#code draw_mesh(waiting, colored(GOLD), matrix_of(box(10, 140, 20, 10, 50))));
+    accept(#code draw_mesh(waiting, colored(GOLD), box(10, 140, 20, 10, 50)));
     accept(#code end_mode_3d());
     accept(#code end_texture_mode());
     begin_view();
     draw_mixed_scene();
-    accept(#code draw_mesh(waiting, colored(GOLD), matrix_of(box(10, 140, 20, 10, 50))));
+    accept(#code draw_mesh(waiting, colored(GOLD), box(10, 140, 20, 10, 50)));
     end_view();
     check(unload_mesh(waiting), "release a mesh that waits to be drawn");
 
@@ -646,9 +652,9 @@ ALL_HIDDEN :: Color.[HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN];
 draw_every_kind :: (y: float32, distance: float32, colors: [5] Color) {
     draw_box(20, y, 30, 30, distance, colors[0]);
     accept(#code draw_line_3d(at(70, y + 0.5, distance), at(110, y + 0.5, distance), colors[1]));
-    accept(#code draw_mesh(quad, colored(colors[2]), matrix_of(box(120, y, 30, 30, distance))));
-    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[matrix_of(box(170, y, 30, 30, distance))], .[colors[3]]));
-    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box(220, y, 30, 30, distance), tint = colors[4]));
+    accept(#code draw_mesh(quad, colored(colors[2]), box(120, y, 30, 30, distance)));
+    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[box(170, y, 30, 30, distance)], .[colors[3]]));
+    accept(#code draw_mesh(quad, shaded(colors[4]), box(220, y, 30, 30, distance)));
 }
 
 paint_every_kind :: (x: s64, y: s64) {
@@ -833,7 +839,9 @@ check_canceled_frames :: () {
 check_all :: (name: string) {
     round = name;
     quad = new_quad();
-    lit_quad = new_lit_quad();
+    error: string;
+    flat_shader, error = load_shader_from_memory("", FLAT);
+    check(!error, error);
 
     check_shared_depth();
     check_edges_of_depth();
@@ -852,7 +860,7 @@ check_all :: (name: string) {
     check_colors_above_white();
     check_resizing_in_an_open_view();
     check_canceled_frames();
-    check(unload_mesh(quad) && release_lit_mesh(lit_quad), "release the meshes");
+    check(unload_mesh(quad) && unload_shader(flat_shader), "release the mesh and its shader");
     reset_temporary_storage();
 }
 

@@ -21,9 +21,7 @@ $env:MRKN_D3D12_DEBUG = '1'
 foreach ($backend in 'vulkan', 'd3d12') {
     $output = New-Item -ItemType Directory "$run/$backend"
     $package = "build/views-3d-$backend"
-    powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend -OutputDirectory $package
-    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
-    jaic verification/fixtures/views_3d.jai -import_dir modules -exe "$package/views_3d.exe" - "mrkn_backend=$backend"
+    powershell.exe -NoProfile -File tools/build-project.ps1 -Source verification/fixtures/views_3d.jai -Backend $backend -OutputDirectory $package
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$package/views_3d.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
@@ -55,14 +53,14 @@ below is a pixel counted from the top left. Everything in magenta must stay hidd
 | `isometric-cube` | A cube with edges of 78.4, seen from (1, 1, 1). Three faces with straight borders. All nine visible edges are 64.013 pixels long. |
 | `refusals` | Each refused call has one mistake and gives the documented error. The view stays open, and what was drawn before and after it is visible. |
 | `after-canceled-view` | After a frame that ended with an open view, the next one has fresh depth. |
-| `blending` | Red with alpha 128 over blue 255 gives (128, 0, 127). Drawn far to near, both transparent squares show, (132, 70, 9) where they overlap. Drawn near first, the far one is hidden there. `.ADDITIVE` around and inside a view gives (100, 50, 20) + (50, 100, 60) = (150, 150, 80) for triangles, meshes, instances and lit meshes. After `end_blend_mode` in the open view a triangle replaces the color again. |
+| `blending` | Red with alpha 128 over blue 255 gives (128, 0, 127). Drawn far to near, both transparent squares show, (132, 70, 9) where they overlap. Drawn near first, the far one is hidden there. `.ADDITIVE` around and inside a view gives (100, 50, 20) + (50, 100, 60) = (150, 150, 80) for triangles, meshes, instances and meshes with a shader. After `end_blend_mode` in the open view a triangle replaces the color again. |
 | `target-and-window` | The same scene in the window and in a 160 by 160 render texture looks the same. |
 | `tall-target` | A new depth is red 255. In a 50 by 150 target squares stay square. With planes at 1 and 101 the depth picture shows 0 at distance 1, 51 at 21 and 255 at 101, as a 2D picture and on a mesh. The target and its depth cannot be drawn into themselves. |
 | `empty-window`, `kept-depth` | A square from one frame still covers a farther one drawn in the next. A clear, a clear inside a clip and a resize start the depth over. |
 | `unloaded-targets`, `after-unloaded-targets` | Targets that are unloaded or resized right after their first 3D view, before the frame ends, leave this frame, a canceled one and the next one whole. A second unload is refused. The fixture also closes both windows right after such a frame, the second one before the frame ends. |
 | `reading` | Reading a target and making smaller levels for it while the window and the target wait to be drawn, inside an open view, leaves both pictures whole, although the target was drawn first. A mesh that is already released still shows. |
 | `colors-above-white` | A view in a target before `begin_drawing()`. Three times 200 in a target with 16 bit colors, drawn with a tint of 51, gives 120. |
-| `resized-window` | The window gets 40 pixels wider inside an open view. A triangle pair, a line, a mesh, an instance and a lit mesh that come next keep their size and move 20 pixels to the right with the middle of the window, although the same shapes were drawn before the resize. |
+| `resized-window` | The window gets 40 pixels wider inside an open view. A triangle pair, a line, a mesh, an instance and a mesh with a shader that come next keep their size and move 20 pixels to the right with the middle of the window, although the same shapes were drawn before the resize. |
 | `resized-target` | A resize of the window leaves the open view of a render texture as it is, and the open target refuses to be resized. A resize of that target inside a view of the window leaves the view as it is, and the smaller target then shows its own view. |
 | `after-canceled-target` | A canceled frame leaves no depth in its render texture. |
 
@@ -97,6 +95,6 @@ must fail.
 | Never clear the depth of a render texture | `target-and-window` |
 | Clear only the color of a render texture that has a depth | `kept-depth` |
 | Leave out the queue reference of a new depth in `create_target_depth` | The program stops with an access violation at `unloaded-targets`, and the validation reports an invalid framebuffer |
-| Leave out one of the `keep` calls for triangles, meshes, instances or lit instances | `reading` |
+| Leave out one of the `keep` calls for triangles, meshes or instances | `reading` |
 | Leave out the check for an open view in `begin_mode_3d`, `clear_background`, `begin_texture_mode` or `end_texture_mode` | The refused call returns `true` |
 | Leave out the check for the target itself when a mesh uses a texture | The refused call returns `true` |

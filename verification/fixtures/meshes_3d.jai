@@ -18,7 +18,7 @@ quad: Mesh;
 panel: Texture2D;
 
 place :: (x: float32, y: float32, width: float32, height: float32, distance: float32 = 100) -> Matrix {
-    return matrix_of(box(x, y, width, height, distance));
+    return box(x, y, width, height, distance);
 }
 
 upload :: (mesh: Mesh) -> Mesh {

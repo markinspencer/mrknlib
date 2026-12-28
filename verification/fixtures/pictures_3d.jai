@@ -80,8 +80,9 @@ at :: (x: float32, y: float32, distance: float32) -> Vector3 {
     return .{x, -y, FAR_AWAY - distance};
 }
 
-box :: (x: float32, y: float32, width: float32, height: float32, distance: float32) -> Transform3 {
-    return .{x_axis = .{width, 0, 0}, y_axis = .{0, height, 0}, offset = at(x, y + height, distance)};
+box :: (x: float32, y: float32, width: float32, height: float32, distance: float32) -> Matrix {
+    corner := at(x, y + height, distance);
+    return matrix_multiply(matrix_scale(width, height, 1), matrix_translate(corner.x, corner.y, corner.z));
 }
 
 draw_box :: (x: float32, y: float32, width: float32, height: float32, distance: float32, color: Color) {
