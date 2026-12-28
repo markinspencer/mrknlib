@@ -181,10 +181,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
         if batch.opaque && same_blend(batch.blend, .{}) desc.BlendState.RenderTarget[0].BlendEnable = 0;
         desc.RasterizerState.CullMode = .BACK;
         desc.RasterizerState.FrontCounterClockwise = 1;
-        if batch.edges {
-            desc.RasterizerState.FillMode = .WIREFRAME;
-            desc.RasterizerState.MultisampleEnable = ifx samples_of(batch) == 4 then 1 else 0;
-        }
+        if batch.edges desc.RasterizerState.FillMode = .WIREFRAME;
         desc.InputLayout.NumElements = 2;
         if batch.mesh {
             elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32_FLOAT};
@@ -211,8 +208,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
             elements[1] = .{SemanticName = "COLOR", Format = .R8G8B8A8_UNORM, AlignedByteOffset = offset_of(Vertex_3D, "color")};
         }
     }
-    iid := #run guid_from_text(ID3D12PipelineState_UUID);
-    hr := ID3D12Device_CreateGraphicsPipelineState(renderer.device, *desc, *iid, xx slot);
+    hr := create_pipeline_state(*desc, shows_lines = batch.edges, slot);
     if hr < 0 return failure(tprint("CreateGraphicsPipelineState for %.dxil and %.dxil", vertex_file, pixel_file), hr);
     return "";
 }

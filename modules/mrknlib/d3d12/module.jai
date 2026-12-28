@@ -1,6 +1,7 @@
 #load "../draw_data.jai";
 #load "../mipmaps.jai";
 #load "pipelines.jai";
+#load "lines.jai";
 #load "textures.jai";
 #load "samplers.jai";
 #load "meshes.jai";

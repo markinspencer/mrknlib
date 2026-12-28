@@ -90,6 +90,8 @@ STOPPED_COMMANDS = {
         '    assert(false, "The native counters do not cover the copy of a shown frame.");\n',
     "    ID3D12GraphicsCommandList_ResolveSubresource(commands, buffer.image, 0, sampled_picture.image, 0, FORMAT);\n":
         '    assert(false, "The native counters do not cover smooth edges.");\n',
+    "    return ID3D12Device2_CreatePipelineState(device, *stream, *iid, xx output);\n":
+        '    assert(false, "The native counters do not cover smooth edges.");\n    return -1;\n',
 }
 
 

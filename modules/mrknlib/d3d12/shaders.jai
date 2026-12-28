@@ -356,13 +356,12 @@ create_shader_pipeline :: (pipeline: **ID3D12PipelineState, shader: *Native_Shad
             count += 1;
         }
     }
-    thin_lines_with_samples := (batch.lines || batch.edges) && samples_of(batch) == 4;
     stage :: (code: [] u8) -> D3D12_SHADER_BYTECODE #expand { return .{code.data, xx code.count}; }
     desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC = .{
         pRootSignature = renderer.shaders.root, VS = stage(shader.code.stages[0]), PS = stage(shader.code.stages[1]), SampleMask = 0xffffffff,
         RasterizerState = .{
             FillMode = ifx batch.edges then .WIREFRAME else .SOLID, CullMode = ifx batch.depth then .BACK else .NONE, FrontCounterClockwise = 1,
-            DepthClipEnable = 1, MultisampleEnable = ifx thin_lines_with_samples then 1 else 0
+            DepthClipEnable = 1
         },
         InputLayout = .{elements.data, count}, PrimitiveTopologyType = ifx batch.lines then .LINE else .TRIANGLE,
         NumRenderTargets = 1, SampleDesc = .{Count = samples_of(batch)}
@@ -370,7 +369,6 @@ create_shader_pipeline :: (pipeline: **ID3D12PipelineState, shader: *Native_Shad
     desc.RTVFormats[0] = ifx draws_into_floats(batch) then FLOAT_FORMAT else FORMAT;
     desc.BlendState.RenderTarget[0] = blend_of(batch.blend);
     if batch.depth desc.DSVFormat, desc.DepthStencilState = DEPTH_FORMAT, NEAREST_IN_FRONT;
-    iid := #run guid_from_text(ID3D12PipelineState_UUID);
-    hr := ID3D12Device_CreateGraphicsPipelineState(renderer.device, *desc, *iid, xx pipeline);
+    hr := create_pipeline_state(*desc, shows_lines = batch.lines || batch.edges, pipeline);
     return ifx hr < 0 then failure("CreateGraphicsPipelineState for an own shader", hr) else "";
 }

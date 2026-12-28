@@ -17,6 +17,7 @@ log_lines: [..] string;
 white: m.Texture2D;
 stamp: m.RenderTexture2D;
 always_white: m.Shader;
+plain, shaded: m.Model;
 picture: m.Image;
 
 keep_line :: (level: m.TraceLogLevel, message: string) {
@@ -33,6 +34,18 @@ load_pictures :: () {
     check(!error, error);
     always_white, error = m.load_shader_from_memory("", ALWAYS_WHITE);
     check(!error, error);
+    plain = square_model();
+    shaded = square_model();
+    shaded.materials[0].shader = always_white;
+}
+
+square_model :: () -> m.Model {
+    square := m.Mesh.{vertex_count = 4, triangle_count = 2, vertices = .[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], indices = .[0, 1, 2, 0, 2, 3]};
+    succeed("upload_mesh", #code m.upload_mesh(*square, false));
+    square.vertices, square.indices = .[], .[];
+    model, error := m.load_model_from_mesh(square);
+    check(!error, error);
+    return model;
 }
 
 slanted :: (column: s64, row: s64, color := m.WHITE) {
@@ -41,6 +54,35 @@ slanted :: (column: s64, row: s64, color := m.WHITE) {
 }
 
 SLANTED_AREA :: 1916;
+
+THIN :: 25;
+THIN_TOP :: 2 * CELL + 5;
+THIN_LEFT :: s64.[10, 50, 90];
+
+draw_thin_lines :: () {
+    place :: (x: s64, y: s64) -> m.Vector3 { return .{x + 0.5, HEIGHT - y - 0.5, 0}; }
+    BOTTOM :: THIN_TOP + THIN;
+    succeed("begin_shader_mode", #code m.begin_shader_mode(always_white));
+    for s64.[THIN_TOP, BOTTOM] {
+        succeed("draw_line_3d", #code m.draw_line_3d(place(THIN_LEFT[0], it), place(THIN_LEFT[0] + THIN, it), m.BLACK));
+    }
+    succeed("end_shader_mode", #code m.end_shader_mode());
+    succeed("draw_model_wires", #code m.draw_model_wires(plain, place(THIN_LEFT[1], BOTTOM), THIN));
+    succeed("draw_model_wires with a shader", #code m.draw_model_wires(shaded, place(THIN_LEFT[2], BOTTOM), THIN, m.BLACK));
+}
+
+expect_thin_lines :: (action: string, edges: Edges) {
+    for left: THIN_LEFT for side: 0..1 {
+        row := THIN_TOP + side * THIN;
+        x := left + ifx side then 15 else 10;
+        for -1..1 check(gray_at(x, row + it) == ifx it then 0 else 255, "%: pixel (%, %) is % beside a line at row %", action, x, row + it, gray_at(x, row + it), row);
+    }
+    for THIN_LEFT if it_index {
+        between: s64;
+        for y: THIN_TOP + 5..THIN_TOP + THIN - 5 for x: it + 5..it + THIN - 5 if gray_at(x, y) % 255 between += 1;
+        check((between > 0) == (edges == .SMOOTH), "%: a slanted line has % pixels between black and white", action, between);
+    }
+}
 
 draw_crossing_planes :: () {
     LEFT :: 4 * CELL + 10;
@@ -59,6 +101,7 @@ draw_crossing_planes :: () {
     }));
     plane(false, m.WHITE);
     plane(true, m.BLACK);
+    draw_thin_lines();
     succeed("end_mode_3d", #code m.end_mode_3d());
 }
 
@@ -144,6 +187,7 @@ expect_edges :: (action: string, edges: Edges) {
     expect_cell("half transparent triangle", 2, 1, edges, SLANTED_AREA, 0.02, full = 128);
     expect_cell("own shader", 3, 1, edges, SLANTED_AREA, 0.02);
     expect_cell("crossing planes", 4, 1, edges, 60 * 60 / 2, 0.02);
+    expect_thin_lines(action, edges);
     print("PASS %: %\n", action, edges);
 }
 

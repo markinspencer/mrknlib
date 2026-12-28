@@ -145,7 +145,9 @@ triangles, one pixel wide. Materials, tints, own shaders, clipping and depth wor
   them.
 - A graphics card that cannot draw edges gives an error and draws nothing. Everything else
   works as before.
-- In a window with `.MSAA_4X_HINT` the edges are a little thicker on Direct3D 12 than on Vulkan.
+- Single pixels of an edge can differ between Vulkan and Direct3D 12. In a window with `.MSAA_4X_HINT` both draw the
+  same edges, one pixel wide. Direct3D 12 needs Windows 11 24H2 and a recent graphics driver for that. Otherwise its
+  edges are 1.4 pixels wide there.
 
 ## Materials of a model
 
