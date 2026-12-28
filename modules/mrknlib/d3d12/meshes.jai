@@ -190,8 +190,11 @@ mesh_slot :: () -> *Mesh_Buffer {
 
 find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
     if renderer.retiring return null, 0;
+    last := renderer.last_mesh;
+    if id && last < renderer.meshes.count && renderer.meshes[last].id == id return *renderer.meshes[last], last;
     slot := table_find_pointer(*renderer.mesh_slots, id);
     if !slot return null, 0;
+    renderer.last_mesh = slot.*;
     return *renderer.meshes[slot.*], slot.*;
 }
 

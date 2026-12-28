@@ -205,6 +205,7 @@ Renderer :: struct {
     shaders: Shader_Resources;
     meshes: [..] Mesh_Buffer;
     mesh_slots: Table(u64, s64);
+    last_mesh: s64;
     root: *ID3D12RootSignature;
     pipelines: [..] Pipeline;
     last_pipeline: s64;
