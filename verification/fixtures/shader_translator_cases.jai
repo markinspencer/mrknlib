@@ -122,6 +122,17 @@ void main() {
 }
 GLSL
 
+PARTLY_SET :: #string GLSL
+#version 330
+out vec4 finalColor;
+uniform int place;
+void main() {
+    float parts[4];
+    parts[place] = 0.8;
+    finalColor = vec4(parts[place], parts[place]*0.5, parts[place + 1], 1.0);
+}
+GLSL
+
 UNEVEN_LOOP :: #string GLSL
 #version 330
 in vec2 fragTexCoord;

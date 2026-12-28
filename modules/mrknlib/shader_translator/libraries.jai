@@ -38,7 +38,8 @@ write_hlsl :: (words: [] u32, vertex: bool) -> hlsl: string, error: string {
         translator.options_set_uint(options, .HLSL_SHADER_MODEL, 51);
         translator.options_set_bool(options, .FLIP_VERTEX_Y, vertex);
         for Option.[.EMIT_LINE_DIRECTIVES, .HLSL_POINT_SIZE_COMPAT, .HLSL_POINT_COORD_COMPAT,
-                    .HLSL_NONZERO_FIRST_VERTEX_AND_INSTANCE, .HLSL_FLATTEN_MATRIX_INPUTS] translator.options_set_bool(options, it, true);
+                    .HLSL_NONZERO_FIRST_VERTEX_AND_INSTANCE, .HLSL_FLATTEN_MATRIX_INPUTS,
+                    .START_VARIABLES_AT_ZERO] translator.options_set_bool(options, it, true);
         result = translator.compiler_install_options(compiler, options);
     }
     if result == .SUCCESS result = translator.compiler_compile(compiler, *text);
@@ -84,6 +85,7 @@ Option :: enum s32 {
     HLSL_POINT_COORD_COMPAT                :: 15 | HLSL;
     HLSL_NONZERO_FIRST_VERTEX_AND_INSTANCE :: 16 | HLSL;
     EMIT_LINE_DIRECTIVES                   :: 37 | COMMON;
+    START_VARIABLES_AT_ZERO                :: 54 | COMMON;
     HLSL_FLATTEN_MATRIX_INPUTS             :: 71 | HLSL;
 }
 

@@ -163,6 +163,14 @@ check_not_a_number :: () {
     print("NaN and infinity\n");
 }
 
+check_partly_set_variables :: () {
+    partly := translated(programs.DEFAULT_VERTEX_STAGE, PARTLY_SET);
+    defer release(*partly);
+    set(partly.program, "place", s32.[2]);
+    expect(draw(partly, WHOLE_PICTURE), "partly set variables", 8, 8, .[204, 102, 0]);
+    print("Partly set variables\n");
+}
+
 check_refusals :: () {
     looking_up :: (call: string) -> string { return replace(UNEVEN_LOOP, "LOOK_UP", call); }
     LINE_OF_THE_CALL :: 7;
@@ -342,6 +350,7 @@ main :: () {
     check_numbers();
     check_directions();
     check_not_a_number();
+    check_partly_set_variables();
     check_refusals();
     check_damaged_words();
     check_libraries();
