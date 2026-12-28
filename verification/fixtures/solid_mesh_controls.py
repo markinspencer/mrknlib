@@ -121,7 +121,7 @@ def rename_command_list(log):
 
 
 def release_mesh(log):
-    mesh = log[locate(log, ("TRACE mesh_vertices",))].split()[2]
+    mesh = log[locate(log, ("TRACE mesh_copy",))].split()[4]
     move((RESTART, f"TRACE release {mesh} "), (LAST, "TRACE reset"))(log)
 
 
@@ -241,9 +241,9 @@ BROKEN_DRAWS = [
      "commands reset before their execution"),
     ("another command list executed", replace("TRACE execute ", "other", RESIZED, "TRACE execute"), NOT_CLOSED),
     ("execution of no command list", rewrite("TRACE execute", RESIZED, "TRACE execute"), "an execution has no command list"),
-    ("index data overwritten with zeros", rewrite_indices("[0, 0, 0, 0, 0, 0]", "TRACE indices"), "without three different vertices"),
-    ("index data shorter than the draw", rewrite_indices("[0, 1, 2]", "TRACE indices"), "a draw of 6 indices reads a mesh that holds 3"),
-    ("index data that is not a number", rewrite_indices("[0, 1, two]", "TRACE indices"), "cannot read 'TRACE indices"),
+    ("index data overwritten with zeros", rewrite_indices("[0, 0, 0, 0, 0, 0]", "TRACE staged"), "without three different vertices"),
+    ("index data shorter than the draw", rewrite_indices("[0, 1, 2]", "TRACE staged"), "incomplete mesh transfer"),
+    ("index data that is not a number", rewrite_indices("[0, 1, two]", "TRACE staged"), "cannot read 'TRACE staged"),
     ("binding without a slot", rewrite(VERTICES, RESIZED, VERTICES), f"cannot read '{VERTICES}'"),
     ("draw without a count", rewrite(DRAW, RESIZED, DRAW), f"cannot read '{DRAW}'"),
     ("event cut short", rewrite("TRACE", RESIZED, "TRACE select"), "cannot read 'TRACE'"),

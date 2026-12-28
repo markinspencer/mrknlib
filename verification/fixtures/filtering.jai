@@ -362,7 +362,9 @@ recover_upload :: (out: string, diagnostic: string) {
     defer m.unload_image(with_every_level);
     reject_image(with_every_level, diagnostic);
     if !m.renderer_info().active {
-        check(!m.unload_mesh(mesh), "reset invalidated the mesh");
+        reject(#code m.update_mesh_buffer(mesh, .INDICES, QUAD_INDICES, 0), "uploaded mesh");
+        accept(#code m.unload_mesh(mesh));
+        reject(#code m.unload_mesh(mesh), "uploaded mesh");
         mesh = quad_from(corners);
     }
     image := upload(SIZE, SIZE, pixels, true);

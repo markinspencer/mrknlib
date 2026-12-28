@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from filtering_trace import (ALL_REMAINING, BASE, CLEANUP, CLEAR_HINT, EVIDENCE, FAILED_UPLOAD, FULL, KINDS, SPRITE, TARGET_SPRITE, TEXT,
+from filtering_trace import (ALL_REMAINING, BASE, CLEANUP, CLEAR_HINT, EVIDENCE, FAILED_UPLOAD, FIRST_LEVEL, FULL, KINDS, SPRITE, TARGET_SPRITE, TEXT,
                              UPLOADED, check)
 from solid_mesh import frame, read_log
 
@@ -18,7 +18,7 @@ FIRST, VARIANTS, LINEAR, RESTARTED = "BEGIN first", "BEGIN variants", "BEGIN lin
 SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW, MARKER_DRAW = range(16, 20)
 NEAREST_DRAW, REPEATED_DRAW, LATER_NEAREST_DRAW = 1, 2, 13
 LINEAR_DRAWS, TRILINEAR_DRAW, LIT_DRAW, REDUCED_SPRITE_DRAW = (3, 5, 8, 10, 11, 14), 4, 5, 39
-SOURCES = {"checker": (FIRST, 1), "every level": (FIRST, TRILINEAR_DRAW), "target": (FIRST, 7), "font": (FIRST, TEXT_DRAW), "white": (VARIANTS, 37)}
+SOURCES = {"checker": (FIRST, 1), "target": (FIRST, 7), "font": (FIRST, TEXT_DRAW), "white": (VARIANTS, 37)}
 IMAGE, STAGED, STAGING = "TEXTURE2D 64x64", 16384, r"BUFFER \d+x1"
 TEXELS = 4 * sum(4 ** level for level in range(7))
 NEAREST_MODE, LINEAR_MODE = "VK_SAMPLER_MIPMAP_MODE_NEAREST", "VK_SAMPLER_MIPMAP_MODE_LINEAR"
@@ -101,8 +101,6 @@ class Log:
 
     def draw_one_triangle(self):
         self.count_indices(3)
-        mesh = self.last("TRACE indices ", len(self.entries))
-        self.entries[mesh] = re.sub(r"\[.*\]", "[0, 1, 2]", self.entries[mesh])
 
     def create_while_rejecting(self):
         end = self.index("END rejected uploads")
@@ -188,6 +186,13 @@ class Log:
 
 
 class D3d12(Log):
+    def drop_sampler(self):
+        del self.entries[self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAWS[0]))]
+
+    def swap_sampler(self):
+        source = self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAWS[0]))
+        self.entries[self.last("TRACE sampling ", self.draw(FIRST, TRILINEAR_DRAW))] = self.entries[source]
+
     BIND, SELECT = "TRACE table ", "TRACE select "
     DRAWS, WAIT, SUBMIT = ("TRACE vertices ", "TRACE indexed "), "TRACE complete ", "TRACE execute "
     BEGUN, CREATED = "TRACE begin ", "TRACE create "
@@ -485,7 +490,8 @@ class Vulkan(Log):
 
     def push_through_destroyed_layout(self):
         draw = self.draw(RESTARTED, 1)
-        destroyed, push = self.call("vkDestroyPipelineLayout", draw), self.entries[self.last("vkCmdPushConstants(", draw)]
+        push = self.entries[self.last("vkCmdPushConstants(", draw)]
+        destroyed = self.call("vkDestroyPipelineLayout", draw, pipelineLayout=field(push, "layout"))
         layout = field(self.entries[destroyed], "pipelineLayout")
         self.move(destroyed, draw)
         self.entries.insert(draw, push)
@@ -780,6 +786,10 @@ class Vulkan(Log):
     def repeat_call(self, name):
         self.repeat(self.last(f"{name}(", len(self.entries)))
 
+    def destroy_sampler_twice(self):
+        sampler = field(self.entries[self.call("vkCreateSampler")], "pSampler")
+        self.repeat(self.call("vkDestroySampler", sampler=sampler))
+
     def drop_queries(self):
         for index in reversed(self.allocation("image").queries):
             del self.entries[index]
@@ -814,9 +824,9 @@ def left(*kinds):
     return "shutdown left " + re.escape(str(list(kinds)))
 
 
-def with_levels(levels, positions=()):
+def with_levels(levels):
     _, draws = presented(FIRST)
-    positions = positions or [position for position, draw in enumerate(draws) if draw[:2] == FULL]
+    positions = [position for position, draw in enumerate(draws) if draw[:2] == FULL]
     return misread(FIRST, {position: (draws[position][0], levels, draws[position][2]) for position in positions})
 
 
@@ -876,8 +886,8 @@ BROKEN = [
     ("mesh that reads the target", lambda log: log.read_instead(1, "target"), misread(FIRST, {1: ("target", 1, 1)})),
     ("checker sprite that reads the target", lambda log: log.read_instead(SPRITE_DRAW, "target"), misread(FIRST, {SPRITE_DRAW: TARGET_SPRITE})),
     ("checker sprite that reads the font", lambda log: log.read_instead(SPRITE_DRAW, "font"), misread(FIRST, {SPRITE_DRAW: TEXT})),
-    ("target sprite that reads the checker", lambda log: log.read_instead(TARGET_DRAW, "checker"), misread(FIRST, {TARGET_DRAW: SPRITE})),
-    ("text that reads the checker", lambda log: log.read_instead(TEXT_DRAW, "checker"), misread(FIRST, {TEXT_DRAW: SPRITE})),
+    ("target sprite that reads the checker", lambda log: log.read_instead(TARGET_DRAW, "checker"), misread(FIRST, {TARGET_DRAW: (6, *BASE)})),
+    ("text that reads the checker", lambda log: log.read_instead(TEXT_DRAW, "checker"), misread(FIRST, {TEXT_DRAW: (6, *BASE)})),
     ("reduced sprite that reads the white texture", lambda log: log.read_instead(REDUCED_SPRITE_DRAW, "white", VARIANTS),
      misread(VARIANTS, {REDUCED_SPRITE_DRAW: (6, "white x1", 1)})),
     ("target sprite that keeps the checker binding", lambda log: log.rebind(TARGET_DRAW), misread(FIRST, {TARGET_DRAW: SPRITE})),
@@ -889,7 +899,7 @@ BROKEN = [
     ("lit draw with the unlit pipeline", lambda log: log.draw_like(LIT_DRAW, LINEAR_DRAWS[0]), borrowed(LIT_DRAW, LINEAR_DRAWS[0])),
     ("draw missing", lambda log: log.drop_draw(), "first has 19 draws, expected 20"),
     ("extra draw", lambda log: log.repeat(log.draw(FIRST, MARKER_DRAW)), "first has 21 draws, expected 20"),
-    ("mesh of one triangle", lambda log: log.draw_one_triangle(), "expected six indices, got 3"),
+    ("mesh of one triangle", lambda log: log.draw_one_triangle(), "a draw of 3 indices reads a mesh that holds 6"),
     ("texture destroyed before the wait", lambda log: log.destroy_early("texture"), pending("TEXTURE2D 1x1")),
     ("texture destroyed before its frame", lambda log: log.destroy_before_frame("texture"),
      r"(?:draw 0 in restarted \(smooth\) reads a view of a released texture|\w+ was used outside its lifetime)"),
@@ -943,6 +953,7 @@ CONSTANTS = {"size": lambda layout: int(field(layout, "size")) + 4}
 SAMPLER_FIRST = {r"pSetLayouts\[0\]": lambda layout: field(layout, r"pSetLayouts\[1\]")}
 BOUND = {"view": "VIEW", "sampler": "SAMPLER", "texture pool": "DESCRIPTOR SET", "sampler pool": "DESCRIPTOR SET", "framebuffer": "FRAMEBUFFER"}
 VALID_D3D12 = [
+    ("checker sprite that keeps the trilinear binding", lambda log: log.rebind(SPRITE_DRAW)),
     ("performance hint missing, or printed if this run has none", lambda log: log.change_hint()),
     ("performance hint printed last", lambda log: log.print_hint_last()),
     ("longer row pitch for a level of one row", lambda log: log.copy_level(6, "pitch", 512)),
@@ -960,8 +971,8 @@ BROKEN_D3D12 = [
      re.escape("an execution fills 1 of the 2 levels [(64, 64), (32, 32)]")),
     ("one row copied with a pitch between two alignments", lambda log: log.copy_level(6, "pitch", 260), miscopied(IMAGE, 6, 32256, 1, 1, 260)),
     ("one row written and copied between two alignments", lambda log: log.write_and_copy_level(6, "pitch", 260), misplaced("checker x7")),
-    ("sprite that reads every level", lambda log: log.read_instead(SPRITE_DRAW, "every level"), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
-    ("checker sprite that keeps the trilinear binding", lambda log: log.rebind(SPRITE_DRAW), misread(FIRST, {SPRITE_DRAW: (6, *FULL)})),
+    ("linear draw without a sampler", lambda log: log.drop_sampler(), r"draw 3 in first \(smooth\) has no sampler"),
+    ("trilinear draw with the bilinear sampler", lambda log: log.swap_sampler(), misread(FIRST, {TRILINEAR_DRAW: (*FIRST_LEVEL, 1)})),
     ("descriptor never written", lambda log: log.describe_never(), re.escape("draw 4 in first (smooth) reads no live texture view")),
     ("descriptor written again before the wait", lambda log: log.describe_again(True), "a texture view changed before earlier work completed"),
     ("descriptor written before its heap exists", lambda log: log.describe_before_heap(), "a texture view was written without a descriptor heap"),
@@ -998,7 +1009,7 @@ VALID_VULKAN = [
     ("checker sprite that keeps the trilinear binding", lambda log: log.rebind(SPRITE_DRAW)),
     ("texture bound before its sampler", lambda log: log.bind_apart(TRILINEAR_DRAW, 0, 1)),
     ("sampler bound before its texture", lambda log: log.bind_apart(TRILINEAR_DRAW, 1, 0)),
-    ("sampler bound beside a kept texture", lambda log: log.bind_apart(TRILINEAR_DRAW, 1)),
+    ("sampler bound beside a kept texture", lambda log: log.bind_apart(6, 1)),
     ("compute binding after the graphics binding", lambda log: log.bind_for_compute(TRILINEAR_DRAW, True)),
     ("binding replaced through the layout of its pipeline",
      lambda log: log.bind_through_another_layout(CONSTANTS, [(0, (0, 1), "other"), (0, (0, 1), None)])),
@@ -1060,9 +1071,9 @@ BROKEN_VULKAN = [
      "a sampler reads 7 levels without blending them"),
     ("bilinear sampler that rounds to level 1", lambda log: log.set_sampler(NEAREST_MODE, maxLod=0.5),
      "a sampler reads 2 levels without blending them"),
-    ("trilinear draw with the bilinear sampler", lambda log: log.swap_sampler(), misread(FIRST, {TRILINEAR_DRAW: (*BASE, 1)})),
+    ("trilinear draw with the bilinear sampler", lambda log: log.swap_sampler(), misread(FIRST, {TRILINEAR_DRAW: (*FIRST_LEVEL, 1)})),
     ("trilinear draw that keeps the bilinear sampler", lambda log: log.bind_apart(TRILINEAR_DRAW, 0),
-     misread(FIRST, {TRILINEAR_DRAW: (*BASE, 1)})),
+     misread(FIRST, {TRILINEAR_DRAW: (*FIRST_LEVEL, 1)})),
     ("trilinear binding for compute alone", lambda log: log.bind_for_compute(TRILINEAR_DRAW, False),
      misread(FIRST, {TRILINEAR_DRAW: (*BASE, 1)})),
     ("linear draw without its sampler", lambda log: log.bind_without_sampler(), re.escape("draw 0 in linear (smooth) has no sampler")),
@@ -1088,7 +1099,7 @@ BROKEN_VULKAN = [
     ("depth image with a swapchain handle destroyed before the wait", lambda log: log.lose_depth_with_swapchain_image(),
      pending("TEXTURE2D 320x192")),
     ("view of a destroyed swapchain image", lambda log: log.view_destroyed_swapchain(), r"\w+ was used outside its lifetime"),
-    ("sampler destroyed twice", lambda log: log.repeat_call("vkDestroySampler"), r"vkDestroySampler destroyed unknown \w+"),
+    ("sampler destroyed twice", lambda log: log.destroy_sampler_twice(), r"vkDestroySampler destroyed unknown \w+"),
     ("descriptor set freed before the wait", lambda log: log.free_set(True), pending("DESCRIPTOR SET")),
     *((f"{kind} never destroyed", lambda log, kind=kind: log.leak(kind), left(details)) for kind, details in BOUND.items() if "pool" not in kind),
     *((f"{kind} never destroyed", lambda log, kind=kind: log.leak(kind), r"shutdown left \['POOL'(?:, 'DESCRIPTOR SET')+\]")
@@ -1153,7 +1164,7 @@ copy_buffer :: (commands: *ID3D12GraphicsCommandList, to: *ID3D12Resource, from:
 """
 SWAPPED = {
     "base": (with_levels(1), r"first trilinear strip at 312, 154 gave red values \[.*\]"),
-    "chain": (with_levels(7, LINEAR_DRAWS), r"first linear strip at 192, 154 gave red values \[(?:(?:119|120|121)(?:, )?)+\]"),
+    "chain": ("a sampler reads 7 levels without blending them", r"variants \(120, 112\) \(\d+, \d+, \d+\), expected \(30, 24, 41\) \+/- 1"),
 }
 RECOVERY_FRAMES = [
     ("untouched frames", None, None),

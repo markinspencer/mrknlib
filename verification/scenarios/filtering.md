@@ -161,7 +161,8 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
         if ($LASTEXITCODE) { throw "Building $probe for $backend failed" }
         $shaders = if ($backend -eq 'vulkan') { 'shaders' } else { 'dxil' }
         Copy-Item "$run/$backend/$shaders" -Destination $package -Recurse
-        & "$package/filtering.exe" $package @arguments > "$package/fixture.log" 2>&1
+        & "$package/filtering.exe" $package @arguments > "$package/fixture.log" 2> "$package/errors.log"
+        Get-Content -LiteralPath "$package/errors.log" | Out-File -FilePath "$package/fixture.log" -Append
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
         if ($probe -in 'base', 'chain') { continue }
         & $python -B verification/fixtures/filtering_trace.py check $backend $history "$package/fixture.log"
@@ -188,17 +189,17 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   the number of rows it moves. A larger height moves no other texel, because
   every image has one slice.
 - On Vulkan every image must have one slice and one layer. The check reads
-  `vkCmdCopyBufferToImage` and `vkCmdCopyImageToBuffer` and rejects any other
-  transfer command. The Direct3D 12 trace prints no array sizes and no copy
-  other than `CopyTextureRegion`. `stage` therefore refuses a Direct3D 12
-  module that calls another copy command or a resolve command.
+  `vkCmdCopyBufferToImage`, `vkCmdCopyImageToBuffer` and the mesh uploads
+  in `vkCmdCopyBuffer`. Direct3D 12 reports `CopyTextureRegion` for textures
+  and `CopyBufferRegion` for staged meshes. The staging script rejects other
+  copy or resolve commands in the main module or texture code.
 - A nearest or linear draw may read only level zero. A trilinear draw must
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
   and the only level of the 1 by 1 texture.
 - Each sprite must read level zero of its own texture, which is the
-  checkerboard, the render target or the font. On Vulkan a nearest draw or a
-  sprite may keep a view of more levels, because its shader loads level zero
-  without a sampler. On Direct3D 12 it must use a view of one level. A sprite whose
+  checkerboard, the render target or the font. On both renderers a nearest
+  draw or a point sprite can keep a view of more levels because the shader
+  loads level zero. A sprite whose
   own filter reads smaller levels is checked by its [pictures](texture-images.md#filter-and-wrap).
 - A pipeline may draw only one of six kinds, which are plain rectangles,
   sprites, and nearest or smooth meshes with or without light. A marker, sprite
@@ -219,10 +220,10 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   binds or reads it is unfinished. Other descriptors can. On Direct3D 12 a
   descriptor may also be written after its draw was recorded and before the
   draw executes.
-- On Vulkan the levels that a draw can read also depend on its sampler. Both
-  samplers must filter linearly, clamp to the edge and leave the level of
-  detail unchanged. The one that reads several levels must blend them. Its
-  `maxLod` must reach the last level of the view. A limit of 5.5 on seven
+- On both renderers a smooth draw must filter linearly, repeat the render
+  target or clamp the other textures to the edge, and leave the level of
+  detail bias at zero. A sampler that reads several levels must blend them.
+  Its maximum level must reach the last level of the view. A limit of 5.5 on seven
   levels would always mix level five into the smallest one.
 - Every resource must finish its last use before release, and none may remain
   at shutdown. This covers images, buffers and pipelines on both renderers, the
@@ -285,8 +286,9 @@ for the copy, releases everything and shuts down, and the next upload starts
 it again. Inspect `recovered.bmp` for both.
 
 The other two probes swap the levels that a draw can read. `base` gives
-trilinear draws only level zero. `chain` gives linear draws every level. In
-`first.bmp` the two smooth floors look alike in each swapped run.
+trilinear draws only level zero. `chain` gives linear draws every level
+of their texture. The unlit linear floor uses a single level. The lit
+linear panel in `variants.bmp` shares a mipmapped texture with trilinear draws.
 
 ## Know what each check proves
 
@@ -296,7 +298,7 @@ A trace pass and a pixel pass prove different things. Both are required.
 | --- | --- | --- |
 | Pixels | Nothing about color. | The colors at the sampled points, the glyph edges, the marker color that ends each capture, and level zero of both read back uploads. |
 | Depth | Nothing. It reads no depth state. | The late draws that lose the depth tie in `first.bmp` and `variants.bmp`. |
-| Sampler isolation | For each draw, the texture and the levels that its descriptors allow. On Vulkan also the filter, address and level settings of the sampler in effect. No pipeline serves two kinds of draw. | Which filter the shader applies. Each panel, floor and level probe has its own expected color. |
+| Sampler isolation | For each draw, the texture and the levels that its descriptors allow. Both renderers check the active sampler's filter, address mode and level limits. No pipeline serves two kinds of draw. | Which filter the shader applies. Each panel, floor and level probe has its own expected color. |
 | Native work | The order, vertex or index count and instance count of every draw, and one mesh buffer behind the vertices and indices of a mesh. The texels, placement and coverage of every mesh texture level. | That the draws reach the right place with the right tint, light and transform. On Direct3D 12, the row pitch of a readback. |
 | Lifetime | The release rules above for the objects that they name, no leak of these at shutdown, and the cleanup of a failed upload before the retry. | The validation or debug layer reports image layout, synchronization and object errors. It must be active and silent. |
 
@@ -323,8 +325,8 @@ On both renderers the trace leaves these questions open.
 
 The Direct3D 12 trace also does not print these.
 
-- Root signatures, static samplers and root constants. The check relies on root
-  signature 1.0 and one static sampler that reads every level of a view.
+- Root signatures and root constants. The trace follows the dynamic sampler
+  table used by smooth mesh draws.
 - The array size of an image, the footprint of a readback, a `CopyTextureRegion`
   call that is no upload or readback, and render target and depth bindings. The
   byte comparison catches a wrong readback. Pixels catch a copy that changes
@@ -382,7 +384,8 @@ foreach ($backend in 'vulkan', 'd3d12') {
         $target = "$package\$folder\$file"
         Move-Item -LiteralPath $target "$target.held"
         if ($replacement) { Copy-Item "$package\$folder\$replacement" $target }
-        & "$package/filtering.exe" $package package ($diagnostic -f "$package\$folder/") $target > "$package/fixture.log" 2>&1
+        & "$package/filtering.exe" $package package ($diagnostic -f "$package\$folder/") $target > "$package/fixture.log" 2> "$package/errors.log"
+        Get-Content -LiteralPath "$package/errors.log" | Out-File -FilePath "$package/fixture.log" -Append
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
         & $python -B verification/fixtures/filtering_trace.py check $backend package "$package/fixture.log"
         if ($LASTEXITCODE) { throw "The $name trace is wrong on $backend" }
@@ -423,8 +426,9 @@ The [controls](../fixtures/filtering_controls.py) give a specific reason for
 every input that a check must reject. A rejection for another reason is a
 failure, and so is a check that cannot read its input.
 
-- In the live `base` and `chain` runs, the trace check must name every wrong
-  draw of the first frame. The pixel check must name the first wrong floor.
+- For `base`, expect the wrong level count in the first frame and a wrong
+  trilinear strip at (312, 154). For `chain`, expect seven levels without
+  blending and a wrong lit linear panel at (120, 112) in `variants.bmp`.
 - Broken traces change view ranges, samplers, sprite textures, image and buffer
   sizes, levels, written and copied layouts, memory requirements, bound and
   mapped offsets, release order, waits, work and cleanup in the failed upload,

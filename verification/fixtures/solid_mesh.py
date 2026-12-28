@@ -35,7 +35,10 @@ SIGNAL_FAULT = """    if solid_signal_faults {
         return failure("Signal probe", cast,trunc(s32) 0x80004005);
     }
 """
-UPLOAD = "    error = transfer_texture(texture, .UPLOAD, white, white.count);\n"
+UPLOAD = "    if !error error = transfer_texture(texture, .UPLOAD, .{texture.layers, sides.data});\n"
+VK_UPLOAD = "    if !error error = transfer_texture(texture, .UPLOAD, .{texture.layers * size_of([4] u8), xx pixels.data}, size_of([4] u8));\n"
+COPY = "            if heap == .UPLOAD ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *image, x, y, 0, *copy, null);\n"
+BIND = "    ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, wanted.texture);\n"
 INDICES = 'print("TRACE indices % % %\\n", storage, vertex_bytes, indices);\n'
 
 
@@ -58,24 +61,25 @@ TRACE = [
     after('    if hr < 0 return null, failure("CreateCommittedResource", hr);\n',
           '    print("TRACE create % % %x% %\\n", resource, desc.Dimension, desc.Width, desc.Height,\n'
           '          ifx desc.Dimension == .BUFFER then ID3D12Resource_GetGPUVirtualAddress(resource) else 0);\n'),
-    after("            copy_mesh_vertices(mapped, vertices, lit);\n", '            print("TRACE mesh_vertices % 0\\n", storage);\n'),
-    after("            memcpy(cast(*u8) mapped + vertex_bytes, indices.data, index_bytes);\n", "            " + INDICES),
+    after("        copy := *copies[i];\n", """        print("TRACE mesh_copy % % % % % %\\n", renderer.commands, source, copy.destination,
+              copy.region.srcOffset, copy.region.dstOffset, copy.region.size);
+"""),
     before("    hr := ID3D12CommandAllocator_Reset(allocator);\n",
            '    print("TRACE reset %/%\\n", ID3D12Fence_GetCompletedValue(fence), submitted);\n'),
     after("    submitted += 1;\n", '    print("TRACE signal %\\n", submitted);\n'),
     before("        hr := ID3D12Fence_SetEventOnCompletion(fence, submitted, null);\n", OPEN),
     before("    work = .IDLE;\n    collect_images();\n", '    print("TRACE complete %\\n", completed);\n'),
     after("    release(fence);\n", "    release(solid_gate);\n    solid_gate = null;\n"),
-    before("            ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *image, 0, 0, 0, *copy, null);\n",
-           '            print("TRACE upload % % %\\n", renderer.commands, texture.image, buffer);\n'),
+    before(COPY,
+           '            if heap == .UPLOAD print("TRACE upload % % %\\n", renderer.commands, texture.image, buffer);\n'),
     after("        heap = replacement;\n", '        print("TRACE create % HEAP %\\n", heap, count);\n'),
-    after("        if images.heap ID3D12GraphicsCommandList_SetDescriptorHeaps(commands, 1, *images.heap);\n",
+    after("        ID3D12GraphicsCommandList_SetDescriptorHeaps(commands, ifx images.heap then 2 else 1, heaps.data);\n",
           "        if images.heap " + use("images.heap")),
-    after("            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, binding);\n",
-          '            print("TRACE texture % %\\n", commands, texture.image);\n'),
-    after("            ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);\n",
-          "            " + use("depth.image")),
-    after("    hr := IDXGISwapChain_Present(swapchain, 1, 0);\n", '    print("TRACE present %\\n", hr);\n'),
+    after(BIND,
+          '    print("TRACE texture % %\\n", commands, texture.image);\n'),
+    after("        if batch.clear_depth ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);\n",
+          "        if batch.clear_depth " + use("depth.image")),
+    after("    hr := IDXGISwapChain_Present(swapchain, waits, ifx tearing && !waits then DXGI_PRESENT_ALLOW_TEARING else 0);\n", '    print("TRACE present %\\n", hr);\n'),
     before(UPLOAD, HOLD),
 ]
 
@@ -92,8 +96,8 @@ def signal_fault(count):
     ]
 
 
-def upload_fault(status):
-    return after(UPLOAD, f"""    if !error && !solid_fault_fired {{
+def upload_fault(status, upload=UPLOAD):
+    return after(upload, f"""    if !error && !solid_fault_fired {{
         solid_fault_fired = true;
         return failure("solid texture upload probe", {status});
     }}
@@ -104,7 +108,7 @@ PROBES = {
     "trace": ([], []),
     "missing": ([], []),
     "upload": ([fault_state(), upload_fault("cast,trunc(s32) 0x8007000e")],
-               [fault_state(), upload_fault(".ERROR_OUT_OF_DEVICE_MEMORY")]),
+               [fault_state(), upload_fault(".ERROR_OUT_OF_DEVICE_MEMORY", VK_UPLOAD)]),
     "signal": (signal_fault(1), []),
     "deferred": (signal_fault(2), []),
 }
@@ -120,18 +124,34 @@ def trace_calls(source):
     require(not untraced, untraced and f"{D3D12} binds or draws through untraced {untraced.group()!r}")
     calls = CALLS.read_text(encoding="utf-8")
     names = "|".join(re.findall(r"^traced_(\w+) ::", calls, re.MULTILINE))
-    return re.sub(rf"\b(?:{names})\b", r"traced_\g<0>", source) + calls
+    return re.sub(rf"\b(?:{names})\b", r"traced_\g<0>", source)
 
 
 def stage(output, d3d12, vulkan):
     shutil.copytree(ROOT / "modules", output)
     for name, changes in ((D3D12, TRACE + d3d12), (VULKAN, vulkan)):
-        path = output / name
-        source = path.read_text(encoding="utf-8")
+        main = output / name
+        sources = {p: p.read_text(encoding="utf-8") for p in main.parent.glob("*.jai")}
         for anchor, replacement in changes:
-            require(source.count(anchor) == 1, f"{name} needs one probe anchor {anchor.strip()!r}, found {source.count(anchor)}")
-            source = source.replace(anchor, replacement)
-        path.write_text(trace_calls(source) if name == D3D12 else source, encoding="utf-8")
+            count = sum(source.count(anchor) for source in sources.values())
+            require(count == 1, f"{name} needs one probe anchor {anchor.strip()!r}, found {count}")
+            for path in sources:
+                sources[path] = sources[path].replace(anchor, replacement)
+        if name == D3D12:
+            sources = {path: trace_calls(source) for path, source in sources.items()}
+            sources[main] += "\n#scope_module\n" + CALLS.read_text(encoding="utf-8")
+        for path, source in sources.items():
+            path.write_text(source, encoding="utf-8")
+    staging = output / "mrknlib/mesh_staging.jai"
+    anchor = "        put_array(place, buffer, .{amount * step, data.data + first});\n"
+    source = staging.read_text(encoding="utf-8")
+    require(source.count(anchor) == 1, "cannot locate staged mesh arrays")
+    staging.write_text(source.replace(anchor, anchor + """        if buffer == .INDICES {
+            indices: [] u32 = .{amount, xx place};
+            print("TRACE staged % % %\\n", renderer.mesh_staging.copies[renderer.mesh_staging.count - 1].region.srcOffset,
+                  offset, indices);
+        }
+"""), encoding="utf-8")
     print(f"Prepared traced modules in {output}")
 
 
@@ -170,6 +190,7 @@ class Trace:
 
     def start_session(self):
         self.live, self.last_use, self.layouts = {}, {}, {}
+        self.staging = {}
         self.submissions, self.recordings = [], {}
         self.fence, self.rejected = 0, False
 
@@ -208,6 +229,16 @@ class Trace:
         require(handle not in self.last_use and all(handle not in work.used for work in self.recordings.values()),
                 f"the mesh data of {details} changed after its first use")
         self.meshes[serial] = self.meshes.get(serial, Mesh_Data())._replace(**data)
+
+    def staged(self, start, offset, *order):
+        self.staging[start] = int(offset), tuple(int(index.strip("[,]")) for index in order)
+
+    def mesh_copy(self, command_list, source, target, start, destination, size):
+        offset, order = self.staging.pop(start)
+        require(destination == "0" and int(size) == offset + 4 * len(order), "incomplete mesh transfer")
+        self.write_mesh(target, vertices=0, indices=offset, order=order)
+        self.use(command_list, source)
+        self.use(command_list, target)
 
     def mesh_vertices(self, handle, offset):
         self.write_mesh(handle, vertices=int(offset))
