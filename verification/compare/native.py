@@ -66,7 +66,8 @@ REVIEWED_CALLS = {
         ID3D12GraphicsCommandList_OMSetRenderTargets ID3D12GraphicsCommandList_RSSetScissorRects
         ID3D12GraphicsCommandList_RSSetViewports ID3D12GraphicsCommandList_Reset ID3D12GraphicsCommandList_ResourceBarrier
         ID3D12GraphicsCommandList_SetDescriptorHeaps ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant
-        ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable
+        ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants
+        ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable
         ID3D12GraphicsCommandList_SetGraphicsRootSignature ID3D12GraphicsCommandList_SetPipelineState
         ID3D12Resource_GetDesc ID3D12Resource_GetGPUVirtualAddress IDXGIAdapter1_GetDesc1
         IDXGIFactory2_CreateSwapChainForComposition IDXGIFactory2_CreateSwapChainForHwnd
