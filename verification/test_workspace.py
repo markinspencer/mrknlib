@@ -11,7 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDERS_WITHOUT_GUIDES = {".git", ".obsidian", ".trash", ".venv", "__pycache__", "build", "runs"}
 FENCED_CODE = re.compile(r"^ *(`{3,}|~{3,}).*?^ *\1", re.MULTILINE | re.DOTALL)
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
-LINK = re.compile(r"\]\(([^()\s]+)(?:\s+\"[^\"]*\")?\)")
+TARGET = r"(<[^<>\n]*>|(?:[^()<>\s]|\([^()\s]*\))+)"
+TITLE = r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?"
+LINK = re.compile(rf"\]\(\s*{TARGET}{TITLE}\s*\)")
+LINK_BY_NAME = re.compile(r"\[([^\[\]]+)\]\[([^\[\]]*)\]")
+NAMED_TARGET = re.compile(rf"^ {{0,3}}\[([^\[\]]+)\]:\s*{TARGET}", re.MULTILINE)
 NOTE_LINK = re.compile(r"\[\[([^\]|#]*)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]")
 HEADING = re.compile(r"^#{1,6} +(.+?) *$", re.MULTILINE)
 
@@ -48,8 +52,12 @@ def anchors(document):
 
 def broken_links(document, paths):
     text = CODE_SPAN.sub("", text_outside_fences(document))
-    for target in LINK.findall(text):
-        url = urlsplit(target)
+    named_targets = {name.casefold(): target for name, target in NAMED_TARGET.findall(text)}
+    for link_text, name in LINK_BY_NAME.findall(text):
+        if (name or link_text).casefold() not in named_targets:
+            yield f"[{link_text}][{name}]"
+    for target in [*LINK.findall(text), *named_targets.values()]:
+        url = urlsplit(target.strip("<>"))
         if url.scheme or url.netloc:
             continue
         path = document
