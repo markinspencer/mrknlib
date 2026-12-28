@@ -14,6 +14,7 @@ CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
 TARGET = r"(<[^<>\n]*>|(?:[^()<>\s]|\([^()\s]*\))+)"
 TITLE = r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?"
 LINK = re.compile(rf"\]\(\s*{TARGET}{TITLE}\s*\)")
+LINK_WITH_TEXT = re.compile(rf"\[([^\[\]]*){LINK.pattern}")
 LINK_BY_NAME = re.compile(r"\[([^\[\]]+)\]\[([^\[\]]*)\]")
 NAMED_TARGET = re.compile(rf"^ {{0,3}}\[([^\[\]]+)\]:\s*{TARGET}", re.MULTILINE)
 NOTE_LINK = re.compile(r"\[\[([^\]|#]*)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]")
@@ -53,7 +54,7 @@ def label(name):
 
 @cache
 def named_targets(document):
-    return {label(name): target for name, target in NAMED_TARGET.findall(text_outside_code(document))}
+    return {label(name): target for name, target in reversed(NAMED_TARGET.findall(text_outside_code(document)))}
 
 
 @cache
@@ -65,7 +66,7 @@ def anchors(document):
     found = set()
     for heading in headings(document):
         text = CODE_SPAN.sub(without_brackets, heading)
-        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+        text = LINK_WITH_TEXT.sub(r"\1", text)
         text = LINK_BY_NAME.sub(visible_text, text).lower()
         anchor = re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
         found.add(f"{anchor}-{seen[anchor]}" if seen[anchor] else anchor)
