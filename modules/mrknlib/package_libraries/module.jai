@@ -1,14 +1,17 @@
 Library :: *SDL.SDL_SharedObject;
 
-open_beside_program :: (file: string, need: string) -> Library, path: string, error: string {
-    directory := paths.executable_directory();
-    path := tprint("%%", directory, file);
+path_beside_program :: (file: string) -> string {
+    return tprint("%%", paths.executable_directory(), file);
+}
+
+open_beside_program :: (file: string, need: string) -> Library, error: string {
+    path := path_beside_program(file);
     if !File_Utilities.file_exists(path) {
-        return null, path, tprint("% tools/build-project.ps1 copies it there. It is missing in %.", need, directory);
+        return null, tprint("% tools/build-project.ps1 copies it there. It is missing in %.", need, paths.executable_directory());
     }
     library, reason := open(path);
-    if !reason return library, path, "";
-    return null, path, tprint("% needs the Microsoft Visual C++ runtime for x64 (2015 or newer). Install it on this computer. Windows says: %",
+    if !reason return library, "";
+    return null, tprint("% needs the Microsoft Visual C++ runtime for x64 (2015 or newer). Install it on this computer. Windows says: %",
                               file, reason);
 }
 

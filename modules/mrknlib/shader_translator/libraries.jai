@@ -116,9 +116,10 @@ translator: Translator_Calls;
 windows: Windows_Calls;
 
 load_translator :: () -> error: string {
-    path, error: string;
-    translator_library, path, error = libraries.open_beside_program(TRANSLATOR, NEEDS_TRANSLATOR);
+    error: string;
+    translator_library, error = libraries.open_beside_program(TRANSLATOR, NEEDS_TRANSLATOR);
     if error return error;
+    path := libraries.path_beside_program(TRANSLATOR);
     version_call: Version_Call;
     missing := libraries.find_calls(translator_library, *version_call, .["spvc_get_version"]);
     if !missing {
