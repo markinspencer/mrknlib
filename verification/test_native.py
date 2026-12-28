@@ -51,6 +51,19 @@ class CoveredSourceTest(unittest.TestCase):
                 result = subprocess.run(["jaic", "-interp", simulation], text=True, capture_output=True)
                 self.assertIn("1 maps, 1 copies, 64 bytes\n", result.stdout, result.stderr)
 
+    @unittest.skipUnless(shutil.which("jaic"), "needs the Jai interpreter")
+    def test_a_measured_frame_of_a_window_that_nobody_sees_is_an_error(self):
+        source = staged(self.sources).patched[D3D12].decode()
+        before_the_frame = re.search(r"^present ::.*?(?=^    error := prepare_frame\()", source, re.MULTILINE | re.DOTALL)[0]
+        with TemporaryDirectory() as directory:
+            simulation = Path(directory, "simulation.jai")
+            shutil.copyfile(ROOT / "verification/fixtures/native_simulation/shown_window.jai", simulation)
+            simulation.with_name("present.jai").write_text(before_the_frame + '    return true, "", 0;\n}\n', encoding="utf-8")
+            result = subprocess.run(["jaic", "-interp", simulation], text=True, capture_output=True)
+        unseen = "false Direct3D 12 comparison window is minimized, hidden or occluded."
+        for line in ("RESIZABLE true ", f"MINIMIZED {unseen}", f"OCCLUDED {unseen}", f"HIDDEN {unseen}"):
+            self.assertIn(line + "\n", result.stdout, result.stderr)
+
     def test_a_source_that_is_not_scanned_stops_the_build(self):
         for line, name in (
             ('#load "../../../verification/upload.jai";', "../../../verification/upload.jai"),

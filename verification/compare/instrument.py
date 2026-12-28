@@ -96,13 +96,16 @@ PACED_PRESENT = """    bench.frame.acquire = -1;
     bench.frame.present = bench_ticks() - bench_start;"""
 RESIZED_CHAIN = "IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT, chain_flags())"
 
+SIZE_CHECK = '    if width <= 0 || height <= 0 return false, "", 0;\n'
+FIRST_PREPARATION = "    error := prepare_frame(window, xx width, xx height);"
+SHOWN_WINDOW = """    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) {
+        return false, "Direct3D 12 comparison window is minimized, hidden or occluded.", 0;
+    }"""
+
 D3D12 = [
     NewestFirst((
-        (LOST_MESHES, LOST_MESHES),
-        ('    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;',
-         """    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) {
-        return false, "Direct3D 12 comparison window is minimized, hidden or occluded.", 0;
-    }"""),
+        (SIZE_CHECK + FIRST_PREPARATION, f"{SIZE_CHECK}{SHOWN_WINDOW}\n{FIRST_PREPARATION}"),
+        ('    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;', SHOWN_WINDOW),
     )),
     ('    if hr < 0 return failure("GetDesc1", hr);', """    if hr < 0 return failure("GetDesc1", hr);
     if info.Flags & cast(u32) DXGI_ADAPTER_FLAG.SOFTWARE return "Missing a usable Direct3D 12 hardware GPU.";"""),
