@@ -55,7 +55,7 @@ compile_hlsl :: (hlsl: string, profile: string) -> code: [] u8, messages: string
     defer release(messages);
     result := windows.compile(hlsl.data, xx hlsl.count, null, null, null, temp_c_string("main"), temp_c_string(profile),
                               IEEE_STRICTNESS | OPTIMIZATION_LEVEL3, 0, *code, *messages);
-    if result < 0 return .[], copy_temporary_string(cast(string) bytes_of(messages));
+    if result < 0 return .[], copy_temporary_string(String.trim_right(cast(string) bytes_of(messages), "\n\0"));
     return array_copy(bytes_of(code)), "";
 }
 

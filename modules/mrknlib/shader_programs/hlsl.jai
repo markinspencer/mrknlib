@@ -22,10 +22,12 @@ pack_values :: (module: *Module) {
 }
 
 prepared_for_translator :: (words: [] u32) -> [] u32 {
+    loops := loops_in(words);
     prepared: [..] u32;
     array_reserve(*prepared, words.count * 2);
     array_add(*prepared, ..array_view(words, 0, HEADER_WORDS));
     value_block: u32;
+    line: [] u32;
     place := HEADER_WORDS;
     while place < words.count {
         instruction := next_instruction(words, *place);
@@ -38,6 +40,21 @@ prepared_for_translator :: (words: [] u32) -> [] u32 {
                 if instruction[1] == value_block {
                     instruction = named(instruction, 3, tprint("%1%2_%3", NAME_MARK, instruction[2], text_at(instruction, 3)));
                 }
+            case .LINE;
+                line = instruction;
+            case .FUNCTION;
+                array_add(*prepared, ..instruction);
+                instruction = line;
+            case .FUNCTION_END;
+                line = .[];
+            case .BRANCH;
+                for * loops {
+                    if it.start == instruction[1] && !it.entered {
+                        array_add(*prepared, ..it.start_line);
+                        it.entered = true;
+                    }
+                    if it.next == instruction[1] array_add(*prepared, ..it.next_line);
+                }
         }
         array_add(*prepared, ..instruction);
     }
@@ -47,6 +64,34 @@ prepared_for_translator :: (words: [] u32) -> [] u32 {
 #scope_file
 
 REGISTER_BYTES :: 16;
+
+Loop :: struct {
+    start, next: u32;
+    start_line, next_line: [] u32;
+    entered: bool;
+}
+
+loops_in :: (words: [] u32) -> [] Loop {
+    loops: [..] Loop;
+    loops.allocator = temp;
+    label: u32;
+    line: [] u32;
+    place := HEADER_WORDS;
+    while place < words.count {
+        instruction := next_instruction(words, *place);
+        if operation_in(instruction[0]) == {
+            case .LABEL;
+                label, line = instruction[1], .[];
+            case .LINE;
+                line = instruction;
+                for * loops if it.next == label && !it.next_line.count it.next_line = instruction;
+            case .LOOP_MERGE;
+                array_add(*loops, .{start = label, next = instruction[2], start_line = line});
+        }
+    }
+    for * loops if !it.next_line.count it.next_line = it.start_line;
+    return loops;
+}
 
 next_instruction :: (words: [] u32, place: *s64) -> [] u32 {
     instruction := array_view(words, place.*, cast(s64) (words[place.*] >> 16));

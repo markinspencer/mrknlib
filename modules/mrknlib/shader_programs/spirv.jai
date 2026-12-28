@@ -47,6 +47,7 @@ Operation :: enum u32 {
     CONSTANT_COMPOSITE :: 44;
     CONSTANT_NULL    :: 46;
     FUNCTION         :: 54;
+    FUNCTION_END     :: 56;
     FUNCTION_CALL    :: 57;
     VARIABLE         :: 59;
     LOAD             :: 61;
@@ -60,6 +61,9 @@ Operation :: enum u32 {
     COMPOSITE_EXTRACT :: 81;
     COMPOSITE_INSERT :: 82;
     COPY_OBJECT      :: 83;
+    LOOP_MERGE       :: 246;
+    LABEL            :: 248;
+    BRANCH           :: 249;
     BRANCH_CONDITIONAL :: 250;
     SWITCH           :: 251;
     KILL             :: 252;
