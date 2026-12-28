@@ -188,7 +188,7 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 | --- | --- | --- | --- | --- |
 | `LoadTexture` | `load_texture(file_name)` | Both | R4 | Every uncompressed format of `load_image`. |
 | `LoadTextureFromImage` | `load_texture_from_image(image)` | Both | R4 | |
-| `LoadTextureCubemap` | `load_texture_cubemap(image, layout)` | Both | R6 | 8 bits for each channel. The image has to consist of equal squares. A shader shows it. In 3D such a shader needs Vulkan (#123). |
+| `LoadTextureCubemap` | `load_texture_cubemap(image, layout)` | Both | R6 | 8 bits for each channel. The image has to consist of equal squares. A shader shows it. |
 | `LoadRenderTexture` | `load_render_texture(width, height)` | Both | R4 | |
 | `LoadRenderTextureEx` | `load_render_texture(width, height, format)` | Both | R4 | `UNCOMPRESSED_R8G8B8A8` and `UNCOMPRESSED_R16G16B16A16`. Other formats are refused. |
 | `IsTextureValid` | `is_texture_valid(texture)` | Both | R4 | |

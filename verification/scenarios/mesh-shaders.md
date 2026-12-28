@@ -29,8 +29,8 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 42 matches on Vulkan, 3 on Direct3D 12, `PASS shaders on meshes`, the line that
-loads `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
+Expect 45 matches and `PASS shaders on meshes` for each renderer, the line that
+loads `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. Warning 820 of Direct3D 12 may appear. The
 [fixture](../fixtures/mesh_shaders.jai) runs everything three times: at 400 by 200, after a
 resize to 420 by 240, and at 400 by 200 in a second window. Everything in magenta must stay
 hidden.
@@ -50,6 +50,7 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 | `shader-mode-and-material` | `begin_shader_mode` changes cubes but no meshes. A shader in a material changes its mesh but no cubes. Depth, blending and the scissor rectangle work as without a shader. |
 | `released`, `after-released` | A mesh, its texture and its shader are released while the drawing waits. The square still shows. A shader that was taken out of the material first stays loaded. |
 | `copies` | 2,000 copies show their number `gl_InstanceID` on the left and their tint on the right. The right ones are drawn 5,000 pixels outside the view with `cull = true`, and the shader moves them back. Clearing the lists after the call changes nothing. |
+| `numbers-of-vertices` | `gl_VertexID` counts from 0 in each mesh and in each copy, also after a shape with a shader. |
 | `models` | A model with two materials, a model turned by 90 degrees, and a tint. A model with an unloaded shader or texture in its second material draws nothing, also not its first mesh. An unloaded shader in `begin_shader_mode` does not matter for models. |
 | `refused` | Refused draws leave the squares before and after them alone. |
 | `after-canceled` | Nothing from two discarded frames shows. |
@@ -78,9 +79,6 @@ transform that is not finite, also as the second of two, tints for a shader with
 `instanceTint` or whose picture does not depend on it, and another number of tints than
 transforms. An unloaded texture in the second map is no error if the shader does not read it.
 
-On Direct3D 12 a material with a shader is not valid. `draw_mesh`, `draw_mesh_instanced` and
-`draw_model` return the error that names Vulkan, and a mesh without a shader still draws.
-
 ## Check that the fixture catches mistakes
 
 In a disposable copy of the project, make one of these changes at a time.
@@ -102,11 +100,10 @@ In a disposable copy of the project, make one of these changes at a time.
 | Take tints that the picture does not depend on | The check before `refused` |
 | Change the shine from 16 to 15, let a lamp that is off shine, or turn normals with `matModel` | `light` |
 | Swap two corners in the normals of the ball | `light`, `outward` |
-| Call a material with a shader valid on Direct3D 12 | The check before `refused` |
 
 ## Check the example
 
-Build and run the [lights example](../../README.md#light-a-scene) on Vulkan.
+Build and run the [lights example](../../README.md#light-a-scene) for each renderer.
 
 1. Four lamps shine on a floor, a cube and a dancing figure. The camera moves around them.
 2. Press **Y**, **R**, **G** and **B**. Each key turns one lamp off, which then shows as a

@@ -100,8 +100,8 @@ Without `.VSYNC_HINT` a frame may tear where Windows allows it. For a
 [see-through window](windows.md#see-through-windows) DirectComposition shows the buffers
 above the window.
 
-Some calls [need Vulkan](README.md#what-is-still-missing). They return `false` and
-the reason, change nothing and [log one warning](trace.md) per window.
+Every call that draws works here as on Vulkan. [Own shaders](shaders.md#direct3d-12) have a few
+limits of their own, and some of their pixels can differ.
 
 Drawing uses Shader Model 6.0. The renderer checks each DXIL container
 and manifest entry when it first needs the corresponding pipeline.

@@ -27,7 +27,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `GlyphInfo` | | Later | R5 | Images, advances, offsets and atlas regions of the glyphs. |
 | `Mesh`, `Model` | The same names | Both | R6 | Slices take the place of pointers and counts. `id` says [who releases them](../../../modules/mrknlib/3d.md). |
 | `Transform` | `Transform` | Both | R6 | Position, rotation and scale of a bone. `Transform3` is something else, a matrix for lit meshes. |
-| `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. On Direct3D 12 shaders draw 2D. |
+| `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. |
 | `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | The same names | Both | R6 | Slices take the place of pointers and counts. |
 | `Ray` | `Ray` | Both | R6 | `position` and `direction`. |
 | `RayCollision`, `BoundingBox` | The same names | Both | R6 | The same fields. |

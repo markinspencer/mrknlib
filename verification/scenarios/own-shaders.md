@@ -30,7 +30,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 132 matches on Vulkan, 120 on Direct3D 12, `PASS own shaders`, the line that loads
+Expect 135 matches and `PASS own shaders` for each renderer, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. Warning 820 of Direct3D 12 may appear. The
 [fixture](../fixtures/own_shaders.jai) compares every pixel with zero tolerance. It
 runs everything three times: at 400 by 200, after a resize to 420 by 240, and at 400
@@ -38,9 +38,6 @@ by 200 in a second window. Everything in magenta must stay hidden.
 
 `VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC` lets the validation layer look at the textures
 that a shader reads. Without it a missing wait before the vertex stage goes unnoticed.
-
-Direct3D 12 shows every picture except `shapes-3d`, `normal-x`, `normal-y`, `normal-z` and `billboards`, with the
-same expected pixels. It draws `refused-3d` instead.
 
 ## Pictures
 
@@ -65,10 +62,10 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | `float-target` | The same shader draws into the window and into a render texture with floats, which keeps values above 1. |
 | `released` | A square whose shader was unloaded right after the drawing still shows. |
 | `vertex-stage`, `vertex-stage-texture` | Outputs and inputs in different orders join by name. A uniform moves the corners. A vertex stage reads the color of a render texture that changed in the same frame. |
+| `front-faces` | `gl_FrontFacing` is true for a rectangle in the window and in a render texture, and for a triangle with its corners counterclockwise. |
 | `moved-lines` | The vertex stage moves everything 200 pixels to the right. Rectangles, thin, thick and dashed lines and a line strip from x = -180 to -80 and from -60 to 60 appear complete. |
 | `shapes-3d`, `normal-x`, `normal-y`, `normal-z` | Triangles, a cube and a line in a 3D view with four shaders, in the window and in a render texture. Depth, `gl_FragDepth`, the separate matrices and the direction of each side are right. |
 | `billboards` | Four billboards take the active shader, with the texture, a mirrored one with a tint, a part of the texture and the direction towards the viewer. The nearer one hides the one behind it. The last one is drawn after `end_shader_mode` and keeps its colors. |
-| `refused-3d` | On Direct3D 12 a cube, a triangle, a line and a billboard inside a shader return the error that names Vulkan and draw nothing. The next cube without a shader and the next rectangle with it are right. |
 | `scopes` | A clip, a 2D camera, additive blending and alpha inside a shader. |
 | `nested`, `suspended`, `after-discarded`, `after-canceled` | A second begin switches the shader. A render texture starts without one. A frame with a missing end is not shown, and the next one is right. |
 | `target-read-in-frame` | Reading a render texture in the middle of a frame leaves the drawings before and after it alone. |
@@ -150,8 +147,8 @@ foreach ($backend in 'vulkan', 'd3d12') {
 Select-String -Path "$run/compared-*.log" -Pattern 'differ|^PASS|VUID|SYNC-HAZARD|Validation Error|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 ```
 
-Expect `PASS raylib's shaders` after 22 pictures of 800 by 450 on Vulkan and 20 on Direct3D 12, where the two scenes with a
-shader on 3D shapes are left out. On the NVIDIA RTX 2060 20 of the 22 were identical and 17 of the 20.
+Expect `PASS raylib's shaders` after 22 pictures of 800 by 450 for each renderer.
+On the NVIDIA RTX 2060 20 of the 22 were identical on Vulkan and 19 on Direct3D 12.
 `raymarching` had one pixel with a difference of 3, and `bloom` 174 of up to 17 at the edges of the shapes, because it reads
 between two pixels. On Direct3D 12 `raymarching` had 32 pixels with a difference of up to 4, because small roundings add up
 over its many steps. `fisheye` had 3 other pixels there, exactly on the edge of its circle. The check allows 16 pixels for each picture, 1,000 for `bloom` and 64 for `raymarching` on Direct3D 12. For the post-processing raylib
@@ -194,6 +191,7 @@ These changes in `modules/mrknlib/d3d12` fail on Direct3D 12:
 | --- | --- |
 | Start each drawing at the first corner | `shapes` pixel (40, 0) |
 | Leave out the first corner in `Draw_Start` | `numbers-of-corners` pixel (60, 0) |
+| Turn front and back around | `front-faces` pixel (0, 0) |
 | Give an unset texture white in place of the texture of the drawing | `shapes` pixel (40, 0) |
 | Ignore the filter and wrap of a texture | `wrap` pixel (10, 20) |
 | Give an unset `samplerCube` a flat texture | `unset-textures` pixel (0, 80) |

@@ -121,7 +121,7 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndMode3D` | `end_mode_3d()` | Both | R6 | |
 | `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
-| `BeginShaderMode` | `begin_shader_mode(shader)` | Both | R4 | For 2D and for shapes and lines in 3D. Meshes take the shader of their material. On Direct3D 12 only for 2D (#123). |
+| `BeginShaderMode` | `begin_shader_mode(shader)` | Both | R4 | For 2D and for shapes and lines in 3D. Meshes take the shader of their material. |
 | `EndShaderMode` | `end_shader_mode()` | Both | R4 | |
 | `BeginBlendMode` | `begin_blend_mode(mode)` | Both | R4 | |
 | `EndBlendMode` | `end_blend_mode()` | Both | R4 | |

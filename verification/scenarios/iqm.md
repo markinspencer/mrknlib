@@ -43,7 +43,7 @@ calculated by hand from the numbers in the file. The
 | The same with 90° and a root mirrored along X | Hand at (-1, 1, 0). Arm and hand have the size (-1, 1, 1) and are turned by -90°. |
 | Arm mirrored along X, below a root mirrored along Y | Both signs stay on their axes |
 | A rotation of four zeros | No turn |
-| Half way between two frames and between the last and the first, and at the end of a blend, with a root that is flat, has the size 0 or gets mirrored | The arm of the same cases in the [glTF checks](gltf-bones.md#movement). These run on Vulkan only. |
+| Half way between two frames and between the last and the first, and at the end of a blend, with a root that is flat, has the size 0 or gets mirrored | The arm of the same cases in the [glTF checks](gltf-bones.md#movement). |
 | The hand in the frames 0 and 1 of `wave` and in `rest` | (4, 0, 6), (4, 2, 2) and (5, 0, 4) |
 | The same file without meshes and bones | Both animations. The model gives an error. |
 | A mesh without triangles, unusual number types, no bones | Left out, with a warning for the first two |

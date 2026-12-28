@@ -507,7 +507,6 @@ left and right, starting with the left channel.
 | --- | --- |
 | Images | Text on images |
 | Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs, calls that change or split a text. Jai's `String` module does much of the last. |
-| Direct3D 12 | Your own shaders in 3D: on shapes, lines and billboards, and in the material of a mesh or a model |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, other files than WAV, pitch, pan and pause |

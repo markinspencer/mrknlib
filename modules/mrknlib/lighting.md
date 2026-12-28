@@ -1,8 +1,7 @@
 # Light
 
 Light comes from a [shader](shaders.md), as in raylib. It works out for each pixel how much
-light arrives there. You write it into the material of a mesh or a model. This needs the
-Vulkan renderer. For Direct3D 12 there is [one light on both renderers](#one-light-on-both-renderers).
+light arrives there. You write it into the material of a mesh or a model.
 
 raylib's own shader for up to four lamps is in
 [`assets/shaders`](../../assets/shaders/README.md). [`rlights.jai`](../../examples/rlights.jai)

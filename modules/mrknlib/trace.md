@@ -81,10 +81,6 @@ image, error := load_image_from_memory("png", bytes);
 if error trace_log(.ERROR, "%", error);
 ```
 
-With Direct3D 12 some calls are refused, such as `draw_mesh` with your own shader. The first
-refusal of each call while a window is open gives a warning, once per window. So
-you see why something is missing even if your program ignores the results.
-
 ## Differences from raylib
 
 - The format uses `%` for every value. Write a percent sign as `\%`.

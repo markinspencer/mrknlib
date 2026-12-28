@@ -110,7 +110,7 @@ both renderers, relocation and recovery.
 ## Select a Windows renderer
 
 Vulkan is the default. The drawing examples, including
-[sound](#play-a-sound-while-drawing), use the same Jai source on both renderers. Those that need Vulkan say so.
+[sound](#play-a-sound-while-drawing), use the same Jai source on both renderers.
 For an explicit selection, append these options to the commands below.
 
 | Renderer | Shader build | `jaic` build | Runtime shader folder |
@@ -532,8 +532,8 @@ worked out by hand.
 ## Light a scene
 
 The [lights example](examples/lights.jai) shows a floor, a cube and a dancing figure under four
-lamps. **Y**, **R**, **G** and **B** turn the yellow, red, green and blue one off and on. It needs
-Vulkan. Its light is a [shader from raylib](assets/shaders/README.md), so build the program with its
+lamps. **Y**, **R**, **G** and **B** turn the yellow, red, green and blue one off and on. Its
+light is a [shader from raylib](assets/shaders/README.md), so build the program with its
 shader compiler. Run it from the repository root so it can find its files.
 
 ```powershell
@@ -550,7 +550,7 @@ light with its formula.
 The [sky example](examples/sky.jai) paints a sky with clouds and a sun and puts it around three
 mirrors. The window stays black for about two seconds, because the program paints its sky first.
 **Space** stops the camera and starts it again. While it moves, the mouse wheel brings it closer. The
-example needs Vulkan and loads shaders, so build it with their compiler.
+example loads shaders, so build it with their compiler.
 
 ```powershell
 & .\tools\build-project.ps1 -Source examples\sky.jai -OutputDirectory build\sky

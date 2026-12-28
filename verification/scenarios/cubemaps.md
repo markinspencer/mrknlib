@@ -18,7 +18,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 23 lines with `pixels matched` on Vulkan and 15 on Direct3D 12, then `PASS cubemaps`. The
+Expect 23 lines with `pixels matched` for each renderer, then `PASS cubemaps`. The
 loader log names `VK_LAYER_KHRONOS_validation`, and there is no validation message until the
 program exits. The program checks everything in a new window, in a resized one and after reopening.
 It prints the errors of the refused images. The first mismatch prints `FAIL` with the pixel and
@@ -26,9 +26,6 @@ exits with code `1`.
 
 The expected colors come from raylib's description of the layouts and from the rule for the sides
 of a cubemap, which OpenGL and Vulkan share.
-
-Direct3D 12 draws all pictures except the two of the sky and `maps-of-a-material`, because a shader in a
-material needs Vulkan.
 
 | Picture | Expected |
 | --- | --- |
@@ -48,8 +45,10 @@ Wrong sizes, a wrong layout and too little data return an error and no texture. 
 ## See the example
 
 ```powershell
-& .\tools\build-project.ps1 -Source examples\sky.jai -OutputDirectory build\sky
-.\build\sky\sky.exe
+foreach ($backend in 'vulkan', 'd3d12') {
+    & .\tools\build-project.ps1 -Source examples\sky.jai -OutputDirectory "build\sky-$backend" -Backend $backend
+    & ".\build\sky-$backend\sky.exe"
+}
 ```
 
 Expect a blue sky with clouds and a sun, a grid and three mirrors that show the same sky. No edges

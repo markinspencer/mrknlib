@@ -56,13 +56,13 @@ down change the speed. The [model](../assets/models/guy/README.md) is by @culaca
 ## Sky
 
 [sky.jai](sky.jai) paints a sky, puts it around the camera and reflects it in a ball, a ring and a knot. **Space** stops the
-camera. It needs Vulkan. The [main README](../README.md#show-a-sky) shows how to build it, and the
+camera. The [main README](../README.md#show-a-sky) shows how to build it, and the
 [cubemap guide](../modules/mrknlib/cubemaps.md) explains the calls.
 
 ## Lights
 
 [lights.jai](lights.jai) shows four lamps on a floor, a cube and a dancing figure. **Y**, **R**, **G** and **B**
-turn them off and on. It needs Vulkan. The [main README](../README.md#light-a-scene) shows how to build it, and the
+turn them off and on. The [main README](../README.md#light-a-scene) shows how to build it, and the
 [lighting guide](../modules/mrknlib/lighting.md) explains the calls.
 
 It is a translation of raylib's

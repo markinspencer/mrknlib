@@ -29,7 +29,7 @@ The [module guides](../../modules/mrknlib/README.md) explain them with examples.
    camera steps such as `camera_yaw`. With `.ORTHOGRAPHIC`, `fovy` is the height of the view in units of the world.
 5. **Counts and indexes** are `int`, which is `s64`. Pixel sizes and shader locations are `s32`. A frame of an animation is a `float32`.
 6. **Parameters** keep raylib's order. A pointer with a count is a slice. The rectangle of a billboard is called `source`, as in `draw_texture`.
-7. **Vulkan first.** The calls exist on both renderers. [Direct3D 12](#direct3d-12) returns the common error for what it cannot do yet.
+7. **Both renderers.** Every call works on Vulkan and on [Direct3D 12](#direct3d-12).
 
 ## Types
 
@@ -328,7 +328,7 @@ Shader :: struct { id: u64; locs: [] s32; }
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
 - **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game, and that needs the Visual C++ runtime, installed or beside the game.
   Every program built with Jacket needs that runtime, also one without shaders. Pass on the Apache 2.0 license of the compiler too. The library loads it with the first shader and says so if something is missing.
-- On Direct3D 12 a shader draws in 2D. 3D shapes, meshes and models with one return the common error. `load_shader` needs `spirv-cross-c-shared.dll` there too.
+- On Direct3D 12 `load_shader` needs `spirv-cross-c-shared.dll` too.
 
 ## Cubemaps and stereo
 
@@ -456,12 +456,11 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 - A refused `begin_mode_3d` changes nothing. A 3D or 2D view that was open stays open and needs its own end call. End only what has begun. If no view was open, the 3D draws after it return `false` too.
 - When a view is still open at `end_drawing`, the frame is not shown and the call returns an error. The next frame starts in 2D.
 - `load_model` and `load_model_animations` also write the reason into the log.
-- The first refusal that needs the Vulkan renderer writes one warning into the log for each window.
 
 ## Direct3D 12
 
-Since [#123](https://github.com/markinspencer/mrknlib/issues/123) everything in this note draws there as on Vulkan, except with shaders of your own.
-A drawing in 3D with such a shader returns the common error, also when the shader is in the material of a mesh or a model.
+Since [#123](https://github.com/markinspencer/mrknlib/issues/123) everything in this note draws there as on Vulkan. The
+[shader guide](../../modules/mrknlib/shaders.md#direct3d-12) names the few shaders that only Vulkan accepts and the pixels that can differ.
 
 ## Where mrknlib keeps its own behavior
 
@@ -532,5 +531,4 @@ works on both renderers.
 | What | Where it goes |
 | --- | --- |
 | `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
-| Shaders of your own on Direct3D 12 | The [work after R6](Roadmap.md#performance-after-3d) |
 | An effect of `dynamic` in `upload_mesh`, and moving bones on the graphics card without a shader of your own | The [performance work](Roadmap.md#performance-after-3d). The calls stay as they are. |

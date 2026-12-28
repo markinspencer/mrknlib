@@ -3,7 +3,7 @@
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#models) · [Drawing in 3D](../../../modules/mrknlib/3d.md) · [Lighting](../../../modules/mrknlib/lighting.md) · [Signal Ridge sample](../../../examples/external/ridge/README.md)
 
 [What the columns mean](../Parity.md#coverage-rules). Views, meshes, models and materials have raylib's names. Light comes from a shader in the
-material, as in raylib. `draw_lit_mesh` stays for Direct3D 12. The [model guide](../../../modules/mrknlib/models.md) lists every difference from raylib. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
+material, as in raylib. The [model guide](../../../modules/mrknlib/models.md) lists every difference from raylib. The checks for [meshes](../../../verification/scenarios/meshes-3d.md),
 [geometry](../../../verification/scenarios/geometry.md), [lighting](../../../verification/scenarios/lighting.md) and [filtering](../../../verification/scenarios/filtering.md) compare the renderers. The [mesh shader checks](../../../verification/scenarios/mesh-shaders.md) cover shaders in materials.
 
 ## Shapes in a 3D view
@@ -52,7 +52,7 @@ The [model checks](../../../verification/scenarios/models-3d.md) compare every p
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `DrawModel` | `draw_model(model, position, scale, tint)` | Both | R6 | Shaders in materials need Vulkan. |
+| `DrawModel` | `draw_model(model, position, scale, tint)` | Both | R6 | |
 | `DrawModelEx` | `draw_model(model, position, rotation_axis, rotation_angle, scale, tint)` | Both | R6 | The angle is in degrees. |
 | `DrawModelWires` | `draw_model_wires(model, position, scale, tint)` | Both | R6 | An error on graphics cards that cannot draw edges. |
 | `DrawModelWiresEx` | `draw_model_wires(model, position, rotation_axis, rotation_angle, scale, tint)` | Both | R6 | The same. |
@@ -70,8 +70,8 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 | `UploadMesh` | `upload_mesh(*mesh, dynamic)` | Both | R6 | The arrays stay with the program. `create_lit_mesh` makes a mesh for `draw_lit_mesh`. |
 | `UpdateMeshBuffer` | `update_mesh_buffer(mesh, index, data, offset)` | Both | R6 | `index` is a `MeshBuffer`. What was drawn before keeps its shape. |
 | `UnloadMesh` | `unload_mesh(mesh)` | Both | R6 | Leaves arrays of the program alone. `release_lit_mesh` for a lit mesh. |
-| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Shaders need Vulkan. `draw_lit_mesh` adds one directional light on both. |
-| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint` and needs Vulkan. |
+| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | `draw_lit_mesh` adds one directional light. |
+| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint`. |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
 | `GenMeshTangents` | `gen_mesh_tangents(*mesh)` | Both | R6 | After `upload_mesh` they go to the graphics card. |
 | `ExportMesh` | `export_mesh(mesh, file_name)` | Both | R6 | Writes OBJ. Needs the arrays of the mesh. |

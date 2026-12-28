@@ -58,7 +58,6 @@ turn between them, so `update_model_animation` plays each case three times: half
 its two frames, half way from the last frame back to the first, and as a blend of both frames
 with 0.5. The expected axes of the arm are the middle between the axes in both frames. A blend
 of 1 has to give the place, the rotation and the scale of the second frame, in both directions.
-Direct3D 12 does not play animations yet, so these cases run on Vulkan only.
 
 | Case | Expected half way |
 | --- | --- |

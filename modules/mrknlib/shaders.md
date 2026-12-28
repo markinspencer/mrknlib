@@ -5,8 +5,8 @@ each pixel. It works on [2D shapes, textures and 3D shapes](#a-first-shader) and
 [meshes and models](#meshes-and-models). You write it in GLSL, like in raylib. Most files for raylib with `#version 330`
 work without a change. The [limits](#limits) name what does not. Of raylib's examples take the
 files in `glsl330`. Those in `glsl100` and `glsl120` are for older devices and do not compile
-here. With [Direct3D 12](#direct3d-12) shaders work in 2D so far. 3D shapes, meshes and models with a
-shader need the [Vulkan renderer](renderers.md).
+here. Shaders draw the same on both [renderers](renderers.md). [Direct3D 12](#direct3d-12) refuses a few
+things that Vulkan accepts.
 
 ## A first shader
 
@@ -365,17 +365,11 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 | `Own shaders need shaderc_shared.dll beside the program. ...` | See [below](#give-your-program-to-others). |
 | `Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program. ...` | The same. This file is needed on Direct3D 12 only. |
 | `The fragment stage does not compile for Direct3D 12. wave.fs:12: ...` | The shader works on Vulkan, but not on Direct3D 12. The text names the way out. See [Direct3D 12](#direct3d-12). |
-| `draw_cube() with an own shader needs the Vulkan renderer. ...` | On Direct3D 12 call `end_shader_mode()` before you draw in 3D. |
 
 ## Direct3D 12
 
-A shader draws the same picture in 2D as on Vulkan: on shapes, texts and textures, with every clip, blend mode
-and camera, into the window and into a render texture. It reads [cubemaps](cubemaps.md) and the
-[depth of a render texture](textures.md#the-depth-of-a-render-texture) too. Only the anisotropic filters
-[can look different](#pixels-that-differ). Your program does not change. Not there yet:
-
-- 3D shapes, lines and billboards while a shader is active. The call returns an error and draws nothing.
-- Meshes and models whose material has a shader. `draw_mesh` and `draw_model` return an error.
+A shader draws the same picture as on Vulkan, in 2D and in 3D, on shapes, meshes, copies and models, into the
+window and into a render texture. Your program does not change. [Some pixels can differ](#pixels-that-differ).
 
 Windows compiles the shader a second time for Direct3D 12. Its compiler refuses a few things that Vulkan accepts.
 Most shaders never do them. The error of `load_shader` then names the file, mostly also the line, and the way out:
@@ -396,6 +390,9 @@ A long shader with many loops loads slowly. raylib's `raymarching.fs` takes abou
 - With `.ANISOTROPIC_4X`, `_8X` and `_16X` the graphics driver chooses the samples that `texture()` and
   `textureGrad()` mix, and it chooses others for each renderer. On a fine checkerboard the colors
   differed by up to 37 of 255. The other [filters](textures.md#filter) give the same picture on both.
+- Thin 3D lines with a shader and the edges of `draw_model_wires` can have single other pixels, because each renderer has its own
+  rule for a line that passes between two pixels. In a window with `.MSAA_4X_HINT` they are the same. Direct3D 12 needs
+  Windows 11 24H2 and a recent graphics driver for that. Otherwise these lines are 1.4 pixels wide there and not 1.
 
 ## Limits
 

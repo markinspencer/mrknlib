@@ -35,7 +35,7 @@ The [supporting contracts](Parity/Support.md) track public types, callbacks, enu
 | State | What a developer can rely on |
 | --- | --- |
 | Both | The call works on Vulkan and on Direct3D 12. The note names what is missing. |
-| Vulkan | The call works on Vulkan. On Direct3D 12 it returns an error that says so, and changes nothing. No call is left here. What a call cannot do on Direct3D 12 yet is in its note, and [#123](https://github.com/markinspencer/mrknlib/issues/123) adds it. |
+| Vulkan | The call works on Vulkan. On Direct3D 12 it returns an error that says so, and changes nothing. No call is left here. |
 | Later | There is no such call yet. It comes with the release in the next column. The note says what it has to do, or what to use until then. |
 | Jai | Jai or one of its modules has it already, so mrknlib adds no call. |
 | Left out | Not planned, with the reason in the note. No function is left out. |

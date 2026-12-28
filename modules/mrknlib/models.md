@@ -116,7 +116,7 @@ model.transform = matrix_rotate_x(-90 * DEG2RAD);
 ```
 
 `draw_model` shows the `DIFFUSE` color and texture of each material. For light and the other
-maps write a shader into the materials. This needs Vulkan. The [lighting guide](lighting.md)
+maps write a shader into the materials. The [lighting guide](lighting.md)
 shows a whole program:
 
 ```jai
@@ -299,12 +299,10 @@ Every call that can fail returns an error text that says what to do. `load_model
   texture of a mesh, is unloaded or a number in `mesh_material` is wrong, no part of the model shows.
 - `is_model_valid(model)` tells you before drawing whether the model has meshes, all of
   them are uploaded and each has a material that is not unloaded. The shader of the material
-  must not be unloaded either. It does not look at the textures. On Direct3D 12 a model with
-  a shader is not valid.
+  must not be unloaded either. It does not look at the textures.
 - Outside of a 3D view the drawing calls return an error.
 - A scale of 0 draws nothing. That is no error.
 - A position, angle or scale that is not a finite number is an error.
-- On Direct3D 12 a model with a shader gives an error.
 
 The four calls for stereo views, such as `begin_vr_stereo_mode`, exist, but return an error that
 says that they are not ready yet.
