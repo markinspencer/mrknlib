@@ -430,16 +430,15 @@ change_states :: (flags: ConfigFlags, on: bool) -> bool, string {
 show_title_bar :: (on: bool) -> bool {
     hwnd := native_window();
     placement := Win.WINDOWPLACEMENT.{length = size_of(Win.WINDOWPLACEMENT)};
-    Win.GetWindowPlacement(hwnd, *placement);
     outer, frame: Win.RECT;
-    Win.GetWindowRect(hwnd, *outer);
+    if !Win.GetWindowPlacement(hwnd, *placement) || !Win.GetWindowRect(hwnd, *outer) return refused_by_windows();
     if !SDL_SetWindowBordered(window.handle, on) return false;
 
     maximized := cast(bool) Win.IsZoomed(hwnd);
     if !maximized && !Win.IsIconic(hwnd) return true;
 
     style := cast,trunc(u32) Win.GetWindowLongW(hwnd, .GWL_STYLE);
-    Win.AdjustWindowRectExForDpi(*frame, style, .FALSE, 0, Win.GetDpiForWindow(hwnd));
+    if !Win.AdjustWindowRectExForDpi(*frame, style, .FALSE, 0, Win.GetDpiForWindow(hwnd)) return refused_by_windows();
     direction := cast(s32) ifx on then 1 else -1;
     using placement.rcNormalPosition;
     left   += frame.left * direction;
@@ -447,14 +446,18 @@ show_title_bar :: (on: bool) -> bool {
     right  += frame.right * direction;
     bottom += frame.bottom * direction;
     placement.showCmd = xx ifx Win.IsWindowVisible(hwnd) then Win.SW_SHOW else Win.SW_HIDE;
-    Win.SetWindowPlacement(hwnd, *placement);
-    if maximized fit_picture_into(outer);
-    return true;
+    if !Win.SetWindowPlacement(hwnd, *placement) return refused_by_windows();
+    return !maximized || fit_picture_into(outer);
 }
 
-fit_picture_into :: (outer: Win.RECT) {
+refused_by_windows :: () -> bool {
+    return SDL_SetError("Windows error %u", Win.GetLastError());
+}
+
+fit_picture_into :: (outer: Win.RECT) -> bool {
     flags: u32 = Win.SWP_FRAMECHANGED | Win.SWP_NOZORDER | Win.SWP_NOOWNERZORDER | Win.SWP_NOACTIVATE;
-    Win.SetWindowPos(native_window(), null, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, flags);
+    if Win.SetWindowPos(native_window(), null, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, flags) return true;
+    return refused_by_windows();
 }
 
 show_window :: () -> bool {
