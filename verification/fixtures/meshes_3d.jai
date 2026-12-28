@@ -261,6 +261,39 @@ check_memory_of_old_states :: () {
     accept(#code unload_mesh(square));
 }
 
+check_pictures_after_an_update :: () {
+    whole := Color.[RED, RED, RED, RED];
+    with_smaller_levels: [16 + 4 + 1] Color;
+    for * with_smaller_levels it.* = ifx it_index < 16 then RED else .{0, 255, 0, 0};
+    start_frame();
+    for shown_before, row: bool.[false, true] {
+        y := 20 + 60 * row;
+        filled := new_texture(2, 2, .[BLANK, RED, RED, RED]);
+        hollow, error := load_texture_from_image(.{data = .{size_of(type_of(with_smaller_levels)), xx with_smaller_levels.data},
+                                                   width = 4, height = 4, mipmaps = 3});
+        check(!error, error);
+        if shown_before {
+            accept(#code draw_texture(filled, 200, xx y));
+            accept(#code draw_texture(hollow, 220, xx y));
+            paint(*expected, 200, y, 2, 2, RED);
+            paint(*expected, 200, y, 1, 1, BACKGROUND);
+            paint(*expected, 220, y, 4, 4, RED);
+        }
+        accept(#code update_texture(filled, .{0, 0, 1, 1}, .{size_of(Color), xx whole.data}));
+        accept(#code update_texture(hollow, .{0, 0, 2, 2}, .{size_of(type_of(whole)), xx whole.data}));
+        begin_view();
+        accept(#code draw_mesh(quad, showing(filled), place(20, xx y, 40, 40)));
+        paint(*expected, 20, y, 40, 40, RED);
+        one_pixel := place(100, xx y, 1, 1);
+        if VULKAN accept(#code draw_mesh(quad, showing(hollow), one_pixel));
+        else refuse(NEED_VULKAN[0], #code draw_mesh(quad, showing(hollow), one_pixel));
+        end_view();
+        accept(#code unload_texture(filled));
+        accept(#code unload_texture(hollow));
+    }
+    show("pictures-after-an-update");
+}
+
 check_vertex_colors :: () {
     corners := float32.[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0];
     texcoords := float32.[0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0];
@@ -726,6 +759,7 @@ check_all :: (name: string) {
         check_transparency();
         check_render_textures();
     } else check_refusals_on_direct3d12(first_in_window = name != "resized");
+    check_pictures_after_an_update();
     check_release_before_the_frame_ends();
     check_memory_of_owners();
     check_canceled_frames();
