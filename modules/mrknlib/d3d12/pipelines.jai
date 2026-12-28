@@ -11,8 +11,8 @@ VERTEX_COLORS :: 2;
 
 Pipeline_Key :: struct {
     blend: Blend;
-    textured, effect, depth, instanced, lit, smooth, opaque, colored, float_output, four_samples: bool;
-    padding: [2] u8;
+    textured, effect, depth, instanced, lit, smooth, opaque, colored, edges, float_output, four_samples: bool;
+    padding: u8;
 }
 #assert size_of(Pipeline_Key) == size_of(Blend) + 12;
 
@@ -26,7 +26,7 @@ pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
     key := Pipeline_Key.{
         blend = batch.blend, textured = batch.mesh || batch.texture_id != 0, effect = batch.effect.active,
         depth = batch.depth, instanced = batch.instanced, lit = batch.lit, smooth = batch.smooth,
-        opaque = batch.opaque, colored = batch.colored,
+        opaque = batch.opaque, colored = batch.colored, edges = batch.edges,
         float_output = draws_into_floats(batch), four_samples = samples_of(batch) == 4
     };
     matches :: (candidate: *Pipeline) -> bool #expand {
@@ -179,6 +179,10 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
         if batch.opaque && same_blend(batch.blend, .{}) desc.BlendState.RenderTarget[0].BlendEnable = 0;
         desc.RasterizerState.CullMode = .BACK;
         desc.RasterizerState.FrontCounterClockwise = 1;
+        if batch.edges {
+            desc.RasterizerState.FillMode = .WIREFRAME;
+            desc.RasterizerState.MultisampleEnable = ifx samples_of(batch) == 4 then 1 else 0;
+        }
         desc.InputLayout.NumElements = 2;
         if batch.mesh {
             elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32_FLOAT};

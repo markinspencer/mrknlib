@@ -9,7 +9,6 @@ Win :: #import "Windows";
 TITLE :: "mrknlib models";
 WIDTH :: 512;
 HEIGHT :: 384;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 CABIN :: "assets/models/cabin.obj";
 TINT :: Color.{100, 200, 50, 255};
 SIN_60 :: 0.8660254;
@@ -379,100 +378,91 @@ check_transparent_models :: () {
     show("transparent-model");
 }
 
-#if VULKAN {
-    EDGES :: 41;
-    MARGIN :: 0.25;
+EDGES :: 41;
+MARGIN :: 0.25;
 
-    expect_edges :: (x: int, y: int, color: Color) {
-        LAST :: EDGES - 1;
-        for int.[y, y + LAST] paint(*expected, x, it, EDGES, 1, color);
-        for int.[x, x + LAST] paint(*expected, it, y, 1, EDGES, color);
-        for 0..LAST paint(*expected, x + it, y + LAST - it, 1, 1, color);
-    }
+expect_edges :: (x: int, y: int, color: Color) {
+    LAST :: EDGES - 1;
+    for int.[y, y + LAST] paint(*expected, x, it, EDGES, 1, color);
+    for int.[x, x + LAST] paint(*expected, it, y, 1, EDGES, color);
+    for 0..LAST paint(*expected, x + it, y + LAST - it, 1, 1, color);
+}
 
-    sheet_model :: () -> Model {
-        FIRST :: MARGIN;
-        LAST :: EDGES - MARGIN;
-        sheet := Mesh.{vertex_count = 4, triangle_count = 2, vertices = .[FIRST, FIRST, 0, LAST, FIRST, 0, LAST, LAST, 0, FIRST, LAST, 0],
-                       texcoords = .[0.375, 0.25, 0.375, 0.25, 0.375, 0.25, 0.375, 0.25], indices = .[0, 1, 2, 0, 2, 3]};
-        accept(#code upload_mesh(*sheet, false));
-        return model_of(sheet);
-    }
+sheet_model :: () -> Model {
+    FIRST :: MARGIN;
+    LAST :: EDGES - MARGIN;
+    sheet := Mesh.{vertex_count = 4, triangle_count = 2, vertices = .[FIRST, FIRST, 0, LAST, FIRST, 0, LAST, LAST, 0, FIRST, LAST, 0],
+                   texcoords = .[0.375, 0.25, 0.375, 0.25, 0.375, 0.25, 0.375, 0.25], indices = .[0, 1, 2, 0, 2, 3]};
+    accept(#code upload_mesh(*sheet, false));
+    return model_of(sheet);
+}
 
-    check_edges_of_models :: (picture: Texture2D) {
-        sheet, textured := sheet_model(), sheet_model();
-        accept(#code set_material_texture(*textured.materials[0], .DIFFUSE, picture));
-        cube, error := gen_mesh_cube(EDGES - 2 * MARGIN, EDGES - 2 * MARGIN, 20);
-        check(!error, error);
-        file_name := tprint("%/cube.obj", output);
-        accept(#code export_mesh(cube, file_name));
-        generated, loaded := model_of(cube), load(file_name);
-        target := new_target(60, 60);
+check_edges_of_models :: (picture: Texture2D) {
+    sheet, textured := sheet_model(), sheet_model();
+    accept(#code set_material_texture(*textured.materials[0], .DIFFUSE, picture));
+    cube, error := gen_mesh_cube(EDGES - 2 * MARGIN, EDGES - 2 * MARGIN, 20);
+    check(!error, error);
+    file_name := tprint("%/cube.obj", output);
+    accept(#code export_mesh(cube, file_name));
+    generated, loaded := model_of(cube), load(file_name);
+    target := new_target(60, 60);
 
-        start_frame();
-        begin_view();
-        accept(#code draw_model_wires(sheet, middle(20, 61), 1, GOLD));
-        accept(#code draw_model_wires(sheet, middle(120, 61), .{0, 1, 0}, 180, .{1, 1, 1}, HIDDEN));
-        accept(#code draw_model_wires(textured, middle(140, 61), .{0, 0, 1}, 0, .{1, 1, 1}, TINT));
-        accept(#code draw_model(textured, middle(200, 61), 1));
-        draw_box(260, 20, 21, 41, 400, BLACK);
-        accept(#code draw_model_wires(sheet, at(260, 61, 500), 1, LIME));
-        draw_box(281, 20, 20, 41, 600, BLACK);
-        accept(#code draw_model_wires(generated, middle(340.5, 40.5), 1, ORANGE));
-        accept(#code draw_model_wires(loaded, middle(400.5, 40.5), 1, SKYBLUE));
-        accept(#code begin_scissor_mode(20, 100, 41, 10));
-        accept(#code draw_model_wires(sheet, middle(20, 141), 1));
-        accept(#code end_scissor_mode());
-        end_view();
-        begin_target(target, BLACK);
-        begin_target_view(target);
-        accept(#code draw_model_wires(sheet, middle(10, 51), 1, RED));
-        end_view();
-        accept(#code end_texture_mode());
-        accept(#code draw_texture(target.texture, 100, 100));
+    start_frame();
+    begin_view();
+    accept(#code draw_model_wires(sheet, middle(20, 61), 1, GOLD));
+    accept(#code draw_model_wires(sheet, middle(120, 61), .{0, 1, 0}, 180, .{1, 1, 1}, HIDDEN));
+    accept(#code draw_model_wires(textured, middle(140, 61), .{0, 0, 1}, 0, .{1, 1, 1}, TINT));
+    accept(#code draw_model(textured, middle(200, 61), 1));
+    draw_box(260, 20, 21, 41, 400, BLACK);
+    accept(#code draw_model_wires(sheet, at(260, 61, 500), 1, LIME));
+    draw_box(281, 20, 20, 41, 600, BLACK);
+    accept(#code draw_model_wires(generated, middle(340.5, 40.5), 1, ORANGE));
+    accept(#code draw_model_wires(loaded, middle(400.5, 40.5), 1, SKYBLUE));
+    accept(#code begin_scissor_mode(20, 100, 41, 10));
+    accept(#code draw_model_wires(sheet, middle(20, 141), 1));
+    accept(#code end_scissor_mode());
+    end_view();
+    begin_target(target, BLACK);
+    begin_target_view(target);
+    accept(#code draw_model_wires(sheet, middle(10, 51), 1, RED));
+    end_view();
+    accept(#code end_texture_mode());
+    accept(#code draw_texture(target.texture, 100, 100));
 
-        expect_edges(20, 20, GOLD);
-        expect_edges(140, 20, .{20, 160, 20, 255});
-        paint(*expected, 200, 20, EDGES, EDGES, PICTURE[1]);
-        expect_edges(260, 20, LIME);
-        paint(*expected, 260, 20, 21, 41, BLACK);
-        paint(*expected, 281, 20, 20, 41, BLACK);
-        for int.[20, 60] paint(*expected, 281, it, 20, 1, LIME);
-        paint(*expected, 300, 20, 1, EDGES, LIME);
-        for 21..EDGES - 1 paint(*expected, 260 + it, 60 - it, 1, 1, LIME);
-        expect_edges(320, 20, ORANGE);
-        expect_edges(380, 20, SKYBLUE);
-        expect_edges(20, 100, WHITE);
-        paint(*expected, 20, 110, EDGES, 31, BACKGROUND);
-        paint(*expected, 100, 100, 60, 60, BLACK);
-        expect_edges(110, 110, RED);
-        show("edges-of-models");
-        for Model.[sheet, textured, generated, loaded] accept(#code unload_model(it));
-        accept(#code unload_render_texture(target));
-    }
+    expect_edges(20, 20, GOLD);
+    expect_edges(140, 20, .{20, 160, 20, 255});
+    paint(*expected, 200, 20, EDGES, EDGES, PICTURE[1]);
+    expect_edges(260, 20, LIME);
+    paint(*expected, 260, 20, 21, 41, BLACK);
+    paint(*expected, 281, 20, 20, 41, BLACK);
+    for int.[20, 60] paint(*expected, 281, it, 20, 1, LIME);
+    paint(*expected, 300, 20, 1, EDGES, LIME);
+    for 21..EDGES - 1 paint(*expected, 260 + it, 60 - it, 1, 1, LIME);
+    expect_edges(320, 20, ORANGE);
+    expect_edges(380, 20, SKYBLUE);
+    expect_edges(20, 100, WHITE);
+    paint(*expected, 20, 110, EDGES, 31, BACKGROUND);
+    paint(*expected, 100, 100, 60, 60, BLACK);
+    expect_edges(110, 110, RED);
+    show("edges-of-models");
+    for Model.[sheet, textured, generated, loaded] accept(#code unload_model(it));
+    accept(#code unload_render_texture(target));
 }
 
 check_refused_edges :: () {
-    #if !VULKAN refuse("draw_model_wires() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code draw_model_wires(arms, .{}, 1));
-    #if VULKAN {
-        refuse("Call begin_mode_3d() before draw_model_wires().", #code draw_model_wires(arms, .{}, 1));
-        unloaded := load(CABIN);
-        accept(#code unload_model(unloaded));
-        gone := new_picture(1, Color.[WHITE]);
-        accept(#code unload_texture(gone));
-        materials := Material.[plain(HIDDEN), plain(HIDDEN), plain(HIDDEN)];
-        materials[2].maps[0].texture = gone;
-        last_part_fails := Model.{meshes = arms.meshes, materials = materials, mesh_material = .[0, 1, 2]};
-    }
+    refuse("Call begin_mode_3d() before draw_model_wires().", #code draw_model_wires(arms, .{}, 1));
+    unloaded := load(CABIN);
+    accept(#code unload_model(unloaded));
+    gone := new_picture(1, Color.[WHITE]);
+    accept(#code unload_texture(gone));
+    materials := Material.[plain(HIDDEN), plain(HIDDEN), plain(HIDDEN)];
+    materials[2].maps[0].texture = gone;
+    last_part_fails := Model.{meshes = arms.meshes, materials = materials, mesh_material = .[0, 1, 2]};
     start_frame();
     begin_view();
-    #if VULKAN {
-        refuse(UNLOADED, #code draw_model_wires(unloaded, middle(100, 60), 10));
-        refuse(NOT_FINITE, #code draw_model_wires(arms, middle(FLOAT32_NAN, 60), 10));
-        refuse("Provide a live texture. This one is already unloaded.", #code draw_model_wires(last_part_fails, middle(20, 60), 10));
-    } else {
-        refuse("draw_model_wires() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code draw_model_wires(arms, middle(100, 60), .{0, 1, 0}, 0, .{10, 10, 10}));
-    }
+    refuse(UNLOADED, #code draw_model_wires(unloaded, middle(100, 60), 10));
+    refuse(NOT_FINITE, #code draw_model_wires(arms, middle(FLOAT32_NAN, 60), 10));
+    refuse("Provide a live texture. This one is already unloaded.", #code draw_model_wires(last_part_fails, middle(20, 60), 10));
     accept(#code draw_model(arms, middle(20, 60), 10));
     end_view();
     expect_arms(20, 60, 10, UNTURNED);
@@ -793,7 +783,7 @@ check_all :: (name: string) {
     check_exported_meshes(picture);
     check_refused_models();
     check_transparent_models();
-    #if VULKAN check_edges_of_models(picture);
+    check_edges_of_models(picture);
     check_refused_edges();
     check_model_boxes();
     check_billboards_from_all_sides(picture);

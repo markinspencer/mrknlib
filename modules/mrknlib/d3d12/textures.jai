@@ -34,6 +34,10 @@ check_mesh_filter :: (id: u64) -> string {
     return "";
 }
 
+can_draw_edges :: () -> bool {
+    return true;
+}
+
 has_mip_levels :: (id: u64) -> bool {
     return find_texture(id).mipmapped;
 }

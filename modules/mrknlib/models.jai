@@ -118,7 +118,6 @@ draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Colo
 }
 
 draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string {
-    #if D3D12 return false, refused_without_vulkan("draw_model_wires");
     frame.draws_edges = true;
     defer frame.draws_edges = false;
     error := draw_placed_model("draw_model_wires", model, position, rotation_axis, rotation_angle, scale, tint);
@@ -204,7 +203,7 @@ model_without_meshes :: () -> Model {
 draw_placed_model :: ($call: string, model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color) -> error: string {
     error := view_error(call);
     if !error error = model_error(model);
-    #if !D3D12 if !error && frame.draws_edges && model.meshes.count && !backend.can_draw_edges() error = NO_EDGES;
+    if !error && frame.draws_edges && model.meshes.count && !backend.can_draw_edges() error = NO_EDGES;
     if error return error;
     for float32.[position.x, position.y, position.z, rotation_axis.x, rotation_axis.y, rotation_axis.z, rotation_angle, scale.x, scale.y, scale.z] {
         if !Math.is_finite(it) return "The position, rotation and scale of a model must be finite.";
