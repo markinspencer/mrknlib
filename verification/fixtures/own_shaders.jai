@@ -772,6 +772,31 @@ GLSL);
     accept(#code unload_shader(shader));
 }
 
+check_front_faces :: () {
+    shader := shader_from("", #string GLSL
+#version 330
+out vec4 finalColor;
+void main() { finalColor = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }
+GLSL);
+    target := new_target(20, 20);
+    begin_target(target, BACKGROUND);
+    begin(shader);
+    accept(#code draw_rectangle(0, 0, 20, 20, WHITE));
+    end();
+    accept(#code end_texture_mode());
+    start_frame();
+    begin(shader);
+    fill(0, 0, 20, 20, WHITE, PURE_GREEN);
+    accept(#code draw_triangle(.{40, -0.5}, .{40, 40}, .{80.5, 40}, WHITE));
+    end();
+    accept(#code draw_texture(target.texture, 100, 0, WHITE));
+    for 0..39 paint(*expected, 40, it, it + 1, 1, PURE_GREEN);
+    paint(*expected, 100, 0, 20, 20, PURE_GREEN);
+    show("front-faces");
+    accept(#code unload_render_texture(target));
+    accept(#code unload_shader(shader));
+}
+
 check_moved_lines :: () {
     LEFT :: 200;
     shader := shader_from(MOVED_VERTICES, JOINED_BY_NAME);
@@ -1390,6 +1415,7 @@ check_all :: (name: string) {
     check_release_while_draws_wait();
     check_vertex_stage();
     check_numbers_of_corners();
+    check_front_faces();
     check_moved_lines();
     if VULKAN {
         check_3d_shapes();

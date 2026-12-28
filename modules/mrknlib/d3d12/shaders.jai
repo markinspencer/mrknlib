@@ -306,7 +306,7 @@ create_shader_pipeline :: (pipeline: **ID3D12PipelineState, shader: *Native_Shad
     stage :: (code: [] u8) -> D3D12_SHADER_BYTECODE #expand { return .{code.data, xx code.count}; }
     desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC = .{
         pRootSignature = renderer.shaders.root, VS = stage(shader.code.stages[0]), PS = stage(shader.code.stages[1]), SampleMask = 0xffffffff,
-        RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, DepthClipEnable = 1},
+        RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, FrontCounterClockwise = 1, DepthClipEnable = 1},
         InputLayout = .{elements.data, count}, PrimitiveTopologyType = .TRIANGLE,
         NumRenderTargets = 1, SampleDesc = .{Count = samples_of(batch)}
     };
