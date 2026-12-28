@@ -148,6 +148,12 @@ check_matrices :: () {
     shown := ([3] u8).[.[40, 50, 60], .[7, 8, 70], .[80, 81, 82], .[90, 91, 92], .[100, 101, 102], .[90, 0, 0], .[91, 0, 0], .[92, 0, 0]];
     for shown expect(picture, "matrices", 8, it_index, it);
 
+    pair := translated(WRITES_A_PAIR_OF_MATRICES, READS_A_PART_OF_A_PAIR);
+    defer release(*pair);
+    set(pair.program, programs.OUTPUT_AREA, float32.[1, 1, SIDE, 0]);
+    picture = draw(pair, WHOLE_PICTURE);
+    for column: 0..SIDE - 1 expect(picture, "list of matrices", 8, column, .[xx (112 + column % 2), 70, 0]);
+
     columns := translated(READS_A_COLUMN, SHOWS_NUMBERS);
     defer release(*columns);
     corners := WHOLE_PICTURE;
@@ -233,8 +239,11 @@ check_refusals :: () {
     }
     error := refusal_of(programs.DEFAULT_VERTEX_STAGE, NO_RETURN);
     require(begins_with(error, #run tprint("%test.fs:4: 'half_of'", REFUSED_FRAGMENT)), "a missing return gives '%'", error);
-    error = refusal_of(WRITES_A_STRUCT, READS_A_PART_OF_A_STRUCT);
-    require(begins_with(error, #run tprint("%test.fs: Direct3D 12", REFUSED_FRAGMENT)) && contains(error, "matrix inside a struct"), "an error without a line is '%'", error);
+    STRUCTS :: ([2] string).[.[WRITES_A_STRUCT, READS_A_PART_OF_A_STRUCT], .[WRITES_A_LIST_IN_A_STRUCT, READS_A_PART_OF_A_LIST_IN_A_STRUCT]];
+    for STRUCTS {
+        error = refusal_of(it[0], it[1]);
+        require(begins_with(error, #run tprint("%test.fs: Direct3D 12", REFUSED_FRAGMENT)) && contains(error, "matrix inside a struct"), "an error without a line is '%'", error);
+    }
 
     WAYS_OUT :: string.["while (x < 1.0) x += 0.1 + textureLod(texture0, vec2(x), 0.0).r;",
                         "while (x < 1.0) x += 0.1 + textureGrad(texture0, vec2(x), vec2(0.0), vec2(0.0)).r;",

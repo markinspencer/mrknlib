@@ -127,6 +127,27 @@ void main() {
 }
 GLSL
 
+WRITES_A_PAIR_OF_MATRICES :: #string GLSL
+#version 330
+in vec3 vertexPosition;
+out mat2 pair[2];
+out float after;
+void main() {
+    pair[0] = mat2(0.0);
+    pair[1] = mat2(110, 111, 112, 113)/255.0;
+    after = 70.0/255.0;
+    gl_Position = vec4(vertexPosition, 1.0);
+}
+GLSL
+
+READS_A_PART_OF_A_PAIR :: #string GLSL
+#version 330
+in mat2 pair[2];
+in float after;
+out vec4 finalColor;
+void main() { finalColor = vec4(pair[1][1][int(gl_FragCoord.x)%2], after, 0.0, 1.0); }
+GLSL
+
 READS_A_COLUMN :: #string GLSL
 #version 330
 in vec3 vertexPosition;
@@ -155,6 +176,27 @@ struct Surface { mat3 turn; float height; };
 in Surface surface;
 out vec4 finalColor;
 void main() { finalColor = vec4(surface.turn[1][int(gl_FragCoord.x)%3]); }
+GLSL
+
+WRITES_A_LIST_IN_A_STRUCT :: #string GLSL
+#version 330
+struct Surface { mat2 turns[2]; float height; };
+in vec3 vertexPosition;
+out Surface surface;
+void main() {
+    surface.turns[0] = mat2(1.0);
+    surface.turns[1] = mat2(1.0);
+    surface.height = 0.5;
+    gl_Position = vec4(vertexPosition, 1.0);
+}
+GLSL
+
+READS_A_PART_OF_A_LIST_IN_A_STRUCT :: #string GLSL
+#version 330
+struct Surface { mat2 turns[2]; float height; };
+in Surface surface;
+out vec4 finalColor;
+void main() { finalColor = vec4(surface.turns[1][1][int(gl_FragCoord.x)%2]*surface.height); }
 GLSL
 
 NUMBERED :: #string GLSL

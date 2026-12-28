@@ -11,7 +11,7 @@ explain :: (messages: string, name: string) -> string {
         if !message.is_error continue;
         if message.code == LOOP_CANNOT_BE_UNROLLED && uneven_place return tprint("%: %", uneven_place, UNEVEN_LOOP);
         if message.code == PART_WITH_UNKNOWN_INDEX return tprint("%: %", message.place, UNKNOWN_PART);
-        if message.code == INPUT_WITH_UNKNOWN_INDEX return tprint("%: %", message.place, UNKNOWN_PART_OF_INPUT);
+        if is_about_unknown_index_of_input(message) return tprint("%: %", message.place, UNKNOWN_PART_OF_INPUT);
         if message.code == INTEGER_DIVISION_BY_ZERO message.text = "integer division by zero";
         if builder_string_length(*builder) append(*builder, "\n");
         print_to_builder(*builder, "%: % (%)", message.place, String.replace(message.text, MARK_IN_QUOTES, "'",, allocator = temp), message.code);
@@ -44,11 +44,12 @@ LOOP_CANNOT_BE_UNROLLED :: "X3511";
 PART_WITH_UNKNOWN_INDEX :: "X3500";
 INTEGER_DIVISION_BY_ZERO :: "X4010";
 INPUT_WITH_UNKNOWN_INDEX :: "X4576";
+INVALID_CODE_FOR_INPUT :: string.["all input registers in an index range must be identical", "undeclared components of input"];
 MARK_IN_QUOTES :: #run tprint("'%", programs.NAME_MARK);
 
 UNEVEN_LOOP :: "Direct3D 12 cannot run texture(), dFdx(), dFdy() or fwidth() in a loop that takes a different number of steps for each pixel. Use textureLod() or textureGrad() instead of texture(), and call the others before the loop.";
 UNKNOWN_PART :: "Direct3D 12 cannot write to a part of a vector or matrix whose index is only known while drawing. Write the whole value or use a list.";
-UNKNOWN_PART_OF_INPUT :: "Direct3D 12 cannot read a part of a matrix inside a struct from the vertex stage if its index is only known while drawing. Hand over the matrix without the struct.";
+UNKNOWN_PART_OF_INPUT :: "Direct3D 12 cannot read a part of a matrix inside a struct from the vertex stage if its index is only known while drawing. Hand over the matrix, or the list of matrices, without the struct.";
 
 AUTHORS_FILE :: "glsl";
 NO_PLACE :: "#line 1 \"hlsl\"";
@@ -56,6 +57,11 @@ NO_PLACE :: "#line 1 \"hlsl\"";
 Message :: struct {
     place, code, text: string;
     is_error: bool;
+}
+
+is_about_unknown_index_of_input :: (message: Message) -> bool {
+    for INVALID_CODE_FOR_INPUT if String.contains(message.text, it) return true;
+    return message.code == INPUT_WITH_UNKNOWN_INDEX;
 }
 
 read_message :: (text: string, name: string) -> Message, found: bool {
