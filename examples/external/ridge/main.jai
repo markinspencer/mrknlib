@@ -18,10 +18,10 @@ Orbit :: struct {
 }
 
 Scene :: struct {
-    ridge: m.Lit_Mesh;
-    quad: m.Mesh;
-    patches, indicator: m.Texture2D;
-    pattern, plain: m.Material;
+    ridge, quad: m.Mesh;
+    indicator: m.Texture2D;
+    facets, pattern, plain: m.Material;
+    light_direction: int;
     copies: [24] m.Matrix;
     orbit: Orbit;
     phase: float32;
@@ -45,6 +45,7 @@ update :: (scene: *Scene) {
     if m.is_key_pressed(.F) {
         scene.filter = ifx scene.filter == .TRILINEAR then .POINT else .TRILINEAR;
         m.set_texture_filter(diffuse(scene.pattern).texture, scene.filter);
+        m.set_texture_filter(diffuse(scene.facets).texture, ifx scene.filter == .POINT then .POINT else .BILINEAR);
         if scene.recovery == .RECOVERED scene.recovery = .NORMAL;
     }
     if m.is_key_pressed(.L) scene.light_from_left = !scene.light_from_left;
@@ -75,18 +76,15 @@ draw_panel :: (scene: *Scene, color: m.Color, transform: m.Matrix) -> bool, stri
 draw_ridge :: (scene: *Scene) -> string {
     if scene.recovery == .WAITING return "";
 
-    reject := scene.recovery == .REJECT_NEXT;
-    tint := m.WHITE;
-    if reject tint.a = 128;
     light_x: float32 = ifx scene.light_from_left then -1.0 else 1.0;
-    light := m.Directional_Light.{direction = .{light_x, 0.20, 0.70}, intensity = 0.78, ambient = 0.22};
-    pose := m.Transform3.{x_axis = .{1.5, 0, 0}, y_axis = .{0, 0.88, 0},
-                         z_axis = .{0, 0, 0.75}, offset = .{-1.65, 0.18, 0}};
-    jpeg_filter := ifx scene.filter == .POINT then m.TextureFilter.POINT else .BILINEAR;
-    ok, error := m.draw_lit_mesh(scene.ridge, texture = scene.patches, lighting = light,
-                                  transform = pose, filter = jpeg_filter, tint = tint);
+    ok, error := m.set_shader_value(scene.facets.shader, scene.light_direction, m.Vector3.{light_x, 0.20, 0.70});
+    if !ok return error;
+    reject := scene.recovery == .REJECT_NEXT;
+    width: float32 = ifx reject then Math.FLOAT32_INFINITY else 1.5;
+    pose := m.matrix_multiply(m.matrix_scale(width, 0.88, 0.75), m.matrix_translate(-1.65, 0.18, 0));
+    ok, error = m.draw_mesh(scene.ridge, scene.facets, pose);
     if !reject return error;
-    if ok || !error return "Expected the translucent mesh tint to be rejected.";
+    if ok || !error return "Expected the infinite width to be rejected.";
     print("%\n", error);
     scene.recovery = .WAITING;
     return "";
@@ -144,6 +142,21 @@ draw_overlay :: (scene: *Scene) -> string {
     return error;
 }
 
+load_sunlight :: (scene: *Scene) -> string {
+    vertex_stage, error := m.package_asset_path("sun.vs");
+    if error return error;
+    fragment_stage:, error = m.package_asset_path("sun.fs");
+    if error return error;
+    sun:, error = m.load_shader(vertex_stage, fragment_stage);
+    if error return error;
+    scene.facets.shader = sun;
+    scene.light_direction = m.get_shader_location(sun, "direction");
+    ok:, error = m.set_shader_value(sun, m.get_shader_location(sun, "intensity"), 0.78);
+    if !ok return error;
+    ok, error = m.set_shader_value(sun, m.get_shader_location(sun, "ambient"), 0.22);
+    return error;
+}
+
 show :: () -> string {
     m.set_config_flags(.WINDOW_RESIZABLE);
     ok, error := m.init_window(900, 540, TITLE);
@@ -151,9 +164,10 @@ show :: () -> string {
     defer m.close_window();
 
     scene: Scene;
-    scene.ridge, error = m.create_lit_mesh(RIDGE, RIDGE_INDICES);
-    if error return error;
-    defer m.release_lit_mesh(scene.ridge);
+    scene.ridge = RIDGE;
+    ok, error = m.upload_mesh(*scene.ridge, dynamic = false);
+    if !ok return error;
+    defer m.unload_mesh(scene.ridge);
     scene.quad = QUAD;
     ok, error = m.upload_mesh(*scene.quad, dynamic = false);
     if !ok return error;
@@ -162,9 +176,18 @@ show :: () -> string {
     path: string;
     path, error = m.package_asset_path("patches.jpg");
     if error return error;
-    scene.patches, error = m.load_texture(path);
+    patches:, error = m.load_texture(path);
     if error return error;
-    defer m.unload_texture(scene.patches);
+    scene.facets = m.load_material_default();
+    defer m.unload_material(scene.facets);
+    ok, error = m.set_material_texture(*scene.facets, .DIFFUSE, patches);
+    if !ok return error;
+    ok, error = m.set_texture_wrap(patches, .CLAMP);
+    if !ok return error;
+    ok, error = m.set_texture_filter(patches, .BILINEAR);
+    if !ok return error;
+    error = load_sunlight(*scene);
+    if error return error;
     path, error = m.package_asset_path("alpha.png");
     if error return error;
     scene.indicator, error = m.load_texture(path);
