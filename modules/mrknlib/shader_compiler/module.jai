@@ -12,7 +12,8 @@ Compilation :: struct {
 
 Macro :: struct { name, value: string; }
 
-compile :: (source: string, stage: Stage, name: string, macros: [] Macro, rules := Rules.VULKAN) -> Compilation, messages: string, error: string {
+compile :: (source: string, stage: Stage, name: string, macros: [] Macro, rules := Rules.VULKAN,
+            keeps_lines := false) -> Compilation, messages: string, error: string {
     error := load_library();
     if error return .{}, "", error;
     options := calls.compile_options_initialize();
@@ -27,6 +28,7 @@ compile :: (source: string, stage: Stage, name: string, macros: [] Macro, rules 
     if rules == .OPENGL_WITH_330 calls.set_forced_version_profile(options, 330, .CORE);
     calls.set_auto_map_locations(options, true);
     calls.set_optimization_level(options, .ZERO);
+    if keeps_lines calls.set_generate_debug_info(options);
     for macros calls.add_macro_definition(options, it.name.data, xx it.name.count, it.value.data, xx it.value.count);
 
     result := calls.compile_into_spv(compiler, source.data, xx source.count, stage, temp_c_string(name), temp_c_string("main"), options);
@@ -45,9 +47,7 @@ compile :: (source: string, stage: Stage, name: string, macros: [] Macro, rules 
 
 #import "Basic";
 String :: #import "String";
-File_Utilities :: #import "File_Utilities";
-SDL :: #import "Extensions/SDL3";
-paths :: #import "mrknlib/package_paths";
+libraries :: #import "mrknlib/package_libraries";
 
 VULKAN_1_1 :: 0x40_1000;
 OPENGL_4_5 :: 450;
@@ -70,6 +70,7 @@ Calls :: struct {
     set_auto_bind_uniforms: #type (options: Options, enable: bool) #c_call;
     set_auto_map_locations: #type (options: Options, enable: bool) #c_call;
     set_optimization_level: #type (options: Options, level: Optimization) #c_call;
+    set_generate_debug_info: #type (options: Options) #c_call;
     set_forced_version_profile: #type (options: Options, version: s32, profile: Profile) #c_call;
     add_macro_definition: #type (options: Options, name: *u8, name_length: u64, value: *u8, value_length: u64) #c_call;
     compile_into_spv: #type (compiler: Compiler, source: *u8, source_length: u64, stage: Stage, file_name: *u8, entry_point: *u8,
@@ -86,30 +87,19 @@ compiler: Compiler;
 
 load_library :: () -> error: string {
     if compiler return "";
-    path := tprint("%%", paths.executable_directory(), LIBRARY);
-    if !File_Utilities.file_exists(path) {
-        return tprint("% tools/build-project.ps1 copies it there. It is missing in %.", NEEDS_LIBRARY, paths.executable_directory());
-    }
-    library := SDL.SDL_LoadObject(temp_c_string(path));
-    if !library {
-        return tprint("% needs the Microsoft Visual C++ runtime for x64 (2015 or newer). Install it on this computer. Windows says: %",
-                      LIBRARY, to_string(SDL.SDL_GetError()));
-    }
-    names :: string.[
+    library, path, error := libraries.open_beside_program(LIBRARY, NEEDS_LIBRARY);
+    if error return error;
+    missing := libraries.find_calls(library, *calls, .[
         "shaderc_compiler_initialize", "shaderc_compile_options_initialize", "shaderc_compile_options_release",
         "shaderc_compile_options_set_target_env", "shaderc_compile_options_set_vulkan_rules_relaxed",
         "shaderc_compile_options_set_auto_bind_uniforms", "shaderc_compile_options_set_auto_map_locations",
-        "shaderc_compile_options_set_optimization_level", "shaderc_compile_options_set_forced_version_profile",
+        "shaderc_compile_options_set_optimization_level", "shaderc_compile_options_set_generate_debug_info",
+        "shaderc_compile_options_set_forced_version_profile",
         "shaderc_compile_options_add_macro_definition",
         "shaderc_compile_into_spv", "shaderc_result_get_compilation_status", "shaderc_result_get_error_message",
         "shaderc_result_get_length", "shaderc_result_get_bytes", "shaderc_result_release"
-    ];
-    #assert size_of(Calls) == names.count * size_of(*void);
-    pointers := cast(**void) *calls;
-    for names {
-        pointers[it_index] = xx SDL.SDL_LoadFunction(library, temp_c_string(it));
-        if !pointers[it_index] return tprint("% is not a shaderc library that fits. It has no %.", path, it);
-    }
+    ]);
+    if missing return tprint("% is not a shaderc library that fits. It has no %.", path, missing);
     compiler = calls.compiler_initialize();
     return ifx compiler then "" else "The shader compiler could not start.";
 }
