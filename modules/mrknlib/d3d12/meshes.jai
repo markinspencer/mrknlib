@@ -57,12 +57,16 @@ Mesh_Buffer :: struct {
     id, queued_id: u64;
     storage: *ID3D12Resource;
     offsets: [renderer_types.MESH_BUFFERS] s64;
-    vertices, colors: D3D12_VERTEX_BUFFER_VIEW;
+    arrays: [MESH_VIEWS] D3D12_VERTEX_BUFFER_VIEW;
     indices: D3D12_INDEX_BUFFER_VIEW;
     facts: Mesh_Facts;
 }
 
 SEPARATE_ARRAYS :: renderer_types.MeshBuffer.[.NORMAL, .COLOR, .TANGENT, .TEXCOORD2, .BONEINDICES, .BONEWEIGHTS];
+MESH_VIEWS :: 1 + SEPARATE_ARRAYS.count;
+POSITIONS_VIEW :: 0;
+COLORS_VIEW :: 2;
+#assert SEPARATE_ARRAYS[COLORS_VIEW - 1] == .COLOR;
 
 prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, facts: Mesh_Facts)
                 -> *Mesh_Buffer, mapped: *void, error: string {
@@ -98,8 +102,13 @@ new_mesh :: (facts: Mesh_Facts) -> *Mesh_Buffer, mapped: *void, error: string {
     mesh.storage = storage;
     mesh.offsets = offsets;
     mesh.facts = facts;
-    mesh.vertices = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = xx stride};
-    mesh.colors = .{BufferLocation = address + cast(u64) offsets[COLOR], SizeInBytes = xx facts.array_bytes[COLOR], StrideInBytes = size_of([4] u8)};
+    mesh.arrays[POSITIONS_VIEW] = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = xx stride};
+    for SEPARATE_ARRAYS if facts.array_bytes[it] {
+        array_bytes := stored_bytes(it, facts.array_bytes[it]);
+        mesh.arrays[1 + it_index] = .{
+            BufferLocation = address + cast(u64) offsets[it], SizeInBytes = xx array_bytes, StrideInBytes = xx (array_bytes / facts.vertex_count)
+        };
+    }
     mesh.indices = .{BufferLocation = address + cast(u64) offsets[INDICES], SizeInBytes = xx index_bytes, Format = .R32_UINT};
     return mesh, mapped, "";
 }
@@ -151,7 +160,7 @@ change_a_new_version :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64
         destroy_mesh(version);
         return error;
     }
-    memcpy(target, source, current.vertices.SizeInBytes);
+    memcpy(target, source, current.arrays[POSITIONS_VIEW].SizeInBytes);
     for SEPARATE_ARRAYS copy_array(it, stored_bytes(it, current.facts.array_bytes[it]));
     copy_array(.INDICES, current.indices.SizeInBytes);
     write_array(target, version, buffer, offset, data);
@@ -238,9 +247,9 @@ draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFE
         square_view.BufferLocation += size_of(Square);
         square_view.SizeInBytes -= size_of(Square);
     } else {
-        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);
+        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.arrays[POSITIONS_VIEW]);
     }
-    if batch.colored ID3D12GraphicsCommandList_IASetVertexBuffers(commands, VERTEX_COLORS, 1, *mesh.colors);
+    if batch.colored ID3D12GraphicsCommandList_IASetVertexBuffers(commands, VERTEX_COLORS, 1, *mesh.arrays[COLORS_VIEW]);
     ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);
     if !batch.instanced {
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, VERTEX_DATA, size_of(Mesh_Data) / 4, *call.data, 0);
