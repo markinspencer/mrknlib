@@ -437,8 +437,12 @@ show_title_bar :: (on: bool) -> bool {
     maximized := cast(bool) Win.IsZoomed(hwnd);
     if !maximized && !Win.IsIconic(hwnd) return true;
 
+    Win.SetLastError(xx 0);
     style := cast,trunc(u32) Win.GetWindowLongW(hwnd, .GWL_STYLE);
-    if !Win.AdjustWindowRectExForDpi(*frame, style, .FALSE, 0, Win.GetDpiForWindow(hwnd)) return refused_by_windows();
+    if !style && Win.GetLastError() return refused_by_windows();
+    dpi := Win.GetDpiForWindow(hwnd);
+    if !dpi return SDL_SetError("Windows gives no scale for the window");
+    if !Win.AdjustWindowRectExForDpi(*frame, style, .FALSE, 0, dpi) return refused_by_windows();
     direction := cast(s32) ifx on then 1 else -1;
     using placement.rcNormalPosition;
     left   += frame.left * direction;
