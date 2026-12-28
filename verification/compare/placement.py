@@ -51,6 +51,12 @@ def return_placed(finished):
     return f'    return {finished}, "";', f"    id:, error = {finished};\n    return id, error;"
 
 
+UNMAPPED_MESH = "    ID3D12Resource_Unmap(mesh.storage, 0, null);\n"
+FINISH_PATCHES = (
+    ("finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {",
+     "finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64, error: string {"),
+    return_placed(FINISHED_MESH),
+)
 SHADED_PATCHES = {
     "vulkan": (
         ("    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);",
@@ -58,8 +64,25 @@ SHADED_PATCHES = {
         place_written(WRITTEN_INDICES),
     ),
     "d3d12": (
-        ("finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {",
-         "finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64, error: string {"),
+        *FINISH_PATCHES,
+        (UNMAPPED_MESH + "    return number_mesh(mesh);\n", UNMAPPED_MESH + """    host_address := ID3D12Resource_GetGPUVirtualAddress(mesh.storage);
+    placed, error := place_mesh(mesh.storage, mesh.indices.BufferLocation - host_address + mesh.indices.SizeInBytes);
+    mesh.storage = placed;
+    if error {
+        destroy_mesh(mesh);
+        return 0, ifx renderer.retiring then shutdown_after_error(error) else error;
+    }
+    address := ID3D12Resource_GetGPUVirtualAddress(placed);
+    for *view: mesh.arrays if view.SizeInBytes view.BufferLocation = address + (view.BufferLocation - host_address);
+    mesh.indices.BufferLocation = address + (mesh.indices.BufferLocation - host_address);
+    return number_mesh(mesh), "";
+"""),
+    ),
+}
+RAYLIB_PATCHES = {
+    "vulkan": (*SHADED_PATCHES["vulkan"], place_written(WRITTEN_LIT_INDICES)),
+    "d3d12": (
+        *FINISH_PATCHES,
         ("    ID3D12Resource_Unmap(mesh.storage, 0, null);\n", """    ID3D12Resource_Unmap(mesh.storage, 0, null);
     placed, error := place_mesh(mesh.storage, xx (mesh.vertices.SizeInBytes + mesh.indices.SizeInBytes));
     mesh.storage = placed;
@@ -72,12 +95,8 @@ SHADED_PATCHES = {
     mesh.indices.BufferLocation = address + mesh.vertices.SizeInBytes;
 """),
         ("    return mesh.id;\n", '    return mesh.id, "";\n'),
-        return_placed(FINISHED_MESH),
+        return_placed(FINISHED_LIT_MESH),
     ),
-}
-RAYLIB_PATCHES = {
-    "vulkan": (*SHADED_PATCHES["vulkan"], place_written(WRITTEN_LIT_INDICES)),
-    "d3d12": (*SHADED_PATCHES["d3d12"], return_placed(FINISHED_LIT_MESH)),
 }
 
 
