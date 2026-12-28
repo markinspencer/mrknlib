@@ -46,7 +46,7 @@ Six alternating pairs on one PC gave these medians. Other programs ran beside th
   A part of the buffer is used again only after its copy has finished.
 - **Caller data.** The arrays of the caller are free when the call returns. Normals of lit meshes are normalized on the CPU first.
 - **First change.** `update_mesh_buffer` on a GPU-local mesh brings it back into writable memory once. A drawing that waits keeps the earlier version.
-- **Failure.** If Vulkan cannot allocate staging or device memory, it retries the whole mesh in host memory.
+- **Failure.** If either renderer cannot allocate staging or device memory, it retries the whole mesh in host memory.
   If that also fails or the device is lost, the call returns an error.
   A mesh is never visible half copied. Release before the first use, shutdown and restart leave nothing behind.
 - **Queue.** Copies run on the graphics queue. A copy queue needs a measured reason.

@@ -206,7 +206,7 @@ The comparison above refused two cases.
 - **Mapped meshes.** That Vulkan revision kept each mesh mapped. The startup profile,
   the mesh scenes of the focused profile and the host side of the placement profile
   expect an unmap before the first draw. They stop with `mapped while drawn` or
-  `8 maps and 0 unmaps`. For current Vulkan mesh storage, follow the
+  `8 maps and 0 unmaps`. For current mesh storage on either renderer, follow the
   [storage checks](../../brain/Plans/Mesh-storage.md#checks).
 - **`matched-unlit`.** `v0.2.1` ignores the alpha of a texel in the plain material.
   The new library uses it, so the driver uploads opaque texels. The pixels and counts

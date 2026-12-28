@@ -1,8 +1,10 @@
 #scope_module
 
-use_mesh_staging :: (by_default: bool) -> bool {
+STAGE_MESHES :: #run use_mesh_staging();
+
+use_mesh_staging :: () -> bool {
     Compiler :: #import "Compiler";
-    stage := by_default;
+    stage := true;
     for arg: Compiler.get_build_options().compile_time_command_line {
         if arg == "force_mesh_staging" return true;
         if arg == "host_mesh_storage" stage = false;

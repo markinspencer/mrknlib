@@ -1,7 +1,5 @@
 #scope_module
 
-STAGE_MESHES :: #run use_mesh_staging(false);
-
 Mesh_Copy :: struct {
     destination: *ID3D12Resource;
     src_offset, dst_offset, bytes: u64;

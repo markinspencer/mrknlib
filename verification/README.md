@@ -221,8 +221,8 @@ for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 After changes to mesh creation, mesh storage or the first frames that draw a
 mesh, run the [checks of the storage plan](../brain/Plans/Mesh-storage.md#checks)
 on Windows. Measure loading against the unchanged revision before the storage
-change. Vulkan stages static meshes by default, so one build covers both the
-default and forced staging checks. To diagnose a difference, add
+change. Both renderers stage static meshes by default. One build per renderer
+covers the default and forced staging checks. To diagnose a difference, add
 `host_mesh_storage` after the compiler's `-` separator to keep the meshes in
 writable memory. Use `force_mesh_staging` only to override that option in a
 build that sets it. The larger [startup comparison](scenarios/startup.md)

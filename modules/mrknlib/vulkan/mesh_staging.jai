@@ -1,7 +1,5 @@
 #scope_module
 
-STAGE_MESHES :: #run use_mesh_staging(true);
-
 Mesh_Copy :: struct {
     destination: VkBuffer;
     region: VkBufferCopy;

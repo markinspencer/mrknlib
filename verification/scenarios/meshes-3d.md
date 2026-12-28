@@ -79,7 +79,7 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 
 | Change | What fails |
 | --- | --- |
-| On Vulkan, let the list of pending copies overflow | `many-new-meshes` |
+| Let the list of pending copies overflow | `many-new-meshes` |
 | Leave out the color of the material | `hand-made` |
 | Take the tint at the number of the drawn copy instead of the listed one | `copies-in-view` |
 | Always draw all indices of the mesh | `copied-values` |

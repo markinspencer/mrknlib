@@ -25,7 +25,7 @@ The times are estimates from short runs on the R2 host. They include both builds
 
 Earlier Vulkan revisions that keep each mesh mapped stop with `mapped while drawn`.
 The placement experiment below assumes host memory as the starting point.
-Vulkan now stages static meshes by default. For #57 and #58 use the
+Both renderers now stage static meshes by default. For #57 and #58 use the
 [storage checks](../../brain/Plans/Mesh-storage.md#checks). [The comparison with v0.2.1](benchmark.md#compare-v021-with-the-raylib-calls)
 lists what else stays refused.
 

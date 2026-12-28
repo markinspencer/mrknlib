@@ -162,7 +162,7 @@ The [startup tests](../test_startup.py) run the first six faults in the real dri
 They need `jaic` on `PATH` but no GPU. Only a real launch shows `mapped-mesh` and the effect of the delay on the timing.
 
 Vulkan revisions that keep each mesh mapped stop with `8 maps and 0 unmaps`
-even without a fault. The current renderer maps one staging buffer for many
-static meshes. The profile's old allocation and copy counts do not cover it.
+even without a fault. Both renderers now map one staging buffer each for
+many static meshes. The profile's old allocation and copy counts do not cover it.
 
 `undetected` with exit 3 means that the method missed the fault. A run with a control never gives `pass`.
