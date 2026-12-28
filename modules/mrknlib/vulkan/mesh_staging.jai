@@ -1,12 +1,15 @@
 #scope_module
 
-Mesh_Copy :: struct {
-    destination: VkBuffer;
-    region: VkBufferCopy;
+Mesh_Destination :: VkBuffer;
+Mesh_Region :: VkBufferCopy;
+begin_mesh_transfer :: begin_commands;
+
+mesh_destination :: inline (mesh: *Mesh_Buffer) -> VkBuffer {
+    return mesh.buffer;
 }
 
 Mesh_Staging :: struct {
-    source: Host_Buffer;
+    using source: Host_Buffer;
     used: s64;
     copies: [256] Mesh_Copy;
     count: s64;
@@ -23,17 +26,6 @@ create_local_mesh :: (storage: *Host_Buffer, bytes: s64) -> string {
     }
     return create_buffer(storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT | .TRANSFER_DST_BIT | .TRANSFER_SRC_BIT,
                          .DEVICE_LOCAL_BIT);
-}
-
-discard_mesh_copy :: (buffer: VkBuffer) {
-    using renderer.mesh_staging;
-    for i: 0..count - 1 {
-        if copies[i].destination != buffer continue;
-        count -= 1;
-        copies[i] = copies[count];
-        if !count used = 0;
-        return;
-    }
 }
 
 record_mesh_copies :: () {
@@ -57,27 +49,6 @@ finish_mesh_transfer :: () -> string {
     error := submit_commands(*submit);
     if !error error = recycle_commands();
     return error;
-}
-
-mesh_range :: (mesh: *Mesh_Buffer, offset: s64, items: s64, stride: s64) -> *u8, amount: s64, error: string {
-    using renderer.mesh_staging;
-    if used + stride > source.capacity || count == copies.count {
-        error := begin_commands();
-        if error return null, 0, error;
-        record_mesh_copies();
-        error = finish_mesh_transfer();
-        if error return null, 0, error;
-    }
-    if !count || copies[count - 1].destination != mesh.buffer {
-        copies[count] = .{mesh.buffer, .{srcOffset = xx used, dstOffset = xx offset}};
-        count += 1;
-    }
-    place := cast(*u8) source.mapped + used;
-    amount := min(items, (source.capacity - used) / stride);
-    bytes := amount * stride;
-    copies[count - 1].region.size += xx bytes;
-    used += bytes;
-    return place, amount, "";
 }
 
 read_mesh :: (source: *Mesh_Buffer, target: *Mesh_Buffer) -> string {

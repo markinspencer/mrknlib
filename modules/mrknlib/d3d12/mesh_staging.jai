@@ -1,13 +1,20 @@
 #scope_module
 
-Mesh_Copy :: struct {
-    destination: *ID3D12Resource;
-    src_offset, dst_offset, bytes: u64;
+Mesh_Destination :: *ID3D12Resource;
+Mesh_Region :: struct {
+    srcOffset, dstOffset, size: u64;
+}
+
+begin_mesh_transfer :: reset_commands;
+
+mesh_destination :: inline (mesh: *Mesh_Buffer) -> *ID3D12Resource {
+    return mesh.storage;
 }
 
 Mesh_Staging :: struct {
     source, readback: *ID3D12Resource;
     mapped: *u8;
+    capacity :: MESH_STAGE_BYTES;
     used: s64;
     copies: [256] Mesh_Copy;
     count: s64;
@@ -48,17 +55,6 @@ destroy_mesh_staging :: () {
     release_readback();
 }
 
-discard_mesh_copy :: (buffer: *ID3D12Resource) {
-    using renderer.mesh_staging;
-    for i: 0..count - 1 {
-        if copies[i].destination != buffer continue;
-        count -= 1;
-        copies[i] = copies[count];
-        if !count used = 0;
-        return;
-    }
-}
-
 record_mesh_copies :: (read: *ID3D12Resource = null) {
     using renderer.mesh_staging;
     if !count return;
@@ -66,7 +62,7 @@ record_mesh_copies :: (read: *ID3D12Resource = null) {
     DRAW :: D3D12_RESOURCE_STATES.VERTEX_AND_CONSTANT_BUFFER | .INDEX_BUFFER | .NON_PIXEL_SHADER_RESOURCE | .PIXEL_SHADER_RESOURCE;
     for i: 0..count - 1 {
         copy := *copies[i];
-        ID3D12GraphicsCommandList_CopyBufferRegion(renderer.commands, copy.destination, copy.dst_offset, source, copy.src_offset, copy.bytes);
+        ID3D12GraphicsCommandList_CopyBufferRegion(renderer.commands, copy.destination, copy.region.dstOffset, source, copy.region.srcOffset, copy.region.size);
         after := ifx copy.destination == read then D3D12_RESOURCE_STATES.COPY_SOURCE else DRAW;
         barriers[i].Type = .TRANSITION;
         barriers[i].Transition = .{copy.destination, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, .COPY_DEST, after};
@@ -80,27 +76,6 @@ finish_mesh_transfer :: () -> string {
     error := submit_commands();
     if !error error = wait_for_frame();
     return error;
-}
-
-mesh_range :: (mesh: *Mesh_Buffer, offset: s64, items: s64, stride: s64) -> *u8, amount: s64, error: string {
-    using renderer.mesh_staging;
-    if used + stride > MESH_STAGE_BYTES || count == copies.count {
-        error := reset_commands();
-        if error return null, 0, error;
-        record_mesh_copies();
-        error = finish_mesh_transfer();
-        if error return null, 0, error;
-    }
-    if !count || copies[count - 1].destination != mesh.storage {
-        copies[count] = .{mesh.storage, xx used, xx offset, 0};
-        count += 1;
-    }
-    place := mapped + used;
-    amount := min(items, (MESH_STAGE_BYTES - used) / stride);
-    bytes := amount * stride;
-    copies[count - 1].bytes += xx bytes;
-    used += bytes;
-    return place, amount, "";
 }
 
 read_mesh :: (mesh: *Mesh_Buffer) -> *ID3D12Resource, string {

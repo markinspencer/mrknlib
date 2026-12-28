@@ -16,6 +16,44 @@ MESH_STAGE_BYTES :: 16 * 1024 * 1024;
 
 SEPARATE_ARRAYS :: renderer_types.MeshBuffer.[.NORMAL, .COLOR, .TANGENT, .TEXCOORD2, .BONEINDICES, .BONEWEIGHTS];
 
+Mesh_Copy :: struct {
+    destination: Mesh_Destination;
+    region: Mesh_Region;
+}
+
+discard_mesh_copy :: (destination: Mesh_Destination) {
+    using renderer.mesh_staging;
+    for i: 0..count - 1 {
+        if copies[i].destination != destination continue;
+        count -= 1;
+        copies[i] = copies[count];
+        if !count used = 0;
+        return;
+    }
+}
+
+mesh_range :: (mesh: *Mesh_Buffer, offset: s64, items: s64, stride: s64) -> *u8, amount: s64, error: string {
+    using renderer.mesh_staging;
+    if used + stride > capacity || count == copies.count {
+        error := begin_mesh_transfer();
+        if error return null, 0, error;
+        record_mesh_copies();
+        error = finish_mesh_transfer();
+        if error return null, 0, error;
+    }
+    destination := mesh_destination(mesh);
+    if !count || copies[count - 1].destination != destination {
+        copies[count] = .{destination, .{srcOffset = xx used, dstOffset = xx offset}};
+        count += 1;
+    }
+    place := cast(*u8) mapped + used;
+    amount := min(items, (capacity - used) / stride);
+    bytes := amount * stride;
+    copies[count - 1].region.size += xx bytes;
+    used += bytes;
+    return place, amount, "";
+}
+
 stored_bytes :: (buffer: renderer_types.MeshBuffer, bytes: s64) -> s64 {
     return ifx buffer == .BONEINDICES then bytes * size_of(float32) else bytes;
 }
