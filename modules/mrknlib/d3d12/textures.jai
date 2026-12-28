@@ -29,9 +29,7 @@ has_mip_levels :: (id: u64) -> bool {
 }
 
 is_opaque_texture :: (id: u64) -> bool {
-    texture := find_texture(id);
-    if texture.opacity == .UNKNOWN texture.opacity = read_opacity(texture);
-    return texture.opacity == .OPAQUE;
+    return find_texture(id).opaque;
 }
 
 is_render_target :: (id: u64) -> bool {
@@ -130,15 +128,12 @@ generate_mipmaps :: (id: u64) -> levels: s32, error: string {
 
 FLOAT_FORMAT :: DXGI_FORMAT.R16G16B16A16_FLOAT;
 
-Opacity :: enum { TRANSPARENT; OPAQUE; UNKNOWN; }
-
 Texture_Image :: struct {
     id, picture_id, queued_id: u64;
     width, height: u32;
     levels, layers: u32 = 1;
     format: DXGI_FORMAT = FORMAT;
-    initialized, mipmapped: bool;
-    opacity: Opacity;
+    initialized, mipmapped, opaque: bool;
     sampling: Sampling;
     image: *ID3D12Resource;
     state: D3D12_RESOURCE_STATES;
@@ -395,7 +390,7 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     TEXTURE_AND_DEPTH :: 2;
     texture.id = renderer_types.take_ids(ifx pixels.count then 1 else TEXTURE_AND_DEPTH);
     texture.picture_id = texture.id;
-    if pixels.count texture.opacity = opacity_of(pixels);
+    texture.opaque = pixels.count && all_opaque(pixels);
     texture.initialized = pixels.count != 0;
     return texture.id, "";
 }
@@ -405,9 +400,7 @@ change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) ->
     error := transfer_texture(texture, .UPLOAD, .{1, *changed}, xx area.x, xx area.y);
     if error return error;
     texture.initialized = true;
-    if is_drawable(texture) return "";
-    if !all_opaque(pixels) texture.opacity = .TRANSPARENT;
-    else if texture.opacity == .TRANSPARENT texture.opacity = .UNKNOWN;
+    texture.opaque &= all_opaque(pixels);
     return "";
 }
 
@@ -422,9 +415,7 @@ change_a_copy :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> s
     for y: 0..cast(s64) area.height - 1 {
         memcpy(data + (area.y + y) * levels[0].stride + area.x * pixel, pixels.data + y * row, row);
     }
-    changed := array_view(levels, 0, texture.levels);
-    opacity := ifx texture.opacity == .OPAQUE then opacity_of(pixels) else opacity_of(changed);
-    return replace_picture(texture, changed, texture.mipmapped, opacity);
+    return replace_picture(texture, array_view(levels, 0, texture.levels), texture.mipmapped);
 }
 
 build_levels :: (texture: *Texture_Image, count: u32) -> string {
@@ -435,8 +426,7 @@ build_levels :: (texture: *Texture_Image, count: u32) -> string {
     if error return error;
     build := ifx texture.format == FLOAT_FORMAT then build_float_mip_level else build_mip_level;
     for 1..cast(s64) count - 1 build(levels[it - 1], levels[it]);
-    opacity := ifx texture.opacity == .OPAQUE then .OPAQUE else opacity_of(array_view(levels, 0, 1));
-    return replace_picture(texture, .{count, levels.data}, mipmapped = true, opacity);
+    return replace_picture(texture, .{count, levels.data}, mipmapped = true);
 }
 
 NO_MEMORY :: "Could not allocate memory for the texture pixels.";
@@ -448,7 +438,7 @@ allocate_levels :: (texture: *Texture_Image, count: u32) -> [D3D12_REQ_MIP_LEVEL
     return levels, data;
 }
 
-replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bool, opacity: Opacity) -> string {
+replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bool) -> string {
     previous := texture.*;
     renderable := is_drawable(texture);
     replacement := texture_slot();
@@ -474,26 +464,13 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bo
     release_texture(previous.id);
     replacement.id = previous.id;
     replacement.initialized = true;
-    replacement.opacity = opacity;
+    replacement.opaque = !renderable && all_opaque(levels);
     return "";
 }
 
-opacity_of :: (pixels: [] u8) -> Opacity {
-    return ifx all_opaque(pixels) then .OPAQUE else .TRANSPARENT;
-}
-
-opacity_of :: (levels: [] Mip_Level) -> Opacity {
-    for levels if !all_opaque(.{it.stride * it.height, it.pixels}) return .TRANSPARENT;
-    return .OPAQUE;
-}
-
-read_opacity :: (texture: *Texture_Image) -> Opacity {
-    levels, data := allocate_levels(texture, texture.levels);
-    if !data return .UNKNOWN;
-    defer free(data);
-    if wait_for_frame() return .UNKNOWN;
-    if transfer_texture(texture, .READBACK, .{texture.levels, levels.data}) return .UNKNOWN;
-    return opacity_of(array_view(levels, 0, texture.levels));
+all_opaque :: (levels: [] Mip_Level) -> bool {
+    for levels if !all_opaque(.{it.stride * it.height, it.pixels}) return false;
+    return true;
 }
 
 transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] Mip_Level,
