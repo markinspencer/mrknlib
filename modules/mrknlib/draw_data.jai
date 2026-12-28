@@ -40,7 +40,7 @@ Mesh_Facts :: struct {
     vertex_count, index_count: s64;
     array_bytes: [draw_renderer_types.MESH_BUFFERS] s64;
     bounds: [3] float32;
-    lit, indexed, colored, transparent, repeats: bool;
+    lit, indexed, colored, transparent, repeats, dynamic: bool;
 }
 
 MESH_VERTEX_BYTES :: size_of([5] float32);
@@ -175,14 +175,14 @@ array_bit :: (buffer: draw_renderer_types.MeshBuffer) -> u16 {
 TextureFilter :: draw_renderer_types.TextureFilter;
 TextureWrap :: draw_renderer_types.TextureWrap;
 
-interleave_vertices :: (mapped: *void, arrays: Mesh_Arrays, vertex_count: s64) {
+interleave_vertices :: (mapped: *void, arrays: Mesh_Arrays, vertex_count: s64, first: s64 = 0) {
     using draw_renderer_types.MeshBuffer;
     positions := cast(*[3] float32) arrays[POSITION].data;
     texcoords := cast(*[2] float32) arrays[TEXCOORD].data;
     vertices: [] [5] float32 = .{vertex_count, xx mapped};
     for * vertex, i: vertices {
-        point := positions[i];
-        uv := ifx arrays[TEXCOORD].count then texcoords[i] else .[0, 0];
+        point := positions[first + i];
+        uv := ifx arrays[TEXCOORD].count then texcoords[first + i] else .[0, 0];
         vertex.* = .[point[0], point[1], point[2], uv[0], uv[1]];
     }
 }

@@ -1,6 +1,7 @@
 #load "../draw_data.jai";
 #load "mipmaps.jai";
 #load "mesh_samplers.jai";
+#load "mesh_staging.jai";
 #load "shaders.jai";
 
 #no_reset keeps_shown_frames := false;
@@ -58,6 +59,7 @@ draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Tria
     places: Upload_Places;
     if !error places, error = prepare_vertices(lists);
     if !error error = begin_commands();
+    if !error && meshes.count record_mesh_copies();
     if !error renderer.vertex_stage_reads_pictures = any_vertex_stage_reads_pictures(lists);
     if !error _, error = record_batches(null, .[0, 0, 0, 0], lists, places, *native_draws);
     if !error {
@@ -83,6 +85,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
                 arrays: Mesh_Arrays, facts: Mesh_Facts) -> u64, string {
     mesh, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
+    if !mesh.mapped return stage_mesh(mesh, arrays);
     interleave_vertices(mesh.mapped, arrays, facts.vertex_count);
     for SEPARATE_ARRAYS write_array(mesh, it, 0, arrays[it]);
     INDICES :: cast(s64) renderer_types.MeshBuffer.INDICES;
@@ -94,6 +97,11 @@ create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heigh
                     vertices: [] [8] float32, indices: [] u32, facts: Mesh_Facts) -> u64, string {
     mesh, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
+    if !mesh.mapped {
+        arrays: Mesh_Arrays;
+        arrays[renderer_types.MeshBuffer.INDICES] = .{indices.count * size_of(u32), xx indices.data};
+        return stage_mesh(mesh, arrays, vertices);
+    }
     copy_lit_vertices(mesh.mapped, vertices);
     offset := mesh.offsets[renderer_types.MeshBuffer.INDICES];
     memcpy(cast(*u8) mesh.mapped + offset, indices.data, indices.count * size_of(u32));
@@ -115,8 +123,8 @@ update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [
     error := recycle_commands();
     if error return shutdown_after_error(error);
     mesh := find_mesh(id);
-    if mesh.queued_id {
-        mesh, error = copy_queued_mesh(id);
+    if mesh.queued_id || !mesh.mapped {
+        mesh, error = writable_copy(id);
         if error return ifx renderer.retiring then shutdown_after_error(error) else error;
     }
     using renderer_types.MeshBuffer;
@@ -133,6 +141,10 @@ update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [
 add_mesh_array :: (id: u64, buffer: renderer_types.MeshBuffer, data: [] u8) -> error: string {
     error := recycle_commands();
     if error return shutdown_after_error(error);
+    if !find_mesh(id).mapped {
+        _, error = writable_copy(id);
+        if error return ifx renderer.retiring then shutdown_after_error(error) else error;
+    }
     error = check_allocation_limit();
     if error return error;
     grown := resource_slot(*renderer.meshes);
@@ -375,6 +387,7 @@ shutdown :: () -> string {
         vkDestroySemaphore(device, acquired, null);
         vkDestroySemaphore(device, ready, null);
         destroy_host_buffer(*upload);
+        destroy_host_buffer(*mesh_staging.source);
         destroy_host_buffer(*staging);
         destroy_resource(*solid_texture);
         destroy_resource(*black_cube);
@@ -521,6 +534,7 @@ Renderer :: struct {
     queue: VkQueue;
     target: Swapchain;
     upload, staging: Host_Buffer;
+    mesh_staging: Mesh_Staging;
     texture_layout: VkDescriptorSetLayout;
     mesh_samplers: Mesh_Samplers;
     byte_passes, float_passes: Passes;
@@ -1234,6 +1248,14 @@ destroy_host_buffer :: (buffer: *Host_Buffer) {
 }
 
 create_host_buffer :: (output: *Host_Buffer, capacity: s64, usage: VkBufferUsageFlags) -> string {
+    error := create_buffer(output, capacity, usage, .HOST_VISIBLE_BIT | .HOST_COHERENT_BIT);
+    if error return error;
+    result := vkMapMemory(renderer.device, output.memory, 0, VK_WHOLE_SIZE, 0, *output.mapped);
+    if result != .SUCCESS return failure("host buffer memory mapping", result);
+    return "";
+}
+
+create_buffer :: (output: *Host_Buffer, capacity: s64, usage: VkBufferUsageFlags, flags: VkMemoryPropertyFlags) -> string {
     using renderer;
     info: VkBufferCreateInfo = .{
         sType = .BUFFER_CREATE_INFO, size = xx capacity, usage = usage, sharingMode = .EXCLUSIVE
@@ -1243,12 +1265,10 @@ create_host_buffer :: (output: *Host_Buffer, capacity: s64, usage: VkBufferUsage
 
     requirements: VkMemoryRequirements;
     vkGetBufferMemoryRequirements(device, output.buffer, *requirements);
-    error := allocate_memory(requirements, .HOST_VISIBLE_BIT | .HOST_COHERENT_BIT, *output.memory);
+    error := allocate_memory(requirements, flags, *output.memory);
     if error return error;
     result = vkBindBufferMemory(device, output.buffer, output.memory, 0);
     if result != .SUCCESS return failure("host buffer memory binding", result);
-    result = vkMapMemory(device, output.memory, 0, VK_WHOLE_SIZE, 0, *output.mapped);
-    if result != .SUCCESS return failure("host buffer memory mapping", result);
     output.capacity = capacity;
     return "";
 }
@@ -1616,6 +1636,7 @@ draw :: (rgba: [4] u8, lists: Drawing_Lists, native_draws: *s64) -> bool, string
     error = begin_commands();
     if error return false, error, false;
 
+    if lists.mesh_draws.count record_mesh_copies();
     vertex_stage_reads_pictures = any_vertex_stage_reads_pictures(lists);
     begin_pass(passes.clear, image.framebuffer, extent, rgba);
     wrote_target:, error = record_batches(image, rgba, lists, places, native_draws);
@@ -1894,14 +1915,14 @@ prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: 
     if error return null, error;
     mesh := resource_slot(*renderer.meshes);
     mesh.facts = facts;
-    error = create_mesh_storage(mesh);
+    error = create_mesh_storage(mesh, STAGE_MESHES && !facts.dynamic);
     if !error return mesh, "";
     if renderer.retiring return null, shutdown_after_error(error);
     destroy_resource(mesh);
     return null, error;
 }
 
-create_mesh_storage :: (mesh: *Mesh_Buffer) -> error: string {
+create_mesh_storage :: (mesh: *Mesh_Buffer, local := false) -> error: string {
     using mesh.facts;
     bytes := vertex_count * ifx lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
     for SEPARATE_ARRAYS {
@@ -1910,6 +1931,7 @@ create_mesh_storage :: (mesh: *Mesh_Buffer) -> error: string {
     }
     mesh.offsets[renderer_types.MeshBuffer.INDICES] = bytes;
     bytes += index_count * size_of(u32);
+    if local return create_local_mesh(*mesh.storage, bytes);
     return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
 }
 
@@ -1920,6 +1942,10 @@ stored_bytes :: (buffer: renderer_types.MeshBuffer, bytes: s64) -> s64 {
 write_array :: (mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8) {
     if !data.count return;
     place := cast(*u8) mesh.mapped + mesh.offsets[buffer] + stored_bytes(buffer, offset);
+    put_array(place, buffer, data);
+}
+
+put_array :: (place: *u8, buffer: renderer_types.MeshBuffer, data: [] u8) {
     if buffer != .BONEINDICES {
         memcpy(place, data.data, data.count);
         return;
@@ -1939,21 +1965,28 @@ place_mesh :: (mesh: *Mesh_Buffer) {
     table_set(*renderer.mesh_slots, mesh.id, mesh - renderer.meshes.data);
 }
 
-copy_queued_mesh :: (id: u64) -> *Mesh_Buffer, error: string {
+writable_copy :: (id: u64) -> *Mesh_Buffer, error: string {
     error := check_allocation_limit();
     if error return null, error;
     copy := resource_slot(*renderer.meshes);
     queued := find_mesh(id);
-    error = create_host_buffer(*copy.storage, queued.capacity, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
+    error = create_host_buffer(*copy.storage, queued.capacity, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT | .TRANSFER_DST_BIT);
     if error {
         if !renderer.retiring destroy_resource(copy);
         return null, error;
     }
-    memcpy(copy.mapped, queued.mapped, queued.capacity);
+    if queued.mapped memcpy(copy.mapped, queued.mapped, queued.capacity);
+    else {
+        error = read_mesh(queued, copy);
+        if error {
+            renderer.retiring = true;
+            return null, error;
+        }
+    }
     copy.offsets = queued.offsets;
     copy.facts = queued.facts;
     copy.id = id;
-    queued.id = 0;
+    release_resource(queued);
     place_mesh(copy);
     return copy, "";
 }
@@ -2012,7 +2045,7 @@ prepare_device :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
 check_allocation_limit :: () -> string {
     properties: VkPhysicalDeviceProperties;
     vkGetPhysicalDeviceProperties(renderer.physical, *properties);
-    VERTEX_STAGING_AND_DEPTH_ALLOCATIONS :: 3;
+    VERTEX_STAGING_AND_DEPTH_ALLOCATIONS :: 3 + cast(s64) STAGE_MESHES;
     limit := cast(s64) properties.limits.maxMemoryAllocationCount - VERTEX_STAGING_AND_DEPTH_ALLOCATIONS;
     occupied: s64;
     for VkImage.[renderer.solid_texture.image, renderer.black_cube.image, renderer.target.sampled_picture.image] if it occupied += 1;
@@ -2179,6 +2212,7 @@ retire_resource :: (resource: *$Resource) {
 }
 
 destroy_resource :: (mesh: *Mesh_Buffer) {
+    if mesh.buffer && !mesh.mapped discard_mesh_copy(mesh.buffer);
     destroy_host_buffer(*mesh.storage);
     mesh.* = .{};
 }

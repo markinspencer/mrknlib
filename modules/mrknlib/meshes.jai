@@ -19,7 +19,7 @@ Mesh :: struct {
 MeshBuffer :: renderer_types.MeshBuffer;
 
 upload_mesh :: (mesh: *Mesh, dynamic: bool) -> bool, string {
-    error := upload(mesh);
+    error := upload(mesh, dynamic);
     return !error, error;
 }
 
@@ -52,7 +52,7 @@ error_of_arrays :: (mesh: Mesh) -> string {
 
 adopt_mesh :: (mesh: *Mesh, dynamic := false) -> error: string {
     if mesh.id return ALREADY_UPLOADED;
-    error := upload(mesh);
+    error := upload(mesh, dynamic);
     if error free_arrays(mesh);
     else for memory_of(mesh.*) ownership.keep(mesh.id, it);
     return error;
@@ -126,7 +126,7 @@ arrays_of :: (mesh: Mesh) -> backend.Mesh_Arrays {
     return arrays;
 }
 
-upload :: (mesh: *Mesh) -> error: string {
+upload :: (mesh: *Mesh, dynamic: bool) -> error: string {
     if window.handle == null return "Call init_window() before upload_mesh().";
     if mesh.id return ALREADY_UPLOADED;
     arrays := arrays_of(mesh.*);
@@ -134,6 +134,7 @@ upload :: (mesh: *Mesh) -> error: string {
     facts, error := facts_of(mesh.*, arrays);
     if error return error;
 
+    facts.dynamic = dynamic || mesh.anim_vertices.count || (mesh.bone_indices.count && mesh.bone_weights.count);
     numbered: [] u32;
     defer free(numbered.data, context.default_allocator);
     if !facts.indexed {
