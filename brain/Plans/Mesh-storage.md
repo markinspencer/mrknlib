@@ -67,6 +67,7 @@ Do not widen a budget to absorb measurement noise.
 ## Checks
 
 These checks run on both renderers against the last revision before the storage change.
+When the default already stages the same meshes, one run covers both builds.
 
 1. **Pictures.** Every mesh, lighting and model fixture gives the same pictures with forced staging and with the default.
    The caller overwrites its arrays right after the call. Vulkan validation and the Direct3D 12 debug layer stay silent.

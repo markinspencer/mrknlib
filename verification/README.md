@@ -220,12 +220,13 @@ for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 
 After changes to mesh creation, mesh storage or the first frames that draw a
 mesh, run the [checks of the storage plan](../brain/Plans/Mesh-storage.md#checks)
-on Windows. They hold the budgets for loading on both backends. Test the default
-build and a build with `force_mesh_staging` after the compiler's `-` separator.
-To isolate the placement on Vulkan, `host_mesh_storage` keeps every mesh writable.
-The force flag takes precedence. Compare with the unchanged revision before the
-change, not with this flag. The larger
-[startup comparison](scenarios/startup.md) is not qualified and not needed for this.
+on Windows. Measure loading against the unchanged revision before the storage
+change. Vulkan stages static meshes by default, so one build covers both the
+default and forced staging checks. To diagnose a difference, add
+`host_mesh_storage` after the compiler's `-` separator to keep the meshes in
+writable memory. Use `force_mesh_staging` only to override that option in a
+build that sets it. The larger [startup comparison](scenarios/startup.md)
+remains unqualified and is unnecessary for these checks.
 
 Run the [focused comparisons](scenarios/focused.md) on Windows after changes to
 lighting, texture filters or the external examples. The same guide covers the
