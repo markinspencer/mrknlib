@@ -14,7 +14,7 @@ from unittest.mock import patch
 from compare.bus import Bus, bus_log, read_bus, record_bus
 from compare.evidence import Case, Launch, launches
 from compare.focused import (RUNS, WORKLOADS, FocusedLaunch, focused_bands, focused_report, focused_section, launch_costs,
-                             opt_in_costs, pinned_metrics, read_focused_launch)
+                             opt_in_costs, pinned_metrics, plan_metrics, read_focused_launch)
 from compare.metadata import build_commands, build_side
 from compare.native import mesh_draws
 from compare.placement import (PlacementLaunch, check_placement, placement_launches, placement_report, placement_section)
@@ -60,6 +60,12 @@ class MetricListTest(unittest.TestCase):
             for backend in ("vulkan", "d3d12") for mode in ("serialized", "throughput")
             for name in ("grid-unlit", "grid-tiled") for metric in self.metrics[mode]})
         self.assertEqual(sum(pinned_metrics("placement").values()), 12)
+
+    def test_a_run_without_lit_rows_keeps_every_metric_of_the_other_workloads(self):
+        plan = {**PLAN, "workloads": ["caller-motion", "caller-scene", "matched-unlit", "nearest", "linear", "trilinear",
+                                      "grid-unlit"]}
+        validate_plan(plan)
+        self.assertEqual(plan_metrics(plan), {key: blocks for key, blocks in plan_metrics(PLAN).items() if "-lit/" not in key})
 
     def test_each_run_lists_every_metric_of_its_workloads_and_blocks_on_five(self):
         for run, backend, names, total, blocked in (

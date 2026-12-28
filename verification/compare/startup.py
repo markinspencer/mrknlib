@@ -16,7 +16,7 @@ from .load import outside_cores
 from .metadata import build_side, has_text, same_json
 from .native import STAGES, STARTUP_FRAMES, added_work, check_startup_draws, check_startup_work, native_work
 from .report import nearest_rank_p80
-from .scenes import STARTUP_SCENES, check_startup_images
+from .scenes import STARTUP_SCENES, check_startup_images, without_lit
 
 
 MODE = "startup"
@@ -75,15 +75,17 @@ def validate_limits(plan):
 
 
 def validate_startup_plan(plan):
+    workloads = CONTROL_WORKLOADS if "control" in plan else [*STARTUP_SCENES]
+    drawn = plan.get("workloads") in (workloads, without_lit(workloads))
     require(all(plan[name] == value for name, value in SETTINGS.items()),
             f"the startup profile needs exactly 20 pairs, 1 warmup and {STARTUP_FRAMES} samples")
     if "control" in plan:
-        require(plan["control"] in CONTROLS and plan["smoke"] and plan.get("workloads") == CONTROL_WORKLOADS
+        require(plan["control"] in CONTROLS and plan["smoke"] and drawn
                 and plan.keys().isdisjoint(("full_reason", "confirms")),
                 "a startup control draws the two bursts and needs --smoke")
     else:
-        require(not plan["smoke"] and has_text(plan.get("full_reason")) and plan.get("workloads") == [*STARTUP_SCENES],
-                "a startup comparison needs all six workloads and --full-reason. Only a control uses --smoke")
+        require(not plan["smoke"] and has_text(plan.get("full_reason")) and drawn,
+                "a startup comparison needs every workload and --full-reason. Only a control uses --smoke")
         if "confirms" in plan:
             require(isinstance(plan["confirms"], dict) and plan["confirms"].get("mode") == MODE and len(plan["backends"]) == 1,
                     "a startup confirmation covers one backend of its original run")

@@ -30,6 +30,7 @@ from .placement import (placement_fields, placement_launches, placement_report, 
 from .redraw import RECORD, check_record, followed, read_record, redrawing
 from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
                      require_pinned, verify_matches)
+from .scenes import without_lit
 from .startup import (CONTROLS, MODE as STARTUP_MODE, inject_control, plan_fields, read_startup_launch, require_quiet,
                       startup_bands, startup_launches, startup_report, validate_startup_plan)
 
@@ -48,6 +49,7 @@ TIMING_PATHS = (
         "input.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",
     )),
 )
+LIT_MESH_SHADER = "shaders/lit_mesh.vert.hlsl"
 SMOKE_SETTINGS = {"pairs": 5, "warmup": 2, "samples": 3}
 FULL_SETTINGS = {"pairs": 5, "warmup": 15, "samples": 100}
 M12_SETTINGS = {"pairs": 10, "warmup": 15, "samples": 100}
@@ -662,9 +664,16 @@ def compared_revisions(repo, args):
     }
 
 
+def profile_settings(repo, args, fields):
+    settings = {**compared_revisions(repo, args), **fields}
+    if not all(git(repo, "ls-tree", "--name-only", settings[side], LIT_MESH_SHADER) for side in ("baseline", "candidate")):
+        settings["workloads"] = without_lit(settings["workloads"])
+    return settings
+
+
 def startup_plan(repo, args):
     require(not args.renderer_change, "the startup profile has no automatic selection. Give --full-reason or a --control with --smoke")
-    settings = {**compared_revisions(repo, args), **plan_fields(args)}
+    settings = profile_settings(repo, args, plan_fields(args))
     plan = {"schema": 4, "run_id": uuid4().hex, **settings}
     validate_plan(plan)
     reason = plan.get("full_reason") or f"Check that the {plan['control']} control is found."
@@ -674,7 +683,7 @@ def startup_plan(repo, args):
 def profile_plan(fields):
     def make(repo, args):
         require(not args.renderer_change, f"the {args.profile} profile has no automatic selection. Give --full-reason or --smoke")
-        settings = {**compared_revisions(repo, args), **fields(args)}
+        settings = profile_settings(repo, args, fields(args))
         plan = {"schema": 4, "run_id": uuid4().hex, **settings}
         validate_plan(plan)
         decision, reason = ("smoke", "Smoke comparison requested.") if args.smoke else ("full", args.full_reason)

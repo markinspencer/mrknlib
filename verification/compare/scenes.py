@@ -106,6 +106,10 @@ STARTUP_SCENES = {
 }
 
 
+def without_lit(workloads):
+    return [name for name in workloads if not name.endswith("-lit")]
+
+
 def check_startup_images(directory, name):
     for frame, background in FRAME_BACKGROUNDS.items():
         STARTUP_SCENES[name].check(directory / f"{name}-{frame}.bmp", background)

@@ -525,6 +525,8 @@ class StartupPlanTest(unittest.TestCase):
     def test_a_run_needs_the_exact_samples_every_limit_and_the_load_rule(self):
         validate_plan(PLAN)
         validate_plan(CONTROL_PLAN)
+        validate_plan({**PLAN, "workloads": ["burst-unlit", "small-unlit", "large-unlit"]})
+        validate_plan({**CONTROL_PLAN, "workloads": ["burst-unlit"]})
         for fault, plan in (
             ("19 pairs", {**PLAN, "pairs": 19}), ("15 frames", {**PLAN, "samples": 15}), ("2 warmups", {**PLAN, "warmup": 2}),
             ("one backend", {**PLAN, "backends": ["vulkan"]}), ("no reason", {**PLAN, "full_reason": " "}),

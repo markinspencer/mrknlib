@@ -322,18 +322,31 @@ class BenchmarkCommandTest(unittest.TestCase):
                 })
 
     def test_a_startup_run_states_its_approved_and_proposed_limits_before_it_starts(self):
+        lit_mesh_shader = "shaders/lit_mesh.vert.hlsl"
+        baseline = self.commit(lit_mesh_shader)
         candidate = self.commit("modules/mrknlib/frame.jai")
         startup = "--profile", "startup"
         workloads = ["burst-unlit", "burst-lit", "small-unlit", "small-lit", "large-unlit", "large-lit"]
-        common = {"baseline": self.baseline, "candidate": candidate, "profile": "startup", "pairs": 20, "warmup": 1,
+        common = {"baseline": baseline, "candidate": candidate, "profile": "startup", "pairs": 20, "warmup": 1,
                   "samples": 16, "limits": {"burst": 1.0}, "outside_load": {"cores": 2.0, "launches": 10}}
-        self.assertEqual(self.preview(*startup, "--full-reason", "Check startup", "--proposed-limit", "small=0.5",
-                                      "--proposed-limit", "large=16.7"), {
+        full = (*startup, "--full-reason", "Check startup", "--proposed-limit", "small=0.5", "--proposed-limit", "large=16.7")
+        control = *startup, "--smoke", "--control", "mapped-mesh", "--backend", "d3d12"
+        full_plan = {
             **common, "decision": "full", "reason": "Check startup", "full_reason": "Check startup", "smoke": False,
-            "backends": ["vulkan", "d3d12"], "workloads": workloads, "proposed_limits": {"small": 0.5, "large": 16.7}})
-        self.assertEqual(self.preview(*startup, "--smoke", "--control", "mapped-mesh", "--backend", "d3d12"), {
+            "backends": ["vulkan", "d3d12"], "workloads": workloads, "proposed_limits": {"small": 0.5, "large": 16.7}}
+        control_plan = {
             **common, "decision": "control", "reason": "Check that the mapped-mesh control is found.", "smoke": True,
-            "control": "mapped-mesh", "backends": ["d3d12"], "workloads": workloads[:2], "proposed_limits": {}})
+            "control": "mapped-mesh", "backends": ["d3d12"], "workloads": workloads[:2], "proposed_limits": {}}
+        self.assertEqual(self.preview(*full, baseline=baseline), full_plan)
+        self.assertEqual(self.preview(*control, baseline=baseline), control_plan)
+
+        self.git("rm", "--", lit_mesh_shader)
+        self.git("commit", "-qm", "remove the calls for lit meshes")
+        without_calls = {"candidate": self.git("rev-parse", "HEAD")}
+        self.assertEqual(self.preview(*full, baseline=baseline),
+                         {**full_plan, **without_calls, "workloads": ["burst-unlit", "small-unlit", "large-unlit"]})
+        self.assertEqual(self.preview(*control, baseline=baseline),
+                         {**control_plan, **without_calls, "workloads": ["burst-unlit"]})
 
     def test_invalid_startup_options_fail_before_preview_or_execution(self):
         limits = "--proposed-limit", "small=0.5", "--proposed-limit", "large=16.7"

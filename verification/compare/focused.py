@@ -9,7 +9,7 @@ from .evidence import (MODES, Case, LaunchLog, Measurement, Work, distribution, 
 from .metadata import build_side, driven, has_text, same_json
 from .native import WORK_FIELDS, added_work, mesh_draws, native_work, require_consistent, require_work
 from .report import calibrate, grade, require_pinned, withhold_gains
-from .scenes import check_focused_images
+from .scenes import check_focused_images, without_lit
 
 
 METRICS = Path(__file__).with_name("focused-metrics.tsv")
@@ -99,7 +99,7 @@ def plan_metrics(plan):
     pinned = pinned_metrics(plan.get("run", plan["profile"]))
     modes = (plan["confirms"]["mode"],) if is_confirmation(plan) else MODES
     scopes = tuple(f"{backend}/{mode}/" for backend in plan["backends"] for mode in modes)
-    return {key: blocks for key, blocks in pinned.items() if key.startswith(scopes)}
+    return {key: blocks for key, blocks in pinned.items() if key.startswith(scopes) and key.split("/")[2] in plan["workloads"]}
 
 
 def sampling_fields(args, workloads):
@@ -129,7 +129,7 @@ def validate_focused_plan(plan):
     run = RUNS[name]
     require(plan["baseline"] == run.baseline, f"{name} needs the baseline {run.baseline}, got {plan['baseline']}")
     require(plan["backends"] == [run.backend], f"{name} runs on {run.backend}, got {', '.join(plan['backends'])}")
-    require(plan.get("workloads") == [*run.workloads], f"{name} needs the workloads {', '.join(run.workloads)}")
+    require(plan.get("workloads") in ([*run.workloads], without_lit(run.workloads)), f"{name} needs the workloads {', '.join(run.workloads)}")
     require(plan.keys().isdisjoint(("placement", "control")), "a focused run changes no mesh placement and has no control")
     require("confirms" not in plan or isinstance(plan["confirms"], dict) and plan["confirms"].get("mode") in MODES,
             "a confirmation covers one mode of its original run")
