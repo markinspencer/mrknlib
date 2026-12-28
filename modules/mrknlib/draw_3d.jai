@@ -523,7 +523,7 @@ difference :: (a: Vector3, b: Vector3) -> Direction {
     return .{cast(float64) a.x - b.x, cast(float64) a.y - b.y, cast(float64) a.z - b.z};
 }
 
-dot :: (a: Direction, b: Direction) -> float64 {
+dot :: inline (a: Direction, b: Direction) -> float64 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
@@ -549,7 +549,7 @@ view_through :: (camera: Camera3D, width: float64, height: float64) -> View_3D, 
              scale_z = (ifx orthographic then 1.0 else far) / (far - near)}, "";
 }
 
-project :: (view: *View_3D, point: Vector3, w: float64 = 1) -> [4] float32 {
+project :: inline (view: *View_3D, point: Vector3, w: float64 = 1) -> [4] float32 {
     offset := Direction.{point.x - w * view.position.x, point.y - w * view.position.y, point.z - w * view.position.z};
     distance := dot(offset, view.forward);
     return .[cast(float32) (dot(offset, view.right) * view.scale_x),
@@ -629,7 +629,7 @@ project_normals :: (normal: *[3] [3] float32, transform: Transform3) -> string {
     return "";
 }
 
-project_mesh :: (draw: *backend.Mesh_Data, look: Mesh_Look, columns: [4] Vector4, tint := WHITE) -> [4] float64, error: string {
+project_mesh :: inline (draw: *backend.Mesh_Data, look: Mesh_Look, columns: [4] Vector4, tint := WHITE) -> [4] float64, error: string {
     factors := color_factors(tint);
     for * draw.tint it.* = look.color[it_index] * factors[it_index];
     for columns draw.clip[it_index] = project(*frame.view, .{it.x, it.y, it.z}, it.w);
@@ -673,19 +673,19 @@ projected_basis :: (key: *Basis_Key) -> *Projected_Basis {
     return basis;
 }
 
-clip_bounds :: (draw: *backend.Mesh_Data, bounds: [3] float32) -> [4] float64, string {
+clip_bounds :: inline (draw: *backend.Mesh_Data, bounds: [3] float32) -> [4] float64, string {
     maximum: [4] float64;
     for *value, row: maximum value.* = Math.abs(draw.clip[3][row]);
     for bound, i: bounds {
         for *value, row: maximum value.* += cast(float64) bound * Math.abs(draw.clip[i][row]);
     }
     for value: maximum {
-        if !Math.is_finite(value) || value > CLIP_LIMIT return maximum, "Mesh transform exceeds the finite clip coordinate range.";
+        if !(value <= CLIP_LIMIT) return maximum, "Mesh transform exceeds the finite clip coordinate range.";
     }
     return maximum, "";
 }
 
-outside_view :: (center: [4] float32, maximum: [4] float64) -> bool {
+outside_view :: inline (center: [4] float32, maximum: [4] float64) -> bool {
     radius: [4] float64;
     for value, row: maximum {
         rounding := 2.0e-6 * value + 1.0e-36;
