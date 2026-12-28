@@ -1,12 +1,12 @@
 create_shader :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                  vertex_words: [] u32, fragment_words: [] u32, facts: Shader_Facts) -> u64, string {
+                  stages: [SHADER_STAGES] Shader_Stage, facts: Shader_Facts) -> u64, string {
     error := prepare_device(window, drawable_width, drawable_height);
     if !error error = prepare_shader_layouts();
     if error return 0, error;
     shader := resource_slot(*renderer.shaders);
     shader.facts = facts;
-    error = create_module(vertex_words, *shader.vertex);
-    if !error error = create_module(fragment_words, *shader.fragment);
+    error = create_module(stages[0].words, *shader.vertex);
+    if !error error = create_module(stages[1].words, *shader.fragment);
     if error {
         if renderer.retiring return 0, shutdown_after_error(error);
         destroy_resource(shader);
@@ -50,15 +50,6 @@ Shader_Resources :: struct {
     value_pool, texture_pool: VkDescriptorPool;
     values: VkDescriptorSet;
     most_texture_sets: u32;
-}
-
-Constant_Inputs :: struct {
-    zero := float32.[0, 0, 0, 0];
-    nothing := float32.[0, 0, 0, 1];
-    forward := float32.[0, 0, 1, 0];
-    along_x := float32.[1, 0, 0, 1];
-    white := float32.[1, 1, 1, 1];
-    identity := ([4] float32).[.[1, 0, 0, 0], .[0, 1, 0, 0], .[0, 0, 1, 0], .[0, 0, 0, 1]];
 }
 
 SHADER_VERTEX_PLACE :: 5;

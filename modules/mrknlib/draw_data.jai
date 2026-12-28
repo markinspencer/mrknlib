@@ -65,6 +65,20 @@ SHADER_STAGES :: 2;
 SHADER_INPUTS :: 10;
 SHADER_TEXTURES :: 16;
 
+Shader_Stage :: struct {
+    words: [] u32;
+    name: string;
+}
+
+Constant_Inputs :: struct {
+    zero := float32.[0, 0, 0, 0];
+    nothing := float32.[0, 0, 0, 1];
+    forward := float32.[0, 0, 1, 0];
+    along_x := float32.[1, 0, 0, 1];
+    white := float32.[1, 1, 1, 1];
+    identity := ([4] float32).[.[1, 0, 0, 0], .[0, 1, 0, 0], .[0, 0, 1, 0], .[0, 0, 0, 1]];
+}
+
 Shader_Facts :: struct {
     value_bytes: [SHADER_STAGES] s64;
     texture_count: s64;

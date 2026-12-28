@@ -371,7 +371,9 @@ USE_TEXTURE_CALL :: "Use set_shader_value_texture() for a sampler2D or samplerCu
             input := programs.find_input(program, programs.INPUT_NAMES[it_index]);
             it.* = ifx input then input.place else -1;
         }
-        id:, error = backend.create_shader(window.handle, width, height, program.modules[0], program.modules[1], facts);
+        id:, error = backend.create_shader(window.handle, width, height, .[
+            .{program.modules[0], stages[0].name}, .{program.modules[1], stages[1].name}
+        ], facts);
         programs.free_modules(program);
         if error {
             programs.free_program(program);
