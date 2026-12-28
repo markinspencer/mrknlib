@@ -77,6 +77,40 @@ check_hand_made_mesh :: () {
     accept(#code unload_mesh(plain));
 }
 
+check_many_new_meshes :: () {
+    COLUMNS :: 40;
+    ROWS :: 20;
+    UNSEEN :: 300_000;
+    released :: (index: s64) -> bool { return index % 50 == 20; }
+    meshes: [COLUMNS * ROWS] Mesh;
+    for * mesh, index: meshes {
+        x := cast(float32) (10 * (index % COLUMNS));
+        y := cast(float32) (10 * (index / COLUMNS));
+        first := ifx index < 180 && index % 60 == 30 then UNSEEN else 0;
+        points := NewArray(first + 4, Vector3);
+        defer free(points.data);
+        corners := Vector3.[at(x, y + 6, 100), at(x + 6, y + 6, 100), at(x + 6, y, 100), at(x, y, 100)];
+        for corners points[first + it_index] = it;
+        indices: [6] u32;
+        for corner, place: QUAD_INDICES indices[place] = corner + cast(u32) first;
+        mesh.* = upload(.{vertex_count = points.count, triangle_count = 2,
+                         vertices = .{3 * points.count, xx points.data}, indices = indices});
+        memset(points.data, 0, points.count * size_of(Vector3));
+        indices = .{};
+        if released(index) accept(#code unload_mesh(mesh.*));
+    }
+    start_frame();
+    begin_view();
+    for mesh, index: meshes {
+        if released(index) continue;
+        accept(#code draw_mesh(mesh, colored(PANEL[index % PANEL.count]), Matrix4_Identity));
+        paint(*expected, 10 * (index % COLUMNS), 10 * (index / COLUMNS), 6, 6, PANEL[index % PANEL.count]);
+    }
+    end_view();
+    show("many-new-meshes");
+    for mesh, index: meshes if !released(index) accept(#code unload_mesh(mesh));
+}
+
 check_ten_thousand_copies :: (cull: bool) {
     COLUMNS :: 200;
     ROWS :: 50;
@@ -693,6 +727,7 @@ check_all :: (name: string) {
     quad = new_quad();
     panel = new_texture(2, 2, PANEL);
     check_hand_made_mesh();
+    check_many_new_meshes();
     check_ten_thousand_copies(false);
     check_ten_thousand_copies(true);
     check_copied_values();

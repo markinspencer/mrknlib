@@ -31,11 +31,12 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 57 matches on each renderer, `PASS meshes`, the line that loads
+Expect 60 matches on each renderer, `PASS meshes`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/meshes_3d.jai) compares every pixel with zero tolerance. It
 runs all scenes three times: at 400 by 200, after a resize to 420 by 240, and at 400
-by 200 in a second window.
+by 200 in a second window. Each Vulkan run checks `changed-many-times` three
+times under the same name, so the 60 matches leave 54 pictures.
 
 An orthographic camera shows one unit of the world as one pixel, so every position
 below is a pixel counted from the top left. Everything in magenta must stay hidden.
@@ -46,6 +47,7 @@ The panel texture has red and green in the upper row, blue and gold in the lower
 | Picture | Expected result |
 | --- | --- |
 | `hand-made` | A triangle from two arrays shows the panel texture, although the arrays were overwritten after the upload. One without texture coordinates is orange, and one with an empty material white. A panel with the material color (255, 128, 0) has no blue and half the green. |
+| `many-new-meshes` | Upload 800 meshes before drawing, three with 300,000 unused vertices. Overwrite the arrays and release 16 meshes. The other 784 show red, green, blue and gold squares in their own cells of a 40 by 20 grid. The 16 empty cells stay clear. |
 | `copies`, `copies-in-view` | 10,000 rectangles of 2 by 3 pixels in 200 columns and 50 rows, sky blue and gold like a chessboard. The lists begin with 101 copies left of the window, and both lists are overwritten after the call. With `cull = true` the picture is the same, so each copy keeps its own tint. |
 | `copied-values` | Changes to the material and the matrix after the call do not count. A matrix with all 16 numbers doubled shows the same square. `triangle_count = 1` shows one of two triangles, 0 none. |
 | `smaller-levels` | A 4 by 4 texture with a red, a green and a blue level shows red at 4 pixels, green at 2 and blue at 1. At 3 pixels `.BILINEAR` stays red, because it does not mix two levels. |
@@ -77,6 +79,7 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 
 | Change | What fails |
 | --- | --- |
+| On Vulkan, let the list of pending copies overflow | `many-new-meshes` |
 | Leave out the color of the material | `hand-made` |
 | Take the tint at the number of the drawn copy instead of the listed one | `copies-in-view` |
 | Always draw all indices of the mesh | `copied-values` |
