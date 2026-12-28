@@ -8,7 +8,7 @@ properties it examines. Each runnable product feature needs its own evidence.
 
 For R3 and R4, follow the [checks of their plan](../brain/Plans/Release-3-4.md#full-checks-per-ticket).
 A 2D check needs rendered output on Vulkan and on Direct3D 12 with validation active.
-So does a 3D check. Your own shaders in 3D need a clear error on Direct3D 12 until they work there.
+So does a 3D check, also with your own shaders.
 R2b uses the [full Windows checklist](scenarios/windows.md) with both
 renderers on the same revision.
 For a change to one feature, choose the relevant checks below.
