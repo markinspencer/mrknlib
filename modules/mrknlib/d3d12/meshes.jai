@@ -2,6 +2,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
                 arrays: Mesh_Arrays, facts: Mesh_Facts) -> u64, string {
     mesh, mapped, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
+    if !mapped return stage_mesh(mesh, arrays);
     interleave_vertices(mapped, arrays, facts.vertex_count);
     for SEPARATE_ARRAYS write_array(mapped, mesh, it, 0, arrays[it]);
     return finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES]), "";
@@ -11,6 +12,11 @@ create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heigh
                     vertices: [] [8] float32, indices: [] u32, facts: Mesh_Facts) -> u64, string {
     mesh, mapped, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
+    if !mapped {
+        arrays: Mesh_Arrays;
+        arrays[renderer_types.MeshBuffer.INDICES] = .{indices.count * size_of(u32), xx indices.data};
+        return stage_mesh(mesh, arrays, vertices);
+    }
     copy_lit_vertices(mapped, vertices);
     return finish_mesh(mesh, mapped, .{indices.count * size_of(u32), xx indices.data}), "";
 }
@@ -31,8 +37,8 @@ update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [
     if error return shutdown_after_error(error);
     mesh := find_mesh(id);
     fits := facts.array_bytes[buffer] == mesh.facts.array_bytes[buffer];
-    if fits && !mesh.queued_id error = change_mesh(mesh, buffer, offset, data, facts);
-    else                       error = change_a_new_version(id, buffer, offset, data, facts);
+    if fits && !mesh.queued_id && !mesh.local error = change_mesh(mesh, buffer, offset, data, facts);
+    else                                      error = change_a_new_version(id, buffer, offset, data, facts);
     return ifx error && renderer.retiring then shutdown_after_error(error) else error;
 }
 
@@ -56,13 +62,13 @@ release_mesh :: (id: u64, lit := false) -> bool {
 Mesh_Buffer :: struct {
     id, queued_id: u64;
     storage: *ID3D12Resource;
+    local: bool;
     offsets: [renderer_types.MESH_BUFFERS] s64;
     arrays: [MESH_VIEWS] D3D12_VERTEX_BUFFER_VIEW;
     indices: D3D12_INDEX_BUFFER_VIEW;
     facts: Mesh_Facts;
 }
 
-SEPARATE_ARRAYS :: renderer_types.MeshBuffer.[.NORMAL, .COLOR, .TANGENT, .TEXCOORD2, .BONEINDICES, .BONEWEIGHTS];
 MESH_VIEWS :: 1 + SEPARATE_ARRAYS.count;
 POSITIONS_VIEW :: 0;
 COLORS_VIEW :: 2;
@@ -72,12 +78,12 @@ prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: 
                 -> *Mesh_Buffer, mapped: *void, error: string {
     error := prepare_resources(window, drawable_width, drawable_height);
     if error return null, null, error;
-    mesh:, mapped:, error = new_mesh(facts);
+    mesh:, mapped:, error = new_mesh(facts, STAGE_MESHES && !facts.dynamic);
     if error && renderer.retiring error = shutdown_after_error(error);
     return mesh, mapped, error;
 }
 
-new_mesh :: (facts: Mesh_Facts) -> *Mesh_Buffer, mapped: *void, error: string {
+new_mesh :: (facts: Mesh_Facts, local: bool, id: u64 = 0) -> *Mesh_Buffer, mapped: *void, error: string {
     stride := ifx facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
     vertex_bytes := facts.vertex_count * stride;
     index_bytes := facts.index_count * size_of(u32);
@@ -89,9 +95,18 @@ new_mesh :: (facts: Mesh_Facts) -> *Mesh_Buffer, mapped: *void, error: string {
         bytes += stored_bytes(it, facts.array_bytes[it]);
     }
     offsets[INDICES] = bytes;
-    storage, error := create_buffer(xx (bytes + index_bytes), .UPLOAD);
+    size := cast(u64) (bytes + index_bytes);
+    storage: *ID3D12Resource;
     mapped: *void;
-    if !error mapped, error = map_mesh(storage);
+    error: string;
+    if local {
+        storage, error = create_local_mesh(size);
+        if error && renderer.retiring return null, null, error;
+    }
+    if !storage {
+        storage, error = mesh_resource(size, .UPLOAD, "writable mesh");
+        if !error mapped, error = map_mesh(storage);
+    }
     if error {
         release(storage);
         return null, null, error;
@@ -99,7 +114,9 @@ new_mesh :: (facts: Mesh_Facts) -> *Mesh_Buffer, mapped: *void, error: string {
 
     mesh := mesh_slot();
     address := ID3D12Resource_GetGPUVirtualAddress(storage);
+    mesh.id = ifx id then id else renderer_types.take_ids();
     mesh.storage = storage;
+    mesh.local = !mapped;
     mesh.offsets = offsets;
     mesh.facts = facts;
     mesh.arrays[POSITIONS_VIEW] = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = xx stride};
@@ -117,11 +134,10 @@ map_mesh :: (storage: *ID3D12Resource, reads := false) -> mapped: *void, error: 
     nothing: D3D12_RANGE;
     mapped: *void;
     hr := ID3D12Resource_Map(storage, 0, ifx reads then null else *nothing, *mapped);
-    return mapped, ifx hr < 0 then failure("Map mesh upload", hr) else "";
-}
-
-stored_bytes :: (buffer: renderer_types.MeshBuffer, bytes: s64) -> s64 {
-    return ifx buffer == .BONEINDICES then bytes * size_of(float32) else bytes;
+    if hr >= 0 return mapped, "";
+    if storage == renderer.mesh_staging.source return null, failure("Map mesh staging buffer", hr);
+    if storage == renderer.mesh_staging.readback return null, failure("Map mesh readback buffer", hr);
+    return null, failure("Map writable mesh buffer", hr);
 }
 
 write_array :: (mapped: *void, mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8) {
@@ -134,11 +150,8 @@ write_array :: (mapped: *void, mesh: *Mesh_Buffer, buffer: renderer_types.MeshBu
             write_values(mapped, MESH_VERTEX_BYTES, 3, first_value, data);
         case .TEXCOORD;
             write_values(cast(*u8) mapped + size_of([3] float32), MESH_VERTEX_BYTES, 2, first_value, data);
-        case .BONEINDICES;
-            numbers := cast(*float32) place;
-            for data numbers[it_index] = xx it;
         case;
-            memcpy(place, data.data, data.count);
+            put_array(place, buffer, data);
     }
 }
 
@@ -152,10 +165,19 @@ change_mesh :: (mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s
 }
 
 change_a_new_version :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
-    version, target, error := new_mesh(facts);
+    version, target, error := new_mesh(facts, false, id);
     if error return error;
     current := find_mesh(id);
-    source:, error = map_mesh(current.storage, reads = true);
+    from := current.storage;
+    if current.local {
+        from, error = read_mesh(current);
+        if error {
+            destroy_mesh(version);
+            return error;
+        }
+    }
+    defer if from == renderer.mesh_staging.readback release_readback();
+    source:, error = map_mesh(from, reads = true);
     if error {
         destroy_mesh(version);
         return error;
@@ -164,11 +186,10 @@ change_a_new_version :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64
     for SEPARATE_ARRAYS copy_array(it, stored_bytes(it, current.facts.array_bytes[it]));
     copy_array(.INDICES, current.indices.SizeInBytes);
     write_array(target, version, buffer, offset, data);
-    ID3D12Resource_Unmap(current.storage, 0, null);
+    ID3D12Resource_Unmap(from, 0, null);
     ID3D12Resource_Unmap(version.storage, 0, null);
     current.id = 0;
     if !current.queued_id destroy_mesh(current);
-    version.id = id;
     place_mesh(version);
     return "";
 
@@ -180,7 +201,10 @@ change_a_new_version :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64
 finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {
     memcpy(cast(*u8) mapped + mesh.offsets[renderer_types.MeshBuffer.INDICES], indices.data, indices.count);
     ID3D12Resource_Unmap(mesh.storage, 0, null);
-    mesh.id = renderer_types.take_ids();
+    return number_mesh(mesh);
+}
+
+number_mesh :: (mesh: *Mesh_Buffer) -> u64 {
     place_mesh(mesh);
     return mesh.id;
 }
@@ -208,6 +232,7 @@ find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
 }
 
 destroy_mesh :: (mesh: *Mesh_Buffer) {
+    if mesh.local discard_mesh_copy(mesh.storage);
     release(mesh.storage);
     mesh.* = .{};
 }
@@ -226,6 +251,7 @@ collect_meshes :: () {
 
 destroy_meshes :: () {
     for *mesh: renderer.meshes destroy_mesh(mesh);
+    destroy_mesh_staging();
     array_free(renderer.meshes);
     deinit(*renderer.mesh_slots);
 }

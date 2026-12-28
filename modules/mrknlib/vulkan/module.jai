@@ -1,6 +1,7 @@
 #load "../draw_data.jai";
 #load "mipmaps.jai";
 #load "mesh_samplers.jai";
+#load "../mesh_staging.jai";
 #load "mesh_staging.jai";
 #load "shaders.jai";
 
@@ -472,8 +473,6 @@ Mesh_Buffer :: struct {
     offsets: [renderer_types.MESH_BUFFERS] s64;
     facts: Mesh_Facts;
 }
-
-SEPARATE_ARRAYS :: renderer_types.MeshBuffer.[.NORMAL, .COLOR, .TANGENT, .TEXCOORD2, .BONEINDICES, .BONEWEIGHTS];
 
 Image :: struct {
     handle: VkImage;
@@ -1945,23 +1944,10 @@ create_mesh_storage :: (mesh: *Mesh_Buffer, local := false) -> error: string {
     return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
 }
 
-stored_bytes :: (buffer: renderer_types.MeshBuffer, bytes: s64) -> s64 {
-    return ifx buffer == .BONEINDICES then bytes * size_of(float32) else bytes;
-}
-
 write_array :: (mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8) {
     if !data.count return;
     place := cast(*u8) mesh.mapped + mesh.offsets[buffer] + stored_bytes(buffer, offset);
     put_array(place, buffer, data);
-}
-
-put_array :: (place: *u8, buffer: renderer_types.MeshBuffer, data: [] u8) {
-    if buffer != .BONEINDICES {
-        memcpy(place, data.data, data.count);
-        return;
-    }
-    numbers := cast(*float32) place;
-    for data numbers[it_index] = xx it;
 }
 
 number_mesh :: (mesh: *Mesh_Buffer) -> id: u64 {

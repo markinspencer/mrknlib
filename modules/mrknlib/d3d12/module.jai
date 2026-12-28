@@ -5,6 +5,8 @@
 #load "textures.jai";
 #load "samplers.jai";
 #load "meshes.jai";
+#load "../mesh_staging.jai";
+#load "mesh_staging.jai";
 #load "shaders.jai";
 #load "window.jai";
 
@@ -50,6 +52,7 @@ draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Tria
     native_draws: s64;
     error = reset_commands();
     if !error {
+        if meshes.count record_mesh_copies();
         open: Open_Output;
         record_batches(lists, *views, *open, *native_draws);
         close_output(*open);
@@ -204,6 +207,7 @@ Renderer :: struct {
     images: Images;
     mesh_samplers: Mesh_Samplers;
     shaders: Shader_Resources;
+    mesh_staging: Mesh_Staging;
     meshes: [..] Mesh_Buffer;
     mesh_slots: Table(u64, s64);
     last_mesh: s64;
@@ -693,6 +697,7 @@ draw :: (rgba: [4] u8, lists: Drawing_Lists, views: *Vertex_Views, native_draws:
     using renderer;
     error := reset_commands();
     if error return false, error;
+    if lists.mesh_draws.count record_mesh_copies();
     buffer := current_buffer();
     picture := drawn_picture();
     move(picture, .RENDER_TARGET);
@@ -798,6 +803,7 @@ create_buffer :: (size: u64, heap: D3D12_HEAP_TYPE) -> *ID3D12Resource, string {
         SampleDesc = .{Count = 1}, Layout = .ROW_MAJOR
     };
     state: D3D12_RESOURCE_STATES = ifx heap == .UPLOAD then .GENERIC_READ else .COPY_DEST;
+    if heap == .DEFAULT state = .COMMON;
     return create_resource(heap, *desc, state);
 }
 
