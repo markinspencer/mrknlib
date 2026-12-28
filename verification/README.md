@@ -302,7 +302,9 @@ python -m unittest discover -s verification -p "test_*.py"
 ```
 
 Run the checker after changing task records. Run the regression suite when changing
-the checker, task format or Git workflow. The workflow tests need Git with
+the checker, task format or Git workflow. After a change to a guide, run
+`python -m unittest verification/test_workspace.py`. It works offline and names each link to a
+missing file, heading or note. The workflow tests need Git with
 `merge-tree --write-tree`. They use temporary checkouts and local file remotes.
 The checker reads live [GitHub tasks](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask) through
 the [workflow sign-in](../tools/workflow.md#connect-and-read). It never writes
