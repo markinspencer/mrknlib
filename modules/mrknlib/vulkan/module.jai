@@ -1261,14 +1261,20 @@ create_buffer :: (output: *Host_Buffer, capacity: s64, usage: VkBufferUsageFlags
         sType = .BUFFER_CREATE_INFO, size = xx capacity, usage = usage, sharingMode = .EXCLUSIVE
     };
     result := vkCreateBuffer(device, *info, null, *output.buffer);
-    if result != .SUCCESS return creation_failure("host buffer creation", result, *output.buffer);
+    if result != .SUCCESS {
+        operation := ifx flags == .DEVICE_LOCAL_BIT then "device buffer creation" else "host buffer creation";
+        return creation_failure(operation, result, *output.buffer);
+    }
 
     requirements: VkMemoryRequirements;
     vkGetBufferMemoryRequirements(device, output.buffer, *requirements);
     error := allocate_memory(requirements, flags, *output.memory);
     if error return error;
     result = vkBindBufferMemory(device, output.buffer, output.memory, 0);
-    if result != .SUCCESS return failure("host buffer memory binding", result);
+    if result != .SUCCESS {
+        operation := ifx flags == .DEVICE_LOCAL_BIT then "device buffer memory binding" else "host buffer memory binding";
+        return failure(operation, result);
+    }
     output.capacity = capacity;
     return "";
 }
