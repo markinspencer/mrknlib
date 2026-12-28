@@ -88,9 +88,11 @@ if (!$PSBoundParameters.ContainsKey('Assets') -and (Test-Path -LiteralPath 'asse
 }
 $assetPath = if ($Assets) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Assets) }
 $freeTypeNotice = 'FreeType-NOTICE.txt'
-$shaderCompiler = 'shaderc_shared.dll'
-$shaderCompilerLicense = 'shaderc-LICENSE.txt'
-$managed = @($exe, 'SDL3.dll', 'shaders', 'dxil', 'assets', $freeTypeNotice, $shaderCompiler, $shaderCompilerLicense)
+$shaderCompiler = @{ Library = 'shaderc_shared.dll'; License = 'shader_compiler\shaderc-LICENSE.txt' }
+$shaderTranslator = @{ Library = 'spirv-cross-c-shared.dll'; License = 'shader_translator\spirv-cross-LICENSE.txt' }
+$shaderTools = @{ vulkan = @($shaderCompiler); d3d12 = @($shaderCompiler, $shaderTranslator) }
+$managed = @($exe, 'SDL3.dll', 'shaders', 'dxil', 'assets', $freeTypeNotice)
+$managed += $shaderTools.d3d12 | ForEach-Object { $_.Library; Split-Path -Leaf $_.License }
 foreach ($name in $managed) {
     $destination = Join-Path $output $name
     if ((Test-Within $sourceFile.FullName $destination) -or
@@ -198,13 +200,15 @@ try {
     if ($imports -contains $graphicsLibrary) {
         & "$PSScriptRoot\build-shaders.ps1" @shaderArgs -OutputDirectory $staging
     }
-    if ($Backend -eq 'vulkan' -and (Test-LoadsShaders (Join-Path $staging $exe))) {
-        $compilerLibrary = "$env:VULKAN_SDK\Bin\$shaderCompiler"
-        if (!$env:VULKAN_SDK -or !(Test-Path -LiteralPath $compilerLibrary -PathType Leaf)) {
-            throw "This program loads its own shaders and needs $shaderCompiler. Set VULKAN_SDK to the folder of the Vulkan SDK."
+    if (Test-LoadsShaders (Join-Path $staging $exe)) {
+        foreach ($tool in $shaderTools[$Backend]) {
+            $toolLibrary = "$env:VULKAN_SDK\Bin\$($tool.Library)"
+            if (!$env:VULKAN_SDK -or !(Test-Path -LiteralPath $toolLibrary -PathType Leaf)) {
+                throw "This program loads its own shaders and needs $($tool.Library). Set VULKAN_SDK to the folder of the Vulkan SDK."
+            }
+            Copy-Item -LiteralPath $toolLibrary -Destination $staging
+            Copy-Item -LiteralPath "$root\modules\mrknlib\$($tool.License)" -Destination $staging
         }
-        Copy-Item -LiteralPath $compilerLibrary -Destination $staging
-        Copy-Item -LiteralPath "$root\modules\mrknlib\shader_compiler\$shaderCompilerLicense" -Destination $staging
     }
 
     $previous = @(Get-OutputPaths $output $managed)
