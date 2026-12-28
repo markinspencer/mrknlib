@@ -1931,7 +1931,11 @@ create_mesh_storage :: (mesh: *Mesh_Buffer, local := false) -> error: string {
     }
     mesh.offsets[renderer_types.MeshBuffer.INDICES] = bytes;
     bytes += index_count * size_of(u32);
-    if local return create_local_mesh(*mesh.storage, bytes);
+    if local {
+        error := create_local_mesh(*mesh.storage, bytes);
+        if !error || renderer.retiring return error;
+        destroy_host_buffer(*mesh.storage);
+    }
     return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);
 }
 
