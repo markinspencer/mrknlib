@@ -98,7 +98,8 @@ def arguments(text):
     return [part.strip() for part in parts if part.strip()]
 
 def public_declarations(path):
-    for part in re.split(r"^(?=#scope_)", path.read_text(encoding="utf-8"), flags=re.M):
+    text = re.sub(r"(?<=:: )(?:no_)?inline (?=\()", "", path.read_text(encoding="utf-8"))
+    for part in re.split(r"^(?=#scope_)", text, flags=re.M):
         if part.startswith(("#scope_file", "#scope_module")):
             continue
         for found in re.finditer(r"^(\w+|operator \S+) *(?:::|:=|:(?= ))\s*", part, re.M):
