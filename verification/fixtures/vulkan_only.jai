@@ -15,7 +15,7 @@ check :: (ok: bool, action: string) {
 }
 
 CUBEMAP :: "load_texture_cubemap() needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-DEPTH :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
+SHADER :: "draw_mesh() with a shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
 warnings: [..] string;
 
@@ -36,9 +36,17 @@ refuse_cubemap :: () {
     check(!cubemap.id && error == CUBEMAP, tprint("expected the error '%', got '%'", CUBEMAP, error));
 }
 
-refuse_depth :: (target: RenderTexture2D) {
-    ok, error := draw_texture(target.depth, 0, 0);
-    check(!ok && error == DEPTH, tprint("expected the error '%', got '%'", DEPTH, error));
+refuse_shader :: () {
+    mesh, error := gen_mesh_cube(1, 1, 1);
+    check(!error, error);
+    ok:, error = begin_mode_3d(.{position = .{0, 0, 10}, up = .{0, 1, 0}, fovy = 45});
+    check(ok, error);
+    ok, error = draw_mesh(mesh, .{shader = .{id = 1}}, .{});
+    check(!ok && error == SHADER, tprint("expected the error '%', got '%'", SHADER, error));
+    ok, error = end_mode_3d();
+    check(ok, error);
+    ok, error = unload_mesh(mesh);
+    check(ok, error);
 }
 
 refuse_without_a_window :: () {
@@ -50,12 +58,10 @@ check_warnings_of_a_new_window :: () {
     refuse_without_a_window();
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
-    target:, error = load_render_texture(20, 20);
-    check(is_render_texture_valid(target), error);
     begin_drawing();
     for 1..2 refuse_cubemap();
     set_trace_log_level(.ERROR);
-    refuse_depth(target);
+    refuse_shader();
     set_trace_log_level(.INFO);
     end_drawing();
     close_window();
@@ -98,14 +104,14 @@ main :: () {
         draw_rectangle(60, 40, 80, 60, MAROON);
         draw_into(target);
         draw_texture(target.texture, 10, 90);
-        refuse_depth(target);
+        refuse_shader();
         ok, error = end_drawing();
         check(ok, error);
     }
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(CUBEMAP, DEPTH);
+    check_warnings(CUBEMAP, SHADER);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }

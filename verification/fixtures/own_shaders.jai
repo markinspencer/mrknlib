@@ -37,6 +37,14 @@ uniform sampler2D other;
 void main() { finalColor = fragTexCoord.x < 0.5 ? texture(texture0, fragTexCoord) : texture(other, fragTexCoord); }
 GLSL
 
+NEARNESS :: #string GLSL
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D depth;
+void main() { finalColor = texture(depth, fragTexCoord).r < 1.0 ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }
+GLSL
+
 LOWER_LEFT :: #string GLSL
 // Two lines before the version
 # version 330
@@ -1339,14 +1347,27 @@ check_refused_3d :: () {
     fill(100, 0, 20, 20, BRICK, SWAPPED_BRICK);
     end();
     show("refused-3d");
-
-    target := new_target(10, 10);
-    second := shader_from("", SECOND_TEXTURE);
-    refuse("The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-           #code set_shader_value_texture(second, location(second, "other"), target.depth));
-    accept(#code unload_shader(second));
-    accept(#code unload_render_texture(target));
     accept(#code unload_texture(dot));
+}
+
+check_depth_in_a_shader :: () {
+    target := new_target(20, 20);
+    nearness := shader_from("", NEARNESS);
+    accept(#code set_texture_filter(target.depth, .BILINEAR));
+    accept(#code set_shader_value_texture(nearness, location(nearness, "depth"), target.depth));
+    start_frame();
+    begin_target(target, HIDDEN);
+    begin_target_view(target);
+    draw_box(0, 0, 10, 20, 100, HIDDEN);
+    accept(#code end_mode_3d());
+    accept(#code end_texture_mode());
+    begin(nearness);
+    fill(0, 0, 80, 40, HIDDEN, PURE_RED);
+    paint(*expected, 0, 0, 40, 40, PURE_GREEN);
+    end();
+    show("depth-in-a-shader");
+    accept(#code unload_shader(nearness));
+    accept(#code unload_render_texture(target));
 }
 
 check_all :: (name: string) {
@@ -1375,6 +1396,7 @@ check_all :: (name: string) {
         check_billboards();
         check_normals();
     } else check_refused_3d();
+    check_depth_in_a_shader();
     check_with_other_scopes();
     check_nested_and_missing_ends();
     check_reading_a_target_in_the_frame();

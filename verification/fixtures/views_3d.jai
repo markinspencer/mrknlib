@@ -10,7 +10,6 @@ effects :: #import "mrknlib/effects";
 TITLE :: "mrknlib 3D views";
 WIDTH :: 400;
 HEIGHT :: 200;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 SHEER_RED :: Color.{255, 0, 0, 128};
 SHEER_GREEN :: Color.{0, 255, 0, 128};
 ROOT_HALF :: 0.70710678118;
@@ -797,71 +796,32 @@ check_refusals :: () {
     accept(#code unload_render_texture(target));
 }
 
-warnings: [..] string;
-
-collect_warning :: (level: TraceLogLevel, message: string) {
-    if level == .WARNING array_add(*warnings, copy_string(message));
-}
-
-NEED_VULKAN :: string.[
-    "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "begin_mode_3d() in a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-];
-
-check_refusals_on_direct3d12 :: (first_in_window: bool) {
-    set_trace_log_callback(collect_warning);
-    start_frame();
-    target := new_target(20, 20);
-    for 1..2 {
-        begin_view();
-        refuse(NEED_VULKAN[0], #code draw_mesh(quad, showing(target.depth), .{}));
-        end_view();
-        begin_target(target, GRAY);
-        refuse(NEED_VULKAN[1], #code begin_mode_3d(pixel_camera(20, 20)));
-        accept(#code end_texture_mode());
-        refuse(NEED_VULKAN[0], #code draw_texture(target.depth, 0, 0));
-    }
-    set_trace_log_callback(null);
-    count := ifx first_in_window then NEED_VULKAN.count else 0;
-    check(warnings.count == count, tprint("% warnings instead of %: %", warnings.count, count, warnings));
-    for warnings {
-        check(it == NEED_VULKAN[it_index], tprint("warning % is '%'", it_index, it));
-        free(it);
-    }
-    warnings.count = 0;
-    accept(#code draw_texture(target.texture, 10, 10));
-    paint(*expected, 10, 10, 20, 20, GRAY);
-    show("refusals-on-direct3d12");
-    accept(#code unload_render_texture(target));
-}
-
 check_canceled_frames :: () {
     start_frame();
     begin_view();
     draw_box(0, 0, 200, 200, 1, HIDDEN);
     refuse("Frame discarded. Call end_mode_3d() before the frame ends.", #code end_drawing());
-    if VULKAN {
-        target := new_target(60, 60);
-        start_frame();
-        begin_target(target, HIDDEN);
-        begin_target_view(target);
-        draw_box(0, 0, 60, 60, 1, HIDDEN);
-        refuse("Frame discarded. Call end_mode_3d() before the frame ends.", #code end_drawing());
+    target := new_target(60, 60);
+    start_frame();
+    begin_target(target, HIDDEN);
+    begin_target_view(target);
+    draw_box(0, 0, 60, 60, 1, HIDDEN);
+    refuse("Frame discarded. Call end_mode_3d() before the frame ends.", #code end_drawing());
 
-        start_frame();
-        accept(#code draw_texture(target.depth, 100, 10));
-        paint(*expected, 100, 10, 60, 60, Color.{255, 0, 0, 255});
-        begin_target(target, GRAY);
-        begin_target_view(target);
-        draw_box(10, 10, 20, 20, 300, GOLD);
-        accept(#code end_mode_3d());
-        accept(#code end_texture_mode());
-        accept(#code draw_texture(target.texture, 10, 10));
-        paint(*expected, 10, 10, 60, 60, GRAY);
-        paint(*expected, 20, 20, 20, 20, GOLD);
-        show("after-canceled-target");
-        accept(#code unload_render_texture(target));
-    }
+    start_frame();
+    accept(#code draw_texture(target.depth, 100, 10));
+    paint(*expected, 100, 10, 60, 60, Color.{255, 0, 0, 255});
+    begin_target(target, GRAY);
+    begin_target_view(target);
+    draw_box(10, 10, 20, 20, 300, GOLD);
+    accept(#code end_mode_3d());
+    accept(#code end_texture_mode());
+    accept(#code draw_texture(target.texture, 10, 10));
+    paint(*expected, 10, 10, 60, 60, GRAY);
+    paint(*expected, 20, 20, 20, 20, GOLD);
+    show("after-canceled-target");
+    accept(#code unload_render_texture(target));
+
     start_frame();
     begin_view();
     draw_box(20, 20, 60, 60, 300, GREEN);
@@ -884,15 +844,13 @@ check_all :: (name: string) {
     check_clearing_in_an_open_clip();
     check_clipping();
     check_blending();
-    if VULKAN {
-        check_target_and_window();
-        check_tall_target();
-        check_kept_depth();
-        check_unloading_before_the_frame_ends();
-        check_reading_with_waiting_draws();
-        check_colors_above_white();
-        check_resizing_in_an_open_view();
-    } else check_refusals_on_direct3d12(first_in_window = name != "resized");
+    check_target_and_window();
+    check_tall_target();
+    check_kept_depth();
+    check_unloading_before_the_frame_ends();
+    check_reading_with_waiting_draws();
+    check_colors_above_white();
+    check_resizing_in_an_open_view();
     check_canceled_frames();
     check(unload_mesh(quad) && release_lit_mesh(lit_quad), "release the meshes");
     reset_temporary_storage();
@@ -909,20 +867,15 @@ main :: () {
     resize_window(420, 240);
     check_all("resized");
     check_renderer(DRAWING_RENDERER, renderer_info());
-    if VULKAN {
-        start_frame();
-        draw_and_unload_targets();
-        accept(#code end_drawing());
-    }
+    start_frame();
+    draw_and_unload_targets();
+    accept(#code end_drawing());
     close_window();
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     check_all("reopened");
-    if VULKAN {
-        start_frame();
-        draw_and_unload_targets();
-    }
+    start_frame();
+    draw_and_unload_targets();
     close_window();
     array_free(expected.pixels);
-    array_free(warnings);
     print("PASS 3D views\n");
 }

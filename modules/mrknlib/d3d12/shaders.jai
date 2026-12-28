@@ -255,10 +255,12 @@ upload_shader_data :: (draws: Shader_Draws) -> error: string {
 
 shown_picture :: (shader: *Native_Shader, place: s64, chosen: Shader_Texture, batch: Batch) -> *Texture_Image, Sampling {
     using renderer.images;
-    if chosen.picture_id return find_texture(chosen.picture_id, queued = true), chosen.sampling;
-    if shader.facts.cubes[place] return *black_cube, .{};
-    if batch.texture_id return find_texture(batch.texture_id, queued = true), batch.sampling;
-    return *solid_texture, batch.sampling;
+    if !chosen.picture_id && shader.facts.cubes[place] return *black_cube, .{};
+    picture_id, sampling := chosen.picture_id, chosen.sampling;
+    if !picture_id picture_id, sampling = batch.texture_id, batch.sampling;
+    texture := ifx picture_id then find_texture(picture_id, queued = true) else *solid_texture;
+    if texture.format == SHOWN_DEPTH sampling.filter = .POINT;
+    return texture, sampling;
 }
 
 use_shader_picture :: (place: s64, texture: *Texture_Image, sampling: Sampling) {

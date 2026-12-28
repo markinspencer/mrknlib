@@ -172,7 +172,6 @@ set_shader_value_texture :: (shader: Shader, loc_index: int, texture: Texture2D)
     if !is_texture_valid(texture) {
         return false, "Load the texture before set_shader_value_texture(). This one is empty or already unloaded.";
     }
-    if D3D12 && is_target_depth(texture.id) return false, warned_about_texture(DEPTH_NEEDS_VULKAN);
     wrong_kind := ifx sampler.cube then not_a_cubemap(texture.id) else not_a_flat_texture(texture.id, "");
     if wrong_kind return false, wrong_kind;
     if sampler.texture_id != texture.id {

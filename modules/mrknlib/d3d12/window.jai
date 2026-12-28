@@ -88,7 +88,7 @@ prepare_frame_copy :: () -> error: string {
     destroy_texture(*shown_frame);
     shown_frame.width = width;
     shown_frame.height = height;
-    return create_texture_image(*shown_frame, renderable = false);
+    return create_texture_image(*shown_frame, .SHOWN);
 }
 
 copy_frame :: (buffer: *Back_Buffer) {

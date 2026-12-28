@@ -42,7 +42,6 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
     if frame.view.active return false, "Call end_mode_3d() before starting another 3D view.";
     if frame.camera.active return false, "Call end_mode_2d() before begin_mode_3d().";
     if frame.effect.active return false, "Call end_effect() before begin_mode_3d().";
-    if D3D12 && frame.output_id return false, refused_without_vulkan("begin_mode_3d", " in a render texture");
     width, height: float64 = frame.width, frame.height;
     if !frame.output_id width, height = pixels_of_window();
     view, error := view_through(camera, width, height);
@@ -345,7 +344,7 @@ look_of_lit :: (id: u64, texture: *Texture2D, filter: TextureFilter) -> Mesh_Loo
 show_texture :: (look: *Mesh_Look, id: u64) -> error: string {
     if is_drawn_into(id) return DRAWN_INTO_ITSELF;
     error := prepare_depth(id);
-    if error return warned_about_texture(error);
+    if error return error;
     width, _, ready := backend.texture_size(id);
     if width == 0 return not_a_flat_texture(id, "Provide a live texture. This one is already unloaded.");
     if !ready return "This render texture has no contents. Draw into it after begin_texture_mode() first.";

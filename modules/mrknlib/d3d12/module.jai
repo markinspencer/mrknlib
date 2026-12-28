@@ -374,19 +374,31 @@ create_depth_buffer :: () -> string {
         Dimension = .TEXTURE2D, Width = width, Height = height, Format = DEPTH_FORMAT,
         DepthOrArraySize = 1, MipLevels = 1, SampleDesc = .{Count = window_samples()}, Flags = .ALLOW_DEPTH_STENCIL
     };
+    error: string;
+    depth.image, error = create_resource(.DEFAULT, *desc, .DEPTH_WRITE, *farthest_depth());
+    if error return error;
+    depth.heap, depth.view, error = create_output_heap(.DSV);
+    if error return error;
+    ID3D12Device_CreateDepthStencilView(device, depth.image, null, depth.view);
+    return "";
+}
+
+farthest_depth :: () -> D3D12_CLEAR_VALUE {
     clear_value: D3D12_CLEAR_VALUE;
     clear_value.Format = DEPTH_FORMAT;
     clear_value.DepthStencil.Depth = 1;
-    error: string;
-    depth.image, error = create_resource(.DEFAULT, *desc, .DEPTH_WRITE, *clear_value);
-    if error return error;
-    heap_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .DSV, NumDescriptors = 1};
+    return clear_value;
+}
+
+create_output_heap :: (type: D3D12_DESCRIPTOR_HEAP_TYPE) -> *ID3D12DescriptorHeap, D3D12_CPU_DESCRIPTOR_HANDLE, error: string {
+    view: D3D12_CPU_DESCRIPTOR_HANDLE;
+    desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = type, NumDescriptors = 1};
     iid := #run guid_from_text(ID3D12DescriptorHeap_UUID);
-    hr := ID3D12Device_CreateDescriptorHeap(device, *heap_desc, *iid, xx *depth.heap);
-    if hr < 0 return failure("CreateDescriptorHeap for depth buffer", hr);
-    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(depth.heap, *depth.view);
-    ID3D12Device_CreateDepthStencilView(device, depth.image, null, depth.view);
-    return "";
+    heap: *ID3D12DescriptorHeap;
+    hr := ID3D12Device_CreateDescriptorHeap(renderer.device, *desc, *iid, xx *heap);
+    if hr < 0 return null, view, failure("CreateDescriptorHeap for an output", hr);
+    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(heap, *view);
+    return heap, view, "";
 }
 
 prepare_frame :: (window: *SDL.SDL_Window, width: u32, height: u32) -> string {
@@ -576,8 +588,8 @@ prepare_drawings :: (lists: Drawing_Lists) -> Vertex_Views, error: string, harml
 
 Open_Output :: struct {
     output_id: u64;
-    target: *Texture_Image;
-    view: D3D12_CPU_DESCRIPTOR_HANDLE;
+    target, target_depth: *Texture_Image;
+    view, depth_view: D3D12_CPU_DESCRIPTOR_HANDLE;
     width, height: u32;
     with_depth: bool;
     clip: Clip;
@@ -588,7 +600,8 @@ open_output :: (open: *Open_Output, opened: Open_Output) {
     open.* = opened;
     commands := renderer.commands;
     if open.target move(open.target, .RENDER_TARGET);
-    ID3D12GraphicsCommandList_OMSetRenderTargets(commands, 1, *open.view, 0, ifx open.with_depth then *renderer.depth.view else null);
+    if open.target_depth move(open.target_depth, .DEPTH_WRITE);
+    ID3D12GraphicsCommandList_OMSetRenderTargets(commands, 1, *open.view, 0, ifx open.with_depth then *open.depth_view else null);
     viewport: D3D12_VIEWPORT = .{Width = xx open.width, Height = xx open.height, MaxDepth = 1};
     ID3D12GraphicsCommandList_RSSetViewports(commands, 1, *viewport);
     set_scissor(open);
@@ -596,12 +609,13 @@ open_output :: (open: *Open_Output, opened: Open_Output) {
 
 close_output :: (open: *Open_Output) {
     if open.target move(open.target, .PIXEL_SHADER_RESOURCE);
+    if open.target_depth move(open.target_depth, .PIXEL_SHADER_RESOURCE);
     open.* = .{};
 }
 
 window_output :: (with_depth := false) -> Open_Output {
     using renderer;
-    return .{view = drawn_picture().view, width = width, height = height, with_depth = with_depth};
+    return .{view = drawn_picture().view, depth_view = depth.view, width = width, height = height, with_depth = with_depth};
 }
 
 current_buffer :: () -> *Back_Buffer {
@@ -613,14 +627,23 @@ drawn_picture :: () -> *Back_Buffer {
 }
 
 open_output_for :: (batch: Batch, open: *Open_Output) {
-    if open.output_id == batch.output_id && open.with_depth == batch.depth return;
+    clears_target := batch.output_id && !batch.count;
+    if !clears_target && open.output_id == batch.output_id && open.with_depth == batch.depth return;
     if !batch.output_id {
         open_output(open, window_output(batch.depth));
         return;
     }
     target := find_texture(batch.output_id, queued = true);
+    with_depth := batch.depth || (clears_target && target.has_depth);
+    if open.target == target && open.with_depth == with_depth return;
     target.initialized = true;
-    open_output(open, .{output_id = batch.output_id, target = target, view = target.view, width = target.width, height = target.height});
+    opened := Open_Output.{output_id = batch.output_id, target = target, view = target.view,
+                           width = target.width, height = target.height, with_depth = with_depth};
+    if with_depth {
+        opened.target_depth = find_texture(renderer_types.depth_id(batch.output_id), queued = true);
+        opened.depth_view = opened.target_depth.view;
+    }
+    open_output(open, opened);
 }
 
 clip_area :: (clip: Clip, width: u32, height: u32) -> D3D12_RECT {
@@ -657,7 +680,7 @@ clear_output :: (batch: Batch, open: *Open_Output) {
     area := clip_area(batch.clip, open.width, open.height);
     if is_empty(area) return;
     if batch.output_id clear(open.view, batch.clear, premultiplied = true, area = ifx batch.clip.active then *area);
-    else ID3D12GraphicsCommandList_ClearDepthStencilView(renderer.commands, renderer.depth.view, .DEPTH, 1, 0, 1, *area);
+    if open.with_depth ID3D12GraphicsCommandList_ClearDepthStencilView(renderer.commands, open.depth_view, .DEPTH, 1, 0, 1, *area);
 }
 
 draw :: (rgba: [4] u8, lists: Drawing_Lists, views: *Vertex_Views, native_draws: *s64) -> bool, string {

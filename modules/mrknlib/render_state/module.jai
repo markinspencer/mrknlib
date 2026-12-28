@@ -139,8 +139,6 @@ frame_accepts_draws :: () -> bool {
     return frame.active && (frame.stage != .PREPARING || frame.output_id);
 }
 
-DEPTH_NEEDS_VULKAN :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-
 Drawing_Mark :: struct {
     meshes, batches, setups, values, textures: s64;
     window_has_depth: bool;
@@ -283,11 +281,7 @@ is_target_depth :: (texture_id: u64) -> bool {
 
 prepare_depth :: (texture_id: u64) -> error: string {
     if !is_target_depth(texture_id) return "";
-    #if D3D12 {
-        return DEPTH_NEEDS_VULKAN;
-    } else {
-        return backend.prepare_depth(texture_id - 1);
-    }
+    return backend.prepare_depth(texture_id - 1);
 }
 
 is_cubemap :: (texture_id: u64) -> bool {

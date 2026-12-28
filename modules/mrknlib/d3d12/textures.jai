@@ -14,6 +14,15 @@ create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_
     return id, error;
 }
 
+prepare_depth :: (render_target_id: u64) -> error: string {
+    if find_texture(render_target_id).has_depth return "";
+    error := wait_for_frame();
+    if error return shutdown_after_error(error);
+    error = create_target_depth(render_target_id);
+    if error && renderer.retiring return shutdown_after_error(error);
+    return error;
+}
+
 texture_size :: (id: u64) -> s32, s32, bool {
     texture := find_texture(id);
     if !texture return 0, 0, false;
@@ -21,6 +30,7 @@ texture_size :: (id: u64) -> s32, s32, bool {
 }
 
 check_mesh_filter :: (id: u64) -> string {
+    if find_texture(id).format == SHOWN_DEPTH return "A mesh can show the depth of a render texture with .POINT only.";
     return "";
 }
 
@@ -62,15 +72,20 @@ queue_texture :: (id: u64) -> picture_id: u64 {
     texture := find_texture(id);
     if !texture return 0;
     texture.queued_id = texture.picture_id;
+    if texture.has_depth queue_texture(renderer_types.depth_id(id));
     return texture.picture_id;
 }
 
 release_finished_textures :: (waiting: [] Batch, shaders: Shader_Draws, output_id: u64) {
     for *texture: renderer.images.textures {
-        if !texture.queued_id || texture.queued_id == output_id continue;
-        needed := false;
-        for waiting if !needed needed = it.texture_id == texture.queued_id || it.output_id == texture.queued_id || is_read_by_shader(texture, it, shaders);
+        if !texture.queued_id continue;
+        needed := belongs_to(texture, output_id);
+        for waiting if !needed needed = it.texture_id == texture.queued_id || belongs_to(texture, it.output_id) || is_read_by_shader(texture, it, shaders);
         if !needed unqueue_texture(texture);
+    }
+
+    belongs_to :: (texture: *Texture_Image, output_id: u64) -> bool {
+        return output_id && (texture.queued_id == output_id || texture.queued_id == renderer_types.depth_id(output_id));
     }
 }
 
@@ -83,8 +98,8 @@ discard_draws :: () {
 release_texture :: (id: u64) -> bool {
     texture := find_texture(id);
     if !texture return false;
-    texture.id = 0;
-    if !texture.queued_id && renderer.work == .IDLE destroy_texture(texture);
+    if texture.has_depth release_picture(find_texture(renderer_types.depth_id(id)));
+    release_picture(texture);
     return true;
 }
 
@@ -127,17 +142,18 @@ generate_mipmaps :: (id: u64) -> levels: s32, error: string {
 #scope_module
 
 FLOAT_FORMAT :: DXGI_FORMAT.R16G16B16A16_FLOAT;
+SHOWN_DEPTH :: DXGI_FORMAT.R32_FLOAT;
 
 Texture_Image :: struct {
     id, picture_id, queued_id: u64;
     width, height: u32;
     levels, layers: u32 = 1;
     format: DXGI_FORMAT = FORMAT;
-    initialized, mipmapped, opaque: bool;
+    initialized, mipmapped, opaque, has_depth: bool;
     sampling: Sampling;
     image: *ID3D12Resource;
     state: D3D12_RESOURCE_STATES;
-    rtv: *ID3D12DescriptorHeap;
+    output_heap: *ID3D12DescriptorHeap;
     view: D3D12_CPU_DESCRIPTOR_HANDLE;
     binding: D3D12_GPU_DESCRIPTOR_HANDLE;
 }
@@ -277,7 +293,7 @@ prepare_black_cube :: () -> string {
 prepare_single_color :: (texture: *Texture_Image, color: [4] u8) -> string {
     texture.width = 1;
     texture.height = 1;
-    error := create_texture_image(texture, renderable = false);
+    error := create_texture_image(texture, .SHOWN);
     pixel := color;
     level := Mip_Level.{pixel.data, 1, 1, pixel.count};
     for layer: 0..texture.layers - 1 {
@@ -288,38 +304,48 @@ prepare_single_color :: (texture: *Texture_Image, color: [4] u8) -> string {
 }
 
 destroy_texture :: (texture: *Texture_Image) {
-    release(texture.rtv);
+    release(texture.output_heap);
     release(texture.image);
     texture.* = .{};
 }
 
-create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
+Picture_Use :: enum { SHOWN; DRAWN_INTO; DEPTH; }
+
+create_texture_image :: (texture: *Texture_Image, use: Picture_Use) -> string {
     desc: D3D12_RESOURCE_DESC = .{
         Dimension = .TEXTURE2D, Width = texture.width, Height = texture.height,
         DepthOrArraySize = xx texture.layers, MipLevels = xx texture.levels, Format = texture.format, SampleDesc = .{Count = 1}
     };
-    texture.state = .COPY_DEST;
-    if renderable {
-        desc.Flags = .ALLOW_RENDER_TARGET;
-        texture.state = .PIXEL_SHADER_RESOURCE;
+    farthest := farthest_depth();
+    clear_value: *D3D12_CLEAR_VALUE;
+    if #complete use == {
+        case .SHOWN;
+            texture.state = .COPY_DEST;
+        case .DRAWN_INTO;
+            texture.state = .PIXEL_SHADER_RESOURCE;
+            desc.Flags = .ALLOW_RENDER_TARGET;
+        case .DEPTH;
+            texture.state = .DEPTH_WRITE;
+            desc.Flags = .ALLOW_DEPTH_STENCIL;
+            desc.Format = .R32_TYPELESS;
+            clear_value = *farthest;
     }
     error: string;
-    texture.image, error = create_resource(.DEFAULT, *desc, texture.state);
-    if error || !renderable return error;
+    texture.image, error = create_resource(.DEFAULT, *desc, texture.state, clear_value);
+    if error || use == .SHOWN return error;
 
-    view_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .RTV, NumDescriptors = 1};
-    iid := #run guid_from_text(ID3D12DescriptorHeap_UUID);
-    hr := ID3D12Device_CreateDescriptorHeap(renderer.device, *view_desc, *iid, xx *texture.rtv);
-    if hr < 0 return failure("CreateDescriptorHeap for render target", hr);
-    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(texture.rtv, *texture.view);
-    ID3D12Device_CreateRenderTargetView(renderer.device, texture.image, null, texture.view);
+    texture.output_heap, texture.view, error = create_output_heap(ifx use == .DEPTH then .DSV else .RTV);
+    if error return error;
+    depth_view := D3D12_DEPTH_STENCIL_VIEW_DESC.{Format = DEPTH_FORMAT, ViewDimension = .TEXTURE2D};
+    if use == .DEPTH ID3D12Device_CreateDepthStencilView(renderer.device, texture.image, *depth_view, texture.view);
+    else             ID3D12Device_CreateRenderTargetView(renderer.device, texture.image, null, texture.view);
     return "";
 }
 
 #scope_file
 
 is_drawable :: (texture: *Texture_Image) -> bool {
-    return texture.view.ptr != 0;
+    return texture.view.ptr != 0 && texture.format != SHOWN_DEPTH;
 }
 
 pixel_bytes :: (texture: *Texture_Image) -> s64 {
@@ -342,6 +368,42 @@ packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [D3D12_RE
 unqueue_texture :: (texture: *Texture_Image) {
     texture.queued_id = 0;
     if !texture.id && renderer.work == .IDLE destroy_texture(texture);
+}
+
+release_picture :: (texture: *Texture_Image) {
+    texture.id = 0;
+    if !texture.queued_id && renderer.work == .IDLE destroy_texture(texture);
+}
+
+create_target_depth :: (render_target_id: u64) -> error: string {
+    depth := texture_slot();
+    target := find_texture(render_target_id);
+    depth.format = SHOWN_DEPTH;
+    depth.width = target.width;
+    depth.height = target.height;
+    error := create_texture_image(depth, .DEPTH);
+    if !error error = fill_depth(depth);
+    if error {
+        if !renderer.retiring destroy_texture(depth);
+        return error;
+    }
+    depth.id = renderer_types.depth_id(render_target_id);
+    depth.picture_id = depth.id;
+    if target.queued_id depth.queued_id = depth.id;
+    depth.initialized = true;
+    target.has_depth = true;
+    return "";
+}
+
+fill_depth :: (depth: *Texture_Image) -> error: string {
+    error := reset_commands();
+    if error return error;
+    ID3D12GraphicsCommandList_ClearDepthStencilView(renderer.commands, depth.view, .DEPTH, 1, 0, 0, null);
+    move(depth, .PIXEL_SHADER_RESOURCE);
+    error = submit_commands();
+    if !error error = signal_frame();
+    if error renderer.retiring = true;
+    return error;
 }
 
 texture_slot :: () -> *Texture_Image {
@@ -377,7 +439,7 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture.format = format;
     texture.mipmapped = supplied_levels > 1 || (pixels.count && width == 1 && height == 1);
     texture.levels = xx supplied_levels;
-    error = create_texture_image(texture, renderable = !pixels.count);
+    error = create_texture_image(texture, ifx pixels.count then .SHOWN else .DRAWN_INTO);
     if !error && pixels.count {
         levels := packed_levels(texture, texture.levels, pixels.data);
         error = transfer_texture(texture, .UPLOAD, .{texture.levels, levels.data});
@@ -448,7 +510,8 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bo
     replacement.height = previous.height;
     replacement.mipmapped = mipmapped;
     replacement.levels = xx levels.count;
-    error := create_texture_image(replacement, renderable);
+    replacement.has_depth = previous.has_depth;
+    error := create_texture_image(replacement, ifx renderable then .DRAWN_INTO else .SHOWN);
     if !error error = transfer_texture(replacement, .UPLOAD, levels);
     if error {
         if !renderer.retiring destroy_texture(replacement);
@@ -461,7 +524,7 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bo
     } else {
         replacement.picture_id = renderer_types.take_ids();
     }
-    release_texture(previous.id);
+    release_picture(find_texture(previous.id));
     replacement.id = previous.id;
     replacement.initialized = true;
     replacement.opaque = !renderable && all_opaque(levels);

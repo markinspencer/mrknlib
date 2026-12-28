@@ -703,7 +703,7 @@ check_all :: (name: string) {
     check_refused_changes();
     check_vertex_colors();
     check_transparency();
-    if VULKAN check_render_textures();
+    check_render_textures();
     check_pictures_after_an_update();
     check_release_before_the_frame_ends();
     check_memory_of_owners();

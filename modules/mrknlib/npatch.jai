@@ -23,7 +23,7 @@ draw_texture_npatch :: (texture: Texture2D, info: NPatchInfo, dest: Rectangle, o
     if info.layout == .THREE_PATCH_VERTICAL columns = fixed_axis(info.source.x, info.source.width);
     if info.layout == .THREE_PATCH_HORIZONTAL rows = fixed_axis(info.source.y, info.source.height);
     ok:, error = append_patches(texture, columns, rows, .{dest.x, dest.y, dest.width, dest.height, origin, rotation}, tint);
-    return ok, warned_about_texture(error);
+    return ok, error;
 }
 
 #scope_file

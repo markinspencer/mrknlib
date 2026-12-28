@@ -12,10 +12,6 @@ refused_without_vulkan :: ($operation: string, $circumstance := "") -> string {
     return warned_once(needs_vulkan(operation, circumstance));
 }
 
-warned_about_texture :: (error: string) -> string {
-    return ifx error == DEPTH_NEEDS_VULKAN then warned_once(error) else error;
-}
-
 #scope_file
 
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);

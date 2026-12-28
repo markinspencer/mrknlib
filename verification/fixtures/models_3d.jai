@@ -641,34 +641,32 @@ check_billboard_of_a_render_texture :: () {
     accept(#code unload_render_texture(target));
 }
 
-#if VULKAN {
-    check_billboards_around_a_reading :: (picture: Texture2D) {
-        target := new_target(20, 20);
-        one :: (picture: Texture2D, camera: Camera3D, column: int, position: Vector3) {
-            accept(#code begin_mode_3d(camera));
-            accept(#code draw_billboard(camera, picture, .{xx column, 0, 1, 1}, position, .{20, 20}));
-            end_view();
-        }
-        start_frame();
-        begin_view();
-        accept(#code draw_model(arms, middle(200, 60), 10));
+check_billboards_around_a_reading :: (picture: Texture2D) {
+    target := new_target(20, 20);
+    one :: (picture: Texture2D, camera: Camera3D, column: int, position: Vector3) {
+        accept(#code begin_mode_3d(camera));
+        accept(#code draw_billboard(camera, picture, .{xx column, 0, 1, 1}, position, .{20, 20}));
         end_view();
-        one(picture, window_camera(), 0, middle(40, 40));
-        begin_target(target, HIDDEN);
-        one(picture, pixel_camera(20, 20), 1, middle(10, 10));
-        accept(#code end_texture_mode());
-        one(picture, window_camera(), 2, middle(80, 40));
-        image, error := load_image_from_texture(target.texture);
-        check(!error, error);
-        shown := get_image_color(image, 10, 10);
-        check(shown == PICTURE[1], tprint("the billboard in the render texture is %", shown));
-        unload_image(image);
-        one(picture, window_camera(), 3, middle(120, 40));
-        expect_arms(200, 60, 10, UNTURNED);
-        for int.[0, 2, 3] paint(*expected, 30 + 40 * it_index, 30, 20, 20, PICTURE[it]);
-        show("billboards-around-a-reading");
-        accept(#code unload_render_texture(target));
     }
+    start_frame();
+    begin_view();
+    accept(#code draw_model(arms, middle(200, 60), 10));
+    end_view();
+    one(picture, window_camera(), 0, middle(40, 40));
+    begin_target(target, HIDDEN);
+    one(picture, pixel_camera(20, 20), 1, middle(10, 10));
+    accept(#code end_texture_mode());
+    one(picture, window_camera(), 2, middle(80, 40));
+    image, error := load_image_from_texture(target.texture);
+    check(!error, error);
+    shown := get_image_color(image, 10, 10);
+    check(shown == PICTURE[1], tprint("the billboard in the render texture is %", shown));
+    unload_image(image);
+    one(picture, window_camera(), 3, middle(120, 40));
+    expect_arms(200, 60, 10, UNTURNED);
+    for int.[0, 2, 3] paint(*expected, 30 + 40 * it_index, 30, 20, 20, PICTURE[it]);
+    show("billboards-around-a-reading");
+    accept(#code unload_render_texture(target));
 }
 
 check_depth_of_billboards :: (picture: Texture2D) {
@@ -802,7 +800,7 @@ check_all :: (name: string) {
     check_billboard_parts(picture);
     check_hundred_parts();
     check_billboard_of_a_render_texture();
-    #if VULKAN check_billboards_around_a_reading(picture);
+    check_billboards_around_a_reading(picture);
     check_depth_of_billboards(picture);
     check_refused_billboards(picture);
     check_refused_files();
