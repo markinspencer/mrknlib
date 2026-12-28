@@ -89,6 +89,147 @@ raylib's shaders for fog, normal maps and physically based colors work the same 
 the folder [`glsl330`](https://github.com/raysan5/raylib/tree/6.2/examples/shaders/resources/shaders/glsl330).
 The [shader guide](shaders.md#meshes-and-models) lists what a shader gets from a mesh and its material.
 
+## A shader for one sun
+
+For light from one direction a small shader is enough. Copy these two texts from
+[`assets/shaders`](../../assets/shaders/README.md) into `assets/shaders` beside your `main.jai`.
+
+`sun.vs` places the mesh and turns its normals:
+
+```glsl
+#version 330
+
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec3 vertexNormal;
+in mat4 instanceTransform;
+in vec4 instanceTint;
+
+uniform mat4 mvp;
+uniform mat4 matNormal;
+
+out vec2 fragTexCoord;
+out vec3 fragNormal;
+flat out vec4 fragTint;
+
+void main()
+{
+    fragTexCoord = vertexTexCoord;
+    fragNormal = mat3(matNormal)*transpose(inverse(mat3(instanceTransform)))*normalize(vertexNormal);
+    fragTint = instanceTint;
+    gl_Position = mvp*instanceTransform*vec4(vertexPosition, 1.0);
+}
+```
+
+`sun.fs` works out the light for each pixel:
+
+```glsl
+#version 330
+
+in vec2 fragTexCoord;
+in vec3 fragNormal;
+flat in vec4 fragTint;
+
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform vec3 direction = vec3(0.0, 0.0, 1.0);
+uniform float intensity = 0.8;
+uniform float ambient = 0.2;
+
+out vec4 finalColor;
+
+void main()
+{
+    float light = ambient + intensity*max(dot(normalize(fragNormal), normalize(direction)), 0.0);
+    vec3 color = texture(texture0, fragTexCoord).rgb*colDiffuse.rgb*fragTint.rgb;
+    finalColor = vec4(color*min(light, 1.0), 1.0);
+}
+```
+
+This program draws one large tile with a texture and nine small ones behind it:
+
+```jai
+#import "Basic";
+#import "Math";
+#import "mrknlib";
+
+main :: () {
+    ok, error := init_window(640, 360, "One sun");
+    if !ok { print("%\n", error); return; }
+    defer close_window();
+    set_target_fps(60);
+
+    mesh := Mesh.{
+        vertex_count = 4, triangle_count = 2,
+        vertices  = float32.[-1, -1, 0,     1, -1, 0,     1, 1, 0,     -1, 1, 0],
+        texcoords = float32.[0, 1,          1, 1,         1, 0,        0, 0],
+        normals   = float32.[-0.6, 0, 0.8,  0.6, 0, 0.8,  0.6, 0, 0.8, -0.6, 0, 0.8],
+        indices   = u32.[0, 1, 2,  0, 2, 3]
+    };
+    ok, error = upload_mesh(*mesh, dynamic = false);
+    if !ok { print("%\n", error); return; }
+    defer unload_mesh(mesh);
+
+    checked := gen_image_checked(64, 64, 16, 16, GOLD, ORANGE);
+    defer unload_image(checked);
+    texture := load_texture_from_image(checked);
+    set_texture_wrap(texture, .CLAMP);
+    set_texture_filter(texture, .BILINEAR);
+
+    shader:, error = load_shader("assets/shaders/sun.vs", "assets/shaders/sun.fs");
+    if error { print("%\n", error); return; }
+    set_shader_value(shader, get_shader_location(shader, "direction"), Vector3.{-1, 1, 2});
+
+    material := load_material_default();
+    defer unload_material(material);
+    material.shader = shader;
+    set_material_texture(*material, .DIFFUSE, texture);
+    material.maps[MaterialMapIndex.DIFFUSE].color = WHITE;
+
+    camera := Camera3D.{position = .{0, 0, 5}};
+    while !window_should_close() {
+        reset_temporary_storage();
+        begin_drawing();
+        clear_background(DARKBLUE);
+        begin_mode_3d(camera);
+
+        draw_mesh(mesh, material, matrix_translate(0, 0.6, 0));
+
+        places: [..] Matrix;
+        tints: [..] Color;
+        places.allocator = temp;
+        tints.allocator = temp;
+        forward := normalize(camera.target - camera.position);
+        for 0..8 {
+            place := Vector3.{xx (it - 4), -1.2, -0.5};
+            if dot(place - camera.position, forward) < -1 continue;
+            array_add(*places, matrix_translate(place.x, place.y, place.z) * matrix_scale(0.4, 0.4, 0.4));
+            array_add(*tints, ifx it % 2 then SKYBLUE else WHITE);
+        }
+        draw_mesh_instanced(mesh, material, places, tints);
+
+        end_mode_3d();
+        end_drawing();
+    }
+}
+```
+
+| Uniform | Meaning | Without a call |
+| --- | --- | --- |
+| `direction` | Points from the mesh towards the sun, in the world. Its length does not matter. | `(0, 0, 1)` |
+| `intensity` | Strength of the sun, 0 to 1 | `0.8` |
+| `ambient` | Light that is everywhere, 0 to 1 | `0.2` |
+
+A pixel shows the color of the texture, times the color of the material, times the tint of the copy,
+times the light: `ambient + intensity * max(0, dot(N, L))`, at most 1. `N` is the normal and `L` the
+direction. The pixels are opaque.
+
+The light multiplies the colors as they are stored, from 0 to 255. A gray of 203 with `ambient = 0.3`
+shows 61 on the side away from the sun. `lighting.fs` ends with gamma and looks brighter.
+
+Every normal needs a length. For `(0, 0, 0)`, and for a matrix that makes the mesh flat, the light of
+the pixels is not defined. At a hard edge give each side corners of its own, with its own normals.
+
 ## One light on both renderers
 
 These calls draw meshes with one directional light, on Vulkan and on Direct3D 12. They are
