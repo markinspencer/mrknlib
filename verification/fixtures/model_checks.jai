@@ -44,6 +44,12 @@ expect_small_cost :: (name: string, start: Cost) {
     require(end.seconds - start.seconds < 1, "% took % seconds", name, end.seconds - start.seconds);
 }
 
+bytes_read_from_files :: () -> s64 {
+    counters: IO_COUNTERS;
+    require(GetProcessIoCounters(Win.GetCurrentProcess(), *counters) != 0, "Windows did not count the bytes read");
+    return cast(s64) counters.ReadTransferCount;
+}
+
 repeated :: (text: string, count: s64) -> string {
     push_allocator(temp);
     list: String_Builder;
@@ -203,6 +209,14 @@ make_folder :: (name: string) {
 }
 
 #scope_file
+
+IO_COUNTERS :: struct {
+    ReadOperationCount, WriteOperationCount, OtherOperationCount: u64;
+    ReadTransferCount, WriteTransferCount, OtherTransferCount: u64;
+}
+
+kernel32 :: #library,system "kernel32";
+GetProcessIoCounters :: (process: Win.HANDLE, counters: *IO_COUNTERS) -> s32 #foreign kernel32;
 
 Temporary :: #import "Extensions/File";
 Win :: #import "Windows";

@@ -472,6 +472,8 @@ add_library :: (file: *Obj_File, name: string) -> error: string {
     bytes_left := file.allowance.bytes;
 
     path, unusable := path_beside(file.name, name);
+    before_reading := file.allowance;
+    if !unusable unusable = spend_steps(*before_reading, size_on_disk(path));
     if !unusable library.bytes, unusable = read_file_data(path);
     if !unusable unusable = spend(*file.allowance, library.bytes.count);
     if !unusable unusable = spend_steps(*file.allowance, library.bytes.count);

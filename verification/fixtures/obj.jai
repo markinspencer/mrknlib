@@ -536,7 +536,8 @@ check_limits :: () {
     }
 
     append(*long, "Kd none\n");
-    write("late.mtl", builder_to_string(*long));
+    late := builder_to_string(*long);
+    write("late.mtl", late);
     respelled: String_Builder;
     for 1..10 {
         append(*respelled, "mtllib ");
@@ -545,7 +546,10 @@ check_limits :: () {
     }
     BYTES_OF_TWO, STEPS_OF_THREE :: 50000, 70000;
     file := mrknlib.Obj_File.{allowance = .{bytes = BYTES_OF_TWO, steps = STEPS_OF_THREE}};
+    read_before := bytes_read_from_files();
     error := open(*file, tprint("%1%2f 1 2 3\n", builder_to_string(*respelled), POINTS), in_folder("limited.obj"));
+    times_read := (bytes_read_from_files() - read_before) / late.count;
+    require(times_read == 3, "a damaged material file with ten names and steps for three is read % times", times_read);
     require(!error && messages.count == 10, "a damaged material file with ten names gives the messages % and the error \"%\"", messages, error);
     for messages {
         reason := ifx it_index < 3 then "Line 1002" else "134,217,728 steps";

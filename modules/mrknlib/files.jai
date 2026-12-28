@@ -142,6 +142,12 @@ can_load_file :: (file_name: string) -> bool {
     return exists && !directory;
 }
 
+size_on_disk :: (file_name: string) -> s64 {
+    if load_file_data_callback return 0;
+    _, size := File_Utilities.file_modtime_and_size(file_name);
+    return size;
+}
+
 constant_name :: (file_name: string, ending: string) -> string {
     name := tprint("%1%2", String.basename(file_name), ending);
     for * name it.* = ifx is_alnum(it.*) then to_upper(it.*) else #char "_";

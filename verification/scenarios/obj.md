@@ -56,7 +56,7 @@ The expected values come from the numbers in the files, calculated by hand. The
 | Each bit of the OBJ text flipped | An error, or a model whose arrays fit together. Nothing left in memory. |
 | Every memory limit from 0 up to what one triangle needs | An error about 1 GiB, nothing left in memory |
 | 1000 meshes, 1000 materials or a long material file past the limit | An error for the meshes, a warning for the materials |
-| A damaged material file under ten names, with steps for three and memory for two | A warning with its line three times, then seven with the limit of 134,217,728 steps |
+| A damaged material file under ten names, with steps for three and memory for two | A warning with its line three times, then seven with the limit of 134,217,728 steps. Windows counts the bytes of three reads. |
 | 257 material files | An error in the line of the last one |
 | 100 materials with a picture of 3 MB that cannot be read | The same error for each, after less than a second of processor time and with less than 200 MB requested |
 
