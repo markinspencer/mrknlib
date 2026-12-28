@@ -217,6 +217,10 @@ INVALID = [
 NO_LIST = "work was recorded outside an open command list"
 NOT_CLOSED = "has no closed recording"
 BROKEN_DRAWS = [
+    ("mesh copy on a different list", replace("TRACE mesh_copy ", "other", "TRACE mesh_copy"), "mesh copy on the wrong command list"),
+    ("repeated mesh copy", repeat("TRACE mesh_copy"), "repeated mesh copy"),
+    ("missing mesh copy", drop("TRACE mesh_copy"), "draw before the staged mesh was copied"),
+    ("mesh copy without indices", replace(r"TRACE mesh_copy(?: \S+){5} ", 80, "TRACE mesh_copy"), "incomplete mesh transfer"),
     ("every mesh binding removed", remove_bindings, "a draw has no vertex buffer at slot 0"),
     ("no vertex buffer", drop(RESIZED, VERTICES), "a draw has no vertex buffer at slot 0"),
     ("no index buffer", drop(RESIZED, INDICES), "an indexed draw has no index buffer"),

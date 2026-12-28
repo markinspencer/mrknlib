@@ -16,7 +16,7 @@ if ($LASTEXITCODE) { throw 'Vulkan shaders failed' }
 jaic verification/fixtures/solid_mesh.jai -import_dir modules -exe "$vk/solid_mesh.exe"
 if ($LASTEXITCODE) { throw 'Vulkan fixture build failed' }
 
-$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_LUNARG_api_dump;VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_DETAILED = 'true'
@@ -166,17 +166,20 @@ unpresented or unfinished submission fails. The check then compares the
 order of uploads, frames, rejected signals, shutdowns and markers with the
 expected history, so a matching total cannot hide a missing or repeated step.
 
-`stage` also routes each native call that feeds a draw through a
-[wrapper](../fixtures/d3d12_calls.jai) that prints its arguments. The check
-uses those arguments to decide what each draw reads.
+`stage` routes `CopyBufferRegion`, pipeline selection, vertex and index
+bindings and draws through [wrappers](../fixtures/d3d12_calls.jai) that
+print the native arguments. The check uses them to decide what each draw reads.
 
 - The active pipeline declares the slots it reads. Each of them needs a
   buffer that is still allocated. Buffers at other slots do not count.
 - An indexed draw takes its mesh vertices and its indices from the same
   mesh, each from the position where the upload wrote them. Other draws do
   not read a mesh.
-- A second upload before the first draw replaces the index data. The draw
-  uses every index, and each triangle has three different vertices.
+- For each staged quad, the copy must use its command list and read the
+  recorded range of the staging buffer into byte zero of that mesh. The
+  check rejects a second copy or a write over a range still in use. A new
+  index write before the copy replaces the earlier data. The draw uses every
+  index, and each triangle has three different vertices.
 - Bindings and draws belong to one command list. It must open, close and
   execute without an error, in that order.
 

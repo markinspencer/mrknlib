@@ -558,13 +558,14 @@ class Vulkan(lighting_trace.Vulkan):
         self.use(commands, target)
 
     def write(self, event, address, *values):
-        if event == "staged":
-            return self.trace.staged(address, *values)
         pointer = f"{int(address.replace('_', ''), 16):016X}"
         require(pointer in self.mapped, f"the trace check cannot read a write through {address}, which no vkMapMemory call filled")
         memory, start = self.mapped[pointer], self.starts[pointer]
         buffers = [buffer for buffer, held in self.memory.items() if held == memory and self.placed[buffer][0] == start]
         require(buffers, f"mesh data was written to {address}, which maps the start of no live buffer")
+        if event == "staged":
+            commands, target, *rest = values
+            values = [f"{int(commands, 16):016X}", f"{int(target, 16):016X}", *rest]
         for buffer in buffers:
             getattr(self.trace, event)(buffer, *values)
 

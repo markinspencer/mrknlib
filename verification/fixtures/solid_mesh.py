@@ -2,6 +2,7 @@ import argparse
 import re
 import shutil
 from contextlib import contextmanager
+from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
 from typing import NamedTuple
@@ -61,9 +62,6 @@ TRACE = [
     after('    if hr < 0 return null, failure("CreateCommittedResource", hr);\n',
           '    print("TRACE create % % %x% %\\n", resource, desc.Dimension, desc.Width, desc.Height,\n'
           '          ifx desc.Dimension == .BUFFER then ID3D12Resource_GetGPUVirtualAddress(resource) else 0);\n'),
-    after("        copy := *copies[i];\n", """        print("TRACE mesh_copy % % % % % %\\n", renderer.commands, source, copy.destination,
-              copy.region.srcOffset, copy.region.dstOffset, copy.region.size);
-"""),
     before("    hr := ID3D12CommandAllocator_Reset(allocator);\n",
            '    print("TRACE reset %/%\\n", ID3D12Fence_GetCompletedValue(fence), submitted);\n'),
     after("    submitted += 1;\n", '    print("TRACE signal %\\n", submitted);\n'),
@@ -140,6 +138,13 @@ def stage(output, d3d12, vulkan):
         if name == D3D12:
             sources = {path: trace_calls(source) for path, source in sources.items()}
             sources[main] += "\n#scope_module\n" + CALLS.read_text(encoding="utf-8")
+        else:
+            sources[main] += """
+#scope_module
+trace_mesh_source :: inline () -> *void {
+    return *renderer.mesh_staging.mapped;
+}
+"""
         for path, source in sources.items():
             path.write_text(source, encoding="utf-8")
     staging = output / "mrknlib/mesh_staging.jai"
@@ -148,8 +153,9 @@ def stage(output, d3d12, vulkan):
     require(source.count(anchor) == 1, "cannot locate staged mesh arrays")
     staging.write_text(source.replace(anchor, anchor + """        if buffer == .INDICES {
             indices: [] u32 = .{amount, xx place};
-            print("TRACE staged % % %\\n", renderer.mesh_staging.copies[renderer.mesh_staging.count - 1].region.srcOffset,
-                  offset, indices);
+            start := place - renderer.mesh_staging.mapped - offset;
+            print("TRACE staged % % % % % %\\n", trace_mesh_source(), renderer.commands, cast(*void) mesh_destination(mesh),
+                  start, offset, indices);
         }
 """), encoding="utf-8")
     print(f"Prepared traced modules in {output}")
@@ -180,6 +186,16 @@ class Recording:
         self.pipeline, self.vertex_buffers, self.index_buffer, self.bound = pipeline, {}, 0, None
         self.copies, self.draws, self.used, self.closed = [], [], set(), False
         self.fence, self.presented, self.complete = 0, False, False
+
+
+@dataclass
+class StagedMesh:
+    commands: str
+    source: Resource
+    span: range
+    indices: int
+    order: tuple
+    copy: Recording = None
 
 
 class Trace:
@@ -230,13 +246,33 @@ class Trace:
                 f"the mesh data of {details} changed after its first use")
         self.meshes[serial] = self.meshes.get(serial, Mesh_Data())._replace(**data)
 
-    def staged(self, start, offset, *order):
-        self.staging[start] = int(offset), tuple(int(index.strip("[,]")) for index in order)
+    def staged(self, source, commands, target, start, offset, *order):
+        indices = tuple(int(index.strip("[,]")) for index in order)
+        span = range(int(start), int(start) + int(offset) + 4 * len(indices))
+        require(source in self.live and target in self.live, "mesh staged outside its buffer lifetime")
+        buffer, mesh = self.live[source], self.live[target]
+        require(0 <= span.start < span.stop <= len(buffer.addresses), "mesh staging write outside the source buffer")
+        for serial, previous in self.staging.items():
+            if previous.source != buffer or span.stop <= previous.span.start or span.start >= previous.span.stop:
+                continue
+            if previous.copy:
+                require(previous.copy.complete, "mesh staging overwritten before its copy completed")
+            else:
+                require(serial == mesh.serial, "mesh staging overwrote another pending mesh")
+        self.staging[mesh.serial] = StagedMesh(commands, buffer, span, int(offset), indices)
 
     def mesh_copy(self, command_list, source, target, start, destination, size):
-        offset, order = self.staging.pop(start)
-        require(destination == "0" and int(size) == offset + 4 * len(order), "incomplete mesh transfer")
-        self.write_mesh(target, vertices=0, indices=offset, order=order)
+        require(target in self.live, "mesh copy to a buffer outside its lifetime")
+        staged = self.staging.get(self.live[target].serial)
+        require(staged, "mesh copy to a buffer without staged data")
+        require(not staged.copy, "repeated mesh copy")
+        require(command_list == staged.commands, "mesh copy on the wrong command list")
+        require(self.live.get(source) == staged.source, "mesh copy from the wrong source buffer")
+        require(int(start) == staged.span.start, "mesh copy from the wrong staging offset")
+        require(destination == "0", "mesh copy to the wrong destination offset")
+        require(int(size) == len(staged.span), "incomplete mesh transfer")
+        staged.copy = self.recording(command_list)
+        self.write_mesh(target, vertices=0, indices=staged.indices, order=staged.order)
         self.use(command_list, source)
         self.use(command_list, target)
 
@@ -284,6 +320,10 @@ class Trace:
         sources = self.read_vertices(command_list)
         require(recording.index_buffer, "an indexed draw has no index buffer in its command list")
         serial, details, start = self.locate(command_list, recording.index_buffer)
+        staged = self.staging.get(serial)
+        if staged:
+            require(staged.copy, "draw before the staged mesh was copied")
+            require(staged.copy is recording or staged.copy in self.submissions, "draw before the mesh copy was submitted")
         mesh = self.meshes.get(serial, Mesh_Data())
         require(mesh.order, f"a draw takes indices from {details}, which holds none")
         require(start == mesh.indices, f"the index buffer of {details} starts at byte {start}, its data at {mesh.indices}")
@@ -384,6 +424,7 @@ class Trace:
         require(all(handle not in work.used for work in self.recordings.values()) and (not last_use or last_use.complete),
                 f"released {details} before its last use completed")
         require(references == "0", f"{details} kept {references} references")
+        self.staging.pop(self.live[handle].serial, None)
         del self.live[handle]
 
     def mark(self, marker):

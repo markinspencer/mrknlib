@@ -1,3 +1,13 @@
+trace_mesh_source :: inline () -> *void {
+    return renderer.mesh_staging.source;
+}
+
+traced_ID3D12GraphicsCommandList_CopyBufferRegion :: (commands: *ID3D12GraphicsCommandList, target: *ID3D12Resource,
+                                                      destination: u64, source: *ID3D12Resource, start: u64, size: u64) {
+    print("TRACE mesh_copy % % % % % %\n", commands, source, target, start, destination, size);
+    ID3D12GraphicsCommandList_CopyBufferRegion(commands, target, destination, source, start, size);
+}
+
 
 traced_ID3D12Device_CreateGraphicsPipelineState :: (device: *ID3D12Device, desc: *D3D12_GRAPHICS_PIPELINE_STATE_DESC,
                                                     iid: *Win.IID, pipeline: **void) -> s32 {

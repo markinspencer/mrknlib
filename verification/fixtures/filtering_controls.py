@@ -99,8 +99,23 @@ class Log:
     def drop_draw(self):
         del self.entries[self.draw(FIRST, MARKER_DRAW)]
 
+    def mesh_copy(self):
+        return self.index(self.MESH_COPY, self.index(RESTARTED))
+
+    def overlap_pending_meshes(self):
+        second = self.index("TRACE staged ", self.index("TRACE staged ") + 1)
+        self.write(second, r"^TRACE staged(?: \S+){3} ", 100)
+
+    def overwrite_staging(self):
+        copy = self.mesh_copy()
+        write = self.last("TRACE staged ", copy)
+        self.entries.insert(self.index(self.WAIT, copy), self.entries[write])
+
     def draw_one_triangle(self):
         self.count_indices(3)
+        write = self.last("TRACE staged ", self.mesh_copy())
+        self.entries[write] = re.sub(r"\[.*\]", "[0, 1, 2]", self.entries[write])
+        self.change_copy("size", 80 + 3 * 4)
 
     def create_while_rejecting(self):
         end = self.index("END rejected uploads")
@@ -186,6 +201,15 @@ class Log:
 
 
 class D3d12(Log):
+    MESH_COPY = "TRACE mesh_copy "
+
+    def change_copy(self, key, value):
+        index = self.mesh_copy()
+        fields = self.entries[index].split()
+        field = ("commands", "srcBuffer", "dstBuffer", "srcOffset", "dstOffset", "size").index(key)
+        fields[2 + field] = str(value) if value is not None else fields[4]
+        self.entries[index] = " ".join(fields) + "\n"
+
     def drop_sampler(self):
         del self.entries[self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAWS[0]))]
 
@@ -353,6 +377,12 @@ class Allocation:
 
 
 class Vulkan(Log):
+    MESH_COPY = "vkCmdCopyBuffer("
+
+    def change_copy(self, key, value):
+        index = self.mesh_copy()
+        self.set(index, **{key: field(self.entries[index], "dstBuffer") if value is None else value})
+
     BIND, SELECT = "vkCmdBindDescriptorSets(", "vkCmdBindPipeline("
     DRAWS, WAIT, SUBMIT = ("vkCmdDraw(", "vkCmdDrawIndexed("), "vkWaitForFences(", "vkQueueSubmit("
     BEGUN, CREATED = "vkBeginCommandBuffer(", ("vkCreateImage(", "vkCreateBuffer(")
@@ -899,7 +929,18 @@ BROKEN = [
     ("lit draw with the unlit pipeline", lambda log: log.draw_like(LIT_DRAW, LINEAR_DRAWS[0]), borrowed(LIT_DRAW, LINEAR_DRAWS[0])),
     ("draw missing", lambda log: log.drop_draw(), "first has 19 draws, expected 20"),
     ("extra draw", lambda log: log.repeat(log.draw(FIRST, MARKER_DRAW)), "first has 21 draws, expected 20"),
-    ("mesh of one triangle", lambda log: log.draw_one_triangle(), "a draw of 3 indices reads a mesh that holds 6"),
+    ("draw of only one triangle", lambda log: log.count_indices(3), "a draw of 3 indices reads a mesh that holds 6"),
+    ("mesh of one triangle", lambda log: log.draw_one_triangle(), "expected six indices, got 3"),
+    ("missing mesh copy", lambda log: log.entries.pop(log.mesh_copy()), "draw before the staged mesh was copied"),
+    ("repeated mesh copy", lambda log: log.repeat(log.mesh_copy()), "repeated mesh copy"),
+    ("mesh copy after its draw", lambda log: log.move(log.mesh_copy(), log.draw(RESTARTED, 0) + 1),
+     "draw before the staged mesh was copied"),
+    ("mesh copy from itself", lambda log: log.change_copy("srcBuffer", None), "mesh copy from the wrong source buffer"),
+    ("misplaced source", lambda log: log.change_copy("srcOffset", 4), "mesh copy from the wrong staging offset"),
+    ("misplaced destination", lambda log: log.change_copy("dstOffset", 4), "mesh copy to the wrong destination offset"),
+    ("mesh copy without indices", lambda log: log.change_copy("size", 80), "incomplete mesh transfer"),
+    ("overlapping pending meshes", lambda log: log.overlap_pending_meshes(), "mesh staging overwrote another pending mesh"),
+    ("mesh staging reused during execution", lambda log: log.overwrite_staging(), "mesh staging overwritten before its copy completed"),
     ("texture destroyed before the wait", lambda log: log.destroy_early("texture"), pending("TEXTURE2D 1x1")),
     ("texture destroyed before its frame", lambda log: log.destroy_before_frame("texture"),
      r"(?:draw 0 in restarted \(smooth\) reads a view of a released texture|\w+ was used outside its lifetime)"),

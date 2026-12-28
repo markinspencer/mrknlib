@@ -12,7 +12,7 @@ Windows x64 desktop at 100% scale. Leave each fixture visible until it closes.
 ```powershell
 $python = 'verification/.venv/Scripts/python.exe'
 $run = (New-Item -ItemType Directory "verification/runs/filtering-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
-$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation;VK_LAYER_LUNARG_api_dump'
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_LUNARG_api_dump;VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_DETAILED = 'true'
@@ -138,7 +138,10 @@ The [trace check](../fixtures/filtering_trace.py) compares both renderers with
 one expected history of uploads, sampled levels, draws and shutdowns. It
 follows allocations, submissions and waits with the
 [lighting trace readers](lighting.md#trace-native-work-and-recover-from-a-failed-upload).
-It replays pipelines, descriptors and bindings and looks up what is in effect
+Keep the API dump layer first so its buffer handles match the ones the
+fixture sees before validation translates them. The reader reports validation
+errors before checking the history. It replays pipelines, descriptors and
+bindings and looks up what is in effect
 at every draw. The [contract](#know-what-each-check-proves) states its limits.
 `stage` copies `modules` to a disposable folder and prints a digest of every
 level as the upload stages it. The [last section](#test-the-checks) judges
@@ -193,6 +196,11 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   in `vkCmdCopyBuffer`. Direct3D 12 reports `CopyTextureRegion` for textures
   and `CopyBufferRegion` for staged meshes. The staging script rejects other
   copy or resolve commands in the main module or texture code.
+- Each fixture mesh fits in one staging range. At the index write the trace
+  records the mesh, the staging buffer and the range ending with those indices.
+  The native copy must match the command list, both buffers, both offsets and
+  the full byte count before the draw. Overlapping writes must wait for the
+  copy to complete. These fixtures do not check split copies or vertex values.
 - A nearest or linear draw may read only level zero. A trilinear draw must
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
   and the only level of the 1 by 1 texture.
@@ -429,6 +437,9 @@ failure, and so is a check that cannot read its input.
 - For `base`, expect the wrong level count in the first frame and a wrong
   trilinear strip at (312, 154). For `chain`, expect seven levels without
   blending and a wrong lit linear panel at (120, 112) in `variants.bmp`.
+- Mesh controls drop, repeat, move, shorten and redirect copies. They also
+  overlap pending ranges and overwrite one before its fence completes.
+  Shortening both the mesh and its draw must reach `expected six indices`.
 - Broken traces change view ranges, samplers, sprite textures, image and buffer
   sizes, levels, written and copied layouts, memory requirements, bound and
   mapped offsets, release order, waits, work and cleanup in the failed upload,
