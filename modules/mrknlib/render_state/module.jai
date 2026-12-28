@@ -79,7 +79,6 @@ Frame :: struct {
     shapes: Shapes_Texture;
     clip_planes: Clip_Planes;
     reported_error: string;
-    given_warnings: [..] string;
 }
 
 frame: Frame;
@@ -112,7 +111,6 @@ release_frame_storage :: () {
     array_free(frame.shaders.textures);
     array_free(frame.batches);
     free(frame.reported_error.data, context.default_allocator);
-    array_free(frame.given_warnings);
     frame = .{};
 }
 
@@ -153,10 +151,6 @@ drop_drawings_after :: (mark: Drawing_Mark) {
     frame.meshes.count, frame.batches.count, frame.window_has_depth = mark.meshes, mark.batches, mark.window_has_depth;
     using frame.shaders;
     setups.count, values.count, textures.count = mark.setups, mark.values, mark.textures;
-}
-
-needs_vulkan :: ($operation: string, $circumstance := "") -> string {
-    return #run tprint("%()% needs the Vulkan renderer. Direct3D 12 does not support it yet.", operation, circumstance);
 }
 
 finite_point :: (point: Vector2) -> bool {

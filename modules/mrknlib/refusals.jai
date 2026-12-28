@@ -8,21 +8,8 @@ draw_2d_scope_error :: ($operation: string) -> string {
     return shader_error();
 }
 
-refused_without_vulkan :: ($operation: string, $circumstance := "") -> string {
-    return warned_once(needs_vulkan(operation, circumstance));
-}
-
 #scope_file
 
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
 #import "Basic";
-
-warned_once :: (error: string) -> string {
-    if !is_window_ready() return error;
-    for frame.given_warnings if it == error return error;
-    if !frame.given_warnings.data frame.given_warnings.allocator = context.default_allocator;
-    array_add(*frame.given_warnings, error);
-    logging.warn("%", error);
-    return error;
-}
