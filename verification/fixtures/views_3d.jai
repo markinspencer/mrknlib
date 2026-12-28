@@ -641,6 +641,81 @@ check_colors_above_white :: () {
     accept(#code unload_render_texture(target));
 }
 
+KINDS :: Color.[ORANGE, LIME, VIOLET, SKYBLUE, GOLD];
+ALL_HIDDEN :: Color.[HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN];
+
+draw_every_kind :: (y: float32, distance: float32, colors: [5] Color) {
+    draw_box(20, y, 30, 30, distance, colors[0]);
+    accept(#code draw_line_3d(at(70, y + 0.5, distance), at(110, y + 0.5, distance), colors[1]));
+    accept(#code draw_mesh(quad, colored(colors[2]), matrix_of(box(120, y, 30, 30, distance))));
+    accept(#code draw_mesh_instanced(quad, colored(WHITE), .[matrix_of(box(170, y, 30, 30, distance))], .[colors[3]]));
+    accept(#code draw_lit_mesh(lit_quad, lighting = .{ambient = 1, intensity = 0}, transform = box(220, y, 30, 30, distance), tint = colors[4]));
+}
+
+paint_every_kind :: (x: s64, y: s64) {
+    paint(*expected, x + 20, y, 30, 30, KINDS[0]);
+    paint(*expected, x + 70, y, 40, 1, KINDS[1]);
+    paint(*expected, x + 120, y, 30, 30, KINDS[2]);
+    paint(*expected, x + 170, y, 30, 30, KINDS[3]);
+    paint(*expected, x + 220, y, 30, 30, KINDS[4]);
+}
+
+resize_window :: (width: s32, height: s32) {
+    accept(#code set_window_size(width, height));
+    poll_input_events();
+    check(get_screen_width() == width && get_screen_height() == height, "the window did not take the new size");
+}
+
+check_resizing_in_an_open_view :: () {
+    ADDED :: 40;
+    width, height := get_screen_width(), get_screen_height();
+    start_frame();
+    begin_view();
+    draw_every_kind(20, 200, ALL_HIDDEN);
+    resize_window(width + ADDED, height);
+    draw_box(-ADDED, 0, xx (width + 2 * ADDED), xx height, 100, DARKGRAY);
+    draw_every_kind(20, 50, KINDS);
+    end_view();
+    start_picture(*expected, width + ADDED, height, DARKGRAY);
+    paint_every_kind(ADDED / 2, 20);
+    show("resized-window");
+
+    target := new_target(260, 60);
+    start_frame();
+    begin_target(target, GRAY);
+    begin_target_view(target);
+    draw_every_kind(15, 200, ALL_HIDDEN);
+    resize_window(width, height);
+    unchanged, error := resize_render_texture(target, 100, 40);
+    check(!unchanged.id && error == "Call end_texture_mode() before resizing the active render texture.", error);
+    draw_every_kind(15, 50, KINDS);
+    accept(#code end_mode_3d());
+    accept(#code end_texture_mode());
+    accept(#code draw_texture(target.texture, 0, 100));
+
+    begin_view();
+    draw_every_kind(20, 200, ALL_HIDDEN);
+    target, error = resize_render_texture(target, 100, 40);
+    check(!error, error);
+    draw_every_kind(20, 50, KINDS);
+    end_view();
+    begin_target(target, LIME);
+    begin_target_view(target);
+    draw_box(10, 10, 60, 20, 100, BLUE);
+    accept(#code end_mode_3d());
+    accept(#code end_texture_mode());
+    accept(#code draw_texture(target.texture, 280, 20));
+
+    start_picture(*expected, width, height, BACKGROUND);
+    paint(*expected, 0, 100, 260, 60, GRAY);
+    paint_every_kind(0, 115);
+    paint_every_kind(0, 20);
+    paint(*expected, 280, 20, 100, 40, LIME);
+    paint(*expected, 290, 30, 60, 20, BLUE);
+    show("resized-target");
+    accept(#code unload_render_texture(target));
+}
+
 cube_corner :: (index: int, edge: float32) -> Vector3 {
     half := edge / 2;
     return .{ifx index & 1 then half else -half, ifx index & 2 then half else -half, ifx index & 4 then half else -half};
@@ -820,6 +895,7 @@ check_all :: (name: string) {
         check_unloading_before_the_frame_ends();
         check_reading_with_waiting_draws();
         check_colors_above_white();
+        check_resizing_in_an_open_view();
     } else check_refusals_on_direct3d12(first_in_window = name != "resized");
     check_canceled_frames();
     check(unload_mesh(quad) && release_lit_mesh(lit_quad), "release the meshes");
@@ -834,9 +910,7 @@ main :: () {
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     check_all("first");
-    accept(#code set_window_size(420, 240));
-    poll_input_events();
-    check(get_screen_width() == 420 && get_screen_height() == 240, "the window did not take the new size");
+    resize_window(420, 240);
     check_all("resized");
     check_renderer(DRAWING_RENDERER, renderer_info());
     if VULKAN {

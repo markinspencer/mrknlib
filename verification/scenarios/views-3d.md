@@ -29,7 +29,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 57 matches on Vulkan, 30 on Direct3D 12, `PASS 3D views` and no
+Expect 63 matches on Vulkan, 30 on Direct3D 12, `PASS 3D views` and no
 validation message. The [fixture](../fixtures/views_3d.jai) compares every pixel
 with zero tolerance. It draws all scenes three times: at 400 by 200, after a resize
 to 420 by 240, and at 400 by 200 in a second window.
@@ -63,6 +63,8 @@ below is a pixel counted from the top left. Everything in magenta must stay hidd
 | `unloaded-targets`, `after-unloaded-targets` | Targets that are unloaded or resized right after their first 3D view, before the frame ends, leave this frame, a canceled one and the next one whole. A second unload is refused. The fixture also closes both windows right after such a frame, the second one before the frame ends. |
 | `reading` | Reading a target and making smaller levels for it while the window and the target wait to be drawn, inside an open view, leaves both pictures whole, although the target was drawn first. A mesh that is already released still shows. |
 | `colors-above-white` | A view in a target before `begin_drawing()`. Three times 200 in a target with 16 bit colors, drawn with a tint of 51, gives 120. |
+| `resized-window` | The window gets 40 pixels wider inside an open view. A triangle pair, a line, a mesh, an instance and a lit mesh that come next keep their size and move 20 pixels to the right with the middle of the window, although the same shapes were drawn before the resize. |
+| `resized-target` | A resize of the window leaves the open view of a render texture as it is, and the open target refuses to be resized. A resize of that target inside a view of the window leaves the view as it is, and the smaller target then shows its own view. |
 | `after-canceled-target` | A canceled frame leaves no depth in its render texture. |
 
 ## Check that the scenes catch mistakes
@@ -90,6 +92,9 @@ must fail.
 | Shift exact diagonals like other lines | `lines` |
 | Choose columns or rows for an exact diagonal without the tolerance | `lines` |
 | Use the size of the window for a view in a render texture | `target-and-window` |
+| Keep the projected axes of a mesh after a resize inside the view | `resized-window` |
+| Keep the old size in an open view of the window | `resized-window` |
+| Give the size of the window to an open view of a render texture | `resized-target` |
 | Never clear the depth of a render texture | `target-and-window` |
 | Clear only the color of a render texture that has a depth | `kept-depth` |
 | Leave out the queue reference of a new depth in `create_target_depth` | The program stops with an access violation at `unloaded-targets`, and the validation reports an invalid framebuffer |
