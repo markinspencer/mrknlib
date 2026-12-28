@@ -13,9 +13,9 @@ The steps [from the preview to `main`](#from-the-preview-to-main) are done, and 
 
 ## Vulkan first
 
-New 3D work goes to Vulkan. New calls that need nothing new from Direct3D 12 draw there too, such as a solid cube. What it cannot do yet returns the common error.
-The [interface note](API-3D.md#direct3d-12) lists these cases. What Direct3D 12 can draw today it still draws, under the new names. Two kinds of meshes are an exception.
-[#123](https://github.com/markinspencer/mrknlib/issues/123) adds them after R6, as [#110](https://github.com/markinspencer/mrknlib/issues/110) does for 2D.
+New 3D work went to Vulkan. New calls that needed nothing new from Direct3D 12 drew there too, such as a solid cube.
+[#123](https://github.com/markinspencer/mrknlib/issues/123) added the rest after R6, as [#110](https://github.com/markinspencer/mrknlib/issues/110) did for 2D.
+The [interface note](API-3D.md#direct3d-12) says what still differs.
 
 ## Tickets
 

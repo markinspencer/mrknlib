@@ -71,7 +71,7 @@ are verified.
 
 1. Name the public call with its parameters in the row, and what is still missing. The commits name the ticket.
 2. Add a small standalone example and a repeatable check with independent expected output, an edge case and a failure that the check detects. Use the group's suggested example where applicable.
-3. Link the review record in the last cell. Include the revision, compiler and module versions, commands, fixtures, expected and observed results, limitations and reviewer. Inspect rendered output on Vulkan and Direct3D 12. New R4 drawing gets its Direct3D 12 part [with #110](Release-3-4.md#release-checks). Use the actual public result for nonvisual behavior, such as a time interval, transformed point or captured audio.
+3. Link the review record in the last cell. Include the revision, compiler and module versions, commands, fixtures, expected and observed results, limitations and reviewer. Inspect rendered output on Vulkan and Direct3D 12. Use the actual public result for nonvisual behavior, such as a time interval, transformed point or captured audio.
 4. A row counts as verified only after the entire behavior passes. Remove the review link again when code or evidence changes. Refresh the totals and run the [inventory check](Parity/Audit.md). Review linked evidence separately.
 5. At R8, require all 765 rows and every supporting contract on the same reviewed Windows candidate. Missing devices or untested variants leave the corresponding work open. A future raylib release needs a separate comparison.
 

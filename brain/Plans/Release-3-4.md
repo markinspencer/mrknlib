@@ -4,17 +4,17 @@ Finish everything a 2D program needs, on Vulkan first, and fix its calls early.
 R3 covers [core](Parity/Core.md) and [math](Parity/Math.md). R4 covers [shapes](Parity/Shapes.md) and [images](Parity/Textures.md).
 
 **Both releases passed on 2026-12-27.** This plan records their order, the lock and the checks. The preview branches
-are no longer needed. Tests with physical devices ([#102](https://github.com/markinspencer/mrknlib/issues/102)) and the new drawing on Direct3D 12
-([#110](https://github.com/markinspencer/mrknlib/issues/110)) are still open.
+are no longer needed. The new drawing on Direct3D 12 followed with [#110](https://github.com/markinspencer/mrknlib/issues/110).
+Tests with physical devices ([#102](https://github.com/markinspencer/mrknlib/issues/102)) are still open.
 
 The maintainer authorized both releases on 2026-12-26. They ran side by side and did not wait for the
 [last R2b checks](Release-2b.md#scope-and-order).
 
 ## Vulkan first
 
-New 2D work goes to Vulkan. New Direct3D 12 work follows once Vulkan works, not beside it.
-What Direct3D 12 can do today keeps working. A new drawing call returns a clear error there until
-[#110](https://github.com/markinspencer/mrknlib/issues/110) adds it.
+New 2D work went to Vulkan. Direct3D 12 followed once Vulkan worked, not beside it.
+What it could do before kept working. A new drawing call returned a clear error there until
+[#110](https://github.com/markinspencer/mrknlib/issues/110) added it.
 
 ## Preview first, full checks after
 
@@ -205,7 +205,7 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
   other compressed formats in R8. The calls stay the same.
 - **The long timing comparison after R4.** It runs with the [static mesh storage](Mesh-storage.md#revisions-to-compare).
   Until then only the quick checks can show a slowdown since R2b.
-- **R4b.** #110 has no milestone and no version yet.
+- **R4b.** #110 is done. It has no milestone and no version of its own.
 
 ## Expected dates
 

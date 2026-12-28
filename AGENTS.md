@@ -7,8 +7,8 @@ Limit changes to repository preparation until the user authorizes library or gam
 R3, R4 and R6 are finished with Vulkan as the first renderer. The locked 2D and 3D interfaces follow
 the [compatibility rules of the roadmap](brain/Plans/Roadmap.md#which-calls-stay-stable). The authorized work is now the
 [performance after 3D](brain/Plans/Roadmap.md#performance-after-3d) with static mesh storage, #57 and #58,
-and the new drawing on Direct3D 12, #110 and #123. Existing Direct3D 12 behavior must still build
-and pass a short check before each merge into `main`. R5, R7 and frame overlap still need
+and the last part of #123. Both renderers draw every 2D and 3D call and must
+build and pass a short check before each merge into `main`. R5, R7 and frame overlap still need
 their own authorization.
 
 ## Local conventions

@@ -56,11 +56,13 @@ game needs the Visual C++ runtime, installed or beside it. [#124](https://github
 
 ### Performance after 3D
 
-- Samplers instead of texel reads for filter and wrap
 - [Static mesh storage](Mesh-storage.md) with #57 and #58, and the long timing comparison with R2b
 - Single `draw_mesh` calls. The [comparison for #104](https://github.com/markinspencer/mrknlib/issues/104) measured about 2.2 ms per Vulkan frame with 10,000 of them, against 1.8 ms with `v0.2.1`.
 - Whatever else the measurements of the finished 2D and 3D calls show
-- The new drawing of R4 on Direct3D 12 with [#110](https://github.com/markinspencer/mrknlib/issues/110), and that of R6 with [#123](https://github.com/markinspencer/mrknlib/issues/123)
+- The last part of [#123](https://github.com/markinspencer/mrknlib/issues/123), which removes the old calls for lit meshes. Direct3D 12 already draws everything of R4 and R6.
+
+Filter and wrap keep reading texels in the shader. A trial with samplers saved at most 0.36 ms per frame, for four repeating layers over a
+whole window of 1920 x 1080 on Direct3D 12. It made plain sprites slower on Vulkan and changed pixels. Try it again only if a game needs such layers.
 
 Frame overlap (#79) stays separate. It needs a proven stall and its own authorization.
 
@@ -94,7 +96,7 @@ The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-pat
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
 3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Use the [Vulkan release checklist](../../verification/scenarios/release-2.md) for R2. R2b uses the [full Windows checklist](../../verification/scenarios/windows.md) on both renderers. R3 and R4 use the [checks of their plan](Release-3-4.md#full-checks-per-ticket). Run the affected checks for every release. Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.
-5. Close the release only when all its targets and promised subsets pass. R3 and R4 may leave only the [rows for #102 and #110](Release-3-4.md#release-checks) open. Keep unfinished work visible. R8 requires the full inventory again, including capabilities verified in earlier releases.
+5. Close the release only when all its targets and promised subsets pass. R3 may leave only the [rows for #102](Release-3-4.md#release-checks) open. Keep unfinished work visible. R8 requires the full inventory again, including capabilities verified in earlier releases.
 
 ## Design priorities
 
