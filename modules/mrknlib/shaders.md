@@ -390,9 +390,10 @@ A long shader with many loops loads slowly. raylib's `raymarching.fs` takes abou
 - With `.ANISOTROPIC_4X`, `_8X` and `_16X` the graphics driver chooses the samples that `texture()` and
   `textureGrad()` mix, and it chooses others for each renderer. On a fine checkerboard the colors
   differed by up to 37 of 255. The other [filters](textures.md#filter) give the same picture on both.
-- Thin 3D lines with a shader and the edges of `draw_model_wires` can have single other pixels, because each renderer has its own
-  rule for a line that passes between two pixels. In a window with `.MSAA_4X_HINT` they are the same. Direct3D 12 needs
-  Windows 11 24H2 and a recent graphics driver for that. Otherwise these lines are 1.4 pixels wide there and not 1.
+- Thin 3D lines with a shader and the edges of `draw_model_wires` can differ by single pixels, because each
+  renderer has its own rule for a line that passes between two pixels. In a window with `.MSAA_4X_HINT` they
+  are the same. Direct3D 12 needs Windows 11 24H2 and a recent graphics driver for that. Otherwise these
+  lines are 1.4 pixels wide there and not 1.
 
 ## Limits
 
@@ -404,6 +405,8 @@ A long shader with many loops loads slowly. raylib's `raymarching.fs` takes abou
   type `vec4`. Each element of a list of `float` or `vec3` takes as much as a `vec4`.
 - A shader reads at most 16 textures.
 - The text needs `#version 140` or newer.
+- In 2D `gl_FrontFacing` is false for textures, circles and thick lines on both renderers. In raylib it is true
+  there. In 3D it is the same as in raylib.
 - In rare texts the library cannot read the start values, for example with `gl_VertexIndex` in place of
   `gl_VertexID`. They are 0 then, and `load_shader` writes a warning to the log. Set them yourself.
 
