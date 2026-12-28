@@ -1,13 +1,15 @@
 #scope_module
 
-STAGE_MESHES :: #run stage_meshes_by_request();
+STAGE_MESHES :: #run use_mesh_staging();
 
-stage_meshes_by_request :: () -> bool {
+use_mesh_staging :: () -> bool {
     Compiler :: #import "Compiler";
+    stage := true;
     for arg: Compiler.get_build_options().compile_time_command_line {
         if arg == "force_mesh_staging" return true;
+        if arg == "host_mesh_storage" stage = false;
     }
-    return false;
+    return stage;
 }
 
 MESH_STAGE_BYTES :: 16 * 1024 * 1024;
