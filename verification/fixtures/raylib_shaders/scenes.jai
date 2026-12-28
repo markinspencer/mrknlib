@@ -208,7 +208,7 @@ run_scenes :: () {
     run(spotlight, "spotlight");
     run(rounded_rectangle, "rounded_rectangle");
     run(raymarching, "raymarching");
-    if draws_3d() run(world, "world");
+    run(world, "world");
     close_window();
 }
 

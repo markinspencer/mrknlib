@@ -195,32 +195,30 @@ release_shaders :: () {
     programs.release_all();
 }
 
-#if !D3D12 {
-    surface_shader :: (material: Material) -> Surface_Shader {
-        shader := material.shader;
-        surface := Surface_Shader.{shader = .{shader.id, automatic_locations(shader), frame.view.width, frame.view.height, true},
-                                   diffuse = color_of(material, .DIFFUSE), specular = color_of(material, .SPECULAR)};
-        for * surface.maps {
-            it.location = location_in(shader, cast(ShaderLocationIndex) (cast(s64) ShaderLocationIndex.MAP_DIFFUSE + it_index));
-            if it_index < material.maps.count it.texture_id = material.maps[it_index].texture.id;
-        }
-        return surface;
+surface_shader :: (material: Material) -> Surface_Shader {
+    shader := material.shader;
+    surface := Surface_Shader.{shader = .{shader.id, automatic_locations(shader), frame.view.width, frame.view.height, true},
+                               diffuse = color_of(material, .DIFFUSE), specular = color_of(material, .SPECULAR)};
+    for * surface.maps {
+        it.location = location_in(shader, cast(ShaderLocationIndex) (cast(s64) ShaderLocationIndex.MAP_DIFFUSE + it_index));
+        if it_index < material.maps.count it.texture_id = material.maps[it_index].texture.id;
     }
+    return surface;
+}
 
-    set_bone_matrices :: (shader: Shader, matrices: [] Matrix) {
-        program := programs.find(shader.id);
-        if write_bone_matrices(shader, matrices, program.values.data) program.version += 1;
-    }
+set_bone_matrices :: (shader: Shader, matrices: [] Matrix) {
+    program := programs.find(shader.id);
+    if write_bone_matrices(shader, matrices, program.values.data) program.version += 1;
+}
 
-    set_bone_matrices_of_last_draw :: (shader: Shader, matrices: [] Matrix) {
-        using frame.shaders;
-        write_bone_matrices(shader, matrices, values.data + setups[setups.count - 1].first_value_byte);
-    }
+set_bone_matrices_of_last_draw :: (shader: Shader, matrices: [] Matrix) {
+    using frame.shaders;
+    write_bone_matrices(shader, matrices, values.data + setups[setups.count - 1].first_value_byte);
+}
 
-    reads_input :: (shader: Shader, name: string) -> bool {
-        input := programs.find_input(programs.find(shader.id), name);
-        return input && input.live;
-    }
+reads_input :: (shader: Shader, name: string) -> bool {
+    input := programs.find_input(programs.find(shader.id), name);
+    return input && input.live;
 }
 
 #scope_file

@@ -13,10 +13,6 @@ check :: (ok: bool, reason: string) {
     exit(1);
 }
 
-draws_3d :: () -> bool {
-    return renderer_info().backend == .VULKAN;
-}
-
 open_window :: (width: int, height: int, title: string) {
     ok, error := init_window(width, height, title);
     check(ok, error);

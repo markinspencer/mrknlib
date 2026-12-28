@@ -221,16 +221,14 @@ draw_placed_model :: ($call: string, model: Model, position: Vector3, rotation_a
             drop_drawings_after(before);
             return error;
         }
-        #if !D3D12 if frame.shaders.setups.count > earlier_setups set_bone_matrices_of_last_draw(material.shader, model.bone_matrices);
+        if frame.shaders.setups.count > earlier_setups set_bone_matrices_of_last_draw(material.shader, model.bone_matrices);
     }
-    #if !D3D12 {
-        updated: Shader;
-        for model.meshes {
-            shader := model.materials[model.mesh_material[it_index]].shader;
-            if !shader.id || (shader.id == updated.id && shader.locs.data == updated.locs.data) continue;
-            set_bone_matrices(shader, model.bone_matrices);
-            updated = shader;
-        }
+    updated: Shader;
+    for model.meshes {
+        shader := model.materials[model.mesh_material[it_index]].shader;
+        if !shader.id || (shader.id == updated.id && shader.locs.data == updated.locs.data) continue;
+        set_bone_matrices(shader, model.bone_matrices);
+        updated = shader;
     }
     return "";
 }

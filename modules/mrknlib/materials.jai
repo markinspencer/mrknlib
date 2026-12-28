@@ -76,7 +76,6 @@ set_material_texture :: (material: *Material, map_type: MaterialMapIndex, textur
 material_error :: (material: Material) -> string {
     if material.id && !ownership.is_live(material.id, .MATERIAL) return MATERIAL_UNLOADED;
     if !material.shader.id return "";
-    #if D3D12 return refused_without_vulkan("draw_mesh", " with a shader in the material");
     return ifx is_shader_valid(material.shader) then "" else "The shader of this material is already unloaded.";
 }
 

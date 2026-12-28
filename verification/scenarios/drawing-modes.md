@@ -182,17 +182,3 @@ a yellow corner, so a mirrored or turned piece shows.
 - The last row shows two outlines that stay plain, a rounded outline thicker than
   its corners, the round ends of two splines, a linear spline that turns back, a
   closed sector outline, a ring across 0 degrees and a full circle.
-
-## Calls that need Vulkan
-
-```powershell
-Test-DrawingMode vulkan_only d3d12
-```
-
-[The fixture](../fixtures/vulkan_only.jai) makes a call that Direct3D 12 does
-not support yet. A mesh with a shader in its material must return `draw_mesh() with a
-shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.`
-The rectangles drawn before and after the call must appear unchanged. In three frames the
-callback of `set_trace_log_callback` must get one warning. A new window warns again. With
-the level `.ERROR` no warning comes.
-Expect `PASS Vulkan only`.

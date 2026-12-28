@@ -8,7 +8,6 @@ Win :: #import "Windows";
 TITLE :: "mrknlib cubemaps";
 WIDTH :: 400;
 HEIGHT :: 200;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 
 BRICK :: Color.{200, 100, 50, 255};
 FLAT :: "A samplerCube needs a cubemap from load_texture_cubemap(). This texture is flat.";
@@ -429,7 +428,7 @@ check_life_of_a_cubemap :: () {
     accept(#code set_shader_value_texture(sky_shader, location(sky_shader, "sky"), second));
     accept(#code unload_texture(second));
     accept(#code begin_mode_3d(window_camera()));
-    if VULKAN refuse("Provide a live cubemap. This one is already unloaded.", #code draw_square(material, 100, 10, 80, 20));
+    refuse("Provide a live cubemap. This one is already unloaded.", #code draw_square(material, 100, 10, 80, 20));
     accept(#code end_mode_3d());
     show("life-of-a-cubemap");
     accept(#code unload_shader(fresh));
@@ -521,10 +520,8 @@ check_all :: (name: string) {
                indices = .[0, 1, 2, 0, 2, 3]};
     accept(#code upload_mesh(*square, false));
     check_layouts();
-    if VULKAN {
-        check_sky();
-        check_maps_of_a_material();
-    }
+    check_sky();
+    check_maps_of_a_material();
     check_levels_and_filters();
     check_stages();
     check_life_of_a_cubemap();

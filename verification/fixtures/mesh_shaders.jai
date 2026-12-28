@@ -8,7 +8,6 @@ Win :: #import "Windows";
 TITLE :: "mrknlib shaders on meshes";
 WIDTH :: 400;
 HEIGHT :: 200;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 
 BRICK :: Color.{200, 100, 50, 255};
 SWAPPED_BRICK :: Color.{50, 100, 200, 255};
@@ -566,6 +565,36 @@ model_of :: (meshes: [] Mesh, materials: [] Material) -> Model {
     return .{transform = matrix_identity(), meshes = array_copy(meshes,, temp), materials = array_copy(materials,, temp), mesh_material = materials_of_meshes};
 }
 
+check_numbers_of_vertices :: () {
+    shader := shader_from(#string GLSL
+#version 330
+in vec3 vertexPosition;
+in mat4 instanceTransform;
+uniform mat4 mvp;
+out vec4 shade;
+void main() {
+    vec2 corners[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+    bool right = gl_VertexID < 4 && vertexPosition.xy == corners[gl_VertexID%4];
+    shade = right ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 1.0, 1.0);
+    gl_Position = mvp*instanceTransform*vec4(vertexPosition, 1.0);
+}
+GLSL, SHOW_SHADE);
+    material := material_with(shader);
+    start_frame();
+    begin_view();
+    accept(#code begin_shader_mode(swap));
+    draw_box(10, 10, 20, 20, 100, BRICK);
+    accept(#code end_shader_mode());
+    draw_square(material, 40, 10, 20, 20);
+    accept(#code draw_mesh_instanced(quad, material, .[place(70, 10, 20, 20), place(100, 10, 20, 20)]));
+    draw_square(material, 130, 10, 20, 20);
+    end_view();
+    paint(*expected, 10, 10, 20, 20, SWAPPED_BRICK);
+    for int.[40, 70, 100, 130] paint(*expected, it, 10, 20, 20, PURE_GREEN);
+    show("numbers-of-vertices");
+    accept(#code unload_shader(shader));
+}
+
 check_models :: () {
     TINT :: Color.{255, 51, 102, 255};
     first, second := square(), square();
@@ -944,47 +973,26 @@ check_bones :: () {
     accept(#code unload_shader(by_program));
 }
 
-check_direct3d12 :: () {
-    NEEDS_VULKAN :: "draw_mesh() with a shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-    shaded := load_material_default();
-    shaded.shader = shader_from("", SWAP);
-    model := model_of(.[quad], .[shaded]);
-    everywhere := place(0, 0, 400, 200);
-    check(!is_material_valid(shaded) && !is_model_valid(model), "a material with a shader is not valid on Direct3D 12");
-    start_frame();
-    begin_view();
-    refuse(NEEDS_VULKAN, #code draw_mesh(quad, shaded, everywhere));
-    refuse(NEEDS_VULKAN, #code draw_mesh_instanced(quad, shaded, .[everywhere]));
-    refuse(NEEDS_VULKAN, #code draw_model(model, at(0, 200, 100), 400));
-    draw_square(material_with(.{}, BRICK), 10, 10, 20, 20);
-    end_view();
-    paint(*expected, 10, 10, 20, 20, BRICK);
-    show("refused");
-    accept(#code unload_material(shaded));
-    check(!is_shader_valid(shaded.shader), "unload_material releases the shader");
-}
-
 check_all :: (name: string) {
     round = name;
     quad = square(texcoords = float32.[0, 1, 1, 1, 1, 0, 0, 0]);
-    if VULKAN {
-        swap = shader_from("", SWAP);
-        check_inputs();
-        check_tangents_after_the_upload();
-        check_matrices();
-        check_colors_and_maps();
-        check_elements_of_lists();
-        check_shader_mode_and_material();
-        check_releases_while_draws_wait();
-        check_copies();
-        check_models();
-        check_refused_draws();
-        check_canceled_frames();
-        check_light();
-        check_normals_point_outward();
-        check_bones();
-        accept(#code unload_shader(swap));
-    } else check_direct3d12();
+    swap = shader_from("", SWAP);
+    check_inputs();
+    check_tangents_after_the_upload();
+    check_matrices();
+    check_colors_and_maps();
+    check_elements_of_lists();
+    check_shader_mode_and_material();
+    check_releases_while_draws_wait();
+    check_copies();
+    check_numbers_of_vertices();
+    check_models();
+    check_refused_draws();
+    check_canceled_frames();
+    check_light();
+    check_normals_point_outward();
+    check_bones();
+    accept(#code unload_shader(swap));
     accept(#code unload_mesh(quad));
     reset_temporary_storage();
 }

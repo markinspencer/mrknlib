@@ -697,63 +697,58 @@ outside_view :: inline (center: [4] float32, maximum: [4] float64) -> bool {
            center[2] < -radius[2] || center[2] > max_w + radius[2];
 }
 
-#if D3D12 {
-    append_shaded_mesh :: (id: u64, look: Mesh_Look, material: Material, transform: Matrix) -> error: string { return ""; }
-    append_shaded_copies :: (id: u64, look: Mesh_Look, material: Material, transforms: [] Matrix, tints: [] Color) -> error: string { return ""; }
-} else {
-    append_shaded_mesh :: no_inline (id: u64, look: Mesh_Look, material: Material, transform: Matrix) -> error: string {
-        surface, error := shader_on(material);
-        if error return error;
-        if !is_finite(transform) return NOT_FINITE;
-        append_shaded(id, look, setup_of_mesh(surface, transform, transpose(matrix_invert(transform))));
-        return "";
-    }
+append_shaded_mesh :: no_inline (id: u64, look: Mesh_Look, material: Material, transform: Matrix) -> error: string {
+    surface, error := shader_on(material);
+    if error return error;
+    if !is_finite(transform) return NOT_FINITE;
+    append_shaded(id, look, setup_of_mesh(surface, transform, transpose(matrix_invert(transform))));
+    return "";
+}
 
-    append_shaded_copies :: no_inline (id: u64, look: Mesh_Look, material: Material, transforms: [] Matrix, tints: [] Color) -> error: string {
-        surface, error := shader_on(material);
-        if error return error;
-        if tints.count && !reads_input(material.shader, "instanceTint") {
-            return "The output of this shader does not use 'instanceTint'. Leave out the tints in this pass, or use the input in the shader.";
-        }
-        next:, error = reserve_copies(*frame.shaders.instances, transforms.count);
-        if error return error;
-        for * transforms {
-            if !is_finite(it.*) return NOT_FINITE;
-            copy := next + it_index;
-            for * columns_of(it.*) copy.transform[it_index] = it.component;
-            copy.tint = color_bytes(ifx tints.count then tints[it_index] else WHITE);
-        }
-        frame.shaders.instances.count += transforms.count;
-        append_shaded(id, look, setup_of_mesh(surface, matrix_identity(), matrix_identity()), xx transforms.count);
-        return "";
+append_shaded_copies :: no_inline (id: u64, look: Mesh_Look, material: Material, transforms: [] Matrix, tints: [] Color) -> error: string {
+    surface, error := shader_on(material);
+    if error return error;
+    if tints.count && !reads_input(material.shader, "instanceTint") {
+        return "The output of this shader does not use 'instanceTint'. Leave out the tints in this pass, or use the input in the shader.";
     }
-
-    NOT_FINITE :: "The transform of a mesh must be finite.";
-
-    is_finite :: (matrix: Matrix) -> bool {
-        sum: float32;
-        for matrix.floats sum += 0 * it;
-        return sum == 0;
+    next:, error = reserve_copies(*frame.shaders.instances, transforms.count);
+    if error return error;
+    for * transforms {
+        if !is_finite(it.*) return NOT_FINITE;
+        copy := next + it_index;
+        for * columns_of(it.*) copy.transform[it_index] = it.component;
+        copy.tint = color_bytes(ifx tints.count then tints[it_index] else WHITE);
     }
+    frame.shaders.instances.count += transforms.count;
+    append_shaded(id, look, setup_of_mesh(surface, matrix_identity(), matrix_identity()), xx transforms.count);
+    return "";
+}
 
-    shader_on :: (material: Material) -> Surface_Shader, error: string {
-        surface := surface_shader(material);
-        shown := shown_textures(surface);
-        for samplers_of(surface) if shown[it_index] {
-            look: Mesh_Look;
-            error := ifx it.cube then not_a_cubemap(shown[it_index]) else show_texture(*look, shown[it_index]);
-            if error return surface, error;
-        }
-        return surface, "";
-    }
+NOT_FINITE :: "The transform of a mesh must be finite.";
 
-    append_shaded :: (id: u64, look: Mesh_Look, setup: u32, copies: u32 = 0) {
-        arrays: u16;
-        for backend.mesh_facts(id).array_bytes if it arrays |= backend.array_bit(cast(renderer_types.MeshBuffer) it_index);
-        append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, .{}});
-        append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
-                    sampling = look.sampling, shader_setup = setup, mesh_arrays = arrays});
+is_finite :: (matrix: Matrix) -> bool {
+    sum: float32;
+    for matrix.floats sum += 0 * it;
+    return sum == 0;
+}
+
+shader_on :: (material: Material) -> Surface_Shader, error: string {
+    surface := surface_shader(material);
+    shown := shown_textures(surface);
+    for samplers_of(surface) if shown[it_index] {
+        look: Mesh_Look;
+        error := ifx it.cube then not_a_cubemap(shown[it_index]) else show_texture(*look, shown[it_index]);
+        if error return surface, error;
     }
+    return surface, "";
+}
+
+append_shaded :: (id: u64, look: Mesh_Look, setup: u32, copies: u32 = 0) {
+    arrays: u16;
+    for backend.mesh_facts(id).array_bytes if it arrays |= backend.array_bit(cast(renderer_types.MeshBuffer) it_index);
+    append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, .{}});
+    append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
+                sampling = look.sampling, shader_setup = setup, mesh_arrays = arrays});
 }
 
 append_mesh :: inline (id: u64, look: Mesh_Look, data := backend.Mesh_Data.{}, copies: u32 = 0) {
