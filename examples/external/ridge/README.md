@@ -22,6 +22,7 @@ $project = Join-Path $env:TEMP ("Signal Ridge " + [guid]::NewGuid())
 $assets = New-Item -ItemType Directory -Path "$project\assets"
 Copy-Item -Path "$lib\examples\external\ridge\*.jai" -Destination $project
 Copy-Item -LiteralPath "$lib\assets\images\patches.jpg","$lib\assets\images\alpha.png" -Destination $assets.FullName
+Copy-Item -LiteralPath "$lib\assets\shaders\sun.vs","$lib\assets\shaders\sun.fs" -Destination $assets.FullName
 Set-Location -LiteralPath $project
 & "$lib\tools\build-project.ps1" -Source .\main.jai -Backend $backend
 .\build\main.exe
@@ -35,6 +36,9 @@ repeat the block with the other `$backend` value. Each run creates a new project
 The builder compiles the public Jai import and stages the executable,
 SDL DLL, shaders and the project's `assets` folder under `build`. Vulkan
 shaders go in `build\shaders` and Direct3D 12 shaders in `build\dxil`.
+The light on the model comes from the
+[shader for one sun](../../../modules/mrknlib/lighting.md#a-shader-for-one-sun)
+in `assets`. The program compiles it at the start.
 The [two images](../../../assets/images/README.md) are redistributable grids.
 The geometry and the checker texture are generated in Jai. The overlay uses
 mrknlib's default font. Close the window or press Escape for exit code 0.
@@ -103,11 +107,11 @@ try {
 & '.\Moved package\main.exe'
 ```
 
-Press R once. The model draw uses a translucent tint for this exercise
-and reports `A lit mesh needs an opaque tint.` in the terminal. The finished
+Press R once. The model draw uses an infinite width for this exercise
+and reports `The transform of a mesh must be finite.` in the terminal. The finished
 frame still has the rail, backplate, markers and measured
 `Draw rejected - press R to retry` label. Press R again. The same mesh and
-texture draw with an opaque tint in the same window, and the label changes
+texture draw with the right width in the same window, and the label changes
 to `Draw recovered`. Press F to return to the filter and FPS label.
 
 ## Add a textured instance
@@ -133,7 +137,7 @@ recedes. The JPEG has one level and uses `.BILINEAR`.
 The ridge is one indexed mesh with a normal per vertex and one JPEG
 material. Its facets duplicate vertices at hard edges. When importing a
 mesh, convert coordinates before uploading and keep the world placement
-in the draw's `Transform3`.
+in the matrix of the draw.
 
 1. A source mesh with +Z away from the viewer can use the reflection
    `(x, y, z) → (x, y, -z)` for positions and normals. Take the triangle
@@ -148,9 +152,9 @@ in the draw's `Transform3`.
 2. The scene scales the model axes by `(1.5, 0.88, 0.75)`. Its normal
    transforms by the inverse transpose, giving
    `(-0.9 / 1.5, 0, 1 / 0.75)` before normalization, or approximately
-   `(-0.410, 0, 0.912)` as a unit vector. Pass the object-space normal to
-   `create_lit_mesh` and the scale to `draw_lit_mesh`. The library applies
-   this transform on draw. Bake it into the supplied normal only when
+   `(-0.410, 0, 0.912)` as a unit vector. Put the object-space normal into
+   `normals` of the mesh and the scale into the matrix of `draw_mesh`. The
+   shader applies this transform on draw. Bake it into the supplied normal only when
    baking the corresponding scale into the positions.
 3. An authored linear RGB channel of `0.5` encodes to about `0.735` in
    sRGB, or byte `188`. Use the encoded byte for an authored sRGB tint,
@@ -160,7 +164,7 @@ in the draw's `Transform3`.
    would encode to about `137`. Match the renderer's color convention
    when porting a shaded reference. The example uses a white tint on the
    JPEG and changes the light direction to show the transformed normals.
-   [Lighting contract](../../../modules/mrknlib/lighting.md#light-and-transforms)
+   [The values of this shader](../../../modules/mrknlib/lighting.md#a-shader-for-one-sun)
 
 ## Compare with the first-use caller
 
@@ -175,8 +179,8 @@ update and deferred releases.
 The [earlier external integration](../../../brain/Plans/API-review.md#remove-work-from-the-caller)
 also copied shader build tools, parsed renderer strings and grouped faces
 by normal for CPU lighting. Use the library builder by path, read the
-`renderer_info()` fields as typed data, and upload one lit mesh per
-material with normals. Each successful upload or file load in
+`renderer_info()` fields as typed data, and upload one mesh with normals
+per material. Each successful upload or file load in
 [`main.jai`](main.jai) has a matching deferred release before window
 shutdown.
 

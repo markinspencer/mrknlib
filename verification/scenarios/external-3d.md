@@ -31,7 +31,7 @@ Check that the program prints the renderer you selected.
 4. Press R once. Save the frame with the ridge missing, the solid and
    instanced meshes still present and the orange
    `Draw rejected - press R to retry` label. Find the diagnostic
-   `A lit mesh needs an opaque tint.` once in the terminal log. Press R again
+   `The transform of a mesh must be finite.` once in the terminal log. Press R again
    on the same window. Save the restored model and `Draw recovered` label.
 5. Resize the client to 800 × 480 while leaving the camera at Home.
    Capture the updated 3D projection and measured label. Minimize, restore

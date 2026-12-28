@@ -48,7 +48,7 @@ markers. Inspect the captures from both renderers as well as the oracle output.
 | `defaults.bmp` | The start values of the shader, a white tint and no texture give `(255, 255, 255)`, `(51, 51, 51)` and `(214, 214, 214)` at `(48, 128)`, `(96, 128)` and `(141, 128)`. |
 | `banked.bmp` | Reverse-wound patches are mirrored in X, then rotated about Z by 30 degrees on the left and -30 degrees on the right. The world light stays fixed. Expect `(103, 41, 41)` around `(64, 80)` and `(167, 67, 67)` around `(192, 80)`. The samples near the tips and outside the edges detect a rotation in the wrong direction. |
 | `banked.bmp` | A mirrored patch with ordinary winding at `(64, 176)` and an unmirrored patch with reversed winding at `(192, 176)` are culled. Both areas stay at the background. |
-| `shadow.bmp` | A white texture with tint 203 and ambient 0.3 gives `(61, 61, 61)` at `(96, 128)`, where the patch faces away from the light. The facing patch shows 203 at `(48, 128)`. See the [encoded color example](../../modules/mrknlib/lighting.md#light-and-transforms). |
+| `shadow.bmp` | A white texture with tint 203 and ambient 0.3 gives `(61, 61, 61)` at `(96, 128)`, where the patch faces away from the light. The facing patch shows 203 at `(48, 128)`. See the [encoded color example](../../modules/mrknlib/lighting.md#a-shader-for-one-sun). |
 | `interleaved.bmp` | Unlit and lit groups alternate with six different tints. Each group must read its own instance data. Two later lit copies are magenta, one behind a lit copy and one behind an unlit copy. No sample may show them. |
 | `uneven.bmp` | Neighboring vertices have normals with lengths of 0.001 and 1000. The patches and strip match the colors in `scalar.bmp`. |
 
