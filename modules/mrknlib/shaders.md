@@ -406,7 +406,7 @@ A long shader with many loops loads slowly. raylib's `raymarching.fs` takes abou
 - A shader reads at most 16 textures.
 - The text needs `#version 140` or newer.
 - In 2D `gl_FrontFacing` is false for textures, circles and thick lines on both renderers. In raylib it is true
-  there. In 3D it is the same as in raylib.
+  there. For thin 2D lines it depends on the direction of the line. In 3D it is the same as in raylib.
 - In rare texts the library cannot read the start values, for example with `gl_VertexIndex` in place of
   `gl_VertexID`. They are 0 then, and `load_shader` writes a warning to the log. Set them yourself.
 
