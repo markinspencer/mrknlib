@@ -130,6 +130,7 @@ upload :: (mesh: *Mesh) -> error: string {
     if window.handle == null return "Call init_window() before upload_mesh().";
     if mesh.id return ALREADY_UPLOADED;
     arrays := arrays_of(mesh.*);
+    if mesh.anim_normals.count arrays[MeshBuffer.NORMAL] = bytes_of(mesh.anim_normals);
     facts, error := facts_of(mesh.*, arrays);
     if error return error;
 
@@ -141,7 +142,6 @@ upload :: (mesh: *Mesh) -> error: string {
         arrays[MeshBuffer.INDICES] = bytes_of(numbered);
     }
     if mesh.anim_vertices.count arrays[MeshBuffer.POSITION] = bytes_of(mesh.anim_vertices);
-    if mesh.anim_normals.count arrays[MeshBuffer.NORMAL] = bytes_of(mesh.anim_normals);
 
     width, height := drawable_size();
     window.stop_renderer = backend.shutdown;
@@ -156,6 +156,11 @@ facts_of :: (mesh: Mesh, arrays: backend.Mesh_Arrays) -> backend.Mesh_Facts, err
     facts: backend.Mesh_Facts;
     if mesh.vertex_count < 1 || mesh.vertex_count > MOST_VERTICES return facts, "Mesh.vertex_count must be between 1 and 16,777,216.";
     if mesh.triangle_count < 1 return facts, "Mesh.triangle_count must be at least 1.";
+    for moved: ([] float32).[mesh.anim_vertices, mesh.anim_normals] {
+        if moved.count && (moved.count != 3 * mesh.vertex_count || !moved.data) {
+            return facts, "Mesh.anim_vertices and Mesh.anim_normals need 3 numbers for each vertex of Mesh.vertex_count.";
+        }
+    }
     facts.vertex_count = mesh.vertex_count;
     facts.indexed = mesh.indices.count != 0;
     total := mesh.vertex_count * backend.MESH_VERTEX_BYTES;
@@ -178,11 +183,6 @@ facts_of :: (mesh: Mesh, arrays: backend.Mesh_Arrays) -> backend.Mesh_Facts, err
         total += mesh.vertex_count * size_of(u32);
     }
     if total > MOST_BYTES return facts, "The arrays of a mesh cannot exceed 1 GiB.";
-    for moved: ([] float32).[mesh.anim_vertices, mesh.anim_normals] {
-        if moved.count && (moved.count != 3 * mesh.vertex_count || !moved.data) {
-            return facts, "Mesh.anim_vertices and Mesh.anim_normals need 3 numbers for each vertex of Mesh.vertex_count.";
-        }
-    }
     facts.index_count = ifx facts.indexed then mesh.indices.count else mesh.vertex_count;
 
     error := include_values(*facts, .POSITION, bytes_of(ifx mesh.anim_vertices.count then mesh.anim_vertices else mesh.vertices), 0);

@@ -58,7 +58,7 @@ The panel texture has red and green in the upper row, blue and gold in the lower
 | `change-in-the-next-frame` | The triangle comes back. After its corners move by 5 units, `cull = true` keeps the copy that is now in the view. |
 | `changed-many-times` | A mesh of 1.2 MB is changed and drawn 50 times in each of six frames, and every second frame is canceled. The last state shows. The process does not keep the old states, so the last four frames add less memory than the states of one. |
 | `refused-changes` | Thirteen refused changes leave the mesh as it was. |
-| `vertex-colors` | One red and one green triangle, multiplied by the material, a tint and a texture. |
+| `vertex-colors` | One red and one green triangle, multiplied by the material, a tint and a texture. The mesh has `anim_normals` without `normals`, and changing them keeps the colors. |
 | `transparency` | Alpha 128 in the material, in the texture, in the vertex colors and in one tint mixes with white and with the background. Alpha 0 shows nothing. |
 | `render-textures` | A view in a target shows the panel, a transparent square and a lime one. On a mesh in the window the target looks the same, also repeated twice in each direction. While the target is active, a material that shows it cannot be released and keeps its other texture. |
 

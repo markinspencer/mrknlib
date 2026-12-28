@@ -297,7 +297,9 @@ check_vertex_colors :: () {
     corners := float32.[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0];
     texcoords := float32.[0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0];
     colors := Color.[RED, RED, RED, GREEN, GREEN, GREEN];
-    mesh := upload(.{vertex_count = 6, triangle_count = 2, vertices = corners, texcoords = texcoords, colors = .{size_of(type_of(colors)), xx colors.data}});
+    normals: [18] float32;
+    mesh := upload(.{vertex_count = 6, triangle_count = 2, vertices = corners, texcoords = texcoords, anim_normals = normals, colors = .{size_of(type_of(colors)), xx colors.data}});
+    change(mesh, .NORMAL, normals);
     white := new_texture(1, 1, .[WHITE]);
     start_frame();
     begin_view();
