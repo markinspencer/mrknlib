@@ -92,6 +92,7 @@ them shows a window.
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
 | Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
+| Own shaders in the form for Direct3D 12 | [Shader translator](scenarios/shader-translator.md) |
 | Random values, trace messages, waiting | [Random](scenarios/random.md), [trace](scenarios/trace.md), [wait](scenarios/wait.md) |
 
 Run the [2D camera checks](scenarios/camera.md) on Windows after changes
@@ -124,6 +125,8 @@ Run the [own shader checks](scenarios/own-shaders.md) on Windows after changing
 the shader calls, the compiler, their values and textures, or how shapes and 3D
 shapes are drawn with a shader. Run the [mesh shader checks](scenarios/mesh-shaders.md)
 as well, and after changes to materials, mesh arrays or the bones of a model.
+Run the [shader translator checks](scenarios/shader-translator.md) after changing how
+GLSL is compiled or translated. They need no window.
 
 Run the [drawing mode checks](scenarios/drawing-modes.md) on Windows after
 changing the clip, blend modes, clears, kept render textures or the texture for
