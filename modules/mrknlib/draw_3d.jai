@@ -181,6 +181,7 @@ end_mode_3d :: () -> bool, string {
 
 draw_3d_error :: ($call: string, color: Color) -> string {
     error := view_error(call, color);
+    if D3D12 && !error && shader_is_active() return refused_without_vulkan(call, " with an own shader");
     return ifx error then error else shader_error();
 }
 

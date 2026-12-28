@@ -71,13 +71,14 @@ release_finished_textures :: (waiting: [] Batch, shaders: Shader_Draws, output_i
     for *texture: renderer.images.textures {
         if !texture.queued_id || texture.queued_id == output_id continue;
         needed := false;
-        for waiting if !needed needed = it.texture_id == texture.queued_id || it.output_id == texture.queued_id;
+        for waiting if !needed needed = it.texture_id == texture.queued_id || it.output_id == texture.queued_id || is_read_by_shader(texture, it, shaders);
         if !needed unqueue_texture(texture);
     }
 }
 
 discard_draws :: () {
     discard_meshes();
+    discard_shaders();
     for *texture: renderer.images.textures if texture.queued_id unqueue_texture(texture);
 }
 
@@ -134,7 +135,7 @@ Opacity :: enum { TRANSPARENT; OPAQUE; UNKNOWN; }
 Texture_Image :: struct {
     id, picture_id, queued_id: u64;
     width, height: u32;
-    levels: u32 = 1;
+    levels, layers: u32 = 1;
     format: DXGI_FORMAT = FORMAT;
     initialized, mipmapped: bool;
     opacity: Opacity;
@@ -151,7 +152,7 @@ Images :: struct {
     heap: *ID3D12DescriptorHeap;
     capacity: u32;
     staging: *ID3D12Resource;
-    solid_texture: Texture_Image;
+    solid_texture, black_cube: Texture_Image;
 }
 
 find_texture :: (id: u64, queued := false) -> *Texture_Image {
@@ -237,13 +238,14 @@ destroy_images :: () {
     release(staging);
     release(heap);
     destroy_texture(*solid_texture);
+    destroy_texture(*black_cube);
     for *texture: textures destroy_texture(texture);
     array_free(textures);
 }
 
 prepare_bindings :: () -> string {
     using renderer.images;
-    count := cast(u32) (solid_texture.image != null);
+    count := cast(u32) (solid_texture.image != null) + cast(u32) (black_cube.image != null);
     for *texture: textures if texture.queued_id count += 1;
     if !count return "";
     if count > capacity {
@@ -262,21 +264,33 @@ prepare_bindings :: () -> string {
     ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart(heap, *gpu);
     stride := ID3D12Device_GetDescriptorHandleIncrementSize(renderer.device, .CBV_SRV_UAV);
     if solid_texture.image bind_texture(*solid_texture, *cpu, *gpu, stride);
+    if black_cube.image bind_texture(*black_cube, *cpu, *gpu, stride);
     for *texture: textures if texture.queued_id bind_texture(texture, *cpu, *gpu, stride);
     return "";
 }
 
+CUBE_LAYERS :: 6;
+
 prepare_solid_texture :: () -> string {
-    texture := *renderer.images.solid_texture;
+    return prepare_single_color(*renderer.images.solid_texture, .[255, 255, 255, 255]);
+}
+
+prepare_black_cube :: () -> string {
+    renderer.images.black_cube.layers = CUBE_LAYERS;
+    return prepare_single_color(*renderer.images.black_cube, .[0, 0, 0, 255]);
+}
+
+prepare_single_color :: (texture: *Texture_Image, color: [4] u8) -> string {
     texture.width = 1;
     texture.height = 1;
     error := create_texture_image(texture, renderable = false);
-    if error return error;
-    white := u8.[255, 255, 255, 255];
-    level := Mip_Level.{white.data, 1, 1, white.count};
-    error = transfer_texture(texture, .UPLOAD, .{1, *level});
-    if error return error;
-    return wait_for_frame();
+    pixel := color;
+    level := Mip_Level.{pixel.data, 1, 1, pixel.count};
+    for layer: 0..texture.layers - 1 {
+        if !error error = transfer_texture(texture, .UPLOAD, .{1, *level}, layer = layer);
+        if !error error = wait_for_frame();
+    }
+    return error;
 }
 
 destroy_texture :: (texture: *Texture_Image) {
@@ -288,7 +302,7 @@ destroy_texture :: (texture: *Texture_Image) {
 create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
     desc: D3D12_RESOURCE_DESC = .{
         Dimension = .TEXTURE2D, Width = texture.width, Height = texture.height,
-        DepthOrArraySize = 1, MipLevels = xx texture.levels, Format = texture.format, SampleDesc = .{Count = 1}
+        DepthOrArraySize = xx texture.layers, MipLevels = xx texture.levels, Format = texture.format, SampleDesc = .{Count = 1}
     };
     texture.state = .COPY_DEST;
     if renderable {
@@ -347,6 +361,7 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
     desc: D3D12_SHADER_RESOURCE_VIEW_DESC = .{
         Format = texture.format, ViewDimension = .TEXTURE2D, Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
     };
+    if texture.layers == CUBE_LAYERS desc.ViewDimension = .TEXTURECUBE;
     desc.Texture2D.MipLevels = texture.levels;
     ID3D12Device_CreateShaderResourceView(renderer.device, texture.image, *desc, cpu.*);
     texture.binding = gpu.*;
@@ -482,7 +497,8 @@ read_opacity :: (texture: *Texture_Image) -> Opacity {
     return opacity_of(array_view(levels, 0, texture.levels));
 }
 
-transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] Mip_Level, x: u32 = 0, y: u32 = 0) -> string {
+transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] Mip_Level,
+                     x: u32 = 0, y: u32 = 0, layer: u32 = 0) -> string {
     desc: D3D12_RESOURCE_DESC;
     ID3D12Resource_GetDesc(texture.image, *desc);
     desc.Width = xx levels[0].width;
@@ -516,7 +532,7 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] 
         copy: D3D12_TEXTURE_COPY_LOCATION = .{pResource = buffer, Type = .PLACED_FOOTPRINT};
         move(texture, ifx heap == .UPLOAD then .COPY_DEST else .COPY_SOURCE);
         for 0..levels.count - 1 {
-            image.SubresourceIndex = xx it;
+            image.SubresourceIndex = layer * texture.levels + cast(u32) it;
             copy.PlacedFootprint = layouts[it];
             if heap == .UPLOAD ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *image, x, y, 0, *copy, null);
             else               ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *copy, 0, 0, 0, *image, null);

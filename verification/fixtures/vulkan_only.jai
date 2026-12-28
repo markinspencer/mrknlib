@@ -14,11 +14,7 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-check_unsupported :: (ok: bool, error: string, name: string) {
-    expected := unsupported(name);
-    check(!ok && error == expected, tprint("expected the error '%', got '%'", expected, error));
-}
-
+CUBEMAP :: "load_texture_cubemap() needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 DEPTH :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
 warnings: [..] string;
@@ -35,13 +31,18 @@ check_warnings :: (expected: .. string) {
     warnings.count = 0;
 }
 
-unsupported :: (name: string) -> string {
-    return tprint("%() needs the Vulkan renderer. Direct3D 12 does not support it yet.", name);
+refuse_cubemap :: () {
+    cubemap, error := load_texture_cubemap(.{}, .AUTO_DETECT);
+    check(!cubemap.id && error == CUBEMAP, tprint("expected the error '%', got '%'", CUBEMAP, error));
+}
+
+refuse_depth :: (target: RenderTexture2D) {
+    ok, error := draw_texture(target.depth, 0, 0);
+    check(!ok && error == DEPTH, tprint("expected the error '%', got '%'", DEPTH, error));
 }
 
 refuse_without_a_window :: () {
-    ok, error := begin_shader_mode(.{});
-    check(!ok && error.count != 0, "a call without a window must be refused");
+    refuse_cubemap();
     check_warnings();
 }
 
@@ -49,14 +50,16 @@ check_warnings_of_a_new_window :: () {
     refuse_without_a_window();
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
+    target:, error = load_render_texture(20, 20);
+    check(is_render_texture_valid(target), error);
     begin_drawing();
-    for 1..2 begin_shader_mode(.{});
+    for 1..2 refuse_cubemap();
     set_trace_log_level(.ERROR);
-    load_shader_from_memory("", "");
+    refuse_depth(target);
     set_trace_log_level(.INFO);
     end_drawing();
     close_window();
-    check_warnings(unsupported("begin_shader_mode"));
+    check_warnings(CUBEMAP);
 }
 
 draw_into :: (target: RenderTexture2D) {
@@ -91,22 +94,18 @@ main :: () {
         begin_drawing();
         clear_background(DARKBLUE);
         draw_rectangle(20, 20, 60, 40, GOLD);
-        ok, error = begin_shader_mode(.{});
-        check_unsupported(ok, error, "begin_shader_mode");
-        ok, error = end_shader_mode();
-        check_unsupported(ok, error, "end_shader_mode");
+        refuse_cubemap();
         draw_rectangle(60, 40, 80, 60, MAROON);
         draw_into(target);
         draw_texture(target.texture, 10, 90);
-        ok, error = draw_texture(target.depth, 0, 0);
-        check(!ok && error == DEPTH, error);
+        refuse_depth(target);
         ok, error = end_drawing();
         check(ok, error);
     }
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(unsupported("begin_shader_mode"), DEPTH);
+    check_warnings(CUBEMAP, DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }

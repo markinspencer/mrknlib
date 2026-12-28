@@ -31,13 +31,8 @@ load_pictures :: () {
     m.unload_image(dot);
     stamp, error = m.load_render_texture(CELL, CELL);
     check(!error, error);
-    if !takes_own_shaders() return;
     always_white, error = m.load_shader_from_memory("", ALWAYS_WHITE);
     check(!error, error);
-}
-
-takes_own_shaders :: () -> bool {
-    return m.renderer_info().backend == .VULKAN;
 }
 
 slanted :: (column: s64, row: s64, color := m.WHITE) {
@@ -87,11 +82,9 @@ draw_edges :: () {
     m.draw_triangle(.{CELL, CELL}, .{CELL, 2 * CELL}, .{2 * CELL, CELL + 40}, m.WHITE);
     m.end_scissor_mode();
     slanted(2, 1, .{255, 255, 255, 128});
-    if takes_own_shaders() {
-        succeed("begin_shader_mode", #code m.begin_shader_mode(always_white));
-        slanted(3, 1, m.BLACK);
-        succeed("end_shader_mode", #code m.end_shader_mode());
-    }
+    succeed("begin_shader_mode", #code m.begin_shader_mode(always_white));
+    slanted(3, 1, m.BLACK);
+    succeed("end_shader_mode", #code m.end_shader_mode());
     draw_crossing_planes();
     succeed("end_drawing", #code m.end_drawing());
     reset_temporary_storage();
@@ -142,7 +135,7 @@ expect_edges :: (action: string, edges: Edges) {
     for x: s64.[9, 50] check(gray_at(CELL + x, CELL + 40) == 0, "clipping: column % must be black", x);
     for x: s64.[10, 49] check(gray_at(CELL + x, CELL + 40) == 255, "clipping: column % must be white", x);
     expect_cell("half transparent triangle", 2, 1, edges, SLANTED_AREA, 0.02, full = 128);
-    if takes_own_shaders() expect_cell("own shader", 3, 1, edges, SLANTED_AREA, 0.02);
+    expect_cell("own shader", 3, 1, edges, SLANTED_AREA, 0.02);
     expect_cell("crossing planes", 4, 1, edges, 60 * 60 / 2, 0.02);
     print("PASS %: %\n", action, edges);
 }

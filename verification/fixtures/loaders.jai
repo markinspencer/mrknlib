@@ -179,7 +179,6 @@ check_sounds :: () {
 check_shaders :: () {
     put("pack:/red.fs", RED_STAGE);
     shader, error := load_shader("", "pack:/red.fs");
-    if renderer_info().backend != .VULKAN return;
     expect(!error && is_shader_valid(shader), "load_shader() gives \"%\"", error);
     unload_shader(shader);
 }

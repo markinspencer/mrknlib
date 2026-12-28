@@ -3,9 +3,10 @@ Math :: #import "Math";
 
 CELL :: 40;
 WIDTH :: 2 * CELL;
-HEIGHT :: 8 * CELL;
+HEIGHT :: 9 * CELL;
 RED_GLASS :: m.Color.{255, 0, 0, 128};
 GREEN_GLASS :: m.Color.{0, 255, 0, 128};
+GLASS_SHADER :: "#version 330\nout vec4 finalColor;\nvoid main() { finalColor = vec4(1.0, 0.0, 0.0, 128.0/255.0); }\n";
 COUNTS_FROM_THE_START :: "MSAA_4X_HINT, WINDOW_TRANSPARENT and INTERLACED_HINT count for the next init_window() only. Close this window first.";
 
 Rgb :: [3] float64;
@@ -13,6 +14,7 @@ Rgb :: [3] float64;
 corner: Win.POINT;
 backdrop: [2] Rgb;
 pane: m.RenderTexture2D;
+glass: m.Shader;
 log_lines: [..] string;
 
 keep_line :: (level: m.TraceLogLevel, message: string) {
@@ -50,6 +52,7 @@ shown_cell :: (cell: s64, ground: Rgb, behind: Rgb, solid: bool) -> Rgb {
         case 1; return over(m.RED, ground);
         case 2; #through;
         case 3; #through;
+        case 7; #through;
         case 4; return over(RED_GLASS, ground);
         case 5; return over(RED_GLASS, over(RED_GLASS, ground));
         case 6; return over(m.BLUE, ground);
@@ -77,7 +80,10 @@ draw_panes :: (color: m.Color, cleared_twice: bool) {
     box(5, RED_GLASS);
     box(5, RED_GLASS);
     draw_board();
-    m.begin_scissor_mode(0, 7 * CELL, WIDTH, CELL);
+    m.begin_shader_mode(glass);
+    box(7, m.WHITE);
+    m.end_shader_mode();
+    m.begin_scissor_mode(0, 8 * CELL, WIDTH, CELL);
     m.clear_background(m.BLANK);
     m.clear_background(GREEN_GLASS);
     m.end_scissor_mode();
@@ -151,6 +157,8 @@ open :: (transparent: bool) {
     succeed("set_window_position", #code m.set_window_position(corner.x, corner.y));
     error: string;
     pane, error = m.load_render_texture(WIDTH, CELL);
+    check(!error, error);
+    glass, error = m.load_shader_from_memory("", GLASS_SHADER);
     check(!error, error);
 }
 

@@ -42,7 +42,7 @@ pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
 
 prepare_pipelines :: (batches: [] Batch) -> error: string, harmless: bool {
     for batch: batches {
-        if !batch.count continue;
+        if !batch.count || batch.shader_setup continue;
         if batch.mesh && !batch.texture_id && !renderer.images.solid_texture.image {
             error := prepare_solid_texture();
             if error return error, false;
@@ -63,7 +63,7 @@ destroy_pipelines :: () {
     release(renderer.root);
 }
 
-create_root_signature :: () -> string {
+create_shape_root_signature :: () -> string {
     params: [5] D3D12_ROOT_PARAMETER;
     params[VERTEX_DATA].ParameterType = ._32BIT_CONSTANTS;
     params[VERTEX_DATA].ShaderVisibility = .VERTEX;
@@ -83,8 +83,12 @@ create_root_signature :: () -> string {
     params[MESH_SAMPLER].ShaderVisibility = .PIXEL;
     params[MESH_SAMPLER].DescriptorTable = .{1, *sampler};
 
+    return create_root_signature(params, *renderer.root);
+}
+
+create_root_signature :: (params: [] D3D12_ROOT_PARAMETER, output: **ID3D12RootSignature) -> string {
     desc: D3D12_ROOT_SIGNATURE_DESC = .{
-        NumParameters = params.count, pParameters = params.data,
+        NumParameters = xx params.count, pParameters = params.data,
         Flags = .ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
     };
     blob, diagnostic: *ID3DBlob;
@@ -98,9 +102,19 @@ create_root_signature :: () -> string {
     }
     iid := #run guid_from_text(ID3D12RootSignature_UUID);
     hr = ID3D12Device_CreateRootSignature(renderer.device, 0, ID3D10Blob_GetBufferPointer(blob),
-                                        ID3D10Blob_GetBufferSize(blob), *iid, xx *renderer.root);
+                                        ID3D10Blob_GetBufferSize(blob), *iid, xx output);
     if hr < 0 return failure("CreateRootSignature", hr);
     return "";
+}
+
+blend_of :: (rules: Blend) -> D3D12_RENDER_TARGET_BLEND_DESC {
+    color, alpha := without_ignored_factors(rules.color), without_ignored_factors(rules.alpha);
+    return .{
+        BlendEnable = 1, SrcBlend = color_factor(color.source), DestBlend = color_factor(color.destination),
+        BlendOp = native_equation(color.equation), SrcBlendAlpha = alpha_factor(alpha.source),
+        DestBlendAlpha = alpha_factor(alpha.destination), BlendOpAlpha = native_equation(alpha.equation),
+        RenderTargetWriteMask = xx D3D12_COLOR_WRITE_ENABLE.ALL
+    };
 }
 
 #scope_file
@@ -184,16 +198,6 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     hr := ID3D12Device_CreateGraphicsPipelineState(renderer.device, *desc, *iid, xx slot);
     if hr < 0 return failure(tprint("CreateGraphicsPipelineState for %.dxil and %.dxil", vertex_file, pixel_file), hr);
     return "";
-}
-
-blend_of :: (rules: Blend) -> D3D12_RENDER_TARGET_BLEND_DESC {
-    color, alpha := without_ignored_factors(rules.color), without_ignored_factors(rules.alpha);
-    return .{
-        BlendEnable = 1, SrcBlend = color_factor(color.source), DestBlend = color_factor(color.destination),
-        BlendOp = native_equation(color.equation), SrcBlendAlpha = alpha_factor(alpha.source),
-        DestBlendAlpha = alpha_factor(alpha.destination), BlendOpAlpha = native_equation(alpha.equation),
-        RenderTargetWriteMask = xx D3D12_COLOR_WRITE_ENABLE.ALL
-    };
 }
 
 without_ignored_factors :: (rule: Blend_Rule) -> Blend_Rule {

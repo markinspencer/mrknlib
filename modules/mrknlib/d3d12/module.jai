@@ -3,6 +3,7 @@
 #load "pipelines.jai";
 #load "textures.jai";
 #load "samplers.jai";
+#load "shaders.jai";
 #load "window.jai";
 
 #no_reset keeps_shown_frames := false;
@@ -17,13 +18,14 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     }
     lost := lost_meshes(meshes);
     if !lost lost = lost_textures(batches);
+    if !lost lost = lost_shaders(batches, shaders);
     if lost return false, lost, 0;
     if width <= 0 || height <= 0 return false, "", 0;
     error := prepare_frame(window, xx width, xx height);
     needs_depth := triangles.count != 0 || meshes.count != 0;
     if !error && needs_depth && !renderer.depth.image error = create_depth_buffer();
     if error return false, shutdown_after_error(error), 0;
-    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches};
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches, shaders};
     views, reason, harmless := prepare_drawings(lists);
     if reason return false, ifx harmless then reason else shutdown_after_error(reason), 0;
     if keeps_shown_frames error = prepare_frame_copy();
@@ -37,10 +39,11 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
 draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Triangle, meshes: [] Mesh_Draw,
                  instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data, shaders: Shader_Draws, squares: [] Square) -> error: string, native_draws: s64 {
     lost := lost_textures(batches);
+    if !lost lost = lost_shaders(batches, shaders);
     if lost return lost, 0;
     error := wait_for_frame();
     if error return shutdown_after_error(error), 0;
-    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches};
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches, shaders};
     views, reason, harmless := prepare_drawings(lists);
     if reason return ifx harmless then reason else shutdown_after_error(reason), 0;
     native_draws: s64;
@@ -80,6 +83,7 @@ shutdown :: () -> string {
     destroy_meshes();
     release(vertices);
     destroy_pipelines();
+    destroy_shaders();
     release(mesh_samplers.heap);
     release(heap);
     destroy_texture(*shown_frame);
@@ -234,6 +238,7 @@ Renderer :: struct {
     messages: *Info_Queue;
     images: Images;
     mesh_samplers: Mesh_Samplers;
+    shaders: Shader_Resources;
     meshes: [..] Mesh_Buffer;
     mesh_slots: Table(u64, s64);
     root: *ID3D12RootSignature;
@@ -488,6 +493,7 @@ wait_for_frame :: () -> string {
     work = .IDLE;
     collect_images();
     collect_meshes();
+    collect_shaders();
     report_messages();
     return "";
 }
@@ -581,20 +587,22 @@ Drawing_Lists :: struct {
     lit_instances: [] Lit_Mesh_Data;
     squares: [] Square;
     batches: [] Batch;
+    shaders: Shader_Draws;
 }
 
 prepare_drawings :: (lists: Drawing_Lists) -> Vertex_Views, error: string, harmless: bool {
     using lists;
     views: Vertex_Views;
-    if !rectangles.count && !triangles.count && !mesh_draws.count return views, "", false;
+    if !rectangles.count && !triangles.count && !mesh_draws.count && !shaders.vertices.count return views, "", false;
     error: string;
     if !renderer.root {
-        error = create_root_signature();
+        error = create_shape_root_signature();
         if !error error = create_mesh_samplers();
         if error return views, error, false;
     }
     harmless: bool;
     error, harmless = prepare_pipelines(batches);
+    if !error error, harmless = prepare_shaders(batches, shaders);
     if error return views, error, harmless;
     error = prepare_bindings();
     if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances, squares);
@@ -717,14 +725,14 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
     using lists;
     if root {
         ID3D12GraphicsCommandList_IASetPrimitiveTopology(commands, .TRIANGLELIST);
-        ID3D12GraphicsCommandList_SetGraphicsRootSignature(commands, root);
         heaps := (*ID3D12DescriptorHeap).[mesh_samplers.heap, images.heap];
         ID3D12GraphicsCommandList_SetDescriptorHeaps(commands, ifx images.heap then 2 else 1, heaps.data);
     }
 
-    first, first_3d: u32;
+    first, first_3d, first_shaded: u32;
     next_mesh: s64;
     bound: *ID3D12PipelineState;
+    bound_root: *ID3D12RootSignature;
     picture: Picture_Binding;
     for batch: batches {
         open_output_for(batch, open);
@@ -735,10 +743,23 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
         if batch.clear_depth ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);
         set_clip(open, batch.clip);
 
-        pipeline := pipeline_slot(batch).*;
+        pipeline := ifx batch.shader_setup then shader_pipeline(batch, lists.shaders).* else pipeline_slot(batch).*;
         if bound != pipeline {
             ID3D12GraphicsCommandList_SetPipelineState(commands, pipeline);
             bound = pipeline;
+        }
+        if batch.shader_setup {
+            if bound_root != renderer.shaders.root use_shader_root();
+            bound_root = renderer.shaders.root;
+            draw_with_shader(batch, lists.shaders, first_shaded);
+            first_shaded += batch.count;
+            native_draws.* += 1;
+            continue;
+        }
+        if bound_root != root {
+            ID3D12GraphicsCommandList_SetGraphicsRootSignature(commands, root);
+            bound_root = root;
+            picture = .{};
         }
         texture := batch_texture(batch);
         if texture {

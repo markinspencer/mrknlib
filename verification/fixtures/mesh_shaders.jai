@@ -946,10 +946,11 @@ check_bones :: () {
 
 check_direct3d12 :: () {
     NEEDS_VULKAN :: "draw_mesh() with a shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-    shaded := material_with(.{id = 7}, HIDDEN);
+    shaded := load_material_default();
+    shaded.shader = shader_from("", SWAP);
     model := model_of(.[quad], .[shaded]);
     everywhere := place(0, 0, 400, 200);
-    check(!is_material_valid(shaded) && !is_model_valid(model), "a shader is not valid on Direct3D 12");
+    check(!is_material_valid(shaded) && !is_model_valid(model), "a material with a shader is not valid on Direct3D 12");
     start_frame();
     begin_view();
     refuse(NEEDS_VULKAN, #code draw_mesh(quad, shaded, everywhere));
@@ -959,6 +960,8 @@ check_direct3d12 :: () {
     end_view();
     paint(*expected, 10, 10, 20, 20, BRICK);
     show("refused");
+    accept(#code unload_material(shaded));
+    check(!is_shader_valid(shaded.shader), "unload_material releases the shader");
 }
 
 check_all :: (name: string) {

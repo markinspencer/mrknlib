@@ -199,6 +199,8 @@ solid_texture :: (color: Color, size := 10) -> Texture2D {
 check_shapes_and_pictures :: () {
     start_frame();
     fill(0, 0, 20, 20, BRICK, BRICK);
+    accept(#code draw_texture(bricks, 200, 0, WHITE));
+    paint(*expected, 200, 0, 10, 10, BRICK);
     begin(swap);
     fill(20, 0, 20, 20, BRICK, SWAPPED_BRICK);
     accept(#code draw_texture(bricks, 40, 0, WHITE));
@@ -213,13 +215,19 @@ check_shapes_and_pictures :: () {
     paint(*expected, 150, 0, 10, 10, SWAPPED_BRICK);
     paint(*expected, 151, 1, 8, 8, BACKGROUND);
     end();
+    accept(#code draw_texture(bricks, 220, 0, WHITE));
+    paint(*expected, 220, 0, 10, 10, BRICK);
     fill(170, 0, 20, 20, BRICK, BRICK);
+    show("shapes");
+
+    start_frame();
     begin(swap);
+    accept(#code draw_rectangle(60, 30, 20, 20, HIDDEN));
     accept(#code clear_background(BACKGROUND));
     start_picture(*expected, get_screen_width(), get_screen_height(), BACKGROUND);
     fill(0, 30, 20, 20, BRICK, SWAPPED_BRICK);
     end();
-    show("shapes");
+    show("cleared");
 }
 
 check_unusable_numbers :: () {
@@ -732,6 +740,30 @@ check_vertex_stage :: () {
     accept(#code unload_shader(shader));
 }
 
+check_numbers_of_corners :: () {
+    shader := shader_from(#string GLSL
+#version 330
+in vec3 vertexPosition;
+flat out int rectangle;
+uniform mat4 mvp;
+void main() { rectangle = gl_VertexID/6; gl_Position = mvp*vec4(vertexPosition, 1.0); }
+GLSL, #string GLSL
+#version 330
+flat in int rectangle;
+out vec4 finalColor;
+void main() { finalColor = vec4(float(rectangle)/5.0, 0.0, 1.0, 1.0); }
+GLSL);
+    start_frame();
+    for 0..4 {
+        fill(40 * it, 0, 20, 20, BRICK, BRICK);
+        begin(shader);
+        fill(40 * it + 20, 0, 20, 20, WHITE, .{xx (51 * it), 0, 255, 255});
+        end();
+    }
+    show("numbers-of-corners");
+    accept(#code unload_shader(shader));
+}
+
 check_moved_lines :: () {
     LEFT :: 200;
     shader := shader_from(MOVED_VERTICES, JOINED_BY_NAME);
@@ -1009,6 +1041,30 @@ check_reading_a_target_in_the_frame :: () {
     accept(#code unload_render_texture(target));
 }
 
+check_float_target :: () {
+    bright := shader_from("", "#version 330\nout vec4 finalColor;\nvoid main() { finalColor = vec4(2.0, 1.5, 0.0, 1.0); }\n");
+    dimmed := shader_from("", "#version 330\nin vec2 fragTexCoord;\nuniform sampler2D texture0;\nout vec4 finalColor;\nvoid main() { finalColor = texture(texture0, fragTexCoord)*vec4(0.2, 0.4, 1.0, 1.0); }\n");
+    target, error := load_render_texture(20, 20, .UNCOMPRESSED_R16G16B16A16);
+    check(!error, error);
+    start_frame();
+    begin(bright);
+    fill(40, 0, 20, 20, WHITE, YELLOW_LIGHT);
+    end();
+    begin_target(target, BACKGROUND);
+    begin(bright);
+    accept(#code draw_rectangle(0, 0, 20, 20, WHITE));
+    end();
+    accept(#code end_texture_mode());
+    begin(dimmed);
+    accept(#code draw_texture(target.texture, 0, 0, WHITE));
+    paint(*expected, 0, 0, 20, 20, .{102, 153, 0, 255});
+    end();
+    show("float-target");
+    accept(#code unload_render_texture(target));
+    accept(#code unload_shader(bright));
+    accept(#code unload_shader(dimmed));
+}
+
 check_vertex_stage_reads_a_target :: () {
     target := new_target(4, 4);
     shader := shader_from(#string GLSL
@@ -1205,85 +1261,147 @@ check_memory :: () {
     for report.sorted_summaries check(false, tprint("% arrays with % bytes were never released", it.count, it.bytes));
 }
 
-NEEDS_VULKAN :: "%() needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-
-check_direct3d12 :: () {
-    missing :: ($call: string) -> string { return #run tprint(NEEDS_VULKAN, call); }
-    shader, error := load_shader("", "no-such-file.fs");
-    check(!shader.id && shader.locs.count == 32 && error == missing("load_shader"), error);
-    shader, error = load_shader_from_memory("", "");
-    check(!shader.id && error == missing("load_shader_from_memory"), error);
-    check(!is_shader_valid(shader), "no shader is valid on Direct3D 12");
-    found:, error = get_shader_location(shader, "mvp");
-    check(found == -1 && error == missing("get_shader_location"), error);
-    found, error = get_shader_location_attrib(shader, "vertexColor");
-    check(found == -1 && error == missing("get_shader_location_attrib"), error);
-    refuse(missing("set_shader_value"), #code set_shader_value(shader, 0, 1.0));
-    refuse(missing("set_shader_value"), #code set_shader_value(shader, 0, float32.[1, 2], .VEC3));
-    refuse(missing("set_shader_value_matrix"), #code set_shader_value_matrix(shader, 0, .{}));
-    refuse(missing("set_shader_value_texture"), #code set_shader_value_texture(shader, 0, bricks));
-    refuse(missing("unload_shader"), #code unload_shader(shader));
+check_unset_textures :: () {
+    shader := shader_from(#string GLSL
+#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+out vec4 readBefore;
+out vec2 fragTexCoord;
+uniform mat4 mvp;
+uniform float across;
+uniform sampler2D colors;
+void main() {
+    readBefore = texture(colors, vec2(across, 0.5));
+    fragTexCoord = vertexTexCoord;
+    gl_Position = mvp*vec4(vertexPosition, 1.0);
+}
+GLSL, #string GLSL
+#version 330
+in vec4 readBefore;
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform float across;
+uniform sampler2D texture0;
+uniform sampler2D other;
+void main() {
+    vec4 later = texture(other, vec2(across, 0.5));
+    finalColor = fragTexCoord.x < 0.5 ? readBefore : later*texture(texture0, vec2(across, 0.5)).a;
+}
+GLSL);
+    skies := shader_from("", "#version 330\nuniform samplerCube sky;\nout vec4 finalColor;\nvoid main() { finalColor = texture(sky, vec3(1.0, 0.0, 0.0)) + vec4(0.2, 0.0, 0.0, 0.0); }\n");
+    LEFT  :: Color.{200, 0, 0, 255};
+    RIGHT :: Color.{0, 200, 0, 255};
+    image := gen_image_color(2, 1, LEFT);
+    accept(#code image_draw_pixel(*image, 1, 0, RIGHT));
+    pair, error := load_texture_from_image(image);
+    check(!error, error);
+    unload_image(image);
+    Case :: struct { across: float32; wrap: TextureWrap; filter: TextureFilter; shown: Color; }
     start_frame();
-    refuse(missing("begin_shader_mode"), #code begin_shader_mode(shader));
-    fill(0, 0, 20, 20, BRICK, BRICK);
-    refuse(missing("end_shader_mode"), #code end_shader_mode());
-    show("direct3d12");
+    for Case.[.{-0.25, .REPEAT, .POINT, RIGHT}, .{-0.25, .CLAMP, .POINT, LEFT}, .{0.5, .CLAMP, .BILINEAR, .{100, 100, 0, 255}}] {
+        begin(shader);
+        set(shader, "across", it.across);
+        accept(#code set_texture_wrap(pair, it.wrap));
+        accept(#code set_texture_filter(pair, it.filter));
+        accept(#code draw_texture(pair, .{0, 0, 2, 1}, .{xx (40 * it_index), 0, 20, 20}, .{0, 0}, 0, WHITE));
+        paint(*expected, 40 * it_index, 0, 20, 20, it.shown);
+        fill(40 * it_index, 40, 20, 20, BRICK, WHITE);
+        begin(skies);
+        accept(#code draw_texture(pair, .{0, 0, 2, 1}, .{xx (40 * it_index), 80, 20, 20}, .{0, 0}, 0, WHITE));
+        paint(*expected, 40 * it_index, 80, 20, 20, .{51, 0, 0, 255});
+    }
+    end();
+    show("unset-textures");
+    accept(#code unload_texture(pair));
+    accept(#code unload_shader(shader));
+    accept(#code unload_shader(skies));
+}
+
+check_refused_3d :: () {
+    refused :: ($call: string) -> string {
+        return #run tprint("% needs the Vulkan renderer. Direct3D 12 does not support it yet.", call);
+    }
+    dot := solid_texture(PURE_GREEN);
+    camera := window_camera();
+    start_frame();
+    begin_view();
+    begin(swap);
+    refuse(refused("draw_cube() with an own shader"), #code draw_cube(at(20, 20, 100), 40, 40, 40, HIDDEN));
+    refuse(refused("draw_triangle_3d() with an own shader"), #code draw_triangle_3d(at(0, 0, 100), at(0, 50, 100), at(50, 50, 100), HIDDEN));
+    refuse(refused("draw_line_3d() with an own shader"), #code draw_line_3d(at(0, 0, 100), at(50, 50, 100), HIDDEN));
+    refuse(refused("draw_billboard() with an own shader"), #code draw_billboard(camera, dot, at(20, 20, 100), 20));
+    end();
+    draw_box(60, 0, 20, 20, 100, PURE_RED);
+    paint(*expected, 60, 0, 20, 20, PURE_RED);
+    end_view();
+    begin(swap);
+    fill(100, 0, 20, 20, BRICK, SWAPPED_BRICK);
+    end();
+    show("refused-3d");
+
+    target := new_target(10, 10);
+    second := shader_from("", SECOND_TEXTURE);
+    refuse("The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
+           #code set_shader_value_texture(second, location(second, "other"), target.depth));
+    accept(#code unload_shader(second));
+    accept(#code unload_render_texture(target));
+    accept(#code unload_texture(dot));
 }
 
 check_all :: (name: string) {
     round = name;
     bricks = solid_texture(BRICK);
+    swap = shader_from("", SWAP);
+    check_shapes_and_pictures();
+    check_unusable_numbers();
+    check_round_shapes();
+    check_values();
+    check_start_values();
+    check_older_versions();
+    check_numbers_of_another_kind();
+    check_many_values();
+    check_wrap();
+    check_coordinates();
+    check_shape_coordinates();
+    check_second_textures();
+    check_unset_textures();
+    check_release_while_draws_wait();
+    check_vertex_stage();
+    check_numbers_of_corners();
+    check_moved_lines();
     if VULKAN {
-        swap = shader_from("", SWAP);
-        check_shapes_and_pictures();
-        check_unusable_numbers();
-        check_round_shapes();
-        check_values();
-        check_start_values();
-        check_older_versions();
-        check_numbers_of_another_kind();
-        check_many_values();
-        check_wrap();
-        check_coordinates();
-        check_shape_coordinates();
-        check_second_textures();
-        check_release_while_draws_wait();
-        check_vertex_stage();
-        check_moved_lines();
         check_3d_shapes();
         check_billboards();
         check_normals();
-        check_with_other_scopes();
-        check_nested_and_missing_ends();
-        check_reading_a_target_in_the_frame();
-        check_vertex_stage_reads_a_target();
-        check_locations();
-        check_refused_texts();
-        check_other_ways_to_write();
-        check_memory();
-        accept(#code unload_shader(swap));
-    } else check_direct3d12();
+    } else check_refused_3d();
+    check_with_other_scopes();
+    check_nested_and_missing_ends();
+    check_reading_a_target_in_the_frame();
+    check_float_target();
+    check_vertex_stage_reads_a_target();
+    check_locations();
+    check_refused_texts();
+    check_other_ways_to_write();
+    check_memory();
+    accept(#code unload_shader(swap));
     accept(#code unload_texture(bricks));
     reset_temporary_storage();
 }
 
 check_nothing_survives_the_window :: () {
-    #if VULKAN {
-        shader := shader_from("", SWAP);
-        last := shader.id;
-        start_frame();
-        begin(shader);
-        accept(#code draw_rectangle(0, 0, 10, 10, BRICK));
-    }
+    shader := shader_from("", SWAP);
+    last := shader.id;
+    start_frame();
+    begin(shader);
+    accept(#code draw_rectangle(0, 0, 10, 10, BRICK));
     close_window();
-    #if VULKAN check(!is_shader_valid(shader), "a shader ends with its window");
+    check(!is_shader_valid(shader), "a shader ends with its window");
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
-    #if VULKAN {
-        next := shader_from("", SWAP);
-        check(next.id > last, "a number was used again in the next window");
-        refuse(NO_SHADER, #code set_shader_value(shader, 0, 1.0));
-        accept(#code unload_shader(next));
-    }
+    next := shader_from("", SWAP);
+    check(next.id > last, "a number was used again in the next window");
+    refuse(NO_SHADER, #code set_shader_value(shader, 0, 1.0));
+    accept(#code unload_shader(next));
 }
 
 check_missing_compiler :: (expected_start: string) {
@@ -1306,10 +1424,8 @@ main :: () {
     check(args.count == 2 || args.count == 3, "usage: own_shaders.exe OUTPUT_DIRECTORY [missing | runtime]");
     output = args[1];
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
-    #if VULKAN {
-        early, error := load_shader_from_memory("", "");
-        check(!early.id && error == "Open a window before loading a shader.", error);
-    }
+    early, error := load_shader_from_memory("", "");
+    check(!early.id && error == "Open a window before loading a shader.", error);
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     if args.count == 3 {
         if args[2] == "missing" check_missing_compiler("Own shaders need shaderc_shared.dll beside the program.");

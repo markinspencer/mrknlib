@@ -4,7 +4,6 @@
 #import "System";
 Environment :: #import "Windows";
 mrknlib :: #import "mrknlib";
-render_state :: #import "mrknlib/render_state"(mrknlib.Color, mrknlib.Texture2D, mrknlib.FrameStats);
 Level :: mrknlib.TraceLogLevel;
 
 MESSAGE_LEVELS :: Level.[.TRACE, .DEBUG, .INFO, .WARNING, .ERROR, .FATAL];
@@ -21,7 +20,6 @@ END
 
 ABSENT_FONT :: "absent.bdf";
 IN_NO_FOLDER :: "absent folder/written.txt";
-VULKAN :: !render_state.D3D12;
 CORNERS :: float32.[0, 0, 0, 1, 0, 0, 0, 1, 0];
 NO_NUMBERS :: float32.[0, 0, 0, 1, 0, 0, 0, 0h7f80_0000, 0];
 GRAY :: u8.[128];
@@ -210,10 +208,10 @@ check_callback_that_fails_to_load :: () {
 check_library_errors :: () {
     mrknlib.set_trace_log_level(.INFO);
     expect_one_message(FAILING_CALLS);
-    #if VULKAN expect_one_message(FAILING_SHADERS);
+    expect_one_message(FAILING_SHADERS);
     decline_every_file(true);
     expect_one_message(FAILING_CALLS);
-    #if VULKAN expect_one_message(FAILING_SHADERS);
+    expect_one_message(FAILING_SHADERS);
     decline_every_file(false);
 
     received.count = 0;
@@ -320,16 +318,7 @@ check_loading :: () {
     }
     set_trace_log_callback(receive);
 
-    #if VULKAN {
-        expect_one_message(FAILING_SHADERS);
-    } else {
-        for FAILING_SHADERS {
-            received.count = 0;
-            refused := it.run();
-            it.run();
-            require(received.count == 1 && received[0].text == refused, "% twice gives the messages %", it.name, received);
-        }
-    }
+    expect_one_message(FAILING_SHADERS);
 }
 
 main :: () {
