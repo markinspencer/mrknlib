@@ -150,7 +150,7 @@ def check_relocated(package, backend, launch, logs, decoy):
         ("missing-shader", vertex, None, (format_name, vertex.name, "could not load")),
         ("wrong-format", fragment, wrong_format, (format_name, fragment.name, "invalid shader format")),
         ("stale-effect", effect, old_effect, (format_name, effect.name, "does not match", "effects.sha256")),
-        ("missing-image", image, None, (str(image.parent), "tile.bmp", "could not open")),
+        ("missing-image", image, None, (str(image.parent), "tile.bmp", "could not read", "does not exist")),
     ):
         original = path.read_bytes()
         try:
