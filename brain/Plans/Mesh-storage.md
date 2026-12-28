@@ -8,9 +8,10 @@ Show what that costs while loading and what it saves in every frame. Keep one fr
 This work belongs to the [performance work after 3D](Roadmap.md#performance-after-3d). It is outside R2b, as the
 maintainer decided on 2026-12-26. Later library releases do not depend on it.
 
-**On 2026-12-28 the maintainer approved shorter checks and all three loading budgets.** The [checks below](#checks) replace the
-earlier conditions: a qualified startup profile with 1,464 launches, 20-pair trials, and a repeated placement experiment.
-Do not bring these back without a new decision.
+**On 2026-12-28 the maintainer approved shorter checks and the last two loading budgets.** The approval covers three things: compare the
+pictures on both renderers and look for errors, leaks and hidden second copies, compare old and new six times per case, and the
+[budgets](#startup-costs). They replace the earlier conditions: a qualified startup profile with 1,464 launches, 20-pair trials
+and a repeated placement experiment. Do not bring these back without a new decision. The details of the [checks](#checks) are the project's own rules.
 
 The [Static mesh storage milestone](https://github.com/markinspencer/mrknlib/milestone/23) contains two tasks and no phase.
 
@@ -58,8 +59,8 @@ Six alternating pairs on one PC gave these medians. Other programs ran beside th
 | Eight small meshes | 1 ms, about 6% of one 60 Hz frame | Before R2b ended |
 | One large mesh, 1,550,841 vertices | 16.7 ms, one 60 Hz frame | 2026-12-28 |
 
-A budget holds for the return of the last creation call and for the first finished frame, lit and unlit.
-Report the loading time of a whole model file too. It has no budget.
+A budget covers creating the meshes from data in memory. It holds for the return of the last creation call and for the
+first finished frame, lit and unlit. Report the time for loading a whole model file separately. That has no budget.
 Do not widen a budget to absorb measurement noise.
 
 ## Checks
@@ -67,23 +68,28 @@ Do not widen a budget to absorb measurement noise.
 These checks run on both renderers against the last revision before the storage change.
 
 1. **Pictures.** Every mesh, lighting and model fixture gives the same pictures with forced staging and with the default.
-   The caller overwrites its arrays right after the call. The first frame is complete. Vulkan validation and the Direct3D 12 debug layer stay silent.
-2. **Copies.** Each static mesh is copied once, and no later frame copies it again. Count bytes and copies through frame 16.
+   The caller overwrites its arrays right after the call. Vulkan validation and the Direct3D 12 debug layer stay silent.
+   Beside the fixtures, eight different meshes draw into eight separate tiles in the first frame. Each tile shows the pixels expected of its own mesh,
+   and the native draws name eight different meshes. Otherwise one mesh drawn twice could hide a lost one.
+2. **Copies.** The native copies of each mesh version cover its bytes exactly once, and no later frame through frame 16 copies any of them again.
+   A large mesh that passes through in pieces counts as one copy.
    Plant a missing mesh, a second copy and a late copy once each, and show that the check notices them.
 3. **Edges.** Fill the staging buffer in the middle of a frame, also with textures between the meshes. Draw, change and draw again in one frame.
    Release before the first use, cancel a frame, minimize, resize, close and open again. Force a failed allocation and a failed submission.
-4. **Memory.** Load and release 20 times. The memory in use returns to the value after the first round, and nothing is left at shutdown.
+4. **Memory.** Note the live allocations after a warm-up and before the first mesh is loaded. Load and release 20 times, also after a failed upload,
+   a canceled frame and a restart. After every round the live allocations are back at that first value, apart from the one staging buffer. Nothing is left at shutdown.
 5. **Loading.** Six alternating pairs for each budget. The median increase stays within the budget, and so do at least five of the six pairs.
    Repeat a case once if the pairs contradict each other. A case that stays unclear is not a pass.
-6. **Drawing.** Six alternating pairs for the large mesh, 1,000 small meshes and the usual small scenes. The first two become clearly faster on both renderers,
-   and no other scene becomes slower.
+6. **Drawing.** Six alternating pairs for the large mesh, 1,000 small meshes and the usual small scenes. No scene becomes slower.
+   For #58 the first two also become clearly faster on both renderers.
 7. **Review.** A reviewer of another vendor repeats the comparison of the large mesh on both renderers and inspects the exact commit.
 
 These checks can miss very small or rare loading delays. The maintainer accepted that.
 
 ### Revisions to compare
 
-After #58, the finished change runs through these [timing comparisons](../../verification/scenarios/benchmark.md#compare-revisions) once.
+These comparisons are separate from the six pairs above. After #58, the finished change runs through each of these
+[timing comparisons](../../verification/scenarios/benchmark.md#compare-revisions) once.
 
 | Reference | Form | Purpose |
 | --- | --- | --- |
@@ -99,10 +105,10 @@ Run a long comparison with another reference only if a slowdown needs an explana
 
 - [ ] Static vertex and index data of `Mesh` and `Lit_Mesh` can pass through the staging buffer on both renderers. A build option forces it.
 - [ ] Checks 1 to 4 pass with forced staging.
-- [ ] The default path is unchanged, shown by identical sources or by check 6.
+- [ ] The default path keeps its speed. Identical sources show that, or check 6 without a slowdown.
 
 ### 2. #58 · Select GPU-local storage by default
 
 - [ ] Static meshes use device-local memory on Vulkan and a DEFAULT heap on Direct3D 12. Record the actual memory type once for each renderer.
-- [ ] All checks pass with the default build.
+- [ ] All checks pass with the default build, with the gain that check 6 asks for.
 - [ ] The [final comparison](#revisions-to-compare) is recorded, with every slowdown visible.

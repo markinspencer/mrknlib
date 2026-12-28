@@ -224,9 +224,10 @@ on Windows. They hold the budgets for loading on both backends. The larger
 [startup comparison](scenarios/startup.md) is not qualified and not needed for this.
 
 Run the [focused comparisons](scenarios/focused.md) on Windows after changes to
-lighting, texture filters, the external examples or mesh storage. The same guide
-covers the experiment that compares host and device memory for meshes, which is
-not qualified and not needed for that work.
+lighting, texture filters or the external examples. They reject the Vulkan
+renderer while its mesh memory stays mapped. The same guide covers the experiment that
+compares host and device memory for meshes, which is not qualified and not needed
+for [mesh storage](../brain/Plans/Mesh-storage.md#checks).
 
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the

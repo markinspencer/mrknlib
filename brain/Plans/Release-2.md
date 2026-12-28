@@ -88,15 +88,16 @@ Run each reference program on its recorded revision. Run the equivalent current 
 
 ## Performance comparisons
 
-R2 preserves the M10 and M11 references and the #70 build. For M12 and static mesh storage, the
+R2 preserves the M10 and M11 references and the #70 build. For M12, the
 [R2b comparison policy](Release-2b.md#m12-comparison-policy) takes precedence over the baseline,
-sampling, uncertainty and upload rules below. Keep the original rules for the separately authorized overlap investigation.
+sampling, uncertainty and upload rules below. Static mesh storage follows [its own checks](Mesh-storage.md#checks) since 2026-12-28.
+None of the rules in this section applies to it, except for its final comparison with the R2b release.
+Keep the original rules for the separately authorized overlap investigation.
 
 - Compare #94 directly with #70 on both APIs. Section C decides whether #100 repeats that comparison.
 - Use ten alternating pairs per full block. Check all 1,274 metrics for repeated regressions.
   Apply section A to blocking uncertainty, long frames and confirmations. Qualify the method on section D's host first.
-- Static mesh storage adds [startup budgets](Mesh-storage.md#startup-costs) and
-  [its own references](Mesh-storage.md#revisions-to-compare). The direct comparisons with M10 and M11 run once, there.
+- The direct comparisons with M10 and M11 run once, with [static mesh storage](Mesh-storage.md#revisions-to-compare).
 
 #54 proves the command on the existing workloads. #72 adds the distinct-handle scenes and repeats the comparison. #56 reviews the complete M10 baseline. Retain all workloads in later runs.
 
@@ -105,7 +106,7 @@ sampling, uncertainty and upload rules below. Keep the original rules for the se
 3. Alternate baseline and candidate for at least five paired launches per backend and mode. Warm up each run. Fix and publish sample counts in advance. Keep per-frame samples, errors and outliers. Report the median and range of per-run medians, p95 and p99. Record CPU submission, slot wait, acquisition, presentation and whole-frame intervals separately. Label unavailable measurements.
 4. Measure normal foreground presentation, serialized completed frames and sustained throughput separately. For the last mode, include the final completion wait in total elapsed time. Never insert a per-frame drain into the overlap test. A fence wait measures time blocked on the CPU. GPU duration needs GPU timestamps.
 5. Before benchmarking a change, calibrate a noise band from repeated same-revision pairs. Publish the calculation and limits for each metric. Hold them fixed for the candidate. Reject mismatched work or missing evidence. Repeat a suspected regression in an independent block. A repeated slowdown beyond the band in a required metric blocks acceptance. Resolve unstable results before claiming a gain.
-6. For static mesh storage, require a reproducible large-mesh improvement on a host with a demonstrated bandwidth problem. Keep one slot in R2. For a later overlap trial require better completed throughput or paced frame times beyond noise, with no regression in paced p95 or p99, correctness or the agreed queue bound. Record the memory and latency tradeoff. Do not assert input-to-display latency from CPU timings.
+6. Keep one slot in R2. For a later overlap trial require better completed throughput or paced frame times beyond noise, with no regression in paced p95 or p99, correctness or the agreed queue bound. Record the memory and latency tradeoff. Do not assert input-to-display latency from CPU timings.
 
 ## Release decision
 

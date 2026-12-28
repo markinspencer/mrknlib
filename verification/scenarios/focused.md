@@ -104,7 +104,8 @@ These costs never change the verdict. They tell a caller what a feature costs.
 ## Run the placement experiment
 
 It answers one question. Does the large grid spend its frame time on moving mesh data to the GPU?
-**This profile is not qualified, and no current task needs that.** A [study](../../brain/Plans/Mesh-storage.md#what-the-study-showed) measured the gain directly.
+**This profile is not qualified, and no current task needs it.** A [study](../../brain/Plans/Mesh-storage.md#what-the-study-showed) measured the gain directly.
+What follows describes the tool. The [checks of the storage plan](../../brain/Plans/Mesh-storage.md#checks) decide about #57 and #58.
 
 ```powershell
 $revision = (git rev-parse HEAD)
@@ -137,7 +138,7 @@ a counter on another GPU or no sample inside the frames. It never means idle.
 ### What each result means
 
 The report draws a conclusion only if the verdict is `pass`. While anything blocks, it says `No conclusion` with the
-verdict and the number of blocking findings. Do not change mesh storage after such a run. Find the cause and repeat the whole experiment.
+verdict and the number of blocking findings.
 
 In a passing run the large grid decides, with the serialized `completed_frame.median`.
 
@@ -147,15 +148,13 @@ In a passing run the large grid decides, with the serialized `completed_frame.me
 | Faster | Unavailable on either side | | Placement matters. Transfer is the likely cause but was not measured |
 | Faster | Any other pair of levels | | Contradiction. Check the memory kind and the counter before any claim |
 | Not slower | Any | Any | No conclusion. Every pair is faster, but the gain is too uneven to count |
-| No difference | High | Any | Data moves but does not limit the frame. This API cannot show the gain of #58 |
-| No difference | Near idle | Any | Data is not read again each frame. This API cannot show the gain of #58 |
-| No difference | Unavailable | Any | The bus was not measured. This API cannot show the gain of #58 |
+| No difference | High | Any | Data moves but does not limit the frame. This API cannot show a gain |
+| No difference | Near idle | Any | Data is not read again each frame. This API cannot show a gain |
+| No difference | Unavailable | Any | The bus was not measured. This API cannot show a gain |
 
 If the device side is slower, the verdict is a regression. Look for the wrong memory, eviction or a power state.
 `Not slower` stands for the M12 result `no-slowdown`. The run can still pass, but it shows no limit for this API.
 
-- One API with a clear limit is enough for #58. The other API then has to pass the regression and startup checks.
-- If neither API shows one, ask the maintainer before any storage change.
 - `grid-tiled` explains the result and does not decide it. If only the large grid gets faster, the amount of
   different mesh data matters. If both get faster, small meshes that are drawn often will gain too.
 
