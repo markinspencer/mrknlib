@@ -54,13 +54,13 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
 }
 
 draw_line_3d :: (start: Vector3, end: Vector3, color: Color) -> bool, string {
-    error := draw_3d_error("draw_line_3d", color);
+    error := draw_3d_error("draw_line_3d");
     if !error error = append_lines_3d(Vector3.[start, end], color);
     return !error, error;
 }
 
 draw_triangle_3d :: (v1: Vector3, v2: Vector3, v3: Vector3, color: Color) -> bool, string {
-    error := draw_3d_error("draw_triangle_3d", color);
+    error := draw_3d_error("draw_triangle_3d");
     if !error error = append_triangles_3d(Vector3.[v1, v2, v3], color);
     return !error, error;
 }
@@ -99,7 +99,6 @@ draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, t
     if error return false, error;
     if tints.count && tints.count != transforms.count return false, "Provide one tint for each transform, or none.";
     if transforms.count < 0 || (transforms.count && !transforms.data) || (tints.count && !tints.data) return false, "Provide valid transforms and tints.";
-    #if D3D12 for tints if it.a != 255 return false, refused_without_vulkan("draw_mesh_instanced", " with a transparent color");
     if !transforms.count || !look.index_count return true, "";
     if material.shader.id {
         error = append_shaded_copies(mesh.id, look, material, transforms, tints);
@@ -179,17 +178,15 @@ end_mode_3d :: () -> bool, string {
 
 #scope_module
 
-draw_3d_error :: ($call: string, color: Color) -> string {
-    error := view_error(call, color);
+draw_3d_error :: ($call: string) -> string {
+    error := view_error(call);
     if D3D12 && !error && shader_is_active() return refused_without_vulkan(call, " with an own shader");
     return ifx error then error else shader_error();
 }
 
-view_error :: ($call: string, color: Color) -> string {
+view_error :: ($call: string) -> string {
     NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
-    if !frame.view.active return NO_VIEW;
-    if D3D12 && color.a != 255 return refused_without_vulkan(call, " with a transparent color");
-    return "";
+    return ifx frame.view.active then "" else NO_VIEW;
 }
 
 append_triangles_3d :: (corners: [] Vector3, color: Color) -> error: string {
@@ -223,7 +220,7 @@ append_shaded_picture_3d :: (texture: Texture2D, corners: [4] Vector3, texcoords
 }
 
 shows_outside :: (texcoord: float32) -> bool {
-    return texcoord < 0 || texcoord > 1 || (texcoord == 1 && !D3D12);
+    return texcoord < 0 || texcoord >= 1;
 }
 
 append_picture_3d :: (square: Mesh, texture: Texture2D, corners: [4] Vector3, texcoords: [4] [2] float32, color: Color, transform: Matrix, $call: string) -> error: string {
@@ -320,10 +317,6 @@ prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string
         look.smooth = look.sampling.filter != .POINT || look.sampling.smaller_levels;
         if look.smooth error = backend.check_mesh_filter(shown.texture.id);
         look.opaque &= backend.is_opaque_texture(shown.texture.id);
-    }
-    #if D3D12 {
-        if !look.opaque return refused_without_vulkan(call, " with a transparent color");
-        if look.sampling.outside && look.sampling.wrap != .CLAMP return refused_without_vulkan(call, " with a repeated texture");
     }
     return error;
 }

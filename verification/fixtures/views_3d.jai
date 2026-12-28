@@ -804,8 +804,6 @@ collect_warning :: (level: TraceLogLevel, message: string) {
 }
 
 NEED_VULKAN :: string.[
-    "draw_triangle_3d() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "draw_line_3d() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
     "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
     "begin_mode_3d() in a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
 ];
@@ -816,14 +814,12 @@ check_refusals_on_direct3d12 :: (first_in_window: bool) {
     target := new_target(20, 20);
     for 1..2 {
         begin_view();
-        refuse(NEED_VULKAN[0], #code draw_triangle_3d(at(10, 10, 50), at(10, 50, 50), at(50, 50, 50), SHEER_RED));
-        refuse(NEED_VULKAN[1], #code draw_line_3d(at(10, 10, 50), at(10, 50, 50), SHEER_RED));
-        refuse(NEED_VULKAN[2], #code draw_mesh(quad, showing(target.depth), .{}));
+        refuse(NEED_VULKAN[0], #code draw_mesh(quad, showing(target.depth), .{}));
         end_view();
         begin_target(target, GRAY);
-        refuse(NEED_VULKAN[3], #code begin_mode_3d(pixel_camera(20, 20)));
+        refuse(NEED_VULKAN[1], #code begin_mode_3d(pixel_camera(20, 20)));
         accept(#code end_texture_mode());
-        refuse(NEED_VULKAN[2], #code draw_texture(target.depth, 0, 0));
+        refuse(NEED_VULKAN[0], #code draw_texture(target.depth, 0, 0));
     }
     set_trace_log_callback(null);
     count := ifx first_in_window then NEED_VULKAN.count else 0;
@@ -887,8 +883,8 @@ check_all :: (name: string) {
     check_refusals();
     check_clearing_in_an_open_clip();
     check_clipping();
+    check_blending();
     if VULKAN {
-        check_blending();
         check_target_and_window();
         check_tall_target();
         check_kept_depth();

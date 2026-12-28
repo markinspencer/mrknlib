@@ -12,7 +12,7 @@ draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, posi
 }
 
 draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, up: Vector3, size: Vector2, origin: Vector2, rotation: float32, tint: Color = WHITE) -> bool, string {
-    error := draw_3d_error("draw_billboard", tint);
+    error := draw_3d_error("draw_billboard");
     if !error error = picture_error(texture);
     if error return false, error;
     for float32.[source.x, source.y, source.width, source.height, position.x, position.y, position.z, up.x, up.y, up.z, size.x, size.y, origin.x, origin.y, rotation] {
@@ -59,9 +59,7 @@ Picture_Part :: struct {
 square: Mesh;
 
 picture_error :: (texture: Texture2D) -> string {
-    if !is_texture_valid(texture) return "Provide a live texture. This one is empty or already unloaded.";
-    #if D3D12 if !backend.is_opaque_texture(texture.id) return refused_without_vulkan("draw_billboard", " with a transparent picture");
-    return "";
+    return ifx is_texture_valid(texture) then "" else "Provide a live texture. This one is empty or already unloaded.";
 }
 
 part_of_picture :: (texture: Texture2D, source: Rectangle, mirrored: bool, upside_down: bool) -> Picture_Part {

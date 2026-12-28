@@ -31,7 +31,7 @@ has_mip_levels :: (id: u64) -> bool {
 is_opaque_texture :: (id: u64) -> bool {
     texture := find_texture(id);
     if texture.opacity == .UNKNOWN texture.opacity = read_opacity(texture);
-    return texture.opacity == .OPAQUE || is_drawable(texture);
+    return texture.opacity == .OPAQUE;
 }
 
 is_render_target :: (id: u64) -> bool {
@@ -206,7 +206,6 @@ sampling_values :: (texture: *Texture_Image, batch: Batch) -> [4] u32 {
     Stored_Alpha :: enum u32 { STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; }
     stored := Stored_Alpha.STRAIGHT;
     if is_drawable(texture) stored = ifx texture.format == FLOAT_FORMAT then .PREMULTIPLIED_FLOAT else .PREMULTIPLIED;
-    if batch.mesh return .[xx stored, 0, 0, 0];
     using batch.sampling;
     return .[xx stored, xx filter, ifx outside then cast(u32) wrap + 1 else 0, xx smaller_levels];
 }

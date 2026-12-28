@@ -12,7 +12,6 @@ HEIGHT :: 200;
 CELL :: 100;
 COLUMNS :: WIDTH / CELL;
 ROWS :: HEIGHT / CELL;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 BACKGROUND :: Color.{17, 24, 39, 255};
 SOLID :: Color.{252, 216, 72, 255};
 SHEER :: Color.{255, 0, 0, 128};
@@ -604,14 +603,6 @@ check_refusals :: () {
     refuse(TOO_MANY, #code draw_capsule_wires(CENTER, FAR_CORNER, 40, MOST_RINGS_WITH_3_SLICES + 1, 2, HIDDEN));
     refuse("draw_triangle_strip_3d() needs at least 3 points.", #code draw_triangle_strip_3d(.[CENTER, FAR_CORNER], HIDDEN));
     refuse("draw_triangle_strip_3d() needs at least 3 points.", #code draw_triangle_strip_3d(.[], HIDDEN));
-    if !VULKAN {
-        refuse("draw_cube() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-               #code draw_cube(CENTER, 40, 40, 40, SHEER));
-        refuse("draw_sphere() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-               #code draw_sphere(CENTER, 40, SHEER));
-        refuse("draw_plane() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-               #code draw_plane(CENTER, .{40, 40}, SHEER));
-    }
     accept(#code end_mode_3d());
     show("refusals");
 }
@@ -625,7 +616,7 @@ main :: () {
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     for solids: ([] Solid).[SOLIDS, ROUND_SOLIDS] {
         check_solids(solids, SOLID, SOLID, "solid");
-        if VULKAN check_solids(solids, SHEER, SHEER_OVER_BACKGROUND, "sheer");
+        check_solids(solids, SHEER, SHEER_OVER_BACKGROUND, "sheer");
     }
     check_outlines();
     check_corners_of_a_cube();

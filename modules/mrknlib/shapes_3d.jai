@@ -1,12 +1,12 @@
 draw_point_3d :: (position: Vector3, color: Color) -> bool, string {
-    error := shape_3d_error("draw_point_3d", color, position.x, position.y, position.z);
+    error := shape_3d_error("draw_point_3d", position.x, position.y, position.z);
     if !error error = append_lines_3d(.[position, position + POINT], color);
     return !error, error;
 }
 
 draw_circle_3d :: (center: Vector3, radius: float32, rotation_axis: Vector3, rotation_angle: float32,
                    color: Color) -> bool, string {
-    error := shape_3d_error("draw_circle_3d", color, center.x, center.y, center.z, radius,
+    error := shape_3d_error("draw_circle_3d", center.x, center.y, center.z, radius,
                             rotation_axis.x, rotation_axis.y, rotation_axis.z, rotation_angle);
     if error return false, error;
     scratch();
@@ -20,7 +20,7 @@ draw_circle_3d :: (center: Vector3, radius: float32, rotation_axis: Vector3, rot
 
 draw_triangle_strip_3d :: (points: [] Vector3, color: Color) -> bool, string {
     numbers: [] float32 = .{3 * points.count, cast(*float32) points.data};
-    error := shape_3d_error("draw_triangle_strip_3d", color, ..numbers);
+    error := shape_3d_error("draw_triangle_strip_3d", ..numbers);
     if error return false, error;
     if points.count < 3 return false, "draw_triangle_strip_3d() needs at least 3 points.";
     scratch();
@@ -39,7 +39,7 @@ draw_cube :: (position: Vector3, width: float32, height: float32, length: float3
 }
 
 draw_cube :: (position: Vector3, size: Vector3, color: Color) -> bool, string {
-    error := shape_3d_error("draw_cube", color, position.x, position.y, position.z, size.x, size.y, size.z);
+    error := shape_3d_error("draw_cube", position.x, position.y, position.z, size.x, size.y, size.z);
     if error return false, error;
     if is_inside_out(size) return true, "";
     corners := cube_corners(position, size);
@@ -57,7 +57,7 @@ draw_cube_wires :: (position: Vector3, width: float32, height: float32, length: 
 }
 
 draw_cube_wires :: (position: Vector3, size: Vector3, color: Color) -> bool, string {
-    error := shape_3d_error("draw_cube_wires", color, position.x, position.y, position.z, size.x, size.y, size.z);
+    error := shape_3d_error("draw_cube_wires", position.x, position.y, position.z, size.x, size.y, size.z);
     if error return false, error;
     corners := cube_corners(position, size);
     lines: [CUBE_EDGES.count] Vector3;
@@ -71,7 +71,7 @@ draw_sphere :: (center: Vector3, radius: float32, color: Color) -> bool, string 
 }
 
 draw_sphere :: (center: Vector3, radius: float32, rings: s64, slices: s64, color: Color) -> bool, string {
-    error := shape_3d_error("draw_sphere", color, center.x, center.y, center.z, radius);
+    error := shape_3d_error("draw_sphere", center.x, center.y, center.z, radius);
     if !error error = parts_error(rings, slices);
     if error return false, error;
     if rings <= 0 || slices <= 0 return true, "";
@@ -81,7 +81,7 @@ draw_sphere :: (center: Vector3, radius: float32, rings: s64, slices: s64, color
 }
 
 draw_sphere_wires :: (center: Vector3, radius: float32, rings: s64, slices: s64, color: Color) -> bool, string {
-    error := shape_3d_error("draw_sphere_wires", color, center.x, center.y, center.z, radius);
+    error := shape_3d_error("draw_sphere_wires", center.x, center.y, center.z, radius);
     if !error error = parts_error(rings, slices);
     if error return false, error;
     if rings <= 0 || slices <= 0 return true, "";
@@ -92,7 +92,7 @@ draw_sphere_wires :: (center: Vector3, radius: float32, rings: s64, slices: s64,
 
 draw_cylinder :: (position: Vector3, radius_top: float32, radius_bottom: float32, height: float32, sides: s64,
                   color: Color) -> bool, string {
-    error := shape_3d_error("draw_cylinder", color, position.x, position.y, position.z, radius_top, radius_bottom, height);
+    error := shape_3d_error("draw_cylinder", position.x, position.y, position.z, radius_top, radius_bottom, height);
     if !error error = parts_error(sides);
     if error return false, error;
     if height < 0 return true, "";
@@ -104,7 +104,7 @@ draw_cylinder :: (position: Vector3, radius_top: float32, radius_bottom: float32
 
 draw_cylinder :: (start: Vector3, end: Vector3, start_radius: float32, end_radius: float32, sides: s64,
                   color: Color) -> bool, string {
-    error := shape_3d_error("draw_cylinder", color, start.x, start.y, start.z, end.x, end.y, end.z, start_radius, end_radius);
+    error := shape_3d_error("draw_cylinder", start.x, start.y, start.z, end.x, end.y, end.z, start_radius, end_radius);
     if !error error = parts_error(sides);
     if error return false, error;
     if start == end return true, "";
@@ -118,7 +118,7 @@ draw_cylinder :: (start: Vector3, end: Vector3, start_radius: float32, end_radiu
 
 draw_cylinder_wires :: (position: Vector3, radius_top: float32, radius_bottom: float32, height: float32, sides: s64,
                         color: Color) -> bool, string {
-    error := shape_3d_error("draw_cylinder_wires", color, position.x, position.y, position.z, radius_top, radius_bottom,
+    error := shape_3d_error("draw_cylinder_wires", position.x, position.y, position.z, radius_top, radius_bottom,
                             height);
     if !error error = parts_error(sides);
     if error return false, error;
@@ -130,7 +130,7 @@ draw_cylinder_wires :: (position: Vector3, radius_top: float32, radius_bottom: f
 
 draw_cylinder_wires :: (start: Vector3, end: Vector3, start_radius: float32, end_radius: float32, sides: s64,
                         color: Color) -> bool, string {
-    error := shape_3d_error("draw_cylinder_wires", color, start.x, start.y, start.z, end.x, end.y, end.z,
+    error := shape_3d_error("draw_cylinder_wires", start.x, start.y, start.z, end.x, end.y, end.z,
                             start_radius, end_radius);
     if !error error = parts_error(sides);
     if error return false, error;
@@ -145,7 +145,7 @@ draw_cylinder_wires :: (start: Vector3, end: Vector3, start_radius: float32, end
 
 draw_capsule :: (start: Vector3, end: Vector3, radius: float32, rings: s64, slices: s64, color: Color) -> bool, string {
     drawn_rings, drawn_slices := max(rings, 1), max(slices, FEWEST_SIDES);
-    error := shape_3d_error("draw_capsule", color, start.x, start.y, start.z, end.x, end.y, end.z, radius);
+    error := shape_3d_error("draw_capsule", start.x, start.y, start.z, end.x, end.y, end.z, radius);
     if !error error = parts_error(drawn_rings, drawn_slices);
     if error return false, error;
     scratch();
@@ -156,7 +156,7 @@ draw_capsule :: (start: Vector3, end: Vector3, radius: float32, rings: s64, slic
 
 draw_capsule_wires :: (start: Vector3, end: Vector3, radius: float32, rings: s64, slices: s64, color: Color) -> bool, string {
     drawn_rings, drawn_slices := max(rings, 1), max(slices, FEWEST_SIDES);
-    error := shape_3d_error("draw_capsule_wires", color, start.x, start.y, start.z, end.x, end.y, end.z, radius);
+    error := shape_3d_error("draw_capsule_wires", start.x, start.y, start.z, end.x, end.y, end.z, radius);
     if !error error = parts_error(drawn_rings, drawn_slices);
     if error return false, error;
     scratch();
@@ -166,7 +166,7 @@ draw_capsule_wires :: (start: Vector3, end: Vector3, radius: float32, rings: s64
 }
 
 draw_plane :: (center: Vector3, size: Vector2, color: Color) -> bool, string {
-    error := shape_3d_error("draw_plane", color, center.x, center.y, center.z, size.x, size.y);
+    error := shape_3d_error("draw_plane", center.x, center.y, center.z, size.x, size.y);
     if error return false, error;
     half := size / 2;
     corners := Vector3.[center + Vector3.{-half.x, 0, -half.y}, center + Vector3.{-half.x, 0, half.y},
@@ -179,13 +179,13 @@ draw_plane :: (center: Vector3, size: Vector2, color: Color) -> bool, string {
 
 draw_ray :: (ray: Ray, color: Color) -> bool, string {
     from, direction := ray.position, ray.direction;
-    error := shape_3d_error("draw_ray", color, from.x, from.y, from.z, direction.x, direction.y, direction.z);
+    error := shape_3d_error("draw_ray", from.x, from.y, from.z, direction.x, direction.y, direction.z);
     if !error error = append_lines_3d(.[from, from + direction * RAY_LENGTH], color);
     return !error, error;
 }
 
 draw_grid :: (slices: s64, spacing: float32) -> bool, string {
-    error := shape_3d_error("draw_grid", GRID_COLOR, spacing);
+    error := shape_3d_error("draw_grid", spacing);
     if !error error = parts_error(slices);
     if error return false, error;
     scratch();
@@ -245,8 +245,8 @@ corner_list :: (most: s64) -> [..] Vector3 {
     return corners;
 }
 
-shape_3d_error :: ($call: string, color: Color, numbers: ..float32) -> string {
-    error := draw_3d_error(call, color);
+shape_3d_error :: ($call: string, numbers: ..float32) -> string {
+    error := draw_3d_error(call);
     if error return error;
     for numbers if !Math.is_finite(it) return "The positions, sizes and angles of a 3D shape must be finite.";
     return "";

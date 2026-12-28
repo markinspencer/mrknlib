@@ -94,7 +94,7 @@ get_model_bounding_box :: (model: Model) -> BoundingBox {
 }
 
 draw_bounding_box :: (box: BoundingBox, color: Color) -> bool, string {
-    error := draw_3d_error("draw_bounding_box", color);
+    error := draw_3d_error("draw_bounding_box");
     if error return false, error;
     ok:, error = draw_cube_wires((box.min + box.max) * 0.5, box.max - box.min, color);
     return ok, error;
@@ -202,7 +202,7 @@ model_without_meshes :: () -> Model {
 }
 
 draw_placed_model :: ($call: string, model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color) -> error: string {
-    error := view_error(call, tint);
+    error := view_error(call);
     if !error error = model_error(model);
     #if !D3D12 if !error && frame.draws_edges && model.meshes.count && !backend.can_draw_edges() error = NO_EDGES;
     if error return error;

@@ -285,8 +285,7 @@ check_pictures_after_an_update :: () {
         accept(#code draw_mesh(quad, showing(filled), place(20, xx y, 40, 40)));
         paint(*expected, 20, y, 40, 40, RED);
         one_pixel := place(100, xx y, 1, 1);
-        if VULKAN accept(#code draw_mesh(quad, showing(hollow), one_pixel));
-        else refuse(NEED_VULKAN[0], #code draw_mesh(quad, showing(hollow), one_pixel));
+        accept(#code draw_mesh(quad, showing(hollow), one_pixel));
         end_view();
         accept(#code unload_texture(filled));
         accept(#code unload_texture(hollow));
@@ -367,7 +366,6 @@ check_repeating :: () {
     start_frame();
     begin_view();
     for wrap: TextureWrap.[.REPEAT, .CLAMP, .MIRROR_REPEAT, .MIRROR_CLAMP] {
-        if !VULKAN && wrap != .CLAMP continue;
         x := 20 + 80 * it_index;
         accept(#code set_texture_wrap(panel, wrap));
         accept(#code set_texture_filter(panel, .POINT));
@@ -385,7 +383,7 @@ check_repeating :: () {
     accept(#code set_texture_wrap(panel, .REPEAT));
     accept(#code set_texture_filter(panel, .POINT));
     accept(#code draw_mesh(all_at_one, showing(panel), place(340, 20, 40, 40)));
-    paint(*expected, 340, 20, 40, 40, ifx VULKAN then RED else GOLD);
+    paint(*expected, 340, 20, 40, 40, RED);
     end_view();
     show("repeating");
     accept(#code unload_mesh(three_times));
@@ -668,49 +666,6 @@ check_refused_changes :: () {
     accept(#code unload_mesh(square));
 }
 
-warnings: [..] string;
-
-collect_warning :: (level: TraceLogLevel, message: string) {
-    if level == .WARNING array_add(*warnings, copy_string(message));
-}
-
-NEED_VULKAN :: string.[
-    "draw_mesh() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "draw_mesh_instanced() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "draw_mesh() with a repeated texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-];
-
-check_refusals_on_direct3d12 :: (first_in_window: bool) {
-    sheer_texture := new_texture(1, 1, .[SHEER]);
-    twice := new_square(float32.[0, 2, 2, 2, 2, 0, 0, 0]);
-    set_trace_log_callback(collect_warning);
-    start_frame();
-    begin_view();
-    for 1..2 {
-        everywhere := place(0, 0, 400, 200, 1);
-        refuse(NEED_VULKAN[0], #code draw_mesh(quad, colored(SHEER), everywhere));
-        refuse(NEED_VULKAN[0], #code draw_mesh(quad, showing(sheer_texture), everywhere));
-        refuse(NEED_VULKAN[1], #code draw_mesh_instanced(quad, colored(WHITE), .[everywhere], .[SHEER]));
-        refuse(NEED_VULKAN[2], #code draw_mesh(twice, showing(panel), everywhere));
-    }
-    set_trace_log_callback(null);
-    count := ifx first_in_window then NEED_VULKAN.count else 0;
-    check(warnings.count == count, tprint("% warnings instead of %: %", warnings.count, count, warnings));
-    for warnings {
-        check(it == NEED_VULKAN[it_index], tprint("warning % is '%'", it_index, it));
-        free(it);
-    }
-    warnings.count = 0;
-    accept(#code draw_mesh(quad, showing(panel), place(20, 20, 40, 40)));
-    paint_panel(20, 20, 20, PANEL);
-    accept(#code draw_mesh(twice, colored(LIME), place(80, 20, 40, 40)));
-    paint(*expected, 80, 20, 40, 40, LIME);
-    end_view();
-    show("refusals-on-direct3d12");
-    accept(#code unload_mesh(twice));
-    accept(#code unload_texture(sheer_texture));
-}
-
 check_canceled_frames :: () {
     square := new_square(WHOLE_TEXTURE);
     released := new_square();
@@ -747,10 +702,8 @@ check_all :: (name: string) {
     check_memory_of_old_states();
     check_refused_changes();
     check_vertex_colors();
-    if VULKAN {
-        check_transparency();
-        check_render_textures();
-    } else check_refusals_on_direct3d12(first_in_window = name != "resized");
+    check_transparency();
+    if VULKAN check_render_textures();
     check_pictures_after_an_update();
     check_release_before_the_frame_ends();
     check_memory_of_owners();
@@ -814,6 +767,5 @@ main :: () {
     check_nothing_survives_the_window();
     close_window();
     array_free(expected.pixels);
-    array_free(warnings);
     print("PASS meshes\n");
 }

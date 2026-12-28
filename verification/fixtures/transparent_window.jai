@@ -3,7 +3,7 @@ Math :: #import "Math";
 
 CELL :: 40;
 WIDTH :: 2 * CELL;
-HEIGHT :: 9 * CELL;
+HEIGHT :: 10 * CELL;
 RED_GLASS :: m.Color.{255, 0, 0, 128};
 GREEN_GLASS :: m.Color.{0, 255, 0, 128};
 GLASS_SHADER :: "#version 330\nout vec4 finalColor;\nvoid main() { finalColor = vec4(1.0, 0.0, 0.0, 128.0/255.0); }\n";
@@ -53,6 +53,7 @@ shown_cell :: (cell: s64, ground: Rgb, behind: Rgb, solid: bool) -> Rgb {
         case 2; #through;
         case 3; #through;
         case 7; #through;
+        case 9; #through;
         case 4; return over(RED_GLASS, ground);
         case 5; return over(RED_GLASS, over(RED_GLASS, ground));
         case 6; return over(m.BLUE, ground);
@@ -93,10 +94,12 @@ draw_panes :: (color: m.Color, cleared_twice: bool) {
 
 draw_board :: () {
     width, height := cast(float32) m.get_screen_width(), cast(float32) m.get_screen_height();
-    succeed("begin_mode_3d", #code m.begin_mode_3d(.{
+    camera := m.Camera3D.{
         position = .{width / 2, -height / 2, 100}, target = .{width / 2, -height / 2, 0}, up = .{0, 1, 0}, fovy = height, projection = .ORTHOGRAPHIC
-    }));
+    };
+    succeed("begin_mode_3d", #code m.begin_mode_3d(camera));
     succeed("draw_cube", #code m.draw_cube(m.Vector3.{CELL, -6.5 * CELL, 0}, WIDTH, CELL, 10, m.BLUE));
+    succeed("draw_billboard", #code m.draw_billboard(camera, pane.texture, m.Vector3.{CELL, -9.5 * CELL, 0}, CELL));
     succeed("end_mode_3d", #code m.end_mode_3d());
 }
 

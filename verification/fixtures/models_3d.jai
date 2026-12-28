@@ -368,27 +368,15 @@ check_refused_models :: () {
 }
 
 check_transparent_models :: () {
-    #if VULKAN {
-        start_frame();
-        begin_view();
-        draw_box(20, 20, 60, 40, 600, BLACK);
-        accept(#code draw_model(arms, middle(20, 60), 10, .{255, 255, 255, 51}));
-        end_view();
-        paint(*expected, 20, 20, 60, 40, BLACK);
-        expect_arms(20, 60, 10, UNTURNED, Color.[.{41, 10, 10, 255}, .{10, 41, 20, 255}, HIDDEN]);
-        paint(*expected, 20, 50, 10, 10, .{43, 28, 49, 255});
-        show("transparent-model");
-    } else {
-        start_frame();
-        begin_view();
-        materials := Material.[plain(HIDDEN), plain(HIDDEN), plain(.{255, 0, 255, 128})];
-        numbers := s64.[0, 1, 2];
-        last_part_fails := Model.{meshes = arms.meshes, materials = materials, mesh_material = numbers};
-        ok, error := draw_model(last_part_fails, middle(20, 60), 10);
-        check(!ok && begins_with(error, "draw_mesh() with a transparent color needs the Vulkan renderer."), error);
-        end_view();
-        show("refused-on-direct3d12");
-    }
+    start_frame();
+    begin_view();
+    draw_box(20, 20, 60, 40, 600, BLACK);
+    accept(#code draw_model(arms, middle(20, 60), 10, .{255, 255, 255, 51}));
+    end_view();
+    paint(*expected, 20, 20, 60, 40, BLACK);
+    expect_arms(20, 60, 10, UNTURNED, Color.[.{41, 10, 10, 255}, .{10, 41, 20, 255}, HIDDEN]);
+    paint(*expected, 20, 50, 10, 10, .{43, 28, 49, 255});
+    show("transparent-model");
 }
 
 #if VULKAN {
@@ -691,32 +679,26 @@ check_depth_of_billboards :: (picture: Texture2D) {
     accept(#code draw_billboard(camera, picture, at(80, 60, 400), 40));
     draw_box(20, 40, 60, 40, 500, HIDDEN);
     end_view();
-    #if VULKAN {
-        half_clear := new_picture(2, Color.[ORANGE, .{255, 0, 255, 0}]);
-        sheer := new_picture(1, Color.[.{255, 255, 255, 51}]);
-        begin_view();
-        accept(#code draw_billboard(camera, half_clear, at(200, 60, 300), 20));
-        draw_box(180, 50, 40, 20, 500, HIDDEN);
-        draw_box(280, 50, 40, 20, 500, LIME);
-        accept(#code draw_billboard(camera, half_clear, at(300, 60, 300), 20));
-        draw_box(380, 40, 40, 40, 500, BLACK);
-        accept(#code draw_billboard(camera, sheer, at(400, 60, 300), 20));
-        end_view();
-    }
+    half_clear := new_picture(2, Color.[ORANGE, .{255, 0, 255, 0}]);
+    sheer := new_picture(1, Color.[.{255, 255, 255, 51}]);
+    begin_view();
+    accept(#code draw_billboard(camera, half_clear, at(200, 60, 300), 20));
+    draw_box(180, 50, 40, 20, 500, HIDDEN);
+    draw_box(280, 50, 40, 20, 500, LIME);
+    accept(#code draw_billboard(camera, half_clear, at(300, 60, 300), 20));
+    draw_box(380, 40, 40, 40, 500, BLACK);
+    accept(#code draw_billboard(camera, sheer, at(400, 60, 300), 20));
+    end_view();
     paint_picture(40, 40, 20, 20);
     paint_picture(20, 40, 20, 20);
-    #if VULKAN {
-        paint(*expected, 180, 50, 20, 20, ORANGE);
-        paint(*expected, 280, 50, 20, 20, ORANGE);
-        paint(*expected, 300, 50, 20, 20, LIME);
-        paint(*expected, 380, 40, 40, 40, BLACK);
-        paint(*expected, 390, 50, 20, 20, .{51, 51, 51, 255});
-    }
+    paint(*expected, 180, 50, 20, 20, ORANGE);
+    paint(*expected, 280, 50, 20, 20, ORANGE);
+    paint(*expected, 300, 50, 20, 20, LIME);
+    paint(*expected, 380, 40, 40, 40, BLACK);
+    paint(*expected, 390, 50, 20, 20, .{51, 51, 51, 255});
     show("depth-of-billboards");
-    #if VULKAN {
-        accept(#code unload_texture(half_clear));
-        accept(#code unload_texture(sheer));
-    }
+    accept(#code unload_texture(half_clear));
+    accept(#code unload_texture(sheer));
 }
 
 check_refused_billboards :: (picture: Texture2D) {
@@ -734,16 +716,6 @@ check_refused_billboards :: (picture: Texture2D) {
     refuse("The source, position, size and rotation of a billboard must be finite.", #code draw_billboard(camera, picture, .{0, 0, NOT_A_NUMBER, 1}, middle(40, 40), .{20, 20}));
     refuse("The source, position, size and rotation of a billboard must be finite.", #code draw_billboard(camera, picture, .{3.0e38, 0, 3.0e38, 1}, middle(40, 40), .{20, 20}));
     refuse("Camera position and target must differ.", #code draw_billboard(.{fovy = 45}, picture, middle(40, 40), 20));
-    #if !VULKAN {
-        sheer := new_picture(1, Color.[.{255, 0, 255, 128}]);
-        ok, error := draw_billboard(camera, sheer, middle(40, 40), 20);
-        check(!ok && begins_with(error, "draw_billboard() with a transparent picture needs the Vulkan renderer."), error);
-        ok, error = draw_billboard(camera, picture, middle(40, 40), 20, .{255, 255, 255, 128});
-        check(!ok && begins_with(error, "draw_billboard() with a transparent color needs the Vulkan renderer."), error);
-        accept(#code unload_texture(sheer));
-        ok, error = draw_billboard(camera, picture, .{2, 0, 4, 2}, middle(40, 40), .{20, 20});
-        check(!ok && begins_with(error, "draw_billboard() with a repeated texture needs the Vulkan renderer."), error);
-    }
     end_view();
     show("refused-billboards");
 }
