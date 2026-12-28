@@ -84,6 +84,7 @@ acts :: (module: *Module, words: [] u32, ignored_outputs: [] u32) -> bool {
 
 matters :: (module: *Module, words: [] u32, ignored_outputs: [] u32) -> bool {
     if operation_in(words[0]) == {
+        case .LINE;               return false;
         case .BRANCH_CONDITIONAL; #through;
         case .SWITCH;             #through;
         case .RETURN_VALUE;       return true;

@@ -30,13 +30,14 @@ GLSL
 
 OUTPUT_AREA :: "mrkn_outputArea";
 
-compile_stage :: (stage_text: Stage_Text, stage: compiler.Stage, rules := compiler.Rules.VULKAN) -> compiler.Compilation, error: string {
+compile_stage :: (stage_text: Stage_Text, stage: compiler.Stage, rules := compiler.Rules.VULKAN,
+                  keeps_lines := false) -> compiler.Compilation, error: string {
     using stage_text;
     source := complete_source(text, stage);
     defer free(source);
     macros: [] compiler.Macro = .[RESERVED_WORD, OLD_FUNCTION, OLD_CUBE_FUNCTION, AUTHOR_MAIN];
     if stage == .FRAGMENT macros = .[RESERVED_WORD, OLD_FUNCTION, OLD_CUBE_FUNCTION, UPWARD_COORDINATES, UPWARD_CHANGE];
-    compiled, messages, error := compiler.compile(source, stage, name, macros, rules);
+    compiled, messages, error := compiler.compile(source, stage, name, macros, rules, keeps_lines);
     if !error && messages error = tprint("The % stage does not compile. %", STAGE_NAMES[stage], readable(messages, text, name));
     return compiled, error;
 }

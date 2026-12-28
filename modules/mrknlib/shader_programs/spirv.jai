@@ -28,6 +28,7 @@ Member :: struct {
 Operation :: enum u32 {
     NAME             :: 5;
     MEMBER_NAME      :: 6;
+    LINE             :: 8;
     EXTENDED_INSTRUCTION :: 12;
     ENTRY_POINT      :: 15;
     TYPE_BOOL        :: 20;
@@ -186,10 +187,22 @@ remove_unused :: (module: *Module) {
     module.words.count = kept;
 }
 
+#scope_module
+
+HEADER_WORDS :: 5;
+
+text_at :: (words: [] u32, first: s64) -> string {
+    text := string.{(words.count - first) * size_of(u32), xx (words.data + first)};
+    for 0..text.count - 1 if !text[it] {
+        text.count = it;
+        break;
+    }
+    return text;
+}
+
 #scope_file
 
 BOUND :: 3;
-HEADER_WORDS :: 5;
 
 read_instruction :: (module: *Module, operation: Operation, range: Range) {
     words := array_view(module.words, range.first, range.count);
@@ -259,15 +272,6 @@ read_instruction :: (module: *Module, operation: Operation, range: Range) {
 
 use :: (module: *Module, id: u32) {
     module.ids[id].used = true;
-}
-
-text_at :: (words: [] u32, first: s64) -> string {
-    text := string.{(words.count - first) * size_of(u32), xx (words.data + first)};
-    for 0..text.count - 1 if !text[it] {
-        text.count = it;
-        break;
-    }
-    return text;
 }
 
 #import "Basic";

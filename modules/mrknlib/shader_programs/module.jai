@@ -1,6 +1,7 @@
 #load "source.jai";
 #load "spirv.jai";
 #load "live_names.jai";
+#load "hlsl.jai";
 
 MAX_TEXTURES :: 16;
 BLOCK_ALIGNMENT :: 256;
@@ -57,7 +58,9 @@ Program :: struct {
 
 Stage_Text :: struct { text, name: string; }
 
-build :: (stages: [STAGES] Stage_Text) -> *Program, error: string {
+Target :: enum { VULKAN; HLSL; }
+
+build :: (stages: [STAGES] Stage_Text, target := Target.VULKAN) -> *Program, error: string {
     program := New(Program);
     program.moves_vertices = stages[0].text != DEFAULT_VERTEX_STAGE;
     modules: [STAGES] Module;
@@ -65,10 +68,11 @@ build :: (stages: [STAGES] Stage_Text) -> *Program, error: string {
     needs_declarations, has_start_values: [STAGES] bool;
     error: string;
     for stages if !error {
-        compiled:, error = compile_stage(it, cast(compiler.Stage) it_index);
+        compiled:, error = compile_stage(it, cast(compiler.Stage) it_index, keeps_lines = target == .HLSL);
         if error break;
         has_start_values[it_index] = compiled.ignored_start_values;
         modules[it_index] = read_module(compiled.words);
+        if target == .HLSL pack_values(*modules[it_index]);
     }
     if !error error = join(*modules[0], *modules[1]);
     if !error error = place_outputs(*modules[1]);
@@ -88,6 +92,10 @@ build :: (stages: [STAGES] Stage_Text) -> *Program, error: string {
     }
     for * modules {
         remove_unused(it);
+        if target == .HLSL {
+            program.modules[it_index] = with_marked_names(it.words);
+            continue;
+        }
         program.modules[it_index] = it.words;
         it.words = .[];
     }
