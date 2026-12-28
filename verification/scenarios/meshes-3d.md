@@ -51,6 +51,7 @@ The panel texture has red and green in the upper row, blue and gold in the lower
 | `smaller-levels` | A 4 by 4 texture with a red, a green and a blue level shows red at 4 pixels, green at 2 and blue at 1. At 3 pixels `.BILINEAR` stays red, because it does not mix two levels. |
 | `repeating` | Texture coordinates from -1 to 2 with all four wrap modes, single and as copies, large with `.POINT` and small with `.BILINEAR`. On Direct3D 12 only `.CLAMP`. A square with the coordinate 1 at every corner shows the first pixel (red), on Direct3D 12 the last one (gold). |
 | `refusals` | Each refused upload and drawing has one mistake and gives the documented error. What was drawn around them is visible. |
+| `pictures-after-an-update` | Two textures change, once before their first drawing and once while a sprite still waits for the old picture. One loses its last transparent pixel and is red on the mesh. The other gets red pixels again, but its smaller levels are transparent. At one pixel its mesh shows the background, on Direct3D 12 the call is refused. |
 | `released-before-the-frame-ends` | A mesh, its material and its texture that are released right after the drawing still show. The next mesh does not take their place. |
 | `after-a-canceled-frame` | A frame that ended with an open view leaves nothing behind. A change made in it stays. |
 
@@ -110,3 +111,4 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 | Keep the records after `close_window` | The release after `close_window` returns `true` |
 | On Direct3D 12 accept a transparent color, colors on the vertices or a repeated texture, or change nothing without an error | The call that must be refused returns `true` |
 | On Direct3D 12 read only the first level with `.TRILINEAR` | `smaller-levels` |
+| On Direct3D 12 judge a changed texture by its first level, or never let it become opaque | `pictures-after-an-update` |
