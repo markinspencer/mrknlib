@@ -780,7 +780,7 @@ for a light without a direction and for a `transform` that makes the mesh flat.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `upload_mesh :: (mesh: *Mesh, dynamic: bool) -> bool, string` | Copies the arrays of a mesh to the graphics card and fills in `mesh.id`. Your arrays stay yours. Fails if an array has the wrong length, an index is too large, a number is not finite, or the mesh is already uploaded. `dynamic` changes nothing here. Free it with `unload_mesh`. **Window** | `UploadMesh` |
+| `upload_mesh :: (mesh: *Mesh, dynamic: bool) -> bool, string` | Copies the arrays of a mesh to the graphics card and fills in `mesh.id`. Your arrays stay yours. Fails if an array has the wrong length, an index is too large, a number is not finite, or the mesh is already uploaded. On Vulkan, `dynamic = true` keeps the mesh writable for frequent changes. Free it with `unload_mesh`. **Window** | `UploadMesh` |
 | `update_mesh_buffer :: (mesh: Mesh, index: MeshBuffer, data: [] $T, offset: int) -> bool, string` | Replaces a part of one array on the graphics card. `offset` is in bytes. `data` needs the type of the array and must fit into it. Fails if the mesh was uploaded without this array. **Window** | `UpdateMeshBuffer` |
 | `unload_mesh :: (mesh: Mesh) -> bool, string` | Frees what the library made for the mesh. Fails if it is not uploaded. **Window** | `UnloadMesh` |
 | `draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string` | Draws a mesh with a material, moved by a matrix. Fails for an unloaded mesh, material, texture or shader. **3D** | `DrawMesh` |

@@ -201,12 +201,13 @@ All 92 captures were equal in every pixel. The draw, instance, index, upload
 and byte counts and the camera hashes were equal too. The meshes were drawn in the same order. Their
 numbers differ by one, because the texture now takes the first one.
 
-These comparisons with `v0.2.1` stay refused, because the library itself does something else.
+The comparison above refused two cases.
 
-- **Mapped meshes.** The new Vulkan renderer keeps mesh memory mapped. The startup profile,
+- **Mapped meshes.** That Vulkan revision kept each mesh mapped. The startup profile,
   the mesh scenes of the focused profile and the host side of the placement profile
   expect an unmap before the first draw. They stop with `mapped while drawn` or
-  `8 maps and 0 unmaps`.
+  `8 maps and 0 unmaps`. For current Vulkan mesh storage, follow the
+  [storage checks](../../brain/Plans/Mesh-storage.md#checks).
 - **`matched-unlit`.** `v0.2.1` ignores the alpha of a texel in the plain material.
   The new library uses it, so the driver uploads opaque texels. The pixels and counts
   are equal, but the hash of the uploaded texels differs.

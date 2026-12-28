@@ -220,14 +220,17 @@ for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 
 After changes to mesh creation, mesh storage or the first frames that draw a
 mesh, run the [checks of the storage plan](../brain/Plans/Mesh-storage.md#checks)
-on Windows. They hold the budgets for loading on both backends. The larger
+on Windows. They hold the budgets for loading on both backends. Test the default
+build and a build with `force_mesh_staging` after the compiler's `-` separator.
+To isolate the placement on Vulkan, `host_mesh_storage` keeps every mesh writable.
+The force flag takes precedence. Compare with the unchanged revision before the
+change, not with this flag. The larger
 [startup comparison](scenarios/startup.md) is not qualified and not needed for this.
 
 Run the [focused comparisons](scenarios/focused.md) on Windows after changes to
-lighting, texture filters or the external examples. They reject the Vulkan
-renderer while its mesh memory stays mapped. The same guide covers the experiment that
-compares host and device memory for meshes, which is not qualified and not needed
-for [mesh storage](../brain/Plans/Mesh-storage.md#checks).
+lighting, texture filters or the external examples. The same guide covers the
+experiment that compares host and device memory for meshes, which is not qualified
+and not needed for [mesh storage](../brain/Plans/Mesh-storage.md#checks).
 
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the

@@ -161,8 +161,8 @@ first untimed check of the candidate. Replay of such a stopped run gives the sam
 The [startup tests](../test_startup.py) run the first six faults in the real driver with a simulated renderer.
 They need `jaic` on `PATH` but no GPU. Only a real launch shows `mapped-mesh` and the effect of the delay on the timing.
 
-Since the raylib calls, the Vulkan renderer keeps mesh memory mapped by design.
-A run on Vulkan therefore stops with `8 maps and 0 unmaps` without any fault.
-The profile cannot measure Vulkan again until its expected counts are reviewed for that design.
+Vulkan revisions that keep each mesh mapped stop with `8 maps and 0 unmaps`
+even without a fault. The current renderer maps one staging buffer for many
+static meshes. The profile's old allocation and copy counts do not cover it.
 
 `undetected` with exit 3 means that the method missed the fault. A run with a control never gives `pass`.
