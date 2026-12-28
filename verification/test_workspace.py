@@ -38,12 +38,35 @@ def headings(document):
     return HEADING.findall(text_outside_fences(document))
 
 
+def without_brackets(code_span):
+    return re.sub(r"[\[\]()]", "", code_span[0])
+
+
+@cache
+def text_outside_code(document):
+    return CODE_SPAN.sub(without_brackets, text_outside_fences(document))
+
+
+def label(name):
+    return " ".join(name.split()).casefold()
+
+
+@cache
+def named_targets(document):
+    return {label(name): target for name, target in NAMED_TARGET.findall(text_outside_code(document))}
+
+
 @cache
 def anchors(document):
+    def visible_text(link):
+        return link[1] if label(link[2] or link[1]) in named_targets(document) else link[0]
+
     seen = Counter()
     found = set()
     for heading in headings(document):
-        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
+        text = CODE_SPAN.sub(without_brackets, heading)
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+        text = LINK_BY_NAME.sub(visible_text, text).lower()
         anchor = re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
         found.add(f"{anchor}-{seen[anchor]}" if seen[anchor] else anchor)
         seen[anchor] += 1
@@ -51,12 +74,12 @@ def anchors(document):
 
 
 def broken_links(document, paths):
-    text = CODE_SPAN.sub("", text_outside_fences(document))
-    named_targets = {name.casefold(): target for name, target in NAMED_TARGET.findall(text)}
+    text = text_outside_code(document)
+    named = named_targets(document)
     for link_text, name in LINK_BY_NAME.findall(text):
-        if (name or link_text).casefold() not in named_targets:
+        if label(name or link_text) not in named:
             yield f"[{link_text}][{name}]"
-    for target in [*LINK.findall(text), *named_targets.values()]:
+    for target in [*LINK.findall(text), *named.values()]:
         url = urlsplit(target.strip("<>"))
         if url.scheme or url.netloc:
             continue

@@ -28,7 +28,7 @@ main :: () {
 - Every number in the range is equally likely. `min` and `max` can be negative.
   A limit beyond the range of `s32` counts as the nearest `s32`.
 - `load_random_sequence` returns an error when the range has fewer than `count`
-  numbers or when the memory is not enough. All numbers of a range need 4 bytes each.
+  numbers or when the memory is not enough. All numbers of a range need about 4 bytes each.
   A part of a range needs up to 20 bytes for each number until the call returns.
 - Do not use these numbers for passwords or keys.
 - All threads share the numbers without a lock. Use Jai's `Random` module in other
