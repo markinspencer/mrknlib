@@ -145,6 +145,18 @@ void main() {
 }
 GLSL
 
+WRITES_A_PART :: #string GLSL
+#version 330
+in vec4 fragColor;
+out vec4 finalColor;
+uniform int part;
+void main() {
+    vec4 color = fragColor;
+    WRITING
+    finalColor = color;
+}
+GLSL
+
 NO_RETURN :: #string GLSL
 #version 330
 in vec2 fragTexCoord;

@@ -36,7 +36,7 @@ part that nobody keeps.
 | Directions | The upper left quarter is drawn at the upper left. `gl_FragCoord` starts at the lower left and `dFdy` counts upwards. |
 | NaN and infinity | `isnan`, `isinf` and comparisons find a NaN from a division, a root and a difference. |
 | Partly set variables | A shader that sets one element of a list and reads another one loads. The element that nobody set is 0. |
-| Refused shaders | `texture()` and `dFdx()` in a loop with a different number of steps for each pixel give the message of the [module](../../modules/mrknlib/shader_translator/messages.jai) with the GLSL file and line. `textureLod()` and `textureGrad()` work there. A function without a `return` is named with its own name. |
+| Refused shaders | `texture()` and `dFdx()` in a loop with a different number of steps for each pixel give the message of the [module](../../modules/mrknlib/shader_translator/messages.jai) with the GLSL file and line. `textureLod()` and `textureGrad()` work there. Writing `color[part]` with a uniform `part` has its own message, in a loop with four steps it works. A function without a `return` is named with its own name. |
 | Damaged SPIR-V | No words, three wrong words and the first half of a shader give an error and no code. |
 | Libraries | A missing `spirv-cross-c-shared.dll`, another DLL with its name and a version that was never tested each give their own message. Afterwards the right file works again. |
 | Memory | Loading, refusing, releasing and unloading keep no memory. |

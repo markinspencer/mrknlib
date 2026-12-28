@@ -12,6 +12,9 @@ explain :: (messages: string, name: string) -> string {
         if message.code == LOOP_CANNOT_BE_UNROLLED && uneven_line >= 0 return tprint(
             "%:%: Direct3D 12 cannot run texture() or dFdx() in a loop that takes a different number of steps for each pixel. Use textureLod() or textureGrad() there.",
             name, uneven_line);
+        if message.code == PART_WITH_UNKNOWN_INDEX return tprint(
+            "%:%: Direct3D 12 cannot write to a part of a vector or matrix whose index is only known while drawing. Write the whole value or use a list.",
+            name, message.line);
         if builder_string_length(*builder) append(*builder, "\n");
         print_to_builder(*builder, "%:%: % (%)", name, message.line, String.replace(message.text, MARK_IN_QUOTES, "'",, allocator = temp), message.code);
     }
@@ -36,6 +39,7 @@ with_place_on_every_line :: (hlsl: string) -> string {
 
 GRADIENT_IN_UNEVEN_LOOP :: "X3570";
 LOOP_CANNOT_BE_UNROLLED :: "X3511";
+PART_WITH_UNKNOWN_INDEX :: "X3500";
 MARK_IN_QUOTES :: #run tprint("'%", programs.NAME_MARK);
 
 Message :: struct {

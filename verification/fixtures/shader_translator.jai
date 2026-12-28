@@ -186,7 +186,13 @@ check_refusals :: () {
         result := translated(programs.DEFAULT_VERTEX_STAGE, looking_up(it));
         release(*result);
     }
-    error := refusal_of(NO_RETURN);
+    writing :: (line: string) -> string { return replace(WRITES_A_PART, "WRITING", line); }
+    error := refusal_of(writing("color[part] = 1.0;"));
+    require(error == #run tprint("%test.fs:7: Direct3D 12 cannot write to a part of a vector or matrix whose index is only known while drawing. Write the whole value or use a list.", REFUSED_FRAGMENT),
+            "the error is '%'", error);
+    in_a_loop := translated(programs.DEFAULT_VERTEX_STAGE, writing("for (int i = 0; i < 4; i++) color[i] = 1.0 - color[i];"));
+    release(*in_a_loop);
+    error = refusal_of(NO_RETURN);
     require(begins_with(error, #run tprint("%test.fs:", REFUSED_FRAGMENT)) && contains(error, "'half_of'"), "the error is '%'", error);
     print("Refused shaders\n");
 }
