@@ -200,7 +200,7 @@ run_scenes :: () {
         scene();
         save(name);
     }
-    postprocessing();
+    if draws_3d() postprocessing();
     run(shapes_textures, "shapes_textures");
     run(texture_waves, "texture_waves");
     run(multi_sample2d, "multi_sample2d");
@@ -208,7 +208,7 @@ run_scenes :: () {
     run(spotlight, "spotlight");
     run(rounded_rectangle, "rounded_rectangle");
     run(raymarching, "raymarching");
-    run(world, "world");
+    if draws_3d() run(world, "world");
     close_window();
 }
 

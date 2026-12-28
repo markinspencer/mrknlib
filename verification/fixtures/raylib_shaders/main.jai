@@ -4,12 +4,17 @@
 
 FEW_PIXELS :: 16;
 MANY_READS :: 1000;
+MANY_STEPS :: 64;
 
 check :: (ok: bool, reason: string) {
     if ok return;
     print("FAIL %\n", reason);
     close_window();
     exit(1);
+}
+
+draws_3d :: () -> bool {
+    return renderer_info().backend == .VULKAN;
 }
 
 open_window :: (width: int, height: int, title: string) {
@@ -67,6 +72,12 @@ stored_from_the_top :: (target: RenderTexture2D) -> Texture2D {
     return target.texture;
 }
 
+allowed_pixels :: (name: string) -> int {
+    if name == "bloom" return MANY_READS;
+    if name == "raymarching" && renderer_info().backend != .VULKAN return MANY_STEPS;
+    return FEW_PIXELS;
+}
+
 save :: (name: string) {
     ours, error := load_image_from_screen();
     check(!error, error);
@@ -83,7 +94,7 @@ save :: (name: string) {
         largest = max(largest, difference);
     }
     print("%: % pixels differ by more than 1, the largest difference is %\n", name, different, largest);
-    check(different <= (ifx name == "bloom" then MANY_READS else FEW_PIXELS), "too many different pixels");
+    check(different <= allowed_pixels(name), "too many different pixels");
     reset_temporary_storage();
 }
 

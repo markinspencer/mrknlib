@@ -27,6 +27,10 @@ draw_text :: (text: string, x: s32, y: s32, size: s32, color: Color) {
     DrawText(c(text), x, y, size, color);
 }
 
+draws_3d :: () -> bool {
+    return true;
+}
+
 open_window :: (width: s32, height: s32, title: string) {
     SetTraceLogLevel(4);
     InitWindow(width, height, c(title));
