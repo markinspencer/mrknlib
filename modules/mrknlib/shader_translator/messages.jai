@@ -19,6 +19,17 @@ explain :: (messages: string, name: string) -> string {
     return builder_to_string(*builder,, temp);
 }
 
+with_place_on_every_line :: (hlsl: string) -> string {
+    builder: String_Builder;
+    builder.allocator = temp;
+    place: string;
+    for line: lines_of(hlsl) {
+        if String.begins_with(line, "#line ") place = line;
+        else print_to_builder(*builder, "%\n%\n", place, line);
+    }
+    return builder_to_string(*builder,, temp);
+}
+
 #scope_file
 
 #import "Basic";
