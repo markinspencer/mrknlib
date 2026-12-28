@@ -76,6 +76,7 @@ REVIEWED_CALLS = {
         ClearStoredMessages EnableDebugLayer GetMessage GetNumStoredMessagesAllowedByRetrievalFilter
         Commit CreateTargetForHwnd CreateVisual SetContent SetRoot
     """.split()),
+    "shader_translator": frozenset({"IUnknown_Release"}),
 }
 
 
