@@ -14,7 +14,6 @@ check :: (ok: bool, action: string) {
     exit(1);
 }
 
-CUBEMAP :: "load_texture_cubemap() needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 SHADER :: "draw_mesh() with a shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
 warnings: [..] string;
@@ -31,11 +30,6 @@ check_warnings :: (expected: .. string) {
     warnings.count = 0;
 }
 
-refuse_cubemap :: () {
-    cubemap, error := load_texture_cubemap(.{}, .AUTO_DETECT);
-    check(!cubemap.id && error == CUBEMAP, tprint("expected the error '%', got '%'", CUBEMAP, error));
-}
-
 refuse_shader :: () {
     mesh, error := gen_mesh_cube(1, 1, 1);
     check(!error, error);
@@ -49,23 +43,16 @@ refuse_shader :: () {
     check(ok, error);
 }
 
-refuse_without_a_window :: () {
-    refuse_cubemap();
-    check_warnings();
-}
-
-check_warnings_of_a_new_window :: () {
-    refuse_without_a_window();
+check_warnings_of_a_new_window :: (level: TraceLogLevel, expected: .. string) {
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
+    set_trace_log_level(level);
     begin_drawing();
-    for 1..2 refuse_cubemap();
-    set_trace_log_level(.ERROR);
-    refuse_shader();
-    set_trace_log_level(.INFO);
+    for 1..2 refuse_shader();
     end_drawing();
+    set_trace_log_level(.INFO);
     close_window();
-    check_warnings(CUBEMAP);
+    check_warnings(..expected);
 }
 
 draw_into :: (target: RenderTexture2D) {
@@ -91,7 +78,6 @@ main :: () {
     check(args.count == 2, "usage: vulkan_only.exe OUTPUT_DIRECTORY");
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     set_trace_log_callback(collect_warning);
-    refuse_without_a_window();
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     target:, error = load_render_texture(20, 20);
@@ -100,18 +86,18 @@ main :: () {
         begin_drawing();
         clear_background(DARKBLUE);
         draw_rectangle(20, 20, 60, 40, GOLD);
-        refuse_cubemap();
+        refuse_shader();
         draw_rectangle(60, 40, 80, 60, MAROON);
         draw_into(target);
         draw_texture(target.texture, 10, 90);
-        refuse_shader();
         ok, error = end_drawing();
         check(ok, error);
     }
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(CUBEMAP, SHADER);
-    check_warnings_of_a_new_window();
+    check_warnings(SHADER);
+    check_warnings_of_a_new_window(.INFO, SHADER);
+    check_warnings_of_a_new_window(.ERROR);
     print("PASS Vulkan only\n");
 }

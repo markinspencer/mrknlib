@@ -285,8 +285,7 @@ prepare_depth :: (texture_id: u64) -> error: string {
 }
 
 is_cubemap :: (texture_id: u64) -> bool {
-    #if D3D12 return false;
-    else      return backend.is_cubemap(texture_id);
+    return backend.is_cubemap(texture_id);
 }
 
 not_a_flat_texture :: (texture_id: u64, otherwise: string) -> error: string {

@@ -6,6 +6,12 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
     return id, error;
 }
 
+create_cubemap :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                   size: s32, sides: [] u8, supplied_levels: s32) -> u64, string {
+    id, error := allocate_texture(window, drawable_width, drawable_height, size, size, sides, supplied_levels, layers = CUBE_LAYERS);
+    return id, error;
+}
+
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                          width: s32, height: s32, float := false) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
@@ -25,7 +31,7 @@ prepare_depth :: (render_target_id: u64) -> error: string {
 
 texture_size :: (id: u64) -> s32, s32, bool {
     texture := find_texture(id);
-    if !texture return 0, 0, false;
+    if !texture || texture.layers == CUBE_LAYERS return 0, 0, false;
     return xx texture.width, xx texture.height, texture.initialized || texture.queued_id != 0;
 }
 
@@ -44,6 +50,11 @@ has_mip_levels :: (id: u64) -> bool {
 
 is_opaque_texture :: (id: u64) -> bool {
     return find_texture(id).opaque;
+}
+
+is_cubemap :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && texture.layers == CUBE_LAYERS;
 }
 
 is_render_target :: (id: u64) -> bool {
@@ -147,6 +158,8 @@ generate_mipmaps :: (id: u64) -> levels: s32, error: string {
 
 FLOAT_FORMAT :: DXGI_FORMAT.R16G16B16A16_FLOAT;
 SHOWN_DEPTH :: DXGI_FORMAT.R32_FLOAT;
+CUBE_LAYERS :: 6;
+MOST_PICTURES :: D3D12_REQ_MIP_LEVELS * CUBE_LAYERS;
 
 Texture_Image :: struct {
     id, picture_id, queued_id: u64;
@@ -283,8 +296,6 @@ prepare_bindings :: () -> string {
     return "";
 }
 
-CUBE_LAYERS :: 6;
-
 prepare_solid_texture :: () -> string {
     return prepare_single_color(*renderer.images.solid_texture, .[255, 255, 255, 255]);
 }
@@ -299,11 +310,10 @@ prepare_single_color :: (texture: *Texture_Image, color: [4] u8) -> string {
     texture.height = 1;
     error := create_texture_image(texture, .SHOWN);
     pixel := color;
-    level := Mip_Level.{pixel.data, 1, 1, pixel.count};
-    for layer: 0..texture.layers - 1 {
-        if !error error = transfer_texture(texture, .UPLOAD, .{1, *level}, layer = layer);
-        if !error error = wait_for_frame();
-    }
+    sides: [CUBE_LAYERS] Mip_Level;
+    for * sides it.* = .{pixel.data, 1, 1, pixel.count};
+    if !error error = transfer_texture(texture, .UPLOAD, .{texture.layers, sides.data});
+    if !error error = wait_for_frame();
     return error;
 }
 
@@ -356,17 +366,20 @@ pixel_bytes :: (texture: *Texture_Image) -> s64 {
     return ifx texture.format == FLOAT_FORMAT then 8 else 4;
 }
 
-packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [D3D12_REQ_MIP_LEVELS] Mip_Level, bytes: s64 {
-    levels: [D3D12_REQ_MIP_LEVELS] Mip_Level;
+packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [MOST_PICTURES] Mip_Level, bytes: s64 {
+    pictures: [MOST_PICTURES] Mip_Level;
     width, height: s64 = texture.width, texture.height;
     bytes: s64;
-    for * array_view(levels, 0, count) {
-        it.* = .{pixels + bytes, width, height, width * pixel_bytes(texture)};
-        bytes += it.stride * height;
+    for level: 0..count - 1 {
+        for layer: 0..texture.layers - 1 {
+            picture := *pictures[layer * count + level];
+            picture.* = .{pixels + bytes, width, height, width * pixel_bytes(texture)};
+            bytes += picture.stride * height;
+        }
         width = max(1, width >> 1);
         height = max(1, height >> 1);
     }
-    return levels, bytes;
+    return pictures, bytes;
 }
 
 unqueue_texture :: (texture: *Texture_Image) {
@@ -421,8 +434,12 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
     desc: D3D12_SHADER_RESOURCE_VIEW_DESC = .{
         Format = texture.format, ViewDimension = .TEXTURE2D, Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
     };
-    if texture.layers == CUBE_LAYERS desc.ViewDimension = .TEXTURECUBE;
-    desc.Texture2D.MipLevels = texture.levels;
+    if texture.layers == CUBE_LAYERS {
+        desc.ViewDimension = .TEXTURECUBE;
+        desc.TextureCube.MipLevels = texture.levels;
+    } else {
+        desc.Texture2D.MipLevels = texture.levels;
+    }
     ID3D12Device_CreateShaderResourceView(renderer.device, texture.image, *desc, cpu.*);
     texture.binding = gpu.*;
     cpu.ptr += stride;
@@ -430,7 +447,7 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
 }
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, width: s32, height: s32,
-                     pixels: [] u8, supplied_levels: s32 = 1, format := FORMAT) -> u64, string {
+                     pixels: [] u8, supplied_levels: s32 = 1, format := FORMAT, layers: u32 = 1) -> u64, string {
     if width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION {
         return 0, "The texture dimensions exceed Direct3D 12 device limits.";
     }
@@ -441,12 +458,13 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture.width = xx width;
     texture.height = xx height;
     texture.format = format;
+    texture.layers = layers;
     texture.mipmapped = supplied_levels > 1 || (pixels.count && width == 1 && height == 1);
     texture.levels = xx supplied_levels;
     error = create_texture_image(texture, ifx pixels.count then .SHOWN else .DRAWN_INTO);
     if !error && pixels.count {
-        levels := packed_levels(texture, texture.levels, pixels.data);
-        error = transfer_texture(texture, .UPLOAD, .{texture.levels, levels.data});
+        pictures := packed_levels(texture, texture.levels, pixels.data);
+        error = transfer_texture(texture, .UPLOAD, .{texture.levels * layers, pictures.data});
     }
     if error {
         if renderer.retiring return 0, shutdown_after_error(error);
@@ -497,10 +515,10 @@ build_levels :: (texture: *Texture_Image, count: u32) -> string {
 
 NO_MEMORY :: "Could not allocate memory for the texture pixels.";
 
-allocate_levels :: (texture: *Texture_Image, count: u32) -> [D3D12_REQ_MIP_LEVELS] Mip_Level, *u8 {
+allocate_levels :: (texture: *Texture_Image, count: u32) -> [MOST_PICTURES] Mip_Level, *u8 {
     levels, bytes := packed_levels(texture, count, null);
     data := cast(*u8) alloc(bytes);
-    if data for * array_view(levels, 0, count) it.pixels = data + cast(s64) it.pixels;
+    if data for * array_view(levels, 0, count * texture.layers) it.pixels = data + cast(s64) it.pixels;
     return levels, data;
 }
 
@@ -541,13 +559,13 @@ all_opaque :: (levels: [] Mip_Level) -> bool {
 }
 
 transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] Mip_Level,
-                     x: u32 = 0, y: u32 = 0, layer: u32 = 0) -> string {
+                     x: u32 = 0, y: u32 = 0) -> string {
     desc: D3D12_RESOURCE_DESC;
     ID3D12Resource_GetDesc(texture.image, *desc);
     desc.Width = xx levels[0].width;
     desc.Height = xx levels[0].height;
-    desc.MipLevels = xx levels.count;
-    layouts: [D3D12_REQ_MIP_LEVELS] D3D12_PLACED_SUBRESOURCE_FOOTPRINT;
+    desc.MipLevels = xx (levels.count / texture.layers);
+    layouts: [MOST_PICTURES] D3D12_PLACED_SUBRESOURCE_FOOTPRINT;
     size: u64;
     ID3D12Device_GetCopyableFootprints(renderer.device, *desc, 0, xx levels.count, 0, layouts.data, null, null, *size);
     if size == 0xffffffffffffffff return "Invalid Direct3D 12 texture layout.";
@@ -575,7 +593,7 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] 
         copy: D3D12_TEXTURE_COPY_LOCATION = .{pResource = buffer, Type = .PLACED_FOOTPRINT};
         move(texture, ifx heap == .UPLOAD then .COPY_DEST else .COPY_SOURCE);
         for 0..levels.count - 1 {
-            image.SubresourceIndex = layer * texture.levels + cast(u32) it;
+            image.SubresourceIndex = xx it;
             copy.PlacedFootprint = layouts[it];
             if heap == .UPLOAD ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *image, x, y, 0, *copy, null);
             else               ID3D12GraphicsCommandList_CopyTextureRegion(renderer.commands, *copy, 0, 0, 0, *image, null);

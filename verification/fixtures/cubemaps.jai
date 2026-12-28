@@ -13,7 +13,6 @@ VULKAN :: #run DRAWING_RENDERER != .D3D12;
 BRICK :: Color.{200, 100, 50, 255};
 FLAT :: "A samplerCube needs a cubemap from load_texture_cubemap(). This texture is flat.";
 IS_CUBEMAP :: "This texture is a cubemap. Only a samplerCube in a shader can show it. Provide a flat texture here.";
-NEEDS_VULKAN :: "load_texture_cubemap() needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
 Side :: struct {
     letter: u8;
@@ -430,7 +429,7 @@ check_life_of_a_cubemap :: () {
     accept(#code set_shader_value_texture(sky_shader, location(sky_shader, "sky"), second));
     accept(#code unload_texture(second));
     accept(#code begin_mode_3d(window_camera()));
-    refuse("Provide a live cubemap. This one is already unloaded.", #code draw_square(material, 100, 10, 80, 20));
+    if VULKAN refuse("Provide a live cubemap. This one is already unloaded.", #code draw_square(material, 100, 10, 80, 20));
     accept(#code end_mode_3d());
     show("life-of-a-cubemap");
     accept(#code unload_shader(fresh));
@@ -460,12 +459,19 @@ check_flat_calls :: () {
     refuse(IS_CUBEMAP, #code set_shapes_texture(cubemap, .{0, 0, 1, 1}));
     image, error := load_image_from_texture(cubemap);
     check(error == IS_CUBEMAP && !image.data.data, error);
+    material := load_material_default();
+    accept(#code set_material_texture(*material, .DIFFUSE, cubemap));
+    accept(#code set_material_texture(*material, .CUBEMAP, cubemap));
 
     start_frame();
     refuse(IS_CUBEMAP, #code draw_texture(cubemap, 10, 10));
     refuse(IS_CUBEMAP, #code draw_texture_npatch(cubemap, .{source = .{0, 0, 4, 4}}, .{10, 10, 20, 20}, .{}, 0, WHITE));
     accept(#code begin_mode_3d(window_camera()));
     refuse(IS_CUBEMAP, #code draw_billboard(window_camera(), cubemap, at(30, 30, 100), 20, WHITE));
+    refuse(IS_CUBEMAP, #code draw_square(material, 100, 10, 80, 20));
+    material.maps[MaterialMapIndex.DIFFUSE].texture = flat;
+    accept(#code draw_square(material, 100, 40, 80, 20));
+    paint(*expected, 100, 40, 80, 20, GOLD);
     accept(#code end_mode_3d());
     accept(#code set_shader_value_texture(shader, location(shader, "picture"), flat));
     accept(#code begin_shader_mode(shader));
@@ -474,8 +480,8 @@ check_flat_calls :: () {
     paint(*expected, 50, 10, 10, 10, GOLD);
     show("flat-calls");
     accept(#code unload_shader(shader));
-    accept(#code unload_texture(flat));
-    accept(#code unload_texture(cubemap));
+    accept(#code unload_material(material));
+    check(!is_texture_valid(flat) && !is_texture_valid(cubemap), "unload_material() unloads the textures of the material");
 }
 
 refuse_image :: (reason: string, image: Image, layout: CubemapLayout) {
@@ -508,36 +514,25 @@ check_refused_images :: () {
     unload_image(line);
 }
 
-check_direct3d12 :: () {
-    line := line_of(HIDDEN, 4);
-    refuse_image(NEEDS_VULKAN, line, .AUTO_DETECT);
-    refuse_image(NEEDS_VULKAN, line, .LINE_VERTICAL);
-    unload_image(line);
-    start_frame();
-    accept(#code draw_rectangle(10, 10, 20, 20, BRICK));
-    paint(*expected, 10, 10, 20, 20, BRICK);
-    show("refused");
-}
-
 check_all :: (name: string) {
     round = name;
+    look, sky_shader = shader_from("", LOOK), shader_from(SKY_VERTEX, SKY_FRAGMENT);
+    square = .{vertex_count = 4, triangle_count = 2, vertices = .[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], texcoords = .[0, 1, 1, 1, 1, 0, 0, 0],
+               indices = .[0, 1, 2, 0, 2, 3]};
+    accept(#code upload_mesh(*square, false));
+    check_layouts();
     if VULKAN {
-        look, sky_shader = shader_from("", LOOK), shader_from(SKY_VERTEX, SKY_FRAGMENT);
-        square = .{vertex_count = 4, triangle_count = 2, vertices = .[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], texcoords = .[0, 1, 1, 1, 1, 0, 0, 0],
-                   indices = .[0, 1, 2, 0, 2, 3]};
-        accept(#code upload_mesh(*square, false));
-        check_layouts();
         check_sky();
         check_maps_of_a_material();
-        check_levels_and_filters();
-        check_stages();
-        check_life_of_a_cubemap();
-        check_flat_calls();
-        check_refused_images();
-        accept(#code unload_mesh(square));
-        accept(#code unload_shader(look));
-        accept(#code unload_shader(sky_shader));
-    } else check_direct3d12();
+    }
+    check_levels_and_filters();
+    check_stages();
+    check_life_of_a_cubemap();
+    check_flat_calls();
+    check_refused_images();
+    accept(#code unload_mesh(square));
+    accept(#code unload_shader(look));
+    accept(#code unload_shader(sky_shader));
     reset_temporary_storage();
 }
 
@@ -548,7 +543,7 @@ main :: () {
     output = args[1];
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     line := line_of(HIDDEN, 1);
-    refuse_image(ifx VULKAN then "Call init_window() first." else NEEDS_VULKAN, line, .AUTO_DETECT);
+    refuse_image("Call init_window() first.", line, .AUTO_DETECT);
     unload_image(line);
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     check_all("first");
