@@ -607,6 +607,9 @@ imports a name.
 - raylib programs often draw a render texture inside
   `BeginBlendMode(BLEND_ALPHA_PREMULTIPLY)`. Leave that out. The colors are right
   without it, and with it the transparent parts get too bright.
+- With `.MIRROR_CLAMP` and `.BILINEAR` the outer pixels of a texture [go on](textures.md#wrap)
+  in their own color. raylib makes them darker and half transparent, from the last half
+  pixel of the texture on.
 - Call `reset_temporary_storage()` once in every pass of your loop.
 
 [Still missing](README.md#what-is-still-missing) lists what mrknlib does not have
