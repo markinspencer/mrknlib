@@ -34,8 +34,11 @@ translate :: (stages: [programs.STAGES] Stage) -> Shader_Code, error: string {
     texts[VERTEX], code.reads_draw_start = finish_vertex_stage(vertex, texts[FRAGMENT]);
     free(vertex);
     for texts {
+        hlsl := with_place_on_every_line(it);
         messages: string;
-        code.stages[it_index], messages = compile_hlsl(with_place_on_every_line(with_indexable_inputs(it)), PROFILES[it_index]);
+        code.stages[it_index], messages = compile_hlsl(hlsl, PROFILES[it_index]);
+        if code.stages[it_index].count continue;
+        code.stages[it_index], messages = compile_hlsl(with_indexable_inputs(hlsl), PROFILES[it_index]);
         if code.stages[it_index].count continue;
         release(*code);
         return code, refusal(it_index, explain(messages, stages[it_index].name));
