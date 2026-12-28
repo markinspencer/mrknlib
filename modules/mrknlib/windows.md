@@ -187,6 +187,8 @@ while !window_should_close() {
 - Screenshots and `load_image_from_screen` contain no desktop. The empty parts are black there.
 - With Vulkan this needs a driver that offers it. Without one the window is solid, the log says so,
   and `is_window_state(.WINDOW_TRANSPARENT)` is false.
+- With Direct3D 12 no solid window takes its place. If Windows refuses, the first call that needs
+  the renderer, such as `load_texture` or `end_drawing`, returns the error.
 
 ## Run faster than the monitor
 

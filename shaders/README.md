@@ -136,7 +136,8 @@ first two for the drawable size. Single meshes use all twenty for the
 transform and tint. Parameter 1 holds the four effect constants at
 pixel `b0`. Parameter 2 holds the four texture constants at pixel `b1`.
 Parameter 3 selects a single shader resource view at `t0`. The renderer
-binds the image before each sprite or mesh batch. Parameter 4 selects one
+binds the image before a sprite or mesh batch when it differs from the
+batch before. Parameter 4 selects one
 of twelve samplers at pixel `s0`, one for each filter with and without
 smaller levels. They clamp to the image edge. Only the filtered mesh
 shaders use them. The other shaders use `Texture2D.Load`.

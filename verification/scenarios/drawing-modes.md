@@ -190,9 +190,12 @@ Test-DrawingMode vulkan_only d3d12
 ```
 
 [The fixture](../fixtures/vulkan_only.jai) makes the 2D calls that Direct3D 12 does
-not support yet. Each must return `NAME() needs the Vulkan renderer. Direct3D 12 does
-not support it yet.` The rectangles drawn before and after the calls must appear
-unchanged. In three frames each refusal must reach the callback of
-`set_trace_log_callback` once, as a warning, in the order of the calls. A new window
-warns again. With the level `.ERROR` no warning comes.
+not support yet. `begin_shader_mode` and `end_shader_mode` must return `NAME() needs the
+Vulkan renderer. Direct3D 12 does not support it yet.` Drawing the depth of a render
+texture must return `The depth of a render texture needs the Vulkan renderer. Direct3D 12
+does not support it yet.` The rectangles drawn before and after the calls must appear
+unchanged. In three frames the callback of `set_trace_log_callback` must get two
+warnings, one for `begin_shader_mode` and then one for the depth. `end_shader_mode` returns
+its error without a warning. A new window warns again. With the level `.ERROR` no warning
+comes.
 Expect `PASS Vulkan only`.
