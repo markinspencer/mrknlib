@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REVISION = "a" * 40
 VULKAN = "modules/mrknlib/vulkan/module.jai"
 D3D12 = "modules/mrknlib/d3d12/module.jai"
+D3D12_MESHES = "modules/mrknlib/d3d12/meshes.jai"
 STARTUP_FILES = {
     "verification/compare/native_probe.jai", "verification/compare/native_vulkan.jai",
     "verification/compare/native_d3d12.jai", "verification/fixtures/compare_scene.jai",

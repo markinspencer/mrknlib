@@ -21,8 +21,8 @@ from compare.placement import (PlacementLaunch, check_placement, placement_launc
 from compare.runner import confirmation_plan, replay, validate_plan, written_report
 from compare.scenes import FOCUSED_SCENES, check_focused_images, detail_range
 from test_comparison import save_redraw
-from test_startup import (D3D12, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_json, save_launch,
-                          save_run, staged, write_bmp)
+from test_startup import (D3D12, D3D12_MESHES, MILLISECOND, ROOT, SECOND, VULKAN, checkout_sources, save_builds, save_json,
+                          save_launch, save_run, staged, write_bmp)
 
 
 FIRST, LATER = (12, 93, 221), (13, 93, 221)
@@ -691,7 +691,7 @@ class PlacementTest(unittest.TestCase):
         device = staged(self.sources, profile="focused", placement="device")
         self.assertEqual((host.drivers, host.unchanged), (device.drivers, device.unchanged))
         changed = {name for name in host.patched if host.patched[name] != device.patched[name]}
-        self.assertEqual(changed, {VULKAN, D3D12})
+        self.assertEqual(changed, {VULKAN, D3D12, D3D12_MESHES})
 
     def test_changed_focused_drivers_or_placement_sources_are_rejected(self):
         files = ("verification/fixtures/compare_focused.jai", "verification/fixtures/lighting_scene.jai",
@@ -712,7 +712,7 @@ class PlacementTest(unittest.TestCase):
 
     def test_a_moved_upload_stops_the_build(self):
         for path, anchor in ((VULKAN, "    return number_mesh(mesh), \"\";\n"),
-                             (D3D12, "    ID3D12Resource_Unmap(mesh.storage, 0, null);\n")):
+                             (D3D12_MESHES, "    ID3D12Resource_Unmap(mesh.storage, 0, null);\n")):
             moved = self.sources[path].replace(anchor, "")
             self.assertNotEqual(moved, self.sources[path])
             with self.subTest(module=path), self.assertRaisesRegex(ValueError, "expected one measurement anchor"):

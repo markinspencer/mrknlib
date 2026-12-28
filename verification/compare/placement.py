@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from .bus import Bus, bus_log, read_bus, record_bus
 from .evidence import BACKENDS, check_launches, launches, require
 from .focused import FocusedLaunch, check_sampling, paired_report, read_focused_launch, sampling_fields
-from .instrument import MODULE, patch_source
+from .instrument import MODULE, patch_sources, renderer_sources
 from .metadata import build_side
 from .native import added_work
 
@@ -75,7 +75,8 @@ def place_meshes(modules, support, patched):
     placed = {}
     for backend, patches in patched.items():
         path = f"{MODULE}{backend}/module.jai"
-        placed[path] = patch_source(path, modules[path], patches) + b"\n" + support[PLACE_SOURCES[backend]]
+        placed |= patch_sources(renderer_sources(modules.__getitem__, path), patches)
+        placed[path] += b"\n" + support[PLACE_SOURCES[backend]]
     return placed
 
 

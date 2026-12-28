@@ -12,6 +12,7 @@ FRAME_OWNER_SIGNATURES = {
     FRAME_BEGIN: "begin_frame :: (background: Color, rectangle_batch_limit: s32 = 0) -> Frame_Owner, string {",
     FRAME_END: "end_frame :: (owner: Frame_Owner) -> bool, string {",
 }
+LOADED_MESHES = b'#load "meshes.jai";'
 
 
 class NewestFirst(tuple):
@@ -288,15 +289,28 @@ def indentation(line):
     return " " * (len(line) - len(line.lstrip()))
 
 
-def patch_source(name, data, changes):
-    source = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+def patch_sources(files, changes):
+    texts = {name: data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") for name, data in files.items()}
     for change in changes:
         spellings = change if isinstance(change, NewestFirst) else (change,)
-        anchor, replacement = next((spelling for spelling in spellings if spelling[0] in source), spellings[0])
-        if source.count(anchor) != 1:
-            raise ValueError(f"{name}: expected one measurement anchor {anchor.strip()!r}")
-        source = source.replace(anchor, replacement, 1)
-    return source.encode("utf-8")
+        anchor, replacement = next((spelling for spelling in spellings if any(spelling[0] in text for text in texts.values())),
+                                   spellings[0])
+        if sum(text.count(anchor) for text in texts.values()) != 1:
+            raise ValueError(f"{' or '.join(texts)}: expected one measurement anchor {anchor.strip()!r}")
+        texts = {name: text.replace(anchor, replacement) for name, text in texts.items()}
+    return {name: text.encode("utf-8") for name, text in texts.items()}
+
+
+def patch_source(name, data, changes):
+    return patch_sources({name: data}, changes)[name]
+
+
+def renderer_sources(read, module):
+    files = {module: read(module)}
+    if LOADED_MESHES in files[module]:
+        meshes = module.replace("module.jai", "meshes.jai")
+        files[meshes] = read(meshes)
+    return files
 
 
 def inserted_before(anchor, line):
@@ -317,12 +331,13 @@ def instrumented_sources(read, probe, detail_probe=None, *, split=False, calls=O
     public[frame].append(calls.no_drawable)
     export_anchor = "#scope_file" if split else calls.present
     public[WINDOW_SOURCE].append((export_anchor, WINDOW + "\n" + export_anchor))
-    originals = {path: read(path) for path in (*public, vulkan, d3d12)}
+    renderers = {path: renderer_sources(read, path) for path in (vulkan, d3d12)}
+    originals = {path: read(path) for path in public} | renderers[vulkan] | renderers[d3d12]
     patched = {path: patch_source(path, originals[path], changes) for path, changes in public.items()}
     for path, native, anchors, drain in ((vulkan, calls.vulkan, VULKAN, "recycle_commands"),
                                          (d3d12, calls.d3d12, D3D12, "wait_for_frame")):
         upload = f"    bench.uploads += 1;\n    bench.upload_bytes += {native.upload_bytes};\n{native.upload}"
-        patched[path] = patch_source(path, originals[path], [('#load "../draw_data.jai";',
+        patched |= patch_sources(renderers[path], [('#load "../draw_data.jai";',
             '#load "../draw_data.jai";\n#load "../../../verification/compare/probe.jai";\n' + DRAIN % drain),
             *anchors, (native.upload, upload), *native.counted_draws()])
     patched["verification/compare/probe.jai"] = probe
@@ -332,7 +347,7 @@ def instrumented_sources(read, probe, detail_probe=None, *, split=False, calls=O
         for path, backend, native in ((vulkan, "vulkan", calls.vulkan), (d3d12, "d3d12", calls.d3d12)):
             anchors = dict(zip(DETAIL_CLOCKS, (*native.validation, *DETAIL_ANCHORS[backend]), strict=True))
             draw_line = f"\n{native.counter(native.draw, '1')}\n"
-            patched[path] = patch_source(path, patched[path], [
+            patched |= patch_sources({name: patched[name] for name in renderers[path]}, [
                 ('#load "../../../verification/compare/probe.jai";',
                  '#load "../../../verification/compare/probe.jai";\n#load "../../../verification/compare/distinct_probe.jai";'),
                 *(inserted_before(anchor, DETAIL_CLOCKS[clock]) for clock, anchor in anchors.items()),

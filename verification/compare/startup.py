@@ -11,7 +11,7 @@ from .driver import FRAME_OWNER
 from .evidence import (BACKENDS, BLOCKS, TEXTURE_UPLOADS, Case, Launch, LaunchLog, Measurement, Work, block_sides,
                        check_launches, distribution, is_confirmation, read_device, read_end, read_fingerprint, read_footer,
                        read_frames, require, require_log_digest, workloads)
-from .instrument import patch_source
+from .instrument import patch_sources, renderer_sources
 from .load import outside_cores
 from .metadata import build_side, has_text, same_json
 from .native import STAGES, STARTUP_FRAMES, added_work, check_startup_draws, check_startup_work, native_work
@@ -96,7 +96,9 @@ def validate_startup_plan(plan):
 def inject_control(prepared, name):
     sources = prepared.patched | prepared.drivers
     controls = OWNER_CONTROLS if prepared.adapter == FRAME_OWNER else CONTROLS
-    faulty = {path: patch_source(path, sources[path], patches) for path, patches in controls[name].items()}
+    faulty = {}
+    for path, patches in controls[name].items():
+        faulty |= patch_sources(renderer_sources(sources.__getitem__, path), patches)
     patched, drivers = ({path: faulty.get(path, data) for path, data in files.items()}
                         for files in (prepared.patched, prepared.drivers))
     return replace(prepared, patched=patched, drivers=drivers)
