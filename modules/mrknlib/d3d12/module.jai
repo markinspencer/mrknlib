@@ -23,8 +23,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     if lost return false, lost, 0;
     if width <= 0 || height <= 0 return false, "", 0;
     error := prepare_frame(window, xx width, xx height);
-    needs_depth := triangles.count != 0 || meshes.count != 0;
-    if !error && needs_depth && !renderer.depth.image error = create_depth_buffer();
+    if !error && !renderer.depth.image && draws_3d_in_window(batches) error = create_depth_buffer();
     if error return false, shutdown_after_error(error), 0;
     lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches, shaders};
     views, reason, harmless := prepare_drawings(lists);
@@ -366,6 +365,11 @@ release_buffers :: () {
     }
     release(renderer.sampled_picture.image);
     renderer.sampled_picture = .{};
+}
+
+draws_3d_in_window :: (batches: [] Batch) -> bool {
+    for batches if it.depth && !it.output_id return true;
+    return false;
 }
 
 create_depth_buffer :: () -> string {
