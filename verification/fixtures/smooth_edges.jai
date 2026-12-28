@@ -70,7 +70,14 @@ draw_edges :: () {
     slanted(0, 0);
     m.begin_texture_mode(stamp);
     m.clear_background(m.BLACK);
+    m.begin_scissor_mode(0, 0, CELL / 2, CELL);
     slanted(0, 0);
+    m.end_scissor_mode();
+    m.begin_scissor_mode(CELL / 2, 0, CELL / 2, CELL);
+    m.begin_shader_mode(always_white);
+    slanted(0, 0, m.BLACK);
+    m.end_shader_mode();
+    m.end_scissor_mode();
     m.end_texture_mode();
     m.draw_rectangle(CELL + 10, 10, 60, 50, m.WHITE);
     m.draw_circle(2 * CELL + 40, 40, 30, m.WHITE);
