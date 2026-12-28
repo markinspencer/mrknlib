@@ -34,14 +34,8 @@ write_hlsl :: (words: [] u32, vertex: bool) -> hlsl: string, error: string {
     result := translator.context_parse_spirv(context_of_translation, words.data, xx words.count, *parsed);
     if result == .SUCCESS result = translator.context_create_compiler(context_of_translation, .HLSL, parsed, .TAKE_OWNERSHIP, *compiler);
     if result == .SUCCESS result = translator.compiler_create_options(compiler, *options);
-    if result == .SUCCESS {
-        translator.options_set_uint(options, .HLSL_SHADER_MODEL, 51);
-        translator.options_set_bool(options, .FLIP_VERTEX_Y, vertex);
-        for Option.[.EMIT_LINE_DIRECTIVES, .HLSL_POINT_SIZE_COMPAT, .HLSL_POINT_COORD_COMPAT,
-                    .HLSL_NONZERO_FIRST_VERTEX_AND_INSTANCE, .HLSL_FLATTEN_MATRIX_INPUTS,
-                    .START_VARIABLES_AT_ZERO] translator.options_set_bool(options, it, true);
-        result = translator.compiler_install_options(compiler, options);
-    }
+    if result == .SUCCESS result = set_options(options, vertex);
+    if result == .SUCCESS result = translator.compiler_install_options(compiler, options);
     if result == .SUCCESS result = translator.compiler_compile(compiler, *text);
     if result != .SUCCESS return "", copy_temporary_string(to_string(translator.context_get_last_error_string(context_of_translation)));
     return copy_string(to_string(text)), "";
@@ -60,6 +54,15 @@ compile_hlsl :: (hlsl: string, profile: string) -> code: [] u8, messages: string
 }
 
 #scope_file
+
+set_options :: (options: Options, vertex: bool) -> Result {
+    ALWAYS_ON :: Option.[.EMIT_LINE_DIRECTIVES, .HLSL_POINT_SIZE_COMPAT, .HLSL_POINT_COORD_COMPAT,
+                         .HLSL_NONZERO_FIRST_VERTEX_AND_INSTANCE, .HLSL_FLATTEN_MATRIX_INPUTS, .START_VARIABLES_AT_ZERO];
+    result := translator.options_set_uint(options, .HLSL_SHADER_MODEL, 51);
+    if result == .SUCCESS result = translator.options_set_bool(options, .FLIP_VERTEX_Y, vertex);
+    for ALWAYS_ON if result == .SUCCESS result = translator.options_set_bool(options, it, true);
+    return result;
+}
 
 #import "Basic";
 #import "d3d_common";
