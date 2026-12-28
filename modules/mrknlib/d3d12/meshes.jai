@@ -271,6 +271,20 @@ draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFE
     }
 }
 
+draw_shaded_mesh :: (call: Mesh_Draw, batch: Batch, copies: *D3D12_VERTEX_BUFFER_VIEW) {
+    commands := renderer.commands;
+    mesh := *renderer.meshes[call.slot];
+    ID3D12GraphicsCommandList_IASetVertexBuffers(commands, SHADER_MESH, MESH_VIEWS, mesh.arrays.data);
+    ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);
+    if batch.instanced {
+        ID3D12GraphicsCommandList_IASetVertexBuffers(commands, SHADER_COPIES, 1, copies);
+        bytes := batch.count * copies.StrideInBytes;
+        copies.BufferLocation += bytes;
+        copies.SizeInBytes -= bytes;
+    }
+    ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, batch.count, 0, 0, 0);
+}
+
 #scope_file
 
 #import "Basic";

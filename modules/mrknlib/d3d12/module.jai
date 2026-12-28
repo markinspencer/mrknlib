@@ -724,6 +724,7 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
 
     first, first_3d, first_shaded: u32;
     next_mesh: s64;
+    copies := renderer.shaders.copies;
     bound: *ID3D12PipelineState;
     bound_root: *ID3D12RootSignature;
     picture: Picture_Binding;
@@ -744,8 +745,14 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
         if batch.shader_setup {
             if bound_root != renderer.shaders.root use_shader_root();
             bound_root = renderer.shaders.root;
-            draw_with_shader(batch, lists.shaders, first_shaded);
-            first_shaded += batch.count;
+            bind_shader(batch, lists.shaders, ifx batch.mesh then 0 else first_shaded);
+            if batch.mesh {
+                draw_shaded_mesh(mesh_draws[next_mesh], batch, *copies);
+                next_mesh += 1;
+            } else {
+                draw_shaded_vertices(batch, first_shaded);
+                first_shaded += batch.count;
+            }
             native_draws.* += 1;
             continue;
         }

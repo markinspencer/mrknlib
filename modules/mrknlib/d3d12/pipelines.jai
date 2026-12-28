@@ -9,6 +9,8 @@ MESH_SAMPLER :: 4;
 INSTANCES :: 1;
 VERTEX_COLORS :: 2;
 
+NEAREST_IN_FRONT :: D3D12_DEPTH_STENCIL_DESC.{DepthEnable = 1, DepthWriteMask = .ALL, DepthFunc = .LESS_EQUAL};
+
 Pipeline_Key :: struct {
     blend: Blend;
     textured, effect, depth, instanced, lit, smooth, opaque, colored, edges, float_output, four_samples: bool;
@@ -175,7 +177,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
                         AlignedByteOffset = offset_of(Vertex, "bounds")};
     } else {
         desc.DSVFormat = DEPTH_FORMAT;
-        desc.DepthStencilState = .{DepthEnable = 1, DepthWriteMask = .ALL, DepthFunc = .LESS_EQUAL};
+        desc.DepthStencilState = NEAREST_IN_FRONT;
         if batch.opaque && same_blend(batch.blend, .{}) desc.BlendState.RenderTarget[0].BlendEnable = 0;
         desc.RasterizerState.CullMode = .BACK;
         desc.RasterizerState.FrontCounterClockwise = 1;
