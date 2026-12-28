@@ -29,7 +29,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 63 matches on Vulkan, 30 on Direct3D 12, `PASS 3D views` and no
+Expect 63 matches on each renderer, `PASS 3D views` and no
 validation message. The [fixture](../fixtures/views_3d.jai) compares every pixel
 with zero tolerance. It draws all scenes three times: at 400 by 200, after a resize
 to 420 by 240, and at 400 by 200 in a second window.
@@ -37,7 +37,7 @@ to 420 by 240, and at 400 by 200 in a second window.
 An orthographic camera shows one unit of the world as one pixel, so every position
 below is a pixel counted from the top left. Everything in magenta must stay hidden.
 
-## Scenes on both renderers
+## Scenes
 
 | Picture | Expected result |
 | --- | --- |
@@ -50,12 +50,6 @@ below is a pixel counted from the top left. Everything in magenta must stay hidd
 | `isometric-cube` | A cube with edges of 78.4, seen from (1, 1, 1). Three faces with straight borders. All nine visible edges are 64.013 pixels long. |
 | `refusals` | Each refused call has one mistake and gives the documented error. The view stays open, and what was drawn before and after it is visible. |
 | `after-canceled-view` | After a frame that ended with an open view, the next one has fresh depth. |
-| `refusals-on-direct3d12` | On Direct3D 12 only. Transparent 3D colors, 3D in a render texture and its depth, in 2D and on a mesh, give the error that they need Vulkan. Each logs one warning for each window, however often it is called. |
-
-## Scenes on Vulkan
-
-| Picture | Expected result |
-| --- | --- |
 | `blending` | Red with alpha 128 over blue 255 gives (128, 0, 127). Drawn far to near, both transparent squares show, (132, 70, 9) where they overlap. Drawn near first, the far one is hidden there. `.ADDITIVE` around and inside a view gives (100, 50, 20) + (50, 100, 60) = (150, 150, 80) for triangles, meshes, instances and lit meshes. After `end_blend_mode` in the open view a triangle replaces the color again. |
 | `target-and-window` | The same scene in the window and in a 160 by 160 render texture looks the same. |
 | `tall-target` | A new depth is red 255. In a 50 by 150 target squares stay square. With planes at 1 and 101 the depth picture shows 0 at distance 1, 51 at 21 and 255 at 101, as a 2D picture and on a mesh. The target and its depth cannot be drawn into themselves. |
@@ -99,6 +93,5 @@ must fail.
 | Clear only the color of a render texture that has a depth | `kept-depth` |
 | Leave out the queue reference of a new depth in `create_target_depth` | The program stops with an access violation at `unloaded-targets`, and the validation reports an invalid framebuffer |
 | Leave out one of the `keep` calls for triangles, meshes, instances or lit instances | `reading` |
-| Return one of the refusals of Direct3D 12 without its warning, or warn at every call | `refusals-on-direct3d12` reports the warnings |
 | Leave out the check for an open view in `begin_mode_3d`, `clear_background`, `begin_texture_mode` or `end_texture_mode` | The refused call returns `true` |
 | Leave out the check for the target itself when a mesh uses a texture | The refused call returns `true` |

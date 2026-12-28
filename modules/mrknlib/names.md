@@ -47,9 +47,9 @@ The program builds as soon as it uses the new names, and then it does something 
 | `Camera3D.fovy` is in degrees and starts at 45. `fov_y` was in radians and started at 60 degrees. | `fovy = 60`, or `fovy = radians * RAD2DEG` |
 | At the same distance in a 3D view the later drawing covers the earlier one. The first one used to win. | Draw last what you want to see. |
 | `draw_triangle_3d` with three points on one line [succeeds and draws nothing](3d.md#errors-of-a-view). It was an error. | Check the points yourself. |
-| `draw_triangle_3d` with a transparent color [draws with Vulkan](3d.md#transparent-colors). It was an error. | Check that `color.a` is 255. |
-| `draw_mesh` repeats the texture [beyond its edges](3d.md#the-texture-on-a-mesh), and with Vulkan a smooth filter mixes opposite edges. With Direct3D 12 places beyond the edges give an error. `draw_lit_mesh` stays as it was. | `set_texture_wrap(texture, .CLAMP)` |
-| The alpha of a texture counts in `draw_mesh`. With Direct3D 12 a transparent picture gives an error. `draw_lit_mesh` still ignores it. | [Drop the alpha](3d.md#a-picture-without-its-alpha) when you load the picture. |
+| `draw_triangle_3d` with a transparent color [draws](3d.md#transparent-colors). It was an error. | Check that `color.a` is 255. |
+| `draw_mesh` repeats the texture [beyond its edges](3d.md#the-texture-on-a-mesh), and a smooth filter mixes opposite edges. `draw_lit_mesh` stays as it was. | `set_texture_wrap(texture, .CLAMP)` |
+| The alpha of a texture counts in `draw_mesh`. `draw_lit_mesh` still ignores it. | [Drop the alpha](3d.md#a-picture-without-its-alpha) when you load the picture. |
 
 **Text**
 
@@ -577,7 +577,7 @@ imports a name.
 | `set_clip_planes`, `Camera3D.projection`, `get_camera_projection_matrix` | [The near and far plane](cameras.md#near-and-far) and [cameras without perspective](cameras.md#3d-camera) |
 | `camera_yaw`, `camera_pitch`, `camera_move_forward` and others, `get_camera_forward` | [Single steps of a 3D camera](cameras.md#move-the-camera-yourself) |
 | `draw_line_3d`, `target.depth` | [Lines in a 3D view](3d.md#3d-view) and [the depth of a render texture](textures.md#the-depth-of-a-render-texture). `begin_mode_3d` also works in render textures, clips and blend modes. |
-| `upload_mesh`, `update_mesh_buffer`, `load_material_default`, `set_material_texture`, `load_model_from_mesh` | [Meshes and materials](3d.md#meshes) as open values, with colors on the vertices and transparency. Changing a mesh needs Vulkan. |
+| `upload_mesh`, `update_mesh_buffer`, `load_material_default`, `set_material_texture`, `load_model_from_mesh` | [Meshes and materials](3d.md#meshes) as open values, with colors on the vertices and transparency. |
 | `begin_mode_2d`, `end_mode_2d` | Draw through a [2D camera](cameras.md#2d-camera). You no longer move each point yourself. |
 | `draw_triangle`, `draw_triangle_fan`, `draw_triangle_strip`, `draw_poly`, `draw_rectangle_rounded`, `draw_circle_sector`, `draw_ring`, `draw_ellipse` | [Filled shapes](shapes.md#filled-shapes) |
 | `draw_rectangle_gradient_v`, `draw_rectangle_gradient_h`, `draw_rectangle_gradient`, `draw_triangle_gradient`, `draw_circle_gradient` | [Shapes that change color](shapes.md#color-gradients) |

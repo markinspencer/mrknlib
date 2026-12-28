@@ -54,9 +54,6 @@ defer unload_texture(skin);
 set_material_texture(*guy.materials[0], .DIFFUSE, skin);
 ```
 
-This needs the Vulkan renderer. On Direct3D 12 `update_model_animation` returns an error
-and changes nothing, so the model keeps standing in the pose of its file.
-
 ## Choose a frame
 
 `update_model_animation(model, animation, frame)` shows one moment. `frame` can have a
@@ -240,7 +237,6 @@ number of bones, as in raylib. It is also false if one of them is already unload
 | A bone of size 0 | The normals are not numbers | The normals of the file |
 | Turns of less than about 36 degrees between two poses | Nearly right | Exact. The places differ by less than 0.01 units in raylib's own models. |
 | `UpdateModelAnimationEx` | A call of its own | `update_model_animation` with both animations |
-| Direct3D 12 | | An error |
 
 The [checks](../../verification/scenarios/animation.md) compare every rule with places
 worked out by hand.

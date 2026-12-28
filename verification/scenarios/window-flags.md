@@ -135,7 +135,7 @@ Expect `PASS transparent window` for both backends and no message of the validat
 | Check | Expected |
 | --- | --- |
 | Nothing drawn over `BLANK` | The colors of the windows behind |
-| Alpha 128 as a rectangle, a triangle, a picture from a render texture, an own shader and a clear color | Half color, half of what is behind |
+| Alpha 128 as a rectangle, a triangle, a picture from a render texture, the same picture on a billboard, an own shader and a clear color | Half color, half of what is behind |
 | Two such rectangles over each other | A quarter of what is behind |
 | Opaque rectangle, 3D cube | Nothing of what is behind |
 | `clear_background` a second time in a frame and inside a clip | Only the last color counts. |

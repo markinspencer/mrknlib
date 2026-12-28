@@ -21,14 +21,14 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `TraceLogCallback`, `LoadFileDataCallback`, `SaveFileDataCallback`, `LoadFileTextCallback`, `SaveFileTextCallback` | The same names | Both | R3 | The file callbacks also get a pointer of yours. [Which calls use them](../../../modules/mrknlib/files.md#callbacks) |
 | `Rectangle`, `NPatchInfo` | The same names | Both | R4 | The same fields. |
 | `Image` | `Image` | Both | R4 | `data` is a `[] u8`. An image also remembers its allocator. |
-| `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | `Texture2D`, `RenderTexture2D` | Both | R4 | The two short names do not exist. `RenderTexture2D.depth` holds the depth of a 3D view, on Vulkan. |
-| `TextureCubemap` | `TextureCubemap` | Vulkan | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) sample each side along the expected axis. |
+| `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | `Texture2D`, `RenderTexture2D` | Both | R4 | The two short names do not exist. `RenderTexture2D.depth` holds the depth of a 3D view. |
+| `TextureCubemap` | `TextureCubemap` | Both | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) sample each side along the expected axis. |
 | `Font` | `Font` | Both | R5 | `id` and `base_size`. Its texture and glyphs come with R5. |
 | `GlyphInfo` | | Later | R5 | Images, advances, offsets and atlas regions of the glyphs. |
 | `Mesh`, `Model` | The same names | Both | R6 | Slices take the place of pointers and counts. `id` says [who releases them](../../../modules/mrknlib/3d.md). |
 | `Transform` | `Transform` | Both | R6 | Position, rotation and scale of a bone. `Transform3` is something else, a matrix for lit meshes. |
 | `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. On Direct3D 12 shaders draw 2D. |
-| `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | The same names | Both | R6 | Slices take the place of pointers and counts. Animations play on Vulkan. |
+| `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | The same names | Both | R6 | Slices take the place of pointers and counts. |
 | `Ray` | `Ray` | Both | R6 | `position` and `direction`. |
 | `RayCollision`, `BoundingBox` | The same names | Both | R6 | The same fields. |
 | `Sound` | `Sound` | Both | R7 | `stream` and `frame_count`. |
@@ -58,7 +58,7 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`PixelFormat`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L853) | 24 | Both | R4 | The [pixel check](../../../verification/scenarios/pixels.md) covers bytes for each uncompressed format and block sizes for each compressed one. |
 | [`TextureFilter`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L883) | 6 | Both | R4 | A mesh follows the filter of its texture. Lit meshes take `.POINT`, `.BILINEAR` and `.TRILINEAR` in the draw call on both renderers. The driver mixes the anisotropic filters on meshes and in own shaders, so there both renderers can differ. |
 | [`TextureWrap`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L893) | 4 | Both | R4 | A mesh follows the wrap mode of its texture. Lit meshes always clamp. |
-| [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Vulkan | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) compare the order and the direction of the sides for each layout. |
+| [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Both | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) compare the order and the direction of the sides for each layout. |
 | [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Later | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
 | [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Both | R4 | |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Both | R3 | A real touch screen waits for #102. |

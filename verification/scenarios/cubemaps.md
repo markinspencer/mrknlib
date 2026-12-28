@@ -18,7 +18,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 23 lines with `pixels matched` on Vulkan and 3 on Direct3D 12, then `PASS cubemaps`. The
+Expect 23 lines with `pixels matched` on Vulkan and 15 on Direct3D 12, then `PASS cubemaps`. The
 loader log names `VK_LAYER_KHRONOS_validation`, and there is no validation message until the
 program exits. The program checks everything in a new window, in a resized one and after reopening.
 It prints the errors of the refused images. The first mismatch prints `FAIL` with the pixel and
@@ -26,6 +26,9 @@ exits with code `1`.
 
 The expected colors come from raylib's description of the layouts and from the rule for the sides
 of a cubemap, which OpenGL and Vulkan share.
+
+Direct3D 12 draws all pictures except the two of the sky and `maps-of-a-material`, because a shader in a
+material needs Vulkan.
 
 | Picture | Expected |
 | --- | --- |
@@ -36,8 +39,7 @@ of a cubemap, which OpenGL and Vulkan share.
 | `levels-and-filters` | A mixed color halfway between two pixels, pure colors with `.POINT`, painted levels, levels of a side of 3 pixels and a gray image |
 | `stages` | Both stages read one cubemap. `textureCube` works too. |
 | `life-of-a-cubemap` | What was drawn before `unload_texture` still appears. After it every use is an error. |
-| `flat-calls` | Ten calls for flat pictures refuse a cubemap. A `samplerCube` refuses a flat picture. |
-| `refused` on Direct3D 12 | `load_texture_cubemap` returns the common error and other drawing goes on. |
+| `flat-calls` | Ten calls for flat pictures refuse a cubemap, also a mesh whose `.DIFFUSE` map it is. A cubemap in the `.CUBEMAP` map of a material without a shader does not change the picture. A `samplerCube` refuses a flat picture, and a `sampler2D` a cubemap. |
 
 Wrong sizes, a wrong layout and too little data return an error and no texture. The
 [shader checks](own-shaders.md) refuse other kinds of samplers, and one name for both kinds. The

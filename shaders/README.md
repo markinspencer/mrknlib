@@ -138,9 +138,9 @@ pixel `b0`. Parameter 2 holds the four texture constants at pixel `b1`.
 Parameter 3 selects a single shader resource view at `t0`. The renderer
 binds the image before a sprite or mesh batch when it differs from the
 batch before. Parameter 4 selects one
-of twelve samplers at pixel `s0`, one for each filter with and without
-smaller levels. They clamp to the image edge. Only the filtered mesh
-shaders use them. The other shaders use `Texture2D.Load`.
+of 48 samplers at pixel `s0`, one for each filter and wrap mode with and
+without smaller levels. Only the filtered mesh shaders use them. The other
+shaders use `Texture2D.Load`.
 
 Each backend writes `defaults.sha256` in its shader directory with nine
 32-byte binary SHA-256 digests in the ordinary module order above.
@@ -184,15 +184,15 @@ and effect sets. See the [lighting contract](../modules/mrknlib/lighting.md).
 
 ## Smooth mesh filtering
 
-The filtered fragments sample with implicit LOD. On Direct3D 12 and for lit meshes they
+The filtered fragments sample with implicit LOD. For lit meshes they
 clamp to the image edge. They use the existing vertex modules and varying locations, and
 convert target alpha like the ordinary fragments.
 
 Vulkan binds the ordinary sampled image at set 0, binding 0 and a sampler
 at set 1, binding 0. There is one sampler for each filter and wrap mode, with smaller
 levels and without, made when a draw first needs it. For `.MIRROR_CLAMP` the
-fragment mirrors the UV and the sampler clamps. Direct3D 12 has one sampler for
-each filter, with smaller levels and without. The view at `t0` contains every level.
+fragment mirrors the UV and the sampler clamps. Direct3D 12 has the same samplers and
+makes all of them with the root signature. The view at `t0` contains every level.
 
 `filtering.sha256` contains two binary SHA-256 digests in the order
 `mesh.filtered.frag`, then `lit_mesh.filtered.frag`. A smooth draw loads
@@ -203,8 +203,7 @@ See [the texture on a mesh](../modules/mrknlib/3d.md#the-texture-on-a-mesh).
 
 ## Custom color effect
 
-Direct3D 12 has no [own shaders](../modules/mrknlib/shaders.md) yet. This effect is the way to
-change colors there. It also works on Vulkan, where own shaders can do more. Draw between
+This effect changes colors in 2D on both renderers. [Own shaders](../modules/mrknlib/shaders.md) can do more. Draw between
 `begin_effect(parameters)` and `end_effect()` from `mrknlib/effects`.
 
 One build selects one HLSL function for both shapes and sprites.

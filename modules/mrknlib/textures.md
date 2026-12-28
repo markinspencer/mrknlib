@@ -479,8 +479,6 @@ camera most of the picture is nearly 255, so bring the planes closer with
 - `is_texture_valid(target.depth)` is true while the target lives.
 - `unload_render_texture(target)` frees both textures, and `unload_texture(target.depth)`
   returns `false`. `resize_render_texture` returns a target with a new depth.
-- This needs the Vulkan renderer. On Direct3D 12 a call that needs the depth returns
-  `false`.
 
 ### Colors above white
 

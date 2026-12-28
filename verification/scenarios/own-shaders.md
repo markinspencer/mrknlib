@@ -30,7 +30,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 129 matches on Vulkan, 117 on Direct3D 12, `PASS own shaders`, the line that loads
+Expect 132 matches on Vulkan, 120 on Direct3D 12, `PASS own shaders`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. Warning 820 of Direct3D 12 may appear. The
 [fixture](../fixtures/own_shaders.jai) compares every pixel with zero tolerance. It
 runs everything three times: at 400 by 200, after a resize to 420 by 240, and at 400
@@ -60,6 +60,7 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | `shape-coordinates` | `fragTexCoord` in four steps for each axis. Red grows to the right and green downwards across the whole rectangle, gradient, `draw_pixel` and rounded rectangle without roundness. They turn with the turned rectangle. A triangle has them from corner to corner. In a circle sector and in an outline each piece starts again. Two lines drawn as turned rectangles have them from end to end. The fixture also reads ten lines and outlines from the window, which must have `(0, 0)` everywhere. |
 | `second-textures`, `kept-second-texture`, `second-target` | The right half shows a second texture, changed four times in one frame, updated and unloaded while drawings wait. It stays set in the next frame. A render texture works after something was drawn into it. |
 | `unset-textures` | A texture that nobody set shows the texture of the draw call with its filter and wrap, in both stages. Without a texture it is white, and a `samplerCube` is black. |
+| `depth-in-a-shader` | A shader reads the depth of a render texture. The left half, where a box stands, is green and the empty right half is red. |
 | `numbers-of-corners` | `gl_VertexID` goes on from one drawing to the next in the order of the calls, also after drawings without a shader. |
 | `float-target` | The same shader draws into the window and into a render texture with floats, which keeps values above 1. |
 | `released` | A square whose shader was unloaded right after the drawing still shows. |
@@ -67,7 +68,7 @@ Most of them use a shader that swaps red and blue. RGB (200, 100, 50) becomes (5
 | `moved-lines` | The vertex stage moves everything 200 pixels to the right. Rectangles, thin, thick and dashed lines and a line strip from x = -180 to -80 and from -60 to 60 appear complete. |
 | `shapes-3d`, `normal-x`, `normal-y`, `normal-z` | Triangles, a cube and a line in a 3D view with four shaders, in the window and in a render texture. Depth, `gl_FragDepth`, the separate matrices and the direction of each side are right. |
 | `billboards` | Four billboards take the active shader, with the texture, a mirrored one with a tint, a part of the texture and the direction towards the viewer. The nearer one hides the one behind it. The last one is drawn after `end_shader_mode` and keeps its colors. |
-| `refused-3d` | On Direct3D 12 a cube, a triangle, a line and a billboard inside a shader return the error that names Vulkan and draw nothing. The next cube without a shader and the next rectangle with it are right. The depth of a render texture is refused as a second texture. |
+| `refused-3d` | On Direct3D 12 a cube, a triangle, a line and a billboard inside a shader return the error that names Vulkan and draw nothing. The next cube without a shader and the next rectangle with it are right. |
 | `scopes` | A clip, a 2D camera, additive blending and alpha inside a shader. |
 | `nested`, `suspended`, `after-discarded`, `after-canceled` | A second begin switches the shader. A render texture starts without one. A frame with a missing end is not shown, and the next one is right. |
 | `target-read-in-frame` | Reading a render texture in the middle of a frame leaves the drawings before and after it alone. |
@@ -196,6 +197,7 @@ These changes in `modules/mrknlib/d3d12` fail on Direct3D 12:
 | Give an unset texture white in place of the texture of the drawing | `shapes` pixel (40, 0) |
 | Ignore the filter and wrap of a texture | `wrap` pixel (10, 20) |
 | Give an unset `samplerCube` a flat texture | `unset-textures` pixel (0, 80) |
+| Read the depth of a render texture with a smooth filter | `depth-in-a-shader` |
 | Keep the texture of the last drawing when the shader ends | `shapes` pixel (220, 0) |
 | Swap the values of the two stages | `shapes` pixel (20, 0) |
 | Use one pipeline for all blend modes | `scopes` pixel (100, 10) |

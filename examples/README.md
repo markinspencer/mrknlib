@@ -50,7 +50,7 @@ the calls.
 ## Animation
 
 [animation.jai](animation.jai) plays the animations of a model. **Space** blends into the other one, and up and
-down change the speed. It needs Vulkan. The [model](../assets/models/guy/README.md) is by @culacant and free
+down change the speed. The [model](../assets/models/guy/README.md) is by @culacant and free
 (CC0). The [animation guide](../modules/mrknlib/animation.md) explains the calls.
 
 ## Sky

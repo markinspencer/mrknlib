@@ -31,7 +31,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 4 matches on Vulkan, 2 on Direct3D 12, `PASS animations`, the line that loads
+Expect 4 matches on each renderer, `PASS animations`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/animation.jai) compares every pixel with zero tolerance, once in a
 first window and once more after it was closed and opened again.
@@ -64,9 +64,8 @@ goes to (1 - y, 1 + x). All places below follow from that by hand.
 
 | Picture | Expected result |
 | --- | --- |
-| `moments-in-one-frame` (Vulkan) | Four bars from one model in one frame: straight, bent, stretched and away from the red square, bent again. Two of them are updated or drawn through a copy of the model. |
-| `the-last-moment-stays` (Vulkan) | The next frame shows the bent bar without an update. |
-| `still-on-direct3d12` (Direct3D 12) | The update is refused, and the bar stands straight. |
+| `moments-in-one-frame` | Four bars from one model in one frame: straight, bent, stretched and away from the red square, bent again. Two of them are updated or drawn through a copy of the model. |
+| `the-last-moment-stays` | The next frame shows the bent bar without an update. |
 
 ## Refused updates
 
@@ -111,13 +110,12 @@ In a disposable copy of `modules`, make one of these changes at a time in `anima
 
 ## Check the example
 
-Build and run the [animation example](../../README.md#play-an-animation) on Vulkan.
+Build and run the [animation example](../../README.md#play-an-animation) on both renderers.
 
 1. The figure jumps, again and again. It does not jerk when the animation starts again.
 2. Press **Space**. Within half a second the figure goes over into the dance, in which it
    grows and shrinks. The first line says `dance`.
 3. Press **Down** four times. The figure stands still. Press **Up**, and it goes on.
-4. On Direct3D 12 it stands still, and the last line says that this needs Vulkan.
 
 ## Compare with raylib
 

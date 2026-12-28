@@ -143,8 +143,9 @@ triangles, one pixel wide. Materials, tints, own shaders, clipping and depth wor
 - On top of the same solid model, slanted edges look dashed, because edge and surface are
   equally far away. Draw the edges with a slightly larger scale, such as 1.01, to see all of
   them.
-- This needs Vulkan. A graphics card that cannot draw edges gives an error and draws nothing.
-  Everything else works as before.
+- A graphics card that cannot draw edges gives an error and draws nothing. Everything else
+  works as before.
+- In a window with `.MSAA_4X_HINT` the edges are a little thicker on Direct3D 12 than on Vulkan.
 
 ## Materials of a model
 
@@ -214,8 +215,6 @@ what is behind its transparent parts if you draw that later.
 
 Leave some empty pixels between the pictures of a sheet if its filter is not `.POINT`.
 Otherwise the edge shows a little of the picture beside it.
-
-Direct3D 12 shows only opaque pictures and tints here and returns an error for others.
 
 ## Save a mesh
 
@@ -303,8 +302,7 @@ Every call that can fail returns an error text that says what to do. `load_model
 - Outside of a 3D view the drawing calls return an error.
 - A scale of 0 draws nothing. That is no error.
 - A position, angle or scale that is not a finite number is an error.
-- On Direct3D 12 a model with a shader, a transparent color, colors on the corners or a
-  repeated texture gives an error. `draw_model_wires` always does.
+- On Direct3D 12 a model with a shader gives an error.
 
 The four calls for stereo views, such as `begin_vr_stereo_mode`, exist, but return an error that
 says that they are not ready yet.

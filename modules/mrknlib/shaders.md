@@ -370,12 +370,12 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 ## Direct3D 12
 
 A shader draws the same picture in 2D as on Vulkan: on shapes, texts and textures, with every clip, blend mode
-and camera, into the window and into a render texture. Only the anisotropic filters
+and camera, into the window and into a render texture. It reads [cubemaps](cubemaps.md) and the
+[depth of a render texture](textures.md#the-depth-of-a-render-texture) too. Only the anisotropic filters
 [can look different](#pixels-that-differ). Your program does not change. Not there yet:
 
 - 3D shapes, lines and billboards while a shader is active. The call returns an error and draws nothing.
 - Meshes and models whose material has a shader. `draw_mesh` and `draw_model` return an error.
-- [Cubemaps](cubemaps.md) and the depth of a render texture as a texture of a shader. An unset `samplerCube` is black.
 
 Windows compiles the shader a second time for Direct3D 12. Its compiler refuses a few things that Vulkan accepts.
 Most shaders never do them. The error of `load_shader` then names the file, mostly also the line, and the way out:

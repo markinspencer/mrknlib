@@ -8,14 +8,14 @@ material, as in raylib. `draw_lit_mesh` stays for Direct3D 12. The [model guide]
 
 ## Shapes in a 3D view
 
-The [guide](../../../modules/mrknlib/shapes-3d.md) lists every difference from raylib. The [3D shapes checks](../../../verification/scenarios/shapes-3d.md) compare each shape with its geometry from all sides. The [camera checks](../../../verification/scenarios/camera3.md) cover depth and clipping. A transparent color needs Vulkan.
+The [guide](../../../modules/mrknlib/shapes-3d.md) lists every difference from raylib. The [3D shapes checks](../../../verification/scenarios/shapes-3d.md) compare each shape with its geometry from all sides. The [camera checks](../../../verification/scenarios/camera3.md) cover depth and clipping.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `DrawLine3D` | `draw_line_3d(start, end, color)` | Both | R6 | Transparent colors need Vulkan. |
+| `DrawLine3D` | `draw_line_3d(start, end, color)` | Both | R6 |  |
 | `DrawPoint3D` | `draw_point_3d(position, color)` | Both | R6 | A line of length 0.1 along Z. |
 | `DrawCircle3D` | `draw_circle_3d(center, radius, rotation_axis, rotation_angle, color)` | Both | R6 | The angle is in degrees. |
-| `DrawTriangle3D` | `draw_triangle_3d(v1, v2, v3, color)` | Both | R6 | Transparent colors need Vulkan. |
+| `DrawTriangle3D` | `draw_triangle_3d(v1, v2, v3, color)` | Both | R6 |  |
 | `DrawTriangleStrip3D` | `draw_triangle_strip_3d(points, color)` | Both | R6 | Fewer than 3 points are an error. |
 | `DrawCube` | `draw_cube(position, width, height, length, color)` | Both | R6 | Draws nothing where raylib shows the cube inside out. |
 | `DrawCubeV` | `draw_cube(position, size, color)` | Both | R6 | Same name as with three sizes. |
@@ -52,14 +52,14 @@ The [model checks](../../../verification/scenarios/models-3d.md) compare every p
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `DrawModel` | `draw_model(model, position, scale, tint)` | Both | R6 | Transparency, vertex colors and repeated textures need Vulkan. |
+| `DrawModel` | `draw_model(model, position, scale, tint)` | Both | R6 | Shaders in materials need Vulkan. |
 | `DrawModelEx` | `draw_model(model, position, rotation_axis, rotation_angle, scale, tint)` | Both | R6 | The angle is in degrees. |
-| `DrawModelWires` | `draw_model_wires(model, position, scale, tint)` | Vulkan | R6 | An error on graphics cards that cannot draw edges. |
-| `DrawModelWiresEx` | `draw_model_wires(model, position, rotation_axis, rotation_angle, scale, tint)` | Vulkan | R6 | The same. |
+| `DrawModelWires` | `draw_model_wires(model, position, scale, tint)` | Both | R6 | An error on graphics cards that cannot draw edges. |
+| `DrawModelWiresEx` | `draw_model_wires(model, position, rotation_axis, rotation_angle, scale, tint)` | Both | R6 | The same. |
 | `DrawBoundingBox` | `draw_bounding_box(box, color)` | Both | R6 | The 12 edges. |
-| `DrawBillboard` | `draw_billboard(camera, texture, position, scale, tint)` | Both | R6 | `scale` is the height. Transparent pictures need Vulkan. |
-| `DrawBillboardRec` | `draw_billboard(camera, texture, source, position, size, tint)` | Both | R6 | Transparent pictures need Vulkan. |
-| `DrawBillboardPro` | `draw_billboard(camera, texture, source, position, up, size, origin, rotation, tint)` | Both | R6 | Transparent pictures need Vulkan. |
+| `DrawBillboard` | `draw_billboard(camera, texture, position, scale, tint)` | Both | R6 | `scale` is the height. |
+| `DrawBillboardRec` | `draw_billboard(camera, texture, source, position, size, tint)` | Both | R6 |  |
+| `DrawBillboardPro` | `draw_billboard(camera, texture, source, position, up, size, origin, rotation, tint)` | Both | R6 |  |
 
 ## Mesh upload, drawing, and export
 
@@ -68,12 +68,12 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `UploadMesh` | `upload_mesh(*mesh, dynamic)` | Both | R6 | The arrays stay with the program. `create_lit_mesh` makes a mesh for `draw_lit_mesh`. |
-| `UpdateMeshBuffer` | `update_mesh_buffer(mesh, index, data, offset)` | Vulkan | R6 | `index` is a `MeshBuffer`. What was drawn before keeps its shape. |
+| `UpdateMeshBuffer` | `update_mesh_buffer(mesh, index, data, offset)` | Both | R6 | `index` is a `MeshBuffer`. What was drawn before keeps its shape. |
 | `UnloadMesh` | `unload_mesh(mesh)` | Both | R6 | Leaves arrays of the program alone. `release_lit_mesh` for a lit mesh. |
-| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Shaders, transparency, vertex colors and repeated textures need Vulkan. `draw_lit_mesh` adds one directional light on both. |
-| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint`. Shaders, transparency, vertex colors and repeated textures need Vulkan. |
+| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Shaders need Vulkan. `draw_lit_mesh` adds one directional light on both. |
+| `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint` and needs Vulkan. |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
-| `GenMeshTangents` | `gen_mesh_tangents(*mesh)` | Both | R6 | After `upload_mesh` Vulkan sends them to the graphics card. Direct3D 12 keeps them in memory and cannot change those of the upload. |
+| `GenMeshTangents` | `gen_mesh_tangents(*mesh)` | Both | R6 | After `upload_mesh` they go to the graphics card. |
 | `ExportMesh` | `export_mesh(mesh, file_name)` | Both | R6 | Writes OBJ. Needs the arrays of the mesh. |
 | `ExportMeshAsCode` | `export_mesh_as_code(mesh, file_name)` | Both | R6 | Writes Jai. raylib writes a C header. |
 
@@ -115,8 +115,8 @@ Check a single joint that translates from 0 to 2 units. An equal blend of those 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `LoadModelAnimations` | `load_model_animations(file_name)` | Both | R6 | IQM, glTF and GLB. M3D follows. |
-| `UpdateModelAnimation` | `update_model_animation(model, anim, frame)` | Vulkan | R6 | Negative frames count back from the end. The processor moves the vertices, or a shader that reads `boneMatrices`. |
-| `UpdateModelAnimationEx` | `update_model_animation(model, anim_a, frame_a, anim_b, frame_b, blend)` | Vulkan | R6 | Both animations need the bones of the model. |
+| `UpdateModelAnimation` | `update_model_animation(model, anim, frame)` | Both | R6 | Negative frames count back from the end. The processor moves the vertices, or a shader that reads `boneMatrices`. |
+| `UpdateModelAnimationEx` | `update_model_animation(model, anim_a, frame_a, anim_b, frame_b, blend)` | Both | R6 | Both animations need the bones of the model. |
 | `UnloadModelAnimations` | `unload_model_animations(animations)` | Both | R6 | Takes the whole list. |
 | `IsModelAnimationValid` | `is_model_animation_valid(model, anim)` | Both | R6 | Compares the number of bones, as raylib does. Also false for an unloaded model or animation. |
 

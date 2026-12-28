@@ -48,7 +48,7 @@ side, with and without perspective.
   its corners. Every pixel inside must have the color of the shape and every pixel
   outside the background. A magenta triangle in the middle of each solid must stay
   hidden. It shows up if a face is missing or turned.
-- **`sheer-…`**, Vulkan only. The same shapes in half transparent red. Each pixel must be mixed
+- **`sheer-…`** The same shapes in half transparent red. Each pixel must be mixed
   exactly once, so no inner side and no face may be drawn twice.
 - **`outlines-…`** Each line must cover exactly the pixels between its two
   corners, one pixel wide. The pixel that holds an end belongs to the line or not

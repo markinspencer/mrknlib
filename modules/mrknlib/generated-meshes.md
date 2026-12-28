@@ -143,7 +143,6 @@ if ok upload_mesh(*mesh, dynamic = false);
 - If `mesh.tangents` already has an array, the call writes into it.
 - After the upload the graphics card gets the tangents too, also if the mesh had none
   in `upload_mesh`. What you have already drawn in this frame stays as it is.
-- On Direct3D 12 only `mesh.tangents` changes, and only if the mesh had none in `upload_mesh`.
 - If the call returns `false`, nothing has changed, neither your array nor the graphics
   card.
 
@@ -173,7 +172,6 @@ released. If `gen_mesh_tangents` fails, your mesh stays as it was.
 | `Mesh.tangents needs 4 numbers for each vertex of Mesh.vertex_count.` | The array in `mesh.tangents` has another length |
 | `Before upload_mesh(), put an array with 4 numbers for each vertex into Mesh.tangents. gen_mesh_tangents() fills it.` | The mesh is not uploaded and `mesh.tangents` is empty |
 | `Mesh.vertex_count has changed since the upload.` | Set it back to the number of `upload_mesh` |
-| `gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. ...` | Direct3D 12 cannot change an uploaded mesh |
 | `Mesh.triangle_count is larger than the arrays of the mesh.` | There are fewer corners than the count says |
 | `A mesh index points past the last vertex.` | A value in `indices` is too large |
 | `This mesh is already unloaded.` | `gen_mesh_tangents` got a mesh after its `unload_mesh` |
@@ -198,7 +196,6 @@ raylib 6.2, except here:
 | Tangents of very small triangles, such as those of `gen_mesh_plane(0.00001, 0.00002, 1, 1)` | Do not follow the texture. This plane has (-1, 0, 0, 1). | Follow the texture at any size. This plane has (1, 0, 0, -1). |
 | Fourth number of a tangent where the normal lies in the plane of its triangle, as at three corners of `gen_mesh_cylinder(1, 5, 3)` | 1 or -1, as rounding decides | Can have the other sign |
 | Tangent where the texture has no direction | Can lean out of the surface | Lies in the surface |
-| Tangents for a mesh that is already uploaded without them | Go to the graphics card | The same on Vulkan. On Direct3D 12 they stay in `mesh.tangents`. |
 | Tangents for a mesh that already has an array | Frees the array and makes a new one | Writes into the array. If it is yours, it stays yours. |
 | Tangents before the upload without an array | Makes one | Error |
 | Tangents after `unload_mesh` | Reads memory that is already free | Error |

@@ -55,7 +55,7 @@ A cylinder with a radius of 0 at one end is a cone. With 4 sides it is a pyramid
 - You see a solid shape only from outside. From inside a cube you look through
   its walls.
 - A color with `a` below 255 lets show through what you drew before. Draw such
-  shapes last, the farthest first. This needs the Vulkan renderer.
+  shapes last, the farthest first.
 
 ## Lines
 
@@ -119,7 +119,6 @@ Every call returns `ok, error`. After an error nothing is drawn.
 | `A 3D position must be finite and not too far away to calculate with.` | The shape is too large or too far away. |
 | `A 3D shape can have at most 65536 sides, or rings times slices.` | Use fewer. 32 rings and 32 slices already look round. |
 | `draw_triangle_strip_3d() needs at least 3 points.` | Pass 3 points or more. |
-| `draw_cube() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.` | Use a color with `a = 255`, or Vulkan. |
 
 ## Differences from raylib
 

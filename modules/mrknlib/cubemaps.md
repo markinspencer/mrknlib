@@ -2,8 +2,8 @@
 
 A cubemap is a texture with six square sides, one for each direction. A shader reads it with
 a direction and not with a place in the picture. Use it for a sky, for mirrors and for light
-that comes from everywhere. This needs Vulkan. On Direct3D 12 `load_texture_cubemap` returns
-an error.
+that comes from everywhere. Both renderers can load one. On Direct3D 12 a shader shows it only while you
+draw [in 2D](shaders.md#direct3d-12), so the sky, the mirrors and the light below need Vulkan.
 
 ## Load a cubemap
 

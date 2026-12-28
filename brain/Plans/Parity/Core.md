@@ -117,7 +117,7 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndDrawing` | `end_drawing()` | Both | R2 | |
 | `BeginMode2D` | `begin_mode_2d(camera)` | Both | R4 | |
 | `EndMode2D` | `end_mode_2d()` | Both | R4 | |
-| `BeginMode3D` | `begin_mode_3d(camera)` | Both | R6 | In a render texture it needs Vulkan. |
+| `BeginMode3D` | `begin_mode_3d(camera)` | Both | R6 | |
 | `EndMode3D` | `end_mode_3d()` | Both | R6 | |
 | `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
@@ -158,7 +158,7 @@ Meshes and models take the shader of their material. The [mesh shader checks](..
 | `SetShaderValue` | `set_shader_value(shader, loc_index, value)` | Both | R4 | |
 | `SetShaderValueV` | `set_shader_value(shader, loc_index, values)` | Both | R6 | |
 | `SetShaderValueMatrix` | `set_shader_value_matrix(shader, loc_index, mat)` | Both | R6 | |
-| `SetShaderValueTexture` | `set_shader_value_texture(shader, loc_index, texture)` | Both | R4 | Cubemaps and the depth of a render texture need Vulkan (#123). |
+| `SetShaderValueTexture` | `set_shader_value_texture(shader, loc_index, texture)` | Both | R4 | |
 | `UnloadShader` | `unload_shader(shader)` | Both | R4 | |
 
 ## Camera projection and picking

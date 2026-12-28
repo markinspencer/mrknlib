@@ -57,7 +57,6 @@ call fails.
 | **Frame** | An open frame, from `begin_drawing`, or an open render texture, from `begin_texture_mode` |
 | **2D** | The same as **Frame**, outside of `begin_mode_3d`. |
 | **3D** | An open 3D view, from `begin_mode_3d` |
-| **Vulkan** | The Vulkan renderer. Direct3D 12 refuses the call. |
 | **Sound** | The open output for sound, from `init_audio_device` |
 
 ## Who frees what
@@ -665,7 +664,7 @@ fails, so draw into it first.
 | --- | --- | --- |
 | `load_texture :: (file_name: string) -> Texture2D, string` | Loads an image file as a texture. Free it with `unload_texture`. **Window** | `LoadTexture` |
 | `load_texture_from_image :: (image: Image) -> Texture2D, string` | Copies an image to the graphics card. You still own the image. Fails for compressed pixels. Free the texture with `unload_texture`. **Window** | `LoadTextureFromImage` |
-| `load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string` | Makes a cubemap from an image with six squares. Fails if its size does not fit `layout`. Free it with `unload_texture`. **Window** **Vulkan** | `LoadTextureCubemap` |
+| `load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string` | Makes a cubemap from an image with six squares. Fails if its size does not fit `layout`. Free it with `unload_texture`. **Window** | `LoadTextureCubemap` |
 | `load_render_texture :: (width: int, height: int) -> RenderTexture2D, string` | A texture that you can draw into. Free it with `unload_render_texture`. **Window** | `LoadRenderTexture` |
 | `load_render_texture :: (width: int, height: int, format: PixelFormat) -> RenderTexture2D, string` | A texture that you can draw into, with a format: `.UNCOMPRESSED_R8G8B8A8`, or `.UNCOMPRESSED_R16G16B16A16` for colors above white. Free it with `unload_render_texture`. **Window** | `LoadRenderTextureEx` |
 | `is_texture_valid :: (texture: Texture2D) -> bool` | Whether the texture is loaded. | `IsTextureValid` |
@@ -742,13 +741,13 @@ Guide: [Text and fonts](fonts.md). A font stays until `unload_font`, also after
 
 ## 3D shapes
 
-Guide: [3D views](3d.md#3d-view), [shapes in 3D](shapes-3d.md). Angles are in degrees. A
-color with `a` below 255 needs Vulkan. Numbers that are not finite and more than 65,536
-parts are an error. Draw transparent things last.
+Guide: [3D views](3d.md#3d-view), [shapes in 3D](shapes-3d.md). Angles are in degrees.
+Numbers that are not finite and more than 65,536 parts are an error. Draw transparent
+things last.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `begin_mode_3d :: (camera: Camera3D) -> bool, string` | Draws through a 3D camera. Fails inside a 2D camera, another 3D view or `begin_effect`, and for a wrong camera. In a render texture it needs Vulkan. **Frame** | `BeginMode3D` |
+| `begin_mode_3d :: (camera: Camera3D) -> bool, string` | Draws through a 3D camera. Fails inside a 2D camera, another 3D view or `begin_effect`, and for a wrong camera. **Frame** | `BeginMode3D` |
 | `end_mode_3d :: () -> bool, string` | Ends the 3D view. Fails if none is open. | `EndMode3D` |
 | `draw_line_3d :: (start: Vector3, end: Vector3, color: Color) -> bool, string` | A line, one pixel wide at every distance. **3D** | `DrawLine3D` |
 | `draw_point_3d :: (position: Vector3, color: Color) -> bool, string` | A tiny line that looks like a point. **3D** | `DrawPoint3D` |
@@ -776,20 +775,19 @@ parts are an error. Draw transparent things last.
 
 Guide: [Meshes](3d.md#meshes), [generated meshes](generated-meshes.md), [save a
 mesh](models.md#save-a-mesh), [light](lighting.md#one-light-on-both-renderers).
-`close_window` frees all meshes. Your own arrays stay yours. On Direct3D 12 a mesh with
-colors on its vertices or a shader, a transparent color, and a texture that repeats are
-refused. The calls for lit meshes fail for a light without a direction and for a `transform`
+`close_window` frees all meshes. Your own arrays stay yours. Direct3D 12 refuses a mesh with
+a shader. The calls for lit meshes fail for a light without a direction and for a `transform`
 that makes the mesh flat.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
 | `upload_mesh :: (mesh: *Mesh, dynamic: bool) -> bool, string` | Copies the arrays of a mesh to the graphics card and fills in `mesh.id`. Your arrays stay yours. Fails if an array has the wrong length, an index is too large, a number is not finite, or the mesh is already uploaded. `dynamic` changes nothing here. Free it with `unload_mesh`. **Window** | `UploadMesh` |
-| `update_mesh_buffer :: (mesh: Mesh, index: MeshBuffer, data: [] $T, offset: int) -> bool, string` | Replaces a part of one array on the graphics card. `offset` is in bytes. `data` needs the type of the array and must fit into it. Fails if the mesh was uploaded without this array. **Window** **Vulkan** | `UpdateMeshBuffer` |
+| `update_mesh_buffer :: (mesh: Mesh, index: MeshBuffer, data: [] $T, offset: int) -> bool, string` | Replaces a part of one array on the graphics card. `offset` is in bytes. `data` needs the type of the array and must fit into it. Fails if the mesh was uploaded without this array. **Window** | `UpdateMeshBuffer` |
 | `unload_mesh :: (mesh: Mesh) -> bool, string` | Frees what the library made for the mesh. Fails if it is not uploaded. **Window** | `UnloadMesh` |
 | `draw_mesh :: (mesh: Mesh, material: Material, transform: Matrix) -> bool, string` | Draws a mesh with a material, moved by a matrix. Fails for an unloaded mesh, material, texture or shader. **3D** | `DrawMesh` |
 | `draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, tints: [] Color = .[], cull := false) -> bool, string` | Draws many copies, one for each matrix. `tints` has one color for each or none. `cull` leaves out copies that are outside the view. Fails for an unloaded mesh, material, texture or shader. **3D** | `DrawMeshInstanced` |
 | `get_mesh_bounding_box :: (mesh: Mesh) -> BoundingBox` | The box around the points in `mesh.vertices`. Empty for an unloaded mesh. Needs no window. | `GetMeshBoundingBox` |
-| `gen_mesh_tangents :: (mesh: *Mesh) -> bool, string` | Calculates `mesh.tangents` from the vertices, normals and texture coordinates. All three must be there. Before `upload_mesh`, put an array with 4 numbers for each vertex there first. On Direct3D 12 it fails for a mesh that was uploaded with tangents. | `GenMeshTangents` |
+| `gen_mesh_tangents :: (mesh: *Mesh) -> bool, string` | Calculates `mesh.tangents` from the vertices, normals and texture coordinates. All three must be there. Before `upload_mesh`, put an array with 4 numbers for each vertex there first. | `GenMeshTangents` |
 | `export_mesh :: (mesh: Mesh, file_name: string) -> bool, string` | Saves a mesh as an `.obj` file. Other endings fail. Needs no window. If the write breaks off, for example on a full disk, the old file is lost. | `ExportMesh` |
 | `export_mesh_as_code :: (mesh: Mesh, file_name: string) -> bool, string` | Writes a mesh as Jai code that you can `#load`. Needs no window. If the write breaks off, for example on a full disk, the old file is lost. | `ExportMeshAsCode` |
 | `gen_mesh_poly :: (sides: int, radius: float32) -> Mesh, string` | A flat shape with at least 3 equal sides. It faces up. Free it with `unload_mesh`. **Window** | `GenMeshPoly` |
@@ -831,8 +829,8 @@ materials of the library.
 ## Models
 
 Guide: [Models, boxes and billboards](models.md), [glTF](gltf.md), [IQM](iqm.md),
-[OBJ](obj.md). `close_window` frees all models. On Direct3D 12 models have
-[the limits of meshes](#meshes).
+[OBJ](obj.md). `close_window` frees all models. Direct3D 12 refuses a
+model with a shader.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
@@ -844,12 +842,12 @@ Guide: [Models, boxes and billboards](models.md), [glTF](gltf.md), [IQM](iqm.md)
 | `get_model_bounding_box :: (model: Model) -> BoundingBox` | The box around all meshes, moved by `model.transform`. Empty for an unloaded model. | `GetModelBoundingBox` |
 | `draw_model :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` | Draws a model at a place, larger or smaller by `scale`. Fails for an unloaded model. **3D** | `DrawModel` |
 | `draw_model :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string` | Draws a model turned around an axis, with a scale for each direction. Fails for an unloaded model. **3D** | `DrawModelEx` |
-| `draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` | Draws only the edges of the triangles. Fails if the graphics card cannot do this. **3D** **Vulkan** | `DrawModelWires` |
-| `draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string` | Draws only the edges, turned around an axis, with a scale for each direction. Fails if the graphics card cannot do this. **3D** **Vulkan** | `DrawModelWiresEx` |
+| `draw_model_wires :: (model: Model, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` | Draws only the edges of the triangles. Fails if the graphics card cannot do this. **3D** | `DrawModelWires` |
+| `draw_model_wires :: (model: Model, position: Vector3, rotation_axis: Vector3, rotation_angle: float32, scale: Vector3, tint: Color = WHITE) -> bool, string` | Draws only the edges, turned around an axis, with a scale for each direction. Fails if the graphics card cannot do this. **3D** | `DrawModelWiresEx` |
 | `draw_bounding_box :: (box: BoundingBox, color: Color) -> bool, string` | The 12 edges of a box. **3D** | `DrawBoundingBox` |
-| `draw_billboard :: (camera: Camera3D, texture: Texture2D, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` | A picture that faces the camera. `scale` is its height. Direct3D 12 takes only pictures without transparent pixels. **3D** | `DrawBillboard` |
-| `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, size: Vector2, tint: Color = WHITE) -> bool, string` | A part of a picture that faces the camera. A negative size mirrors it. Direct3D 12 takes only pictures without transparent pixels. **3D** | `DrawBillboardRec` |
-| `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, up: Vector3, size: Vector2, origin: Vector2, rotation: float32, tint: Color = WHITE) -> bool, string` | A part of a picture that faces the camera, with your own direction up. It is turned around `origin`, which counts from the bottom left corner. Direct3D 12 takes only pictures without transparent pixels. **3D** | `DrawBillboardPro` |
+| `draw_billboard :: (camera: Camera3D, texture: Texture2D, position: Vector3, scale: float32, tint: Color = WHITE) -> bool, string` | A picture that faces the camera. `scale` is its height. **3D** | `DrawBillboard` |
+| `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, size: Vector2, tint: Color = WHITE) -> bool, string` | A part of a picture that faces the camera. A negative size mirrors it. **3D** | `DrawBillboardRec` |
+| `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, up: Vector3, size: Vector2, origin: Vector2, rotation: float32, tint: Color = WHITE) -> bool, string` | A part of a picture that faces the camera, with your own direction up. It is turned around `origin`, which counts from the bottom left corner. **3D** | `DrawBillboardPro` |
 
 ## Animations
 
@@ -858,8 +856,8 @@ Guide: [Playing animations](animation.md).
 | Call | What it does | raylib |
 | --- | --- | --- |
 | `load_model_animations :: (file_name: string) -> [] ModelAnimation, string` | Loads all animations of a `.gltf`, `.glb` or `.iqm` file. Fails if there are none. Needs no window. Free the whole list with `unload_model_animations`. | `LoadModelAnimations` |
-| `update_model_animation :: (model: Model, anim: ModelAnimation, frame: float32) -> bool, string` | Puts the model into a pose. `frame` can lie between two frames and starts again after the last one. Fails if the bones do not match and for a number that is not finite. If the new vertices cannot be sent to the graphics card, the pose in the model has changed already. **Window** **Vulkan** | `UpdateModelAnimation` |
-| `update_model_animation :: (model: Model, anim_a: ModelAnimation, frame_a: float32, anim_b: ModelAnimation, frame_b: float32, blend: float32) -> bool, string` | Mixes two poses. `blend` goes from 0 for the first to 1 for the second, and other numbers fail. If the new vertices cannot be sent to the graphics card, the pose in the model has changed already. **Window** **Vulkan** | `UpdateModelAnimationEx` |
+| `update_model_animation :: (model: Model, anim: ModelAnimation, frame: float32) -> bool, string` | Puts the model into a pose. `frame` can lie between two frames and starts again after the last one. Fails if the bones do not match and for a number that is not finite. If the new vertices cannot be sent to the graphics card, the pose in the model has changed already. **Window** | `UpdateModelAnimation` |
+| `update_model_animation :: (model: Model, anim_a: ModelAnimation, frame_a: float32, anim_b: ModelAnimation, frame_b: float32, blend: float32) -> bool, string` | Mixes two poses. `blend` goes from 0 for the first to 1 for the second, and other numbers fail. If the new vertices cannot be sent to the graphics card, the pose in the model has changed already. **Window** | `UpdateModelAnimationEx` |
 | `unload_model_animations :: (animations: [] ModelAnimation) -> bool, string` | Frees the list. Pass the whole list as you got it. A part of it, or one that is already unloaded, fails. | `UnloadModelAnimations` |
 | `is_model_animation_valid :: (model: Model, anim: ModelAnimation) -> bool` | Whether the animation fits the bones of the model. | `IsModelAnimationValid` |
 
@@ -1134,7 +1132,7 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `Image :: struct { data: [] u8; width: s32; height: s32; mipmaps: s32 = 1; format: PixelFormat = .UNCOMPRESSED_R8G8B8A8; allocator: Allocator; }` | Pixels in memory. An image without an `allocator` borrows its pixels. | `Image` |
 | `Texture2D :: struct { id: u64; width, height: s32; mipmaps: s32 = 1; format: PixelFormat = .UNCOMPRESSED_R8G8B8A8; }` | A picture on the graphics card. `id` is 0 if it is not loaded. | `Texture2D`, `Texture` |
 | `TextureCubemap :: Texture2D` | Six pictures around a point. | `TextureCubemap` |
-| `RenderTexture2D :: struct { id: u64; texture: Texture2D; depth: Texture2D; }` | A picture that you can draw into. `texture` is the picture. `depth` shows [how far away things are](textures.md#the-depth-of-a-render-texture), with Vulkan only. | `RenderTexture2D`, `RenderTexture` |
+| `RenderTexture2D :: struct { id: u64; texture: Texture2D; depth: Texture2D; }` | A picture that you can draw into. `texture` is the picture. `depth` shows [how far away things are](textures.md#the-depth-of-a-render-texture). | `RenderTexture2D`, `RenderTexture` |
 | `NPatchInfo :: struct { source: Rectangle; left, top, right, bottom: s32; layout: NPatchLayout; }` | Borders for `draw_texture_npatch`, in pixels. | `NPatchInfo` |
 | `Font :: struct { id: u64; base_size: s32; }` | A loaded font and its size. | `Font` |
 | `TextMetrics :: struct { width, height: float32; first_baseline, line_height: float32; line_count, fallback_count: s64; }` | What `measure_text_lines` gives. | Not in raylib |

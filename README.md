@@ -513,8 +513,7 @@ positions worked out by hand.
 ## Play an animation
 
 The [animation example](examples/animation.jai) shows a [figure](assets/models/guy/README.md)
-that jumps. Press **Space** and it blends into a dance. Up and down change the speed. It
-needs Vulkan. On Direct3D 12 the figure stands still and the last line says why.
+that jumps. Press **Space** and it blends into a dance. Up and down change the speed.
 
 Build and run it like the [models example](#load-a-model).
 

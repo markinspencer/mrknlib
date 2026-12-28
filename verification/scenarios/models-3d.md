@@ -31,7 +31,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 40 matches on Vulkan and 36 on Direct3D 12, `PASS models`, the line that loads
+Expect 40 matches on each renderer, `PASS models`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/models_3d.jai) compares every pixel with zero tolerance, once in a
 first window and once more after it was closed and opened again.
@@ -63,24 +63,23 @@ one second, about X, Y and Z.
 | --- | --- |
 | `quarter-turns` | The arms without a turn and after 90 degrees about each axis. With the scale (10, 20, 5) the model is scaled before it turns and moves. Two models have a `transform` that comes before the call. A tint of (100, 200, 50) gives (80, 40, 10), (20, 160, 20) and (20, 80, 40). An axis of length 0 does not turn, and a scale of 0 shows nothing. |
 | `three-kinds-of-files` | The three files look the same, also after a turn. |
-| `animations-of-a-file` | On Vulkan the GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. On Direct3D 12 it stands still twice, and `update_model_animation` gives its error. |
+| `animations-of-a-file` | The GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. |
 | `front-of-the-cabin`, `back-of-the-cabin` | [cabin.obj](../../assets/models/cabin.obj) with a texture of 2 by 4 colors in perspective. The wall covers the columns 160 to 351 and the rows 160 to 255, with four rows of two colors. The gable is orange with its tip in row 96. The back is red. |
 | `materials-of-a-model` | The red arm turns blue with another material. A model that the program put together shows an own material and an empty one, which is white and takes the tint. |
 | `materials-of-a-file` | A material file with two materials: a picture with 4 by 2 colors, and the color (255, 204, 51). A file that is missing, damaged, without a material or with another ending gives an error and an empty list. |
 | `exported-meshes` | A folded sheet of 3 triangles as it is, saved and loaded as an OBJ, and compiled from its Jai file. All three show the same picture. Then a generated cube and its OBJ. The picture on a generated cube is upside down, as in raylib. |
 | `refused-models` | Every refused model has one mistake and gives the documented error. No part of it shows, although only its last mesh is wrong. One uses an unloaded material whose maps are gone. After its mesh gets another material, it shows. The models drawn after it are in the right order, although the frame before was nearer. |
-| `transparent-model` (Vulkan) | A tint with alpha 51 shows a fifth of each color. |
-| `refused-on-direct3d12` (Direct3D 12) | A model with one transparent material is refused and shows nothing. |
-| `edges-of-models` (Vulkan) | The edges of a square with its diagonal, 41 by 41 pixels and one pixel wide: in gold, with a material and a tint, behind a nearer box and in front of a farther one, clipped, and in a render texture. The front of a generated cube and of its OBJ looks the same. From behind the square shows nothing. A model with the same material, drawn after the edges, is filled. |
-| `refused-edges` | Outside of a view, an unloaded model, a position that is not finite and an unloaded texture. On Direct3D 12 every call gives the common error. A model drawn afterwards is filled. |
+| `transparent-model` | A tint with alpha 51 shows a fifth of each color. |
+| `edges-of-models` | The edges of a square with its diagonal, 41 by 41 pixels and one pixel wide: in gold, with a material and a tint, behind a nearer box and in front of a farther one, clipped, and in a render texture. The front of a generated cube and of its OBJ looks the same. From behind the square shows nothing. A model with the same material, drawn after the edges, is filled. |
+| `refused-edges` | Outside of a view, an unloaded model, a position that is not finite and an unloaded texture. A model drawn afterwards is filled. |
 | `bounding-boxes` | Two outlines, one pixel wide. One box has its corners swapped. |
 | `billboards-from-all-sides` | Seven cameras look at the middle from the front, the back, both sides, between two sides, 60 degrees above and 60 degrees below. The picture with 4 by 2 colors is upright and not mirrored each time. From 60 degrees it is half as high. From straight above only the billboard with an own `up` shows. |
 | `parts-of-a-picture` | Mirrored in both directions, through `size` and through `source`. A single color, a tint, an origin in the lower left corner, a turn by 90 degrees about the origin (10, 10), and an `up` of length 2 that doubles the height. |
 | `hundred-parts` | 100 different parts of one texture in one frame, twice |
 | `billboard-of-a-render-texture` | The upper half of the render texture is at the top. |
-| `billboards-around-a-reading` (Vulkan) | A model and three billboards in the window, and one billboard in a render texture that the program reads in the middle of the frame. Each shows its own part of the picture. |
-| `depth-of-billboards` | The nearer billboard and the billboard before a solid box win in any order. On Vulkan a billboard hides what is drawn later behind its transparent half, and shows what was drawn earlier. |
-| `refused-billboards` | Dead and empty textures, wrong numbers, a camera without a direction, and on Direct3D 12 transparency and a part across the edge. That error names `draw_billboard`. |
+| `billboards-around-a-reading` | A model and three billboards in the window, and one billboard in a render texture that the program reads in the middle of the frame. Each shows its own part of the picture. |
+| `depth-of-billboards` | The nearer billboard and the billboard before a solid box win in any order. A billboard hides what is drawn later behind its transparent half, and shows what was drawn earlier. |
+| `refused-billboards` | Dead and empty textures, wrong numbers and a camera without a direction. |
 
 The fixture also compares these numbers.
 

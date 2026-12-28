@@ -189,12 +189,10 @@ a yellow corner, so a mirrored or turned piece shows.
 Test-DrawingMode vulkan_only d3d12
 ```
 
-[The fixture](../fixtures/vulkan_only.jai) makes the 2D calls that Direct3D 12 does
-not support yet. `load_texture_cubemap` must return `load_texture_cubemap() needs the
-Vulkan renderer. Direct3D 12 does not support it yet.` Drawing the depth of a render
-texture must return `The depth of a render texture needs the Vulkan renderer. Direct3D 12
-does not support it yet.` The rectangles drawn before and after the calls must appear
-unchanged. In three frames the callback of `set_trace_log_callback` must get two
-warnings, one for `load_texture_cubemap` and then one for the depth. A new window warns again. With the level `.ERROR` no warning
-comes.
+[The fixture](../fixtures/vulkan_only.jai) makes a call that Direct3D 12 does
+not support yet. A mesh with a shader in its material must return `draw_mesh() with a
+shader in the material needs the Vulkan renderer. Direct3D 12 does not support it yet.`
+The rectangles drawn before and after the call must appear unchanged. In three frames the
+callback of `set_trace_log_callback` must get one warning. A new window warns again. With
+the level `.ERROR` no warning comes.
 Expect `PASS Vulkan only`.

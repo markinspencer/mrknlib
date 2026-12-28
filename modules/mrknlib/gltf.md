@@ -149,7 +149,7 @@ main :: () {
 ```
 
 The [animation guide](animation.md) explains frames, blending and how to put something into
-the hand of a figure. Playing needs the Vulkan renderer.
+the hand of a figure.
 
 - An animation has 60 frames per second, whatever the file uses. One of 1.5 seconds has
   91 frames, because the first and the last moment both count.

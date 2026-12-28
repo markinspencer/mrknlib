@@ -70,7 +70,7 @@ normal within 0.0005 and its texture coordinates within 0.000001. Indices match 
 | Cubic map: white, white, black in the first row, black, gray, white in the second | 36 triangles. Rays meet walls, roof, floor and ceiling at the calculated places, and nothing at the gray pixel. |
 | Tangents of a plane with 1, 25 and 40,000 parts | (1, 0, 0, -1) everywhere. A second call writes into the same array. |
 | Tangents of a triangle that is not uploaded | (1, 0, 0, 1) in the array of the program. Without an array an error, and the mesh gets none. |
-| Tangents of a mesh that was uploaded with tangents | New values on Vulkan. An error on Direct3D 12, and the old values stay. |
+| Tangents of a mesh that was uploaded with tangents | New values |
 | The same mesh with twice as many vertices | An error, with and without an array in `mesh.tangents`. The array keeps its values. |
 | Ray at a cube that is moved and stretched | Distance 3.5 at (7, 0, 0). A ray from inside meets the wall. |
 | Cube with a wrong `triangle_count`, with the corners of its nearest side left out, empty mesh | Only complete triangles count, so the ray meets the far side. An empty mesh is never hit. |
@@ -109,8 +109,8 @@ Each of these changes in `mesh_generators.jai` or `collisions_3d.jai` makes the 
 | Cut indices to 16 bits | `a plane with 90,601 corners` |
 | Clamp the radius of a hemisphere before the check for infinity | `expected the error` |
 | Make an array of tangents for a mesh that is not uploaded | `expected the error` |
-| Write new tangents into the array before the graphics card has them (Vulkan) | `a refused call changes the tangents` |
-| Skip the graphics card if `mesh.tangents` is empty (Vulkan) | `expected the error` |
+| Write new tangents into the array before the graphics card has them | `a refused call changes the tangents` |
+| Skip the graphics card if `mesh.tangents` is empty | `expected the error` |
 | Read the arrays of an unloaded mesh | `a ray meets an unloaded mesh`, `an unloaded mesh has a box` |
 | Stop at the first triangle that a ray hits | `wall between white and black` |
 | Leave out the transform, the indices or the check for missing corners in the ray | `moved and stretched cube`, `the side with missing corners` |

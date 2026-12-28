@@ -460,18 +460,8 @@ vector3_rotate_by_axis_angle :: (v: Vector3, axis: Vector3, angle: float32) -> V
 
 ## Direct3D 12
 
-These cases return the common error there. A ticket after R6 adds them.
-
-- `begin_mode_3d` in a render texture, and `depth` of a render texture
-- Transparent colors in lines, shapes, meshes and copies, and transparent pictures on meshes and billboards
-- Colors on the vertices of a mesh
-- Texture coordinates outside of 0 to 1, unless the texture has the wrap mode `.CLAMP`
-- `update_mesh_buffer`, `update_model_animation`, and `gen_mesh_tangents` for a mesh that was uploaded with tangents
-- Clipping and blending, and the wrap modes and filters that 2D does not have there either
-- Own shaders on 3D shapes, billboards, meshes and models
-
-`v0.2.1` draws two of these cases on Direct3D 12: a mesh whose picture has transparent parts, and a mesh with texture coordinates outside of 0 to 1. The
-[last table of silent changes](#what-changes-for-a-program-written-for-v021) shows how.
+Since [#123](https://github.com/markinspencer/mrknlib/issues/123) everything in this note draws there as on Vulkan, except with shaders of your own.
+A drawing in 3D with such a shader returns the common error, also when the shader is in the material of a mesh or a model.
 
 ## Where mrknlib keeps its own behavior
 
@@ -530,11 +520,11 @@ works on both renderers.
 | Two surfaces at the same distance | The earlier one stays | The later one covers it |
 | A point exactly on the far plane | Hidden | Visible |
 | `draw_mesh(mesh, .{id = texture.id}, .{})` | Draws with this texture | `false`, because the second value is a material now. Put the texture into the `.DIFFUSE` map of a material and pass `matrix_identity()`. |
-| A transparent color | An error | Mixed on Vulkan with what was drawn behind it before, still an error on Direct3D 12 |
-| A picture with transparent parts on a mesh | Drawn solid | Mixed on Vulkan, an error on Direct3D 12 |
-| Texture coordinates outside of 0 to 1 | The border of the texture | The texture repeats on Vulkan, an error on Direct3D 12. `set_texture_wrap(texture, .CLAMP)` brings the border back. |
+| A transparent color | An error | Mixed with what was drawn behind it before |
+| A picture with transparent parts on a mesh | Drawn solid | Mixed |
+| Texture coordinates outside of 0 to 1 | The border of the texture | The texture repeats. `set_texture_wrap(texture, .CLAMP)` brings the border back. |
 | A triangle without area | An error | `true`, and nothing is drawn |
-| A 3D view in a render texture | An error | Works on Vulkan, still an error on Direct3D 12 |
+| A 3D view in a render texture | An error | Works |
 | `unload_model` | `release_model` also emptied the variable | The variable keeps its old content. Do not use it any more. |
 
 ## Not ready yet
@@ -542,5 +532,5 @@ works on both renderers.
 | What | Where it goes |
 | --- | --- |
 | `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
-| The new drawing on Direct3D 12 | A ticket [after R6](Roadmap.md#performance-after-3d) |
+| Shaders of your own on Direct3D 12 | The [work after R6](Roadmap.md#performance-after-3d) |
 | An effect of `dynamic` in `upload_mesh`, and moving bones on the graphics card without a shader of your own | The [performance work](Roadmap.md#performance-after-3d). The calls stay as they are. |

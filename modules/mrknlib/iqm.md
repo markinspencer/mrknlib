@@ -47,8 +47,7 @@ ok:, error = draw_model(guy, .{0, 0, 0}, 1);
 if !ok print("%\n", error);
 ```
 
-On Direct3D 12 it returns an error for a mesh with `colors`. The
-[errors of meshes](3d.md#errors-of-meshes) list what else needs Vulkan.
+The [errors of meshes](3d.md#errors-of-meshes) tell you what to do when it returns one.
 
 ## Model
 

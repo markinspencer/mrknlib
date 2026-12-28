@@ -20,13 +20,13 @@ Open a category and search for the exact raylib name. Each row names the call, i
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Core, input, gestures and cameras](Parity/Core.md) | 221 | 193 | 0 | 23 | 5 |
 | [2D shapes and collisions](Parity/Shapes.md) | 75 | 75 | 0 | 0 | 0 |
-| [Images, textures and colors](Parity/Textures.md) | 125 | 116 | 1 | 2 | 6 |
+| [Images, textures and colors](Parity/Textures.md) | 125 | 117 | 0 | 2 | 6 |
 | [Fonts, Unicode and strings](Parity/Text.md) | 59 | 11 | 0 | 3 | 45 |
-| [3D models, animation and collision](Parity/Models.md) | 73 | 68 | 5 | 0 | 0 |
+| [3D models, animation and collision](Parity/Models.md) | 73 | 73 | 0 | 0 | 0 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 14 | 0 | 0 | 52 |
-| **raylib.h** | **619** | **477** | **6** | **28** | **108** |
+| **raylib.h** | **619** | **483** | **0** | **28** | **108** |
 | [Math](Parity/Math.md) | 146 | 81 | 0 | 65 | 0 |
-| **Combined** | **765** | **558** | **6** | **93** | **108** |
+| **Combined** | **765** | **564** | **0** | **93** | **108** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. They do not count as functions.
 
@@ -35,7 +35,7 @@ The [supporting contracts](Parity/Support.md) track public types, callbacks, enu
 | State | What a developer can rely on |
 | --- | --- |
 | Both | The call works on Vulkan and on Direct3D 12. The note names what is missing. |
-| Vulkan | The call works on Vulkan. On Direct3D 12 it returns an error that says so, and changes nothing. [#110](https://github.com/markinspencer/mrknlib/issues/110) adds what R3 and R4 lack there, and [#123](https://github.com/markinspencer/mrknlib/issues/123) what R6 lacks. |
+| Vulkan | The call works on Vulkan. On Direct3D 12 it returns an error that says so, and changes nothing. No call is left here. What a call cannot do on Direct3D 12 yet is in its note, and [#123](https://github.com/markinspencer/mrknlib/issues/123) adds it. |
 | Later | There is no such call yet. It comes with the release in the next column. The note says what it has to do, or what to use until then. |
 | Jai | Jai or one of its modules has it already, so mrknlib adds no call. |
 | Left out | Not planned, with the reason in the note. No function is left out. |

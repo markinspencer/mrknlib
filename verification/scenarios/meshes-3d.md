@@ -31,7 +31,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 54 matches on Vulkan, 30 on Direct3D 12, `PASS meshes`, the line that loads
+Expect 57 matches on each renderer, `PASS meshes`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
 [fixture](../fixtures/meshes_3d.jai) compares every pixel with zero tolerance. It
 runs all scenes three times: at 400 by 200, after a resize to 420 by 240, and at 400
@@ -41,7 +41,7 @@ An orthographic camera shows one unit of the world as one pixel, so every positi
 below is a pixel counted from the top left. Everything in magenta must stay hidden.
 The panel texture has red and green in the upper row, blue and gold in the lower one.
 
-## Scenes on both renderers
+## Scenes
 
 | Picture | Expected result |
 | --- | --- |
@@ -49,16 +49,11 @@ The panel texture has red and green in the upper row, blue and gold in the lower
 | `copies`, `copies-in-view` | 10,000 rectangles of 2 by 3 pixels in 200 columns and 50 rows, sky blue and gold like a chessboard. The lists begin with 101 copies left of the window, and both lists are overwritten after the call. With `cull = true` the picture is the same, so each copy keeps its own tint. |
 | `copied-values` | Changes to the material and the matrix after the call do not count. A matrix with all 16 numbers doubled shows the same square. `triangle_count = 1` shows one of two triangles, 0 none. |
 | `smaller-levels` | A 4 by 4 texture with a red, a green and a blue level shows red at 4 pixels, green at 2 and blue at 1. At 3 pixels `.BILINEAR` stays red, because it does not mix two levels. |
-| `repeating` | Texture coordinates from -1 to 2 with all four wrap modes, single and as copies, large with `.POINT` and small with `.BILINEAR`. On Direct3D 12 only `.CLAMP`. A square with the coordinate 1 at every corner shows the first pixel (red), on Direct3D 12 the last one (gold). |
+| `repeating` | Texture coordinates from -1 to 2 with all four wrap modes, single and as copies, large with `.POINT` and small with `.BILINEAR`. A square with the coordinate 1 at every corner shows the first pixel (red). |
 | `refusals` | Each refused upload and drawing has one mistake and gives the documented error. What was drawn around them is visible. |
-| `pictures-after-an-update` | Two textures change, once before their first drawing and once while a sprite still waits for the old picture. One loses its last transparent pixel and is red on the mesh. The other gets red pixels again, but its smaller levels are transparent. At one pixel its mesh shows the background, on Direct3D 12 the call is refused. |
+| `pictures-after-an-update` | Two textures change, once before their first drawing and once while a sprite still waits for the old picture. One loses its last transparent pixel and is red on the mesh. The other gets red pixels again, but its smaller levels are transparent. At one pixel its mesh shows the background. |
 | `released-before-the-frame-ends` | A mesh, its material and its texture that are released right after the drawing still show. The next mesh does not take their place. |
 | `after-a-canceled-frame` | A frame that ended with an open view leaves nothing behind. A change made in it stays. |
-
-## Scenes on Vulkan
-
-| Picture | Expected result |
-| --- | --- |
 | `changes-between-draws` | One mesh is drawn, changed and drawn again five times in one frame. Each drawing shows the mesh of that moment: whole, only its right half, one color of the texture, yellow, one triangle. |
 | `change-in-the-next-frame` | The triangle comes back. After its corners move by 5 units, `cull = true` keeps the copy that is now in the view. |
 | `changed-many-times` | A mesh of 1.2 MB is changed and drawn 50 times in each of six frames, and every second frame is canceled. The last state shows. The process does not keep the old states, so the last four frames add less memory than the states of one. |
@@ -66,11 +61,6 @@ The panel texture has red and green in the upper row, blue and gold in the lower
 | `vertex-colors` | One red and one green triangle, multiplied by the material, a tint and a texture. |
 | `transparency` | Alpha 128 in the material, in the texture, in the vertex colors and in one tint mixes with white and with the background. Alpha 0 shows nothing. |
 | `render-textures` | A view in a target shows the panel, a transparent square and a lime one. On a mesh in the window the target looks the same, also repeated twice in each direction. While the target is active, a material that shows it cannot be released and keeps its other texture. |
-
-## Scene on Direct3D 12
-
-`refusals-on-direct3d12` calls everything that needs Vulkan twice. Each gives the error
-that says so and changes nothing. Each logs one warning for each window.
 
 ## Who frees what
 
@@ -109,6 +99,5 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 | Read a list of tints before its check, or a change with a negative count | The program ends |
 | Forget the lists of a model or the record of a mesh | The memory debugger reports arrays that were never released |
 | Keep the records after `close_window` | The release after `close_window` returns `true` |
-| On Direct3D 12 accept a transparent color, colors on the vertices or a repeated texture, or change nothing without an error | The call that must be refused returns `true` |
 | On Direct3D 12 read only the first level with `.TRILINEAR` | `smaller-levels` |
-| On Direct3D 12 judge a changed texture by its first level, or never let it become opaque | `pictures-after-an-update` |
+| On Direct3D 12 judge a changed texture by its first level | `pictures-after-an-update` |
