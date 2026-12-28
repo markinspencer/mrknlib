@@ -1,128 +1,108 @@
 # Static mesh storage
 
 Keep static meshes in GPU-local memory, so that repeated draws do not read them from host memory again.
-Show what that costs at startup and what it saves on repeated draws. Keep one frame slot.
+Show what that costs while loading and what it saves in every frame. Keep one frame slot. No public call changes.
 
 ## Scope and order
 
-**This work is outside R2b.** It waits for [#80](https://github.com/markinspencer/mrknlib/issues/80)
-and belongs to the [performance work after 3D](Roadmap.md#performance-after-3d), as the maintainer decided on 2026-12-26. Later library releases do not depend on it.
-#58 can finish only after [R4](Release-3-4.md), because it also compares with that release.
+This work belongs to the [performance work after 3D](Roadmap.md#performance-after-3d). It is outside R2b, as the
+maintainer decided on 2026-12-26. Later library releases do not depend on it.
+
+**On 2026-12-28 the maintainer approved shorter checks and all three loading budgets.** The [checks below](#checks) replace the
+earlier conditions: a qualified startup profile with 1,464 launches, 20-pair trials, and a repeated placement experiment.
+Do not bring these back without a new decision.
 
 The [Static mesh storage milestone](https://github.com/markinspencer/mrknlib/milestone/23) contains two tasks and no phase.
 
 | Order | Task | Required result |
 | --- | --- | --- |
-| 1 | [#57](https://github.com/markinspencer/mrknlib/issues/57) after #80 | Qualified startup and placement checks, approved budgets and bounded staging |
-| 2 | [#58](https://github.com/markinspencer/mrknlib/issues/58) | Verified placement, startup cost and sustained gain, compared with M10, M11, #70, R2b and R4 |
+| 1 | [#57](https://github.com/markinspencer/mrknlib/issues/57), first on Vulkan, then on Direct3D 12 after [#110](https://github.com/markinspencer/mrknlib/issues/110) and the mesh part of [#123](https://github.com/markinspencer/mrknlib/issues/123) | Bounded staging behind a build switch |
+| 2 | [#58](https://github.com/markinspencer/mrknlib/issues/58) | GPU-local storage by default, loading within the budgets, a clear gain for each frame |
 
-## Starting point
+## What the study showed
 
-- The [startup profile](../../verification/scenarios/startup.md) is not qualified. A launch can miss its fixed
-  start time on a quiet PC. That happened about once in 2,500 launches.
-- The [placement experiment](../../verification/scenarios/focused.md#run-the-placement-experiment) ended as
-  `inconclusive`, because findings on the small grid block. A bandwidth limit is not proven.
-- The burst budget is approved. The budgets for single meshes are only proposed.
+A throwaway version at `52202a6` copied each static mesh to GPU-local memory and waited for the copy.
+Six alternating pairs on one PC gave these medians. Other programs ran beside them.
 
-## Comparison policy
+| Work | Vulkan | Direct3D 12 |
+| --- | ---: | ---: |
+| One frame, one mesh with 1,550,841 vertices | 5.87 → 1.12 ms | 5.75 → 1.13 ms |
+| One frame, 1,000 meshes with 24,519 vertices each | 91.10 → 13.12 ms | 89.18 → 14.87 ms |
+| Create one small mesh | 0.32 → 0.87 ms | 0.46 → 1.14 ms |
+| Create eight small meshes | 2.05 → 5.98 ms | 3.12 → 7.98 ms |
+| Create the large mesh | 13.83 → 23.92 ms | 16.26 → 26.48 ms |
 
-Sections A and D of the [R2b comparison policy](Release-2b.md#m12-comparison-policy) apply here too,
-and so do the reuse rules in section C. The rules below come on top.
+- All 275 compared pictures were identical, with Vulkan validation and the Direct3D 12 debug layer active.
+- Waiting for every mesh breaks the budget for eight meshes. Copies must be collected. That version is not measured yet.
+- Failed copies, full staging memory and other graphics cards were not tried.
 
-### Startup costs
+## Design
 
-| Work | Extra time per API | Status |
+- **Which meshes.** Static uploads, lit meshes, generated meshes, the billboard square and the static parts of a model
+  go to GPU-local memory. Meshes loaded with `dynamic` and meshes that the CPU animates stay writable.
+- **Staging.** Each renderer has one mapped buffer of 16 MiB, created with the first upload. It is separate from the staging of textures.
+  Copies are collected and go out when the buffer is full or a drawing needs them. Larger meshes pass through in pieces.
+  A part of the buffer is used again only after its copy has finished.
+- **Caller data.** The arrays of the caller are free when the call returns. Normals of lit meshes are normalized on the CPU first.
+- **First change.** `update_mesh_buffer` on a GPU-local mesh brings it back into writable memory once. A drawing that waits keeps the earlier version.
+- **Failure.** Without room on the graphics card, the whole mesh stays in host memory or the call returns an error.
+  A mesh is never visible half copied. Release before the first use, shutdown and restart leave nothing behind.
+- **Queue.** Copies run on the graphics queue. A copy queue needs a measured reason.
+- **Direct writes.** Memory that is both GPU-local and writable by the CPU is an option only where a comparison shows a gain. Staging must work without it.
+
+## Startup costs
+
+| Work | Extra time per renderer | Approved |
 | --- | ---: | --- |
-| Burst of eight small meshes | 1 ms, about 6% of one 60 Hz frame | Approved |
-| One small mesh | 0.5 ms | Proposed |
-| One large mesh | 16.7 ms | Proposed |
+| One small mesh, 24,519 vertices | 0.5 ms | 2026-12-28 |
+| Eight small meshes | 1 ms, about 6% of one 60 Hz frame | Before R2b ended |
+| One large mesh, 1,550,841 vertices | 16.7 ms, one 60 Hz frame | 2026-12-28 |
 
-Do not widen a budget to absorb measurement noise. Three of the eight archived `upload_ms` controls were unstable,
-so startup needs its own trials.
+A budget holds for the return of the last creation call and for the first finished frame, lit and unlit.
+Report the loading time of a whole model file too. It has no budget.
+Do not widen a budget to absorb measurement noise.
 
-- Run separate serialized launches for lit and unlit bursts and each individual size. Start with assets and
-  shaders ready. Do not warm up the meshes. Draw all eight burst meshes in distinct visible regions from frame one.
-  Verify every native identity, indexed draw, pixel expectation and completion fence outside timing.
-- Time from the first creation call to creation return, completion of frame 1 and completion of frame 16.
-  Retain each frame time and inspect transfers across all 16 frames. This covers the usual 15-frame warmup.
-  Reject unexplained later transfers or recurring static uploads even when faster draws mask their cost.
-- Use 20 alternating pairs for calibration and 20 per block for these short launches. For each interval,
-  API, size and mesh type, require the absolute median control delta within one quarter of the budget
-  and the 80th percentile of absolute control differences below the budget. An unresolved control blocks the decision.
-  In each block require the median and at least 16 of 20 paired increases within budget.
-  Two failed blocks reject the change. Use section A's confirmation rule for a single failed block.
-- Allow a repeated increase of the normal-mode `upload_ms` only when traces attribute it to the storage change,
-  both paced block medians of paired increases stay within the burst budget and all serialized checks pass.
-  This is the only exception to section A. Keep the original slowdown visible. Report startup, peak temporary
-  and resident bytes, native transfers and how many draws recover the cost, if measurable.
+## Checks
+
+These checks run on both renderers against the last revision before the storage change.
+
+1. **Pictures.** Every mesh, lighting and model fixture gives the same pictures with forced staging and with the default.
+   The caller overwrites its arrays right after the call. The first frame is complete. Vulkan validation and the Direct3D 12 debug layer stay silent.
+2. **Copies.** Each static mesh is copied once, and no later frame copies it again. Count bytes and copies through frame 16.
+   Plant a missing mesh, a second copy and a late copy once each, and show that the check notices them.
+3. **Edges.** Fill the staging buffer in the middle of a frame, also with textures between the meshes. Draw, change and draw again in one frame.
+   Release before the first use, cancel a frame, minimize, resize, close and open again. Force a failed allocation and a failed submission.
+4. **Memory.** Load and release 20 times. The memory in use returns to the value after the first round, and nothing is left at shutdown.
+5. **Loading.** Six alternating pairs for each budget. The median increase stays within the budget, and so do at least five of the six pairs.
+   Repeat a case once if the pairs contradict each other. A case that stays unclear is not a pass.
+6. **Drawing.** Six alternating pairs for the large mesh, 1,000 small meshes and the usual small scenes. The first two become clearly faster on both renderers,
+   and no other scene becomes slower.
+7. **Review.** A reviewer of another vendor repeats the comparison of the large mesh on both renderers and inspects the exact commit.
+
+These checks can miss very small or rare loading delays. The maintainer accepted that.
 
 ### Revisions to compare
 
-The reference is the one frozen by [#94](https://github.com/markinspencer/mrknlib/issues/94).
-Freeze a fresh one if the renderer changed since.
+After #58, the finished change runs through these [timing comparisons](../../verification/scenarios/benchmark.md#compare-revisions) once.
 
-| Candidate | Full comparisons | Purpose |
+| Reference | Form | Purpose |
 | --- | --- | --- |
-| #57 | The reference, if the default path changes or equivalence is uncertain | Isolate staging. Always measure forced staging separately. |
-| #58 | The reference. Include #57 if its default path changed or equivalence is uncertain. | Isolate placement and the combined storage change |
-| Finished #58 | M10 `c93256c`, M11 `ef22599`, #70 `5f35e98`, the R2b release and the R4 release | Check the cumulative cost once |
+| R2b release `v0.2.1` | Long | R3, R4 and R6 ended without a long comparison |
+| Release `v0.6.0`, #70 `5f35e98`, M11 `ef22599` and M10 `c93256c` | Short | Show when an older slowdown came in |
 
-R2b does not compare with M10 or M11, and R4 ends without a long timing comparison. A slowdown from before #70 or
-after R2b therefore appears only here, and a storage gain can partly hide it.
-If the finished work is slower than M10 or M11, compare the pinned #94 build with that revision before
-assigning a cause. Compare any later runtime change with the accepted GPU-local build too.
-
-Document the source, build and trace evidence for any unchanged default. A selector skip alone cannot establish that.
-Compare both APIs with the reference in the [focused workloads](../../verification/scenarios/focused.md) too.
-Never count an unproven gain toward #58.
+A storage gain can partly hide an older slowdown, so look at scenes without static meshes too.
+Run a long comparison with another reference only if a slowdown needs an explanation.
 
 ## Acceptance by task
 
-Follow the [evidence rules of R2b](Release-2b.md#acceptance-by-task). Run the functional checks of both tasks with the
-Direct3D 12 debug layer and Vulkan validation active. Require clean resource-state, lifetime and leak diagnostics
-through shutdown. Missing diagnostics block these steps.
-
 ### 1. #57 · Stage immutable mesh uploads
 
-Finish the first four checks before any storage change.
-
-- [ ] Qualify the startup profile. Fix the settle step first. Then repeat the frame 2 delay control on both APIs
-  and the complete startup run with two clean builds. The injected delay must exceed the cumulative budget through
-  frame 16 in both blocks. Require rejection even with a fast first frame. Verify missing meshes and hidden
-  upload work are detected. Verify the burst budget per API.
-- [ ] Obtain maintainer approval for the budgets of single small and large meshes.
-- [ ] Prove or refute a bandwidth limit with actual heap placement and transfer counters or the placement experiment.
-  Find the cause of the noise on the small grid, then repeat the whole experiment once.
-  Payload divided by CPU completion time cannot identify bus traffic. If no limit is demonstrated,
-  resolve the host choice first. Have a fresh reviewer reproduce the large-mesh comparison
-  on both APIs and inspect tails and placement.
-- [ ] Freeze a fresh reference if the renderer changed since #94.
-- [ ] In both backend modules, stage vertex and index data for `Mesh` and `Lit_Mesh`.
-  Normalize normals in CPU staging memory before copying. Avoid reads from mapped video memory.
-  Force staging even on mappable devices through a recorded build option. Pin it per side in the plan,
-  build records and every launch receipt. Clear inherited `MRKN_*` overrides for timings. Reject a forced build
-  substituted for a default during replay. On Vulkan, trace the copy into a device-local buffer and verify
-  visibility to vertex and index reads. On Direct3D 12, trace the upload to DEFAULT and the transition out of `COPY_DEST`.
-- [ ] Extend mesh, lighting and transfer fixtures. Overwrite caller arrays on return. Check the first draw,
-  asymmetric pixels, index order and lighting. Cross capacity boundaries, interleave textures and test large meshes.
-  Force allocation and copy failures. Reject partial handles. Wait for copy completion before reusing staging space.
-  Protect pending work through release before first use, shutdown and restart.
-  Measure the [startup costs](#startup-costs) and reconcile upload counts against traces.
+- [ ] Static vertex and index data of `Mesh` and `Lit_Mesh` can pass through the staging buffer on both renderers. A build option forces it.
+- [ ] Checks 1 to 4 pass with forced staging.
+- [ ] The default path is unchanged, shown by identical sources or by check 6.
 
 ### 2. #58 · Select GPU-local storage by default
 
-- [ ] Use Vulkan device-local and Direct3D 12 DEFAULT storage for both mesh types. Record actual flags,
-  heap types and bound ranges. Exercise forced staging and any direct path. Normalize lit normals on the CPU
-  before any direct write. Keep transient data separate. Check memory pressure, fallback or useful failure,
-  stale handles and replacement. Trace placement, copies and retirement during queued release, cancellation,
-  failed submission and resize. Verify identical output and no recurring static upload.
-- [ ] Run the checks of the [comparison policy](#comparison-policy) on both APIs. Require an `improvement` against
-  the reference on the original unlit large grid's serialized `completed_frame.median` in both blocks
-  on each API with a demonstrated bandwidth limit.
-  Require at least one such API. The other must pass every applicable regression and startup check.
-  Report each API separately. Check small meshes, startup, memory and paced tails.
-- [ ] Have a fresh reviewer reproduce the large-mesh comparison on both APIs with the finished storage change
-  and inspect tails and placement.
-- [ ] Recheck the focused lit and filtered workloads. Compare the sustained lit grid directly with the reference
-  on each API under section A's rules. Hold geometry, lighting, texture, camera and draw count fixed across revisions.
-  Verify matching images and no recurring static transfers. Report lit results separately from the unlit gain.
+- [ ] Static meshes use device-local memory on Vulkan and a DEFAULT heap on Direct3D 12. Record the actual memory type once for each renderer.
+- [ ] All checks pass with the default build.
+- [ ] The [final comparison](#revisions-to-compare) is recorded, with every slowdown visible.

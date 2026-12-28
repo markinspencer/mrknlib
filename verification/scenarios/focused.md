@@ -104,7 +104,7 @@ These costs never change the verdict. They tell a caller what a feature costs.
 ## Run the placement experiment
 
 It answers one question. Does the large grid spend its frame time on moving mesh data to the GPU?
-**This profile is not qualified yet. [#57](https://github.com/markinspencer/mrknlib/issues/57) does that before any storage change.**
+**This profile is not qualified, and no current task needs that.** A [study](../../brain/Plans/Mesh-storage.md#what-the-study-showed) measured the gain directly.
 
 ```powershell
 $revision = (git rev-parse HEAD)

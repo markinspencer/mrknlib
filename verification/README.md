@@ -218,16 +218,15 @@ before measuring CPU submission and frame times. Check
 [distinct mesh handles](scenarios/benchmark.md#compare-scenes-with-distinct-meshes)
 for matching images, exact native mesh IDs and safe retirement of a queued mesh.
 
-The [startup comparison](scenarios/startup.md) is not qualified yet. Once
-[#57](https://github.com/markinspencer/mrknlib/issues/57) has done that, run it on
-Windows after changes to mesh creation, mesh storage or the first frames that
-draw a mesh. Check that all three startup intervals stay within their limits on
-both backends.
+After changes to mesh creation, mesh storage or the first frames that draw a
+mesh, run the [checks of the storage plan](../brain/Plans/Mesh-storage.md#checks)
+on Windows. They hold the budgets for loading on both backends. The larger
+[startup comparison](scenarios/startup.md) is not qualified and not needed for this.
 
 Run the [focused comparisons](scenarios/focused.md) on Windows after changes to
 lighting, texture filters, the external examples or mesh storage. The same guide
 covers the experiment that compares host and device memory for meshes, which is
-not qualified yet.
+not qualified and not needed for that work.
 
 Run the [audio checks](scenarios/audio.md) on Windows after changing
 output startup, WAV loading, clip ownership, or SDL shutdown. Check the

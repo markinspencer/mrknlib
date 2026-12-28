@@ -1,8 +1,9 @@
 # Measure the cost of the first mesh draws on Windows
 
 Use this profile to decide whether a change to mesh storage makes startup too slow.
-It implements the [startup costs of the storage plan](../../brain/Plans/Mesh-storage.md#startup-costs).
-**The profile is not qualified yet. [#57](https://github.com/markinspencer/mrknlib/issues/57) does that before any storage change.**
+It was made for the [startup costs of the storage plan](../../brain/Plans/Mesh-storage.md#startup-costs).
+**The profile is not qualified, and no current task needs that.** Since 2026-12-28, [#57](https://github.com/markinspencer/mrknlib/issues/57)
+and [#58](https://github.com/markinspencer/mrknlib/issues/58) use the [shorter checks of the storage plan](../../brain/Plans/Mesh-storage.md#checks) instead.
 The [graphics benchmark](benchmark.md) covers all later frames.
 
 Each launch creates one large mesh, one small mesh or a burst of eight small meshes, lit or unlit.
@@ -26,6 +27,7 @@ Follow the [comparison setup](benchmark.md#compare-revisions). The profile has t
 
 Each mesh size has one limit. Limits that the maintainer approved are fixed in `APPROVED_LIMITS` in
 [startup.py](../compare/startup.py). So far that is 1 ms for the burst on both backends. No option changes it.
+The maintainer approved 0.5 ms for `small` and 16.7 ms for `large` for the shorter checks. This profile still treats both as proposed.
 Propose the limits for `small` and `large` with `--proposed-limit`. A run with a proposed limit never ends as `pass`.
 
 ```powershell
