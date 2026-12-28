@@ -441,11 +441,9 @@ check_release_before_the_frame_ends :: () {
     begin_view();
     accept(#code draw_mesh(square, material, place(20, 20, 40, 40)));
     paint_panel(20, 20, 20, PANEL);
-    if VULKAN {
-        change(square, .TEXCOORD, float32.[0.75, 0.25, 0.75, 0.25, 0.75, 0.25, 0.75, 0.25]);
-        accept(#code draw_mesh(square, material, place(80, 20, 40, 40)));
-        paint(*expected, 80, 20, 40, 40, PANEL[1]);
-    }
+    change(square, .TEXCOORD, float32.[0.75, 0.25, 0.75, 0.25, 0.75, 0.25, 0.75, 0.25]);
+    accept(#code draw_mesh(square, material, place(80, 20, 40, 40)));
+    paint(*expected, 80, 20, 40, 40, PANEL[1]);
     uploaded_in_between := new_square();
     accept(#code unload_mesh(square));
     accept(#code unload_material(material));
@@ -679,14 +677,11 @@ collect_warning :: (level: TraceLogLevel, message: string) {
 NEED_VULKAN :: string.[
     "draw_mesh() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
     "draw_mesh_instanced() with a transparent color needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "draw_mesh() with colors on the vertices needs the Vulkan renderer. Direct3D 12 does not support it yet.",
     "draw_mesh() with a repeated texture needs the Vulkan renderer. Direct3D 12 does not support it yet.",
-    "update_mesh_buffer() needs the Vulkan renderer. Direct3D 12 does not support it yet.",
 ];
 
 check_refusals_on_direct3d12 :: (first_in_window: bool) {
     sheer_texture := new_texture(1, 1, .[SHEER]);
-    with_colors := new_square(colors = every_corner(WHITE));
     twice := new_square(float32.[0, 2, 2, 2, 2, 0, 0, 0]);
     set_trace_log_callback(collect_warning);
     start_frame();
@@ -696,9 +691,7 @@ check_refusals_on_direct3d12 :: (first_in_window: bool) {
         refuse(NEED_VULKAN[0], #code draw_mesh(quad, colored(SHEER), everywhere));
         refuse(NEED_VULKAN[0], #code draw_mesh(quad, showing(sheer_texture), everywhere));
         refuse(NEED_VULKAN[1], #code draw_mesh_instanced(quad, colored(WHITE), .[everywhere], .[SHEER]));
-        refuse(NEED_VULKAN[2], #code draw_mesh(with_colors, colored(WHITE), everywhere));
-        refuse(NEED_VULKAN[3], #code draw_mesh(twice, showing(panel), everywhere));
-        refuse(NEED_VULKAN[4], #code update_mesh_buffer(quad, .POSITION, float32.[5], 0));
+        refuse(NEED_VULKAN[2], #code draw_mesh(twice, showing(panel), everywhere));
     }
     set_trace_log_callback(null);
     count := ifx first_in_window then NEED_VULKAN.count else 0;
@@ -714,7 +707,6 @@ check_refusals_on_direct3d12 :: (first_in_window: bool) {
     paint(*expected, 80, 20, 40, 40, LIME);
     end_view();
     show("refusals-on-direct3d12");
-    accept(#code unload_mesh(with_colors));
     accept(#code unload_mesh(twice));
     accept(#code unload_texture(sheer_texture));
 }
@@ -726,7 +718,7 @@ check_canceled_frames :: () {
     begin_view();
     accept(#code draw_mesh(square, colored(HIDDEN), place(0, 0, 200, 200)));
     accept(#code draw_mesh_instanced(released, colored(HIDDEN), .[place(200, 0, 200, 200)]));
-    if VULKAN change(square, .TEXCOORD, float32.[0.25, 0.75, 0.25, 0.75, 0.25, 0.75, 0.25, 0.75]);
+    change(square, .TEXCOORD, float32.[0.25, 0.75, 0.25, 0.75, 0.25, 0.75, 0.25, 0.75]);
     accept(#code draw_mesh(square, colored(HIDDEN), place(0, 0, 200, 200)));
     accept(#code unload_mesh(released));
     refuse("Frame discarded. Call end_mode_3d() before the frame ends.", #code end_drawing());
@@ -734,7 +726,7 @@ check_canceled_frames :: () {
     start_frame();
     begin_view();
     accept(#code draw_mesh(square, showing(panel), place(20, 20, 40, 40)));
-    if VULKAN paint(*expected, 20, 20, 40, 40, PANEL[2]); else paint_panel(20, 20, 20, PANEL);
+    paint(*expected, 20, 20, 40, 40, PANEL[2]);
     end_view();
     show("after-a-canceled-frame");
     accept(#code unload_mesh(square));
@@ -751,11 +743,11 @@ check_all :: (name: string) {
     check_smaller_levels();
     check_repeating();
     check_refusals();
+    check_changes_between_draws();
+    check_memory_of_old_states();
+    check_refused_changes();
+    check_vertex_colors();
     if VULKAN {
-        check_changes_between_draws();
-        check_memory_of_old_states();
-        check_refused_changes();
-        check_vertex_colors();
         check_transparency();
         check_render_textures();
     } else check_refusals_on_direct3d12(first_in_window = name != "resized");

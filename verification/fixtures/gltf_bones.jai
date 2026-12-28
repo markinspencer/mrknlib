@@ -301,7 +301,6 @@ check_half_way :: () {
 }
 
 check_flat_root :: () {
-    if !ANIMATIONS_PLAY return;
     clip := one_clip("a slanted root that is flat", "{'rotation':[0.3420201,0,0,0.9396926],'children':[1]},{}", .[.{0, 1, 1}, .{0, 1, 1}], .[30, 30]);
     axes := axes_at(clip[0], 0);
     expect_floats("the X axis of an arm at 30 degrees on a slanted root that is flat", .[axes[0], axes[1], axes[2]], 0, 0.3830222, 0.3213938);
@@ -346,7 +345,6 @@ DODGES :: Dodge.[
 ];
 
 check_blends_beside_a_mirror :: () {
-    if !ANIMATIONS_PLAY return;
     attack := one_clip("attack", ROOT_AND_ARM, .[.{1, 1, 1}, .{1, 1, 1}], .[-30, -30]);
     for DODGES {
         dodge := one_clip("dodge", ROOT_AND_ARM, it.sizes_of_root, .[90, 90]);
@@ -383,7 +381,6 @@ check_blends_beside_a_mirror :: () {
 }
 
 check_mirrors_in_playback :: () {
-    if !ANIMATIONS_PLAY return;
     clip := one_clip("there and back", ROOT_AND_ARM, THERE_AND_BACK_SIZES, THERE_AND_BACK_TURNS);
     expect_still_at_the_end(clip[0]);
     free_list(clip);

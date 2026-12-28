@@ -8,7 +8,6 @@ Win :: #import "Windows";
 TITLE :: "mrknlib animations";
 WIDTH :: 400;
 HEIGHT :: 200;
-VULKAN :: #run DRAWING_RENDERER != .D3D12;
 SCALE :: 10;
 HALF_ROOT :: 0.70710678;
 QUARTER_TURN :: Quaternion.{0, 0, HALF_ROOT, HALF_ROOT};
@@ -375,34 +374,16 @@ uploaded :: (mesh: Mesh) -> Mesh {
     return result;
 }
 
-check_refusal_on_direct3d12 :: (bar: Model) {
-    bend := animation(BIND_POSE, upper_only(at_place(JOINT, QUARTER_TURN)));
-    refuse("update_model_animation() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code update_model_animation(bar, bend, 1));
-    check(!bar.meshes[Part.UPPER].anim_vertices, "a refused update changes nothing");
-    start_frame();
-    begin_view();
-    draw_bar(bar, 200, 150);
-    end_view();
-    paint_units(200, 150, 0, 0, 1, 1, LOWER_COLOR);
-    paint_units(200, 150, 0, 1, 1, 3, UPPER_COLOR);
-    paint_units(200, 150, 2, 0, 1, 1, STILL_COLOR);
-    show("still-on-direct3d12");
-}
-
 check_all :: (name: string) {
     round = name;
     bar := new_bar();
     check_valid_animations(bar);
-    if VULKAN {
-        check_refused_first_update(bar);
-        check_bent_bar(bar);
-        check_scaled_bones(bar);
-        check_frames(bar);
-        check_moments_in_one_frame(bar);
-        check_refused_updates(bar);
-    } else {
-        check_refusal_on_direct3d12(bar);
-    }
+    check_refused_first_update(bar);
+    check_bent_bar(bar);
+    check_scaled_bones(bar);
+    check_frames(bar);
+    check_moments_in_one_frame(bar);
+    check_refused_updates(bar);
     unload_bar(bar);
     reset_temporary_storage();
 }
@@ -417,7 +398,7 @@ main :: () {
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     check_all("first");
     check_renderer(DRAWING_RENDERER, renderer_info());
-    if VULKAN check_twenty_models();
+    check_twenty_models();
     close_window();
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
     check_all("reopened");

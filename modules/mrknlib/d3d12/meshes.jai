@@ -3,6 +3,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     mesh, mapped, error := prepare_mesh(window, drawable_width, drawable_height, facts);
     if error return 0, error;
     interleave_vertices(mapped, arrays, facts.vertex_count);
+    for SEPARATE_ARRAYS write_array(mapped, mesh, it, 0, arrays[it]);
     return finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES]), "";
 }
 
@@ -25,6 +26,22 @@ queue_mesh :: (id: u64) -> slot: s64 {
     return slot;
 }
 
+update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
+    error := wait_for_frame();
+    if error return shutdown_after_error(error);
+    mesh := find_mesh(id);
+    fits := facts.array_bytes[buffer] == mesh.facts.array_bytes[buffer];
+    if fits && !mesh.queued_id error = change_mesh(mesh, buffer, offset, data, facts);
+    else                       error = change_a_new_version(id, buffer, offset, data, facts);
+    return ifx error && renderer.retiring then shutdown_after_error(error) else error;
+}
+
+add_mesh_array :: (id: u64, buffer: renderer_types.MeshBuffer, data: [] u8) -> error: string {
+    facts := find_mesh(id).facts;
+    facts.array_bytes[buffer] = data.count;
+    return update_mesh(id, buffer, 0, data, facts);
+}
+
 release_mesh :: (id: u64, lit := false) -> bool {
     mesh := find_mesh(id);
     if !mesh || mesh.facts.lit != lit return false;
@@ -39,48 +56,129 @@ release_mesh :: (id: u64, lit := false) -> bool {
 Mesh_Buffer :: struct {
     id, queued_id: u64;
     storage: *ID3D12Resource;
-    vertices: D3D12_VERTEX_BUFFER_VIEW;
+    offsets: [renderer_types.MESH_BUFFERS] s64;
+    vertices, colors: D3D12_VERTEX_BUFFER_VIEW;
     indices: D3D12_INDEX_BUFFER_VIEW;
     facts: Mesh_Facts;
 }
+
+SEPARATE_ARRAYS :: renderer_types.MeshBuffer.[.NORMAL, .COLOR, .TANGENT, .TEXCOORD2, .BONEINDICES, .BONEWEIGHTS];
 
 prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, facts: Mesh_Facts)
                 -> *Mesh_Buffer, mapped: *void, error: string {
     error := prepare_resources(window, drawable_width, drawable_height);
     if error return null, null, error;
+    mesh:, mapped:, error = new_mesh(facts);
+    if error && renderer.retiring error = shutdown_after_error(error);
+    return mesh, mapped, error;
+}
 
+new_mesh :: (facts: Mesh_Facts) -> *Mesh_Buffer, mapped: *void, error: string {
     stride := ifx facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
     vertex_bytes := facts.vertex_count * stride;
     index_bytes := facts.index_count * size_of(u32);
-    storage: *ID3D12Resource;
-    storage, error = create_buffer(xx (vertex_bytes + index_bytes), .UPLOAD);
-    mapped: *void;
-    if !error {
-        empty: D3D12_RANGE;
-        hr := ID3D12Resource_Map(storage, 0, *empty, *mapped);
-        if hr < 0 error = failure("Map mesh upload", hr);
+    using renderer_types.MeshBuffer;
+    offsets: [renderer_types.MESH_BUFFERS] s64;
+    bytes := vertex_bytes;
+    for SEPARATE_ARRAYS {
+        offsets[it] = bytes;
+        bytes += stored_bytes(it, facts.array_bytes[it]);
     }
+    offsets[INDICES] = bytes;
+    storage, error := create_buffer(xx (bytes + index_bytes), .UPLOAD);
+    mapped: *void;
+    if !error mapped, error = map_mesh(storage);
     if error {
         release(storage);
-        return null, null, ifx renderer.retiring then shutdown_after_error(error) else error;
+        return null, null, error;
     }
 
     mesh := mesh_slot();
     address := ID3D12Resource_GetGPUVirtualAddress(storage);
     mesh.storage = storage;
+    mesh.offsets = offsets;
     mesh.facts = facts;
     mesh.vertices = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = xx stride};
-    mesh.indices = .{BufferLocation = address + cast(u64) vertex_bytes, SizeInBytes = xx index_bytes, Format = .R32_UINT};
+    mesh.colors = .{BufferLocation = address + cast(u64) offsets[COLOR], SizeInBytes = xx facts.array_bytes[COLOR], StrideInBytes = size_of([4] u8)};
+    mesh.indices = .{BufferLocation = address + cast(u64) offsets[INDICES], SizeInBytes = xx index_bytes, Format = .R32_UINT};
     return mesh, mapped, "";
 }
 
+map_mesh :: (storage: *ID3D12Resource, reads := false) -> mapped: *void, error: string {
+    nothing: D3D12_RANGE;
+    mapped: *void;
+    hr := ID3D12Resource_Map(storage, 0, ifx reads then null else *nothing, *mapped);
+    return mapped, ifx hr < 0 then failure("Map mesh upload", hr) else "";
+}
+
+stored_bytes :: (buffer: renderer_types.MeshBuffer, bytes: s64) -> s64 {
+    return ifx buffer == .BONEINDICES then bytes * size_of(float32) else bytes;
+}
+
+write_array :: (mapped: *void, mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8) {
+    if !data.count return;
+    using renderer_types.MeshBuffer;
+    first_value := offset / size_of(float32);
+    place := cast(*u8) mapped + mesh.offsets[buffer] + stored_bytes(buffer, offset);
+    if buffer == {
+        case .POSITION;
+            write_values(mapped, MESH_VERTEX_BYTES, 3, first_value, data);
+        case .TEXCOORD;
+            write_values(cast(*u8) mapped + size_of([3] float32), MESH_VERTEX_BYTES, 2, first_value, data);
+        case .BONEINDICES;
+            numbers := cast(*float32) place;
+            for data numbers[it_index] = xx it;
+        case;
+            memcpy(place, data.data, data.count);
+    }
+}
+
+change_mesh :: (mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
+    mapped, error := map_mesh(mesh.storage);
+    if error return error;
+    defer ID3D12Resource_Unmap(mesh.storage, 0, null);
+    write_array(mapped, mesh, buffer, offset, data);
+    mesh.facts = facts;
+    return "";
+}
+
+change_a_new_version :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
+    version, target, error := new_mesh(facts);
+    if error return error;
+    current := find_mesh(id);
+    source:, error = map_mesh(current.storage, reads = true);
+    if error {
+        destroy_mesh(version);
+        return error;
+    }
+    memcpy(target, source, current.vertices.SizeInBytes);
+    for SEPARATE_ARRAYS copy_array(it, stored_bytes(it, current.facts.array_bytes[it]));
+    copy_array(.INDICES, current.indices.SizeInBytes);
+    write_array(target, version, buffer, offset, data);
+    ID3D12Resource_Unmap(current.storage, 0, null);
+    ID3D12Resource_Unmap(version.storage, 0, null);
+    current.id = 0;
+    if !current.queued_id destroy_mesh(current);
+    version.id = id;
+    place_mesh(version);
+    return "";
+
+    copy_array :: (array: renderer_types.MeshBuffer, bytes: s64) #expand {
+        memcpy(cast(*u8) `target + `version.offsets[array], cast(*u8) `source + `current.offsets[array], bytes);
+    }
+}
+
 finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {
-    memcpy(cast(*u8) mapped + mesh.vertices.SizeInBytes, indices.data, indices.count);
+    memcpy(cast(*u8) mapped + mesh.offsets[renderer_types.MeshBuffer.INDICES], indices.data, indices.count);
     ID3D12Resource_Unmap(mesh.storage, 0, null);
     mesh.id = renderer_types.take_ids();
+    place_mesh(mesh);
+    return mesh.id;
+}
+
+place_mesh :: (mesh: *Mesh_Buffer) {
     if !renderer.mesh_slots.allocator.proc renderer.mesh_slots.allocator = context.default_allocator;
     table_set(*renderer.mesh_slots, mesh.id, mesh - renderer.meshes.data);
-    return mesh.id;
 }
 
 mesh_slot :: () -> *Mesh_Buffer {
@@ -139,6 +237,7 @@ draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFE
     } else {
         ID3D12GraphicsCommandList_IASetVertexBuffers(commands, 0, 1, *mesh.vertices);
     }
+    if batch.colored ID3D12GraphicsCommandList_IASetVertexBuffers(commands, VERTEX_COLORS, 1, *mesh.colors);
     ID3D12GraphicsCommandList_IASetIndexBuffer(commands, *mesh.indices);
     if !batch.instanced {
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, VERTEX_DATA, size_of(Mesh_Data) / 4, *call.data, 0);

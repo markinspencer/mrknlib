@@ -11,7 +11,6 @@ update_model_animation :: (model: Model, anim: ModelAnimation, frame: float32) -
 }
 
 update_model_animation :: (model: Model, anim_a: ModelAnimation, frame_a: float32, anim_b: ModelAnimation, frame_b: float32, blend: float32) -> bool, string {
-    #if D3D12 return false, refused_without_vulkan("update_model_animation");
     first, error := moment_of(model, anim_a, frame_a);
     if error return false, error;
     second:, error = moment_of(model, anim_b, frame_b);

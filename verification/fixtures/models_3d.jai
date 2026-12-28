@@ -115,18 +115,14 @@ check_animations_of_a_file :: () {
     begin_view();
     accept(#code draw_model(model, middle(20, 60), 10));
     expect_arms(20, 60, 10, UNTURNED);
-    if VULKAN {
-        for turns {
-            accept(#code update_model_animation(model, it, 60));
-            accept(#code draw_model(model, middle(xx (100 + 100 * it_index), 60), 10));
-        }
-        expect_arms(100, 60, 10, TURNED_X);
-        expect_arms(200, 60, 10, TURNED_Y);
-        expect_arms(300, 60, 10, TURNED_Z);
-        accept(#code update_model_animation(model, turns[0], 0));
-    } else {
-        refuse("update_model_animation() needs the Vulkan renderer. Direct3D 12 does not support it yet.", #code update_model_animation(model, turns[0], 60));
+    for turns {
+        accept(#code update_model_animation(model, it, 60));
+        accept(#code draw_model(model, middle(xx (100 + 100 * it_index), 60), 10));
     }
+    expect_arms(100, 60, 10, TURNED_X);
+    expect_arms(200, 60, 10, TURNED_Y);
+    expect_arms(300, 60, 10, TURNED_Z);
+    accept(#code update_model_animation(model, turns[0], 0));
     accept(#code draw_model(model, middle(20, 160), 10));
     expect_arms(20, 160, 10, UNTURNED);
     end_view();

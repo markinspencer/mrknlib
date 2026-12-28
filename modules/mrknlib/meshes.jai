@@ -244,7 +244,6 @@ value_bytes :: (kind: Value_Kind) -> s64 {
 change_buffer :: (id: u64, buffer: MeshBuffer, kind: Value_Kind, bytes: [] u8, offset: s64) -> error: string {
     current := ifx window.handle != null then backend.mesh_facts(id);
     if !current || current.lit return "Provide an uploaded mesh to update_mesh_buffer().";
-    #if D3D12 return refused_without_vulkan("update_mesh_buffer");
     if buffer < .POSITION || buffer > .BONEWEIGHTS return "Choose one of the MeshBuffer values.";
     size := current.array_bytes[buffer];
     if !size return "This mesh was uploaded without such an array.";
@@ -260,7 +259,7 @@ change_buffer :: (id: u64, buffer: MeshBuffer, kind: Value_Kind, bytes: [] u8, o
 
     facts := current.*;
     error := include_values(*facts, buffer, bytes, offset / value_bytes(kind));
-    #if !D3D12 { if !error error = backend.update_mesh(id, buffer, offset, bytes, facts); }
+    if !error error = backend.update_mesh(id, buffer, offset, bytes, facts);
     return error;
 }
 

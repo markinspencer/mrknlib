@@ -161,7 +161,6 @@ gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
         return false, "Mesh.triangle_count is larger than the arrays of the mesh.";
     }
     for mesh.indices if it >= vertex_count return false, "A mesh index points past the last vertex.";
-    #if D3D12 if mesh.id && backend.mesh_facts(mesh.id).array_bytes[MeshBuffer.TANGENT] return false, refused_without_vulkan("gen_mesh_tangents", " on a mesh that was uploaded with tangents");
 
     along_u := new_array(vertex_count, Vector3);
     along_v := new_array(vertex_count, Vector3);
@@ -192,7 +191,7 @@ gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
         it.* = .{tangent.x, tangent.y, tangent.z, ifx dot(cross(normal, tangent), along_v[it_index]) < 0 then -1.0 else 1.0};
     }
     values := ([] float32).{4 * vertex_count, xx tangents.data};
-    #if !D3D12 if mesh.id {
+    if mesh.id {
         error := send_tangents(mesh.id, values);
         if error return false, error;
     }
@@ -206,14 +205,12 @@ gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
 
 #scope_file
 
-#if !D3D12 {
-    send_tangents :: (mesh_id: u64, values: [] float32) -> error: string {
-        bytes := ([] u8).{values.count * size_of(float32), xx values.data};
-        facts := backend.mesh_facts(mesh_id).*;
-        if facts.vertex_count * size_of(Vector4) != bytes.count return "Mesh.vertex_count has changed since the upload.";
-        if facts.array_bytes[MeshBuffer.TANGENT] return backend.update_mesh(mesh_id, .TANGENT, 0, bytes, facts);
-        return backend.add_mesh_array(mesh_id, .TANGENT, bytes);
-    }
+send_tangents :: (mesh_id: u64, values: [] float32) -> error: string {
+    bytes := ([] u8).{values.count * size_of(float32), xx values.data};
+    facts := backend.mesh_facts(mesh_id).*;
+    if facts.vertex_count * size_of(Vector4) != bytes.count return "Mesh.vertex_count has changed since the upload.";
+    if facts.array_bytes[MeshBuffer.TANGENT] return backend.update_mesh(mesh_id, .TANGENT, 0, bytes, facts);
+    return backend.add_mesh_array(mesh_id, .TANGENT, bytes);
 }
 
 UP :: Vector3.{0, 1, 0};

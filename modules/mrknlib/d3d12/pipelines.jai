@@ -6,11 +6,15 @@ SAMPLING :: 2;
 TEXTURE :: 3;
 MESH_SAMPLER :: 4;
 
+INSTANCES :: 1;
+VERTEX_COLORS :: 2;
+
 Pipeline_Key :: struct {
     blend: Blend;
-    textured, effect, depth, instanced, lit, smooth, float_output, four_samples: bool;
+    textured, effect, depth, instanced, lit, smooth, opaque, colored, float_output, four_samples: bool;
+    padding: [2] u8;
 }
-#assert size_of(Pipeline_Key) == size_of(Blend) + 8;
+#assert size_of(Pipeline_Key) == size_of(Blend) + 12;
 
 Pipeline :: struct {
     key: Pipeline_Key;
@@ -22,6 +26,7 @@ pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
     key := Pipeline_Key.{
         blend = batch.blend, textured = batch.mesh || batch.texture_id != 0, effect = batch.effect.active,
         depth = batch.depth, instanced = batch.instanced, lit = batch.lit, smooth = batch.smooth,
+        opaque = batch.opaque, colored = batch.colored,
         float_output = draws_into_floats(batch), four_samples = samples_of(batch) == 4
     };
     matches :: (candidate: *Pipeline) -> bool #expand {
@@ -127,7 +132,7 @@ load_shader :: (name: string, set: shader_files.Shader_Set) -> D3D12_SHADER_BYTE
 
 instance_element :: (index: u32, format: DXGI_FORMAT, offset: s64) -> D3D12_INPUT_ELEMENT_DESC {
     return .{
-        SemanticName = "INSTANCE", SemanticIndex = index, Format = format, InputSlot = 1,
+        SemanticName = "INSTANCE", SemanticIndex = index, Format = format, InputSlot = INSTANCES,
         AlignedByteOffset = xx offset, InputSlotClass = .PER_INSTANCE_DATA, InstanceDataStepRate = 1
     };
 }
@@ -138,20 +143,22 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     suffix := ifx batch.smooth then ".filtered" else ifx effect then ".effect" else "";
     if batch.depth name = ifx batch.mesh then "mesh" else "triangle";
     if batch.lit name = "lit_mesh";
+    prefix := ifx batch.colored then "colored_" else "";
     vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
-    vertex_file := tprint("%.vert", vertex_name);
-    pixel_file := tprint("%%.frag", name, suffix);
-    set := ifx batch.lit then shader_files.Shader_Set.LIGHTING else .DEFAULTS;
+    vertex_file := tprint("%%.vert", prefix, vertex_name);
+    pixel_file := tprint("%%%.frag", prefix, name, suffix);
+    set := ifx batch.lit then shader_files.Shader_Set.LIGHTING else ifx batch.colored then .VERTEX_COLORS else .DEFAULTS;
     vertex, error := load_shader(vertex_file, set);
     if error return error;
     defer SDL.SDL_free(vertex.pShaderBytecode);
     if effect set = .EFFECTS;
-    if batch.smooth set = .FILTERING;
+    if batch.smooth && !batch.colored set = .FILTERING;
     pixel, reason := load_shader(pixel_file, set);
     if reason return reason;
     defer SDL.SDL_free(pixel.pShaderBytecode);
 
-    elements: [12] D3D12_INPUT_ELEMENT_DESC;
+    MOST_ELEMENTS :: 12;
+    elements: [MOST_ELEMENTS] D3D12_INPUT_ELEMENT_DESC;
     desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC = .{
         pRootSignature = renderer.root, VS = vertex, PS = pixel, SampleMask = 0xffffffff,
         RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, DepthClipEnable = 1},
@@ -169,7 +176,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
     } else {
         desc.DSVFormat = DEPTH_FORMAT;
         desc.DepthStencilState = .{DepthEnable = 1, DepthWriteMask = .ALL, DepthFunc = .LESS_EQUAL};
-        if same_blend(batch.blend, .{}) desc.BlendState.RenderTarget[0].BlendEnable = 0;
+        if batch.opaque && same_blend(batch.blend, .{}) desc.BlendState.RenderTarget[0].BlendEnable = 0;
         desc.RasterizerState.CullMode = .BACK;
         desc.RasterizerState.FrontCounterClockwise = 1;
         desc.InputLayout.NumElements = 2;
@@ -182,8 +189,12 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
                 elements[6] = instance_element(0, .R32G32B32A32_FLOAT, offset_of(Mesh_Data, "tint"));
                 elements[6].SemanticName = "COLOR";
             }
+            if batch.colored {
+                elements[desc.InputLayout.NumElements] = .{SemanticName = "COLOR", SemanticIndex = 1, Format = .R8G8B8A8_UNORM, InputSlot = VERTEX_COLORS};
+                desc.InputLayout.NumElements += 1;
+            }
             if batch.lit {
-                desc.InputLayout.NumElements = elements.count;
+                desc.InputLayout.NumElements = MOST_ELEMENTS;
                 elements[7] = .{SemanticName = "NORMAL", Format = .R32G32B32_FLOAT, AlignedByteOffset = size_of([5] float32)};
                 normals :: offset_of(Lit_Mesh_Data, "normal");
                 for i: 0..2 elements[8+i] = instance_element(xx (4+i), .R32G32B32_FLOAT, normals + i * size_of([3] float32));

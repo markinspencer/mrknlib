@@ -322,7 +322,6 @@ prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string
         look.opaque &= backend.is_opaque_texture(shown.texture.id);
     }
     #if D3D12 {
-        if look.colored return refused_without_vulkan(call, " with colors on the vertices");
         if !look.opaque return refused_without_vulkan(call, " with a transparent color");
         if look.sampling.outside && look.sampling.wrap != .CLAMP return refused_without_vulkan(call, " with a repeated texture");
     }

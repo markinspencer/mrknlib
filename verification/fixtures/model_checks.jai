@@ -145,14 +145,6 @@ TWO_FRAMES :: Two_Frames.[
     .{"an arm that turns by 120 degrees below a mirrored root", .[0, 0, 0, 1], .[.{-1, 1, 1}, .{-1, 1, 1}], .[30, 150], .{0, 1, 0}, .{1, 0, 0}, .{0, 0, 1}},
 ];
 
-ANIMATIONS_PLAY :: #run is_built_for_vulkan();
-
-is_built_for_vulkan :: () -> bool {
-    Compiler :: #import "Compiler";
-    for Compiler.get_build_options().compile_time_command_line if it == "mrkn_backend=d3d12" return false;
-    return true;
-}
-
 blended :: (first: ModelAnimation, first_frame: float32, second: ModelAnimation, second_frame: float32, blend: float32) -> Model {
     bones := first.bone_count;
     model := Model.{
@@ -184,7 +176,6 @@ expect_end_of_blend :: (name: string, first: ModelAnimation, first_frame: float3
 }
 
 expect_half_way :: (frames: Two_Frames, animation: ModelAnimation, bone := 1) {
-    if !ANIMATIONS_PLAY return;
     x, y, z := frames.x_half_way, frames.y_half_way, frames.z_half_way;
     require(animation.keyframe_poses.count == 2, "% has % frames", frames.name, animation.keyframe_poses.count);
     expect_axes(tprint("% half way", frames.name), axes_at(animation, 0.5, bone), x, y, z);
@@ -198,7 +189,6 @@ THERE_AND_BACK_SIZES :: Vector3.[.{1, 1, 1}, .{1, 1, 1}, .{-1, 1, 1}, .{-1, 1, 1
 THERE_AND_BACK_TURNS :: float32.[0, 90, 90, 0, 0];
 
 expect_still_at_the_end :: (animation: ModelAnimation) {
-    if !ANIMATIONS_PLAY return;
     require(animation.keyframe_poses.count == 5, "there and back has % frames", animation.keyframe_poses.count);
     expect_axes("an arm between equal frames at the end and the start", axes_at(animation, 4.5), .{1, 0, 0}, .{0, 1, 0}, .{0, 0, 1});
 }

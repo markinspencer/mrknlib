@@ -354,20 +354,14 @@ check_tangents :: () {
     uploaded := by_hand;
     uploaded.tangents = before;
     accept(#code upload_mesh(*uploaded, false));
-    ON_DIRECT3D12 :: "gen_mesh_tangents() on a mesh that was uploaded with tangents needs the Vulkan renderer. Direct3D 12 does not support it yet.";
-    refused := ifx renderer_info().backend == .VULKAN then "Mesh.vertex_count has changed since the upload." else ON_DIRECT3D12;
+    CHANGED :: "Mesh.vertex_count has changed since the upload.";
     zeros: [24] float32;
     larger := Mesh.{id = uploaded.id, vertex_count = 6, triangle_count = 2, vertices = vertices, normals = normals, texcoords = texcoords, tangents = zeros};
-    refuse_tangents(refused, larger);
+    refuse_tangents(CHANGED, larger);
     larger.tangents = .[];
-    refuse_tangents(refused, larger);
-    ok, error := gen_mesh_tangents(*uploaded);
-    if renderer_info().backend == .VULKAN {
-        check(ok && uploaded.tangents[0] == 1 && uploaded.tangents[1] == 0 && uploaded.tangents[3] == 1, "new tangents of an uploaded mesh");
-    } else {
-        check(error == ON_DIRECT3D12 && uploaded.tangents[1] == 1,
-              tprint("the refusal of Direct3D 12 is '%'", error));
-    }
+    refuse_tangents(CHANGED, larger);
+    ok := gen_mesh_tangents(*uploaded);
+    check(ok && uploaded.tangents[0] == 1 && uploaded.tangents[1] == 0 && uploaded.tangents[3] == 1, "new tangents of an uploaded mesh");
     accept(#code unload_mesh(uploaded));
 }
 
