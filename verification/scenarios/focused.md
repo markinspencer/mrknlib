@@ -115,7 +115,7 @@ $run = "verification/runs/placement-$(Get-Date -Format yyyyMMdd-HHmmss)"
 python -B verification/benchmark.py compare $revision $revision $run --profile placement --full-reason "Test whether mesh transfer limits the large grid" --dry-run
 ```
 
-Both sides use the same revision and get separate builds. The baseline draws from host memory, as the renderer does today.
+Both sides use the same revision and get separate builds. The experiment uses host memory for the baseline.
 The candidate copies each mesh once into device memory before it draws. Calibration compares host with host.
 The plan, both builds and every launch record name the placement.
 Every launch is rejected if a traced draw uses the wrong kind of memory. In a timed launch that is the last warmup frame.
