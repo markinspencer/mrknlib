@@ -385,7 +385,7 @@ Most shaders never do them. The error of `load_shader` then names the file, most
 | `texture()`, `dFdx()`, `dFdy()` or `fwidth()` in a loop that takes a different number of steps for each pixel | `textureLod()` or `textureGrad()`. Call the others before the loop. |
 | `color[i] = 1.0` on a part of a vector or matrix, if `i` is only known while drawing | A loop with a fixed number of steps, or a list. Reading `color[i]` works. |
 | `s.turn[1][i]` or `s.steps[i]` with a matrix or list in a struct from the vertex stage, if `i` is only known while drawing | The matrix or list as an `out` of its own, without the struct |
-| More than 31 vectors or single numbers from the vertex stage. A `mat2x4` counts as 4 here, not as 2 | Shorter lists |
+| More than 31 registers from the vertex stage. A vector or an element of a list takes one, a `mat2x4` takes 4 and not 2. Up to four single numbers can share one. | Shorter lists |
 | A loop without an end, a whole number divided by the constant 0, a function without `return` on one of its paths | These are mistakes. Vulkan does not report them. |
 
 A long shader with many loops loads slowly. raylib's `raymarching.fs` takes about 0.7 seconds.
