@@ -72,7 +72,6 @@ clear_window_state :: (flags: ConfigFlags) -> bool, string {
     states := window_states();
     if flags & START_FLAGS & states return false, ONLY_AT_START;
     if flags & states & .VSYNC_HINT {
-        if D3D12 return false, refused_without_vulkan("clear_window_state", " with VSYNC_HINT");
         if ask_renderer(states & ~.VSYNC_HINT) & .VSYNC_HINT return false, ALWAYS_WAITS;
     }
     keep_flags(flags & LASTING_FLAGS, false);
@@ -378,30 +377,25 @@ window_states :: () -> ConfigFlags {
 }
 
 ask_renderer :: (flags: ConfigFlags) -> given: ConfigFlags {
-    #if D3D12 {
-        return .VSYNC_HINT;
-    } else {
-        width, height := drawable_size();
-        window.stop_renderer = backend.shutdown;
-        given := backend.use_options(window.handle, width, height, .{
-            unsynchronized = !(flags & .VSYNC_HINT), four_samples = xx (flags & .MSAA_4X_HINT), transparent = xx (flags & .WINDOW_TRANSPARENT)
-        });
-        given_flags: ConfigFlags;
-        if !given.unsynchronized given_flags |= .VSYNC_HINT;
-        if given.four_samples    given_flags |= .MSAA_4X_HINT;
-        if given.transparent     given_flags |= .WINDOW_TRANSPARENT;
-        return given_flags;
-    }
+    width, height := drawable_size();
+    window.stop_renderer = backend.shutdown;
+    given := backend.use_options(window.handle, width, height, .{
+        unsynchronized = !(flags & .VSYNC_HINT), four_samples = xx (flags & .MSAA_4X_HINT), transparent = xx (flags & .WINDOW_TRANSPARENT)
+    });
+    given_flags: ConfigFlags;
+    if !given.unsynchronized given_flags |= .VSYNC_HINT;
+    if given.four_samples    given_flags |= .MSAA_4X_HINT;
+    if given.transparent     given_flags |= .WINDOW_TRANSPARENT;
+    return given_flags;
 }
 
 start_renderer_flags :: () {
     wanted := window.flags & RENDERER_FLAGS;
     given := ask_renderer(wanted);
-    REASON :: #ifx D3D12 then "Direct3D 12 does not support this yet." else "This graphics card does not offer it.";
     without := ifx wanted & ~given then tprint("opens the window without %", wanted & ~given) else "";
     leaves_on := ifx given & ~wanted then "leaves VSYNC_HINT on" else "";
     both := ifx without && leaves_on then " and " else "";
-    if wanted != given logging.warn("init_window() %1%2%3. %4", without, both, leaves_on, REASON);
+    if wanted != given logging.warn("init_window() %1%2%3. This graphics card does not offer it.", without, both, leaves_on);
     window.flags = (window.flags & ~RENDERER_FLAGS) | given;
 }
 
@@ -643,10 +637,8 @@ create_window :: (width: s64, height: s64, title: string, reader: Event_Reader) 
     if requested_flags & .WINDOW_RESIZABLE   flags |= .RESIZABLE;
     if requested_flags & .WINDOW_UNDECORATED flags |= .BORDERLESS;
     if requested_flags & .WINDOW_TOPMOST     flags |= .ALWAYS_ON_TOP;
-    #if !D3D12 {
-        flags |= .VULKAN;
-        if requested_flags & .WINDOW_TRANSPARENT flags |= .TRANSPARENT;
-    }
+    if requested_flags & .WINDOW_TRANSPARENT flags |= .TRANSPARENT;
+    #if !D3D12 flags |= .VULKAN;
     if flags & .TRANSPARENT SDL_SetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE, "always");
     defer if flags & .TRANSPARENT SDL_ResetHint(SDL_HINT_WINDOWS_ERASE_BACKGROUND_MODE);
     handle := SDL_CreateWindow(temp_c_string(title), to_s32(width), to_s32(height), flags);

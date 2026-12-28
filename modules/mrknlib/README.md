@@ -325,11 +325,6 @@ draw_texture(player, 40, 60);
 | `set_texture_filter(texture, .BILINEAR)` | [Smooth](textures.md#filter) instead of sharp pixels. |
 | `set_texture_wrap(texture, .REPEAT)` | What appears [beyond the edges](textures.md#wrap). |
 | `draw_texture_npatch(texture, info, dest, origin, rotation, tint)` | A button or a frame of any size [with sharp borders](textures.md#frames-and-buttons-of-any-size). |
-
-These need Vulkan for now:
-
-| Call | What it does |
-| --- | --- |
 | `take_screenshot("screenshot.png")`, `load_image_from_screen()` | [Saves or reads](textures.md#take-a-screenshot) what the window shows. |
 
 Load textures after `init_window`. `texture.width` and `texture.height` are the
@@ -512,7 +507,7 @@ left and right, starting with the left channel.
 | --- | --- |
 | Images | Text on images |
 | Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs, calls that change or split a text. Jai's `String` module does much of the last. |
-| Direct3D 12 | Your own shaders, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes, edges of a model, cubemaps |
+| Direct3D 12 | Your own shaders, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes, edges of a model, cubemaps |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, other files than WAV, pitch, pan and pause |

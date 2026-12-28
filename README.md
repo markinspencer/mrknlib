@@ -682,7 +682,7 @@ development, use the following packages with the same x64 toolchain.
 
 Jacket supplies [Jai bindings](https://github.com/matteopolak/jacket/blob/v0.47.0/tools/bindings/sources.json)
 for `Extensions/SDL3` (SDL 3.4.22), `Vulkan` (headers 1.4.371), and `d3d12`.
-The Windows SDK supplies the Direct3D 12 and DXGI import libraries.
+The Windows SDK supplies the Direct3D 12, DXGI and DirectComposition import libraries.
 
 For SDL, use the same PowerShell session. Set `JAIC_NATIVE_LIBS` so Jacket
 copies the matching `SDL3.dll` next to the executable. `build-project.ps1` keeps

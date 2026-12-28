@@ -141,16 +141,14 @@ expect_only_at_start :: (action: string) {
     check(m.is_window_state(.WINDOW_TRANSPARENT) == transparent, "%: a refused call changed the state", action);
 }
 
-open :: (transparent: bool, expected_log := "") {
+open :: (transparent: bool) {
     log_lines.count = 0;
     m.set_trace_log_callback(keep_line);
     open_window(WIDTH, HEIGHT);
     m.set_trace_log_callback(null);
-    if expected_log check(log_lines.count == 1 && log_lines[0] == expected_log, "init_window wrote %, expected '%'", log_lines, expected_log);
-    else check(log_lines.count == 0, "init_window wrote %", log_lines);
+    check(log_lines.count == 0, "init_window wrote %", log_lines);
     check(m.is_window_state(.WINDOW_TRANSPARENT) == transparent, "WINDOW_TRANSPARENT is %", m.is_window_state(.WINDOW_TRANSPARENT));
     succeed("set_window_position", #code m.set_window_position(corner.x, corner.y));
-    if m.renderer_info().backend != .VULKAN return;
     error: string;
     pane, error = m.load_render_texture(WIDTH, CELL);
     check(!error, error);
@@ -208,23 +206,13 @@ check_solid :: () {
     m.close_window();
 }
 
-check_direct3d_12 :: () {
-    m.set_config_flags(.WINDOW_TRANSPARENT);
-    open(transparent = false, "init_window() opens the window without WINDOW_TRANSPARENT. Direct3D 12 does not support this yet.");
-    expect_picture("Direct3D 12");
-    expect_only_at_start("Direct3D 12");
-    m.close_window();
-}
-
 main :: () {
     title = sprint("mrknlib transparent window %", Win.GetCurrentProcessId());
     area := monitor_area(Win.MonitorFromPoint(.{}, .MONITOR_DEFAULTTOPRIMARY));
     corner = .{area.x, area.y};
     m.set_config_flags(.WINDOW_UNDECORATED | .WINDOW_TOPMOST);
-    if m.renderer_info().backend == .VULKAN {
-        open_backdrop();
-        check_transparent();
-        check_solid();
-    } else check_direct3d_12();
+    open_backdrop();
+    check_transparent();
+    check_solid();
     print("PASS transparent window\n");
 }

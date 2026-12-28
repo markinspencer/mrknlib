@@ -2,17 +2,23 @@
 
 The [fixture](../fixtures/reading_window.jai) draws pictures that differ in every
 corner, reads the window and compares every pixel. Build and run it with the setup
-from [textures](textures.md) on Vulkan.
+from [textures](textures.md) with both renderers.
 
 ```powershell
 $output = (New-Item -ItemType Directory "verification/runs/reading-window-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
-jaic verification/fixtures/reading_window.jai -import_dir modules -exe build/reading_window.exe - mrkn_backend=vulkan
-.\build\reading_window.exe $output
-if ($LASTEXITCODE) { throw 'Reading the window failed' }
+$env:MRKN_D3D12_DEBUG = '1'
+foreach ($backend in 'vulkan', 'd3d12') {
+    & .\tools\build-project.ps1 -Source verification\fixtures\reading_window.jai -OutputDirectory "build\reading-window-$backend" -Backend $backend
+    if ($LASTEXITCODE) { throw 'Fixture build failed' }
+    $pictures = (New-Item -ItemType Directory "$output\$backend").FullName
+    & ".\build\reading-window-$backend\reading_window.exe" $pictures
+    if ($LASTEXITCODE) { throw 'Reading the window failed' }
+}
 ```
 
-Expect `PASS reading the window`, exit code 0 and no message from the validation
-layers with synchronization checks on. The window fills the screen for a moment.
+Expect `PASS reading the window` for both, exit code 0 and no message from the validation
+layers with synchronization checks on. The debug layer of Direct3D 12 may print warning 820
+about clear values. The window fills the screen for a moment.
 
 | Step | Expected result |
 | --- | --- |
@@ -29,12 +35,9 @@ layers with synchronization checks on. The window fills the screen for a moment.
 | `picture.xyz`, no ending, no name | An error and no file |
 | The renderer stops, as after an error | An error that says so, then the new frame |
 
-On Direct3D 12 [this fixture](../fixtures/vulkan_only.jai) expects that both calls
-return an error.
-
 ## Check a refused presentation
 
-Windows refuses a presentation only by chance, so this needs a change in a
+With Vulkan, Windows refuses a presentation only by chance, so this needs a change in a
 disposable copy. In `modules/mrknlib/vulkan/module.jai`, put this line before
 `if accepted && readable show_frame_copy();`.
 

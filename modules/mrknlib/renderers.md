@@ -96,6 +96,10 @@ handle is invalid. Pictures in render textures are lost, including writes submit
 the failed frame. Create the resources again in the same window, then draw
 a new frame.
 
+Without `.VSYNC_HINT` a frame may tear where Windows allows it. For a
+[see-through window](windows.md#see-through-windows) DirectComposition shows the buffers
+above the window.
+
 Some calls [need Vulkan](README.md#what-is-still-missing). They return `false` and
 the reason, change nothing and [log one warning](trace.md) per window.
 

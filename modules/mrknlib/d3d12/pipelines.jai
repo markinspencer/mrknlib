@@ -8,8 +8,7 @@ MESH_SAMPLER :: 4;
 
 Pipeline_Key :: struct {
     blend: Blend;
-    textured, effect, depth, instanced, lit, smooth, float_output: bool;
-    padding: u8;
+    textured, effect, depth, instanced, lit, smooth, float_output, four_samples: bool;
 }
 #assert size_of(Pipeline_Key) == size_of(Blend) + 8;
 
@@ -23,7 +22,7 @@ pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
     key := Pipeline_Key.{
         blend = batch.blend, textured = batch.mesh || batch.texture_id != 0, effect = batch.effect.active,
         depth = batch.depth, instanced = batch.instanced, lit = batch.lit, smooth = batch.smooth,
-        float_output = draws_into_floats(batch)
+        float_output = draws_into_floats(batch), four_samples = samples_of(batch) == 4
     };
     matches :: (candidate: *Pipeline) -> bool #expand {
         return memcmp(*candidate.key, *key, size_of(Pipeline_Key)) == 0;
@@ -143,7 +142,7 @@ create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
         pRootSignature = renderer.root, VS = vertex, PS = pixel, SampleMask = 0xffffffff,
         RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, DepthClipEnable = 1},
         InputLayout = .{elements.data, 4}, PrimitiveTopologyType = .TRIANGLE,
-        NumRenderTargets = 1, SampleDesc = .{Count = 1}
+        NumRenderTargets = 1, SampleDesc = .{Count = samples_of(batch)}
     };
     desc.RTVFormats[0] = ifx draws_into_floats(batch) then FLOAT_FORMAT else FORMAT;
     desc.BlendState.RenderTarget[0] = blend_of(batch.blend);

@@ -25,7 +25,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
     Pop-Location
     if ($failed) { throw "Check $run\$backend.log" }
 }
-Select-String -Path "$run\*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation Error'
+Select-String -Path "$run\*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation Error|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 $last = ''
 $modes = foreach ($found in Select-String -Path "$run\vulkan.log" -Pattern '^\s*presentMode:.*VK_PRESENT_MODE_(\w+)_KHR') {
     $mode = $found.Matches[0].Groups[1].Value
@@ -36,7 +36,8 @@ $modes = foreach ($found in Select-String -Path "$run\vulkan.log" -Pattern '^\s*
 ```
 
 Expect `PASS window flags` for both backends and no message of the validation layer until the
-programs exit. The loader log names `VK_LAYER_KHRONOS_validation`.
+programs exit. The debug layer of Direct3D 12 may print warning 820 about clear values. The loader
+log names `VK_LAYER_KHRONOS_validation`.
 
 The last line shows how the pictures reach the monitor, read from the Vulkan calls. Expect
 `FIFO IMMEDIATE FIFO IMMEDIATE FIFO IMMEDIATE FIFO`. A driver without `IMMEDIATE` shows `MAILBOX`
@@ -48,8 +49,6 @@ there. `FIFO` waits for the monitor, the others do not.
 | Frame limit without synchronization | With limits of 250 and 1000 no frame is shorter than its share of a second. |
 | Flags taken back without a window | Only the named flag is off in the next window. |
 | `INTERLACED_HINT` | No line in the log, the usual picture |
-| Direct3D 12 | The window waits for the monitor, one log line says so, and `clear_window_state(.VSYNC_HINT)` returns the common error. |
-| Direct3D 12 with smooth edges and transparency requested, with and without vertical sync | One log line names everything that is missing. |
 
 After every change the fixture compares all pixels of the window with one mark in each corner.
 
@@ -72,10 +71,11 @@ foreach ($backend in 'vulkan', 'd3d12') {
     Pop-Location
     if ($failed) { throw "Check $run\edges-$backend.log" }
 }
-Select-String -Path "$run\edges-*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation Error'
+Select-String -Path "$run\edges-*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation Error|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 ```
 
-Expect `PASS smooth edges` for both backends and no message of the validation layer.
+Expect `PASS smooth edges` for both backends and no message of the validation layer. Warning 820
+may appear. Direct3D 12 leaves out the cell with the own shader.
 
 | Check | Expected |
 | --- | --- |
@@ -84,7 +84,6 @@ Expect `PASS smooth edges` for both backends and no message of the validation la
 | Straight rectangle, triangle in a render texture | No level in between |
 | The same after refused calls, a new size, minimizing, a change of vertical sync, and in a second window | The same picture |
 | `clear_window_state(.MSAA_4X_HINT)` without a window | The next window has steps again. |
-| Direct3D 12 | The window opens with steps and one log line says so. The fixture compares that line and keeps it out of the log. |
 
 ### A graphics card without four samples
 
@@ -127,10 +126,11 @@ foreach ($backend in 'vulkan', 'd3d12') {
     Pop-Location
     if ($failed) { throw "Check $run\transparent-$backend.log" }
 }
-Select-String -Path "$run\transparent-*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation Error'
+Select-String -Path "$run\transparent-*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation Error|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 ```
 
-Expect `PASS transparent window` for both backends and no message of the validation layer.
+Expect `PASS transparent window` for both backends and no message of the validation layer. Warning
+820 may appear.
 
 | Check | Expected |
 | --- | --- |
@@ -142,7 +142,6 @@ Expect `PASS transparent window` for both backends and no message of the validat
 | The same after a new size, a change of vertical sync, fullscreen, a new title, mouse passthrough, with and without a frame, and with four samples | The same picture, without remains of the frame or of an earlier picture |
 | `load_image_from_screen` | Alpha 255, empty parts black |
 | `clear_window_state(.WINDOW_TRANSPARENT)` without a window | The next window is solid. |
-| Direct3D 12 | The window is solid and one log line says so. The fixture compares that line and keeps it out of the log. |
 
 A driver without transparent windows cannot be simulated with the profiles layer.
 

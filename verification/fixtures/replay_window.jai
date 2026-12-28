@@ -319,20 +319,14 @@ expect_screenshot :: (name: string, color: m.Color) {
 
 check_screenshots :: () {
     open_window();
-    #if render_state.D3D12 {
-        show(m.RED);
-        refuse(.{type = .ACTION_TAKE_SCREENSHOT}, "Vulkan");
-        check(!File_Utilities.file_exists("screenshot000.png"), "a refused screenshot left a file");
-    } else {
-        refuse(.{type = .ACTION_TAKE_SCREENSHOT}, "has not shown a frame");
-        show(m.RED);
-        play(.{type = .ACTION_TAKE_SCREENSHOT});
-        show(m.BLUE);
-        play(.{type = .ACTION_TAKE_SCREENSHOT});
-        expect_screenshot("screenshot000.png", m.RED);
-        expect_screenshot("screenshot001.png", m.BLUE);
-        check(!File_Utilities.file_exists("screenshot002.png"), "two events made more than two files");
-    }
+    refuse(.{type = .ACTION_TAKE_SCREENSHOT}, "has not shown a frame");
+    show(m.RED);
+    play(.{type = .ACTION_TAKE_SCREENSHOT});
+    show(m.BLUE);
+    play(.{type = .ACTION_TAKE_SCREENSHOT});
+    expect_screenshot("screenshot000.png", m.RED);
+    expect_screenshot("screenshot001.png", m.BLUE);
+    check(!File_Utilities.file_exists("screenshot002.png"), "two events made more than two files");
     m.close_window();
 }
 

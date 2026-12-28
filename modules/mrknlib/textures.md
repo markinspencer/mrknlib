@@ -248,10 +248,9 @@ always 255. Free it with `unload_image(image)`.
   decides, as in the example.
 - raylib refuses a file name with an apostrophe. Here it is allowed.
 - A program that contains one of these calls copies every frame on the graphics
-  card and keeps two copies there. So does one with `play_automation_event`, which
-  can [play a screenshot](recording.md#play-a-new-window-size). Other programs do
-  not.
-- This needs the Vulkan renderer.
+  card and keeps two copies there, one with Direct3D 12. So does one with
+  `play_automation_event`, which can
+  [play a screenshot](recording.md#play-a-new-window-size). Other programs do not.
 
 The [screenshot checks](../../verification/scenarios/reading-window.md) compare the
 picture with the window.

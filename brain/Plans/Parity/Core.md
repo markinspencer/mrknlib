@@ -32,7 +32,7 @@ After shutdown, a second window opens at 360 by 200 in the same process.
 | `IsWindowResized` | `is_window_resized()` | Both | R3 | |
 | `IsWindowState` | `is_window_state(flag)` | Both | R3 | |
 | `SetWindowState` | `set_window_state(flags)` | Both | R3 | |
-| `ClearWindowState` | `clear_window_state(flags)` | Both | R3 | Without a window it takes flags back for the next one. Turning `VSYNC_HINT` off in an open window needs Vulkan. |
+| `ClearWindowState` | `clear_window_state(flags)` | Both | R3 | Without a window it takes flags back for the next one. |
 | `ToggleFullscreen` | `toggle_fullscreen()` | Both | R3 | |
 | `ToggleBorderlessWindowed` | `toggle_borderless_windowed()` | Both | R3 | |
 | `MaximizeWindow` | `maximize_window()` | Both | R3 | |
@@ -219,7 +219,7 @@ With the log threshold at warning, a custom log destination must receive the war
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `TakeScreenshot` | `take_screenshot(file_name)` | Vulkan | R3 | |
+| `TakeScreenshot` | `take_screenshot(file_name)` | Both | R3 | |
 | `SetConfigFlags` | `set_config_flags(flags)` | Both | R3 | |
 | `OpenURL` | `open_url(url)` | Both | R3 | The checks cover only addresses that are refused. For #107 it opened a local page in the browser, from a Direct3D 12 build. |
 | `SetTraceLogLevel` | `set_trace_log_level(level)` | Both | R3 | |
@@ -338,7 +338,7 @@ After export and reload, playback must reproduce the first two transitions at th
 | `SetAutomationEventBaseFrame` | `set_automation_event_base_frame(frame)` | Both | R3 | |
 | `StartAutomationEventRecording` | `start_automation_event_recording()` | Both | R3 | |
 | `StopAutomationEventRecording` | `stop_automation_event_recording()` | Both | R3 | |
-| `PlayAutomationEvent` | `play_automation_event(event)` | Both | R3 | A played screenshot needs Vulkan (#110). |
+| `PlayAutomationEvent` | `play_automation_event(event)` | Both | R3 | |
 
 ## Keyboard and text input
 

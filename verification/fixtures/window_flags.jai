@@ -2,9 +2,7 @@
 
 WIDTH :: 400;
 HEIGHT :: 240;
-NEEDS_VULKAN :: "clear_window_state() with VSYNC_HINT needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 
-vulkan: bool;
 log_lines: [..] string;
 
 keep_line :: (level: m.TraceLogLevel, message: string) {
@@ -75,33 +73,6 @@ check_synchronization :: () {
     print("PASS synchronization\n");
 }
 
-check_synchronization_stays_on :: () {
-    LEAVES_ON :: "init_window() leaves VSYNC_HINT on. Direct3D 12 does not support this yet.";
-    succeed("clear_window_state without a window", #code m.clear_window_state(.VSYNC_HINT));
-    open(LEAVES_ON);
-    expect_synchronized("Direct3D 12", true);
-    ok, error := m.clear_window_state(.VSYNC_HINT | .WINDOW_RESIZABLE);
-    check(!ok && error == NEEDS_VULKAN, "clear_window_state returned '%'", error);
-    expect_synchronized("a refused call", true);
-    m.close_window();
-    m.set_config_flags(.VSYNC_HINT);
-    print("PASS synchronization stays on\n");
-}
-
-check_one_line_for_all_flags :: () {
-    m.set_config_flags(.MSAA_4X_HINT | .WINDOW_TRANSPARENT);
-    open("init_window() opens the window without WINDOW_TRANSPARENT | MSAA_4X_HINT. Direct3D 12 does not support this yet.");
-    m.close_window();
-    succeed("clear_window_state without a window", #code m.clear_window_state(.VSYNC_HINT));
-    open("init_window() opens the window without WINDOW_TRANSPARENT | MSAA_4X_HINT and leaves VSYNC_HINT on. Direct3D 12 does not support this yet.");
-    expect_synchronized("all flags of the renderer", true);
-    check(!m.is_window_state(.MSAA_4X_HINT) && !m.is_window_state(.WINDOW_TRANSPARENT), "a flag that Direct3D 12 does not support is on");
-    m.close_window();
-    succeed("clear_window_state without a window", #code m.clear_window_state(.MSAA_4X_HINT | .WINDOW_TRANSPARENT));
-    m.set_config_flags(.VSYNC_HINT);
-    print("PASS one line for all flags\n");
-}
-
 check_taken_back :: () {
     m.set_config_flags(.WINDOW_UNDECORATED | .WINDOW_TOPMOST);
     succeed("clear_window_state without a window", #code m.clear_window_state(.WINDOW_TOPMOST));
@@ -127,11 +98,7 @@ check_interlaced :: () {
 
 main :: () {
     title = sprint("mrknlib window flags %", Win.GetCurrentProcessId());
-    vulkan = m.renderer_info().backend == .VULKAN;
-    if vulkan check_synchronization(); else {
-        check_synchronization_stays_on();
-        check_one_line_for_all_flags();
-    }
+    check_synchronization();
     check_taken_back();
     check_interlaced();
     print("PASS window flags\n");

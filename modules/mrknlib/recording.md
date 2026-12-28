@@ -148,9 +148,9 @@ array_insert_at(*list.events, .{type = .WINDOW_RESIZE, x = 800, y = 450}, 0);
   `.WINDOW_RESIZABLE` cannot be maximized, for example.
 - After `.WINDOW_MINIMIZE` the program rests until the window is restored, unless
   it has `.WINDOW_ALWAYS_RUN`.
-- Screenshots need the Vulkan renderer. A program that contains
-  `play_automation_event` [copies every frame](textures.md#take-a-screenshot) for
-  them on the graphics card.
+- A program that contains `play_automation_event`
+  [copies every frame](textures.md#take-a-screenshot) on the graphics card, for the
+  screenshots.
 
 ## Events
 

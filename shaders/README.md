@@ -113,6 +113,9 @@ The 2D vertex outputs and pixel inputs use registers 0 through 3 for
 `SV_Position`, `COLOR0`, `TEXCOORD0` and `TEXCOORD1`. The rectangle vertex
 shader reads the drawable width and height as two unsigned integers
 at `b0`. Both effect pixel shaders read the four parameters at `b0`.
+The rectangle pixel shader runs once for each sample, so that circles get
+smooth edges with `.MSAA_4X_HINT`. `SV_Position` stays at the middle of the
+pixel in DXIL, so the shader adds the place of the sample.
 The sprite and mesh pixel shaders use `t0` for the texture and `b1`
 for four unsigned integers: how the texture stores its alpha, its filter,
 its wrap mode and whether it has smaller levels. The filtered mesh pixel

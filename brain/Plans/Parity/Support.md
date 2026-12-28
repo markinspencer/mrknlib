@@ -44,7 +44,7 @@ option. An accepted value that does nothing cannot close a supported option.
 
 | Reference | Members | State | Release | Note |
 | --- | ---: | --- | --- | --- |
-| [`ConfigFlags`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L555) | 16 | Both | R3 | `.MSAA_4X_HINT`, `.WINDOW_TRANSPARENT` and turning `.VSYNC_HINT` off work on Vulkan and wait for #110 on Direct3D 12. `.INTERLACED_HINT` does nothing, as in raylib on Windows. The [window guide](../../../modules/mrknlib/windows.md#window-flags) lists each flag. |
+| [`ConfigFlags`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L555) | 16 | Both | R3 | `.INTERLACED_HINT` does nothing, as in raylib on Windows. The [window guide](../../../modules/mrknlib/windows.md#window-flags) lists each flag. |
 | [`TraceLogLevel`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L576) | 8 | Both | R3 | The [trace check](../../../verification/scenarios/trace.md) covers each threshold and the callback. |
 | [`KeyboardKey`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L589) | 110 | Both | R3 | `.MENU` is an Android key and never comes on Windows. The other keys arrive in the [check](../../../verification/scenarios/dummy-input.md#keyboard). |
 | [`MouseButton`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L712) | 7 | Both | R3 | `.FORWARD` and `.BACK` never come on Windows, as in raylib. |

@@ -406,8 +406,6 @@ disable_event_waiting :: ();
 
 | Missing | Where it goes |
 | --- | --- |
-| Vertical sync off, multisampling and transparent windows on Direct3D 12 | #110. The window opens without them and the log names the flag. |
 | Textures from compressed DDS files | R8, with KTX, ASTC, PKM and PVR. Until then `load_texture` returns an error, and `load_image` reads them. |
 | A filter for text | R5, as new calls |
 | Pausing, pitch and pan of sounds | R7, as new calls |
-| On Direct3D 12: `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |

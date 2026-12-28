@@ -590,7 +590,7 @@ imports a name.
 | `load_texture_from_image`, `load_image_from_texture`, `update_texture` | Make a texture [from an image](textures.md#from-an-image), [read it back](textures.md#read-a-texture-back) or [change its pixels](textures.md#change-the-pixels) |
 | `set_texture_filter`, `set_texture_wrap`, `gen_texture_mipmaps` | [Smooth](textures.md#filter), [repeated](textures.md#wrap) and [strongly shrunk](textures.md#smaller-levels) textures |
 | `draw_texture_npatch` | [Frames and buttons of any size](textures.md#frames-and-buttons-of-any-size) |
-| `take_screenshot`, `load_image_from_screen` | [Save or read what the window shows](textures.md#take-a-screenshot), Vulkan only |
+| `take_screenshot`, `load_image_from_screen` | [Save or read what the window shows](textures.md#take-a-screenshot) |
 | `toggle_fullscreen`, `set_window_size`, `set_window_title`, `set_window_icon` and others | [Change the open window](windows.md) and ask about the monitors |
 | `image_color_grayscale` | [Takes the color out of an image](image-editing.md#colors-and-alpha) |
 | `file_text_find_index`, `get_directory_file_count` | [Find a text in a file](files.md), [count the files in a directory](paths.md) |

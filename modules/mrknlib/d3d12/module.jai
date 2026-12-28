@@ -3,6 +3,9 @@
 #load "pipelines.jai";
 #load "textures.jai";
 #load "samplers.jai";
+#load "window.jai";
+
+#no_reset keeps_shown_frames := false;
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
@@ -23,9 +26,10 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches};
     views, reason, harmless := prepare_drawings(lists);
     if reason return false, ifx harmless then reason else shutdown_after_error(reason), 0;
+    if keeps_shown_frames error = prepare_frame_copy();
     native_draws: s64;
     presented: bool;
-    presented, error = draw(rgba, lists, *views, *native_draws);
+    if !error presented, error = draw(rgba, lists, *views, *native_draws);
     if error error = shutdown_after_error(error);
     return presented, error, native_draws;
 }
@@ -78,6 +82,8 @@ shutdown :: () -> string {
     destroy_pipelines();
     release(mesh_samplers.heap);
     release(heap);
+    destroy_texture(*shown_frame);
+    release_composition();
     release(swapchain);
     completed := ifx fence then ID3D12Fence_GetCompletedValue(fence) else 0;
     release(fence);
@@ -196,6 +202,7 @@ Info_Queue :: struct {
 
 Back_Buffer :: struct {
     image: *ID3D12Resource;
+    state: D3D12_RESOURCE_STATES;
     view: D3D12_CPU_DESCRIPTOR_HANDLE;
 }
 
@@ -210,10 +217,14 @@ Renderer :: struct {
     work: enum { IDLE; EXECUTED; SIGNALED; }
     retiring: bool;
     swapchain: *IDXGISwapChain3;
+    tearing, four_samples, transparent: bool;
+    composition: Composition;
     width, height: u32;
     swapchain_format: renderer_types.SwapchainFormat;
     heap: *ID3D12DescriptorHeap;
     buffers: [BUFFER_COUNT] Back_Buffer;
+    sampled_picture: Back_Buffer;
+    shown_frame: Texture_Image;
     depth: struct {
         image: *ID3D12Resource;
         heap: *ID3D12DescriptorHeap;
@@ -323,7 +334,7 @@ create_device :: (factory: *IDXGIFactory4) -> string {
     iid = #run guid_from_text(ID3D12Fence_UUID);
     hr = ID3D12Device_CreateFence(device, 0, .NONE, *iid, xx *fence);
     if hr < 0 return failure("CreateFence", hr);
-    heap_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .RTV, NumDescriptors = BUFFER_COUNT};
+    heap_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .RTV, NumDescriptors = BUFFER_COUNT + 1};
     iid = #run guid_from_text(ID3D12DescriptorHeap_UUID);
     hr = ID3D12Device_CreateDescriptorHeap(device, *heap_desc, *iid, xx *heap);
     if hr < 0 return failure("CreateDescriptorHeap", hr);
@@ -341,24 +352,38 @@ initialize :: (window: *SDL.SDL_Window, width: u32, height: u32) -> string {
     error = create_device(factory);
     if error return error;
 
-    properties := SDL.SDL_GetWindowProperties(window);
-    hwnd := SDL.SDL_GetPointerProperty(properties, SDL.SDL_PROP_WINDOW_WIN32_HWND_POINTER, null);
-    if !hwnd return tprint("Direct3D 12 needs a Win32 window (%).", to_string(SDL.SDL_GetError()));
+    hwnd:, error = native_window(window);
+    if error return error;
+    renderer.transparent = wanted_options.transparent;
+    renderer.tearing = !renderer.transparent && offers_tearing(factory);
+    renderer.four_samples = wanted_options.four_samples && offers_four_samples();
     desc: DXGI_SWAP_CHAIN_DESC1 = .{
         Width = width, Height = height, Format = FORMAT, SampleDesc = .{Count = 1},
         BufferUsage = .RENDER_TARGET_OUTPUT, BufferCount = BUFFER_COUNT,
-        SwapEffect = .FLIP_DISCARD, AlphaMode = .IGNORE
+        SwapEffect = .FLIP_DISCARD, AlphaMode = .IGNORE, Flags = chain_flags()
     };
     chain: *IDXGISwapChain1;
-    hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, xx renderer.queue, xx hwnd, *desc, null, null, *chain);
-    if hr < 0 return failure("CreateSwapChainForHwnd", hr);
     defer release(chain);
-    hr = IDXGIFactory_MakeWindowAssociation(factory, xx hwnd, DXGI_MWA_NO_ALT_ENTER);
-    if hr < 0 return failure("MakeWindowAssociation", hr);
+    if renderer.transparent {
+        desc.SwapEffect, desc.AlphaMode = .FLIP_SEQUENTIAL, .PREMULTIPLIED;
+        hr = IDXGIFactory2_CreateSwapChainForComposition(factory, xx renderer.queue, *desc, null, *chain);
+        if hr < 0 return failure("CreateSwapChainForComposition", hr);
+        error = compose_over_window(hwnd, chain);
+        if error return error;
+    } else {
+        hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, xx renderer.queue, xx hwnd, *desc, null, null, *chain);
+        if hr < 0 return failure("CreateSwapChainForHwnd", hr);
+        hr = IDXGIFactory_MakeWindowAssociation(factory, xx hwnd, DXGI_MWA_NO_ALT_ENTER);
+        if hr < 0 return failure("MakeWindowAssociation", hr);
+    }
     iid = #run guid_from_text(IDXGISwapChain3_UUID);
     hr = Win.IUnknown_QueryInterface(xx chain, *iid, xx *renderer.swapchain);
     if hr < 0 return failure("IDXGISwapChain3", hr);
     return "";
+}
+
+chain_flags :: () -> u32 {
+    return ifx renderer.tearing then xx DXGI_SWAP_CHAIN_FLAG.ALLOW_TEARING else 0;
 }
 
 release_buffers :: () {
@@ -369,13 +394,15 @@ release_buffers :: () {
         release(buffer.image);
         buffer.* = .{};
     }
+    release(renderer.sampled_picture.image);
+    renderer.sampled_picture = .{};
 }
 
 create_depth_buffer :: () -> string {
     using renderer;
     desc: D3D12_RESOURCE_DESC = .{
         Dimension = .TEXTURE2D, Width = width, Height = height, Format = DEPTH_FORMAT,
-        DepthOrArraySize = 1, MipLevels = 1, SampleDesc = .{Count = 1}, Flags = .ALLOW_DEPTH_STENCIL
+        DepthOrArraySize = 1, MipLevels = 1, SampleDesc = .{Count = window_samples()}, Flags = .ALLOW_DEPTH_STENCIL
     };
     clear_value: D3D12_CLEAR_VALUE;
     clear_value.Format = DEPTH_FORMAT;
@@ -401,9 +428,10 @@ prepare_frame :: (window: *SDL.SDL_Window, width: u32, height: u32) -> string {
     } else {
         if renderer.width == width && renderer.height == height return "";
         release_buffers();
-        hr := IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT, 0);
+        hr := IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT, chain_flags());
         if hr < 0 return failure("ResizeBuffers", hr);
     }
+    if renderer.transparent erase_behind_picture(window);
 
     handle: D3D12_CPU_DESCRIPTOR_HANDLE;
     ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(renderer.heap, *handle);
@@ -420,6 +448,10 @@ prepare_frame :: (window: *SDL.SDL_Window, width: u32, height: u32) -> string {
     ID3D12Resource_GetDesc(renderer.buffers[0].image, *desc);
     renderer.width = xx desc.Width;
     renderer.height = desc.Height;
+    if renderer.four_samples {
+        error = create_sampled_picture(handle);
+        if error return error;
+    }
     if desc.Format != .R8G8B8A8_UNORM return tprint("Unexpected Direct3D 12 swapchain format %.", desc.Format);
     renderer.swapchain_format = .RGBA8_UNORM;
     if renderer.diagnostics {
@@ -596,8 +628,15 @@ close_output :: (open: *Open_Output) {
 
 window_output :: (with_depth := false) -> Open_Output {
     using renderer;
-    buffer := *buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(swapchain)];
-    return .{view = buffer.view, width = width, height = height, with_depth = with_depth};
+    return .{view = drawn_picture().view, width = width, height = height, with_depth = with_depth};
+}
+
+current_buffer :: () -> *Back_Buffer {
+    return *renderer.buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(renderer.swapchain)];
+}
+
+drawn_picture :: () -> *Back_Buffer {
+    return ifx renderer.four_samples then *renderer.sampled_picture else current_buffer();
 }
 
 open_output_for :: (batch: Batch, open: *Open_Output) {
@@ -652,17 +691,21 @@ draw :: (rgba: [4] u8, lists: Drawing_Lists, views: *Vertex_Views, native_draws:
     using renderer;
     error := reset_commands();
     if error return false, error;
-    buffer := buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(swapchain)];
-    transition(buffer.image, .PRESENT, .RENDER_TARGET);
+    buffer := current_buffer();
+    picture := drawn_picture();
+    move(picture, .RENDER_TARGET);
     open: Open_Output;
     open_output(*open, window_output());
-    clear(buffer.view, rgba, premultiplied = false);
+    clear(picture.view, rgba, premultiplied = transparent);
     record_batches(lists, views, *open, native_draws);
     close_output(*open);
-    transition(buffer.image, .RENDER_TARGET, .PRESENT);
+    if four_samples resolve_samples(buffer);
+    if keeps_shown_frames copy_frame(buffer);
+    move(buffer, .PRESENT);
     error = submit_commands();
     if error return false, error;
-    hr := IDXGISwapChain_Present(swapchain, 1, 0);
+    waits: u32 = ifx wanted_options.unsynchronized then 0 else 1;
+    hr := IDXGISwapChain_Present(swapchain, waits, ifx tearing && !waits then DXGI_PRESENT_ALLOW_TEARING else 0);
     error = signal_frame();
     if hr < 0 return false, failure("Present", hr);
     if error return false, error;

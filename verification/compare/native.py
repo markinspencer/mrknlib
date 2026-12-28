@@ -51,11 +51,12 @@ REVIEWED_CALLS = {
         vkWaitForFences
     """.split()),
     "d3d12": frozenset("""
-        CreateDXGIFactory2 D3D12CreateDevice D3D12GetDebugInterface D3D12SerializeRootSignature
+        CreateDXGIFactory2 D3D12CreateDevice D3D12GetDebugInterface D3D12SerializeRootSignature DCompositionCreateDevice
         ID3D12CommandAllocator_Reset ID3D12CommandQueue_ExecuteCommandLists ID3D12CommandQueue_Signal
         ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart
-        ID3D12Device_CreateCommandAllocator ID3D12Device_CreateCommandList ID3D12Device_CreateCommandQueue
-        ID3D12Device_CreateDepthStencilView ID3D12Device_CreateDescriptorHeap ID3D12Device_CreateFence
+        ID3D12Device_CheckFeatureSupport ID3D12Device_CreateCommandAllocator ID3D12Device_CreateCommandList
+        ID3D12Device_CreateCommandQueue ID3D12Device_CreateDepthStencilView ID3D12Device_CreateDescriptorHeap
+        ID3D12Device_CreateFence
         ID3D12Device_CreateRenderTargetView ID3D12Device_CreateRootSignature ID3D12Device_CreateSampler
         ID3D12Device_CreateShaderResourceView ID3D12Device_GetAdapterLuid ID3D12Device_GetCopyableFootprints
         ID3D12Device_GetDescriptorHandleIncrementSize ID3D12Device_GetDeviceRemovedReason
@@ -68,10 +69,12 @@ REVIEWED_CALLS = {
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable
         ID3D12GraphicsCommandList_SetGraphicsRootSignature ID3D12GraphicsCommandList_SetPipelineState
         ID3D12Resource_GetDesc ID3D12Resource_GetGPUVirtualAddress IDXGIAdapter1_GetDesc1
-        IDXGIFactory2_CreateSwapChainForHwnd IDXGIFactory4_EnumAdapterByLuid IDXGIFactory5_CheckFeatureSupport
+        IDXGIFactory2_CreateSwapChainForComposition IDXGIFactory2_CreateSwapChainForHwnd
+        IDXGIFactory4_EnumAdapterByLuid IDXGIFactory5_CheckFeatureSupport
         IDXGIFactory_MakeWindowAssociation IDXGISwapChain3_GetCurrentBackBufferIndex IDXGISwapChain_GetBuffer
         IDXGISwapChain_Present IDXGISwapChain_ResizeBuffers IUnknown_QueryInterface
         ClearStoredMessages EnableDebugLayer GetMessage GetNumStoredMessagesAllowedByRetrievalFilter
+        Commit CreateTargetForHwnd CreateVisual SetContent SetRoot
     """.split()),
 }
 
@@ -80,6 +83,10 @@ STOPPED_COMMANDS = {
     "    vkCmdCopyImage(commands, window_image, from.newLayout, copy.image, to.newLayout, 1, *region);\n":
         '    assert(false, "The native counters do not cover the copy of a shown frame.");\n',
     "    vkCmdResolveImage(commands, from.image, from.newLayout, window_image, to.newLayout, 1, *region);\n":
+        '    assert(false, "The native counters do not cover smooth edges.");\n',
+    "    ID3D12GraphicsCommandList_CopyResource(commands, shown_frame.image, buffer.image);\n":
+        '    assert(false, "The native counters do not cover the copy of a shown frame.");\n',
+    "    ID3D12GraphicsCommandList_ResolveSubresource(commands, buffer.image, 0, sampled_picture.image, 0, FORMAT);\n":
         '    assert(false, "The native counters do not cover smooth edges.");\n',
 }
 

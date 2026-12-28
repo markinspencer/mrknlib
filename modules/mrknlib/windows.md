@@ -158,7 +158,7 @@ init_window(800, 450, "Smooth edges");
 - Whole coordinates lie between two pixels. A line of one pixel then covers half of two rows and
   looks wide and pale. Add 0.5 for one sharp row: `draw_line(Vector2.{10, 20.5}, .{90, 20.5}, WHITE)`.
 - A window of 1920 by 1080 needs about 33 MB more graphics memory, and twice that with 3D.
-- This needs Vulkan and a graphics card with four samples. Without them the window opens with steps,
+- This needs a graphics card with four samples. Without them the window opens with steps,
   the log says so, and `is_window_state(.MSAA_4X_HINT)` is false.
 
 ## See-through windows
@@ -185,7 +185,7 @@ while !window_should_close() {
 - The empty parts still get the clicks. Add `.WINDOW_MOUSE_PASSTHROUGH` to send all clicks to the
   windows behind.
 - Screenshots and `load_image_from_screen` contain no desktop. The empty parts are black there.
-- This needs Vulkan and a driver that offers it. Without them the window is solid, the log says so,
+- With Vulkan this needs a driver that offers it. Without one the window is solid, the log says so,
   and `is_window_state(.WINDOW_TRANSPARENT)` is false.
 
 ## Run faster than the monitor
@@ -202,7 +202,6 @@ clear_window_state(.VSYNC_HINT);
 - Use this to measure speed or for the shortest delay between a key and the picture. The
   graphics card then works all the time. `set_target_fps` still limits the rate.
 - In fullscreen a picture can tear, so that its upper part is older than its lower part.
-- This needs Vulkan. On Direct3D 12 the window always waits for the monitor.
 
 ## Title, icon and opacity
 
@@ -274,7 +273,6 @@ then be restored already, or some of several flags can be on.
 | `Only a window with WINDOW_RESIZABLE can be maximized.` | Add `.WINDOW_RESIZABLE`. In `init_window` this is only a line in the log. |
 | `MSAA_4X_HINT, WINDOW_TRANSPARENT and INTERLACED_HINT count for the next init_window() only. Close this window first.` | Call `set_config_flags` or `clear_window_state` between `close_window` and `init_window`. |
 | `This graphics card always waits for the monitor. VSYNC_HINT stays on.` | Its driver cannot show pictures faster. |
-| `clear_window_state() with VSYNC_HINT needs the Vulkan renderer. ...` | Build with Vulkan, or leave the flag on. |
 | `Window width and height must be positive.` | The size is 0 or negative. |
 | `The smallest window size cannot exceed the largest.` | Change the other limit first. |
 | `The window was hidden while it was maximized or minimized. Show it before moving or resizing it.` | Call `clear_window_state(.WINDOW_HIDDEN)` first. |

@@ -23,7 +23,7 @@ Both file and memory loads preserve dimensions, orientation, and alpha. Truncate
 | `LoadImageAnimFromMemory` | `load_image_anim_from_memory(file_type, file_data, delays = null)` | Both | R4 | The second result is the number of frames. `delays` gets their times. |
 | `LoadImageFromMemory` | `load_image_from_memory(file_type, file_data)` | Both | R4 | |
 | `LoadImageFromTexture` | `load_image_from_texture(texture)` | Both | R4 | |
-| `LoadImageFromScreen` | `load_image_from_screen()` | Vulkan | R4 | |
+| `LoadImageFromScreen` | `load_image_from_screen()` | Both | R4 | |
 | `IsImageValid` | `is_image_valid(image)` | Both | R4 | The second result is the reason. |
 | `UnloadImage` | `unload_image(image)` | Both | R4 | |
 | `ExportImage` | `export_image(image, file_name)` | Both | R4 | |

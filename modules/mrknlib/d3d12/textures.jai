@@ -91,13 +91,10 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
     texture := find_texture(id);
     if !texture return false, "Invalid or released texture.";
     if !texture.initialized return false, "The render target has no submitted contents.";
-    levels, bytes := packed_levels(texture, 1, pixels.data);
-    if !pixels.data || pixels.count < bytes return false, "Texture readback buffer is too short.";
-    error := wait_for_frame();
-    if error return false, shutdown_after_error(error);
-    error = transfer_texture(texture, .READBACK, .{1, levels.data});
-    if error && renderer.retiring error = shutdown_after_error(error);
-    return !error, error;
+    if !pixels.data || pixels.count < pixel_bytes(texture) * texture.width * texture.height {
+        return false, "Texture readback buffer is too short.";
+    }
+    return read_picture(texture, pixels);
 }
 
 Pixel_Area :: struct {
@@ -191,10 +188,19 @@ sampling_values :: (texture: *Texture_Image, batch: Batch) -> [4] u32 {
     return .[xx stored, xx filter, ifx outside then cast(u32) wrap + 1 else 0, xx smaller_levels];
 }
 
-move :: (texture: *Texture_Image, wanted: D3D12_RESOURCE_STATES) {
-    if texture.state == wanted return;
-    transition(texture.image, texture.state, wanted);
-    texture.state = wanted;
+move :: (picture: *$T, wanted: D3D12_RESOURCE_STATES) {
+    if picture.state == wanted return;
+    transition(picture.image, picture.state, wanted);
+    picture.state = wanted;
+}
+
+read_picture :: (texture: *Texture_Image, pixels: [] u8) -> bool, string {
+    error := wait_for_frame();
+    if error return false, shutdown_after_error(error);
+    level := packed_levels(texture, 1, pixels.data)[0];
+    error = transfer_texture(texture, .READBACK, .{1, *level});
+    if error && renderer.retiring error = shutdown_after_error(error);
+    return !error, error;
 }
 
 collect_images :: () {
@@ -251,6 +257,35 @@ prepare_solid_texture :: () -> string {
     return wait_for_frame();
 }
 
+destroy_texture :: (texture: *Texture_Image) {
+    release(texture.rtv);
+    release(texture.image);
+    texture.* = .{};
+}
+
+create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
+    desc: D3D12_RESOURCE_DESC = .{
+        Dimension = .TEXTURE2D, Width = texture.width, Height = texture.height,
+        DepthOrArraySize = 1, MipLevels = xx texture.levels, Format = texture.format, SampleDesc = .{Count = 1}
+    };
+    texture.state = .COPY_DEST;
+    if renderable {
+        desc.Flags = .ALLOW_RENDER_TARGET;
+        texture.state = .PIXEL_SHADER_RESOURCE;
+    }
+    error: string;
+    texture.image, error = create_resource(.DEFAULT, *desc, texture.state);
+    if error || !renderable return error;
+
+    view_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .RTV, NumDescriptors = 1};
+    iid := #run guid_from_text(ID3D12DescriptorHeap_UUID);
+    hr := ID3D12Device_CreateDescriptorHeap(renderer.device, *view_desc, *iid, xx *texture.rtv);
+    if hr < 0 return failure("CreateDescriptorHeap for render target", hr);
+    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(texture.rtv, *texture.view);
+    ID3D12Device_CreateRenderTargetView(renderer.device, texture.image, null, texture.view);
+    return "";
+}
+
 #scope_file
 
 is_drawable :: (texture: *Texture_Image) -> bool {
@@ -277,12 +312,6 @@ packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [D3D12_RE
 unqueue_texture :: (texture: *Texture_Image) {
     texture.queued_id = 0;
     if !texture.id && renderer.work == .IDLE destroy_texture(texture);
-}
-
-destroy_texture :: (texture: *Texture_Image) {
-    release(texture.rtv);
-    release(texture.image);
-    texture.* = .{};
 }
 
 texture_slot :: () -> *Texture_Image {
@@ -333,29 +362,6 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture.opaque = pixels.count && all_opaque(pixels);
     texture.initialized = pixels.count != 0;
     return texture.id, "";
-}
-
-create_texture_image :: (texture: *Texture_Image, renderable: bool) -> string {
-    desc: D3D12_RESOURCE_DESC = .{
-        Dimension = .TEXTURE2D, Width = texture.width, Height = texture.height,
-        DepthOrArraySize = 1, MipLevels = xx texture.levels, Format = texture.format, SampleDesc = .{Count = 1}
-    };
-    texture.state = .COPY_DEST;
-    if renderable {
-        desc.Flags = .ALLOW_RENDER_TARGET;
-        texture.state = .PIXEL_SHADER_RESOURCE;
-    }
-    error: string;
-    texture.image, error = create_resource(.DEFAULT, *desc, texture.state);
-    if error || !renderable return error;
-
-    view_desc: D3D12_DESCRIPTOR_HEAP_DESC = .{Type = .RTV, NumDescriptors = 1};
-    iid := #run guid_from_text(ID3D12DescriptorHeap_UUID);
-    hr := ID3D12Device_CreateDescriptorHeap(renderer.device, *view_desc, *iid, xx *texture.rtv);
-    if hr < 0 return failure("CreateDescriptorHeap for render target", hr);
-    ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(texture.rtv, *texture.view);
-    ID3D12Device_CreateRenderTargetView(renderer.device, texture.image, null, texture.view);
-    return "";
 }
 
 change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> string {

@@ -87,10 +87,6 @@ main :: () {
     check(ok, error);
     target:, error = load_render_texture(20, 20);
     check(is_render_texture_valid(target), error);
-    screen, unreadable := load_image_from_screen();
-    check_unsupported(screen.data.count != 0, unreadable, "load_image_from_screen");
-    ok, error = take_screenshot(tprint("%/screenshot.png", args[1]));
-    check_unsupported(ok, error, "take_screenshot");
     for 1..3 {
         begin_drawing();
         clear_background(DARKBLUE);
@@ -110,7 +106,7 @@ main :: () {
     file := tprint("%/vulkan_only.bmp", args[1]);
     check(capture.check_image(TITLE, file, WIDTH, HEIGHT, expected), file);
     close_window();
-    check_warnings(unsupported("load_image_from_screen"), unsupported("take_screenshot"), unsupported("begin_shader_mode"), DEPTH);
+    check_warnings(unsupported("begin_shader_mode"), DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }

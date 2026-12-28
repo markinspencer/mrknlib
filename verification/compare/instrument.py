@@ -89,6 +89,13 @@ VULKAN = [
 LOST_MESHES = "    lost := lost_meshes(meshes);"
 LOST_TEXTURES = "    if !lost lost = lost_textures(batches);"
 
+PACED_PRESENT = """    bench.frame.acquire = -1;
+    bench_start := bench_ticks();
+    hr := IDXGISwapChain_Present(swapchain, ifx bench.unpaced then 0 else 1,
+                                ifx bench.unpaced then DXGI_PRESENT_ALLOW_TEARING else 0);
+    bench.frame.present = bench_ticks() - bench_start;"""
+RESIZED_CHAIN = "IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT, chain_flags())"
+
 D3D12 = [
     NewestFirst((
         (LOST_MESHES, LOST_MESHES),
@@ -111,11 +118,10 @@ D3D12 = [
     ("    ID3D12CommandQueue_ExecuteCommandLists(queue, 1, *list);", """    bench_start := bench_ticks();
     ID3D12CommandQueue_ExecuteCommandLists(queue, 1, *list);
     bench.frame.submit = bench_ticks() - bench_start;"""),
-    ("    hr := IDXGISwapChain_Present(swapchain, 1, 0);", """    bench.frame.acquire = -1;
-    bench_start := bench_ticks();
-    hr := IDXGISwapChain_Present(swapchain, ifx bench.unpaced then 0 else 1,
-                                ifx bench.unpaced then DXGI_PRESENT_ALLOW_TEARING else 0);
-    bench.frame.present = bench_ticks() - bench_start;"""),
+    NewestFirst(((present, PACED_PRESENT) for present in (
+        "    waits: u32 = ifx wanted_options.unsynchronized then 0 else 1;\n"
+        "    hr := IDXGISwapChain_Present(swapchain, waits, ifx tearing && !waits then DXGI_PRESENT_ALLOW_TEARING else 0);",
+        "    hr := IDXGISwapChain_Present(swapchain, 1, 0);"))),
     ('    if error return false, error;\n    return hr != DXGI_STATUS_OCCLUDED, "";', """    if error return false, error;
     if hr == DXGI_STATUS_OCCLUDED return false, "Direct3D 12 comparison presentation is occluded.";
     bench.submitted += 1;
@@ -134,8 +140,12 @@ D3D12 = [
     bench.presentation = ifx bench.unpaced then "sync-0-tearing" else "sync-1";
     bench.buffers = BUFFER_COUNT;
     chain: *IDXGISwapChain1;"""),
-    ("IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT, 0)", """IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT,
+    NewestFirst((
+        (RESIZED_CHAIN, RESIZED_CHAIN),
+        ("IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT, 0)",
+         """IDXGISwapChain_ResizeBuffers(renderer.swapchain, BUFFER_COUNT, width, height, FORMAT,
             ifx bench.unpaced then xx DXGI_SWAP_CHAIN_FLAG.ALLOW_TEARING else 0)"""),
+    )),
 ]
 
 DRAIN = """

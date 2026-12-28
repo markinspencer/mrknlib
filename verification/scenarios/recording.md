@@ -171,8 +171,7 @@ A small game runs along. Its player starts at 200, goes to the middle of the win
 | Played size 520x300 for a minimized window | The window comes back with that size and is resized |
 | Window without `.WINDOW_RESIZABLE` | Maximize gives an error, size 500x300 works |
 | Played frame rate 10, then 0 | The shortest of ten frames takes 0.095 to 0.15 s, then less than 0.05 s. If a frame without a limit takes more than 0.025 s, the fixture chooses a lower rate that makes a frame at least four times as long. |
-| Vulkan: a screenshot before the first frame, after a red frame and after a blue one | An error, `screenshot000.png` in red, `screenshot001.png` in blue |
-| Direct3D 12: a screenshot | An error that names Vulkan, and no file |
+| A screenshot before the first frame, after a red frame and after a blue one | An error, `screenshot000.png` in red, `screenshot001.png` in blue |
 
 ## Refused events
 

@@ -1,11 +1,11 @@
 load_image_from_screen :: () -> Image, string {
-    image, error := read_window("load_image_from_screen");
+    image, error := read_window();
     if error logging.report_error("%", error);
     return image, error;
 }
 
 take_screenshot :: (file_name: string) -> bool, string {
-    image, error := read_window("take_screenshot");
+    image, error := read_window();
     if error return false, reported(error);
     defer unload_image(image);
     path := ifx is_path_absolute(file_name) then file_name else tprint("%/%", screenshot_folder, file_name);
@@ -39,20 +39,16 @@ LOST_PICTURE :: "The renderer had to restart after an error, so the last picture
 
 screenshot_folder: string;
 
-read_window :: ($operation: string) -> Image, error: string {
-    #if D3D12 {
-        return .{}, needs_vulkan(operation);
-    } else {
-        if window.handle == null return .{}, NO_WINDOW;
-        #run { backend.keeps_shown_frames = true; }
-        width, height, unreadable := backend.shown_frame_size();
-        if unreadable return .{}, unreadable;
-        if !width return .{}, ifx window.clock.presentation_count then LOST_PICTURE else NO_PICTURE;
-        image, error := blank_image(width, height);
-        if error return .{}, error;
-        ok:, error = backend.read_shown_frame(image.data);
-        if ok return image, "";
-        unload_image(image);
-        return .{}, error;
-    }
+read_window :: () -> Image, error: string {
+    if window.handle == null return .{}, NO_WINDOW;
+    #run { backend.keeps_shown_frames = true; }
+    width, height, unreadable := backend.shown_frame_size();
+    if unreadable return .{}, unreadable;
+    if !width return .{}, ifx window.clock.presentation_count then LOST_PICTURE else NO_PICTURE;
+    image, error := blank_image(width, height);
+    if error return .{}, error;
+    ok:, error = backend.read_shown_frame(image.data);
+    if ok return image, "";
+    unload_image(image);
+    return .{}, error;
 }
