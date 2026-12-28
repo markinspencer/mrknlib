@@ -370,7 +370,8 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 ## Direct3D 12
 
 A shader draws the same picture in 2D as on Vulkan: on shapes, texts and textures, with every clip, blend mode
-and camera, into the window and into a render texture. Your program does not change. Not there yet:
+and camera, into the window and into a render texture. Only the anisotropic filters
+[can look different](#pixels-that-differ). Your program does not change. Not there yet:
 
 - 3D shapes, lines and billboards while a shader is active. The call returns an error and draws nothing.
 - Meshes and models whose material has a shader. `draw_mesh` and `draw_model` return an error.
@@ -387,12 +388,19 @@ Most shaders never do them. The error of `load_shader` then names the file, most
 | More than 31 vectors or single numbers from the vertex stage. A `mat2x4` counts as 4 here, not as 2 | Shorter lists |
 | A loop without an end, a whole number divided by the constant 0, a function without `return` on one of its paths | These are mistakes. Vulkan does not report them. |
 
-- A long shader with many loops loads slowly. raylib's `raymarching.fs` takes about 0.7 seconds.
+A long shader with many loops loads slowly. raylib's `raymarching.fs` takes about 0.7 seconds.
+
+### Pixels that differ
+
 - A pixel can differ from Vulkan by one level, or show the neighboring texel if the shader reads exactly between two.
+- With `.ANISOTROPIC_4X`, `_8X` and `_16X` the graphics driver chooses the samples that `texture()` and
+  `textureGrad()` mix, and it chooses others for each renderer. On a fine checkerboard the colors
+  differed by up to 37 of 255. The other [filters](textures.md#filter) give the same picture on both.
 
 ## Limits
 
-- The color of the fragment stage needs four parts. With `out vec3` the alpha can be anything.
+- Write the color of the fragment stage as `out vec4`. With `out vec3` the alpha can be anything, and your
+  drawing can be invisible or black on both renderers.
 - Textures are `sampler2D` and `samplerCube`. Lists of textures and other kinds do not work yet.
 - A block such as `uniform Lights { ... };` does not work. Write single uniforms.
 - The uniforms of one stage have at most 16 KiB. That is 256 values of the type `mat4` or 1,024 of the
