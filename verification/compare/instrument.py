@@ -180,7 +180,7 @@ DETAIL_CLOCKS = {
 DETAIL_ANCHORS = {
     "vulkan": ("    error = begin_commands();\n    if error return false, error, false;",
                "    result = vkQueueSubmit(queue, 1, submit, finished);"),
-    "d3d12": ("    error := reset_commands();\n    if error return false, error;\n    buffer :=",
+    "d3d12": ("    error := reset_commands();\n    if error return false, error;",
               "    ID3D12CommandQueue_ExecuteCommandLists(queue, 1, *list);"),
 }
 
