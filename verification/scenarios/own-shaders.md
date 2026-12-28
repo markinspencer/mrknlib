@@ -149,11 +149,11 @@ foreach ($backend in 'vulkan', 'd3d12') {
 Select-String -Path "$run/compared-*.log" -Pattern 'differ|^PASS|VUID|SYNC-HAZARD|Validation Error|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 ```
 
-Expect `PASS raylib's shaders` after 22 pictures of 800 by 450 on Vulkan and 8 on Direct3D 12, where the scenes with 3D
-are left out. On the NVIDIA RTX 2060 20 of the 22 were identical and 7 of the 8.
+Expect `PASS raylib's shaders` after 22 pictures of 800 by 450 on Vulkan and 20 on Direct3D 12, where the two scenes with a
+shader on 3D shapes are left out. On the NVIDIA RTX 2060 20 of the 22 were identical and 17 of the 20.
 `raymarching` had one pixel with a difference of 3, and `bloom` 174 of up to 17 at the edges of the shapes, because it reads
 between two pixels. On Direct3D 12 `raymarching` had 32 pixels with a difference of up to 4, because small roundings add up
-over its many steps. The check allows 16 pixels for each picture, 1,000 for `bloom` and 64 for `raymarching` on Direct3D 12. For the post-processing raylib
+over its many steps. `fisheye` had 3 other pixels there, exactly on the edge of its circle. The check allows 16 pixels for each picture, 1,000 for `bloom` and 64 for `raymarching` on Direct3D 12. For the post-processing raylib
 first turns its render texture around, so that both store it from the top.
 
 ## Run the example

@@ -200,7 +200,7 @@ run_scenes :: () {
         scene();
         save(name);
     }
-    if draws_3d() postprocessing();
+    postprocessing();
     run(shapes_textures, "shapes_textures");
     run(texture_waves, "texture_waves");
     run(multi_sample2d, "multi_sample2d");
