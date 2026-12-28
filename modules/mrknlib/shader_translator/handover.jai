@@ -56,8 +56,7 @@ QUALIFIERS :: string.["nointerpolation ", "noperspective ", "centroid ", "sample
 READ_INPUT :: " = stage_input.";
 
 Varying :: struct {
-    qualifiers, declaration, name, place: string;
-    elements: s64;
+    qualifiers, declaration, name, list, place: string;
 }
 
 with_copied_numbers :: (line: string, inputs: [] Varying) -> string {
@@ -66,13 +65,25 @@ with_copied_numbers :: (line: string, inputs: [] Varying) -> string {
     target := String.slice(line, 0, start);
     source := String.slice(line, start + READ_INPUT.count, line.count - start - READ_INPUT.count - 1);
     for inputs if it.name == source && String.begins_with(it.declaration, "float") {
-        if !it.elements return tprint("% = asfloat(asuint(stage_input.%));", target, source);
         copies: String_Builder;
         copies.allocator = temp;
-        for element: 0..it.elements - 1 print_to_builder(*copies, "%1[%3] = asfloat(asuint(stage_input.%2[%3])); ", target, source, element);
+        for elements_of(it.list) print_to_builder(*copies, "%1%3 = asfloat(asuint(stage_input.%2%3)); ", target, source, it);
         return builder_to_string(*copies,, temp);
     }
     return line;
+}
+
+elements_of :: (list: string) -> [] string {
+    elements: [..] string;
+    elements.allocator = temp;
+    array_add(*elements, "");
+    for size: String.split(list, "[",, allocator = temp) if it_index {
+        longer: [..] string;
+        longer.allocator = temp;
+        for element: elements for 0..string_to_int(size) - 1 array_add(*longer, tprint("%[%]", element, it));
+        elements = longer;
+    }
+    return elements;
 }
 
 inputs_of :: (hlsl: string) -> [] Varying {
@@ -102,7 +113,7 @@ read_varying :: (line: string) -> Varying, found: bool {
     varying.name = String.slice(varying.declaration, first, varying.declaration.count - first);
     list := String.find_index_from_left(varying.name, "[");
     if list >= 0 {
-        varying.elements = to_integer(String.slice(varying.name, list + 1, varying.name.count - list - 2));
+        varying.list = String.slice(varying.name, list, varying.name.count - list);
         varying.name.count = list;
     }
     return varying, true;

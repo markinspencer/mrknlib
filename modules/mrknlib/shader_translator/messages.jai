@@ -49,7 +49,7 @@ MARK_IN_QUOTES :: #run tprint("'%", programs.NAME_MARK);
 
 UNEVEN_LOOP :: "Direct3D 12 cannot run texture(), dFdx(), dFdy() or fwidth() in a loop that takes a different number of steps for each pixel. Use textureLod() or textureGrad() instead of texture(), and call the others before the loop.";
 UNKNOWN_PART :: "Direct3D 12 cannot write to a part of a vector or matrix whose index is only known while drawing. Write the whole value or use a list.";
-UNKNOWN_PART_OF_INPUT :: "Direct3D 12 cannot read a part of a matrix inside a struct from the vertex stage if its index is only known while drawing. Hand over the matrix, or the list of matrices, without the struct.";
+UNKNOWN_PART_OF_INPUT :: "Direct3D 12 cannot read a part of a matrix or list inside a struct from the vertex stage if its index is only known while drawing. Hand over the matrix or list without the struct.";
 
 AUTHORS_FILE :: "glsl";
 NO_PLACE :: "#line 1 \"hlsl\"";

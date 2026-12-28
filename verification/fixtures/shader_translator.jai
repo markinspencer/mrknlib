@@ -154,6 +154,16 @@ check_matrices :: () {
     picture = draw(pair, WHOLE_PICTURE);
     for column: 0..SIDE - 1 expect(picture, "list of matrices", 8, column, .[xx (112 + column % 2), 70, 0]);
 
+    lists := translated(WRITES_LISTS_OF_LISTS, READS_LISTS_OF_LISTS);
+    defer release(*lists);
+    set(lists.program, programs.OUTPUT_AREA, float32.[1, 1, SIDE, 0]);
+    picture = draw(lists, WHOLE_PICTURE);
+    for column: 0..SIDE - 1 {
+        from_grid := 100 * (column % 2) + 20 * (column % 3) + 3 * ((column / 2) % 2) + (column / 4) % 3;
+        from_steps := 150 + 10 * (column % 3) + column % 2;
+        expect(picture, "lists of lists", 8, column, .[xx from_grid, xx from_steps, 70]);
+    }
+
     columns := translated(READS_A_COLUMN, SHOWS_NUMBERS);
     defer release(*columns);
     corners := WHOLE_PICTURE;
@@ -242,7 +252,7 @@ check_refusals :: () {
     STRUCTS :: ([2] string).[.[WRITES_A_STRUCT, READS_A_PART_OF_A_STRUCT], .[WRITES_A_LIST_IN_A_STRUCT, READS_A_PART_OF_A_LIST_IN_A_STRUCT]];
     for STRUCTS {
         error = refusal_of(it[0], it[1]);
-        require(begins_with(error, #run tprint("%test.fs: Direct3D 12", REFUSED_FRAGMENT)) && contains(error, "matrix inside a struct"), "an error without a line is '%'", error);
+        require(begins_with(error, #run tprint("%test.fs: Direct3D 12", REFUSED_FRAGMENT)) && contains(error, "matrix or list inside a struct"), "an error without a line is '%'", error);
     }
 
     WAYS_OUT :: string.["while (x < 1.0) x += 0.1 + textureLod(texture0, vec2(x), 0.0).r;",

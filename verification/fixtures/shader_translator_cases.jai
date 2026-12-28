@@ -148,6 +148,35 @@ out vec4 finalColor;
 void main() { finalColor = vec4(pair[1][1][int(gl_FragCoord.x)%2], after, 0.0, 1.0); }
 GLSL
 
+WRITES_LISTS_OF_LISTS :: #string GLSL
+#version 450
+in vec3 vertexPosition;
+out mat2x3 grid[2][3];
+out float steps[3][2];
+out float after;
+void main() {
+    for (int i = 0; i < 2; i++) for (int j = 0; j < 3; j++) {
+        float first = float(100*i + 20*j);
+        grid[i][j] = mat2x3(vec3(0, 1, 2) + first, vec3(3, 4, 5) + first)/255.0;
+        steps[j][i] = float(150 + 10*j + i)/255.0;
+    }
+    after = 70.0/255.0;
+    gl_Position = vec4(vertexPosition, 1.0);
+}
+GLSL
+
+READS_LISTS_OF_LISTS :: #string GLSL
+#version 450
+in mat2x3 grid[2][3];
+in float steps[3][2];
+in float after;
+out vec4 finalColor;
+void main() {
+    int x = int(gl_FragCoord.x);
+    finalColor = vec4(grid[x%2][x%3][(x/2)%2][(x/4)%3], steps[x%3][x%2], after, 1.0);
+}
+GLSL
+
 READS_A_COLUMN :: #string GLSL
 #version 330
 in vec3 vertexPosition;
