@@ -27,12 +27,21 @@ foreach ($backend in 'vulkan', 'd3d12') {
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$package/meshes_3d.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
-    Select-String -LiteralPath "$output/scene.log" -Pattern 'matched$|^PASS|Insert instance layer|VUID|SYNC-HAZARD|Validation Error|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|matched$|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
+    if ($backend -eq 'd3d12') {
+        $shutdown = Select-String -LiteralPath "$output/scene.log" -Pattern '^Direct3D 12 shutdown fence '
+        if (!$shutdown -or ($shutdown.Line -notmatch 'device references 0$')) { throw "Check device references in $output/scene.log" }
+    }
 }
 ```
 
+On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
+The only allowed Direct3D 12 message is warning 820 about a clear value.
+Every shutdown line must end with `device references 0`. A nonzero count can mean
+that a readback buffer survived shutdown.
+
 Expect 60 matches on each renderer, `PASS meshes`, the line that loads
-`VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
+`VK_LAYER_KHRONOS_validation` on Vulkan and no Vulkan validation errors or warnings. The
 [fixture](../fixtures/meshes_3d.jai) compares every pixel with zero tolerance. It
 runs all scenes three times: at 400 by 200, after a resize to 420 by 240, and at 400
 by 200 in a second window. Each Vulkan run checks `changed-many-times` three

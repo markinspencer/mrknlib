@@ -27,12 +27,15 @@ foreach ($backend in 'vulkan', 'd3d12') {
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$package/models_3d.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
-    Select-String -LiteralPath "$output/scene.log" -Pattern 'matched$|^PASS|Insert instance layer|VUID|SYNC-HAZARD|Validation Error|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|matched$|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }
 ```
 
+On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
+The only allowed Direct3D 12 message is warning 820 about a clear value.
+
 Expect 40 matches on each renderer, `PASS models`, the line that loads
-`VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. The
+`VK_LAYER_KHRONOS_validation` on Vulkan and no Vulkan validation errors or warnings. The
 [fixture](../fixtures/models_3d.jai) compares every pixel with zero tolerance, once in a
 first window and once more after it was closed and opened again.
 

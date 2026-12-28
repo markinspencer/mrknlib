@@ -28,14 +28,15 @@ foreach ($backend in 'vulkan', 'd3d12') {
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$package/shapes_3d.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
-    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validation (Error|Warning)|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }
-Select-String -LiteralPath "$run/vulkan/scene.log" -Pattern 'Insert instance layer "VK_LAYER_KHRONOS_validation"'
 ```
 
-Expect `PASS 3D shapes` for each renderer, no validation message and a last line
-that shows that the Vulkan validation layer was loaded. Without this line the
-Vulkan run says nothing about validation.
+On Vulkan, check that `VK_LAYER_KHRONOS_validation` loaded and reported no errors or warnings.
+On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
+The only allowed Direct3D 12 message is warning 820 about a clear value.
+
+Expect `PASS 3D shapes` for each renderer.
 
 ## What the pictures must show
 

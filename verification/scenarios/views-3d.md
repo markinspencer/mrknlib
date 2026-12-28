@@ -11,6 +11,8 @@ the project root in PowerShell. Leave the window visible until it closes.
 
 ```powershell
 $run = New-Item -ItemType Directory -Force "verification/runs/views-3d/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
+$env:VK_LOADER_DEBUG = 'layer'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
@@ -25,12 +27,15 @@ foreach ($backend in 'vulkan', 'd3d12') {
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$package/views_3d.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
-    Select-String -LiteralPath "$output/scene.log" -Pattern 'matched$|^PASS|Validation|VUID|SYNC-HAZARD|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|matched$|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }
 ```
 
-Expect 63 matches on each renderer, `PASS 3D views` and no
-validation message. The [fixture](../fixtures/views_3d.jai) compares every pixel
+On Vulkan, check that `VK_LAYER_KHRONOS_validation` loaded and reported no errors or warnings.
+On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
+The only allowed Direct3D 12 message is warning 820 about a clear value.
+
+Expect 63 matches on each renderer and `PASS 3D views`. The [fixture](../fixtures/views_3d.jai) compares every pixel
 with zero tolerance. It draws all scenes three times: at 400 by 200, after a resize
 to 420 by 240, and at 400 by 200 in a second window.
 

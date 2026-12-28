@@ -7,6 +7,8 @@ and run the commands from the repository root.
 ```powershell
 $ErrorActionPreference = 'Stop'
 $run = New-Item -ItemType Directory -Force "verification/runs/whole-numbers/$(Get-Date -Format yyyyMMdd-HHmmss)"
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
+$env:VK_LOADER_DEBUG = 'layer'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
@@ -19,13 +21,16 @@ foreach ($backend in 'vulkan', 'd3d12') {
     $log = Join-Path $run.FullName "$backend.log"
     .\build\whole-numbers.exe $run.FullName > $log 2>&1
     if ($LASTEXITCODE) { throw "Check $log" }
-    Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Validation Enabled|VUID|SYNC-HAZARD|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }
 ```
 
+On Vulkan, check that `VK_LAYER_KHRONOS_validation` loaded and reported no errors or warnings.
+On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
+The only allowed Direct3D 12 message is warning 820 about a clear value.
+
 Expect all 38,400 pixels of `whole-numbers.bmp` to match and `PASS whole numbers`
-on both renderers, without a validation error. Direct3D 12 may report warning 820
-about the clear value of a render texture.
+on both renderers.
 
 [The fixture](../fixtures/whole_numbers.jai) must compile before it can run. That
 alone shows which numbers the calls accept.

@@ -28,14 +28,16 @@ foreach ($backend in 'vulkan', 'd3d12') {
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$package/mesh_generators.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
-    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|pixels show|rays hit|debug layer|Insert instance layer|VUID|SYNC-HAZARD|Validation Error|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|pixels show|rays hit|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }
 ```
+
+The only allowed Direct3D 12 message is warning 820 about a clear value.
 
 Expect `1998 of 4000 rays hit the torus, raylib misses 0 of them`,
 `63017 pixels show the generated meshes` and `PASS generated meshes` on both renderers,
 the line that loads `VK_LAYER_KHRONOS_validation` on Vulkan, `Direct3D 12 debug layer enabled.`
-on Direct3D 12, and no validation message. The [fixture](../fixtures/mesh_generators.jai)
+on Direct3D 12, and no Vulkan validation errors or warnings. The [fixture](../fixtures/mesh_generators.jai)
 stops at the first mismatch, prints `FAIL` and exits with code `1`.
 
 ## Compared with raylib

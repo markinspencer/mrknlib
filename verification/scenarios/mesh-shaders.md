@@ -25,12 +25,15 @@ foreach ($backend in 'vulkan', 'd3d12') {
     & .\tools\build-project.ps1 -Source verification\fixtures\mesh_shaders.jai -Backend $backend -OutputDirectory $package
     & "$package/mesh_shaders.exe" $output.FullName > "$output/scene.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/scene.log" }
-    Select-String -LiteralPath "$output/scene.log" -Pattern 'matched$|^PASS|Insert instance layer|VUID|SYNC-HAZARD|Validation Error|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS|matched$|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }
 ```
 
-Expect 45 matches and `PASS shaders on meshes` for each renderer, the line that
-loads `VK_LAYER_KHRONOS_validation` on Vulkan and no validation message. Warning 820 of Direct3D 12 may appear. The
+On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
+The only allowed Direct3D 12 message is warning 820 about a clear value.
+
+Expect 45 matches and `PASS shaders on meshes` for each renderer.
+On Vulkan, check that `VK_LAYER_KHRONOS_validation` loaded and reported no errors or warnings. The
 [fixture](../fixtures/mesh_shaders.jai) runs everything three times: at 400 by 200, after a
 resize to 420 by 240, and at 400 by 200 in a second window. Everything in magenta must stay
 hidden.
