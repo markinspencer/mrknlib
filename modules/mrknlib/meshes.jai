@@ -130,7 +130,7 @@ upload :: (mesh: *Mesh) -> error: string {
     if window.handle == null return "Call init_window() before upload_mesh().";
     if mesh.id return ALREADY_UPLOADED;
     arrays := arrays_of(mesh.*);
-    if mesh.anim_normals.count arrays[MeshBuffer.NORMAL] = bytes_of(mesh.anim_normals);
+    if !mesh.normals.count arrays[MeshBuffer.NORMAL] = bytes_of(mesh.anim_normals);
     facts, error := facts_of(mesh.*, arrays);
     if error return error;
 
@@ -142,6 +142,7 @@ upload :: (mesh: *Mesh) -> error: string {
         arrays[MeshBuffer.INDICES] = bytes_of(numbered);
     }
     if mesh.anim_vertices.count arrays[MeshBuffer.POSITION] = bytes_of(mesh.anim_vertices);
+    if mesh.anim_normals.count arrays[MeshBuffer.NORMAL] = bytes_of(mesh.anim_normals);
 
     width, height := drawable_size();
     window.stop_renderer = backend.shutdown;

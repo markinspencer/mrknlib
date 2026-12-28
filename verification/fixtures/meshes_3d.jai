@@ -579,6 +579,8 @@ check_refusals :: () {
     wrong = valid; wrong.texcoords = float32.[0, 0]; refuse_upload("Mesh.texcoords needs 2 numbers for each vertex of Mesh.vertex_count.", wrong);
     wrong = valid; wrong.texcoords2 = float32.[0, 0]; refuse_upload("Mesh.texcoords2 needs 2 numbers for each vertex of Mesh.vertex_count.", wrong);
     wrong = valid; wrong.normals = float32.[0, 0, 1]; refuse_upload("Mesh.normals needs 3 numbers for each vertex of Mesh.vertex_count.", wrong);
+    wrong.anim_normals = corners; refuse_upload("Mesh.normals needs 3 numbers for each vertex of Mesh.vertex_count.", wrong);
+    wrong = valid; wrong.anim_normals = float32.[0, 0, 1]; refuse_upload("Mesh.anim_vertices and Mesh.anim_normals need 3 numbers for each vertex of Mesh.vertex_count.", wrong);
     wrong = valid; wrong.tangents = float32.[0, 0, 1, 1]; refuse_upload("Mesh.tangents needs 4 numbers for each vertex of Mesh.vertex_count.", wrong);
     wrong = valid; wrong.colors = u8.[0, 0, 1, 1]; refuse_upload("Mesh.colors needs 4 numbers for each vertex of Mesh.vertex_count.", wrong);
     wrong = valid; wrong.bone_indices = u8.[0, 0, 1, 1]; refuse_upload("Mesh.bone_indices needs 4 numbers for each vertex of Mesh.vertex_count.", wrong);
