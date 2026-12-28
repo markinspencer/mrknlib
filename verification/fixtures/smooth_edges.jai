@@ -1,5 +1,6 @@
 #load "window_scene.jai";
 Math :: #import "Math";
+Direct3D :: #import "d3d12";
 
 WIDTH :: 400;
 HEIGHT :: 200;
@@ -19,6 +20,7 @@ stamp: m.RenderTexture2D;
 always_white: m.Shader;
 plain, shaded: m.Model;
 picture: m.Image;
+beside_smooth_line: s64;
 
 keep_line :: (level: m.TraceLogLevel, message: string) {
     array_add(*log_lines, copy_string(message));
@@ -58,6 +60,28 @@ SLANTED_AREA :: 1916;
 THIN :: 25;
 THIN_TOP :: 2 * CELL + 5;
 THIN_LEFT :: s64.[10, 50, 90];
+ONE_SAMPLE_OF_FOUR :: 64;
+
+offers_narrow_lines :: () -> bool {
+    DEVICE :: Win.GUID.{0x189819f1, 0x1db6, 0x4b57, .[0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7]};
+    OPTIONS_19 :: cast(Direct3D.D3D12_FEATURE) 48;
+    NEWEST_RASTERIZER :: 3;
+    NARROW_LINES :: 4;
+    device: *Direct3D.ID3D12Device;
+    iid := DEVICE;
+    created := Direct3D.D3D12CreateDevice(null, ._11_0, *iid, xx *device);
+    check(created >= 0, "D3D12CreateDevice returned %", created);
+    defer Win.IUnknown_Release(xx device);
+    options: [10] u32;
+    asked := Direct3D.ID3D12Device_CheckFeatureSupport(device, OPTIONS_19, options.data, size_of(type_of(options)));
+    return asked >= 0 && options[NEWEST_RASTERIZER] && options[NARROW_LINES];
+}
+
+choose_expected_lines :: () {
+    narrow := m.renderer_info().backend != .D3D12 || offers_narrow_lines();
+    beside_smooth_line = ifx narrow then 0 else ONE_SAMPLE_OF_FOUR;
+    print("Expecting % beside a thin line with four samples\n", beside_smooth_line);
+}
 
 draw_thin_lines :: () {
     place :: (x: s64, y: s64) -> m.Vector3 { return .{x + 0.5, HEIGHT - y - 0.5, 0}; }
@@ -72,10 +96,14 @@ draw_thin_lines :: () {
 }
 
 expect_thin_lines :: (action: string, edges: Edges) {
+    beside := ifx edges == .SMOOTH then beside_smooth_line else 0;
     for left: THIN_LEFT for side: 0..1 {
         row := THIN_TOP + side * THIN;
         x := left + ifx side then 15 else 10;
-        for -1..1 check(gray_at(x, row + it) == ifx it then 0 else 255, "%: pixel (%, %) is % beside a line at row %", action, x, row + it, gray_at(x, row + it), row);
+        for -1..1 {
+            gray, expected := gray_at(x, row + it), ifx it then beside else 255;
+            check(gray == expected, "%: pixel (%, %) of the line at row % is %, expected %", action, x, row + it, row, gray, expected);
+        }
     }
     for THIN_LEFT if it_index {
         between: s64;
@@ -212,6 +240,7 @@ expect_only_at_start :: () {
 check_smooth_window :: () {
     m.set_config_flags(.MSAA_4X_HINT | .WINDOW_ALWAYS_RUN);
     open();
+    choose_expected_lines();
     load_pictures();
     expect_edges("opened", .SMOOTH);
     expect_only_at_start();

@@ -81,7 +81,7 @@ may appear.
 | --- | --- |
 | Triangle, circle, turned texture, thin outline, clipped and half transparent triangle, own shader | Smooth edges and the right area |
 | Two planes that cross in 3D | A smooth line where they meet |
-| 3D lines with a shader and the edges of a model with and without one | Straight ones fill one row and leave the rows beside it black. Slanted ones have levels in between. On Direct3D 12 this needs Windows 11 24H2 and a driver that offers narrow lines. |
+| 3D lines with a shader and the edges of a model with and without one | Straight ones fill one row and leave the rows beside it black. Slanted ones have levels in between. The log says `Expecting 0`. If Direct3D 12 offers no narrow lines, the rows beside a line are exactly 64 of 255 and the log says `Expecting 64`. This happens before Windows 11 24H2 and with older drivers. |
 | Straight rectangle, triangle in a render texture, half of it drawn with the own shader | No level in between |
 | The same after refused calls, a new size, minimizing, a change of vertical sync, and in a second window | The same picture |
 | `clear_window_state(.MSAA_4X_HINT)` without a window | The next window has steps again. |
