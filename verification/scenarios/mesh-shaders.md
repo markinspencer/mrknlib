@@ -101,6 +101,18 @@ In a disposable copy of the project, make one of these changes at a time.
 | Change the shine from 16 to 15, let a lamp that is off shine, or turn normals with `matModel` | `light` |
 | Swap two corners in the normals of the ball | `light`, `outward` |
 
+These changes in `modules/mrknlib/d3d12` fail on Direct3D 12:
+
+| Change | What fails |
+| --- | --- |
+| Start `gl_VertexID` of a mesh behind the vertices of the shapes | `numbers-of-vertices` pixel (40, 10) |
+| Start every group of copies at the first copy of the frame | `copies` pixel (0, 5) |
+| Step to the next copy at each vertex | The copy in a render texture that is read before the frame ends |
+| Use one pipeline for meshes with different arrays | `inputs` and warning 202 of the debug layer |
+| Give missing normals the value 0 | `inputs` pixel (30, 30) |
+| Show the back faces | `mesh 9 has a normal that points inward` |
+| Fill the triangles of `draw_model_wires` | `models` pixel (201, 11) |
+
 ## Check the example
 
 Build and run the [lights example](../../README.md#light-a-scene) for each renderer.

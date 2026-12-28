@@ -208,5 +208,7 @@ These changes in `modules/mrknlib/d3d12` fail on Direct3D 12:
 | Count names that only an unread output, another element or a whole struct touches | `inputs that only an unread output needs are -1` or `the shader does not use ...` |
 | Let `texture2D` take only two arguments | `Too many args in macro texture2D` |
 | Draw billboards without the shader | `billboards` pixel (0, 0) |
+| Leave out the depth test of 3D shapes | `shapes-3d` pixel (20, 20) |
+| Draw 3D lines as triangles, or draw triangles as lines after them | `shapes-3d` and error 611 of the debug layer |
 | Look for the name of the DLL in the program | Four packages with the compiler in place of one |
 | Keep the memory of the values | `4 arrays with 3072 bytes were never released` |
