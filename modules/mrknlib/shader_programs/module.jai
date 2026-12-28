@@ -93,7 +93,7 @@ build :: (stages: [STAGES] Stage_Text, target := Target.VULKAN) -> *Program, err
     for * modules {
         remove_unused(it);
         if target == .HLSL {
-            program.modules[it_index] = with_marked_names(it.words);
+            program.modules[it_index] = prepared_for_translator(it.words);
             continue;
         }
         program.modules[it_index] = it.words;
@@ -375,7 +375,7 @@ add_resources :: (program: *Program, module: *Module, stage: s64) -> error: stri
     }
     for variables_in(module, .UNIFORM) {
         structure := pointed_type(module, it);
-        if module.ids[structure].name != "gl_DefaultUniformBlock" {
+        if module.ids[structure].name != VALUE_BLOCK {
             return tprint("The block '%' is not supported. Write its values as single uniforms.", module.ids[structure].name);
         }
         module.words[module.ids[it].set] = VALUE_SET;

@@ -2,6 +2,8 @@ NAME_MARK :: "g_";
 
 #scope_module
 
+VALUE_BLOCK :: "gl_DefaultUniformBlock";
+
 pack_values :: (module: *Module) {
     for variables_in(module, .UNIFORM) {
         block := pointed_type(module, it);
@@ -9,44 +11,56 @@ pack_values :: (module: *Module) {
     }
     place := HEADER_WORDS;
     while place < module.code {
-        words := array_view(module.words, place, cast(s64) (module.words[place] >> 16));
+        words := next_instruction(module.words, *place);
         if operation_in(words[0]) == {
             case .DECORATE;
                 if cast(Decoration) words[2] == .ARRAY_STRIDE words[3] = xx module.ids[words[1]].stride;
             case .MEMBER_DECORATE;
                 if cast(Decoration) words[3] == .OFFSET words[4] = xx find_member(module, words[1], words[2]).offset;
         }
-        place += words.count;
     }
 }
 
-with_marked_names :: (words: [] u32) -> [] u32 {
-    marked: [..] u32;
-    array_reserve(*marked, words.count * 2);
-    array_add(*marked, ..array_view(words, 0, HEADER_WORDS));
+prepared_for_translator :: (words: [] u32) -> [] u32 {
+    prepared: [..] u32;
+    array_reserve(*prepared, words.count * 2);
+    array_add(*prepared, ..array_view(words, 0, HEADER_WORDS));
+    value_block: u32;
     place := HEADER_WORDS;
     while place < words.count {
-        instruction := array_view(words, place, cast(s64) (words[place] >> 16));
-        place += instruction.count;
-        name := ifx operation_in(instruction[0]) == .NAME then text_at(instruction, 2) else "";
-        if !name {
-            array_add(*marked, ..instruction);
-            continue;
+        instruction := next_instruction(words, *place);
+        if operation_in(instruction[0]) == {
+            case .NAME;
+                name := text_at(instruction, 2);
+                if name == VALUE_BLOCK value_block = instruction[1];
+                if name instruction = named(instruction, 2, tprint("%1%2", NAME_MARK, name));
+            case .MEMBER_NAME;
+                if instruction[1] == value_block {
+                    instruction = named(instruction, 3, tprint("%1%2_%3", NAME_MARK, instruction[2], text_at(instruction, 3)));
+                }
         }
-        text: [..] u32;
-        text.allocator = temp;
-        marked_name := tprint("%%", NAME_MARK, name);
-        array_resize(*text, marked_name.count / size_of(u32) + 1);
-        memcpy(text.data, marked_name.data, marked_name.count);
-        array_add(*marked, cast(u32) (2 + text.count) << 16 | cast(u32) Operation.NAME, instruction[1]);
-        array_add(*marked, ..text);
+        array_add(*prepared, ..instruction);
     }
-    return marked;
+    return prepared;
 }
 
 #scope_file
 
 REGISTER_BYTES :: 16;
+
+next_instruction :: (words: [] u32, place: *s64) -> [] u32 {
+    instruction := array_view(words, place.*, cast(s64) (words[place.*] >> 16));
+    place.* += instruction.count;
+    return instruction;
+}
+
+named :: (instruction: [] u32, first: s64, name: string) -> [] u32 {
+    words := NewArray(first + name.count / size_of(u32) + 1, u32,, temp);
+    words[0] = cast(u32) words.count << 16 | (instruction[0] & 0xffff);
+    for 1..first - 1 words[it] = instruction[it];
+    memcpy(*words[first], name.data, name.count);
+    return words;
+}
 
 pack :: (module: *Module, type: u32) -> bytes: s64 {
     if operation_of(module, type) == {
