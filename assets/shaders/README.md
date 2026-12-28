@@ -1,10 +1,13 @@
-# Lighting shader
+# Lighting shaders
+
+`sun.vs` and `sun.fs` light a mesh with one sun, for the [lighting example](../../examples/external/lighting/main.jai)
+and [Signal Ridge](../../examples/external/ridge/README.md). They are part of mrknlib. The
+[lighting guide](../../modules/mrknlib/lighting.md) explains their values.
 
 `lighting.vs` and `lighting.fs` light a scene with up to four lamps, for the
-[lights example](../../examples/lights.jai). The [lighting guide](../../modules/mrknlib/lighting.md)
-explains their values.
+[lights example](../../examples/lights.jai).
 
-Both files come from
+`lighting.vs` and `lighting.fs` come from
 [raylib 6.2](https://github.com/raysan5/raylib/tree/6.2/examples/shaders/resources/shaders/glsl330)
 without a change to the text.
 

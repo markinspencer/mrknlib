@@ -1,0 +1,22 @@
+#version 330
+
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec3 vertexNormal;
+in mat4 instanceTransform;
+in vec4 instanceTint;
+
+uniform mat4 mvp;
+uniform mat4 matNormal;
+
+out vec2 fragTexCoord;
+out vec3 fragNormal;
+flat out vec4 fragTint;
+
+void main()
+{
+    fragTexCoord = vertexTexCoord;
+    fragNormal = mat3(matNormal)*transpose(inverse(mat3(instanceTransform)))*normalize(vertexNormal);
+    fragTint = instanceTint;
+    gl_Position = mvp*instanceTransform*vec4(vertexPosition, 1.0);
+}
