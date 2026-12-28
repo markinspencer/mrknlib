@@ -74,7 +74,7 @@ build :: (stages: [STAGES] Stage_Text, target := Target.VULKAN) -> *Program, err
         modules[it_index] = read_module(compiled.words);
         if target == .HLSL pack_values(*modules[it_index]);
     }
-    if !error error = join(*modules[0], *modules[1]);
+    if !error error = join(*modules[0], *modules[1], target);
     if !error error = place_outputs(*modules[1]);
     if !error error = compare_uniforms(*modules[0], *modules[1]);
     for * modules if !error error = add_resources(program, it, it_index);
@@ -219,14 +219,14 @@ without_index :: (name: string) -> base: string, index: s64 {
     return String.slice(name, 0, open), index;
 }
 
-join :: (vertex: *Module, fragment: *Module) -> error: string {
+join :: (vertex: *Module, fragment: *Module, target: Target) -> error: string {
     outputs := variables_in(vertex, .OUTPUT);
     next: u32;
     places := NewArray(outputs.count, u32,, allocator = temp);
     for outputs {
         places[it_index] = next;
         vertex.words[vertex.ids[it].location] = next;
-        next += locations_of(vertex, pointed_type(vertex, it));
+        next += locations_of(vertex, pointed_type(vertex, it), target);
     }
     for input: variables_in(fragment, .INPUT) {
         id := *fragment.ids[input];
@@ -308,13 +308,15 @@ place_outputs :: (fragment: *Module) -> error: string {
     return "";
 }
 
-locations_of :: (module: *Module, type: u32) -> u32 {
+locations_of :: (module: *Module, type: u32, target: Target) -> u32 {
     if operation_of(module, type) == {
-        case .TYPE_MATRIX; return operand(module, type, 2);
-        case .TYPE_ARRAY;  return locations_of(module, operand(module, type, 1)) * constant_value(module, operand(module, type, 2));
+        case .TYPE_MATRIX;
+            columns, rows := operand(module, type, 2), operand(module, operand(module, type, 1), 2);
+            return ifx target == .HLSL then rows else columns;
+        case .TYPE_ARRAY;  return locations_of(module, operand(module, type, 1), target) * constant_value(module, operand(module, type, 2));
         case .TYPE_STRUCT;
             count: u32;
-            for 1..operand_count(module, type) - 1 count += locations_of(module, operand(module, type, it));
+            for 1..operand_count(module, type) - 1 count += locations_of(module, operand(module, type, it), target);
             return count;
     }
     return 1;
