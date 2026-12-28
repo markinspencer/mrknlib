@@ -2,7 +2,10 @@
 #import "File";
 #import "File_Utilities";
 #import "Math";
+#import "Process";
 #import "String";
+#import "System";
+compiler :: #import "mrknlib/shader_compiler";
 programs :: #import "mrknlib/shader_programs";
 translator :: #import "mrknlib/shader_translator";
 paths :: #import "mrknlib/package_paths";
@@ -37,9 +40,9 @@ translated :: (vertex: string, fragment: string) -> Translated {
     return result;
 }
 
-refusal_of :: (fragment: string) -> string {
-    result, error := try_to_translate(programs.DEFAULT_VERTEX_STAGE, fragment);
-    require(xx error, "Direct3D 12 took a shader that it cannot run");
+refusal_of :: (vertex: string, fragment: string) -> string {
+    result, error := try_to_translate(vertex, fragment);
+    require(xx error, "Direct3D 12 took a shader that it cannot run: %", fragment);
     require(!result.code.stages[0].count && !result.code.stages[1].count, "a refused shader left code behind");
     release(*result);
     return error;
@@ -95,6 +98,19 @@ check_names :: () {
     print("Names that HLSL knows\n");
 }
 
+check_similar_names :: () {
+    similar := translated(programs.DEFAULT_VERTEX_STAGE, ONE_UNDERSCORE_APART);
+    defer release(*similar);
+    set_bytes(similar.program, "a", 10);
+    set_bytes(similar.program, "_a", 20);
+    set_bytes(similar.program, "pair.a", 30);
+    set_bytes(similar.program, "pair._a", 40);
+    picture := draw(similar, WHOLE_PICTURE);
+    expect(picture, "similar names", 8, 0, .[10, 20, 0]);
+    expect(picture, "similar names", 8, 15, .[30, 40, 255]);
+    print("Similar names\n");
+}
+
 check_nested_values :: () {
     nested := translated(programs.DEFAULT_VERTEX_STAGE, NESTED);
     defer release(*nested);
@@ -125,6 +141,26 @@ check_stages_that_differ :: () {
     print("Stages that differ\n");
 }
 
+check_matrices :: () {
+    matrices := translated(WRITES_MATRICES, READS_MATRICES);
+    defer release(*matrices);
+    picture := draw(matrices, WHOLE_PICTURE);
+    shown := ([3] u8).[.[40, 50, 60], .[7, 8, 70], .[80, 81, 82], .[90, 91, 92], .[100, 101, 102], .[90, 0, 0], .[91, 0, 0], .[92, 0, 0]];
+    for shown expect(picture, "matrices", 8, it_index, it);
+
+    columns := translated(READS_A_COLUMN, SHOWS_NUMBERS);
+    defer release(*columns);
+    corners := WHOLE_PICTURE;
+    for * corners it.transform = .[.{0.2, 0.4, 0.6, 0}, .{0, 0, 0, 0}, .{0, 0, 0, 0}, .{0.8, 0.6, 0.4, 0}];
+    picture = draw(columns, corners);
+    expect(picture, "columns of a copy", BELOW_THE_DIAGONAL, 8, .[51, 102, 153]);
+    expect(picture, "columns of a copy", ABOVE_THE_DIAGONAL, 8, .[204, 153, 102]);
+    print("Matrices\n");
+}
+
+BELOW_THE_DIAGONAL :: 15;
+ABOVE_THE_DIAGONAL :: 0;
+
 check_numbers :: () {
     numbered := translated(NUMBERED, SHOWS_NUMBERS);
     defer release(*numbered);
@@ -132,8 +168,6 @@ check_numbers :: () {
     corners: [9] Corner;
     for rectangle(-1, 0, -1, 1) corners[3 + it_index] = it;
     picture := draw(numbered, corners, .{first_vertex = 3, first_instance = 5}, copies = 2);
-    BELOW_THE_DIAGONAL :: 15;
-    ABOVE_THE_DIAGONAL :: 0;
     expect(picture, "numbers", BELOW_THE_DIAGONAL, 6, .[3, 5, 0]);
     expect(picture, "numbers", ABOVE_THE_DIAGONAL, 1, .[6, 5, 0]);
     expect(picture, "numbers", BELOW_THE_DIAGONAL, 14, .[3, 6, 0]);
@@ -171,29 +205,45 @@ check_partly_set_variables :: () {
     print("Partly set variables\n");
 }
 
+Refusal :: struct {
+    fault: string;
+    line_of_fault: s64;
+    words: [] string;
+}
+
 check_refusals :: () {
-    looking_up :: (call: string) -> string { return replace(UNEVEN_LOOP, "LOOK_UP", call); }
-    LINE_OF_THE_CALL :: 7;
-    PLAIN :: string.["texture(texture0, place)", "dFdx(place)"];
-    for PLAIN {
-        error := refusal_of(looking_up(it));
-        expected := tprint("%test.fs:%: Direct3D 12 cannot run texture() or dFdx() in a loop that takes a different number of steps for each pixel. Use textureLod() or textureGrad() there.",
-                           REFUSED_FRAGMENT, LINE_OF_THE_CALL);
-        require(error == expected, "the error is '%'", error);
+    faulty :: (fault: string) -> string { return replace(FAULTY, "FAULT", fault); }
+    FIRST_LINE :: 9;
+    UNEVEN :: string.["texture()", "dFdx()", "dFdy()", "fwidth()", "textureLod()", "textureGrad()"];
+    refusals := Refusal.[
+        .{"while (x < 1.0) {\n    x += 0.1;\n    x += texture(texture0, vec2(x)).r;\n    }", 3, UNEVEN},
+        .{"while (x < 1.0) {\n    x += 0.1;\n    x += dFdy(x);\n    }", 3, UNEVEN},
+        .{"x += 1.0;\n\n    while (x < texture(texture0, vec2(x)).r) x += 0.1;", 3, UNEVEN},
+        .{"vec4 color = vec4(x);\n    color[part] = 1.0;\n    x = color.r;", 2, .["write", "vector or matrix"]},
+        .{"x += 1.0;\n    x += float(part/0);", 2, .["integer division by zero"]},
+        .{"x += 1.0;\n\n    while (x < float(part/0)) x += 1.0;", 3, .["integer division by zero"]},
+        .{"do {\n    x += 1.0;\n\n    } while (x < float(part/0));", 4, .["integer division by zero"]},
+        .{"x += 1.0;\n\n    for (;;) {\n    x += 1.0;\n    }", 3, .["infinite loop"]},
+        .{"for (int i = 0; i < 3; i++) {\n    x += 1.0;\n\n    while (true) x += 1.0;\n    }", 4, .["infinite loop"]}
+    ];
+    for refusals {
+        error := refusal_of(programs.DEFAULT_VERTEX_STAGE, faulty(it.fault));
+        require(begins_with(error, tprint("%test.fs:%: ", REFUSED_FRAGMENT, FIRST_LINE + it.line_of_fault - 1)), "line % of '%' gives '%'", it.line_of_fault, it.fault, error);
+        for word: it.words require(contains(error, word), "'%' is not in '%'", word, error);
     }
-    WAYS_OUT :: string.["textureLod(texture0, place, 0.0)", "textureGrad(texture0, place, vec2(0.0), vec2(0.0))"];
+    error := refusal_of(programs.DEFAULT_VERTEX_STAGE, NO_RETURN);
+    require(begins_with(error, #run tprint("%test.fs:4: 'half_of'", REFUSED_FRAGMENT)), "a missing return gives '%'", error);
+    error = refusal_of(WRITES_A_STRUCT, READS_A_PART_OF_A_STRUCT);
+    require(begins_with(error, #run tprint("%test.fs: Direct3D 12", REFUSED_FRAGMENT)) && contains(error, "matrix inside a struct"), "an error without a line is '%'", error);
+
+    WAYS_OUT :: string.["while (x < 1.0) x += 0.1 + textureLod(texture0, vec2(x), 0.0).r;",
+                        "while (x < 1.0) x += 0.1 + textureGrad(texture0, vec2(x), vec2(0.0), vec2(0.0)).r;",
+                        "float change = dFdy(x); while (x < 1.0) x += 0.1 + change;",
+                        "vec4 color = vec4(x); for (int i = 0; i < 4; i++) color[i] = 1.0 - color[i]; x = color[part];"];
     for WAYS_OUT {
-        result := translated(programs.DEFAULT_VERTEX_STAGE, looking_up(it));
+        result := translated(programs.DEFAULT_VERTEX_STAGE, faulty(it));
         release(*result);
     }
-    writing :: (line: string) -> string { return replace(WRITES_A_PART, "WRITING", line); }
-    error := refusal_of(writing("color[part] = 1.0;"));
-    require(error == #run tprint("%test.fs:7: Direct3D 12 cannot write to a part of a vector or matrix whose index is only known while drawing. Write the whole value or use a list.", REFUSED_FRAGMENT),
-            "the error is '%'", error);
-    in_a_loop := translated(programs.DEFAULT_VERTEX_STAGE, writing("for (int i = 0; i < 4; i++) color[i] = 1.0 - color[i];"));
-    release(*in_a_loop);
-    error = refusal_of(NO_RETURN);
-    require(begins_with(error, #run tprint("%test.fs:", REFUSED_FRAGMENT)) && contains(error, "'half_of'"), "the error is '%'", error);
     print("Refused shaders\n");
 }
 
@@ -213,8 +263,7 @@ check_libraries :: () {
     folder := paths.executable_directory();
     library := tprint("%%", folder, translator.TRANSLATOR);
     aside := tprint("%%", folder, "aside.dll");
-    stages := programs.Stage_Text.[.{programs.DEFAULT_VERTEX_STAGE, "test.vs"}, .{programs.DEFAULT_FRAGMENT_STAGE, "test.fs"}];
-    program, _ := programs.build(stages, .HLSL);
+    program, _ := programs.build(DEFAULT_STAGES, .HLSL);
     defer programs.free_program(program);
     error_now :: () -> string #expand {
         code, error := translator.translate(.[.{program.modules[0], "test.vs"}, .{program.modules[1], "test.fs"}]);
@@ -242,13 +291,49 @@ check_libraries :: () {
     print("Libraries\n");
 }
 
+DEFAULT_STAGES :: programs.Stage_Text.[.{programs.DEFAULT_VERTEX_STAGE, "test.vs"}, .{programs.DEFAULT_FRAGMENT_STAGE, "test.fs"}];
+LINE_CALL :: "shaderc_compile_options_set_generate_debug_info";
+
+check_shader_compiler :: () {
+    library := tprint("%%", paths.executable_directory(), compiler.LIBRARY);
+    aside := tprint("%%", paths.executable_directory(), "aside.dll");
+    content, ok := read_entire_file(library);
+    require(ok && contains(content, LINE_CALL), "% has no %", library, LINE_CALL);
+    require(file_move(library, aside), "% cannot be moved", library);
+    copy_file(tprint("%%", paths.executable_directory(), "SDL3.dll"), library);
+    _, with_another_library := programs.build(DEFAULT_STAGES);
+    still_open := Win.GetModuleHandleA(compiler.LIBRARY) != null;
+    if !still_open write_entire_file(library, replace(content, LINE_CALL, "shaderc_compile_options_set_generate_debug_inf0"));
+    result, output, errors := run_command(get_path_of_running_executable(), WITHOUT_LINE_CALL, capture_and_return_output = true);
+    used := tprint("%%", paths.executable_directory(), "used.dll");
+    if file_exists(used) file_delete(used);
+    file_move(library, used);
+    require(file_move(aside, library), "% cannot be moved back", library);
+    file_delete(used);
+    require(contains(with_another_library, "is not a shaderc library that fits"), "with another library the error is '%'", with_another_library);
+    require(!still_open, "a library that does not fit stays open");
+    require(result.exit_code == 0, "without the call for line information: %%", output, errors);
+    print("Shader compiler\n");
+}
+
+WITHOUT_LINE_CALL :: "without-line-call";
+
+check_without_line_call :: () {
+    for 1..2 {
+        _, error := programs.build(DEFAULT_STAGES);
+        require(!error, "Vulkan needs a call that only Direct3D 12 uses: %", error);
+        _, error = programs.build(DEFAULT_STAGES, .HLSL);
+        require(contains(error, LINE_CALL), "Direct3D 12 does not name the missing call: '%'", error);
+    }
+}
+
 check_memory :: () {
     for 0..1 {
         allocations_before_this_call_will_not_be_considered_leaks();
         auto_release_temp();
         whole := translated(NUMBERED, SHOWS_NUMBERS);
         release(*whole);
-        refusal_of(NO_RETURN);
+        refusal_of(programs.DEFAULT_VERTEX_STAGE, NO_RETURN);
         translator.unload();
     }
     report := make_leak_report();
@@ -257,32 +342,45 @@ check_memory :: () {
     print("Memory\n");
 }
 
-Text :: struct { name, text: string; }
+Text :: struct {
+    name, text, refusal: string;
+    translated: bool;
+}
+
+VERSION :: "#version";
 
 texts_in :: (file: string) -> [] Text {
     texts: [..] Text;
     content, ok := read_entire_file(file);
     require(ok, "cannot read %", file);
     if !ends_with(file, ".jai") {
-        array_add(*texts, .{file, content});
+        array_add(*texts, .{name = file, text = content});
         return texts;
     }
     content = replace(content, "\r\n", "\n");
-    blocks := split(content, "#string GLSL\n");
-    for 1..blocks.count - 1 array_add(*texts, .{tprint("% block %", file, it), slice(blocks[it], 0, find_index_from_left(blocks[it], "\nGLSL") + 1)});
-    strings := split(content, "\"#version");
+    blocks := split(content, "#string ");
+    for 1..blocks.count - 1 {
+        _, tag, rest := split_from_left(blocks[it], #char "\n");
+        text := slice(rest, 0, find_index_from_left(rest, tprint("\n%", tag)) + 1);
+        if contains(text, "void main(") array_add(*texts, .{name = tprint("% block %", file, it), text = text});
+    }
+    strings := split(content, #run tprint("\"%", VERSION));
     for 1..strings.count - 1 {
         text := slice(strings[it], 0, find_index_from_left(strings[it], "\""));
-        array_add(*texts, .{tprint("% string %", file, it), tprint("#version%", replace(text, "\\n", "\n"))});
+        array_add(*texts, .{name = tprint("% string %", file, it), text = tprint("%%", VERSION, replace(text, "\\n", "\n"))});
     }
+    require(texts.count || !contains(content, VERSION), "no shader of % was found", file);
     return texts;
 }
 
-translate_what_vulkan_takes :: (vertex: Text, fragment: Text) -> bool {
+translate_what_vulkan_takes :: (vertex: *Text, fragment: *Text) -> bool {
     auto_release_temp();
     stages := programs.Stage_Text.[.{vertex.text, vertex.name}, .{fragment.text, fragment.name}];
     for_vulkan, refused := programs.build(stages);
-    if refused return false;
+    if refused {
+        for (*Text).[vertex, fragment] if !it.refusal it.refusal = copy_string(split(refused, "\n")[0]);
+        return false;
+    }
     program, error := programs.build(stages, .HLSL);
     require(!error, "% with %: %", vertex.name, fragment.name, error);
     require(same_names(program, for_vulkan), "% with % has other names on Vulkan", vertex.name, fragment.name);
@@ -293,6 +391,7 @@ translate_what_vulkan_takes :: (vertex: Text, fragment: Text) -> bool {
     check_layout(result);
     try_pipeline(result);
     release(*result);
+    vertex.translated, fragment.translated = true, true;
     return true;
 }
 
@@ -307,52 +406,71 @@ same_names :: (a: *programs.Program, b: *programs.Program) -> bool {
     return true;
 }
 
-DEFAULTS :: Text.[.{"the default vertex stage", programs.DEFAULT_VERTEX_STAGE}, .{"the default fragment stage", programs.DEFAULT_FRAGMENT_STAGE}];
-
-translate_group :: (texts: [] Text) -> count: s64 {
-    vertices, fragments: [..] Text;
-    array_add(*vertices, DEFAULTS[0]);
-    array_add(*fragments, DEFAULTS[1]);
-    for texts array_add(ifx contains(it.text, "gl_Position") then *vertices else *fragments, it);
+translate_group :: (texts: [] Text) -> programs_with_a_text: s64 {
+    default_vertex := Text.{name = "the default vertex stage", text = programs.DEFAULT_VERTEX_STAGE};
+    default_fragment := Text.{name = "the default fragment stage", text = programs.DEFAULT_FRAGMENT_STAGE};
+    vertices, fragments: [..] *Text;
+    for * texts array_add(ifx contains(it.text, "gl_Position") then *vertices else *fragments, it);
     count := 0;
+    for vertices   if translate_what_vulkan_takes(it, *default_fragment) count += 1;
+    for fragments  if translate_what_vulkan_takes(*default_vertex, it) count += 1;
     for vertex: vertices for fragment: fragments if translate_what_vulkan_takes(vertex, fragment) count += 1;
+    for texts if !it.translated print("  Vulkan refuses %: %\n", it.name, it.refusal);
     return count;
+}
+
+translate_files :: (folder: string) -> count: s64, files: [] string {
+    count := 0;
+    files: [..] string;
+    for file: file_list(folder) {
+        is_glsl := ends_with(file, ".fs") || ends_with(file, ".vs");
+        if !is_glsl && !ends_with(file, ".jai") continue;
+        if path_filename(file) == "shader_translator_cases.jai" || path_filename(file) == "shader_translator.jai" continue;
+        texts: [..] Text;
+        array_add(*texts, ..texts_in(file));
+        fragment := tprint("%.fs", path_strip_extension(file));
+        vertex := tprint("%.vs", path_strip_extension(file));
+        if file == vertex && file_exists(fragment) continue;
+        if file == fragment && file_exists(vertex) array_add(*texts, ..texts_in(vertex));
+        in_file := translate_group(texts);
+        if !in_file continue;
+        count += in_file;
+        array_add(*files, path_filename(file));
+    }
+    return count, files;
 }
 
 check_repository :: () {
+    KNOWN_FILES :: string.["effects.jai", "sky.jai", "own_shaders.jai", "mesh_shaders.jai", "cubemaps.jai", "lighting.fs"];
+    require(translate_group(.[]) == 0 && translate_group(.[.{name = "a text without a shader", text = "void"}]) == 0,
+            "programs without a shader of the repository are counted");
     count := 0;
-    for folder: string.["examples", "verification/fixtures", "assets/shaders"] {
-        for file: file_list(folder) {
-            if path_filename(file) == "shader_translator_cases.jai" continue;
-            if ends_with(file, ".jai") count += translate_group(texts_in(file));
-        }
-        count += translate_files(folder);
+    files: [..] string;
+    for string.["examples", "verification/fixtures", "assets/shaders"] {
+        in_folder, files_in_folder := translate_files(it);
+        count += in_folder;
+        array_add(*files, ..files_in_folder);
     }
-    require(count >= 100, "only % programs of the repository were translated", count);
-    print("% programs of the repository\n", count);
-}
-
-translate_files :: (folder: string) -> count: s64 {
-    count := 0;
-    for file: file_list(folder) if ends_with(file, ".fs") || ends_with(file, ".vs") {
-        texts: [..] Text;
-        array_add(*texts, ..texts_in(file));
-        vertex := tprint("%.vs", slice(file, 0, file.count - 3));
-        if vertex != file && file_exists(vertex) array_add(*texts, ..texts_in(vertex));
-        count += translate_group(texts);
-    }
-    return count;
+    for KNOWN_FILES require(array_find(files, it), "no shader of % was translated", it);
+    print("% programs of the repository from % files\n", count, files.count);
 }
 
 main :: () {
     args := get_command_line_arguments();
+    if args.count == 2 && args[1] == WITHOUT_LINE_CALL {
+        check_without_line_call();
+        return;
+    }
     devices :: string.["hardware", "software"];
     require(args.count >= 2 && array_find(devices, args[1]), "expected hardware or software and an optional folder with GLSL files");
     folder := ifx args.count > 2 then args[2] else "";
+    check_shader_compiler();
     open_device(args[1] == "software");
     check_names();
+    check_similar_names();
     check_nested_values();
     check_stages_that_differ();
+    check_matrices();
     check_numbers();
     check_directions();
     check_not_a_number();
@@ -363,9 +481,9 @@ main :: () {
     check_memory();
     check_repository();
     if folder {
-        count := translate_files(folder);
-        require(count > 0, "there are no GLSL programs in %", folder);
-        print("% programs in %\n", count, folder);
+        count, files := translate_files(folder);
+        require(count > 0, "no GLSL file in % was translated", folder);
+        print("% programs in % from % files\n", count, folder, files.count);
     }
     print("% offsets, % registers and % inputs compared with the compiled shaders\n", compared.offsets, compared.registers, compared.inputs);
     print("PASS shader translator\n");

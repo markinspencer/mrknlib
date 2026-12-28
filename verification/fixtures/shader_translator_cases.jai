@@ -19,10 +19,20 @@ void main() {
 }
 GLSL
 
+ONE_UNDERSCORE_APART :: #string GLSL
+#version 330
+struct Pair { float a, _a; };
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform float a, _a;
+uniform Pair pair;
+void main() { finalColor = fragTexCoord.x < 0.5 ? vec4(a, _a, 0.0, 1.0) : vec4(pair.a, pair._a, 1.0, 1.0); }
+GLSL
+
 NESTED :: #string GLSL
 #version 330
 struct Lamp { bool on; vec3 color; vec2 size; float power[2]; mat3 turn; };
-struct Room { vec2 area; Lamp lamps[2]; ivec3 steps; float height; };
+struct Room { vec2 area; Lamp lamps[2]; float height; ivec3 steps; };
 in vec2 fragTexCoord;
 out vec4 finalColor;
 uniform float first;
@@ -76,6 +86,75 @@ flat in float first;
 in vec3 color;
 out vec4 finalColor;
 void main() { finalColor = vec4(smoothly, first, color.g, 1.0); }
+GLSL
+
+WRITES_MATRICES :: #string GLSL
+#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+out mat2x3 narrow;
+out mat4x2 wide[2];
+out float after;
+out mat3 turn;
+out vec2 fragTexCoord;
+void main() {
+    narrow = mat2x3(10, 20, 30, 40, 50, 60)/255.0;
+    wide[0] = mat4x2(0.0);
+    wide[1] = mat4x2(1, 2, 3, 4, 5, 6, 7, 8)/255.0;
+    after = 70.0/255.0;
+    turn = mat3(80, 81, 82, 90, 91, 92, 100, 101, 102)/255.0;
+    fragTexCoord = vertexTexCoord;
+    gl_Position = vec4(vertexPosition, 1.0);
+}
+GLSL
+
+READS_MATRICES :: #string GLSL
+#version 330
+in mat2x3 narrow;
+in mat4x2 wide[2];
+in float after;
+in mat3 turn;
+in vec2 fragTexCoord;
+out vec4 finalColor;
+void main() {
+    int shown = int(fragTexCoord.x*16.0);
+    vec3 color = vec3(0.0);
+    if (shown == 0) color = narrow[1];
+    if (shown == 1) color = vec3(wide[1][3], after);
+    if (shown >= 2 && shown < 5) color = turn[shown - 2];
+    if (shown >= 5 && shown < 8) color.r = turn[1][shown - 5];
+    finalColor = vec4(color, 1.0);
+}
+GLSL
+
+READS_A_COLUMN :: #string GLSL
+#version 330
+in vec3 vertexPosition;
+in mat4 instanceTransform;
+flat out vec3 numbers;
+void main() {
+    numbers = instanceTransform[gl_VertexID].rgb;
+    gl_Position = vec4(vertexPosition, 1.0);
+}
+GLSL
+
+WRITES_A_STRUCT :: #string GLSL
+#version 330
+struct Surface { mat3 turn; float height; };
+in vec3 vertexPosition;
+out Surface surface;
+void main() {
+    surface = Surface(mat3(1.0), 0.5);
+    gl_Position = vec4(vertexPosition, 1.0);
+}
+GLSL
+
+READS_A_PART_OF_A_STRUCT :: #string GLSL
+#version 330
+struct Surface { mat3 turn; float height; };
+in Surface surface;
+out vec4 finalColor;
+void main() { finalColor = vec4(surface.turn[1][int(gl_FragCoord.x)%3]); }
 GLSL
 
 NUMBERED :: #string GLSL
@@ -133,27 +212,17 @@ void main() {
 }
 GLSL
 
-UNEVEN_LOOP :: #string GLSL
+FAULTY :: #string GLSL
 #version 330
 in vec2 fragTexCoord;
 out vec4 finalColor;
 uniform sampler2D texture0;
-void main() {
-    vec2 place = fragTexCoord;
-    float height = 0.0; while (height < place.y) { height += 0.1; place.y -= LOOK_UP.r; }
-    finalColor = vec4(place, 0.0, 1.0);
-}
-GLSL
-
-WRITES_A_PART :: #string GLSL
-#version 330
-in vec4 fragColor;
-out vec4 finalColor;
 uniform int part;
 void main() {
-    vec4 color = fragColor;
-    WRITING
-    finalColor = color;
+    float x = fragTexCoord.x;
+
+    FAULT
+    finalColor = vec4(x);
 }
 GLSL
 
