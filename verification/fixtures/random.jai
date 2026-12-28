@@ -1,5 +1,6 @@
 #import "Basic";
 #import "Process";
+#import "Sort";
 #import "System";
 Caller_Random :: #import "Random";
 mrknlib :: #import "mrknlib";
@@ -62,8 +63,11 @@ check_sequence :: (count: s64, low: s32, high: s32) {
     require(values.count == count, "sequence held % of % values", values.count, count);
     for value, index: values {
         require(value >= min(low, high) && value <= max(low, high), "sequence value % is outside % to %", value, low, high);
-        for index + 1..values.count - 1 require(values[it] != value, "sequence repeated %", value);
     }
+    sorted := array_copy(values);
+    defer array_free(sorted);
+    quick_sort(sorted, (value) => value);
+    for 1..count - 1 require(sorted[it - 1] != sorted[it], "sequence repeated %", sorted[it]);
 }
 
 check_rejected :: (count: s64, low: s32, high: s32) {
@@ -71,6 +75,20 @@ check_rejected :: (count: s64, low: s32, high: s32) {
     require(error.count > 0 && values.count == 0 && values.data == null,
         "sequence of % from % to % was accepted", count, low, high);
     print("Rejected % values from % to %: %\n", count, low, high, error);
+}
+
+heap: Allocator;
+
+refuse_large_requests :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    if (mode == .ALLOCATE || mode == .RESIZE) && size > 4_000_000 return null;
+    return heap.proc(mode, size, old_size, old_memory, heap.data);
+}
+
+check_little_memory :: () {
+    heap = context.allocator;
+    push_allocator(.{refuse_large_requests, null});
+    check_sequence(100_000, 1, 100_000);
+    check_rejected(100_000, LOWEST, HIGHEST);
 }
 
 first_values_vary :: () -> bool {
@@ -128,6 +146,7 @@ main :: () {
     check_rejected(12, 5, -5);
     check_rejected(-1, 1, 6);
     check_rejected(0x1_0000_0001, LOWEST, HIGHEST);
+    check_little_memory();
 
     Caller_Random.random_seed(cast(u64) 9);
     undisturbed := Caller_Random.random_get();

@@ -15,13 +15,24 @@ load_random_sequence :: (count: s64, min: int, max: int) -> [] s32, error: strin
         return .[], tprint("Cannot draw % distinct integers from a range of %.", count, available);
     }
 
+    if !has_memory_for_sequence(count, available) {
+        return .[], tprint("There is not enough memory for % distinct integers.", count);
+    }
+
     values := NewArray(count, s32, false);
-    moved: Table(s64, s64);
-    defer deinit(*moved);
-    for index: 0..count - 1 {
-        chosen := index + random_offset(available - index);
-        values[index] = cast(s32) (smallest + offset_at(*moved, chosen));
-        table_set(*moved, chosen, offset_at(*moved, index));
+    for * values it.* = cast(s32) (smallest + it_index);
+    moved_from_beyond: Table(s64, s32);
+    defer deinit(*moved_from_beyond);
+    for * values {
+        chosen := it_index + random_offset(available - it_index);
+        if chosen < count {
+            swap(it, *values[chosen]);
+            continue;
+        }
+        known := table_find_pointer(*moved_from_beyond, chosen);
+        value := ifx known then known.* else cast(s32) (smallest + chosen);
+        table_set(*moved_from_beyond, chosen, it.*);
+        it.* = value;
     }
     return values, "";
 }
@@ -53,7 +64,10 @@ clock_seed :: () -> u32 {
     return cast,trunc(u32) (to_nanoseconds(current_time_consensus()) ^ to_nanoseconds(current_time_monotonic()));
 }
 
-offset_at :: (moved: *Table(s64, s64), position: s64) -> s64 {
-    offset := table_find_pointer(moved, position);
-    return ifx offset then offset.* else position;
+has_memory_for_sequence :: (count: s64, available: s64) -> bool {
+    MOST_TABLE_BYTES_PER_NUMBER :: 128;
+    memory := alloc(count * size_of(s32) + min(count, available - count) * MOST_TABLE_BYTES_PER_NUMBER);
+    if !memory return false;
+    free(memory);
+    return true;
 }

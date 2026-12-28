@@ -270,7 +270,7 @@ Guide: [Random numbers](random.md). Do not use them for passwords.
 | --- | --- | --- |
 | `set_random_seed :: (seed: u32)` | Starts the numbers at a fixed place, so each run gives the same ones. | `SetRandomSeed` |
 | `get_random_value :: (min: int, max: int) -> s32` | A whole number from `min` to `max`. Both can come. The order of the two does not matter. | `GetRandomValue` |
-| `load_random_sequence :: (count: s64, min: int, max: int) -> [] s32, error: string` | `count` different numbers from `min` to `max` in random order. Fails if the range has fewer numbers or `count` is negative. Free them with `array_free`. | `LoadRandomSequence` |
+| `load_random_sequence :: (count: s64, min: int, max: int) -> [] s32, error: string` | `count` different numbers from `min` to `max` in random order. Fails if the range has fewer numbers, `count` is negative or the memory is not enough. Free them with `array_free`. | `LoadRandomSequence` |
 
 ## Log
 
