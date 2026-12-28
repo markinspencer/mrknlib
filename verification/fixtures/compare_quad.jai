@@ -20,14 +20,14 @@ quad_frame :: (scene: Comparison_Scene, serialized: bool) -> Compare_Frame {
 
 quad_case :: (config: Compare_Config, workload: Workload, scene: Comparison_Scene, title: string) {
     scene := scene;
-    objects := NewArray(workload.count, mrknlib.Mesh_Instance);
+    objects := NewArray(workload.count, Mesh_Copy);
     defer free(objects.data);
     scene.camera, scene.visible = set_scene(objects, workload.sparse);
     scene.objects = copies_of(objects);
     defer free_copies(scene.objects);
     numbers := camera_numbers(scene.camera, CLIP_NEAR, CLIP_FAR);
     camera_hash := Hash.fnv1a_hash(numbers.data, size_of(type_of(numbers)));
-    object_hash := Hash.fnv1a_hash(objects.data, objects.count * size_of(mrknlib.Mesh_Instance));
+    object_hash := Hash.fnv1a_hash(objects.data, objects.count * size_of(Mesh_Copy));
     mesh_hash := Hash.fnv1a_hash(VERTICES.data, size_of(type_of(VERTICES)));
     index_hash := Hash.fnv1a_hash(INDICES.data, size_of(type_of(INDICES)));
     pixel_hash := Hash.fnv1a_hash(PIXELS.data, size_of(type_of(PIXELS)));

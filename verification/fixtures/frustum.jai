@@ -6,7 +6,7 @@ capture :: #import,dir "capture";
 #load "renderer_check.jai";
 #load "mesh_shared.jai";
 
-Instance :: mrknlib.Mesh_Instance;
+Instance :: Mesh_Copy;
 Color :: mrknlib.Color;
 RGB :: [3] u8;
 

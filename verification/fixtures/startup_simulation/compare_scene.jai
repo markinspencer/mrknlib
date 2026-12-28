@@ -21,6 +21,10 @@ Mesh_Vertex :: struct {
     u, v: float32;
 }
 
+Pose :: struct {
+    x, y, z, offset: mrknlib.Vector3;
+}
+
 Grid :: struct {
     vertices, indices: s64;
 }
@@ -31,18 +35,9 @@ Mesh_Source :: struct {
     pixels: [24] u8;
 }
 
-Mesh_Input :: struct {
-    vertex_bytes, indices: s64;
-}
-
-Scene_Mesh :: struct {
-    allocation: s64;
-    using input: Mesh_Input;
-}
-
 Scene :: struct {
-    meshes: [] Scene_Mesh;
-    poses: [] mrknlib.Transform3;
+    meshes: [] mrknlib.Mesh;
+    poses: [] Pose;
     texture: mrknlib.Texture2D;
 }
 
@@ -99,20 +94,21 @@ camera_numbers :: (_camera: mrknlib.Camera3D, _near: float32, _far: float32) -> 
     return numbers;
 }
 
-mesh_input :: (vertices: [] Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {
-    return .{vertices.count * (ifx lit then 32 else 20), indices.count};
+arrays_from :: (vertices: [] Mesh_Vertex, indices: [] u32) -> mrknlib.Mesh {
+    return .{vertex_bytes = vertices.count * 20, indices = indices.count};
 }
 
-create_scene_mesh :: (input: Mesh_Input) -> Scene_Mesh {
+create_scene_mesh :: (source: mrknlib.Mesh) -> mrknlib.Mesh {
     clock += CREATION_TICKS;
-    index := native_work().allocations;
-    mrknlib.native_allocated(xx (index + 1), input.vertex_bytes + input.indices * 4, 1);
-    mrknlib.native_mapped(index);
-    mrknlib.native_unmapped(index);
-    return .{index, input};
+    mesh := source;
+    mesh.allocation = native_work().allocations;
+    mrknlib.native_allocated(xx (mesh.allocation + 1), mesh.vertex_bytes + mesh.indices * 4, 1);
+    mrknlib.native_mapped(mesh.allocation);
+    mrknlib.native_unmapped(mesh.allocation);
+    return mesh;
 }
 
-release_scene_mesh :: (mesh: Scene_Mesh) {
+release_scene_mesh :: (mesh: mrknlib.Mesh) {
     mrknlib.native_freed(mesh.allocation);
 }
 

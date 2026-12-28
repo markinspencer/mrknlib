@@ -119,7 +119,7 @@ check_orthographic_camera :: (directory: string, quad: Mesh) {
     draw_square(.{7, 0, -90}, 1, ORANGE);
     draw_square(.{0, 0, 0}, 1, BLUE);
     draw_square(.{0, 0, -10}, 2, RED);
-    accept(#code draw_copies(quad, colored(WHITE), Mesh_Instance.[
+    accept(#code draw_copies(quad, colored(WHITE), Mesh_Copy.[
         .{transform = .{offset = .{-7, -3, -40}}, tint = GOLD}, .{transform = .{offset = .{10, 3, 2}}, tint = GOLD},
         .{transform = .{offset = .{-12, 3, 0}}, tint = HIDDEN}, .{transform = .{offset = .{0, 3, 6}}, tint = HIDDEN}
     ], cull = true));

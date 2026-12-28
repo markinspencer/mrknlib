@@ -44,6 +44,7 @@ TIMING_PATHS = (
     "verification/fixtures/benchmark*.jai", "verification/fixtures/large_mesh*.jai",
     "verification/fixtures/compare_*.jai", "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
     "verification/fixtures/lighting", "verification/fixtures/lighting_scene.jai", "verification/fixtures/mesh_shared.jai",
+    "verification/fixtures/sunlight.jai",
     ":(exclude,glob,icase)**/*.md",
     *(f":(exclude,glob){MODULE}{name}" for name in (
         "input.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",

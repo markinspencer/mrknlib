@@ -15,7 +15,7 @@ PIXELS :: u8.[
     255,   0, 255, 255,  255, 255,   0, 255
 ];
 
-set_scene :: (objects: [] mrknlib.Mesh_Instance, sparse: bool) -> mrknlib.Camera3D, s64 {
+set_scene :: (objects: [] Mesh_Copy, sparse: bool) -> mrknlib.Camera3D, s64 {
     grid := grid_for(objects.count);
     reference_grid = grid;
     reference_sparse = sparse;

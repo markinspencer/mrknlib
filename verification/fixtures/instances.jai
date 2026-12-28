@@ -7,7 +7,7 @@ capture :: #import,dir "capture";
 #load "renderer_check.jai";
 #load "mesh_shared.jai";
 
-Instance :: mrknlib.Mesh_Instance;
+Instance :: Mesh_Copy;
 MAGENTA :: mrknlib.Color.{255, 0, 255, 255};
 QUAD :: Mesh_Vertex.[
     .{.{-1, -1, 1}, .{0, 1}}, .{.{1, -1, 1}, .{1, 1}},

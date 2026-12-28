@@ -11,14 +11,14 @@ INDICES :: u32.[
     18, 20, 19,  18, 21, 20
 ];
 
-V :: m.Lit_Mesh_Vertex;
+V :: Lit_Vertex;
 FRONT :: m.Vector3.{0, 0, 1};
 DARK :: m.Color.{17, 24, 39, 255};
 TINT :: m.Color.{255, 170, 255, 255};
 TEXEL :: u8.[200, 120, 80, 0];
 OPAQUE_TEXEL :: u8.[200, 120, 80, 255];
-LIGHT :: m.Directional_Light.{direction = .{0, 0, 3}, intensity = 0.75, ambient = 0.25};
-BASE_POSE :: m.Transform3.{offset = .{0, 0, -4}};
+LIGHT :: Sunlight.{direction = .{0, 0, 3}, intensity = 0.75, ambient = 0.25};
+BASE_POSE :: Pose.{offset = .{0, 0, -4}};
 
 surface :: () -> [SURFACE_COUNT] V {
     return V.[
@@ -48,7 +48,8 @@ unlit_surface :: () -> m.Mesh, string {
     return mesh, error;
 }
 
-lit_surface :: () -> m.Lit_Mesh, string {
+lit_surface :: () -> m.Mesh, string {
     vertices := surface();
-    return m.create_lit_mesh(vertices, INDICES);
+    mesh, error := lit_mesh_from(vertices, INDICES);
+    return mesh, error;
 }

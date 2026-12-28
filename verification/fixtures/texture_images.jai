@@ -95,7 +95,7 @@ draw_levels :: (scene: Scene) {
     check(ok, error);
     for index: 0..3 {
         half := cast(float32) (LEVEL_EDGE >> index) / 2;
-        placed := Transform3.{x_axis = .{half, 0, 0}, y_axis = .{0, half, 0},
+        placed := Pose.{x_axis = .{half, 0, 0}, y_axis = .{0, half, 0},
                               offset = .{index * CELL + half - WIDTH / 2, HEIGHT / 2 - LEVELS_TOP - half, -HEIGHT / 2}};
         ok, error = draw_mesh(scene.quad, showing(scene.levels), matrix_of(placed));
         check(ok, error);

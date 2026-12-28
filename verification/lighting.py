@@ -63,11 +63,13 @@ STRIP = [
     (198, 128, strip_shaded(198, 2, 2.75, 4.125, 4.5, (0.6, 0.8), (0.8, 0.6)), 1),
 ]
 UNLIT = [(x, 128, TINTED_TEXEL, 1) for x in (48, 96, 141, 178, 198)] + [(128, 192, BACKGROUND, 0)]
-RECOVERED = [
+UNEVEN = [
     (48, 128, TINTED_TEXEL, 1), (96, 128, texel_shaded(-1), 1), (141, 128, texel_shaded(0.8), 1),
     *STRIP, (128, 192, BACKGROUND, 0),
 ]
 FRAMES = {
+    "defaults": [(48, 128, (255, 255, 255), 1), (96, 128, (51, 51, 51), 1),
+                 (141, 128, (214, 214, 214), 1)],
     "scalar": [
         (48, 104, TINTED_TEXEL, 1),
         (48, 111, TINTED_TEXEL, 1),
@@ -82,7 +84,6 @@ FRAMES = {
         (164, 185, (80, 180, 220), 1),
     ],
     "grouped": [],
-    "culled": [],
     "unlit": UNLIT,
     "camera": [(64, 128, TINTED_TEXEL, 1), (102, 128, texel_shaded(-1), 1),
                (141, 128, texel_shaded(0.8), 1)],
@@ -90,10 +91,6 @@ FRAMES = {
                        (138, 128, texel_shaded(1.1 / hypot(1.2, 1.1)), 1)],
     "reflected": [(208, 128, BACKGROUND, 0), (160, 128, BACKGROUND, 0),
                   (112, 128, BACKGROUND, 0), (128, 192, TINTED_TEXEL, 1)],
-    "split": [(48, 128, TINTED_TEXEL, 1), (100, 70, (63, 85, 69), 1)],
-    "split-culled-released": [],
-    "defaults": [(48, 128, (255, 255, 255), 1), (96, 128, (51, 51, 51), 1),
-                 (141, 128, (214, 214, 214), 1)],
     "banked": [*banked_samples(64, 80, 30, (103, 41, 41), 1), *banked_samples(192, 80, -30, (167, 67, 67), 1),
                *banked_samples(64, 176, 30, BACKGROUND, 0), *banked_samples(192, 176, -30, BACKGROUND, 0)],
     "shadow": [(48, 128, (203, 203, 203), 1), (96, 128, (61, 61, 61), 1),
@@ -105,10 +102,9 @@ FRAMES = {
                                 (64, 144, (80, 240, 240), False), (192, 144, (240, 80, 240), True))
         for offset, cosine in ((-28, 1), (-11, -1), (5, 0.8 / hypot(0.6 / 0.35, 0.8)))
     ],
-    "recovered": RECOVERED,
+    "uneven": UNEVEN,
 }
-MATCHES = ("scalar", "grouped"), ("scalar", "culled"), ("split", "split-culled-released")
-RECOVERY = {"unlit-only": UNLIT, "recovered": RECOVERED}
+MATCHES = ("scalar", "grouped"),
 
 
 def without_marker(frame):
@@ -128,15 +124,8 @@ def validate(path, cases):
 def main():
     parser = argparse.ArgumentParser(description="Check lighting captures from either Windows renderer.")
     parser.add_argument("captures", type=Path)
-    parser.add_argument("--recovery", choices=("package", "upload"), help="check the frames after an injected failure")
     args = parser.parse_args()
     try:
-        if args.recovery:
-            cases = dict(RECOVERY)
-            if args.recovery == "upload":
-                del cases["unlit-only"]
-            validate(args.captures, cases)
-            return
         frames = validate(args.captures, FRAMES)
         for reference, equivalent in MATCHES:
             if without_marker(frames[reference]) != without_marker(frames[equivalent]):

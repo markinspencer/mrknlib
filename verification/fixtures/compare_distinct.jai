@@ -160,7 +160,7 @@ main :: () {
     check(config.selection == "distinct", "expected distinct");
     scene: Distinct_Scene;
     before_scene := ticks();
-    objects: [DISTINCT_DRAWS] mrknlib.Mesh_Instance;
+    objects: [DISTINCT_DRAWS] Mesh_Copy;
     scene.camera = set_scene(objects, false);
     scene.objects = copies_of(objects);
     defer free_copies(scene.objects);

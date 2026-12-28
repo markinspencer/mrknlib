@@ -52,11 +52,12 @@ COLORED_STAGES = ("colored_mesh.vert", "colored_instances.vert", "colored_mesh.f
 
 
 OWNER_RELEASE = "da7f3580a7845a3ec272eab1534f3bdbcb2cd65f"
+LIT_MESH_RELEASE = "4cf4e7fbc1a572a5b3a7765800b8624676728253"
 
 
 @cache
-def released_sources():
-    archived = subprocess.check_output(["git", "-c", "core.autocrlf=false", "archive", "--format=zip", OWNER_RELEASE,
+def released_sources(revision=OWNER_RELEASE):
+    archived = subprocess.check_output(["git", "-c", "core.autocrlf=false", "archive", "--format=zip", revision,
                                         "modules/mrknlib", "verification/fixtures", "verification/compare"], cwd=WORKSPACE)
     with ZipFile(BytesIO(archived)) as archive:
         return {name: archive.read(name).decode() for name in archive.namelist()
@@ -250,6 +251,7 @@ class BenchmarkCommandTest(unittest.TestCase):
             ("verification/fixtures/lighting/module.jai",),
             ("verification/fixtures/lighting_scene.jai",),
             ("verification/fixtures/mesh_shared.jai",),
+            ("verification/fixtures/sunlight.jai",),
             ("verification/fixtures/compare_distinct.jai",),
             ("modules/mrknlib/new/nested/module.jai",),
             ("modules/mrknlib/window.jai",),
@@ -441,9 +443,10 @@ class BenchmarkAdapterTest(unittest.TestCase):
             module_files = sorted((self.workspace / "modules/mrknlib").rglob("*.jai"))
             names = (*self.bundle, *(file.relative_to(self.workspace).as_posix() for file in module_files))
             return {name: (self.workspace / name).read_text(encoding="utf-8") for name in names}
-        contents = {name: source for name, source in released_sources().items()
+        release = released_sources(LIT_MESH_RELEASE) if profile == "lit mesh calls" else released_sources()
+        contents = {name: source for name, source in release.items()
                     if name in self.bundle or name.startswith("modules/")}
-        if profile == "released":
+        if profile in ("released", "lit mesh calls"):
             return contents
         for previous, current in FRAME_OWNER_SIGNATURES.items():
             contents[FRAME_SOURCE] = contents[FRAME_SOURCE].replace(current, previous)
@@ -483,7 +486,9 @@ class BenchmarkAdapterTest(unittest.TestCase):
             path = Path(directory) / "source.zip"
             for expected, contents in (("positional", original), ("legacy", legacy), ("named", named),
                                        ("delayed smoke control", delayed), ("typed renderer", self.contents("typed")),
-                                       ("frame owner", self.contents("released")), ("raylib calls", self.contents())):
+                                       ("frame owner", self.contents("released")),
+                                       ("raylib calls", self.contents("lit mesh calls")),
+                                       ("light by shader", self.contents())):
                 with self.subTest(adapter=expected):
                     self.archive(path, contents)
                     with ZipFile(path) as archive:
@@ -585,7 +590,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
 
     def test_an_m12_run_needs_two_independent_builds(self):
         plan = {**M12_PLAN, "baseline": self.revision, "candidate": self.revision,
-                "driver_adapters": {"baseline": "raylib calls", "candidate": "raylib calls"}}
+                "driver_adapters": {"baseline": "light by shader", "candidate": "light by shader"}}
         identities = {side: f"{self.revision}-{digit * 32}" for side, digit in (("baseline", "1"), ("candidate", "2"))}
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -609,8 +614,10 @@ class BenchmarkAdapterTest(unittest.TestCase):
         typed_driver = self.with_boolean_begin(owner_driver, "owner")
         typed_sources = {**typed, driver_path: typed_driver, probe_path: detail}
         owner_sources = {**self.contents("released"), driver_path: owner_driver, probe_path: detail}
-        raylib_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
-        raylib_sources = {**self.contents(), driver_path: raylib_driver, probe_path: detail}
+        raylib_driver = released_sources(LIT_MESH_RELEASE)[driver_path]
+        raylib_sources = {**self.contents("lit mesh calls"), driver_path: raylib_driver, probe_path: detail}
+        shaded_driver = (self.workspace / driver_path).read_text(encoding="utf-8")
+        shaded_sources = {**self.contents(), driver_path: shaded_driver, probe_path: detail}
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             self.archive(path, original)
@@ -633,14 +640,15 @@ class BenchmarkAdapterTest(unittest.TestCase):
             self.archive(path, typed)
             with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "incomplete distinct workload"):
                 reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
-            for sources, driver in ((owner_sources, owner_driver), (raylib_sources, raylib_driver)):
+            for sources, driver in ((owner_sources, owner_driver), (raylib_sources, raylib_driver),
+                                    (shaded_sources, shaded_driver)):
                 self.archive(path, sources)
                 with ZipFile(path) as archive:
                     prepared = reconstruct(archive, self.workspace, self.revision, self.identity, smoke=False, schema=2)
                     self.assertEqual(prepared.drivers[driver_path], driver.encode())
                     self.assertEqual(prepared.distinct_origin, "revision")
             for sources, stale_driver in ((typed_sources, legacy_driver), (owner_sources, typed_driver),
-                                          (raylib_sources, owner_driver)):
+                                          (raylib_sources, owner_driver), (shaded_sources, raylib_driver)):
                 for changed in ({**sources, driver_path: stale_driver},
                                 {**sources, probe_path: detail.replace("= id;", "= 1;")}):
                     self.archive(path, changed)
@@ -671,16 +679,18 @@ class BenchmarkAdapterTest(unittest.TestCase):
     def test_rejects_mixed_frame_owner_bundles(self):
         typed = self.contents("typed")
         owned = self.contents("released")
-        raylib = self.contents()
+        raylib = self.contents("lit mesh calls")
+        shaded = self.contents()
         with TemporaryDirectory() as directory:
             path = Path(directory) / "source.zip"
             for mixed in ({**typed, self.quad: owned[self.quad]}, {**owned, self.grid: typed[self.grid]},
-                          {**owned, self.quad: raylib[self.quad]}, {**raylib, self.grid: owned[self.grid]}):
+                          {**owned, self.quad: raylib[self.quad]}, {**raylib, self.grid: owned[self.grid]},
+                          {**shaded, self.quad: raylib[self.quad]}):
                 self.archive(path, mixed)
                 with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "unreviewed workload driver files"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
             for mixed in ({**typed, FRAME_SOURCE: owned[FRAME_SOURCE]}, {**owned, FRAME_SOURCE: typed[FRAME_SOURCE]},
-                          {**raylib, FRAME_SOURCE: owned[FRAME_SOURCE]}):
+                          {**raylib, FRAME_SOURCE: owned[FRAME_SOURCE]}, {**shaded, FRAME_SOURCE: owned[FRAME_SOURCE]}):
                 self.archive(path, mixed)
                 with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, "expected one measurement anchor"):
                     reconstruct(archive, self.workspace, self.revision, self.identity, smoke=True)
@@ -1858,7 +1868,7 @@ class ConfirmationEvidenceTest(unittest.TestCase):
         sources, files = current_sources(), complete_files("quad", "grid", "distinct")
         cls.builds = {side: save_build(cls.original, side, M12_PLAN, f"{M12_PLAN[side]}-{digit * 32}", sources, files)[1]
                       for side, digit in (("baseline", "1"), ("candidate", "2"))}
-        cls.plan = {**M12_PLAN, "samples": 1, "driver_adapters": {"baseline": "raylib calls", "candidate": "raylib calls"}}
+        cls.plan = {**M12_PLAN, "samples": 1, "driver_adapters": {"baseline": "light by shader", "candidate": "light by shader"}}
         cls.save_run(cls.original, cls.plan, 1, "2026-12-01T10:00:00+00:00", "2026-12-01T14:00:00+00:00")
         cls.confirm("d3d12", "serialized", 3000)
 

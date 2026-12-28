@@ -3,6 +3,18 @@ Mesh_Vertex :: struct {
     uv: Vector2;
 }
 
+Pose :: struct {
+    x_axis: Vector3 = .{1, 0, 0};
+    y_axis: Vector3 = .{0, 1, 0};
+    z_axis: Vector3 = .{0, 0, 1};
+    offset: Vector3;
+}
+
+Mesh_Copy :: struct {
+    transform: Pose;
+    tint: Color = WHITE;
+}
+
 QUAD_CORNERS :: Mesh_Vertex.[.{.{0, 0, 0}, .{0, 1}}, .{.{1, 0, 0}, .{1, 1}}, .{.{1, 1, 0}, .{1, 0}}, .{.{0, 1, 0}, .{0, 0}}];
 QUAD_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
@@ -60,7 +72,7 @@ camera_numbers :: (camera: Camera3D, near: float32, far: float32) -> [12] float3
     return .[position.x, position.y, position.z, target.x, target.y, target.z, up.x, up.y, up.z, radians, near, far];
 }
 
-draw_copies :: (mesh: Mesh, material: Material, copies: [] Mesh_Instance, cull := false) -> bool, string {
+draw_copies :: (mesh: Mesh, material: Material, copies: [] Mesh_Copy, cull := false) -> bool, string {
     transforms := NewArray(copies.count, Matrix, allocator = temp);
     tints := NewArray(copies.count, Color, allocator = temp);
     for copies transforms[it_index], tints[it_index] = matrix_of(it.transform), it.tint;
@@ -68,7 +80,7 @@ draw_copies :: (mesh: Mesh, material: Material, copies: [] Mesh_Instance, cull :
     return ok, error;
 }
 
-matrix_of :: (transform: Transform3) -> Matrix {
+matrix_of :: (transform: Pose) -> Matrix {
     using transform;
     result: Matrix;
     result._11, result._21, result._31 = x_axis.x, x_axis.y, x_axis.z;

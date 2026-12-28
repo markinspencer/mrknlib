@@ -25,7 +25,7 @@ from compare.scenes import STARTUP_SCENES, check_startup_images
 from compare.startup import (APPROVED_LIMITS, Startup, read_startup_launch, require_quiet, startup_bands, startup_launches,
                              startup_report)
 from fixtures.startup_controls import CONTROLS, DRIVER
-from test_comparison import released_sources, save_build
+from test_comparison import LIT_MESH_RELEASE, released_sources, save_build
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +117,17 @@ class NativeCallTest(unittest.TestCase):
                 self.assertEqual({name: prepared.drivers[name].decode() for name in files},
                                  {name: released[name] for name in files})
                 self.assertEqual(prepared, staged(released, profile=profile))
+
+    def test_a_release_with_the_lit_mesh_calls_runs_only_its_own_startup_and_focused_drivers(self):
+        released = released_sources(LIT_MESH_RELEASE)
+        for profile, files in PROFILE_FILES.items():
+            prepared = staged(released, profile=profile)
+            self.assertEqual(prepared.adapter, "raylib calls")
+            for name in files:
+                with self.subTest(profile=profile, file=name):
+                    self.assertEqual(prepared.drivers[name].decode(), released[name])
+                    with self.assertRaisesRegex(ValueError, f"unreviewed workload driver: {name}"):
+                        staged({**released, name: released[name] + "\n"}, profile=profile)
 
     def test_no_native_profile_copies_a_window_picture_without_counting_it(self):
         for command in ("vkCmdCopyImage(", "vkCmdResolveImage("):
@@ -719,7 +730,7 @@ def save_builds(root, plan):
 
 
 def save_run(root, source, plan, builds, slots, save, published, begin=10**12, stopped=False):
-    plan = {**plan, "driver_adapters": {"baseline": "raylib calls", "candidate": "raylib calls"}}
+    plan = {**plan, "driver_adapters": {"baseline": "light by shader", "candidate": "light by shader"}}
     save_json(root / "plan.json", plan)
     shutil.copyfile(ROOT / "verification/compare/rgb-hashes.json", root / "rgb-hashes.json")
     run, utc = {"run_id": plan["run_id"]}, "2026-12-01T13:00:00+00:00"

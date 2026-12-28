@@ -20,9 +20,7 @@ $env:VK_APIDUMP_FLUSH = 'true'
 $env:MRKN_D3D12_DEBUG = '1'
 foreach ($backend in 'vulkan', 'd3d12') {
     $output = (New-Item -ItemType Directory "$run/$backend").FullName
-    powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend -OutputDirectory $output
-    if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
-    jaic verification/fixtures/filtering.jai -import_dir modules -exe "$output/filtering.exe" - "mrkn_backend=$backend"
+    powershell.exe -NoProfile -File tools/build-project.ps1 -Source verification/fixtures/filtering.jai -Backend $backend -OutputDirectory $output
     if ($LASTEXITCODE) { throw "Fixture build failed for $backend" }
     & "$output/filtering.exe" $output > "$output/fixture.log" 2>&1
     if ($LASTEXITCODE) { throw "Check $output/fixture.log" }
@@ -42,7 +40,7 @@ captures from both renderers as well as the [oracle](../filtering.py) output.
 
 In `first.bmp`, the four unlit panels at row 55 show default nearest,
 explicit nearest, linear and trilinear from left to right. The last
-two panels apply half-strength ambient lighting. For the four unlit
+two panels use the [shader for one sun](../../modules/mrknlib/lighting.md#a-shader-for-one-sun) at half strength. For the four unlit
 panels, sample four pixels either side of center for exact texel
 centers `(0, 16, 40)` and `(240, 16, 40)`. At the midpoint, expect
 `(240, 16, 40)` for nearest and `(120, 16, 40)` for either smooth
@@ -72,12 +70,11 @@ from the standalone captures and full fixture.
 The marker identifies the presentation and differs with its frame order.
 
 In `variants.bmp` every panel shrinks the checkerboard to four base texels
-per pixel. The rows from 40 to 160 use one draw, an instanced group and a
-culled group, first unlit and then lit. The columns from 40 to 240 switch
-between nearest, trilinear, linear, trilinear, nearest and linear. The lit
-rows switch the same texture. The unlit rows take a texture with smaller
-levels for trilinear and one without them for the others, because a mesh
-reads the levels that its texture has. [`meshes_3d`](meshes-3d.md) switches the
+per pixel. The rows from 40 to 88 use one draw, an instanced group and a
+culled group. The rows at 112 and 136 use one lit draw and a lit group. The columns from 40 to 240 switch
+between nearest, trilinear, linear, trilinear, nearest and linear. Trilinear
+takes a texture with smaller levels and the others take one without them, because
+a mesh reads the levels that its texture has. [`meshes_3d`](meshes-3d.md) switches the
 filter of one texture with levels. The sample point sits a quarter texel
 from a texel center.
 
@@ -116,10 +113,7 @@ edge. Before capture the expected LODs are 1, 1.5 and 2.
 The fixture expects zero handles for an image missing one byte, one with three
 levels but only the pixels of the first, a zero or negative dimension and a width
 beyond the device limit. None of them may create a native image or buffer. Both complete source uploads must read back level
-zero byte for byte after the caller overwrites its originals. A trilinear
-draw with an ordinary static image or render target rejects the whole call,
-including an empty lit group. Draw counts stay unchanged after
-rejections. The queued target and odd image still draw after release.
+zero byte for byte after the caller overwrites its originals. The queued target and odd image still draw after release.
 The next frame waits for the submitted image work before destroying
 the resources. A cancelled frame queues a mipmapped texture that is released
 before the cancellation. The fixture then resizes to 320 by 192 and
@@ -127,7 +121,7 @@ restarts at 384 by 256. Inspect the resized and restarted captures.
 The old mipmapped handle must be rejected after restart.
 
 Each draw mode reuses the texture without another upload. The first,
-alternate, variant and level frames issue 20, 19, 41 and 13 native draws.
+alternate, variant and level frames issue 20, 19, 35 and 13 native draws.
 Each workload, resized and restarted capture needs two native draws
 including the marker. Repeat the lifetime checks across overlapping
 frames if #79 starts.
@@ -377,12 +371,10 @@ Run each fault in its own package, built from the traced modules above.
 ```powershell
 foreach ($backend in 'vulkan', 'd3d12') {
     $folder, $type = if ($backend -eq 'vulkan') { 'shaders', 'spv' } else { 'dxil', 'dxil' }
-    $mesh, $lit, $manifest = "mesh.filtered.frag.$type", "lit_mesh.filtered.frag.$type", 'filtering.sha256'
+    $mesh, $manifest = "mesh.filtered.frag.$type", 'filtering.sha256'
     $faults = @(
         @('mesh-missing', $mesh, '', "could not load {0}$mesh"),
         @('mesh-replaced', $mesh, "mesh.frag.$type", "{0}$mesh does not match {0}$manifest"),
-        @('lit-missing', $lit, '', "could not load {0}$lit"),
-        @('lit-replaced', $lit, "lit_mesh.frag.$type", "{0}$lit does not match {0}$manifest"),
         @('manifest-missing', $manifest, '', "missing or invalid {0}$manifest for {0}$mesh")
     )
     foreach ($fault in $faults) {
@@ -402,7 +394,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
     }
     $older = (New-Item -ItemType Directory "$run/older-$backend").FullName
     Copy-Item "$run/trace-$backend/*" -Destination $older -Recurse -Exclude *.bmp, *.log
-    foreach ($file in $mesh, $lit, $manifest) { Remove-Item -LiteralPath "$older/$folder/$file" }
+    foreach ($file in $mesh, $manifest) { Remove-Item -LiteralPath "$older/$folder/$file" }
     & "$older/filtering.exe" $older nearest > "$older/nearest.log" 2>&1
     if ($LASTEXITCODE) { throw "Nearest drawing failed without the smooth shaders on $backend" }
     & "$older/filtering.exe" $older linear > "$older/missing.log" 2>&1
@@ -418,7 +410,7 @@ A nearest frame must present first. The first smooth presentation must name
 the faulty file and submit no draws. The fixture then draws another nearest
 frame, restores the file and draws the smooth meshes in the same window. All
 three captures must exist. Inspect `nearest-only.bmp`, `nearest-again.bmp`
-and `recovered.bmp`. The older package has none of the three smooth files. It
+and `recovered.bmp`. The older package has neither of the two smooth files. It
 must still draw the nearest scene, and the linear scene after a rebuild.
 
 ## Test the checks

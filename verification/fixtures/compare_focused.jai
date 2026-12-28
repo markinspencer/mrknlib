@@ -1,6 +1,8 @@
 #load "compare_scene.jai";
+#load "sunlight.jai";
 #load "lighting_scene.jai";
 
+SURFACE_LIGHT :: Sunlight.{direction = .{0, 0, 1}, intensity = 0.7, ambient = 0.25};
 CHECK_FRAMES :: 2;
 CHECKER_SIZE :: 64;
 FRAME_MARKER :: 12;
@@ -34,22 +36,28 @@ Focused_Scene :: struct {
     height: s32 = HEIGHT;
     camera: m.Camera3D;
     near: float32 = 0.1;
-    input: Mesh_Input;
+    vertices: [] Mesh_Vertex;
+    source: m.Mesh;
     image: Image;
-    copies: [] m.Mesh_Instance;
+    copies: [] Mesh_Copy;
     transforms: [] m.Matrix;
     tints: [] m.Color;
-    light: m.Directional_Light;
+    light: Sunlight;
     filter: m.TextureFilter;
     explicit_white: bool;
 
     white: m.Texture2D;
     texture: m.Texture2D;
-    mesh: Scene_Mesh;
+    mesh: m.Mesh;
     font: m.Font;
     material: m.Material;
     plain_material: m.Material;
     plain_transform: m.Matrix;
+}
+
+use_mesh :: (scene: *Focused_Scene, vertices: [] Mesh_Vertex, indices: [] u32) {
+    scene.vertices = vertices;
+    scene.source = arrays_from(vertices, indices);
 }
 
 image_from :: (width: s32, height: s32, pixels: [] u8, mipmaps := false) -> Image {
@@ -65,9 +73,9 @@ sprite_scene :: () -> Focused_Scene {
 mosaic_scene :: (explicit_white: bool) -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MOSAIC, width = 640, height = 360, explicit_white = explicit_white};
     scene.camera = .{position = .{0, 0, 5}, fovy = 60};
-    scene.input = mesh_input(TILE_QUAD, QUAD_INDICES, lit = false);
+    use_mesh(*scene, TILE_QUAD, QUAD_INDICES);
     scene.image = image_from(2, 2, TILE_TEXELS);
-    scene.copies = NewArray(4, m.Mesh_Instance);
+    scene.copies = NewArray(4, Mesh_Copy);
     for *copy, i: scene.copies {
         x := 1.6 + cast(float32) (i % 2) * 0.8;
         y := 0.4 - cast(float32) (i / 2) * 0.8;
@@ -76,17 +84,15 @@ mosaic_scene :: (explicit_white: bool) -> Focused_Scene {
     return scene;
 }
 
-matched_scene :: (lit: bool) -> Focused_Scene {
+matched_scene :: () -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MESH, width = 800, height = 600, light = LIGHT};
     scene.camera = .{target = .{0, 0, -1}, fovy = 60};
     surfaces := surface();
     vertices: [SURFACE_COUNT] Mesh_Vertex;
     for *vertex, i: vertices vertex.* = .{surfaces[i].position, surfaces[i].uv};
-    scene.input = mesh_input(array_copy(vertices), INDICES, lit);
-    if lit for *vertex, i: scene.input.lit_vertices vertex.* = surfaces[i];
-    scene.image = image_from(1, 1, TEXEL);
-    if !lit scene.image.pixels = OPAQUE_TEXEL;
-    scene.copies = NewArray(1025, m.Mesh_Instance);
+    use_mesh(*scene, array_copy(vertices), INDICES);
+    scene.image = image_from(1, 1, OPAQUE_TEXEL);
+    scene.copies = NewArray(1025, Mesh_Copy);
     for *copy, i: scene.copies {
         copy.transform = .{offset = .{cast(float32) (i % 41 - 20) * 7, cast(float32) (i / 41 - 12) * 5, -110}};
         copy.tint = TINT;
@@ -97,9 +103,9 @@ matched_scene :: (lit: bool) -> Focused_Scene {
 filtered_scene :: (filter: m.TextureFilter) -> Focused_Scene {
     scene := Focused_Scene.{drawing = .MESH, width = 384, height = 256, filter = filter};
     scene.camera = .{position = .{0, 0, 1}, target = .{0, 0, 0}, fovy = 90};
-    scene.input = mesh_input(FLOOR, QUAD_INDICES, lit = false);
+    use_mesh(*scene, FLOOR, QUAD_INDICES);
     scene.image = image_from(CHECKER_SIZE, CHECKER_SIZE, checker(), mipmaps = filter == .TRILINEAR);
-    scene.copies = NewArray(3, m.Mesh_Instance);
+    scene.copies = NewArray(3, Mesh_Copy);
     for *copy, i: scene.copies copy.transform = .{z_axis = .{cast(float32) (1 - i) * 120 / 128, 0, 1}};
     return scene;
 }
@@ -119,14 +125,14 @@ checker :: () -> [] u8 {
     return pixels;
 }
 
-grid_scene :: (grid: Grid, lit := false, tiled := false) -> Focused_Scene {
+grid_scene :: (grid: Grid, tiled := false) -> Focused_Scene {
     TILE_SCALE :: 1.0 / 8;
     scene := Focused_Scene.{drawing = .MESH, camera = CAMERA, near = CLIP_NEAR, light = SURFACE_LIGHT};
     source := make_grid(grid);
-    scene.input = mesh_input(source.vertices, source.indices, lit);
+    use_mesh(*scene, source.vertices, source.indices);
     scene.image = image_from(3, 2, array_copy(source.pixels));
     if !tiled return scene;
-    scene.copies = NewArray(64, m.Mesh_Instance);
+    scene.copies = NewArray(64, Mesh_Copy);
     for *copy, i: scene.copies {
         x := cast(float32) (160 * (i % 8) - 560);
         y := cast(float32) (315 - 90 * (i / 8));
@@ -140,12 +146,10 @@ focused_scene :: (name: string) -> Focused_Scene {
         case "caller-motion";      return sprite_scene();
         case "caller-scene";       return mosaic_scene(explicit_white = false);
         case "caller-scene-white"; return mosaic_scene(explicit_white = true);
-        case "matched-lit";        return matched_scene(lit = true);
-        case "matched-unlit";      return matched_scene(lit = false);
+        case "matched-unlit";      return matched_scene();
         case "nearest";            return filtered_scene(.POINT);
         case "linear";             return filtered_scene(.BILINEAR);
         case "trilinear";          return filtered_scene(.TRILINEAR);
-        case "grid-lit";           return grid_scene(LARGE, lit = true);
         case "grid-unlit";         return grid_scene(LARGE);
         case "grid-tiled";         return grid_scene(SMALL, tiled = true);
     }
@@ -186,21 +190,14 @@ draw_label :: (scene: Focused_Scene, text: string, position: m.Vector2, color: m
 }
 
 draw_mosaic :: (scene: Focused_Scene) {
-    quad := scene.mesh.unlit_mesh;
-    accept(#code m.draw_mesh(quad, scene.plain_material, scene.plain_transform));
-    accept(#code m.draw_mesh(quad, scene.material, m.matrix_identity()));
-    accept(#code m.draw_mesh_instanced(quad, scene.material, scene.transforms, scene.tints));
+    accept(#code m.draw_mesh(scene.mesh, scene.plain_material, scene.plain_transform));
+    accept(#code m.draw_mesh(scene.mesh, scene.material, m.matrix_identity()));
+    accept(#code m.draw_mesh_instanced(scene.mesh, scene.material, scene.transforms, scene.tints));
 }
 
 draw_meshes :: (scene: Focused_Scene) {
-    mesh := scene.mesh;
-    if !scene.copies.count {
-        if mesh.lit accept(#code m.draw_lit_mesh(mesh.lit_mesh, scene.texture, scene.light));
-        else accept(#code m.draw_mesh(mesh.unlit_mesh, scene.material, m.matrix_identity()));
-        return;
-    }
-    if mesh.lit accept(#code m.draw_lit_mesh_instances(mesh.lit_mesh, scene.texture, scene.copies, scene.light));
-    else accept(#code m.draw_mesh_instanced(mesh.unlit_mesh, scene.material, scene.transforms, scene.tints));
+    if scene.copies.count accept(#code m.draw_mesh_instanced(scene.mesh, scene.material, scene.transforms, scene.tints));
+    else accept(#code m.draw_mesh(scene.mesh, scene.material, m.matrix_identity()));
 }
 
 view_hash :: (values: [] $T) -> u64 {
@@ -208,12 +205,10 @@ view_hash :: (values: [] $T) -> u64 {
 }
 
 scene_fingerprint :: (scene: *Focused_Scene) -> string {
-    input := scene.input;
     numbers: [12] float32;
     if scene.drawing != .SPRITE numbers = camera_numbers(scene.camera, scene.near, CLIP_FAR);
-    return sprint("%:%:%:%:%:%", ifx input.lit then view_hash(input.lit_vertices) else view_hash(input.vertices),
-                  view_hash(input.indices), view_hash(scene.image.pixels), view_hash(numbers),
-                  view_hash(scene.copies), fnv1a_hash(*scene.light, size_of(m.Directional_Light)));
+    return sprint("%:%:%:%:%:%", view_hash(scene.vertices), view_hash(scene.source.indices),
+                  view_hash(scene.image.pixels), view_hash(numbers), view_hash(scene.copies), fnv1a_hash(*scene.light, size_of(Sunlight)));
 }
 
 averaged_levels :: (image: Image) -> [] u8, levels: s32 {
@@ -309,7 +304,7 @@ main :: () {
     settle_uploads();
     textured := native_work();
     mesh_start := ticks();
-    if scene.input.indices.count scene.mesh = create_scene_mesh(scene.input);
+    if scene.source.indices.count scene.mesh = create_scene_mesh(scene.source);
     upload := ticks() - mesh_start;
     uploaded := native_work();
     uploads := m.bench_state().uploads;
@@ -350,7 +345,7 @@ main :: () {
     write_native("measured", measured);
     write_native_draws();
     write_memory();
-    if scene.input.indices.count release_scene_mesh(scene.mesh);
+    if scene.source.indices.count release_scene_mesh(scene.mesh);
     if mipmapped.id check(m.unload_texture(mipmapped), "release mipmapped reference texture");
     if scene.drawing != .MESH check(m.unload_font(scene.font), "release scene font");
     check(m.unload_texture(drawn_texture) && m.unload_texture(scene.white), "release scene textures");

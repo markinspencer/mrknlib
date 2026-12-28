@@ -8,30 +8,14 @@ capture :: #import,dir "lighting";
 #load "mesh_shared.jai";
 #load "compare_driver.jai";
 
-SURFACE_NORMAL :: mrknlib.Vector3.{0.6, 0, 0.8};
-SURFACE_LIGHT :: mrknlib.Directional_Light.{direction = .{0, 0, 1}, intensity = 0.7, ambient = 0.25};
 PRIMER :: Mesh_Vertex.[
     .{.{-32, 32, -360}, .{0, 0}}, .{.{-32, -32, -360}, .{0, 1}}, .{.{32, -32, -360}, .{1, 1}}, .{.{32, 32, -360}, .{1, 0}}
 ];
 PRIMER_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
-Mesh_Input :: struct {
-    lit: bool;
-    vertices: [] Mesh_Vertex;
-    mesh: mrknlib.Mesh;
-    lit_vertices: [] mrknlib.Lit_Mesh_Vertex;
-    indices: [] u32;
-}
-
-Scene_Mesh :: struct {
-    lit: bool;
-    unlit_mesh: mrknlib.Mesh;
-    lit_mesh: mrknlib.Lit_Mesh;
-}
-
 Scene :: struct {
-    meshes: [] Scene_Mesh;
-    poses: [] mrknlib.Transform3;
+    meshes: [] mrknlib.Mesh;
+    poses: [] Pose;
     texture: mrknlib.Texture2D;
     material: mrknlib.Material;
     transforms: [] mrknlib.Matrix;
@@ -63,28 +47,15 @@ save_scene :: (title: string, path: string, width: s32, height: s32, marker: u8)
     check(capture.save_frame(title, path, width, height, marker), tprint("capture %", path));
 }
 
-mesh_input :: (vertices: [] Mesh_Vertex, indices: [] u32, lit: bool) -> Mesh_Input {
-    input := Mesh_Input.{lit = lit, vertices = vertices, indices = indices};
-    if lit {
-        input.lit_vertices = NewArray(vertices.count, mrknlib.Lit_Mesh_Vertex);
-        for vertex, i: vertices input.lit_vertices[i] = .{vertex.position, vertex.uv, SURFACE_NORMAL};
-    } else input.mesh = arrays_from(vertices, indices);
-    return input;
-}
-
-create_scene_mesh :: (input: Mesh_Input) -> Scene_Mesh {
-    mesh := Scene_Mesh.{lit = input.lit};
-    mesh.unlit_mesh = input.mesh;
-    error: string;
-    if input.lit mesh.lit_mesh, error = mrknlib.create_lit_mesh(input.lit_vertices, input.indices);
-    else _, error = mrknlib.upload_mesh(*mesh.unlit_mesh, false);
+create_scene_mesh :: (source: mrknlib.Mesh) -> mrknlib.Mesh {
+    mesh := source;
+    _, error := mrknlib.upload_mesh(*mesh, false);
     check(!error, error);
     return mesh;
 }
 
-release_scene_mesh :: (mesh: Scene_Mesh) {
-    released := ifx mesh.lit then mrknlib.release_lit_mesh(mesh.lit_mesh) else mrknlib.unload_mesh(mesh.unlit_mesh);
-    check(released, "release scene mesh");
+release_scene_mesh :: (mesh: mrknlib.Mesh) {
+    check(mrknlib.unload_mesh(mesh), "release scene mesh");
 }
 
 prepared :: (scene: Scene) -> Scene {
@@ -97,10 +68,7 @@ prepared :: (scene: Scene) -> Scene {
 
 draw :: (scene: Scene) {
     accept(#code mrknlib.begin_mode_3d(CAMERA));
-    for mesh, i: scene.meshes {
-        if mesh.lit accept(#code mrknlib.draw_lit_mesh(mesh.lit_mesh, scene.texture, SURFACE_LIGHT, scene.poses[i]));
-        else accept(#code mrknlib.draw_mesh(mesh.unlit_mesh, scene.material, scene.transforms[i]));
-    }
+    for scene.meshes accept(#code mrknlib.draw_mesh(it, scene.material, scene.transforms[it_index]));
     accept(#code mrknlib.end_mode_3d());
 }
 

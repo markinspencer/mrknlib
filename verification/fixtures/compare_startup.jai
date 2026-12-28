@@ -11,16 +11,13 @@ Startup_Workload :: struct {
     name: string;
     grid: Grid;
     meshes: s64;
-    lit: bool;
 }
 
 WORKLOADS :: Startup_Workload.[
-    .{"burst-unlit", SMALL, BURST, false}, .{"burst-lit", SMALL, BURST, true},
-    .{"small-unlit", SMALL, 1, false},     .{"small-lit", SMALL, 1, true},
-    .{"large-unlit", LARGE, 1, false},     .{"large-lit", LARGE, 1, true}
+    .{"burst-unlit", SMALL, BURST}, .{"small-unlit", SMALL, 1}, .{"large-unlit", LARGE, 1}
 ];
 
-burst_pose :: (index: s64) -> mrknlib.Transform3 {
+burst_pose :: (index: s64) -> Pose {
     SCALE :: 2.0 / 9.0;
     x := cast(float32) (320 * (index % 4) - 480);
     y := cast(float32) (180 - 360 * (index / 4));
@@ -43,17 +40,17 @@ main :: () {
                           fnv1a_hash(source.indices.data, source.indices.count * size_of(u32)),
                           fnv1a_hash(source.pixels.data, source.pixels.count),
                           fnv1a_hash(numbers.data, size_of(type_of(numbers))));
-    input := mesh_input(source.vertices, source.indices, workload.lit);
-    primer_input := mesh_input(PRIMER, PRIMER_INDICES, workload.lit);
+    input := arrays_from(source.vertices, source.indices);
+    primer_input := arrays_from(PRIMER, PRIMER_INDICES);
 
     title := compare_open(config);
     texture, error := clamped_texture(3, 2, source.pixels);
     check(texture.id && !error, error);
 
-    poses: [BURST] mrknlib.Transform3;
+    poses: [BURST] Pose;
     if workload.meshes == BURST for *pose, i: poses pose.* = burst_pose(i);
     primer := create_scene_mesh(primer_input);
-    meshes: [BURST] Scene_Mesh;
+    meshes: [BURST] mrknlib.Mesh;
     for *mesh: meshes mesh.* = primer;
     scene := Scene.{meshes = .{workload.meshes, meshes.data}, poses = .{workload.meshes, poses.data}, texture = texture};
     scene_frame(scene, frame_background(PRIMER_MARKER), serialized = true);

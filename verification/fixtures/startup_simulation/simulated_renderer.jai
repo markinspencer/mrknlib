@@ -4,8 +4,8 @@ Vector3 :: struct {
     x, y, z: float32;
 }
 
-Transform3 :: struct {
-    x, y, z, position: Vector3;
+Mesh :: struct {
+    allocation, vertex_bytes, indices: s64;
 }
 
 Camera3D :: struct {

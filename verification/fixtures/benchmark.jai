@@ -55,7 +55,7 @@ Copies :: struct {
     tints: [] mrknlib.Color;
 }
 
-copies_of :: (objects: [] mrknlib.Mesh_Instance) -> Copies {
+copies_of :: (objects: [] Mesh_Copy) -> Copies {
     copies := Copies.{NewArray(objects.count, mrknlib.Matrix), NewArray(objects.count, mrknlib.Color)};
     for objects copies.transforms[it_index], copies.tints[it_index] = matrix_of(it.transform), it.tint;
     return copies;
@@ -156,7 +156,7 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.Ren
         for i: 0..WORKLOADS.count-1 {
             index := ifx round % 2 then i else WORKLOADS.count - 1 - i;
             workload := WORKLOADS[index];
-            objects := NewArray(workload.count, mrknlib.Mesh_Instance);
+            objects := NewArray(workload.count, Mesh_Copy);
             defer free(objects.data);
             camera, visible := set_scene(objects, workload.sparse);
             copies := copies_of(objects);
@@ -179,7 +179,7 @@ measure :: (mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.Ren
 
 inspect :: (workload: Workload, mesh: mrknlib.Mesh, texture: mrknlib.Texture2D, backend: mrknlib.RendererInfo,
             path: Draw_Path, title: string, directory: string) {
-    objects := NewArray(workload.count, mrknlib.Mesh_Instance);
+    objects := NewArray(workload.count, Mesh_Copy);
     defer free(objects.data);
     camera, visible := set_scene(objects, workload.sparse);
     copies := copies_of(objects);

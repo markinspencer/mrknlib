@@ -55,7 +55,7 @@ make_mesh :: () -> m.Mesh {
     return mesh;
 }
 
-panel :: (x: float32, y: float32, half: float32, tint: m.Color, depth: float32 = 128) -> m.Mesh_Instance {
+panel :: (x: float32, y: float32, half: float32, tint: m.Color, depth: float32 = 128) -> Mesh_Copy {
     scale := depth / 128;
     return .{.{x_axis = .{half*scale, 0, 0}, y_axis = .{0, half*scale, 0},
                offset = .{(x-128)*scale, (128-y)*scale, -depth}}, tint};
@@ -97,12 +97,12 @@ material_of :: (reference: *m.Texture2D, tint := WHITE) -> m.Material {
     return showing(ifx reference then reference.* else .{}, tint);
 }
 
-draw_panel :: (mesh: m.Mesh, reference: *m.Texture2D, panel: m.Mesh_Instance) {
+draw_panel :: (mesh: m.Mesh, reference: *m.Texture2D, panel: Mesh_Copy) {
     ok, error := m.draw_mesh(mesh, material_of(reference, panel.tint), matrix_of(panel.transform));
     check(ok && !error, error);
 }
 
-draw_group :: (mesh: m.Mesh, reference: *m.Texture2D, copies: [] m.Mesh_Instance, culled: bool) {
+draw_group :: (mesh: m.Mesh, reference: *m.Texture2D, copies: [] Mesh_Copy, culled: bool) {
     ok, error := draw_copies(mesh, material_of(reference), copies, culled);
     check(ok && !error, error);
 }
@@ -135,7 +135,7 @@ scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
     ok, error = m.begin_mode_3d(CAMERA);
     check(ok && !error, error);
 
-    copies: [2050] m.Mesh_Instance;
+    copies: [2050] Mesh_Copy;
     outside := panel(1024, 152, 8, MAGENTA);
     step := ifx culled then 2 else 1;
     for group: 0..2 {
@@ -147,16 +147,16 @@ scene :: (mesh: m.Mesh, reference: *m.Texture2D, culled: bool) {
             if culled copies[step*i+1] = outside;
         }
         copies[step*(count-1)] = panel(x+8, 152, 8, PURPLE, 256);
-        group_copies: [] m.Mesh_Instance = .{step*count, copies.data};
+        group_copies: [] Mesh_Copy = .{step*count, copies.data};
         draw_group(mesh, reference, group_copies, culled);
     }
-    if culled draw_group(mesh, reference, m.Mesh_Instance.[outside, outside, outside], culled);
+    if culled draw_group(mesh, reference, Mesh_Copy.[outside, outside, outside], culled);
     draw_group(mesh, reference, .{}, culled);
 }
 
 reject_bad_draws :: (mesh: m.Mesh, stale: m.Texture2D) {
     visible := panel(128, 208, 20, MAGENTA);
-    bad: [1025] m.Mesh_Instance;
+    bad: [1025] Mesh_Copy;
     for *item: bad item.* = visible;
     forged := m.Texture2D.{id = stale.id + 1, width = 1, height = 1};
     values := m.Texture2D.[stale, forged, .{id = 0xffffffffffffffff}];

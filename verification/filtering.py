@@ -84,7 +84,7 @@ def check_variants(frame):
     colors = {"nearest": (0, 48, 88), "linear": (60, 48, 82), "trilinear": (120, 48, 82)}
     lit = {"nearest": (0, 24, 44), "linear": (30, 24, 41), "trilinear": (60, 24, 41)}
     order = "nearest", "trilinear", "linear", "trilinear", "nearest", "linear"
-    for row in range(6):
+    for row in range(5):
         for column, mode in enumerate(order):
             smooth = row > 2 or mode != "nearest"
             frame.expect(40 + 40 * column, 40 + 24 * row, (lit if row > 2 else colors)[mode], int(smooth))
