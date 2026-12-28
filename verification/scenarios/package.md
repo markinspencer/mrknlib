@@ -17,8 +17,8 @@ second image in a subdirectory. The check compares each package's complete
 asset inventory and file contents with its selected source. Each package
 also receives the matching shader folder. It receives `SDL3.dll` only if
 the program imports it, which is the case when `JAIC_NATIVE_LIBS` points to
-the SDL folder. Vulkan uses `shaders` and Direct3D 12 uses `dxil`. Each folder contains exactly nineteen modules
-and five manifests, `defaults.sha256`, `effects.sha256`, `lighting.sha256`,
+the SDL folder. Vulkan uses `shaders` and Direct3D 12 uses `dxil`. Each folder contains exactly sixteen modules
+and four manifests, `defaults.sha256`, `effects.sha256`,
 `filtering.sha256` and `vertex-colors.sha256`. The check recomputes every manifest from its modules
 in the [documented order](../../shaders/README.md#package-files). It also runs
 `tools/build-shaders.ps1` on its own from `Unrelated Launch` and applies

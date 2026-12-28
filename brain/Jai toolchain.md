@@ -49,13 +49,13 @@ across Vulkan and Direct3D 12 with `ambiguous-procedure-value`. All twelve
 typed solid and textured variants ran and reported the expected scope error
 outside a view.
 
-Since #117 these calls have one form each. The [lit mesh calls](../modules/mrknlib/lighting.md)
-still have several, so recheck with them in a separate external consumer.
+Since #117 these calls have one form each. Others such as `draw_cube`
+still have several, so recheck with one of them in a separate external consumer.
 Import `mrknlib` as `m`. For example, store
-`draw: (m.Lit_Mesh, m.Texture2D, [] m.Mesh_Instance, m.Directional_Light) -> bool, string = m.draw_lit_mesh_instances;`
+`draw: (m.Vector3, m.Vector3, m.Color) -> bool, string = m.draw_cube;`
 and call it outside a view. Expect
-`Call begin_mode_3d() before drawing a mesh.` Then repeat with
-`draw := m.draw_lit_mesh_instances;` and expect `ambiguous-procedure-value`. Test
+`Call begin_mode_3d() before draw_cube().` Then repeat with
+`draw := m.draw_cube;` and expect `ambiguous-procedure-value`. Test
 both backends.
 Use a distinct name when extending an operation that must preserve an
 unambiguous inferred assignment.

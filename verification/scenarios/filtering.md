@@ -131,7 +131,7 @@ frames if #79 starts.
 The [trace check](../fixtures/filtering_trace.py) compares both renderers with
 one expected history of uploads, sampled levels, draws and shutdowns. It
 follows allocations, submissions and waits with the
-[lighting trace readers](lighting.md#trace-native-work-and-recover-from-a-failed-upload).
+[lighting trace readers](../fixtures/lighting_trace.py).
 Keep the API dump layer first so its buffer handles match the ones the
 fixture sees before validation translates them. The reader reports validation
 errors before checking the history. It replays pipelines, descriptors and

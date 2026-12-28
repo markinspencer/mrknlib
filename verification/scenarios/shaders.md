@@ -21,24 +21,23 @@ $LASTEXITCODE
 ```
 
 Expect exit code `0`, the selected DXC path and version, `tint.hlsl`,
-and nineteen validated modules. Compare the printed inputs, entry points,
+and sixteen validated modules. Compare the printed inputs, entry points,
 and profiles with the [shader interface](../../shaders/README.md).
 
 ```powershell
 $stages = 'rectangle.vert', 'rectangle.frag', 'sprite.vert', 'sprite.frag'
 $stages += 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mesh.frag'
 $effects = 'rectangle.effect.frag', 'sprite.effect.frag'
-$lighting = 'lit_mesh.vert', 'lit_mesh.frag'
-$filtering = 'mesh.filtered.frag', 'lit_mesh.filtered.frag'
+$filtering = @('mesh.filtered.frag')
 $colored = 'colored_mesh.vert', 'colored_instances.vert', 'colored_mesh.frag', 'colored_mesh.filtered.frag'
-foreach ($stage in $stages + $effects + $lighting + $filtering + $colored) {
+foreach ($stage in $stages + $effects + $filtering + $colored) {
     $module = "build\shaders\$stage.spv"
     spirv-val.exe --target-env vulkan1.0 $module
     if ($LASTEXITCODE) { throw "Invalid $module" }
     spirv-dis.exe $module
     if ($LASTEXITCODE) { throw "Cannot disassemble $module" }
 }
-$sets = @{ defaults = $stages; effects = $effects; lighting = $lighting; filtering = $filtering; 'vertex-colors' = $colored }
+$sets = @{ defaults = $stages; effects = $effects; filtering = $filtering; 'vertex-colors' = $colored }
 foreach ($name in $sets.Keys) {
     $sums = foreach ($stage in $sets[$name]) {
         (Get-FileHash -LiteralPath "build\shaders\$stage.spv").Hash
@@ -73,15 +72,10 @@ built with the same compiler and options. Check each disassembly for
   inputs at locations 2 through 6 and no descriptors or push constants.
   Trace locations 2 through 5 into the clip position in column order.
   Check that location 6 supplies the flat tint.
-- Check the lit vertex shader's twelve input locations against the
-  [lighting bindings](../../shaders/README.md#directional-mesh-lighting).
-  Normals and UVs must use perspective interpolation through the lit
-  fragment inputs. Tint and light are flat. The fragment retains the
-  ordinary texture binding and mip-zero lookup.
-- In both filtered fragments, expect the same image and target alpha
-  bindings as the ordinary variants, a sampler at set 1, binding 0,
-  and `OpImageSampleImplicitLod`. The UV, tint, normal and light
-  interfaces each match the corresponding ordinary fragment.
+- In `mesh.filtered.frag`, expect the same image and target alpha
+  bindings as in `mesh.frag`, a sampler at set 1, binding 0,
+  and `OpImageSampleImplicitLod`. The UV and tint interfaces
+  match the ordinary fragment.
 - Check the `rectangle` vertex shader for unsigned specialization
   constants 0 and 1. These supply the drawable dimensions. Verify that
   both default to zero and select one unit per pixel for a render
@@ -105,14 +99,14 @@ If both SDK compilers are available, open a separate PowerShell session.
 Keep both SDKs on `PATH` with the Windows SDK first. Run the build again
 with `$env:VULKAN_SDK = $null` in that session. The Windows SDK DXC
 1.8.2502.11 fails the SPIR-V probe. Expect the build to skip it, select
-the Vulkan SDK DXC 1.10.0.5607, and validate all nineteen modules. Close that session.
+the Vulkan SDK DXC 1.10.0.5607, and validate all sixteen modules. Close that session.
 
-Compile all nine 3D stages to DXIL as a separate source check.
-Expect all nine builds to succeed.
+Compile these six 3D stages to DXIL as a separate source check.
+Expect all six builds to succeed.
 
 ```powershell
 $geometry = 'triangle.vert', 'triangle.frag', 'mesh.vert', 'instances.vert', 'mesh.frag'
-foreach ($stage in $geometry + $lighting + $filtering) {
+foreach ($stage in $geometry + $filtering) {
     $profile = if ($stage.EndsWith('.vert')) { 'vs_6_0' } else { 'ps_6_0' }
     dxc.exe -WX -E main -T $profile "shaders\$stage.hlsl" -Fo "build\$stage.dxil"
     if ($LASTEXITCODE) { throw "DXIL build failed for $stage" }
@@ -133,25 +127,14 @@ For `instances.vert`, expect no constant buffer. Check the four-float
 four-float `COLOR` index 0 in register 6. Both vertex shaders feed
 `mesh.frag`, which reads a texture at `t0` and four unsigned integers
 in a pixel constant buffer at `b1`. `mesh.filtered.frag` has the same inputs
-and adds a sampler at `s0`.
-
-For `lit_mesh.vert`, expect no constant buffer and twelve inputs in
-registers 0 through 11, in the order of the
-[lit DXIL bindings](../../shaders/README.md#dxil-stage-bindings).
-`POSITION`, `NORMAL` and `INSTANCE` indices 4 to 6 have three floats.
-`TEXCOORD` has two and the others have four. The vertex outputs and the inputs
-of both lit pixel shaders use registers 0 through 4 for `SV_Position`,
-`TEXCOORD` 0, `COLOR` 0, `NORMAL` 0 and `TEXCOORD` 1. The UV and normal are
-linear. The tint and light are `nointerpolation`. Both lit pixel shaders read
-`t0` and `b1`, and the filtered one adds `s0`. In each vertex listing, check
+and adds a sampler at `s0`. In each vertex listing, check
 that a single negation supplies the Y component of `SV_Position`.
 
 To check that you can detect a mismatch, remove only the
 `SV_Position` parameter from `mesh.frag.hlsl` in the disposable copy.
 Repeat the DXIL commands. The pixel shader still compiles, but
 `TEXCOORD` and `COLOR` now use registers 0 and 1. Reject both mesh pairs.
-Restore the parameter and verify the signatures again. Repeat with
-`lit_mesh.frag.hlsl` and reject both lit pairs.
+Restore the parameter and verify the signatures again.
 
 ## Build the full DXIL set
 
@@ -164,7 +147,7 @@ including the effect and shared headers.
 $before = (Get-ChildItem build\shaders | Sort-Object Name | Get-FileHash).Hash
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
 if ($LASTEXITCODE) { throw 'DXIL build failed' }
-foreach ($stage in $stages + $effects + $lighting + $filtering + $colored) {
+foreach ($stage in $stages + $effects + $filtering + $colored) {
     & "$env:VULKAN_SDK\Bin\dxc.exe" -dumpbin "build\dxil\$stage.dxil"
     if ($LASTEXITCODE) { throw "Cannot inspect $stage" }
 }
@@ -181,7 +164,7 @@ if (Compare-Object $before $after) { throw 'DXIL build changed SPIR-V files' }
 Get-FileHash build\dxil\*
 ```
 
-Compare all nineteen DXIL hashes between copies. Check the 3D signatures above
+Compare all sixteen DXIL hashes between copies. Check the 3D signatures above
 and the rectangle and sprite signatures against the [DXIL bindings](../../shaders/README.md#dxil-stage-bindings).
 Expect drawable dimensions at vertex `b0` for rectangles, a texture at
 `t0` and parameters at pixel `b1` for sprites, and effect parameters
@@ -193,7 +176,7 @@ Repeat the next two failure checks for DXIL. Pass `-Backend d3d12` to
 each build, change the output folder to `build\dxil` and use `.dxil`
 in place of `.spv`. Expect DXC to reject the Vulkan push constant
 attribute as ignored under `-WX`. Keep the other failure and recovery checks.
-The ordinary, lighting and filtering modules and their manifests must survive
+The ordinary and filtering modules and their manifests must survive
 a rejected effect. Verify that the SPIR-V hashes remain unchanged when testing
 a DXIL failure.
 
@@ -233,16 +216,12 @@ foreach ($stage in 'rectangle.frag', 'sprite.frag', 'triangle.frag', 'instances.
 Each failed build must exit nonzero. Check that the diagnostic names
 the stage, the changed file and `missing_color` on line 1.
 Expect an empty shader output folder after each failure. Each successful
-retry must restore all nineteen hashes for the selected backend.
+retry must restore all sixteen hashes for the selected backend.
 
-To exercise the separate lighting set, repeat the failure with
-`lit_mesh.frag.hlsl`. Expect the nine validated ordinary modules and
-`defaults.sha256` to remain, with neither lighting module or manifest
-present. Restore the file and check the lighting manifest again.
-
-Break `mesh.filtered.frag.hlsl` and then `lit_mesh.filtered.frag.hlsl` in the
-same way. Expect the ordinary and lighting sets and their manifests to
-remain. Restore each file and compare all nineteen hashes after rebuilding.
+To exercise the separate filtering set, repeat the failure with
+`mesh.filtered.frag.hlsl`. Expect the nine validated ordinary modules and
+`defaults.sha256` to remain, with neither the filtering module nor its manifest
+present. Restore the file and compare all sixteen hashes after rebuilding.
 
 ## Reject an incompatible effect
 
@@ -264,8 +243,8 @@ foreach ($path in $bad, 'missing-input.hlsl') {
     if (!$LASTEXITCODE) { throw "Accepted invalid effect $path" }
     $remaining = (Get-ChildItem build\shaders | Sort-Object Name).Name
     $ordinary = @($stages | ForEach-Object { "$_.spv" })
-    $ordinary += 'defaults.sha256', 'lighting.sha256', 'filtering.sha256', 'vertex-colors.sha256'
-    $ordinary += @(($lighting + $filtering + $colored) | ForEach-Object { "$_.spv" })
+    $ordinary += 'defaults.sha256', 'filtering.sha256', 'vertex-colors.sha256'
+    $ordinary += @(($filtering + $colored) | ForEach-Object { "$_.spv" })
     if (Compare-Object $ordinary $remaining) { throw "Wrong files after rejecting $path" }
     powershell.exe -NoProfile -File tools\build-shaders.ps1
     if ($LASTEXITCODE) { throw 'Tint rebuild failed' }
@@ -316,7 +295,7 @@ Check the remaining rendered pixels with the
 from each source archive to choose the expected files. It normalizes line
 endings and matches the builder's SHA-256 against the revisions below.
 Any other builder, including an edited copy of one of these, must
-supply all nineteen modules and five manifests on each backend.
+supply all sixteen modules and four manifests on each backend.
 
 | Builder revision | SPIR-V manifests | DXIL manifests |
 | --- | --- | --- |
@@ -325,6 +304,7 @@ supply all nineteen modules and five manifests on each backend.
 | `2e5afce` (#67) | `defaults`, `effects`, `lighting` | `defaults`, `effects` |
 | `2da82f6` (#82), also used at #70 | `defaults`, `effects`, `lighting`, `filtering` | `defaults`, `effects` |
 | `c75667d` (#93) and `f3f2c39` (#106) | `defaults`, `effects`, `lighting`, `filtering` | The same four |
+| `624af98` (#118), also used by `v0.6.0` | `defaults`, `effects`, `lighting`, `filtering`, `vertex-colors` | The same five |
 
 Every revision builds the ordinary and effect modules. `be67218` writes no
 `defaults.sha256` for SPIR-V. The [saved builders](../fixtures/package)
@@ -335,7 +315,7 @@ python -B -m unittest discover -s verification -p test_comparison.py
 ```
 
 The tests reject each missing or unexpected file for every archived builder.
-They also reject altered lighting and filtering files in a saved build.
+They also reject altered filtering files in a saved build.
 
 ## Check exact circle edges
 

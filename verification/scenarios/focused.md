@@ -23,6 +23,9 @@ The times are estimates from short runs on the R2 host. They include both builds
 | `grid-lit`, `grid-unlit` | One draw of the large grid with 9,289,740 indices, with and without light |
 | `grid-tiled` | 64 copies of the small grid. It has almost the same triangle count and 64 times less mesh data |
 
+`matched-lit` and `grid-lit` need the calls for lit meshes, which are gone since #123. If one side does not have them,
+the run leaves out both rows. F1 and F2 then draw seven features in 1,274 launches.
+
 Earlier Vulkan revisions that keep each mesh mapped stop with `mapped while drawn`.
 The placement experiment below assumes host memory as the starting point.
 Both renderers now stage static meshes by default. For #57 and #58 use the

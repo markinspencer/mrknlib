@@ -13,8 +13,7 @@ Run the [reusable grid benchmark](large-mesh.md) alongside these
 quad cases. It holds the image and draw count fixed while increasing
 the indexed geometry from 48,388 to 3,096,580 triangles.
 
-Use the [matched lighting workloads](lighting.md#preserve-the-comparison-inputs)
-to compare lit and unlit vertex and instance paths with the same geometry.
+The [focused comparisons](focused.md) draw lit and unlit copies of the same mesh.
 
 ## Compare revisions
 
@@ -151,6 +150,9 @@ The frame owner adapter places the same probes at the updated
 The `raylib calls` adapter covers the renamed calls. Its probes are in `begin_frame`,
 `end_frame`, `begin_mode_3d` and `end_mode_3d`. They stop a camera without
 perspective, because the renderer record has no field for it.
+The `light by shader` adapter covers revisions without the calls for lit meshes. Its probes and
+its 33 common workloads are those of `raylib calls`. Four fixtures have another hash, because the types
+`Pose` and `Mesh_Copy` of `mesh_shared.jai` replace `Transform3` and `Mesh_Instance` of the library.
 For the split layout, replay also compares module sources that the probes leave
 unmodified against the source archive.
 
@@ -170,6 +172,13 @@ reviewed commit and evidence, then add the complete bundle identity to
 [the reviewed adapters](../compare/driver.py) from the committed source.
 The runner rejects unknown bundles until this review is complete. Keep
 the comparison on separate, clean builds for both revisions.
+
+### Compare with revisions that have calls for lit meshes
+
+The calls for lit meshes are gone since #123. No common workload has light, so all 33 stay comparable
+with every older revision. The focused and startup profiles have rows with light. If one side
+has no such calls, the run leaves these rows out on both sides and `plan.json` lists the rest.
+Compare two older revisions to see the cost of the old calls.
 
 ### Compare v0.2.1 with the raylib calls
 

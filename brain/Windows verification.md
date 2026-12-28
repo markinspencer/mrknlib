@@ -20,7 +20,7 @@ and inspect both the event log and settled capture when checking input.
 On 2026-12-23, separate lighting snippets redeclared `error` when combined.
 Rehearse public examples together in one real caller from a clean export.
 The composed solid and trilinear lighting caller matched 76,800 pixels with
-two draws. Recheck the [lighting excerpts](../modules/mrknlib/lighting.md#upload-and-draw)
+two draws. Recheck the [lighting program](../modules/mrknlib/lighting.md#a-shader-for-one-sun)
 and [standalone scene](../verification/scenarios/lighting.md#run-the-standalone-scene).
 Retain the pixel and native work evidence. Keep the separate consumer output
 outside the scenario's `verification/runs` tree.

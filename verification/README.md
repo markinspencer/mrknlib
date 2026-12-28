@@ -195,10 +195,9 @@ queue no partial draw. Repeat the [shader checks](scenarios/shaders.md)
 when the vertex layout or shaders change.
 
 Run the [directional lighting checks](scenarios/lighting.md) after changes
-to lit mesh shaders, normals, lighting, or resource lifetime. For R2, use
-the Vulkan checks in the [release checklist](scenarios/release-2.md).
-Inspect the shaded pixels and native draws, including invalid inputs
-and resource retirement.
+to the shader for one sun, to normals or to the values that a mesh shader gets.
+For R2, use the Vulkan checks in the [release checklist](scenarios/release-2.md).
+Inspect the shaded pixels.
 
 Run the [mesh filtering checks](scenarios/filtering.md) after changes to
 mesh samplers, mip generation, shader packages or sampled target behavior.

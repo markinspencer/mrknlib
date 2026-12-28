@@ -39,12 +39,12 @@ Six alternating pairs on one PC gave these medians. Other programs ran beside th
 
 ## Design
 
-- **Which meshes.** Static uploads, lit meshes, generated meshes, the billboard square and the static parts of a model
+- **Which meshes.** Static uploads, generated meshes, the billboard square and the static parts of a model
   go to GPU-local memory. Meshes loaded with `dynamic` and meshes that the CPU animates stay writable.
 - **Staging.** Each renderer has one mapped buffer of 16 MiB, created with the first upload. It is separate from the staging of textures.
   Copies are collected and go out when the buffer is full or a drawing needs them. Larger meshes pass through in pieces.
   A part of the buffer is used again only after its copy has finished.
-- **Caller data.** The arrays of the caller are free when the call returns. Normals of lit meshes are normalized on the CPU first.
+- **Caller data.** The arrays of the caller are free when the call returns.
 - **First change.** `update_mesh_buffer` on a GPU-local mesh brings it back into writable memory once. A drawing that waits keeps the earlier version.
 - **Failure.** If either renderer cannot allocate staging or device memory, it retries the whole mesh in host memory.
   If that also fails or the device is lost, the call returns an error.
@@ -118,7 +118,7 @@ Run a long comparison with another reference only if a slowdown needs an explana
 
 ### 1. #57 · Stage immutable mesh uploads
 
-- [ ] Static vertex and index data of `Mesh` and `Lit_Mesh` can pass through the staging buffer on both renderers. A build option forces it.
+- [ ] Static vertex and index data of a `Mesh` can pass through the staging buffer on both renderers. A build option forces it.
 - [ ] Checks 1 to 4 pass with forced staging.
 - [ ] The default path keeps its speed. Identical sources show that, or check 6 without a slowdown.
 
