@@ -231,6 +231,14 @@ window focused. The fixture checks focus on every measured frame.
 
 - Normal mode uses Vulkan FIFO or DXGI sync interval 1. Its block ends
   before the final completion wait.
+  A short Vulkan run can end before the queue for the monitor is full. Its
+  frames then do not wait for the monitor, and their median lies far below one
+  refresh interval. Such a median says nothing about the speed. Look at two
+  waits. `blocked` in `report.json` is the wait until the previous frame can be
+  reused, and it is part of the frame time. The wait after the last frame is
+  the difference between the last two numbers of `END` in the raw log. To see the
+  pace after the start, repeat with `--smoke --warmup 15 --samples 12`. Keep
+  the original verdict and the new result apart.
 - Serialized mode uses Vulkan immediate or DXGI sync interval 0 with
   tearing. The frame completion wait occurs after every present. The
   completed-frame metric spans the start of the frame through the return
