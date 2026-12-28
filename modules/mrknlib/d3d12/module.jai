@@ -725,6 +725,7 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
     first, first_3d: u32;
     next_mesh: s64;
     bound: *ID3D12PipelineState;
+    picture: Picture_Binding;
     for batch: batches {
         open_output_for(batch, open);
         if !batch.count {
@@ -741,10 +742,7 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
         }
         texture := batch_texture(batch);
         if texture {
-            sampling := sampling_values(texture, batch);
-            ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, SAMPLING, sampling.count, sampling.data, 0);
-            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, texture.binding);
-            if batch.smooth ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, MESH_SAMPLER, mesh_sampler(batch.sampling));
+            use_picture(*picture, texture, batch);
         } else if !batch.depth {
             extent: [2] u32;
             if !open.target extent = .[width, height];

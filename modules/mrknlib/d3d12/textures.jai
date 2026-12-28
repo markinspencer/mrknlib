@@ -179,6 +179,23 @@ draws_into_floats :: (batch: Batch) -> bool {
     return batch.output_id && find_texture(batch.output_id, queued = true).format == FLOAT_FORMAT;
 }
 
+Picture_Binding :: struct {
+    texture, sampler: D3D12_GPU_DESCRIPTOR_HANDLE;
+    sampling: [4] u32;
+}
+#assert size_of(Picture_Binding) == 32;
+
+use_picture :: (bound: *Picture_Binding, texture: *Texture_Image, batch: Batch) {
+    wanted := Picture_Binding.{texture = texture.binding, sampling = sampling_values(texture, batch)};
+    if batch.smooth wanted.sampler = mesh_sampler(batch.sampling);
+    if memcmp(bound, *wanted, size_of(Picture_Binding)) == 0 return;
+    commands := renderer.commands;
+    ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, SAMPLING, wanted.sampling.count, wanted.sampling.data, 0);
+    ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, TEXTURE, wanted.texture);
+    if batch.smooth ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, MESH_SAMPLER, wanted.sampler);
+    bound.* = wanted;
+}
+
 sampling_values :: (texture: *Texture_Image, batch: Batch) -> [4] u32 {
     Stored_Alpha :: enum u32 { STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; }
     stored := Stored_Alpha.STRAIGHT;
