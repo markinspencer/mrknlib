@@ -47,12 +47,13 @@ write_hlsl :: (words: [] u32, vertex: bool) -> hlsl: string, error: string {
 }
 
 compile_hlsl :: (hlsl: string, profile: string) -> code: [] u8, messages: string {
+    IEEE_STRICTNESS     :: 0x2000;
     OPTIMIZATION_LEVEL3 :: 0x8000;
     code, messages: *ID3DBlob;
     defer release(code);
     defer release(messages);
-    result := windows.compile(hlsl.data, xx hlsl.count, null, null, null, temp_c_string("main"), temp_c_string(profile), OPTIMIZATION_LEVEL3, 0,
-                              *code, *messages);
+    result := windows.compile(hlsl.data, xx hlsl.count, null, null, null, temp_c_string("main"), temp_c_string(profile),
+                              IEEE_STRICTNESS | OPTIMIZATION_LEVEL3, 0, *code, *messages);
     if result < 0 return .[], copy_temporary_string(cast(string) bytes_of(messages));
     return array_copy(bytes_of(code)), "";
 }
