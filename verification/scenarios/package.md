@@ -39,6 +39,10 @@ The check takes away one DLL at a time. The program must then report
 `Own shaders need shaderc_shared.dll beside the program.` or
 `Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program.`
 
+A Vulkan build that cannot find `vulkan.lib` says that `VULKAN_SDK` has to be set. The
+[build script test](../test_build_project.py) checks this with a stand-in for the compiler
+and belongs to the [Python tests](../README.md#check-the-task-board).
+
 Both executables run from `Unrelated Launch`, which has competing shader
 folders and images. The fixture checks the reported renderer and all
 18,432 client pixels. It expects a peach rectangle, a blue rectangle from

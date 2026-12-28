@@ -181,7 +181,9 @@ try {
         & $compiler.Source $sourceFile.FullName -import_dir "$root\modules" -exe $exe - "mrkn_backend=$Backend"
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
-            throw "$Backend build failed for $($sourceFile.FullName)."
+            $vulkanFound = $env:LIB -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath "$_\vulkan.lib") }
+            $advice = if ($Backend -eq 'vulkan' -and !$vulkanFound) { ' There is no vulkan.lib. Set VULKAN_SDK to the folder of the Vulkan SDK.' }
+            throw "$Backend build failed for $($sourceFile.FullName).$advice"
         }
     }
     finally {
