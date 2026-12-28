@@ -90,7 +90,7 @@ blocks and that every other call releases its own memory, also after errors.
 
 The [loader fixture](../fixtures/loaders.jai) opens a hidden window and SDL's
 silent `dummy` audio device. Its files exist only in a list that the two load
-callbacks read. Put `shaderc_shared.dll` from the Vulkan SDK beside the program.
+callbacks read. Put `shaderc_shared.dll` and `spirv-cross-c-shared.dll` from the Vulkan SDK beside the program.
 
 ```powershell
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
@@ -112,7 +112,7 @@ layers. The fixture reports every failed check and then exits with code `1`.
 | `6x13.bdf` without an ending in its name | Base size 13. `four` is 24 pixels wide. |
 | `NotoSans-Regular.ttf` at size 18 | The same width of `four` as from the disk |
 | A WAV file with 4 samples | 4 frames, 1 channel, 8000 Hz |
-| A fragment shader | A valid shader with Vulkan. Direct3D 12 names Vulkan in its error. |
+| A fragment shader | A valid shader |
 | An OBJ file with the lines `mtllib red paint.mtl # hull` and `mtllib green.mtl blue.mtl`, two pictures and one of them named `alpha.png # chips` | 2 meshes from (0, 0, 0) to (2, 3, 0). Red and blue are white with the 6 pixels of `alpha.png`, green has its color and no picture. |
 | `red paint.mtl` with `load_materials` | One material with the picture |
 | A glTF file with a `.bin` file and a picture in a folder below it | 1 mesh of the same size, and the picture |

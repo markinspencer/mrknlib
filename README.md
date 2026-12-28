@@ -38,7 +38,7 @@ as `main.jai`. Set `$library` to the absolute path of the mrknlib checkout.
 Launch `build\main.exe` by its path from any working directory. The package
 holds the program and a copy of your `assets` folder if present. It also holds
 what the program needs: the selected renderer's shaders with their manifests if
-it draws, `SDL3.dll` if it imports SDL, and `shaderc_shared.dll` with its license if it
+it draws, `SDL3.dll` if it imports SDL, and the shader compiler with its licenses if it
 [loads its own shaders](modules/mrknlib/shaders.md#give-your-program-to-others). If Jacket has FreeType, its notice is
 there too. Move the whole `build` directory to move the package. The library
 checkout can be read-only.
@@ -300,9 +300,9 @@ compare overlapping sprites with an unbatched reference.
 ## Apply a color effect
 
 The [effects example](examples/effects.jai) draws three peach disks
-and tints the middle disk orange with its [own shader](modules/mrknlib/shaders.md). It needs the
-Vulkan renderer. Follow the [pointer setup](#run-the-pointer-example), then build the program
-with its shader compiler.
+and tints the middle disk orange with its [own shader](modules/mrknlib/shaders.md).
+Follow the [pointer setup](#run-the-pointer-example), then build the program
+with its shader compiler. For Direct3D 12, append `-Backend d3d12`.
 
 ```powershell
 & .\tools\build-project.ps1 -Source examples\effects.jai -OutputDirectory build\effects
@@ -314,8 +314,8 @@ The outer disks stay peach. Press **Escape** or close the window to quit.
 The [shader checks](verification/scenarios/own-shaders.md) compare every pixel of shapes, textures,
 values and 3D shapes with the formulas in their shaders.
 
-Direct3D 12 has one [ready-made color effect](shaders/README.md#custom-color-effect)
-until it gets own shaders. The [effect checks](verification/scenarios/effects.md) cover it on both renderers.
+Both renderers also have one [ready-made color effect](shaders/README.md#custom-color-effect) that needs no
+shader compiler. The [effect checks](verification/scenarios/effects.md) cover it.
 
 ## Draw into a texture
 

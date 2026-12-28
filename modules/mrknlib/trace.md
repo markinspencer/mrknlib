@@ -81,11 +81,10 @@ image, error := load_image_from_memory("png", bytes);
 if error trace_log(.ERROR, "%", error);
 ```
 
-With Direct3D 12 some calls are refused, such as `begin_shader_mode`. The first
+With Direct3D 12 some calls are refused, such as `load_texture_cubemap`. The first
 refusal of each call while a window is open gives a warning, once per window. So
 you see why something is missing even if your program ignores the results.
-`end_shader_mode` gives none, because its begin call did. The depth of a render
-texture gives one warning of its own, whichever call needs it.
+The depth of a render texture gives one warning of its own, whichever call needs it.
 
 ## Differences from raylib
 

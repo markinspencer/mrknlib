@@ -27,7 +27,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `GlyphInfo` | | Later | R5 | Images, advances, offsets and atlas regions of the glyphs. |
 | `Mesh`, `Model` | The same names | Both | R6 | Slices take the place of pointers and counts. `id` says [who releases them](../../../modules/mrknlib/3d.md). |
 | `Transform` | `Transform` | Both | R6 | Position, rotation and scale of a bone. `Transform3` is something else, a matrix for lit meshes. |
-| `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. Shaders draw on Vulkan. |
+| `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. On Direct3D 12 shaders draw 2D. |
 | `ModelAnimPose`, `BoneInfo`, `ModelSkeleton`, `ModelAnimation` | The same names | Both | R6 | Slices take the place of pointers and counts. Animations play on Vulkan. |
 | `Ray` | `Ray` | Both | R6 | `position` and `direction`. |
 | `RayCollision`, `BoundingBox` | The same names | Both | R6 | The same fields. |
@@ -53,7 +53,7 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`GamepadAxis`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L760) | 6 | Both | R3 | A real controller waits for #102. |
 | [`MaterialMapIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L770) | 11 | Both | R6 | Only `ALBEDO` changes the picture without a shader of your own. |
 | [`ShaderLocationIndex`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L790) | 30 | Both | R6 | The places in `Shader.locs`. |
-| [`ShaderUniformDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L827) | 13 | Both | R4 | Shaders take values on Vulkan. |
+| [`ShaderUniformDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L827) | 13 | Both | R4 | |
 | [`ShaderAttributeDataType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L844) | 4 | Both | R4 | No call takes it, as in raylib. |
 | [`PixelFormat`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L853) | 24 | Both | R4 | The [pixel check](../../../verification/scenarios/pixels.md) covers bytes for each uncompressed format and block sizes for each compressed one. |
 | [`TextureFilter`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L883) | 6 | Both | R4 | A mesh follows the filter of its texture. Lit meshes take `.POINT`, `.BILINEAR` and `.TRILINEAR` in the draw call on both renderers. |

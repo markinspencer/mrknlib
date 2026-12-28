@@ -32,11 +32,12 @@ has FreeType, its notice. It has no SDL and no shaders. The program runs and pri
 the red pixel `{230, 41, 55, 255}`.
 
 [A program with its own shader](../fixtures/package_own_shader.jai) checks the shader
-compiler. Its Vulkan package holds `shaderc_shared.dll` from the SDK and
-`shaderc-LICENSE.txt`. The other packages hold neither. The program draws the left half of
-its window through the shader, which swaps red and blue. Without the DLL it reports
-`Own shaders need shaderc_shared.dll beside the program.` The Direct3D 12 package has no compiler and
-reports that Direct3D 12 does not support own shaders yet.
+compiler. Both packages hold `shaderc_shared.dll` from the SDK and `shaderc-LICENSE.txt`. The one for
+Direct3D 12 also holds `spirv-cross-c-shared.dll` and `spirv-cross-LICENSE.txt`. The other packages hold
+none of them. The program draws the left half of its window through the shader, which swaps red and blue.
+The check takes away one DLL at a time. The program must then report
+`Own shaders need shaderc_shared.dll beside the program.` or
+`Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program.`
 
 Both executables run from `Unrelated Launch`, which has competing shader
 folders and images. The fixture checks the reported renderer and all

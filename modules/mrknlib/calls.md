@@ -199,8 +199,8 @@ mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes).
 | `end_mode_2d :: () -> bool, string` | Ends the camera. | `EndMode2D` |
 | `begin_texture_mode :: (target: RenderTexture2D) -> bool, string` | Draws into a render texture instead of the window, also before `begin_drawing`. Fails for an unloaded one, inside another one, in a 3D view, and if it is the texture of `set_shapes_texture`. It keeps its contents until you call `clear_background`. **Window** | `BeginTextureMode` |
 | `end_texture_mode :: () -> bool, string` | Ends drawing into the render texture. Fails if a camera, a mode or a 3D view that you began in it is still open. | `EndTextureMode` |
-| `begin_shader_mode :: (shader: Shader) -> bool, string` | Draws 2D and 3D shapes, textures and texts with your shader. Meshes use the shader of their material. A second call replaces the shader. With an unloaded shader you get an error, and no shader is active. Fails inside `begin_effect`. **Frame** **Vulkan** | `BeginShaderMode` |
-| `end_shader_mode :: () -> bool, string` | Ends your shader. **Vulkan** | `EndShaderMode` |
+| `begin_shader_mode :: (shader: Shader) -> bool, string` | Draws 2D and 3D shapes, textures and texts with your shader. Meshes use the shader of their material. On Direct3D 12 it works for 2D only. A second call replaces the shader. With an unloaded shader you get an error, and no shader is active. Fails inside `begin_effect`. **Frame** | `BeginShaderMode` |
+| `end_shader_mode :: () -> bool, string` | Ends your shader. | `EndShaderMode` |
 | `begin_blend_mode :: (mode: BlendMode) -> bool, string` | Changes how colors mix with what is there. Fails inside another blend mode. `.CUSTOM` needs `set_blend_factors` first and `.CUSTOM_SEPARATE` needs `set_blend_factors_separate`. **Frame** | `BeginBlendMode` |
 | `end_blend_mode :: () -> bool, string` | Goes back to `.ALPHA`. | `EndBlendMode` |
 | `begin_scissor_mode :: (x: int, y: int, width: int, height: int) -> bool, string` | Draws only inside a rectangle of the window or the render texture. A camera does not move it. Fails inside another clip and for a negative size. **Frame** | `BeginScissorMode` |
@@ -214,25 +214,24 @@ mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes).
 
 ## Shaders
 
-Guide: [Your own shaders](shaders.md). All calls need the Vulkan renderer.
-`shaderc_shared.dll` must lie beside the program,
-[`tools/build-project.ps1`](shaders.md#give-your-program-to-others) copies it there. On
-Direct3D 12, `is_shader_valid` is always `false` and the locations are always -1.
+Guide: [Your own shaders](shaders.md). On [Direct3D 12](shaders.md#direct3d-12) a shader
+draws in 2D only. The [files that a shader needs](shaders.md#give-your-program-to-others) must
+lie beside the program. `tools/build-project.ps1` copies them there.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `load_shader :: (vs_file_name: string, fs_file_name: string) -> Shader, string` | Loads a vertex stage and a fragment stage from GLSL files. An empty name takes raylib's own stage. After an error the shader has the `id` 0 and all its `locs` are -1. Free it with `unload_shader`. **Window** **Vulkan** | `LoadShader` |
-| `load_shader_from_memory :: (vs_code: string, fs_code: string) -> Shader, string` | Loads a vertex stage and a fragment stage from two GLSL texts. An empty text takes raylib's own stage. After an error the shader has the `id` 0 and all its `locs` are -1. Free it with `unload_shader`. **Window** **Vulkan** | `LoadShaderFromMemory` |
+| `load_shader :: (vs_file_name: string, fs_file_name: string) -> Shader, string` | Loads a vertex stage and a fragment stage from GLSL files. An empty name takes raylib's own stage. After an error the shader has the `id` 0 and all its `locs` are -1. Free it with `unload_shader`. **Window** | `LoadShader` |
+| `load_shader_from_memory :: (vs_code: string, fs_code: string) -> Shader, string` | Loads a vertex stage and a fragment stage from two GLSL texts. An empty text takes raylib's own stage. After an error the shader has the `id` 0 and all its `locs` are -1. Free it with `unload_shader`. **Window** | `LoadShaderFromMemory` |
 | `is_shader_valid :: (shader: Shader) -> bool` | Whether the shader is loaded. | `IsShaderValid` |
-| `get_shader_location :: (shader: Shader, uniform_name: string) -> s32, string` | Number of a uniform, for the calls below. -1 and a reason if the shader does not use it. **Vulkan** | `GetShaderLocation` |
-| `get_shader_location_attrib :: (shader: Shader, attrib_name: string) -> s32, string` | Number of an input of the vertex stage. -1 and a reason if the shader does not read it. **Vulkan** | `GetShaderLocationAttrib` |
-| `set_shader_value :: (shader: Shader, loc_index: int, value: $T) -> bool, string` | Sets a uniform to a number, a vector, or an array of 2 to 4 numbers. The type must be the one in the shader: `float32`, `s32` or `u32`. A plain whole number counts as `s32`. Fails for the location -1. **Vulkan** | `SetShaderValue` |
-| `set_shader_value :: (shader: Shader, loc_index: int, value: *void, uniform_type: ShaderUniformDataType) -> bool, string` | Sets a uniform to the value behind a pointer. `uniform_type` tells the type. Fails for `null`, another type and the location -1. **Vulkan** | `SetShaderValue` |
-| `set_shader_value :: (shader: Shader, loc_index: int, values: [] $T) -> bool, string` | Sets a list in the shader from the first element on, or from the element of this location. Values past its end are ignored. Fails for another type and the location -1. **Vulkan** | `SetShaderValueV` |
-| `set_shader_value :: (shader: Shader, loc_index: int, values: [] $T, uniform_type: ShaderUniformDataType) -> bool, string` | Sets a list from vectors or plain numbers. `uniform_type` tells how many numbers belong together. Values past the end of the list are ignored. Fails for another type and the location -1. **Vulkan** | `SetShaderValueV` |
-| `set_shader_value_matrix :: (shader: Shader, loc_index: int, mat: Matrix) -> bool, string` | Sets a `mat4`. Fails for another type and the location -1. **Vulkan** | `SetShaderValueMatrix` |
-| `set_shader_value_texture :: (shader: Shader, loc_index: int, texture: Texture2D) -> bool, string` | Gives a texture to a `sampler2D`, or a cubemap to a `samplerCube`. The shader does not own it, so keep it loaded. Fails for an unloaded texture and the location -1. **Vulkan** | `SetShaderValueTexture` |
-| `unload_shader :: (shader: Shader) -> bool, string` | Frees the shader. Fails if it is not loaded. **Vulkan** | `UnloadShader` |
+| `get_shader_location :: (shader: Shader, uniform_name: string) -> s32, string` | Number of a uniform, for the calls below. -1 and a reason if the shader does not use it. | `GetShaderLocation` |
+| `get_shader_location_attrib :: (shader: Shader, attrib_name: string) -> s32, string` | Number of an input of the vertex stage. -1 and a reason if the shader does not read it. | `GetShaderLocationAttrib` |
+| `set_shader_value :: (shader: Shader, loc_index: int, value: $T) -> bool, string` | Sets a uniform to a number, a vector, or an array of 2 to 4 numbers. The type must be the one in the shader: `float32`, `s32` or `u32`. A plain whole number counts as `s32`. Fails for the location -1. | `SetShaderValue` |
+| `set_shader_value :: (shader: Shader, loc_index: int, value: *void, uniform_type: ShaderUniformDataType) -> bool, string` | Sets a uniform to the value behind a pointer. `uniform_type` tells the type. Fails for `null`, another type and the location -1. | `SetShaderValue` |
+| `set_shader_value :: (shader: Shader, loc_index: int, values: [] $T) -> bool, string` | Sets a list in the shader from the first element on, or from the element of this location. Values past its end are ignored. Fails for another type and the location -1. | `SetShaderValueV` |
+| `set_shader_value :: (shader: Shader, loc_index: int, values: [] $T, uniform_type: ShaderUniformDataType) -> bool, string` | Sets a list from vectors or plain numbers. `uniform_type` tells how many numbers belong together. Values past the end of the list are ignored. Fails for another type and the location -1. | `SetShaderValueV` |
+| `set_shader_value_matrix :: (shader: Shader, loc_index: int, mat: Matrix) -> bool, string` | Sets a `mat4`. Fails for another type and the location -1. | `SetShaderValueMatrix` |
+| `set_shader_value_texture :: (shader: Shader, loc_index: int, texture: Texture2D) -> bool, string` | Gives a texture to a `sampler2D`, or a cubemap to a `samplerCube`. The shader does not own it, so keep it loaded. Fails for an unloaded texture and the location -1. A cubemap and the depth of a render texture need Vulkan. | `SetShaderValueTexture` |
+| `unload_shader :: (shader: Shader) -> bool, string` | Frees the shader. Fails if it is not loaded. | `UnloadShader` |
 
 ## Screen space
 

@@ -121,8 +121,8 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndMode3D` | `end_mode_3d()` | Both | R6 | |
 | `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
-| `BeginShaderMode` | `begin_shader_mode(shader)` | Vulkan | R4 | For 2D and for shapes and lines in 3D. Meshes take the shader of their material. Direct3D 12 has one ready-made effect in `mrknlib/effects`. |
-| `EndShaderMode` | `end_shader_mode()` | Vulkan | R4 | |
+| `BeginShaderMode` | `begin_shader_mode(shader)` | Both | R4 | For 2D and for shapes and lines in 3D. Meshes take the shader of their material. On Direct3D 12 only for 2D (#123). |
+| `EndShaderMode` | `end_shader_mode()` | Both | R4 | |
 | `BeginBlendMode` | `begin_blend_mode(mode)` | Both | R4 | |
 | `EndBlendMode` | `end_blend_mode()` | Both | R4 | |
 | `BeginScissorMode` | `begin_scissor_mode(x, y, width, height)` | Both | R4 | |
@@ -150,16 +150,16 @@ Meshes and models take the shader of their material. The [mesh shader checks](..
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadShader` | `load_shader(vs_file_name, fs_file_name)` | Vulkan | R4 | Textures as `sampler2D` and `samplerCube`. |
-| `LoadShaderFromMemory` | `load_shader_from_memory(vs_code, fs_code)` | Vulkan | R4 | |
-| `IsShaderValid` | `is_shader_valid(shader)` | Vulkan | R4 | |
-| `GetShaderLocation` | `get_shader_location(shader, uniform_name)` | Vulkan | R4 | |
-| `GetShaderLocationAttrib` | `get_shader_location_attrib(shader, attrib_name)` | Vulkan | R6 | |
-| `SetShaderValue` | `set_shader_value(shader, loc_index, value)` | Vulkan | R4 | |
-| `SetShaderValueV` | `set_shader_value(shader, loc_index, values)` | Vulkan | R6 | |
-| `SetShaderValueMatrix` | `set_shader_value_matrix(shader, loc_index, mat)` | Vulkan | R6 | |
-| `SetShaderValueTexture` | `set_shader_value_texture(shader, loc_index, texture)` | Vulkan | R4 | |
-| `UnloadShader` | `unload_shader(shader)` | Vulkan | R4 | |
+| `LoadShader` | `load_shader(vs_file_name, fs_file_name)` | Both | R4 | Textures as `sampler2D` and `samplerCube`. |
+| `LoadShaderFromMemory` | `load_shader_from_memory(vs_code, fs_code)` | Both | R4 | |
+| `IsShaderValid` | `is_shader_valid(shader)` | Both | R4 | |
+| `GetShaderLocation` | `get_shader_location(shader, uniform_name)` | Both | R4 | |
+| `GetShaderLocationAttrib` | `get_shader_location_attrib(shader, attrib_name)` | Both | R6 | |
+| `SetShaderValue` | `set_shader_value(shader, loc_index, value)` | Both | R4 | |
+| `SetShaderValueV` | `set_shader_value(shader, loc_index, values)` | Both | R6 | |
+| `SetShaderValueMatrix` | `set_shader_value_matrix(shader, loc_index, mat)` | Both | R6 | |
+| `SetShaderValueTexture` | `set_shader_value_texture(shader, loc_index, texture)` | Both | R4 | Cubemaps and the depth of a render texture need Vulkan (#123). |
+| `UnloadShader` | `unload_shader(shader)` | Both | R4 | |
 
 ## Camera projection and picking
 

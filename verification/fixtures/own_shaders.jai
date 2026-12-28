@@ -1421,15 +1421,17 @@ check_missing_compiler :: (expected_start: string) {
 main :: () {
     args := get_command_line_arguments();
     defer free(args.data);
-    check(args.count == 2 || args.count == 3, "usage: own_shaders.exe OUTPUT_DIRECTORY [missing | runtime]");
+    check(args.count == 2 || args.count == 4, "usage: own_shaders.exe OUTPUT_DIRECTORY [missing | runtime LIBRARY]");
     output = args[1];
     check(Win.SetEnvironmentVariableA("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0") != 0, "disable window activation");
     early, error := load_shader_from_memory("", "");
     check(!early.id && error == "Open a window before loading a shader.", error);
     accept(#code init_window(WIDTH, HEIGHT, TITLE));
-    if args.count == 3 {
-        if args[2] == "missing" check_missing_compiler("Own shaders need shaderc_shared.dll beside the program.");
-        check_missing_compiler("shaderc_shared.dll needs the Microsoft Visual C++ runtime for x64");
+    if args.count == 4 {
+        library := args[3];
+        renderer := ifx library == "shaderc_shared.dll" then "" else " on Direct3D 12";
+        if args[2] == "missing" check_missing_compiler(tprint("Own shaders% need % beside the program.", renderer, library));
+        check_missing_compiler(tprint("% needs the Microsoft Visual C++ runtime for x64", library));
     }
     check_all("first");
     accept(#code set_window_size(420, 240));

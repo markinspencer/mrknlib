@@ -75,13 +75,13 @@ Select-String -Path "$run\edges-*.log" -Pattern '^PASS|VUID|SYNC-HAZARD|Validati
 ```
 
 Expect `PASS smooth edges` for both backends and no message of the validation layer. Warning 820
-may appear. Direct3D 12 leaves out the cell with the own shader.
+may appear.
 
 | Check | Expected |
 | --- | --- |
 | Triangle, circle, turned texture, thin outline, clipped and half transparent triangle, own shader | Smooth edges and the right area |
 | Two planes that cross in 3D | A smooth line where they meet |
-| Straight rectangle, triangle in a render texture | No level in between |
+| Straight rectangle, triangle in a render texture, half of it drawn with the own shader | No level in between |
 | The same after refused calls, a new size, minimizing, a change of vertical sync, and in a second window | The same picture |
 | `clear_window_state(.MSAA_4X_HINT)` without a window | The next window has steps again. |
 
@@ -135,7 +135,7 @@ Expect `PASS transparent window` for both backends and no message of the validat
 | Check | Expected |
 | --- | --- |
 | Nothing drawn over `BLANK` | The colors of the windows behind |
-| Alpha 128 as a rectangle, a triangle, a picture from a render texture and a clear color | Half color, half of what is behind |
+| Alpha 128 as a rectangle, a triangle, a picture from a render texture, an own shader and a clear color | Half color, half of what is behind |
 | Two such rectangles over each other | A quarter of what is behind |
 | Opaque rectangle, 3D cube | Nothing of what is behind |
 | `clear_background` a second time in a frame and inside a clip | Only the last color counts. |

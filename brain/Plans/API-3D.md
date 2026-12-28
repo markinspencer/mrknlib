@@ -328,7 +328,7 @@ Shader :: struct { id: u64; locs: [] s32; }
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
 - **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game, and that needs the Visual C++ runtime, installed or beside the game.
   Every program built with Jacket needs that runtime, also one without shaders. Pass on the Apache 2.0 license of the compiler too. The library loads it with the first shader and says so if something is missing.
-- Direct3D 12 returns the common error. `is_shader_valid` has no reason to return and is `false` there.
+- On Direct3D 12 a shader draws in 2D. 3D shapes, meshes and models with one return the common error. `load_shader` needs `spirv-cross-c-shared.dll` there too.
 
 ## Cubemaps and stereo
 
@@ -468,7 +468,7 @@ These cases return the common error there. A ticket after R6 adds them.
 - Texture coordinates outside of 0 to 1, unless the texture has the wrap mode `.CLAMP`
 - `update_mesh_buffer`, `update_model_animation`, and `gen_mesh_tangents` for a mesh that was uploaded with tangents
 - Clipping and blending, and the wrap modes and filters that 2D does not have there either
-- Shaders
+- Own shaders on 3D shapes, billboards, meshes and models
 
 `v0.2.1` draws two of these cases on Direct3D 12: a mesh whose picture has transparent parts, and a mesh with texture coordinates outside of 0 to 1. The
 [last table of silent changes](#what-changes-for-a-program-written-for-v021) shows how.

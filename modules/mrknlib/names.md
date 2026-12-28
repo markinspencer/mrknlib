@@ -256,7 +256,7 @@ your program uses.
 | `Texture_Filter` | `TextureFilter` |
 | Filter `.NEAREST`, `.LINEAR` | `.POINT`, `.BILINEAR` |
 | `Sprite_Source` | `Rectangle` |
-| `begin_effect`, `end_effect` | `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";`. Your HLSL file and `-Effect` stay, on both renderers. With Vulkan you can also load [your own shaders](shaders.md). |
+| `begin_effect`, `end_effect` | `effects.begin_effect`, `effects.end_effect` with `effects :: #import "mrknlib/effects";`. Your HLSL file and `-Effect` stay, on both renderers. You can also load [your own shaders](shaders.md). |
 
 A render texture is a `RenderTexture2D` and draws as `target.texture`. Its third
 field is [`depth`](textures.md#the-depth-of-a-render-texture), so name the fields if

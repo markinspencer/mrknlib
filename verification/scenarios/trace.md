@@ -51,8 +51,7 @@ in each of these cases:
 
 Such a callback must also get a message of the program once and with its own text.
 
-With Vulkan `load_shader` and `load_shader_from_memory` do the same in the first two
-cases. With the threshold at `ERROR` the calls still return their errors and the
+`load_shader` and `load_shader_from_memory` do the same in the first two cases. With the threshold at `ERROR` the calls still return their errors and the
 callback gets nothing. Five calls that ask a question or work on data in memory fail
 without a message.
 
@@ -70,8 +69,7 @@ Expect `PASS messages with a window`.
 | Three frames without `end_mode_2d` | One, `Frame discarded. Call end_mode_2d() before the frame ends.` |
 | `load_texture` without a file and with a compressed picture | One each, the text that the call returned |
 | `load_model` with a compressed picture. The callback only stores the message, or it reads a file that does not exist, or it loads the same model again. | One. It names the material and the reason. The model loads. |
-| `load_shader` without a file and `load_shader_from_memory` with a mistake, on Vulkan | One each, the text that the call returned |
-| Each of the two calls twice, on Direct3D 12 | One each, the refusal |
+| `load_shader` without a file and `load_shader_from_memory` with a mistake | One each, the text that the call returned |
 
 ## Check the default output and fatal messages
 

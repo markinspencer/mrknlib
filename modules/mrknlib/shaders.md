@@ -5,7 +5,8 @@ each pixel. It works on [2D shapes, textures and 3D shapes](#a-first-shader) and
 [meshes and models](#meshes-and-models). You write it in GLSL, like in raylib. Most files for raylib with `#version 330`
 work without a change. The [limits](#limits) name what does not. Of raylib's examples take the
 files in `glsl330`. Those in `glsl100` and `glsl120` are for older devices and do not compile
-here. Own shaders need the [Vulkan renderer](renderers.md).
+here. With [Direct3D 12](#direct3d-12) shaders work in 2D so far. 3D shapes, meshes and models with a
+shader need the [Vulkan renderer](renderers.md).
 
 ## A first shader
 
@@ -77,7 +78,7 @@ it with `load_shader("", "wave.fs")`. A relative path starts at the working dire
 Calls without a result above return `ok, error`.
 
 `load_shader` compiles the text while your program runs. The first shader takes about 30
-milliseconds, each further one about 2. Load them before your loop.
+milliseconds, each further one about 2, or 7 on Direct3D 12. Load them before your loop.
 
 ## Names in a shader
 
@@ -362,12 +363,35 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 | `The active shader was unloaded. ...` | Call `end_shader_mode()` before `unload_shader`. |
 | `The active shader reads the render texture that is being drawn. ...` | Draw into another render texture. |
 | `Own shaders need shaderc_shared.dll beside the program. ...` | See [below](#give-your-program-to-others). |
+| `Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program. ...` | The same. This file is needed on Direct3D 12 only. |
+| `The fragment stage does not compile for Direct3D 12. wave.fs:12: ...` | The shader works on Vulkan, but not on Direct3D 12. The text names the way out. See [Direct3D 12](#direct3d-12). |
+| `draw_cube() with an own shader needs the Vulkan renderer. ...` | On Direct3D 12 call `end_shader_mode()` before you draw in 3D. |
 
-On Direct3D 12 every call returns an error that says so and changes nothing. There you can use the
-[ready-made color effect](../../shaders/README.md#custom-color-effect).
+## Direct3D 12
+
+A shader draws the same picture in 2D as on Vulkan: on shapes, texts and textures, with every clip, blend mode
+and camera, into the window and into a render texture. Your program does not change. Not there yet:
+
+- 3D shapes, lines and billboards while a shader is active. The call returns an error and draws nothing.
+- Meshes and models whose material has a shader. `draw_mesh` and `draw_model` return an error.
+- [Cubemaps](cubemaps.md) and the depth of a render texture as a texture of a shader. An unset `samplerCube` is black.
+
+Windows compiles the shader a second time for Direct3D 12. Its compiler refuses a few things that Vulkan accepts.
+Most shaders never do them. The error of `load_shader` then names the file, mostly also the line, and the way out:
+
+| In the shader | Write instead |
+| --- | --- |
+| `texture()`, `dFdx()`, `dFdy()` or `fwidth()` in a loop that takes a different number of steps for each pixel | `textureLod()` or `textureGrad()`. Call the others before the loop. |
+| `color[i] = 1.0` on a part of a vector or matrix, if `i` is only known while drawing | A loop with a fixed number of steps, or a list. Reading `color[i]` works. |
+| `s.turn[1][i]` with a matrix in a struct from the vertex stage, if `i` is only known while drawing | The matrix as an `out` of its own, without the struct |
+| A loop without an end, a whole number divided by the constant 0, a function without `return` on one of its paths | These are mistakes. Vulkan does not report them. |
+
+- A long shader with many loops loads slowly. raylib's `raymarching.fs` takes about 0.7 seconds.
+- A pixel can differ from Vulkan by one level, or show the neighboring texel if the shader reads exactly between two.
 
 ## Limits
 
+- The color of the fragment stage needs four parts. With `out vec3` the alpha can be anything.
 - Textures are `sampler2D` and `samplerCube`. Lists of textures and other kinds do not work yet.
 - A block such as `uniform Lights { ... };` does not work. Write single uniforms.
 - The uniforms of one stage have at most 16 KiB. That is 256 values of the type `mat4` or 1,024 of the
@@ -389,12 +413,18 @@ On Direct3D 12 every call returns an error that says so and changes nothing. The
 
 ## Give your program to others
 
-A program that loads a shader needs `shaderc_shared.dll` from the Vulkan SDK beside it. It has
-about 5.3 MB. [`tools/build-project.ps1`](../../README.md#build-a-relocatable-jai-project)
-puts it into the package together with `shaderc-LICENSE.txt`. Pass both on. A program
-without shaders does not need them and gets neither.
+A program that loads a shader needs files from the Vulkan SDK beside it, also on Direct3D 12:
 
-The DLL needs more files of the Microsoft Visual C++ runtime than
+| File | Size | License | Needed on |
+| --- | --- | --- | --- |
+| `shaderc_shared.dll` | 5.3 MB | `shaderc-LICENSE.txt` | Vulkan and Direct3D 12 |
+| `spirv-cross-c-shared.dll` | 2.3 MB | `spirv-cross-LICENSE.txt` | Direct3D 12 |
+
+[`tools/build-project.ps1`](../../README.md#build-a-relocatable-jai-project) puts them into the package together with
+their licenses. Pass both on. A program without shaders does not need them and gets none.
+The second file has to come from Vulkan SDK 1.4.370.0. With another version `load_shader` says so.
+
+The DLLs need more files of the Microsoft Visual C++ runtime than
 [every program](../../README.md#what-the-other-computer-needs) does. If one of them is missing, `load_shader`
 says so. Microsoft's installer [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) brings them all.
 Without the installer put `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside your program.
