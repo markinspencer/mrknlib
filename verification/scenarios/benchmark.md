@@ -220,6 +220,9 @@ The comparison above refused two cases.
 - **`matched-unlit`.** `v0.2.1` ignores the alpha of a texel in the plain material.
   The new library uses it, so the driver uploads opaque texels. The pixels and counts
   are equal, but the hash of the uploaded texels differs.
+- **`nearest` and `linear`.** The second frame of their check draws a texture with smaller levels.
+  `v0.2.1` and `f2acce6` ignored these levels. The new library uses them, so this picture differs.
+  The check of `nearest` stops with `1 native pipelines, expected 0`. Timed frames are not affected.
 
 The report covers full and sparse quad scenes at 100, 1,000 and 10,000
 objects with scalar, instanced and culled draws. It also covers the
