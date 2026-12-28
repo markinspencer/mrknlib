@@ -15,24 +15,19 @@ load_random_sequence :: (count: s64, min: int, max: int) -> [] s32, error: strin
         return .[], tprint("Cannot draw % distinct integers from a range of %.", count, available);
     }
 
-    if !has_memory_for_sequence(count, available) {
-        return .[], tprint("There is not enough memory for % distinct integers.", count);
-    }
+    if !count return .[], "";
 
-    values := NewArray(count, s32, false);
+    beyond := numbers_beyond(count, available);
+    if !beyond.data return .[], no_memory_for(count);
+    defer free(beyond.data);
+    values: [] s32 = .{count, alloc(count * size_of(s32))};
+    if !values.data return .[], no_memory_for(count);
+
     for * values it.* = cast(s32) (smallest + it_index);
-    moved_from_beyond: Table(s64, s32);
-    defer deinit(*moved_from_beyond);
     for * values {
         chosen := it_index + random_offset(available - it_index);
-        if chosen < count {
-            swap(it, *values[chosen]);
-            continue;
-        }
-        known := table_find_pointer(*moved_from_beyond, chosen);
-        value := ifx known then known.* else cast(s32) (smallest + chosen);
-        table_set(*moved_from_beyond, chosen, it.*);
-        it.* = value;
+        other := ifx chosen < count then *values[chosen] else number_beyond(beyond, chosen, smallest);
+        swap(it, other);
     }
     return values, "";
 }
@@ -40,7 +35,6 @@ load_random_sequence :: (count: s64, min: int, max: int) -> [] s32, error: strin
 #scope_file
 
 #import "Basic";
-#import "Hash_Table";
 PCG :: #import "PCG";
 
 FULL_RANGE :: 0x1_0000_0000;
@@ -64,10 +58,27 @@ clock_seed :: () -> u32 {
     return cast,trunc(u32) (to_nanoseconds(current_time_consensus()) ^ to_nanoseconds(current_time_monotonic()));
 }
 
-has_memory_for_sequence :: (count: s64, available: s64) -> bool {
-    MOST_TABLE_BYTES_PER_NUMBER :: 128;
-    memory := alloc(count * size_of(s32) + min(count, available - count) * MOST_TABLE_BYTES_PER_NUMBER);
-    if !memory return false;
-    free(memory);
-    return true;
+Number_Beyond :: struct {
+    position: u32;
+    value: s32;
+}
+
+numbers_beyond :: (count: s64, available: s64) -> [] Number_Beyond {
+    most_used := min(count, available - count);
+    slots := max(2 * most_used, 1);
+    numbers: [] Number_Beyond = .{slots, alloc(slots * size_of(Number_Beyond))};
+    if numbers.data memset(numbers.data, 0, slots * size_of(Number_Beyond));
+    return numbers;
+}
+
+number_beyond :: (numbers: [] Number_Beyond, position: s64, smallest: s64) -> *s32 {
+    slot := position % numbers.count;
+    while numbers[slot].position && numbers[slot].position != position slot = (slot + 1) % numbers.count;
+    number := *numbers[slot];
+    if !number.position number.* = .{cast(u32) position, cast(s32) (smallest + position)};
+    return *number.value;
+}
+
+no_memory_for :: (count: s64) -> error: string {
+    return tprint("There is not enough memory for % distinct integers.", count);
 }

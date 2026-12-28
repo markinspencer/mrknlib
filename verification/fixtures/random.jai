@@ -79,16 +79,51 @@ check_rejected :: (count: s64, low: s32, high: s32) {
 
 heap: Allocator;
 
-refuse_large_requests :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
-    if (mode == .ALLOCATE || mode == .RESIZE) && size > 4_000_000 return null;
+bytes_in_use: s64;
+most_bytes: s64;
+
+limited_memory :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    HEADER_BYTES :: 16;
+    if mode == {
+        case .ALLOCATE;
+            if !size || bytes_in_use + size > most_bytes return null;
+            block: *s64 = heap.proc(.ALLOCATE, HEADER_BYTES + size, 0, null, heap.data);
+            block.* = size;
+            bytes_in_use += size;
+            return cast(*u8) block + HEADER_BYTES;
+        case .RESIZE;
+            memory := limited_memory(.ALLOCATE, size, 0, null, null);
+            if !memory || !old_memory return memory;
+            memcpy(memory, old_memory, min(size, old_size));
+            limited_memory(.FREE, 0, 0, old_memory, null);
+            return memory;
+        case .FREE;
+            if !old_memory return null;
+            block: *s64 = xx (cast(*u8) old_memory - HEADER_BYTES);
+            bytes_in_use -= block.*;
+            return heap.proc(.FREE, 0, 0, block, heap.data);
+    }
     return heap.proc(mode, size, old_size, old_memory, heap.data);
 }
 
-check_little_memory :: () {
+check_limited_memory :: () {
+    COUNT :: 100_000;
     heap = context.allocator;
-    push_allocator(.{refuse_large_requests, null});
-    check_sequence(100_000, 1, 100_000);
-    check_rejected(100_000, LOWEST, HIGHEST);
+    push_allocator(.{limited_memory, null});
+    check_sequence(0, 1, 6);
+    for available: s32.[COUNT, COUNT + 1, 2 * COUNT, HIGHEST] {
+        for bytes_per_number: 0..60 {
+            most_bytes = bytes_per_number * COUNT;
+            values, error := mrknlib.load_random_sequence(COUNT, 1, available);
+            if bytes_per_number < size_of(s32) require(error.count > 0, "% bytes held % integers", most_bytes, COUNT);
+            require(values.count == ifx error then 0 else COUNT, "% bytes gave % integers and the error \"%\"", most_bytes, values.count, error);
+            if !error array_free(values);
+            require(!bytes_in_use, "% of % bytes were not released", bytes_in_use, most_bytes);
+        }
+        most_bytes = 12 << 20;
+        check_sequence(COUNT, 1, available);
+        require(!bytes_in_use, "% bytes of a sequence were not released", bytes_in_use);
+    }
 }
 
 first_values_vary :: () -> bool {
@@ -146,7 +181,7 @@ main :: () {
     check_rejected(12, 5, -5);
     check_rejected(-1, 1, 6);
     check_rejected(0x1_0000_0001, LOWEST, HIGHEST);
-    check_little_memory();
+    check_limited_memory();
 
     Caller_Random.random_seed(cast(u64) 9);
     undisturbed := Caller_Random.random_get();

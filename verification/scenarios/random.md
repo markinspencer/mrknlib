@@ -12,7 +12,7 @@ if ($LASTEXITCODE) { throw 'Random fixture build failed' }
 if ($LASTEXITCODE) { throw 'Random check failed' }
 ```
 
-Expect five rejected sequences and `PASS random values`. The program exits
+Expect four rejected sequences and `PASS random values`. The program exits
 with code `0` on success. A mismatch prints `FAIL` and exits with code `1`.
 
 ## Check seeds
@@ -58,9 +58,10 @@ in the range.
 | -1 | 1 to 6 | Error |
 | 4294967297 | Full `s32` range | Error |
 
-With an allocator that refuses every request of more than 4 MB, all 100000 integers from 1
-to 100000 still come in random order. 100000 of the full `s32` range give an error about
-memory, and the program goes on.
+An allocator with a limit gives 100000 integers of four ranges from 0 to 6 MB. Below 4 bytes
+for each integer the call returns an error. With more it returns an error or the whole
+sequence. With 12 MiB all four sequences come. Nothing stays allocated, and the program
+goes on. An empty sequence needs no memory.
 
 The first value of a full sequence from 1 to 5 must vary across seeds 0
 to 19. This rejects a result that is always in the same order.
