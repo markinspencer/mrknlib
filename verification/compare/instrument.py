@@ -268,7 +268,7 @@ RAYLIB_CALLS = LibraryCalls(
 """, """    if width <= 0 || height <= 0 return "Missing comparison drawable at presentation.", false;
 """),
     vulkan=BackendCalls(
-        upload="    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);", upload_bytes="bytes",
+        upload="    bytes += index_count * size_of(u32);", upload_bytes="bytes + index_count * size_of(u32)",
         draw="            vkCmdDrawIndexed(commands, call.index_count, 1, 0, 0, 0);",
         instanced_draw="                    vkCmdDrawIndexed(commands, call.index_count, count, 0, 0, 0);",
         index_count="call.index_count",
