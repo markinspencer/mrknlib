@@ -39,15 +39,13 @@ A render texture of 3 by 2 pixels gets an opaque pixel in the top left corner an
 one with alpha 51 in the bottom right corner. The image must have exactly these
 two colors at the same places and black with alpha zero elsewhere.
 
-- On Vulkan the fixture reads it before the first `begin_drawing` and in the
-  middle of a frame. `read-inside-a-frame.bmp` must show the window drawings from
-  before and after the reading, the picture and four draw commands in the
-  statistics.
-- On both renderers it reads the texture after a finished frame, changes it in the
-  next frame and reads it again.
+- The fixture reads it before the first `begin_drawing` and in the middle of a
+  frame. `read-inside-a-frame.bmp` must show the window drawings from before and
+  after the reading, the picture and four draw commands in the statistics.
+- It reads the texture after a finished frame, changes it in the next frame and
+  reads it again.
 - Reading a new render texture, the active one, an unloaded texture and one that
-  the window already shows with an earlier picture returns an error. Direct3D 12
-  returns one while drawings for the texture wait.
+  the window already shows with an earlier picture returns an error.
 
 ## A texture gets new pixels
 

@@ -163,11 +163,6 @@ draw_first_picture :: (target: RenderTexture2D) {
 
 add_a_green_corner :: (target: RenderTexture2D) {
     begin_texture_mode(target);
-    if DRAWING_RENDERER == .D3D12 {
-        clear_background(BLANK);
-        draw_rectangle(0, 0, 1, 1, .{200, 100, 50, 255});
-        draw_rectangle(2, 1, 1, 1, .{250, 130, 10, 51});
-    }
     draw_rectangle(1, 0, 1, 1, GREEN);
     end_texture_mode();
 }
@@ -184,13 +179,8 @@ check_target_pictures :: () {
     end_texture_mode();
 
     draw_first_picture(target);
-    if DRAWING_RENDERER == .VULKAN {
-        check_colors(target.texture, FIRST_PICTURE, "target drawn before the first frame");
-        read_between_the_drawings_of_a_frame(target);
-    } else {
-        image, error = load_image_from_texture(target.texture);
-        check(!image.data.data && contains(error, "after end_drawing()"), error);
-    }
+    check_colors(target.texture, FIRST_PICTURE, "target drawn before the first frame");
+    read_between_the_drawings_of_a_frame(target);
     draw_first_picture(target);
     show_nothing_new();
     check_colors(target.texture, FIRST_PICTURE, "target after its frame");

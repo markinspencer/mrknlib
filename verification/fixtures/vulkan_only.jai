@@ -19,7 +19,6 @@ check_unsupported :: (ok: bool, error: string, name: string, circumstance := "")
     check(!ok && error == expected, tprint("expected the error '%', got '%'", expected, error));
 }
 
-UNCLEARED :: "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
 DEPTH :: "The depth of a render texture needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 FLOAT_TARGET :: "A render texture with UNCOMPRESSED_R16G16B16A16 needs the Vulkan renderer. Direct3D 12 does not support it yet.";
 CANNOT_REPEAT :: "The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.";
@@ -46,7 +45,7 @@ unsupported :: (name: string, circumstance := "") -> string {
 }
 
 refuse_without_a_window :: () {
-    ok, error := begin_scissor_mode(0, 0, 40, 40);
+    ok, error := begin_shader_mode(.{});
     check(!ok && error.count != 0, "a call without a window must be refused");
     check_warnings();
 }
@@ -56,20 +55,18 @@ check_warnings_of_a_new_window :: () {
     ok, error := init_window(WIDTH, HEIGHT, TITLE);
     check(ok, error);
     begin_drawing();
-    for 1..2 begin_scissor_mode(0, 0, 40, 40);
+    for 1..2 begin_shader_mode(.{});
     set_trace_log_level(.ERROR);
-    begin_blend_mode(.ADDITIVE);
+    load_shader_from_memory("", "");
     set_trace_log_level(.INFO);
     end_drawing();
     close_window();
-    check_warnings(unsupported("begin_scissor_mode"));
+    check_warnings(unsupported("begin_shader_mode"));
 }
 
 draw_into :: (target: RenderTexture2D) {
     ok, error := begin_texture_mode(target);
     check(ok, error);
-    ok, error = draw_rectangle(0, 0, 20, 20, MAGENTA);
-    check(!ok && error == UNCLEARED, error);
     ok, error = clear_background(LIME);
     check(ok, error);
     ok, error = end_texture_mode();
@@ -119,18 +116,10 @@ main :: () {
         begin_drawing();
         clear_background(DARKBLUE);
         draw_rectangle(20, 20, 60, 40, GOLD);
-        ok, error = begin_scissor_mode(0, 0, 40, 40);
-        check_unsupported(ok, error, "begin_scissor_mode");
-        ok, error = end_scissor_mode();
-        check_unsupported(ok, error, "end_scissor_mode");
-        ok, error = begin_blend_mode(.ADDITIVE);
-        check_unsupported(ok, error, "begin_blend_mode");
-        ok, error = end_blend_mode();
-        check_unsupported(ok, error, "end_blend_mode");
-        ok, error = set_blend_factors(.ONE, .ONE, .ADD);
-        check_unsupported(ok, error, "set_blend_factors");
-        ok, error = set_blend_factors_separate(.ONE, .ONE, .ONE, .ONE, .ADD, .ADD);
-        check_unsupported(ok, error, "set_blend_factors_separate");
+        ok, error = begin_shader_mode(.{});
+        check_unsupported(ok, error, "begin_shader_mode");
+        ok, error = end_shader_mode();
+        check_unsupported(ok, error, "end_shader_mode");
         draw_rectangle(60, 40, 80, 60, MAROON);
         draw_into(target);
         draw_texture(target.texture, 10, 90);
@@ -147,8 +136,7 @@ main :: () {
     check_warnings(FLOAT_TARGET, unsupported("update_texture"), unsupported("gen_texture_mipmaps"),
                    unsupported("set_texture_filter", ANISOTROPIC), unsupported("set_texture_wrap", MIRRORED),
                    unsupported("load_image_from_screen"), unsupported("take_screenshot"),
-                   unsupported("begin_scissor_mode"), unsupported("begin_blend_mode"),
-                   unsupported("set_blend_factors"), unsupported("set_blend_factors_separate"), UNCLEARED, CANNOT_REPEAT, DEPTH);
+                   unsupported("begin_shader_mode"), CANNOT_REPEAT, DEPTH);
     check_warnings_of_a_new_window();
     print("PASS Vulkan only\n");
 }

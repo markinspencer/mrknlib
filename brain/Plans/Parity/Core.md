@@ -119,14 +119,14 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 | `EndMode2D` | `end_mode_2d()` | Both | R4 | |
 | `BeginMode3D` | `begin_mode_3d(camera)` | Both | R6 | In a render texture it needs Vulkan. |
 | `EndMode3D` | `end_mode_3d()` | Both | R6 | |
-| `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | Direct3D 12 needs `clear_background` right after it. Keeping the earlier picture needs Vulkan (#110). |
+| `BeginTextureMode` | `begin_texture_mode(target)` | Both | R4 | |
 | `EndTextureMode` | `end_texture_mode()` | Both | R4 | |
 | `BeginShaderMode` | `begin_shader_mode(shader)` | Vulkan | R4 | For 2D and for shapes and lines in 3D. Meshes take the shader of their material. Direct3D 12 has one ready-made effect in `mrknlib/effects`. |
 | `EndShaderMode` | `end_shader_mode()` | Vulkan | R4 | |
-| `BeginBlendMode` | `begin_blend_mode(mode)` | Vulkan | R4 | |
-| `EndBlendMode` | `end_blend_mode()` | Vulkan | R4 | |
-| `BeginScissorMode` | `begin_scissor_mode(x, y, width, height)` | Vulkan | R4 | |
-| `EndScissorMode` | `end_scissor_mode()` | Vulkan | R4 | |
+| `BeginBlendMode` | `begin_blend_mode(mode)` | Both | R4 | |
+| `EndBlendMode` | `end_blend_mode()` | Both | R4 | |
+| `BeginScissorMode` | `begin_scissor_mode(x, y, width, height)` | Both | R4 | |
+| `EndScissorMode` | `end_scissor_mode()` | Both | R4 | |
 
 ## Stereo rendering
 

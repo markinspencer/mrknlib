@@ -3,7 +3,7 @@
 File_Utilities :: #import "File_Utilities";
 Win :: #import "Windows";
 capture :: #import,dir "capture";
-backend :: #import "mrknlib/vulkan";
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 
 TITLE :: "mrknlib reading the window";
 WIDTH :: 320;
@@ -195,7 +195,7 @@ check_covered :: () {
 }
 
 check_renderer_restart :: () {
-    error := backend.shutdown();
+    error := graphics.backend.shutdown();
     check(!error, error);
     expect_error("the renderer stopped", "The renderer had to restart after an error, so the last picture is gone. Read it after the next end_drawing().");
     begin_drawing();

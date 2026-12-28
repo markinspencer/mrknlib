@@ -1,4 +1,5 @@
 #load "../draw_data.jai";
+#load "pipelines.jai";
 
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
@@ -8,53 +9,44 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
         error := shutdown();
         if error return false, error, 0;
     }
-    for meshes {
-        kept := it.slot < renderer.meshes.count && renderer.meshes[it.slot].queued_id == it.mesh_id;
-        if !kept return false, "Renderer reset before presentation. Recreate the meshes.", 0;
-    }
-    for batch: batches {
-        if batch.output_id && !find_texture(batch.output_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the render targets.", 0;
-        }
-        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
-            return false, "Renderer reset before presentation. Recreate the textures.", 0;
-        }
-    }
+    lost := lost_meshes(meshes);
+    if !lost lost = lost_textures(batches);
+    if lost return false, lost, 0;
     if width <= 0 || height <= 0 return false, "", 0;
-    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;
     error := prepare_frame(window, xx width, xx height);
     needs_depth := triangles.count != 0 || meshes.count != 0;
-    has_draws := rectangles.count != 0 || needs_depth;
     if !error && needs_depth && !renderer.depth.image error = create_depth_buffer();
-    if !error && has_draws && !renderer.root error = create_root_signature();
     if error return false, shutdown_after_error(error), 0;
-    for batch: batches {
-        if !batch.count continue;
-        if batch.mesh && !batch.texture_id && !renderer.images.solid_texture.image {
-            error = prepare_solid_texture();
-            if error return false, shutdown_after_error(error), 0;
-        }
-        slot := pipeline_slot(batch);
-        if slot.* continue;
-        error = create_pipeline(slot, batch);
-        if error {
-            if (!batch.effect.active && !batch.depth) || ID3D12Device_GetDeviceRemovedReason(renderer.device) < 0 {
-                error = shutdown_after_error(error);
-            }
-            return false, error, 0;
-        }
-    }
-    views: Vertex_Views;
-    if has_draws {
-        error = prepare_bindings();
-        if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances, squares);
-        if error return false, shutdown_after_error(error), 0;
-    }
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches};
+    views, reason, harmless := prepare_drawings(lists);
+    if reason return false, ifx harmless then reason else shutdown_after_error(reason), 0;
     native_draws: s64;
     presented: bool;
-    presented, error = draw(rgba, *views, meshes, batches, *native_draws);
+    presented, error = draw(rgba, lists, *views, *native_draws);
     if error error = shutdown_after_error(error);
     return presented, error, native_draws;
+}
+
+draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Triangle, meshes: [] Mesh_Draw,
+                 instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data, shaders: Shader_Draws, squares: [] Square) -> error: string, native_draws: s64 {
+    lost := lost_textures(batches);
+    if lost return lost, 0;
+    error := wait_for_frame();
+    if error return shutdown_after_error(error), 0;
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches};
+    views, reason, harmless := prepare_drawings(lists);
+    if reason return ifx harmless then reason else shutdown_after_error(reason), 0;
+    native_draws: s64;
+    error = reset_commands();
+    if !error {
+        open: Open_Output;
+        record_batches(lists, *views, *open, *native_draws);
+        close_output(*open);
+        error = submit_commands();
+    }
+    if !error error = signal_frame();
+    if error error = shutdown_after_error(error);
+    return error, native_draws;
 }
 
 renderer_info :: () -> renderer_types.RendererInfo {
@@ -80,16 +72,7 @@ shutdown :: () -> string {
     destroy_images();
     destroy_meshes();
     release(vertices);
-    release(triangle_pipeline);
-    for pair: mesh_pipelines {
-        release(pair.nearest);
-        release(pair.filtered);
-    }
-    for pair: pipelines {
-        release(pair.solid);
-        release(pair.sprite);
-    }
-    release(root);
+    destroy_pipelines();
     release(heap);
     release(swapchain);
     completed := ifx fence then ID3D12Fence_GetCompletedValue(fence) else 0;
@@ -171,13 +154,18 @@ queue_texture :: (id: u64) -> picture_id: u64 {
     return id;
 }
 
+release_finished_textures :: (waiting: [] Batch, shaders: Shader_Draws, output_id: u64) {
+    for *texture: renderer.images.textures {
+        if !texture.queued_id || texture.queued_id == output_id continue;
+        needed := false;
+        for waiting if !needed needed = it.texture_id == texture.queued_id || it.output_id == texture.queued_id;
+        if !needed unqueue_texture(texture);
+    }
+}
+
 discard_draws :: () {
     discard_meshes();
-    for *texture: renderer.images.textures {
-        if !texture.queued_id continue;
-        texture.queued_id = 0;
-        if !texture.id && renderer.work == .IDLE destroy_texture(texture);
-    }
+    for *texture: renderer.images.textures if texture.queued_id unqueue_texture(texture);
 }
 
 release_texture :: (id: u64) -> bool {
@@ -248,6 +236,8 @@ SDL :: #import "Extensions/SDL3";
 Win :: #import "Windows";
 shader_files :: #import "mrknlib/shader_files";
 logging :: #import "mrknlib/logging";
+
+#scope_module
 
 BUFFER_COUNT :: 2;
 FORMAT :: DXGI_FORMAT.R8G8B8A8_UNORM;
@@ -332,13 +322,8 @@ Renderer :: struct {
     meshes: [..] Mesh_Buffer;
     mesh_slots: Table(u64, s64);
     root: *ID3D12RootSignature;
-    pipelines: [2] struct {
-        solid, sprite: *ID3D12PipelineState;
-    };
-    triangle_pipeline: *ID3D12PipelineState;
-    mesh_pipelines: [3] struct {
-        nearest, filtered: *ID3D12PipelineState;
-    };
+    pipelines: [..] Pipeline;
+    last_pipeline: s64;
     vertices: *ID3D12Resource;
     vertex_capacity: s64;
 }
@@ -603,146 +588,6 @@ transition :: (image: *ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D3D
     ID3D12GraphicsCommandList_ResourceBarrier(renderer.commands, 1, *barrier);
 }
 
-VERTEX_DATA :: 0;
-EFFECT :: 1;
-PREMULTIPLIED :: 2;
-TEXTURE :: 3;
-
-create_root_signature :: () -> string {
-    params: [4] D3D12_ROOT_PARAMETER;
-    params[VERTEX_DATA].ParameterType = ._32BIT_CONSTANTS;
-    params[VERTEX_DATA].ShaderVisibility = .VERTEX;
-    params[VERTEX_DATA].Constants = .{ShaderRegister = 0, Num32BitValues = size_of(Mesh_Data) / 4};
-    params[EFFECT].ParameterType = ._32BIT_CONSTANTS;
-    params[EFFECT].ShaderVisibility = .PIXEL;
-    params[EFFECT].Constants = .{ShaderRegister = 0, Num32BitValues = 4};
-    params[PREMULTIPLIED].ParameterType = ._32BIT_CONSTANTS;
-    params[PREMULTIPLIED].ShaderVisibility = .PIXEL;
-    params[PREMULTIPLIED].Constants = .{ShaderRegister = 1, Num32BitValues = 1};
-    srv: D3D12_DESCRIPTOR_RANGE = .{RangeType = .SRV, NumDescriptors = 1};
-    params[TEXTURE].ParameterType = .DESCRIPTOR_TABLE;
-    params[TEXTURE].ShaderVisibility = .PIXEL;
-    params[TEXTURE].DescriptorTable = .{1, *srv};
-    sampler: D3D12_STATIC_SAMPLER_DESC = .{
-        Filter = .MIN_MAG_MIP_LINEAR, AddressU = .CLAMP, AddressV = .CLAMP, AddressW = .CLAMP,
-        ComparisonFunc = .NEVER, MaxLOD = D3D12_FLOAT32_MAX, ShaderVisibility = .PIXEL
-    };
-
-    desc: D3D12_ROOT_SIGNATURE_DESC = .{
-        NumParameters = params.count, pParameters = params.data, NumStaticSamplers = 1, pStaticSamplers = *sampler,
-        Flags = .ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
-    };
-    blob, diagnostic: *ID3DBlob;
-    hr := D3D12SerializeRootSignature(*desc, ._1, *blob, *diagnostic);
-    defer release(blob);
-    defer release(diagnostic);
-    if hr < 0 {
-        error := failure("D3D12SerializeRootSignature", hr);
-        if diagnostic return tprint("% %", error, to_string(cast(*u8) ID3D10Blob_GetBufferPointer(diagnostic)));
-        return error;
-    }
-    iid := #run guid_from_text(ID3D12RootSignature_UUID);
-    hr = ID3D12Device_CreateRootSignature(renderer.device, 0, ID3D10Blob_GetBufferPointer(blob),
-                                        ID3D10Blob_GetBufferSize(blob), *iid, xx *renderer.root);
-    if hr < 0 return failure("CreateRootSignature", hr);
-    return "";
-}
-
-load_shader :: (name: string, set: shader_files.Shader_Set) -> D3D12_SHADER_BYTECODE, string {
-    bytes, error := shader_files.load(.D3D12, name, set);
-    if error return .{}, error;
-    return .{bytes.data, xx bytes.count}, "";
-}
-
-pipeline_slot :: (batch: Batch) -> **ID3D12PipelineState {
-    if batch.mesh {
-        pair := *renderer.mesh_pipelines[ifx batch.lit then 2 else cast(int) batch.instanced];
-        return ifx batch.smooth then *pair.filtered else *pair.nearest;
-    }
-    if batch.depth return *renderer.triangle_pipeline;
-    pair := *renderer.pipelines[cast(int) batch.effect.active];
-    return ifx batch.texture_id then *pair.sprite else *pair.solid;
-}
-
-instance_element :: (index: u32, format: DXGI_FORMAT, offset: s64) -> D3D12_INPUT_ELEMENT_DESC {
-    return .{
-        SemanticName = "INSTANCE", SemanticIndex = index, Format = format, InputSlot = 1,
-        AlignedByteOffset = xx offset, InputSlotClass = .PER_INSTANCE_DATA, InstanceDataStepRate = 1
-    };
-}
-
-create_pipeline :: (slot: **ID3D12PipelineState, batch: Batch) -> string {
-    name := ifx batch.texture_id then "sprite" else "rectangle";
-    effect := batch.effect.active;
-    suffix := ifx batch.smooth then ".filtered" else ifx effect then ".effect" else "";
-    if batch.depth name = ifx batch.mesh then "mesh" else "triangle";
-    if batch.lit name = "lit_mesh";
-    vertex_name := ifx batch.instanced && !batch.lit then "instances" else name;
-    vertex_file := tprint("%.vert", vertex_name);
-    pixel_file := tprint("%%.frag", name, suffix);
-    set := ifx batch.lit then shader_files.Shader_Set.LIGHTING else .DEFAULTS;
-    vertex, error := load_shader(vertex_file, set);
-    if error return error;
-    defer SDL.SDL_free(vertex.pShaderBytecode);
-    if effect set = .EFFECTS;
-    if batch.smooth set = .FILTERING;
-    pixel, reason := load_shader(pixel_file, set);
-    if reason return reason;
-    defer SDL.SDL_free(pixel.pShaderBytecode);
-
-    elements: [12] D3D12_INPUT_ELEMENT_DESC;
-    desc: D3D12_GRAPHICS_PIPELINE_STATE_DESC = .{
-        pRootSignature = renderer.root, VS = vertex, PS = pixel, SampleMask = 0xffffffff,
-        RasterizerState = .{FillMode = .SOLID, CullMode = .NONE, DepthClipEnable = 1},
-        InputLayout = .{elements.data, 4}, PrimitiveTopologyType = .TRIANGLE,
-        NumRenderTargets = 1, SampleDesc = .{Count = 1}
-    };
-    desc.RTVFormats[0] = FORMAT;
-    desc.BlendState.RenderTarget[0] = .{
-        BlendEnable = 1, SrcBlend = .SRC_ALPHA, DestBlend = .INV_SRC_ALPHA, BlendOp = .ADD,
-        SrcBlendAlpha = .ONE, DestBlendAlpha = .INV_SRC_ALPHA, BlendOpAlpha = .ADD,
-        RenderTargetWriteMask = xx D3D12_COLOR_WRITE_ENABLE.ALL
-    };
-    if !batch.depth {
-        elements[0] = .{SemanticName = "POSITION", Format = .R32G32_FLOAT, AlignedByteOffset = offset_of(Vertex, "position")};
-        elements[1] = .{SemanticName = "COLOR", Format = .R8G8B8A8_UNORM, AlignedByteOffset = offset_of(Vertex, "color")};
-        elements[2] = .{SemanticName = "TEXCOORD", Format = .R32G32_FLOAT, AlignedByteOffset = offset_of(Vertex, "texel")};
-        elements[3] = .{SemanticName = "TEXCOORD", SemanticIndex = 1, Format = .R32G32B32A32_FLOAT,
-                        AlignedByteOffset = offset_of(Vertex, "bounds")};
-    } else {
-        desc.DSVFormat = DEPTH_FORMAT;
-        desc.DepthStencilState = .{DepthEnable = 1, DepthWriteMask = .ALL, DepthFunc = .LESS_EQUAL};
-        desc.BlendState.RenderTarget[0].BlendEnable = 0;
-        desc.RasterizerState.CullMode = .BACK;
-        desc.RasterizerState.FrontCounterClockwise = 1;
-        desc.InputLayout.NumElements = 2;
-        if batch.mesh {
-            elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32_FLOAT};
-            elements[1] = .{SemanticName = "TEXCOORD", Format = .R32G32_FLOAT, AlignedByteOffset = size_of([3] float32)};
-            if batch.instanced {
-                desc.InputLayout.NumElements = 7;
-                for i: 0..3 elements[2+i] = instance_element(xx i, .R32G32B32A32_FLOAT, i * size_of([4] float32));
-                elements[6] = instance_element(0, .R32G32B32A32_FLOAT, offset_of(Mesh_Data, "tint"));
-                elements[6].SemanticName = "COLOR";
-            }
-            if batch.lit {
-                desc.InputLayout.NumElements = elements.count;
-                elements[7] = .{SemanticName = "NORMAL", Format = .R32G32B32_FLOAT, AlignedByteOffset = size_of([5] float32)};
-                normals :: offset_of(Lit_Mesh_Data, "normal");
-                for i: 0..2 elements[8+i] = instance_element(xx (4+i), .R32G32B32_FLOAT, normals + i * size_of([3] float32));
-                elements[11] = instance_element(7, .R32G32B32A32_FLOAT, offset_of(Lit_Mesh_Data, "light"));
-            }
-        } else {
-            elements[0] = .{SemanticName = "POSITION", Format = .R32G32B32A32_FLOAT, AlignedByteOffset = offset_of(Vertex_3D, "position")};
-            elements[1] = .{SemanticName = "COLOR", Format = .R8G8B8A8_UNORM, AlignedByteOffset = offset_of(Vertex_3D, "color")};
-        }
-    }
-    iid := #run guid_from_text(ID3D12PipelineState_UUID);
-    hr := ID3D12Device_CreateGraphicsPipelineState(renderer.device, *desc, *iid, xx slot);
-    if hr < 0 return failure(tprint("CreateGraphicsPipelineState for %.dxil and %.dxil", vertex_file, pixel_file), hr);
-    return "";
-}
-
 Vertex_Views :: struct {
     rectangles, triangles, instances, lit_instances, squares: D3D12_VERTEX_BUFFER_VIEW;
 }
@@ -792,67 +637,151 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     return "";
 }
 
-set_output :: (view: D3D12_CPU_DESCRIPTOR_HANDLE, width: u32, height: u32,
-               depth: *D3D12_CPU_DESCRIPTOR_HANDLE = null) {
-    commands := renderer.commands;
-    ID3D12GraphicsCommandList_OMSetRenderTargets(commands, 1, *view, 0, depth);
-    viewport: D3D12_VIEWPORT = .{Width = xx width, Height = xx height, MaxDepth = 1};
-    scissor: D3D12_RECT = .{0, 0, xx width, xx height};
-    ID3D12GraphicsCommandList_RSSetViewports(commands, 1, *viewport);
-    ID3D12GraphicsCommandList_RSSetScissorRects(commands, 1, *scissor);
+Drawing_Lists :: struct {
+    rectangles: [] Rectangle;
+    triangles: [] Triangle;
+    mesh_draws: [] Mesh_Draw;
+    instances: [] Mesh_Data;
+    lit_instances: [] Lit_Mesh_Data;
+    squares: [] Square;
+    batches: [] Batch;
 }
 
-clear :: (view: D3D12_CPU_DESCRIPTOR_HANDLE, rgba: [4] u8, premultiplied: bool) {
+prepare_drawings :: (lists: Drawing_Lists) -> Vertex_Views, error: string, harmless: bool {
+    using lists;
+    views: Vertex_Views;
+    if !rectangles.count && !triangles.count && !mesh_draws.count return views, "", false;
+    error: string;
+    if !renderer.root error = create_root_signature();
+    if error return views, error, false;
+    harmless: bool;
+    error, harmless = prepare_pipelines(batches);
+    if error return views, error, harmless;
+    error = prepare_bindings();
+    if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances, squares);
+    return views, error, false;
+}
+
+Open_Output :: struct {
+    output_id: u64;
+    target: *Texture_Image;
+    view: D3D12_CPU_DESCRIPTOR_HANDLE;
+    width, height: u32;
+    with_depth: bool;
+    clip: Clip;
+}
+
+open_output :: (open: *Open_Output, opened: Open_Output) {
+    close_output(open);
+    open.* = opened;
+    commands := renderer.commands;
+    if open.target transition(open.target.image, .PIXEL_SHADER_RESOURCE, .RENDER_TARGET);
+    ID3D12GraphicsCommandList_OMSetRenderTargets(commands, 1, *open.view, 0, ifx open.with_depth then *renderer.depth.view else null);
+    viewport: D3D12_VIEWPORT = .{Width = xx open.width, Height = xx open.height, MaxDepth = 1};
+    ID3D12GraphicsCommandList_RSSetViewports(commands, 1, *viewport);
+    set_scissor(open);
+}
+
+close_output :: (open: *Open_Output) {
+    if open.target transition(open.target.image, .RENDER_TARGET, .PIXEL_SHADER_RESOURCE);
+    open.* = .{};
+}
+
+window_output :: (with_depth := false) -> Open_Output {
+    using renderer;
+    buffer := *buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(swapchain)];
+    return .{view = buffer.view, width = width, height = height, with_depth = with_depth};
+}
+
+open_output_for :: (batch: Batch, open: *Open_Output) {
+    if open.output_id == batch.output_id && open.with_depth == batch.depth return;
+    if !batch.output_id {
+        open_output(open, window_output(batch.depth));
+        return;
+    }
+    target := find_texture(batch.output_id, queued = true);
+    target.initialized = true;
+    open_output(open, .{output_id = batch.output_id, target = target, view = target.view, width = target.width, height = target.height});
+}
+
+clip_area :: (clip: Clip, width: u32, height: u32) -> D3D12_RECT {
+    if !clip.active return .{0, 0, xx width, xx height};
+    pixel :: (edge: float32, size: u32) -> s32 #expand { return cast(s32) (edge * cast(float32) size + 0.5); }
+    return .{pixel(clip.left, width), pixel(clip.top, height), pixel(clip.right, width), pixel(clip.bottom, height)};
+}
+
+is_empty :: (area: D3D12_RECT) -> bool {
+    return area.right <= area.left || area.bottom <= area.top;
+}
+
+set_scissor :: (open: *Open_Output) {
+    using open;
+    area := clip_area(clip, width, height);
+    if is_empty(area) area = .{xx width, xx height, xx width + 1, xx height + 1};
+    ID3D12GraphicsCommandList_RSSetScissorRects(renderer.commands, 1, *area);
+}
+
+set_clip :: (open: *Open_Output, clip: Clip) {
+    if same_clip(open.clip, clip) return;
+    open.clip = clip;
+    set_scissor(open);
+}
+
+clear :: (view: D3D12_CPU_DESCRIPTOR_HANDLE, rgba: [4] u8, premultiplied: bool, area: *D3D12_RECT = null) {
     color: [4] float32;
     for channel, index: rgba color[index] = cast(float32) channel / 255.0;
     if premultiplied for index: 0..2 color[index] *= color[3];
-    ID3D12GraphicsCommandList_ClearRenderTargetView(renderer.commands, view, *color, 0, null);
+    ID3D12GraphicsCommandList_ClearRenderTargetView(renderer.commands, view, *color, ifx area then 1 else 0, area);
 }
 
-draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
-         batches: [] Batch, native_draws: *s64) -> bool, string {
+clear_output :: (batch: Batch, open: *Open_Output) {
+    area := clip_area(batch.clip, open.width, open.height);
+    if is_empty(area) return;
+    if batch.output_id clear(open.view, batch.clear, premultiplied = true, area = ifx batch.clip.active then *area);
+    else ID3D12GraphicsCommandList_ClearDepthStencilView(renderer.commands, renderer.depth.view, .DEPTH, 1, 0, 1, *area);
+}
+
+draw :: (rgba: [4] u8, lists: Drawing_Lists, views: *Vertex_Views, native_draws: *s64) -> bool, string {
     using renderer;
     error := reset_commands();
     if error return false, error;
     buffer := buffers[IDXGISwapChain3_GetCurrentBackBufferIndex(swapchain)];
     transition(buffer.image, .PRESENT, .RENDER_TARGET);
-    set_output(buffer.view, width, height);
+    open: Open_Output;
+    open_output(*open, window_output());
     clear(buffer.view, rgba, premultiplied = false);
+    record_batches(lists, views, *open, native_draws);
+    close_output(*open);
+    transition(buffer.image, .RENDER_TARGET, .PRESENT);
+    error = submit_commands();
+    if error return false, error;
+    hr := IDXGISwapChain_Present(swapchain, 1, 0);
+    error = signal_frame();
+    if hr < 0 return false, failure("Present", hr);
+    if error return false, error;
+    return hr != DXGI_STATUS_OCCLUDED, "";
+}
+
+record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Output, native_draws: *s64) {
+    using renderer;
+    using lists;
     if root {
         ID3D12GraphicsCommandList_IASetPrimitiveTopology(commands, .TRIANGLELIST);
         ID3D12GraphicsCommandList_SetGraphicsRootSignature(commands, root);
         if images.heap ID3D12GraphicsCommandList_SetDescriptorHeaps(commands, 1, *images.heap);
     }
 
-    target: *Texture_Image;
     first, first_3d: u32;
     next_mesh: s64;
-    resume_window, with_depth: bool;
     bound: *ID3D12PipelineState;
     for batch: batches {
-        if target && (!batch.count || !batch.output_id) {
-            transition(target.image, .RENDER_TARGET, .PIXEL_SHADER_RESOURCE);
-            target = null;
-        }
+        open_output_for(batch, open);
         if !batch.count {
-            target = find_texture(batch.output_id, queued = true);
-            transition(target.image, .PIXEL_SHADER_RESOURCE, .RENDER_TARGET);
-            set_output(target.view, target.width, target.height);
-            clear(target.view, batch.clear, premultiplied = true);
-            resume_window = true;
-            with_depth = false;
+            clear_output(batch, open);
             continue;
         }
-        if batch.depth {
-            if !with_depth set_output(buffer.view, width, height, *depth.view);
-            if batch.clear_depth ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);
-            resume_window = true;
-            with_depth = true;
-        } else if resume_window && !batch.output_id {
-            set_output(buffer.view, width, height);
-            resume_window = false;
-            with_depth = false;
-        }
+        if batch.clear_depth ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);
+        set_clip(open, batch.clip);
 
         pipeline := pipeline_slot(batch).*;
         if bound != pipeline {
@@ -866,7 +795,7 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstant(commands, PREMULTIPLIED, xx (texture.view.ptr != 0), 0);
         } else if !batch.depth {
             extent: [2] u32;
-            if !target extent = .[width, height];
+            if !open.target extent = .[width, height];
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, VERTEX_DATA, 2, extent.data, 0);
         }
         if batch.effect.active {
@@ -889,19 +818,6 @@ draw :: (rgba: [4] u8, views: *Vertex_Views, mesh_draws: [] Mesh_Draw,
         }
         native_draws.* += 1;
     }
-    if target transition(target.image, .RENDER_TARGET, .PIXEL_SHADER_RESOURCE);
-    transition(buffer.image, .RENDER_TARGET, .PRESENT);
-    error = submit_commands();
-    if error return false, error;
-    for batch: batches if !batch.count {
-        output := find_texture(batch.output_id, queued = true);
-        output.initialized = true;
-    }
-    hr := IDXGISwapChain_Present(swapchain, 1, 0);
-    error = signal_frame();
-    if hr < 0 return false, failure("Present", hr);
-    if error return false, error;
-    return hr != DXGI_STATUS_OCCLUDED, "";
 }
 
 Texture_Image :: struct {
@@ -931,6 +847,23 @@ find_texture :: (id: u64, queued := false) -> *Texture_Image {
         if key == id return texture;
     }
     return null;
+}
+
+lost_textures :: (batches: [] Batch) -> error: string {
+    for batch: batches {
+        if batch.output_id && !find_texture(batch.output_id, queued = true) {
+            return "Renderer reset before presentation. Recreate the render targets.";
+        }
+        if batch.texture_id && !find_texture(batch.texture_id, queued = true) {
+            return "Renderer reset before presentation. Recreate the textures.";
+        }
+    }
+    return "";
+}
+
+unqueue_texture :: (texture: *Texture_Image) {
+    texture.queued_id = 0;
+    if !texture.id && renderer.work == .IDLE destroy_texture(texture);
 }
 
 batch_texture :: (batch: Batch) -> *Texture_Image {
@@ -1259,6 +1192,14 @@ destroy_meshes :: () {
     for *mesh: renderer.meshes destroy_mesh(mesh);
     array_free(renderer.meshes);
     deinit(*renderer.mesh_slots);
+}
+
+lost_meshes :: (draws: [] Mesh_Draw) -> error: string {
+    for draws {
+        kept := it.slot < renderer.meshes.count && renderer.meshes[it.slot].queued_id == it.mesh_id;
+        if !kept return "Renderer reset before presentation. Recreate the meshes.";
+    }
+    return "";
 }
 
 draw_mesh :: (call: *Mesh_Draw, batch: Batch, instance_view: *D3D12_VERTEX_BUFFER_VIEW, square_view: *D3D12_VERTEX_BUFFER_VIEW, native_draws: *s64) {

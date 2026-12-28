@@ -58,10 +58,9 @@ pixel of a very long line can be rounded to its neighbor. A value beyond that ne
    - `begin_texture_mode` starts without camera, blend mode, clip or effect. `end_texture_mode` restores the outer ones.
      If one of them is still open inside the render texture, `end_texture_mode` fails and changes nothing.
    - A new or resized render texture cannot be drawn or read. The first `begin_texture_mode` on it clears it to transparent.
-     Every later one keeps the contents, including earlier draws of the same frame. Direct3D 12 cannot keep them yet.
-     There every `begin_texture_mode` needs a `clear_background` before the first draw.
+     Every later one keeps the contents, including earlier draws of the same frame.
    - The active render texture cannot be drawn, also not as the shapes texture.
-   - A canceled frame leaves the contents of earlier frames alone. One exception on Vulkan: a successful
+   - A canceled frame leaves the contents of earlier frames alone. One exception: a successful
      `load_image_from_texture`, `update_texture` or `gen_texture_mipmaps` for a render texture that this frame has used sends
      the drawings into render textures so far to the graphics card. `cancel_frame` does not take those back.
    - Resizing keeps the format, the filter and the wrap mode.
@@ -413,4 +412,4 @@ disable_event_waiting :: ();
 | Textures from compressed DDS files | R8, with KTX, ASTC, PKM and PVR. Until then `load_texture` returns an error, and `load_image` reads them. |
 | A filter for text | R5, as new calls |
 | Pausing, pitch and pan of sounds | R7, as new calls |
-| On Direct3D 12: clips, blend modes, contents that stay in a render texture, `UNCOMPRESSED_R16G16B16A16`, `update_texture`, `gen_texture_mipmaps`, filter and wrap for 2D pictures, the anisotropic filters, the mirrored wrap modes, a `source` beyond the texture, `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |
+| On Direct3D 12: `UNCOMPRESSED_R16G16B16A16`, `update_texture`, `gen_texture_mipmaps`, filter and wrap for 2D pictures, the anisotropic filters, the mirrored wrap modes, a `source` beyond the texture, `load_image_from_screen` and `take_screenshot` | [#110](https://github.com/markinspencer/mrknlib/issues/110) |

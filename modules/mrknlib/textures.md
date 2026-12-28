@@ -234,8 +234,6 @@ defer unload_image(image);
 if !error export_image(image, "badge.png");
 ```
 
-Direct3D 12 can read a render texture only after the next `end_drawing`.
-
 - The top row comes first, also for render textures. Do not flip the image.
 - The image has the `format` of the texture and only its full-size level.
 - A loaded texture comes back byte for byte.
@@ -253,7 +251,6 @@ A failed call returns an empty image and a reason, and prints the reason:
 | `This render texture has no contents. Draw into it after begin_texture_mode() first.` | A new render texture has no picture yet. |
 | `Call end_texture_mode() before reading this render texture.` | You are still drawing into it. |
 | `The window shows an earlier picture of a render texture that was drawn again in this frame. Call end_drawing() first.` | Read it after the frame, or draw it to the window after its last change. |
-| `This render texture was drawn in the current frame. Read or change it after end_drawing(). ...` | Only on Direct3D 12. |
 
 ## Take a screenshot
 
@@ -452,8 +449,6 @@ while !window_should_close() {
   another texture mode or a 3D view.
 - The picture stays from frame to frame, and new drawings go on top of it. Call
   `clear_background` when you want to start over. A new target is transparent.
-  Direct3D 12 cannot keep the picture yet. There every `begin_texture_mode` needs
-  a `clear_background` before the first drawing.
 - Positions are pixels of the texture, from its top left corner.
   `get_render_width()` returns its width meanwhile.
 - `target.texture` is the picture. It is not upside down. raylib programs draw
@@ -462,8 +457,7 @@ while !window_should_close() {
 - If a frame is discarded, the target keeps the picture from before, unless a
   successful change or reading of a texture has already carried out its drawings.
 - While the window is minimized, only drawings for the window are ignored. A
-  target still gets its drawings. Direct3D 12 ignores both, also while the window is
-  hidden.
+  target still gets its drawings.
 - A target starts without a camera, clip, blend mode or effect. After
   `end_texture_mode` the ones from before are active again.
 

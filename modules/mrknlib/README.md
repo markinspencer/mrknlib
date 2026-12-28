@@ -333,7 +333,7 @@ These need Vulkan for now:
 | `take_screenshot("screenshot.png")`, `load_image_from_screen()` | [Saves or reads](textures.md#take-a-screenshot) what the window shows. |
 
 Load textures after `init_window`. `texture.width` and `texture.height` are the
-size in pixels. With Vulkan a render texture keeps its picture, so you can
+size in pixels. A render texture keeps its picture, so you can
 [paint a little more in every frame](textures.md#render-textures). The
 [texture guide](textures.md) has the rest.
 
@@ -399,8 +399,8 @@ the 3D camera. The [camera example](../../examples/camera.jai) moves and zooms.
 
 `begin_scissor_mode(x, y, width, height)` draws only inside a rectangle, for
 example in a list that scrolls. `begin_blend_mode(.ADDITIVE)` lets lights and
-sparks shine through each other. Both work with Vulkan only for now. The
-[drawing modes](drawing-modes.md) guide shows them.
+sparks shine through each other. The [drawing modes](drawing-modes.md) guide
+shows them.
 
 ## Sound
 
@@ -512,7 +512,7 @@ left and right, starting with the left channel.
 | --- | --- |
 | Images | Text on images |
 | Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs, calls that change or split a text. Jai's `String` module does much of the last. |
-| Direct3D 12 | Clip, blend modes, your own shaders, painting on an old render texture, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, reading a render texture in the frame that draws it, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes, edges of a model, cubemaps |
+| Direct3D 12 | Your own shaders, colors above white, smooth and repeated 2D textures, smaller levels for a loaded texture, new pixels for a texture, screenshots, transparent colors in 3D, 3D in a render texture and its depth, changed meshes, playing animations, colors on the vertices of a mesh, repeated textures and your own shaders on meshes, edges of a model, cubemaps |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, other files than WAV, pitch, pan and pause |

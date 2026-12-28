@@ -55,7 +55,7 @@ call fails.
 | --- | --- |
 | **Window** | An open window, from `init_window` |
 | **Frame** | An open frame, from `begin_drawing`, or an open render texture, from `begin_texture_mode` |
-| **2D** | The same as **Frame**, outside of `begin_mode_3d`. On Direct3D 12 also `clear_background` first in a render texture. |
+| **2D** | The same as **Frame**, outside of `begin_mode_3d`. |
 | **3D** | An open 3D view, from `begin_mode_3d` |
 | **Vulkan** | The Vulkan renderer. Direct3D 12 refuses the call. |
 | **Sound** | The open output for sound, from `init_audio_device` |
@@ -180,11 +180,11 @@ Guide: [Frame loops](frames.md).
 | --- | --- | --- |
 | `clear_background :: (color: Color) -> bool, string` | Fills the window or the render texture with one color. A clip limits it. A camera, a blend mode and a shader do not change it. Fails in a 3D view. **Frame** | `ClearBackground` |
 | `begin_drawing :: () -> bool, string` | Opens a frame. Fails while another frame or a render texture is open. **Window** | `BeginDrawing` |
-| `end_drawing :: () -> bool, string` | Shows the frame, waits for `set_target_fps`, and reads the events. If a camera, a mode, a render texture or a 3D view is still open, or if the graphics card fails, you get the reason and the frame is thrown away, also what you drew into render textures. Drawings stay in a render texture if a [change or reading of a texture](textures.md#render-textures) carried them out before the error. Without `begin_drawing` it fails and still reads the events. A minimized window shows nothing and that is no error, on Direct3D 12 also a [hidden one](textures.md#render-textures). **Window** | `EndDrawing` |
+| `end_drawing :: () -> bool, string` | Shows the frame, waits for `set_target_fps`, and reads the events. If a camera, a mode, a render texture or a 3D view is still open, or if the graphics card fails, you get the reason and the frame is thrown away, also what you drew into render textures. Drawings stay in a render texture if a [change or reading of a texture](textures.md#render-textures) carried them out before the error. Without `begin_drawing` it fails and still reads the events. A minimized window shows nothing and that is no error. **Window** | `EndDrawing` |
 | `begin_frame :: (background: Color, rectangle_batch_limit: int = 0) -> FrameOwner, string` | Opens a frame that belongs to the variable you get. `status` is `.READY`, `.SKIPPED` while the window is minimized, or `.FAILED`. `rectangle_batch_limit` is the most rectangles in one draw call, 0 means no limit. This way does not read the events, call `poll_input_events`. If the graphics card fails while the window is minimized, what you drew into render textures is thrown away. **Window** | Not in raylib |
 | `end_frame :: (owner: FrameOwner) -> bool, error: string, presented: bool` | Shows the frame of this owner. `presented` tells whether the window shows it. If a mode is still open or the graphics card fails, the frame is thrown away. An owner works once, also if the call fails. | Not in raylib |
 | `cancel_frame :: (owner: FrameOwner) -> bool, string` | Throws the frame of this owner away. An owner works once, a second time fails. | Not in raylib |
-| `draw_frame :: (background: Color, body: Code) -> LoopFrameStatus, string #expand` | Runs one pass of a loop: reads the events, opens a frame, runs your code and shows it. You get `.PRESENTED`, `.CLOSED` when the window should close, `.FAILED` with the reason, or `.SKIPPED` when the window showed nothing. While it is minimized your code does not run. On Direct3D 12 it runs for a hidden window, but [its drawings are lost](frames.md#draw-a-frame-with-a-block). If a mode is still open or the graphics card fails, the frame is thrown away. Fails between `begin_poll` and `end_poll`. **Window** | Not in raylib |
+| `draw_frame :: (background: Color, body: Code) -> LoopFrameStatus, string #expand` | Runs one pass of a loop: reads the events, opens a frame, runs your code and shows it. You get `.PRESENTED`, `.CLOSED` when the window should close, `.FAILED` with the reason, or `.SKIPPED` when the window showed nothing. While it is minimized your code does not run. If a mode is still open or the graphics card fails, the frame is thrown away. Fails between `begin_poll` and `end_poll`. **Window** | Not in raylib |
 | `frame_stats :: () -> FrameStats` | Counts of the last frame: how often `draw_rectangle` was called and how many draw calls the graphics card got. | Not in raylib |
 
 ## Modes
@@ -197,20 +197,20 @@ mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes).
 | --- | --- | --- |
 | `begin_mode_2d :: (camera: Camera2D) -> bool, string` | Draws through a camera. Fails inside another 2D camera or a 3D view, and for numbers that are not finite. **Frame** | `BeginMode2D` |
 | `end_mode_2d :: () -> bool, string` | Ends the camera. | `EndMode2D` |
-| `begin_texture_mode :: (target: RenderTexture2D) -> bool, string` | Draws into a render texture instead of the window, also before `begin_drawing`. Fails for an unloaded one, inside another one, in a 3D view, and if it is the texture of `set_shapes_texture`. With Vulkan it keeps its contents. On Direct3D 12 call `clear_background` first each time. **Window** | `BeginTextureMode` |
+| `begin_texture_mode :: (target: RenderTexture2D) -> bool, string` | Draws into a render texture instead of the window, also before `begin_drawing`. Fails for an unloaded one, inside another one, in a 3D view, and if it is the texture of `set_shapes_texture`. It keeps its contents until you call `clear_background`. **Window** | `BeginTextureMode` |
 | `end_texture_mode :: () -> bool, string` | Ends drawing into the render texture. Fails if a camera, a mode or a 3D view that you began in it is still open. | `EndTextureMode` |
 | `begin_shader_mode :: (shader: Shader) -> bool, string` | Draws 2D and 3D shapes, textures and texts with your shader. Meshes use the shader of their material. A second call replaces the shader. With an unloaded shader you get an error, and no shader is active. Fails inside `begin_effect`. **Frame** **Vulkan** | `BeginShaderMode` |
 | `end_shader_mode :: () -> bool, string` | Ends your shader. **Vulkan** | `EndShaderMode` |
-| `begin_blend_mode :: (mode: BlendMode) -> bool, string` | Changes how colors mix with what is there. Fails inside another blend mode. `.CUSTOM` needs `set_blend_factors` first and `.CUSTOM_SEPARATE` needs `set_blend_factors_separate`. **Frame** **Vulkan** | `BeginBlendMode` |
-| `end_blend_mode :: () -> bool, string` | Goes back to `.ALPHA`. **Vulkan** | `EndBlendMode` |
-| `begin_scissor_mode :: (x: int, y: int, width: int, height: int) -> bool, string` | Draws only inside a rectangle of the window or the render texture. A camera does not move it. Fails inside another clip and for a negative size. **Frame** **Vulkan** | `BeginScissorMode` |
-| `end_scissor_mode :: () -> bool, string` | Ends the clip. **Vulkan** | `EndScissorMode` |
+| `begin_blend_mode :: (mode: BlendMode) -> bool, string` | Changes how colors mix with what is there. Fails inside another blend mode. `.CUSTOM` needs `set_blend_factors` first and `.CUSTOM_SEPARATE` needs `set_blend_factors_separate`. **Frame** | `BeginBlendMode` |
+| `end_blend_mode :: () -> bool, string` | Goes back to `.ALPHA`. | `EndBlendMode` |
+| `begin_scissor_mode :: (x: int, y: int, width: int, height: int) -> bool, string` | Draws only inside a rectangle of the window or the render texture. A camera does not move it. Fails inside another clip and for a negative size. **Frame** | `BeginScissorMode` |
+| `end_scissor_mode :: () -> bool, string` | Ends the clip. | `EndScissorMode` |
 | `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` | Not ready yet. Always returns an empty value and a reason. | `LoadVrStereoConfig` |
 | `unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string` | Not ready yet. Always returns `false` and a reason. | `UnloadVrStereoConfig` |
 | `begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string` | Not ready yet. Always returns `false` and a reason. | `BeginVrStereoMode` |
 | `end_vr_stereo_mode :: () -> bool, string` | Not ready yet. Always returns `false` and a reason. | `EndVrStereoMode` |
-| `set_blend_factors :: (source: BlendFactor, destination: BlendFactor, equation: BlendEquation) -> bool, string` | Chooses the numbers of `.CUSTOM`. They stay until you change them or close the window. Fails for values that the enums do not have. **Vulkan** | `rlSetBlendFactors` from rlgl.h |
-| `set_blend_factors_separate :: (source_rgb: BlendFactor, destination_rgb: BlendFactor, source_alpha: BlendFactor, destination_alpha: BlendFactor, equation_rgb: BlendEquation, equation_alpha: BlendEquation) -> bool, string` | Chooses the numbers of `.CUSTOM_SEPARATE`, for the colors and for the alpha. They stay until you change them or close the window. Fails for values that the enums do not have. **Vulkan** | `rlSetBlendFactorsSeparate` from rlgl.h |
+| `set_blend_factors :: (source: BlendFactor, destination: BlendFactor, equation: BlendEquation) -> bool, string` | Chooses the numbers of `.CUSTOM`. They stay until you change them or close the window. Fails for values that the enums do not have. | `rlSetBlendFactors` from rlgl.h |
+| `set_blend_factors_separate :: (source_rgb: BlendFactor, destination_rgb: BlendFactor, source_alpha: BlendFactor, destination_alpha: BlendFactor, equation_rgb: BlendEquation, equation_alpha: BlendEquation) -> bool, string` | Chooses the numbers of `.CUSTOM_SEPARATE`, for the colors and for the alpha. They stay until you change them or close the window. Fails for values that the enums do not have. | `rlSetBlendFactorsSeparate` from rlgl.h |
 
 ## Shaders
 

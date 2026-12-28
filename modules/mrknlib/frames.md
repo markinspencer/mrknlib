@@ -58,9 +58,8 @@ an error before you reset temporary storage.
 | `.CLOSED` | The player wants to close the window. It stays open until `close_window()`. |
 | `.FAILED` | The error says why. |
 
-While the window is minimized, the block does not run. With Direct3D 12 it runs for a
-hidden window, but its drawings are lost. With Vulkan the window can miss a frame while
-its size changes.
+While the window is minimized, the block does not run. With Vulkan the window can miss
+a frame while its size changes.
 
 Only `.FAILED` comes with an error. It fails without reading events if no window
 is open or another frame has begun. In the block, end every camera, clip, blend
@@ -129,7 +128,7 @@ does nothing.
 | `.FAILED` | The error says why the frame could not begin. |
 
 `end_frame(owner)` returns `ok, error, presented`. `presented` is false without
-an error when the window is minimized, and with Direct3D 12 also when it is hidden.
+an error when the window is minimized.
 If a camera, clip, blend mode, render texture or 3D view is still open, the frame is
 thrown away and the error names the missing call. The next frame starts without any
 of them.

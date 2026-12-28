@@ -15,17 +15,27 @@ $env:MRKN_D3D12_DEBUG = '1'
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend vulkan
 if ($LASTEXITCODE) { throw 'Shader build failed' }
 
-function Test-DrawingMode([string]$name, [string]$backend = 'vulkan') {
+powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
+if ($LASTEXITCODE) { throw 'Shader build failed' }
+
+function Test-DrawingMode([string]$name, [string[]]$backends = ('vulkan', 'd3d12')) {
+    foreach ($backend in $backends) { Test-Renderer $name $backend }
+}
+
+function Test-Renderer([string]$name, [string]$backend) {
     jaic "verification/fixtures/$name.jai" -import_dir modules -exe "build/$name.exe" - "mrkn_backend=$backend"
     if ($LASTEXITCODE) { throw "Build failed for $name" }
-    $log = Join-Path $run.FullName "$name.log"
-    & ".\build\$name.exe" $run.FullName > $log 2>&1
+    $output = New-Item -ItemType Directory -Force (Join-Path $run.FullName $backend)
+    $log = Join-Path $output.FullName "$name.log"
+    & ".\build\$name.exe" $output.FullName > $log 2>&1
     if ($LASTEXITCODE) { throw "Check $log" }
-    Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Validation Enabled|VUID|SYNC-HAZARD|D3D12 (ERROR|WARNING)'
+    Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Validation Enabled|VUID|SYNC-HAZARD|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 }
 ```
 
-Every run must print its `PASS` line and no validation message.
+Every check runs with Vulkan and with Direct3D 12 and expects the same pixels from
+both. Every run must print its `PASS` line and no validation message. The debug
+layer of Direct3D 12 may print warning 820 about clear values.
 
 ## Clip
 
@@ -112,7 +122,7 @@ Test-DrawingMode minimized_targets
 
 [This fixture](../fixtures/minimized_targets.jai) minimizes its window before the
 first frame. It then draws a badge without a frame and half of a trail, restores
-the window, minimizes it again and draws the rest. `frame_stats` must count the one
+the window, hides it for one box and minimizes it again for the last one. `frame_stats` must count the one
 rectangle of a minimized frame, with `end_drawing` and with `begin_frame`. Expect all
 64,000 pixels of
 `minimized-targets.bmp` to match, with the badge and six boxes of the trail, and
@@ -173,22 +183,16 @@ a yellow corner, so a mirrored or turned piece shows.
   its corners, the round ends of two splines, a linear spline that turns back, a
   closed sector outline, a ring across 0 degrees and a full circle.
 
-## Direct3D 12
+## Calls that need Vulkan
 
 ```powershell
-powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12
-if ($LASTEXITCODE) { throw 'Shader build failed' }
 Test-DrawingMode vulkan_only d3d12
-Test-DrawingMode shapes_texture d3d12
 ```
 
-`shapes_texture` must match as on Vulkan.
-
-[The fixture](../fixtures/vulkan_only.jai) calls every mode on Direct3D 12. Each
-must return `NAME() needs the Vulkan renderer. Direct3D 12 does not support it
-yet.` The rectangles drawn before and after the calls must appear unchanged. A
-render texture must reject a drawing before `clear_background` and then show the
-clear. In three frames each refusal must reach the callback of
+[The fixture](../fixtures/vulkan_only.jai) makes the 2D calls that Direct3D 12 does
+not support yet. Each must return `NAME() needs the Vulkan renderer. Direct3D 12 does
+not support it yet.` The rectangles drawn before and after the calls must appear
+unchanged. In three frames each refusal must reach the callback of
 `set_trace_log_callback` once, as a warning, in the order of the calls. A new window
 warns again. With the level `.ERROR` no warning comes.
 Expect `PASS Vulkan only`.

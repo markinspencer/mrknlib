@@ -187,9 +187,8 @@ draw_past_32_bits :: (tile: Texture2D) {
     draw_rectangle(-PAST, 112, 2 * PAST, 4, GREEN);
     draw_line(-PAST, 120, PAST, 120, WHITE);
     ok, error := begin_scissor_mode(-PAST, 124, PAST + 100, 4);
-    check(ok == (renderer_info().backend == .VULKAN), error);
-    if ok draw_rectangle(0, 120, WIDTH, 20, ORANGE);
-    else  draw_rectangle(0, 124, 100, 4, ORANGE);
+    check(ok, error);
+    draw_rectangle(0, 120, WIDTH, 20, ORANGE);
     end_scissor_mode();
 
     draw_rectangle(PAST + 4, 136, 10, 10, MAGENTA);

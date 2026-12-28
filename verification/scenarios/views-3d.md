@@ -29,7 +29,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 57 matches on Vulkan, 24 on Direct3D 12, `PASS 3D views` and no
+Expect 57 matches on Vulkan, 30 on Direct3D 12, `PASS 3D views` and no
 validation message. The [fixture](../fixtures/views_3d.jai) compares every pixel
 with zero tolerance. It draws all scenes three times: at 400 by 200, after a resize
 to 420 by 240, and at 400 by 200 in a second window.
@@ -43,7 +43,9 @@ below is a pixel counted from the top left. Everything in magenta must stay hidd
 | --- | --- |
 | `shared-depth` | The blue square at distance 100 from the first view covers a red one at 200 from the second. A 2D rectangle between the views covers blue. Gold at 99 in the second view covers that rectangle, magenta at 101 does not show. At equal distance the later triangle, mesh and instance win. Triangles without area return `true` and draw nothing. |
 | `edges-of-depth` | With planes at 1 and 101, squares and lines at exactly 1 and 101 are visible. At 0.999 and 101.001 they are not. A line that crosses a plane ends there. A line that starts on a plane shows its first pixel. Lines 0.1 in front of a sloping surface show all 40 pixels in both directions, from the near plane, to the far plane and between them. The same line behind the surface is hidden. |
-| `clearing` | `clear_background` between two views lets green at distance 300 show where the first view was at distance 10. On Vulkan a clear inside a clip does the same for its part only: yellow stops at column 200. |
+| `clearing` | `clear_background` between two views lets green at distance 300 show where the first view was at distance 10. A clear inside a clip does the same for its part only: yellow stops at column 200. |
+| `clearing-in-an-open-clip` | A clear inside a clip also clears the depth there when the triangles or the line at distance 300 or 400 come next in the same clip, also after a second clear and when the same clip starts again after the clear. |
+| `clipping` | A clip around a view and clips inside a view cut triangles, lines, meshes and instances at the same pixels as in 2D. |
 | `lines` | Each line has one pixel per column or row. It has the pixel of its start point and stops before the pixel of its end point, also when it runs to the left or up. All pixels are the ones that raylib 6.2 draws for the same calls. A line behind the blue square is hidden by it. A line of 20,000 pixels crosses the window. A line that starts behind a perspective camera reaches the bottom edge, and one straight through the camera is invisible. A line exactly between two pixels takes the left or the lower one in both directions. Diagonals shorter than a pixel show only the pixel that raylib shows, one of six. A diagonal 1/256 pixel above a border stays in its row. |
 | `isometric-cube` | A cube with edges of 78.4, seen from (1, 1, 1). Three faces with straight borders. All nine visible edges are 64.013 pixels long. |
 | `refusals` | Each refused call has one mistake and gives the documented error. The view stays open, and what was drawn before and after it is visible. |
@@ -54,9 +56,7 @@ below is a pixel counted from the top left. Everything in magenta must stay hidd
 
 | Picture | Expected result |
 | --- | --- |
-| `clearing-in-an-open-clip` | A clear inside a clip also clears the depth there when the triangles or the line at distance 300 or 400 come next in the same clip, also after a second clear and when the same clip starts again after the clear. |
 | `blending` | Red with alpha 128 over blue 255 gives (128, 0, 127). Drawn far to near, both transparent squares show, (132, 70, 9) where they overlap. Drawn near first, the far one is hidden there. `.ADDITIVE` around and inside a view gives (100, 50, 20) + (50, 100, 60) = (150, 150, 80) for triangles, meshes, instances and lit meshes. After `end_blend_mode` in the open view a triangle replaces the color again. |
-| `clipping` | A clip around a view and clips inside a view cut triangles, lines, meshes and instances at the same pixels as in 2D. |
 | `target-and-window` | The same scene in the window and in a 160 by 160 render texture looks the same. |
 | `tall-target` | A new depth is red 255. In a 50 by 150 target squares stay square. With planes at 1 and 101 the depth picture shows 0 at distance 1, 51 at 21 and 255 at 101, as a 2D picture and on a mesh. The target and its depth cannot be drawn into themselves. |
 | `empty-window`, `kept-depth` | A square from one frame still covers a farther one drawn in the next. A clear, a clear inside a clip and a resize start the depth over. |

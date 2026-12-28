@@ -145,15 +145,13 @@ check_clearing :: () {
     draw_box(100, 0, 200, 100, 10, BLUE);
     paint(*expected, 100, 0, 200, 100, BLUE);
     end_view();
-    if VULKAN {
-        accept(#code begin_scissor_mode(100, 0, 100, 100));
-        accept(#code clear_background(MAROON));
-        accept(#code end_scissor_mode());
-        paint(*expected, 100, 0, 100, 100, MAROON);
-    }
+    accept(#code begin_scissor_mode(100, 0, 100, 100));
+    accept(#code clear_background(MAROON));
+    accept(#code end_scissor_mode());
+    paint(*expected, 100, 0, 100, 100, MAROON);
     begin_view();
     draw_box(150, 20, 100, 20, 300, YELLOW);
-    if VULKAN paint(*expected, 150, 20, 50, 20, YELLOW);
+    paint(*expected, 150, 20, 50, 20, YELLOW);
     end_view();
     show("clearing");
 }
@@ -812,10 +810,10 @@ check_all :: (name: string) {
     check_lines();
     check_isometric_cube();
     check_refusals();
+    check_clearing_in_an_open_clip();
+    check_clipping();
     if VULKAN {
-        check_clearing_in_an_open_clip();
         check_blending();
-        check_clipping();
         check_target_and_window();
         check_tall_target();
         check_kept_depth();

@@ -5,7 +5,6 @@ draw_2d_scope_error :: ($operation: string) -> string {
     IN_3D    :: #run tprint("Call end_mode_3d() before %().", operation);
     if !frame_accepts_draws() return NO_FRAME;
     if frame.view.active return IN_3D;
-    if frame.uncleared return warned_once(UNCLEARED);
     return shader_error();
 }
 
@@ -28,8 +27,6 @@ warned_about_texture :: (error: string) -> string {
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
 #import "Basic";
-
-UNCLEARED :: "Call clear_background() after begin_texture_mode(). Keeping the earlier contents needs the Vulkan renderer.";
 
 warned_once :: (error: string) -> string {
     if !is_window_ready() return error;

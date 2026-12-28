@@ -1,7 +1,7 @@
 #import "Basic";
 #import "mrknlib";
 Win :: #import "Windows";
-backend :: #import "mrknlib/vulkan";
+graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 capture :: #import,dir "capture";
 
 TITLE :: "mrknlib kept targets";
@@ -210,7 +210,7 @@ lose_the_renderer_with_a_waiting_drawing :: (file: string) {
     start(target);
     box(0, 0, 8, 8, PANEL);
     finish();
-    error = backend.shutdown();
+    error = graphics.backend.shutdown();
     check(!error, error);
     ok, error = end_drawing();
     check_rejected(ok, error, "Renderer reset before presentation. Recreate the render targets.");

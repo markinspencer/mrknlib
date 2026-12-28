@@ -346,7 +346,6 @@ check_draws_after_change_in_target :: (action: string, target: m.RenderTexture2D
 }
 
 check_clip_after_change :: (action: string) {
-    if m.renderer_info().backend != .VULKAN return;
     succeed("begin_drawing", #code m.begin_drawing());
     m.clear_background(color(BLUE));
     succeed("begin_scissor_mode", #code m.begin_scissor_mode(0, 0, 10_000, MARK));

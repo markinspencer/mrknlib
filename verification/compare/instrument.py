@@ -14,6 +14,10 @@ FRAME_OWNER_SIGNATURES = {
 }
 
 
+class NewestFirst(tuple):
+    pass
+
+
 def digest(path):
     with path.open("rb") as file:
         return file_digest(file, "sha256").hexdigest()
@@ -82,11 +86,17 @@ VULKAN = [
     ("    array_resize(*images, count);", "    bench.buffers = count;\n    array_resize(*images, count);"),
 ]
 
+LOST_MESHES = "    lost := lost_meshes(meshes);"
+LOST_TEXTURES = "    if !lost lost = lost_textures(batches);"
+
 D3D12 = [
-    ('    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;',
-     """    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) {
+    NewestFirst((
+        (LOST_MESHES, LOST_MESHES),
+        ('    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) return false, "", 0;',
+         """    if window && SDL.SDL_GetWindowFlags(window) & (.MINIMIZED | .OCCLUDED | .HIDDEN) {
         return false, "Direct3D 12 comparison window is minimized, hidden or occluded.", 0;
     }"""),
+    )),
     ('    if hr < 0 return failure("GetDesc1", hr);', """    if hr < 0 return failure("GetDesc1", hr);
     if info.Flags & cast(u32) DXGI_ADAPTER_FLAG.SOFTWARE return "Missing a usable Direct3D 12 hardware GPU.";"""),
     ("    error := wait_for_frame();\n    if error return error;\n    if !renderer.swapchain", """    bench_start := bench_ticks();
@@ -168,7 +178,7 @@ class BackendCalls:
     draw: str
     instanced_draw: str
     index_count: str
-    validation: tuple[str, str]
+    validation: tuple[str | NewestFirst, str | NewestFirst]
 
     def counted_draws(self):
         for draw, instances in ((self.draw, "1"), (self.instanced_draw, "count")):
@@ -248,14 +258,16 @@ RAYLIB_CALLS = LibraryCalls(
         draw="            vkCmdDrawIndexed(commands, call.index_count, 1, 0, 0, 0);",
         instanced_draw="                    vkCmdDrawIndexed(commands, call.index_count, count, 0, 0, 0);",
         index_count="call.index_count",
-        validation=("    lost := lost_meshes(meshes);", "    if !lost lost = lost_textures(batches);")),
+        validation=(LOST_MESHES, LOST_TEXTURES)),
     d3d12=BackendCalls(
         upload="    mesh := mesh_slot();", upload_bytes=MESH_BYTES,
         draw="        ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, 1, 0, 0, 0);",
         instanced_draw="        ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, count, 0, 0, 0);",
         index_count="call.index_count",
-        validation=("    for meshes {\n        kept := it.slot <",
-                    "    for batch: batches {\n        if batch.output_id && !find_texture(batch.output_id, queued = true) {")),
+        validation=(
+            NewestFirst((LOST_MESHES, "    for meshes {\n        kept := it.slot <")),
+            NewestFirst((LOST_TEXTURES, "    for batch: batches {\n"
+                         "        if batch.output_id && !find_texture(batch.output_id, queued = true) {")))),
 )
 
 
@@ -265,11 +277,19 @@ def indentation(line):
 
 def patch_source(name, data, changes):
     source = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-    for anchor, replacement in changes:
+    for change in changes:
+        spellings = change if isinstance(change, NewestFirst) else (change,)
+        anchor, replacement = next((spelling for spelling in spellings if spelling[0] in source), spellings[0])
         if source.count(anchor) != 1:
             raise ValueError(f"{name}: expected one measurement anchor {anchor.strip()!r}")
         source = source.replace(anchor, replacement, 1)
     return source.encode("utf-8")
+
+
+def inserted_before(anchor, line):
+    if isinstance(anchor, NewestFirst):
+        return NewestFirst((spelling, line + spelling) for spelling in anchor)
+    return anchor, line + anchor
 
 
 def instrumented_sources(read, probe, detail_probe=None, *, split=False, calls=OLD_CALLS):
@@ -302,7 +322,7 @@ def instrumented_sources(read, probe, detail_probe=None, *, split=False, calls=O
             patched[path] = patch_source(path, patched[path], [
                 ('#load "../../../verification/compare/probe.jai";',
                  '#load "../../../verification/compare/probe.jai";\n#load "../../../verification/compare/distinct_probe.jai";'),
-                *((anchor, DETAIL_CLOCKS[clock] + anchor) for clock, anchor in anchors.items()),
+                *(inserted_before(anchor, DETAIL_CLOCKS[clock]) for clock, anchor in anchors.items()),
                 (draw_line, f"{draw_line}{indentation(native.draw)}#if BENCH_DISTINCT bench_mesh(mesh.queued_id);\n"),
             ])
     return {path: sha256(data).hexdigest() for path, data in originals.items()}, patched

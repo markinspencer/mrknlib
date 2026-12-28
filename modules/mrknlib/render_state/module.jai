@@ -16,7 +16,7 @@ Source_Region :: struct {
 Drawing_State :: struct {
     output_id: u64;
     width, height: float32;
-    uncleared, four_samples: bool;
+    four_samples: bool;
     camera: Camera_Placement;
     clip: backend.Clip;
     clip_edges: Source_Region;

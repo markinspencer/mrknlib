@@ -60,7 +60,7 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`TextureWrap`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L893) | 4 | Vulkan | R4 | A mesh follows the wrap mode of its texture. Lit meshes always clamp. |
 | [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Vulkan | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) compare the order and the direction of the sides for each layout. |
 | [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Later | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
-| [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Vulkan | R4 | |
+| [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Both | R4 | |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Both | R3 | A real touch screen waits for #102. |
 | [`CameraMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L945) | 5 | Both | R3 | |
 | [`CameraProjection`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L954) | 2 | Both | R6 | |

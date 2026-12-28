@@ -31,6 +31,14 @@ set_minimized :: (minimized: bool) {
     }
 }
 
+extend_trail_while_hidden :: (trail: RenderTexture2D, step: s32) {
+    ok, error := set_window_state(.WINDOW_HIDDEN);
+    check(ok && is_window_hidden(), error);
+    extend_trail(trail, step);
+    ok, error = clear_window_state(.WINDOW_HIDDEN);
+    check(ok && !is_window_hidden(), error);
+}
+
 draw_badge :: () -> RenderTexture2D {
     badge, error := load_render_texture(40, 40);
     check(is_render_texture_valid(badge), error);
@@ -105,8 +113,8 @@ main :: () {
     for 0..STEPS / 2 - 1 extend_trail(trail, xx it);
     set_minimized(false);
     extend_trail(trail, STEPS / 2);
+    extend_trail_while_hidden(trail, STEPS - 2);
     set_minimized(true);
-    for STEPS / 2 + 1..STEPS - 2 extend_trail(trail, xx it);
     check_draw_counts(trail);
     set_minimized(false);
     check_pictures(badge, trail, tprint("%/minimized-targets.bmp", args[1]));

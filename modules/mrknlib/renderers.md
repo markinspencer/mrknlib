@@ -81,10 +81,9 @@ for the same caller on both backends.
 ## Direct3D 12
 
 Direct3D 12 uses the default adapter at feature level `11_0` or higher and
-two `DXGI_FORMAT_R8G8B8A8_UNORM` buffers. A hidden or occluded window can
-skip presentation. The renderer waits on a queue fence before it reuses
-vertex storage, descriptors or the command allocator. It also waits
-before resizing the buffers or closing the window.
+two `DXGI_FORMAT_R8G8B8A8_UNORM` buffers. The renderer waits on a queue
+fence before it reuses vertex storage, descriptors or the command
+allocator. It also waits before resizing the buffers or closing the window.
 
 A frame fails if Direct3D 12 cannot resize the buffers, record or present
 the frame, or wait for the GPU. `end_drawing()` then returns `false` and the

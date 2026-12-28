@@ -1,9 +1,8 @@
 # Drawing modes
 
 A drawing mode changes everything you draw until its end call. The
-[2D camera](cameras.md#2d-camera) is one of them. The clip and the blend modes
-need the [Vulkan renderer](renderers.md). The
-[texture for shapes](#fill-shapes-with-a-texture) works on both renderers.
+[2D camera](cameras.md#2d-camera) is one of them. They work on
+[both renderers](renderers.md).
 
 ## Draw inside a rectangle
 
@@ -169,7 +168,6 @@ it was.
 | `Call begin_blend_mode() before end_blend_mode().` | There is no active mode. |
 | `Call end_blend_mode() before end_texture_mode().` | End the mode first. |
 | `Frame discarded. Call end_scissor_mode() before the frame ends.`, `Frame discarded. Call end_blend_mode() before the frame ends.` | `end_drawing` shows nothing, because the end call is missing. This error is also printed once. |
-| `begin_scissor_mode() needs the Vulkan renderer. Direct3D 12 does not support it yet.` | Build with Vulkan, the default. The calls for clips and blending return this on Direct3D 12. |
 | `Load a texture before drawing it. This one is empty or already unloaded.` | `set_shapes_texture` got an unloaded texture. |
 | `The source rectangle must lie inside the texture. Repeating a texture needs the Vulkan renderer.` | Only on Direct3D 12. Make the part smaller. |
 | `Call end_texture_mode() before using this render texture for shapes.`, `Choose another texture with set_shapes_texture() before drawing into this one.` | A render texture cannot fill shapes while you draw into it. |

@@ -37,7 +37,7 @@ alone shows which numbers the calls accept.
 | Ten columns below | `for 0..9` with `it * CELL` as a position |
 | Column at x 100 | 19 ways to call `draw_texture`, with and without a tint, with whole numbers, `xx`, `Vector2` and rectangles |
 | Green stripe, white line | A rectangle and a line from one side of the window to the other, with edges at 4,294,967,296 |
-| Orange stripe | A clip that starts at -4,294,967,296 and ends at 100. Direct3D 12 has no clip and draws a rectangle |
+| Orange stripe | A clip that starts at -4,294,967,296 and ends at 100 |
 | Empty rows 132 to 159 | 14 calls at 4,294,967,296 and a little more. A position cut to 32 bits would show them in magenta |
 
 Before it draws, the fixture calls the library with sizes, positions, angles and
