@@ -95,7 +95,7 @@ changes these samples. The background is (17, 24, 39).
 ## Trace the shared allocation
 
 ```powershell
-Select-String -LiteralPath $log -Pattern '^vk(CreateBuffer|AllocateMemory|BindBufferMemory|MapMemory|UnmapMemory|CmdBindVertexBuffers|CmdBindIndexBuffer|CmdDraw|QueueSubmit|QueuePresent|WaitForFences|DestroyBuffer|FreeMemory)'
+Select-String -LiteralPath $log -Pattern '^vk(CreateBuffer|AllocateMemory|BindBufferMemory|MapMemory|UnmapMemory|CmdCopyBuffer|CmdBindVertexBuffers|CmdBindIndexBuffer|CmdDraw|QueueSubmit|QueuePresent|WaitForFences|DestroyBuffer|FreeMemory|DestroyInstance)'
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 ```
 
@@ -103,14 +103,17 @@ Inspect the arguments and results in `mesh.log`. Track the actual
 buffer, memory and fence handles through these calls.
 
 1. Find one 624-byte buffer with vertex and index usage. Expect one
-   memory allocation bound to it and one map and unmap for the upload.
+   memory allocation bound to it. During that allocation's lifetime,
+   expect no map or unmap of its memory. Find one `vkCmdCopyBuffer`
+   from the staging buffer into the cube, 624 bytes at destination offset 0.
    The cube contains 24 vertices of 20 bytes and 36 four-byte indices.
    The driver may pad the allocation.
 2. Check both `vkCmdDrawIndexed` calls with 36 indices and one instance.
    Both use that buffer for vertices at byte 0 and for unsigned 32-bit
    indices at byte 480. A draw of three vertices separates them.
-   The replacement uses a distinct 72-byte buffer with three indices
-   at byte 60. Expect no new upload of the cube.
+   Follow the last indexed draw's bindings to the replacement. It uses a
+   distinct 72-byte buffer with three indices at byte 60. Expect no new
+   upload of the cube.
 3. Find each successful frame submission and presentation. Match the
    submission fence to a successful wait before the corresponding
    buffer destruction and memory release. Check that each buffer and

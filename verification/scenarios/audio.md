@@ -26,7 +26,7 @@ Push-Location $run.FullName
 try {
     python "$root\verification\fixtures\audio.py"
     if ($LASTEXITCODE) { throw 'WAV generation failed' }
-    & "$root\build\wave.exe" > wave.log 2>&1
+    & { $ErrorActionPreference = 'Continue'; & "$root\build\wave.exe" > wave.log 2>&1 }
     if ($LASTEXITCODE) { throw 'Check wave.log' }
     Get-Content wave.log
 } finally {
@@ -62,7 +62,7 @@ $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
 $env:VK_APIDUMP_DETAILED = 'false'
 $env:VK_APIDUMP_FLUSH = 'true'
 $log = Join-Path $run.FullName 'audio.log'
-.\build\audio.exe $run.FullName > $log 2>&1
+& { $ErrorActionPreference = 'Continue'; .\build\audio.exe $run.FullName > $log 2>&1 }
 if ($LASTEXITCODE) { throw "Check $log" }
 Select-String -LiteralPath $log -Pattern '^unavailable|^rejected|^Space|pixels matched|^Vulkan |^Direct3D 12 |^Loaded |^default output|\.wav |^PASS|^vkQueuePresentKHR|^vkDestroyInstance|Validation Enabled|Synchronization|Object lifetime|VUID|SYNC-HAZARD'
 ```

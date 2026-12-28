@@ -66,7 +66,7 @@ foreach ($name in $names) {
     if ($name -eq 'sprites') {
         Push-Location $out
         try {
-            & $exe > missing.log 2>&1
+            & { $ErrorActionPreference = 'Continue'; & $exe > missing.log 2>&1 }
             if ($LASTEXITCODE -ne 1 -or !(Select-String -Path missing.log -SimpleMatch 'verification/fixtures/texture.bmp')) {
                 throw 'Expected the missing atlas diagnostic'
             }
@@ -79,7 +79,7 @@ foreach ($name in $names) {
         $env:SDL_AUDIO_DISK_OUTPUT_FILE = "$out\idle.raw"
         $options = @("$run\left.wav")
     }
-    & $exe @options > "$out\$name.log" 2>&1
+    & { $ErrorActionPreference = 'Continue'; & $exe @options > "$out\$name.log" 2>&1 }
     if ($LASTEXITCODE) { throw "Check $out\$name.log" }
 }
 ```
@@ -130,14 +130,14 @@ jaic verification/fixtures/frames.jai -import_dir modules -exe build/frames.exe 
 if ($LASTEXITCODE) { throw 'Frame build failed' }
 Push-Location $frames
 try {
-    & "$src\build\frames.exe" $backend > frames.log 2>&1
+    & { $ErrorActionPreference = 'Continue'; & "$src\build\frames.exe" $backend > frames.log 2>&1 }
     if ($LASTEXITCODE) { throw 'Frame check failed' }
 } finally {
     Pop-Location
 }
 jaic verification/fixtures/instances.jai -import_dir modules -exe build/instances.exe - "mrkn_backend=$backend"
 if ($LASTEXITCODE) { throw 'Instance build failed' }
-.\build\instances.exe $out > "$out\instances.log" 2>&1
+& { $ErrorActionPreference = 'Continue'; .\build\instances.exe $out > "$out\instances.log" 2>&1 }
 if ($LASTEXITCODE) { throw 'Instance check failed' }
 ```
 

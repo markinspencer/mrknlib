@@ -27,7 +27,7 @@ $env:VK_APIDUMP_FLUSH = 'true'
 $captures = [ordered]@{camera3 = 4; mesh = 2; instances = 1; frustum = 8}
 foreach ($backend in 'vulkan', 'd3d12') {
     $out = New-Item -ItemType Directory -Path "$run\$backend"
-    powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend > "$out\shaders.log" 2>&1
+    & { $ErrorActionPreference = 'Continue'; powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend > "$out\shaders.log" 2>&1 }
     if ($LASTEXITCODE) { throw "Check $out\shaders.log" }
     foreach ($name in $captures.Keys) {
         $folder = New-Item -ItemType Directory -Path "$out\$name"
@@ -35,7 +35,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
         jaic "verification/fixtures/$name.jai" -import_dir modules -exe $exe - "mrkn_backend=$backend"
         if ($LASTEXITCODE) { throw "Build failed for $name on $backend" }
         $log = "$folder\scene.log"
-        & $exe $folder.FullName > $log 2>&1
+        & { $ErrorActionPreference = 'Continue'; & $exe $folder.FullName > $log 2>&1 }
         if ($LASTEXITCODE -or !(Select-String -LiteralPath $log -Pattern '^PASS ')) { throw "Check $log" }
         $images = Get-ChildItem -LiteralPath $folder -Filter *.bmp
         if ($images.Count -ne $captures[$name]) { throw "Missing captures in $folder" }

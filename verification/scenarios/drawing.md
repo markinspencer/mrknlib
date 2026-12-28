@@ -41,7 +41,7 @@ $captures = [ordered]@{
 $exe = '.\build\drawing-check.exe'
 foreach ($backend in 'vulkan', 'd3d12') {
     $out = New-Item -ItemType Directory -Path "$run\$backend"
-    powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend > "$out\shaders.log" 2>&1
+    & { $ErrorActionPreference = 'Continue'; powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend $backend > "$out\shaders.log" 2>&1 }
     if ($LASTEXITCODE) { throw "Check $out\shaders.log" }
     foreach ($name in @('window', 'input', 'transforms', 'measure') + $captures.Keys) {
         $folder = New-Item -ItemType Directory -Path "$out\$name"
@@ -50,7 +50,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
         $options = @()
         if ($captures.Contains($name)) { $options += $folder.FullName }
         $log = "$folder\scene.log"
-        & $exe @options > $log 2>&1
+        & { $ErrorActionPreference = 'Continue'; & $exe @options > $log 2>&1 }
         if ($LASTEXITCODE -or !(Select-String -LiteralPath $log -Pattern '^PASS ')) { throw "Check $log" }
         if (!$captures.Contains($name)) { continue }
         $images = Get-ChildItem "$folder\*" -Include *.bmp, *.rgba

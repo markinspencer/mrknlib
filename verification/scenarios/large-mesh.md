@@ -75,7 +75,7 @@ foreach ($backend in 'vulkan','d3d12') {
     $exe = "$caller/large_mesh-$backend.exe"
     $out = (New-Item -ItemType Directory -Path "$run/$backend").FullName
     foreach ($size in 'small','large') {
-        & $exe check $size $out > "$out/$size.log" 2>&1
+        & { $ErrorActionPreference = 'Continue'; & $exe check $size $out > "$out/$size.log" 2>&1 }
         if ($LASTEXITCODE) { throw "Check $out/$size.log" }
     }
     & $exe time small

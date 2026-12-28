@@ -27,7 +27,7 @@ function Test-Renderer([string]$name, [string]$backend) {
     if ($LASTEXITCODE) { throw "Build failed for $name" }
     $output = New-Item -ItemType Directory -Force (Join-Path $run.FullName $backend)
     $log = Join-Path $output.FullName "$name.log"
-    & ".\build\$name.exe" $output.FullName > $log 2>&1
+    & { $ErrorActionPreference = 'Continue'; & ".\build\$name.exe" $output.FullName > $log 2>&1 }
     if ($LASTEXITCODE) { throw "Check $log" }
     Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Validation Enabled|VUID|SYNC-HAZARD|Direct3D 12 (CORRUPTION|ERROR|WARNING)'
 }

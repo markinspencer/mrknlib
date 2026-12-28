@@ -19,7 +19,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
     jaic verification/fixtures/whole_numbers.jai -import_dir modules -exe build/whole-numbers.exe - "mrkn_backend=$backend"
     if ($LASTEXITCODE) { throw 'Fixture build failed' }
     $log = Join-Path $run.FullName "$backend.log"
-    .\build\whole-numbers.exe $run.FullName > $log 2>&1
+    & { $ErrorActionPreference = 'Continue'; .\build\whole-numbers.exe $run.FullName > $log 2>&1 }
     if ($LASTEXITCODE) { throw "Check $log" }
     Select-String -LiteralPath $log -Pattern '^PASS|pixels matched|Insert instance layer "VK_LAYER_KHRONOS_validation"|VUID|SYNC-HAZARD|Validation (Error|Warning)|Direct3D 12 debug layer enabled|Direct3D 12 (ERROR|WARNING|CORRUPTION)'
 }

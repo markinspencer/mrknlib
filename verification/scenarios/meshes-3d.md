@@ -44,7 +44,7 @@ Expect 60 matches on each renderer, `PASS meshes`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no Vulkan validation errors or warnings. The
 [fixture](../fixtures/meshes_3d.jai) compares every pixel with zero tolerance. It
 runs all scenes three times: at 400 by 200, after a resize to 420 by 240, and at 400
-by 200 in a second window. Each Vulkan run checks `changed-many-times` three
+by 200 in a second window. Each run on either renderer checks `changed-many-times` three
 times under the same name, so the 60 matches leave 54 pictures.
 
 An orthographic camera shows one unit of the world as one pixel, so every position

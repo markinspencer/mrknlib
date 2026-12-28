@@ -28,7 +28,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
     if ($LASTEXITCODE) { throw "Shader build failed for $backend" }
     jaic verification/fixtures/scope.jai -import_dir modules -exe "$package/scope-check.exe" - "mrkn_backend=$backend"
     if ($LASTEXITCODE) { throw "Scope fixture build failed for $backend" }
-    & "$package/scope-check.exe" $output.FullName > "$output/scene.log" 2>&1
+    & { $ErrorActionPreference = 'Continue'; & "$package/scope-check.exe" $output.FullName > "$output/scene.log" 2>&1 }
     if ($LASTEXITCODE -or !(Select-String -LiteralPath "$output/scene.log" -Pattern '^PASS drawing scopes$')) {
         throw "Check $output/scene.log"
     }
