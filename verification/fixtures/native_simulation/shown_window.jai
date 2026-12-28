@@ -22,6 +22,7 @@ renderer: struct { retiring: bool; }
 shutdown      :: () -> string { return ""; }
 lost_meshes   :: (meshes: [] Mesh_Draw) -> string { return ""; }
 lost_textures :: (batches: [] Batch) -> string { return ""; }
+lost_shaders  :: (batches: [] Batch, draws: Shader_Draws) -> string { return ""; }
 
 main :: () {
     for flags: SDL.SDL_WindowFlags.[.RESIZABLE, .MINIMIZED, .OCCLUDED, .HIDDEN] {
