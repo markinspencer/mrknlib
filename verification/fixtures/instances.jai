@@ -132,7 +132,7 @@ main :: () {
 
     ok, error = mrknlib.begin_texture_mode(target);
     check(ok && !error, error);
-    ok, error = mrknlib.clear_background(.{60, 180, 246, ifx DRAWING_RENDERER == .D3D12 then cast(u8) 85 else 255});
+    ok, error = mrknlib.clear_background(.{60, 180, 246, 255});
     check(ok && !error, error);
     ok, error = mrknlib.end_texture_mode();
     check(ok && !error, error);
