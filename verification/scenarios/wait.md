@@ -15,11 +15,13 @@ if ($LASTEXITCODE) { throw 'Wait check failed' }
 Expect `PASS waiting`. The program exits with code `0` on success. A
 mismatch prints `FAIL` and exits with code `1`.
 
-The fixture measures each wait with the monotonic clock in `Basic`. It checks
-only the lower bound because the system can delay any wait.
+The fixture measures each wait with the monotonic clock in `Basic`. The system can
+delay any wait, so the long ones have only a lower bound. Of 100 short waits the
+shortest shows how exact they can be.
 
 | Seconds | Result |
 | ---: | --- |
+| 0.0002, 100 times | At least 200,000 ns each, and the shortest less than 250,000 ns |
 | 0.0125 | At least 12,500,000 ns |
 | 0.25 | At least 250,000,000 ns |
 | 1.1 | At least 1,100,000,000 ns |

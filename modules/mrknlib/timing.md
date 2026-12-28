@@ -72,6 +72,11 @@ return zero.
 The window also waits for the monitor. `clear_window_state(.VSYNC_HINT)` turns
 [that wait](windows.md#run-faster-than-the-monitor) off. The frame limit works with and without it.
 
+With a limit above 500 frames per second the program keeps one processor core busy.
+A sleep between two frames would last too long for that pace. raylib does the same
+above about 950 frames per second. Below that it sleeps, and a frame can then take up to
+a millisecond too long.
+
 Programs with [`draw_frame` or `begin_frame`](frames.md) use the same limit
 and the same frame times. Leave the limit off when you measure speed.
 

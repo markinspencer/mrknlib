@@ -57,6 +57,15 @@ presentation_rate :: (clock: *Frame_Clock) -> s32 {
     return cast(s32) min(rounded, cast(u64) 0x7fffffff);
 }
 
+rest :: (ns: u64) {
+    if ns > SHORTEST_EXACT_SLEEP_NS {
+        SDL_DelayPrecise(ns);
+        return;
+    }
+    end := now_ns() + ns;
+    while now_ns() < end {}
+}
+
 #scope_file
 
 #import "Basic";
@@ -70,15 +79,6 @@ wait_for_limit :: (clock: *Frame_Clock, least_ns: u64 = 0) {
     period := max(clock.period_ns, least_ns);
     used := now_ns() - clock.ready_ns;
     if used < period rest(period - used);
-}
-
-rest :: (ns: u64) {
-    if ns > SHORTEST_EXACT_SLEEP_NS {
-        SDL_DelayPrecise(ns);
-        return;
-    }
-    end := now_ns() + ns;
-    while now_ns() < end {}
 }
 
 count_presentation :: (clock: *Frame_Clock, now: u64) {
