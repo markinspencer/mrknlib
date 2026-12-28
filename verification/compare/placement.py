@@ -36,20 +36,26 @@ OWNER_PATCHES = {
 """),
     ),
 }
-WRITTEN_INDICES = (
-    "    memcpy(cast(*u8) mesh.mapped + mesh.offsets[INDICES], arrays[INDICES].data, arrays[INDICES].count);\n",
-    "    memcpy(cast(*u8) mesh.mapped + offset, indices.data, indices.count * size_of(u32));\n",
-)
+WRITTEN_INDICES = "    memcpy(cast(*u8) mesh.mapped + mesh.offsets[INDICES], arrays[INDICES].data, arrays[INDICES].count);\n"
+WRITTEN_LIT_INDICES = "    memcpy(cast(*u8) mesh.mapped + offset, indices.data, indices.count * size_of(u32));\n"
 NUMBERED_MESH = '    return number_mesh(mesh), "";\n'
-FINISHED_MESHES = (
-    "finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES])",
-    "finish_mesh(mesh, mapped, .{indices.count * size_of(u32), xx indices.data})",
-)
-RAYLIB_PATCHES = {
+FINISHED_MESH = "finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES])"
+FINISHED_LIT_MESH = "finish_mesh(mesh, mapped, .{indices.count * size_of(u32), xx indices.data})"
+
+
+def place_written(indices):
+    return indices + NUMBERED_MESH, indices + PLACE_VULKAN_MESH + NUMBERED_MESH
+
+
+def return_placed(finished):
+    return f'    return {finished}, "";', f"    id:, error = {finished};\n    return id, error;"
+
+
+SHADED_PATCHES = {
     "vulkan": (
         ("    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT);",
          "    return create_host_buffer(*mesh.storage, bytes, .VERTEX_BUFFER_BIT | .INDEX_BUFFER_BIT | .TRANSFER_SRC_BIT);"),
-        *((written + NUMBERED_MESH, written + PLACE_VULKAN_MESH + NUMBERED_MESH) for written in WRITTEN_INDICES),
+        place_written(WRITTEN_INDICES),
     ),
     "d3d12": (
         ("finish_mesh :: (mesh: *Mesh_Buffer, mapped: *void, indices: [] u8) -> id: u64 {",
@@ -66,8 +72,12 @@ RAYLIB_PATCHES = {
     mesh.indices.BufferLocation = address + mesh.vertices.SizeInBytes;
 """),
         ("    return mesh.id;\n", '    return mesh.id, "";\n'),
-        *((f'    return {finished}, "";', f"    id:, error = {finished};\n    return id, error;") for finished in FINISHED_MESHES),
+        return_placed(FINISHED_MESH),
     ),
+}
+RAYLIB_PATCHES = {
+    "vulkan": (*SHADED_PATCHES["vulkan"], place_written(WRITTEN_LIT_INDICES)),
+    "d3d12": (*SHADED_PATCHES["d3d12"], return_placed(FINISHED_LIT_MESH)),
 }
 
 

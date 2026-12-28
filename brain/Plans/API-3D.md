@@ -488,7 +488,7 @@ Since [#123](https://github.com/markinspencer/mrknlib/issues/123) everything in 
 ## What changes for a program written for `v0.2.1`
 
 The [2D interface](API-2D.md) lists the changes for 2D. In 3D the compiler finds every old name. `Vec3`, `Camera3`, `begin_3d`, `end_3d`, `create_mesh`,
-`release_mesh`, `draw_mesh_instances`, `load_obj` and `release_model` are gone.
+`release_mesh`, `draw_mesh_instances`, `draw_lit_mesh`, `load_obj` and `release_model` are gone.
 
 | `v0.2.1` | New |
 | --- | --- |
@@ -501,11 +501,12 @@ The [2D interface](API-2D.md) lists the changes for 2D. In 3D the compiler finds
 | `load_obj` | `load_model`. It uploads the meshes, so it needs an open window. |
 | `min` and `max` of a `Model` | `get_model_bounding_box` |
 | `release_model` | `unload_model` |
-| `Transform3` for a mesh | `Matrix`, for example from `matrix_translate` |
+| `Transform3` | `Matrix`, for example from `matrix_translate` |
+| `create_lit_mesh` with `Lit_Mesh_Vertex`, `release_lit_mesh` | Fill a `Mesh`, then `upload_mesh`, and `unload_mesh` |
+| `draw_lit_mesh`, `draw_lit_mesh_instances`, `draw_lit_mesh_instances_in_view` with `Directional_Light` and `Mesh_Instance` | `draw_mesh` and `draw_mesh_instanced` with a shader in the material |
 
-The calls for lit meshes keep their names: `create_lit_mesh`, `release_lit_mesh`, `draw_lit_mesh`, `draw_lit_mesh_instances` and
-`draw_lit_mesh_instances_in_view`, with `Lit_Mesh`, `Lit_Mesh_Vertex`, `Directional_Light`, `Mesh_Instance` and `Transform3`. They go away when light by shader
-works on both renderers.
+The guide shows [old and new code for lit meshes](../../modules/mrknlib/lighting.md#from-the-old-lit-calls-to-a-shader) and the shader to copy. These calls went away
+after `v0.6.0`, once light by shader worked on both renderers.
 
 **These changes compile and are silent** once the names are corrected:
 

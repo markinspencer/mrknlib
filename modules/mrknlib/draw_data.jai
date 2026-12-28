@@ -21,12 +21,6 @@ Mesh_Data :: struct {
     tint: [4] float32;
 }
 
-Lit_Mesh_Data :: struct {
-    mesh: Mesh_Data;
-    normal: [3] [3] float32;
-    light: [4] float32;
-}
-
 Mesh_Draw :: struct {
     mesh_id: u64;
     slot: s64;
@@ -40,11 +34,10 @@ Mesh_Facts :: struct {
     vertex_count, index_count: s64;
     array_bytes: [draw_renderer_types.MESH_BUFFERS] s64;
     bounds: [3] float32;
-    lit, indexed, colored, transparent, repeats, dynamic: bool;
+    indexed, colored, transparent, repeats, dynamic: bool;
 }
 
 MESH_VERTEX_BYTES :: size_of([5] float32);
-LIT_MESH_VERTEX_BYTES :: size_of([8] float32);
 
 Square :: [4] [5] float32;
 #assert size_of(Square) == 4 * MESH_VERTEX_BYTES;
@@ -159,7 +152,7 @@ Batch :: struct {
     clip: Clip;
     output_id: u64;
     clear: [4] u8;
-    depth, clear_depth, mesh, square, instanced, lit: bool;
+    depth, clear_depth, mesh, square, instanced: bool;
     smooth, opaque, colored, edges: bool;
     sampling: Sampling;
     closed: bool;
@@ -206,22 +199,6 @@ all_opaque :: (pixels: [] u8) -> bool {
     return true;
 }
 
-copy_lit_vertices :: (mapped: *void, vertices: [] [8] float32) {
-    output := cast(*[8] float32) mapped;
-    for vertex, index: vertices {
-        x: float64 = vertex[5];
-        y: float64 = vertex[6];
-        z: float64 = vertex[7];
-        length := draw_math.sqrt(x*x + y*y + z*z);
-        normalized := vertex;
-        normalized[5] = xx (x / length);
-        normalized[6] = xx (y / length);
-        normalized[7] = xx (z / length);
-        output[index] = normalized;
-    }
-}
-
 #scope_file
 
-draw_math :: #import "Math";
 draw_renderer_types :: #import "mrknlib/renderer_types";

@@ -245,7 +245,7 @@ value_bytes :: (kind: Value_Kind) -> s64 {
 
 change_buffer :: (id: u64, buffer: MeshBuffer, kind: Value_Kind, bytes: [] u8, offset: s64) -> error: string {
     current := ifx window.handle != null then backend.mesh_facts(id);
-    if !current || current.lit return "Provide an uploaded mesh to update_mesh_buffer().";
+    if !current return "Provide an uploaded mesh to update_mesh_buffer().";
     if buffer < .POSITION || buffer > .BONEWEIGHTS return "Choose one of the MeshBuffer values.";
     size := current.array_bytes[buffer];
     if !size return "This mesh was uploaded without such an array.";

@@ -65,7 +65,6 @@ Frame :: struct {
     triangles: [..] backend.Triangle;
     meshes: [..] backend.Mesh_Draw;
     instances: [..] backend.Mesh_Data;
-    lit_instances: [..] backend.Lit_Mesh_Data;
     squares: [..] backend.Square;
     shaders: backend.Shader_Draws;
     prepared: Prepared_Shader;
@@ -102,7 +101,6 @@ release_frame_storage :: () {
     array_free(frame.triangles);
     array_free(frame.meshes);
     array_free(frame.instances);
-    array_free(frame.lit_instances);
     array_free(frame.squares);
     array_free(frame.shaders.vertices);
     array_free(frame.shaders.instances);

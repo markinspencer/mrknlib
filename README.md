@@ -579,8 +579,9 @@ with `.TRILINEAR`. Other textures start with the nearest pixel. The
 [filtering fixture](verification/scenarios/filtering.md) shows all three modes in one
 frame alongside a sprite and text.
 
-To shade a mesh with [one light on both renderers](modules/mrknlib/lighting.md#one-light-on-both-renderers),
-use `draw_lit_mesh`. It works with solid meshes and all three filters.
+To light a mesh from one direction, copy the [shader for one sun](modules/mrknlib/lighting.md#a-shader-for-one-sun).
+If your program still calls `draw_lit_mesh`, the same guide shows
+[the new lines beside the old ones](modules/mrknlib/lighting.md#from-the-old-lit-calls-to-a-shader).
 
 Run the [graphics benchmark](verification/scenarios/benchmark.md) on
 Windows x64 with Vulkan and Direct3D 12. Compare individual draws with

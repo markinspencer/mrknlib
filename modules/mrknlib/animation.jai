@@ -157,7 +157,7 @@ meshes_error :: (model: Model) -> error: string {
 
 mesh_error :: (mesh: Mesh, bones: s64) -> error: string {
     facts := ifx window.handle != null then backend.mesh_facts(mesh.id);
-    if !facts || facts.lit return "Provide an uploaded mesh. This one is empty or already unloaded.";
+    if !facts return "Provide an uploaded mesh. This one is empty or already unloaded.";
     if mesh.vertex_count != facts.vertex_count return "Mesh.vertex_count has changed since the upload.";
     if mesh.vertices.count != 3 * mesh.vertex_count return "Mesh.vertices needs 3 numbers for each vertex.";
     if mesh.bone_indices.count != BONES_OF_A_VERTEX * mesh.vertex_count || mesh.bone_weights.count != mesh.bone_indices.count {

@@ -4,13 +4,6 @@ Transform2 :: struct {
     offset: Vector2;
 }
 
-Transform3 :: struct {
-    x_axis: Vector3 = .{1, 0, 0};
-    y_axis: Vector3 = .{0, 1, 0};
-    z_axis: Vector3 = .{0, 0, 1};
-    offset: Vector3;
-}
-
 translation :: (offset: Vector2) -> Transform2 {
     return .{offset = offset};
 }

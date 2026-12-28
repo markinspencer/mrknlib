@@ -339,8 +339,7 @@ set_texture_filter(map, .TRILINEAR);
 - `.POINT`, `.BILINEAR` and `.TRILINEAR` look the same on both [renderers](renderers.md). The anisotropic
   filters do too in 2D without a shader of your own. On a mesh and in [your own shader](shaders.md)
   the graphics driver chooses the samples, and it can choose others for each renderer.
-- [Meshes](3d.md#the-texture-on-a-mesh) follow the filter and the wrap mode too.
-  [Lit meshes](lighting.md#one-light-on-both-renderers) have a filter argument of their own. Text always stays
+- [Meshes](3d.md#the-texture-on-a-mesh) follow the filter and the wrap mode too. Text always stays
   sharp.
 
 No filter reads pixels outside of `source`, so you can enlarge one picture of an

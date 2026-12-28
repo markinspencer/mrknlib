@@ -67,10 +67,10 @@ Check [instances](../../../verification/scenarios/instances.md) against separate
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `UploadMesh` | `upload_mesh(*mesh, dynamic)` | Both | R6 | The arrays stay with the program. `create_lit_mesh` makes a mesh for `draw_lit_mesh`. |
+| `UploadMesh` | `upload_mesh(*mesh, dynamic)` | Both | R6 | The arrays stay with the program. |
 | `UpdateMeshBuffer` | `update_mesh_buffer(mesh, index, data, offset)` | Both | R6 | `index` is a `MeshBuffer`. What was drawn before keeps its shape. |
-| `UnloadMesh` | `unload_mesh(mesh)` | Both | R6 | Leaves arrays of the program alone. `release_lit_mesh` for a lit mesh. |
-| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | `draw_lit_mesh` adds one directional light. |
+| `UnloadMesh` | `unload_mesh(mesh)` | Both | R6 | Leaves arrays of the program alone. |
+| `DrawMesh` | `draw_mesh(mesh, material, transform)` | Both | R6 | Light comes from a [shader](../../../modules/mrknlib/lighting.md), as in raylib. |
 | `DrawMeshInstanced` | `draw_mesh_instanced(mesh, material, transforms, tints, cull)` | Both | R6 | Works without an own shader. `tints` and `cull` are extra. An own shader reads the tint from `instanceTint`. |
 | `GetMeshBoundingBox` | `get_mesh_bounding_box(mesh)` | Both | R6 | Reads the vertices in memory, without a matrix. |
 | `GenMeshTangents` | `gen_mesh_tangents(*mesh)` | Both | R6 | After `upload_mesh` they go to the graphics card. |

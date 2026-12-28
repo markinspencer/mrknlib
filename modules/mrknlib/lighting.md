@@ -214,6 +214,9 @@ main :: () {
 }
 ```
 
+The [example for light](../../examples/external/lighting/main.jai) draws a curved surface with the same
+shader. Run it with `unlit` to see the texture without light.
+
 | Uniform | Meaning | Without a call |
 | --- | --- | --- |
 | `direction` | Points from the mesh towards the sun, in the world. Its length does not matter. | `(0, 0, 1)` |
@@ -230,133 +233,143 @@ shows 61 on the side away from the sun. `lighting.fs` ends with gamma and looks 
 Every normal needs a length. For `(0, 0, 0)`, and for a matrix that makes the mesh flat, the light of
 the pixels is not defined. At a hard edge give each side corners of its own, with its own normals.
 
-## One light on both renderers
-
-These calls draw meshes with one directional light, on Vulkan and on Direct3D 12. They are
-older than shaders in materials and have a mesh type of their own. Build a
-[standalone example](../../examples/external/lighting/main.jai) with the
-[relocatable project command](../../README.md#build-a-relocatable-jai-project).
-Run it again with `unlit` to display the same surface with its original
-texture colors.
-
-### Upload and draw
-
-Supply a position, UV and object-space normal for each vertex. Use the
-same indices as an unlit mesh when each vertex already has the right
-normal for every face that shares it. Duplicate a vertex at a hard crease
-if the adjacent faces have different normals there. At a smooth join,
-share the vertex and normal. All faces with one texture can use one indexed
-mesh and one draw. A mesh from [`load_model`](models.md) keeps its `vertices`,
-`texcoords` and `normals`, so you can fill in these values from a file.
-
-Both excerpts fit in one function that returns a diagnostic string. Open
-a window before uploading the mesh.
-
-```jai
-vertices := mrknlib.Lit_Mesh_Vertex.[
-    .{.{-1, -1, 0}, .{0, 1}, .{0, 0, 1}},
-    .{.{ 1, -1, 0}, .{1, 1}, .{0, 0, 1}},
-    .{.{-1,  1, 0}, .{0, 0}, .{0, 0, 1}},
-];
-mesh, upload_error := mrknlib.create_lit_mesh(vertices, u32.[0, 1, 2]);
-if upload_error return upload_error;
-defer mrknlib.release_lit_mesh(mesh);
-```
-
-Between `begin_mode_3d()` and `end_mode_3d()`, draw the mesh by itself or with a live
-texture.
-
-```jai
-sun := mrknlib.Directional_Light.{direction = .{-1, 1, 2}};
-pose := mrknlib.Transform3.{offset = .{0, 0, -4}};
-ok, draw_error := mrknlib.draw_lit_mesh(mesh, lighting = sun, transform = pose);
-if !ok return draw_error;
-```
-
-Pass `texture = image` for textured drawing and `tint = color` for
-an opaque tint. The solid form uses a white texel. The default tint is
-opaque white, and the default transform is the identity.
-
-Use `draw_lit_mesh_instances(mesh, instances = copies, lighting = sun)`
-and its textured overload for a group with one light and one material.
-Each `Mesh_Instance` supplies its own tint and transform. Use
-`draw_lit_mesh_instances_in_view` to discard copies outside the camera
-frustum. Both accept the same arguments. The renderer draws up to 1,024
-instances per native draw, with a second draw for 1,025 copies.
-
-The textured overloads take the filter as an argument: `.POINT`, `.BILINEAR` or
-`.TRILINEAR`. Without it they use `.POINT`. They do not follow `set_texture_filter` or
-`set_texture_wrap`. Places outside of the texture always show its outer pixels.
-`.TRILINEAR` needs a texture with [smaller levels](textures.md#smaller-levels). For
-example, pass the following inside a 3D view.
-
-```jai
-filtered, filter_error := mrknlib.draw_lit_mesh(mesh, image, filter = .TRILINEAR,
-                                                lighting = sun, transform = pose);
-if !filtered return filter_error;
-```
-
-For positional calls, the scalar form takes the filter after the
-texture and before the light. The instance forms take it after
-`instances` and before the light.
-
-### Light and transforms
-
-`Directional_Light.direction` is the world-space vector pointing from the
-surface toward the light. Its length does not change the result.
-`intensity` and `ambient` range from zero to one, inclusive. The defaults
-are direction `(0, 0, 1)`, intensity `0.8` and ambient `0.2`.
-
-At upload the library converts each finite, nonzero normal to unit length.
-It applies the inverse transpose of the transform's linear part in world
-space. Translation and camera motion do not rotate the light or normals.
-The shader perspective-interpolates the transformed normal, normalizes it
-per fragment and uses the ambient contribution where interpolated normals
-cancel. Geometric winding still controls back-face culling. A reflection
-reverses winding. Reverse the input index order when authoring a mirrored
-copy that should preserve the original visible faces.
-
-The shading factor is `clamp(ambient + intensity * max(0, dot(N, L)), 0, 1)`.
-RGB output is the texture's RGB times the tint RGB times this factor. Both
-colors use the same encoded 8-bit channel values as other [meshes](3d.md#meshes).
-The shader uses normalized channel values directly and writes opaque pixels.
-The alpha of the texture does not count.
-
-For example, a linear gray of 0.6 is 203 in sRGB. Draw a white texture with
-that tint and `ambient = 0.3`. A face turned away from the light shows
-`203 * 0.3`, which rounds to 61. Scaling the linear value before encoding
-would give about 118. Choose `ambient` for the encoded result you want.
-
-The depth works as for [everything in a 3D view](3d.md#what-covers-what). Texture
-coordinates count from the top left corner, (0, 0), to the bottom right one, (1, 1).
-
-### Limits and errors
-
-- Supply at most 16,777,216 vertices and at most 1 GiB of vertex and index
-  data per upload, subject to available memory. Each lit vertex uses 32
-  bytes. A frame can record up to 1 GiB of lit instance data, currently
-  132 bytes per copy. The copies of other meshes have a limit of their own.
-- A bad normal, position, UV or index returns a zero handle before allocating
-  mesh storage. On a draw, invalid light data, stale handles, translucent
-  tint and invalid transforms reject the entire call, including instances
-  outside the view. A singular or poorly conditioned linear transform is an
-  error. The limit compares the determinant magnitude with
-  `1e-8 * max_abs_axis_component * max_abs_cofactor_component`.
-- A release with `release_lit_mesh(mesh)` invalidates all copies of the
-  handle immediately, including for further draws in the current frame.
-  Previously queued draws keep their data until cancellation or completion.
-- The renderer loads shaders on the first presentation that uses them.
-  A nearest lit draw loads `lit_mesh.vert` and `lit_mesh.frag` and checks both
-  against `lighting.sha256`. A `.BILINEAR` or `.TRILINEAR` lit draw checks
-  `lit_mesh.vert` against `lighting.sha256` and `lit_mesh.filtered.frag`
-  against `filtering.sha256`. It does not load `lit_mesh.frag`.
-- Keep all the [package files](../../shaders/README.md#package-files) together.
-  Vulkan reads `.spv` modules from `shaders`. Direct3D 12 reads `.dxil`
-  modules from `dxil`. If a file that the draw needs is missing or altered,
-  `end_frame(owner)` names it and draws nothing. The mesh stays valid, and
-  nearest unlit meshes still draw. Restore the file to draw lit meshes again.
-
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
-sample colors, instances, depth and resource ownership of these calls. The
+sample colors, instances and depth of the shader for one sun. The
 [checks for shaders on meshes](../../verification/scenarios/mesh-shaders.md) compare the
 shader for lamps with its formula.
+
+## From the old lit calls to a shader
+
+Releases up to `v0.6.0` had calls with a light of their own: `create_lit_mesh`, `release_lit_mesh`,
+`draw_lit_mesh`, `draw_lit_mesh_instances` and `draw_lit_mesh_instances_in_view`. Later ones light a mesh
+only by shader. With the [shader for one sun](#a-shader-for-one-sun) the picture stays the same. In our
+comparison a color differs by at most 2 of 255. With thousands of tiny copies single pixels at their
+edges can differ more. All lines under **Now** are from the program above.
+
+| Before | Now |
+| --- | --- |
+| `create_lit_mesh(vertices, indices)` | Fill a `Mesh`, then `upload_mesh` |
+| `release_lit_mesh(mesh)` | `unload_mesh(mesh)` |
+| `draw_lit_mesh` | `draw_mesh` |
+| `draw_lit_mesh_instances` | `draw_mesh_instanced` |
+| `draw_lit_mesh_instances_in_view` | `draw_mesh_instanced` with the copies that you [want to draw](#copies-outside-the-view) |
+| `Directional_Light.{direction, intensity, ambient}` | The three values of the shader |
+| `texture` | The `.DIFFUSE` map of the material |
+| `tint` | The color of this map, or a color in `tints` for each copy |
+| `filter` | `set_texture_filter` for the texture |
+| `Transform3` | `Matrix`, for example from `matrix_translate`. [`matrix_of`](names.md#meshes) makes one from three axes and an offset. |
+| `Mesh_Instance` | A `Matrix` and a `Color` |
+
+### The mesh
+
+`Lit_Mesh_Vertex` had a place, a texture coordinate and a normal. In a `Mesh` each of them has an array
+of its own. The order of the corners and the indices stay as they were.
+
+**Before**
+
+```jai
+vertices := Lit_Mesh_Vertex.[
+    .{.{-1, -1, 0}, .{0, 1}, .{-0.6, 0, 0.8}},
+    .{.{ 1, -1, 0}, .{1, 1}, .{ 0.6, 0, 0.8}},
+    .{.{ 1,  1, 0}, .{1, 0}, .{ 0.6, 0, 0.8}},
+    .{.{-1,  1, 0}, .{0, 0}, .{-0.6, 0, 0.8}},
+];
+mesh, error := create_lit_mesh(vertices, u32.[0, 1, 2,  0, 2, 3]);
+defer release_lit_mesh(mesh);
+```
+
+**Now**
+
+```jai
+mesh := Mesh.{
+    vertex_count = 4, triangle_count = 2,
+    vertices  = float32.[-1, -1, 0,     1, -1, 0,     1, 1, 0,     -1, 1, 0],
+    texcoords = float32.[0, 1,          1, 1,         1, 0,        0, 0],
+    normals   = float32.[-0.6, 0, 0.8,  0.6, 0, 0.8,  0.6, 0, 0.8, -0.6, 0, 0.8],
+    indices   = u32.[0, 1, 2,  0, 2, 3]
+};
+ok, error = upload_mesh(*mesh, dynamic = false);
+defer unload_mesh(mesh);
+```
+
+### Light, texture and one draw
+
+The old calls took the light, the filter and the tint with every draw. Now the shader keeps the light,
+the texture its filter and the material its color. Set a value again before a draw that needs another one.
+The old calls also showed the outer pixels of a texture outside of 0 to 1. Without `.CLAMP` it repeats.
+
+**Before**
+
+```jai
+sun := Directional_Light.{direction = .{-1, 1, 2}};
+draw_lit_mesh(mesh, texture, filter = .BILINEAR, lighting = sun, transform = .{offset = .{0, 0.6, 0}});
+```
+
+**Now**
+
+```jai
+set_texture_wrap(texture, .CLAMP);
+set_texture_filter(texture, .BILINEAR);
+
+shader:, error = load_shader("assets/shaders/sun.vs", "assets/shaders/sun.fs");
+set_shader_value(shader, get_shader_location(shader, "direction"), Vector3.{-1, 1, 2});
+
+material := load_material_default();
+material.shader = shader;
+set_material_texture(*material, .DIFFUSE, texture);
+```
+
+```jai
+draw_mesh(mesh, material, matrix_translate(0, 0.6, 0));
+```
+
+`unload_material` also releases the shader and the texture. Without a texture leave out
+`set_material_texture`. `.TRILINEAR` still needs a texture with [smaller levels](textures.md#smaller-levels).
+
+### Many copies
+
+**Before**
+
+```jai
+copies: [9] Mesh_Instance;
+for * copies {
+    it.transform = .{x_axis = .{0.4, 0, 0}, y_axis = .{0, 0.4, 0}, z_axis = .{0, 0, 0.4},
+                     offset = .{xx (it_index - 4), -1.2, -0.5}};
+    if it_index % 2 it.tint = SKYBLUE;
+}
+draw_lit_mesh_instances_in_view(mesh, texture, copies, filter = .BILINEAR, lighting = sun);
+```
+
+**Now**
+
+```jai
+array_add(*places, matrix_translate(place.x, place.y, place.z) * matrix_scale(0.4, 0.4, 0.4));
+array_add(*tints, ifx it % 2 then SKYBLUE else WHITE);
+```
+
+```jai
+draw_mesh_instanced(mesh, material, places, tints);
+```
+
+### Copies outside the view
+
+`cull = true` leaves out nothing when the material has a shader, because the shader could move a copy
+into the view. The picture is right without it. In a large world leave out copies yourself. This line
+skips the ones that are more than 1 behind the camera:
+
+```jai
+if dot(place - camera.position, forward) < -1 continue;
+```
+
+Use the size of your mesh in place of 1.
+
+### What else is different
+
+- **Speed**: a single `draw_mesh` with a shader takes the processor two to three times as long as a
+  `draw_lit_mesh`, about half a microsecond more on our test PC. One `draw_mesh_instanced` with many
+  copies is about as fast as before, and with thousands of copies faster. Use it for equal meshes.
+- **Checks**: the old calls refused a normal without a length, a light outside of 0 to 1, a tint that is
+  not opaque and a flat transform. The shader takes what you give it.
+- **Files**: your program needs `sun.vs`, `sun.fs` and the [files of the shader compiler](shaders.md).
+  `tools/build-project.ps1` puts them beside the program.
+- `sun.fs` always writes opaque pixels. For glass, change its last line so that it writes an alpha.

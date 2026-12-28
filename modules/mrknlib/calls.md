@@ -70,7 +70,7 @@ once. After an error there is nothing to free, unless the row says so.
 | `Texture2D`, `TextureCubemap` | `unload_texture` | Yes |
 | `RenderTexture2D` | `unload_render_texture` | Yes |
 | `Shader` | `unload_shader` | Yes |
-| `Mesh`, `Lit_Mesh` | `unload_mesh`, `release_lit_mesh` | Yes |
+| `Mesh` | `unload_mesh` | Yes |
 | `Material` | `unload_material` | Yes |
 | `Model` | `unload_model` | Yes |
 | `[] ModelAnimation` | `unload_model_animations` | Yes |
@@ -774,9 +774,8 @@ things last.
 ## Meshes
 
 Guide: [Meshes](3d.md#meshes), [generated meshes](generated-meshes.md), [save a
-mesh](models.md#save-a-mesh), [light](lighting.md#one-light-on-both-renderers).
-`close_window` frees all meshes. Your own arrays stay yours. The calls for lit meshes fail
-for a light without a direction and for a `transform` that makes the mesh flat.
+mesh](models.md#save-a-mesh), [light](lighting.md).
+`close_window` frees all meshes. Your own arrays stay yours.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
@@ -800,17 +799,6 @@ for a light without a direction and for a `transform` that makes the mesh flat.
 | `gen_mesh_knot :: (radius: float32, size: float32, rad_seg: int, sides: int) -> Mesh, string` | A knot around the Z axis. `radius` is the thickness from 0.5 to 3. Both counts must be at least 3. Free it with `unload_mesh`. **Window** | `GenMeshKnot` |
 | `gen_mesh_heightmap :: (heightmap: Image, size: Vector3) -> Mesh, string` | Ground whose height is the brightness of an image of at least 2 by 2 pixels. Free it with `unload_mesh`. **Window** | `GenMeshHeightmap` |
 | `gen_mesh_cubicmap :: (cubicmap: Image, cube_size: Vector3) -> Mesh, string` | Walls and rooms from an image: white pixels are blocks and black ones are rooms. Fails without such a pixel. Free it with `unload_mesh`. **Window** | `GenMeshCubicmap` |
-| `create_lit_mesh :: (vertices: [] Lit_Mesh_Vertex, indices: [] u32) -> Lit_Mesh, string` | Uploads a mesh for one simple light, with a position, a texture coordinate and a normal for each vertex. Your arrays stay yours. Fails for an index that is too large, a normal of zero, and numbers that are not finite. Free it with `release_lit_mesh`. **Window** | Not in raylib |
-| `release_lit_mesh :: (mesh: Lit_Mesh) -> bool` | Frees a mesh of `create_lit_mesh`. `false` if it is not loaded. | Not in raylib |
-| `draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture2D, lighting: Directional_Light = .{}, transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string` | Draws a mesh of `create_lit_mesh` with a texture and one light. The tint must be opaque. Fails for an unloaded mesh or texture, and for a light outside 0 to 1. **3D** | Not in raylib |
-| `draw_lit_mesh :: (mesh: Lit_Mesh, texture: Texture2D, filter: TextureFilter, lighting: Directional_Light = .{}, transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string` | Draws a mesh of `create_lit_mesh` with a texture, a filter and one light. The filter is `.POINT`, `.BILINEAR` or `.TRILINEAR`. The last one needs a texture with smaller sizes. **3D** | Not in raylib |
-| `draw_lit_mesh :: (mesh: $Mesh_Type/Lit_Mesh, lighting: Directional_Light = .{}, transform: Transform3 = .{}, tint: Color = .{255, 255, 255, 255}) -> bool, string` | Draws a mesh of `create_lit_mesh` without a texture. The tint must be opaque. Fails for an unloaded mesh, and for a light outside 0 to 1. **3D** | Not in raylib |
-| `draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance, lighting: Directional_Light = .{}) -> bool, string` | Draws many copies of such a mesh with a texture. Each has its own place and opaque tint. **3D** | Not in raylib |
-| `draw_lit_mesh_instances :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance, filter: TextureFilter, lighting: Directional_Light = .{}) -> bool, string` | Draws many copies of such a mesh with a texture and a filter: `.POINT`, `.BILINEAR` or `.TRILINEAR`. **3D** | Not in raylib |
-| `draw_lit_mesh_instances :: (mesh: Lit_Mesh, instances: [] Mesh_Instance, lighting: Directional_Light = .{}) -> bool, string` | Draws many copies of such a mesh without a texture. Each has its own place and opaque tint. **3D** | Not in raylib |
-| `draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance, lighting: Directional_Light = .{}) -> bool, string` | Draws many copies with a texture and leaves out the ones outside the view. **3D** | Not in raylib |
-| `draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, texture: Texture2D, instances: [] Mesh_Instance, filter: TextureFilter, lighting: Directional_Light = .{}) -> bool, string` | Draws many copies with a texture and a filter, and leaves out the ones outside the view. The filter is `.POINT`, `.BILINEAR` or `.TRILINEAR`. **3D** | Not in raylib |
-| `draw_lit_mesh_instances_in_view :: (mesh: Lit_Mesh, instances: [] Mesh_Instance, lighting: Directional_Light = .{}) -> bool, string` | Draws many copies without a texture and leaves out the ones outside the view. **3D** | Not in raylib |
 
 ## Materials
 
@@ -1126,7 +1114,6 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `Color :: struct { r, g, b: u8; a: u8 = 255; }` | Red, green, blue and alpha from 0 to 255. | `Color` |
 | `Rectangle :: struct { x, y, width, height: float32; }` | Top left corner and size. | `Rectangle` |
 | `Transform2 :: struct { x_axis: Vector2 = .{1, 0}; y_axis: Vector2 = .{0, 1}; offset: Vector2; }` | A move, a turn and a scale in 2D, for [2D transforms](#2d-transforms). | Not in raylib |
-| `Transform3 :: struct { x_axis: Vector3 = .{1, 0, 0}; y_axis: Vector3 = .{0, 1, 0}; z_axis: Vector3 = .{0, 0, 1}; offset: Vector3; }` | A move, a turn and a scale in 3D, for `draw_lit_mesh`. | Not in raylib |
 | `Image :: struct { data: [] u8; width: s32; height: s32; mipmaps: s32 = 1; format: PixelFormat = .UNCOMPRESSED_R8G8B8A8; allocator: Allocator; }` | Pixels in memory. An image without an `allocator` borrows its pixels. | `Image` |
 | `Texture2D :: struct { id: u64; width, height: s32; mipmaps: s32 = 1; format: PixelFormat = .UNCOMPRESSED_R8G8B8A8; }` | A picture on the graphics card. `id` is 0 if it is not loaded. | `Texture2D`, `Texture` |
 | `TextureCubemap :: Texture2D` | Six pictures around a point. | `TextureCubemap` |
@@ -1150,10 +1137,6 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `Ray :: struct { position: Vector3; direction: Vector3; }` | A start and a direction. | `Ray` |
 | `RayCollision :: struct { hit: bool; distance: float32; point: Vector3; normal: Vector3; }` | Where a ray hit, how far away, and the direction out of the surface. | `RayCollision` |
 | `BoundingBox :: struct { min: Vector3; max: Vector3; }` | Two opposite corners of a box. | `BoundingBox` |
-| `Lit_Mesh :: struct { id: u64; }` | A mesh for `draw_lit_mesh`. | Not in raylib |
-| `Lit_Mesh_Vertex :: struct { position: Vector3; uv: Vector2; normal: Vector3; }` | One corner of a mesh for `create_lit_mesh`. | Not in raylib |
-| `Mesh_Instance :: struct { transform: Transform3; tint: Color = .{255, 255, 255, 255}; }` | Place and tint of one copy for `draw_lit_mesh_instances`. | Not in raylib |
-| `Directional_Light :: struct { direction: Vector3 = .{0, 0, 1}; intensity: float32 = 0.8; ambient: float32 = 0.2; }` | The one light of `draw_lit_mesh`. `direction` points towards the light, the other two go from 0 to 1. | Not in raylib |
 | `AudioStream :: struct { id: u64; sample_rate: u32; sample_size: u32; channels: u32; }` | Rate, bits and channels of a sound. | `AudioStream` |
 | `Sound :: struct { stream: AudioStream; frame_count: u32; }` | A loaded sound. Its length in seconds is `frame_count` divided by `stream.sample_rate`. | `Sound` |
 | `KeyState :: struct { pressed: bool; held: bool; released: bool; press_count: u32; }` | What `key_state` and its relatives give. | Not in raylib |

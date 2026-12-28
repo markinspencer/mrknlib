@@ -13,11 +13,11 @@ SHADER_SETS = {
         "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag",
     ),
     "effects": ("rectangle.effect.frag", "sprite.effect.frag"),
-    "lighting": ("lit_mesh.vert", "lit_mesh.frag"),
-    "filtering": ("mesh.filtered.frag", "lit_mesh.filtered.frag"),
+    "filtering": ("mesh.filtered.frag",),
     "vertex-colors": ("colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag"),
 }
 SHADER_MANIFESTS = {backend: tuple(SHADER_SETS) for backend in BACKENDS}
+LIT_MESH_SETS = {"lighting": ("lit_mesh.vert", "lit_mesh.frag"), "filtering": ("mesh.filtered.frag", "lit_mesh.filtered.frag")}
 
 
 def executable(driver, backend):
@@ -52,9 +52,9 @@ def build_commands(backends, schema=1, profile="common"):
 
 def shader_artifacts(backend, manifests):
     directory, extension = ("build/shaders", "spv") if backend == "vulkan" else ("build/dxil", "dxil")
-    sets = dict.fromkeys(("defaults", *manifests))
+    sets = SHADER_SETS | LIT_MESH_SETS if "lighting" in manifests else SHADER_SETS
     return [
-        *(f"{directory}/{module}.{extension}" for name in sets for module in SHADER_SETS[name]),
+        *(f"{directory}/{module}.{extension}" for name in dict.fromkeys(("defaults", *manifests)) for module in sets[name]),
         *(f"{directory}/{name}.sha256" for name in manifests),
     ]
 

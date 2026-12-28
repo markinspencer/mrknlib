@@ -12,7 +12,6 @@ Batch         :: struct {}
 Triangle      :: struct {}
 Mesh_Draw     :: struct {}
 Mesh_Data     :: struct {}
-Lit_Mesh_Data :: struct {}
 Shader_Draws  :: struct {}
 Square        :: struct {}
 

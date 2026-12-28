@@ -48,8 +48,8 @@ The program builds as soon as it uses the new names, and then it does something 
 | At the same distance in a 3D view the later drawing covers the earlier one. The first one used to win. | Draw last what you want to see. |
 | `draw_triangle_3d` with three points on one line [succeeds and draws nothing](3d.md#errors-of-a-view). It was an error. | Check the points yourself. |
 | `draw_triangle_3d` with a transparent color [draws](3d.md#transparent-colors). It was an error. | Check that `color.a` is 255. |
-| `draw_mesh` repeats the texture [beyond its edges](3d.md#the-texture-on-a-mesh), and a smooth filter mixes opposite edges. `draw_lit_mesh` stays as it was. | `set_texture_wrap(texture, .CLAMP)` |
-| The alpha of a texture counts in `draw_mesh`. `draw_lit_mesh` still ignores it. | [Drop the alpha](3d.md#a-picture-without-its-alpha) when you load the picture. |
+| `draw_mesh` repeats the texture [beyond its edges](3d.md#the-texture-on-a-mesh), and a smooth filter mixes opposite edges. | `set_texture_wrap(texture, .CLAMP)` |
+| The alpha of a texture counts in `draw_mesh`. | [Drop the alpha](3d.md#a-picture-without-its-alpha) when you load the picture. |
 
 **Text**
 
@@ -92,7 +92,7 @@ The program builds as soon as it uses the new names, and then it does something 
   so the first one can cover things in the second. Call `clear_background` between
   them to start over. A point exactly on the far plane is visible.
 - **Meshes.** `draw_mesh` follows `set_texture_filter` and `set_texture_wrap` of the
-  texture. `draw_lit_mesh` still takes [a filter of its own](lighting.md#one-light-on-both-renderers).
+  texture.
 - **3D camera movement.** `update_camera` takes its time from `get_frame_time()`.
   The right stick turns by up to 0.006 radians per call at any frame rate.
 - **Rays.** `Ray.{}` has no direction. It used to point along -Z.
@@ -381,7 +381,8 @@ camera := Camera3D.{target = .{0, 0, -1}, fovy = 60};
 | `draw_mesh_instances(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints)` with two lists |
 | `draw_mesh_instances(mesh, copies)` | `draw_mesh_instanced(mesh, Material.{}, transforms, tints)` |
 | `draw_mesh_instances_in_view(mesh, texture, copies)` | `draw_mesh_instanced(mesh, material, transforms, tints, cull = true)` |
-| `Transform3` of a mesh | A `Matrix`, for example from `matrix_translate` and `matrix_multiply` |
+| `Transform3` | A `Matrix`, for example from `matrix_translate` and `matrix_multiply` |
+| `create_lit_mesh`, `release_lit_mesh`, `draw_lit_mesh`, `draw_lit_mesh_instances`, `draw_lit_mesh_instances_in_view`, `Directional_Light` | [A shader for one sun](lighting.md#from-the-old-lit-calls-to-a-shader) in the material. The guide shows old and new lines together. |
 | `load_obj(path)` | [`load_model(file_name)`](models.md). Open a window first, also in a [tool without a picture](models.md#read-a-model-in-a-tool). |
 | `Model.vertices`, `Model.indices` | `vertices` and `texcoords` of each mesh in `model.meshes`. Three corners in a row are a triangle. [There is no list of indices.](models.md#read-a-model-in-a-tool) |
 | `Obj_Model`, `model.mesh`, both newer than `v0.2.1` | [`Model`](models.md) and the elements of `model.meshes`. A file with several materials gives several meshes. |
@@ -392,11 +393,10 @@ The old filters `.NEAREST` and `.LINEAR` read only the full-size picture.
 `.POINT` and `.BILINEAR` also take smaller levels, so load a texture without them for
 the old look.
 
-The [lit mesh calls](lighting.md#one-light-on-both-renderers) keep their names, `Transform3` and `Mesh_Instance`.
-This gives the matrix of a `Transform3`:
+This gives the matrix for the four fields of a `Transform3`:
 
 ```jai
-matrix_of :: (using transform: Transform3) -> Matrix {
+matrix_of :: (x_axis: Vector3, y_axis: Vector3, z_axis: Vector3, offset: Vector3) -> Matrix {
     return .{x_axis.x, y_axis.x, z_axis.x, offset.x,
              x_axis.y, y_axis.y, z_axis.y, offset.y,
              x_axis.z, y_axis.z, z_axis.z, offset.z,

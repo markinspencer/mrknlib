@@ -15,7 +15,7 @@
 present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
             rectangles: [] Rectangle = .{}, batches: [] Batch = .{}, triangles: [] Triangle = .{},
             meshes: [] Mesh_Draw = .{}, instances: [] Mesh_Data = .{},
-            lit_instances: [] Lit_Mesh_Data = .{}, shaders: Shader_Draws = .{}, squares: [] Square = .{}) -> bool, string, s64 {
+            shaders: Shader_Draws = .{}, squares: [] Square = .{}) -> bool, string, s64 {
     if renderer.retiring {
         error := shutdown();
         if error return false, error, 0;
@@ -28,7 +28,7 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
     error := prepare_frame(window, xx width, xx height);
     if !error && !renderer.depth.image && draws_3d_in_window(batches) error = create_depth_buffer();
     if error return false, shutdown_after_error(error), 0;
-    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches, shaders};
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, squares, batches, shaders};
     views, reason, harmless := prepare_drawings(lists);
     if reason return false, ifx harmless then reason else shutdown_after_error(reason), 0;
     if keeps_shown_frames error = prepare_frame_copy();
@@ -40,13 +40,13 @@ present :: (window: *SDL.SDL_Window, width: s32, height: s32, rgba: [4] u8,
 }
 
 draw_targets :: (rectangles: [] Rectangle, batches: [] Batch, triangles: [] Triangle, meshes: [] Mesh_Draw,
-                 instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data, shaders: Shader_Draws, squares: [] Square) -> error: string, native_draws: s64 {
+                 instances: [] Mesh_Data, shaders: Shader_Draws, squares: [] Square) -> error: string, native_draws: s64 {
     lost := lost_textures(batches);
     if !lost lost = lost_shaders(batches, shaders);
     if lost return lost, 0;
     error := wait_for_frame();
     if error return shutdown_after_error(error), 0;
-    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, lit_instances, squares, batches, shaders};
+    lists := Drawing_Lists.{rectangles, triangles, meshes, instances, squares, batches, shaders};
     views, reason, harmless := prepare_drawings(lists);
     if reason return ifx harmless then reason else shutdown_after_error(reason), 0;
     native_draws: s64;
@@ -518,18 +518,16 @@ transition :: (image: *ID3D12Resource, before: D3D12_RESOURCE_STATES, after: D3D
 }
 
 Vertex_Views :: struct {
-    rectangles, triangles, instances, lit_instances, squares: D3D12_VERTEX_BUFFER_VIEW;
+    rectangles, triangles, instances, squares: D3D12_VERTEX_BUFFER_VIEW;
 }
 
 prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: [] Triangle,
-                     instances: [] Mesh_Data, lit_instances: [] Lit_Mesh_Data, squares: [] Square) -> string {
+                     instances: [] Mesh_Data, squares: [] Square) -> string {
     using renderer;
     rectangle_bytes := rectangles.count * size_of(Rectangle);
     triangle_bytes := triangles.count * size_of(Triangle);
     instance_bytes := instances.count * size_of(Mesh_Data);
-    lit_offset := rectangle_bytes + triangle_bytes + instance_bytes;
-    lit_bytes := lit_instances.count * size_of(Lit_Mesh_Data);
-    square_offset := lit_offset + lit_bytes;
+    square_offset := rectangle_bytes + triangle_bytes + instance_bytes;
     square_bytes := squares.count * size_of(Square);
     bytes := square_offset + square_bytes;
     if !bytes return "";
@@ -549,7 +547,6 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     if rectangle_bytes memcpy(base, rectangles.data, rectangle_bytes);
     if triangle_bytes memcpy(base + rectangle_bytes, triangles.data, triangle_bytes);
     if instance_bytes memcpy(base + rectangle_bytes + triangle_bytes, instances.data, instance_bytes);
-    if lit_bytes memcpy(base + lit_offset, lit_instances.data, lit_bytes);
     if square_bytes memcpy(base + square_offset, squares.data, square_bytes);
     written: D3D12_RANGE = .{End = xx bytes};
     ID3D12Resource_Unmap(vertices, 0, *written);
@@ -560,8 +557,6 @@ prepare_vertices :: (views: *Vertex_Views, rectangles: [] Rectangle, triangles: 
     address += xx triangle_bytes;
     views.instances = .{address, xx instance_bytes, size_of(Mesh_Data)};
     address += xx instance_bytes;
-    views.lit_instances = .{address, xx lit_bytes, size_of(Lit_Mesh_Data)};
-    address += xx lit_bytes;
     views.squares = .{address, xx square_bytes, MESH_VERTEX_BYTES};
     return "";
 }
@@ -571,7 +566,6 @@ Drawing_Lists :: struct {
     triangles: [] Triangle;
     mesh_draws: [] Mesh_Draw;
     instances: [] Mesh_Data;
-    lit_instances: [] Lit_Mesh_Data;
     squares: [] Square;
     batches: [] Batch;
     shaders: Shader_Draws;
@@ -592,7 +586,7 @@ prepare_drawings :: (lists: Drawing_Lists) -> Vertex_Views, error: string, harml
     if !error error, harmless = prepare_shaders(batches, shaders);
     if error return views, error, harmless;
     error = prepare_bindings();
-    if !error error = prepare_vertices(*views, rectangles, triangles, instances, lit_instances, squares);
+    if !error error = prepare_vertices(*views, rectangles, triangles, instances, squares);
     return views, error, false;
 }
 
@@ -779,8 +773,7 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
             ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, EFFECT, 4, batch.effect.parameters.data, 0);
         }
         if batch.mesh {
-            instance_view := ifx batch.lit then *views.lit_instances else *views.instances;
-            draw_mesh(*mesh_draws[next_mesh], batch, instance_view, *views.squares, native_draws);
+            draw_mesh(*mesh_draws[next_mesh], batch, *views.instances, *views.squares, native_draws);
             next_mesh += 1;
             continue;
         }

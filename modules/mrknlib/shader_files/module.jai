@@ -2,7 +2,6 @@ Backend :: enum { VULKAN; D3D12; }
 
 Shader_Set :: enum {
     DEFAULTS;
-    LIGHTING;
     FILTERING;
     EFFECTS;
     VERTEX_COLORS;
@@ -42,14 +41,12 @@ paths :: #import "mrknlib/package_paths";
 
 default_modules :: string.["rectangle.vert", "rectangle.frag", "sprite.vert", "sprite.frag",
                             "triangle.vert", "triangle.frag", "mesh.vert", "instances.vert", "mesh.frag"];
-lighting_modules :: string.["lit_mesh.vert", "lit_mesh.frag"];
-filtered_modules :: string.["mesh.filtered.frag", "lit_mesh.filtered.frag"];
+filtered_modules :: string.["mesh.filtered.frag"];
 effect_modules :: string.["rectangle.effect.frag", "sprite.effect.frag"];
 vertex_color_modules :: string.["colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag"];
 
 manifest_of :: (set: Shader_Set) -> file_name: string, modules: [] string {
     if set == {
-        case .LIGHTING;      return "lighting.sha256", lighting_modules;
         case .FILTERING;     return "filtering.sha256", filtered_modules;
         case .EFFECTS;       return "effects.sha256", effect_modules;
         case .VERTEX_COLORS; return "vertex-colors.sha256", vertex_color_modules;

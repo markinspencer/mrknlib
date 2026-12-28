@@ -67,15 +67,13 @@ put_array :: (place: *u8, buffer: renderer_types.MeshBuffer, data: [] u8) {
     for data numbers[it_index] = xx it;
 }
 
-stage_mesh :: (mesh: *Mesh_Buffer, arrays: Mesh_Arrays, vertices: [] [8] float32 = .{}) -> u64, string {
+stage_mesh :: (mesh: *Mesh_Buffer, arrays: Mesh_Arrays) -> u64, string {
     using renderer_types.MeshBuffer;
-    stride := ifx mesh.facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
     first: s64;
     while first < mesh.facts.vertex_count {
-        place, amount, error := mesh_range(mesh, first * stride, mesh.facts.vertex_count - first, stride);
+        place, amount, error := mesh_range(mesh, first * MESH_VERTEX_BYTES, mesh.facts.vertex_count - first, MESH_VERTEX_BYTES);
         if error return 0, shutdown_after_error(error);
-        if mesh.facts.lit copy_lit_vertices(place, .{amount, vertices.data + first});
-        else interleave_vertices(place, arrays, amount, first);
+        interleave_vertices(place, arrays, amount, first);
         first += amount;
     }
     for SEPARATE_ARRAYS {

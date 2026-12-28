@@ -156,13 +156,8 @@ $defaults = @(
     @{ Name = 'vertex'; Module = 'instances.vert'; Profile = 'vs_6_0' }
     @{ Name = 'fragment'; Module = 'mesh.frag'; Profile = 'ps_6_0' }
 )
-$lighting = @(
-    @{ Name = 'vertex'; Module = 'lit_mesh.vert'; Profile = 'vs_6_0' }
-    @{ Name = 'fragment'; Module = 'lit_mesh.frag'; Profile = 'ps_6_0' }
-)
 $filtering = @(
     @{ Name = 'fragment'; Module = 'mesh.filtered.frag'; Profile = 'ps_6_0' }
-    @{ Name = 'fragment'; Module = 'lit_mesh.filtered.frag'; Profile = 'ps_6_0' }
 )
 $vertexColors = @(
     @{ Name = 'vertex'; Module = 'colored_mesh.vert'; Profile = 'vs_6_0' }
@@ -199,16 +194,14 @@ try {
     $header = "$output\mrkn-effect.hlsli.tmp"
     $effectManifest = "$output\effects.sha256"
     $defaultManifest = "$output\defaults.sha256"
-    $lightingManifest = "$output\lighting.sha256"
     $filteringManifest = "$output\filtering.sha256"
     $vertexColorManifest = "$output\vertex-colors.sha256"
-    [IO.File]::Delete($lightingManifest)
     [IO.File]::Delete($filteringManifest)
     [IO.File]::Delete($vertexColorManifest)
     [IO.File]::Delete($effectManifest)
     [IO.File]::Delete($defaultManifest)
     [IO.File]::Delete($header)
-    foreach ($stage in $effects + $defaults + $lighting + $filtering + $vertexColors) {
+    foreach ($stage in $effects + $defaults + $filtering + $vertexColors) {
         [IO.File]::Delete("$output\$($stage.Module).$extension")
         [IO.File]::Delete("$output\$($stage.Module).$extension.tmp")
         [IO.File]::Delete("$output\$($stage.Module).$extension.tmp.txt")
@@ -227,7 +220,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Cannot read the DXC version from $dxc" }
 
     Build-ShaderSet $defaults $options $defaultManifest
-    Build-ShaderSet $lighting $options $lightingManifest
     Build-ShaderSet $filtering $options $filteringManifest
     Build-ShaderSet $vertexColors $options $vertexColorManifest
     if (!(Test-Path -LiteralPath $Effect -PathType Leaf)) { throw "$Backend ($format): cannot read effect source $Effect" }

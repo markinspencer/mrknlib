@@ -22,8 +22,8 @@ Both renderers can clear a window without shader files. To draw geometry, [build
 for the same backend. The executable directory determines the shader paths.
 Vulkan uses its `shaders` subdirectory. Direct3D 12 uses `dxil`. Each
 subdirectory contains its own `defaults.sha256`, `effects.sha256`,
-`lighting.sha256`, `filtering.sha256` and `vertex-colors.sha256`. The last three belong
-to directional mesh lighting, smooth mesh sampling and meshes with colors on the vertices.
+`filtering.sha256` and `vertex-colors.sha256`. The last two belong
+to smooth mesh sampling and meshes with colors on the vertices.
 If a file is missing, old or has the wrong format, `end_drawing()` returns the
 renderer and the file. After that everything you loaded counts as unloaded. Put the file back
 and start the program again.

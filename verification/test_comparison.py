@@ -47,7 +47,8 @@ ORDINARY_STAGES = (
     "mesh.vert", "instances.vert", "mesh.frag", "rectangle.effect.frag", "sprite.effect.frag",
 )
 LIT_STAGES = ("lit_mesh.vert", "lit_mesh.frag")
-FILTERED_STAGES = ("mesh.filtered.frag", "lit_mesh.filtered.frag")
+FILTERED_STAGES = ("mesh.filtered.frag",)
+LIT_FILTERED_STAGES = (*FILTERED_STAGES, "lit_mesh.filtered.frag")
 COLORED_STAGES = ("colored_mesh.vert", "colored_instances.vert", "colored_mesh.frag", "colored_mesh.filtered.frag")
 
 
@@ -72,11 +73,11 @@ def dxil_files(stages, *manifests):
     return {*(f"build/dxil/{stage}.dxil" for stage in stages), *(f"build/dxil/{name}.sha256" for name in manifests)}
 
 
-FILTERED_SPIRV = spirv_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering")
-FILTERED_DXIL = dxil_files(ORDINARY_STAGES + LIT_STAGES + FILTERED_STAGES, "defaults", "effects", "lighting", "filtering")
+FILTERED_SPIRV = spirv_files(ORDINARY_STAGES + LIT_STAGES + LIT_FILTERED_STAGES, "defaults", "effects", "lighting", "filtering")
+FILTERED_DXIL = dxil_files(ORDINARY_STAGES + LIT_STAGES + LIT_FILTERED_STAGES, "defaults", "effects", "lighting", "filtering")
 COMPLETE_SHADERS = {
-    "vulkan": FILTERED_SPIRV | spirv_files(COLORED_STAGES, "vertex-colors"),
-    "d3d12": FILTERED_DXIL | dxil_files(COLORED_STAGES, "vertex-colors"),
+    "vulkan": spirv_files(ORDINARY_STAGES + FILTERED_STAGES + COLORED_STAGES, "defaults", "effects", "filtering", "vertex-colors"),
+    "d3d12": dxil_files(ORDINARY_STAGES + FILTERED_STAGES + COLORED_STAGES, "defaults", "effects", "filtering", "vertex-colors"),
 }
 ORDINARY_DXIL = dxil_files(ORDINARY_STAGES, "defaults", "effects")
 
@@ -563,7 +564,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing build artifacts: build/focused-vulkan.exe"):
                 verify_build(root, "candidate", plan, record)
 
-    def test_saved_build_rejects_missing_or_altered_lighting_and_filtering_files(self):
+    def test_saved_build_rejects_missing_or_altered_filtering_files(self):
         plan = {"candidate": self.revision, "backends": [*COMPLETE_SHADERS], "smoke": False, "schema": 1}
         sources = self.contents() | {name: (self.workspace / name).read_text(encoding="utf-8")
                                      for name in (BUILDER, "shaders/tint.hlsl")}
@@ -575,8 +576,7 @@ class BenchmarkAdapterTest(unittest.TestCase):
                 verify_build(root, "candidate", plan, record)
 
             verify()
-            for name in sorted(spirv_files(LIT_STAGES + FILTERED_STAGES, "lighting", "filtering")
-                               | dxil_files(LIT_STAGES + FILTERED_STAGES, "lighting", "filtering")):
+            for name in sorted(spirv_files(FILTERED_STAGES, "filtering") | dxil_files(FILTERED_STAGES, "filtering")):
                 with self.subTest(file=name):
                     original = (stage / name).read_bytes()
                     (stage / name).write_bytes(original[:-1] + b"!")
@@ -849,6 +849,8 @@ class BenchmarkMetadataTest(unittest.TestCase):
             ("shader-builder-2da82f6.zip", FILTERED_SPIRV, ORDINARY_DXIL),
             ("shader-builder-c75667d.zip", FILTERED_SPIRV, FILTERED_DXIL),
             ("shader-builder-f3f2c39.zip", FILTERED_SPIRV, FILTERED_DXIL),
+            ("shader-builder-624af98.zip", FILTERED_SPIRV | spirv_files(COLORED_STAGES, "vertex-colors"),
+             FILTERED_DXIL | dxil_files(COLORED_STAGES, "vertex-colors")),
         ):
             with self.subTest(builder=name):
                 self.assert_exact_shader_inventory(fixtures / name, {"vulkan": spirv, "d3d12": dxil})

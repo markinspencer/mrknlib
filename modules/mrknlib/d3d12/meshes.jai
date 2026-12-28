@@ -8,19 +8,6 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     return finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES]), "";
 }
 
-create_lit_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                    vertices: [] [8] float32, indices: [] u32, facts: Mesh_Facts) -> u64, string {
-    mesh, mapped, error := prepare_mesh(window, drawable_width, drawable_height, facts);
-    if error return 0, error;
-    if !mapped {
-        arrays: Mesh_Arrays;
-        arrays[renderer_types.MeshBuffer.INDICES] = .{indices.count * size_of(u32), xx indices.data};
-        return stage_mesh(mesh, arrays, vertices);
-    }
-    copy_lit_vertices(mapped, vertices);
-    return finish_mesh(mesh, mapped, .{indices.count * size_of(u32), xx indices.data}), "";
-}
-
 mesh_facts :: (id: u64) -> *Mesh_Facts {
     mesh := find_mesh(id);
     return ifx mesh then *mesh.facts else null;
@@ -48,9 +35,9 @@ add_mesh_array :: (id: u64, buffer: renderer_types.MeshBuffer, data: [] u8) -> e
     return update_mesh(id, buffer, 0, data, facts);
 }
 
-release_mesh :: (id: u64, lit := false) -> bool {
+release_mesh :: (id: u64) -> bool {
     mesh := find_mesh(id);
-    if !mesh || mesh.facts.lit != lit return false;
+    if !mesh return false;
     table_remove(*renderer.mesh_slots, id);
     mesh.id = 0;
     if !mesh.queued_id && renderer.work == .IDLE destroy_mesh(mesh);
@@ -84,8 +71,7 @@ prepare_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: 
 }
 
 new_mesh :: (facts: Mesh_Facts, local: bool, id: u64 = 0) -> *Mesh_Buffer, mapped: *void, error: string {
-    stride := ifx facts.lit then LIT_MESH_VERTEX_BYTES else MESH_VERTEX_BYTES;
-    vertex_bytes := facts.vertex_count * stride;
+    vertex_bytes := facts.vertex_count * MESH_VERTEX_BYTES;
     index_bytes := facts.index_count * size_of(u32);
     using renderer_types.MeshBuffer;
     offsets: [renderer_types.MESH_BUFFERS] s64;
@@ -119,7 +105,7 @@ new_mesh :: (facts: Mesh_Facts, local: bool, id: u64 = 0) -> *Mesh_Buffer, mappe
     mesh.local = !mapped;
     mesh.offsets = offsets;
     mesh.facts = facts;
-    mesh.arrays[POSITIONS_VIEW] = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = xx stride};
+    mesh.arrays[POSITIONS_VIEW] = .{BufferLocation = address, SizeInBytes = xx vertex_bytes, StrideInBytes = MESH_VERTEX_BYTES};
     for SEPARATE_ARRAYS if facts.array_bytes[it] {
         array_bytes := stored_bytes(it, facts.array_bytes[it]);
         mesh.arrays[1 + it_index] = .{

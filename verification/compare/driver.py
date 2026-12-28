@@ -6,7 +6,7 @@ from .evidence import SCHEMAS, require
 from .instrument import (DETAIL_PROBE, FRAME_SOURCE, MODULE, OLD_CALLS, OWNER_CALLS, RAYLIB_CALLS, instrumented_sources,
                          patch_source)
 from .native import MODULES, count_native_calls, require_covered_sources
-from .placement import OWNER_PATCHES, PLACE_SOURCES, RAYLIB_PATCHES, place_meshes
+from .placement import OWNER_PATCHES, PLACE_SOURCES, RAYLIB_PATCHES, SHADED_PATCHES, place_meshes
 
 
 FIXTURES = "verification/fixtures/"
@@ -148,7 +148,7 @@ RUNNER_COPIES = {
         "compare_scene.jai", "compare_settle.jai", "compare_startup.jai", "compare_focused.jai", "lighting_scene.jai")},
     SHADED: {},
 }
-PLACE_PATCHES = {FRAME_OWNER: OWNER_PATCHES, RAYLIB: RAYLIB_PATCHES, SHADED: RAYLIB_PATCHES}
+PLACE_PATCHES = {FRAME_OWNER: OWNER_PATCHES, RAYLIB: RAYLIB_PATCHES, SHADED: SHADED_PATCHES}
 PLACE_HASHES = {
     PLACE_SOURCES["vulkan"]: "1b6f3d931571a329544724d10e477dc2c028590c04bcf4909f52e20a76f29bdc",
     PLACE_SOURCES["d3d12"]: "2661c59b2bf1323c043cddff3ca6d2c08d0cb9a631d497899143a7ba345d04f8",

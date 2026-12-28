@@ -199,6 +199,9 @@ ARCHIVED_SHADER_MANIFESTS = {
         "vulkan": ("defaults", "effects", "lighting", "filtering"), "d3d12": ("defaults", "effects", "lighting", "filtering")},
     "2b135f52e8fd38dcb9bf1d406e88c8498a5876fb41db53705f9fc5bd1cce670b": {
         "vulkan": ("defaults", "effects", "lighting", "filtering"), "d3d12": ("defaults", "effects", "lighting", "filtering")},
+    "b4cef07fe2776c7ea72965a40c961e0ee27a6ff54f27d507e91c46496c2d9f8c": {
+        "vulkan": ("defaults", "effects", "lighting", "filtering", "vertex-colors"),
+        "d3d12": ("defaults", "effects", "lighting", "filtering", "vertex-colors")},
 }
 
 

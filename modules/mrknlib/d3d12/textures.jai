@@ -44,10 +44,6 @@ can_draw_edges :: () -> bool {
     return true;
 }
 
-has_mip_levels :: (id: u64) -> bool {
-    return find_texture(id).mipmapped;
-}
-
 is_opaque_texture :: (id: u64) -> bool {
     return find_texture(id).opaque;
 }
@@ -166,7 +162,7 @@ Texture_Image :: struct {
     width, height: u32;
     levels, layers: u32 = 1;
     format: DXGI_FORMAT = FORMAT;
-    initialized, mipmapped, opaque, has_depth: bool;
+    initialized, opaque, has_depth: bool;
     sampling: Sampling;
     image: *ID3D12Resource;
     state: D3D12_RESOURCE_STATES;
@@ -459,7 +455,6 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture.height = xx height;
     texture.format = format;
     texture.layers = layers;
-    texture.mipmapped = supplied_levels > 1 || (pixels.count && width == 1 && height == 1);
     texture.levels = xx supplied_levels;
     error = create_texture_image(texture, ifx pixels.count then .SHOWN else .DRAWN_INTO);
     if !error && pixels.count {
@@ -499,7 +494,7 @@ change_a_copy :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) -> s
     for y: 0..cast(s64) area.height - 1 {
         memcpy(data + (area.y + y) * levels[0].stride + area.x * pixel, pixels.data + y * row, row);
     }
-    return replace_picture(texture, array_view(levels, 0, texture.levels), texture.mipmapped);
+    return replace_picture(texture, array_view(levels, 0, texture.levels));
 }
 
 build_levels :: (texture: *Texture_Image, count: u32) -> string {
@@ -510,7 +505,7 @@ build_levels :: (texture: *Texture_Image, count: u32) -> string {
     if error return error;
     build := ifx texture.format == FLOAT_FORMAT then build_float_mip_level else build_mip_level;
     for 1..cast(s64) count - 1 build(levels[it - 1], levels[it]);
-    return replace_picture(texture, .{count, levels.data}, mipmapped = true);
+    return replace_picture(texture, .{count, levels.data});
 }
 
 NO_MEMORY :: "Could not allocate memory for the texture pixels.";
@@ -522,7 +517,7 @@ allocate_levels :: (texture: *Texture_Image, count: u32) -> [MOST_PICTURES] Mip_
     return levels, data;
 }
 
-replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bool) -> string {
+replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level) -> string {
     previous := texture.*;
     renderable := is_drawable(texture);
     replacement := texture_slot();
@@ -530,7 +525,6 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level, mipmapped: bo
     replacement.sampling = previous.sampling;
     replacement.width = previous.width;
     replacement.height = previous.height;
-    replacement.mipmapped = mipmapped;
     replacement.levels = xx levels.count;
     replacement.has_depth = previous.has_depth;
     error := create_texture_image(replacement, ifx renderable then .DRAWN_INTO else .SHOWN);

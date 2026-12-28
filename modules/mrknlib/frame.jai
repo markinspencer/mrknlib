@@ -271,7 +271,6 @@ open_frame :: () {
     restart(*frame.triangles);
     restart(*frame.meshes);
     restart(*frame.instances);
-    restart(*frame.lit_instances);
     restart(*frame.squares);
     restart(*frame.shaders.vertices);
     restart(*frame.shaders.instances);
@@ -314,20 +313,19 @@ submit_target_drawings :: () -> error: string {
     defer array_free(batches);
     for frame.batches if it.output_id array_add(*batches, it);
     rectangles, triangles := drawn_into_targets(frame.rectangles), drawn_into_targets(frame.triangles);
-    meshes, instances, lit_instances := drawn_into_targets(frame.meshes), drawn_into_targets(frame.instances), drawn_into_targets(frame.lit_instances);
+    meshes, instances := drawn_into_targets(frame.meshes), drawn_into_targets(frame.instances);
     squares := drawn_into_targets(frame.squares);
     defer array_free(rectangles);
     defer array_free(triangles);
     defer array_free(meshes);
     defer array_free(instances);
-    defer array_free(lit_instances);
     defer array_free(squares);
     shaders := frame.shaders;
     shaders.vertices = drawn_into_targets(frame.shaders.vertices);
     defer array_free(shaders.vertices);
     shaders.instances = drawn_into_targets(frame.shaders.instances);
     defer array_free(shaders.instances);
-    error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, lit_instances, shaders, squares);
+    error, draws := backend.draw_targets(rectangles, batches, triangles, meshes, instances, shaders, squares);
     frame.early_draws += draws;
     if error return error;
     keep_window_drawings();
@@ -351,7 +349,6 @@ keep_window_drawings :: () {
     keep(*frame.triangles);
     keep(*frame.meshes);
     keep(*frame.instances);
-    keep(*frame.lit_instances);
     keep(*frame.squares);
     keep(*frame.shaders.vertices);
     keep(*frame.shaders.instances);
@@ -384,8 +381,7 @@ count_of :: (batch: *backend.Batch, $Item: Type) -> s64 {
     if batch.shader_setup return 0;
     #if Item == backend.Rectangle    return ifx !batch.depth then batch.count else 0;
     #if Item == backend.Triangle     return ifx batch.depth && !batch.mesh then batch.count else 0;
-    #if Item == backend.Mesh_Data    return ifx batch.instanced && !batch.lit then batch.count else 0;
-    #if Item == backend.Lit_Mesh_Data return ifx batch.lit then batch.count else 0;
+    #if Item == backend.Mesh_Data    return ifx batch.instanced then batch.count else 0;
     #if Item == backend.Square       return ifx batch.square then 1 else 0;
 }
 
@@ -432,7 +428,7 @@ present_frame :: () -> error: string, presented: bool {
     error: string;
     presented, error, draws = backend.present(window.handle, width, height, color_bytes(frame.background),
                                               frame.rectangles, frame.batches, frame.triangles, frame.meshes,
-                                              frame.instances, frame.lit_instances, frame.shaders, frame.squares);
+                                              frame.instances, frame.shaders, frame.squares);
     draws += frame.early_draws;
     return error, presented && !error;
 }
