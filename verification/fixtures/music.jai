@@ -1,6 +1,7 @@
 #import "Basic"()(MEMORY_DEBUGGER = true);
 #import "File";
 #load "audio_steps.jai";
+#load "module_songs.jai";
 
 SECONDS_FRAMES :: 2 * RATE;
 BUFFER :: 3000;
@@ -300,6 +301,84 @@ check_channels :: () {
     print("Channels\n");
 }
 
+song_in_two_parts :: () -> Song #expand {
+    LOUD :: "C-3 1 .. ...\n... . .. ...|G-3 1 .. ...\n... . .. ...|... . .. D00";
+    REPEATED :: "E-3 1 .. ...\n... . .. ...|A-3 1 .. ...|... . .. ...|C-4 1 .. B01";
+    return .{
+        channels = 4,
+        orders = .[0, 1],
+        patterns = .[LOUD, REPEATED],
+        instruments = .[.{samples = .[.{data = sine_wave(640, 20, 60), loop = .FORWARD, loop_end = 640}]}]
+    };
+}
+
+frame_of_song :: (heard: s64, length: s64, start: s64) -> s64 {
+    return ifx heard < length then heard else start + (heard - length) % (length - start);
+}
+
+check_song :: (type: string, bytes: [] u8, reader: *$Reader, tolerance: float64) {
+    length := reader.frame_count;
+    start := length * 3 / 5;
+    rate := cast(s64) reader.sample_rate;
+    written_out := hear(reader, length * 3);
+    close(reader);
+    BLOCKS := 2 * length * RATE / rate / BLOCK;
+    recording := music_of(Wave.{
+        frame_count = cast(u32) (length * 3),
+        sample_rate = cast(u32) rate,
+        sample_size = size_of(Reader.Sample) * 8,
+        channels = 2,
+        data = .{written_out.count * size_of(Reader.Sample), xx written_out.data}
+    });
+    accept(#code play_music_stream(recording));
+    expected := hear(recording, BLOCKS);
+    accept(#code unload_music_stream(recording));
+
+    music := music_of(type, bytes);
+    require(music.frame_count == length && music.stream.sample_rate == rate && music.stream.channels == 2 && music.looping,
+        "% has the shape %", type, music);
+    require(abs(get_music_time_length(music) - cast(float32) length / rate) < 0.00001, "% lasts % seconds", type, get_music_time_length(music));
+    for 1..2 {
+        accept(#code play_music_stream(music));
+        for number: 0..BLOCKS - 1 {
+            block := array_view(expected, number * BLOCK, BLOCK);
+            expect_sides(tprint("% in pass %", type, it), hear(music, 1), tolerance, #code block[index][0], #code block[index][1]);
+            if number % 8 == 3 refuse(#code seek_music_stream(music, 0), "stop_music_stream");
+            place := cast(float64) frame_of_song((number + 1) * BLOCK * rate / RATE, length, start) / rate;
+            require(abs(get_music_time_played(music) - place) < 1.5 / rate, "% is at second % instead of %", type, get_music_time_played(music), place);
+        }
+        accept(#code stop_music_stream(music));
+        require_state("a song after a stop", music, false, 0);
+    }
+
+    music.looping = false;
+    accept(#code play_music_stream(music));
+    heard := hear(music, length * RATE / rate / BLOCK + 2);
+    ending := length * RATE / rate;
+    FILTER_REACH :: 40;
+    for frame: 0..ending - FILTER_REACH require(abs(heard[frame][0] - expected[frame][0]) <= tolerance, "% without a loop differs at frame %", type, frame);
+    for ending + FILTER_REACH..heard.count - 1 require(heard[it][0] == 0, "% goes on behind its end", type);
+    require_state("a song after its end", music, false, 0);
+    accept(#code unload_music_stream(music));
+    check_released(music);
+
+    _, wrong_call := load_wave_from_memory(type, bytes);
+    require(contains(wrong_call, "load_music_stream"), "a song as a wave gives \"%\"", wrong_call);
+    print("A song as %\n", type);
+}
+
+check_songs :: () {
+    open_in_steps();
+    defer close_in_steps();
+    set_audio_stream_buffer_size_default(BUFFER);
+    song := song_in_two_parts();
+    xm_bytes, mod_bytes := xm_file(song), mod_file(song, "M.K.");
+    xm_reader := xm.open(xm_bytes, RATE);
+    mod_reader := mod.open(mod_bytes);
+    check_song(".xm", xm_bytes, *xm_reader, 2 * ROUNDED);
+    check_song(".mod", mod_bytes, *mod_reader, EXACT);
+}
+
 wrong_page :: (bytes: [] u8, page: s64) -> [] u8, end_frame_before: s64 {
     CHECKSUM_PLACE :: 22;
     END_FRAME_PLACE :: 6;
@@ -453,6 +532,7 @@ main :: () {
     check_settings();
     check_short_loops();
     check_channels();
+    check_songs();
     check_damage();
     check_owners();
     reset_temporary_storage();
