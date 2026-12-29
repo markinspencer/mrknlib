@@ -111,10 +111,13 @@ other without a gap. The next `update_music_stream` reads the field, so you can 
 
 With `music.looping = false` the music plays to its last sample. Then
 `is_music_stream_playing` becomes false, the time goes back to 0, and `play_music_stream` starts again.
+Set it before the first update if the music must play exactly once.
+
 The buffers can already hold the end when you change the field. Then a change to `false` comes too
-late, and you hear one more pass. After a change to `true` a short silence can stay before the next
-pass. To be sure, change it while `get_music_time_length` minus `get_music_time_played` is more
-than [both buffers](#update-it-in-every-pass), for example 0.6 seconds for a file with 44100 Hz.
+late, and you hear another pass, or several of a very short song. After a change to `true` a short
+silence can stay before the next pass. So change it well before the end, and leave some time beyond
+[both buffers](#update-it-in-every-pass), because the mixer reads a little ahead. For a file with
+44100 Hz, 0.6 seconds of music are a useful margin.
 
 If you hand `Music` to a procedure, it gets a copy. All copies play the same music, but each has its
 own `looping`. What counts is the copy you give to `update_music_stream`.
