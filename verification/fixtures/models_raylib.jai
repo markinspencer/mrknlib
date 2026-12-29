@@ -61,16 +61,12 @@ compare_indices :: (ours: [] u32, theirs: *u16, count: s64) {
 }
 
 compare_weights :: (ours: Mesh, theirs: Raylib.Mesh) {
-    if !theirs.boneWeights {
-        row("bone weights", ours.bone_weights.count, ours.bone_weights.count, "");
-        return;
-    }
+    count := 4 * theirs.vertexCount;
+    compare_floats("bone weights", ours.bone_weights, theirs.boneWeights, count);
+    if !theirs.boneIndices || ours.bone_indices.count != count || ours.bone_weights.count != count return;
     different := 0;
-    for weight, i: ours.bone_weights {
-        away := abs(weight - theirs.boneWeights[i]) > CLOSE;
-        if away || (weight && ours.bone_indices[i] != theirs.boneIndices[i]) different += 1;
-    }
-    row("bone weights", 4 * theirs.vertexCount, different, "");
+    for ours.bone_weights if it && ours.bone_indices[it_index] != theirs.boneIndices[it_index] different += 1;
+    row("bone numbers", count, different, "");
 }
 
 compare_poses :: (name: string, ours: [] ModelAnimPose, theirs: [] *Raylib.Transform) {
@@ -82,7 +78,7 @@ compare_poses :: (name: string, ours: [] ModelAnimPose, theirs: [] *Raylib.Trans
         away := length(place.translation - to_vector(other.translation));
         turned := degrees_between(place.rotation, (cast(*Quaternion) *other.rotation).*);
         size := length(place.scale - to_vector(other.scale));
-        if away > CLOSE || size > CLOSE || turned > 0.001 different += 1;
+        if !(away <= CLOSE && size <= CLOSE && turned <= 0.001) different += 1;
         farthest, widest, stretched = max(farthest, away), max(widest, turned), max(stretched, size);
     }
     digits :: (number: float64) -> string { return tprint("%", formatFloat(number, trailing_width = 6, zero_removal = .NO)); }
@@ -113,7 +109,9 @@ compare_meshes :: (ours: Model, theirs: Raylib.Model) {
         if mesh.vertex_count != count continue;
         compare_floats("positions", mesh.vertices, other.vertices, 3 * count);
         compare_floats("normals", mesh.normals, other.normals, 3 * count);
-        if mesh.texcoords compare_floats("texture coordinates", mesh.texcoords, other.texcoords, 2 * count);
+        texcoords := mesh.texcoords;
+        if !texcoords && other.texcoords texcoords = NewArray(2 * count, float32,, temp);
+        compare_floats("texture coordinates", texcoords, other.texcoords, 2 * count);
         compare_colors(mesh.colors, other.colors, count);
         compare_indices(mesh.indices, other.indices, 3 * other.triangleCount);
         compare_weights(mesh, other);
@@ -179,6 +177,7 @@ compare_animations :: (ours: [] ModelAnimation, theirs: *Raylib.ModelAnimation, 
         name := to_string(other.name.data);
         print(" animation \"%\"%\n", animation.name, ifx name == animation.name then "" else tprint(" (\"%\" in raylib)", name));
         compare_counts("frames", animation.keyframe_poses.count, other.keyframeCount);
+        compare_counts("moving bones", animation.bone_count, other.boneCount);
         if animation.keyframe_poses.count != other.keyframeCount || animation.bone_count != other.boneCount continue;
         poses: [] *Raylib.Transform = .{other.keyframeCount, xx other.keyframePoses};
         compare_poses("poses", animation.keyframe_poses, poses);
