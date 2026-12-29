@@ -625,6 +625,18 @@ check_many_bones :: () {
     }
 }
 
+check_cut_blocks :: () {
+    sizes := Sizes.{};
+    block := block_part(sizes, .[0, 0, 0], .[2, 1, 1], .{2, .[0, 0]});
+    content := array_view(block, 8);
+    for 0..content.count {
+        bytes := m3d(header_part(sizes), color_part(), vertex_part(sizes), voxel_types_part(sizes), part("VOXD", array_view(content, 0, it)), triangle_part(sizes));
+        model, error := model_from(bytes);
+        require(ifx it < content.count then contains(error, "part \"VOXD\" is cut off") else !error, "a block with % of % bytes gives the error \"%\"", it, content.count, error);
+        if !error free_model(model);
+    }
+}
+
 check_voxels :: () {
     SIDE :: 0.5;
     for size: s64.[1, 2, 4] for voxel: s64.[1, 2] {
@@ -1024,6 +1036,7 @@ main :: () {
     check_skins();
     check_many_bones();
     check_voxels();
+    check_cut_blocks();
     check_left_out_parts();
     make_folder("mrknlib-m3d");
     check_pictures();

@@ -89,6 +89,7 @@ read_block :: (file: *M3d_File, content: [] u8, types: s64) -> M3d_Block, error:
     for * block.place it.* = read_place(*reader, file.sizes.block);
     for * block.size it.* = read_m3d_count(*reader, file.sizes.block);
     read_m3d(*reader, [2] u8);
+    if reader.cut return block, cut_off("VOXD");
     for block.size if !it return block, "";
     count := 1;
     for block.size {
@@ -96,7 +97,7 @@ read_block :: (file: *M3d_File, content: [] u8, types: s64) -> M3d_Block, error:
         count *= it;
     }
     most_runs := reader.rest.count / (1 + file.sizes.voxel);
-    if reader.cut || count > most_runs * CELLS_OF_A_RUN return block, cut_off("VOXD");
+    if count > most_runs * CELLS_OF_A_RUN return block, cut_off("VOXD");
     error = spend_steps(*file.allowance, count);
     if !error block.cells, error = allocate_values(*file.allowance, count, u16);
     if error return block, error;
