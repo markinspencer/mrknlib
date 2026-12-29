@@ -56,12 +56,13 @@ gives an error. raylib does not read it either.
 | Places, multiplied by the scale of the file | `vertices` |
 | Texture coordinates | `texcoords`. The file counts `v` from the bottom, a mesh from the top, so you get `1 - v`. |
 | Normals | `normals`. Missing ones are calculated from the triangles around the vertex. |
-| Colors of the vertices | `colors`. A vertex without a color is white. |
+| Colors of the vertices | `colors`. A color with the alpha 0 becomes white. |
 | Skin | `bone_indices` and `bone_weights` |
 
 `texcoords`, `colors`, `bone_indices` and `bone_weights` stay empty if no corner of the mesh
-has them. The colors are also left out if the mesh has a material and every vertex has a
-color. Then only the material counts, as in raylib.
+has them. The colors are also left out if the mesh has a material and none of its vertices
+has the color `(0, 0, 0, 0)`, which stands for no color. Then only the material counts, as in
+raylib.
 
 | M3D material | Material map |
 | --- | --- |
@@ -157,8 +158,9 @@ Labels, notes and the preview picture are ignored without a warning.
 
 - raylib only writes a line into the log if a file cannot be read. Here you get an error
   too.
-- raylib makes vertices without a color invisible if their mesh has a material. Its own
-  example `seagull.m3d` cannot be seen for that reason. Here it can.
+- If a mesh has a material and a vertex without a color, raylib makes all its vertices with
+  the alpha 0 invisible. Its own example `seagull.m3d` cannot be seen for that reason. Here
+  they are white.
 - raylib looks for pictures in the folder in which the program runs, and reads only PNG files.
   It also opens pictures outside that folder.
 - raylib calculates missing normals with an approximation. They differ by up to 0.002. If only

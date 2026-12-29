@@ -195,8 +195,8 @@ check_several_models :: () {
 }
 
 check_left_out_voxels :: () {
-    model := expect_model("a voxel outside the size", vox(150, size_part(2, 2, 2), voxels_part(.{0, 0, 0, 1}, .{16, 0, 0, 1}, .{0, 16, 0, 1}, .{0, 0, 16, 1}, .{255, 255, 255, 1})));
-    require(model.meshes[0].vertex_count == 24, "voxels outside the size give % vertices", model.meshes[0].vertex_count);
+    model := expect_model("a voxel outside the size", vox(150, size_part(2, 2, 2), voxels_part(.{0, 0, 0, 1}, .{15, 15, 15, 1}, .{16, 0, 0, 1}, .{0, 16, 0, 1}, .{0, 0, 16, 1}, .{255, 255, 255, 1})));
+    require(model.meshes[0].vertex_count == 48, "voxels outside the size give % vertices", model.meshes[0].vertex_count);
     require(messages.count == 1 && contains(messages[0], "4 voxels outside the size of the model are left out"), "the messages are %", messages);
     free_model(model);
     forget_messages();

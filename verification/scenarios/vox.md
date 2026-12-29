@@ -33,7 +33,7 @@ The expected values are calculated by hand from the numbers in the files. The
 | Ten colors of a file without a palette | MagicaVoxel's usual colors |
 | The palette before, between and after the other parts | The same color |
 | Two models in a file | The second one and a warning |
-| Voxels at 16 of a model with 2 voxels in each direction | Left out, with a warning |
+| Voxels at 15 and at 16 of a model with 2 voxels in each direction | The one at 15 stays. Those at 16 are left out, with a warning. |
 | 2730, 2731, 16383 and 16384 voxels that do not touch | 1, 2, 6 and 7 meshes |
 | 49,150 sides | 4 meshes. The last one has a single side. |
 

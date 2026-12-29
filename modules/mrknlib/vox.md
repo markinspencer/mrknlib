@@ -86,7 +86,9 @@ These files are refused:
 The log shows a warning and the rest of the model loads if
 
 - the file has several models. Only the last one is loaded, as in raylib.
-- a voxel lies outside the size of the model. It is left out.
+- a voxel lies outside the size of the model. It is left out. The size counts rounded up to a
+  multiple of 16 in each direction, so a voxel at `x = 1` stays in a model of 1 by 1 by 1
+  voxels, as in raylib.
 
 ## Differences from raylib
 

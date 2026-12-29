@@ -42,6 +42,8 @@ foreach ($backend in 'vulkan', 'd3d12') {
 Open the pictures in the two folders. raylib is on the left. A name with `-moved` shows the
 first animation after a third of its frames. The program counts a pixel as different if red,
 green or blue is more than 2 of 255 apart, and a number if it is more than 0.00001 apart.
+Texture coordinates that mrknlib leaves out count as zeros, because raylib fills them with
+zeros. If other values are missing, all of them differ.
 
 The only allowed Direct3D 12 message is warning 820 about a clear value. Expect no Vulkan
 validation errors or warnings.

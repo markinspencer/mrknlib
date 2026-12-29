@@ -61,7 +61,8 @@ The tables in the fixture follow from that, not from the calls.
 
 The GLB also has three animations without a skin. Each turns the model by 90 degrees in
 one second, about X, Y and Z. The M3D file has the same three animations with a bone.
-Another M3D file has pictures in place of the colors.
+Another M3D file has pictures in place of the colors, and one has a material for each way to
+name a picture.
 
 ## Pictures
 
@@ -69,7 +70,7 @@ Another M3D file has pictures in place of the colors.
 | --- | --- |
 | `quarter-turns` | The arms without a turn and after 90 degrees about each axis. With the scale (10, 20, 5) the model is scaled before it turns and moves. Two models have a `transform` that comes before the call. A tint of (100, 200, 50) gives (80, 40, 10), (20, 160, 20) and (20, 80, 40). An axis of length 0 does not turn, and a scale of 0 shows nothing. |
 | `kinds-of-files` | All files look the same, also after a turn. The VOX model is drawn four times as large. |
-| `shared-pictures` | An M3D file whose three materials use the same picture twice each, and a damaged one. Each file is read once, and one warning names the damaged one. All arms have the color (150, 60, 210) of the picture. They keep it after one of the materials is unloaded. |
+| `shared-pictures` | An M3D file whose three materials use the same picture twice each, and a damaged one. The program gives each file only once, and one warning names the damaged one. All arms have the color (150, 60, 210) of the picture. They keep it after one of the materials is unloaded. |
 | `animations-of-files` | The GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. The M3D file below it does the same. |
 | `front-of-the-cabin`, `back-of-the-cabin` | [cabin.obj](../../assets/models/cabin.obj) with a texture of 2 by 4 colors in perspective. The wall covers the columns 160 to 351 and the rows 160 to 255, with four rows of two colors. The gable is orange with its tip in row 96. The back is red. |
 | `materials-of-a-model` | The red arm turns blue with another material. A model that the program put together shows an own material and an empty one, which is white and takes the tint. |
@@ -95,6 +96,10 @@ The fixture also compares these numbers.
 - Two models share a triangle with its box from (1, 1, 1) to (3, 3, 1). After the first is
   unloaded, the box of the second is zero. So is the box of a model with a live and an
   unloaded mesh.
+- Seven materials of an M3D file name a picture each: `inside` and `inside.tga` are in the
+  file, `beside.png`, `beside.tga` and `plain` lie beside it, where `beside` and `plain` are
+  named without an ending. Each texture has the color of its picture. `gone` and `../paint`
+  stay without a texture and give a warning each. The program gives each file only once.
 - All wrong file names give their error and a model without meshes and with one material.
 - It loads the cabin and all files with the arms, draws and unloads them, twenty times. Their meshes are refused
   afterwards. The memory debugger of Jai's `Basic` module finds no array that is left.
@@ -135,6 +140,9 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 | Leave out the tint or put it in the place of the color | `quarter-turns` |
 | Take the material with the number of the mesh, or always the first one | `quarter-turns`, `kinds-of-files` |
 | Take the name of a file as it is, with capital letters | The file `arms.GLB` does not load |
+| Read a shared picture of an M3D file again for each use | The warnings of the file with the damaged picture |
+| Read `beside.png` once to see if it exists and then again | `the picture 'beside'` |
+| Decode a picture in an M3D file without the ending of its name | `the picture 'inside.tga'` |
 | Keep the meshes, the drawings or the depth of a refused model | `refused-models` |
 | Draw an unloaded model, or trust `mesh_material` | The call that must be refused returns `true` |
 | Leave out the check for unloaded materials | `a model that uses an unloaded material is not valid`. If only `draw_model` lacks it, the fixture ends with an access violation. |
