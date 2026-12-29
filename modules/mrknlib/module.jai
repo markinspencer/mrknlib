@@ -52,6 +52,7 @@ Color :: struct {
 #load "capture.jai";
 #load "audio.jai";
 #load "font.jai";
+#load "own_fonts.jai";
 #load "font_atlas.jai";
 #load "font_texture.jai";
 #load "font_code.jai";

@@ -267,13 +267,13 @@ The glyphs, the places and the texture now belong to the font.
 - `unload_font` frees all three. Free the picture of the atlas yourself.
 - Free the places with `array_free` only if they do not go into a font.
 - Free the glyphs with `unload_font_data` only if they do not go into a font.
-- A second `unload_font`, also with a copy, gives `false` and does no harm while the
-  window is open. A copy can then no longer be drawn or measured.
+- A second `unload_font`, also with a copy, gives `false` and does no harm, also
+  after the window is closed. A copy can no longer be drawn or measured.
 - The font does not outlive the window, because its texture does not. You can no
-  longer draw or measure it, but `unload_font` still frees its memory. Call it only
-  once then. The library cannot recognize a second call.
-- A font without a texture can be measured. The library cannot recognize a
-  second `unload_font` there either.
+  longer draw or measure it, but `unload_font` still frees its memory.
+- A font without a texture can be measured. The library recognizes a second
+  `unload_font` there if the glyphs came from `load_font_data`, until a newer list
+  of glyphs gets the same memory. Do not keep a copy of such a font.
 
 ## Fonts from a picture
 

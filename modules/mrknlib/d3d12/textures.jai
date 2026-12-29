@@ -282,7 +282,6 @@ destroy_images :: () {
     destroy_texture(*black_cube);
     for *texture: textures destroy_texture(texture);
     array_free(textures);
-    renderer_types.lose_textures();
 }
 
 prepare_bindings :: () -> string {

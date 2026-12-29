@@ -2,7 +2,7 @@
 
 Follow the [Windows build tools](../../README.md#set-up-window-and-graphics-tools). The
 [fixture](../fixtures/fonts.jai) makes its FNT file and its pictures itself and uses the
-bundled Noto Sans. It opens two small windows, one after the other. Run it from the project
+bundled Noto Sans. It opens four small windows, one after the other. Run it from the project
 root in PowerShell on both renderers.
 
 ```powershell
@@ -29,6 +29,8 @@ characters. A mismatch prints `FAIL` and exits with code `1`.
 | Draws the fonts with `.POINT` and `.BILINEAR` | The painted colors, and the mean of blue and white in the middle of C |
 | Shrinks a checkerboard to a quarter with smaller levels and `.TRILINEAR` | Gray, 128 |
 | Fills a font itself | The same picture as with `load_font`. `unload_font` frees everything, and a second call fails. |
+| Unloads own fonts before their window closes, after that, and in the next window | Each font frees its pictures, glyphs and places once. A second call with a copy gives an error and frees nothing, also while a newer font lives. |
+| Unloads own fonts without a texture | The same. Fonts with glyphs that the program allocates itself can be unloaded one after the other. |
 | Reads the texture of the built-in font | The glyphs lie where `get_glyph_atlas_rec` says. `unload_texture` refuses it. |
 | Closes the window and opens the next one | The same pictures with the same handles, filters included |
 
@@ -45,6 +47,8 @@ that names the fault. Restore the line afterwards.
 - `spread: s32 = SDF_SPREAD` to `3` in the same file
 - Remove `rec.y += xx (page * pages.height);` in `font_files/fnt.jai`
 - Remove the call of `set_texture_sampling` in `font_texture.jai`
+- `return false;` as the first line of `is_unloaded` in `own_fonts.jai`. Here the program may also
+  stop in the allocator.
 
 ## Compare with raylib
 

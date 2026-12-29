@@ -391,7 +391,6 @@ shutdown :: () -> string {
         for *copy: frame_copies destroy_resource(copy);
         for *texture: textures destroy_resource(texture);
         array_free(textures);
-        renderer_types.lose_textures();
         for *mesh: meshes destroy_resource(mesh);
         array_free(meshes);
         deinit(*mesh_slots);

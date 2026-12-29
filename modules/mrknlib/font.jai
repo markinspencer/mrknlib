@@ -61,10 +61,12 @@ load_font_from_memory :: (file_type: string, file_data: [] u8, font_size: int, c
 load_font_data :: (file_data: [] u8, font_size: int, codepoints: [] s32, type: FontType) -> [] GlyphInfo, string {
     if type < .DEFAULT || type > .SDF return .[], "Choose one of the FontType values.";
     glyphs, _, error := read_outlines(file_data, font_size, codepoints, type, .UNCOMPRESSED_GRAYSCALE);
+    if !error remember_made_glyphs(glyphs);
     return glyphs, error;
 }
 
 unload_font_data :: (glyphs: [] GlyphInfo) {
+    forget_made_glyphs(glyphs);
     for glyphs unload_image(it.image);
     array_free(glyphs);
 }
@@ -250,15 +252,7 @@ using graphics;
 DEFAULT_FILE_FONT_SIZE :: 32;
 BDF_START :: "STARTFONT";
 
-own_font: Loaded_Font;
 last_font_id: u64;
-
-find_own_font :: (font: Font) -> *Loaded_Font {
-    if font.base_size <= 0 || !font.glyphs || font.recs.count < font.glyphs.count return null;
-    if font.texture.id && !(is_live_texture && is_live_texture(font.texture)) return null;
-    own_font = .{font = font, first_baseline = font.base_size};
-    return *own_font;
-}
 
 read_font_file :: (file_name: string, font_size: s64, codepoints: [] s32, loaded: *Loaded_Font) -> error: string {
     bytes, unreadable := read_file_data(file_name);
@@ -309,16 +303,4 @@ release_font_data :: (loaded: *Loaded_Font) {
     array_free(loaded.font.recs);
     array_free(loaded.characters);
     unload_image(loaded.picture);
-}
-
-unload_own_font :: (font: Font) -> bool, string {
-    if !font.glyphs return false, NO_FONT;
-    if font.texture.id {
-        released, error := false, "This font is already unloaded.";
-        if release_own_texture released, error = release_own_texture(font.texture);
-        if !released && !renderer_types.is_lost(font.texture.id) return false, error;
-    }
-    unload_font_data(font.glyphs);
-    array_free(font.recs);
-    return true, "";
 }

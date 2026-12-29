@@ -336,6 +336,74 @@ check_own_font :: (bytes: [] u8) {
     print("Own font\n");
 }
 
+unload_once :: (font: Font, what: string) {
+    LISTS :: 2;
+    owned := LISTS;
+    for font.glyphs if it.image.data owned += 1;
+    before := live_allocations();
+    ok, error := unload_font(font);
+    require(ok && !error, "unload_font of % gives \"%\"", what, error);
+    freed := before - live_allocations();
+    require(freed >= owned, "unload_font of % frees % of % allocations", what, freed, owned);
+}
+
+expect_unloaded :: (copy: Font, what: string) {
+    before := live_allocations();
+    require(!is_font_valid(copy) && measure_text(copy, "A", 24, 0).x == 0, "% can still be measured", what);
+    ok, error := unload_font(copy);
+    require(!ok && error.count > 0, "a second unload_font of % gives % and \"%\"", what, ok, error);
+    after := live_allocations();
+    require(after == before, "a second unload_font of % frees % allocations", what, before - after);
+}
+
+check_font_without_texture :: (bytes: [] u8) {
+    SIZE :: 24;
+    font := Font.{base_size = SIZE};
+    error: string;
+    font.glyphs, error = load_font_data(bytes, SIZE, .[#char "A", #char "V"], .DEFAULT);
+    require(!error, error);
+    atlas: Image;
+    atlas, font.recs, error = gen_image_font_atlas(font.glyphs, SIZE, 0, 0);
+    require(!error, error);
+    unload_image(atlas);
+    require(measure_text(font, "AV", SIZE, 0).x == xx (font.glyphs[0].advance_x + font.glyphs[1].advance_x), "a font without a texture measures %", measure_text(font, "AV", SIZE, 0));
+    unload_once(font, "a font without a texture");
+    expect_unloaded(font, "a font without a texture");
+
+    before := live_allocations();
+    for 1..3 {
+        made := Font.{base_size = SIZE, glyphs = NewArray(2, GlyphInfo), recs = NewArray(2, Rectangle)};
+        unload_once(made, "a font with glyphs of the program");
+    }
+    after := live_allocations();
+    require(after == before, "fonts with glyphs of the program leave % allocations", after - before);
+}
+
+check_own_fonts_after_the_window :: (bytes: [] u8) {
+    SIZE :: 24;
+    open();
+    unloaded, left, kept := own_font(bytes, SIZE), own_font(bytes, SIZE), own_font(bytes, SIZE);
+    unload_once(unloaded, "an own font in its window");
+    close_window();
+    expect_unloaded(unloaded, "an own font that lost its window");
+    unload_once(left, "an own font after its window");
+    expect_unloaded(left, "an own font after its window");
+
+    open();
+    next := own_font(bytes, SIZE);
+    expect_unloaded(unloaded, "an own font of the first window");
+    expect_unloaded(left, "an own font of the first window");
+    require(!is_font_valid(kept), "an own font of the first window can be drawn in the second one");
+    unload_once(kept, "an own font in the second window");
+    expect_unloaded(kept, "an own font in the second window");
+    begin();
+    write(next, "next", 10, 10, SIZE);
+    unload_image(finish());
+    unload_once(next, "the own font of the second window");
+    close_window();
+    print("Own fonts after their window\n");
+}
+
 check_built_in_texture :: () {
     default := get_font_default();
     image, error := load_image_from_texture(default.texture);
@@ -363,6 +431,7 @@ main :: () {
     check_distance_glyphs(bytes);
     check_bitmap_glyphs(bytes);
     check_atlas(bytes);
+    check_font_without_texture(bytes);
     fnt := check_fnt_font();
     picture, smooth := check_picture_font(), check_picture_font();
     textures := u64.[fnt.texture.id, picture.texture.id, smooth.texture.id];
@@ -385,6 +454,7 @@ main :: () {
         require(ok, error);
     }
     close_window();
+    check_own_fonts_after_the_window(bytes);
     array_free(bytes);
     Temporary.remove_temp_dir(*folder);
     print("PASS fonts\n");
