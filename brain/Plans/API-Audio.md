@@ -58,6 +58,8 @@ AudioCallback :: #type (buffer_data: *void, frames: u32, user_data: *void);
 11. **Export.** `export_wave` writes WAV, QOA and raw samples, by the file extension. `export_wave_as_code` writes Jai, raylib writes a C header.
 12. **Seek** goes to the exact frame in every format except XM and MOD, which cannot seek. There the call returns a reason. raylib stays silent about it, and in QOA files it goes to
     the start of a block of 5,120 frames.
+13. **XM and MOD** play like raylib's players, sample by sample, from a clean start. `frame_count` holds the frames until the song returns to a row that it has played. raylib's numbers are
+    too small: in XM it drops the fraction of each tick, and in MOD it stops counting at the start of the last row.
 
 ## Waves
 

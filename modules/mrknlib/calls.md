@@ -19,7 +19,7 @@ space](#screen-space) · [Timing](#timing) · [Random numbers](#random-numbers) 
 [Text](#text) · [Characters and strings](#characters-and-strings) · [3D
 shapes](#3d-shapes) · [Meshes](#meshes) · [Materials](#materials) ·
 [Models](#models) · [Animations](#animations) · [3D collisions](#3d-collisions) ·
-[Sound](#sound) · [Audio streams](#audio-streams) · [Waves](#waves) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
+[Sound](#sound) · [Music](#music) · [Audio streams](#audio-streams) · [Waves](#waves) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
 [Quaternions](#quaternions) · [2D transforms](#2d-transforms) · [From the Math module of
 Jai](#from-the-math-module-of-jai) · [What Jai already has](#what-jai-already-has) · [Calls
 in modules of their own](#calls-in-modules-of-their-own) · [Types](#types) ·
@@ -77,6 +77,7 @@ once. After an error there is nothing to free, unless the row says so.
 | `[] ModelAnimation` | `unload_model_animations` | Yes |
 | `Font` | `unload_font` | No, but the texture of [a font of your own](fonts.md#fill-a-font-yourself) |
 | `Sound` | `unload_sound`, `unload_sound_alias` | No, `close_audio_device` does |
+| `Music` | `unload_music_stream` | No, `close_audio_device` does |
 | `AudioStream` | `unload_audio_stream` | No, `close_audio_device` does |
 | `Wave` | `unload_wave` | No |
 | `AutomationEventList` | `unload_automation_event_list` | No |
@@ -933,7 +934,7 @@ works without a window. Volumes go from 0 to 1 and other numbers fail.
 | Call | What it does | raylib |
 | --- | --- | --- |
 | `init_audio_device :: () -> bool, string` | Opens the output for sound. Fails if there is none or if it is already open. | `InitAudioDevice` |
-| `close_audio_device :: ()` | Stops and frees all sounds and streams and closes the output. Without an open output it does no harm. | `CloseAudioDevice` |
+| `close_audio_device :: ()` | Stops and frees all sounds, music and streams and closes the output. Without an open output it does no harm. | `CloseAudioDevice` |
 | `is_audio_device_ready :: () -> bool` | Whether the output is open. | `IsAudioDeviceReady` |
 | `set_master_volume :: (volume: float32) -> bool, string` | Volume of everything. **Sound** | `SetMasterVolume` |
 | `get_master_volume :: () -> float32` | Volume of everything. 0 without an open output. | `GetMasterVolume` |
@@ -953,6 +954,30 @@ works without a window. Volumes go from 0 to 1 and other numbers fail.
 | `set_sound_pitch :: (sound: Sound, pitch: float32) -> bool, string` | 1 is the recorded sound, 2 an octave higher and twice as fast. It stays for later plays. Fails if the sound is not loaded, and unless `pitch` is above 0 and up to 1000. | `SetSoundPitch` |
 | `set_sound_pan :: (sound: Sound, pan: float32) -> bool, string` | -1 is left, 0 the middle and 1 right. Numbers beyond count as the nearest end. It stays for later plays. Fails if the sound is not loaded. | `SetSoundPan` |
 
+## Music
+
+Guide: [Music](music.md). Music is decoded while it plays. All calls with `music` need music
+that is loaded. Without it they return an error, `false` or 0.
+
+| Call | What it does | raylib |
+| --- | --- | --- |
+| `load_music_stream :: (file_name: string) -> Music, string` | Opens a WAV, OGG, MP3, QOA, FLAC, XM or MOD file. The file stays in memory. Free it with `unload_music_stream`. **Sound** | `LoadMusicStream` |
+| `load_music_stream_from_memory :: (file_type: string, data: [] u8) -> Music, string` | Music from the bytes of a file. Keep `data` until the music is unloaded. `file_type` is the ending, such as `".ogg"`. It counts only if the first bytes are unknown. **Sound** | `LoadMusicStreamFromMemory` |
+| `is_music_valid :: (music: Music) -> bool` | Whether the music is loaded. | `IsMusicValid` |
+| `unload_music_stream :: (music: Music) -> bool, string` | Stops the music and frees it. Fails in a callback. | `UnloadMusicStream` |
+| `play_music_stream :: (music: Music) -> bool, string` | Plays from the start, from the last jump, or goes on after a pause. Call `update_music_stream` after it. | `PlayMusicStream` |
+| `is_music_stream_playing :: (music: Music) -> bool` | Whether the music plays. `false` during a pause and after the last sample was heard. | `IsMusicStreamPlaying` |
+| `update_music_stream :: (music: Music) -> bool, string` | Decodes the next part if a buffer is free. Call it in every pass of your loop. Gives the reason once if the file is damaged at this place. The music then ends there. | `UpdateMusicStream` |
+| `stop_music_stream :: (music: Music) -> bool, string` | Stops and goes back to the start. | `StopMusicStream` |
+| `pause_music_stream :: (music: Music) -> bool, string` | Pauses with a short fade and keeps the place. | `PauseMusicStream` |
+| `resume_music_stream :: (music: Music) -> bool, string` | Goes on after `pause_music_stream`. | `ResumeMusicStream` |
+| `seek_music_stream :: (music: Music, position: float32) -> bool, string` | Goes to the exact sample at `position` in seconds. Fails outside of the music and for XM and MOD files. | `SeekMusicStream` |
+| `set_music_volume :: (music: Music, volume: float32) -> bool, string` | Volume of one music, from 0 to 1. | `SetMusicVolume` |
+| `set_music_pitch :: (music: Music, pitch: float32) -> bool, string` | As `set_sound_pitch`. | `SetMusicPitch` |
+| `set_music_pan :: (music: Music, pan: float32) -> bool, string` | As `set_sound_pan`. | `SetMusicPan` |
+| `get_music_time_length :: (music: Music) -> float32` | Length in seconds. | `GetMusicTimeLength` |
+| `get_music_time_played :: (music: Music) -> float32` | The place that is heard now, in seconds. | `GetMusicTimePlayed` |
+
 ## Audio streams
 
 Guide: [Streams, callbacks and effects](audio-streams.md). A stream plays samples that your
@@ -960,7 +985,7 @@ program computes. All calls with a `stream` fail if it is not loaded.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `set_audio_stream_buffer_size_default :: (size: int)` | Frames in each buffer of the streams you load after it. 0 is the usual size. | `SetAudioStreamBufferSizeDefault` |
+| `set_audio_stream_buffer_size_default :: (size: int)` | Frames in each buffer of the streams and the music you load after it. 0 is the usual size. | `SetAudioStreamBufferSizeDefault` |
 | `load_audio_stream :: (sample_rate: int, sample_size: int, channels: int) -> AudioStream, string` | A stream with 8, 16 or 32 bits and 1 or 2 channels. Free it with `unload_audio_stream`. **Sound** | `LoadAudioStream` |
 | `is_audio_stream_valid :: (stream: AudioStream) -> bool` | Whether the stream is loaded. | `IsAudioStreamValid` |
 | `unload_audio_stream :: (stream: AudioStream) -> bool, string` | Stops the stream and frees it. Its callback and processors do not run any more. | `UnloadAudioStream` |
@@ -1255,6 +1280,7 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `RayCollision :: struct { hit: bool; distance: float32; point: Vector3; normal: Vector3; }` | Where a ray hit, how far away, and the direction out of the surface. | `RayCollision` |
 | `BoundingBox :: struct { min: Vector3; max: Vector3; }` | Two opposite corners of a box. | `BoundingBox` |
 | `AudioStream :: struct { id: u64; sample_rate: u32; sample_size: u32; channels: u32; }` | Rate, bits and channels of a sound or a stream. | `AudioStream` |
+| `Music :: struct { stream: AudioStream; frame_count: u32; looping: bool; }` | Music that is decoded while it plays. `looping` belongs to your copy and is true after loading. | `Music` |
 | `Sound :: struct { stream: AudioStream; frame_count: u32; }` | A loaded sound. Its length in seconds is `frame_count` divided by `stream.sample_rate`. | `Sound` |
 | `Wave :: struct { frame_count: u32; sample_rate: u32; sample_size: u32; channels: u32; data: [] u8; allocator: Allocator; }` | A sound in memory. A frame has one sample for each channel. A wave without an `allocator` borrows its samples. | `Wave` |
 | `KeyState :: struct { pressed: bool; held: bool; released: bool; press_count: u32; }` | What `key_state` and its relatives give. | Not in raylib |

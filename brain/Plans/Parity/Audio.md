@@ -1,8 +1,8 @@
 # Audio
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Sound](../../../modules/mrknlib/README.md#sound) · [Streams and effects](../../../modules/mrknlib/audio-streams.md) · [Waves](../../../modules/mrknlib/waves.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Sound](../../../modules/mrknlib/README.md#sound) · [Streams and effects](../../../modules/mrknlib/audio-streams.md) · [Music](../../../modules/mrknlib/music.md) · [Waves](../../../modules/mrknlib/waves.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Sounds, waves, streams, callbacks and processors work today and do not depend on the renderer. Music comes with R7.
+[What the columns mean](../Parity.md#coverage-rules). Every call for sound works today and does not depend on the renderer.
 
 ## Playback device and master volume
 
@@ -67,26 +67,26 @@ Check a copy of the stereo fixture. Keeping only its final frame must yield the 
 
 ## Streamed music
 
-Check a two-second track with a different tone in each second. Seeking to 1.25 seconds must reach the second tone. Pausing must hold the playback position until resume.
+The [music checks](../../../verification/scenarios/music.md) play a two-second track with another tone in each second. Seeking to 1.25 seconds must reach the second tone. Pausing must hold the playback position until resume.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadMusicStream` | | Later | R7 | Open a music file for incremental decoding. |
-| `LoadMusicStreamFromMemory` | | Later | R7 | Stream encoded music from memory using a file type hint. |
-| `IsMusicValid` | | Later | R7 | Report whether the decoder and playback buffers are usable. |
-| `UnloadMusicStream` | | Later | R7 | Release the music decoder and its playback buffers. |
-| `PlayMusicStream` | | Later | R7 | Start playback of a loaded track. |
-| `IsMusicStreamPlaying` | | Later | R7 | Report whether the track is playing. |
-| `UpdateMusicStream` | | Later | R7 | Supply more decoded frames as playback consumes them. |
-| `StopMusicStream` | | Later | R7 | Stop the track and reset its playback position. |
-| `PauseMusicStream` | | Later | R7 | Suspend the track while retaining its position. |
-| `ResumeMusicStream` | | Later | R7 | Continue the track from the paused position. |
-| `SeekMusicStream` | | Later | R7 | Move to a requested time in seconds. |
-| `SetMusicVolume` | | Later | R7 | Adjust one track's gain independently of master volume. |
-| `SetMusicPitch` | | Later | R7 | Change the pitch of the selected track. |
-| `SetMusicPan` | | Later | R7 | Adjust the track's position in the stereo output. |
-| `GetMusicTimeLength` | | Later | R7 | Report the full track duration in seconds. |
-| `GetMusicTimePlayed` | | Later | R7 | Report the current position in seconds, including seeks. |
+| `LoadMusicStream` | `load_music_stream(file_name)` | Both | R7 | WAV, OGG, MP3, QOA, FLAC, XM and MOD. |
+| `LoadMusicStreamFromMemory` | `load_music_stream_from_memory(file_type, data)` | Both | R7 | |
+| `IsMusicValid` | `is_music_valid(music)` | Both | R7 | |
+| `UnloadMusicStream` | `unload_music_stream(music)` | Both | R7 | |
+| `PlayMusicStream` | `play_music_stream(music)` | Both | R7 | |
+| `IsMusicStreamPlaying` | `is_music_stream_playing(music)` | Both | R7 | |
+| `UpdateMusicStream` | `update_music_stream(music)` | Both | R7 | Returns the reason when it meets damage. |
+| `StopMusicStream` | `stop_music_stream(music)` | Both | R7 | |
+| `PauseMusicStream` | `pause_music_stream(music)` | Both | R7 | |
+| `ResumeMusicStream` | `resume_music_stream(music)` | Both | R7 | |
+| `SeekMusicStream` | `seek_music_stream(music, position)` | Both | R7 | To the exact frame. XM and MOD cannot seek, as in raylib, and the call says so. |
+| `SetMusicVolume` | `set_music_volume(music, volume)` | Both | R7 | |
+| `SetMusicPitch` | `set_music_pitch(music, pitch)` | Both | R7 | |
+| `SetMusicPan` | `set_music_pan(music, pan)` | Both | R7 | |
+| `GetMusicTimeLength` | `get_music_time_length(music)` | Both | R7 | XM and MOD last until the song repeats. raylib gives a little less. |
+| `GetMusicTimePlayed` | `get_music_time_played(music)` | Both | R7 | What was heard, also in XM files. |
 
 ## Raw audio streams
 

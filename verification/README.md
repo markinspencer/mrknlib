@@ -97,6 +97,7 @@ them shows a window.
 | Loading, changing and exporting waves, samples of a sound | [Waves](scenarios/waves.md) |
 | MP3 and OGG files | [Tones](scenarios/tones.md) |
 | Pause, pitch, pan, audio streams, callbacks and processors | [Sounds and streams](scenarios/audio-streams.md) |
+| Music from files, also XM and MOD | [Music](scenarios/music.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
 | Own shaders in the form for Direct3D 12 | [Shader translator](scenarios/shader-translator.md) |
 | Random values, trace messages, waiting | [Random](scenarios/random.md), [trace](scenarios/trace.md), [wait](scenarios/wait.md) |
@@ -248,7 +249,8 @@ Run the [playback checks](scenarios/playback.md) on Windows after changes
 to mixing, volume, voice lifetime, or audio shutdown. Compare the captured
 tones and silence, and check that input changes the drawing during playback.
 Run the [sound and stream checks](scenarios/audio-streams.md) as well. They compare the mix
-sample by sample, also with raylib, and attack callbacks and shutdown under load.
+sample by sample, also with raylib, and attack callbacks and shutdown under load. The
+[music checks](scenarios/music.md) do the same for files that are decoded while they play.
 
 ## Check the standalone consumer
 

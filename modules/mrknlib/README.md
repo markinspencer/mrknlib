@@ -127,7 +127,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
-| Sound | [Sound](#sound), [streams, callbacks and effects](audio-streams.md), [waves](waves.md) |
+| Sound | [Sound](#sound), [music](music.md), [streams, callbacks and effects](audio-streams.md), [waves](waves.md) |
 | Files and data | [Characters and strings](strings.md), [file contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
 | Renderers | [Vulkan, Direct3D 12 and shaders](renderers.md) |
 
@@ -434,7 +434,7 @@ main :: () {
 | Call | What it does |
 | --- | --- |
 | `ok, error := init_audio_device()` | Opens the default output |
-| `close_audio_device()` | Stops and frees every sound and stream and closes the output |
+| `close_audio_device()` | Stops and frees every sound, music and stream and closes the output |
 | `is_audio_device_ready()` | Whether the output is open |
 | `ok, error := set_master_volume(volume)`, `get_master_volume()` | The volume of everything |
 | `sound, error := load_sound(file_name)` | Loads a WAV, OGG, MP3, QOA or FLAC file |
@@ -450,6 +450,9 @@ main :: () {
 | `ok, error := set_sound_pan(sound, pan)` | -1 is left, 0 the middle and 1 right |
 | `is_sound_valid(sound)` | Whether the sound is loaded |
 | `ok, error := unload_sound(sound)`, `unload_sound_alias(alias)` | Stops the sound and frees it |
+
+For long pieces use [music](music.md). It is decoded while it plays, from WAV, OGG, MP3, QOA, FLAC,
+XM or MOD files.
 
 The guide to [streams, callbacks and effects](audio-streams.md) shows how to play samples that your
 program computes, and how to change a sound with your own code.
@@ -474,8 +477,8 @@ with one key, ask whether it plays:
 
 ```jai
 if is_key_pressed(.M) {
-    if is_sound_playing(music) stop_sound(music);
-    else play_sound(music);
+    if is_sound_playing(alarm) stop_sound(alarm);
+    else play_sound(alarm);
 }
 ```
 
@@ -514,4 +517,3 @@ To change, save or make a sound, use a [wave](waves.md). It needs no open device
 | --- | --- |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
-| Sound | Music |
