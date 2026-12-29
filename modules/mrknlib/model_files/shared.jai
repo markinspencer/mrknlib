@@ -14,6 +14,7 @@ MOST_STEPS :: 1 << 27;
 STEPS_PER_BONE :: 8;
 STEPS_PER_TRACK :: 3;
 MATERIAL_BYTES :: size_of(Material) + size_of([12] MaterialMap);
+MESH_BYTES :: 1 << 16;
 TEXTURE_BYTES :: 1 << 18;
 
 number_at :: (bytes: [] u8, offset: s64) -> s64 {

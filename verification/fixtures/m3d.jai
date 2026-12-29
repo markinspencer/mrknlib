@@ -962,6 +962,21 @@ check_limits :: () {
         expect_small_cost(tprint("a block of % voxels", empty), cost);
     }
 
+    ROOM_FOR_MESHES :: 1 << 14;
+    for s64.[ROOM_FOR_MESHES - 400, ROOM_FOR_MESHES] {
+        turns: [..] u8;
+        for 1..it {
+            put_material(*turns, .{}, ifx it & 1 then "wood" else "");
+            put_face(*turns, .{}, 0, .{vertex = 0}, .{vertex = 1}, .{vertex = 2});
+        }
+        cost := cost_so_far();
+        model, error := model_from(m3d(header_part(.{}), color_part(), vertex_part(.{}), wood_part(.{}), part("MESH", turns)));
+        fits := it < ROOM_FOR_MESHES;
+        require(ifx fits then !error && model.meshes.count == it else contains(error, "1 GiB"), "% changes of the material give % meshes and the error \"%\"", it, model.meshes.count, error);
+        if !error free_model(model);
+        expect_small_cost(tprint("% changes of the material", it), cost);
+    }
+
     long_name := NewArray(60000, u8);
     for * long_name it.* = #char "x";
     faces := NewArray(3 * 50000, u8);

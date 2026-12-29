@@ -507,7 +507,8 @@ direction_of :: (v: Vector3) -> Vector3 {
 add_meshes :: (file: *M3d_File, faces: [] M3d_Face, model: *Model) -> error: string {
     count := 0;
     for faces if !it_index || it.material != faces[it_index - 1].material count += 1;
-    error: string;
+    error := spend(*file.allowance, count * MESH_BYTES);
+    if error return error;
     model.meshes, error = allocate_values(*file.allowance, count, Mesh);
     for * model.meshes it.* = .{};
     if !error model.mesh_material, error = allocate_values(*file.allowance, count, s64);
