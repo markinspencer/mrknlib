@@ -2,7 +2,8 @@
 
 This checks in a real window that models from files stand where they should, with the
 right parts, colors and materials, and that billboards face the viewer. The
-[OBJ](obj.md), [glTF](gltf.md) and [IQM](iqm.md) scenarios check the readers themselves.
+[OBJ](obj.md), [glTF](gltf.md), [IQM](iqm.md) and [VOX](vox.md) scenarios check the readers
+themselves.
 
 Use a connected x64 desktop at 100% scale. Follow the
 [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and the
@@ -44,8 +45,9 @@ counted from the top left. Everything in magenta must stay hidden.
 
 ## The model with three arms
 
-The [fixture](../fixtures/arms.jai) writes the same model as an OBJ, a GLB and an IQM
-file. It has three boxes with a material each.
+The [fixture](../fixtures/arms.jai) writes the same model as an OBJ, a GLB, an IQM and a VOX
+file. It has three boxes with a material each. In the VOX file the boxes are voxels in a single
+mesh, a quarter as large.
 
 | Arm | From | To | Color |
 | --- | --- | --- | --- |
@@ -65,7 +67,7 @@ one second, about X, Y and Z.
 | Picture | Expected result |
 | --- | --- |
 | `quarter-turns` | The arms without a turn and after 90 degrees about each axis. With the scale (10, 20, 5) the model is scaled before it turns and moves. Two models have a `transform` that comes before the call. A tint of (100, 200, 50) gives (80, 40, 10), (20, 160, 20) and (20, 80, 40). An axis of length 0 does not turn, and a scale of 0 shows nothing. |
-| `three-kinds-of-files` | The three files look the same, also after a turn. |
+| `kinds-of-files` | All files look the same, also after a turn. The VOX model is drawn four times as large. |
 | `animations-of-a-file` | The GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. |
 | `front-of-the-cabin`, `back-of-the-cabin` | [cabin.obj](../../assets/models/cabin.obj) with a texture of 2 by 4 colors in perspective. The wall covers the columns 160 to 351 and the rows 160 to 255, with four rows of two colors. The gable is orange with its tip in row 96. The back is red. |
 | `materials-of-a-model` | The red arm turns blue with another material. A model that the program put together shows an own material and an empty one, which is white and takes the tint. |
@@ -92,7 +94,7 @@ The fixture also compares these numbers.
   unloaded, the box of the second is zero. So is the box of a model with a live and an
   unloaded mesh.
 - All wrong file names give their error and a model without meshes and with one material.
-- It loads four files, draws and unloads them, twenty times. Their meshes are refused
+- It loads the cabin and all files with the arms, draws and unloads them, twenty times. Their meshes are refused
   afterwards. The memory debugger of Jai's `Basic` module finds no array that is left.
 
 ## Check a graphics card that cannot draw edges
@@ -129,7 +131,7 @@ In a disposable copy of `modules` and `shaders`, make one of these changes at a 
 | Turn before the scale, turn the other way, scale the position, or take the angle in radians | `quarter-turns` |
 | Leave out `model.transform` or apply it after the call | `quarter-turns` |
 | Leave out the tint or put it in the place of the color | `quarter-turns` |
-| Take the material with the number of the mesh, or always the first one | `quarter-turns`, `three-kinds-of-files` |
+| Take the material with the number of the mesh, or always the first one | `quarter-turns`, `kinds-of-files` |
 | Take the name of a file as it is, with capital letters | The file `arms.GLB` does not load |
 | Keep the meshes, the drawings or the depth of a refused model | `refused-models` |
 | Draw an unloaded model, or trust `mesh_material` | The call that must be refused returns `true` |

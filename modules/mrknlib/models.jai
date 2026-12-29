@@ -166,8 +166,9 @@ read_model :: (file_name: string) -> Model, error: string {
     if is_file_extension(file_name, ".gltf;.glb") model, error = load_gltf(file_name);
     else if is_file_extension(file_name, ".iqm")  model, error = load_iqm(file_name);
     else if is_file_extension(file_name, ".obj")  model, error = load_obj_model(file_name);
-    else if is_file_extension(file_name, ".vox;.m3d") error = tprint("Could not load %. mrknlib cannot read .vox and .m3d files yet.", file_name);
-    else error = tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm or .obj.", file_name);
+    else if is_file_extension(file_name, ".vox")  model, error = load_vox(file_name);
+    else if is_file_extension(file_name, ".m3d") error = tprint("Could not load %. mrknlib cannot read .m3d files yet.", file_name);
+    else error = tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm, .obj or .vox.", file_name);
     return model, error;
 }
 

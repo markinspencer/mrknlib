@@ -81,21 +81,30 @@ check_quarter_turns :: () {
     show("quarter-turns");
 }
 
+Arms_File :: struct {
+    name: string;
+    meshes := 3;
+    scale: float32 = 10;
+}
+
+ARMS_FILES :: Arms_File.[.{name = "arms.obj"}, .{name = "arms.GLB"}, .{name = "arms.iqm"}, .{"arms.vox", 1, 40}];
+
 check_files :: () {
-    models: [3] Model;
-    for string.["arms.obj", "arms.GLB", "arms.iqm"] models[it_index] = load(tprint("%/%", output, it));
+    ROWS :: 3;
+    models: [ARMS_FILES.count] Model;
+    for ARMS_FILES models[it_index] = load(tprint("%/%", output, it.name));
     start_frame();
     begin_view();
-    for models {
-        check(it.meshes.count == 3 && is_model_valid(it), "each file has three meshes");
-        y := 70 + 100 * it_index;
-        accept(#code draw_model(it, middle(40, xx y), 10));
-        accept(#code draw_model(it, middle(160, xx y), .{0, 1, 0}, 90, .{10, 10, 10}));
-        expect_arms(40, y, 10, UNTURNED);
-        expect_arms(160, y, 10, TURNED_Y);
+    for file, i: ARMS_FILES {
+        check(models[i].meshes.count == file.meshes && is_model_valid(models[i]), tprint("% has % meshes", file.name, models[i].meshes.count));
+        x, y, scale := 40 + 240 * (i / ROWS), 70 + 100 * (i % ROWS), file.scale;
+        accept(#code draw_model(models[i], middle(xx x, xx y), scale));
+        accept(#code draw_model(models[i], middle(xx (x + 120), xx y), .{0, 1, 0}, 90, .{scale, scale, scale}));
+        expect_arms(x, y, 10, UNTURNED);
+        expect_arms(x + 120, y, 10, TURNED_Y);
     }
     end_view();
-    show("three-kinds-of-files");
+    show("kinds-of-files");
     for models accept(#code unload_model(it));
 
     wave, error := load_model_animations(tprint("%/arms.iqm", output));
@@ -717,15 +726,17 @@ check_refused_files :: () {
         check(!is_model_valid(model), "a model after an error is not valid");
         accept(#code unload_model(model));
     }
-    for string.["castle.vox", "castle.M3D"] refuse_file(it, tprint("Could not load %. mrknlib cannot read .vox and .m3d files yet.", it));
+    refuse_file("castle.M3D", "Could not load castle.M3D. mrknlib cannot read .m3d files yet.");
     for string.["castle.fbx", "castle", "folder.obj/castle"] {
-        refuse_file(it, tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm or .obj.", it));
+        refuse_file(it, tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm, .obj or .vox.", it));
     }
     refuse_file("", "Provide the file name of a model to load_model().");
-    model, error := load_model("missing.obj");
-    check(contains(error, "missing.obj") && !model.meshes.count && model.materials.count == 1, error);
-    accept(#code unload_model(model));
-    list:, error = load_model_animations("missing.gltf");
+    for string.["missing.obj", "missing.vox"] {
+        model, error := load_model(it);
+        check(contains(error, it) && !model.meshes.count && model.materials.count == 1, error);
+        accept(#code unload_model(model));
+    }
+    list, error := load_model_animations("missing.gltf");
     check(!list && contains(error, "missing.gltf"), error);
     list, error = load_model_animations("wave.M3D");
     check(!list && error == "Could not load wave.M3D. mrknlib cannot read .m3d files yet.", error);
@@ -739,8 +750,8 @@ check_refused_files :: () {
 check_twenty_rounds :: () {
     rounds :: () {
         auto_release_temp();
-        for 1..20 for file: string.[CABIN, tprint("%/arms.obj", output), tprint("%/arms.GLB", output), tprint("%/arms.iqm", output)] {
-            model := load(file);
+        for 1..20 for number: 0..ARMS_FILES.count {
+            model := load(ifx number == ARMS_FILES.count then CABIN else tprint("%/%", output, ARMS_FILES[number].name));
             accept(#code begin_drawing());
             begin_view();
             accept(#code draw_model(model, middle(100, 100), 10));

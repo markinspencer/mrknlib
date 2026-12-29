@@ -16,6 +16,7 @@ write_arms :: (folder: string) {
     write_file(tprint("%/arms.obj", folder), arms_as_obj(folder));
     write_file(tprint("%/arms.GLB", folder), arms_as_glb());
     write_file(tprint("%/arms.iqm", folder), arms_as_iqm(folder));
+    write_file(tprint("%/arms.vox", folder), arms_as_vox());
 }
 
 #scope_file
@@ -148,6 +149,25 @@ arms_as_iqm :: (folder: string) -> string {
     header = .[2, xx size, 0, NAMES.count, names, ARMS.count, mesh_list, 1, xx corners.count, arrays,
                xx (triangles.count / 3), triangle_list, 0, 1, bones, 1, poses, 1, animations, 1, 0, 0, 0, 0, 0, 0, 0];
     return tprint("INTERQUAKEMODEL\0%0%0", bytes_of(header), builder_to_string(*body,, temp));
+}
+
+arms_as_vox :: () -> string {
+    DEPTH :: 16;
+    VOXEL_BYTES :: 4;
+    voxels: [..] u8;
+    voxels.allocator = temp;
+    colors: [256] Color;
+    for arm, number: ARMS {
+        colors[number] = arm.color;
+        for x: cast(int) arm.from.x..cast(int) arm.to.x - 1 for y: cast(int) arm.from.y..cast(int) arm.to.y - 1 for z: cast(int) arm.from.z..cast(int) arm.to.z - 1 {
+            array_add(*voxels, xx x, xx (DEPTH - 1 - z), xx y, xx (number + 1));
+        }
+    }
+    size := u32.[12, 0, 6, DEPTH, 4];
+    lengths := u32.[xx (4 + voxels.count), 0, xx (voxels.count / VOXEL_BYTES)];
+    palette := u32.[size_of(type_of(colors)), 0];
+    parts := tprint("SIZE%0XYZI%0%0RGBA%0%0", bytes_of(size), bytes_of(lengths), bytes_of(voxels), bytes_of(palette), bytes_of(colors));
+    return tprint("VOX %0MAIN%0%0", bytes_of(u32.[150]), bytes_of(u32.[0, xx parts.count]), parts);
 }
 
 #import "Basic";
