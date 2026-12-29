@@ -61,9 +61,15 @@ apply_filter :: inline (wave: Wave, filter: [] float32, first_frame: s64, target
     first := max(-first_frame, 0);
     last := min(filter.count, wave.frame_count - first_frame) - 1;
     for channel: 0..channels - 1 {
-        sum: float32;
-        for first..last sum += filter[it] * samples[(first_frame + it) * channels + channel];
-        target[channel] = sum;
+        source := samples + first_frame * channels + channel;
+        sums: [4] float32;
+        index := first;
+        while index + sums.count - 1 <= last {
+            for * sums it.* += filter[index + it_index] * source[(index + it_index) * channels];
+            index += sums.count;
+        }
+        for index..last sums[0] += filter[it] * source[it * channels];
+        target[channel] = sums[0] + sums[1] + sums[2] + sums[3];
     }
 }
 
