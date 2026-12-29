@@ -50,17 +50,17 @@ markers. Inspect the captures from both renderers as well as the oracle output.
 | `banked.bmp` | A mirrored patch with ordinary winding at `(64, 176)` and an unmirrored patch with reversed winding at `(192, 176)` are culled. Both areas stay at the background. |
 | `shadow.bmp` | A white texture with tint 203 and ambient 0.3 gives `(61, 61, 61)` at `(96, 128)`, where the patch faces away from the light. The facing patch shows 203 at `(48, 128)`. See the [encoded color example](../../modules/mrknlib/lighting.md#a-shader-for-one-sun). |
 | `interleaved.bmp` | Unlit and lit groups alternate with six different tints. Each group must read its own instance data. Two later lit copies are magenta, one behind a lit copy and one behind an unlit copy. No sample may show them. |
-| `uneven.bmp` | Neighboring vertices have normals with lengths of 0.001 and 1000. The patches and strip match the colors in `scalar.bmp`. |
+| `uneven.bmp` | Neighboring vertices have normals with lengths of 1e-30 and 1e30. The direction of the light has a length of 1e-30. The patches and strip match the colors in `scalar.bmp`. |
 
 To see that the scenes catch mistakes, change one of these in a copy of `sun.vs` or
 `sun.fs`. The named picture must fail.
 
 | Change | What fails |
 | --- | --- |
-| Leave out `normalize` for `vertexNormal` | `uneven` |
+| Use `normalize` in place of `unit` for `vertexNormal` or for `direction` | `uneven` |
 | Leave out `transpose` and `inverse` for the matrix of a copy | `interleaved` |
 | Leave out `matNormal` | `rotated-scaled` |
-| Leave out `normalize` for `fragNormal` | `scalar` |
+| Leave out `unit` for `fragNormal` | `scalar` |
 | Start with another `intensity`, or square the light instead of limiting it to 1 | `defaults` |
 | Leave out `fragTint` | `grouped`, or the program stops because the output does not use the tint |
 

@@ -12,9 +12,15 @@ uniform float ambient = 0.2;
 
 out vec4 finalColor;
 
+vec3 unit(vec3 v)
+{
+    float largest = max(max(abs(v.x), abs(v.y)), abs(v.z));
+    return (largest > 0.0)? normalize(v/largest) : vec3(0.0);
+}
+
 void main()
 {
-    float light = ambient + intensity*max(dot(normalize(fragNormal), normalize(direction)), 0.0);
+    float light = ambient + intensity*max(dot(unit(fragNormal), unit(direction)), 0.0);
     vec3 color = texture(texture0, fragTexCoord).rgb*colDiffuse.rgb*fragTint.rgb;
     finalColor = vec4(color*min(light, 1.0), 1.0);
 }

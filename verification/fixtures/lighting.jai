@@ -20,6 +20,7 @@ BASE_COLOR :: m.Color.{200, 80, 80, 255};
 BANKED_LIGHT :: Sunlight.{direction = .{0, 1, 1}, intensity = 0.75, ambient = 0.25};
 SHADOW_LIGHT :: Sunlight.{intensity = 0.7, ambient = 0.3};
 SHADOW_TINT :: m.Color.{203, 203, 203, 255};
+FAINT_LIGHT :: Sunlight.{direction = .{0, 0, 1.0e-30}, intensity = LIGHT.intensity, ambient = LIGHT.ambient};
 WRONG :: m.Color.{255, 0, 255, 255};
 
 marker: u8 = 10;
@@ -83,7 +84,7 @@ draw_scene :: (mesh: m.Mesh, texture: m.Texture2D, grouped: bool) {
 
 uneven_surface :: () -> m.Mesh, string {
     vertices := surface();
-    for *vertex, i: vertices vertex.normal = vertex.normal * cast(float32) (ifx i % 2 then 1000 else 0.001);
+    for *vertex, i: vertices vertex.normal = vertex.normal * cast(float32) (ifx i % 2 then 1.0e30 else 1.0e-30);
     mesh, error := lit_mesh_from(vertices, INDICES);
     return mesh, error;
 }
@@ -184,7 +185,7 @@ lighting :: (out: string) {
 
     uneven:, error = uneven_surface();
     check(!error, error);
-    begin();
+    begin(FAINT_LIGHT);
     draw_lit(uneven, white, BASE_POSE, BASE_COLOR);
     present(out, "uneven");
 }

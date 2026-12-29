@@ -112,10 +112,16 @@ out vec2 fragTexCoord;
 out vec3 fragNormal;
 flat out vec4 fragTint;
 
+vec3 unit(vec3 v)
+{
+    float largest = max(max(abs(v.x), abs(v.y)), abs(v.z));
+    return (largest > 0.0)? normalize(v/largest) : vec3(0.0);
+}
+
 void main()
 {
     fragTexCoord = vertexTexCoord;
-    fragNormal = mat3(matNormal)*transpose(inverse(mat3(instanceTransform)))*normalize(vertexNormal);
+    fragNormal = mat3(matNormal)*transpose(inverse(mat3(instanceTransform)))*unit(vertexNormal);
     fragTint = instanceTint;
     gl_Position = mvp*instanceTransform*vec4(vertexPosition, 1.0);
 }
@@ -138,9 +144,15 @@ uniform float ambient = 0.2;
 
 out vec4 finalColor;
 
+vec3 unit(vec3 v)
+{
+    float largest = max(max(abs(v.x), abs(v.y)), abs(v.z));
+    return (largest > 0.0)? normalize(v/largest) : vec3(0.0);
+}
+
 void main()
 {
-    float light = ambient + intensity*max(dot(normalize(fragNormal), normalize(direction)), 0.0);
+    float light = ambient + intensity*max(dot(unit(fragNormal), unit(direction)), 0.0);
     vec3 color = texture(texture0, fragTexCoord).rgb*colDiffuse.rgb*fragTint.rgb;
     finalColor = vec4(color*min(light, 1.0), 1.0);
 }
@@ -219,7 +231,7 @@ shader. Run it with `unlit` to see the texture without light.
 
 | Uniform | Meaning | Without a call |
 | --- | --- | --- |
-| `direction` | Points from the mesh towards the sun, in the world. Its length does not matter. | `(0, 0, 1)` |
+| `direction` | Points from the mesh towards the sun, in the world. Its length does not matter, but `(0, 0, 0)` leaves only `ambient`. | `(0, 0, 1)` |
 | `intensity` | Strength of the sun, 0 to 1 | `0.8` |
 | `ambient` | Light that is everywhere, 0 to 1 | `0.2` |
 
@@ -230,8 +242,9 @@ direction. The pixels are opaque.
 The light multiplies the colors as they are stored, from 0 to 255. A gray of 203 with `ambient = 0.3`
 shows 61 on the side away from the sun. `lighting.fs` ends with gamma and looks brighter.
 
-Every normal needs a length. For `(0, 0, 0)`, and for a matrix that makes the mesh flat, the light of
-the pixels is not defined. At a hard edge give each side corners of its own, with its own normals.
+The length of a normal does not matter either. Where it is zero, also between two corners whose normals
+cancel each other, only `ambient` counts. With a matrix that makes the mesh flat, the light is not
+defined. At a hard edge give each side corners of its own, with its own normals.
 
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
 sample colors, instances and depth of the shader for one sun. The
