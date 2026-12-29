@@ -774,7 +774,8 @@ things last.
 ## Meshes
 
 Guide: [Meshes](3d.md#meshes), [generated meshes](generated-meshes.md), [save a
-mesh](models.md#save-a-mesh), [light](lighting.md).
+mesh](models.md#save-a-mesh), [light](lighting.md), [from the old lit calls to a
+shader](lighting.md#from-the-old-lit-calls-to-a-shader).
 `close_window` frees all meshes. Your own arrays stay yours.
 
 | Call | What it does | raylib |

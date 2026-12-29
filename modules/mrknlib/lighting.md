@@ -269,7 +269,7 @@ edges can differ more. All lines under **Now** are from the program above.
 | `Directional_Light.{direction, intensity, ambient}` | The three values of the shader |
 | `texture` | The `.DIFFUSE` map of the material |
 | `tint` | The color of this map, or a color in `tints` for each copy |
-| `filter` | `set_texture_filter` for the texture |
+| `filter` | `set_texture_filter` for the texture. A call without a filter used `.POINT`. |
 | `Transform3` | `Matrix`, for example from `matrix_translate`. [`matrix_of`](names.md#meshes) makes one from three axes and an offset. |
 | `Mesh_Instance` | A `Matrix` and a `Color` |
 
@@ -309,7 +309,14 @@ defer unload_mesh(mesh);
 
 The old calls took the light, the filter and the tint with every draw. Now the shader keeps the light,
 the texture its filter and the material its color. Set a value again before a draw that needs another one.
-The old calls also showed the outer pixels of a texture outside of 0 to 1. Without `.CLAMP` it repeats.
+The texture needs three settings to look as before:
+
+- **Wrap**: outside of 0 to 1 the old calls showed the outer pixels of the texture. Set `.CLAMP`, or it repeats.
+- **Filter**: a call without a filter used `.POINT`, even if the texture was set to another one. Set `.POINT`.
+- **Smaller levels**: with `.POINT` and `.BILINEAR` the old calls read only the full-size picture. A shader also
+  reads the [smaller levels](textures.md#smaller-levels) if the texture has them. Use a texture without them.
+  If you also draw with `.TRILINEAR`, load the picture twice, and call `gen_texture_mipmaps` only for the texture
+  of these draws.
 
 **Before**
 
@@ -336,8 +343,17 @@ set_material_texture(*material, .DIFFUSE, texture);
 draw_mesh(mesh, material, matrix_translate(0, 0.6, 0));
 ```
 
-`unload_material` also releases the shader and the texture. Without a texture leave out
-`set_material_texture`. `.TRILINEAR` still needs a texture with [smaller levels](textures.md#smaller-levels).
+`unload_material` also releases the shader and the texture. Without a texture leave out the lines with
+`set_texture_wrap`, `set_texture_filter` and `set_material_texture`.
+
+### Mirrored and stretched meshes
+
+`matrix_scale(-1, 1, 1)` mirrors a mesh. Its corners then run the other way around, so you see the triangles
+[from behind](3d.md#directions), and they are not drawn. The old calls did the same. To see a mirrored mesh, draw one
+whose indices are turned around: `0, 2, 1,  0, 3, 2` in place of `0, 1, 2,  0, 2, 3`.
+
+A matrix may stretch a mesh more in one direction than in another, also when it mirrors. The shader turns the
+normals the right way, so nothing changes in your arrays.
 
 ### Many copies
 
@@ -353,7 +369,7 @@ for * copies {
 draw_lit_mesh_instances_in_view(mesh, texture, copies, filter = .BILINEAR, lighting = sun);
 ```
 
-**Now**
+**Now**, with the lists `places` and `tints` and the loop of the program above:
 
 ```jai
 array_add(*places, matrix_translate(place.x, place.y, place.z) * matrix_scale(0.4, 0.4, 0.4));
