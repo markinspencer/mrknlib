@@ -84,3 +84,6 @@ In a disposable copy of `modules`, make one of these changes at a time.
 | Leave out one check of an index, a length or a limit | Its row in the tables of damages and limits |
 | Return after an error without freeing the model | `left 24 allocations` |
 | Draw the sides between two voxels too | The vertices of the voxels |
+
+The [comparison with raylib](models-raylib.md) reads the same files with both libraries and
+draws them side by side.

@@ -61,3 +61,6 @@ time.
 | Do not compare the number of voxels with the size of the list | The damaged count gives no error |
 | Keep voxels outside the size | The bounds check of the grid |
 | Keep the grid after an error | An allocation is left |
+
+The [comparison with raylib](models-raylib.md) reads the same files with both libraries and
+draws them side by side.
