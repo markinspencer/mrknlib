@@ -48,4 +48,4 @@ those of SDL, which reads the file. FreeType's own memory is not counted.
 | A WAV file with 4 samples | 4 frames at 8000 Hz |
 | An empty WAV file | An error that it has no bytes |
 | That WAV file cut at every length | An error |
-| Each bit of that WAV file flipped | An error or a sound. Observed 299 errors for 416 bits. |
+| Each bit of that WAV file flipped | An error or a sound. Observed 297 errors for 416 bits. |

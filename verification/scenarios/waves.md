@@ -43,7 +43,8 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 | Each of these files cut at every length | An error, and no memory left behind |
 | Every bit after the header of the FLAC file changed | An error, because each block has a checksum |
 | A FLAC file and a QOA file that name too many or too few frames | An error, also from `open` of the reader alone |
-| A tag or zeros behind these files | The same number of frames. Other bytes are an error. |
+| Zeros, an ID3v1 tag, an APE tag or both tags behind these files | The same number of frames |
+| A cut tag, a tag with a wrong length, tags in the wrong order, or other bytes behind them | An error |
 | The FLAC file without its length, cut at every length | 32, 64 or 96 frames where a block ends, otherwise an error |
 | That file with a changed last checksum | An error |
 | Text, no bytes, an MP3 file and an OGG file | An error that names the reason |
@@ -60,19 +61,24 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 ## Changing the rate of a stream
 
 The module `mrknlib/resampler` takes samples in pieces and keeps what it needs between them.
-Its step says how many input frames go into one output frame. Up to a step of 8 the filter
-grows with it. Above that the pitch stays right, but false tones can appear.
+The two rates decide how many input frames go into one output frame. Whole rates never round,
+so the place in the sound stays exact. Up to 8 input frames for each output frame the filter
+grows with the rates. Above that the pitch stays right, but false tones can appear.
 
 | Check | Expected |
 | --- | --- |
-| A step of 1 with noise, 1 to 3 channels and pieces of 1 to 5000 frames | The same samples, exactly |
-| Steps from 0.2 to 40 with pieces of 1, 13 and 700 frames | The samples of one pass within 0.00001 |
+| Equal rates with noise, 1 to 3 channels and pieces of 1 to 5000 frames | The same samples, exactly |
+| Rates from 1 to 5 up to 40 to 1 with pieces of 1, 13 and 700 frames | The samples of one pass within 0.00001 |
+| 48,000 frames from 48,000 to 44,100 Hz in pieces of any size | 44,100 frames |
+| 441 frames from 44,100 to 48,000 Hz in pieces of any size | 480 frames. One frame more gives 482. |
+| One minute between 44,100 and 48,000 Hz, both ways | One minute of frames, and the tone has not moved at the end |
 | Five channels | Each channel as if it were alone |
 | Tones up to 0.9 of the limit between 8000 and 96000 Hz | The same tone. No sample is off by more than a 500th of its height. |
 | Tones from 1.1 times the limit | Silence within the same tolerance |
-| A step that changes with every frame between 0.5 and 3 | The tone at the position that follows from all steps |
-| Steps of 1000 and 1,000,000,000 | The number of frames that follows from the step |
-| Steps of 0, below 0 and above 2,147,483,648 | No frames taken or given |
+| Rates that change with every frame, with 0.5 to 3 input frames for each output frame | The tone at the position that follows from all changes |
+| 1000, 16,777,215 and 1,000,000,000 Hz to 1 Hz | The number of frames that follows from the rates |
+| Rates of 0, below 0, and more than 2,147,483,648 to 1 | Refused, and the rates before stay |
+| A restart in the middle of a sound | The first sample of the new input, exactly |
 | Any request for memory while it runs | None |
 
 The tolerance leaves room for the filter, which has 256 places between two samples and 24

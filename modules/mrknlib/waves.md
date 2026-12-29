@@ -80,8 +80,8 @@ A damaged or cut file gives an error, and you get no wave. FLAC files have a che
 block, so one wrong bit is found. WAV and QOA files have none. A wrong sample in them stays
 unnoticed.
 
-A file must also end where it says. Only a tag with the title (ID3v1 or APE) or zeros may
-follow. One cut stays unnoticed. If a FLAC file does not say how long it is and ends exactly
+A file must also end where it says. Only zeros or a whole tag with the title (ID3v1, APE or
+both) may follow. One cut stays unnoticed. If a FLAC file does not say how long it is and ends exactly
 between two blocks, you get the blocks that are there.
 
 Some programs write WAV files that break the rules a little. These load:
@@ -90,12 +90,15 @@ Some programs write WAV files that break the rules a little. These load:
 | --- | --- |
 | The size of the file is 0 or at least 0x7FFF0000, because the program did not know it yet | The whole file is read |
 | The size of the samples is at least 0x7FFF0000 for the same reason | The samples up to the end of the file |
+| The size of the file is up to 8 bytes too large, as in the `sound.wav` of raylib's examples | The samples |
+| Unknown chunks before or after the samples | The samples |
+| No filler byte after a chunk with an odd size | The samples |
+| Up to 7 bytes, zeros or a tag behind the last chunk | The samples |
 | A few bytes behind the last frame, too few for another one | The whole frames |
 | A last ADPCM block that is shorter than the others | The frames in it |
-| Unknown chunks before or after the samples | The samples |
 
-Any other size that does not fit is an error. So is a frame size that does not match the
-channels and the bits.
+Any other size that does not fit is an error. So are other bytes behind the samples, and a
+frame size that does not match the channels and the bits.
 
 ## Make a wave
 
@@ -208,9 +211,9 @@ It borrows its samples from the program. The file imports `mrknlib` itself.
 - raylib also reads the rare WAV relatives RIFX, RF64, W64 and AIFF.
 - When a lower rate cannot hold a tone, raylib only weakens it, and the rest comes back as a
   false tone. Here that only happens [near the limit](#tones-near-the-limit).
-- A change of the rate takes longer than in raylib. In a program built with `-o` it takes two
-  to four times as long, between half a second and 0.7 seconds for four minutes of stereo.
-  Without `-o` it takes about 8 seconds.
+- A change of the rate takes longer than in raylib. In a program built with `-o` it takes about
+  two to four times as long, without `-o` about 30 to 40 times. For example, four minutes of
+  stereo from 48000 to 44100 Hz took 0.9 and 9 seconds.
 - For 16-bit waves with 3, 5, 6 or 7 channels, raylib turns negative values into loud noise
   when it makes one channel of them. Here you get the average.
 - raylib turns every sound into stereo with the rate of the device. Here `sound.stream` keeps
