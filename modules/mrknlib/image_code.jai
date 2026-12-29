@@ -5,8 +5,15 @@ export_image_as_code :: (image: Image, file_name: string) -> bool, error: string
 
     start := tprint("% :: Library.Image.{width = %, height = %, mipmaps = %, format = .%, data = .[",
         constant_name(file_name, "_IMAGE"), image.width, image.height, image.mipmaps, image.format);
-    line_count := (size + BYTES_PER_LINE - 1) / BYTES_PER_LINE;
-    text_size := start.count + size * 6 + line_count * 4 + SOURCE_END.count;
+    written, error := save_library_code(file_name, start, array_view(image.data, 0, size));
+    return written, error;
+}
+
+#scope_module
+
+save_library_code :: (file_name: string, start: string, bytes: [] u8) -> bool, error: string {
+    line_count := (bytes.count + BYTES_PER_LINE - 1) / BYTES_PER_LINE;
+    text_size := start.count + bytes.count * 6 + line_count * 4 + SOURCE_END.count;
     text := string.{text_size, alloc(text_size)};
     if !text.data return false, reported("There is not enough memory for the source text.");
     defer free(text.data);
@@ -17,7 +24,7 @@ export_image_as_code :: (image: Image, file_name: string) -> bool, error: string
         end.* += part.count;
     }
     write(*end, start);
-    for array_view(image.data, 0, size) {
+    for bytes {
         write(*end, ifx it_index % BYTES_PER_LINE == 0 then "\n    0x" else " 0x");
         end[0] = HEX_DIGITS[it >> 4];
         end[1] = HEX_DIGITS[it & 15];
