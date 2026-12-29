@@ -21,8 +21,8 @@ program exits with code `0` on success. The first mismatch prints `FAIL` with th
 and exits with code `1`. A read outside the text hits a protected page and ends the program.
 The counts are those of 2026-12-26. A change to the reader can move them.
 
-Run the [glTF](gltf.md) and [IQM](iqm.md) checks too after a change to
-`model_files/shared.jai`. All three readers use it.
+Run the [glTF](gltf.md), [IQM](iqm.md), [VOX](vox.md) and [M3D](m3d.md) checks too after a
+change to `model_files/shared.jai`. All readers use it.
 
 ## Check the model
 

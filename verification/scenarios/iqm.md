@@ -21,8 +21,9 @@ program exits with code `0` on success. The first mismatch prints `FAIL` with th
 and exits with code `1`. A read outside the file data hits a protected page and ends the
 program. The counts are those of 2026-12-26. A change to the reader can move them.
 
-Run the [glTF checks](gltf.md) and the [checks of its bones](gltf-bones.md) too after a change
-to `model_files/shared.jai`. Both readers use it.
+Run the [glTF checks](gltf.md), the [checks of its bones](gltf-bones.md) and those of
+[OBJ](obj.md), [VOX](vox.md) and [M3D](m3d.md) too after a change to `model_files/shared.jai`.
+All readers use it.
 
 ## Check the model
 
