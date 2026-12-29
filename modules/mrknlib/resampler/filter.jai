@@ -21,6 +21,13 @@ make_rows :: (width: float64, most_reach: s64, memory: *float32) -> Filter {
     return filter;
 }
 
+make_short_rows :: (width: float64, reach: s64, memory: *float32) -> Filter {
+    filter := Filter.{rows = memory, places = cast(s64) ceil(PLACES_OF_SHORT_ROWS / width), reach = reach};
+    fill_rows(filter, width, FILTER.data);
+    shorten(filter, CROSSINGS * width);
+    return filter;
+}
+
 count_weights :: (width: float64, most_reach: s64) -> s64 {
     filter := shape_of(width, most_reach);
     return (filter.places + 1) * filter.reach;
@@ -74,9 +81,12 @@ PLACES :: 256;
 #import "Math";
 
 LANES :: 4;
+PLACES_OF_SHORT_ROWS :: 64;
 WINDOW_SHAPE :: 8.0;
 FILTER :: #run make_filter();
 ROWS_OF_WIDTH_ONE :: #run make_rows_of_width_one();
+WINDOW_PLACES :: 512;
+WINDOW :: #run make_window();
 
 Side :: struct {
     nearest: *float32;
@@ -107,6 +117,28 @@ fill_rows :: (filter: Filter, width: float64, weights: *float32) {
             target += 1;
         }
     }
+}
+
+shorten :: (filter: Filter, long_reach: float64) #no_abc {
+    weights := filter.rows;
+    side := cast(float64) weights[0] / 2;
+    for row: 0..filter.places {
+        for 0..filter.reach - 1 {
+            distance := cast(float64) row / filter.places + it;
+            weights[it] *= read_window(distance / filter.reach) / read_window(distance / long_reach);
+            if row side += weights[it];
+        }
+        weights += filter.reach;
+    }
+    volume := cast(float32) (filter.places / (2 * side));
+    for 0..(filter.places + 1) * filter.reach - 1 filter.rows[it] *= volume;
+}
+
+read_window :: inline (x: float64) -> float32 #no_abc {
+    values := WINDOW.data;
+    place := x * WINDOW_PLACES;
+    whole := min(cast(s64) place, WINDOW_PLACES - 1);
+    return values[whole] + (values[whole + 1] - values[whole]) * cast(float32) (place - whole);
 }
 
 add_side :: (sums: *[$CHANNELS] float32, side: Side, channel: s64) #no_abc {
@@ -142,6 +174,12 @@ make_filter :: () -> [CROSSINGS * PLACES + 1] float32 {
     filter: [CROSSINGS * PLACES + 1] float32;
     for * filter it.* = cast(float32) filter_at(it_index);
     return filter;
+}
+
+make_window :: () -> [WINDOW_PLACES + 1] float32 {
+    values: [WINDOW_PLACES + 1] float32;
+    for * values it.* = cast(float32) window(cast(float64) it_index / WINDOW_PLACES);
+    return values;
 }
 
 make_rows_of_width_one :: () -> [(PLACES + 1) * CROSSINGS] float32 {

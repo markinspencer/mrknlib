@@ -65,8 +65,13 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 
 The module `mrknlib/resampler` takes samples in pieces and keeps what it needs between them.
 The two rates decide how many input frames go into one output frame. Whole rates never round,
-so the place in the sound stays exact. Up to 8 input frames for each output frame the filter
-grows with the rates. Above that the pitch stays right, but false tones can appear.
+so the place in the sound stays exact.
+
+The output holds tones up to half of its rate. Up to 8 input frames for each output frame the
+filter grows with the rates. So tones up to 0.9 of this limit stay, and those from 1.1 times the
+limit are silent. Above 8 the filter keeps its 192 frames on each side. Then the room around the
+limit is a 140th of the input rate on each side, at any ratio. Inside it tones get weaker, and
+those above the limit come back as false tones.
 
 | Check | Expected |
 | --- | --- |
@@ -78,6 +83,7 @@ grows with the rates. Above that the pitch stays right, but false tones can appe
 | Five channels | Each channel as if it were alone |
 | Tones up to 0.9 of the limit between 8000 and 96000 Hz | The same tone. No sample is off by more than a 500th of its height. |
 | Tones from 1.1 times the limit | Silence within the same tolerance |
+| Tones with 8.01, 16, 32, 100 and 1000 input frames for each output frame | The same tone up to a 140th of the input rate below the limit, silence from a 140th above it, and a constant level at any ratio. The same tolerance. |
 | Rates that change with every frame, with 0.5 to 3 input frames for each output frame | The tone at the position that follows from all changes |
 | 480 frames at 16,000 Hz: 958 frames at 48,000 Hz, 320 at 32,000 Hz, the rest at 48,000 Hz | 1280 frames in all |
 | 1 to 5 frames, given at one rate, at a second and again at the first, for all pairs of four usual rates | The number of frames that whole-number arithmetic gives |
@@ -88,7 +94,8 @@ grows with the rates. Above that the pitch stays right, but false tones can appe
 | Any request for memory while it runs | None |
 
 The tolerance leaves room for the filter, which has 256 places between two samples and 24
-samples on each side.
+samples on each side. Above 8 input frames for each output frame, it has 64 places for each
+output frame.
 
 A new output rate can put the place between two of its steps, where it must be rounded. Then a
 place within 2^-20 of a step counts as that step. Rounding moves it by at most 2^-51 times the

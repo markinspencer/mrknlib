@@ -190,6 +190,51 @@ check_tones :: () {
     print("Tones\n");
 }
 
+height_of_tone :: (ratio: float64, cycles_per_frame: float64) -> height: float64, difference: float64 {
+    FRAMES :: 100;
+    state, error := resampler.open(1, ratio, 1);
+    require(!error, error);
+    defer resampler.close(*state);
+    input: [4096] float32;
+    output: [FRAMES] float32;
+    first, count := 0, 0;
+    while count < FRAMES {
+        for * input it.* = cast(float32) (VOLUME * cos(TAU * cycles_per_frame * (first + it_index)));
+        taken, given := convert(*state, input, array_view(output, count), false);
+        require(taken || given, "a ratio of % stops after % frames", ratio, count);
+        first += taken;
+        count += given;
+    }
+    height, difference: float64;
+    for FRAMES / 2..FRAMES - 1 {
+        height = max(height, abs(output[it]));
+        difference = max(difference, abs(output[it] - VOLUME * cos(TAU * cycles_per_frame * ratio * it)));
+    }
+    return height, difference;
+}
+
+check_high_ratios :: () {
+    EDGE :: 1.0 / 140;
+    FILE_RATE :: 192000.0;
+    for ratio: float64.[8.01, 16, 32, 100, 1000] {
+        limit := 0.5 / ratio;
+        tones, silent := 0, 0;
+        for cycles: float64.[0, limit / 4, 500 / FILE_RATE, 4000 / FILE_RATE, 5000 / FILE_RATE, 8000 / FILE_RATE, 10000 / FILE_RATE,
+            16000 / FILE_RATE, 19000 / FILE_RATE, 20000 / FILE_RATE, limit + EDGE, limit + EDGE * 1.7, limit * 2 + EDGE, 0.31, 0.499] {
+            height, difference := height_of_tone(ratio, cycles);
+            if cycles == 0 || cycles <= limit - EDGE {
+                require(difference < MOST_DIFFERENCE, "a tone of % turns per frame differs by % at a ratio of %", cycles, difference, ratio);
+                tones += 1;
+            } else if cycles >= limit + EDGE {
+                require(height < MOST_DIFFERENCE, "a tone of % turns per frame has the height % at a ratio of %", cycles, height, ratio);
+                silent += 1;
+            }
+        }
+        require(tones >= 1 && silent >= 8, "% tones and % silent tones are too few", tones, silent);
+    }
+    print("High ratios\n");
+}
+
 check_changing_rates :: () {
     FRAMES :: 20000;
     CYCLES_PER_FRAME :: 0.1;
@@ -306,6 +351,7 @@ main :: () {
     check_long_streams();
     check_channels();
     check_tones();
+    check_high_ratios();
     check_changing_rates();
     check_orders_of_rates();
     check_unusual_rates();

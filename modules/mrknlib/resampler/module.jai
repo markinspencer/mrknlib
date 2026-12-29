@@ -31,7 +31,7 @@ open :: (channels: s64, input_rate: float64 = 1, output_rate: float64 = 1) -> Re
 set_rates :: (resampler: *Resampler, input_rate: float64, output_rate: float64) -> ok: bool {
     if !can_convert(input_rate, output_rate) return false;
     if input_rate == resampler.input_rate && output_rate == resampler.output_rate return true;
-    if !set_width(resampler, clamp(input_rate / output_rate, 1, MOST_WIDTH)) return false;
+    if !set_width(resampler, max(input_rate / output_rate, 1)) return false;
     if output_rate != resampler.output_rate && resampler.output_rate {
         part := near_whole_step(resampler.part * output_rate / resampler.output_rate);
         if part >= output_rate {
@@ -106,9 +106,9 @@ close :: (resampler: *Resampler) {
 
 MOST_STEP :: 2147483648.0;
 SAME_STEP :: 1.0 / (1 << 20);
-MOST_WIDTH :: 8;
-MOST_REACH :: CROSSINGS * MOST_WIDTH;
-MOST_WEIGHTS :: (PLACES / MOST_WIDTH + 2) * (MOST_REACH + 1);
+WIDTH_OF_MOST_REACH :: 8;
+MOST_REACH :: CROSSINGS * WIDTH_OF_MOST_REACH;
+MOST_WEIGHTS :: (PLACES / WIDTH_OF_MOST_REACH + 2) * (MOST_REACH + 1);
 MOST_KEPT :: 4 * MOST_REACH;
 
 can_convert :: (input_rate: float64, output_rate: float64) -> bool {
@@ -127,7 +127,8 @@ set_width :: (resampler: *Resampler, width: float64) -> ok: bool {
         if !resampler.rows return false;
     }
     resampler.width = width;
-    resampler.filter = make_rows(width, MOST_REACH, resampler.rows);
+    if width > WIDTH_OF_MOST_REACH resampler.filter = make_short_rows(width, MOST_REACH, resampler.rows);
+    else resampler.filter = make_rows(width, MOST_REACH, resampler.rows);
     return true;
 }
 
