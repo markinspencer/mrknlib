@@ -32,7 +32,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
 The only allowed Direct3D 12 message is warning 820 about a clear value.
 
-Expect 48 matches and `PASS shaders on meshes` for each renderer.
+Expect 51 matches and `PASS shaders on meshes` for each renderer.
 On Vulkan, check that `VK_LAYER_KHRONOS_validation` loaded and reported no errors or warnings. The
 [fixture](../fixtures/mesh_shaders.jai) runs everything three times: at 400 by 200, after a
 resize to 420 by 240, and at 400 by 200 in a second window. Everything in magenta must stay
@@ -54,12 +54,18 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 | `shader-mode-and-material` | `begin_shader_mode` changes cubes but no meshes. A shader in a material changes its mesh but no cubes. Depth, blending and the scissor rectangle work as without a shader. |
 | `released`, `after-released` | A mesh, its texture and its shader are released while the drawing waits. The square still shows. A shader that was taken out of the material first stays loaded. The old mesh and the old texture cannot be drawn or released again, and a new mesh with a new texture draws in the same frame. |
 | `copies` | 2,000 copies show their number `gl_InstanceID` on the left and their tint on the right. The right ones are drawn 5,000 pixels outside the view, and the shader moves them back. The upper half is drawn with `cull = true` and the lower half without it. Changing the lists after a call changes nothing. |
+| `neighbors` | In the first row the third square is clipped to half its width and the fifth has only the lower right triangle. The next two rows sample the same two texels through a material map and through the fallback texture. Each row starts red, purple, blue. The fallback then changes from green to red. The fourth row has six green squares in groups of two, two, one and one. The last row shows two green render textures. |
 | `numbers-of-vertices` | `gl_VertexID` counts from 0 in each mesh and in each copy, also after a shape with a shader. |
 | `models` | A model with two materials, a model turned by 90 degrees, and a tint. A model with an unloaded shader or texture in its second material draws nothing, also not its first mesh. An unloaded shader in `begin_shader_mode` does not matter for models. |
 | `refused` | Refused draws leave the squares before and after them alone. |
 | `after-canceled` | Nothing from two discarded frames shows. |
 | `bones` | A square whose upper bone turned by 90 degrees and moved shows the same place and normal twice: moved by the shader through `boneMatrices`, and by `update_model_animation` for a shader that does not read them. |
 | `bones-after-a-refused-model` | A model whose second mesh is refused does not change the pose of the next mesh with the same shader. A model with 0 triangles does not change the drawing before it. After a drawn model with two shaders the next mesh has its pose with either of them. |
+
+In `neighbors`, the two texels are red and blue at intensity 200. With repeat, the sample at
+`(1.125, 0.5)` wraps to a quarter of a texel from the left edge. Point filtering selects red.
+Bilinear filtering mixes three parts red with one part blue, giving (150, 0, 50). With clamp,
+the same sample sees only the rightmost texel.
 
 `filters-of-one-texture` may differ by 3 of 255. One texture with three levels changes its filter
 between the draws of one frame. Each panel reads it at a level of detail of 1.25 and a quarter of
@@ -107,6 +113,9 @@ In a disposable copy of the project, make one of these changes at a time.
 | Give meshes the shader of `begin_shader_mode` | `shader-mode-and-material` |
 | Let `unload_material` keep the shader | The check after `released` |
 | Leave out the tints, start them again after 1,024 copies or skip copies outside the view | `copies` |
+| Reuse the previous scissor, triangle count or render texture | `neighbors` row 1 or 5 |
+| Reuse a texture filter, wrap mode or fallback texture | `neighbors` row 2 or 3 |
+| Reuse a group of instances, even with just one copy | `neighbors` row 4 |
 | Draw a texture with the filter of the draw before | `filters-of-one-texture` |
 | Keep the meshes that were drawn before the refused one | `models` |
 | Give the bone matrices by rows, or move the vertices twice | `bones` |

@@ -616,6 +616,96 @@ model_of :: (meshes: [] Mesh, materials: [] Material) -> Model {
     return .{transform = matrix_identity(), meshes = array_copy(meshes,, temp), materials = array_copy(materials,, temp), mesh_material = materials_of_meshes};
 }
 
+check_neighboring_draws :: () {
+    SAMPLE :: #string GLSL
+#version 330
+uniform sampler2D picture;
+out vec4 finalColor;
+void main() { finalColor = texture(picture, vec2(1.125, 0.5)); }
+GLSL
+    sample := shader_from("", SAMPLE);
+    sample.locs[ShaderLocationIndex.MAP_SPECULAR] = location(sample, "picture");
+    copies := shader_from(COPIES, SHOW_SHADE);
+    pixels := u8.[200, 0, 0, 255, 0, 0, 200, 255];
+    pair, error := load_texture_from_image(.{data = pixels, width = 2, height = 1});
+    check(!error, error);
+    green := solid_texture(PURE_GREEN);
+    accept(#code set_texture_filter(green, .POINT));
+    accept(#code set_texture_wrap(green, .REPEAT));
+    mapped := material_with(sample);
+    mapped.maps[MaterialMapIndex.SPECULAR].texture = pair;
+    fallback := material_with(sample, texture = pair);
+    solid := material_with(swap, PURE_GREEN);
+    targets := RenderTexture2D.[new_target(20, 20), new_target(20, 20)];
+
+    start_frame();
+    begin_view();
+    draw_square(solid, 10, 10, 20, 20);
+    draw_square(solid, 40, 10, 20, 20);
+    accept(#code begin_scissor_mode(70, 10, 10, 20));
+    draw_square(solid, 70, 10, 20, 20);
+    accept(#code end_scissor_mode());
+    draw_square(solid, 100, 10, 20, 20);
+    half := quad;
+    half.triangle_count = 1;
+    accept(#code draw_mesh(half, solid, place(129.75, 10, 20.5, 20.5)));
+    draw_square(solid, 160, 10, 20, 20);
+    for x: int.[10, 40, 100, 160] paint(*expected, x, 10, 20, 20, PURE_GREEN);
+    paint(*expected, 70, 10, 10, 20, PURE_GREEN);
+    for row: 0..19 for column: 20 - row..19 paint(*expected, 130 + column, 10 + row, 1, 1, PURE_GREEN);
+
+    for material: Material.[mapped, fallback] {
+        y := 40 + 30 * it_index;
+        accept(#code set_texture_filter(pair, .POINT));
+        accept(#code set_texture_wrap(pair, .REPEAT));
+        draw_square(material, 10, y, 20, 20);
+        accept(#code set_texture_filter(pair, .BILINEAR));
+        draw_square(material, 40, y, 20, 20);
+        accept(#code set_texture_wrap(pair, .CLAMP));
+        draw_square(material, 70, y, 20, 20);
+        paint(*expected, 10, y, 20, 20, .{200, 0, 0, 255});
+        paint(*expected, 40, y, 20, 20, .{150, 0, 50, 255});
+        paint(*expected, 70, y, 20, 20, .{0, 0, 200, 255});
+    }
+    accept(#code set_texture_filter(pair, .POINT));
+    accept(#code set_texture_wrap(pair, .REPEAT));
+    draw_square(material_with(sample, texture = green), 100, 70, 20, 20);
+    draw_square(fallback, 130, 70, 20, 20);
+    paint(*expected, 100, 70, 20, 20, PURE_GREEN);
+    paint(*expected, 130, 70, 20, 20, .{200, 0, 0, 255});
+
+    instanced := material_with(copies, PURE_GREEN);
+    accept(#code draw_mesh_instanced(quad, instanced, .[place(10, 100, 20, 20), place(40, 100, 20, 20)]));
+    accept(#code draw_mesh_instanced(quad, instanced, .[place(70, 100, 20, 20), place(100, 100, 20, 20)]));
+    accept(#code draw_mesh_instanced(quad, instanced, .[place(130, 100, 20, 20)]));
+    accept(#code draw_mesh_instanced(quad, instanced, .[place(160, 100, 20, 20)]));
+    for i: 0..5 paint(*expected, 10 + 30 * i, 100, 20, 20, PURE_GREEN);
+    end_view();
+
+    for targets {
+        begin_target(it, BACKGROUND);
+        accept(#code end_texture_mode());
+    }
+    for targets {
+        accept(#code begin_texture_mode(it));
+        begin_target_view(it);
+        draw_square(solid, 0, 0, 20, 20);
+        end_view();
+        accept(#code end_texture_mode());
+    }
+    for targets {
+        x := 10 + 30 * it_index;
+        accept(#code draw_texture(it.texture, xx x, 130));
+        paint(*expected, x, 130, 20, 20, PURE_GREEN);
+    }
+    show("neighbors");
+    for targets accept(#code unload_render_texture(it));
+    accept(#code unload_texture(pair));
+    accept(#code unload_texture(green));
+    accept(#code unload_shader(sample));
+    accept(#code unload_shader(copies));
+}
+
 check_filters_of_one_texture :: () {
     LEVEL_OF_DETAIL :: 1.25;
     COLUMN :: 0.375;
@@ -1067,6 +1157,7 @@ check_all :: (name: string) {
     check_shader_mode_and_material();
     check_releases_while_draws_wait();
     check_copies();
+    check_neighboring_draws();
     check_filters_of_one_texture();
     check_numbers_of_vertices();
     check_models();
