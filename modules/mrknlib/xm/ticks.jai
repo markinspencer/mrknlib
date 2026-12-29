@@ -82,7 +82,6 @@ has_vibrato :: (slot: *Slot) -> bool {
 run_volume_column :: (reader: *Reader, voice: *Voice) {
     column := voice.slot.volume;
     value := column & 0xf;
-    is_first := !reader.song.tick;
     if column >> 4 == {
         case 0x1; #through;
         case 0x2; #through;
@@ -97,11 +96,11 @@ run_volume_column :: (reader: *Reader, voice: *Voice) {
         case 0xb;
             voice.in_vibrato = false;
             shake_pitch(reader, voice);
-        case 0xc; if is_first voice.panning = cast(float32) value / 15;
+        case 0xc; if !reader.song.tick voice.panning = cast(float32) value / 15;
         case 0xd; change_panning(voice, value);
         case 0xe; change_panning(voice, value << 4);
         case 0xf;
-            if is_first remember(*voice.slide_to_note, (value << 4) | value);
+            remember(*voice.slide_to_note, (value << 4) | value);
             slide_to_note(reader, voice);
     }
 }

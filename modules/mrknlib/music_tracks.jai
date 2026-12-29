@@ -73,9 +73,7 @@ has_ended :: (track: *Track, voice: *mixing.Voice) -> bool {
 }
 
 frame_heard :: (track: *Track, voice: *mixing.Voice) -> s64 {
-    played := mixing.frames_played(voice);
-    if track.ended played = min(played, track.end);
-    return frame_at(track, played);
+    return frame_at(track, mixing.frames_played(voice));
 }
 
 seconds :: (track: *Track, frames: s64) -> float32 {

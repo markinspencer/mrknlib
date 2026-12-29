@@ -17,8 +17,6 @@ place_of :: (period: s64) -> s64 {
     return 0;
 }
 
-LAST_PLACE :: PERIODS.count * FINE_STEPS - 1;
-
 #scope_file
 
 PERIODS :: u16.[

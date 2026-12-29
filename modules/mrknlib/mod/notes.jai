@@ -65,8 +65,8 @@ start_arpeggio :: (voice: *Voice, parameter: u8) {
     place := place_of(voice.period);
     voice.arpeggio_step = 0;
     voice.arpeggio[0] = voice.period;
-    voice.arpeggio[1] = period_at(min(place + (parameter >> 4) * FINE_STEPS, LAST_PLACE));
-    voice.arpeggio[2] = period_at(min(place + (parameter & 0xf) * FINE_STEPS, LAST_PLACE));
+    voice.arpeggio[1] = period_at(place + (parameter >> 4) * FINE_STEPS);
+    voice.arpeggio[2] = period_at(place + (parameter & 0xf) * FINE_STEPS);
 }
 
 start_extended_effect :: (voice: *Voice, effect: u8, parameter: u8) {
