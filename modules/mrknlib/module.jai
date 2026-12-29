@@ -54,6 +54,7 @@ Color :: struct {
 #load "font.jai";
 #load "font_atlas.jai";
 #load "font_texture.jai";
+#load "font_code.jai";
 #load "font_files/builtin.jai";
 #load "font_files/builtin_masks.jai";
 #load "font_files/bdf.jai";
