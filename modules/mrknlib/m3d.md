@@ -153,7 +153,9 @@ Labels, notes and the preview picture are ignored without a warning.
   example `seagull.m3d` cannot be seen for that reason. Here it can.
 - raylib looks for pictures in the folder in which the program runs, and reads only PNG files.
   It also opens pictures outside that folder.
-- raylib calculates missing normals with an approximation. They differ by up to 0.002.
+- raylib calculates missing normals with an approximation. They differ by up to 0.002. If only
+  some triangles lack them, raylib also uses memory that it has not cleared, so the normals
+  change from one start of the program to the next.
 - raylib turns bones between two keyframes with an approximation. In its examples that is
   up to 0.3 degrees.
 - raylib adds empty meshes for materials that no triangle uses.
