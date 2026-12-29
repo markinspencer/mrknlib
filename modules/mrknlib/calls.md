@@ -926,7 +926,7 @@ numbers fail.
 | `is_audio_device_ready :: () -> bool` | Whether the output is open. | `IsAudioDeviceReady` |
 | `set_master_volume :: (volume: float32) -> bool, string` | Volume of everything. **Sound** | `SetMasterVolume` |
 | `get_master_volume :: () -> float32` | Volume of everything. 0 without an open output. | `GetMasterVolume` |
-| `load_sound :: (file_name: string) -> Sound, string` | Loads a WAV, QOA or FLAC file with up to 8 channels. Free it with `unload_sound`. **Sound** | `LoadSound` |
+| `load_sound :: (file_name: string) -> Sound, string` | Loads a WAV, OGG, MP3, QOA or FLAC file with up to 8 channels. Free it with `unload_sound`. **Sound** | `LoadSound` |
 | `load_sound_from_wave :: (wave: Wave) -> Sound, string` | A sound with a copy of the samples, for up to 8 channels. You can free the wave right away. Free the sound with `unload_sound`. **Sound** | `LoadSoundFromWave` |
 | `load_sound_alias :: (source: Sound) -> Sound, string` | A second sound with the same samples, to play one sound over itself. The original can go first. Free it with `unload_sound_alias`. **Sound** | `LoadSoundAlias` |
 | `is_sound_valid :: (sound: Sound) -> bool` | Whether the sound is loaded. | `IsSoundValid` |
@@ -944,7 +944,7 @@ Guide: [Waves](waves.md). These calls need neither a window nor an open device.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `load_wave :: (file_name: string) -> Wave, string` | Loads a WAV, QOA or FLAC file with 16 bits for each sample. Fails for a damaged file. Free it with `unload_wave`. | `LoadWave` |
+| `load_wave :: (file_name: string) -> Wave, string` | Loads a WAV, OGG, MP3, QOA or FLAC file. MP3 files give `float32` samples, the others 16 bits. Fails for a damaged file. Free it with `unload_wave`. | `LoadWave` |
 | `load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, string` | A wave from the bytes of a file. `file_type` is the ending, such as `".wav"`. It counts only if the first bytes are unknown. Free it with `unload_wave`. | `LoadWaveFromMemory` |
 | `is_wave_valid :: (wave: Wave) -> bool` | Whether the length, the format and the data fit together. | `IsWaveValid` |
 | `unload_wave :: (wave: Wave)` | Frees the samples. Does nothing to a wave that borrows them. Call it once. | `UnloadWave` |

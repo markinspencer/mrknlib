@@ -24,10 +24,10 @@ The [decoder fixture](../../../verification/fixtures/wave.jai) imports `mrknlib/
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadWave` | `load_wave(file_name)` | Both | R7 | WAV, QOA and FLAC files. MP3 and OGG come with R7. |
+| `LoadWave` | `load_wave(file_name)` | Both | R7 | WAV, OGG, MP3, QOA and FLAC files. |
 | `LoadWaveFromMemory` | `load_wave_from_memory(file_type, file_data)` | Both | R7 | The same files as `LoadWave`. |
 | `IsWaveValid` | `is_wave_valid(wave)` | Both | R7 | |
-| `LoadSound` | `load_sound(file_name)` | Both | R7 | WAV, QOA and FLAC files. MP3 and OGG come with R7. |
+| `LoadSound` | `load_sound(file_name)` | Both | R7 | The same files as `LoadWave`. |
 | `LoadSoundFromWave` | `load_sound_from_wave(wave)` | Both | R7 | |
 | `LoadSoundAlias` | `load_sound_alias(source)` | Both | R7 | |
 | `IsSoundValid` | `is_sound_valid(sound)` | Both | R7 | |

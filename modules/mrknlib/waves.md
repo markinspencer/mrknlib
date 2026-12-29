@@ -61,26 +61,31 @@ the wave. Free the list with `array_free`.
 
 ## Load a file
 
-`load_wave`, `load_wave_from_memory` and `load_sound` read the same files. All of these give
-samples with 16 bits.
+`load_wave`, `load_wave_from_memory` and `load_sound` read the same files. MP3 files give
+`float32` samples, all others samples with 16 bits.
 
 | File | What is read |
 | --- | --- |
 | WAV | PCM with 8, 16, 24 or 32 bits, float with 32 or 64 bits, A-law, mu-law, MS ADPCM and IMA ADPCM, with up to 256 channels |
 | QOA | Files that say how long they are, with up to 8 channels |
 | FLAC | 4 to 24 bits, with up to 8 channels |
+| MP3 | MPEG 1, 2 and 2.5, layers I to III, with a fixed or a changing bit rate |
+| OGG | The first Vorbis sound in the file. Opus and other sounds in an OGG file give an error that names them. |
 
 - The first bytes decide the format, so a FLAC file named `voice.wav` loads. If they are
   unknown, the ending of the name or `file_type` decides. `".wav"` and `"wav"` both work.
-- MP3 and OGG files give an error for now. It names the format.
+  Many MP3 files have no such first bytes, so an MP3 file needs the right name.
 - A wave can have up to 2 GiB of samples.
 - Files go through the [file callbacks](files.md#callbacks), so sounds can come from a package.
 
-A damaged or cut file gives an error, and you get no wave. FLAC files have a checksum for every
-block, so one wrong bit is found. WAV and QOA files have none. A wrong sample in them stays
-unnoticed.
+A damaged file gives an error, and you get no wave. FLAC and OGG files have checksums, so one
+wrong bit is found. WAV, QOA and MP3 files have none that help here. A wrong sample in them
+stays unnoticed.
 
-A file must also end where it says. Only zeros or a whole tag with the title (ID3v1, APE or
+A cut file is an error too, except for MP3 and OGG. There you get the sound up to the cut. The
+same goes for an OGG file whose last or second to last page is damaged.
+
+A WAV, QOA or FLAC file must also end where it says. Only zeros or a whole tag with the title (ID3v1, APE or
 both) may follow. One cut stays unnoticed. If a FLAC file does not say how long it is and ends exactly
 between two blocks, you get the blocks that are there.
 
@@ -204,9 +209,12 @@ It borrows its samples from the program. The file imports `mrknlib` itself.
 
 ## Differences from raylib
 
-- raylib plays the good part of a damaged or cut file. Here such a file is an error. The same
-  goes for a file with a wrong length or other bytes behind its end, and for a FLAC file that
-  changes its channels or bits in the middle.
+- raylib plays the good part of a damaged or cut file. Here such a file is an error, except for
+  [cut MP3 and OGG files](#load-a-file). The same goes for a file with a wrong length or other
+  bytes behind its end, and for a FLAC file that changes its channels or bits in the middle.
+- raylib reads OGG files with six channels wrongly and refuses those of very old encoders. Both
+  load here.
+- An MP3 file with an APE tag loses its last part in raylib.
 - raylib leaves out FLAC unless you build it with its switch.
 - raylib also reads the rare WAV relatives RIFX, RF64, W64 and AIFF.
 - When a lower rate cannot hold a tone, raylib only weakens it, and the rest comes back as a

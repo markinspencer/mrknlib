@@ -437,7 +437,7 @@ main :: () {
 | `close_audio_device()` | Stops and frees every sound and closes the output |
 | `is_audio_device_ready()` | Whether the output is open |
 | `ok, error := set_master_volume(volume)`, `get_master_volume()` | The volume of everything |
-| `sound, error := load_sound(file_name)` | Loads a WAV, QOA or FLAC file |
+| `sound, error := load_sound(file_name)` | Loads a WAV, OGG, MP3, QOA or FLAC file |
 | `sound, error := load_sound_from_wave(wave)` | Makes a sound of a [wave](waves.md) |
 | `ok, error := update_sound(sound, data, frame_count)` | [Replaces the samples](waves.md#play-a-wave) |
 | `alias, error := load_sound_alias(sound)` | A second sound that shares the samples |
@@ -495,8 +495,8 @@ Copy them before you reset it.
 
 ### Sound files
 
-`load_sound` reads [WAV, QOA and FLAC files](waves.md#load-a-file) with up to 8
-channels and any rate. A sound keeps its samples as `float32` with the rate and the
+`load_sound` reads [WAV, OGG, MP3, QOA and FLAC files](waves.md#load-a-file) with up
+to 8 channels and any rate. A sound keeps its samples as `float32` with the rate and the
 channels of the file. A damaged file gives an error.
 
 To change, save or make a sound, use a [wave](waves.md). It needs no open device.
@@ -509,4 +509,4 @@ To change, save or make a sound, use a [wave](waves.md). It needs no open device
 | Text | The space between lines, drawing single characters |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
-| Sound | Music, MP3 and OGG files, pitch, pan and pause |
+| Sound | Music, pitch, pan and pause |
