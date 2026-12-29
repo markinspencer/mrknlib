@@ -9,6 +9,7 @@ Source :: struct {
     can_seek: bool;
 
     read: (reader: *void, samples: *void, frames: s64) -> frames: s64, damaged: bool;
+    is_at_end: (reader: *void) -> bool;
     seek: (reader: *void, frame: s64);
     repeat: (reader: *void) -> frame: s64;
     close: (reader: *void);
@@ -23,10 +24,10 @@ open_source :: (file_type: string, data: [] u8) -> Source, error: string {
         case .OGG;  return open_recording(data, vorbis.open, vorbis.read, vorbis.seek, vorbis.close);
         case .XM;
             song, error := xm.open(data, cast(s32) audio.mixer.rate);
-            return open_song(song, error, xm.read, xm.restart, xm.repeat, xm.close);
+            return open_song(song, error, xm.read, xm.is_at_end, xm.restart, xm.repeat, xm.close);
         case .MOD;
             song, error := mod.open(data);
-            return open_song(song, error, mod.read, mod.restart, mod.repeat, mod.close);
+            return open_song(song, error, mod.read, mod.is_at_end, mod.restart, mod.repeat, mod.close);
     }
     return .{}, "The bytes do not start like a known music file.";
 }
@@ -56,6 +57,10 @@ open_recording :: (data: [] u8, open: (bytes: [] u8) -> ($Reader, string),
         given := read(typed, .{frames * typed.channels, xx samples});
         return given, blocks.stopped_at_damage(typed, frames, given);
     };
+    source.is_at_end = (reader: *void) -> bool {
+        typed := cast(*Reader) reader;
+        return typed.position == typed.frame_count;
+    };
     source.seek = (reader: *void, frame: s64) { seek(xx reader, frame); };
     source.repeat = (reader: *void) -> s64 {
         seek(xx reader, 0);
@@ -70,6 +75,7 @@ open_recording :: (data: [] u8, open: (bytes: [] u8) -> ($Reader, string),
 
 open_song :: (opened: $Song, error: string,
               $read: (song: *Song, samples: [] Song.Sample) -> s64,
+              $is_at_end: (song: *Song) -> bool,
               $restart: (song: *Song),
               $repeat: (song: *Song) -> s64,
               $close: (song: *Song)) -> Source, error: string {
@@ -79,6 +85,7 @@ open_song :: (opened: $Song, error: string,
         song := cast(*Song) reader;
         return read(song, .{frames * song.channels, xx samples}), false;
     };
+    source.is_at_end = (reader: *void) -> bool { return is_at_end(xx reader); };
     source.seek = (reader: *void, frame: s64) { restart(xx reader); };
     source.repeat = (reader: *void) -> s64 { return repeat(xx reader); };
     source.close = (reader: *void) {

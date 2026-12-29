@@ -40,15 +40,18 @@ open :: (bytes: [] u8) -> Reader, error: string {
 read :: (reader: *Reader, samples: [] Reader.Sample) -> frames: s64 {
     wanted := samples.count / 2;
     done := 0;
-    while done < wanted {
-        if !reader.song.frames_to_event start_event(reader);
-        if reader.has_returned break;
+    while done < wanted && !is_at_end(reader) {
         frames := min(wanted - done, reader.song.frames_to_event);
         mix_voices(reader, array_view(samples, done * 2, frames * 2));
         reader.song.frames_to_event -= frames;
         done += frames;
     }
     return done;
+}
+
+is_at_end :: (reader: *Reader) -> bool {
+    if !reader.song.frames_to_event start_event(reader);
+    return reader.has_returned;
 }
 
 repeat :: (reader: *Reader) -> frame: s64 {

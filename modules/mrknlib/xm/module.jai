@@ -45,15 +45,18 @@ read :: (reader: *Reader, samples: [] Reader.Sample) -> frames: s64 {
     wanted := samples.count / 2;
     memset(samples.data, 0, samples.count * size_of(Reader.Sample));
     done := 0;
-    while done < wanted {
-        if !reader.frames_in_tick start_tick(reader);
-        if reader.has_returned break;
+    while done < wanted && !is_at_end(reader) {
         frames := min(wanted - done, reader.frames_in_tick);
         mix_voices(reader, array_view(samples, done * 2, frames * 2));
         reader.frames_in_tick -= frames;
         done += frames;
     }
     return done;
+}
+
+is_at_end :: (reader: *Reader) -> bool {
+    if !reader.frames_in_tick start_tick(reader);
+    return reader.has_returned;
 }
 
 repeat :: (reader: *Reader) -> frame: s64 {

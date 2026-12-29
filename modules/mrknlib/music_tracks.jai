@@ -8,6 +8,7 @@ Track :: struct {
 
     queued: s64;
     places: [..] Place;
+    looping: bool;
     ended: bool;
     damaged: bool;
     end: s64;
@@ -69,7 +70,7 @@ stop_track :: (track: *Track, voice: *mixing.Voice) {
 }
 
 has_ended :: (track: *Track, voice: *mixing.Voice) -> bool {
-    return track.ended && mixing.frames_played(voice) >= track.end;
+    return !goes_on(track) && mixing.frames_played(voice) >= track.end;
 }
 
 frame_heard :: (track: *Track, voice: *mixing.Voice) -> s64 {
@@ -82,10 +83,11 @@ seconds :: (track: *Track, frames: s64) -> float32 {
 
 refill :: (track: *Track, voice: *mixing.Voice, looping: bool) -> error: string {
     forget_places(track, mixing.frames_played(voice));
+    track.looping = looping;
     error := "";
     while !error && mixing.has_room(voice) {
         frames: s64;
-        frames, error = decode_block(track, voice.buffers.frames, looping);
+        frames, error = decode_block(track, voice.buffers.frames);
         conversion := queue_block(track, voice, frames);
         if conversion error = conversion;
     }
@@ -110,21 +112,20 @@ free_track :: (track: *Track) {
     free(track);
 }
 
-decode_block :: (track: *Track, wanted: s64, looping: bool) -> frames: s64, error: string {
+goes_on :: (track: *Track) -> bool {
+    return !track.ended || (track.looping && !track.damaged);
+}
+
+decode_block :: (track: *Track, wanted: s64) -> frames: s64, error: string {
     source := *track.source;
     done := 0;
-    while done < wanted {
-        if track.ended {
-            if track.damaged || !looping break;
-            track.ended = false;
-            array_add(*track.places, .{track.queued + done, source.repeat(source.reader)});
-        }
+    while done < wanted && goes_on(track) {
+        if track.ended array_add(*track.places, .{track.queued + done, source.repeat(source.reader)});
         frames, damaged := source.read(source.reader, track.block.data + done * frame_size(source), wanted - done);
         done += frames;
-        if done == wanted break;
-        track.ended = true;
-        track.end = track.queued + done;
+        track.ended = damaged || source.is_at_end(source.reader);
         track.damaged = damaged;
+        track.end = track.queued + done;
         if damaged return done, tprint("The music is damaged after % seconds and ends there.", seconds(track, frame_at(track, track.end)));
     }
     return done, "";

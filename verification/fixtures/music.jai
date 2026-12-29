@@ -198,6 +198,72 @@ check_ends :: () {
     print("Ends\n");
 }
 
+Song_File :: struct {
+    type: string;
+    bytes: [] u8;
+}
+
+files_of_all_formats :: () -> [] Song_File {
+    song := song_in_two_parts();
+    files := Song_File.[
+        .{"wav", encoded(tone_wave(), "seconds.wav")},
+        .{"qoa", encoded(tone_wave(), "seconds.qoa")},
+        .{"flac", tone_file("seconds.flac")},
+        .{"mp3", tone_file("seconds.mp3")},
+        .{"ogg", tone_file("seconds.ogg")},
+        .{"xm", xm_file(song)},
+        .{"mod", mod_file(song, "M.K.")}
+    ];
+    return array_copy(files,, temp);
+}
+
+is_silent :: (heard: [] Frame) -> bool {
+    for heard if abs(it[0]) > LOSSY || abs(it[1]) > LOSSY return false;
+    return true;
+}
+
+check_ends_without_updates :: () {
+    open_in_steps();
+    defer close_in_steps();
+    for file: files_of_all_formats() for pitch: float32.[1, 1.5] {
+        set_audio_stream_buffer_size_default(BUFFER);
+        measured := music_of(file.type, file.bytes);
+        accept(#code unload_music_stream(measured));
+        require(measured.frame_count % 2 == 0, "% has an odd number of frames", file.type);
+        set_audio_stream_buffer_size_default(measured.frame_count / 2);
+        music := music_of(file.type, file.bytes);
+        accept(#code set_music_pitch(music, pitch));
+        once := music;
+        once.looping = false;
+        label := tprint("% at pitch % that ends with its buffer", file.type, pitch);
+        frames := cast(s64) (measured.frame_count * cast(float64) RATE / (pitch * music.stream.sample_rate));
+        blocks := frames / BLOCK + 3;
+
+        first_pass: [] Frame;
+        for 1..2 {
+            accept(#code play_music_stream(once));
+            heard := hear(once, 1);
+            require(!is_silent(heard), "%: pass % starts with silence", label, it);
+            if it == 1 first_pass = heard;
+            else for heard require_frame(label, it, it_index, first_pass[it_index][0], first_pass[it_index][1], EXACT);
+            listen((blocks - 1) * BLOCK);
+            for copy: Music.[music, once] require_state(label, copy, false, 0);
+        }
+
+        for next: Music.[music, once] {
+            accept(#code play_music_stream(music));
+            accept(#code update_music_stream(music));
+            listen(blocks * BLOCK);
+            for copy: Music.[once, music] require_state(tprint("%, with a loop", label), copy, true, measured.frame_count);
+            is_heard := !is_silent(hear(next, 4));
+            require(is_heard == next.looping && is_music_stream_playing(next) == next.looping, "%: looping is % and a second pass %", label, next.looping, is_heard);
+            accept(#code stop_music_stream(music));
+        }
+        accept(#code unload_music_stream(music));
+    }
+    print("Ends without updates\n");
+}
+
 check_late_updates :: () {
     open_in_steps();
     defer close_in_steps();
@@ -557,6 +623,7 @@ main :: () {
     before := live_memory();
     check_formats();
     check_ends();
+    check_ends_without_updates();
     check_late_updates();
     check_settings();
     check_short_loops();
