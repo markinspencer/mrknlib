@@ -64,6 +64,7 @@ values are calculated by hand from the numbers in the file. The
 | 6 and 7 frames allowed for three animations with 7 | An error with the limit, then the animations |
 | 175 and 176 steps allowed for 7 frames with 2 bones and 32 letters | An error with the limit, then the animations |
 | Blocks of 4294967295 by 4294967295 by 4294967295 and 1024 by 1024 by 127 voxels without cells | An error, after less than a second of processor time and with less than 200 MB requested |
+| A block without a width, height or depth and 4294967295 on the other sides, beside one voxel | The 12 triangles of the voxel, as quickly |
 | A name with 60,000 letters that is used 50,000 times | An error with the limit of 134,217,728 steps, as quickly |
 | 64 MiB of zeros packed into 64 KiB where 1 MiB is allowed | An error, as quickly |
 | A picture of 3 MB that cannot be read, used 100 times | The same error each time, as quickly |

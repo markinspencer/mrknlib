@@ -9,7 +9,7 @@ add_m3d_voxels :: (file: *M3d_File, faces: *[..] M3d_Face) -> error: string {
         block: M3d_Block;
         if !error block, error = read_block(file, it.content, types.count);
         if error return error;
-        array_add(*blocks, block);
+        if block.cells array_add(*blocks, block);
     }
     if !blocks.count return "";
 
@@ -89,9 +89,10 @@ read_block :: (file: *M3d_File, content: [] u8, types: s64) -> M3d_Block, error:
     for * block.place it.* = read_place(*reader, file.sizes.block);
     for * block.size it.* = read_m3d_count(*reader, file.sizes.block);
     read_m3d(*reader, [2] u8);
+    for block.size if !it return block, "";
     count := 1;
     for block.size {
-        if it && count > MOST_STEPS / it return block, spend_steps(*file.allowance, MOST_STEPS + 1);
+        if count > MOST_STEPS / it return block, spend_steps(*file.allowance, MOST_STEPS + 1);
         count *= it;
     }
     most_runs := reader.rest.count / (1 + file.sizes.voxel);

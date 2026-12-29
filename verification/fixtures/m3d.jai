@@ -939,6 +939,16 @@ check_limits :: () {
         require(contains(error, ifx whole then "part \"VOXD\" is cut off" else "134,217,728 steps"), "a block of % voxels gives the error \"%\"", size, error);
         expect_small_cost(tprint("a block of % voxels", size), cost);
     }
+    for side: 0..2 {
+        empty := s64.[0xffff_ffff, 0xffff_ffff, 0xffff_ffff];
+        empty[side] = 0;
+        cost := cost_so_far();
+        model, error := model_from(m3d(start, block_part(sizes, .[9, 9, 9], empty), block_part(sizes, .[0, 0, 0], .[1, 1, 1], .{1, .[0]})));
+        require(!error, "a block of % voxels gives the error \"%\"", empty, error);
+        require(model.meshes[0].triangle_count == 12, "a voxel beside an empty block has % triangles", model.meshes[0].triangle_count);
+        free_model(model);
+        expect_small_cost(tprint("a block of % voxels", empty), cost);
+    }
 
     long_name := NewArray(60000, u8);
     for * long_name it.* = #char "x";
