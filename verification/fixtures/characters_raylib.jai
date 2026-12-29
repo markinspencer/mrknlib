@@ -86,15 +86,45 @@ save_noto_sans_as_fnt :: (path: string, picture_path: string) {
     require(saved, unsaved);
 }
 
-load_pairs :: () -> [2] Font_Pair {
-    path := tprint("%/noto.fnt", folder.path);
-    save_noto_sans_as_fnt(path, tprint("%/noto.png", folder.path));
+FEW_LETTERS :: #string FNT
+info face="Few letters" size=16
+common lineHeight=16 base=12 scaleW=32 scaleH=16 pages=1 packed=0
+page id=0 file="few.png"
+chars count=4
+char id=65 x=1 y=1 width=7 height=9 xoffset=1 yoffset=2 xadvance=9 page=0 chnl=15
+char id=63 x=9 y=1 width=5 height=8 xoffset=2 yoffset=3 xadvance=6 page=0 chnl=15
+char id=9 x=15 y=1 width=2 height=2 xoffset=0 yoffset=0 xadvance=13 page=0 chnl=15
+char id=103 x=18 y=1 width=6 height=11 xoffset=1 yoffset=5 xadvance=-2 page=0 chnl=15
+FNT
+
+save_few_letters :: (path: string, picture_path: string) {
+    picture, error := gen_image_gradient_linear(32, 16, 30, WHITE, .{255, 120, 0, 90});
+    require(!error, error);
+    defer unload_image(picture);
+    saved, unsaved := export_image(picture, picture_path);
+    require(saved, unsaved);
+    saved, unsaved = save_file_text(path, FEW_LETTERS);
+    require(saved, unsaved);
+}
+
+load_in_both :: (name: string, path: string) -> Font_Pair {
     font, error := load_font(path);
     require(!error, error);
     reference := Raylib.LoadFont(temp_c_string(path));
     require(Raylib.IsFontValid(reference) && reference.baseSize == font.base_size && reference.glyphCount == font.glyphs.count,
             "raylib loads size % and % characters", reference.baseSize, reference.glyphCount);
-    return .[.{"the built-in font", get_font_default(), Raylib.GetFontDefault()}, .{"Noto Sans", font, reference}];
+    return .{name, font, reference};
+}
+
+load_pairs :: () -> [3] Font_Pair {
+    noto_sans, few := tprint("%/noto.fnt", folder.path), tprint("%/few.fnt", folder.path);
+    save_noto_sans_as_fnt(noto_sans, tprint("%/noto.png", folder.path));
+    save_few_letters(few, tprint("%/few.png", folder.path));
+    return .[
+        .{"the built-in font", get_font_default(), Raylib.GetFontDefault()},
+        load_in_both("Noto Sans", noto_sans),
+        load_in_both("a font with few letters", few)
+    ];
 }
 
 compare_measures :: (pairs: [] Font_Pair) {
@@ -345,9 +375,10 @@ main :: () {
     pairs := load_pairs();
     compare_measures(pairs);
     compare_bytes();
-    compare_new_images(pairs);
-    compare_painting(pairs);
-    compare_turned_images(pairs);
+    with_every_letter := array_view(pairs, 0, 2);
+    compare_new_images(with_every_letter);
+    compare_painting(with_every_letter);
+    compare_turned_images(with_every_letter);
     compare_windows(pairs);
     Temporary.remove_temp_dir(*folder);
     print("PASS characters like raylib\n");

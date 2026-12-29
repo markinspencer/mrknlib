@@ -44,14 +44,12 @@ place_character :: (using layout: *Layout, codepoint: s32) -> Placed_Glyph, visi
         return .{}, false;
     }
     is_tab := codepoint == #char "\t";
-    number := -1;
-    if !is_tab number = glyph_number(font, codepoint);
+    number := glyph_number(font, codepoint);
     if number < 0 {
         number = fallback_number(font);
         if !is_tab fallback_count += 1;
     }
-
-    return place_glyph(layout, number, is_blank = is_tab || font.font.glyphs[number].value == #char " ");
+    return place_glyph(layout, number, is_blank = is_tab || codepoint == #char " ");
 }
 
 place_glyph :: (using layout: *Layout, number: s64, is_blank := false) -> Placed_Glyph, visible: bool {
@@ -61,7 +59,7 @@ place_glyph :: (using layout: *Layout, number: s64, is_blank := false) -> Placed
     left := cast(float64) (pen + glyph.offset_x) * scale + spaced;
     top := cast(float64) line * line_step + cast(float64) glyph.offset_y * scale;
     pen += ifx glyph.advance_x then cast(s64) glyph.advance_x else glyph_width;
-    measured += ifx glyph.advance_x then cast(s64) glyph.advance_x else glyph_width + glyph.offset_x;
+    measured += ifx glyph.advance_x > 0 then cast(s64) glyph.advance_x else glyph_width + glyph.offset_x;
     width = max(width, cast(float64) pen * scale + spaced);
     column += 1;
     longest_line = max(longest_line, column);
