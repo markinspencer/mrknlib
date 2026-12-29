@@ -51,7 +51,8 @@ Each call returns `ok, error`. It fails if the sound is not loaded or the number
   play on. To avoid a click, a pause fades out over 256 frames, about five thousandths of a
   second, and `resume_sound` fades in. No part of the sound is lost.
 - **Pitch** 1 is the recorded sound. 2 is an octave higher and takes half the time, 0.5 an octave
-  lower and twice the time. It can be any number above 0 up to 1000.
+  lower and twice the time. It can be any number above 0 up to 1000. A tone that gets
+  [too high for the output](#tones-that-get-too-high) falls silent.
 - **Pan** goes from -1 for left to 1 for right, and 0 is the middle. Numbers beyond that count as
   the nearest end. The side you move to keeps its volume, the other side gets quieter.
 
@@ -140,8 +141,9 @@ With two channels the samples alternate between left and right, and a frame is o
 | `SetAudioStreamPitch`, `SetAudioStreamPan` | `set_audio_stream_pitch(stream, pitch)`, `set_audio_stream_pan(stream, pan)` |
 | `SetAudioStreamBufferSizeDefault` | `set_audio_stream_buffer_size_default(size)` |
 
-`stop_audio_stream` throws away what the buffers still hold. A stream plays until you stop it, also
-if there is nothing to hear.
+`stop_audio_stream` throws away what the buffers still hold. It also ends a paused stream. After that
+`resume_audio_stream` does nothing, and only `play_audio_stream` starts the stream again. A stream
+plays until you stop it, also if there is nothing to hear.
 
 ## Let the sound ask for samples
 
@@ -219,9 +221,10 @@ Take the callback away, change them, and set it again.
 
 **Free it safely.** When `set_audio_stream_callback`, a `detach` call, `unload_audio_stream`,
 `unload_sound` or `close_audio_device` returns, the old callback has ended and does not run again.
-You can free its data right after. `stop_audio_stream` and `pause_audio_stream` do not wait for the
-callback, so it can still be running when they return. In the example `tone` stands before
-`init_audio_device`, so it is still there when the output closes.
+You can free its data right after. If the callback is running, the call waits for the end of that
+one run. `stop_audio_stream` and `pause_audio_stream` do not wait for the callback, so it can still be
+running when they return. In the example `tone` stands before `init_audio_device`, so it is still
+there when the output closes.
 
 ## Change a sound with your own code
 
@@ -293,18 +296,42 @@ also helps.
 ## How many sounds can play
 
 A sound with the rate of the output, usually 48000 Hz, and pitch 1 costs next to nothing. Any other
-rate or pitch goes through a filter, which is a lot more work. One processor core can mix about this
-many stereo sounds at once:
+rate or pitch goes through a filter, which is a lot more work. A processor core that does nothing
+else can mix about this many stereo sounds at once. The output had 44100 Hz here and asked for 512
+frames at a time:
 
 | | Built with `-o` | Without `-o` | raylib |
 | --- | ---: | ---: | ---: |
-| Rate of the output, pitch 1 | 20,000 | 2,300 | 2,500 |
-| 44100 to 48000 Hz, pitch 1 | 460 | 90 | 2,500 |
-| Pitch 1.5 | 360 | 70 | 1,170 |
+| Rate of the output, pitch 1 | 11,000 | 2,300 | 2,900 |
+| Another rate, pitch 1 | 480 | 95 | 2,900 |
+| Pitch 1.5 | 380 | 75 | 1,270 |
+
+raylib changes the rate of a file once, while it loads.
 
 If your program without `-o` plays dozens of sounds, save them with 48000 Hz or
 [convert them once](waves.md#change-a-wave) with `wave_format`. If the computer cannot keep up,
 the sound gets gaps. Your calls and `close_audio_device` still return quickly.
+
+## Tones that get too high
+
+An output with 48000 Hz can hold tones up to 24000 Hz, half of its rate. A higher pitch can lift a tone
+beyond this limit. It would come back as a false tone, so a filter takes it out. The filter needs some
+room around the limit, as [in a wave](waves.md#tones-near-the-limit):
+
+- **Up to eight times as fast**, tones up to nine tenths of the limit stay as they were, and those
+  from 1.1 times the limit are silent.
+- **Faster than that**, the room is a 140th of the file's rate on each side of the limit, at any pitch.
+
+"Eight times as fast" counts the frames of the file for each frame of the output. For an output with
+48000 Hz that is pitch 8 with a file of 48000 Hz, or pitch 2 with a file of 192000 Hz.
+
+For example, pitch 16 lifts a tone of 1500 Hz in a file with 48000 Hz to the limit:
+
+| Tone in the file | What you hear at pitch 16 |
+| --- | --- |
+| Up to 1150 Hz | The tone, 16 times as high |
+| 1150 to 1850 Hz | A weaker tone. From 1500 Hz it is a false one, and at 1700 Hz it has a 30th of its strength. |
+| From 1850 Hz | Nothing |
 
 ## When the output changes
 
@@ -317,7 +344,10 @@ sides. With more than two, only the two front speakers play.
 - raylib plays a centered sound at 0.69 of its volume. Here it keeps its full volume, and so does the
   side to which you pan. To get raylib's volume, multiply by 0.6875.
 - For the same reason a mixed processor hears a centered sound 1.45 times as loud as in raylib.
-- `PauseSound` cuts the sound off at once, which can click. `StopSound` does nothing to a paused sound.
+- `PauseSound` cuts the sound off at once, which can click. `StopSound` and `StopAudioStream` do nothing
+  to a paused sound or stream. Here they end it.
+- `update_sound` takes samples with the rate and the channels of the file, and aliases that are playing
+  go on with the old ones. The [wave guide](waves.md#differences-from-raylib) has more about this.
 - raylib changes the rate with a simple filter. High tones get weaker, and false tones appear. A sound
   with 44100 Hz on an output with 48000 Hz loses a sixth of its strength at 10000 Hz there, and
   nothing here. In return the filter here [takes longer](#how-many-sounds-can-play).

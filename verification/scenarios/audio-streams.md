@@ -27,7 +27,9 @@ Each fixture prints one line per group of checks. The last lines are `PASS mixer
 `PASS audio control`, `PASS audio threads` and `PASS audio like raylib`, with exit code `0`. A
 mismatch prints `FAIL` and exits with code `1`. `audio_control.jai` writes a recording into a new folder
 below `TEMP` and removes it. SDL's disk driver announces it with two lines that start with `ERROR`.
-Build `audio_threads.jai` with `-o` as well, because the timing differs.
+
+`audio_threads.jai` takes about a minute, because it closes the output 1000 times and SDL needs almost
+50 ms for each. Build it with `-o` as well, because the timing differs.
 
 The [guide](../../modules/mrknlib/audio-streams.md) defines each call. The
 [playback checks](playback.md) cover a program with a window.
@@ -45,15 +47,20 @@ that went through the filter within 0.002.
 | Pan from -1 to 1 and beyond, with a volume and the master volume | The side you move to keeps its level. The other has the gain `x * (3 - x*x) / 1.375`, where `x` goes from 0 to 0.5. |
 | A sum beyond 1 | Exactly 1 or -1, after the processors and the master volume |
 | Pitches and rates with 0.37 to 2 frames of the sound for each frame of the output | The tone of the formula, and the number of frames that follows from the rates |
+| Tones of 8,000 to 20,000 Hz in a file with 192,000 Hz, at pitch 4 and 8 | Silence, because the output cannot hold them |
 | Pitch and rate of the output that change while a sound plays | The tone at the position that follows from all changes |
 | The end of a sound with a filter | The last sample is heard, and then the sound ends |
 | A whole sound through the filter, in blocks of any size | Its sum, within 0.2 percent |
 | Streams with 8, 16 and 32 bits, one and two channels | Every sample of each block, across the two buffers |
 | A short block, and no block | Silence up to the end of the buffer. The stream keeps playing. |
+| A paused stream that is stopped | Both buffers are free, and `resume_audio_stream` does nothing |
 | Buffer sizes of 3000, 100, 0 and -5 frames | 3000, then the 1024 that the output asks for at once, then twice `44100 / 30 * 8`, which is 11,760 |
 | Callbacks in every format, replaced and removed | Each sample once. No call before the start, during a pause or after removal. |
 | Processors on a stream, on a sound and on the mix | They run in the order in which they were attached, before volume and pan |
+| A sound that starts right after a change of the master volume | The new volume from its first sample |
+| A sound that stops between two of its processors | Silence, and nothing of a half processed block |
 | `update_sound` with aliases that play | An alias plays the old samples to their end and the new ones from its next start |
+| A copy of a sound with another length or other channels, and a stream passed as a sound | `update_sound` goes by the sound that was loaded, or gives an error |
 | Outputs with 1, 2 and 6 channels | The average, both sides, or the two front speakers |
 | A sound with six channels | Each speaker goes to its side |
 | Wrong numbers, released sounds and streams, no open output | An error, and nothing changes |
@@ -62,19 +69,20 @@ that went through the filter within 0.002.
 
 SDL calls the mix as fast as it can. Each group runs 2000 rounds, for example attach, play, detach,
 and then frees the memory of the callback right away. Memory comes in pages that Windows takes back
-at once, so any late access ends the program.
+at once, so any late access ends the program. If a round takes 60 seconds, the fixture reports a wait
+without an end.
 
 | Check | Expected |
 | --- | --- |
-| Processors on the mix and on a stream, callbacks, `unload_audio_stream` | No call after the return. The check fails if fewer than 100 calls of a group meet a running callback. |
+| Processors on the mix and on a stream, callbacks, `unload_audio_stream` | The callback has ended when the call returns, and never runs again. In every second round it is running when the call starts. |
+| A slow callback at pitch 1000, while its voice stops or is removed, while the mixer halts and while another callback is set | The one running call ends, and no other call begins |
 | Sounds, streams and new samples that come and go while another thread mixes | No access to freed memory, and no page stays behind |
 | Opening and closing the output 1000 times while callbacks run | Less than 2 MB more memory at the end |
 | Calls for one stream while the callback of another one is held | They return at once |
-| Calls that wait, made inside a callback | An error with the reason |
-| Closing while a callback is always too slow | Less than a second |
+| Calls that wait, made inside a callback, also for an empty stream or sound | An error that names the callback |
+| Closing while a processor is always too slow | At most two more calls of it |
 
-On 2026-12-29 between 500 and 2000 calls of each group met a running callback, and closing took at
-most 54 ms. The fixture also prints one error on purpose, for `close_audio_device` in a callback.
+The fixture also prints one error on purpose, for `close_audio_device` in a callback.
 
 ## Compare with raylib
 
@@ -116,14 +124,28 @@ The filters differ because raylib's is simpler. For 44,100 to 48,000 Hz:
 ## Speed
 
 Measured on 2026-12-29 on one core for 10 ms of sound at 48,000 Hz. The time is for one of 1000
-sounds that play at once. It was the same for 100 sounds.
+sounds that play at once and share their samples.
 
 | Sound | `-o` | Default build | raylib 6.2 |
 | --- | ---: | ---: | ---: |
-| 48,000 Hz, stereo, pitch 1 | 0.54 us | 4.7 us | 4.0 us |
-| 48,000 Hz, mono, pitch 1 | 0.57 us | 7.3 us | 3.9 us |
-| 44,100 Hz, stereo, pitch 1 | 22 us | 110 us | 3.9 us |
-| 48,000 Hz, stereo, pitch 1.5 | 28 us | 143 us | 8.5 us |
-| 48,000 Hz, mono, pitch 1.5 | 20 us | 123 us | 8.5 us |
+| 48,000 Hz, stereo, pitch 1 | 0.67 us | 4.6 us | 4.0 us |
+| 48,000 Hz, mono, pitch 1 | 0.76 us | 6.9 us | 3.9 us |
+| 44,100 Hz, stereo, pitch 1 | 22 us | 119 us | 3.9 us |
+| 48,000 Hz, stereo, pitch 1.5 | 28 us | 157 us | 8.5 us |
+| 48,000 Hz, mono, pitch 1.5 | 21 us | 124 us | 8.5 us |
 
 raylib converts a file with 44,100 Hz while it loads, so it does not pay for that later.
+
+More than 1000 sounds at pitch 1 no longer fit into the cache of the processor, and each one takes
+longer. So the most sounds come from a second measurement. It adds sounds until a block of 512
+frames at 44,100 Hz takes the 11.6 ms that the block lasts.
+
+| Stereo sounds | `-o` | Default build | raylib 6.2 |
+| --- | ---: | ---: | ---: |
+| 44,100 Hz, pitch 1 | 12,400 to 13,600 | 2,300 to 2,400 | 2,900 |
+| 40,000 Hz, pitch 1 | 490 | 97 to 99 | |
+| 48,000 Hz, pitch 1 | 420 | 85 to 89 | |
+| 44,100 Hz, pitch 1.5 | 390 | 75 | 1,270 |
+
+An independent measurement with SDL's silent output, which adds the public calls and the thread of the
+output, gave about 11,000, 480 and 380 sounds with `-o`. The guide uses these numbers.
