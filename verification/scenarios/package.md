@@ -32,7 +32,7 @@ has FreeType, its notice. It has no SDL and no shaders. The program runs and pri
 the red pixel `{230, 41, 55, 255}`.
 
 [A program with its own shader](../fixtures/package_own_shader.jai) checks the shader
-compiler. Both packages hold `shaderc_shared.dll` from the SDK and `shaderc-LICENSE.txt`. The one for
+compiler. Both packages hold `shaderc_shared.dll` and `shaderc-LICENSE.txt`. The one for
 Direct3D 12 also holds `spirv-cross-c-shared.dll` and `spirv-cross-LICENSE.txt`. The other packages hold
 none of them. The program draws the left half of its window through the shader, which swaps red and blue.
 The check takes away one DLL at a time. The program must then report

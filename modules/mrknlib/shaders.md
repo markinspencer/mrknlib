@@ -422,21 +422,20 @@ A long shader with many loops loads slowly. raylib's `raymarching.fs` takes abou
 
 ## Give your program to others
 
-A program that loads a shader needs files from the Vulkan SDK beside it, also on Direct3D 12:
+A program that loads a shader needs more files beside it:
 
 | File | Size | License | Needed on |
 | --- | --- | --- | --- |
 | `shaderc_shared.dll` | 5.3 MB | `shaderc-LICENSE.txt` | Vulkan and Direct3D 12 |
-| `spirv-cross-c-shared.dll` | 2.3 MB | `spirv-cross-LICENSE.txt` | Direct3D 12 |
+| `spirv-cross-c-shared.dll` | 1.5 MB | `spirv-cross-LICENSE.txt` | Direct3D 12 |
 
 [`tools/build-project.ps1`](../../README.md#build-a-relocatable-jai-project) puts them into the package together with
 their licenses. Pass both on. A program without shaders does not need them and gets none.
-The second file has to come from Vulkan SDK 1.4.370.0. With another version `load_shader` says so.
 
-The DLLs need more files of the Microsoft Visual C++ runtime than
-[every program](../../README.md#what-the-other-computer-needs) does. If one of them is missing, `load_shader`
-says so. Microsoft's installer [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) brings them all.
-Without the installer put `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside your program.
+They come with the library and need [nothing else](../../README.md#what-the-other-computer-needs). If you build with
+`jaic` yourself, copy them from [shader_compiler](shader_compiler) and [shader_translator](shader_translator).
+The Vulkan SDK has files with the same names, but those need the Microsoft Visual C++ runtime.
+With another version of the second file `load_shader` returns an error.
 
 ## Differences from raylib
 

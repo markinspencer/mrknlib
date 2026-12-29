@@ -92,9 +92,9 @@ Expect three lines, one for the Vulkan package of the fixture and two for the ot
 
 ## A missing compiler
 
-For each library copy the package of the fixture twice. Delete the DLL in the first copy. In the second one replace
-the text `MSVCP140.dll` inside the DLL with the name of a file that does not exist, for example
-`MSVCP14X.dll`. This stands for a computer without the Visual C++ runtime.
+For each library copy the package of the fixture twice. Delete the DLL in the first copy. In the second one put the
+DLL of the Vulkan SDK, which needs the Visual C++ runtime, and replace the text `MSVCP140.dll` inside it with the
+name of a file that does not exist, for example `MSVCP14X.dll`. This stands for a computer without that runtime.
 
 ```powershell
 $libraries = @('vulkan', 'shaderc_shared.dll'), @('d3d12', 'shaderc_shared.dll'), @('d3d12', 'spirv-cross-c-shared.dll')
@@ -106,7 +106,8 @@ foreach ($pair in $libraries) { foreach ($case in 'missing', 'runtime') {
     if ($case -eq 'missing') { [IO.File]::Delete($library) }
     else {
         $latin = [Text.Encoding]::GetEncoding(28591)
-        [IO.File]::WriteAllBytes($library, $latin.GetBytes($latin.GetString([IO.File]::ReadAllBytes($library)).Replace('MSVCP140.dll', 'MSVCP14X.dll')))
+        $ofTheSdk = [IO.File]::ReadAllBytes("$env:VULKAN_SDK\Bin\$name")
+        [IO.File]::WriteAllBytes($library, $latin.GetBytes($latin.GetString($ofTheSdk).Replace('MSVCP140.dll', 'MSVCP14X.dll')))
     }
     $output = New-Item -ItemType Directory "$run/$backend-$case-$name"
     & "$copy/own_shaders.exe" $output.FullName $case $name

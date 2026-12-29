@@ -15,7 +15,7 @@ jaic verification/fixtures/shader_translator.jai -import_dir modules -exe "$pack
 if ($LASTEXITCODE) { throw 'The fixture does not build' }
 jaic verification/fixtures/old_shader_translator.jai -shared -exe "$package/old_shader_translator.dll"
 if ($LASTEXITCODE) { throw 'The old library does not build' }
-Copy-Item "$env:VULKAN_SDK\Bin\shaderc_shared.dll", "$env:VULKAN_SDK\Bin\spirv-cross-c-shared.dll" $package
+Copy-Item modules\mrknlib\shader_compiler\shaderc_shared.dll, modules\mrknlib\shader_translator\spirv-cross-c-shared.dll $package
 foreach ($device in 'hardware', 'software') {
     & "$package/shader_translator.exe" $device
     if ($LASTEXITCODE) { throw "The check failed on the $device device" }

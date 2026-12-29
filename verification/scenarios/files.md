@@ -90,7 +90,8 @@ blocks and that every other call releases its own memory, also after errors.
 
 The [loader fixture](../fixtures/loaders.jai) opens a hidden window and SDL's
 silent `dummy` audio device. Its files exist only in a list that the two load
-callbacks read. Put `shaderc_shared.dll` and `spirv-cross-c-shared.dll` from the Vulkan SDK beside the program.
+callbacks read. Put `shaderc_shared.dll` and `spirv-cross-c-shared.dll` from the folders `shader_compiler` and
+`shader_translator` in `modules/mrknlib` beside the program.
 
 ```powershell
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
