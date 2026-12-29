@@ -118,6 +118,16 @@ decode_image :: (file_type: string, file_data: [] u8) -> Image, error: string, d
     return codecs.decode_tga(file_data);
 }
 
+is_picture_file :: (file_name: string, bytes: [] u8) -> bool {
+    extension := extension_of(file_name);
+    return type_named(extension) != .UNKNOWN || detect_type(bytes, extension) != .UNKNOWN;
+}
+
+extension_of :: (path: string) -> string {
+    extension, found := String.path_extension(path);
+    return ifx found then extension else "";
+}
+
 #scope_file
 
 #import "Basic";
@@ -164,11 +174,6 @@ EXTENSIONS :: Extension.[
 ];
 
 WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];
-
-extension_of :: (path: string) -> string {
-    extension, found := String.path_extension(path);
-    return ifx found then extension else "";
-}
 
 type_named :: (file_type: string) -> File_Type {
     name := file_type;

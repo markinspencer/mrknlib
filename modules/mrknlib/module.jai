@@ -58,6 +58,8 @@ Color :: struct {
 #load "font_files/builtin_masks.jai";
 #load "font_files/bdf.jai";
 #load "font_files/outlines.jai";
+#load "font_files/fnt.jai";
+#load "font_files/pictures.jai";
 #load "text_layout.jai";
 #load "text.jai";
 #load "shapes_3d.jai";

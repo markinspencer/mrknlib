@@ -230,6 +230,92 @@ check_outline_fonts :: () {
     print("TrueType files, % of % cuts refused\n", refused, CUTS - 1);
 }
 
+FNT_FILE :: #string FNT
+info face="Two letters" size=4
+common lineHeight=5 base=4 scaleW=8 scaleH=8 pages=2 packed=0
+page id=0 file="page0.bmp"
+page id=1 file="page1.bmp"
+chars count=2
+char id=63 x=0 y=0 width=3 height=4 xoffset=0 yoffset=1 xadvance=4 page=0 chnl=15
+char id=65 x=5 y=4 width=3 height=4 xoffset=0 yoffset=1 xadvance=4 page=1 chnl=15
+FNT
+
+place_page :: (name: string, width: int, height: int, draw_letters := false) -> bytes: string {
+    image := gen_image_color(width, height, MAGENTA);
+    defer unload_image(image);
+    if draw_letters for 0..2 image_draw_rectangle(*image, 1 + it * 3, 1, 2, 4, WHITE);
+    ok, error := export_image(image, tprint("%/%", folder.path, name));
+    require(ok, error);
+    return read(tprint("%/%", folder.path, name));
+}
+
+check_fnt_files :: () {
+    free(place_page("page0.bmp", 8, 8));
+    free(place_page("page1.bmp", 8, 8));
+    width, error := loaded_width("an FNT file", FNT_FILE, 18);
+    require(!error && width == TEXT.count * 4, "an FNT file is % wide: %", width, error);
+
+    needed := trim_right(FNT_FILE).count - "page=1 chnl=15".count;
+    for 0..needed {
+        expect_refused_font(tprint("an FNT file cut to % bytes", it), slice(FNT_FILE, 0, it));
+        reset_temporary_storage();
+    }
+    Change :: struct {
+        old, new, reason: string;
+    }
+    CHANGES :: Change.[
+        .{"pages=2", "pages=9", "1 to 8 pages"},
+        .{"pages=2", "pages=1", "each page"},
+        .{"page=1 chnl", "page=2 chnl", "missing page"},
+        .{"page=1 chnl", "page=-1 chnl", "incomplete"},
+        .{"x=5", "x=6", "outside"},
+        .{"y=4 width", "y=5 width", "outside"},
+        .{"x=5", "x=99999999999", "incomplete"},
+        .{"count=2", "count=3", "2 of its 3"},
+        .{"count=2", "count=99999999", "65536"},
+        .{"lineHeight=5", "lineHeight=0", "line height"},
+        .{"scaleH=8", "scaleH=16000", "16384"},
+        .{"page1.bmp", "absent.bmp", "absent.bmp"},
+        .{"scaleW=8 scaleH=8", "scaleW=9 scaleH=8", "8x8 pixels"},
+    ];
+    for CHANGES {
+        changed := replace(FNT_FILE, it.old, it.new);
+        defer free(changed);
+        require(changed != FNT_FILE, "the FNT file has no %", it.old);
+        expect_refused_font(tprint("an FNT file with %", it.new), changed, it.reason);
+    }
+    expect_refused_font("an FNT file without the wanted character", FNT_FILE, "wanted characters", .[0x2603]);
+    expect_refused_font("a binary FNT file", "BMF\x03\x01\x0e\0\0\0", "text form");
+    too_long := filled_up(FNT_FILE, 16 * MEBIBYTE + 1);
+    defer free(too_long);
+    expect_refused_font("an FNT file above 16 MiB", too_long, "16 MiB");
+
+    whole := place_page("page1.bmp", 8, 8);
+    defer free(whole);
+    for 0..whole.count - 1 {
+        place("page1.bmp", slice(whole, 0, it));
+        expect_refused_font(tprint("an FNT file with a page cut to % bytes", it), FNT_FILE, "page1.bmp");
+        reset_temporary_storage();
+    }
+    print("FNT files\n");
+}
+
+check_picture_files :: () {
+    whole := place_page("letters.bmp", 10, 6, draw_letters = true);
+    defer free(whole);
+    width, error := loaded_width("a picture font", whole, 18);
+    require(!error && width == TEXT.count * 2, "a picture font is % wide: %", width, error);
+    for 0..whole.count - 1 {
+        expect_refused_font(tprint("a picture font cut to % bytes", it), slice(whole, 0, it));
+        reset_temporary_storage();
+    }
+    empty := place_page("empty.bmp", 10, 6);
+    defer free(empty);
+    expect_refused_font("a picture in the key color", empty, "key color");
+    expect_refused_font("a picture font without the wanted character", whole, "wanted characters", .[0x2603]);
+    print("Picture fonts\n");
+}
+
 check_sounds :: () {
     path := place("whole.wav", FOUR_SAMPLES);
     sound, error := load_sound(path);
@@ -279,6 +365,8 @@ main :: () {
 
     check_bitmap_fonts();
     check_outline_fonts();
+    check_fnt_files();
+    check_picture_files();
     Environment.SetEnvironmentVariableA("SDL_AUDIO_DRIVER", "dummy");
     opened, error := init_audio_device();
     require(opened, error);

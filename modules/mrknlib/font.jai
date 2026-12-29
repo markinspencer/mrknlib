@@ -40,6 +40,12 @@ load_font :: (file_name: string, font_size: int, codepoints: [] s32) -> Font, st
     return font, error;
 }
 
+load_font_from_image :: (image: Image, key: Color, first_char: int) -> Font, string {
+    loaded: Loaded_Font;
+    font, error := keep_font(*loaded, read_picture_font(image, key, first_char, .[], *loaded));
+    return font, error;
+}
+
 load_font_from_memory :: (file_type: string, file_data: [] u8, font_size: int, codepoints: [] s32 = .[]) -> Font, string {
     loaded: Loaded_Font;
     error: string;
@@ -219,6 +225,18 @@ choose_characters :: (loaded: *Loaded_Font, codepoints: [] s32) -> error: string
     return "";
 }
 
+cut_glyph_images :: (loaded: *Loaded_Font) -> error: string {
+    using loaded.font;
+    for * glyphs {
+        it.image.format = loaded.picture.format;
+        if !recs[it_index].width || !recs[it_index].height continue;
+        error: string;
+        it.image, error = image_from_image(loaded.picture, recs[it_index]);
+        if error return error;
+    }
+    return "";
+}
+
 #scope_file
 
 #import "Basic";
@@ -247,7 +265,10 @@ read_font_file :: (file_name: string, font_size: s64, codepoints: [] s32, loaded
     if unreadable return unreadable;
     defer array_free(bytes);
 
-    error := read_font(bytes, font_size, codepoints, loaded);
+    error: string;
+    if is_fnt_file(file_name, bytes)          error = read_fnt(file_name, cast(string) bytes, codepoints, loaded);
+    else if is_picture_file(file_name, bytes) error = read_picture_file(file_name, bytes, codepoints, loaded);
+    else                                      error = read_font(bytes, font_size, codepoints, loaded);
     return ifx error then tprint("Could not load %. %", file_name, error) else "";
 }
 
