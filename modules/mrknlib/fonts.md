@@ -66,9 +66,10 @@ Sizes between them work too. The calls without a font raise a smaller size to
 
 At other sizes than whole multiples of the base size, the strokes of a letter can
 differ by one pixel in width. Use the base size or a whole multiple of it when that
-matters. At these sizes each letter starts at a whole pixel, unless the text has a
-[filter](#smooth-text) or is tilted. So text at `.{100.5, 40}` or in a moving camera
-keeps all its strokes. In raylib a letter can lose a row or a column there.
+matters. With a camera, the size after its `zoom` counts: size 25 with a zoom of 1.2
+is a whole multiple of 10. At these sizes each letter starts at a whole pixel, unless
+the text has a [filter](#smooth-text) or is tilted. So text at `.{100.5, 40}` or in a
+moving camera keeps all its strokes. In raylib a letter can lose a row or a column there.
 
 The letters of the built-in font have no space at their sides. If you pass it
 to a call with `spacing`, use a tenth of the size.
