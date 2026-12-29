@@ -93,6 +93,7 @@ them shows a window.
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
 | Font files, pictures as fonts, chosen characters, glyphs, SDF, filters | [Fonts](scenarios/fonts.md) |
 | Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
+| Loading, changing and exporting waves, samples of a sound | [Waves](scenarios/waves.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
 | Own shaders in the form for Direct3D 12 | [Shader translator](scenarios/shader-translator.md) |
 | Random values, trace messages, waiting | [Random](scenarios/random.md), [trace](scenarios/trace.md), [wait](scenarios/wait.md) |
