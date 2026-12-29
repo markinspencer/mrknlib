@@ -160,7 +160,7 @@ to_screen :: (point: Vector2) -> Vector2 {
     return to_screen(point.x, point.y);
 }
 
-to_screen :: (x: float64, y: float64) -> Vector2 {
+to_screen :: inline (x: float64, y: float64) -> Vector2 {
     using frame.camera;
     if !active return .{cast(float32) x, cast(float32) y};
     return .{cast(float32) (x * x_axis[0] + y * y_axis[0] + offset[0]),
@@ -201,7 +201,7 @@ place_corners :: inline (placed: Placed_Rectangle) -> [4] Vector2 {
     return .[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
 }
 
-place_point :: (placed: Placed_Rectangle, cosine: float64, sine: float64, across: float64, down: float64) -> Vector2 {
+place_point :: inline (placed: Placed_Rectangle, cosine: float64, sine: float64, across: float64, down: float64) -> Vector2 {
     return to_screen(placed.x + across * cosine - down * sine, placed.y + across * sine + down * cosine);
 }
 
