@@ -105,6 +105,75 @@ check_damage :: () {
     print("Damaged files\n");
 }
 
+with_total :: (file: [] u8, last_byte: s64, total: u32) -> [] u8 {
+    changed := array_copy(file,, temp);
+    for 0..3 changed[last_byte - it] = cast(u8) ((total >> cast(u32) (8 * it)) & 0xff);
+    return changed;
+}
+
+require_total_in_open :: (file: [] u8, last_byte: s64, total: s64, open: (bytes: [] u8) -> ($Reader, string), close: (reader: *Reader)) {
+    reader, error := open(file);
+    require(!error && reader.frame_count == total, "a file with % frames opens with %: %", total, reader.frame_count, error);
+    close(*reader);
+    reader, error = open(with_total(file, last_byte, cast(u32) (total - 1)));
+    require(error && !reader.frame_count, "a file with % frames that names one less opens with %", total, reader.frame_count);
+}
+
+check_ends :: () {
+    FLAC_TOTAL_END :: 25;
+    FLAC_FIRST_BLOCK :: 42;
+    FLAC_FRAMES :: 100;
+    BLOCK_FRAMES :: 32;
+    QOA_TOTAL_END :: 7;
+    names :: string.["flac", "qoa"];
+    files := [] u8.[FLAC_FILE, QOA_FILE];
+    totals := s64.[FLAC_FRAMES, QOA_SAMPLES.count];
+    places := s64.[FLAC_TOTAL_END, QOA_TOTAL_END];
+    for file, index: files {
+        for total: s64.[1, totals[index] - 4, totals[index] - 1, totals[index] + 1, totals[index] * 2] {
+            require_refused(tprint("a % file that names % of % frames", names[index], total, totals[index]), names[index],
+                with_total(file, places[index], xx total));
+        }
+        for string.["TAGtitle", "APETAGEX", "\0\0\0"] {
+            wave := load(tprint("a % file with % bytes behind it", names[index], it.count), names[index], cast([] u8) tprint("%1%2", cast(string) file, it));
+            require(wave.frame_count == totals[index], "a % file with % bytes behind it has % frames", names[index], it.count, wave.frame_count);
+            unload_wave(wave);
+        }
+        require_refused(tprint("a % file with other bytes behind it", names[index]), names[index], cast([] u8) tprint("%1%2", cast(string) file, "more"));
+        reset_temporary_storage();
+    }
+
+    require_total_in_open(FLAC_FILE, FLAC_TOTAL_END, FLAC_FRAMES, flac.open, flac.close);
+    require_total_in_open(QOA_FILE, QOA_TOTAL_END, QOA_SAMPLES.count, qoa.open, qoa.close);
+
+    without_total := array_copy(with_total(FLAC_FILE, FLAC_TOTAL_END, 0));
+    defer array_free(without_total);
+    whole := load("a FLAC file without a total", "flac", without_total);
+    require(whole.frame_count == FLAC_FRAMES, "a FLAC file without a total has % frames", whole.frame_count);
+    unload_wave(whole);
+    shorter := 0;
+    for FLAC_FIRST_BLOCK..without_total.count - 1 {
+        before := live_allocations();
+        wave, error := load_wave_from_memory("flac", array_view(without_total, 0, it));
+        if !error {
+            shorter += 1;
+            require(wave.frame_count == shorter * BLOCK_FRAMES, "cut % gives % frames", shorter, wave.frame_count);
+            unload_wave(wave);
+        }
+        after := live_allocations();
+        require(after == before, "a FLAC file cut to % bytes leaves % allocations", it, after - before);
+        reset_temporary_storage();
+    }
+    require(shorter == FLAC_FRAMES / BLOCK_FRAMES, "% cuts load", shorter);
+    for 0..7 {
+        last := *without_total[without_total.count - 1];
+        last.* ^= cast(u8) (1 << it);
+        require_refused(tprint("a FLAC file without a total and with bit % of its last checksum changed", it), "flac", without_total);
+        last.* ^= cast(u8) (1 << it);
+    }
+    print("Ends of files\n");
+}
+
 check_seeks :: (label: string, bytes: [] u8, open: (bytes: [] u8) -> ($Reader, string),
                 read: (reader: *Reader, samples: [] Reader.Sample) -> s64, seek: (reader: *Reader, frame: s64) -> bool,
                 close: (reader: *Reader)) {
@@ -253,6 +322,23 @@ check_rates :: () {
     print("Sample rates\n");
 }
 
+check_rate_memory :: () {
+    MOST_BYTES :: 1024;
+    limited :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+        if size > MOST_BYTES return null;
+        default := cast(*Allocator) data;
+        return default.proc(mode, size, old_size, old_memory, default.data);
+    }
+    default := context.allocator;
+    push_allocator(.{limited, *default});
+    one_sample := s16.[1000];
+    wave := copy_of(wave_of(one_sample, 16777215, 1));
+    defer unload_wave(wave);
+    ok, error := wave_format(*wave, 1, 16, 1);
+    require(ok && wave.frame_count == 1 && wave.sample_rate == 1, "one sample at 16777215 Hz gives % frames at 1 Hz: %", wave.frame_count, error);
+    print("Memory of a sample rate\n");
+}
+
 Saved :: struct {
     path: string;
     bytes: string;
@@ -328,11 +414,13 @@ main :: () {
     before := live_allocations();
     check_files();
     check_damage();
+    check_ends();
     check_seeking();
     check_editing();
     check_samples();
     check_formats();
     check_rates();
+    check_rate_memory();
     check_exports();
     check_compiled_wave();
     reset_temporary_storage();

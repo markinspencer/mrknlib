@@ -110,6 +110,10 @@ check_adpcm :: () {
     check_samples("MS ADPCM", riff(format(MS_ADPCM, 1, 8000, 8, 4), chunk("data", join(ms, ms))), 8000, 1,
         20, 10, 26, 10, 20, 10, 26, 10);
 
+    one_sample := "\x65\x00\x00\x00";
+    check_samples("a shorter last block", riff(format(IMA_ADPCM, 1, 8000, 8, 4), chunk("data", join(ima, one_sample))), 8000, 1,
+        100, 100, 111, 81, 85, 88, 91, 94, 96, 101);
+
     late_step := "\x00\x00\x59\x00\x00\x00\x00\x00";
     samples: [16] s16;
     reader, error := wave.open(riff(format(IMA_ADPCM, 1, 8000, 8, 4), chunk("data", join(ima, late_step))));
@@ -145,6 +149,24 @@ check_chunks :: () {
     reject("16 bit float", riff(format(FLOAT, 2, 8000, 4, 16), data), "16 bits");
 }
 
+check_file_sizes :: () {
+    body := join("WAVE", format(PCM, 2, 8000, 4, 16), chunk("data", "\x00\x80\x00\x40"));
+    file_with :: (size: s64, body: string) -> [] u8 {
+        return cast([] u8) join("RIFF", little(size, 4), body);
+    }
+    expected :: s16.[-32768, 16384];
+    check_samples("a file without its size", file_with(0, body), 8000, 2, ..expected);
+    check_samples("a file of unknown size", file_with(0xffff_ffff, body), 8000, 2, ..expected);
+    check_samples("a tag behind the file", file_with(body.count, join(body, "TAGtitle")), 8000, 2, ..expected);
+    check_samples("zeros behind the file", file_with(body.count, join(body, "\0\0\0")), 8000, 2, ..expected);
+
+    reject("a size beyond the file", file_with(body.count + 1, body), "cut short");
+    reject("a size that ends inside the samples", file_with(body.count - 2, body), "goes on after the end");
+    reject("other bytes behind the file", file_with(body.count, join(body, "more")), "goes on after the end");
+    reject("a frame of two bytes for two channels", riff(format(PCM, 2, 8000, 2, 16), chunk("data", "\0\0\0\0")), "2 bytes for a frame that needs 4");
+    reject("a frame of eight bytes for one float", riff(format(FLOAT, 1, 8000, 8, 32), chunk("data", "\0\0\0\0\0\0\0\0")), "8 bytes for a frame that needs 4");
+}
+
 main :: () {
     push_allocator(temp);
     check_samples("pcm-mono.wav", file("pcm-mono.wav"), 8000, 1, -32768, -1, 0, 32767);
@@ -155,5 +177,6 @@ main :: () {
     check_encodings();
     check_adpcm();
     check_chunks();
+    check_file_sizes();
     print("PASS WAV samples and boundaries\n");
 }
