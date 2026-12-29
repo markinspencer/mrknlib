@@ -16,6 +16,12 @@ STEPS_PER_TRACK :: 3;
 MATERIAL_BYTES :: size_of(Material) + size_of([12] MaterialMap);
 TEXTURE_BYTES :: 1 << 18;
 
+number_at :: (bytes: [] u8, offset: s64) -> s64 {
+    number: u32;
+    memcpy(*number, *bytes[offset], size_of(u32));
+    return number;
+}
+
 path_beside :: (model_name: string, name: string) -> path: string, error: string {
     folders := 0;
     rest := name;

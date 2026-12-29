@@ -214,12 +214,6 @@ CHUNK_HEADER_BYTES :: 8;
 JSON_CHUNK :: 0x4E4F534A;
 BINARY_CHUNK :: 0x004E4942;
 
-number_at :: (bytes: [] u8, offset: s64) -> s64 {
-    number: u32;
-    memcpy(*number, *bytes[offset], size_of(u32));
-    return number;
-}
-
 split_glb :: (bytes: [] u8) -> text: string, binary: [] u8, error: string {
     if !String.begins_with(cast(string) bytes, "glTF") return cast(string) bytes, .[], "";
     if bytes.count < GLB_HEADER_BYTES return "", .[], "It is cut off inside the GLB header.";
