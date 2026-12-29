@@ -168,8 +168,7 @@ These calls come from raylib's `rcamera.h`:
 | `DrawBillboardRec` | `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, size: Vector2, tint: Color = WHITE) -> bool, string` |
 | `DrawBillboardPro` | `draw_billboard :: (camera: Camera3D, texture: Texture2D, source: Rectangle, position: Vector3, up: Vector3, size: Vector2, origin: Vector2, rotation: float32, tint: Color = WHITE) -> bool, string` |
 
-- `load_model` chooses the reader by the ending of the file: `.obj` with its `.mtl`, `.gltf`, `.glb` or `.iqm`. The window has to be open.
-  `.vox` and `.m3d` return an error until [R8](Roadmap.md#release-order).
+- `load_model` chooses the reader by the ending of the file: `.obj` with its `.mtl`, `.gltf`, `.glb`, `.iqm`, `.vox` or `.m3d`. The window has to be open.
 - **After a failed load** you get a model with one white material and no mesh, as in raylib, and the reason. Drawing it shows nothing. Release it like any other.
 - Errors of `load_model`: no window, an unknown ending, a missing or damaged file. `load_model_from_mesh` needs an uploaded mesh.
 - `draw_model` draws the whole model or nothing. It returns an error when a mesh or material is unloaded or `mesh_material` names a material that is missing.
@@ -251,7 +250,7 @@ These calls come from raylib's `rcamera.h`:
 | `UnloadModelAnimations` | `unload_model_animations :: (animations: [] ModelAnimation) -> bool, string` |
 | `IsModelAnimationValid` | `is_model_animation_valid :: (model: Model, anim: ModelAnimation) -> bool` |
 
-- Animations come from `.iqm`, `.gltf` and `.glb`. `.m3d` returns an error until [R8](Roadmap.md#release-order). `load_model_animations` works without a window.
+- Animations come from `.iqm`, `.gltf`, `.glb` and `.m3d`. `load_model_animations` works without a window.
 - `frame` can lie between two poses. It repeats after the last one, and a negative frame counts back from the end. `blend` goes from 0 to 1.
 - `update_model_animation` changes `current_pose` and `bone_matrices` of the model. The processor then also moves the vertices, into `anim_vertices` and `anim_normals`,
   and sends them to the graphics card. If the vertex shader of a mesh reads `vertexBoneIndices`, it has to move the vertices itself, and both arrays stay as they are.
@@ -530,5 +529,5 @@ with #123 after `v0.6.0`, once light by shader worked on both renderers.
 
 | What | Where it goes |
 | --- | --- |
-| `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
+| Stereo rendering | [R8](Roadmap.md#release-order) |
 | Moving bones on the graphics card without a shader of your own | [An idea for later](Roadmap.md#performance-after-3d). The calls stay as they are. |

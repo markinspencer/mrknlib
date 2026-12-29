@@ -517,5 +517,5 @@ To change, save or make a sound, use a [wave](waves.md). It needs no open device
 
 | Part | Not there yet |
 | --- | --- |
-| 3D | `.vox` and `.m3d` files, stereo views |
+| 3D | Stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |

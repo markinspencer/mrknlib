@@ -174,8 +174,8 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `MTL` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover colors, pictures beside the model and missing files. |
 | `IQM` | On | Both | R6 | [IQM checks](../../../verification/scenarios/iqm.md) cover meshes, bones and animations. |
 | `GLTF` | On | Both | R6 | [glTF checks](../../../verification/scenarios/gltf.md) cover text and binary files with materials, bones and animations. Morph targets do not move. |
-| `VOX` | On | Later | R8 | Palette index and axis order |
-| `M3D` | On | Later | R8 | Geometry and hierarchy |
+| `VOX` | On | Both | R8 | [VOX checks](../../../verification/scenarios/vox.md) cover places, colors, the usual palette, large models and damaged files. |
+| `M3D` | On | Both | R8 | [M3D checks](../../../verification/scenarios/m3d.md) cover meshes, materials, voxels, bones, animations and damaged files. The text form gives an error, as in raylib. |
 | `WAV` | On | Both | R7 | [WAV checks](../../../verification/scenarios/audio.md#check-the-decoded-samples) cover PCM, float, A-law, mu-law and ADPCM. RIFX, RF64, W64 and AIFF give an error. |
 | `OGG` | On | Both | R7 | [Tone checks](../../../verification/scenarios/tones.md) cover Vorbis samples, cut and damaged pages, and exact seeks. Opus gives an error. |
 | `MP3` | On | Both | R7 | [Tone checks](../../../verification/scenarios/tones.md) cover samples, encoder delay, tags, cut files and exact seeks. |

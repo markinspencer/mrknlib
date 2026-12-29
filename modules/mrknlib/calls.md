@@ -877,11 +877,11 @@ materials of the library.
 ## Models
 
 Guide: [Models, boxes and billboards](models.md), [glTF](gltf.md), [IQM](iqm.md),
-[OBJ](obj.md). `close_window` frees all models.
+[OBJ](obj.md), [VOX](vox.md), [M3D](m3d.md). `close_window` frees all models.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `load_model :: (file_name: string) -> Model, string` | Loads a `.gltf`, `.glb`, `.iqm` or `.obj` file with its materials and textures. If it fails, you get a model without meshes and the reason. Free it with `unload_model` in both cases. **Window** | `LoadModel` |
+| `load_model :: (file_name: string) -> Model, string` | Loads a `.gltf`, `.glb`, `.iqm`, `.obj`, `.vox` or `.m3d` file with its materials and textures. If it fails, you get a model without meshes and the reason. Free it with `unload_model` in both cases. **Window** | `LoadModel` |
 | `load_model_from_mesh :: (mesh: Mesh) -> Model, string` | A model with this mesh and a white material. The mesh then belongs to the model. Fails for a mesh that is not uploaded. You then get a model without meshes and the reason. Free it with `unload_model` in both cases. **Window** | `LoadModelFromMesh` |
 | `is_model_valid :: (model: Model) -> bool` | Whether the model has meshes, all of them and their materials are loaded, and `mesh_material` is right. | `IsModelValid` |
 | `unload_model :: (model: Model) -> bool, string` | Frees the model with its meshes and materials, but not the textures and shaders. Fails if it is not loaded. | `UnloadModel` |
@@ -902,7 +902,7 @@ Guide: [Playing animations](animation.md).
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `load_model_animations :: (file_name: string) -> [] ModelAnimation, string` | Loads all animations of a `.gltf`, `.glb` or `.iqm` file. Fails if there are none. Needs no window. Free the whole list with `unload_model_animations`. | `LoadModelAnimations` |
+| `load_model_animations :: (file_name: string) -> [] ModelAnimation, string` | Loads all animations of a `.gltf`, `.glb`, `.iqm` or `.m3d` file. Fails if there are none. Needs no window. Free the whole list with `unload_model_animations`. | `LoadModelAnimations` |
 | `update_model_animation :: (model: Model, anim: ModelAnimation, frame: float32) -> bool, string` | Puts the model into a pose. `frame` can lie between two frames and starts again after the last one. Fails if the bones do not match and for a number that is not finite. If the new vertices cannot be sent to the graphics card, the pose in the model has changed already. **Window** | `UpdateModelAnimation` |
 | `update_model_animation :: (model: Model, anim_a: ModelAnimation, frame_a: float32, anim_b: ModelAnimation, frame_b: float32, blend: float32) -> bool, string` | Mixes two poses. `blend` goes from 0 for the first to 1 for the second, and other numbers fail. If the new vertices cannot be sent to the graphics card, the pose in the model has changed already. **Window** | `UpdateModelAnimationEx` |
 | `unload_model_animations :: (animations: [] ModelAnimation) -> bool, string` | Frees the list. Pass the whole list as you got it. A part of it, or one that is already unloaded, fails. | `UnloadModelAnimations` |

@@ -489,9 +489,9 @@ depth, and texture orientation and trace the shared allocation.
 ## Load a model
 
 The [models example](examples/models.jai) shows a [cabin](assets/models/cabin.obj), the
-box around it and a sign that always faces you. Drop an `.obj`, `.gltf`, `.glb` or `.iqm`
-file on the window to see another model. The cabin and both pictures are original to
-this example.
+box around it and a sign that always faces you. Drop an `.obj`, `.gltf`, `.glb`, `.iqm`,
+`.vox` or `.m3d` file on the window to see another model. The cabin and both pictures are
+original to this example.
 
 Set up [Jacket and MSVC](#build-the-standalone-consumer) and
 [SDL3 and Vulkan](#set-up-window-and-graphics-tools). Run these commands

@@ -40,7 +40,7 @@ The [model checks](../../../verification/scenarios/models-3d.md) draw the same s
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadModel` | `load_model(file_name)` | Both | R6 | OBJ, glTF, GLB and IQM. VOX and M3D follow. |
+| `LoadModel` | `load_model(file_name)` | Both | R6 | OBJ, glTF, GLB, IQM, VOX and M3D. Of several VOX models in a file the last one is loaded, as in raylib. |
 | `LoadModelFromMesh` | `load_model_from_mesh(mesh)` | Both | R6 | One default material. |
 | `IsModelValid` | `is_model_valid(model)` | Both | R6 | Also checks the material numbers. |
 | `UnloadModel` | `unload_model(model)` | Both | R6 | Releases the meshes, materials and lists of a model once. The textures stay. |
@@ -114,7 +114,7 @@ Check a single joint that translates from 0 to 2 units. An equal blend of those 
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadModelAnimations` | `load_model_animations(file_name)` | Both | R6 | IQM, glTF and GLB. M3D follows. |
+| `LoadModelAnimations` | `load_model_animations(file_name)` | Both | R6 | IQM, glTF, GLB and M3D |
 | `UpdateModelAnimation` | `update_model_animation(model, anim, frame)` | Both | R6 | Negative frames count back from the end. The processor moves the vertices, or a shader that reads `boneMatrices`. |
 | `UpdateModelAnimationEx` | `update_model_animation(model, anim_a, frame_a, anim_b, frame_b, blend)` | Both | R6 | Both animations need the bones of the model. |
 | `UnloadModelAnimations` | `unload_model_animations(animations)` | Both | R6 | Takes the whole list. |

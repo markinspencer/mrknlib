@@ -87,6 +87,9 @@ them shows a window.
 | Reading bones and animations of glTF and GLB models | [Bones of glTF](scenarios/gltf-bones.md) |
 | Reading IQM models and animations | [IQM](scenarios/iqm.md) |
 | Reading OBJ models and MTL materials | [OBJ](scenarios/obj.md) |
+| Reading VOX models | [VOX](scenarios/vox.md) |
+| Reading M3D models and animations | [M3D](scenarios/m3d.md) |
+| VOX and M3D models beside those of raylib | [Models in raylib](scenarios/models-raylib.md) |
 | Saving meshes as OBJ and as Jai code | [Mesh files](scenarios/mesh-files.md) |
 | UTF-8, changing and splitting texts | [Characters and strings](scenarios/strings.md) |
 | File contents | [Files](scenarios/files.md) |
