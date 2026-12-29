@@ -75,12 +75,16 @@ set_texture_wrap :: (id: u64, wrap: TextureWrap) {
     find_texture(id).sampling.wrap = wrap;
 }
 
-queue_texture :: (id: u64) -> picture_id: u64 {
+queue_texture :: inline (id: u64) -> picture_id: u64 {
     texture := find_texture(id);
     if !texture return 0;
     texture.queued_id = texture.picture_id;
-    if texture.has_depth queue_texture(renderer_types.depth_id(id));
+    if texture.has_depth queue_depth(renderer_types.depth_id(id));
     return texture.picture_id;
+}
+
+queue_depth :: no_inline (id: u64) {
+    queue_texture(id);
 }
 
 release_finished_textures :: (waiting: [] Batch, shaders: Shader_Draws, output_id: u64) {

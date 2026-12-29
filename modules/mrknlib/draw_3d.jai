@@ -206,7 +206,7 @@ Color_Factors :: [4] float32;
 
 UNKNOWN_MESH :: "Provide an uploaded mesh. This one was never uploaded or is already unloaded.";
 
-prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string, outside := false) -> error: string {
+prepare_look :: inline (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string, outside := false) -> error: string {
     NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
     if !frame.view.active return NO_VIEW;
     facts:, look.slot = backend.mesh_facts(mesh.id);
@@ -234,7 +234,7 @@ prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string
 
 VERTICES_OF_A_TRIANGLE :: 3;
 
-show_texture :: (look: *Mesh_Look, id: u64) -> error: string {
+show_texture :: inline (look: *Mesh_Look, id: u64) -> error: string {
     if is_drawn_into(id) return DRAWN_INTO_ITSELF;
     error := prepare_depth(id);
     if error return error;
@@ -251,7 +251,7 @@ color_factors :: (color: Color) -> Color_Factors {
     return .[color.r / 255.0, color.g / 255.0, color.b / 255.0, color.a / 255.0];
 }
 
-columns_of :: (matrix: Matrix) -> [4] Vector4 {
+columns_of :: inline (matrix: Matrix) -> [4] Vector4 {
     columns: [4] Vector4 = ---;
     for * columns it.* = .{matrix.coef[0][it_index], matrix.coef[1][it_index], matrix.coef[2][it_index], matrix.coef[3][it_index]};
     return columns;
@@ -433,13 +433,21 @@ projected_bases: [4] Projected_Basis;
 projected_basis_count: s64;
 basis_scale_x: float64;
 
-projected_basis :: (key: *Basis_Key) -> *Projected_Basis {
+same_basis :: inline (a: *Basis_Key, b: *Basis_Key) -> bool {
+    Words :: [size_of(Basis_Key) / size_of(u32)] u32;
+    left, right := cast(*Words) a, cast(*Words) b;
+    equal := true;
+    for left.* equal &= it == right.*[it_index];
+    return equal;
+}
+
+projected_basis :: inline (key: *Basis_Key) -> *Projected_Basis {
     if basis_scale_x != frame.view.scale_x {
         projected_basis_count = 0;
         basis_scale_x = frame.view.scale_x;
     }
     for i: 0..min(projected_basis_count, projected_bases.count) - 1 {
-        if memcmp(*projected_bases[i].key, key, size_of(Basis_Key)) == 0 return *projected_bases[i];
+        if same_basis(*projected_bases[i].key, key) return *projected_bases[i];
     }
     basis := *projected_bases[projected_basis_count % projected_bases.count];
     projected_basis_count += 1;

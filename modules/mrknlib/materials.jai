@@ -73,7 +73,7 @@ set_material_texture :: (material: *Material, map_type: MaterialMapIndex, textur
 
 #scope_module
 
-material_error :: (material: Material) -> string {
+material_error :: inline (material: Material) -> string {
     if material.id && !ownership.is_live(material.id, .MATERIAL) return MATERIAL_UNLOADED;
     if !material.shader.id return "";
     return ifx is_shader_valid(material.shader) then "" else "The shader of this material is already unloaded.";
