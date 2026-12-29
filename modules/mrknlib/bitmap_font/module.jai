@@ -34,6 +34,10 @@ release :: (face: *Face) {
 }
 
 lookup :: (face: *Face, codepoint: u32) -> *Glyph {
+    if !face.glyphs.count return null;
+    index := cast(s64) codepoint - face.glyphs[0].codepoint;
+    if index >= 0 && index < face.glyphs.count && face.glyphs[index].codepoint == codepoint return *face.glyphs[index];
+
     first := 0;
     end := face.glyphs.count;
     while first < end {
