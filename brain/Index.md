@@ -19,9 +19,9 @@ Start with the [[Plans/Roadmap|library roadmap]] and [[Plans/Parity|raylib featu
 The target is Windows parity with raylib 6.2 and its bundled raymath before game development.
 Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability. Official Jai is the target. Jacket is temporary.
 
-The [[Plans/API-2D|2D]] and [[Plans/API-3D|3D interfaces]] have the shape of raylib's and are finished on Vulkan.
+The [[Plans/API-2D|2D]] and [[Plans/API-3D|3D interfaces]] have the shape of raylib's and are finished on both renderers.
 [[Plans/Release-3-4|Release 3 and Release 4]] and [[Plans/Release-6|Release 6]] record how.
-The current work is the [[Plans/Roadmap#Performance after 3D|performance after 3D]], with the new drawing on Direct3D 12.
+The [[Plans/Roadmap#Performance after 3D|performance after 3D]] is finished too. The next release needs the maintainer's authorization.
 Open the [[Plans/Release-2|Vulkan first project]], [[Plans/Release-2b|Direct3D 12 and performance follow-up]],
 [[Plans/Mesh-storage|static mesh storage]] and [[Plans/API-review|API review]].
 Planning does not start implementation.

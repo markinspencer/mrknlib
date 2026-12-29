@@ -33,7 +33,7 @@ The maintainer chose this order on 2026-12-26. First everything works, with call
 | 3 | 3D takes the same path, with its own [interface](API-3D.md) and [plan for R6](Release-6.md). The full checks and fixes for 2D run beside it and bring the tickets to `main`. |
 | 4 | [Performance](#performance-after-3d) for 2D and 3D together, and the new drawing calls on Direct3D 12 |
 
-**Steps 1 to 3 were finished on 2026-12-27.** Step 4 is next.
+**Steps 1 to 3 were finished on 2026-12-27 and step 4 on 2026-12-29.**
 
 Text (R5) and audio (R7) follow after that. The calls a 2D game needs from both are part of step 1.
 R6 kept its number although it came before R5. Settle the versions of R5 and R7 before R5 starts, because they come after `v0.6.0`.
@@ -57,11 +57,26 @@ the script names the files. Without that line there is nothing to install ([#124
 
 ### Performance after 3D
 
-- Single `draw_mesh` calls, [#130](https://github.com/markinspencer/mrknlib/issues/130). 10,000 of them with the shader for one sun take 6.7 ms per frame on Direct3D 12 and 8.7 ms on Vulkan. The old calls for lit meshes took 3.0 ms on both. Without a shader the [comparison for #104](https://github.com/markinspencer/mrknlib/issues/104) measured about 2.2 ms per Vulkan frame, against 1.8 ms with `v0.2.1`.
-- Queueing 2D shapes and text as fast as `v0.2.1`, [#131](https://github.com/markinspencer/mrknlib/issues/131)
-- After these, the small tickets [#124](https://github.com/markinspencer/mrknlib/issues/124) and [#125](https://github.com/markinspencer/mrknlib/issues/125)
+**Finished on 2026-12-29.** No public call changed, except that the old calls for lit meshes are gone.
 
-Two parts are done. [Static mesh storage](Mesh-storage.md) with #57 and #58 is the default on both renderers. With [#123](https://github.com/markinspencer/mrknlib/issues/123) Direct3D 12 draws everything of R4 and R6, and the old calls for lit meshes are gone.
+| Part | Result |
+| --- | --- |
+| [Static mesh storage](Mesh-storage.md), #57 and #58 | Static meshes are in the memory of the graphics card by default on both renderers. |
+| Everything of R4 and R6 on Direct3D 12, [#110](https://github.com/markinspencer/mrknlib/issues/110) and [#123](https://github.com/markinspencer/mrknlib/issues/123) | Both renderers draw every 2D and 3D call. |
+| Single `draw_mesh` calls, [#130](https://github.com/markinspencer/mrknlib/issues/130) | A frame with 10,000 calls and the shader for one sun went from 8.2 to 4.5 ms on Vulkan and from 6.2 to 4.4 ms on Direct3D 12, in the program that also measured the old calls. |
+| Queueing 2D shapes and text, [#131](https://github.com/markinspencer/mrknlib/issues/131) | Text is faster than with `v0.2.1`. 5,040 shapes take 0.03 to 0.08 ms longer, because they now follow cameras, clipping, blending and shaders. |
+| Games without the Visual C++ runtime, [#124](https://github.com/markinspencer/mrknlib/issues/124) | `tools/build-project.ps1` leaves it out where this is safe. The ticket stays open until the maintainer decides on a test with a PC that lacks the runtime. |
+| Two gaps in the checks, [#125](https://github.com/markinspencer/mrknlib/issues/125) | The trace check follows each pipeline from its creation to its release. A picture shows draws that stay behind after a failed presentation. |
+
+**The targets for single calls were not reached.** In the same program the old calls for lit meshes took about 3 ms for 10,000 meshes. A call with a shader still computes
+its matrices, looks up where the shader wants its values and keeps its own copy of them. A plain call takes 45 ns without vertical sync, instead of the 38 ns of `v0.2.1`. The design stays simple,
+because `draw_mesh_instanced` draws 10,000 copies in about 0.3 ms.
+
+Two ideas stay for later. Each needs a ticket and an authorization:
+
+- When different meshes with the same material follow each other, bind only the mesh again. In a shorter program of the reviewer, 10,000 calls that switch
+  between two meshes took 5.5 ms on Vulkan and 4.1 ms on Direct3D 12. With one mesh they took 3.3 and 3.2 ms.
+- Move bones on the graphics card without a shader of your own. Today `update_model_animation` moves the vertices on the processor.
 
 Filter and wrap keep reading texels in the shader. In a trial with samplers, the largest median saving on the graphics card
 was 0.36 ms per frame, for four repeating layers over a whole window of 1920 x 1080 on Direct3D 12. The trial made plain sprites slower on Vulkan and changed pixels. Try it again only if a game needs such layers.
@@ -94,7 +109,7 @@ The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-pat
 
 ## How work moves between releases
 
-1. Start only the release the user authorizes. R3, R4 and R6 are finished, and the [performance work](#performance-after-3d) is authorized. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
+1. Start only the release the user authorizes. R3, R4, R6 and the [performance work](#performance-after-3d) are finished. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
 3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Use the [Vulkan release checklist](../../verification/scenarios/release-2.md) for R2. R2b uses the [full Windows checklist](../../verification/scenarios/windows.md) on both renderers. R3 and R4 use the [checks of their plan](Release-3-4.md#full-checks-per-ticket). Run the affected checks for every release. Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.

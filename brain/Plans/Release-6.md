@@ -112,7 +112,8 @@ A call that waits exists and returns [an error that says so](API-3D.md#not-ready
 | VOX and M3D files | R8 |
 | Stereo rendering, raylib's VR calls | R8 |
 | Everything new on Direct3D 12, and the end of the old lit calls | A ticket after R6 |
-| Bones on the graphics card without a shader of your own, faster shapes, many single `draw_mesh` calls | [Performance after 3D](Roadmap.md#performance-after-3d) |
+| Faster shapes, many single `draw_mesh` calls | [Performance after 3D](Roadmap.md#performance-after-3d) |
+| Bones on the graphics card without a shader of your own | [An idea for later](Roadmap.md#performance-after-3d) |
 | [Static mesh storage](Mesh-storage.md) | #57 and #58 in the same step |
 
 These may not wait, because a game would look wrong or change later: the depth rules, blending, repeated textures, degrees in cameras, 3D in render textures,

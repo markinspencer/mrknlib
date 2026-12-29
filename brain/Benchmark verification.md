@@ -100,3 +100,10 @@ processes had used 2.29 processor cores, above the limit of 2.0 in
 and 2.69 cores. The run is invalid when outside load averages at least 2.0
 cores over ten consecutive timed launches. In `report.json`, check
 `outside_load_cores` for a completed run or `reason` for an invalid run.
+
+## Suspect the place of the code first
+
+On 2026-12-29 the queue times of shapes, text, sprites and single meshes changed by up to 0.4 ms per frame, although the code of
+those calls had not changed. The compiler had only placed it elsewhere in the program. Several reviews spent time on such rows. Before explaining a
+small slowdown, build both revisions with unused functions of a few sizes, as the
+[benchmark guide](../verification/scenarios/benchmark.md#compare-queued-draws) describes.

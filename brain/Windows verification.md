@@ -62,3 +62,16 @@ On 2026-12-27, after two branches came together, 41 of the 302 verification test
 comparison tools, although every program still ran. The tools keep their own lists of shader files, native commands
 and accepted drivers. Run `python -B -m unittest discover -s verification -p "test_*.py"`
 on each joined commit, not only on the branch that changes the tools.
+
+## Plant mistakes to test a check
+
+On 2026-12-29 a reviewer planted 15 mistakes in the code that keeps equal bindings between two mesh draws. The fixtures found
+seven. The picture `neighbors` in the [mesh shader check](../verification/scenarios/mesh-shaders.md) now finds the other
+eight. When the renderer skips work because two things are equal, ignore each compared value once in a copy and see that a check fails.
+
+## Compare validation messages with the base
+
+On 2026-12-29 the Vulkan layer 1.4.370.0 reported `SYNC-HAZARD-READ-AFTER-PRESENT` after a random program changed the size of its window. With seeds 2
+and 4 it gave ten messages each, both on `main` and on the candidate, and all pictures were equal. The message names a vertex
+buffer as written by `vkQueuePresentKHR`, which only touches the pictures of the window. It is probably false, but this is not proven.
+Count such messages on both revisions before blaming a change.

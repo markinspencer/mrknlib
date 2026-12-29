@@ -64,7 +64,7 @@ prepare the queued SHAs again and review the new combined candidate.
 Use the [R2b plan](../brain/Plans/Release-2b.md) for both-backend checks,
 full comparisons and independent final review. Reflect after each phase,
 including #80. [Static mesh storage](../brain/Plans/Mesh-storage.md)
-is authorized as part of the [performance work after 3D](../brain/Plans/Roadmap.md#performance-after-3d).
+and the rest of the [performance work after 3D](../brain/Plans/Roadmap.md#performance-after-3d) are finished.
 Frame overlap still needs separate authorization.
 
 | Workflow status | GitHub state | Status label |

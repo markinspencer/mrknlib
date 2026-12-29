@@ -206,7 +206,7 @@ These calls come from raylib's `rcamera.h`:
 | `GenMeshHeightmap` | `gen_mesh_heightmap :: (heightmap: Image, size: Vector3) -> Mesh, string` |
 | `GenMeshCubicmap` | `gen_mesh_cubicmap :: (cubicmap: Image, cube_size: Vector3) -> Mesh, string` |
 
-- `upload_mesh` copies the arrays to the graphics card and writes the number into `mesh.id`. Drawing uses only that copy. `dynamic` has no effect today.
+- `upload_mesh` copies the arrays to the graphics card and writes the number into `mesh.id`. Drawing uses only that copy. `dynamic` [keeps the mesh quick to change](../../modules/mrknlib/3d.md).
 - **These calls still read the arrays in memory:** `get_mesh_bounding_box`, `get_model_bounding_box`, `get_ray_collision_mesh`, `gen_mesh_tangents` and
   `update_model_animation`. Keep your arrays as long as you use one of them.
 - Errors of `upload_mesh`: no window, an array of the wrong length, an index past the last vertex, a position or texture coordinate that is not finite, a mesh that is
@@ -531,4 +531,4 @@ with #123 after `v0.6.0`, once light by shader worked on both renderers.
 | What | Where it goes |
 | --- | --- |
 | `.vox` and `.m3d` files, and stereo rendering | [R8](Roadmap.md#release-order) |
-| An effect of `dynamic` in `upload_mesh`, and moving bones on the graphics card without a shader of your own | The [performance work](Roadmap.md#performance-after-3d). The calls stay as they are. |
+| Moving bones on the graphics card without a shader of your own | [An idea for later](Roadmap.md#performance-after-3d). The calls stay as they are. |
