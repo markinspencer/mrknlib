@@ -136,6 +136,32 @@ gen_image_cellular :: (width: int, height: int, tile_size: int,
     return image, "";
 }
 
+gen_image_text :: (width: int, height: int, text: string) -> Image, error: string {
+    image, error := blank_image(width, height, .UNCOMPRESSED_GRAYSCALE);
+    if error return .{}, error;
+    memcpy(image.data.data, text.data, min(text.count, image.data.count));
+    return image, "";
+}
+
+image_text :: (text: string, font_size: int, color: Color) -> Image, error: string {
+    size, spacing := default_text_size(font_size);
+    image, error := image_text(get_font_default(), text, size, spacing, color);
+    return image, error;
+}
+
+image_text :: (font: Font, text: string, font_size: float32, spacing: float32, tint: Color = WHITE) -> Image, error: string {
+    area, error := text_area(font, text, font_size, spacing);
+    if error return .{}, error;
+    image:, error = blank_image(whole_pixels(area.x), whole_pixels(area.y));
+    if error return .{}, error;
+    ok:, error = image_draw_text(*image, font, text, .{}, font_size, spacing, tint);
+    if !ok {
+        unload_image(image);
+        return .{}, error;
+    }
+    return image, "";
+}
+
 #scope_file
 
 #import "Basic";
@@ -148,6 +174,10 @@ BAD_DENSITY :: "The density of a gradient must be from 0 to 1.";
 
 Cell_Point :: struct {
     x, y: float64;
+}
+
+whole_pixels :: (length: float32) -> s64 {
+    return cast,trunc(s64) clamp(Math.floor(cast(float64) length + 0.5), 0, Math.S32_MAX);
 }
 
 is_share :: (value: float32) -> bool {

@@ -246,6 +246,39 @@ image_draw_image :: (dst: *Image, src: Image, src_rec: Rectangle, dst_rec: Recta
     return composite(dst, src, cells, placement, tint);
 }
 
+image_draw_text :: (dst: *Image, text: string, x: int, y: int, font_size: int, color: Color) -> bool, error: string {
+    size, spacing := default_text_size(font_size);
+    return image_draw_text(dst, get_font_default(), text, .{xx x, xx y}, size, spacing, color);
+}
+
+image_draw_text :: (dst: *Image, font: Font, text: string, position: Vector2, font_size: float32, spacing: float32,
+                    tint: Color = WHITE) -> bool, error: string {
+    return image_draw_text(dst, font, text, position, .{}, 0, font_size, spacing, tint);
+}
+
+image_draw_text :: (dst: *Image, font: Font, text: string, position: Vector2, origin: Vector2, rotation: float32,
+                    font_size: float32, spacing: float32, tint: Color = WHITE) -> bool, error: string {
+    if !all_finite(position, origin) || !Math.is_finite(rotation) return false, NOT_FINITE;
+    loaded, error := find_text_font(font, font_size, spacing);
+    if error return false, error;
+    _, error = open_canvas(dst);
+    if error return false, error;
+
+    placement := Placement.{pivot = exact(position)};
+    placement.cosine, placement.sine = turn(rotation);
+    layout := text_layout(loaded, font_size, spacing);
+    remaining := text;
+    while true {
+        placed, found := next_glyph(*layout, *remaining);
+        if !found return true, "";
+        placement.origin = .{origin.x - placed.left, origin.y - placed.top};
+        placement.width, placement.height = placed.right - placed.left, placed.bottom - placed.top;
+        error = paint_glyph(dst, loaded.font.glyphs[placed.number], placement, tint);
+        if error return false, error;
+    }
+    return true, "";
+}
+
 #scope_file
 
 #import "Basic";
@@ -632,6 +665,21 @@ composite :: (image: *Image, source: Image, cells: Cells, placement: Placement, 
     canvas := open_canvas(image);
     if is_visible blend_cells(canvas, level, region, placement, color_normalize(tint));
     return true, "";
+}
+
+paint_glyph :: (dst: *Image, glyph: GlyphInfo, placement: Placement, tint: Color) -> error: string {
+    picture := glyph.image;
+    valid, invalid := is_image_valid(picture);
+    if !valid return tprint("Text in images needs a picture of each glyph. That of character % has an error. %", glyph.value, invalid);
+    is_mask := picture.format == .UNCOMPRESSED_GRAYSCALE;
+    if is_mask {
+        white, error := white_with(picture.data, .{picture.width, picture.height});
+        if error return error;
+        picture = white;
+    }
+    defer if is_mask unload_image(picture);
+    _, error := composite(dst, picture, .{0, 0, picture.width, picture.height}, placement, tint);
+    return error;
 }
 
 needs_resize :: (cells: Cells, placement: Placement) -> bool {
