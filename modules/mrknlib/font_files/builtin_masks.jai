@@ -1,32 +1,12 @@
-ASCENT :: 8;
-DESCENT :: 2;
-GLYPHS :: #run expand_glyphs();
-
-#scope_file
-
-bitmap :: #import "mrknlib/bitmap_font";
-
-HEIGHT :: ASCENT + DESCENT;
+#scope_module
 
 Glyph_Mask :: struct {
-    codepoint: u32;
+    codepoint: s32;
     width: s64;
-    rows: [HEIGHT] u16;
+    rows: [10] u16;
 }
 
-expand_glyphs :: () -> [MASKS.count] bitmap.Glyph {
-    glyphs: [MASKS.count] bitmap.Glyph;
-    for mask, index: MASKS {
-        glyph := *glyphs[index];
-        glyph.codepoint = mask.codepoint;
-        glyph.advance = mask.width;
-        glyph.box = .{mask.width, HEIGHT, 0, -DESCENT};
-        for row, y: mask.rows glyph.rows[y] = (cast(u64) row) << 48;
-    }
-    return glyphs;
-}
-
-MASKS :: Glyph_Mask.[
+BUILTIN_MASKS :: Glyph_Mask.[
     .{ 32, 3, .[0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000]},
     .{ 33, 1, .[0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x8000, 0x0000, 0x8000, 0x0000, 0x0000]},
     .{ 34, 4, .[0x0000, 0x5000, 0xa000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000]},

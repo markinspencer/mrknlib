@@ -41,7 +41,7 @@ TEXTURES_OF_A_SHADER :: programs.MAX_TEXTURES;
 
 not_a_cubemap :: (texture_id: u64) -> error: string {
     if is_cubemap(texture_id) return "";
-    exists := backend.texture_size(texture_id) != 0 || is_target_depth(texture_id);
+    exists := texture_size(texture_id) != 0 || is_target_depth(texture_id);
     return ifx exists then "A samplerCube needs a cubemap from load_texture_cubemap(). This texture is flat." else
         "Provide a live cubemap. This one is already unloaded.";
 }
@@ -67,7 +67,7 @@ active_shader_error :: no_inline () -> string {
         if is_drawn_into(it.texture_id) return "The active shader reads the render texture that is being drawn. Give it another one with set_shader_value_texture().";
         error := prepare_depth(it.texture_id);
         if error return error;
-        width, _, ready := backend.texture_size(it.texture_id);
+        width, _, ready := texture_size(it.texture_id);
         if !width return UNLOADED_TEXTURE;
         if !ready return "A render texture of the active shader has no contents. Draw into it first.";
     }

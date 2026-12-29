@@ -103,6 +103,9 @@ account for subpixel rounding and the reference's finite sampling.
   fixture unloads the size 31 font before submitting `queued.bmp`.
   Later measurement, drawing and release fail with the stale handle,
   even after a replacement font loads in the same window.
+- `opentype.bmp` draws the size 18 label with an OpenType copy of the font. The
+  launcher makes that copy with FontTools, with the same curves as CFF
+  outlines. It must pass the same reference.
 - `shifted.bmp` is a deliberate control with one label one pixel too
   low. The captured image must pass the shifted reference and fail the
   original reference.

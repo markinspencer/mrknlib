@@ -12,7 +12,7 @@ WIDTH :: 256;
 HEIGHT :: 128;
 
 Input :: struct {
-    font, bitmap, damaged, missing: string;
+    font, bitmap, outlines, damaged, missing: string;
 }
 
 get_input :: () -> Input {
@@ -21,6 +21,8 @@ get_input :: () -> Input {
     input.font, error = m.package_asset_path("noto-sans/NotoSans-Regular.ttf");
     check(!error, error);
     input.bitmap, error = m.package_asset_path("6x13.bdf");
+    check(!error, error);
+    input.outlines, error = m.package_asset_path("outlines.otf");
     check(!error, error);
     input.damaged, error = m.package_asset_path("damaged.ttf");
     check(!error, error);
@@ -52,7 +54,7 @@ reject_bad_inputs :: (input: Input) {
     expect_failed_load(input.damaged, 18, "Invalid TrueType file");
     expect_failed_load(input.missing, 18, "does not exist");
     expect_failed_load(input.font, 0, "TrueType size");
-    expect_failed_load(input.font, 65, "TrueType size");
+    expect_failed_load(input.font, 1025, "TrueType size");
 }
 
 measure :: (font: m.Font, text: string) -> m.TextMetrics {
@@ -144,6 +146,9 @@ main :: () {
         large := load(input.font, 31);
         report_metrics(small, 18);
         report_metrics(large, 31);
+        outlines := load(input.outlines, 18);
+        check(measure(outlines, LABEL).width == measure(small, LABEL).width, "OpenType metrics");
+        m.unload_font(outlines);
         check(m.unload_font(small) && m.unload_font(large), "release headless fonts");
         check_stale(small);
         check_stale(large);
@@ -175,6 +180,9 @@ main :: () {
     defer m.unload_font(replacement);
     check_stale(large);
     show(title, tprint("%/reloaded.bmp", output), 192, bdf, small, replacement);
+    outlines := load(input.outlines, 18);
+    defer m.unload_font(outlines);
+    show(title, tprint("%/opentype.bmp", output), 208, bdf, outlines, replacement);
     show(title, tprint("%/shifted.bmp", output), 224, bdf, small, replacement, baseline_offset = 1);
     print("PASS TrueType %\n", DRAWING_RENDERER);
 }

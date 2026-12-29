@@ -78,6 +78,7 @@ REVIEWED_CALLS = {
         Commit CreateTargetForHwnd CreateVisual SetContent SetRoot
     """.split()),
     "shader_translator": frozenset({"IUnknown_Release"}),
+    "font_files": frozenset({"FT_Property_Set"}),
 }
 
 

@@ -82,6 +82,19 @@ Frame :: struct {
 
 frame: Frame;
 
+fill_missing_texture: #type (texture_id: u64) -> filled: bool;
+
+texture_size :: inline (id: u64) -> s32, s32, bool, backend.Sampling, opaque: bool {
+    width, height, ready, sampling, opaque := backend.texture_size(id);
+    if !width && id && fill_missing_texture return size_of_missing_texture(id);
+    return width, height, ready, sampling, opaque;
+}
+
+size_of_missing_texture :: no_inline (id: u64) -> s32, s32, bool, backend.Sampling, opaque: bool {
+    if !fill_missing_texture(id) return 0, 0, false, .{}, false;
+    return backend.texture_size(id);
+}
+
 Direction :: struct {
     x, y, z: float64;
 }
@@ -294,7 +307,7 @@ texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside
     if !finite_region(source) return .[0, 0, 0, 0], false, "The source rectangle of a texture must be finite.";
     error := prepare_depth(texture_id);
     if error return .[0, 0, 0, 0], false, error;
-    width, height, ready := backend.texture_size(texture_id);
+    width, height, ready := texture_size(texture_id);
     if width == 0 return .[0, 0, 0, 0], false, not_a_flat_texture(texture_id, "Load a texture before drawing it. This one is empty or already unloaded.");
     if !ready return .[0, 0, 0, 0], false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     left, top := min(source.left, source.right), min(source.top, source.bottom);
@@ -312,7 +325,8 @@ shapes_region :: (shapes: Shapes_Texture) -> Source_Region {
 }
 
 has_shapes_texture :: () -> bool {
-    return backend.texture_size(frame.shapes.texture.id) != 0;
+    id := frame.shapes.texture.id;
+    return id && texture_size(id) != 0;
 }
 
 shapes_are_textured :: () -> bool {

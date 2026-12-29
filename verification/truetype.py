@@ -5,7 +5,7 @@ import shutil
 import struct
 
 from package import FORMATS, POWERSHELL, command, require
-from truetype_reference import FONT_PATH, LABEL, Reference
+from truetype_reference import FONT_PATH, LABEL, Reference, save_as_opentype
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +14,7 @@ PIXEL_TOLERANCE = 20
 COVERAGE_ERROR_FRACTION = 0.025
 CONTROL_GLYPHS = {174: (0, 0xFC, 0x84, 0x84, 0xFC, 0x84, 0x84, 0x84, 0, 0),
                   198: (0, 0, 0x20, 0x50, 0x88, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88, 0, 0)}
-CAPTURES = {"before": 64, "held": 96, "labels": 128, "queued": 160, "reloaded": 192}
+CAPTURES = {"before": 64, "held": 96, "labels": 128, "queued": 160, "reloaded": 192, "opentype": 208}
 
 
 def build(library, caller, backend, output, log):
@@ -147,6 +147,7 @@ def scenario(output, build_only):
     shutil.copytree(FONT_PATH.parent, fonts / "noto-sans")
     shutil.copyfile(ROOT / "assets/fonts/6x13.bdf", fonts / "6x13.bdf")
     (fonts / "damaged.ttf").write_bytes(FONT_PATH.read_bytes()[:24])
+    save_as_opentype(reference.font, fonts / "outlines.otf")
     (launch / "assets/noto-sans").mkdir(parents=True)
     (launch / "assets/noto-sans" / FONT_PATH.name).write_bytes(b"Wrong font in the working directory.")
     (logs / "expected-metrics.json").write_text(json.dumps(reference.metrics(), indent=2) + "\n", encoding="utf-8")

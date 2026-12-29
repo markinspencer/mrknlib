@@ -38,7 +38,7 @@ load_image_from_texture :: (texture: Texture2D) -> Image, string {
 }
 
 update_texture :: (texture: Texture2D, pixels: [] u8) -> bool, string {
-    width, height := backend.texture_size(texture.id);
+    width, height := texture_size(texture.id);
     ok, error := update_texture(texture, .{0, 0, xx width, xx height}, pixels);
     return ok, error;
 }
@@ -53,7 +53,7 @@ update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, s
         ok:, error = backend.update_texture(texture.id, area, changed);
         return ok, error;
     }
-    width, height, has_contents := backend.texture_size(texture.id);
+    width, height, has_contents := texture_size(texture.id);
     if !has_contents && (area.width < width || area.height < height) return false, NO_CONTENTS;
     error = make_changeable(texture.id);
     if error return false, error;
@@ -68,11 +68,11 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
     if window.handle == null return false, NO_WINDOW;
     if !texture return false, NOT_LIVE;
     if is_target_depth(texture.id) return false, ONLY_DRAWN;
-    if !backend.texture_size(texture.id) return false, not_a_flat_texture(texture.id, NOT_LIVE);
+    if !texture_size(texture.id) return false, not_a_flat_texture(texture.id, NOT_LIVE);
     if texture.id == frame.output_id return false, STILL_DRAWN;
     error: string;
     if backend.is_render_target(texture.id) {
-        _, _, has_contents := backend.texture_size(texture.id);
+        _, _, has_contents := texture_size(texture.id);
         if !has_contents return false, NO_CONTENTS;
         error = make_changeable(texture.id);
         if error return false, error;
@@ -80,6 +80,7 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
     levels:, error = backend.generate_mipmaps(texture.id);
     if error return false, error;
     texture.mipmaps = levels;
+    keep_font_settings(texture.id, has_mipmaps = true);
     return true, "";
 }
 
@@ -89,6 +90,7 @@ set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, strin
     if filter > .ANISOTROPIC_16X return false, "Choose one of the TextureFilter values.";
     close_batch();
     has_smaller_levels := backend.set_texture_filter(texture.id, filter);
+    keep_font_settings(texture.id);
     if filter == .TRILINEAR && !has_smaller_levels {
         logging.warn("set_texture_filter() found no smaller levels for .TRILINEAR. The texture looks like with .BILINEAR.");
     }
@@ -101,6 +103,7 @@ set_texture_wrap :: (texture: Texture2D, wrap: TextureWrap) -> bool, string {
     if wrap > .MIRROR_CLAMP return false, "Choose one of the TextureWrap values.";
     close_batch();
     backend.set_texture_wrap(texture.id, wrap);
+    keep_font_settings(texture.id);
     return true, "";
 }
 
@@ -128,7 +131,7 @@ resize_render_texture :: (target: RenderTexture2D, width: int, height: int) -> R
 }
 
 is_texture_valid :: (texture: Texture2D) -> bool {
-    width := backend.texture_size(texture.id);
+    width := texture_size(texture.id);
     return window.handle != null && (width > 0 || is_target_depth(texture.id) || is_cubemap(texture.id));
 }
 
@@ -140,6 +143,7 @@ unload_texture :: (texture: Texture2D) -> bool, string {
     if window.handle == null return false, NO_WINDOW;
     if texture.id && texture.id == frame.output_id return false, "Call end_texture_mode() before unloading the active render texture.";
     if is_target_depth(texture.id) return false, "The depth belongs to its render texture. unload_render_texture() frees both.";
+    if font_with_texture(texture.id) return false, "This texture belongs to a font. unload_font() frees both.";
     if !backend.release_texture(texture.id) return false, NOT_LIVE;
     return true, "";
 }
@@ -219,6 +223,10 @@ with_rgba8_pixels :: (image: Image) -> Image, copied: bool, error: string {
     return .{}, false, error;
 }
 
+pixels_as :: (bytes: [] u8, $Pixel: Type) -> [] Pixel {
+    return .{bytes.count / size_of(Pixel), cast(*Pixel) bytes.data};
+}
+
 #scope_file
 
 #import "Basic";
@@ -239,11 +247,15 @@ NO_CONTENTS :: "This render texture has no contents. Draw into it after begin_te
 download_image :: (texture: Texture2D) -> Image, string {
     if window.handle == null return .{}, NO_WINDOW;
     if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
-    width, height, has_contents := backend.texture_size(texture.id);
+    width, height, has_contents := texture_size(texture.id);
     if !width return .{}, not_a_flat_texture(texture.id, NOT_LIVE);
     if texture.id == frame.output_id return .{}, "Call end_texture_mode() before reading this render texture.";
     if !has_contents return .{}, NO_CONTENTS;
 
+    if backend.has_only_alpha(texture.id) {
+        image, error := download_alpha(texture.id, .{width, height});
+        return image, error;
+    }
     format := stored_format(texture.id);
     image, error := blank_image(width, height, format);
     if error return .{}, error;
@@ -258,19 +270,25 @@ download_image :: (texture: Texture2D) -> Image, string {
     return image, "";
 }
 
-stored_format :: (texture_id: u64) -> PixelFormat {
-    return ifx backend.is_float_texture(texture_id) then .UNCOMPRESSED_R16G16B16A16 else .UNCOMPRESSED_R8G8B8A8;
+download_alpha :: (texture_id: u64, size: Atlas_Size) -> Image, string {
+    alphas, error := allocate_bytes(size.width * size.height);
+    if error return .{}, error;
+    defer array_free(alphas);
+    _, error = backend.read_texture(texture_id, alphas);
+    if error return .{}, error;
+    image:, error = white_with(alphas, size);
+    return image, error;
 }
 
-pixels_as :: (bytes: [] u8, $Pixel: Type) -> [] Pixel {
-    return .{bytes.count / size_of(Pixel), cast(*Pixel) bytes.data};
+stored_format :: (texture_id: u64) -> PixelFormat {
+    return ifx backend.is_float_texture(texture_id) then .UNCOMPRESSED_R16G16B16A16 else .UNCOMPRESSED_R8G8B8A8;
 }
 
 setting_error :: (texture: Texture2D) -> string {
     if window.handle == null return NO_WINDOW;
     error := prepare_depth(texture.id);
     if error return error;
-    return ifx backend.texture_size(texture.id) then "" else not_a_flat_texture(texture.id, NOT_LIVE);
+    return ifx texture_size(texture.id) then "" else not_a_flat_texture(texture.id, NOT_LIVE);
 }
 
 make_changeable :: (render_texture_id: u64) -> error: string {
@@ -281,7 +299,8 @@ make_changeable :: (render_texture_id: u64) -> error: string {
 changed_area :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> backend.Pixel_Area, error: string {
     if window.handle == null return .{}, NO_WINDOW;
     if is_target_depth(texture.id) return .{}, ONLY_DRAWN;
-    width, height := backend.texture_size(texture.id);
+    if font_with_texture(texture.id) return .{}, "The texture of a font can be drawn and read, but not changed.";
+    width, height := texture_size(texture.id);
     if !width return .{}, not_a_flat_texture(texture.id, NOT_LIVE);
     if texture.id == frame.output_id return .{}, STILL_DRAWN;
     edges := float64.[rec.x, rec.y, rec.width, rec.height];

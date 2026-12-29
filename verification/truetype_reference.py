@@ -3,7 +3,9 @@ from math import ceil, floor
 from pathlib import Path
 
 import fontTools
+from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.basePen import BasePen
+from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.ttLib import TTFont
 
 
@@ -16,6 +18,26 @@ METRIC_STRINGS = ("A", " ", "é", "?", "☃", "g", "W", LABEL, "A  ")
 LINE_SPACING = 2
 SUPERSAMPLE = 64
 CURVE_SEGMENTS = 24
+
+
+def save_as_opentype(font, path):
+    glyphs = font.getGlyphSet()
+    outlines = {}
+    for name in font.getGlyphOrder():
+        pen = T2CharStringPen(glyphs[name].width, glyphs)
+        glyphs[name].draw(pen)
+        outlines[name] = pen.getCharString()
+    lines = font["hhea"]
+    builder = FontBuilder(font["head"].unitsPerEm, isTTF=False)
+    builder.setupGlyphOrder(font.getGlyphOrder())
+    builder.setupCharacterMap(font.getBestCmap())
+    builder.setupCFF("Outlines", {"FullName": "Outlines"}, outlines, {})
+    builder.setupHorizontalMetrics(dict(font["hmtx"].metrics))
+    builder.setupHorizontalHeader(ascent=lines.ascent, descent=lines.descent)
+    builder.setupNameTable({"familyName": "Outlines", "styleName": "Regular"})
+    builder.setupOS2()
+    builder.setupPost()
+    builder.save(path)
 
 
 class Outline(BasePen):

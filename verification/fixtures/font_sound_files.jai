@@ -84,10 +84,10 @@ expect_named :: (label: string, path: string, error: string, reason := "") {
     require(contains(error, path) && says_why, "% gives \"%\" without the file or \"%\"", label, error, reason);
 }
 
-expect_refused_font :: (label: string, content: string, reason := "") {
+expect_refused_font :: (label: string, content: string, reason := "", codepoints: [] s32 = .[]) {
     path := place("damaged.font", content);
     before := live_with_sdl();
-    font, error := load_font(path, 18);
+    font, error := load_font(path, 18, codepoints);
     expect_named(label, path, error, reason);
     require(font.id == get_font_default().id, "% gives the font %", label, font);
     after := live_with_sdl();
@@ -119,6 +119,13 @@ loaded_width :: (label: string, content: string, font_size: s64) -> width: float
     return width, error;
 }
 
+filled_up :: (content: string, size: s64) -> string {
+    result := alloc_string(size);
+    memset(result.data, #char "\n", result.count);
+    memcpy(result.data, content.data, content.count);
+    return result;
+}
+
 check_bitmap_fonts :: () {
     ADVANCE :: 5;
     whole := read(BITMAP_FONT_FILE);
@@ -131,11 +138,9 @@ check_bitmap_fonts :: () {
         expect_refused_font(tprint("a BDF file cut to % of % bytes", it, needed), slice(whole, 0, it));
         reset_temporary_storage();
     }
-    too_long := alloc_string(4 * MEBIBYTE + 1);
+    too_long := filled_up(whole, 32 * MEBIBYTE + 1);
     defer free(too_long);
-    memset(too_long.data, #char "\n", too_long.count);
-    memcpy(too_long.data, whole.data, whole.count);
-    expect_refused_font("a BDF file above 4 MiB", too_long, "4 MiB");
+    expect_refused_font("a BDF file above 32 MiB", too_long, "32 MiB");
     print("BDF files\n");
 }
 
@@ -193,8 +198,12 @@ check_outline_fonts :: () {
     expected, whole_error := loaded_width("a TrueType file", whole, 18);
     require(!whole_error && expected > 0, "a TrueType file is % wide: %", expected, whole_error);
 
-    expect_refused_font("an empty font file", "", "12 bytes to 16 MiB");
+    expect_refused_font("an empty font file", "", "12 bytes to 64 MiB");
     expect_refused_font("text as a font", "This text is not a font.", "TrueType font");
+    expect_refused_font("a TrueType file without the wanted character", whole, "wanted characters", .[0x2603]);
+    too_long := filled_up(whole, 64 * MEBIBYTE + 1);
+    defer free(too_long);
+    expect_refused_font("a TrueType file above 64 MiB", too_long, "64 MiB");
     broken := with_broken_outlines(whole);
     defer free(broken);
     expect_refused_font("a TrueType file with broken outlines", broken, "outline");

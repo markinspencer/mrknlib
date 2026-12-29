@@ -243,7 +243,7 @@ show_texture :: inline (look: *Mesh_Look, id: u64) -> error: string {
     if is_drawn_into(id) return DRAWN_INTO_ITSELF;
     error := prepare_depth(id);
     if error return error;
-    width, _, ready, sampling, opaque := backend.texture_size(id);
+    width, _, ready, sampling, opaque := texture_size(id);
     if width == 0 return not_a_flat_texture(id, "Provide a live texture. This one is already unloaded.");
     if !ready return "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     look.texture_id = id;

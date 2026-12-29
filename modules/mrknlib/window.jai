@@ -657,6 +657,7 @@ create_window :: (width: s64, height: s64, title: string, reader: Event_Reader) 
     }
 
     window.handle = handle;
+    let_fonts_use_textures();
     window.id = SDL_GetWindowID(handle);
     window.reader = reader;
     remember_size();

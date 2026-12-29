@@ -379,11 +379,13 @@ def left_out(plan):
     return [name for name in PROFILES[plan_profile(plan)].workloads(plan) if name not in plan["workloads"]]
 
 
-DEFAULT_FONT = MODULE + "default_font/module.jai"
+DEFAULT_FONT_HASHES = {
+    MODULE + "default_font/module.jai": "e4a2891b779b38f78e8fcfb0e9c0c38a6dad98ad1d35ac4bde612933bce29e64",
+    MODULE + "font_files/builtin_masks.jai": "97db51da957756c2af559f45c91d782dbff71ecc5f31f9d9a2e30819aefb7fb9",
+}
 SUN_RENDERERS = {"vulkan": MODULE + "vulkan/shaders.jai", "d3d12": MODULE + "d3d12/meshes.jai"}
 MATERIALS = MODULE + "materials.jai"
-QUEUE_INPUTS = (MODULE + "shapes.jai", MODULE + "textures.jai", DEFAULT_FONT, MATERIALS, *SUN_RENDERERS.values())
-DEFAULT_FONT_HASH = "e4a2891b779b38f78e8fcfb0e9c0c38a6dad98ad1d35ac4bde612933bce29e64"
+QUEUE_INPUTS = (MODULE + "shapes.jai", MODULE + "textures.jai", *DEFAULT_FONT_HASHES, MATERIALS, *SUN_RENDERERS.values())
 
 
 def available_rows(profile, rows, sources):
@@ -392,7 +394,8 @@ def available_rows(profile, rows, sources):
     if not all(MODULE + "shapes.jai" in source and b"load_texture_from_image ::" in source.get(MODULE + "textures.jai", b"")
                for source in sources):
         return []
-    same_font = all(sha256(source.get(DEFAULT_FONT, b"")).hexdigest() == DEFAULT_FONT_HASH for source in sources)
+    same_font = all(any(sha256(source.get(path, b"")).hexdigest() == expected for path, expected in DEFAULT_FONT_HASHES.items())
+                    for source in sources)
     sun = {backend for backend, path in SUN_RENDERERS.items()
            if all(b"draw_shaded_mesh ::" in source.get(path, b"") for source in sources)}
     if any(b'refused_without_vulkan("draw_mesh", " with a shader in the material")' in source.get(MATERIALS, b"")

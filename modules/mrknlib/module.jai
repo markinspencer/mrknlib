@@ -52,6 +52,14 @@ Color :: struct {
 #load "capture.jai";
 #load "audio.jai";
 #load "font.jai";
+#load "font_atlas.jai";
+#load "font_texture.jai";
+#load "font_files/builtin.jai";
+#load "font_files/builtin_masks.jai";
+#load "font_files/bdf.jai";
+#load "font_files/outlines.jai";
+#load "text_layout.jai";
+#load "text.jai";
 #load "shapes_3d.jai";
 #load "meshes.jai";
 #load "mesh_files.jai";
