@@ -8,7 +8,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     return finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES]), "";
 }
 
-mesh_facts :: (id: u64) -> *Mesh_Facts, slot: s64 {
+mesh_facts :: inline (id: u64) -> *Mesh_Facts, slot: s64 {
     mesh, slot := find_mesh(id);
     return ifx mesh then *mesh.facts else null, slot;
 }
@@ -205,7 +205,7 @@ mesh_slot :: () -> *Mesh_Buffer {
     return array_add(*meshes);
 }
 
-find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
+find_mesh :: inline (id: u64) -> *Mesh_Buffer, slot: s64 {
     if renderer.retiring return null, 0;
     candidate := slot_in_upload_order(renderer.meshes, renderer.last_mesh, id);
     if candidate >= 0 return *renderer.meshes[candidate], candidate;

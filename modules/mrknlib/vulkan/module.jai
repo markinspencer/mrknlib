@@ -94,7 +94,7 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     return number_mesh(mesh), "";
 }
 
-mesh_facts :: (id: u64) -> *Mesh_Facts, slot: s64 {
+mesh_facts :: inline (id: u64) -> *Mesh_Facts, slot: s64 {
     mesh, slot := find_mesh(id);
     return ifx mesh then *mesh.facts else null, slot;
 }
@@ -215,7 +215,7 @@ is_cubemap :: (id: u64) -> bool {
     return texture != null && texture.layers == CUBE_LAYERS;
 }
 
-is_render_target :: (id: u64) -> bool {
+is_render_target :: inline (id: u64) -> bool {
     texture := find_texture(id);
     return texture != null && texture.framebuffer != null;
 }
@@ -1863,7 +1863,7 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, places: Up
     return wrote_target, "";
 }
 
-find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resource {
+find_resource :: inline (resources: [] $Resource, id: u64, queued := false) -> *Resource {
     if !id || renderer.retiring return null;
     for *resource: resources {
         key := ifx queued then resource.queued_id else resource.id;
@@ -1872,7 +1872,7 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
     return null;
 }
 
-find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
+find_mesh :: inline (id: u64) -> *Mesh_Buffer, slot: s64 {
     if renderer.retiring return null, 0;
     candidate := slot_in_upload_order(renderer.meshes, renderer.last_mesh, id);
     if candidate >= 0 return *renderer.meshes[candidate], candidate;
@@ -1954,7 +1954,7 @@ writable_copy :: (id: u64) -> *Mesh_Buffer, error: string {
     return copy, "";
 }
 
-find_texture :: (id: u64, queued := false) -> *Texture_Image {
+find_texture :: inline (id: u64, queued := false) -> *Texture_Image {
     return find_resource(renderer.textures, id, queued);
 }
 

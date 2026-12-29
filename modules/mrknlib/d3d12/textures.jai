@@ -49,7 +49,7 @@ is_cubemap :: (id: u64) -> bool {
     return texture != null && texture.layers == CUBE_LAYERS;
 }
 
-is_render_target :: (id: u64) -> bool {
+is_render_target :: inline (id: u64) -> bool {
     texture := find_texture(id);
     return texture != null && is_drawable(texture);
 }
@@ -179,7 +179,7 @@ Images :: struct {
     solid_texture, black_cube: Texture_Image;
 }
 
-find_texture :: (id: u64, queued := false) -> *Texture_Image {
+find_texture :: inline (id: u64, queued := false) -> *Texture_Image {
     if !id || renderer.retiring return null;
     for *texture: renderer.images.textures {
         key := ifx queued then texture.queued_id else texture.id;
