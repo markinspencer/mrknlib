@@ -607,8 +607,8 @@ and p95 times with all objects visible and with only a tenth visible.
 The [sound example](examples/sound.jai) loads one sound file and lets you
 play two copies at once. Follow the [pointer setup](#run-the-pointer-example)
 for Vulkan or Direct3D 12. Choose a short
-[WAV, QOA or FLAC file](modules/mrknlib/waves.md#load-a-file). For Direct3D 12, append `-Backend d3d12` to the shader
-build and `- mrkn_backend=d3d12` to the `jaic` command.
+[WAV, OGG, MP3, QOA or FLAC file](modules/mrknlib/waves.md#load-a-file). For Direct3D 12,
+append `-Backend d3d12` to the shader build and `- mrkn_backend=d3d12` to the `jaic` command.
 
 ```powershell
 powershell.exe -NoProfile -File tools\build-shaders.ps1
