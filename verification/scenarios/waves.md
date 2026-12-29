@@ -43,7 +43,7 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 | Each of these files cut at every length | An error, and no memory left behind |
 | Every bit after the header of the FLAC file changed | An error, because each block has a checksum |
 | A FLAC file and a QOA file that name too many or too few frames | An error, also from `open` of the reader alone |
-| Zeros, an ID3v1 tag, an APE tag or both tags behind these files | The same number of frames |
+| Zeros, an ID3v1 tag, an APE tag with or without its header, or both tags behind these files | The same number of frames |
 | A cut tag, a tag with a wrong length, tags in the wrong order, or other bytes behind them | An error |
 | The FLAC file without its length, cut at every length | 32, 64 or 96 frames where a block ends, otherwise an error |
 | That file with a changed last checksum | An error |

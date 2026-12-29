@@ -175,8 +175,8 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `VOX` | On | Later | R8 | Palette index and axis order |
 | `M3D` | On | Later | R8 | Geometry and hierarchy |
 | `WAV` | On | Both | R7 | [WAV checks](../../../verification/scenarios/audio.md#check-the-decoded-samples) cover PCM, float, A-law, mu-law and ADPCM. RIFX, RF64, W64 and AIFF give an error. |
-| `OGG` | On | Later | R7 | Vorbis stream boundary and seek |
-| `MP3` | On | Later | R7 | Frame boundaries and encoder delay |
+| `OGG` | On | Both | R7 | [Tone checks](../../../verification/scenarios/tones.md) cover Vorbis samples, cut and damaged pages, and exact seeks. Opus gives an error. |
+| `MP3` | On | Both | R7 | [Tone checks](../../../verification/scenarios/tones.md) cover samples, encoder delay, tags, cut files and exact seeks. |
 | `QOA` | On | Both | R7 | Read and written. [Wave checks](../../../verification/scenarios/waves.md) cover block ends and exact seeks. |
 | `FLAC` | Off | Both | R7 | [Wave checks](../../../verification/scenarios/waves.md) cover exact samples, checksums and seeks. |
 | `XM` | On | Later | R7 | Tracker pattern order and loop point |
