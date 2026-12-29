@@ -199,9 +199,14 @@ surface_shader :: (material: Material) -> Surface_Shader {
     shader := material.shader;
     surface := Surface_Shader.{shader = .{shader.id, automatic_locations(shader), frame.view.width, frame.view.height, true},
                                diffuse = color_of(material, .DIFFUSE), specular = color_of(material, .SPECULAR)};
-    for * surface.maps {
-        it.location = location_in(shader, cast(ShaderLocationIndex) (cast(s64) ShaderLocationIndex.MAP_DIFFUSE + it_index));
-        if it_index < material.maps.count it.texture_id = material.maps[it_index].texture.id;
+    surface.program = programs.find(shader.id);
+    for surface.program.samplers surface.shown[it_index] = it.texture_id;
+    for i: 0..cast(s64) MaterialMapIndex.BRDF {
+        if i >= material.maps.count break;
+        texture := material.maps[i].texture.id;
+        if !texture continue;
+        location := location_in(shader, cast(ShaderLocationIndex) (cast(s64) ShaderLocationIndex.MAP_DIFFUSE + i));
+        for surface.program.samplers if it.location == location surface.shown[it_index] = texture;
     }
     return surface;
 }

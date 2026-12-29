@@ -486,7 +486,7 @@ outside_view :: inline (center: [4] float32, maximum: [4] float64) -> bool {
 }
 
 append_shaded_mesh :: no_inline (id: u64, look: Mesh_Look, material: Material, transform: Matrix) -> error: string {
-    surface, error := shader_on(material);
+    surface, error := shader_on(material, look.texture_id);
     if error return error;
     if !is_finite(transform) return NOT_FINITE;
     append_shaded(id, look, setup_of_mesh(surface, transform, transpose(matrix_invert(transform))));
@@ -494,7 +494,7 @@ append_shaded_mesh :: no_inline (id: u64, look: Mesh_Look, material: Material, t
 }
 
 append_shaded_copies :: no_inline (id: u64, look: Mesh_Look, material: Material, transforms: [] Matrix, tints: [] Color) -> error: string {
-    surface, error := shader_on(material);
+    surface, error := shader_on(material, look.texture_id);
     if error return error;
     if tints.count && !reads_input(material.shader, "instanceTint") {
         return "The output of this shader does not use 'instanceTint'. Leave out the tints in this pass, or use the input in the shader.";
@@ -520,12 +520,13 @@ is_finite :: (matrix: Matrix) -> bool {
     return sum == 0;
 }
 
-shader_on :: (material: Material) -> Surface_Shader, error: string {
+shader_on :: (material: Material, diffuse_id: u64) -> Surface_Shader, error: string {
     surface := surface_shader(material);
-    shown := shown_textures(surface);
-    for samplers_of(surface) if shown[it_index] {
+    for surface.program.samplers {
+        id := surface.shown[it_index];
+        if !id || (!it.cube && id == diffuse_id) continue;
         look: Mesh_Look;
-        error := ifx it.cube then not_a_cubemap(shown[it_index]) else show_texture(*look, shown[it_index]);
+        error := ifx it.cube then not_a_cubemap(id) else show_texture(*look, id);
         if error return surface, error;
     }
     return surface, "";

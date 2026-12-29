@@ -11,13 +11,9 @@ Automatic_Locations :: struct {
 
 Surface_Shader :: struct {
     using shader: Active_Shader;
-    maps: [11] Map_Place;
+    program: *programs.Program;
+    shown: [TEXTURES_OF_A_SHADER] u64;
     diffuse, specular: [4] float32;
-}
-
-Map_Place :: struct {
-    location: s64;
-    texture_id: u64;
 }
 
 Prepared_Shader :: struct {
@@ -43,19 +39,6 @@ shader_error :: inline () -> string {
 
 TEXTURES_OF_A_SHADER :: programs.MAX_TEXTURES;
 
-shown_textures :: (surface: Surface_Shader) -> [TEXTURES_OF_A_SHADER] u64 {
-    shown: [TEXTURES_OF_A_SHADER] u64;
-    for sampler, place: programs.find(surface.id).samplers {
-        shown[place] = sampler.texture_id;
-        for surface.maps if it.texture_id && it.location == sampler.location shown[place] = it.texture_id;
-    }
-    return shown;
-}
-
-samplers_of :: (surface: Surface_Shader) -> [] programs.Sampler {
-    return programs.find(surface.id).samplers;
-}
-
 not_a_cubemap :: (texture_id: u64) -> error: string {
     if is_cubemap(texture_id) return "";
     exists := backend.texture_size(texture_id) != 0 || is_target_depth(texture_id);
@@ -64,11 +47,10 @@ not_a_cubemap :: (texture_id: u64) -> error: string {
 }
 
 setup_of_mesh :: (surface: Surface_Shader, model: Matrix4, normal: Matrix4) -> u32 {
-    program := programs.find(surface.id);
+    program := surface.program;
     backend.queue_shader(program.id);
-    shown := shown_textures(surface);
-    textures: [TEXTURES_OF_A_SHADER] backend.Shader_Texture;
-    for program.samplers textures[it_index] = .{backend.queue_texture(shown[it_index]), backend.texture_sampling(shown[it_index])};
+    textures: [TEXTURES_OF_A_SHADER] backend.Shader_Texture = ---;
+    for program.samplers textures[it_index] = .{backend.queue_texture(surface.shown[it_index]), backend.texture_sampling(surface.shown[it_index])};
     return add_setup(program, surface.shader, array_view(textures, 0, program.samplers.count),
                      .{rows_of(model), rows_of(normal), surface.diffuse, surface.specular});
 }
