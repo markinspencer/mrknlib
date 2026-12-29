@@ -54,8 +54,8 @@ that names the fault. Restore the line afterwards.
 - Remove the call of `set_texture_sampling` in `font_texture.jai`
 - `pack_method == ROWS` to `true`, and then to `false`, in `font_atlas.jai`
 - `it.offset_x, it.offset_y, it.advance_x` to `0, 0, 0` in `font_code.jai`
-- `return false;` as the first line of `is_unloaded` in `own_fonts.jai`. Here the program may also
-  stop in the allocator.
+- `return false;` as the first line of `is_same` in `own_fonts.jai`. Here the program may also stop
+  in the allocator.
 
 ## Compare with raylib
 

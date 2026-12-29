@@ -12,11 +12,11 @@ unload_own_font :: (font: Font) -> bool, string {
     if has_live_texture(font) {
         released, error := release_own_texture(font.texture);
         if !released return false, error;
-    } else if is_unloaded(font) return false, "This font is already unloaded.";
+    } else if font.texture.id && table_contains(*unloaded_fonts, name_of(font)) return false, "This font is already unloaded.";
 
     if font.texture.id {
-        if !unloaded_fonts.data unloaded_fonts.allocator = context.default_allocator;
-        array_add(*unloaded_fonts, .{font.texture.id, font.glyphs.data});
+        if !unloaded_fonts.allocated unloaded_fonts.allocator = context.default_allocator;
+        table_add(*unloaded_fonts, name_of(font), true);
     }
     unload_font_data(font.glyphs);
     array_free(font.recs);
@@ -26,20 +26,29 @@ unload_own_font :: (font: Font) -> bool, string {
 #scope_file
 
 #import "Basic";
+#import "Hash";
+#import "Hash_Table";
 
-Unloaded_Font :: struct {
+Font_Name :: struct {
     texture_id: u64;
     glyphs: *GlyphInfo;
 }
 
 own_font: Loaded_Font;
-unloaded_fonts: [..] Unloaded_Font;
+unloaded_fonts: Table(Font_Name, bool, hash_of, is_same);
 
 has_live_texture :: (font: Font) -> bool {
     return font.texture.id && is_live_texture && is_live_texture(font.texture);
 }
 
-is_unloaded :: (font: Font) -> bool {
-    for unloaded_fonts if it.texture_id == font.texture.id && it.glyphs == font.glyphs.data return true;
-    return false;
+name_of :: (font: Font) -> Font_Name {
+    return .{font.texture.id, font.glyphs.data};
+}
+
+hash_of :: (name: Font_Name) -> u32 {
+    return get_hash(name.glyphs, get_hash(name.texture_id));
+}
+
+is_same :: (a: Font_Name, b: Font_Name) -> bool {
+    return a.texture_id == b.texture_id && a.glyphs == b.glyphs;
 }

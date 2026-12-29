@@ -139,7 +139,7 @@ A collection of fonts, `.ttc`, and the binary form of FNT files give an error.
 | Size | 1 to 1024 pixels | Up to 64 pixels | Line height of the file |
 | Texture | 16,384 pixels on each side | The same | The same for all pages together |
 
-The glyphs of a font can have 128 million pixels in all. One glyph of a TrueType or
+The glyphs of a font can have 134,217,728 pixels in all. One glyph of a TrueType or
 OpenType font can be 16 times as wide or high as the font size, but at least 256 and at
 most 4096 pixels.
 
