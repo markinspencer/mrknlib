@@ -59,6 +59,11 @@ window. The built-in font has base size 10, so 10, 20, 30 and 40 look even.
 Sizes between them work too. The calls without a font raise a smaller size to
 10, because the letters lose parts below it.
 
+At other sizes than whole multiples of the base size, a pixel of the window can lie
+exactly between two pixels of the font. Which of the two it shows depends on the
+place of the text and can change with a new version of mrknlib. Use the base size or
+a whole multiple of it when every pixel must stay the same.
+
 The letters of the built-in font have no space at their sides. If you pass it
 to a call with `spacing`, use a tenth of the size.
 
