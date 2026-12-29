@@ -1,4 +1,4 @@
-export_wave_as_code :: (wave: Wave, file_name: string) -> bool, error: string {
+export_wave_as_code :: (wave: Wave, file_name: string) -> bool, string {
     samples, invalid := samples_of(wave);
     if invalid return false, reported(invalid);
     start := tprint("% :: Library.Wave.{frame_count = %, sample_rate = %, sample_size = %, channels = %, data = .[",

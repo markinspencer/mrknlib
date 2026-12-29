@@ -17,7 +17,7 @@ unload_wave :: (wave: Wave) {
     if owns_data free(wave.data.data, wave.allocator);
 }
 
-wave_copy :: (wave: Wave) -> Wave, error: string {
+wave_copy :: (wave: Wave) -> Wave, string {
     samples, invalid := samples_of(wave);
     if invalid return .{}, invalid;
     copy, error := allocate_wave(wave.frame_count, wave.sample_rate, wave.sample_size, wave.channels);
@@ -26,7 +26,7 @@ wave_copy :: (wave: Wave) -> Wave, error: string {
     return copy, "";
 }
 
-wave_crop :: (wave: *Wave, init_frame: int, final_frame: int) -> bool, error: string {
+wave_crop :: (wave: *Wave, init_frame: int, final_frame: int) -> bool, string {
     samples, invalid := samples_to_edit(wave.*);
     if invalid return false, invalid;
     if init_frame < 0 || init_frame >= final_frame || final_frame > wave.frame_count {
@@ -45,7 +45,7 @@ wave_crop :: (wave: *Wave, init_frame: int, final_frame: int) -> bool, error: st
     return true, "";
 }
 
-load_wave_samples :: (wave: Wave) -> [] float32, error: string {
+load_wave_samples :: (wave: Wave) -> [] float32, string {
     bytes, invalid := samples_of(wave);
     if invalid return .[], invalid;
     count := bytes.count / (wave.sample_size / 8);

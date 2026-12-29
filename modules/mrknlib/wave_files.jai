@@ -1,9 +1,9 @@
-load_wave :: (file_name: string) -> Wave, error: string {
+load_wave :: (file_name: string) -> Wave, string {
     wave, error := read_wave(file_name);
     return wave, reported(error);
 }
 
-load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, error: string {
+load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, string {
     if !file_data return .{}, "It has no bytes.";
     if detect_sound_type(file_type, file_data) == {
         case .WAV;  return decode(file_data, wav.open, wav.read, wav.close);
@@ -15,7 +15,7 @@ load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, error: s
     return .{}, "The bytes do not start like a known sound file.";
 }
 
-export_wave :: (wave: Wave, file_name: string) -> bool, error: string {
+export_wave :: (wave: Wave, file_name: string) -> bool, string {
     bytes, error := encode(wave, type_named(extension_of(file_name)));
     if error return false, reported(tprint("Could not export %. %", file_name, error));
     defer if bytes.data != wave.data.data array_free(bytes);

@@ -1,4 +1,4 @@
-wave_format :: (wave: *Wave, sample_rate: int, sample_size: int, channels: int) -> bool, error: string {
+wave_format :: (wave: *Wave, sample_rate: int, sample_size: int, channels: int) -> bool, string {
     _, invalid := samples_to_edit(wave.*);
     if invalid return false, invalid;
     if !can_store(sample_size) return false, tprint("Samples can have 8, 16 or 32 bits, not %.", sample_size);
