@@ -148,6 +148,7 @@ The log shows a warning and the rest of the model loads if
 - a picture is missing or damaged.
 - a material file or picture lies outside the folder of the model. Full paths such as
   `C:\textures\wood.png` are outside too.
+- a picture needs more than 1 GiB, which is 16,384 by 16,384 pixels with 4 bytes each.
 - the pictures need more than 4 GiB. Those after the limit are left out. Each use in a
   material counts the picture file, its pixels and 256 KiB for the texture. A damaged
   picture counts too, and a JPEG counts its pixels once for every 24 scans.

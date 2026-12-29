@@ -127,7 +127,8 @@ These files are refused:
   of positions, normals or texture coordinates. Each bone is 8 steps in every frame. That
   is enough for 335,544 frames with 50 bones, or 93 minutes at 60 frames per second.
 
-Pictures outside the folder of the model are left out with a warning. So are all pictures
+Pictures outside the folder of the model are left out with a warning. So is a picture that
+needs more than 1 GiB, which is 16,384 by 16,384 pixels with 4 bytes each, and all pictures
 after the first 4 GiB. Each mesh counts its picture file, the pixels and 256 KiB for the
 texture. A damaged picture counts too, and a JPEG counts its pixels once for every 24 scans.
 

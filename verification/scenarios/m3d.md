@@ -50,8 +50,9 @@ values are calculated by hand from the numbers in the file. The
 | `still`, 0 ms long, and an animation without a keyframe | One frame, and left out |
 | 255 and 256 bones | All of them, then a model without bones, a warning and an error for the animations |
 | Two blocks of voxels with 6 cells, 4 of them full | 24 sides with their colors, all fronts outside |
-| A material twice, a missing one, an unknown property, shapes and surfaces | The warnings of the guide |
+| A material three times, a missing one, two with an unknown property, shapes and surfaces | The warnings of the guide, one line for each kind |
 | Pictures in the file, beside it, with and without `.png`, missing, and outside the folder | The picture or its error |
+| Three materials with the same two pictures | Two pictures to load, each with three places for its texture |
 
 ## Check damaged files
 
@@ -66,8 +67,11 @@ values are calculated by hand from the numbers in the file. The
 | Blocks of 4294967295 by 4294967295 by 4294967295 and 1024 by 1024 by 127 voxels without cells | An error, after less than a second of processor time and with less than 200 MB requested |
 | A block without a width, height or depth and 4294967295 on the other sides, beside one voxel | The 12 triangles of the voxel, as quickly |
 | A name with 60,000 letters that is used 50,000 times | An error with the limit of 134,217,728 steps, as quickly |
+| Two materials with that name, and a picture with it | A warning of less than 300 letters and an error of less than 200 |
 | 64 MiB of zeros packed into 64 KiB where 1 MiB is allowed | An error, as quickly |
-| A picture of 3 MB that cannot be read, used 100 times | The same error each time, as quickly |
+| 15,984 and 16,384 triangles that alternate between two materials | A mesh for each, then an error about 1 GiB, as quickly |
+| A voxel block cut at each of its 12 bytes, beside a triangle | An error that names the part `VOXD` |
+| A PNG that promises 4,000 by 4,000 pixels where 8 MiB are allowed, and one with 23,000 by 23,000 | An error about 4 GiB and about 1 GiB, less than 4 MiB requested at once |
 
 ## Check that the fixture catches mistakes
 
@@ -85,6 +89,10 @@ In a disposable copy of `modules`, make one of these changes at a time.
 | Leave out one check of an index, a length or a limit | Its row in the tables of damages and limits |
 | Return after an error without freeing the model | `left 24 allocations` |
 | Draw the sides between two voxels too | The vertices of the voxels |
+| Warn for each material with a repeated name or an unknown property | `the messages are` |
+| Make a picture for each use | `three materials with the same two pictures` |
+| Count the pixels of a picture after decoding it | `a picture that promises 4000 pixels a side` |
+| Leave out the 64 KiB for a mesh | `16384 changes of the material` |
 
 The [comparison with raylib](models-raylib.md) reads the same files with both libraries and
 draws them side by side.

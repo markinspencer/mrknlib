@@ -80,7 +80,8 @@ These files are refused:
 - Files that are cut off
 - Files without a model, or whose model has no voxels
 - Sizes of 0 or more than 256 voxels
-- Models that need more than 1 GiB of memory
+- Models that need more than 1 GiB of memory. The finished data counts. For a moment, reading
+  can take two to three times as much.
 
 The log shows a warning and the rest of the model loads if
 

@@ -35,7 +35,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
 The only allowed Direct3D 12 message is warning 820 about a clear value.
 
-Expect 40 matches on each renderer, `PASS models`, the line that loads
+Expect 42 matches on each renderer, `PASS models`, the line that loads
 `VK_LAYER_KHRONOS_validation` on Vulkan and no Vulkan validation errors or warnings. The
 [fixture](../fixtures/models_3d.jai) compares every pixel with zero tolerance, once in a
 first window and once more after it was closed and opened again.
@@ -61,6 +61,7 @@ The tables in the fixture follow from that, not from the calls.
 
 The GLB also has three animations without a skin. Each turns the model by 90 degrees in
 one second, about X, Y and Z. The M3D file has the same three animations with a bone.
+Another M3D file has pictures in place of the colors.
 
 ## Pictures
 
@@ -68,6 +69,7 @@ one second, about X, Y and Z. The M3D file has the same three animations with a 
 | --- | --- |
 | `quarter-turns` | The arms without a turn and after 90 degrees about each axis. With the scale (10, 20, 5) the model is scaled before it turns and moves. Two models have a `transform` that comes before the call. A tint of (100, 200, 50) gives (80, 40, 10), (20, 160, 20) and (20, 80, 40). An axis of length 0 does not turn, and a scale of 0 shows nothing. |
 | `kinds-of-files` | All files look the same, also after a turn. The VOX model is drawn four times as large. |
+| `shared-pictures` | An M3D file whose three materials use the same picture twice each, and a damaged one. Each file is read once, and one warning names the damaged one. All arms have the color (150, 60, 210) of the picture. They keep it after one of the materials is unloaded. |
 | `animations-of-files` | The GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. The M3D file below it does the same. |
 | `front-of-the-cabin`, `back-of-the-cabin` | [cabin.obj](../../assets/models/cabin.obj) with a texture of 2 by 4 colors in perspective. The wall covers the columns 160 to 351 and the rows 160 to 255, with four rows of two colors. The gable is orange with its tip in row 96. The back is red. |
 | `materials-of-a-model` | The red arm turns blue with another material. A model that the program put together shows an own material and an empty one, which is white and takes the tint. |

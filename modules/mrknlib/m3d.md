@@ -43,6 +43,7 @@ gives an error. raylib does not read it either.
 ## Model
 
 - Triangles that follow each other in the file and have the same material become one mesh.
+  Triangles that alternate between two materials give a mesh each, as in raylib.
 - `model.materials[0]` is the usual white material. The materials of the file follow in their
   order. `model.mesh_material[i]` is the number of the material of mesh `i`, or 0 if its
   triangles have none.
@@ -81,7 +82,9 @@ shader gets the others.
 
 A picture can be inside the file or beside it. For the name `bark` the file `bark.png` is used
 if it exists, otherwise `bark`. Every format of [`load_texture`](images.md) works.
-`unload_model` keeps the textures. The [glTF guide](gltf.md) shows how to free them.
+A picture is read once, also if several materials use it. Each of them gets a texture of its
+own, so you can unload one material and keep the others. `unload_model` keeps the textures.
+The [glTF guide](gltf.md) shows how to free them.
 
 ## Bones
 
@@ -126,7 +129,8 @@ These files are refused:
 - Faces with more than three corners
 - Bones that come before their parent
 - Places, texture coordinates or material values that are not finite numbers
-- Models or animations that need more than 1 GiB of memory
+- Models or animations that need more than 1 GiB of memory. The finished data counts, and
+  64 KiB for each mesh. For a moment, reading can take two to three times as much.
 - More than 1,048,576 frames in all animations together
 - Files that take more than 134,217,728 steps to read. Each voxel is a step, empty ones too.
   Each letter of a name is 2 steps whenever the file uses the name. Each bone is 8 steps in
@@ -134,12 +138,17 @@ These files are refused:
 
 The log shows a warning and the rest of the model loads if
 
-- a picture is missing or damaged, or lies outside the folder of the model.
-- the pictures need more than 4 GiB. Those after the limit are left out. Each use in a
-  material counts the picture file, its pixels and 256 KiB for the texture.
+- a picture is missing or damaged, or lies outside the folder of the model. There is one line
+  for each picture, also if many materials use it.
+- a picture needs more than 1 GiB, which is 16,384 by 16,384 pixels with 4 bytes each.
+- the pictures need more than 4 GiB. Those after the limit are left out. A picture counts its
+  file, its pixels and 256 KiB for the texture. Each further use in a material counts 4 bytes
+  for a pixel and 256 KiB.
 - a face names a material that is not in the file. It gets the usual one.
-- a name belongs to two materials. The first one is used.
-- a material has a property that M3D does not define. The properties after it are left out.
+- a name belongs to several materials. The first one is used. One line tells how many are
+  left out.
+- materials have a property that M3D does not define. The properties after it are left out.
+  One line tells how many materials that are.
 - the file has mathematical shapes (`SHPE`) or calculated surfaces (`PROC`). They are left out.
 
 Labels, notes and the preview picture are ignored without a warning.

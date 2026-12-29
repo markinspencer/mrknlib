@@ -125,6 +125,7 @@ stb, and for progressive JPEG, HDR and PIC as well.
 | A GIF of one pixel with 16 and 17 frames of 4096 by 4096 pixels | An error about memory with 1 MiB allowed, then an error that names 1 GiB |
 | A JPEG of 64 by 8 pixels with 100 and 101 scans | The image, then an error that names 100 scans |
 | A PNG, GIF, TGA, PSD, PIC or HDR for a model, damaged so that decoding stops halfway | It counts as much for the picture limit of a model as the healthy file |
+| Each sample and each of the JPEG files below, for a model that has one byte less left than they cost | An error about 4 GiB, and no memory requested |
 | For a model, a GIF of one pixel with a frame of 1000 by 1000, and JPEG with 1, 24, 25 and 100 scans | The size of the frame counts, and 1, 1, 2 and 5 times the pixels of the JPEG |
 | PNG with 16-bit channels, interlaced, very wide, very tall, in chunks of 1, 8 and 100 bytes and with 131073 empty chunks, progressive JPEG with 1, 3 and 4 components, reduced colors, very wide and very tall, BMP with and without alpha, QOI, most of 1 to 2 million pixels | The image decodes in the memory of its largest single request, which stays within the limit per pixel in the fixture |
 | Allocators limited to every step from 0 bytes up to enough | An error about memory or the full image, nothing left |
