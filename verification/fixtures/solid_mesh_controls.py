@@ -216,6 +216,7 @@ INVALID = [
 ]
 NO_LIST = "work was recorded outside an open command list"
 NOT_CLOSED = "has no closed recording"
+STARTS_LATE = "an indexed draw starts past its first index, vertex or instance"
 BROKEN_DRAWS = [
     ("mesh copy on a different list", replace("TRACE mesh_copy ", "other", "TRACE mesh_copy"), "mesh copy on the wrong command list"),
     ("repeated mesh copy", repeat("TRACE mesh_copy"), "repeated mesh copy"),
@@ -232,6 +233,9 @@ BROKEN_DRAWS = [
     ("indices from the vertex data", bind_address(INDICES, "", (RESIZED, VERTICES)), "starts at byte 0, its data at 80"),
     ("mesh released before its draw", release_mesh, "which no live buffer holds"),
     ("pipelines never created", combine(*[drop(REFERENCE, "TRACE pipeline")] * 3), "a draw has no live pipeline"),
+    ("draw that skips its first index", replace(rf"{DRAW}(?: \S+){{3}} ", 1, RESIZED, DRAW), STARTS_LATE),
+    ("draw that skips its first vertex", replace(rf"{DRAW}(?: \S+){{4}} ", 1, RESIZED, DRAW), STARTS_LATE),
+    ("draw that starts at its second copy", replace(rf"{DRAW}(?: \S+){{5}} ", 1, RESIZED, DRAW), STARTS_LATE),
     ("vertices bound on another command list", replace(f"{VERTICES} ", "other", RESIZED, VERTICES), NO_LIST),
     ("indices bound on another command list", replace(f"{INDICES} ", "other", RESIZED, INDICES), NO_LIST),
     ("draw recorded on another command list", replace(f"{DRAW} ", "other", RESIZED, DRAW), NO_LIST),

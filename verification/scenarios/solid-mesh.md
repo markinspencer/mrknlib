@@ -227,7 +227,8 @@ if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
 The [controls](../fixtures/solid_mesh_controls.py) drop, repeat and move
 executions, presentations, uploads, signals, shutdowns and markers. Some
 edits keep every total the same. Others remove or redirect mesh bindings,
-break the command list or damage the index data and log lines. Each edit
+start a draw past its first index, vertex or copy, break the command list or
+damage the index data and log lines. Each edit
 starts from every valid history of its probe.
 
 - The original log.
