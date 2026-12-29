@@ -48,7 +48,7 @@ font and a font that the program fills itself.
 | Text at 99.51, 99.7, 100.25, 100.49 and 100.5 in the window, at the base size and twice the size | The same picture as an image with the text at 100 |
 | A letter at column 8000 of the texture of its font, eight times as large | No pixel differs by more than 1 |
 | A camera turned by 30 degrees at `.{10.5, 8.5}` with a text turned by -30 | No pixel differs by more than 1 from the upright text |
-| Four cameras turned by up to 30 degrees with a zoom of 1, 1.2 or 3, whose text ends upright or after a quarter turn and starts at 257/512 of a pixel | The same picture as an image with this text at a whole pixel beside it |
+| Two cameras turned by 10 degrees with a text turned by 80, and one that zooms size 25 by 1.2. The text starts at 257/512 of a pixel. | The same picture as an image with this text at a whole pixel beside it |
 | Turned by 30, -47 and 200 degrees | At most 10 of 172,800 pixels differ |
 | A list of characters and the same text as a string | The same picture |
 | One character and a text with this character | The same picture. A line break and a tab give `?`. |

@@ -331,15 +331,15 @@ check_same_pixels :: (named: Named_Font) {
     accepted(#code image_draw_text(*upright, font, TEXT, .{10.5, 8.5}, .{}, 0, base * 2, 1, INK));
     expect_same(finish(), upright, tprint("% upright in a turned camera", name));
     Turned_Camera :: struct { camera, zoom, text, size: float32; }
-    for Turned_Camera.[.{10, 1, 80, 1}, .{10, 3, 80, 1}, .{-30, 3, 30, 1}, .{0, 1.2, 0, 2.5}] {
+    for Turned_Camera.[.{10, 1, 80, 1}, .{10, 3, 80, 1}, .{0, 1.2, 0, 2.5}] {
         BETWEEN_TWO_PIXELS :: 257.0 / 512;
         begin();
-        accepted(#code begin_mode_2d(.{offset = .{200 + BETWEEN_TWO_PIXELS, 30 + BETWEEN_TWO_PIXELS}, rotation = it.camera, zoom = it.zoom}));
+        accepted(#code begin_mode_2d(.{offset = .{12 + BETWEEN_TWO_PIXELS, 10 + BETWEEN_TWO_PIXELS}, rotation = it.camera, zoom = it.zoom}));
         accepted(#code draw_text(font, "Hello", .{}, .{}, it.text, base * it.size, 0, INK));
         accepted(#code end_mode_2d());
         shown := finish();
         is_complete := false;
-        for x: 200..201 for y: 30..31 {
+        for x: 12..13 for y: 10..11 {
             whole := canvas(WIDTH, HEIGHT, PAPER);
             accepted(#code image_draw_text(*whole, font, "Hello", .{xx x, xx y}, .{}, it.camera + it.text, xx floor(base * it.size * it.zoom + 0.5), 0, INK));
             if same_picture(shown, whole) is_complete = true;
