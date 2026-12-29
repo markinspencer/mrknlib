@@ -3,10 +3,12 @@ param(
     [ValidateSet('vulkan', 'd3d12')][string]$Backend = 'vulkan',
     [string]$OutputDirectory = (Join-Path $PWD 'build'),
     [string]$Effect,
-    [string]$Assets
+    [string]$Assets,
+    [switch]$KeepRuntime
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\package-runtime.ps1"
 $Backend = $Backend.ToLowerInvariant()
 
 function Test-Within($path, $directory) {
@@ -34,32 +36,6 @@ function Get-OutputPaths($root, $paths) {
 function Assert-OwnedPaths($paths, $owned) {
     foreach ($path in $paths) {
         if (!$owned.Contains($path)) { throw "The package would overwrite an unrelated path under ${output}: $path" }
-    }
-}
-
-function Get-ImportedLibraries($program) {
-    $bytes = [IO.File]::ReadAllBytes($program)
-    $header = [BitConverter]::ToInt32($bytes, 0x3c)
-    $optionalHeader = $header + 24
-    $sectionCount = [BitConverter]::ToUInt16($bytes, $header + 6)
-    $sectionTable = $optionalHeader + [BitConverter]::ToUInt16($bytes, $header + 20)
-    $sections = for ($i = 0; $i -lt $sectionCount; $i++) {
-        $entry = $sectionTable + 40 * $i
-        [pscustomobject]@{
-            Address = [BitConverter]::ToUInt32($bytes, $entry + 12)
-            Size = [BitConverter]::ToUInt32($bytes, $entry + 16)
-            Offset = [BitConverter]::ToUInt32($bytes, $entry + 20)
-        }
-    }
-    function Get-FileOffset($address) {
-        $section = $sections | Where-Object { $address -ge $_.Address -and $address -lt $_.Address + $_.Size }
-        [int]($address - $section.Address + $section.Offset)
-    }
-    $import = Get-FileOffset ([BitConverter]::ToUInt32($bytes, $optionalHeader + 120))
-    while ($nameAddress = [BitConverter]::ToUInt32($bytes, $import + 12)) {
-        $name = Get-FileOffset $nameAddress
-        [Text.Encoding]::ASCII.GetString($bytes, $name, [Array]::IndexOf($bytes, [byte]0, $name) - $name)
-        $import += 20
     }
 }
 
@@ -177,20 +153,30 @@ try {
     Push-Location -LiteralPath $staging
     try {
         $env:LIB = ($libraryPaths | Where-Object { $_ }) -join ';'
+        $recording = try { if (!$KeepRuntime) { Start-LinkRecording $staging $exe } }
+        catch { Write-Verbose "The link is not recorded. $_" }
+        $recordingOptions = if ($recording) { $recording.Options }
         $ErrorActionPreference = 'Continue'
-        & $compiler.Source $sourceFile.FullName -import_dir "$root\modules" -exe $exe - "mrkn_backend=$Backend"
+        & $compiler.Source $sourceFile.FullName -import_dir "$root\modules" -exe $exe @recordingOptions - "mrkn_backend=$Backend"
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
             $vulkanFound = $env:LIB -split ';' | Where-Object { $_ -and (Test-Path -LiteralPath "$_\vulkan.lib") }
             $advice = if ($Backend -eq 'vulkan' -and !$vulkanFound) { ' There is no vulkan.lib. Set VULKAN_SDK to the folder of the Vulkan SDK.' }
             throw "$Backend build failed for $($sourceFile.FullName).$advice"
         }
+        try { if ($recording) { Remove-RuntimeFiles $recording.Linker $staging $exe $sourceFile.DirectoryName } }
+        catch {
+            Write-Verbose "The program keeps its first link. $_"
+            $global:LASTEXITCODE = 0
+        }
     }
     finally {
         $env:LIB = $libraryPath
         Pop-Location
     }
-    $imports = @(Get-ImportedLibraries (Join-Path $staging $exe))
+    $program = Read-Program (Join-Path $staging $exe)
+    $imports = @((Get-Imports $program | Where-Object AtStart).Library)
+    $runtimeFiles = Get-RuntimeFiles $program
     $sdl = Join-Path $staging 'SDL3.dll'
     if ($imports -notcontains 'SDL3.dll') {
         [IO.File]::Delete($sdl)
@@ -234,6 +220,9 @@ try {
     [IO.File]::Replace($stagedRecord, $owner, (Join-Path $staging "previous-record"))
     [IO.File]::Move((Join-Path $staging $exe), $destinationExe)
     Write-Output "$Backend package $destinationExe"
+    if ($runtimeFiles) {
+        Write-Output "$exe needs the Microsoft Visual C++ runtime for x64 on every computer: $($runtimeFiles -join ', ')"
+    }
 }
 finally {
     $env:TEMP = $temporary

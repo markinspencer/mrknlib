@@ -51,8 +51,9 @@ The [R6 plan](Release-6.md) has the packages, their order and their checks. All 
 5. **The 3D calls are locked** since the review of R6. Each one has a design that also fits Direct3D 12 and [static mesh storage](Mesh-storage.md), so that the
    performance work changes no call.
 
-VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll` beside the game, with its Apache 2.0 license. Every
-game needs the Visual C++ runtime, installed or beside it. [#124](https://github.com/markinspencer/mrknlib/issues/124) looks for a way without that runtime.
+VOX and M3D files and stereo rendering belong to R8. Shaders with `load_shader` need `shaderc_shared.dll` beside the game, with its Apache 2.0 license.
+`tools/build-project.ps1` leaves the Visual C++ runtime out of a game where it can prove that this is safe. If the game still needs it, the last line of
+the script names the files. Without that line there is nothing to install ([#124](https://github.com/markinspencer/mrknlib/issues/124)).
 
 ### Performance after 3D
 

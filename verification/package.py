@@ -1,7 +1,9 @@
 import argparse
 import csv
 from hashlib import sha256
+import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -11,6 +13,16 @@ from compare.metadata import SHADER_SETS
 ROOT = Path(__file__).resolve().parents[1]
 FORMATS = {"vulkan": ("shaders", "spv", "Vulkan SPIR-V"), "d3d12": ("dxil", "dxil", "Direct3D 12 DXIL")}
 POWERSHELL = ("powershell.exe", "-NoProfile", "-File")
+NATIVE_LIBRARIES = (
+    ("package_c_library.c", "/MD", "text of the C library", False),
+    ("package_c_library.c", "/MT", "text of the C library", False),
+    ("package_cpp_library.cpp", "/MD", "text of the C++ library", True),
+    ("package_cpp_library.cpp", "/MT", "text of the C++ library", None),
+    ("package_own_memcpy.c", "/MD", "text of a library with its own memcpy", None),
+    ("package_exception_library.cpp", "/MD", "text of a DLL that sees the exception", None),
+)
+EXCEPTION_DLL = "package_exception_dll"
+RUNTIME_FILE = re.compile(r"^ +((?:vcruntime|msvcp|msvcr|vccorlib|concrt|vcomp|vcamp|mfcm?|atl)\d\w*\.dll)$", re.IGNORECASE | re.MULTILINE)
 
 
 def require(condition, failure):
@@ -18,8 +30,8 @@ def require(condition, failure):
         raise RuntimeError(failure)
 
 
-def command(args, *, cwd, log, expected_exit=0):
-    result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+def command(args, *, cwd, log, expected_exit=0, env=None):
+    result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=120, text=True, errors="replace")
     log.write_text(subprocess.list2cmdline([str(arg) for arg in args]) + "\n" + result.stdout, encoding="utf-8")
     require(result.returncode == expected_exit, f"exit {result.returncode}, expected {expected_exit}. See {log}")
@@ -55,6 +67,17 @@ def libraries(package):
     return {"SDL3.dll"} if b"SDL3.dll" in (package / "main.exe").read_bytes() else set()
 
 
+def runtime_files(package):
+    programs = [*package.glob("*.exe"), *package.glob("*.dll")]
+    imports = subprocess.check_output(["dumpbin.exe", "/nologo", "/dependents", *programs], text=True, errors="replace")
+    return set(RUNTIME_FILE.findall(imports))
+
+
+def check_needs_no_runtime(package):
+    needed = runtime_files(package)
+    require(not needed, f"{package} needs {needed} of the Visual C++ runtime")
+
+
 def check_without_window(library, project, launch, logs, includes_notice):
     project.mkdir()
     shutil.copyfile(ROOT / "verification" / "fixtures" / "package_without_window.jai", project / "main.jai")
@@ -65,8 +88,61 @@ def check_without_window(library, project, launch, logs, includes_notice):
                  "-OutputDirectory", package.name], cwd=project, log=logs / f"{backend}-without-window-build.log")
         files = {path.name for path in package.iterdir()}
         require(files == expected_files, f"{backend} package without a window contains {files}")
+        check_needs_no_runtime(package)
         output = command([package / "main.exe"], cwd=launch, log=logs / f"{backend}-without-window.log")
         require("PASS without a window {230, 41, 55, 255}" in output, f"wrong output: {output}")
+
+
+def check_kept_runtime(library, project, launch, logs):
+    project.mkdir()
+    source = project / "Space [x64].jai"
+    shutil.copyfile(ROOT / "verification" / "fixtures" / "package_without_window.jai", source)
+    for case, options, needs_runtime in (("brackets", [], False), ("kept-runtime", ["-KeepRuntime"], True)):
+        build = command([*POWERSHELL, library / "tools/build-project.ps1", "-Source", source.name, *options],
+                        cwd=project, log=logs / f"{case}-build.log")
+        needed = runtime_files(project / "build")
+        require(bool(needed) == needs_runtime, f"{case} needs {needed} of the Visual C++ runtime")
+        require(all(name in build for name in needed), f"the build of {case} does not name {needed}")
+        output = command([project / "build" / "Space [x64].exe"], cwd=launch, log=logs / f"{case}.log")
+        require("PASS without a window {230, 41, 55, 255}" in output, f"wrong output of {case}: {output}")
+
+
+def check_native_libraries(library, project, launch, logs):
+    fixtures = ROOT / "verification" / "fixtures"
+    project.mkdir()
+    shutil.copyfile(fixtures / "package_native_library.jai", project / "main.jai")
+    dlls = project / "dlls"
+    dlls.mkdir()
+    command(["cl.exe", "/nologo", "/O2", "/EHsc", "/LD", "/MD", fixtures / f"{EXCEPTION_DLL}.cpp"],
+            cwd=dlls, log=logs / f"{EXCEPTION_DLL}.log")
+    for source, runtime, text, needs_runtime in NATIVE_LIBRARIES:
+        case = f"{Path(source).stem}-{runtime[1:]}"
+        native = project / f"{case}-library"
+        native.mkdir()
+        command(["cl.exe", "/nologo", "/O2", "/EHsc", "/c", runtime, fixtures / source, "/Fonative_library.obj"],
+                cwd=native, log=logs / f"{case}-compile.log")
+        command(["lib.exe", "/nologo", "native_library.obj"], cwd=native, log=logs / f"{case}-library.log")
+        build = command([*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai", "-OutputDirectory", case],
+                        cwd=project, log=logs / f"{case}-build.log", env=os.environ | {"LIB": f"{native};{dlls};{os.environ['LIB']}"})
+        needed = runtime_files(project / case)
+        require(needs_runtime in (None, bool(needed)), f"{case} needs {needed} of the Visual C++ runtime")
+        require(all(name in build for name in needed), f"the build of {case} does not name {needed}")
+        shutil.copy(dlls / f"{EXCEPTION_DLL}.dll", project / case)
+        output = command([project / case / "main.exe"], cwd=launch, log=logs / f"{case}.log")
+        for expected in ("PASS with a native library {230, 41, 55, 255} 37", text):
+            require(expected in output, f"wrong output of {case}: {output}")
+
+
+def check_build_code(library, project, launch, logs):
+    fixtures = ROOT / "verification" / "fixtures"
+    project.mkdir()
+    shutil.copyfile(fixtures / "package_build_code.jai", project / "main.jai")
+    shutil.copy(fixtures / "package_without_window.jai", project)
+    command([*POWERSHELL, library / "tools/build-project.ps1", "-Source", "main.jai"], cwd=project, log=logs / "build-code-build.log")
+    program = project / "build" / "main.exe"
+    require(program.read_bytes().endswith(b"changed by the build code"), f"{program} lost the change of its build code")
+    output = command([program], cwd=launch, log=logs / "build-code.log")
+    require("PASS without a window {230, 41, 55, 255}" in output, f"wrong output: {output}")
 
 
 def check_own_shader(library, project, launch, logs, includes_notice, build_only):
@@ -90,6 +166,7 @@ def check_own_shader(library, project, launch, logs, includes_notice, build_only
             expected_files.add("FreeType-NOTICE.txt")
         files = {path.name for path in package.iterdir()}
         require(files == expected_files, f"{backend} package with an own shader contains {files}")
+        check_needs_no_runtime(package)
         if build_only:
             continue
         launched = [package / "main.exe", logs / f"{backend}-own-shader.bmp"]
@@ -105,6 +182,7 @@ def check_own_shader(library, project, launch, logs, includes_notice, build_only
 
 def check_package(package, backend, expected_assets, includes_notice):
     check_shaders(package, backend)
+    check_needs_no_runtime(package)
     directory = FORMATS[backend][0]
     expected_files = {".mrknlib-project", "main.exe", "assets", directory, "unrelated.txt"} | libraries(package)
     if includes_notice:
@@ -249,6 +327,9 @@ def scenario(out, build_only):
             check_shaders(launch / "build", backend)
             shutil.copytree(launch / "build" / directory, launch / directory)
         check_without_window(library, out / "Console Project", launch, logs, includes_notice)
+        check_kept_runtime(library, out / "Kept Runtime Project", launch, logs)
+        check_native_libraries(library, out / "Native Project", launch, logs)
+        check_build_code(library, out / "Build Code Project", launch, logs)
         check_own_shader(library, out / "Shader Project", launch, logs, includes_notice, build_only)
 
         require(tree(library) == before_library, "library files changed during the build")

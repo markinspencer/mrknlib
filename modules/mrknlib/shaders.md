@@ -432,7 +432,8 @@ A program that loads a shader needs more files beside it:
 [`tools/build-project.ps1`](../../README.md#build-a-relocatable-jai-project) puts them into the package together with
 their licenses. Pass both on. A program without shaders does not need them and gets none.
 
-They come with the library and need [nothing else](../../README.md#what-the-other-computer-needs). If you build with
+They come with the library and need nothing but Windows. The program itself can need
+[more](../../README.md#what-the-other-computer-needs) if you add a C++ library or a DLL. If you build with
 `jaic` yourself, copy them from [shader_compiler](shader_compiler) and [shader_translator](shader_translator).
 The Vulkan SDK has files with the same names, but those need the Microsoft Visual C++ runtime.
 With another version of the second file `load_shader` returns an error.

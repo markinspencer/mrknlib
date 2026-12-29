@@ -326,8 +326,7 @@ Shader :: struct { id: u64; locs: [] s32; }
 - **`set_shader_value`** takes `float32`, `s32`, `u32`, `Vector2`, `Vector3`, `Vector4`, small arrays and slices. The type decides, or `uniform_type` with a pointer or a slice.
   A value of the wrong type is refused. A pointer says nothing about what it points at, so there the call checks only `uniform_type`, and the program provides enough data of that type.
 - **`unload_shader`** releases a shader once. Draws that wait in the frame are not disturbed.
-- **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game, and that needs the Visual C++ runtime, installed or beside the game.
-  Every program built with Jacket needs that runtime, also one without shaders. Pass on the Apache 2.0 license of the compiler too. The library loads it with the first shader and says so if something is missing.
+- **The compiler is a file of its own.** `load_shader` needs `shaderc_shared.dll` beside the game. Pass on its Apache 2.0 license too. The library loads it with the first shader and says so if it is missing.
 - On Direct3D 12 `load_shader` needs `spirv-cross-c-shared.dll` too.
 
 ## Cubemaps and stereo

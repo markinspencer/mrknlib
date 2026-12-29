@@ -39,6 +39,52 @@ The check takes away one DLL at a time. The program must then report
 `Own shaders need shaderc_shared.dll beside the program.` or
 `Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program.`
 
+No program and no DLL in any of these packages may import a file of the Microsoft Visual C++ runtime, such as
+`vcruntime140.dll` or `msvcp140.dll`. The check asks `dumpbin /dependents`, which lists the files that load at the start and
+the ones that load on their first call. It cannot see a DLL that a program loads by name while it runs.
+The C library of Windows, `ucrtbase.dll` and the names that begin with `api-ms-win-crt`, is allowed.
+
+The program without a window builds again as `Space [x64].jai`, because PowerShell reads brackets as a pattern. It must do without
+the runtime under this name too. With `-KeepRuntime` it must import the runtime, and the build script must name the files.
+
+[A program without a window](../fixtures/package_native_library.jai) links small libraries of its own. Each one prints a
+line and returns 37. The check compiles them with `cl.exe`. Each program must work, and the build script must name every
+runtime file that the program imports.
+
+| Library | Built with | Runtime files |
+| --- | --- | --- |
+| [A C library](../fixtures/package_c_library.c) that uses the C runtime | `/MD` and `/MT` | None |
+| [A C++ library](../fixtures/package_cpp_library.cpp) that keeps an exception and throws it again | `/MD` | At least one |
+| The same C++ library | `/MT` | Allowed |
+| [A C library with its own `memcpy`](../fixtures/package_own_memcpy.c) | `/MD` | Allowed |
+| [A C++ library](../fixtures/package_exception_library.cpp) whose exception [a DLL](../fixtures/package_exception_dll.cpp) sees | `/MD` | Allowed |
+
+[A program with its own build code](../fixtures/package_build_code.jai) adds a text to the end of the finished program.
+The package must keep it.
+
+### How the runtime leaves a program
+
+`jaic` runs once and links the program as always. This program is the package, unless [a second link](../../tools/package-runtime.ps1)
+of the same object files is safe. The script takes the second program only if all of this is true:
+
+- The first one imports only `VCRUNTIME140.dll` of the runtime, and from it only functions that the start code and plain C code
+  use, such as `memcpy`. A program with C++ exceptions imports others.
+- Every other import is `SDL3.dll`, the C library of Windows or a name on the script's short list, such as `kernel32.dll`. A file with
+  a listed name in the package folder keeps the first program. Any other DLL may share the runtime with the program.
+- `LINK` and `_LINK_` are empty, and `jaic` uses Microsoft's linker.
+- Repeating the first link gives the same program, apart from its time stamps and hashes. This finds linker settings of the
+  game's build code that change the program, and later changes to the file. It cannot find settings that only write another file.
+- The second link succeeds, and its program imports no file of the runtime.
+
+If anything else is the case or a step fails, the first program stays. The last line of the script then names the runtime files it needs.
+
+`-KeepRuntime` always keeps the first program. Use it in these two cases, which the script cannot see:
+
+- The build code of the game writes a map or notes something else about the finished program, such as a hash. Without the switch
+  these describe the first program and not the one in the package.
+- The game loads C++ DLLs by name while it runs. Without the switch, a handler that such a DLL gave to `std::set_terminate` cannot
+  ask for the exception that ends the game.
+
 A Vulkan build that cannot find `vulkan.lib` says that `VULKAN_SDK` has to be set. The
 [build script test](../test_build_project.py) checks this with a stand-in for the compiler
 and belongs to the [Python tests](../README.md#check-the-task-board).

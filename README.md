@@ -45,10 +45,23 @@ checkout can be read-only.
 
 ### What the other computer needs
 
-Every program needs `vcruntime140.dll`, a file of the Microsoft Visual C++ runtime. Most Windows
-computers have it, but not all. Without it the program does not start. Give Microsoft's installer
-[vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) to others with your program, or put
-the file beside `main.exe`. A program built for Vulkan also needs a graphics driver with Vulkan.
+`tools\build-project.ps1` leaves the Microsoft Visual C++ runtime out of your game where it can prove that this is safe.
+If the game still needs the runtime, the last line of the script names the files. Give others Microsoft's installer
+[vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) with such a game. Without that line there is
+nothing to install. A game built for Vulkan also needs a graphics driver with Vulkan.
+
+Expect the line with a C++ library, a DLL of your own or your own linker settings. The script looks only at the program.
+It cannot know what the DLLs beside it need.
+
+Add `-KeepRuntime` to leave the program as `jaic` linked it, with the runtime. Do so if your build code writes a map or
+notes something else about the finished program, or if the game loads C++ DLLs by name while it runs.
+
+If you build with `jaic` yourself, every program needs `vcruntime140.dll` of that runtime, so give others the installer.
+These arguments avoid the file, but they are safe only in a program without C++ libraries and without DLLs of its own:
+
+```powershell
+jaic main.jai -import_dir "$library\modules" -link_arg libcmt.lib -link_arg libvcruntime.lib -link_arg ucrt.lib -link_arg vcruntime.lib -link_arg /NODEFAULTLIB:libucrt.lib
+```
 
 To select Direct3D 12 and build into a custom output folder with a custom effect,
 pass the supplied HLSL file to the build command.

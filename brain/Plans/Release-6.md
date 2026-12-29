@@ -70,9 +70,10 @@ A package counts as finished after its review and the second look at its correct
 
 ## What a program with shaders needs
 
-`load_shader` translates raylib's GLSL while the program runs. For that a game needs `shaderc_shared.dll` beside it, with its Apache 2.0 license, and the Visual C++ runtime,
-installed or beside the game. A program without shaders needs no compiler, but every program built with Jacket needs that runtime.
-[#124](https://github.com/markinspencer/mrknlib/issues/124) looks for a way without it. It changes no call.
+`load_shader` translates raylib's GLSL while the program runs. For that a game needs `shaderc_shared.dll` beside it, with its Apache 2.0 license.
+A program without shaders needs no compiler. Since [#124](https://github.com/markinspencer/mrknlib/issues/124) the compiler does not need the Visual C++
+runtime. `tools/build-project.ps1` leaves that runtime out of the game too where it can prove that this is safe. If the game still needs it, the last line
+of the script names the files. Without that line there is nothing to install.
 
 ## From the preview to `main`
 
@@ -113,7 +114,6 @@ A call that waits exists and returns [an error that says so](API-3D.md#not-ready
 | Everything new on Direct3D 12, and the end of the old lit calls | A ticket after R6 |
 | Bones on the graphics card without a shader of your own, faster shapes, many single `draw_mesh` calls | [Performance after 3D](Roadmap.md#performance-after-3d) |
 | [Static mesh storage](Mesh-storage.md) | #57 and #58 in the same step |
-| Programs without the Visual C++ runtime | [#124](https://github.com/markinspencer/mrknlib/issues/124) |
 
 These may not wait, because a game would look wrong or change later: the depth rules, blending, repeated textures, degrees in cameras, 3D in render textures,
 the release rules, the clip planes, and the shape of `Mesh`, `Model` and `Material`.
