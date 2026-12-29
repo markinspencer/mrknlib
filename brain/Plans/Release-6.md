@@ -56,7 +56,7 @@ Each package has one writer, its own files and one fresh reviewer, who runs a mo
 | 14 | 1 to 12 and #109, with their corrections, on one commit | Joint check by a fresh agent | All scenes above, with validation until each program exits, and a short check on Direct3D 12 |
 | 15 | 14 | `draw_model_wires`, `load_materials`, `export_mesh`, `export_mesh_as_code`, cubemaps | Edges of a model. A sky from a cubemap. An exported mesh looks the same after loading. |
 
-There is no package 13 in this plan. It takes out the old calls for lit meshes. That has to wait until light by shader works on Direct3D 12 too, so it belongs to the ticket after R6.
+There is no package 13 in this plan. It was to take out the old calls for lit meshes. That had to wait until light by shader worked on Direct3D 12 too, so [#123](https://github.com/markinspencer/mrknlib/issues/123) did it after R6.
 
 A package counts as finished after its review and the second look at its corrections. The full checks passed before the [performance work](Roadmap.md#performance-after-3d) began.
 

@@ -506,7 +506,7 @@ The [2D interface](API-2D.md) lists the changes for 2D. In 3D the compiler finds
 | `draw_lit_mesh`, `draw_lit_mesh_instances`, `draw_lit_mesh_instances_in_view` with `Directional_Light` and `Mesh_Instance` | `draw_mesh` and `draw_mesh_instanced` with a shader in the material |
 
 The guide shows [old and new code for lit meshes](../../modules/mrknlib/lighting.md#from-the-old-lit-calls-to-a-shader) and the shader to copy. These calls went away
-after `v0.6.0`, once light by shader worked on both renderers.
+with #123 after `v0.6.0`, once light by shader worked on both renderers.
 
 **These changes compile and are silent** once the names are corrected:
 

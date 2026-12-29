@@ -56,10 +56,11 @@ game needs the Visual C++ runtime, installed or beside it. [#124](https://github
 
 ### Performance after 3D
 
-- [Static mesh storage](Mesh-storage.md) with #57 and #58, and the long timing comparison with R2b
-- Single `draw_mesh` calls. The [comparison for #104](https://github.com/markinspencer/mrknlib/issues/104) measured about 2.2 ms per Vulkan frame with 10,000 of them, against 1.8 ms with `v0.2.1`.
-- Whatever else the measurements of the finished 2D and 3D calls show
-- The last part of [#123](https://github.com/markinspencer/mrknlib/issues/123), which removes the old calls for lit meshes. Direct3D 12 already draws everything of R4 and R6.
+- Single `draw_mesh` calls, [#130](https://github.com/markinspencer/mrknlib/issues/130). 10,000 of them with the shader for one sun take 6.7 ms per frame on Direct3D 12 and 8.7 ms on Vulkan. The old calls for lit meshes took 3.0 ms on both. Without a shader the [comparison for #104](https://github.com/markinspencer/mrknlib/issues/104) measured about 2.2 ms per Vulkan frame, against 1.8 ms with `v0.2.1`.
+- Queueing 2D shapes and text as fast as `v0.2.1`, [#131](https://github.com/markinspencer/mrknlib/issues/131)
+- After these, the small tickets [#124](https://github.com/markinspencer/mrknlib/issues/124) and [#125](https://github.com/markinspencer/mrknlib/issues/125)
+
+Two parts are done. [Static mesh storage](Mesh-storage.md) with #57 and #58 is the default on both renderers. With [#123](https://github.com/markinspencer/mrknlib/issues/123) Direct3D 12 draws everything of R4 and R6, and the old calls for lit meshes are gone.
 
 Filter and wrap keep reading texels in the shader. In a trial with samplers, the largest median saving on the graphics card
 was 0.36 ms per frame, for four repeating layers over a whole window of 1920 x 1080 on Direct3D 12. The trial made plain sprites slower on Vulkan and changed pixels. Try it again only if a game needs such layers.
@@ -88,7 +89,7 @@ Reserve v1.0.0 for verified Windows parity and a stable public API. R4b has no m
 
 ## Which calls stay stable
 
-The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-path-for-3d) are locked. They only get additions. The old calls for lit meshes are the one exception. They [go away](API-3D.md#what-changes-for-a-program-written-for-v021) when light by shader works on both renderers. R5 only adds to text and R7 only adds to sound, both with raylib's names. A later break needs the maintainer's approval and a serious reason. The whole interface is stable at `v1.0.0`.
+The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-path-for-3d) are locked. They only get additions. No exception is left. The old calls for lit meshes [went away](API-3D.md#what-changes-for-a-program-written-for-v021) with #123. R5 only adds to text and R7 only adds to sound, both with raylib's names. A later break needs the maintainer's approval and a serious reason. The whole interface is stable at `v1.0.0`.
 
 ## How work moves between releases
 

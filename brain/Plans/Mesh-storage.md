@@ -66,7 +66,7 @@ first finished frame, lit and unlit. Report the time for loading a whole model f
 Do not widen a budget to absorb measurement noise.
 
 The first static mesh of a window also creates the staging buffer, so its loading has a budget of its own.
-Six alternating pairs gave these median increases, for creation and for the first finished frame:
+Six alternating pairs with unlit meshes gave these median increases. The first value of each cell is for creation and the second for the first finished frame.
 
 | First loading | Vulkan | Direct3D 12 |
 | --- | ---: | ---: |
