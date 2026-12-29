@@ -228,8 +228,7 @@ raylib also puts a zero byte behind the text. A Jai string needs none.
   or an incomplete result in raylib.
 - raylib stops at the first zero byte. Here a zero byte is a byte like any other, and
   `text_split` can split at it.
-- raylib's results share one buffer for each function, and the next call of the same
-  function overwrites it. Here every text in temporary storage stays until
+- Most raylib functions return a text in a buffer that their next call overwrites. Here every text in temporary storage stays until
   `reset_temporary_storage()`.
 - raylib copies the lines of `LoadTextLines` and the pieces of `TextSplit`. Here they are
   parts of your text. A program from raylib that frees or changes the text first has to
