@@ -8,7 +8,7 @@ Show what that costs while loading and what it saves in every frame. Keep one fr
 This work belongs to the [performance work after 3D](Roadmap.md#performance-after-3d). It is outside R2b, as the
 maintainer decided on 2026-12-26. Later library releases do not depend on it.
 
-**On 2026-12-28 the maintainer approved shorter checks and the last two loading budgets.** The approval covers three things: compare the
+**On 2026-12-28 the maintainer approved shorter checks and the loading budgets with that date.** The approval covers three things: compare the
 pictures on both renderers and look for errors, leaks and hidden second copies, compare old and new six times per case, and the
 [budgets](#startup-costs). They replace the earlier conditions: a qualified startup profile with 1,464 launches, 20-pair trials
 and a repeated placement experiment. Do not bring these back without a new decision. The details of the [checks](#checks) are the project's own rules.
@@ -59,10 +59,23 @@ Six alternating pairs on one PC gave these medians. Other programs ran beside th
 | One small mesh, 24,519 vertices | 0.5 ms | 2026-12-28 |
 | Eight small meshes | 1 ms, about 6% of one 60 Hz frame | Before R2b ended |
 | One large mesh, 1,550,841 vertices | 16.7 ms, one 60 Hz frame | 2026-12-28 |
+| The first small loading after a window opens, one or eight meshes | 2 ms, once per window | 2026-12-28 |
 
 A budget covers creating the meshes from data in memory. It holds for the return of the last creation call and for the
 first finished frame, lit and unlit. Report the time for loading a whole model file separately. That has no budget.
 Do not widen a budget to absorb measurement noise.
+
+The first static mesh of a window also creates the staging buffer, so its loading has a budget of its own.
+Six alternating pairs gave these median increases, for creation and for the first finished frame:
+
+| First loading | Vulkan | Direct3D 12 |
+| --- | ---: | ---: |
+| One small mesh | +1.0 / +1.2 ms | +1.2 / +1.0 ms |
+| Eight small meshes | +0.8 / +0.7 ms | +0.9 / +0.2 ms |
+
+Smaller fixed buffers of 2, 4, 6 and 8 MiB each missed a budget for later loading on Vulkan. With a prototype of a buffer that grows,
+the first small mesh took about 0.1 ms longer and eight lit ones up to 1.1 ms. The prototype is not finished and was not tried on
+Direct3D 12. Take it up again only if a program needs a faster first loading.
 
 ## Checks
 

@@ -61,8 +61,8 @@ game needs the Visual C++ runtime, installed or beside it. [#124](https://github
 - Whatever else the measurements of the finished 2D and 3D calls show
 - The last part of [#123](https://github.com/markinspencer/mrknlib/issues/123), which removes the old calls for lit meshes. Direct3D 12 already draws everything of R4 and R6.
 
-Filter and wrap keep reading texels in the shader. A trial with samplers saved at most 0.36 ms per frame, for four repeating layers over a
-whole window of 1920 x 1080 on Direct3D 12. It made plain sprites slower on Vulkan and changed pixels. Try it again only if a game needs such layers.
+Filter and wrap keep reading texels in the shader. In a trial with samplers, the largest median saving on the graphics card
+was 0.36 ms per frame, for four repeating layers over a whole window of 1920 x 1080 on Direct3D 12. The trial made plain sprites slower on Vulkan and changed pixels. Try it again only if a game needs such layers.
 
 Frame overlap (#79) stays separate. It needs a proven stall and its own authorization.
 
