@@ -604,11 +604,10 @@ and p95 times with all objects visible and with only a tenth visible.
 
 ## Play a sound while drawing
 
-The [sound example](examples/sound.jai) loads one WAV file and lets you
+The [sound example](examples/sound.jai) loads one sound file and lets you
 play two copies at once. Follow the [pointer setup](#run-the-pointer-example)
 for Vulkan or Direct3D 12. Choose a short
-[16-bit PCM WAV](modules/mrknlib/README.md#wav-files-and-sample-format)
-in mono or stereo. For Direct3D 12, append `-Backend d3d12` to the shader
+[WAV, QOA or FLAC file](modules/mrknlib/waves.md#load-a-file). For Direct3D 12, append `-Backend d3d12` to the shader
 build and `- mrkn_backend=d3d12` to the `jaic` command.
 
 ```powershell
@@ -616,7 +615,7 @@ powershell.exe -NoProfile -File tools\build-shaders.ps1
 if ($LASTEXITCODE) { throw 'Shader build failed' }
 jaic examples/sound.jai -import_dir modules -exe build/sound.exe
 if ($LASTEXITCODE) { throw 'Sound example build failed' }
-$clip = Read-Host 'Path to a WAV file without quotes'
+$clip = Read-Host 'Path to a sound file without quotes'
 .\build\sound.exe $clip
 ```
 

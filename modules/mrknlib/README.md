@@ -127,6 +127,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
+| Sound | [Sound](#sound), [waves](waves.md) |
 | Files and data | [Characters and strings](strings.md), [file contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
 | Renderers | [Vulkan, Direct3D 12 and shaders](renderers.md) |
 
@@ -404,9 +405,8 @@ shows them.
 Sound starts only when you call `init_audio_device()`. The window and audio are
 independent, and either can close first.
 
-Put a sound `ping.wav` into the folder `assets` beside `main.jai`. To make a sound
-in your program, write a WAV file with 16-bit samples with `save_file_data` and
-load it with `load_sound`.
+Put a sound `ping.wav` into the folder `assets` beside `main.jai`. You can also
+[make a sound](waves.md#make-a-wave) in your program.
 
 ```jai
 #import "Basic";
@@ -437,7 +437,9 @@ main :: () {
 | `close_audio_device()` | Stops and frees every sound and closes the output |
 | `is_audio_device_ready()` | Whether the output is open |
 | `ok, error := set_master_volume(volume)`, `get_master_volume()` | The volume of everything |
-| `sound, error := load_sound(file_name)` | Loads a WAV file |
+| `sound, error := load_sound(file_name)` | Loads a WAV, QOA or FLAC file |
+| `sound, error := load_sound_from_wave(wave)` | Makes a sound of a [wave](waves.md) |
+| `ok, error := update_sound(sound, data, frame_count)` | [Replaces the samples](waves.md#play-a-wave) |
 | `alias, error := load_sound_alias(sound)` | A second sound that shares the samples |
 | `ok, error := play_sound(sound)` | Plays the sound from its start |
 | `ok, error := stop_sound(sound)` | Stops the sound |
@@ -486,22 +488,18 @@ length in seconds is
 `u32`. Make them `s64` before you subtract, as in
 `cast(s64) long.frame_count - short.frame_count`, because a `u32` cannot be negative.
 
-`init_audio_device`, `load_sound` and `load_sound_alias` also print their error.
+`init_audio_device` and the calls that load a sound also print their error.
 Without an output you can keep drawing and try again later. Errors
 that contain a file name or a reason from the system are in temporary storage.
 Copy them before you reset it.
 
-### WAV files and sample format
+### Sound files
 
-Use a little-endian RIFF/WAVE file up to 64 MiB including headers. The
-RIFF size must match the file. Supply one PCM `fmt ` chunk of 16 bytes,
-or 18 bytes with a zero extension length, before one nonempty `data`
-chunk. The decoder skips other chunks. Pad odd-sized chunks by one byte.
+`load_sound` reads [WAV, QOA and FLAC files](waves.md#load-a-file) with up to 8
+channels and any rate. A sound keeps its samples as `float32` with the rate and the
+channels of the file. A damaged file gives an error.
 
-Samples must be signed 16-bit PCM at 8,000 to 192,000 Hz, in complete
-mono or stereo frames. The decoder divides each sample by 32,768 and
-stores it as `float32` at the original rate. Stereo samples alternate
-left and right, starting with the left channel.
+To change, save or make a sound, use a [wave](waves.md). It needs no open device.
 
 ## What is still missing
 
@@ -511,4 +509,4 @@ left and right, starting with the left channel.
 | Text | The space between lines, drawing single characters |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
-| Sound | Music, other files than WAV, pitch, pan and pause |
+| Sound | Music, MP3 and OGG files, pitch, pan and pause |

@@ -19,7 +19,7 @@ space](#screen-space) · [Timing](#timing) · [Random numbers](#random-numbers) 
 [Text](#text) · [Characters and strings](#characters-and-strings) · [3D
 shapes](#3d-shapes) · [Meshes](#meshes) · [Materials](#materials) ·
 [Models](#models) · [Animations](#animations) · [3D collisions](#3d-collisions) ·
-[Sound](#sound) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
+[Sound](#sound) · [Waves](#waves) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
 [Quaternions](#quaternions) · [2D transforms](#2d-transforms) · [From the Math module of
 Jai](#from-the-math-module-of-jai) · [What Jai already has](#what-jai-already-has) · [Calls
 in modules of their own](#calls-in-modules-of-their-own) · [Types](#types) ·
@@ -77,6 +77,7 @@ once. After an error there is nothing to free, unless the row says so.
 | `[] ModelAnimation` | `unload_model_animations` | Yes |
 | `Font` | `unload_font` | No, but the texture of [a font of your own](fonts.md#fill-a-font-yourself) |
 | `Sound` | `unload_sound`, `unload_sound_alias` | No, `close_audio_device` does |
+| `Wave` | `unload_wave` | No |
 | `AutomationEventList` | `unload_automation_event_list` | No |
 | A list of paths | `unload_directory_files` | No |
 | `[] GlyphInfo` | `unload_font_data` | No |
@@ -86,7 +87,7 @@ once. After an error there is nothing to free, unless the row says so.
 - Every other text is in temporary storage, also the reason of an error. Copy it before
   `reset_temporary_storage()` if you want to keep it.
 - What has an `id` can be freed only once. A second time gives `false` and does no harm.
-  Free an image, a list and a text only once.
+  Free an image, a wave, a list and a text only once.
 - A copy of a value is not a second picture or sound. When you free one, all copies are gone.
 
 ## Window
@@ -925,15 +926,34 @@ numbers fail.
 | `is_audio_device_ready :: () -> bool` | Whether the output is open. | `IsAudioDeviceReady` |
 | `set_master_volume :: (volume: float32) -> bool, string` | Volume of everything. **Sound** | `SetMasterVolume` |
 | `get_master_volume :: () -> float32` | Volume of everything. 0 without an open output. | `GetMasterVolume` |
-| `load_sound :: (file_name: string) -> Sound, string` | Loads a WAV file with 16-bit samples. Other files fail. Free it with `unload_sound`. **Sound** | `LoadSound` |
+| `load_sound :: (file_name: string) -> Sound, string` | Loads a WAV, QOA or FLAC file with up to 8 channels. Free it with `unload_sound`. **Sound** | `LoadSound` |
+| `load_sound_from_wave :: (wave: Wave) -> Sound, string` | A sound with a copy of the samples, for up to 8 channels. You can free the wave right away. Free the sound with `unload_sound`. **Sound** | `LoadSoundFromWave` |
 | `load_sound_alias :: (source: Sound) -> Sound, string` | A second sound with the same samples, to play one sound over itself. The original can go first. Free it with `unload_sound_alias`. **Sound** | `LoadSoundAlias` |
 | `is_sound_valid :: (sound: Sound) -> bool` | Whether the sound is loaded. | `IsSoundValid` |
+| `update_sound :: (sound: Sound, data: [] u8, frame_count: int) -> bool, string` | Stops the sound and replaces its first `frame_count` frames. `data` is `float32` with the channels of `sound.stream`. Aliases play it from their next start. Fails if the sound is not loaded, for more frames than it has and if `data` is too short. | `UpdateSound` |
 | `unload_sound :: (sound: Sound) -> bool, string` | Stops the sound and frees it. Fails if it is not loaded. | `UnloadSound` |
 | `unload_sound_alias :: (alias: Sound) -> bool, string` | Stops the second sound and frees it. Fails if it is not loaded. | `UnloadSoundAlias` |
 | `play_sound :: (sound: Sound) -> bool, string` | Plays the sound from its start, also if it still plays. Fails if it is not loaded. If the output does not take it, the sound that still played has stopped. | `PlaySound` |
 | `stop_sound :: (sound: Sound) -> bool, string` | Stops the sound. Fails if it is not loaded. | `StopSound` |
 | `is_sound_playing :: (sound: Sound) -> bool` | Whether the sound still plays. | `IsSoundPlaying` |
 | `set_sound_volume :: (sound: Sound, volume: float32) -> bool, string` | Volume of one sound. It stays for later plays. Fails if the sound is not loaded. | `SetSoundVolume` |
+
+## Waves
+
+Guide: [Waves](waves.md). These calls need neither a window nor an open device.
+
+| Call | What it does | raylib |
+| --- | --- | --- |
+| `load_wave :: (file_name: string) -> Wave, string` | Loads a WAV, QOA or FLAC file with 16 bits for each sample. Fails for a damaged file. Free it with `unload_wave`. | `LoadWave` |
+| `load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, string` | A wave from the bytes of a file. `file_type` is the ending, such as `".wav"`. It counts only if the first bytes are unknown. Free it with `unload_wave`. | `LoadWaveFromMemory` |
+| `is_wave_valid :: (wave: Wave) -> bool` | Whether the length, the format and the data fit together. | `IsWaveValid` |
+| `unload_wave :: (wave: Wave)` | Frees the samples. Does nothing to a wave that borrows them. Call it once. | `UnloadWave` |
+| `wave_copy :: (wave: Wave) -> Wave, string` | A second wave with samples of its own. Free it with `unload_wave`. | `WaveCopy` |
+| `wave_crop :: (wave: *Wave, init_frame: int, final_frame: int) -> bool, string` | Keeps the frames from `init_frame` up to the one before `final_frame`. Fails if the wave does not have them or borrows its samples. | `WaveCrop` |
+| `wave_format :: (wave: *Wave, sample_rate: int, sample_size: int, channels: int) -> bool, string` | Changes the rate, the bits of a sample (8, 16 or 32) and the channels. Fails if the wave borrows its samples. | `WaveFormat` |
+| `load_wave_samples :: (wave: Wave) -> [] float32, string` | All samples as numbers from -1 to 1. Free them with `array_free`. | `LoadWaveSamples` |
+| `export_wave :: (wave: Wave, file_name: string) -> bool, string` | Saves a wave. The ending chooses wav, qoa or raw. Fails for other endings, and for qoa if the samples do not have 16 bits. If the write breaks off, for example on a full disk, the old file is lost. | `ExportWave` |
+| `export_wave_as_code :: (wave: Wave, file_name: string) -> bool, string` | Writes the samples as Jai code that you can `#load`. If the write breaks off, for example on a full disk, the old file is lost. | `ExportWaveAsCode` |
 
 ## Vectors and numbers
 
@@ -1106,6 +1126,7 @@ paths [shows how to import them](paths.md#what-jai-already-has).
 | `UnloadUTF8` | `free(text)` | From `Basic`. |
 | `UnloadCodepoints`, `UnloadTextLines` | `array_free(list)` | From `Basic`. |
 | `TextCopy` | `copy_string(text)` | From `Basic`. Free the text with `free`. |
+| `UnloadWaveSamples` | `array_free(samples)` | From `Basic`. |
 | `TextIsEqual` | `a == b` | Compares the contents. |
 | `TextLength` | `text.count` | In bytes, as in raylib. |
 | `TextFormat` | `tprint(format, ..args)` | From `Basic`. The format uses `%` for every value. The text lives in temporary storage. |
@@ -1193,6 +1214,7 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `BoundingBox :: struct { min: Vector3; max: Vector3; }` | Two opposite corners of a box. | `BoundingBox` |
 | `AudioStream :: struct { id: u64; sample_rate: u32; sample_size: u32; channels: u32; }` | Rate, bits and channels of a sound. | `AudioStream` |
 | `Sound :: struct { stream: AudioStream; frame_count: u32; }` | A loaded sound. Its length in seconds is `frame_count` divided by `stream.sample_rate`. | `Sound` |
+| `Wave :: struct { frame_count: u32; sample_rate: u32; sample_size: u32; channels: u32; data: [] u8; allocator: Allocator; }` | A sound in memory. A frame has one sample for each channel. A wave without an `allocator` borrows its samples. | `Wave` |
 | `KeyState :: struct { pressed: bool; held: bool; released: bool; press_count: u32; }` | What `key_state` and its relatives give. | Not in raylib |
 | `AutomationEvent :: struct { type: AutomationEventType; frame: s64; seconds: float64; source: u32; code: u32; x, y: float32; motion_x, motion_y: float32; skips_gestures: bool; }` | One recorded event. | `AutomationEvent` |
 | `AutomationEventList :: struct { events: [..] AutomationEvent; }` | A recording. | `AutomationEventList` |
