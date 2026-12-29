@@ -22,6 +22,7 @@ Named_Picture :: struct {
 
 NAMED_PICTURES :: Named_Picture.[
     .{name = "inside",     color = .{250, 120, 10, 255}},
+    .{name = "inside.tga", color = .{10, 245, 25, 255}, type = "tga"},
     .{name = "beside",     color = .{30, 40, 200, 255}, file = "beside.png"},
     .{name = "beside.tga", color = .{90, 200, 210, 255}, file = "beside.tga", type = "tga"},
     .{name = "plain",      color = .{220, 20, 160, 255}, file = "plain"},

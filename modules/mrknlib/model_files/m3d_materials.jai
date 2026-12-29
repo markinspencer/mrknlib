@@ -69,7 +69,7 @@ m3d_image :: (file: *M3d_File, name: string) -> Image, error: string {
     error := spend_on_pictures(*file.allowance, TEXTURE_BYTES);
     if error return image, error;
     stored, bytes := table_find(*file.stored_pictures, name);
-    if stored image, error = decode_picture(*file.allowance, bytes);
+    if stored image, error = decode_picture(*file.allowance, bytes, String.path_extension(name));
     else if has_ending(name) image, error = picture_beside(*file.allowance, file.name, name);
     else image, error = picture_beside(*file.allowance, file.name, tprint("%.png", name), name);
     return image, error;
