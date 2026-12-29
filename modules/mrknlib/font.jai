@@ -109,13 +109,13 @@ draw_text :: (font: Font, text: string, position: Vector2, origin: Vector2, rota
             using placed, found := bitmap.next_glyph(*cursor);
             if !found break;
             if glyph.codepoint == 32 || !glyph.width || !glyph.height continue;
+            slot := glyph - loaded.face.glyphs.data;
+            number := slot / GLYPHS_PER_PAGE;
+            if prepare && ready[number] continue;
             corners := text_corners(place, left, top, right, bottom);
             if outside_frame(corners) continue;
 
-            slot := glyph - loaded.face.glyphs.data;
-            number := slot / GLYPHS_PER_PAGE;
             if prepare {
-                if ready[number] continue;
                 error = prepare_glyph_page(loaded, number);
                 if error return false, error;
                 ready[number] = true;
