@@ -117,7 +117,7 @@ foreach ($pair in $libraries) { foreach ($case in 'missing', 'runtime') {
 
 Expect `PASS without the compiler` six times. A missing file gives `Own shaders need shaderc_shared.dll beside the
 program.` or `Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program.` The other copy says that the
-DLL `needs the Microsoft Visual C++ runtime for x64`. The program goes on and draws a frame.
+DLL `beside the program does not load` and tells you to take the one that comes with mrknlib. The program goes on and draws a frame.
 
 ## Compare with raylib
 

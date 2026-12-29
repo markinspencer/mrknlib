@@ -1,5 +1,7 @@
 Library :: *SDL.SDL_SharedObject;
 
+TAKE_THE_RIGHT_FILE :: "Take the one that comes with mrknlib. tools/build-project.ps1 copies it there.";
+
 path_beside_program :: (file: string) -> string {
     return tprint("%%", paths.executable_directory(), file);
 }
@@ -11,8 +13,7 @@ open_beside_program :: (file: string, need: string) -> Library, error: string {
     }
     library, reason := open(path);
     if !reason return library, "";
-    return null, tprint("% needs the Microsoft Visual C++ runtime for x64 (2015 or newer). Install it on this computer. Windows says: %",
-                              file, reason);
+    return null, tprint("% beside the program does not load. % Windows says: %", file, TAKE_THE_RIGHT_FILE, reason);
 }
 
 open :: (path: string) -> Library, error: string {

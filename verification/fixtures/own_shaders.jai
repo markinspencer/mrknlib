@@ -1452,7 +1452,7 @@ main :: () {
         library := args[3];
         renderer := ifx library == "shaderc_shared.dll" then "" else " on Direct3D 12";
         if args[2] == "missing" check_missing_compiler(tprint("Own shaders% need % beside the program.", renderer, library));
-        check_missing_compiler(tprint("% needs the Microsoft Visual C++ runtime for x64", library));
+        check_missing_compiler(tprint("% beside the program does not load. Take the one that comes with mrknlib.", library));
     }
     check_all("first");
     accept(#code set_window_size(420, 240));

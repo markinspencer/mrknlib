@@ -129,8 +129,8 @@ load_translator :: () -> error: string {
         found: Version;
         version_call.get_version(*found.major, *found.minor, *found.patch);
         if memcmp(*found, *TESTED_VERSION, size_of(Version)) {
-            return tprint("% has version %. Only version % is tested. Take the file from Vulkan SDK 1.4.370.0.", path,
-                          text_of(found), text_of(TESTED_VERSION));
+            return tprint("% has version %. Only version % is tested. %", path, text_of(found), text_of(TESTED_VERSION),
+                          libraries.TAKE_THE_RIGHT_FILE);
         }
         missing = libraries.find_calls(translator_library, *translator, .[
             "spvc_context_create", "spvc_context_destroy", "spvc_context_get_last_error_string", "spvc_context_parse_spirv",

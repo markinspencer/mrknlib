@@ -364,6 +364,7 @@ The fragment stage does not compile. wave.fs:9: error: 'colour' : undeclared ide
 | `The active shader reads the render texture that is being drawn. ...` | Draw into another render texture. |
 | `Own shaders need shaderc_shared.dll beside the program. ...` | See [below](#give-your-program-to-others). |
 | `Own shaders on Direct3D 12 need spirv-cross-c-shared.dll beside the program. ...` | The same. This file is needed on Direct3D 12 only. |
+| `shaderc_shared.dll beside the program does not load. ...` | It is damaged, or it is the one of the Vulkan SDK, which needs the Microsoft Visual C++ runtime. Take the [file of the library](#give-your-program-to-others). |
 | `The fragment stage does not compile for Direct3D 12. wave.fs:12: ...` | The shader works on Vulkan, but not on Direct3D 12. The text names the way out. See [Direct3D 12](#direct3d-12). |
 
 ## Direct3D 12

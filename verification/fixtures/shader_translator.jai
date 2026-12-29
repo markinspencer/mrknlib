@@ -304,7 +304,7 @@ check_libraries :: () {
     require(begins_with(without_library, translator.NEEDS_TRANSLATOR) && contains(without_library, folder),
             "without the library the error is '%'", without_library);
     require(contains(with_another_library, "is not a SPIRV-Cross library that fits"), "with another library the error is '%'", with_another_library);
-    require(contains(with_an_old_library, "has version 0.30.0. Only version 0.70.0 is tested."), "with an old library the error is '%'", with_an_old_library);
+    require(contains(with_an_old_library, "has version 0.30.0. Only version 0.70.0 is tested. Take the one that comes with mrknlib."), "with an old library the error is '%'", with_an_old_library);
     error := error_now();
     require(!error, "with the library back in place the error is '%'", error);
     print("Libraries\n");
