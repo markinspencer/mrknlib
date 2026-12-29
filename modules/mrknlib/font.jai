@@ -118,7 +118,8 @@ LAST_CODEPOINT :: 0x10ffff;
 LARGEST_FONT_TEXTURE :: 16384;
 FILE_FONT_PADDING :: 4;
 NO_WANTED_CHARACTER :: "The font has none of the wanted characters.";
-NO_GLYPH_MEMORY :: "Could not allocate memory for the glyphs.";
+MOST_GLYPH_PIXELS :: 128 * 1024 * 1024;
+TOO_MANY_GLYPH_PIXELS :: "The glyphs of the font exceed 128 million pixels. Choose a smaller size or fewer characters.";
 
 Character :: struct {
     codepoint, glyph: s32;
@@ -229,6 +230,9 @@ choose_characters :: (loaded: *Loaded_Font, codepoints: [] s32) -> error: string
 
 cut_glyph_images :: (loaded: *Loaded_Font) -> error: string {
     using loaded.font;
+    pixels := 0;
+    for recs pixels += cast(s64) it.width * cast(s64) it.height;
+    if pixels > MOST_GLYPH_PIXELS return TOO_MANY_GLYPH_PIXELS;
     for * glyphs {
         it.image.format = loaded.picture.format;
         if !recs[it_index].width || !recs[it_index].height continue;

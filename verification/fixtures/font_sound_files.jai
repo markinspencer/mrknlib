@@ -249,6 +249,18 @@ place_page :: (name: string, width: int, height: int, draw_letters := false) -> 
     return read(tprint("%/%", folder.path, name));
 }
 
+LARGE_PAGE :: 1024;
+MOST_LARGE_GLYPHS :: 128;
+
+with_repeated_glyph :: (count: s64) -> string {
+    source: String_Builder;
+    print_to_builder(*source, "info face=\"Large\"\ncommon lineHeight=5 base=4 scaleW=%1 scaleH=%1 pages=1\npage id=0 file=\"large.bmp\"\nchars count=%2\n", LARGE_PAGE, count);
+    for 0..count - 1 {
+        print_to_builder(*source, "char id=%1 x=0 y=0 width=%2 height=%2 xoffset=0 yoffset=0 xadvance=4 page=0\n", 32 + it, LARGE_PAGE);
+    }
+    return builder_to_string(*source);
+}
+
 check_fnt_files :: () {
     free(place_page("page0.bmp", 8, 8));
     free(place_page("page1.bmp", 8, 8));
@@ -289,6 +301,11 @@ check_fnt_files :: () {
     too_long := filled_up(FNT_FILE, 16 * MEBIBYTE + 1);
     defer free(too_long);
     expect_refused_font("an FNT file above 16 MiB", too_long, "16 MiB");
+
+    free(place_page("large.bmp", LARGE_PAGE, LARGE_PAGE));
+    repeated := with_repeated_glyph(MOST_LARGE_GLYPHS + 1);
+    defer free(repeated);
+    expect_refused_font("an FNT file with one large place for many characters", repeated, "128 million pixels");
 
     whole := place_page("page1.bmp", 8, 8);
     defer free(whole);

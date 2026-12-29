@@ -51,7 +51,6 @@ FT_Property_Set :: (library: ft.FT_Library, module_name: *u8, property_name: *u8
 
 MOST_PIXELS :: 1024;
 MOST_FILE_BYTES :: 64 * 1024 * 1024;
-MOST_GLYPH_PIXELS :: 128 * 1024 * 1024;
 SHARPER_UP_TO :: 64;
 FREETYPE_SCALE :: 64 * 65536;
 SDF_SPREAD :: 2;
@@ -169,7 +168,7 @@ allocate_glyph :: (using drawing: *Drawing, glyph: *GlyphInfo, width: s64, heigh
     if !width || !height return "";
     if width > longest_edge || height > longest_edge return too_large(longest_edge);
     pixels += width * height;
-    if pixels > MOST_GLYPH_PIXELS return "The glyphs of the font exceed 128 million pixels. Choose a smaller size or fewer characters.";
+    if pixels > MOST_GLYPH_PIXELS return TOO_MANY_GLYPH_PIXELS;
     error: string;
     glyph.image, error = blank_image(width, height, format);
     if !error && format == .UNCOMPRESSED_GRAY_ALPHA {
