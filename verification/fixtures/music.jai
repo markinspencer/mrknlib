@@ -273,6 +273,13 @@ check_short_loops :: () {
             heard += BLOCK;
             require_time("a short loop", music, heard % frames);
         }
+        bytes := live_bytes();
+        for 1..100 {
+            mark := get_temporary_storage_mark();
+            hear(music, 1);
+            set_temporary_storage_mark(mark);
+        }
+        require(live_bytes() == bytes, "a loop of % frames takes % more bytes", frames, live_bytes() - bytes);
         accept(#code unload_music_stream(music));
     }
     print("Short loops\n");
@@ -432,6 +439,7 @@ check_damage :: () {
 }
 
 give_file :: (file_name: string, user_data: *void) -> [] u8, bool {
+    if file_name == "music/text.mp3" return array_copy(cast([] u8) "This is not music."), true;
     if file_name != "music/first.mp3" return .[], false;
     return array_copy((cast(*[] u8) user_data).*), true;
 }
@@ -442,6 +450,8 @@ check_owners :: () {
     bytes := tone_file("seconds.mp3");
     set_load_file_data_callback(give_file, *bytes);
     from_file, error := load_music_stream("music/first.mp3");
+    _, reason := load_music_stream("music/text.mp3");
+    refuse_result(reason);
     set_load_file_data_callback(null);
     require(!error, error);
     accept(#code play_music_stream(from_file));
@@ -475,12 +485,20 @@ check_owners :: () {
     print("Owners\n");
 }
 
-live_allocations :: () -> s64 {
+live_memory :: () -> blocks: s64, bytes: s64 {
     report := make_leak_report(.{scan_global_memory_to_remove_leaks = false, scan_leaks_to_combine = false});
     defer deinit(*report);
-    count: s64;
-    for report.sorted_summaries count += it.count;
-    return count;
+    blocks, bytes: s64;
+    for report.sorted_summaries {
+        blocks += it.count;
+        bytes += it.bytes;
+    }
+    return blocks, bytes;
+}
+
+live_bytes :: () -> s64 {
+    _, bytes := live_memory();
+    return bytes;
 }
 
 saved_bytes: [] u8;
@@ -525,7 +543,7 @@ main :: () {
     _, error := load_music_stream_from_memory(".wav", encoded(tone_wave(), "seconds.wav"));
     refuse_result(error);
     reset_temporary_storage();
-    before := live_allocations();
+    before := live_memory();
     check_formats();
     check_ends();
     check_late_updates();
@@ -536,7 +554,7 @@ main :: () {
     check_damage();
     check_owners();
     reset_temporary_storage();
-    after := live_allocations();
+    after := live_memory();
     require(after == before, "the checks leave % allocations", after - before);
     print("PASS music\n");
 }

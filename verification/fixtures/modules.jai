@@ -138,10 +138,15 @@ check_route :: (route: Route, reader: *$Reader, frames_per_row: s64) {
         require(abs(level - it) < 0.02, "%: row % of the way is % instead of %", route.name, it_index, level, it);
     }
     restart(reader);
-    done := read(reader, NewArray((reader.frame_count + 10) * 2, Reader.Sample,, temp));
+    samples := NewArray((reader.frame_count + 10) * 2, Reader.Sample,, temp);
+    done := read(reader, samples);
     require(done == reader.frame_count, "%: a pass has % frames instead of %", route.name, done, reader.frame_count);
-    start := repeat(reader);
-    require(start == route.returns_to * frames_per_row, "%: the song returns to frame %", route.name, start);
+    for 2..PASSES {
+        start := repeat(reader);
+        require(start == route.returns_to * frames_per_row, "%: the song returns to frame %", route.name, start);
+        done = read(reader, samples);
+        require(done == reader.frame_count - start, "%: pass % has % frames instead of %", route.name, it, done, reader.frame_count - start);
+    }
 }
 
 STEADY :: Instrument.{samples = .[.{data = .[100, 100, 100, 100, 100, 100, 100, 100], loop = .FORWARD, loop_end = 8, panning = 0}]};
@@ -171,6 +176,7 @@ check_routes :: () {
     xm_route("a break behind the last row", .[1, 5, 6, 7], 0, .[0, 1], 0, "C-4 1 .. C01|... . .. D63\n... . .. C02", SECOND);
     xm_route("a loop, whose first row also starts the next pattern", .[1, 2, 3, 4, 2, 3, 4, 2, 3, 4, 5], 1, .[0], 0,
         "C-4 1 .. C01\n... . .. C02|... . .. E60\n... . .. C03\n... . .. C04|... . .. E62\n... . .. C05");
+    xm_route("a loop on the last row", .[1, 2, 3, 2, 3], 1, .[0], 0, "C-4 1 .. C01\n... . .. C02|... . .. E60\n... . .. C03|... . .. E61");
     xm_route("a pause", .[1, 2, 2, 2, 3], 0, .[0], 0, "C-4 1 .. C01\n... . .. C02|... . .. EE2\n... . .. C03");
 
     LAST :: "... . .. C05\n... . .. C06|... . .. D00";
@@ -242,7 +248,7 @@ lively_song :: () -> Song #expand {
 }
 
 check_independence :: (label: string, first: *$Reader, second: *Reader) {
-    COUNT :: 120000;
+    COUNT :: 120007;
     whole := hear(first, COUNT);
     restart(first);
     SIZES :: s64.[1, 7, 512, 3001, 12800];
