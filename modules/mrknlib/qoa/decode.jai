@@ -1,13 +1,17 @@
 #scope_module
 
+block_at :: (reader: Reader, frame: s64) -> bytes: *u8, first_frame: s64, frames: s64 {
+    first_frame := frame - frame % FRAMES_PER_BLOCK;
+    frames := min(FRAMES_PER_BLOCK, reader.frame_count - first_frame);
+    bytes := reader.data.data + size_of_blocks(first_frame, reader.channels);
+    if read_big64(bytes) != block_header(reader.channels, reader.sample_rate, frames) return null, 0, 0;
+    return bytes + BLOCK_HEADER_SIZE, first_frame, frames;
+}
+
 decode_block :: (reader: *Reader) -> bool {
     channels := cast(s64) reader.channels;
-    index := reader.position / FRAMES_PER_BLOCK;
-    first_frame := index * FRAMES_PER_BLOCK;
-    frames := min(FRAMES_PER_BLOCK, reader.frame_count - first_frame);
-    bytes := reader.data.data + size_of_blocks(first_frame, channels);
-    if read_big64(bytes) != block_header(channels, reader.sample_rate, frames) return false;
-    bytes += BLOCK_HEADER_SIZE;
+    bytes, first_frame, frames := block_at(reader.*, reader.position);
+    if !bytes return false;
 
     states: [MOST_CHANNELS] State = ---;
     for channel: 0..channels - 1 {

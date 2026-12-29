@@ -28,7 +28,11 @@ open :: (bytes: [] u8) -> Reader, error: string {
         return .{}, tprint("The QOA data has % channels. It can have 1 to %.", reader.channels, MOST_CHANNELS);
     }
     if !reader.sample_rate return .{}, "The QOA data has no sample rate.";
-    if data.count < size_of_blocks(reader.frame_count, reader.channels) return .{}, CUT_SHORT;
+    size := size_of_blocks(reader.frame_count, reader.channels);
+    if data.count < size return .{}, CUT_SHORT;
+    if !block_at(reader, reader.frame_count - 1) || !blocks.is_tag_or_padding(array_view(data, size)) {
+        return .{}, tprint("The QOA data does not end after % frames.", reader.frame_count);
+    }
     if !blocks.allocate(*reader.block, FRAMES_PER_BLOCK, reader.channels) return .{}, "There is not enough memory for the QOA data.";
     return reader, "";
 }

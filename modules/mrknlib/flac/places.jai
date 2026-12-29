@@ -17,7 +17,19 @@ nearest_place :: (reader: *Reader) -> Place {
     return nearest;
 }
 
-count_frames :: (reader: *Reader) -> s64 {
+count_frames :: (reader: *Reader) -> error: string {
+    end, found := end_of_last_block(reader);
+    if !found return "The FLAC data has no undamaged block.";
+    if !blocks.is_tag_or_padding(array_view(reader.data, end.byte)) return "The FLAC data is damaged or cut short at its end.";
+    named_frames := reader.frame_count;
+    if named_frames && named_frames != end.frame return tprint("The FLAC data ends after % frames instead of %.", end.frame, named_frames);
+    reader.frame_count = end.frame;
+    return "";
+}
+
+#scope_file
+
+end_of_last_block :: (reader: *Reader) -> Place, found: bool {
     MOST_FALSE_HEADERS :: 16;
     defer reader.next = .{};
     false_headers := 0;
@@ -26,15 +38,13 @@ count_frames :: (reader: *Reader) -> s64 {
         header, valid := read_header(reader, byte);
         if valid {
             reader.next = .{byte, header.first_frame};
-            if decode_next(reader) return reader.next.frame;
+            if decode_next(reader) return reader.next, true;
             false_headers += 1;
         }
         byte -= 1;
     }
-    return 0;
+    return .{}, false;
 }
-
-#scope_file
 
 next_place :: (reader: *Reader, first: s64, end: s64) -> Place, found: bool {
     for first..end - 1 {

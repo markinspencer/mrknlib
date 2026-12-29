@@ -37,6 +37,19 @@ read :: (reader: *$Reader, samples: [] $Sample, $decode_block: (reader: *Reader)
     return done;
 }
 
+stopped_at_damage :: (reader: *$Reader, wanted_frames: s64, given_frames: s64) -> bool {
+    return given_frames < wanted_frames && reader.position < reader.frame_count;
+}
+
+is_tag_or_padding :: (bytes: [] u8) -> bool {
+    for TAGS if String.begins_with(cast(string) bytes, it) return true;
+    for bytes if it return false;
+    return true;
+}
+
 #scope_file
 
 #import "Basic";
+String :: #import "String";
+
+TAGS :: string.["TAG", "APETAGEX"];

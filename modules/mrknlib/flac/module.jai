@@ -29,10 +29,10 @@ open :: (bytes: [] u8) -> Reader, error: string {
         close(*reader);
         return .{}, "There is not enough memory for the FLAC data.";
     }
-    if !reader.frame_count reader.frame_count = count_frames(*reader);
-    if !reader.frame_count {
+    error = count_frames(*reader);
+    if error {
         close(*reader);
-        return .{}, "The FLAC data has no samples.";
+        return .{}, error;
     }
     return reader, "";
 }

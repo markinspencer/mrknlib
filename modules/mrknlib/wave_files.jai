@@ -53,6 +53,7 @@ detect_sound_type :: (file_type: string, file_data: [] u8) -> Sound_Type {
 
 #import "Basic";
 String :: #import "String";
+blocks :: #import "mrknlib/sound_blocks";
 flac :: #import "mrknlib/flac";
 qoa :: #import "mrknlib/qoa";
 wav :: #import "mrknlib/wave";
@@ -91,12 +92,13 @@ decode :: (file_data: [] u8, open: (bytes: [] u8) -> ($Reader, string),
     done := 0;
     while true {
         rest := array_view(wave.data, done * frame_size);
-        done += read(*reader, .{rest.count / size_of(Reader.Sample), xx rest.data});
-        if done == reader.frame_count return wave, "";
-        if done < wave.frame_count {
+        frames := read(*reader, .{rest.count / size_of(Reader.Sample), xx rest.data});
+        done += frames;
+        if blocks.stopped_at_damage(*reader, rest.count / frame_size, frames) {
             unload_wave(wave);
             return .{}, tprint("It is damaged after % of % frames.", done, reader.frame_count);
         }
+        if done == reader.frame_count return wave, "";
         larger: Wave;
         larger, error = allocate_wave(min(reader.frame_count, done * 2), wave.sample_rate, wave.sample_size, wave.channels);
         if !error memcpy(larger.data.data, wave.data.data, wave.data.count);
