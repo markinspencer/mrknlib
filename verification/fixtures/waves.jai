@@ -2,6 +2,8 @@
 #import "Math";
 #import "String";
 Library :: #import "mrknlib";
+flac :: #import "mrknlib/flac";
+qoa :: #import "mrknlib/qoa";
 using Library;
 #load "wave_bytes.jai";
 
@@ -101,6 +103,46 @@ check_damage :: () {
         reset_temporary_storage();
     }
     print("Damaged files\n");
+}
+
+check_seeks :: (label: string, bytes: [] u8, open: (bytes: [] u8) -> ($Reader, string),
+                read: (reader: *Reader, samples: [] Reader.Sample) -> s64, seek: (reader: *Reader, frame: s64) -> bool,
+                close: (reader: *Reader)) {
+    PART_FRAMES :: 10;
+    STEP :: 7;
+    reader, error := open(bytes);
+    require(!error, "% gives \"%\"", label, error);
+    defer close(*reader);
+    whole := NewArray(reader.frame_count * reader.channels, Reader.Sample);
+    part := NewArray(PART_FRAMES * cast(s64) reader.channels, Reader.Sample);
+    defer { array_free(whole); array_free(part); }
+    require(read(*reader, whole) == reader.frame_count, "% ends too early", label);
+
+    first := reader.frame_count;
+    while first >= 0 {
+        require(seek(*reader, first), "% has no frame %", label, first);
+        frames := read(*reader, part);
+        require(frames == min(PART_FRAMES, reader.frame_count - first), "% gives % frames from frame %", label, frames, first);
+        for 0..frames * reader.channels - 1 {
+            wanted := whole[first * reader.channels + it];
+            require(part[it] == wanted, "% has % instead of % after a seek to frame %", label, part[it], wanted, first);
+        }
+        first -= STEP;
+    }
+    require(!seek(*reader, -1) && !seek(*reader, reader.frame_count + 1), "% has frames outside its samples", label);
+}
+
+check_seeking :: () {
+    TWO_BLOCKS :: 6000;
+    curve := NewArray(TWO_BLOCKS, s16);
+    defer array_free(curve);
+    for * curve it.* = cast(s16) (16384 * sin(TAU * 440 * it_index / 44100));
+    file, error := qoa.encode(curve, 1, 44100);
+    require(!error, error);
+    defer array_free(file);
+    check_seeks("a QOA file with two blocks", file, qoa.open, qoa.read, qoa.seek, qoa.close);
+    check_seeks("a FLAC file with four blocks", FLAC_FILE, flac.open, flac.read, flac.seek, flac.close);
+    print("Seeking\n");
 }
 
 check_editing :: () {
@@ -286,6 +328,7 @@ main :: () {
     before := live_allocations();
     check_files();
     check_damage();
+    check_seeking();
     check_editing();
     check_samples();
     check_formats();
