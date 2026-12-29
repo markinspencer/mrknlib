@@ -408,6 +408,8 @@ check_own_font :: (bytes: [] u8) {
     loaded, error := load_font(NOTO_SANS, SIZE);
     require(!error, error);
     defer unload_font(loaded);
+    starts_the_list_of_unloaded_fonts := own_font(bytes, SIZE);
+    unload_font(starts_the_list_of_unloaded_fonts);
     before := live_allocations();
     own := own_font(bytes, SIZE);
     require(is_font_valid(own) && measure_text(own, "AVA é", SIZE, 1) == measure_text(loaded, "AVA é", SIZE, 1), "an own font measures %", measure_text(own, "AVA é", SIZE, 1));
@@ -465,8 +467,20 @@ check_font_without_texture :: (bytes: [] u8) {
     require(!error, error);
     unload_image(atlas);
     require(measure_text(font, "AV", SIZE, 0).x == xx (font.glyphs[0].advance_x + font.glyphs[1].advance_x), "a font without a texture measures %", measure_text(font, "AV", SIZE, 0));
+    old_place := font.glyphs.data;
     unload_once(font, "a font without a texture");
-    expect_unloaded(font, "a font without a texture");
+
+    ROUNDS :: 100;
+    for 1..ROUNDS {
+        next := Font.{base_size = SIZE, glyphs = NewArray(2, GlyphInfo), recs = NewArray(2, Rectangle)};
+        next.glyphs[0] = .{value = #char "A", advance_x = 12};
+        reused := next.glyphs.data == old_place;
+        width := measure_text(next, "A", SIZE, 0).x;
+        require(width == 12, "a font without a texture that %1 the memory of an unloaded one measures %2", ifx reused then "got" else "did not get", width);
+        unload_once(next, "a font without a texture");
+        if reused return;
+    }
+    require(false, "% fonts never got the memory of an unloaded one", ROUNDS);
 }
 
 check_reused_memory :: () {

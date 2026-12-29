@@ -31,7 +31,7 @@ characters. A mismatch prints `FAIL` and exits with code `1`.
 | Shrinks a checkerboard to a quarter with smaller levels and `.TRILINEAR` | Gray, 128 |
 | Fills a font itself | The same picture as with `load_font`. `unload_font` frees everything, and a second call fails. |
 | Unloads own fonts before their window closes, after that, and in the next window | Each font frees its pictures, glyphs and places once. A second call with a copy gives an error and frees nothing, also while a newer font lives. |
-| Unloads own fonts without a texture | The same |
+| Unloads an own font without a texture, and then others until one gets its memory | Each can be measured and frees its glyphs and places |
 | Fills and unloads 200 fonts with glyphs that the program allocates itself, with and without a texture | Every call succeeds, also when a font gets the memory of an unloaded one. Nothing is left. |
 | Reads the texture of the built-in font | The glyphs lie where `get_glyph_atlas_rec` says. `unload_texture` refuses it. |
 | Closes the window and opens the next one | The same pictures with the same handles, filters included |

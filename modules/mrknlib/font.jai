@@ -61,12 +61,10 @@ load_font_from_memory :: (file_type: string, file_data: [] u8, font_size: int, c
 load_font_data :: (file_data: [] u8, font_size: int, codepoints: [] s32, type: FontType) -> [] GlyphInfo, string {
     if type < .DEFAULT || type > .SDF return .[], "Choose one of the FontType values.";
     glyphs, _, error := read_outlines(file_data, font_size, codepoints, type, .UNCOMPRESSED_GRAYSCALE);
-    if !error remember_made_glyphs(glyphs);
     return glyphs, error;
 }
 
 unload_font_data :: (glyphs: [] GlyphInfo) {
-    forget_made_glyphs(glyphs);
     for glyphs unload_image(it.image);
     array_free(glyphs);
 }

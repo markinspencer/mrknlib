@@ -281,9 +281,8 @@ The glyphs, the places and the texture now belong to the font.
   after the window is closed. A copy can no longer be drawn or measured.
 - The font does not outlive the window, because its texture does not. You can no
   longer draw or measure it, but `unload_font` still frees its memory.
-- A font without a texture can be measured. The library recognizes a second
-  `unload_font` there if the glyphs came from `load_font_data`, until a newer list
-  of glyphs gets the same memory. Do not keep a copy of such a font.
+- A font without a texture can be measured too. The library cannot recognize a
+  second `unload_font` there, so do not keep a copy of such a font.
 
 ## Fonts from a picture
 
