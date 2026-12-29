@@ -113,7 +113,8 @@ Some programs write WAV files that break the rules a little. These load:
 | A last ADPCM block that is shorter than the others | The frames in it |
 
 Any other size that does not fit is an error. So are other bytes behind the samples, and a
-frame size that does not match the channels and the bits.
+frame size that does not match the channels and the bits. If the size of the samples is too
+small and only zeros follow, the file loads without these zeros, because they look like filler.
 
 ## Make a wave
 
