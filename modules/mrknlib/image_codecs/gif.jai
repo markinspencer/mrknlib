@@ -1,8 +1,10 @@
-decode_gif_image :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_gif_image :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     layout, unreadable := read_gif_layout(bytes);
     if unreadable return .{}, unreadable;
+    size := max(layout.frame_size, layout.largest_frame * size_of(u32));
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
     image, error := decode_gif_frames(array_view(bytes, 0, layout.first_frame_end), layout, 1);
-    return image, error, max(layout.frame_size, layout.largest_frame * size_of(u32));
+    return image, error, size;
 }
 
 decode_gif_animation :: (bytes: [] u8, delays: *[..] float32) -> Image, frames: s32, error: string {

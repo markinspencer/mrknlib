@@ -1,32 +1,33 @@
-decode_png :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
-    return decode(bytes, .PNG);
+decode_png :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
+    return decode(bytes, .PNG, most_bytes);
 }
 
-decode_jpeg :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_jpeg :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     _, reaches_end, scan_count := find_jpeg_segment(bytes, JPEG_END, JPEG_END);
     if !reaches_end return .{}, "The JPEG data is cut short.";
     if scan_count > MOST_JPEG_SCANS return .{}, tprint("A JPEG can have at most % scans.", MOST_JPEG_SCANS);
-    image, error, pixel_bytes := decode(bytes, .JPEG);
-    return image, error, pixel_bytes * divide_up(max(scan_count, 1), MOST_ORDINARY_JPEG_SCANS);
+    rounds := divide_up(max(scan_count, 1), MOST_ORDINARY_JPEG_SCANS);
+    image, error, pixel_bytes := decode(bytes, .JPEG, most_bytes / rounds);
+    return image, error, pixel_bytes * rounds;
 }
 
-decode_qoi :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
-    return decode(bytes, .QOI);
+decode_qoi :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
+    return decode(bytes, .QOI, most_bytes);
 }
 
-decode_pnm :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
-    return decode(bytes, .PNM);
+decode_pnm :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
+    return decode(bytes, .PNM, most_bytes);
 }
 
-decode_bmp :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
-    if bytes.count < BMP_HEADERS_SIZE || little32(bytes, 14) == BMP_CORE_HEADER_SIZE return decode(bytes, .BMP);
+decode_bmp :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
+    if bytes.count < BMP_HEADERS_SIZE || little32(bytes, 14) == BMP_CORE_HEADER_SIZE return decode(bytes, .BMP, most_bytes);
 
     bits_per_pixel := little16(bytes, 28);
     compression := little32(bytes, 30);
     run_length_encoded := compression == 1 || compression == 2;
     if run_length_encoded return .{}, "Run-length encoded BMP data is not supported.";
     has_fourth_byte := bits_per_pixel == 32 && compression == 0;
-    return decode(bytes, .BMP, add_alpha = has_fourth_byte);
+    return decode(bytes, .BMP, most_bytes, add_alpha = has_fourth_byte);
 }
 
 encode_png :: (image: Image) -> [] u8, error: string {
@@ -60,7 +61,7 @@ MOST_INFLATED_BYTES_PER_BYTE :: 1032;
 MOST_JPEG_PIXELS_PER_BYTE :: 1024;
 MOST_QOI_PIXELS_PER_BYTE :: 62;
 
-decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := false) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, most_bytes: s64, add_alpha := false) -> Image, error: string, decoded_bytes: s64 = 0 {
     options := Codec.Decode_Options.{format = file_format, max_pixels = ANY_SIZE};
     info, header_failure := Codec.read_image_info(bytes, options);
     if header_failure.kind != .NONE return .{}, describe(file_format, header_failure);
@@ -69,6 +70,7 @@ decode :: (bytes: [] u8, file_format: Codec.Image_File_Format, add_alpha := fals
     if bytes.count < fewest_bytes(bytes, info) {
         return .{}, tprint("The % data is too short for the size of the image.", file_format);
     }
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
     if !has_memory(size + working_memory(bytes, info) + SMALL_ALLOCATIONS) return .{}, OUT_OF_MEMORY;
 
     picture: Codec.Image;

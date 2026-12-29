@@ -1,4 +1,4 @@
-decode_pic :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_pic :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < PIC_HEADER_SIZE return .{}, PIC_CUT_SHORT;
     width, height := big16(bytes, 92), big16(bytes, 94);
     reader := Byte_Reader.{bytes = bytes, at = PIC_HEADER_SIZE};
@@ -27,6 +27,7 @@ decode_pic :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     size, size_error := get_pixel_data_size(xx width, xx height, format);
     if size_error return .{}, size_error;
     if remaining_bytes(reader) < height * smallest_row return .{}, PIC_CUT_SHORT;
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
     image, error := blank_image(xx width, xx height, format);
     if error return .{}, error;
     memset(image.data.data, 255, size);

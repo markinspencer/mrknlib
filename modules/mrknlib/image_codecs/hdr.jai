@@ -1,4 +1,4 @@
-decode_hdr :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_hdr :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     reader := Byte_Reader.{bytes = bytes};
     width, height, header_error := read_hdr_header(*reader);
     if header_error return .{}, header_error;
@@ -8,6 +8,7 @@ decode_hdr :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     can_have_runs := width >= LEAST_HDR_RUN_WIDTH && width <= MOST_HDR_RUN_WIDTH;
     smallest_row := ifx can_have_runs then 4 + 4 * 2 * divide_up(width, MOST_HDR_RUN) else width * 4;
     if remaining_bytes(reader) < height * smallest_row return .{}, HDR_CUT_SHORT;
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
 
     row := allocate_bytes(width * 4);
     if !row return .{}, OUT_OF_MEMORY;

@@ -1,4 +1,4 @@
-decode_psd :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_psd :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < PSD_HEADER_SIZE return .{}, PSD_CUT_SHORT;
     if big16(bytes, 4) != 1 return .{}, "Only version 1 of the PSD format is supported.";
     channel_count := big16(bytes, 12);
@@ -30,6 +30,7 @@ decode_psd :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
         if pixels_size < row_count * 2 * divide_up(row_size, MOST_PSD_RUN) return .{}, PSD_CUT_SHORT;
     }
     if remaining_bytes(reader) < pixels_size return .{}, PSD_CUT_SHORT;
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
     stored_channels := min(channel_count, 4);
 
     row := allocate_bytes(row_size);

@@ -1,4 +1,4 @@
-decode_dds :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_dds :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < DDS_HEADER_SIZE return .{}, DDS_CUT_SHORT;
     if little32(bytes, 4) != 124 || little32(bytes, 76) != 32 return .{}, "The DDS data has an unknown header.";
     if little32(bytes, 112) & DDS_VOLUME return .{}, "DDS volume textures are not supported.";
@@ -11,6 +11,7 @@ decode_dds :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     size, size_error := get_pixel_data_size(xx width, xx height, layout.format, xx levels);
     if size_error return .{}, size_error;
     if bytes.count - DDS_HEADER_SIZE < size return .{}, DDS_CUT_SHORT;
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
 
     pixels := allocate_bytes(size);
     if !pixels return .{}, OUT_OF_MEMORY;

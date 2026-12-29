@@ -9,6 +9,7 @@ Allowance :: struct {
 
 MOST_MODEL_BYTES :: 1 << 30;
 MOST_PICTURE_BYTES :: 1 << 32;
+MOST_BYTES_OF_A_PICTURE :: 1 << 30;
 MOST_FRAMES :: 1 << 20;
 MOST_STEPS :: 1 << 27;
 STEPS_PER_BONE :: 8;
@@ -94,12 +95,10 @@ free_animations :: (animations: [] ModelAnimation) {
 decode_picture :: (allowance: *Allowance, bytes: [] u8, file_type := "") -> Image, error: string {
     refused := spend_on_pictures(allowance, bytes.count);
     if refused return .{}, refused;
-    image, error, decoded_bytes := decode_image(file_type, bytes);
+    image, error, decoded_bytes := decode_image(file_type, bytes, min(allowance.picture_bytes, MOST_BYTES_OF_A_PICTURE));
+    if decoded_bytes > MOST_BYTES_OF_A_PICTURE return .{}, "The picture needs more than 1 GiB.";
     refused = spend_on_pictures(allowance, decoded_bytes);
-    if error return .{}, error;
-    if !refused return image, "";
-    unload_image(image);
-    return .{}, refused;
+    return image, ifx refused then refused else error;
 }
 
 picture_beside :: (allowance: *Allowance, model_name: string, name: string) -> Image, error: string {

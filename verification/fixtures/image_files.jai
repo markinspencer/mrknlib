@@ -138,23 +138,6 @@ with_bytes :: (hex: string, at: s64, change: string) -> [] u8 {
     return bytes;
 }
 
-put_big32 :: (bytes: [] u8, at: s64, value: s64) {
-    for 0..3 bytes[at + it] = cast,trunc(u8) (value >> (24 - 8 * it));
-}
-
-png_with_header :: (png: [] u8, width: s64, height: s64, depth: u8, color_type: u8, interlaced := false) -> [] u8 {
-    HEADER :: 12;
-    HEADER_END :: 29;
-    bytes := array_copy(png,, temp);
-    put_big32(bytes, 16, width);
-    put_big32(bytes, 20, height);
-    bytes[24] = depth;
-    bytes[25] = color_type;
-    bytes[28] = xx interlaced;
-    put_big32(bytes, HEADER_END, compute_crc32(array_view(bytes, HEADER, HEADER_END - HEADER)));
-    return bytes;
-}
-
 png_of_zeros :: (width: s64, height: s64, depth: u8, color_type: u8, interlaced: bool, unfiltered_size: s64) -> [] u8 {
     image := gen_image_color(xx (unfiltered_size - 1), 1, BLANK);
     image_format(*image, .UNCOMPRESSED_GRAYSCALE);
@@ -870,6 +853,16 @@ cost_of_picture :: (bytes: [] u8, file_type: string) -> cost: s64, error: string
     return mrknlib.MOST_PICTURE_BYTES - allowance.picture_bytes, error;
 }
 
+expect_refusal_before_decoding :: (name: string, bytes: [] u8, file_type: string) {
+    cost, error := cost_of_picture(bytes, file_type);
+    require(!error, "%: %", name, error);
+    allowance := mrknlib.Allowance.{picture_bytes = cost - 1};
+    largest_request = 0;
+    image, refusal := mrknlib.decode_picture(*allowance, bytes, file_type);
+    require(contains(refusal, "4 GiB") && !image.data, "% with room for one byte less than it costs gives the error \"%\"", name, refusal);
+    require(!largest_request, "% asks for % bytes before it is refused", name, largest_request);
+}
+
 check_cost_of_pictures :: () {
     Damage :: struct { sample: string; reason: string; }
     FOUND_WHILE_DECODING :: Damage.[
@@ -895,6 +888,7 @@ check_cost_of_pictures :: () {
         }
         require(found, "no damage of % gives the error \"%\"", sample.name, damage.reason);
     }
+    for IMAGE_SAMPLES expect_refusal_before_decoding(it.name, from_hex(it.bytes,, temp), it.file_type);
     large_frame := gif_of_large_frames(1000, 1000, 1);
     cost := cost_of_picture(large_frame, "gif");
     require(cost == large_frame.count + 1000 * 1000 * size_of(Color), "a GIF of one pixel with a frame of a million costs %", cost);
@@ -903,6 +897,7 @@ check_cost_of_pictures :: () {
         jpeg := jpeg_of_scans(it.count);
         cost = cost_of_picture(jpeg, "jpg");
         require(cost == jpeg.count + it.times_the_pixels * 64 * 8, "a JPEG of 64 by 8 gray pixels with % scans costs %", it.count, cost);
+        expect_refusal_before_decoding(tprint("a JPEG with % scans", it.count), jpeg, "jpg");
     }
     print("Cost of pictures\n");
 }

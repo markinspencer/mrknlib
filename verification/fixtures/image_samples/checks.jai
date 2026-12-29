@@ -177,6 +177,23 @@ check_damage :: (sample: Image_Sample) -> accepted: s64, refused: s64 {
     return accepted, refused;
 }
 
+put_big32 :: (bytes: [] u8, at: s64, value: s64) {
+    for 0..3 bytes[at + it] = cast,trunc(u8) (value >> (24 - 8 * it));
+}
+
+png_with_header :: (png: [] u8, width: s64, height: s64, depth: u8, color_type: u8, interlaced := false) -> [] u8 {
+    HEADER :: 12;
+    HEADER_END :: 29;
+    bytes := array_copy(png,, temp);
+    put_big32(bytes, 16, width);
+    put_big32(bytes, 20, height);
+    bytes[24] = depth;
+    bytes[25] = color_type;
+    bytes[28] = xx interlaced;
+    put_big32(bytes, HEADER_END, compute_crc32(array_view(bytes, HEADER, HEADER_END - HEADER)));
+    return bytes;
+}
+
 #scope_file
 
 Win :: #import "Windows";

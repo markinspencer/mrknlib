@@ -100,22 +100,22 @@ export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: str
 
 #scope_module
 
-decode_image :: (file_type: string, file_data: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_image :: (file_type: string, file_data: [] u8, most_bytes := S64_MAX) -> Image, error: string, decoded_bytes: s64 = 0 {
     type, unknown := detect_type(file_data, file_type);
     if unknown return .{}, unknown;
     if type == {
-        case .PNG;  return codecs.decode_png(file_data);
-        case .JPEG; return codecs.decode_jpeg(file_data);
-        case .BMP;  return codecs.decode_bmp(file_data);
-        case .QOI;  return codecs.decode_qoi(file_data);
-        case .PNM;  return codecs.decode_pnm(file_data);
-        case .GIF;  return codecs.decode_gif_image(file_data);
-        case .PSD;  return codecs.decode_psd(file_data);
-        case .PIC;  return codecs.decode_pic(file_data);
-        case .HDR;  return codecs.decode_hdr(file_data);
-        case .DDS;  return codecs.decode_dds(file_data);
+        case .PNG;  return codecs.decode_png(file_data, most_bytes);
+        case .JPEG; return codecs.decode_jpeg(file_data, most_bytes);
+        case .BMP;  return codecs.decode_bmp(file_data, most_bytes);
+        case .QOI;  return codecs.decode_qoi(file_data, most_bytes);
+        case .PNM;  return codecs.decode_pnm(file_data, most_bytes);
+        case .GIF;  return codecs.decode_gif_image(file_data, most_bytes);
+        case .PSD;  return codecs.decode_psd(file_data, most_bytes);
+        case .PIC;  return codecs.decode_pic(file_data, most_bytes);
+        case .HDR;  return codecs.decode_hdr(file_data, most_bytes);
+        case .DDS;  return codecs.decode_dds(file_data, most_bytes);
     }
-    return codecs.decode_tga(file_data);
+    return codecs.decode_tga(file_data, most_bytes);
 }
 
 is_picture_file :: (file_name: string, bytes: [] u8) -> bool {

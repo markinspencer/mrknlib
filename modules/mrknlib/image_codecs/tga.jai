@@ -1,4 +1,4 @@
-decode_tga :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
+decode_tga :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
     if bytes.count < TGA_HEADER_SIZE return .{}, TGA_CUT_SHORT;
     has_palette := bytes[1] == 1;
     if bytes[1] > 1 return .{}, "The TGA data has an unknown palette type.";
@@ -31,6 +31,7 @@ decode_tga :: (bytes: [] u8) -> Image, error: string, decoded_bytes: s64 = 0 {
     pixel_count := width * height;
     needed := ifx is_run_length_encoded then divide_up(pixel_count, MOST_TGA_RUN) * (1 + pixel_size) else pixel_count * pixel_size;
     if remaining_bytes(reader) < needed return .{}, TGA_CUT_SHORT;
+    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
 
     image, error := blank_image(xx width, xx height, format);
     if error return .{}, error;
