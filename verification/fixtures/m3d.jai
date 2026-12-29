@@ -566,6 +566,25 @@ check_turn_below_a_turn :: () {
     free_model(model);
 }
 
+check_transparent_colors :: () {
+    sizes := Sizes.{color = 4, skin = 0};
+    vertices: [..] u8;
+    for color, x: Color.[RED, GREEN, .{0, 0, 255, 0}] {
+        for float32.[xx x, xx (x * x), 0, 1] put(*vertices, it);
+        put(*vertices, color);
+    }
+    for material: string.["wood", ""] {
+        faces: [..] u8;
+        put_material(*faces, sizes, material);
+        put_face(*faces, sizes, 0, .{vertex = 0}, .{vertex = 1}, .{vertex = 2});
+        model := expect_model("a blue vertex with the alpha 0", m3d(header_part(sizes), part("VRTS", vertices), wood_part(sizes), part("MESH", faces)));
+        colors := model.meshes[0].colors;
+        if material require(!colors, "a mesh with a material and three colors, one with the alpha 0, has the colors %", colors);
+        else expect_colors("the colors of a mesh without a material", colors, RED, GREEN, WHITE);
+        free_model(model);
+    }
+}
+
 check_scale :: () {
     sizes := Sizes.{};
     for float32.[0, -3, 1] {
@@ -1097,6 +1116,7 @@ main :: () {
     check_fractions();
     check_many_vertices();
     check_turn_below_a_turn();
+    check_transparent_colors();
     check_scale();
     check_skins();
     check_many_bones();

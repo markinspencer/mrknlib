@@ -472,9 +472,9 @@ add_meshes :: (file: *M3d_File, faces: [] M3d_Face, model: *Model) -> error: str
 fill_mesh :: (file: *M3d_File, faces: [] M3d_Face, mesh: *Mesh) -> error: string {
     has_texcoords, has_colors, lacks_colors: bool;
     for faces for corner: it.corners {
-        colored := file.vertices[corner.vertex].color.a != 0;
-        has_colors = has_colors || colored;
-        lacks_colors = lacks_colors || !colored;
+        color := file.vertices[corner.vertex].color;
+        has_colors = has_colors || color.a != 0;
+        lacks_colors = lacks_colors || color == BLANK;
         has_texcoords = has_texcoords || corner.texcoord >= 0;
     }
     uses_colors := has_colors && (lacks_colors || !faces[0].material);
