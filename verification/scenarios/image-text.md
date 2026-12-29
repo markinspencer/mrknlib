@@ -34,7 +34,7 @@ in the fixture.
 | Half transparent ink on a transparent image, twice in the same place, and on a gray image | Opacity 128, then 192, and gray 128 |
 | A font without a texture and with a gray picture | The tint with the gray as opacity |
 | A glyph without a picture | `image_text` gives an error and no image |
-| A size of 0, numbers that are not finite, an empty font or image, a text without letters, an image that is too large | An error. The image keeps its pixels. |
+| A size of 0, numbers that are not finite, an empty font, image or text, an image that is too large | An error. The image keeps its pixels. |
 | Allocations before and after all of this | The same number |
 
 Then it opens a window with the built-in font, Noto Sans, a BDF font, an FNT font, a picture
