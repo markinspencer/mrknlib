@@ -46,7 +46,7 @@ not_a_cubemap :: (texture_id: u64) -> error: string {
         "Provide a live cubemap. This one is already unloaded.";
 }
 
-setup_of_mesh :: (surface: Surface_Shader, model: Matrix4, normal: Matrix4) -> u32 {
+setup_of_mesh :: (surface: *Surface_Shader, model: Matrix4, normal: Matrix4) -> u32 {
     program := surface.program;
     backend.queue_shader(program.id);
     textures: [TEXTURES_OF_A_SHADER] backend.Shader_Texture = ---;
