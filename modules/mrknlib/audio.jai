@@ -42,7 +42,13 @@ get_master_volume :: () -> float32 {
 }
 
 load_sound :: (file_name: string) -> Sound, string {
-    sound, error := load_samples(file_name);
+    sound, error := load_from_file(file_name);
+    if error logging.report_error("%", error);
+    return sound, error;
+}
+
+load_sound_from_wave :: (wave: Wave) -> Sound, string {
+    sound, error := copy_from_wave(wave);
     if error logging.report_error("%", error);
     return sound, error;
 }
@@ -56,6 +62,20 @@ load_sound_alias :: (source: Sound) -> Sound, string {
     alias, error := add_sound(audio.sounds[index].samples);
     if error logging.report_error("%", error);
     return alias, error;
+}
+
+update_sound :: (sound: Sound, data: [] u8, frame_count: int) -> bool, string {
+    index, error := live_index(sound);
+    if error return false, error;
+    using audio.sounds[index];
+    if frame_count < 0 || frame_count > samples.frame_count {
+        return false, tprint("The sound has room for % frames, not %.", samples.frame_count, frame_count);
+    }
+    size := frame_count * samples.channels * size_of(float32);
+    if data.count < size return false, tprint("% frames need % bytes. The data has %.", frame_count, size, data.count);
+    if !SDL_ClearAudioStream(stream) return false, "The audio device could not stop the sound.";
+    memcpy(samples.values.data, data.data, size);
+    return true, "";
 }
 
 is_sound_valid :: (sound: Sound) -> bool {
@@ -110,15 +130,15 @@ set_sound_volume :: (sound: Sound, volume: float32) -> bool, string {
 
 #import "Basic";
 #import "Extensions/SDL3";
-wave :: #import "mrknlib/wave";
 
 NO_DEVICE :: "Call init_audio_device() first.";
+MOST_VALUES :: 0x7fff_ffff / size_of(float32);
+MOST_CHANNELS :: 8;
 INVALID_VOLUME :: "The volume must be a number from 0 to 1.";
 
 Shared_Samples :: struct {
     values: [] float32;
-    frame_count: s64;
-    sample_rate, channels: s32;
+    frame_count, sample_rate, channels: u32;
     users: s64;
 }
 
@@ -155,54 +175,36 @@ open_device :: () -> string {
     return "";
 }
 
-load_samples :: (file_name: string) -> Sound, string {
+load_from_file :: (file_name: string) -> Sound, string {
     if !audio.device return .{}, NO_DEVICE;
-    bytes, unreadable := read_file_data(file_name);
+    loaded, unreadable := read_wave(file_name);
     if unreadable return .{}, unreadable;
-    defer array_free(bytes);
-
-    push_allocator(audio.sounds.allocator);
-    decoded, error := decode_samples(bytes);
+    defer unload_wave(loaded);
+    sound, error := copy_from_wave(loaded);
     if error return .{}, tprint("Could not load %. %", file_name, error);
+    return sound, "";
+}
+
+copy_from_wave :: (wave: Wave) -> Sound, string {
+    if !audio.device return .{}, NO_DEVICE;
+    push_allocator(audio.sounds.allocator);
+    values, invalid := load_wave_samples(wave);
+    if invalid return .{}, invalid;
     samples := New(Shared_Samples);
-    samples.* = decoded;
-    sound, reason := add_sound(samples);
-    if reason {
+    samples.* = .{values, wave.frame_count, wave.sample_rate, wave.channels, 0};
+    sound, error := add_sound(samples);
+    if error {
         free_unused(samples);
-        return .{}, tprint("Could not load %. %", file_name, reason);
+        return .{}, error;
     }
     return sound, "";
 }
 
-decode_samples :: (bytes: [] u8) -> Shared_Samples, error: string {
-    reader, invalid := wave.open(bytes);
-    if invalid return .{}, invalid;
-    defer wave.close(*reader);
-
-    samples := Shared_Samples.{
-        values = NewArray(reader.frame_count * reader.channels, float32),
-        frame_count = reader.frame_count,
-        sample_rate = reader.sample_rate,
-        channels = reader.channels
-    };
-    part: [4096] s16;
-    done := 0;
-    while done < samples.values.count {
-        frames := wave.read(*reader, part);
-        if !frames {
-            array_free(samples.values);
-            return .{}, "The WAV data is damaged.";
-        }
-        count := frames * reader.channels;
-        for 0..count - 1 samples.values[done + it] = part[it] / 32768.0;
-        done += count;
-    }
-    return samples, "";
-}
-
 add_sound :: (samples: *Shared_Samples) -> Sound, string {
     if last_sound_id == 0xffffffffffffffff return .{}, "No more sound IDs are available.";
-    source := SDL_AudioSpec.{.F32, samples.channels, samples.sample_rate};
+    if samples.values.count > MOST_VALUES return .{}, "A sound can have up to 2 GiB of samples with 32 bits.";
+    if samples.channels > MOST_CHANNELS return .{}, tprint("A sound can have up to % channels, not %.", MOST_CHANNELS, samples.channels);
+    source := SDL_AudioSpec.{.F32, cast(s32) samples.channels, cast(s32) samples.sample_rate};
     stream := SDL_CreateAudioStream(*source, *source);
     if !stream || !SDL_BindAudioStream(audio.device, stream) {
         error := tprint("Could not prepare the sound (%).", to_string(SDL_GetError()));
@@ -215,11 +217,11 @@ add_sound :: (samples: *Shared_Samples) -> Sound, string {
     return .{
         stream = .{
             id = last_sound_id,
-            sample_rate = cast(u32) samples.sample_rate,
+            sample_rate = samples.sample_rate,
             sample_size = size_of(float32) * 8,
-            channels = cast(u32) samples.channels,
+            channels = samples.channels,
         },
-        frame_count = cast(u32) samples.frame_count,
+        frame_count = samples.frame_count,
     }, "";
 }
 
