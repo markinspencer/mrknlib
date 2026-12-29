@@ -4,115 +4,138 @@ Frames :: struct {
     channels: s64;
 }
 
-filter_frame :: (frames: Frames, frame: s64, fraction: float64, width: float64, target: *float32) {
-    before := Side.{frames.samples + frame * frames.channels, -frames.channels, frame + 1, fraction};
-    after := Side.{before.nearest + frames.channels, frames.channels, frames.count - frame - 1, 1 - fraction};
+Filter :: struct {
+    rows: *float32;
+    places: s64;
+    reach: s64;
+}
+
+make_rows :: (width: float64, most_reach: s64, memory: *float32) -> Filter {
+    filter := shape_of(width, most_reach);
+    if width == 1 {
+        filter.rows = ROWS_OF_WIDTH_ONE.data;
+    } else {
+        filter.rows = memory;
+        fill_rows(filter, width, FILTER.data);
+    }
+    return filter;
+}
+
+count_weights :: (width: float64, most_reach: s64) -> s64 {
+    filter := shape_of(width, most_reach);
+    return (filter.places + 1) * filter.reach;
+}
+
+filter_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32) {
+    place := fraction * filter.places;
+    row := min(cast(s64) place, filter.places - 1);
+    before := Side.{
+        nearest = frames.samples + frame * frames.channels,
+        stride = -frames.channels,
+        count = min(frame + 1, filter.reach),
+        row = filter.rows + row * filter.reach,
+        part = cast(float32) (place - row)
+    };
+    before.next_row = before.row + filter.reach;
+    after := Side.{
+        nearest = before.nearest + frames.channels,
+        stride = frames.channels,
+        count = min(frames.count - frame - 1, filter.reach),
+        row = filter.rows + (filter.places - row) * filter.reach,
+        part = before.part
+    };
+    after.next_row = after.row - filter.reach;
+
     channel := 0;
-    while channel < frames.channels {
-        if channel + 1 < frames.channels {
-            pair := filter_sides(before, after, width, 2);
-            target[channel] = pair[0];
-            target[channel + 1] = pair[1];
-        } else {
-            single := filter_sides(before, after, width, 1);
-            target[channel] = single[0];
-        }
-        before.nearest += 2;
-        after.nearest += 2;
+    while channel + 1 < frames.channels {
+        pair: [2] float32;
+        add_side(*pair, before, channel);
+        add_side(*pair, after, channel);
+        target[channel] = pair[0];
+        target[channel + 1] = pair[1];
         channel += 2;
+    }
+    if channel < frames.channels {
+        single: [1] float32;
+        add_side(*single, before, channel);
+        add_side(*single, after, channel);
+        target[channel] = single[0];
     }
 }
 
-reach_of :: inline (width: float64) -> frames: float64 {
-    return CROSSINGS * width;
-}
+#scope_module
 
 CROSSINGS :: 24;
+PLACES :: 256;
 
 #scope_file
 
 #import "Basic";
 #import "Math";
 
-PLACES :: 256;
+LANES :: 4;
 WINDOW_SHAPE :: 8.0;
 FILTER :: #run make_filter();
-FILTER_ROWS :: #run make_filter_rows();
+ROWS_OF_WIDTH_ONE :: #run make_rows_of_width_one();
 
 Side :: struct {
     nearest: *float32;
     stride: s64;
     count: s64;
-    distance: float64;
+    row, next_row: *float32;
+    part: float32;
 }
 
-filter_sides :: inline (before: Side, after: Side, width: float64, $CHANNELS: s64) -> [CHANNELS] float32 {
-    sums: [CHANNELS] float32;
-    if width == 1 && before.count >= CROSSINGS && after.count >= CROSSINGS {
-        add_whole_side(*sums, before);
-        add_whole_side(*sums, after);
-        return sums;
-    }
-    add_side(*sums, before, width);
-    add_side(*sums, after, width);
-    for * sums it.* *= cast(float32) (1 / width);
-    return sums;
+shape_of :: (width: float64, most_reach: s64) -> Filter {
+    reach := cast(s64) min(ceil(CROSSINGS * width), cast(float64) most_reach);
+    return .{places = cast(s64) ceil(PLACES / width), reach = reach};
 }
 
-add_whole_side :: inline (sums: *[$CHANNELS] float32, side: Side) {
-    place := side.distance * PLACES;
-    whole_place := cast(s64) place;
-    part := cast(float32) (place - whole_place);
-    row := FILTER_ROWS[whole_place].data;
-    next_row := row + CROSSINGS;
-    weights: [CROSSINGS] float32 = ---;
-    for 0..CROSSINGS - 1 weights.data[it] = row[it] + (next_row[it] - row[it]) * part;
-
-    LANES :: 4;
-    left1, left2, left3, left4: float32;
-    right1, right2, right3, right4: float32;
-    samples1, weight := side.nearest, weights.data;
-    for 1..CROSSINGS / LANES {
-        samples2 := samples1 + side.stride;
-        samples3 := samples2 + side.stride;
-        samples4 := samples3 + side.stride;
-        left1 += samples1[0] * weight[0];
-        left2 += samples2[0] * weight[1];
-        left3 += samples3[0] * weight[2];
-        left4 += samples4[0] * weight[3];
-        #if CHANNELS == 2 {
-            right1 += samples1[1] * weight[0];
-            right2 += samples2[1] * weight[1];
-            right3 += samples3[1] * weight[2];
-            right4 += samples4[1] * weight[3];
+fill_rows :: (filter: Filter, width: float64, weights: *float32) {
+    volume := cast(float32) (1 / width);
+    target := filter.rows;
+    for row: 0..filter.places {
+        for 0..filter.reach - 1 {
+            place := (cast(float64) row / filter.places + it) * PLACES / width;
+            whole := cast(s64) place;
+            if whole < CROSSINGS * PLACES {
+                part := cast(float32) (place - whole);
+                target.* = (weights[whole] + (weights[whole + 1] - weights[whole]) * part) * volume;
+            } else {
+                target.* = 0;
+            }
+            target += 1;
         }
-        samples1 = samples4 + side.stride;
-        weight += LANES;
     }
-    sums.data[0] += left1 + left2 + left3 + left4;
-    #if CHANNELS == 2 sums.data[1] += right1 + right2 + right3 + right4;
 }
 
-add_side :: inline (sums: *[$CHANNELS] float32, side: Side, width: float64) {
-    PART_BITS :: 32;
-    PART_MASK :: 0xffff_ffff;
-    PART_SIZE :: 4294967296.0;
-    END :: (CROSSINGS * PLACES) << PART_BITS;
-
-    samples, filter := side.nearest, FILTER.data;
-    spacing := cast(s64) (PLACES * PART_SIZE / width);
-    distance := cast(s64) (side.distance * PLACES * PART_SIZE / width);
-    most_frames := cast(s64) reach_of(width) + 1;
-    end := min(distance + min(side.count, most_frames) * spacing, END);
-    while distance < end {
-        weights := filter + (distance >> PART_BITS);
-        part := (cast(float32) (distance & PART_MASK)) * (1 / PART_SIZE);
-        weight := weights[0] + (weights[1] - weights[0]) * part;
-        sums.data[0] += samples[0] * weight;
-        #if CHANNELS == 2 sums.data[1] += samples[1] * weight;
-        samples += side.stride;
-        distance += spacing;
+add_side :: (sums: *[$CHANNELS] float32, side: Side, channel: s64) #no_abc {
+    samples1 := side.nearest + channel;
+    stride, row, next_row, part := side.stride, side.row, side.next_row, side.part;
+    left := sums.data[0];
+    #if CHANNELS == 2 right := sums.data[1];
+    for 1..side.count / LANES {
+        weight1 := row[0] + (next_row[0] - row[0]) * part;
+        weight2 := row[1] + (next_row[1] - row[1]) * part;
+        weight3 := row[2] + (next_row[2] - row[2]) * part;
+        weight4 := row[3] + (next_row[3] - row[3]) * part;
+        samples2 := samples1 + stride;
+        samples3 := samples2 + stride;
+        samples4 := samples3 + stride;
+        left += samples1[0] * weight1 + samples2[0] * weight2 + samples3[0] * weight3 + samples4[0] * weight4;
+        #if CHANNELS == 2 right += samples1[1] * weight1 + samples2[1] * weight2 + samples3[1] * weight3 + samples4[1] * weight4;
+        samples1 = samples4 + stride;
+        row += LANES;
+        next_row += LANES;
     }
+    for 0..side.count % LANES - 1 {
+        weight := row[it] + (next_row[it] - row[it]) * part;
+        left += samples1[0] * weight;
+        #if CHANNELS == 2 right += samples1[1] * weight;
+        samples1 += stride;
+    }
+    sums.data[0] = left;
+    #if CHANNELS == 2 sums.data[1] = right;
 }
 
 make_filter :: () -> [CROSSINGS * PLACES + 1] float32 {
@@ -121,9 +144,12 @@ make_filter :: () -> [CROSSINGS * PLACES + 1] float32 {
     return filter;
 }
 
-make_filter_rows :: () -> [PLACES + 2][CROSSINGS] float32 {
-    rows: [PLACES + 2][CROSSINGS] float32;
-    for * row, place: rows for * row.* it.* = cast(float32) filter_at(it_index * PLACES + place);
+make_rows_of_width_one :: () -> [(PLACES + 1) * CROSSINGS] float32 {
+    rows: [(PLACES + 1) * CROSSINGS] float32;
+    weights := make_filter();
+    filter := shape_of(1, CROSSINGS);
+    filter.rows = rows.data;
+    fill_rows(filter, 1, weights.data);
     return rows;
 }
 

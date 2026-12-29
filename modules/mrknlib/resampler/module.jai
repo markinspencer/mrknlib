@@ -6,6 +6,9 @@ Resampler :: struct {
     part: float64;
 
     kept: Frames;
+    width: float64;
+    filter: Filter;
+    rows: *float32;
     allocator: Allocator;
 }
 
@@ -14,17 +17,22 @@ open :: (channels: s64, input_rate: float64 = 1, output_rate: float64 = 1) -> Re
     if !can_convert(input_rate, output_rate) return .{}, tprint("A resampler cannot change a rate of % to %.", input_rate, output_rate);
     memory := alloc(MOST_KEPT * channels * size_of(float32));
     if !memory return .{}, "There is not enough memory for the resampler.";
-    return .{
-        input_rate = input_rate,
-        output_rate = output_rate,
+    resampler := Resampler.{
         kept = .{samples = memory, count = 0, channels = channels},
         allocator = context.allocator
-    }, "";
+    };
+    if !set_rates(*resampler, input_rate, output_rate) {
+        close(*resampler);
+        return .{}, "There is not enough memory for the resampler.";
+    }
+    return resampler, "";
 }
 
 set_rates :: (resampler: *Resampler, input_rate: float64, output_rate: float64) -> ok: bool {
     if !can_convert(input_rate, output_rate) return false;
-    if output_rate != resampler.output_rate {
+    if input_rate == resampler.input_rate && output_rate == resampler.output_rate return true;
+    if !set_width(resampler, clamp(input_rate / output_rate, 1, MOST_WIDTH)) return false;
+    if output_rate != resampler.output_rate && resampler.output_rate {
         part := near_whole_step(resampler.part * output_rate / resampler.output_rate);
         if part >= output_rate {
             part = 0;
@@ -47,21 +55,19 @@ convert :: (resampler: *Resampler, input: [] float32, output: [] float32, input_
     using resampler;
     offered, wanted := input.count / kept.channels, output.count / kept.channels;
     step := input_rate / output_rate;
-    width := clamp(step, 1, MOST_WIDTH);
     whole_step, part_step := split_step(input_rate, output_rate);
     taken, given := 0, 0;
     while given < wanted {
         copies := input_rate == output_rate && part == 0;
-        reach := ifx copies then 1.0 else reach_of(width);
-        fraction := part / output_rate;
-        missing := (frame - kept.count) + fraction + reach;
-        if missing > 0 {
+        ready := ifx copies then kept.count else kept.count - filter.reach;
+        if frame >= ready {
             if taken < offered {
-                missing_for_all := ceil(missing + (wanted - given - 1) * step);
+                missing_for_all := ceil((frame + 1 - ready) + (wanted - given - 1) * step);
                 taken += keep(resampler, input.data + taken * kept.channels, cast(s64) min(missing_for_all, cast(float64) (offered - taken)));
                 continue;
             }
             if !input_ends || frame >= kept.count break;
+            ready = kept.count;
         }
         target := output.data + given * kept.channels;
         if copies {
@@ -71,21 +77,25 @@ convert :: (resampler: *Resampler, input: [] float32, output: [] float32, input_
             given += count;
             continue;
         }
-        filter_frame(kept, frame, fraction, width, target);
-        frame += whole_step;
-        if part >= output_rate - part_step {
-            frame += 1;
-            part -= output_rate - part_step;
-        } else {
-            part += part_step;
+        while given < wanted && frame < ready {
+            filter_frame(kept, frame, part / output_rate, filter, target);
+            frame += whole_step;
+            if part >= output_rate - part_step {
+                frame += 1;
+                part -= output_rate - part_step;
+            } else {
+                part += part_step;
+            }
+            given += 1;
+            target += kept.channels;
         }
-        given += 1;
     }
     return taken, given;
 }
 
 close :: (resampler: *Resampler) {
     if resampler.kept.samples free(resampler.kept.samples, resampler.allocator);
+    if resampler.rows free(resampler.rows, resampler.allocator);
     resampler.* = .{};
 }
 
@@ -97,8 +107,9 @@ close :: (resampler: *Resampler) {
 MOST_STEP :: 2147483648.0;
 SAME_STEP :: 1.0 / (1 << 20);
 MOST_WIDTH :: 8;
-KEPT_BEHIND :: CROSSINGS * MOST_WIDTH;
-MOST_KEPT :: 4 * KEPT_BEHIND;
+MOST_REACH :: CROSSINGS * MOST_WIDTH;
+MOST_WEIGHTS :: (PLACES / MOST_WIDTH + 2) * (MOST_REACH + 1);
+MOST_KEPT :: 4 * MOST_REACH;
 
 can_convert :: (input_rate: float64, output_rate: float64) -> bool {
     return input_rate > 0 && output_rate > 0 && input_rate / output_rate > 0 && input_rate / output_rate <= MOST_STEP;
@@ -107,6 +118,17 @@ can_convert :: (input_rate: float64, output_rate: float64) -> bool {
 near_whole_step :: (part: float64) -> float64 {
     whole := floor(part + 0.5);
     return ifx abs(part - whole) < SAME_STEP then whole else part;
+}
+
+set_width :: (resampler: *Resampler, width: float64) -> ok: bool {
+    if width == resampler.width return true;
+    if width > 1 && !resampler.rows {
+        resampler.rows = alloc(MOST_WEIGHTS * size_of(float32),, allocator = resampler.allocator);
+        if !resampler.rows return false;
+    }
+    resampler.width = width;
+    resampler.filter = make_rows(width, MOST_REACH, resampler.rows);
+    return true;
 }
 
 split_step :: (input_rate: float64, output_rate: float64) -> whole: s64, part: float64 {
@@ -134,5 +156,5 @@ keep :: (resampler: *Resampler, samples: *float32, count: s64) -> taken: s64 {
 }
 
 unneeded :: (resampler: *Resampler) -> frames: s64 {
-    return resampler.frame - KEPT_BEHIND;
+    return resampler.frame - MOST_REACH;
 }
