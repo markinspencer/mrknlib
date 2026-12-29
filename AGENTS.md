@@ -4,10 +4,10 @@ Limit changes to repository preparation until the user authorizes library or gam
 
 ## Current release scope
 
-R3, R4, R6 and the [performance after 3D](brain/Plans/Roadmap.md#performance-after-3d) are finished on Vulkan and
-Direct3D 12. The locked 2D and 3D interfaces follow the
-[compatibility rules of the roadmap](brain/Plans/Roadmap.md#which-calls-stay-stable). No other release is authorized yet.
-R5, R7 and frame overlap each need their own authorization. Both renderers draw every 2D and 3D call and must build
+The maintainer authorized [R5, R7 and R8](brain/Plans/Release-5-8.md) on 2026-12-29, one after the other. R3, R4, R6 and the
+[performance after 3D](brain/Plans/Roadmap.md#performance-after-3d) are finished on Vulkan and Direct3D 12. The locked 2D
+and 3D interfaces follow the [compatibility rules of the roadmap](brain/Plans/Roadmap.md#which-calls-stay-stable). Frame
+overlap, R9 and every new tag each need their own authorization. Both renderers draw every 2D and 3D call and must build
 and pass a short check before each merge into `main`.
 
 ## Local conventions

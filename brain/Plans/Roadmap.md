@@ -1,6 +1,6 @@
 # Roadmap to raylib parity
 
-[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 3 and 4 plan](Release-3-4.md) · [Release 6 plan](Release-6.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask)
+[Product specification](Specification.md) · [Feature tracker](Parity.md) · [Release 3 and 4 plan](Release-3-4.md) · [Release 6 plan](Release-6.md) · [Plan for R5, R7 and R8](Release-5-8.md) · [Task board](https://github.com/markinspencer/mrknlib/issues?q=is%3Aissue%20label%3Atask)
 
 **Finish the Windows library before starting a game.** Each release below has a public example that a fresh developer can extend. Examples exercise the library in isolation. They require no game repository or private assets.
 
@@ -15,9 +15,9 @@
 | [R4 · Shapes](Parity/Shapes.md) and [images](Parity/Textures.md) | Draw and collide 2D shapes, edit pixels, use atlases, blend, clip and apply shaders and render targets. | Compare CPU image pixels and rendered output with fixed references. Test rotated sprites, borders, touching shapes, texture updates, custom uniforms and restoration of drawing state on Vulkan. |
 | [R6 · 3D](Release-6.md) | Build meshes or [load models](Parity/Models.md) from OBJ, glTF, GLB and IQM files, use materials and shaders, animate skeletons, pick objects and run 3D collision queries. | Compare known bone poses at fixed times and a ray hit at a known distance. Render a textured model into a target, sample it in a second view and verify depth and an overlay. |
 | [R4b · Direct3D 12 for R4](https://github.com/markinspencer/mrknlib/issues/110) | Use the same 2D calls on Direct3D 12. | Every R4 drawing check passes there with the same expected pixels. |
-| [R5 · Text](Parity/Text.md) | Load fonts from files and memory, manage glyphs, draw and measure Unicode text and use text utilities. | Compare known glyph positions, line breaks and fallback. Test invalid sequences, glyph atlases and text drawn into CPU images as well as windows. |
-| [R7 · Audio](Parity/Audio.md) | Load and edit waves, stream music, mix sounds and use audio callbacks. | Capture a known mix across seek, pause, buffer boundaries and shutdown. Verify duration, channels, device failure and restart while drawing continues. |
-| [R8 · Full review](Parity.md) | Use the remaining public operations, including stereo, VOX and M3D models and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. |
+| [R5 · Text](Release-5-8.md) | Load fonts from files and memory, manage glyphs, draw and measure Unicode text and use text utilities. | Compare known glyph positions, line breaks and fallback. Test invalid sequences, glyph atlases and text drawn into CPU images as well as windows. |
+| [R7 · Audio](Release-5-8.md) | Load and edit waves, stream music, mix sounds and use audio callbacks. | Capture a known mix across seek, pause, buffer boundaries and shutdown. Verify duration, channels, device failure and restart while drawing continues. |
+| [R8 · Full review](Release-5-8.md) | Use the remaining public operations, including stereo, VOX and M3D models and advanced frame control, in independently built programs. | Reconcile every row, format and supporting contract. Repeat examples and failure cases on a clean candidate. Both renderers and the independent review must pass. [Compare the speed with raylib](Release-5-8.md#speed-beside-raylib). |
 | R9 · Optional ports | Reuse the verified API on additional platforms if requested. | Define each platform, renderer and device matrix before scheduling a port. This is separate from Windows parity. |
 
 R3 and R4 ran side by side. [Their plan](Release-3-4.md) names the tickets, the order and the checks. The [interface note](API-2D.md) gives the 2D calls the shape of raylib's. [R6 has its own plan](Release-6.md) and [interface note](API-3D.md).
@@ -35,8 +35,8 @@ The maintainer chose this order on 2026-12-26. First everything works, with call
 
 **Steps 1 to 3 were finished on 2026-12-27 and step 4 on 2026-12-29.**
 
-Text (R5) and audio (R7) follow after that. The calls a 2D game needs from both are part of step 1.
-R6 kept its number although it came before R5. Settle the versions of R5 and R7 before R5 starts, because they come after `v0.6.0`.
+Text (R5), audio (R7) and the full review (R8) follow after that. The maintainer authorized them on 2026-12-29, and they have [one plan](Release-5-8.md).
+The calls a 2D game needs from text and audio are part of step 1. R6 kept its number although it came before R5.
 
 ### The path for 3D
 
@@ -94,10 +94,10 @@ Frame overlap (#79) stays separate. It needs a proven stall and its own authoriz
 | [R2b · Direct3D 12 and Performance](https://github.com/markinspencer/mrknlib/milestone/22) | M12 | v0.2.1 |
 | [R3 · Core and Math](https://github.com/markinspencer/mrknlib/milestone/16) | M14 | v0.3.0 |
 | [R4 · Shapes and Images](https://github.com/markinspencer/mrknlib/milestone/17) | M15 | v0.4.0 |
-| [R5 · Text](https://github.com/markinspencer/mrknlib/milestone/18) | To plan | To settle |
+| [R5 · Text](https://github.com/markinspencer/mrknlib/milestone/18) | M17 | v0.7.0 |
 | [R6 · 3D](https://github.com/markinspencer/mrknlib/milestone/19) | M16 | v0.6.0 |
-| [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | To plan | To settle |
-| [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | To plan | v1.0.0 |
+| [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | M18 | v0.8.0 |
+| [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | M19 | v1.0.0 |
 
 These are version targets. The maintainer approved the annotated tags `v0.2.1`, `v0.3.0` and `v0.4.0` on 2026-12-26 and `v0.6.0` on 2026-12-27. Set each one after #80, R3, R4 or R6 has passed and the library is usable. `v0.2.1` goes on the commit that #80 reviewed. R3, R4 and R6 passed on one commit, which gets all three tags. Create no GitHub release page. Any other tag needs a new approval.
 
@@ -109,7 +109,7 @@ The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-pat
 
 ## How work moves between releases
 
-1. Start only the release the user authorizes. R3, R4, R6 and the [performance work](#performance-after-3d) are finished. Phase numbers stay with their issues. Later releases describe outcomes. Turn the next release into tickets before starting it.
+1. Start only the release the user authorizes. R3, R4, R6 and the [performance work](#performance-after-3d) are finished, and [R5, R7 and R8](Release-5-8.md) are authorized. Phase numbers stay with their issues. Turn a release into tickets before starting it.
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
 3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Use the [Vulkan release checklist](../../verification/scenarios/release-2.md) for R2. R2b uses the [full Windows checklist](../../verification/scenarios/windows.md) on both renderers. R3 and R4 use the [checks of their plan](Release-3-4.md#full-checks-per-ticket). Run the affected checks for every release. Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.

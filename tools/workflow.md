@@ -45,7 +45,7 @@ Use the following labels for accepted work.
 | --- | --- |
 | Type | Pick one of `type: feature`, `type: bug`, `type: review`, `type: infrastructure` or `type: documentation`. Keep `type: question` for discussion. |
 | Priority | Choose `priority: high`, `priority: normal` or `priority: low`. |
-| Phase | Use one per release task. R1 uses `phase: M1` through `phase: M9`. R2 uses `phase: M10`, `phase: M11` and `phase: M13`. R2b uses `phase: M12`, R3 `phase: M14`, R4 `phase: M15` and R6 `phase: M16`. Omit it for setup, conditional work and tasks without a release, such as #102 and #110. |
+| Phase | Use one per release task. R1 uses `phase: M1` through `phase: M9`. R2 uses `phase: M10`, `phase: M11` and `phase: M13`. R2b uses `phase: M12`, R3 `phase: M14`, R4 `phase: M15`, R6 `phase: M16`, R5 `phase: M17`, R7 `phase: M18` and R8 `phase: M19`. Omit it for setup, conditional work and tasks without a release, such as #102 and #110. |
 | Area and backend | Add relevant labels such as `area: textures`, `backend: vulkan` or `backend: d3d12`. |
 | Tracking | Add `task` to a validated assignment. Contributor reports stay outside scheduling until a maintainer accepts the work. |
 

@@ -295,7 +295,7 @@ take_screenshot :: (file_name: string) -> bool, string;
 
 ## Text
 
-Fonts from memory, glyphs and text utilities follow in R5. [Font guide](../../modules/mrknlib/fonts.md)
+R5 adds [fonts from memory, glyphs and text utilities](API-Text.md). [Font guide](../../modules/mrknlib/fonts.md)
 
 ```jai
 Font :: struct { id: u64; base_size: s32; }
@@ -407,5 +407,5 @@ disable_event_waiting :: ();
 | Missing | Where it goes |
 | --- | --- |
 | Textures from compressed DDS files | R8, with KTX, ASTC, PKM and PVR. Until then `load_texture` returns an error, and `load_image` reads them. |
-| A filter for text | R5, as new calls |
-| Pausing, pitch and pan of sounds | R7, as new calls |
+| A filter for text | R5, with the [texture of a font](API-Text.md#rules) |
+| Pausing, pitch and pan of sounds | R7, as [new calls](API-Audio.md) |
