@@ -50,6 +50,10 @@ Color :: struct {
 #load "mipmaps.jai";
 #load "npatch.jai";
 #load "capture.jai";
+#load "waves.jai";
+#load "wave_format.jai";
+#load "wave_channels.jai";
+#load "wave_rates.jai";
 #load "audio.jai";
 #load "font.jai";
 #load "own_fonts.jai";
