@@ -223,21 +223,11 @@ same_numbers :: (a: [] float64, b: [] float64) -> bool {
     return true;
 }
 
-Row :: [4] float64;
-Rows :: [4] Row;
-IDENTITY :: Row.[.[1, 0, 0, 0], .[0, 1, 0, 0], .[0, 0, 1, 0], .[0, 0, 0, 1]];
-
 Surface :: struct {
     model := IDENTITY;
     normal := IDENTITY;
     diffuse := float32.[1, 1, 1, 1];
     specular := float32.[1, 1, 1, 1];
-}
-
-rows_of :: (matrix: Matrix4) -> Rows {
-    rows: Rows;
-    for * row, y: rows for * row.* it.* = matrix.coef[y][it_index];
-    return rows;
 }
 
 write_automatic_values :: (program: *programs.Program, shader: Active_Shader, surface: Surface, values: *u8) {
@@ -300,10 +290,4 @@ camera_matrices :: () -> view: Rows, projection: Rows {
         view[1] = .[x_axis[1], y_axis[1], 0, offset[1]];
     }
     return view, .[.[2.0 / frame.width, 0, 0, -1], .[0, -2.0 / frame.height, 0, 1], .[0, 0, -2, -1], .[0, 0, 0, 1]];
-}
-
-product :: (a: Rows, b: Rows) -> Rows {
-    result: Rows;
-    for y: 0..3 for part: 0..3 for x: 0..3 result[y][x] += a[y][part] * b[part][x];
-    return result;
 }

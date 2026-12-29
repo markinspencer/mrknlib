@@ -62,8 +62,7 @@ begin_shader_mode :: (shader: Shader) -> bool, string {
     if frame.effect.active return false, "Call end_effect() before begin_shader_mode().";
     frame.shader = .{};
     if !is_shader_valid(shader) return false, NO_SHADER;
-    width, height: float64 = frame.width, frame.height;
-    if !frame.output_id width, height = pixels_of_window();
+    width, height := pixels_of_output();
     automatic := automatic_locations(shader);
     automatic.specular_color = programs.NO_LOCATION;
     frame.shader = .{shader.id, automatic, width, height, programs.find(shader.id).moves_vertices};

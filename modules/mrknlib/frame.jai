@@ -193,6 +193,12 @@ fit_drawing_to_window :: () {
     }
 }
 
+pixels_of_output :: () -> width: float64, height: float64 {
+    if frame.output_id return frame.width, frame.height;
+    width, height := pixels_of_window();
+    return width, height;
+}
+
 pixels_of_window :: () -> width: float64, height: float64 {
     width, height := drawable_size();
     if width <= 0 || height <= 0 width, height = window_size();
@@ -211,6 +217,17 @@ window_shows :: (texture_id: u64) -> bool {
     if !frame.active return false;
     for frame.batches if !it.output_id && reads_texture(it, texture_id) return true;
     return false;
+}
+
+count_of :: (batch: *backend.Batch, $Item: Type) -> s64 {
+    #if Item == backend.Mesh_Draw       return ifx batch.mesh then 1 else 0;
+    #if Item == backend.Shader_Vertex   return ifx batch.shader_setup && !batch.mesh then batch.count else 0;
+    #if Item == backend.Shader_Instance return ifx batch.shader_setup && batch.instanced then batch.count else 0;
+    if batch.shader_setup return 0;
+    #if Item == backend.Rectangle    return ifx !batch.depth then batch.count else 0;
+    #if Item == backend.Triangle     return ifx batch.depth && !batch.mesh then batch.count else 0;
+    #if Item == backend.Mesh_Data    return ifx batch.instanced then batch.count else 0;
+    #if Item == backend.Square       return ifx batch.square then 1 else 0;
 }
 
 #scope_file
@@ -372,17 +389,6 @@ keep_window_drawings :: () {
         }
         items.count = kept;
     }
-}
-
-count_of :: (batch: *backend.Batch, $Item: Type) -> s64 {
-    #if Item == backend.Mesh_Draw       return ifx batch.mesh then 1 else 0;
-    #if Item == backend.Shader_Vertex   return ifx batch.shader_setup && !batch.mesh then batch.count else 0;
-    #if Item == backend.Shader_Instance return ifx batch.shader_setup && batch.instanced then batch.count else 0;
-    if batch.shader_setup return 0;
-    #if Item == backend.Rectangle    return ifx !batch.depth then batch.count else 0;
-    #if Item == backend.Triangle     return ifx batch.depth && !batch.mesh then batch.count else 0;
-    #if Item == backend.Mesh_Data    return ifx batch.instanced then batch.count else 0;
-    #if Item == backend.Square       return ifx batch.square then 1 else 0;
 }
 
 clip_inside :: (drawing: Drawing_State) -> backend.Clip {

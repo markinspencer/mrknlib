@@ -7,6 +7,7 @@ D3D12 :: #run use_d3d12();
     backend :: #import "mrknlib/vulkan";
 }
 
+#load "rows.jai";
 #load "shader_drawing.jai";
 
 Source_Region :: struct {

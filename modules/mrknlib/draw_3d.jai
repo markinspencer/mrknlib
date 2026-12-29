@@ -3,8 +3,7 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
     if frame.view.active return false, "Call end_mode_3d() before starting another 3D view.";
     if frame.camera.active return false, "Call end_mode_2d() before begin_mode_3d().";
     if frame.effect.active return false, "Call end_effect() before begin_mode_3d().";
-    width, height: float64 = frame.width, frame.height;
-    if !frame.output_id width, height = pixels_of_window();
+    width, height := pixels_of_output();
     view, error := view_through(camera, width, height);
     if !error && frame.output_id error = prepare_depth(renderer_types.depth_id(frame.output_id));
     if error return false, error;
@@ -173,6 +172,76 @@ append_lines_3d :: (points: [] Vector3, color: Color) -> error: string {
     return "";
 }
 
+append_line :: (start: [4] float32, end: [4] float32, color: Color) {
+    size := float64.[frame.view.width, frame.view.height];
+    first, last := visible_part(start, end, size);
+    if first >= last return;
+    ends: [2] [3] float64;
+    for * ends {
+        at :: (axis: int) -> float64 #expand {
+            return start[axis] + (cast(float64) end[axis] - start[axis]) * (ifx it_index == 0 then first else last);
+        }
+        it.* = .[(at(0) / at(3) + 1) * size[0] / 2, (at(1) / at(3) + 1) * size[1] / 2, clamp(at(2) / at(3), 0.0, 1.0)];
+    }
+    along: [3] float64;
+    for * along it.* = ends[1][it_index] - ends[0][it_index];
+    major := ifx Math.abs(along[1]) - Math.abs(along[0]) > SUBPIXEL / 2 then 1 else 0;
+    length := along[major];
+    if length == 0 return;
+
+    line := Pixel_Line.{ends[0], along, major};
+    from, to := ends[0][major], ends[1][major];
+    pixel := ifx length < 0 then -1.0 else 1.0;
+    before_center := -SUBPIXEL * pixel;
+    first_center, starts_past_it, in_row := passed_center(line, ends[0]);
+    if starts_past_it && in_row from = first_center + before_center;
+    last_center, ends_past_it := passed_center(line, ends[1]);
+    if ends_past_it to = last_center + before_center;
+    if (to - from) * pixel <= 0 return;
+
+    depth := point_at(line, from)[2];
+    if depth < 0 || depth > 1 {
+        first_pixel := line;
+        first_pixel.start[2] = clamp(point_at(line, first_center)[2], 0.0, 1.0);
+        first_pixel.along[2] = 0;
+        append_piece(first_pixel, from, from + pixel, color);
+        from += pixel;
+    }
+    if (to - from) * pixel > 0 append_piece(line, from, to, color);
+}
+
+queue_triangles :: (count: s64) {
+    if !count return;
+    if frame.batches.count && (frame.output_id || frame.window_has_depth) {
+        last := *frame.batches[frame.batches.count - 1];
+        if last.count && last.depth && !last.mesh && !last.closed && !last.shader_setup && last.output_id == frame.output_id &&
+           backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) {
+            last.count += xx count;
+            return;
+        }
+    }
+    append_3d(.{count = xx count});
+}
+
+append_3d :: inline (added: backend.Batch) {
+    batch := added;
+    first_in_window := !frame.output_id && !frame.window_has_depth;
+    if first_in_window frame.window_has_depth = true;
+    batch.output_id = frame.output_id;
+    batch.depth = true;
+    batch.clear_depth = first_in_window;
+    batch.clip = frame.clip;
+    batch.blend = frame.blend;
+    batch.edges = frame.draws_edges;
+    append_inline(*frame.batches, batch);
+}
+
+append_inline :: inline (items: *[..] $T, item: T) {
+    if items.count == items.allocated array_reserve(items, max(8, 2 * items.count));
+    items.data[items.count] = item;
+    items.count += 1;
+}
+
 #scope_file
 
 #import "Basic";
@@ -271,44 +340,6 @@ append_triangle :: (points: [3] [4] float32, color: Color) {
     triangle: backend.Triangle;
     for * triangle it.* = .{position = points[it_index], color = color_bytes(color)};
     array_add(*frame.triangles, triangle);
-}
-
-append_line :: (start: [4] float32, end: [4] float32, color: Color) {
-    size := float64.[frame.view.width, frame.view.height];
-    first, last := visible_part(start, end, size);
-    if first >= last return;
-    ends: [2] [3] float64;
-    for * ends {
-        at :: (axis: int) -> float64 #expand {
-            return start[axis] + (cast(float64) end[axis] - start[axis]) * (ifx it_index == 0 then first else last);
-        }
-        it.* = .[(at(0) / at(3) + 1) * size[0] / 2, (at(1) / at(3) + 1) * size[1] / 2, clamp(at(2) / at(3), 0.0, 1.0)];
-    }
-    along: [3] float64;
-    for * along it.* = ends[1][it_index] - ends[0][it_index];
-    major := ifx Math.abs(along[1]) - Math.abs(along[0]) > SUBPIXEL / 2 then 1 else 0;
-    length := along[major];
-    if length == 0 return;
-
-    line := Pixel_Line.{ends[0], along, major};
-    from, to := ends[0][major], ends[1][major];
-    pixel := ifx length < 0 then -1.0 else 1.0;
-    before_center := -SUBPIXEL * pixel;
-    first_center, starts_past_it, in_row := passed_center(line, ends[0]);
-    if starts_past_it && in_row from = first_center + before_center;
-    last_center, ends_past_it := passed_center(line, ends[1]);
-    if ends_past_it to = last_center + before_center;
-    if (to - from) * pixel <= 0 return;
-
-    depth := point_at(line, from)[2];
-    if depth < 0 || depth > 1 {
-        first_pixel := line;
-        first_pixel.start[2] = clamp(point_at(line, first_center)[2], 0.0, 1.0);
-        first_pixel.along[2] = 0;
-        append_piece(first_pixel, from, from + pixel, color);
-        from += pixel;
-    }
-    if (to - from) * pixel > 0 append_piece(line, from, to, color);
 }
 
 SUBPIXEL :: 1.0 / 256;
@@ -553,36 +584,4 @@ append_mesh :: inline (id: u64, look: Mesh_Look, data := backend.Mesh_Data.{}, c
     append_inline(*frame.meshes, backend.Mesh_Draw.{id, look.slot, look.index_count, data});
     append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
                 smooth = look.smooth, opaque = look.opaque, colored = look.colored, sampling = look.sampling});
-}
-
-queue_triangles :: (count: s64) {
-    if !count return;
-    if frame.batches.count && (frame.output_id || frame.window_has_depth) {
-        last := *frame.batches[frame.batches.count - 1];
-        if last.count && last.depth && !last.mesh && !last.closed && !last.shader_setup && last.output_id == frame.output_id &&
-           backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) {
-            last.count += xx count;
-            return;
-        }
-    }
-    append_3d(.{count = xx count});
-}
-
-append_3d :: inline (added: backend.Batch) {
-    batch := added;
-    first_in_window := !frame.output_id && !frame.window_has_depth;
-    if first_in_window frame.window_has_depth = true;
-    batch.output_id = frame.output_id;
-    batch.depth = true;
-    batch.clear_depth = first_in_window;
-    batch.clip = frame.clip;
-    batch.blend = frame.blend;
-    batch.edges = frame.draws_edges;
-    append_inline(*frame.batches, batch);
-}
-
-append_inline :: inline (items: *[..] $T, item: T) {
-    if items.count == items.allocated array_reserve(items, max(8, 2 * items.count));
-    items.data[items.count] = item;
-    items.count += 1;
 }
