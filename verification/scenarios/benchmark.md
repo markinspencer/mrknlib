@@ -177,7 +177,8 @@ the comparison on separate, clean builds for both revisions.
 
 The calls for lit meshes are gone since #123. No common workload has light, so all 33 stay comparable
 with every older revision. The focused and startup profiles have rows with light. If one side
-has no such calls, the run leaves these rows out on both sides and `plan.json` lists the rest.
+has no such calls, the run leaves these rows out on both sides. `report.md` and the console name them
+with the reason. Replay accepts the shorter list only if one of the two archived revisions has no such calls.
 Compare two older revisions to see the cost of the old calls.
 
 ### Compare v0.2.1 with the raylib calls
@@ -210,7 +211,7 @@ All 92 captures were equal in every pixel. The draw, instance, index, upload
 and byte counts and the camera hashes were equal too. The meshes were drawn in the same order. Their
 numbers differ by one, because the texture now takes the first one.
 
-The comparison above refused two cases.
+The comparison above refused three cases.
 
 - **Mapped meshes.** That Vulkan revision kept each mesh mapped. The startup profile,
   the mesh scenes of the focused profile and the host side of the placement profile

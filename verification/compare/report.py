@@ -352,6 +352,13 @@ def startup_section(report):
     return [*lines, ""]
 
 
+def left_out_rows(report):
+    if "left_out" not in report:
+        return []
+    return [f"Left out {', '.join(report['left_out'])}. Both sides must draw each row, and at least one of the two revisions "
+            "has no calls for lit meshes."]
+
+
 def readable_report(report):
     lines = [f"# Comparison {report['verdict']}", ""]
     if "reason" in report:
@@ -366,6 +373,7 @@ def readable_report(report):
         f"{plan['warmup']} warmups and {plan['samples']} measured frames per workload. "
         f"{plan['pairs']} pairs per block across calibration, comparison and repeat.",
         "Smoke run. Release evidence requires the full sample plan." if plan["smoke"] else "",
+        *left_out_rows(report),
         "",
         *(policy_section(report) if "profile" in report else []),
         *(startup_section(report) if report.get("profile") == "startup" else []),

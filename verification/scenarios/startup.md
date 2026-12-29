@@ -8,7 +8,7 @@ The [graphics benchmark](benchmark.md) covers all later frames.
 
 Each launch creates one large mesh, one small mesh or a burst of eight small meshes, lit or unlit.
 The three lit workloads need the [calls for lit meshes](benchmark.md#compare-with-revisions-that-have-calls-for-lit-meshes)
-on both sides. Without them a run has only the other three.
+on both sides. Without them a run has only the other three, and its report names the missing ones.
 All meshes are visible from frame 1. Three intervals start at the first creation call. They end when
 
 - the last creation call returns,

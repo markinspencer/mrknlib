@@ -109,6 +109,10 @@ def sampling_fields(args, workloads):
     return fields if args.smoke else {**fields, "full_reason": args.full_reason}
 
 
+def focused_workloads(plan):
+    return RUNS[plan["run"]].workloads
+
+
 def focused_fields(args):
     run = RUNS[args.run]
     return {"backends": [args.backend or run.backend], **sampling_fields(args, run.workloads), "run": args.run}

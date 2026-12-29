@@ -722,10 +722,11 @@ def save_json(path, value):
     path.write_text(json.dumps(value), encoding="utf-8")
 
 
-def save_builds(root, plan):
+def save_builds(root, plan, lit_calls=()):
     sources = {**checkout_sources(), "tools/build-shaders.ps1": "shader build", "shaders/mesh.hlsl": "shader"}
     artifacts = {backend: build_artifacts(backend, 4, profile=plan["profile"]) for backend in plan["backends"]}
-    return {side: save_build(root, side, plan, f"{plan[side]}-{number * 32}", sources, artifacts)[1]
+    lit = {"shaders/lit_mesh.vert.hlsl": "shader"}
+    return {side: save_build(root, side, plan, f"{plan[side]}-{number * 32}", sources | (lit if side in lit_calls else {}), artifacts)[1]
             for side, number in (("baseline", "0"), ("candidate", "1"))}
 
 
@@ -823,6 +824,20 @@ class StartupRunTest(unittest.TestCase):
         timed[9]["cpu_100ns"] = {"busy": 0, "own": 30_000_000}
         path.write_text("".join(json.dumps(receipt) + "\n" for receipt in masked), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "more processor time than the whole system"):
+            replay(self.root)
+
+    def test_lit_rows_may_be_missing_only_if_an_archived_revision_cannot_draw_them(self):
+        plan = {**CONTROL_PLAN, "workloads": ["burst-unlit"]}
+        notice = "Left out burst-lit. Both sides must draw each row, and at least one of the two revisions has no calls for lit meshes."
+        self.save_run(plan, save_builds(self.root, plan, lit_calls=("baseline",)))
+        result = subprocess.run([sys.executable, "-B", ROOT / "verification/benchmark.py", "compare", "--replay", self.root],
+                                text=True, capture_output=True)
+        self.assertIn(notice, result.stdout.splitlines())
+        self.assertIn(notice, readable_report(replay(self.root)).splitlines())
+
+        self.root = self.root.with_name("both-lit")
+        self.save_run(plan, save_builds(self.root, plan, lit_calls=("baseline", "candidate")))
+        with self.assertRaisesRegex(ValueError, "the plan leaves out burst-lit, but both revisions have the calls for lit meshes"):
             replay(self.root)
 
     def test_a_missed_fault_and_unapproved_limits_never_exit_as_a_pass(self):

@@ -74,8 +74,12 @@ def validate_limits(plan):
             f"Only {' and '.join(sorted(PROPOSABLE_SIZES))} can be proposed with --proposed-limit")
 
 
+def startup_workloads(plan):
+    return CONTROL_WORKLOADS if "control" in plan else [*STARTUP_SCENES]
+
+
 def validate_startup_plan(plan):
-    workloads = CONTROL_WORKLOADS if "control" in plan else [*STARTUP_SCENES]
+    workloads = startup_workloads(plan)
     drawn = plan.get("workloads") in (workloads, without_lit(workloads))
     require(all(plan[name] == value for name, value in SETTINGS.items()),
             f"the startup profile needs exactly 20 pairs, 1 warmup and {STARTUP_FRAMES} samples")

@@ -18,8 +18,8 @@ from zipfile import BadZipFile, ZipFile
 from .driver import reconstruct
 from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, SCHEMAS, is_confirmation, launches,
                        pinned_metrics, plan_profile, read_launch, receipt_times, require)
-from .focused import (RUNS, focused_bands, focused_fields, focused_report, focused_section, read_focused_launch,
-                      validate_focused_plan)
+from .focused import (RUNS, focused_bands, focused_fields, focused_report, focused_section, focused_workloads,
+                      read_focused_launch, validate_focused_plan)
 from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side,
                        has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, same_json,
@@ -28,11 +28,11 @@ from .load import busy_time, process_time
 from .placement import (placement_fields, placement_launches, placement_report, placement_section, read_placement_launch,
                         validate_placement_plan, watch_placement)
 from .redraw import RECORD, check_record, followed, read_record, redrawing
-from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, readable_report,
+from .report import (calibrate, confirmation_report, contrast_limits, distinct_report, grade, left_out_rows, readable_report,
                      require_pinned, verify_matches)
 from .scenes import without_lit
 from .startup import (CONTROLS, MODE as STARTUP_MODE, inject_control, plan_fields, read_startup_launch, require_quiet,
-                      startup_bands, startup_launches, startup_report, validate_startup_plan)
+                      startup_bands, startup_launches, startup_report, startup_workloads, validate_startup_plan)
 
 
 SUPPORT = Path(__file__).resolve().parents[2]
@@ -370,6 +370,15 @@ def read_run(root, plan):
     return report_runs(plan, builds, runs, calibration, verify_matches(runs)), builds, runs
 
 
+def left_out(plan):
+    return [name for name in PROFILES[plan_profile(plan)].workloads(plan) if name not in plan["workloads"]]
+
+
+def has_lit_calls(archive):
+    with ZipFile(archive) as source:
+        return LIT_MESH_SHADER in source.namelist()
+
+
 def read_builds(root, plan):
     builds, adapters = {}, {}
     for side in ("baseline", "candidate"):
@@ -378,6 +387,9 @@ def read_builds(root, plan):
     validate_matching_runtime(builds, plan["backends"])
     adapter_labels = plan.get("driver_adapters", adapters if plan["schema"] == 1 else None)
     require(adapter_labels == adapters, "reviewed driver labels differ from the plan")
+    if missing := left_out(plan):
+        require(not all(has_lit_calls(root / side / "source.zip") for side in builds),
+                f"the plan leaves out {', '.join(missing)}, but both revisions have the calls for lit meshes")
     if SCHEMAS[plan["schema"]].m12_policy:
         require(builds["baseline"]["identity"] != builds["candidate"]["identity"],
                 "both sides use one build. The M12 profile needs two independent clean builds")
@@ -469,6 +481,8 @@ def report_runs(plan, builds, runs, calibration, inputs):
     result.update(plan=plan, inputs=inputs, launches=len(runs), build_revisions={side: builds[side]["revision"] for side in builds})
     if SCHEMAS[plan["schema"]].m12_policy:
         result["build_identities"] = {side: builds[side]["identity"] for side in builds}
+    if missing := left_out(plan):
+        result["left_out"] = missing
     return result
 
 
@@ -638,6 +652,8 @@ def print_report(report, root):
         return
     if report["plan"]["smoke"]:
         print("Smoke sample plan. Release evidence requires the full sample plan.")
+    for line in left_out_rows(report):
+        print(line)
     if "control" in report["plan"]:
         print(f"The candidate contains the {report['plan']['control']} fault.")
     print(f"{report['launches']} launches across {', '.join(report['plan']['backends'])}")
@@ -743,6 +759,7 @@ class Profile:
     bands: Callable
     report: Callable
     validate_plan: Callable | None = None
+    workloads: Callable = lambda plan: ()
     launches: Callable = launches
     check_runs: Callable = lambda plan, runs: None
     watch: Callable = lambda root, plan, launch: nullcontext({})
@@ -753,11 +770,11 @@ class Profile:
 PROFILES = {
     "common": Profile(common_plan, read_launch, common_bands, common_report),
     "startup": Profile(startup_plan, read_startup_launch, startup_bands, startup_report, validate_startup_plan,
-                       startup_launches, require_quiet, modes=(STARTUP_MODE,)),
+                       startup_workloads, startup_launches, require_quiet, modes=(STARTUP_MODE,)),
     "focused": Profile(profile_plan(focused_fields), read_focused_launch, focused_bands, focused_report, validate_focused_plan,
-                       section=focused_section),
+                       focused_workloads, section=focused_section),
     "placement": Profile(profile_plan(placement_fields), read_placement_launch, focused_bands, placement_report,
-                         validate_placement_plan, placement_launches, watch=watch_placement, section=placement_section),
+                         validate_placement_plan, launches=placement_launches, watch=watch_placement, section=placement_section),
 }
 
 
