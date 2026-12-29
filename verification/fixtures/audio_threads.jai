@@ -9,8 +9,7 @@ mixing :: #import "mrknlib/mixer";
 
 ROUNDS :: 2000;
 CLOSINGS :: 1000;
-FEWEST_MEETINGS :: 100;
-MOST_SECONDS_TO_CLOSE :: 1.0;
+MOST_SECONDS_FOR_ROUND :: 60;
 MOST_BYTES_LEFT :: 2_000_000;
 RATE :: 44100;
 
@@ -22,6 +21,33 @@ require :: (condition: bool, format: string, args: ..Any) {
 
 expect :: (ok: bool, error: string, place := #caller_location) {
     require(ok && !error, "line %: %", place.line_number, error);
+}
+
+Watchdog :: struct {
+    thread: Thread;
+    check: string;
+    rounds: s64;
+}
+
+watchdog: Watchdog;
+
+watch :: (thread: *Thread) -> s64 {
+    seen, seconds := 0, 0;
+    while true {
+        sleep_milliseconds(1000);
+        rounds := atomic_read(*watchdog.rounds);
+        seconds = ifx rounds == seen then seconds + 1 else 0;
+        seen = rounds;
+        require(seconds < MOST_SECONDS_FOR_ROUND, "% wait without an end", watchdog.check);
+    }
+    return 0;
+}
+
+run :: (name: string, check: ()) {
+    watchdog.check = name;
+    atomic_add(*watchdog.rounds, 1);
+    check();
+    print("%\n", name);
 }
 
 live_pages: s64;
@@ -63,28 +89,34 @@ free_pages :: (memory: *void) {
 Work :: struct {
     calls: s64;
     running: bool;
+    waits_for_end: bool;
+    end_is_near: bool;
     values: [100] float32;
 }
 
-meetings: s64;
+new_work :: (waits_for_end := false) -> *Work {
+    work := cast(*Work) allocate_pages(size_of(Work));
+    work.waits_for_end = waits_for_end;
+    return work;
+}
 
-take_away :: (work: *Work) {
-    met := atomic_read(*work.running);
-    if met meetings += 1;
+meet :: (work: *Work) {
+    if !work.waits_for_end return;
+    while !atomic_read(*work.running) {}
+    atomic_write(*work.end_is_near, true);
 }
 
 hand_back :: (work: *Work) {
+    require(!atomic_read(*work.running), "a callback still runs after the call that takes it away");
     free_pages(work);
-}
-
-new_work :: () -> *Work {
-    return cast(*Work) allocate_pages(size_of(Work));
+    atomic_add(*watchdog.rounds, 1);
 }
 
 busy :: (buffer_data: *void, frames: u32, user_data: *void) {
     work := cast(*Work) user_data;
     atomic_write(*work.running, true);
     work.calls += 1;
+    if work.waits_for_end while !atomic_read(*work.end_is_near) {}
     text := tprint("call %", work.calls);
     passing := NewArray(3000, s64,, allocator = temp);
     lasting := NewArray(3000, s64);
@@ -113,43 +145,29 @@ playing_stream :: (work: *Work) -> mrknlib.AudioStream {
     return stream;
 }
 
-wait_for_first_call :: (work: *Work) {
-    started := seconds_since_init();
-    while !atomic_read(*work.calls) require(seconds_since_init() - started < 10, "a callback never runs");
-}
-
-check_meetings :: (name: string) {
-    require(meetings >= FEWEST_MEETINGS, "%: only % calls met a running callback", name, meetings);
-    print("%: % calls met a running callback\n", name, meetings);
-    meetings = 0;
-}
-
 check_mixed_processors :: () {
     for 1..ROUNDS {
-        work := new_work();
+        work := new_work(waits_for_end = it % 2 == 1);
         ok, error := mrknlib.attach_audio_mixed_processor(busy, work);
         expect(ok, error);
-        if it % 2 wait_for_first_call(work);
-        take_away(work);
+        meet(work);
         ok, error = mrknlib.detach_audio_mixed_processor(busy);
         expect(ok, error);
         hand_back(work);
         reset_temporary_storage();
     }
-    check_meetings("mixed processors");
 }
 
 check_stream_processors :: () {
     source := new_work();
     stream := playing_stream(source);
     for 1..ROUNDS {
-        first, second := new_work(), new_work();
+        first, second := new_work(waits_for_end = it % 2 == 1), new_work();
         ok, error := mrknlib.attach_audio_stream_processor(stream, busy, first);
         expect(ok, error);
         ok, error = mrknlib.attach_audio_stream_processor(stream, busy, second);
         expect(ok, error);
-        if it % 2 wait_for_first_call(first);
-        take_away(first);
+        meet(first);
         ok, error = mrknlib.detach_audio_stream_processor(stream, busy);
         expect(ok, error);
         hand_back(first);
@@ -159,45 +177,41 @@ check_stream_processors :: () {
     ok, error := mrknlib.unload_audio_stream(stream);
     expect(ok, error);
     hand_back(source);
-    check_meetings("stream processors");
 }
 
 check_stream_callbacks :: () {
     work := new_work();
     stream := playing_stream(work);
     for 1..ROUNDS {
-        next := new_work();
-        if it % 2 wait_for_first_call(work);
-        take_away(work);
+        next := new_work(waits_for_end = it % 2 == 1);
+        meet(work);
         ok, error := mrknlib.set_audio_stream_callback(stream, busy, next);
         expect(ok, error);
         hand_back(work);
         work = next;
         reset_temporary_storage();
     }
+    meet(work);
     ok, error := mrknlib.set_audio_stream_callback(stream, null);
     expect(ok, error);
     hand_back(work);
     ok, error = mrknlib.unload_audio_stream(stream);
     expect(ok, error);
-    check_meetings("stream callbacks");
 }
 
 check_unloading :: () {
     for 1..ROUNDS {
-        source, processor := new_work(), new_work();
+        source, processor := new_work(waits_for_end = it % 2 == 1), new_work();
         stream := playing_stream(source);
         ok, error := mrknlib.attach_audio_stream_processor(stream, busy, processor);
         expect(ok, error);
-        if it % 2 wait_for_first_call(source);
-        take_away(source);
+        meet(source);
         ok, error = mrknlib.unload_audio_stream(stream);
         expect(ok, error);
         hand_back(source);
         hand_back(processor);
         reset_temporary_storage();
     }
-    check_meetings("unloaded streams");
 }
 
 Mix_Thread :: struct {
@@ -213,6 +227,20 @@ mix_without_pause :: (thread: *Thread) -> s64 {
     return 0;
 }
 
+start_mixing :: (mix: *Mix_Thread) {
+    mix.mixer = mixing.open(48000, 480);
+    mix.thread.data = mix;
+    require(thread_init(*mix.thread, mix_without_pause), "a thread does not start");
+    thread_start(*mix.thread);
+}
+
+stop_mixing :: (mix: *Mix_Thread) {
+    atomic_write(*mix.stopped, true);
+    thread_is_done(*mix.thread, -1);
+    thread_deinit(*mix.thread);
+    mixing.close(mix.mixer);
+}
+
 new_samples :: () -> *mixing.Samples {
     samples := New(mixing.Samples);
     samples.* = .{values = NewArray(3000, float32), channels = 1};
@@ -222,10 +250,7 @@ new_samples :: () -> *mixing.Samples {
 check_memory_of_voices :: () {
     push_allocator(Allocator.{pages, null});
     mix: Mix_Thread;
-    mix.mixer = mixing.open(48000, 480);
-    mix.thread.data = *mix;
-    require(thread_init(*mix.thread, mix_without_pause), "a thread does not start");
-    thread_start(*mix.thread);
+    start_mixing(*mix);
     values: [1500] float32;
     for 1..ROUNDS {
         sound := mixing.add_sound(mix.mixer, new_samples(), 44100);
@@ -245,12 +270,74 @@ check_memory_of_voices :: () {
         mixing.remove_voice(alias);
         mixing.remove_voice(stream);
     }
-    atomic_write(*mix.stopped, true);
-    thread_is_done(*mix.thread, -1);
-    thread_deinit(*mix.thread);
-    mixing.close(mix.mixer);
+    stop_mixing(*mix);
     require(live_pages == 0, "% blocks of memory stay behind", live_pages);
-    print("memory of sounds and streams\n");
+}
+
+Slow :: struct {
+    voice: *mixing.Voice;
+    calls: s64;
+}
+
+give_until_changed :: (buffer_data: *void, frames: u32, user_data: *void) {
+    slow := cast(*Slow) user_data;
+    atomic_add(*slow.calls, 1);
+    voice := slow.voice;
+    while mixing.is_playing(voice) && voice.callback.user_data == slow && !voice.mixer.halted sleep_milliseconds(1);
+}
+
+start_slow_voice :: (mix: *Mix_Thread, slow: *Slow, processor: mixing.Callback = .{}) {
+    MOST_PITCH :: 1000;
+    start_mixing(mix);
+    slow.voice = mixing.add_stream(mix.mixer, 48000, 32, 1, 480);
+    mixing.set_pitch(slow.voice, MOST_PITCH);
+    mixing.set_callback(slow.voice, .{give_until_changed, slow});
+    if processor.procedure mixing.attach(slow.voice, processor);
+    mixing.start(slow.voice);
+    while !atomic_read(*slow.calls) sleep_milliseconds(1);
+}
+
+check_only_the_running_call_ends :: () {
+    {
+        mix: Mix_Thread;
+        slow: Slow;
+        start_slow_voice(*mix, *slow);
+        mixing.stop(slow.voice);
+        mixing.remove_voice(slow.voice);
+        require(slow.calls == 1, "% calls begin after a stop", slow.calls - 1);
+        stop_mixing(*mix);
+    }
+    {
+        mix: Mix_Thread;
+        slow: Slow;
+        start_slow_voice(*mix, *slow);
+        mixing.remove_voice(slow.voice);
+        require(slow.calls == 1, "% calls begin while a voice is removed", slow.calls - 1);
+        stop_mixing(*mix);
+    }
+    {
+        mix: Mix_Thread;
+        slow: Slow;
+        start_slow_voice(*mix, *slow);
+        mixing.halt(mix.mixer);
+        stop_mixing(*mix);
+        require(slow.calls == 1, "% calls begin after a halt", slow.calls - 1);
+    }
+    {
+        mix: Mix_Thread;
+        slow: Slow;
+        gate: Gate;
+        work := new_work();
+        start_slow_voice(*mix, *slow, .{busy, work});
+        mixing.set_callback(slow.voice, .{wait_at_gate, *gate});
+        require(slow.calls == 1, "% calls begin after another callback is set", slow.calls - 1);
+        while !atomic_read(*gate.entered) sleep_milliseconds(1);
+        mixing.detach(slow.voice, busy);
+        hand_back(work);
+        require(!gate.waited_in_vain, "a change of the callback or a detach waits for the next callback");
+        atomic_write(*gate.opened, true);
+        stop_mixing(*mix);
+    }
 }
 
 used_memory :: () -> s64 {
@@ -263,14 +350,13 @@ check_closing :: () {
     settled: s64;
     for 1..CLOSINGS {
         if it == CLOSINGS / 5 settled = used_memory();
-        source, processor, mixed := new_work(), new_work(), new_work();
+        source, processor, mixed := new_work(waits_for_end = it % 2 == 1), new_work(), new_work();
         stream := playing_stream(source);
         ok, error := mrknlib.attach_audio_stream_processor(stream, busy, processor);
         expect(ok, error);
         ok, error = mrknlib.attach_audio_mixed_processor(busy, mixed);
         expect(ok, error);
-        if it % 2 wait_for_first_call(source);
-        take_away(source);
+        meet(source);
         mrknlib.close_audio_device();
         hand_back(source);
         hand_back(processor);
@@ -282,7 +368,6 @@ check_closing :: () {
     }
     left := used_memory() - settled;
     require(left < MOST_BYTES_LEFT, "opened and closed devices leave % bytes behind", left);
-    check_meetings("closed devices");
 }
 
 Gate :: struct {
@@ -312,6 +397,7 @@ check_calls_do_not_wait :: () {
     expect(ok, error);
     while !atomic_read(*gate.entered) sleep_milliseconds(1);
 
+    work := new_work();
     silence: [64] u8;
     for each: mrknlib.AudioStream.[stream, other] {
         ok, error = mrknlib.set_audio_stream_volume(each, 0.5);    expect(ok, error);
@@ -322,7 +408,7 @@ check_calls_do_not_wait :: () {
         ok, error = mrknlib.stop_audio_stream(each);               expect(ok, error);
         ok, error = mrknlib.play_audio_stream(each);               expect(ok, error);
         ok, error = mrknlib.update_audio_stream(each, silence, 8); expect(ok, error);
-        ok, error = mrknlib.attach_audio_stream_processor(each, busy); expect(ok, error);
+        ok, error = mrknlib.attach_audio_stream_processor(each, busy, work); expect(ok, error);
         require(mrknlib.is_audio_stream_playing(each) && mrknlib.is_audio_stream_processed(each), "a stream does not play");
     }
     ok, error = mrknlib.set_master_volume(0.5);
@@ -339,12 +425,12 @@ check_calls_do_not_wait :: () {
     ok, error = mrknlib.unload_audio_stream(stream);
     expect(ok, error);
     require(!gate.waited_in_vain, "a call waits for the callback of a stream");
-    print("calls that do not wait\n");
+    hand_back(work);
 }
 
 Attempts :: struct {
     stream: mrknlib.AudioStream;
-    reasons: [4] string;
+    reasons: [8] string;
     done: bool;
 }
 
@@ -356,6 +442,10 @@ try_forbidden_calls :: (buffer_data: *void, frames: u32, user_data: *void) {
     _, attempts.reasons[1] = mrknlib.set_audio_stream_callback(attempts.stream, null);
     _, attempts.reasons[2] = mrknlib.detach_audio_stream_processor(attempts.stream, try_forbidden_calls);
     _, attempts.reasons[3] = mrknlib.detach_audio_mixed_processor(try_forbidden_calls);
+    _, attempts.reasons[4] = mrknlib.unload_audio_stream(.{});
+    _, attempts.reasons[5] = mrknlib.set_audio_stream_callback(.{}, null);
+    _, attempts.reasons[6] = mrknlib.detach_audio_stream_processor(.{}, try_forbidden_calls);
+    _, attempts.reasons[7] = mrknlib.unload_sound(.{});
     atomic_write(*attempts.done, true);
 }
 
@@ -371,43 +461,48 @@ check_forbidden_calls :: () {
     require(mrknlib.is_audio_device_ready(), "a callback closed the device");
     ok, error = mrknlib.unload_audio_stream(attempts.stream);
     expect(ok, error);
-    print("refused calls\n");
 }
 
+slow_calls: s64;
+
 too_slow :: (buffer_data: *void, frames: u32, user_data: *void) {
+    atomic_add(*slow_calls, 1);
     sleep_milliseconds(30);
 }
 
 check_closing_when_overloaded :: () {
-    longest: float64;
+    MOST_CALLS_WHILE_CLOSING :: 2;
     for 1..20 {
+        slow_calls = 0;
         ok, error := mrknlib.attach_audio_mixed_processor(too_slow);
         expect(ok, error);
-        sleep_milliseconds(20);
-        started := seconds_since_init();
+        while !atomic_read(*slow_calls) sleep_milliseconds(1);
+        before := atomic_read(*slow_calls);
         mrknlib.close_audio_device();
-        longest = max(longest, seconds_since_init() - started);
+        during := slow_calls - before;
+        require(during <= MOST_CALLS_WHILE_CLOSING, "% calls begin while an overloaded device closes", during);
         ok, error = mrknlib.init_audio_device();
         expect(ok, error);
     }
-    require(longest < MOST_SECONDS_TO_CLOSE, "closing an overloaded device takes % s", longest);
-    print("closing an overloaded device takes at most % ms\n", cast(s64) (longest * 1000));
 }
 
 main :: () {
-    check_memory_of_voices();
+    require(thread_init(*watchdog.thread, watch), "a thread does not start");
+    thread_start(*watchdog.thread);
+    run("memory of sounds and streams", check_memory_of_voices);
+    run("only the running call ends", check_only_the_running_call_ends);
     SDL.SDL_SetHint("SDL_AUDIO_DRIVER", "dummy");
     SDL.SDL_SetHint("SDL_AUDIO_DUMMY_TIMESCALE", "0");
     ok, error := mrknlib.init_audio_device();
     expect(ok, error);
-    check_mixed_processors();
-    check_stream_processors();
-    check_stream_callbacks();
-    check_unloading();
-    check_closing();
-    check_calls_do_not_wait();
-    check_forbidden_calls();
-    check_closing_when_overloaded();
+    run("mixed processors", check_mixed_processors);
+    run("stream processors", check_stream_processors);
+    run("stream callbacks", check_stream_callbacks);
+    run("unloaded streams", check_unloading);
+    run("closed devices", check_closing);
+    run("calls that do not wait", check_calls_do_not_wait);
+    run("refused calls", check_forbidden_calls);
+    run("an overloaded device closes", check_closing_when_overloaded);
     mrknlib.close_audio_device();
     print("PASS audio threads\n");
 }

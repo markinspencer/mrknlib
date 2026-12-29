@@ -140,6 +140,7 @@ make_stream :: (sample_rate: s64, sample_size: s64, channels: s64) -> AudioStrea
 
 buffer_frames :: () -> s64 {
     BYTES_PER_STEREO_FRAME :: 8;
-    usual := audio.mixer.rate / 30 * BYTES_PER_STEREO_FRAME;
-    return max(ifx default_buffer_frames then default_buffer_frames else usual, audio.mixer.period);
+    rate, period := mixing.output_format(audio.mixer);
+    usual := rate / 30 * BYTES_PER_STEREO_FRAME;
+    return max(ifx default_buffer_frames then default_buffer_frames else usual, period);
 }

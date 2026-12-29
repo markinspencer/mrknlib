@@ -11,11 +11,11 @@ init_audio_device :: () -> bool, string {
 }
 
 close_audio_device :: () {
-    if !audio.device return;
     if context.inside_callback {
         reported(INSIDE_CALLBACK);
         return;
     }
+    if !audio.device return;
     close_device(audio.device);
 }
 
@@ -26,12 +26,12 @@ is_audio_device_ready :: () -> bool {
 set_master_volume :: (volume: float32) -> bool, string {
     if !audio.device return false, NO_DEVICE;
     if !valid_volume(volume) return false, INVALID_VOLUME;
-    audio.mixer.volume = volume;
+    mixing.set_volume(audio.mixer, volume);
     return true, "";
 }
 
 get_master_volume :: () -> float32 {
-    return ifx audio.device then audio.mixer.volume else 0;
+    return ifx audio.device then mixing.get_volume(audio.mixer) else 0;
 }
 
 #scope_module

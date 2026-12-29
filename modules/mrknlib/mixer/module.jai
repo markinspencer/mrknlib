@@ -6,9 +6,10 @@ Mixer :: struct {
     processors: *Processor;
 
     changes: Mutex;
-    left: Condition_Variable;
-    busy_with: *void;
-    visits: s64;
+    progress: Condition_Variable;
+    visiting: *Voice;
+    calling: *void;
+    calls: s64;
     halted: bool;
 
     sum: [CHUNK * SPEAKERS] float32;
@@ -22,14 +23,28 @@ open :: (rate: s64, period: s64) -> *Mixer {
     mixer.period = period;
     mixer.voices.allocator = context.allocator;
     init(*mixer.changes);
-    init(*mixer.left);
+    init(*mixer.progress);
     return mixer;
+}
+
+output_format :: (mixer: *Mixer) -> rate: s64, period: s64 {
+    changing(mixer);
+    return mixer.rate, mixer.period;
+}
+
+set_volume :: (mixer: *Mixer, volume: float32) {
+    changing(mixer);
+    mixer.volume = volume;
+}
+
+get_volume :: (mixer: *Mixer) -> float32 {
+    changing(mixer);
+    return mixer.volume;
 }
 
 halt :: (mixer: *Mixer) {
     changing(mixer);
     mixer.halted = true;
-    while mixer.busy_with wait(*mixer.left, *mixer.changes);
 }
 
 close :: (mixer: *Mixer) {
@@ -37,7 +52,7 @@ close :: (mixer: *Mixer) {
     for mixer.voices free_voice(it);
     array_free(mixer.voices);
     free_processors(mixer.processors, allocator);
-    destroy(*mixer.left);
+    destroy(*mixer.progress);
     destroy(*mixer.changes);
     free(mixer, allocator);
 }
@@ -59,9 +74,19 @@ changing :: (mixer: *Mixer) #expand {
     `defer unlock(*mixer.changes);
 }
 
-wait_until_left :: (mixer: *Mixer, place: *void) {
-    visit := mixer.visits;
-    while mixer.busy_with == place && mixer.visits == visit wait(*mixer.left, *mixer.changes);
+begin_call :: (mixer: *Mixer, owner: *void) {
+    mixer.calling = owner;
+    mixer.calls += 1;
+    wake_all(*mixer.progress);
+}
+
+end_call :: (mixer: *Mixer) {
+    begin_call(mixer, null);
+}
+
+wait_for_call :: (mixer: *Mixer, owner: *void) {
+    call := mixer.calls;
+    while mixer.calling == owner && mixer.calls == call wait(*mixer.progress, *mixer.changes);
 }
 
 #import "Basic";

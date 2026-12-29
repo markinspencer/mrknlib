@@ -6,6 +6,7 @@ Voice :: struct {
     channels: s64;
 
     using settings: Settings;
+    callback: Callback;
     playing: bool;
     starts: s64;
     played: s64;
@@ -24,7 +25,6 @@ Settings :: struct {
     pitch: float32 = 1;
     pan: float32;
     paused: bool;
-    callback: Callback;
 }
 
 add_sound :: (mixer: *Mixer, samples: *Samples, sample_rate: s64) -> *Voice {
@@ -60,7 +60,7 @@ remove_voice :: (voice: *Voice) {
         changing(mixer);
         array_ordered_remove_by_index(*mixer.voices, first_after(mixer, voice.id - 1));
         voice.playing = false;
-        wait_until_left(mixer, voice);
+        while mixer.visiting == voice wait(*mixer.progress, *mixer.changes);
     }
     free_voice(voice);
 }
@@ -160,7 +160,7 @@ go_to_start :: (voice: *Voice) {
 
 add_voice :: (mixer: *Mixer, sample_rate: s64, sample_size: s64, channels: s64) -> *Voice {
     push_allocator(mixer.voices.allocator);
-    converter, error := resampler.open(channels, xx sample_rate, xx mixer.rate);
+    converter, error := resampler.open(channels, xx sample_rate, xx output_format(mixer));
     if error return null;
     voice := New(Voice);
     if !voice {

@@ -8,13 +8,14 @@ Callback :: struct {
 Processor :: struct {
     using callback: Callback;
     next: *Processor;
+    removed: bool;
     next_removed: *Processor;
 }
 
 set_callback :: (voice: *Voice, callback: Callback) {
     changing(voice.mixer);
     voice.callback = callback;
-    wait_until_left(voice.mixer, voice);
+    wait_for_call(voice.mixer, voice);
 }
 
 attach :: (voice: *Voice, callback: Callback) -> bool {
@@ -26,21 +27,22 @@ attach :: (mixer: *Mixer, callback: Callback) -> bool {
 }
 
 detach :: (voice: *Voice, procedure: Procedure) -> found: bool {
-    return detach(voice.mixer, voice, *voice.processors, procedure);
+    return detach(voice.mixer, *voice.processors, procedure);
 }
 
 detach :: (mixer: *Mixer, procedure: Procedure) -> found: bool {
-    return detach(mixer, mixer, *mixer.processors, procedure);
+    return detach(mixer, *mixer.processors, procedure);
 }
 
 #scope_module
 
-run_processors :: (first: *Processor, samples: *float32, frames: s64) {
-    processor := first;
+run_processors :: (mixer: *Mixer, voice: *Voice, samples: *float32, frames: s64) -> complete: bool {
+    processor, complete := begin_first(mixer, voice);
     while processor {
         processor.procedure(samples, cast(u32) frames, processor.user_data);
-        processor = processor.next;
+        processor, complete = begin_next(mixer, voice, processor);
     }
+    return complete;
 }
 
 free_processors :: (first: *Processor, allocator: Allocator) {
@@ -54,6 +56,28 @@ free_processors :: (first: *Processor, allocator: Allocator) {
 
 #scope_file
 
+begin_first :: (mixer: *Mixer, voice: *Voice) -> *Processor, goes_on: bool {
+    changing(mixer);
+    first := ifx voice then voice.processors else mixer.processors;
+    processor, goes_on := begin(mixer, voice, first);
+    return processor, goes_on;
+}
+
+begin_next :: (mixer: *Mixer, voice: *Voice, last: *Processor) -> *Processor, goes_on: bool {
+    changing(mixer);
+    next := last.next;
+    while next && next.removed next = next.next;
+    processor, goes_on := begin(mixer, voice, next);
+    return processor, goes_on;
+}
+
+begin :: (mixer: *Mixer, voice: *Voice, processor: *Processor) -> *Processor, goes_on: bool {
+    goes_on := ifx voice then still_plays(voice) else !mixer.halted;
+    next := ifx goes_on then processor else null;
+    begin_call(mixer, next);
+    return next, goes_on;
+}
+
 attach :: (mixer: *Mixer, list: **Processor, callback: Callback) -> bool {
     processor := New(Processor,, allocator = mixer.voices.allocator);
     if !processor return false;
@@ -65,7 +89,7 @@ attach :: (mixer: *Mixer, list: **Processor, callback: Callback) -> bool {
     return true;
 }
 
-detach :: (mixer: *Mixer, place: *void, list: **Processor, procedure: Procedure) -> found: bool {
+detach :: (mixer: *Mixer, list: **Processor, procedure: Procedure) -> found: bool {
     removed: *Processor;
     {
         changing(mixer);
@@ -77,10 +101,15 @@ detach :: (mixer: *Mixer, place: *void, list: **Processor, procedure: Procedure)
                 continue;
             }
             link.* = processor.next;
+            processor.removed = true;
             processor.next_removed = removed;
             removed = processor;
         }
-        if removed wait_until_left(mixer, place);
+        processor := removed;
+        while processor {
+            wait_for_call(mixer, processor);
+            processor = processor.next_removed;
+        }
     }
     found := removed != null;
     while removed {

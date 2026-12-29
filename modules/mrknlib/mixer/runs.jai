@@ -3,7 +3,7 @@
 Run :: struct {
     start: s64;
     using settings: Settings;
-    first_processor: *Processor;
+    has_processors: bool;
 
     resampler: resampler.Resampler;
     pending: [] float32;
@@ -19,6 +19,10 @@ is_audible :: (voice: *Voice) -> bool {
     return !voice.paused || fades_out;
 }
 
+still_plays :: (voice: *Voice) -> bool {
+    return voice.playing && voice.starts == voice.run.start && !voice.mixer.halted;
+}
+
 follow :: (run: *Run, voice: *Voice) {
     if run.start != voice.starts {
         run.start = voice.starts;
@@ -29,7 +33,7 @@ follow :: (run: *Run, voice: *Voice) {
         resampler.restart(*run.resampler);
     }
     run.settings = voice.settings;
-    run.first_processor = voice.processors;
+    run.has_processors = voice.processors != null;
     resampler.set_rates(*run.resampler, cast(float64) voice.sample_rate * run.pitch, xx voice.mixer.rate);
 }
 
@@ -67,30 +71,37 @@ fade :: (run: *Run, samples: *float32, frames: s64) {
 
 FULL :: 256;
 
-fetch :: (run: *Run, voice: *Voice, wanted: s64) -> is_current: bool {
+fetch :: (run: *Run, voice: *Voice, wanted: s64) -> goes_on: bool {
     needed := ceil(wanted * run.resampler.input_rate / run.resampler.output_rate);
     frames := cast(s64) clamp(needed, 1, CHUNK);
-    if run.callback.procedure {
-        call_back(run, voice, frames);
-        run.fetched += frames;
-    } else {
+    callback: Callback;
+    {
         changing(voice.mixer);
-        if !voice.playing || voice.starts != run.start return false;
-        if voice.samples {
+        if !still_plays(voice) return false;
+        callback = voice.callback;
+        if callback.procedure {
+            begin_call(voice.mixer, voice);
+            run.fetched += frames;
+        } else if voice.samples {
             frames, run.ended = read_samples(voice, run.pending_memory.data, frames);
             run.fetched += frames;
         } else {
             run.fetched += read_buffers(voice, run.pending_memory.data, frames);
         }
     }
+    if callback.procedure {
+        call_back(callback, voice, frames);
+        changing(voice.mixer);
+        end_call(voice.mixer);
+    }
     run.pending = .{frames * voice.channels, run.pending_memory.data};
     return true;
 }
 
-call_back :: (run: *Run, voice: *Voice, frames: s64) {
+call_back :: (callback: Callback, voice: *Voice, frames: s64) {
     count := frames * voice.channels;
     raw: [CHUNK * SPEAKERS] float32 = ---;
     memset(raw.data, ifx voice.sample_size == 8 then 128 else 0, count * voice.sample_size / 8);
-    run.callback.procedure(raw.data, cast(u32) frames, run.callback.user_data);
-    to_floats(raw.data, voice.sample_size, run.pending_memory.data, count);
+    callback.procedure(raw.data, cast(u32) frames, callback.user_data);
+    to_floats(raw.data, voice.sample_size, voice.run.pending_memory.data, count);
 }

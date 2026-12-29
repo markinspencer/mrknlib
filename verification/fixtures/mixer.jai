@@ -177,7 +177,7 @@ check_pan_and_volume :: () {
     for CASES for volume: float32.[1, 0.25, 0] for master: float32.[1, 0.5] {
         mixing.set_pan(voice, it.pan);
         mixing.set_volume(voice, volume);
-        mixer.volume = master;
+        mixing.set_volume(mixer, master);
         mixing.start(voice);
         factor := LEVEL * cast(float64) volume * master;
         for frame, index: listen(mixer, 100) require_frame(frame, it.left * factor, it.right * factor, EXACT, tprint("a pan of %", it.pan), index);
@@ -193,7 +193,7 @@ check_clipping :: () {
     voices: [2] *mixing.Voice;
     for * voices it.* = add_sound(mixer, values);
     for master: float32.[1, 0.5] {
-        mixer.volume = master;
+        mixing.set_volume(mixer, master);
         for voices mixing.start(it);
         expected := ifx master == 1 then 1.0 else 0.75;
         for listen(mixer, 100) {
@@ -236,6 +236,23 @@ check_pitch :: () {
         reset_temporary_storage();
     }
     print("Pitch\n");
+}
+
+check_tones_that_get_too_high :: () {
+    FILE_RATE :: 192000;
+    SETTLED :: 100;
+    for pitch: float32.[4, 8] for frequency: float64.[8000, 10000, 20000] {
+        mixer := open();
+        defer mixing.close(mixer);
+        voice := add_sound(mixer, tone(FILE_RATE / 5, frequency, FILE_RATE), rate = FILE_RATE);
+        mixing.set_pitch(voice, pitch);
+        mixing.start(voice);
+        for listen(mixer, FILE_RATE / 5 / 32 - SETTLED) {
+            if it_index >= SETTLED require_frame(it, 0, 0, FILTERED, tprint("a tone of % Hz with pitch %", frequency, pitch), it_index);
+        }
+        reset_temporary_storage();
+    }
+    print("Tones that get too high\n");
 }
 
 check_changes_while_playing :: () {
@@ -568,6 +585,42 @@ check_voices_during_a_mix :: () {
     print("Changes during a mix\n");
 }
 
+check_volume_before_a_start :: () {
+    Change :: struct {
+        mixer: *mixing.Mixer;
+        started: *mixing.Voice;
+    }
+    change_volume_and_start :: (buffer: *void, frames: u32, data: *void) {
+        change := cast(*Change) data;
+        mixing.set_volume(change.mixer, 0.5);
+        mixing.start(change.started);
+    }
+    mixer := open();
+    defer mixing.close(mixer);
+    values := NewArray(2000, float32,, temp);
+    for * values it.* = 0.25;
+    first, second := add_sound(mixer, values), add_sound(mixer, values);
+    change := Change.{mixer, second};
+    mixing.attach(first, .{change_volume_and_start, *change});
+    mixing.start(first);
+    for listen(mixer, 400) require_frame(it, 0.25, 0.25, EXACT, "a sound that starts after a change of the master volume", it_index);
+    print("Master volume before a start\n");
+}
+
+check_stop_between_processors :: () {
+    stop_voice :: (buffer: *void, frames: u32, data: *void) {
+        mixing.stop(data);
+    }
+    mixer := open();
+    defer mixing.close(mixer);
+    voice := add_sound(mixer, tone(2000, 440));
+    mixing.attach(voice, .{stop_voice, voice});
+    mixing.attach(voice, .{halve, null});
+    mixing.start(voice);
+    require_silence(listen(mixer, 400), "a sound that stops before its last processor");
+    print("Stop between processors\n");
+}
+
 main :: () {
     check_levels_and_order();
     check_restart_and_stop();
@@ -575,6 +628,7 @@ main :: () {
     check_pan_and_volume();
     check_clipping();
     check_pitch();
+    check_tones_that_get_too_high();
     check_changes_while_playing();
     check_end_with_filter();
     check_whole_sound_through_filter();
@@ -586,5 +640,7 @@ main :: () {
     check_shared_samples();
     check_speakers();
     check_voices_during_a_mix();
+    check_volume_before_a_start();
+    check_stop_between_processors();
     print("PASS mixer\n");
 }
