@@ -45,6 +45,7 @@ decoder another 529.
 | Both MP3 files with an APE tag that holds a title, with and without the header of the tag, and with an ID3 tag behind it | The same samples |
 | Both stereo files cut to every 13th length, starting with 0 bytes | An error, or fewer frames with the same samples |
 | One bit changed in every 11th byte of `stereo.ogg`, one byte at a time | An error, or fewer frames with the same samples, because each page has a checksum |
+| A wrong checksum on the seventh page of `stereo.ogg` | `frame_count` stays 10000. `read` gives the frames up to the end of the sixth page. After a jump the last frame is right. |
 | `mono.ogg` behind `stereo.ogg` | Only the samples of the first |
 | The first page of an Opus stream before `stereo.ogg` | The samples of `stereo.ogg` |
 | That page alone | An error that names Opus |
@@ -54,3 +55,21 @@ decoder another 529.
 | Memory after all checks | None left behind |
 
 A shift by one frame changes the loudest tone of each file by 0.03 or more, so both tolerances find it.
+
+## Cut and damaged files
+
+Both readers give what is left of a cut file, as raylib does. OGG files have a checksum for each
+page. MP3 files have none that the reader checks, so a changed bit in one can go unnoticed.
+
+| File | `open` | `read` |
+| --- | --- | --- |
+| An MP3 file that is cut | `frame_count` holds the frames of the whole blocks that are left, also if the `Info` header names more | All of these frames |
+| An OGG file that is cut | `frame_count` ends with the last whole page | All of these frames |
+| A file that is cut before its first frames | An error | |
+| A wrong checksum on a page with headers or on the first page with sound | An error | |
+| A wrong checksum on one of the last two pages | `frame_count` ends before that page | All of these frames |
+| A wrong checksum on another page | `frame_count` still counts to the end of the file | The frames before that page, and then 0 at each further call. A jump behind the page reads on from there. |
+
+So `read` gives fewer frames than `frame_count` only for an OGG file with a page in the middle
+that is damaged, missing or in the wrong place. A caller that waits for all frames must stop when
+`read` gives 0.

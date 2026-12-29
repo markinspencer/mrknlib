@@ -201,6 +201,43 @@ check_changed_pages :: (file: Tone_File) {
     print("One changed bit in the OGG file: % refused, % with fewer frames\n", refused, shorter);
 }
 
+end_of_page :: (bytes: [] u8, page: s64) -> s64 {
+    HEAD_SIZE :: 27;
+    size_count := cast(s64) bytes[page + HEAD_SIZE - 1];
+    end := page + HEAD_SIZE + size_count;
+    for 0..size_count - 1 end += bytes[page + HEAD_SIZE + it];
+    return end;
+}
+
+check_wrong_checksum :: (file: Tone_File) {
+    PAGES_BEFORE :: 6;
+    END_FRAME_PLACE :: 6;
+    CHECKSUM_PLACE :: 22;
+    all := read_all(VORBIS, file.bytes);
+    defer array_free(all);
+    damaged := array_copy(file.bytes);
+    defer array_free(damaged);
+    page, page_before: s64;
+    for 1..PAGES_BEFORE page_before, page = page, end_of_page(damaged, page);
+    frames_before := (cast(*s64) *damaged[page_before + END_FRAME_PLACE]).*;
+    damaged[page + CHECKSUM_PLACE] ^= 1;
+
+    channels := file.tones.count;
+    samples, frame_count, error := read_all(VORBIS, damaged);
+    defer array_free(samples);
+    check(!error && frame_count == file.frame_count, "a damaged page leaves % frames and \"%\"", frame_count, error);
+    check(samples.count == frames_before * channels && same_samples(samples, all), "a damaged page ends the samples at frame % instead of %",
+          samples.count / channels, frames_before);
+
+    reader := vorbis.open(damaged);
+    defer vorbis.close(*reader);
+    last: [2] s16;
+    vorbis.seek(*reader, frame_count - 1);
+    frames := vorbis.read(*reader, last);
+    check(frames == 1 && same_samples(last, array_view(all, all.count - channels)), "the last frame behind a damaged page is wrong");
+    print("A wrong checksum on page %: % of % frames, and the last one after a jump\n", PAGES_BEFORE + 1, frames_before, frame_count);
+}
+
 reject :: (label: string, calls: Calls($Reader), bytes: [] u8, reason: string) {
     _, _, error := read_all(calls, bytes);
     check(contains(error, reason), "% gives \"%\"", label, error);
@@ -283,6 +320,7 @@ main :: () {
     check_cuts("Stereo MP3", MP3, stereo_mp3);
     check_cuts("Stereo OGG", VORBIS, stereo_ogg);
     check_changed_pages(stereo_ogg);
+    check_wrong_checksum(stereo_ogg);
     check_same("An OGG file with a second one behind it", VORBIS, joined(stereo_ogg.bytes, mono_ogg.bytes), stereo_ogg.bytes);
     check_same("Vorbis beside Opus", VORBIS, joined(cast([] u8) OPUS_PAGE, stereo_ogg.bytes), stereo_ogg.bytes);
 
