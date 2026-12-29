@@ -96,5 +96,6 @@ Color :: struct {
 #load "model_files/vox.jai";
 #load "model_files/m3d.jai";
 #load "model_files/m3d_bones.jai";
+#load "model_files/m3d_materials.jai";
 #load "model_files/m3d_voxels.jai";
 #load "package.jai";
