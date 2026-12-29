@@ -72,6 +72,7 @@ Frame :: struct {
     batches: [..] backend.Batch;
     batch_limit: u32;
     window_has_depth: bool;
+    already_shown: bool;
     draws_edges: bool;
     rectangle_calls, early_draws: s64;
     last_stats: FrameStats;

@@ -42,6 +42,20 @@ end_drawing :: () -> bool, string {
     return !error, error;
 }
 
+swap_screen_buffer :: () -> bool, string {
+    if window.handle == null return false, NO_WINDOW;
+    if frame.active && frame.stage == .OWNED return false, "End this frame with end_frame(owner).";
+    if frame.output_id return false, "Call end_texture_mode() before swap_screen_buffer().";
+    if !frame.active || frame.stage == .PREPARING return true, "";
+    drawing, stage := frame.drawing, frame.stage;
+    error, presented := show_frame();
+    report_frame(error, presented);
+    open_frame();
+    frame.drawing, frame.stage = drawing, stage;
+    frame.already_shown = presented;
+    return !error, error;
+}
+
 clear_background :: (color: Color) -> bool, string {
     if !frame_accepts_draws() return false, "Call begin_drawing() before clear_background().";
     if frame.view.active return false, "Call end_mode_3d() before clear_background().";
@@ -49,6 +63,7 @@ clear_background :: (color: Color) -> bool, string {
         append_clear(color_bytes(color));
     } else if window_is_untouched() && !frame.clip.active {
         frame.background = color;
+        frame.already_shown = false;
     } else {
         blend, effect, shader := frame.blend, frame.effect, frame.shader;
         frame.blend = .{};
@@ -283,6 +298,7 @@ open_frame :: () {
     frame.rectangle_calls = 0;
     frame.early_draws = 0;
     frame.window_has_depth = false;
+    frame.already_shown = false;
     frame.prepared = .{};
     restart(*frame.rectangles);
     restart(*frame.triangles);
@@ -413,15 +429,34 @@ draw_only_into_targets :: () -> error: string {
 }
 
 present_frame :: () -> error: string, presented: bool {
+    open_mode := discarding_error();
+    if open_mode {
+        finish_frame(0);
+        return open_mode, false;
+    }
+    error, presented := show_frame();
+    return error, presented;
+}
+
+discarding_error :: () -> string {
+    if frame.view.active return "Frame discarded. Call end_mode_3d() before the frame ends.";
+    if frame.output_id return "Frame discarded. Call end_texture_mode() before the frame ends.";
+    if frame.camera.active return "Frame discarded. Call end_mode_2d() before the frame ends.";
+    if frame.clip.active return "Frame discarded. Call end_scissor_mode() before the frame ends.";
+    if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.";
+    if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.";
+    if shader_is_active() return "Frame discarded. Call end_shader_mode() before the frame ends.";
+    return "";
+}
+
+show_frame :: () -> error: string, presented: bool {
     draws: s64;
     defer finish_frame(draws);
-    if frame.view.active return "Frame discarded. Call end_mode_3d() before the frame ends.", false;
-    if frame.output_id return "Frame discarded. Call end_texture_mode() before the frame ends.", false;
-    if frame.camera.active return "Frame discarded. Call end_mode_2d() before the frame ends.", false;
-    if frame.clip.active return "Frame discarded. Call end_scissor_mode() before the frame ends.", false;
-    if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.", false;
-    if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.", false;
-    if shader_is_active() return "Frame discarded. Call end_shader_mode() before the frame ends.", false;
+    if frame.already_shown && window_is_untouched() {
+        error := draw_only_into_targets();
+        draws = frame.early_draws;
+        return error, !error;
+    }
     width, height := drawable_size();
     if width <= 0 || height <= 0 {
         error := draw_only_into_targets();
