@@ -43,8 +43,8 @@ decoder another 529.
 | A frame before the start or behind the end | Refused |
 | `stereo.mp3` between two ID3 tags, the first with an MP3 block inside | The same samples |
 | Both MP3 files with an APE tag that holds a title, with and without the header of the tag, and with an ID3 tag behind it | The same samples |
-| Both stereo files cut at every length | An error, or fewer frames with the same samples |
-| One bit changed in each byte of `stereo.ogg` | An error, or fewer frames with the same samples, because each page has a checksum |
+| Both stereo files cut to every 13th length, starting with 0 bytes | An error, or fewer frames with the same samples |
+| One bit changed in every 11th byte of `stereo.ogg`, one byte at a time | An error, or fewer frames with the same samples, because each page has a checksum |
 | `mono.ogg` behind `stereo.ogg` | Only the samples of the first |
 | The first page of an Opus stream before `stereo.ogg` | The samples of `stereo.ogg` |
 | That page alone | An error that names Opus |
