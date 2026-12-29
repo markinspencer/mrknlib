@@ -2,6 +2,19 @@
 #load "compare_driver.jai";
 picture :: #import,dir "lighting";
 
+queue_sun_enabled :: () -> bool {
+    Compiler :: #import "Compiler";
+    for arg: Compiler.get_build_options().compile_time_command_line {
+        if arg == "compare_sun" return true;
+    }
+    return false;
+}
+
+QUEUE_SUN :: #run queue_sun_enabled();
+#if QUEUE_SUN {
+    #load "compare_sun.jai";
+}
+
 Queue_Case :: struct {
     name: string;
     marker: u8;
@@ -93,25 +106,34 @@ main :: () {
     texture, error := clamped_texture(5, 4, pixels);
     check(texture.id && !error, error);
     ready := ticks();
-    renderer := compare_device();
-    renderer.device_name = copy_string(renderer.device_name);
-    defer free(renderer.device_name);
-    write_setup(0, before_texture - before_open, ready - before_texture, 0);
 
     colors := mrknlib.Color.[CYAN, PEACH, INK];
     camera: [12] float32;
     empty := Benchmark_Hash.fnv1a_hash(camera.data, size_of(type_of(camera)));
-    cases := Queue_Case.[
+    cases: [..] Queue_Case;
+    defer array_free(cases);
+    array_add(*cases, ..Queue_Case.[
         .{"shapes", 17, sprint("%:63:%:%", 80 * SHAPE_PASSES, Benchmark_Hash.fnv1a_hash(colors.data, size_of(type_of(colors))), empty), shapes},
         .{"text", 18, sprint("44:10:%:%", Benchmark_Hash.fnv1a_hash(LINE.data, LINE.count), empty), text_lines},
         .{"sprites", 19, sprint("100:100:%:%", Benchmark_Hash.fnv1a_hash(pixels.data, pixels.count), empty), sprites}
-    ];
+    ]);
+    #if QUEUE_SUN prepare_sun(*cases, pixels);
+    prepared := ticks();
+    renderer := compare_device();
+    renderer.device_name = copy_string(renderer.device_name);
+    defer free(renderer.device_name);
+    write_setup(0, before_texture - before_open, ready - before_texture, prepared - ready);
+    #if QUEUE_SUN {
+        primer := queue_frame(.{marker = 23, draw = prime_sun}, texture, renderer, true);
+        check(primer.native.draws == 1 && primer.native.instances == 1 && primer.native.indices == 6, "prime the sun shader");
+    }
     for work, i: cases {
         entry := cases[ifx config.reverse then cases.count - 1 - i else i];
         if entry.name != "text" || QUEUE_TEXT queue_case(config, entry, texture, renderer, title);
         free(entry.fingerprint);
     }
     write_memory();
+    #if QUEUE_SUN release_sun();
     check(mrknlib.unload_texture(texture), "release sprite texture");
     mrknlib.close_window();
     check(!mrknlib.renderer_info().active && mrknlib.window_should_close(), "window and renderer close");

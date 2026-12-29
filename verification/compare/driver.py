@@ -15,7 +15,15 @@ LEGACY_SUPPORT = "verification/compare/legacy/"
 PROBE = "verification/compare/probe.jai"
 PROBE_HASH = "5ef4a3bdac780f8d66ac9ad7cadf907c7bb60941bb8778edb0219735f014b2ec"
 QUEUE_DRIVER = FIXTURES + "compare_queue.jai"
-QUEUE_HASH = "ec5f27fbc033360fadcf002782c3a2f22c2d88dfda16308bdb8788907ae6122a"
+QUEUE_HASH = "9744aa1ed540490611a99535d7ce2866e414efaae43323b257ba5e37dfeed0c5"
+SUN_SOURCES = {
+    FIXTURES + "compare_sun.jai": "682d387fd51f9d1e7719e02dbc02f672da2b6628b98e08d28438a2da02da6d3e",
+    FIXTURES + "sunlight.jai": "a0e86f5b4908c6c5bd1f1ce37324b64e75f6b607ba0f973f32e7520fe5d047e4",
+}
+SUN_SHADERS = {
+    "assets/shaders/sun.vs": "ee804916487ebdbb949666268daafbe5c737f2e02ffae91fca3df049f4073bbe",
+    "assets/shaders/sun.fs": "322fb5277496ae573cdf692cd0184b145eeb0053ec364b7b7b78b7164a9c59c5",
+}
 DISTINCT_DRIVER = FIXTURES + "compare_distinct.jai"
 DISTINCT_SOURCES = {
     DISTINCT_DRIVER: "7ffdb5528caa270c5e8797604eca2ca6267fc45ab5dfc93c2c8f4416e31b82e8",
@@ -103,7 +111,8 @@ NATIVE_SOURCES = {
     "verification/compare/native_vulkan.jai": "87c4ba298e862ed1a268c9cd1e0bbc2b5b208134127770a12c2785346dac1230",
     "verification/compare/native_d3d12.jai": "e074075d2c0f6aa59a028b2a384616d5644a2947b13f050972dbaa1ff6f61da8",
 }
-EARLIER_NATIVE_SOURCES = {
+EARLIER_RUNNER_SOURCES = {
+    QUEUE_DRIVER: "ec5f27fbc033360fadcf002782c3a2f22c2d88dfda16308bdb8788907ae6122a",
     "verification/compare/native_d3d12.jai": "7615745b047d50b5f101eaf3d95626589d592ef3bbb04352b66c9577cd60c7ee",
 }
 LIT_CAPTURE = {FIXTURES + "lighting/module.jai": "19c7388e0a892719d16c44127c38ffefe486a35292ff22b6beacda8cf4c97a14"}
@@ -197,7 +206,9 @@ def runner_sources(archive, support, reviewed, copies={}):
     for path, expected in reviewed.items():
         sources[path] = (support / copies.get(path, path)).read_text(encoding="utf-8").encode()
         require(sha256(sources[path]).hexdigest() == expected, f"unreviewed runner source: {path}")
-        known = {expected, EARLIER_NATIVE_SOURCES.get(path)}
+        if path in SUN_SHADERS:
+            continue
+        known = {expected, EARLIER_RUNNER_SOURCES.get(path)}
         require(path not in archive.namelist() or sha256(archive.read(path)).hexdigest() in known,
                 f"source archive differs from the runner: {path}")
     return sources
@@ -278,6 +289,19 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
         ):
             path = MODULE + backend + "/module.jai"
             patched[path] = patch_source(path, patched[path], [(draw, draw + "\n            bench_indexed(0, 1);")])
+        if any("/sun-" in row for row in queue):
+            drivers |= runner_sources(archive, support, SUN_SOURCES | SUN_SHADERS)
+        for backend, module, draw in (
+            ("vulkan", "shaders", "vkCmdDrawIndexed(renderer.commands, call.index_count, batch.count, 0, 0, 0);"),
+            ("d3d12", "meshes", "ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, batch.count, 0, 0, 0);"),
+        ):
+            if f"{backend}/sun-1000" in queue:
+                path = MODULE + f"{backend}/{module}.jai"
+                data = patched[path] if path in patched else unchanged.pop(path)
+                changes = [(draw, draw + "\n    bench_indexed(call.index_count, batch.count);")]
+                if backend == "d3d12":
+                    changes.append(("bench.upload_bytes += vertex_bytes + index_bytes;", "bench.upload_bytes += bytes + index_bytes;"))
+                patched[path] = patch_source(path, data, changes)
     if profile != "common":
         require(adapter in PROFILE_DRIVERS,
                 f"{profile} workloads need the {' or '.join(PROFILE_DRIVERS)} API, found the {adapter} adapter")

@@ -15,14 +15,14 @@ import time
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
-from .driver import reconstruct
+from .driver import SUN_SHADERS, reconstruct
 from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, SCHEMAS, is_confirmation, launches,
                        pinned_metrics, plan_profile, queue_rows, queue_workloads, read_launch, receipt_times, require)
 from .focused import (RUNS, focused_bands, focused_fields, focused_report, focused_section, focused_workloads,
                       read_focused_launch, validate_focused_plan)
 from .instrument import MODULE, digest
 from .metadata import (SHADER_MANIFESTS, build_artifacts, build_commands, build_side,
-                       has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, same_json,
+                       has_offset_timestamp, has_text, launch_binary, launch_command, positive_int, runtime_libraries, same_json,
                        validate_build_metadata, validate_host_settings, validate_launch_command, validate_matching_runtime)
 from .load import busy_time, process_time
 from .placement import (placement_fields, placement_launches, placement_report, placement_section, read_placement_launch,
@@ -44,7 +44,7 @@ TIMING_PATHS = (
     "verification/fixtures/benchmark*.jai", "verification/fixtures/large_mesh*.jai",
     "verification/fixtures/compare_*.jai", "verification/fixtures/capture", "verification/fixtures/renderer_check.jai",
     "verification/fixtures/lighting", "verification/fixtures/lighting_scene.jai", "verification/fixtures/mesh_shared.jai",
-    "verification/fixtures/sunlight.jai",
+    "verification/fixtures/sunlight.jai", "assets/shaders/sun.vs", "assets/shaders/sun.fs",
     ":(exclude,glob,icase)**/*.md",
     *(f":(exclude,glob){MODULE}{name}" for name in (
         "input.jai", "sdl_events/module.jai", "audio.jai", "wave/module.jai",
@@ -219,11 +219,11 @@ def compile_build(root, side, plan, record, prepared):
         verify_shader_sources(archive, stage)
         shader_manifests = archive_shader_manifests(archive)
     (stage / "build").mkdir(exist_ok=True)
-    sdl = next((Path(entry) / "SDL3.dll" for entry in os.get_exec_path()
-                if (Path(entry) / "SDL3.dll").is_file()), None)
-    require(sdl is not None, "Missing SDL3.dll on PATH")
-    runtime = stage / "build/SDL3.dll"
-    shutil.copyfile(sdl, runtime)
+    libraries = {name for backend in backends for name in runtime_libraries(backend, queue_rows(plan))}
+    for name in sorted(libraries):
+        runtime = next((Path(entry) / name for entry in os.get_exec_path() if (Path(entry) / name).is_file()), None)
+        require(runtime is not None, f"Missing {name} on PATH")
+        shutil.copyfile(runtime, stage / "build" / name)
     for name, args in build_commands(backends, schema, profile, queue_rows(plan)).items():
         command(args, stage, destination / name)
         record["commands"][name] = args
@@ -380,7 +380,9 @@ def left_out(plan):
 
 
 DEFAULT_FONT = MODULE + "default_font/module.jai"
-QUEUE_INPUTS = (MODULE + "shapes.jai", MODULE + "textures.jai", DEFAULT_FONT)
+SUN_RENDERERS = {"vulkan": MODULE + "vulkan/shaders.jai", "d3d12": MODULE + "d3d12/meshes.jai"}
+MATERIALS = MODULE + "materials.jai"
+QUEUE_INPUTS = (MODULE + "shapes.jai", MODULE + "textures.jai", DEFAULT_FONT, MATERIALS, *SUN_RENDERERS.values())
 DEFAULT_FONT_HASH = "e4a2891b779b38f78e8fcfb0e9c0c38a6dad98ad1d35ac4bde612933bce29e64"
 
 
@@ -391,7 +393,13 @@ def available_rows(profile, rows, sources):
                for source in sources):
         return []
     same_font = all(sha256(source.get(DEFAULT_FONT, b"")).hexdigest() == DEFAULT_FONT_HASH for source in sources)
-    return [row for row in rows if same_font or not row.endswith("/text")]
+    sun = {backend for backend, path in SUN_RENDERERS.items()
+           if all(b"draw_shaded_mesh ::" in source.get(path, b"") for source in sources)}
+    if any(b'refused_without_vulkan("draw_mesh", " with a shader in the material")' in source.get(MATERIALS, b"")
+           for source in sources):
+        sun.discard("d3d12")
+    return [row for row in rows if (same_font or not row.endswith("/text"))
+            and ("/sun-" not in row or row.split("/")[0] in sun)]
 
 
 def selected_rows(repo, settings, rows):
@@ -512,6 +520,8 @@ def report_runs(plan, builds, runs, calibration, inputs):
     result.update(plan=plan, inputs=inputs, launches=len(runs), build_revisions={side: builds[side]["revision"] for side in builds})
     if SCHEMAS[plan["schema"]].m12_policy:
         result["build_identities"] = {side: builds[side]["identity"] for side in builds}
+    if any("/sun-" in row for row in queue_rows(plan)):
+        result["sun_shaders"] = {path: builds["baseline"]["drivers"][path] for path in SUN_SHADERS}
     if missing := left_out(plan):
         result["left_out"] = missing
     return result

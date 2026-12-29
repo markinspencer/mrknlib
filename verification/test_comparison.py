@@ -21,7 +21,7 @@ from compare.evidence import (Case, Launch, Measurement, distribution, launches,
 from compare.metadata import build_artifacts, build_commands, build_side, launch_command, validate_build_metadata
 from compare.report import calibrate, confirmation_report, contrast_limits, grade
 from compare.runner import (archive_shader_manifests, checked_launch, confirmation_plan, prepared_sources, read_builds,
-                            replay, validate_host, validate_plan, verify_build)
+                            replay, validate_host, validate_plan, verify_build, written_report)
 
 
 THROUGHPUT = """RUN\t3\tclean-build\ta9\tthroughput\t2\t2\t42
@@ -170,8 +170,10 @@ def save_redraw(root, plan):
 
 
 class BenchmarkCommandTest(unittest.TestCase):
-    no_queue = {"workloads": [], "left_out": ["vulkan/shapes", "vulkan/text", "vulkan/sprites",
-                                              "d3d12/shapes", "d3d12/text", "d3d12/sprites"]}
+    no_queue = {"workloads": [], "left_out": [
+        "vulkan/shapes", "vulkan/text", "vulkan/sprites", "vulkan/sun-1000", "vulkan/sun-10000", "vulkan/sun-copies-10000",
+        "d3d12/shapes", "d3d12/text", "d3d12/sprites", "d3d12/sun-1000", "d3d12/sun-10000", "d3d12/sun-copies-10000",
+    ]}
 
     script = Path(__file__).resolve().with_name("benchmark.py")
 
@@ -251,6 +253,23 @@ class BenchmarkCommandTest(unittest.TestCase):
             cwd=WORKSPACE, text=True)
         self.assertEqual(json.loads(result)["left_out"], [])
 
+    def test_v060_keeps_the_sun_rows_only_on_vulkan(self):
+        result = subprocess.check_output(
+            [sys.executable, "-B", self.script, "compare", LIT_MESH_RELEASE, "HEAD", self.output, "--renderer-change", "--dry-run"],
+            cwd=WORKSPACE, text=True)
+        preview = json.loads(result)
+        self.assertEqual(preview["left_out"], ["d3d12/sun-1000", "d3d12/sun-10000", "d3d12/sun-copies-10000"])
+        self.assertEqual(preview["workloads"], [
+            "vulkan/shapes", "vulkan/text", "vulkan/sprites", "vulkan/sun-1000", "vulkan/sun-10000", "vulkan/sun-copies-10000",
+            "d3d12/shapes", "d3d12/text", "d3d12/sprites",
+        ])
+
+        report = written_report({"plan": {**preview, "smoke": True}, "left_out": preview["left_out"],
+                                 "verdict": "pass", "decisions": [], "missing_intervals": {}})
+        for row in preview["left_out"]:
+            self.assertIn(f"Left out {row}. At least one revision lacks support for mesh draws with a custom shader "
+                          "on this renderer.", report)
+
     def test_automatic_smoke_checks_benchmark_renderer_build_and_mixed_edits(self):
         baseline = self.baseline
         for paths in (
@@ -264,6 +283,9 @@ class BenchmarkCommandTest(unittest.TestCase):
             ("verification/fixtures/sunlight.jai",),
             ("verification/fixtures/compare_distinct.jai",),
             ("verification/fixtures/compare_queue.jai",),
+            ("verification/fixtures/compare_sun.jai",),
+            ("assets/shaders/sun.vs",),
+            ("assets/shaders/sun.fs",),
             ("modules/mrknlib/new/nested/module.jai",),
             ("modules/mrknlib/window.jai",),
             ("modules/mrknlib/platform/module.jai",),

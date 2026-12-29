@@ -69,6 +69,8 @@ class Work:
         return result
 
 
+SUN_INPUTS = "14379701358163306277:16112794849697168423:3224605009356350677:2187787880115451023:"
+SUN_10000 = SUN_INPUTS + "12860288579901600037:16286466406362731973"
 QUEUE = {
     "shapes": Work(0, (1,), (("shapes.bmp", "e2ef869ef996062412ccc664a50dbcc1815989e297e59583cd7b865c770a8f95"),),
                    (800, 600), "240:63:17464923917029666325:11573569732163983077"),
@@ -76,6 +78,12 @@ QUEUE = {
                  (800, 600), "44:10:12769848890655271749:11573569732163983077"),
     "sprites": Work(0, (1,), (("sprites.bmp", "3b9ad06af5ed73ca697f455041de808b0a8e42f614ede79470094313b5646ba9"),),
                     (800, 600), "100:100:3224605009356350677:11573569732163983077"),
+    "sun-1000": Work(6, (1,) * 1000, (("sun-1000.bmp", "044272d79570d1d8458b46f1f059c96a04420525bf1a69931da9545bad794c2f"),),
+                     (800, 600), SUN_INPUTS + "17776227184256136393:15803090864280778549"),
+    "sun-10000": Work(6, (1,) * 10000, (("sun-10000.bmp", "f8529929c4646f7c0c5b751aec4c5875789c814fe9f984ea94352f4ce31d35db"),),
+                      (800, 600), SUN_10000),
+    "sun-copies-10000": Work(6, (10000,), (("sun-copies-10000.bmp", "f27803801a364398c7100059bc8a1e3e24576e5feebdf0131055842d5cf39cdd"),),
+                             (800, 600), SUN_10000),
 }
 
 
@@ -475,9 +483,12 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     else:
         family = workloads(launch.selection, launch.reverse, inspecting)
     device, frequency, timeline = read_device(log, plan, launch, receipt, build, next(iter(family.values())).size)
-    mesh_bytes = {"quads": 104, "distinct": 104, "small": 1071036, "large": 68175780, "upload": 1071036, "queue": 0}
-    uploads = {"distinct": LIVE_MESHES, "upload": 8, "queue": 0}
+    mesh_bytes = {"quads": 104, "distinct": 104, "small": 1071036, "large": 68175780, "upload": 1071036, "queue": 152}
+    sun = "sun-1000" in family
+    uploads = {"distinct": LIVE_MESHES, "upload": 8, "queue": int(sun)}
     setup = read_setup(log, timeline, uploads.get(launch.selection, 1), mesh_bytes[launch.selection])
+    if sun:
+        timeline.warm_up(launch, 1)
     cases = {}
     allocated, replacement = [], None
     if distinct and inspecting:
@@ -502,7 +513,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
         if not inspecting:
             timeline.warm_up(launch, plan["warmup"])
         samples = read_frames(log, launch, name, work, images if inspecting else plan["samples"], camera, timeline,
-                              has_view=not queue)
+                              has_view=not queue or work.indices != 0)
         total, drain = read_end(log, launch, name, samples, timeline)
         if distinct:
             for frame in samples:
@@ -526,7 +537,7 @@ def read_launch(root, plan, launch, receipt, build, oracle):
                     require(rgb_digest(Path(root, launch.images, file), work.size) == oracle.get(expected, expected),
                             f"{name}: wrong image {file}")
         cases[name] = Case(fingerprint, samples, total, drain)
-    texture_uploads = TEXTURE_UPLOADS + int(queue and "text" in family)
+    texture_uploads = TEXTURE_UPLOADS + int(queue and "text" in family) + int(sun)
     memory = read_footer(log, timeline.submitted + texture_uploads)
     require_log_digest(plan, receipt, raw_log)
     return Measurement(device, frequency, setup, memory, cases)

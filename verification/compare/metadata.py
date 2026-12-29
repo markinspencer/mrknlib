@@ -48,6 +48,8 @@ def build_commands(backends, schema=1, profile="common", queue=()):
             ]
             if driver == "distinct":
                 commands[f"{driver}-{backend}.log"].append("compare_distinct")
+            if driver == "queue" and f"{backend}/sun-1000" in queue:
+                commands[f"{driver}-{backend}.log"].append("compare_sun")
     return commands
 
 
@@ -60,8 +62,17 @@ def shader_artifacts(backend, manifests):
     ]
 
 
+def runtime_libraries(backend, queue):
+    yield "SDL3.dll"
+    if f"{backend}/sun-1000" in queue:
+        yield "shaderc_shared.dll"
+        if backend == "d3d12":
+            yield "spirv-cross-c-shared.dll"
+
+
 def build_artifacts(backend, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common", queue=()):
-    return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema, profile, queue)),
+    return [*(f"build/{name}" for name in runtime_libraries(backend, queue)),
+            *(executable(driver, backend) for driver in build_drivers(schema, profile, queue)),
             *shader_artifacts(backend, shader_manifests[backend])]
 
 
@@ -87,9 +98,12 @@ def validate_build_metadata(side, record, backends, schema=1, shader_manifests=S
 
 def validate_matching_runtime(builds, backends):
     for backend in backends:
-        require(builds["baseline"]["artifacts"][backend]["build/SDL3.dll"]
-                == builds["candidate"]["artifacts"][backend]["build/SDL3.dll"],
-                f"{backend}: SDL runtime changed between builds")
+        baseline = builds["baseline"]["artifacts"][backend]
+        candidate = builds["candidate"]["artifacts"][backend]
+        for name in baseline:
+            if name.endswith(".dll"):
+                library = "SDL" if name == "build/SDL3.dll" else name
+                require(baseline[name] == candidate[name], f"{backend}: {library} runtime changed between builds")
 
 
 def has_text(value):

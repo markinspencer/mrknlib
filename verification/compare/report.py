@@ -356,8 +356,15 @@ def left_out_rows(report):
     if "left_out" not in report:
         return []
     if report["plan"].get("profile", "common") == "common":
-        return [f"Left out {row}. At least one revision lacks the matching 2D calls"
-                + (" or the same default font." if row.endswith("/text") else ".") for row in report["left_out"]]
+        lines = []
+        for row in report["left_out"]:
+            need = "the matching 2D calls"
+            if row.endswith("/text"):
+                need += " or the same default font"
+            if "/sun-" in row:
+                need = "support for mesh draws with a custom shader on this renderer"
+            lines.append(f"Left out {row}. At least one revision lacks {need}.")
+        return lines
     return [f"Left out {', '.join(report['left_out'])}. Both sides must draw each row, and at least one of the two revisions "
             "has no calls for lit meshes."]
 
@@ -376,6 +383,7 @@ def readable_report(report):
         f"{plan['warmup']} warmups and {plan['samples']} measured frames per workload. "
         f"{plan['pairs']} pairs per block across calibration, comparison and repeat.",
         "Smoke run. Release evidence requires the full sample plan." if plan["smoke"] else "",
+        *[f"Both builds used `{path}` with SHA-256 `{digest}`." for path, digest in report.get("sun_shaders", {}).items()],
         *left_out_rows(report),
         "",
         *(policy_section(report) if "profile" in report else []),

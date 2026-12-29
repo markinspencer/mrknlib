@@ -103,8 +103,8 @@ fields. Human-readable labels can change without changing that record.
 | 2 | 33 | Invalid | Invalid | Original |
 | 3 | 33 | Accepted | Accepted if complete | Original |
 | 4 | 33 | Accepted | Accepted if complete | [M12 policy](#run-the-m12-profile) |
-| 5 | Up to 36 | Accepted | Accepted if complete | Original |
-| 6 | Up to 36 | Accepted | Accepted if complete | [M12 policy](#run-the-m12-profile) |
+| 5 | Up to 39 | Accepted | Accepted if complete | Original |
+| 6 | Up to 39 | Accepted | Accepted if complete | [M12 policy](#run-the-m12-profile) |
 
 Schemas 1 through 4 replay with the original workload lists and verdicts. Never change the
 schema of archived evidence to clear an invalid verdict. Collect a new run.
@@ -118,7 +118,7 @@ command with `MRKN_D3D12_DEBUG=1`. The renderer adds three records to that log.
 | --- | --- | --- |
 | Directly after `RUN` | `Direct3D 12 debug layer enabled.` | Exact text |
 | Next, before `DEVICE` | `Direct3D 12 <adapter> RGBA8_UNORM <extent> buffers <count>, RTV stride <bytes>, completed fence 0` | The adapter, extent and buffer count in `DEVICE`, and a positive stride |
-| Between `MEMORY` and `PASS` | `Direct3D 12 shutdown fence <n>/<n>, device references 0` | One signal for the texture upload, one for the font atlas if drawing text, plus one per frame |
+| Between `MEMORY` and `PASS` | `Direct3D 12 shutdown fence <n>/<n>, device references 0` | One signal per frame, one for the texture upload, one for the font atlas if drawing text and one for the solid texture if drawing with the sun shader |
 
 Revisions without #62, such as `c93256cb22287727dfbc16cb87446d30de7ccbb4`,
 print `DXGI_FORMAT_R8G8B8A8_UNORM` instead of `RGBA8_UNORM` in the second
@@ -188,35 +188,57 @@ Compare two older revisions to see the cost of the old calls.
 The common comparison adds one `queue` launch per side, mode and pair. It measures the
 public calls between opening and presenting the frame. The launch reverses case order
 on even pairs. It checks one complete 800 × 600 RGB capture per case in check mode.
-All three cases issue one non-indexed draw with one instance and zero indices.
+Each 2D case issues one non-indexed draw with one instance and zero indices.
 
 | Case | Public calls per frame |
 | --- | --- |
 | `shapes` | 1,680 rectangles, 1,680 lines and 1,680 circles, each band drawn three times (15,120 calls) |
 | `text` | 44 lines of 80 characters at size 10 |
 | `sprites` | 10,000 draws of a 5 × 4 texture |
+| `sun-1000` | 1,000 single mesh draws, 6,000 indices |
+| `sun-10000` | 10,000 single mesh draws, 60,000 indices |
+| `sun-copies-10000` | One instanced draw with 10,000 copies and 60,000 indices |
 
 For a regression, the CPU median must rise by more than 0.05 ms or 5% of the baseline,
 whichever is larger. Calibration noise can raise the limit further. At serialized
 baselines of 0.56 ms for shapes, 0.25 ms for text and 0.55 ms for sprites, the
 0.05 ms floor corresponds to about 9%, 20% and 9% respectively.
+For `sun-1000` at 0.33 ms, 0.05 ms is about 15%. For `sun-10000` at 3.4 ms, the
+5% limit is 0.17 ms. For `sun-copies-10000` at 0.08 ms, 0.05 ms is about 63%.
 
 These rows also react to where the compiler places code that did not change. On the test
 host, a library function that is compiled but never runs moved `shapes` by up to 0.09 ms,
-`text` by 0.07 ms and `sprites` by 0.20 ms. A harmless edit can therefore count as a
-regression. Before blaming a change, repeat the comparison with such functions of a few
-sizes on both sides, for example behind a condition in `begin_frame` that is never true.
-Blame the change only if the slowdown stays. After editing the queue driver or updating
-the compiler, check that the step from `7e9c52b` to `b3c01d5` still counts as a regression
-of `shapes` in serialized mode on both renderers.
+`text` by 0.07 ms, `sprites` by 0.20 ms and `sun-10000` by 0.40 ms (12%). A harmless edit
+can therefore count as a regression. Before blaming a change, repeat the comparison with
+such functions of a few sizes on both sides, for example behind a condition in
+`begin_frame` that is never true. Blame the change only if the slowdown stays. After
+editing the queue driver or updating the compiler, check that the step from `7e9c52b` to
+`b3c01d5` still counts as a regression of `shapes` in serialized mode on both renderers.
 
-The reviewed raylib driver in v0.6.0 (`4cf4e7f`) supports these cases. The text row
+The sun cases use a textured quad with normals and a different tint per column.
+One setup frame draws a single quad and waits for completion before the first case.
+This prepares the shader's solid texture outside the measured frames. The 10,000
+singles and copies use the same transforms and colors. Each case changes the
+background marker so a previous capture cannot pass.
+
+The runner supplies the package's pinned [vertex](../../assets/shaders/sun.vs) and
+[fragment](../../assets/shaders/sun.fs) programs to both archives.
+The archived copies may differ. The report gives the SHA-256 of both shader sources
+under `sun_shaders`. Each build records the same hashes under `drivers` in `build.json`. Put
+`shaderc_shared.dll` and, for Direct3D 12, `spirv-cross-c-shared.dll` on `PATH`.
+The builds must use identical copies. The reviewed v0.6.0 driver (`4cf4e7f`) supports
+these draws on Vulkan. Direct3D 12 gained the public path in `33ba242`, so comparing
+against v0.6.0 omits only the three Direct3D 12 sun rows.
+
+v0.6.0 supports all three 2D cases on both renderers. The text row
 exercises the built-in font. Its 10-pixel glyphs with one pixel of spacing arrived in
 `e954616`. The comparison requires the same font data and raylib calls on both sides.
 v0.2.1 uses different calls and a 6 × 13 font. Check `workloads` and `left_out` in
 the preview. The report names each omitted row and the reason. Replay checks the list
 against both archives. A wrong fingerprint, missing picture or different count fails
 the run. A smoke run adds 184 launches across both APIs when the queue rows apply.
+Allow about 2.5 extra minutes for the four queue builds and 184 launches on the
+Windows test host. This excludes waits between launches.
 
 ### Compare v0.2.1 with the raylib calls
 
