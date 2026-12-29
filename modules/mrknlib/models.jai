@@ -167,8 +167,8 @@ read_model :: (file_name: string) -> Model, error: string {
     else if is_file_extension(file_name, ".iqm")  model, error = load_iqm(file_name);
     else if is_file_extension(file_name, ".obj")  model, error = load_obj_model(file_name);
     else if is_file_extension(file_name, ".vox")  model, error = load_vox(file_name);
-    else if is_file_extension(file_name, ".m3d") error = tprint("Could not load %. mrknlib cannot read .m3d files yet.", file_name);
-    else error = tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm, .obj or .vox.", file_name);
+    else if is_file_extension(file_name, ".m3d")  model, error = load_m3d(file_name);
+    else error = tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm, .obj, .vox or .m3d.", file_name);
     return model, error;
 }
 
@@ -182,8 +182,11 @@ read_animations :: (file_name: string) -> [] ModelAnimation, error: string {
         animations, error := load_gltf_animations(file_name);
         return animations, error;
     }
-    if is_file_extension(file_name, ".m3d") return .[], tprint("Could not load %. mrknlib cannot read .m3d files yet.", file_name);
-    return .[], tprint("Could not load %. load_model_animations() reads files that end with .gltf, .glb or .iqm.", file_name);
+    if is_file_extension(file_name, ".m3d") {
+        animations, error := load_m3d_animations(file_name);
+        return animations, error;
+    }
+    return .[], tprint("Could not load %. load_model_animations() reads files that end with .gltf, .glb, .iqm or .m3d.", file_name);
 }
 
 model_with :: (mesh: Mesh) -> Model {

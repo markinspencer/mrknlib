@@ -17,6 +17,7 @@ write_arms :: (folder: string) {
     write_file(tprint("%/arms.GLB", folder), arms_as_glb());
     write_file(tprint("%/arms.iqm", folder), arms_as_iqm(folder));
     write_file(tprint("%/arms.vox", folder), arms_as_vox());
+    write_file(tprint("%/arms.m3d", folder), arms_as_m3d());
 }
 
 #scope_file
@@ -168,6 +169,49 @@ arms_as_vox :: () -> string {
     palette := u32.[size_of(type_of(colors)), 0];
     parts := tprint("SIZE%0XYZI%0%0RGBA%0%0", bytes_of(size), bytes_of(lengths), bytes_of(voxels), bytes_of(palette), bytes_of(colors));
     return tprint("VOX %0MAIN%0%0", bytes_of(u32.[150]), bytes_of(u32.[0, xx parts.count]), parts);
+}
+
+arms_as_m3d :: () -> string {
+    NAMES :: "\0red\0green\0blue\0bone\0x\0y\0z\0";
+    FOUR_BYTES_FOR_COORDINATES_AND_COLORS :: 0b1000_0010;
+    ORIGIN :: #run cast(u8) (ARMS.count * CORNERS_OF_AN_ARM);
+    LAST_FRAME :: 17 * 60;
+    LENGTH :: 17 * 61;
+    name_at :: (name: string) -> u8 {
+        return cast(u8) find_index_from_left(NAMES, tprint("\0%\0", name)) + 1;
+    }
+    part :: (name: string, content: string) -> string {
+        return tprint("%0%0%0", name, bytes_of(u32.[xx (content.count + 8)]), content);
+    }
+
+    vertices, materials, faces, animations: String_Builder;
+    for *String_Builder.[*vertices, *materials, *faces, *animations] it.*.allocator = temp;
+    for arm, number: ARMS {
+        DIFFUSE :: 0;
+        TRIANGLE :: 0x30;
+        name := name_at(arm.name);
+        append(*materials, part("MTRL", tprint("%0%0", bytes_of(u8.[name, DIFFUSE]), bytes_of(Color.[arm.color]))));
+        append(*faces, bytes_of(u8.[0, name]));
+        for corner, i: corners_of(arm) {
+            append(*vertices, tprint("%0%0", bytes_of(float32.[corner.x, corner.y, corner.z, 1, 0]), bytes_of(u8.[0])));
+            if i % 3 == 0 append(*faces, bytes_of(u8.[TRIANGLE]));
+            append(*faces, bytes_of(u8.[xx (number * CORNERS_OF_AN_ARM + i)]));
+        }
+    }
+    append(*vertices, tprint("%0%0", bytes_of(float32.[0, 0, 0, 1, 0]), bytes_of(u8.[255])));
+    for string.["x", "y", "z"] {
+        turn := float32.[0, 0, 0, 0.70710677, 0];
+        turn[it_index] = turn[3];
+        append(*vertices, tprint("%0%0", bytes_of(turn), bytes_of(u8.[255])));
+        start := tprint("%0%0%0", bytes_of(u8.[name_at(it)]), bytes_of(u16.[2]), bytes_of(u32.[LENGTH]));
+        first := tprint("%0%0", bytes_of(u32.[0]), bytes_of(u8.[1, 0, ORIGIN, ORIGIN]));
+        last := tprint("%0%0", bytes_of(u32.[LAST_FRAME]), bytes_of(u8.[1, 0, ORIGIN, xx (ORIGIN + 1 + it_index)]));
+        append(*animations, part("ACTN", tprint("%0%0%0", start, first, last)));
+    }
+    header := part("HEAD", tprint("%0%0%0", bytes_of(float32.[1]), bytes_of(u32.[FOUR_BYTES_FOR_COORDINATES_AND_COLORS]), NAMES));
+    bones := part("BONE", bytes_of(u8.[1, 1, 255, name_at("bone"), ORIGIN, ORIGIN, 0]));
+    return part("3DMO", tprint("%0%0%0%0%0%0OMD3", header, part("VRTS", builder_to_string(*vertices,, temp)), bones,
+        builder_to_string(*materials,, temp), part("MESH", builder_to_string(*faces,, temp)), builder_to_string(*animations,, temp)));
 }
 
 #import "Basic";

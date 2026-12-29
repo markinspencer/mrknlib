@@ -2,8 +2,8 @@
 
 This checks in a real window that models from files stand where they should, with the
 right parts, colors and materials, and that billboards face the viewer. The
-[OBJ](obj.md), [glTF](gltf.md), [IQM](iqm.md) and [VOX](vox.md) scenarios check the readers
-themselves.
+[OBJ](obj.md), [glTF](gltf.md), [IQM](iqm.md), [VOX](vox.md) and [M3D](m3d.md) scenarios
+check the readers themselves.
 
 Use a connected x64 desktop at 100% scale. Follow the
 [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and the
@@ -45,8 +45,8 @@ counted from the top left. Everything in magenta must stay hidden.
 
 ## The model with three arms
 
-The [fixture](../fixtures/arms.jai) writes the same model as an OBJ, a GLB, an IQM and a VOX
-file. It has three boxes with a material each. In the VOX file the boxes are voxels in a single
+The [fixture](../fixtures/arms.jai) writes the same model as an OBJ, a GLB, an IQM, a VOX
+and an M3D file. It has three boxes with a material each. In the VOX file the boxes are voxels in a single
 mesh, a quarter as large.
 
 | Arm | From | To | Color |
@@ -60,7 +60,7 @@ about X a point (x, y, z) is at (x, -z, y), about Y at (z, y, -x) and about Z at
 The tables in the fixture follow from that, not from the calls.
 
 The GLB also has three animations without a skin. Each turns the model by 90 degrees in
-one second, about X, Y and Z.
+one second, about X, Y and Z. The M3D file has the same three animations with a bone.
 
 ## Pictures
 
@@ -68,7 +68,7 @@ one second, about X, Y and Z.
 | --- | --- |
 | `quarter-turns` | The arms without a turn and after 90 degrees about each axis. With the scale (10, 20, 5) the model is scaled before it turns and moves. Two models have a `transform` that comes before the call. A tint of (100, 200, 50) gives (80, 40, 10), (20, 160, 20) and (20, 80, 40). An axis of length 0 does not turn, and a scale of 0 shows nothing. |
 | `kinds-of-files` | All files look the same, also after a turn. The VOX model is drawn four times as large. |
-| `animations-of-a-file` | The GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. |
+| `animations-of-files` | The GLB stands still, turned about each axis by the last frame of its animations, and still again in the first frame, all in one frame of the window. The M3D file below it does the same. |
 | `front-of-the-cabin`, `back-of-the-cabin` | [cabin.obj](../../assets/models/cabin.obj) with a texture of 2 by 4 colors in perspective. The wall covers the columns 160 to 351 and the rows 160 to 255, with four rows of two colors. The gable is orange with its tip in row 96. The back is red. |
 | `materials-of-a-model` | The red arm turns blue with another material. A model that the program put together shows an own material and an empty one, which is white and takes the tint. |
 | `materials-of-a-file` | A material file with two materials: a picture with 4 by 2 colors, and the color (255, 204, 51). A file that is missing, damaged, without a material or with another ending gives an error and an empty list. |

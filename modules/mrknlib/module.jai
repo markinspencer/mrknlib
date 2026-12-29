@@ -94,4 +94,7 @@ Color :: struct {
 #load "model_files/iqm.jai";
 #load "model_files/obj.jai";
 #load "model_files/vox.jai";
+#load "model_files/m3d.jai";
+#load "model_files/m3d_bones.jai";
+#load "model_files/m3d_voxels.jai";
 #load "package.jai";

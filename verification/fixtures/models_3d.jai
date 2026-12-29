@@ -87,7 +87,7 @@ Arms_File :: struct {
     scale: float32 = 10;
 }
 
-ARMS_FILES :: Arms_File.[.{name = "arms.obj"}, .{name = "arms.GLB"}, .{name = "arms.iqm"}, .{"arms.vox", 1, 40}];
+ARMS_FILES :: Arms_File.[.{name = "arms.obj"}, .{name = "arms.GLB"}, .{name = "arms.iqm"}, .{"arms.vox", 1, 40}, .{name = "arms.m3d"}];
 
 check_files :: () {
     ROWS :: 3;
@@ -112,29 +112,34 @@ check_files :: () {
     accept(#code unload_model_animations(wave));
 }
 
-check_animations_of_a_file :: () {
-    file := tprint("%/arms.GLB", output);
-    model := load(file);
-    turns, error := load_model_animations(file);
-    check(!error && turns.count == 3 && turns[0].name == "x" && turns[2].keyframe_poses.count == 61, error);
-    if turns.count != 3 return;
-
+check_animations_of_files :: () {
     start_frame();
     begin_view();
-    accept(#code draw_model(model, middle(20, 60), 10));
-    expect_arms(20, 60, 10, UNTURNED);
+    draw_turns("arms.GLB", 60);
+    draw_turns("arms.m3d", 250);
+    end_view();
+    show("animations-of-files");
+}
+
+draw_turns :: (name: string, y: int) {
+    file := tprint("%/%", output, name);
+    model := load(file);
+    turns, error := load_model_animations(file);
+    check(!error && turns.count == 3 && turns[0].name == "x" && turns[2].keyframe_poses.count == 61, tprint("% has % animations. %", name, turns.count, error));
+    if turns.count != 3 return;
+
+    accept(#code draw_model(model, middle(20, xx y), 10));
+    expect_arms(20, y, 10, UNTURNED);
     for turns {
         accept(#code update_model_animation(model, it, 60));
-        accept(#code draw_model(model, middle(xx (100 + 100 * it_index), 60), 10));
+        accept(#code draw_model(model, middle(xx (100 + 100 * it_index), xx y), 10));
     }
-    expect_arms(100, 60, 10, TURNED_X);
-    expect_arms(200, 60, 10, TURNED_Y);
-    expect_arms(300, 60, 10, TURNED_Z);
+    expect_arms(100, y, 10, TURNED_X);
+    expect_arms(200, y, 10, TURNED_Y);
+    expect_arms(300, y, 10, TURNED_Z);
     accept(#code update_model_animation(model, turns[0], 0));
-    accept(#code draw_model(model, middle(20, 160), 10));
-    expect_arms(20, 160, 10, UNTURNED);
-    end_view();
-    show("animations-of-a-file");
+    accept(#code draw_model(model, middle(20, xx (y + 100)), 10));
+    expect_arms(20, y + 100, 10, UNTURNED);
     accept(#code unload_model_animations(turns));
     accept(#code unload_model(model));
 }
@@ -726,25 +731,24 @@ check_refused_files :: () {
         check(!is_model_valid(model), "a model after an error is not valid");
         accept(#code unload_model(model));
     }
-    refuse_file("castle.M3D", "Could not load castle.M3D. mrknlib cannot read .m3d files yet.");
     for string.["castle.fbx", "castle", "folder.obj/castle"] {
-        refuse_file(it, tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm, .obj or .vox.", it));
+        refuse_file(it, tprint("Could not load %. load_model() reads files that end with .gltf, .glb, .iqm, .obj, .vox or .m3d.", it));
     }
     refuse_file("", "Provide the file name of a model to load_model().");
-    for string.["missing.obj", "missing.vox"] {
+    for string.["missing.obj", "missing.vox", "missing.M3D"] {
         model, error := load_model(it);
         check(contains(error, it) && !model.meshes.count && model.materials.count == 1, error);
         accept(#code unload_model(model));
     }
-    list, error := load_model_animations("missing.gltf");
-    check(!list && contains(error, "missing.gltf"), error);
-    list, error = load_model_animations("wave.M3D");
-    check(!list && error == "Could not load wave.M3D. mrknlib cannot read .m3d files yet.", error);
-    list, error = load_model_animations("");
+    for string.["missing.gltf", "missing.M3D"] {
+        list, error := load_model_animations(it);
+        check(!list && contains(error, it), error);
+    }
+    list, error := load_model_animations("");
     check(!list && error == "Provide a file name to load_model_animations().", error);
     check(last_warning == error, "a failed load_model_animations warns with its error");
     list, error = load_model_animations("wave.obj");
-    check(!list && error == "Could not load wave.obj. load_model_animations() reads files that end with .gltf, .glb or .iqm.", error);
+    check(!list && error == "Could not load wave.obj. load_model_animations() reads files that end with .gltf, .glb, .iqm or .m3d.", error);
 }
 
 check_twenty_rounds :: () {
@@ -787,7 +791,7 @@ check_all :: (name: string) {
     picture := new_picture(PICTURE_WIDTH, PICTURE);
     check_quarter_turns();
     check_files();
-    check_animations_of_a_file();
+    check_animations_of_files();
     check_cabin();
     check_materials();
     check_material_files();
