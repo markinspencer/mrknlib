@@ -14,11 +14,7 @@ load_m3d :: (file_name: string) -> Model, error: string {
     if !error error = adopt_model(*model);
     if error return .{}, tprint("Could not load %. %", file_name, error);
 
-    for file.pictures {
-        texture, missing := load_picture(*file, it.name);
-        if missing logging.warn("%: The picture \"%\" is left out. %", file_name, it.name, missing);
-        else model.materials[it.material].maps[it.map].texture = texture;
-    }
+    show_pictures(*file, model.materials);
     return model, "";
 }
 
@@ -37,8 +33,8 @@ M3d_File :: struct {
     materials: [..] M3d_Reader;
     material_numbers: Table(string, s32);
     pictures: [..] M3d_Picture;
+    picture_numbers: Table(string, s64);
     stored_pictures: Table(string, [] u8);
-    failed_pictures: Table(string, string);
     unpacked: [] u8;
     allocator: Allocator;
     pool: Pools.Pool;
@@ -82,9 +78,13 @@ M3d_Corner :: struct {
 }
 
 M3d_Picture :: struct {
+    name: string;
+    uses: [..] M3d_Picture_Use;
+}
+
+M3d_Picture_Use :: struct {
     material: s64;
     map: MaterialMapIndex;
-    name: string;
 }
 
 M3d_Reader :: struct {
@@ -104,8 +104,8 @@ open_m3d :: (file: *M3d_File, bytes: [] u8, file_name: string) -> error: string 
     file.materials.allocator = context.allocator;
     file.material_numbers.allocator = context.allocator;
     file.pictures.allocator = context.allocator;
+    file.picture_numbers.allocator = context.allocator;
     file.stored_pictures.allocator = context.allocator;
-    file.failed_pictures.allocator = context.allocator;
 
     content, error := unpack(file, bytes);
     if !error error = read_header(file, *content);
@@ -143,16 +143,12 @@ m3d_model :: (file: *M3d_File) -> Model, error: string {
 }
 
 m3d_image :: (file: *M3d_File, name: string) -> Image, error: string {
-    failed, reason := table_find(*file.failed_pictures, name);
-    if failed return .{}, reason;
     image: Image;
     error := spend_on_pictures(*file.allowance, TEXTURE_BYTES);
-    if !error {
-        stored, bytes := table_find(*file.stored_pictures, name);
-        if stored image, error = decode_picture(*file.allowance, bytes);
-        else image, error = picture_beside(*file.allowance, file.name, file_name_of_picture(file, name));
-    }
-    if error table_add(*file.failed_pictures, name, copy_string(error,, allocator = m3d_pool(file)));
+    if error return image, error;
+    stored, bytes := table_find(*file.stored_pictures, name);
+    if stored image, error = decode_picture(*file.allowance, bytes);
+    else image, error = picture_beside(*file.allowance, file.name, file_name_of_picture(file, name));
     return image, error;
 }
 
@@ -409,6 +405,8 @@ read_faces :: (file: *M3d_File) -> [] M3d_Face, error: string {
 }
 
 find_materials :: (file: *M3d_File) -> error: string {
+    repeated: s64;
+    first_repeated: string;
     for file.parts if it.name == "MTRL" {
         reader := M3d_Reader.{rest = it.content};
         name, error := read_m3d_name(file, *reader);
@@ -416,12 +414,14 @@ find_materials :: (file: *M3d_File) -> error: string {
         if !error error = spend(*file.allowance, MATERIAL_BYTES);
         if error return error;
         if table_contains(*file.material_numbers, name) {
-            logging.warn("%: It has the material \"%\" twice. Only the first one is used.", file.name, name);
+            if !repeated first_repeated = name;
+            repeated += 1;
             continue;
         }
         array_add(*file.materials, reader);
         table_add(*file.material_numbers, name, xx file.materials.count);
     }
+    if repeated logging.warn("%: % materials have the name of an earlier one and are left out. The first is \"%\".", file.name, repeated, shortened(first_repeated));
     return "";
 }
 
@@ -576,17 +576,33 @@ add_materials :: (file: *M3d_File, model: *Model) -> error: string {
     if error return error;
     model.materials = NewArray(file.materials.count + 1, Material);
     for * model.materials it.* = load_material_default();
+    unfinished: s64;
+    first_unknown: u8;
     for * file.materials {
         number := it_index + 1;
         names: [MAPS_OF_A_MATERIAL] string;
-        error = read_material(file, it, model.materials[number].maps, names);
+        unknown_property:, error = read_material(file, it, model.materials[number].maps, names);
         if error return tprint("materials[%]: %", number, error);
-        for names if it array_add(*file.pictures, .{number, xx it_index, it});
+        if unknown_property {
+            if !unfinished first_unknown = unknown_property;
+            unfinished += 1;
+        }
+        for names if it use_picture(file, it, .{number, xx it_index});
     }
+    if unfinished logging.warn("%: % materials have an unknown property. The first is the property %. The rest of these materials is left out.", file.name, unfinished, first_unknown);
     return "";
 }
 
-read_material :: (file: *M3d_File, reader: *M3d_Reader, maps: [] MaterialMap, names: [] string) -> error: string {
+use_picture :: (file: *M3d_File, name: string, use: M3d_Picture_Use) {
+    number, is_new := find_or_add(*file.picture_numbers, name);
+    if is_new {
+        number.* = file.pictures.count;
+        array_add(*file.pictures, .{name = name, uses = [..] M3d_Picture_Use.{allocator = m3d_pool(file)}});
+    }
+    array_add(*file.pictures[number.*].uses, use);
+}
+
+read_material :: (file: *M3d_File, reader: *M3d_Reader, maps: [] MaterialMap, names: [] string) -> unknown_property: u8, error: string {
     while reader.rest {
         property := read_m3d(reader, u8);
         error: string;
@@ -616,16 +632,13 @@ read_material :: (file: *M3d_File, reader: *M3d_Reader, maps: [] MaterialMap, na
             case PICTURE_OF + BUMP_STRENGTH;  names[MaterialMapIndex.NORMAL], error = read_m3d_name(file, reader);
             case PICTURE_OF + METALNESS;      names[MaterialMapIndex.ROUGHNESS], error = read_m3d_name(file, reader);
             case;
-                if property < PICTURE_OF {
-                    logging.warn("%: A material has the unknown property %. The rest of it is left out.", file.name, property);
-                    return "";
-                }
+                if property < PICTURE_OF return property, "";
                 _, error = read_m3d_name(file, reader);
         }
-        if reader.cut return cut_off("MTRL");
-        if error return error;
+        if reader.cut return 0, cut_off("MTRL");
+        if error return 0, error;
     }
-    return "";
+    return 0, "";
 }
 
 read_number :: (reader: *M3d_Reader) -> float32, error: string {
@@ -641,10 +654,35 @@ file_name_of_picture :: (file: *M3d_File, name: string) -> string {
     return ifx is_file_beside(file.name, with_ending) then with_ending else name;
 }
 
-load_picture :: (file: *M3d_File, name: string) -> Texture2D, error: string {
-    image, error := m3d_image(file, name);
-    if error return .{}, error;
+show_pictures :: (file: *M3d_File, materials: [] Material) {
+    for picture: file.pictures {
+        missing := show_picture(file, picture, materials);
+        if missing logging.warn("%: The picture \"%\" is left out. %", file.name, shortened(picture.name), missing);
+        if file.allowance.picture_bytes >= 0 continue;
+        rest := file.pictures.count - it_index - 1;
+        if rest logging.warn("%: % more pictures are left out too.", file.name, rest);
+        return;
+    }
+}
+
+show_picture :: (file: *M3d_File, picture: M3d_Picture, materials: [] Material) -> error: string {
+    image, error := m3d_image(file, picture.name);
     defer unload_image(image);
-    texture, refused := upload_image(image);
-    return texture, refused;
+    texture_bytes := cast(s64) image.width * image.height * size_of(Color) + TEXTURE_BYTES;
+    for picture.uses {
+        if it_index error = spend_on_pictures(*file.allowance, texture_bytes);
+        if error return error;
+        texture, refused := upload_image(image);
+        if refused return refused;
+        materials[it.material].maps[it.map].texture = texture;
+    }
+    return "";
+}
+
+shortened :: (name: string) -> string {
+    MOST_BYTES :: 100;
+    if name.count <= MOST_BYTES return name;
+    end := MOST_BYTES;
+    while end && (name[end] & 0xC0) == 0x80 end -= 1;
+    return tprint("%...", String.slice(name, 0, end));
 }

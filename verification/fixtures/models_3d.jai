@@ -1,6 +1,7 @@
 #import "Basic"()(MEMORY_DEBUGGER = true);
 #import "Math";
 #import "mrknlib";
+File :: #import "File";
 Win :: #import "Windows";
 #load "renderer_check.jai";
 #load "pictures_3d.jai";
@@ -26,9 +27,12 @@ TURNED_Z :: Shown.[.{0, -1, 0, 0, 6}, .{1, -4, 0, -1, 1}, .{2, -1, 0, 0, 1}];
 
 arms: Model;
 last_warning: string;
+warnings: s64;
 
 keep_warning :: (level: TraceLogLevel, message: string) {
-    if level == .WARNING last_warning = copy_string(message,, temp);
+    if level != .WARNING return;
+    last_warning = copy_string(message,, temp);
+    warnings += 1;
 }
 
 expect_arms :: (x: int, y: int, cell: int, shown: [] Shown, colors: [] Color = .[ARMS[0].color, ARMS[1].color, ARMS[2].color]) {
@@ -110,6 +114,40 @@ check_files :: () {
     wave, error := load_model_animations(tprint("%/arms.iqm", output));
     check(!error && wave.count == 1 && wave[0].name == "wave", error);
     accept(#code unload_model_animations(wave));
+}
+
+Asked_For :: struct {
+    paint, broken: s64;
+}
+
+count_and_supply :: (path: string, user_data: *void) -> data: [] u8, ok: bool {
+    asked := cast(*Asked_For) user_data;
+    if ends_with(path, "paint.png") asked.paint += 1;
+    if ends_with(path, "broken.png") asked.broken += 1;
+    content, ok := File.read_entire_file(path);
+    return cast([] u8) content, ok;
+}
+
+check_shared_pictures :: () {
+    asked: Asked_For;
+    before := warnings;
+    set_load_file_data_callback(count_and_supply, *asked);
+    model := load(tprint("%/painted.m3d", output));
+    set_load_file_data_callback(null);
+    check(asked.paint == 1 && asked.broken == 1, tprint("pictures that three materials share are read % and % times", asked.paint, asked.broken));
+    check(warnings == before + 1 && contains(last_warning, "The picture \"broken.png\" is left out."), tprint("% warnings, the last is '%'", warnings - before, last_warning));
+
+    start_frame();
+    begin_view();
+    accept(#code draw_model(model, middle(20, 60), 10));
+    accept(#code set_model_mesh_material(*model, 0, 2));
+    accept(#code unload_material(model.materials[1]));
+    accept(#code draw_model(model, middle(120, 60), 10));
+    end_view();
+    for s64.[20, 120] expect_arms(it, 60, 10, UNTURNED, Color.[PAINT, PAINT, PAINT]);
+    show("shared-pictures");
+    for s64.[2, 3] accept(#code unload_material(model.materials[it]));
+    accept(#code unload_model(model));
 }
 
 check_animations_of_files :: () {
@@ -791,6 +829,7 @@ check_all :: (name: string) {
     picture := new_picture(PICTURE_WIDTH, PICTURE);
     check_quarter_turns();
     check_files();
+    check_shared_pictures();
     check_animations_of_files();
     check_cabin();
     check_materials();

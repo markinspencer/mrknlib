@@ -25,6 +25,7 @@ number_at :: (bytes: [] u8, offset: s64) -> s64 {
 }
 
 path_beside :: (model_name: string, name: string) -> path: string, error: string {
+    if name.count > MOST_BYTES_OF_A_FILE_NAME return "", "The name of the file is longer than 1024 bytes.";
     folders := 0;
     rest := name;
     more := true;
@@ -178,6 +179,7 @@ transform_of :: (placed: Placement) -> Transform, finite: bool {
 #scope_file
 
 NO_MEMORY :: "There is not enough memory for the file.";
+MOST_BYTES_OF_A_FILE_NAME :: 1024;
 
 take :: (left: *s64, amount: s64, refusal: string) -> error: string {
     if amount > left.* return refusal;

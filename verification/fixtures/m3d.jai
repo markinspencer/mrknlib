@@ -682,10 +682,10 @@ check_voxels :: () {
 check_left_out_parts :: () {
     sizes := Sizes.{};
     start := joined(header_part(sizes), color_part(), vertex_part(sizes));
-    twice := expect_model("a material twice", m3d(start, wood_part(sizes), wood_part(sizes), triangle_part(sizes)));
-    require(messages.count == 1 && contains(messages[0], "material \"wood\" twice"), "the messages are %", messages);
-    require(twice.materials.count == 2, "a material that comes twice makes % materials", twice.materials.count);
-    free_model(twice);
+    again := expect_model("a material three times", m3d(start, wood_part(sizes), wood_part(sizes), wood_part(sizes), triangle_part(sizes)));
+    require(messages.count == 1 && contains(messages[0], "2 materials have the name of an earlier one") && contains(messages[0], "\"wood\""), "the messages are %", messages);
+    require(again.materials.count == 2, "a material that comes three times makes % materials", again.materials.count);
+    free_model(again);
     forget_messages();
 
     faces: [..] u8;
@@ -696,11 +696,13 @@ check_left_out_parts :: () {
     free_model(unknown);
     forget_messages();
 
-    strange: [..] u8;
-    put_name(*strange, "wood", 1);
-    array_add(*strange, 0, 1, 99, 1, 2, 3);
-    model := expect_model("an unknown property", m3d(start, part("MTRL", strange), part("SHPE", .[1]), part("PROC", .[1]), part("LBLS", .[1]), part("what", .[]), triangle_part(sizes)));
-    require(messages.count == 3 && contains(messages[0], "unknown property 99") && contains(messages[1], "mathematical shapes") && contains(messages[2], "calculated surfaces"), "the messages are %", messages);
+    strange: [2] [..] u8;
+    for string.["wood", "wind"] {
+        put_name(*strange[it_index], it, 1);
+        array_add(*strange[it_index], 0, 1, xx (99 + it_index), 1, 2, 3);
+    }
+    model := expect_model("two unknown properties", m3d(start, part("MTRL", strange[0]), part("MTRL", strange[1]), part("SHPE", .[1]), part("PROC", .[1]), part("LBLS", .[1]), part("what", .[]), triangle_part(sizes)));
+    require(messages.count == 3 && contains(messages[0], "2 materials have an unknown property. The first is the property 99.") && contains(messages[1], "mathematical shapes") && contains(messages[2], "calculated surfaces"), "the messages are %", messages);
     require(model.materials[1].maps[MaterialMapIndex.DIFFUSE].color == RED, "the properties before the unknown one are lost");
     free_model(model);
     forget_messages();
@@ -731,12 +733,11 @@ check_pictures :: () {
     require(!error, "the sample: %", error);
     pictures := file.pictures;
     require(pictures.count == 2 && pictures[0].name == "weave" && pictures[1].name == "bark", "the pictures are %", pictures);
-    for pictures require(it.material == it_index + 1 && it.map == .DIFFUSE, "picture % belongs to %", it_index, it);
+    for pictures require(it.uses.count == 1 && it.uses[0].material == it_index + 1 && it.uses[0].map == .DIFFUSE, "picture % belongs to %", it_index, it.uses);
     for Expected_Picture.[
         .{"weave", .[RED, GREEN], ""},
         .{"bark", .[GREEN], ""},
         .{"bark.png", .[GREEN], ""},
-        .{"gone", .[], "gone"},
         .{"gone", .[], "gone"},
         .{"../bark", .[], "outside the folder"},
     ] {
@@ -746,17 +747,61 @@ check_pictures :: () {
         unload_image(image);
     }
 
-    save_file_data(in_folder("cloth.png"), NewArray(NO_PICTURE_BYTES, u8,, temp));
-    start := cost_so_far();
-    for 1..100 {
-        image:, error = mrknlib.m3d_image(*file, "cloth");
-        require(error && !image.data, "a broken picture gives no error");
-    }
-    expect_small_cost("a broken picture that is used 100 times", start);
+    long_name := NewArray(60000, u8,, temp);
+    for * long_name it.* = #char "x";
+    image:, error = mrknlib.m3d_image(*file, cast(string) long_name);
+    require(contains(error, "longer than 1024 bytes") && error.count < 200, "a picture with a name of 60000 letters gives an error with % letters", error.count);
 
+    for Too_Large.[.{4000, 8 << 20, "more than 4 GiB"}, .{23000, mrknlib.MOST_PICTURE_BYTES, "more than 1 GiB"}] {
+        save_file_data(in_folder("cloth.png"), png_that_promises(it.side,, temp));
+        file.allowance.picture_bytes = it.room;
+        largest_request = 0;
+        image, error = mrknlib.m3d_image(*file, "cloth");
+        require(contains(error, it.error) && !image.data, "a picture that promises % pixels a side gives the error \"%\"", it.side, error);
+        require(largest_request < 4 << 20, "a picture that promises % pixels a side asks for % bytes", it.side, largest_request);
+    }
     file.allowance.picture_bytes = 0;
-    image:, error = mrknlib.m3d_image(*file, "weave");
+    image, error = mrknlib.m3d_image(*file, "weave");
     require(contains(error, "4 GiB") && !image.data, "a picture past the limit gives the error \"%\"", error);
+    free_model(model);
+}
+
+Too_Large :: struct {
+    side: s64;
+    room: s64;
+    error: string;
+}
+
+png_that_promises :: (side: s64) -> [] u8 {
+    MOST_BYTES_FROM_ONE :: 1032;
+    header := png_with_header(png(1, RED), side, side, 8, 6);
+    return joined(header, NewArray(side * side * size_of(Color) / MOST_BYTES_FROM_ONE + side, u8));
+}
+
+check_shared_pictures :: () {
+    sizes := Sizes.{};
+    file: mrknlib.M3d_File;
+    defer mrknlib.close_m3d(*file);
+    materials: [] u8;
+    for string.["cloth", "wood", "wind"] {
+        content: [..] u8;
+        put_name(*content, it, sizes.name);
+        for string.["weave", "gone"] {
+            put(*content, u8.[128, 130][it_index]);
+            put_name(*content, it, sizes.name);
+        }
+        materials = joined(materials, part("MTRL", content));
+    }
+    bytes := m3d(header_part(sizes), color_part(), vertex_part(sizes), materials, triangle_part(sizes), picture_part(sizes));
+    model: Model;
+    error := open(*file, bytes,, counting);
+    if !error model, error = mrknlib.m3d_model(*file,, counting);
+    require(!error && file.pictures.count == 2, "three materials with the same two pictures give % pictures and the error \"%\"", file.pictures.count, error);
+    for picture, number: file.pictures {
+        map := MaterialMapIndex.[.DIFFUSE, .SPECULAR][number];
+        require(picture.name == string.["weave", "gone"][number] && picture.uses.count == 3, "picture % is % with % uses", number, picture.name, picture.uses.count);
+        for picture.uses require(it.material == it_index + 1 && it.map == map, "use % of % is %", it_index, picture.name, it);
+    }
     free_model(model);
 }
 
@@ -987,6 +1032,11 @@ check_limits :: () {
     _, error := model_from(m3d(header, vertex_part(.{color = 0, skin = 0}), part("MESH", faces)));
     require(contains(error, "134,217,728 steps"), "a name of 60000 bytes that is used 50000 times gives the error \"%\"", error);
     expect_small_cost("a name of 60000 bytes that is used 50000 times", cost);
+    forget_messages();
+    material := part("MTRL", .[1, 0]);
+    crowd, _ := model_from(m3d(header, vertex_part(wide), material, material, triangle_part(wide)));
+    require(messages.count == 1 && messages[0].count < 300, "two materials with a name of 60000 bytes give % messages, the first with % letters", messages.count, messages[0].count);
+    free_model(crowd);
 
     zeros := NewArray(64 << 20, u8);
     bomb := part("3DMO", Deflate.deflate(zeros, .ZLIB));
@@ -1053,6 +1103,7 @@ main :: () {
     check_voxels();
     check_cut_blocks();
     check_left_out_parts();
+    check_shared_pictures();
     make_folder("mrknlib-m3d");
     check_pictures();
     remove_folder();
