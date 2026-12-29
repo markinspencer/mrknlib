@@ -222,6 +222,11 @@ check_late_updates :: () {
     print("Late updates\n");
 }
 
+halve_left :: (buffer_data: *void, frames: u32, user_data: *void) {
+    samples := cast(*Frame) buffer_data;
+    for 0..cast(s64) frames - 1 samples[it][0] /= 2;
+}
+
 check_settings :: () {
     open_in_steps();
     defer close_in_steps();
@@ -233,6 +238,12 @@ check_settings :: () {
     expect_sides("quiet music on the left", hear(music, 10), ROUNDED, #code tone(index, 0) / 2, #code 0.0);
     accept(#code set_music_volume(music, 1));
     accept(#code set_music_pan(music, 0));
+
+    accept(#code stop_music_stream(music));
+    accept(#code attach_audio_stream_processor(music.stream, halve_left));
+    accept(#code play_music_stream(music));
+    expect_sides("music with a processor", hear(music, 10), ROUNDED, #code tone(index, 0) / 2, #code tone(index, 1));
+    accept(#code detach_audio_stream_processor(music.stream, halve_left));
 
     accept(#code set_music_pitch(music, 2));
     accept(#code seek_music_stream(music, 1.75));
