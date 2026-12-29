@@ -1,8 +1,8 @@
 # Audio
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Sound](../../../modules/mrknlib/README.md#sound) · [Waves](../../../modules/mrknlib/waves.md)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Sound](../../../modules/mrknlib/README.md#sound) · [Streams and effects](../../../modules/mrknlib/audio-streams.md) · [Waves](../../../modules/mrknlib/waves.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Loading and playing short sounds and editing waves works today and does not depend on the renderer. Everything else comes with R7.
+[What the columns mean](../Parity.md#coverage-rules). Sounds, waves, streams, callbacks and processors work today and do not depend on the renderer. Music comes with R7.
 
 ## Playback device and master volume
 
@@ -40,18 +40,18 @@ The [decoder fixture](../../../verification/fixtures/wave.jai) imports `mrknlib/
 
 ## Short sounds and voice controls
 
-Check [overlapping tones](../../../verification/scenarios/playback.md#compare-the-samples) with each channel at a peak of 8,192. Halving the left sound must reduce its peak to 4,096 while the right stays at 8,192.
+Check [overlapping tones](../../../verification/scenarios/playback.md#compare-the-samples) with each channel at a peak of 8,192. Halving the left sound must reduce its peak to 4,096 while the right stays at 8,192. The [sound and stream checks](../../../verification/scenarios/audio-streams.md) cover pause, pitch and pan sample by sample.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
 | `PlaySound` | `play_sound(sound)` | Both | R7 | |
 | `StopSound` | `stop_sound(sound)` | Both | R7 | |
-| `PauseSound` | | Later | R7 | Suspend a playing sound without losing its position. |
-| `ResumeSound` | | Later | R7 | Continue a paused sound from the saved position. |
+| `PauseSound` | `pause_sound(sound)` | Both | R7 | Fades out over 256 frames, so it does not click. No sample is lost. |
+| `ResumeSound` | `resume_sound(sound)` | Both | R7 | |
 | `IsSoundPlaying` | `is_sound_playing(sound)` | Both | R7 | |
 | `SetSoundVolume` | `set_sound_volume(sound, volume)` | Both | R7 | |
-| `SetSoundPitch` | | Later | R7 | Change a sound's pitch relative to its recorded pitch. |
-| `SetSoundPan` | | Later | R7 | Position a sound between the left and right channels, with zero at center. |
+| `SetSoundPitch` | `set_sound_pitch(sound, pitch)` | Both | R7 | From above 0 to 1000. |
+| `SetSoundPan` | `set_sound_pan(sound, pan)` | Both | R7 | A centered sound keeps its full volume. raylib plays it at 0.69. |
 
 ## Wave editing and sample conversion
 
@@ -90,33 +90,33 @@ Check a two-second track with a different tone in each second. Seeking to 1.25 s
 
 ## Raw audio streams
 
-Check a stereo stream at the output rate with a left-only pulse followed by a right-only pulse in the next buffer. The capture must preserve pulse order and channel assignment across the refill.
+Check a stereo stream at the output rate with a left-only pulse followed by a right-only pulse in the next buffer. The capture must preserve pulse order and channel assignment across the refill. The [sound and stream checks](../../../verification/scenarios/audio-streams.md) do this for every format, and compare the result with raylib.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadAudioStream` | | Later | R7 | Create a PCM stream with a chosen rate, sample size, and channel count. |
-| `IsAudioStreamValid` | | Later | R7 | Report whether the stream can accept audio frames. |
-| `UnloadAudioStream` | | Later | R7 | Release a stream and its buffers. |
-| `UpdateAudioStream` | | Later | R7 | Supply a block of PCM frames to an existing stream. |
-| `IsAudioStreamProcessed` | | Later | R7 | Report when a consumed buffer can accept another block. |
-| `PlayAudioStream` | | Later | R7 | Start output from the selected stream. |
-| `PauseAudioStream` | | Later | R7 | Pause output while retaining queued audio. |
-| `ResumeAudioStream` | | Later | R7 | Continue playback of the remaining queued frames. |
-| `IsAudioStreamPlaying` | | Later | R7 | Report whether the stream is playing. |
-| `StopAudioStream` | | Later | R7 | Stop playback and clear pending stream data. |
-| `SetAudioStreamVolume` | | Later | R7 | Change the gain of one PCM stream. |
-| `SetAudioStreamPitch` | | Later | R7 | Adjust playback pitch for one PCM stream. |
-| `SetAudioStreamPan` | | Later | R7 | Set the stereo position of one PCM stream. |
-| `SetAudioStreamBufferSizeDefault` | | Later | R7 | Set the default buffer size for newly created streams. |
-| `SetAudioStreamCallback` | | Later | R7 | Let a callback supply the requested frame count on the audio thread. |
+| `LoadAudioStream` | `load_audio_stream(sample_rate, sample_size, channels)` | Both | R7 | 8, 16 or 32 bits, 1 or 2 channels. |
+| `IsAudioStreamValid` | `is_audio_stream_valid(stream)` | Both | R7 | |
+| `UnloadAudioStream` | `unload_audio_stream(stream)` | Both | R7 | |
+| `UpdateAudioStream` | `update_audio_stream(stream, data, frame_count)` | Both | R7 | Takes bytes in the format of the stream. |
+| `IsAudioStreamProcessed` | `is_audio_stream_processed(stream)` | Both | R7 | |
+| `PlayAudioStream` | `play_audio_stream(stream)` | Both | R7 | Starts with empty buffers, as in raylib. |
+| `PauseAudioStream` | `pause_audio_stream(stream)` | Both | R7 | |
+| `ResumeAudioStream` | `resume_audio_stream(stream)` | Both | R7 | |
+| `IsAudioStreamPlaying` | `is_audio_stream_playing(stream)` | Both | R7 | |
+| `StopAudioStream` | `stop_audio_stream(stream)` | Both | R7 | |
+| `SetAudioStreamVolume` | `set_audio_stream_volume(stream, volume)` | Both | R7 | |
+| `SetAudioStreamPitch` | `set_audio_stream_pitch(stream, pitch)` | Both | R7 | |
+| `SetAudioStreamPan` | `set_audio_stream_pan(stream, pan)` | Both | R7 | |
+| `SetAudioStreamBufferSizeDefault` | `set_audio_stream_buffer_size_default(size)` | Both | R7 | |
+| `SetAudioStreamCallback` | `set_audio_stream_callback(stream, callback, user_data)` | Both | R7 | The old callback has ended when the call returns. |
 
 ## Stream and mix processors
 
-Check two tones on separate streams. A mute processor on one stream must preserve the other tone. On the mix, it must silence both. Detaching it must restore both tones.
+Check two tones on separate streams. A mute processor on one stream must preserve the other tone. On the mix, it must silence both. Detaching it must restore both tones. The [same checks](../../../verification/scenarios/audio-streams.md#threads-under-load) detach processors while they run.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `AttachAudioStreamProcessor` | | Later | R7 | Let a processor modify one stream's stereo float samples before mixing. |
-| `DetachAudioStreamProcessor` | | Later | R7 | Remove the selected processor from one stream. |
-| `AttachAudioMixedProcessor` | | Later | R7 | Let a processor modify the combined stereo float samples. |
-| `DetachAudioMixedProcessor` | | Later | R7 | Remove the selected processor from the combined output. |
+| `AttachAudioStreamProcessor` | `attach_audio_stream_processor(stream, processor, user_data)` | Both | R7 | Runs before volume and pan. |
+| `DetachAudioStreamProcessor` | `detach_audio_stream_processor(stream, processor)` | Both | R7 | The processor has ended when the call returns. |
+| `AttachAudioMixedProcessor` | `attach_audio_mixed_processor(processor, user_data)` | Both | R7 | Runs before the master volume. |
+| `DetachAudioMixedProcessor` | `detach_audio_mixed_processor(processor)` | Both | R7 | The processor has ended when the call returns. |

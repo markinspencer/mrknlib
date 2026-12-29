@@ -96,6 +96,7 @@ them shows a window.
 | Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
 | Loading, changing and exporting waves, samples of a sound | [Waves](scenarios/waves.md) |
 | MP3 and OGG files | [Tones](scenarios/tones.md) |
+| Pause, pitch, pan, audio streams, callbacks and processors | [Sounds and streams](scenarios/audio-streams.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
 | Own shaders in the form for Direct3D 12 | [Shader translator](scenarios/shader-translator.md) |
 | Random values, trace messages, waiting | [Random](scenarios/random.md), [trace](scenarios/trace.md), [wait](scenarios/wait.md) |
@@ -246,6 +247,8 @@ Verify that the default device opens again in the same process.
 Run the [playback checks](scenarios/playback.md) on Windows after changes
 to mixing, volume, voice lifetime, or audio shutdown. Compare the captured
 tones and silence, and check that input changes the drawing during playback.
+Run the [sound and stream checks](scenarios/audio-streams.md) as well. They compare the mix
+sample by sample, also with raylib, and attack callbacks and shutdown under load.
 
 ## Check the standalone consumer
 

@@ -19,7 +19,7 @@ space](#screen-space) · [Timing](#timing) · [Random numbers](#random-numbers) 
 [Text](#text) · [Characters and strings](#characters-and-strings) · [3D
 shapes](#3d-shapes) · [Meshes](#meshes) · [Materials](#materials) ·
 [Models](#models) · [Animations](#animations) · [3D collisions](#3d-collisions) ·
-[Sound](#sound) · [Waves](#waves) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
+[Sound](#sound) · [Audio streams](#audio-streams) · [Waves](#waves) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
 [Quaternions](#quaternions) · [2D transforms](#2d-transforms) · [From the Math module of
 Jai](#from-the-math-module-of-jai) · [What Jai already has](#what-jai-already-has) · [Calls
 in modules of their own](#calls-in-modules-of-their-own) · [Types](#types) ·
@@ -77,6 +77,7 @@ once. After an error there is nothing to free, unless the row says so.
 | `[] ModelAnimation` | `unload_model_animations` | Yes |
 | `Font` | `unload_font` | No, but the texture of [a font of your own](fonts.md#fill-a-font-yourself) |
 | `Sound` | `unload_sound`, `unload_sound_alias` | No, `close_audio_device` does |
+| `AudioStream` | `unload_audio_stream` | No, `close_audio_device` does |
 | `Wave` | `unload_wave` | No |
 | `AutomationEventList` | `unload_automation_event_list` | No |
 | A list of paths | `unload_directory_files` | No |
@@ -926,13 +927,13 @@ above `max` gives `false` or an empty result. `distance` counts in lengths of
 
 ## Sound
 
-Guide: [Sound](README.md#sound). It works without a window. Volumes go from 0 to 1 and other
-numbers fail.
+Guide: [Sound](README.md#sound), [pause, pitch and pan](audio-streams.md#pause-pitch-and-pan). It
+works without a window. Volumes go from 0 to 1 and other numbers fail.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
 | `init_audio_device :: () -> bool, string` | Opens the output for sound. Fails if there is none or if it is already open. | `InitAudioDevice` |
-| `close_audio_device :: ()` | Stops and frees all sounds and closes the output. Without an open output it does no harm. | `CloseAudioDevice` |
+| `close_audio_device :: ()` | Stops and frees all sounds and streams and closes the output. Without an open output it does no harm. | `CloseAudioDevice` |
 | `is_audio_device_ready :: () -> bool` | Whether the output is open. | `IsAudioDeviceReady` |
 | `set_master_volume :: (volume: float32) -> bool, string` | Volume of everything. **Sound** | `SetMasterVolume` |
 | `get_master_volume :: () -> float32` | Volume of everything. 0 without an open output. | `GetMasterVolume` |
@@ -943,10 +944,41 @@ numbers fail.
 | `update_sound :: (sound: Sound, data: [] u8, frame_count: int) -> bool, string` | Stops the sound and replaces its first `frame_count` frames. `data` is `float32` with the channels of `sound.stream`. Aliases play it from their next start. Fails if the sound is not loaded, for more frames than it has and if `data` is too short. | `UpdateSound` |
 | `unload_sound :: (sound: Sound) -> bool, string` | Stops the sound and frees it. Fails if it is not loaded. | `UnloadSound` |
 | `unload_sound_alias :: (alias: Sound) -> bool, string` | Stops the second sound and frees it. Fails if it is not loaded. | `UnloadSoundAlias` |
-| `play_sound :: (sound: Sound) -> bool, string` | Plays the sound from its start, also if it still plays. Fails if it is not loaded. If the output does not take it, the sound that still played has stopped. | `PlaySound` |
+| `play_sound :: (sound: Sound) -> bool, string` | Plays the sound from its start, also if it still plays. Fails if it is not loaded. | `PlaySound` |
 | `stop_sound :: (sound: Sound) -> bool, string` | Stops the sound. Fails if it is not loaded. | `StopSound` |
-| `is_sound_playing :: (sound: Sound) -> bool` | Whether the sound still plays. | `IsSoundPlaying` |
+| `pause_sound :: (sound: Sound) -> bool, string` | Pauses the sound where it is, with a short fade. Does nothing to a silent sound. Fails if it is not loaded. | `PauseSound` |
+| `resume_sound :: (sound: Sound) -> bool, string` | Goes on after `pause_sound`. Fails if the sound is not loaded. | `ResumeSound` |
+| `is_sound_playing :: (sound: Sound) -> bool` | Whether the sound still plays. `false` during a pause. | `IsSoundPlaying` |
 | `set_sound_volume :: (sound: Sound, volume: float32) -> bool, string` | Volume of one sound. It stays for later plays. Fails if the sound is not loaded. | `SetSoundVolume` |
+| `set_sound_pitch :: (sound: Sound, pitch: float32) -> bool, string` | 1 is the recorded sound, 2 an octave higher and twice as fast. It stays for later plays. Fails if the sound is not loaded, and unless `pitch` is above 0 and up to 1000. | `SetSoundPitch` |
+| `set_sound_pan :: (sound: Sound, pan: float32) -> bool, string` | -1 is left, 0 the middle and 1 right. Numbers beyond count as the nearest end. It stays for later plays. Fails if the sound is not loaded. | `SetSoundPan` |
+
+## Audio streams
+
+Guide: [Streams, callbacks and effects](audio-streams.md). A stream plays samples that your
+program computes. All calls with a `stream` fail if it is not loaded.
+
+| Call | What it does | raylib |
+| --- | --- | --- |
+| `set_audio_stream_buffer_size_default :: (size: int)` | Frames in each buffer of the streams you load after it. 0 is the usual size. | `SetAudioStreamBufferSizeDefault` |
+| `load_audio_stream :: (sample_rate: int, sample_size: int, channels: int) -> AudioStream, string` | A stream with 8, 16 or 32 bits and 1 or 2 channels. Free it with `unload_audio_stream`. **Sound** | `LoadAudioStream` |
+| `is_audio_stream_valid :: (stream: AudioStream) -> bool` | Whether the stream is loaded. | `IsAudioStreamValid` |
+| `unload_audio_stream :: (stream: AudioStream) -> bool, string` | Stops the stream and frees it. Its callback and processors do not run any more. | `UnloadAudioStream` |
+| `update_audio_stream :: (stream: AudioStream, data: [] u8, frame_count: int) -> bool, string` | Fills a free buffer. Silence follows a short block. Fails if no buffer is free, for more frames than a buffer has and if `data` is too short. | `UpdateAudioStream` |
+| `is_audio_stream_processed :: (stream: AudioStream) -> bool` | Whether a buffer is free. | `IsAudioStreamProcessed` |
+| `play_audio_stream :: (stream: AudioStream) -> bool, string` | Starts with empty buffers, so fill them after this call. | `PlayAudioStream` |
+| `pause_audio_stream :: (stream: AudioStream) -> bool, string` | Pauses with a short fade. The buffers keep their samples. | `PauseAudioStream` |
+| `resume_audio_stream :: (stream: AudioStream) -> bool, string` | Goes on after `pause_audio_stream`. | `ResumeAudioStream` |
+| `is_audio_stream_playing :: (stream: AudioStream) -> bool` | Whether the stream plays, also while its buffers are empty. `false` during a pause. | `IsAudioStreamPlaying` |
+| `stop_audio_stream :: (stream: AudioStream) -> bool, string` | Stops the stream and empties its buffers. | `StopAudioStream` |
+| `set_audio_stream_volume :: (stream: AudioStream, volume: float32) -> bool, string` | Volume of one stream, from 0 to 1. | `SetAudioStreamVolume` |
+| `set_audio_stream_pitch :: (stream: AudioStream, pitch: float32) -> bool, string` | As `set_sound_pitch`. | `SetAudioStreamPitch` |
+| `set_audio_stream_pan :: (stream: AudioStream, pan: float32) -> bool, string` | As `set_sound_pan`. | `SetAudioStreamPan` |
+| `set_audio_stream_callback :: (stream: AudioStream, callback: AudioCallback, user_data: *void = null) -> bool, string` | The stream asks `callback` for its samples. `null` takes the callback away. The old one does not run any more. Fails in a callback. | `SetAudioStreamCallback` |
+| `attach_audio_stream_processor :: (stream: AudioStream, processor: AudioCallback, user_data: *void = null) -> bool, string` | `processor` changes the samples of one stream, or of a sound with `sound.stream`. It runs before volume and pan. | `AttachAudioStreamProcessor` |
+| `detach_audio_stream_processor :: (stream: AudioStream, processor: AudioCallback) -> bool, string` | Takes it away. It does not run any more. Fails if it is not attached and in a callback. | `DetachAudioStreamProcessor` |
+| `attach_audio_mixed_processor :: (processor: AudioCallback, user_data: *void = null) -> bool, string` | `processor` changes the sum of all sounds, before the master volume. **Sound** | `AttachAudioMixedProcessor` |
+| `detach_audio_mixed_processor :: (processor: AudioCallback) -> bool, string` | Takes it away. It does not run any more. Fails if it is not attached and in a callback. **Sound** | `DetachAudioMixedProcessor` |
 
 ## Waves
 
@@ -1222,7 +1254,7 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `Ray :: struct { position: Vector3; direction: Vector3; }` | A start and a direction. | `Ray` |
 | `RayCollision :: struct { hit: bool; distance: float32; point: Vector3; normal: Vector3; }` | Where a ray hit, how far away, and the direction out of the surface. | `RayCollision` |
 | `BoundingBox :: struct { min: Vector3; max: Vector3; }` | Two opposite corners of a box. | `BoundingBox` |
-| `AudioStream :: struct { id: u64; sample_rate: u32; sample_size: u32; channels: u32; }` | Rate, bits and channels of a sound. | `AudioStream` |
+| `AudioStream :: struct { id: u64; sample_rate: u32; sample_size: u32; channels: u32; }` | Rate, bits and channels of a sound or a stream. | `AudioStream` |
 | `Sound :: struct { stream: AudioStream; frame_count: u32; }` | A loaded sound. Its length in seconds is `frame_count` divided by `stream.sample_rate`. | `Sound` |
 | `Wave :: struct { frame_count: u32; sample_rate: u32; sample_size: u32; channels: u32; data: [] u8; allocator: Allocator; }` | A sound in memory. A frame has one sample for each channel. A wave without an `allocator` borrows its samples. | `Wave` |
 | `KeyState :: struct { pressed: bool; held: bool; released: bool; press_count: u32; }` | What `key_state` and its relatives give. | Not in raylib |
@@ -1245,6 +1277,7 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `LoadFileTextCallback :: #type (file_name: string, user_data: *void) -> text: string, ok: bool` | For `set_load_file_text_callback`. Return a copy from the allocator of the context, because the caller frees it. | `LoadFileTextCallback` |
 | `SaveFileTextCallback :: #type (file_name: string, text: string, user_data: *void) -> bool` | For `set_save_file_text_callback`. | `SaveFileTextCallback` |
 | `TraceLogCallback :: #type (level: TraceLogLevel, message: string)` | For `set_trace_log_callback`. `message` is in temporary storage. | `TraceLogCallback` |
+| `AudioCallback :: #type (buffer_data: *void, frames: u32, user_data: *void)` | For `set_audio_stream_callback` and the `attach` calls. It runs on another thread and [may not do everything](audio-streams.md#what-a-callback-may-do). A processor gets two `float32` for each frame. | `AudioCallback` |
 
 ## Enums
 

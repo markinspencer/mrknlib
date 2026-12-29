@@ -127,7 +127,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
-| Sound | [Sound](#sound), [waves](waves.md) |
+| Sound | [Sound](#sound), [streams, callbacks and effects](audio-streams.md), [waves](waves.md) |
 | Files and data | [Characters and strings](strings.md), [file contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
 | Renderers | [Vulkan, Direct3D 12 and shaders](renderers.md) |
 
@@ -434,7 +434,7 @@ main :: () {
 | Call | What it does |
 | --- | --- |
 | `ok, error := init_audio_device()` | Opens the default output |
-| `close_audio_device()` | Stops and frees every sound and closes the output |
+| `close_audio_device()` | Stops and frees every sound and stream and closes the output |
 | `is_audio_device_ready()` | Whether the output is open |
 | `ok, error := set_master_volume(volume)`, `get_master_volume()` | The volume of everything |
 | `sound, error := load_sound(file_name)` | Loads a WAV, OGG, MP3, QOA or FLAC file |
@@ -443,10 +443,16 @@ main :: () {
 | `alias, error := load_sound_alias(sound)` | A second sound that shares the samples |
 | `ok, error := play_sound(sound)` | Plays the sound from its start |
 | `ok, error := stop_sound(sound)` | Stops the sound |
-| `is_sound_playing(sound)` | Whether samples are still waiting to be mixed |
+| `ok, error := pause_sound(sound)`, `resume_sound(sound)` | [Pauses the sound](audio-streams.md#pause-pitch-and-pan) and goes on from the same place |
+| `is_sound_playing(sound)` | Whether the sound plays. It does not during a pause. |
 | `ok, error := set_sound_volume(sound, volume)` | The volume of one sound |
+| `ok, error := set_sound_pitch(sound, pitch)` | 2 is an octave higher and twice as fast, 0.5 an octave lower |
+| `ok, error := set_sound_pan(sound, pan)` | -1 is left, 0 the middle and 1 right |
 | `is_sound_valid(sound)` | Whether the sound is loaded |
 | `ok, error := unload_sound(sound)`, `unload_sound_alias(alias)` | Stops the sound and frees it |
+
+The guide to [streams, callbacks and effects](audio-streams.md) shows how to play samples that your
+program computes, and how to change a sound with your own code.
 
 ### Playback and volume
 
@@ -479,7 +485,7 @@ from before that stays invalid when you open the device again.
 
 Volumes run from 0 to 1 and start at 1. A volume stays with its sound for later
 plays, and an alias has its own. Other numbers return an error and change
-nothing. Lower the volumes if sounds that overlap distort.
+nothing. If many sounds overlap, [the sum can get too loud](audio-streams.md#when-it-gets-too-loud).
 
 `sound.frame_count` is the length in samples per channel.
 `sound.stream.sample_rate` and `sound.stream.channels` describe the file. The
@@ -508,4 +514,4 @@ To change, save or make a sound, use a [wave](waves.md). It needs no open device
 | --- | --- |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
-| Sound | Music, pitch, pan and pause |
+| Sound | Music |

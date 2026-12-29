@@ -33,8 +33,10 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `RayCollision`, `BoundingBox` | The same names | Both | R6 | The same fields. |
 | `Sound` | `Sound` | Both | R7 | `stream` and `frame_count`. |
 | `Wave` | `Wave` | Both | R7 | The same fields. `data` is a `[] u8`. A wave also remembers its allocator. |
-| `AudioStream`, `Music`, `AudioCallback` | | Later | R7 | `AudioStream` exists as a part of `Sound` and has no calls yet. Check seek position, buffer size, callback lifetime and final silence. |
-| `rAudioBuffer`, `rAudioProcessor` | | Later | R7 | These are opaque in C. Verify equivalent lifetimes through public stream operations. |
+| `AudioStream` | `AudioStream` | Both | R7 | An `id` instead of pointers. Rate, bits and channels as in raylib. |
+| `AudioCallback` | `AudioCallback` | Both | R7 | Has `user_data` as a third parameter. [Under load](../../../verification/scenarios/audio-streams.md#threads-under-load) the old callback never runs after a change. |
+| `Music` | | Later | R7 | Check seek position, buffer size and final silence. |
+| `rAudioBuffer`, `rAudioProcessor` | | Both | R7 | Opaque in C. Here they stay inside the library, behind `stream.id`. |
 | `VrDeviceInfo`, `VrStereoConfig` | The same names | Later | R8 | The types exist, their calls return an error for now. Confirm two eye transforms, viewports and distortion parameters with known device inputs. |
 
 ## Options and flags
