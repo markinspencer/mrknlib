@@ -27,9 +27,13 @@ draw_text("GAME PAUSED", left, 200, 40, GRAY);
 | `draw_text(text, x, y, font_size, color)` | Draws with the built-in font. `x` and `y` are the top left corner. The space between two characters is a tenth of the size. |
 | `draw_text(font, text, position, font_size, spacing, tint)` | Draws with a font of your choice. `spacing` is extra space between two characters in pixels. |
 | `draw_text(font, text, position, origin, rotation, font_size, spacing, tint)` | Places the point `origin` of the text at `position` and turns the text around it. `rotation` is in degrees, clockwise. |
+| `draw_text_codepoint(font, codepoint, position, font_size, tint)` | Draws [one character](#single-characters). |
+| `draw_text_codepoints(font, codepoints, position, font_size, spacing, tint)` | Draws [a list of characters](#single-characters) like a text. |
+| `set_text_line_spacing(spacing)` | Changes [the space between two lines](#space-between-lines). |
 | `draw_fps(x, y)` | Draws the frame rate. It is green, orange below 30 and red below 15. |
 | `measure_text(text, font_size)` | Width in whole pixels with the built-in font. The number is raylib's. |
 | `measure_text(font, text, font_size, spacing)` | Width and height as a `Vector2`. Zero for an empty text or a font that is not loaded. |
+| `measure_text_codepoints(font, codepoints, font_size, spacing)` | The same for a list of characters. |
 | `measure_text_lines(font, text, font_size, spacing)` | `TextMetrics` with width, height, first baseline, line height, number of lines and number of replaced characters, then the error. An empty text has one line. |
 | `get_font_default()` | The built-in font for calls that take a font. |
 | `load_font(file_name)` | Loads a [font file](#font-files). TrueType and OpenType files get size 32. |
@@ -48,7 +52,8 @@ draw_text("GAME PAUSED", left, 200, 40, GRAY);
 | `export_font_as_code(font, file_name)` | Writes a font [as Jai source](#export-a-font-as-source). |
 
 The drawing calls return whether they worked and a reason. `tint` is `WHITE`
-when you leave it out. Draw between `begin_drawing` and `end_drawing`.
+when you leave it out. Draw between `begin_drawing` and `end_drawing`. To write
+into an `Image` instead, use [`image_draw_text`](image-painting.md#write-text).
 
 ## Font size
 
@@ -71,8 +76,46 @@ to a call with `spacing`, use a tenth of the size.
 draw_text(get_font_default(), "Ready", .{20, 80}, 30, 3, MAROON);
 ```
 
-Each line starts `font_size` plus 2 pixels below the one before. A line break is
-LF, CR or both together.
+## Space between lines
+
+A line break is LF, CR or both together. Each line starts `font_size` plus 2 pixels
+below the one before. `set_text_line_spacing` puts another number in place of the 2.
+
+```jai
+set_text_line_spacing(12);
+draw_text("First line\nSecond line", 20, 20, 20, DARKBLUE);
+set_text_line_spacing(2);
+```
+
+The number counts for every font and for all calls that follow, until you set another
+one. Measuring and [text in images](image-painting.md#write-text) use it too. With 0
+the lines touch, and a negative number moves them into each other.
+
+## Single characters
+
+`load_codepoints` turns a text into [a list of characters](strings.md#characters).
+`draw_text_codepoints` draws such a list, or a part of it, exactly as `draw_text`
+draws the text. This shows ten letters more every second:
+
+```jai
+story := load_codepoints("Once upon a time\nthere was a small game.");
+defer array_free(story);
+```
+
+```jai
+shown := min(cast(s64) (get_time() * 10), story.count);
+draw_text_codepoints(font, array_view(story, 0, shown), .{20, 20}, 32, 1, DARKBLUE);
+```
+
+`draw_text_codepoint` draws one character. `position` is the top left corner of its
+line, as for a text with one letter.
+
+```jai
+draw_text_codepoint(font, #char "A", .{20, 200}, 64, MAROON);
+```
+
+This call knows no spaces and lines. A line break or a tab appears as `?`, as in
+raylib, because fonts have no picture for them.
 
 ## Characters
 

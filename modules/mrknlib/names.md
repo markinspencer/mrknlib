@@ -299,8 +299,8 @@ limit: (int) = set_target_fps;
 | `Text_Metrics` | `TextMetrics`. `width`, `height`, `first_baseline` and `line_height` are `float32`. `line_count` and `fallback_count` are still `s64`. |
 
 `xx (font.base_size * 2)` as `font_size` and 0 as `spacing` is the old scale 2.
-Lines are 2 pixels further apart, as in raylib. For the old distance draw each line
-by itself.
+Lines are 2 pixels further apart, as in raylib. `set_text_line_spacing(0)` brings the
+old distance back.
 A TrueType size means the full line height now, so the same number gives
 smaller letters than before.
 
