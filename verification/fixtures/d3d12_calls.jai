@@ -52,6 +52,8 @@ traced_ID3D12GraphicsCommandList_IASetVertexBuffers :: (commands: *ID3D12Graphic
     print("TRACE vertex_buffers % %", commands, first);
     for index: 0..cast(s64) count - 1 print(" %", ifx views then views[index].BufferLocation else 0);
     print("\n");
+    if views for index: 0..cast(s64) count - 1
+        if views[index].BufferLocation && !views[index].StrideInBytes print("TRACE repeated % %\n", commands, first + xx index);
     ID3D12GraphicsCommandList_IASetVertexBuffers(commands, first, count, views);
 }
 

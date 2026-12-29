@@ -193,7 +193,7 @@ $package = Join-Path $run.FullName 'package'
 $traced = Join-Path $run.FullName 'traced-modules'
 powershell.exe -NoProfile -File tools\build-shaders.ps1 -Backend d3d12 -OutputDirectory $package
 if ($LASTEXITCODE) { throw 'Shader build failed' }
-python -B verification/fixtures/lighting_trace.py stage trace $traced
+python -B verification/fixtures/solid_mesh.py stage trace $traced
 if ($LASTEXITCODE) { throw 'Trace staging failed' }
 jaic verification/fixtures/effects.jai -import_dir modules -exe "$package\effect-check.exe" - mrkn_backend=d3d12
 if ($LASTEXITCODE) { throw 'Fixture build failed' }

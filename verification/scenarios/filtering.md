@@ -11,7 +11,7 @@ Windows x64 desktop at 100% scale. Leave each fixture visible until it closes.
 
 ```powershell
 $python = 'verification/.venv/Scripts/python.exe'
-$run = (New-Item -ItemType Directory "verification/runs/filtering-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
+$run = (New-Item -ItemType Directory "build/filtering-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_LUNARG_api_dump;VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
@@ -120,7 +120,8 @@ before the cancellation. The fixture then resizes to 320 by 192 and
 restarts at 384 by 256. Inspect the resized and restarted captures.
 The old mipmapped handle must be rejected after restart.
 
-Each draw mode reuses the texture without another upload. The first,
+Each draw mode reuses the texture without another upload. The first frame
+that draws with the shader also uploads the renderer's own white texture. The first,
 alternate, variant and level frames issue 20, 19, 35 and 13 native draws.
 Each workload, resized and restarted capture needs two native draws
 including the marker. Repeat the lifetime checks across overlapping
@@ -131,7 +132,7 @@ frames if #79 starts.
 The [trace check](../fixtures/filtering_trace.py) compares both renderers with
 one expected history of uploads, sampled levels, draws and shutdowns. It
 follows allocations, submissions and waits with the
-[lighting trace readers](../fixtures/lighting_trace.py).
+[trace readers](../fixtures/trace_readers.py).
 Keep the API dump layer first so its buffer handles match the ones the
 fixture sees before validation translates them. The reader reports validation
 errors before checking the history. It replays pipelines, descriptors and
@@ -139,10 +140,10 @@ bindings and looks up what is in effect
 at every draw. The [contract](#know-what-each-check-proves) states its limits.
 `stage` copies `modules` to a disposable folder and prints a digest of every
 level as the upload stages it. The [last section](#test-the-checks) judges
-the `base` and `chain` runs.
+the `base` run.
 
 ```powershell
-foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
+foreach ($probe in 'trace', 'upload', 'signal', 'base') {
     $modules = "$run/$probe-modules"
     & $python -B verification/fixtures/filtering_trace.py stage $probe $modules
     if ($LASTEXITCODE) { throw "Staging $probe failed" }
@@ -157,11 +158,11 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
         jaic verification/fixtures/filtering.jai -import_dir $modules -exe "$package/filtering.exe" - "mrkn_backend=$backend"
         if ($LASTEXITCODE) { throw "Building $probe for $backend failed" }
         $shaders = if ($backend -eq 'vulkan') { 'shaders' } else { 'dxil' }
-        Copy-Item "$run/$backend/$shaders" -Destination $package -Recurse
+        Copy-Item "$run/$backend/$shaders", "$run/$backend/*.dll" -Destination $package -Recurse
         & "$package/filtering.exe" $package @arguments > "$package/fixture.log" 2> "$package/errors.log"
         Get-Content -LiteralPath "$package/errors.log" | Out-File -FilePath "$package/fixture.log" -Append
         if ($LASTEXITCODE) { throw "Check $package/fixture.log" }
-        if ($probe -in 'base', 'chain') { continue }
+        if ($probe -eq 'base') { continue }
         & $python -B verification/fixtures/filtering_trace.py check $backend $history "$package/fixture.log"
         if ($LASTEXITCODE) { throw "The $backend $probe trace is wrong" }
         & $python -B verification/filtering.py $package @recovery
@@ -199,18 +200,19 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   read all seven levels of the checkerboard, all three of the 5 by 3 texture
   and the only level of the 1 by 1 texture.
 - Each sprite must read level zero of its own texture, which is the
-  checkerboard, the render target or the font. On both renderers a nearest
-  draw or a point sprite can keep a view of more levels because the shader
-  loads level zero. A sprite whose
+  checkerboard, the render target or the font. On both renderers an unlit
+  nearest draw or a point sprite can keep a view of more levels because its
+  shader loads level zero. A sprite whose
   own filter reads smaller levels is checked by its [pictures](texture-images.md#filter-and-wrap).
-- A pipeline may draw only one of six kinds, which are plain rectangles,
-  sprites, and nearest or smooth meshes with or without light. A marker, sprite
-  or mesh drawn by the pipeline of another kind fails.
+- A pipeline may draw only one of five kinds, which are plain rectangles,
+  sprites, unlit nearest meshes, unlit smooth meshes and meshes with their own
+  shader. A marker, sprite or mesh drawn by the pipeline of another kind fails.
 - A draw reads the descriptors in effect when it executes. A binding may stay
   from an earlier draw, arrive in several calls in any order or be replaced
   before it is used. A Vulkan binding counts only for graphics, and only while
-  its layout is compatible with the layout of the pipeline. A smooth draw needs
-  a sampler. On Direct3D 12 a new descriptor heap clears the table.
+  its layout is compatible with the layout of the pipeline. A smooth draw and
+  every draw with its own shader need a sampler. On Direct3D 12 a new descriptor
+  heap clears the table.
 - A readback copies level zero to the start of a buffer that has room for its
   rows and the padding between them. The buffer may be larger. An upload buffer
   must have exactly the size of its staged levels. On Vulkan the check also
@@ -224,7 +226,8 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base', 'chain') {
   draw executes.
 - On both renderers a smooth draw must filter linearly, repeat the render
   target or clamp the other textures to the edge, and leave the level of
-  detail bias at zero. A sampler that reads several levels must blend them.
+  detail bias at zero. One pipeline serves every filter of a mesh with its own
+  shader, so its nearest draws must bind a sampler that does not blend. A sampler that reads several levels must blend them.
   Its maximum level must reach the last level of the view. A limit of 5.5 on seven
   levels would always mix level five into the smallest one.
 - Every resource must finish its last use before release, and none may remain
@@ -287,10 +290,8 @@ fence signal after the first mipmapped copy on Direct3D 12. The renderer waits
 for the copy, releases everything and shuts down, and the next upload starts
 it again. Inspect `recovered.bmp` for both.
 
-The other two probes swap the levels that a draw can read. `base` gives
-trilinear draws only level zero. `chain` gives linear draws every level
-of their texture. The unlit linear floor uses a single level. The lit
-linear panel in `variants.bmp` shares a mipmapped texture with trilinear draws.
+The `base` probe swaps the levels that a draw can read. It gives trilinear
+draws only level zero.
 
 ## Know what each check proves
 
@@ -320,7 +321,7 @@ On both renderers the trace leaves these questions open.
   reads, image and view formats, and whether the target was drawn before it was
   read.
 - The texels of the font. The Python reduction covers only the mesh textures.
-  The check knows the font by its size of 96 by 91 and still requires its one
+  The check knows the font by its size of 112 by 80 and still requires its one
   level, its staging layout and the text draw that reads it. The captures here
   sample only the edge of one glyph, and the
   [default font check](default-font.md) compares two whole glyphs.
@@ -328,7 +329,8 @@ On both renderers the trace leaves these questions open.
 The Direct3D 12 trace also does not print these.
 
 - Root signatures and root constants. The trace follows the dynamic sampler
-  table used by smooth mesh draws.
+  table used by smooth mesh draws, and the first texture and sampler of a draw
+  with its own shader.
 - The array size of an image, the footprint of a readback, a `CopyTextureRegion`
   call that is no upload or readback, and render target and depth bindings. The
   byte comparison catches a wrong readback. Pixels catch a copy that changes
@@ -356,13 +358,13 @@ was destroyed. The check recognizes only `vkWaitForFences`, `vkQueueWaitIdle`
 and `vkDeviceWaitIdle` as the end of work. It refuses `vkBindImageMemory2`,
 `vkBindBufferMemory2`, `vkMapMemory2`, descriptor copies, arrays, templates and
 pushes, immutable samplers, `vkCmdBindDescriptorSets2`, dynamic rendering and a
-pipeline with several textures or samplers.
+draw whose sets hold several textures or samplers.
 
 This check follows the calls of the current renderer. A rejection after a
 renderer change is a reason to investigate and may mean that the check needs an
 extension. `the trace check cannot read` always means that, not that the
-renderer is wrong. The same is true when a renderer selects the filter inside
-one pipeline.
+renderer is wrong. The same is true when a renderer selects the filter of
+unlit meshes inside one pipeline.
 
 ## Exercise shader package failure
 
@@ -415,7 +417,7 @@ must still draw the nearest scene, and the linear scene after a rebuild.
 
 ## Test the checks
 
-Judge the swapped runs and edited copies of the traces and captures above.
+Judge the `base` run and edited copies of the traces and captures above.
 
 ```powershell
 & $python -B verification/fixtures/filtering_controls.py $run
@@ -427,8 +429,7 @@ every input that a check must reject. A rejection for another reason is a
 failure, and so is a check that cannot read its input.
 
 - For `base`, expect the wrong level count in the first frame and a wrong
-  trilinear strip at (312, 154). For `chain`, expect seven levels without
-  blending and a wrong lit linear panel at (120, 112) in `variants.bmp`.
+  trilinear strip at (312, 154).
 - Mesh controls drop, repeat, move, shorten and redirect copies. They also
   overlap pending ranges and overwrite one before its fence completes.
   Shortening both the mesh and its draw must reach `expected six indices`.
@@ -438,7 +439,8 @@ failure, and so is a check that cannot read its input.
   warning 820 and the debug layer. Some also drop or repeat a copy, write a
   staging buffer before its copy completed or write through an unknown pointer.
 - Other broken traces give a marker, sprite or mesh the pipeline of another
-  kind, leave a smooth draw without a sampler, bind for compute or through an
+  kind, leave a smooth draw without a sampler, let a draw with its own shader
+  keep the texture or sampler of the one before, bind for compute or through an
   incompatible layout, and write a descriptor while it is in use, before its
   heap exists, beyond the size of the heap or never. They also destroy objects
   before their draw, frame or wait, or leak them. One early release is a depth

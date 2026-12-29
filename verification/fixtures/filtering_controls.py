@@ -16,9 +16,10 @@ ROOT = Path(__file__).parents[2]
 PIXELS = Path(__file__).parents[1] / "filtering.py"
 FIRST, VARIANTS, LINEAR, RESTARTED = "BEGIN first", "BEGIN variants", "BEGIN linear", "BEGIN restarted"
 SPRITE_DRAW, TARGET_DRAW, TEXT_DRAW, MARKER_DRAW = range(16, 20)
-NEAREST_DRAW, REPEATED_DRAW, LATER_NEAREST_DRAW = 1, 2, 13
-LINEAR_DRAWS, TRILINEAR_DRAW, LIT_DRAW, REDUCED_SPRITE_DRAW = (3, 5, 8, 10, 11, 14), 4, 5, 39
-SOURCES = {"checker": (FIRST, 1), "target": (FIRST, 7), "font": (FIRST, TEXT_DRAW), "white": (VARIANTS, 37)}
+NEAREST_DRAW, REPEATED_DRAW, LATER_NEAREST_DRAW, LATER_LINEAR_DRAW = 1, 2, 13, 14
+LINEAR_DRAW, TRILINEAR_DRAW, LIT_DRAW, LIT_TRILINEAR_DRAW = range(3, 7)
+LIT_NEAREST_DRAW, WHITE_DRAW, REDUCED_SPRITE_DRAW = 18, 31, 33
+SOURCES = {"checker": (FIRST, 1), "target": (FIRST, 7), "font": (FIRST, TEXT_DRAW), "white": (VARIANTS, WHITE_DRAW)}
 IMAGE, STAGED, STAGING = "TEXTURE2D 64x64", 16384, r"BUFFER \d+x1"
 TEXELS = 4 * sum(4 ** level for level in range(7))
 NEAREST_MODE, LINEAR_MODE = "VK_SAMPLER_MIPMAP_MODE_NEAREST", "VK_SAMPLER_MIPMAP_MODE_LINEAR"
@@ -95,6 +96,9 @@ class Log:
 
     def repeat(self, index):
         self.entries.insert(index, self.entries[index])
+
+    def keep_lit_texture(self):
+        self.rebind(LIT_TRILINEAR_DRAW, self.binding(FIRST, LIT_DRAW))
 
     def drop_draw(self):
         del self.entries[self.draw(FIRST, MARKER_DRAW)]
@@ -211,11 +215,22 @@ class D3d12(Log):
         self.entries[index] = " ".join(fields) + "\n"
 
     def drop_sampler(self):
-        del self.entries[self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAWS[0]))]
+        del self.entries[self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAW))]
 
     def swap_sampler(self):
-        source = self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAWS[0]))
+        source = self.last("TRACE sampling ", self.draw(FIRST, LINEAR_DRAW))
         self.entries[self.last("TRACE sampling ", self.draw(FIRST, TRILINEAR_DRAW))] = self.entries[source]
+
+    def filter_nearest_shading(self):
+        slot = self.entries[self.last("TRACE sampling ", self.draw(VARIANTS, LIT_NEAREST_DRAW))].split()[-1]
+        self.write(self.index(f"TRACE sampler {slot} "), r"^TRACE sampler \S+ ", "MIN_MAG_LINEAR_MIP_POINT")
+
+    def repeat_vertices(self, slot):
+        draw = self.draw(FIRST, LIT_DRAW)
+        self.entries.insert(draw, f"TRACE repeated {self.entries[draw].split()[2]} {slot}\n")
+
+    def advance_constants(self):
+        del self.entries[self.last("TRACE repeated ", self.draw(FIRST, LIT_DRAW))]
 
     BIND, SELECT = "TRACE table ", "TRACE select "
     DRAWS, WAIT, SUBMIT = ("TRACE vertices ", "TRACE indexed "), "TRACE complete ", "TRACE execute "
@@ -271,7 +286,7 @@ class D3d12(Log):
         self.entries[first:end] = self.entries[first:end][::-1]
 
     def reuse_staging(self):
-        later = self.index(f"{VARIANTS}\n")
+        later = self.index(f"{FIRST}\n")
         self.relabel("BUFFER", later, "kept")
         released, _ = self.relabel("BUFFER", self.created(*ONE), "kept")
         del self.entries[self.index("TRACE create kept", later)], self.entries[released]
@@ -421,8 +436,11 @@ class Vulkan(Log):
         return self.listing(entry, "pDescriptorSets", "VkDescriptorSet", handles, descriptorSetCount=len(handles), firstSet=first,
                             layout=layout or self.smooth_layout(), pipelineBindPoint=f"VK_PIPELINE_BIND_POINT_{point}")
 
+    def smooth_layout_call(self):
+        return self.call("vkCreatePipelineLayout", setLayoutCount=2, pushConstantRangeCount=2)
+
     def smooth_layout(self):
-        return field(self.entries[self.call("vkCreatePipelineLayout", setLayoutCount=2)], "pPipelineLayout")
+        return field(self.entries[self.smooth_layout_call()], "pPipelineLayout")
 
     def binding(self, marker, position):
         handles, layout = self.sets(marker, position)
@@ -435,8 +453,17 @@ class Vulkan(Log):
 
     def swap_sampler(self):
         (texture, _), _ = self.sets(FIRST, TRILINEAR_DRAW)
-        (_, sampler), _ = self.sets(FIRST, LINEAR_DRAWS[0])
+        (_, sampler), _ = self.sets(FIRST, LINEAR_DRAW)
         self.rebind(TRILINEAR_DRAW, self.bind(0, texture, sampler))
+
+    def filter_nearest_shading(self):
+        self.set(self.call("vkCreateSampler", magFilter="VK_FILTER_NEAREST"), magFilter="VK_FILTER_LINEAR", minFilter="VK_FILTER_LINEAR")
+
+    def write_no_shaded_texture(self):
+        draw = self.draw(FIRST, LIT_DRAW)
+        (_, textures), _ = self.sets(FIRST, LIT_DRAW)
+        del self.entries[next(index for index in reversed(range(draw))
+                              if self.entries[index].startswith("vkUpdateDescriptorSets(") and textures in self.entries[index])]
 
     def bind_apart(self, position, *order):
         handles, _ = self.sets(FIRST, position)
@@ -456,7 +483,7 @@ class Vulkan(Log):
         self.rebind(TRILINEAR_DRAW, self.bind(0, *reversed(handles)))
 
     def bind_through_another_layout(self, changes, binds):
-        created, known = self.call("vkCreatePipelineLayout", setLayoutCount=2), self.smooth_layout()
+        created, known = self.smooth_layout_call(), self.smooth_layout()
         destroyed = self.call("vkDestroyPipelineLayout", created, pipelineLayout=known)
         for index in destroyed, created:
             self.entries.insert(index + 1, self.entries[index].replace(known, "other"))
@@ -466,10 +493,11 @@ class Vulkan(Log):
         self.rebind(TRILINEAR_DRAW, *(self.bind(first, *map(handles.__getitem__, chosen), layout=layout) for first, chosen, layout in binds))
 
     def share_layout(self):
-        shared, layout = self.call("vkCreatePipelineLayout", setLayoutCount=2), self.smooth_layout()
+        shared, layout = self.smooth_layout_call(), self.smooth_layout()
+        shading = field(self.entries[self.call("vkCreatePipelineLayout", pushConstantRangeCount=0)], "pPipelineLayout")
         for index in range(shared, self.call("vkDestroyPipelineLayout", shared, pipelineLayout=layout)):
             entry = self.entries[index]
-            if entry.startswith("vkCreateGraphicsPipelines(") and layout != field(entry, "layout"):
+            if entry.startswith("vkCreateGraphicsPipelines(") and field(entry, "layout") not in (layout, shading):
                 self.set(index, layout=layout)
 
     def written(self, index, key):
@@ -570,8 +598,8 @@ class Vulkan(Log):
             f"        pDescriptorSets[0]: const VkDescriptorSet = {held}\n"))
 
     def upload_in_frame(self, before):
-        self.relabel("BUFFER", self.index(f"{VARIANTS}\n"), "kept")
-        copy = self.last("vkCmdCopyBufferToImage(", self.draw(VARIANTS, 0))
+        self.relabel("BUFFER", self.index(f"{FIRST}\n"), "kept")
+        copy = self.last("vkCmdCopyBufferToImage(", self.draw(FIRST, 0))
         begun, ended, submitted = self.last(self.BEGUN, copy), self.index("vkEndCommandBuffer(", copy), self.index(self.SUBMIT, copy)
         staging = Allocation(self, "Buffer", self.call_before("vkCreateBuffer", copy, pBuffer=field(self.entries[copy], "srcBuffer")))
         waited = self.index("vkResetFences(", self.index(self.SUBMIT, submitted + 1))
@@ -581,6 +609,10 @@ class Vulkan(Log):
         del self.entries[begun:submitted + 1]
         place = self.index(before, self.index(self.BEGUN, begun))
         self.entries[place:place] = commands
+
+    def upload_after_draw(self):
+        self.read_instead(NEAREST_DRAW, "white")
+        self.upload_in_frame("vkEndCommandBuffer(")
 
     def fail(self, name, retried):
         index = self.call(name)
@@ -622,7 +654,7 @@ class Vulkan(Log):
         self.entries[copy] = "".join([head, *ordered, "\n"])
 
     def reuse_staging(self):
-        later = self.index(f"{VARIANTS}\n")
+        later = self.index(f"{FIRST}\n")
         self.relabel("BUFFER", later, "kept")
         destroyed, _ = self.relabel("BUFFER", self.created(*ONE), "kept")
         freed, created = self.call("vkFreeMemory", destroyed, memory="kept-1"), self.call("vkCreateBuffer", later)
@@ -923,10 +955,14 @@ BROKEN = [
     ("target sprite that keeps the checker binding", lambda log: log.rebind(TARGET_DRAW), misread(FIRST, {TARGET_DRAW: SPRITE})),
     ("sprites drawn by the untextured pipeline", lambda log: log.draw_sprites_without_texture(), borrowed(SPRITE_DRAW, 0)),
     ("marker drawn by the sprite pipeline", lambda log: log.draw_like(MARKER_DRAW, SPRITE_DRAW), borrowed(MARKER_DRAW, SPRITE_DRAW)),
-    ("linear draw with the nearest pipeline", lambda log: log.draw_like(LINEAR_DRAWS[0], NEAREST_DRAW), borrowed(LINEAR_DRAWS[0], NEAREST_DRAW)),
-    ("later nearest draw with the linear pipeline", lambda log: log.draw_like(LATER_NEAREST_DRAW, LINEAR_DRAWS[0]),
-     borrowed(LATER_NEAREST_DRAW, LINEAR_DRAWS[0])),
-    ("lit draw with the unlit pipeline", lambda log: log.draw_like(LIT_DRAW, LINEAR_DRAWS[0]), borrowed(LIT_DRAW, LINEAR_DRAWS[0])),
+    ("linear draw with the nearest pipeline", lambda log: log.draw_like(LINEAR_DRAW, NEAREST_DRAW), borrowed(LINEAR_DRAW, NEAREST_DRAW)),
+    ("later nearest draw with the linear pipeline", lambda log: log.draw_like(LATER_NEAREST_DRAW, LINEAR_DRAW),
+     borrowed(LATER_NEAREST_DRAW, LINEAR_DRAW)),
+    ("lit draw with the unlit pipeline", lambda log: log.draw_like(LIT_DRAW, LINEAR_DRAW),
+     f"(?:{borrowed(LIT_DRAW, LINEAR_DRAW)}|an indexed draw has no texture)"),
+    ("lit draw with the texture of the one before", lambda log: log.keep_lit_texture(), misread(FIRST, {LIT_TRILINEAR_DRAW: (*BASE, 1)})),
+    ("nearest lit draw with a linear sampler", lambda log: log.filter_nearest_shading(),
+     re.escape(f"draw {LIT_NEAREST_DRAW} in variants (lit nearest) uses the wrong texture filter")),
     ("draw missing", lambda log: log.drop_draw(), "first has 19 draws, expected 20"),
     ("extra draw", lambda log: log.repeat(log.draw(FIRST, MARKER_DRAW)), "first has 21 draws, expected 20"),
     ("draw of only one triangle", lambda log: log.count_indices(3), "a draw of 3 indices reads a mesh that holds 6"),
@@ -1004,6 +1040,9 @@ VALID_D3D12 = [
     ("unused descriptor written again before the wait", lambda log: log.describe_again(False)),
 ]
 BROKEN_D3D12 = [
+    ("lit mesh whose vertices never advance", lambda log: log.repeat_vertices(5), "a draw reads no vertices"),
+    ("constants of a lit draw that advance with its vertices", lambda log: log.advance_constants(),
+     r"a draw takes indices from resource \d+, BUFFER 104x1, but vertices from resource \d+, BUFFER \d+x1, at byte \d+"),
     ("image one byte smaller than its texels", lambda log: log.set_image_bytes(TEXELS - 1),
      f"{IMAGE} holds {TEXELS} texel bytes in an image of {TEXELS - 1} bytes"),
     ("level 1 copied with twice its row pitch", lambda log: log.copy_level(1, "pitch", 512), miscopied(IMAGE, 1, 16384, 32, 32, 512)),
@@ -1050,7 +1089,7 @@ VALID_VULKAN = [
     ("checker sprite that keeps the trilinear binding", lambda log: log.rebind(SPRITE_DRAW)),
     ("texture bound before its sampler", lambda log: log.bind_apart(TRILINEAR_DRAW, 0, 1)),
     ("sampler bound before its texture", lambda log: log.bind_apart(TRILINEAR_DRAW, 1, 0)),
-    ("sampler bound beside a kept texture", lambda log: log.bind_apart(6, 1)),
+    ("sampler bound beside a kept texture", lambda log: log.bind_apart(LATER_LINEAR_DRAW, 1)),
     ("compute binding after the graphics binding", lambda log: log.bind_for_compute(TRILINEAR_DRAW, True)),
     ("binding replaced through the layout of its pipeline",
      lambda log: log.bind_through_another_layout(CONSTANTS, [(0, (0, 1), "other"), (0, (0, 1), None)])),
@@ -1068,6 +1107,7 @@ VALID_VULKAN = [
     ("sampler zeros printed with a fraction", lambda log: log.set_sampler(LINEAR_MODE, mipLodBias="0.0", minLod="0.0")),
 ]
 BROKEN_VULKAN = [
+    ("lit draw whose texture was never written", lambda log: log.write_no_shaded_texture(), "an indexed draw has no texture"),
     ("image allocation of 1024 bytes", lambda log: log.allocate("image", 1024),
      rf"{IMAGE} needs \d+ bytes at byte 0 of a memory allocation of 1024"),
     ("image allocation one byte too small", lambda log: log.allocate("image", extra=-1),
@@ -1110,7 +1150,7 @@ BROKEN_VULKAN = [
     ("trilinear sampler that reads only level 0", lambda log: log.set_sampler(LINEAR_MODE, maxLod=0), with_levels(1)),
     ("trilinear sampler that reads the nearest level", lambda log: log.set_sampler(LINEAR_MODE, mipmapMode=NEAREST_MODE),
      "a sampler reads 7 levels without blending them"),
-    ("bilinear sampler that rounds to level 1", lambda log: log.set_sampler(NEAREST_MODE, maxLod=0.5),
+    ("trilinear sampler that rounds to level 1", lambda log: log.set_sampler(LINEAR_MODE, mipmapMode=NEAREST_MODE, maxLod=0.5),
      "a sampler reads 2 levels without blending them"),
     ("trilinear draw with the bilinear sampler", lambda log: log.swap_sampler(), misread(FIRST, {TRILINEAR_DRAW: (*FIRST_LEVEL, 1)})),
     ("trilinear draw that keeps the bilinear sampler", lambda log: log.bind_apart(TRILINEAR_DRAW, 0),
@@ -1127,7 +1167,7 @@ BROKEN_VULKAN = [
     ("sampler lost to a layout with another first set",
      lambda log: log.bind_through_another_layout(SAMPLER_FIRST, [(0, (0, 1), None), (0, (1,), "other"), (0, (0,), None)]),
      re.escape("draw 4 in first (smooth) has no sampler")),
-    ("upload recorded after the draw that reads it", lambda log: log.upload_in_frame("vkEndCommandBuffer("),
+    ("upload recorded after the draw that reads it", lambda log: log.upload_after_draw(),
      "TEXTURE2D 1x1 was read before its upload"),
     *((f"{kind} destroyed before the wait", lambda log, kind=kind: log.destroy_early(kind), pending(details)) for kind, details in BOUND.items()),
     *((f"{kind} destroyed before its draw", lambda log, kind=kind: log.destroy_before_draw(kind), pending(details))
@@ -1205,7 +1245,6 @@ copy_buffer :: (commands: *ID3D12GraphicsCommandList, to: *ID3D12Resource, from:
 """
 SWAPPED = {
     "base": (with_levels(1), r"first trilinear strip at 312, 154 gave red values \[.*\]"),
-    "chain": ("a sampler reads 7 levels without blending them", r"variants \(120, 112\) \(\d+, \d+, \d+\), expected \(30, 24, 41\) \+/- 1"),
 }
 RECOVERY_FRAMES = [
     ("untouched frames", None, None),

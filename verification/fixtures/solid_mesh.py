@@ -183,7 +183,7 @@ class Mesh_Data(NamedTuple):
 
 class Recording:
     def __init__(self, pipeline):
-        self.pipeline, self.vertex_buffers, self.index_buffer, self.bound = pipeline, {}, 0, None
+        self.pipeline, self.vertex_buffers, self.repeated, self.index_buffer, self.bound = pipeline, {}, set(), 0, None
         self.copies, self.draws, self.used, self.closed = [], [], set(), False
         self.fence, self.presented, self.complete = 0, False, False
 
@@ -290,7 +290,12 @@ class Trace:
 
     def vertex_buffers(self, command_list, first, *addresses):
         require(addresses, "a call binds no vertex buffers")
-        self.recording(command_list).vertex_buffers.update(enumerate(map(int, addresses), int(first)))
+        recording, bound = self.recording(command_list), dict(enumerate(map(int, addresses), int(first)))
+        recording.vertex_buffers |= bound
+        recording.repeated -= bound.keys()
+
+    def repeated(self, command_list, slot):
+        self.recording(command_list).repeated.add(int(slot))
 
     def index_buffer(self, command_list, address):
         self.recording(command_list).index_buffer = int(address)
@@ -310,7 +315,7 @@ class Trace:
             address = recording.vertex_buffers.get(slot)
             require(address, f"a draw has no vertex buffer at slot {slot}, which its pipeline reads")
             source = self.locate(command_list, address)
-            if rate == PER_VERTEX:
+            if rate == PER_VERTEX and slot not in recording.repeated:
                 sources.append(source)
         require(sources, "a draw reads no vertices")
         return sources

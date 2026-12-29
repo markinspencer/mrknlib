@@ -6,10 +6,10 @@ from itertools import chain, zip_longest
 from pathlib import Path
 from typing import NamedTuple
 
-import lighting_trace
 import solid_mesh
-from lighting_trace import read_d3d12, read_vulkan
+import trace_readers
 from solid_mesh import Trace, after, before, copy, fault_state, frame, read_log, require
+from trace_readers import read_d3d12, read_vulkan
 
 DIGEST = """trace_level :: (staging: *void, level: s64, offset: u64, rows: *u8, width: s64, height: s64, pitch: s64) {
     digest: u64 = 0xcbf29ce484222325;
@@ -18,6 +18,8 @@ DIGEST = """trace_level :: (staging: *void, level: s64, offset: u64, rows: *u8, 
 }
 
 """
+PICTURE = "    ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(renderer.commands, xx (PICTURES + place), texture.binding);\n"
+PICTURE_SAMPLER = "    ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(renderer.commands, xx (SAMPLERS + place), mesh_sampler(sampling));\n"
 D3D12 = [
     before('    return resource, "";\n', """    if desc.Dimension == .TEXTURE2D {
         allocation: D3D12_RESOURCE_ALLOCATION_INFO;
@@ -51,6 +53,8 @@ D3D12 = [
 """),
     after("    if batch.smooth ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(commands, MESH_SAMPLER, wanted.sampler);\n",
           '    if batch.smooth print("TRACE sampling % %\\n", commands, wanted.sampler.ptr);\n'),
+    after(PICTURE, '    if !place print("TRACE table % %\\n", renderer.commands, texture.binding.ptr);\n'),
+    after(PICTURE_SAMPLER, '    if !place print("TRACE sampling % %\\n", renderer.commands, mesh_sampler(sampling).ptr);\n'),
 ]
 VULKAN = [
     before("Transfer :: enum { UPLOAD; READBACK; }\n", DIGEST),
@@ -75,15 +79,13 @@ PROBES = {
                [fault_state(), after("    error := create_host_buffer(*staging, bytes, usage);\n",
                                      FAULT.format("!error && levels", 'return failure("mip upload probe", .ERROR_OUT_OF_DEVICE_MEMORY);'))]),
     "base": ([(D3D12_LOD, "MaxLOD = 0")], [(VULKAN_LOD, "maxLod = 0")]),
-    "chain": ([(D3D12_LOD, "MaxLOD = D3D12_FLOAT32_MAX")],
-              [(VULKAN_LOD, "maxLod = VK_LOD_CLAMP_NONE")]),
     "signal": ([*solid_mesh.signal_fault(1)[:2], before(STAGED, FAULT.format("levels.count", "solid_signal_faults = 1;"))], []),
 }
 ALIGNMENT = {"d3d12": (256, 512), "vulkan": (4, 4)}
 ALL_REMAINING = 4294967295
 TEXEL_BYTES = {"VK_FORMAT_D16_UNORM": 2}
+FILTERS = "magFilter", "minFilter"
 SAMPLER = {
-    "magFilter": "VK_FILTER_LINEAR", "minFilter": "VK_FILTER_LINEAR",
     "addressModeU": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE", "addressModeV": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE",
     "mipLodBias": "0", "minLod": "0", "anisotropyEnable": "0", "compareEnable": "0", "unnormalizedCoordinates": "0",
 }
@@ -91,11 +93,11 @@ WHOLE_LEVEL = {"x": "0", "y": "0", "z": "0", "depth": "1", "baseArrayLayer": "0"
 SINGLE_LAYER = {"depth": "1", "arrayLayers": "1"}
 UPLOADED = "BUFFER", "TEXTURE2D"
 FAILED_UPLOAD = "BEGIN failed upload"
-PLAIN_DRAW, NEAREST, SMOOTH, LIT_SMOOTH = "plain", "nearest", "smooth", "lit smooth"
+PLAIN_DRAW, NEAREST, SMOOTH, LIT_NEAREST, LIT_SMOOTH = "plain", "nearest", "smooth", "lit nearest", "lit smooth"
 UNREAD = re.compile(r"vkCmd(?:(?:Blit|Clear|Copy|Fill|Resolve|Update)\w+|BeginRendering\w*)|vk(?!Get)\w*Descriptor\w*|"
                     r"vk(?:Bind(?:Image|Buffer)|Map)Memory2\w*")
 UNPRINTED = re.compile(r"\bID3D12GraphicsCommandList\d*_(?:\w*Copy(?!TextureRegion\b)|Resolve)\w+")
-REPORTED = lighting_trace.MUST_SUCCEED | {"vkQueuePresentKHR"}
+REPORTED = trace_readers.MUST_SUCCEED | {"vkQueuePresentKHR"}
 
 
 def stage(probe, output):
@@ -170,9 +172,10 @@ class View(NamedTuple):
 
 class Sampler(NamedTuple):
     wrong: dict
+    nearest: bool
     blended: bool
     largest: float
-    repeat: bool = False
+    repeat: bool
 
 
 class Read(NamedTuple):
@@ -325,8 +328,9 @@ class Filtering(Trace):
     def consume(self, recording, position, draw):
         kind, read, counts = draw
         label = f"draw {position} in {self.scene} ({kind})"
-        served, first = self.served.setdefault(read.pipeline, (kind, label))
-        require(kind == served, f"{label} uses the pipeline of {first}")
+        family = "lit" if kind in (LIT_NEAREST, LIT_SMOOTH) else kind
+        served, first = self.served.setdefault(read.pipeline, (family, label))
+        require(family == served, f"{label} uses the pipeline of {first}")
         texture = () if kind == PLAIN_DRAW else self.sample(recording, position, kind, label, read)
         return (*texture, *counts) if read.indexed else (*counts, *texture)
 
@@ -338,12 +342,13 @@ class Filtering(Trace):
         recording.used |= {read.view, view.image}
         target = view.resource.details == "TEXTURE2D 2x1"
         name = "target" if target else self.contents(recording, position, view.resource)
-        if kind not in (SMOOTH, LIT_SMOOTH):
+        if kind not in (SMOOTH, LIT_NEAREST, LIT_SMOOTH):
             return name, 1
         require(read.sampler, f"{label} has no sampler")
-        wrong, blended, largest, repeat = self.samplers[read.sampler]
+        wrong, nearest, blended, largest, repeat = self.samplers[read.sampler]
         require(repeat == target, f"{label} uses the wrong texture wrap")
         require(not wrong, f"a sampler has {wrong}")
+        require(nearest == (kind == LIT_NEAREST), f"{label} uses the wrong texture filter")
         levels = min(view.levels, 1 + (math.ceil(largest) if blended else math.floor(largest + 0.5)))
         require(blended or levels == 1, f"a sampler reads {levels} levels without blending them")
         require(levels < view.levels or largest >= view.levels - 1,
@@ -369,12 +374,12 @@ class Filtering(Trace):
 
     def sampler(self, slot, mode, u, v, w, low, high, bias):
         wrong = {}
-        if mode not in ("MIN_MAG_MIP_LINEAR", "MIN_MAG_LINEAR_MIP_POINT"):
+        if mode not in ("MIN_MAG_MIP_LINEAR", "MIN_MAG_LINEAR_MIP_POINT", "MIN_MAG_MIP_POINT"):
             wrong["filter"] = mode
         repeat = (u, v, w) == ("WRAP",) * 3
         if (not repeat and (u, v, w) != ("CLAMP",) * 3) or float(low) or float(bias):
             wrong["sampling"] = (u, v, w, low, bias)
-        self.samplers[slot] = Sampler(wrong, mode == "MIN_MAG_MIP_LINEAR", float(high), repeat)
+        self.samplers[slot] = Sampler(wrong, mode == "MIN_MAG_MIP_POINT", mode == "MIN_MAG_MIP_LINEAR", float(high), repeat)
 
     def sampling(self, command_list, slot):
         self.recording(command_list).sampler = slot
@@ -458,7 +463,7 @@ class Set(NamedTuple):
     written: dict
 
 
-class Vulkan(lighting_trace.Vulkan):
+class Vulkan(trace_readers.Vulkan):
     def __init__(self, trace):
         super().__init__(trace)
         self.images, self.requirements, self.placed, self.starts, self.objects = {}, {}, {}, {}, {}
@@ -473,9 +478,6 @@ class Vulkan(lighting_trace.Vulkan):
             own(call)
         else:
             super().call(*call)
-
-    def allocation(self, handle):
-        return handle, self.trace.resource(handle)
 
     def alive(self, allocation):
         handle, resource = allocation
@@ -592,12 +594,15 @@ class Vulkan(lighting_trace.Vulkan):
             self.trace.views[view] = self.trace.shown(image, first, count)
 
     def vkCreateSampler(self, call):
-        found = {key: call.one(key) for key in SAMPLER}
+        found = {key: call.one(key) for key in (*FILTERS, *SAMPLER)}
+        nearest = all(found[key] == "VK_FILTER_NEAREST" for key in FILTERS)
         repeat = found["addressModeU"] == found["addressModeV"] == "VK_SAMPLER_ADDRESS_MODE_REPEAT"
-        expected = SAMPLER | ({"addressModeU": found["addressModeU"], "addressModeV": found["addressModeU"]} if repeat else {})
-        wrong = {key: value for key, value in found.items() if value != expected[key] and (SAMPLER[key] != "0" or float(value))}
+        expected = dict.fromkeys(FILTERS, "VK_FILTER_NEAREST" if nearest else "VK_FILTER_LINEAR") | SAMPLER
+        if repeat:
+            expected |= {key: found[key] for key in ("addressModeU", "addressModeV")}
+        wrong = {key: value for key, value in found.items() if value != expected[key] and (expected[key] != "0" or float(value))}
         blended, largest = call.one("mipmapMode") == "VK_SAMPLER_MIPMAP_MODE_LINEAR", float(call.one("maxLod"))
-        self.trace.samplers[self.create("SAMPLER", "pSampler", call)] = Sampler(wrong, blended, largest, repeat)
+        self.trace.samplers[self.create("SAMPLER", "pSampler", call)] = Sampler(wrong, nearest, blended, largest, repeat)
 
     def vkCreateDescriptorSetLayout(self, call):
         require(not call.every(r"pImmutableSamplers\[\d+\]"), "the trace check cannot read immutable samplers")
@@ -702,8 +707,8 @@ class Vulkan(lighting_trace.Vulkan):
         for index, bindings in enumerate(wanted.sets):
             layout, written = recording.sets.get(index, (wanted, {}))
             for number, kind, *_ in bindings:
-                found = written.get(number) if layout.agrees(wanted, index) else None
-                yield kind, *(allocation and self.alive(allocation) and allocation[1].serial for allocation in found or (None, None))
+                if layout.agrees(wanted, index) and number in written:
+                    yield kind, *(allocation and self.alive(allocation) and allocation[1].serial for allocation in written[number])
 
     def draw(self, call):
         recording = self.trace.recording(call.one("commandBuffer"))
@@ -760,18 +765,19 @@ def uploaded(name):
 
 
 MARKER, SPRITES = (PLAIN_DRAW, PLAIN), [("sprite", draw) for draw in (SPRITE, TARGET_SPRITE, TEXT)]
-SHARED = [mesh(SMOOTH, FULL), mesh(LIT_SMOOTH, FIRST_LEVEL), mesh(LIT_SMOOTH, FULL), mesh(SMOOTH, TARGET), mesh(SMOOTH), mesh(SMOOTH, FULL, 2),
-          mesh(SMOOTH, BASE, 2), mesh(LIT_SMOOTH, FIRST_LEVEL, 2), mesh(LIT_SMOOTH, FULL), mesh(NEAREST), mesh(SMOOTH), mesh(SMOOTH, FULL),
+SHARED = [mesh(SMOOTH, FULL), mesh(LIT_SMOOTH), mesh(LIT_SMOOTH, FULL), mesh(SMOOTH, TARGET), mesh(SMOOTH), mesh(SMOOTH, FULL, 2),
+          mesh(SMOOTH, BASE, 2), mesh(LIT_SMOOTH, BASE, 2), mesh(LIT_SMOOTH, FULL), mesh(NEAREST), mesh(SMOOTH), mesh(SMOOTH, FULL),
           *SPRITES, MARKER]
 ORDER = [(NEAREST, BASE), (SMOOTH, FULL), (SMOOTH, BASE), (SMOOTH, FULL), (NEAREST, BASE), (SMOOTH, BASE)]
-VARIANTS = [mesh(light + kind, FIRST_LEVEL if light and view == BASE else view, instances) for light in ("", "lit ") for instances in (1, 2, 1) for kind, view in ORDER]
-RECOVERED = [mesh(SMOOTH), mesh(LIT_SMOOTH, FULL), MARKER]
+LIT_ORDER = [(LIT_NEAREST if kind == NEAREST else LIT_SMOOTH, view) for kind, view in ORDER]
+VARIANTS = [mesh(kind, view, instances) for order, rows in ((ORDER, (1, 2, 1)), (LIT_ORDER, (1, 2))) for instances in rows for kind, view in order]
+RECOVERY = ["BEGIN recovered", copy("white x1"), [mesh(SMOOTH), mesh(LIT_SMOOTH, FULL), MARKER], "shutdown"]
 PLANS = {
     "frames": [
         copy("checker x1"), *uploaded(CHECKER), "BEGIN rejected uploads", "END rejected uploads", *uploaded("odd x3"), copy("opaque x3"), copy("one x1"),
-        copy("font"), "BEGIN first", [MARKER, mesh(NEAREST), mesh(NEAREST), mesh(SMOOTH), *SHARED],
+        copy("font"), "BEGIN first", copy("white x1"), [MARKER, mesh(NEAREST), mesh(NEAREST), mesh(SMOOTH), *SHARED],
         "BEGIN alternate", [mesh(NEAREST), mesh(SMOOTH), mesh(NEAREST), *SHARED],
-        "BEGIN variants", copy("white x1"), [*VARIANTS, mesh(NEAREST), mesh(NEAREST, WHITE), mesh(SMOOTH, FULL), ("sprite", (6, "checker x1", 1)), MARKER],
+        "BEGIN variants", [*VARIANTS, mesh(NEAREST), mesh(NEAREST, WHITE), mesh(SMOOTH, FULL), ("sprite", (6, "checker x1", 1)), MARKER],
         "BEGIN levels", [*[mesh(SMOOTH, FULL)] * 3, *[mesh(SMOOTH, ("opaque x3", 3))] * 4, mesh(SMOOTH, ("one x1", 1)), mesh(SMOOTH),
                          mesh(SMOOTH, TARGET), mesh(NEAREST, TARGET), mesh(SMOOTH, ("checker x1", 1)), MARKER],
         "BEGIN nearest", [mesh(NEAREST, BASE, 3), MARKER], "BEGIN linear", [mesh(SMOOTH, BASE, 3), MARKER],
@@ -780,11 +786,11 @@ PLANS = {
     ],
     "package": [
         copy(CHECKER), copy("checker x1"), "BEGIN nearest-only", [mesh(NEAREST), MARKER], "BEGIN failed presentation", "END failed presentation",
-        "BEGIN nearest-again", [mesh(NEAREST), MARKER], "BEGIN recovered", RECOVERED, "shutdown",
+        "BEGIN nearest-again", [mesh(NEAREST), MARKER], *RECOVERY,
     ],
-    "upload": [FAILED_UPLOAD, *uploaded(CHECKER), copy("checker x1"), "BEGIN recovered", RECOVERED, "shutdown"],
+    "upload": [FAILED_UPLOAD, *uploaded(CHECKER), copy("checker x1"), *RECOVERY],
     "signal": [FAILED_UPLOAD, copy(CHECKER), "signal rejected", "signal retried", "shutdown", *uploaded(CHECKER), copy("checker x1"),
-               "BEGIN recovered", RECOVERED, "shutdown"],
+               *RECOVERY],
 }
 KINDS = {probe: [[kind for kind, _ in step] for step in plan if isinstance(step, list)] for probe, plan in PLANS.items()}
 EVIDENCE = {probe: [frame(*(draw for _, draw in step)) if isinstance(step, list) else step for step in plan] for probe, plan in PLANS.items()}

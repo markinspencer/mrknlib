@@ -11,7 +11,7 @@ Windows x64 desktop at 100% scale. Leave each fixture visible until it closes.
 
 ```powershell
 $python = 'verification/.venv/Scripts/python.exe'
-$run = (New-Item -ItemType Directory "verification/runs/lighting-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
+$run = (New-Item -ItemType Directory "build/lighting-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:VK_LAYER_VALIDATE_SYNC = '1'
 $env:VK_KHRONOS_VALIDATION_REPORT_FLAGS = 'error,warn,info'
