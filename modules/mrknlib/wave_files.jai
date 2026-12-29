@@ -9,8 +9,8 @@ load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, string {
         case .WAV;  return decode(file_data, wav.open, wav.read, wav.close);
         case .QOA;  return decode(file_data, qoa.open, qoa.read, qoa.close);
         case .FLAC; return decode(file_data, flac.open, flac.read, flac.close);
-        case .MP3;  return .{}, "mrknlib cannot read MP3 files yet.";
-        case .OGG;  return .{}, "mrknlib cannot read OGG files yet.";
+        case .MP3;  return decode(file_data, mp3.open, mp3.read, mp3.close);
+        case .OGG;  return decode(file_data, vorbis.open, vorbis.read, vorbis.close);
     }
     return .{}, "The bytes do not start like a known sound file.";
 }
@@ -55,7 +55,9 @@ detect_sound_type :: (file_type: string, file_data: [] u8) -> Sound_Type {
 String :: #import "String";
 blocks :: #import "mrknlib/sound_blocks";
 flac :: #import "mrknlib/flac";
+mp3 :: #import "mrknlib/mp3";
 qoa :: #import "mrknlib/qoa";
+vorbis :: #import "mrknlib/vorbis";
 wav :: #import "mrknlib/wave";
 
 Name :: struct {

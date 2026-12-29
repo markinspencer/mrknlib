@@ -1,4 +1,5 @@
 #import "Basic"()(MEMORY_DEBUGGER = true);
+#import "File";
 #import "Math";
 #import "String";
 Library :: #import "mrknlib";
@@ -82,9 +83,47 @@ check_files :: () {
     require_refused("no bytes", "wav", .[], "no bytes");
     require_refused("text", "txt", cast([] u8) "This text is no sound.", "known sound file");
     require_refused("text with the name of a WAV file", "wav", cast([] u8) "This text is no sound.", "WAV");
-    require_refused("an MP3 file", ".mp3", cast([] u8) "\xff\xfb\x90\x64", "MP3");
-    require_refused("an OGG file", ".ogg", cast([] u8) "OggS\0\x02", "OGG");
     print("Files\n");
+}
+
+check_tones :: () {
+    FRAMES :: 10000;
+    LAST_BYTES :: 300;
+    FRAMES_IN_WHOLE_PAGES :: 8768;
+    MIDDLE_PAGE :: 4900;
+    mp3_file, mp3_found := read_entire_file("verification/fixtures/tones/stereo.mp3");
+    ogg_file, ogg_found := read_entire_file("verification/fixtures/tones/stereo.ogg");
+    require(mp3_found && ogg_found, "the tones could not be read");
+    mp3, ogg := cast([] u8) mp3_file, cast([] u8) ogg_file;
+    defer { array_free(mp3); array_free(ogg); }
+
+    require_tones("an MP3 file", load("an MP3 file", ".mp3", mp3), float32, FRAMES, 441, 0.4, 0.0005);
+    require_tones("an OGG file with a wrong name", load("an OGG file", "wav", ogg), s16, FRAMES, 1000, 0.25, 0.01);
+
+    cut := load("a cut OGG file", "ogg", array_view(ogg, 0, ogg.count - LAST_BYTES));
+    require(cut.frame_count == FRAMES_IN_WHOLE_PAGES, "a cut OGG file gives % frames", cut.frame_count);
+    unload_wave(cut);
+    ogg[MIDDLE_PAGE] ^= 1;
+    require_refused("an OGG file with a changed page", "ogg", ogg, "damaged after");
+    require_refused("four bytes of an MP3 file", "mp3", cast([] u8) "\xff\xfb\x90\x64");
+    print("Tones\n");
+}
+
+require_tones :: (label: string, wave: Wave, $Sample: Type, frames: s64, right_frequency: float64, right_height: float64, tolerance: float64) {
+    RATE :: 44100;
+    require(wave.frame_count == frames && wave.sample_rate == RATE && wave.channels == 2 && wave.sample_size == size_of(Sample) * 8,
+        "% gives % frames with % bits, % Hz and % channels", label, wave.frame_count, wave.sample_size, wave.sample_rate, wave.channels);
+    levels, error := load_wave_samples(wave);
+    require(!error, "% gives no samples: %", label, error);
+    for 0..frames - 1 {
+        swell := sin(PI64 * it / cast(float64) frames);
+        left := 0.5 * swell * sin(TAU64 * 441 * it / RATE);
+        right := right_height * swell * sin(TAU64 * right_frequency * it / RATE);
+        require(abs(levels[it * 2] - left) < tolerance && abs(levels[it * 2 + 1] - right) < tolerance,
+            "% has % and % at frame % instead of % and %", label, levels[it * 2], levels[it * 2 + 1], it, left, right);
+    }
+    array_free(levels);
+    unload_wave(wave);
 }
 
 check_damage :: () {
@@ -425,6 +464,7 @@ main :: () {
     reset_temporary_storage();
     before := live_allocations();
     check_files();
+    check_tones();
     check_damage();
     check_ends();
     check_seeking();

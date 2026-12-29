@@ -47,7 +47,10 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 | A cut tag, a tag with a wrong length, tags in the wrong order, or other bytes behind them | An error |
 | The FLAC file without its length, cut at every length | 32, 64 or 96 frames where a block ends, otherwise an error |
 | That file with a changed last checksum | An error |
-| Text, no bytes, an MP3 file and an OGG file | An error that names the reason |
+| [Two tones](tones.md) as an MP3 file and as an OGG file named `wav` | The formula of the tones, within 0.0005 and 0.01 of full volume |
+| That OGG file without its last 300 bytes | 8768 frames, the ones in its whole pages |
+| That OGG file with one changed bit in the middle | An error, and no memory left behind |
+| Text, no bytes and the first four bytes of an MP3 file | An error that names the reason |
 | Every seventh frame of a QOA file with two blocks and of the FLAC file, from the end to the start | The same samples as in one pass |
 | Crop, copy and wrong ranges | The chosen frames. The source and a refused wave stay as they were. |
 | 8, 16 and 32 bits, one and two channels | Values that both sizes can hold survive. Two channels become their average. |
