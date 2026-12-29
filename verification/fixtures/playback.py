@@ -89,6 +89,16 @@ def check_input(log, start, end):
     print(f"Input and drawing during overlap from frame {before} to {after}")
 
 
+FILTER_REACH = 48
+
+
+def tone_tolerance(frame):
+    from_edge = min(frame, 17640 - 1 - frame)
+    if from_edge >= FILTER_REACH or frame % 2 == 0:
+        return 1
+    return 164 if from_edge >= 16 else 8192
+
+
 def check_mono(left, right):
     if left != right:
         raise SystemExit("FAIL reopen.raw mono channels differ")
@@ -99,7 +109,7 @@ def check_mono(left, right):
     for i, sample in enumerate(left[start:end]):
         if not 0 < abs(sample) <= 10240:
             raise SystemExit(f"FAIL reopen.raw missing or excessive sample at frame {start + i}")
-        if 16 <= i < 17640 - 16 and abs(sample - 8192 * cos(tau * i / 70)) > 2:
+        if abs(sample - 8192 * cos(tau * i / 70)) > tone_tolerance(i):
             raise SystemExit(f"FAIL reopen.raw expected 630 Hz at frame {start + i}")
     print(f"reopen.raw mono frames [{start}, {end}) 630 Hz for 400 ms, silence either side")
 

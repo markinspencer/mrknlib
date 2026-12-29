@@ -119,8 +119,10 @@ rounding, exact silence, and continuous phase through volume changes.
 In `reopen.raw`, expect at least 4,096 silent frames on each side of
 17,640 frames of the 630 Hz tone. The released mono clip must last 400 ms
 even after calls with a stale voice. Both channels must match throughout.
-Allow two PCM units for rounding and resampling. In the first and last
-16 tone frames, allow filter transients up to a peak of 10,240.
+Every second frame is a sample of the file and must be right within one PCM unit, also at
+the start and the end. The frames between them come from the filter, which looks 24 samples
+of the file in each direction. Around the abrupt start and end it rings. Allow peaks up to 10,240
+in the first and last 16 frames, 164 units until frame 48, and one unit from there on.
 
 For an audio-only diagnosis, use a new run folder. Set `ArgumentList`
 to `'"{0}" --audio-only' -f $run.FullName` and omit `playback.log` from the Python check.
