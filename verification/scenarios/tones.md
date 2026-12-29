@@ -58,14 +58,18 @@ A shift by one frame changes the loudest tone of each file by 0.03 or more, so b
 
 ## Cut and damaged files
 
-Both readers give what is left of a cut file, as raylib does. OGG files have a checksum for each
-page. MP3 files have none that the reader checks, so a changed bit in one can go unnoticed.
+Both readers give what is left of a cut file. For MP3 files that is the same as in raylib. The
+OGG reader needs whole pages, and raylib also reads a cut one. All the sound of `mono.ogg` is in
+its last page. Without its last byte that file is an error here, and raylib gives 5000 frames.
+
+OGG files have a checksum for each page. MP3 files have none that the reader checks, so a changed
+bit in one can go unnoticed.
 
 | File | `open` | `read` |
 | --- | --- | --- |
 | An MP3 file that is cut | `frame_count` holds the frames of the whole blocks that are left, also if the `Info` header names more | All of these frames |
 | An OGG file that is cut | `frame_count` ends with the last whole page | All of these frames |
-| A file that is cut before its first frames | An error | |
+| A cut file without a whole block or page of sound | An error | |
 | A wrong checksum on a page with headers or on the first page with sound | An error | |
 | A wrong checksum on one of the last two pages | `frame_count` ends before that page | All of these frames |
 | A wrong checksum on another page | `frame_count` still counts to the end of the file | The frames before that page, and then 0 at each further call. A jump behind the page reads on from there. |

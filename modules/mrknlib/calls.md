@@ -944,7 +944,7 @@ Guide: [Waves](waves.md). These calls need neither a window nor an open device.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `load_wave :: (file_name: string) -> Wave, string` | Loads a WAV, OGG, MP3, QOA or FLAC file. MP3 files give `float32` samples, the others 16 bits. Fails for a damaged file. Free it with `unload_wave`. | `LoadWave` |
+| `load_wave :: (file_name: string) -> Wave, string` | Loads a WAV, OGG, MP3, QOA or FLAC file. MP3 files give `float32` samples, the others 16 bits. Fails for a damaged file [if the damage can be found](waves.md#damaged-and-cut-files). Free it with `unload_wave`. | `LoadWave` |
 | `load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, string` | A wave from the bytes of a file. `file_type` is the ending, such as `".wav"`. It counts only if the first bytes are unknown. Free it with `unload_wave`. | `LoadWaveFromMemory` |
 | `is_wave_valid :: (wave: Wave) -> bool` | Whether the length, the format and the data fit together. | `IsWaveValid` |
 | `unload_wave :: (wave: Wave)` | Frees the samples. Does nothing to a wave that borrows them. Call it once. | `UnloadWave` |

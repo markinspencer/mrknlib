@@ -497,7 +497,8 @@ Copy them before you reset it.
 
 `load_sound` reads [WAV, OGG, MP3, QOA and FLAC files](waves.md#load-a-file) with up
 to 8 channels and any rate. A sound keeps its samples as `float32` with the rate and the
-channels of the file. A damaged file gives an error.
+channels of the file. A damaged file gives an error
+[if the damage can be found](waves.md#damaged-and-cut-files).
 
 To change, save or make a sound, use a [wave](waves.md). It needs no open device.
 
