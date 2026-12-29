@@ -14,9 +14,9 @@ load_sound_from_wave :: (wave: Wave) -> Sound, string {
 }
 
 load_sound_alias :: (source: Sound) -> Sound, string {
-    voice, missing := live_sound(source);
+    samples, voice, missing := samples_of(source);
     if missing return .{}, reported(missing);
-    alias := mixing.add_sound(audio.mixer, voice.next_samples, voice.sample_rate);
+    alias := mixing.add_sound(audio.mixer, samples, voice.sample_rate);
     if !alias return .{}, reported(NO_MEMORY_FOR_SOUND);
     result := source;
     result.stream.id = alias.id;
@@ -24,18 +24,17 @@ load_sound_alias :: (source: Sound) -> Sound, string {
 }
 
 update_sound :: (sound: Sound, data: [] u8, frame_count: int) -> bool, string {
-    voice, error := live_sound(sound);
+    samples, voice, error := samples_of(sound);
     if error return false, error;
-    if frame_count < 0 || frame_count > sound.frame_count {
-        return false, tprint("The sound has room for % frames, not %.", sound.frame_count, frame_count);
-    }
-    size := frame_count * sound.stream.channels * size_of(float32);
+    room := samples.values.count / samples.channels;
+    if frame_count < 0 || frame_count > room return false, tprint("The sound has room for % frames, not %.", room, frame_count);
+    size := frame_count * samples.source_channels * size_of(float32);
     if data.count < size return false, tprint("% frames need % bytes. The data has %.", frame_count, size, data.count);
 
     values := [] float32.{size / size_of(float32), xx data.data};
-    values, error = for_speakers(values, sound.stream.channels);
+    values, error = for_speakers(values, samples.source_channels);
     if error return false, error;
-    defer if sound.stream.channels > SPEAKERS array_free(values);
+    defer if samples.source_channels > SPEAKERS array_free(values);
     if !mixing.replace_start(voice, values) return false, NO_MEMORY_FOR_SOUND;
     return true, "";
 }
@@ -45,9 +44,9 @@ is_sound_valid :: (sound: Sound) -> bool {
 }
 
 unload_sound :: (sound: Sound) -> bool, string {
+    if context.inside_callback return false, INSIDE_CALLBACK;
     voice, error := live_sound(sound);
     if error return false, error;
-    if context.inside_callback return false, INSIDE_CALLBACK;
     mixing.remove_voice(voice);
     return true, "";
 }
@@ -123,6 +122,13 @@ live_sound :: (sound: Sound) -> *mixing.Voice, error: string {
     return voice, error;
 }
 
+samples_of :: (sound: Sound) -> *mixing.Samples, *mixing.Voice, error: string {
+    voice, error := live_sound(sound);
+    if error return null, null, error;
+    if !voice.next_samples return null, null, "This is an audio stream, not a sound.";
+    return voice.next_samples, voice, "";
+}
+
 load_from_file :: (file_name: string) -> Sound, string {
     if !audio.device return .{}, NO_DEVICE;
     loaded, unreadable := read_wave(file_name);
@@ -148,6 +154,7 @@ copy_from_wave :: (wave: Wave) -> Sound, string {
     samples := New(mixing.Samples);
     samples.values = values;
     samples.channels = min(wave.channels, SPEAKERS);
+    samples.source_channels = wave.channels;
     voice := mixing.add_sound(audio.mixer, samples, wave.sample_rate);
     if !voice {
         array_free(values);

@@ -1,6 +1,7 @@
 Samples :: struct {
     values: [] float32;
     channels: s64;
+    source_channels: s64;
     users: s64;
 }
 
@@ -54,8 +55,7 @@ copy_for_next_start :: (mixer: *Mixer, samples: *Samples) -> *Samples {
     if !memory return null;
     memcpy(memory, samples.values.data, size);
     copy := New(Samples);
-    copy.values = .{samples.values.count, memory};
-    copy.channels = samples.channels;
+    copy.* = .{values = .{samples.values.count, memory}, channels = samples.channels, source_channels = samples.source_channels};
     for mixer.voices {
         if it.next_samples != samples continue;
         use(*it.next_samples, copy);

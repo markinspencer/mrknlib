@@ -190,6 +190,39 @@ check_sounds :: () {
     print("Sounds\n");
 }
 
+check_changed_copies_of_a_sound :: () {
+    open_in_steps();
+    defer close_in_steps();
+    sound := ramp_sound(BLOCK);
+    samples: [BLOCK * 4] float32;
+    for * samples it.* = 0.25;
+    data := [] u8.{BLOCK * size_of(float32), xx samples.data};
+
+    longer := sound;
+    longer.frame_count *= 2;
+    refuse(#code update_sound(longer, .{size_of(type_of(samples)), xx samples.data}, BLOCK * 2), "room for 512 frames");
+    wider := sound;
+    wider.stream.channels = 2;
+    refuse(#code update_sound(wider, array_view(data, 0, data.count - 1), BLOCK), "need 2048 bytes");
+    accept(#code update_sound(wider, data, BLOCK));
+    accept(#code play_sound(sound));
+    expect("a sound with new samples", listen(BLOCK), EXACT, #code 0.25);
+
+    six_channels: [6] s16;
+    surround, error := load_sound_from_wave(wave_of(six_channels, 6));
+    require(!error, error);
+    narrower := surround.stream;
+    narrower.channels = 1;
+    refuse(#code set_audio_stream_callback(narrower, halve), "1 or 2 channels");
+
+    stream := stream_with(32, 1);
+    fake := Sound.{stream = stream, frame_count = BLOCK};
+    refuse(#code update_sound(fake, data, BLOCK), "audio stream");
+    _, alias_error := load_sound_alias(fake);
+    refuse_result(alias_error);
+    print("Changed copies of a sound\n");
+}
+
 check_pitch :: () {
     open_in_steps();
     defer close_in_steps();
@@ -304,6 +337,13 @@ check_streams :: () {
     require(is_audio_stream_playing(stream), "a resumed stream is silent");
     accept(#code set_audio_stream_pitch(stream, 2));
     listen(BLOCK * 2);
+    while is_audio_stream_processed(stream) accept(#code update_audio_stream(stream, block, BUFFER));
+    accept(#code pause_audio_stream(stream));
+    accept(#code stop_audio_stream(stream));
+    accept(#code resume_audio_stream(stream));
+    require(!is_audio_stream_playing(stream), "a stream goes on that was stopped during a pause");
+    for 1..2 accept(#code update_audio_stream(stream, block, BUFFER));
+    expect_silence("a stream that was stopped during a pause");
 
     refuse(#code update_audio_stream(stream, block, BUFFER + 1));
     refuse(#code update_audio_stream(stream, block, -1));
@@ -488,6 +528,7 @@ main :: () {
     set_trace_log_level(.NONE);
     check_without_device();
     check_sounds();
+    check_changed_copies_of_a_sound();
     check_pitch();
     check_many_channels();
     check_streams();

@@ -14,9 +14,9 @@ is_audio_stream_valid :: (stream: AudioStream) -> bool {
 }
 
 unload_audio_stream :: (stream: AudioStream) -> bool, string {
+    if context.inside_callback return false, INSIDE_CALLBACK;
     voice, error := live_voice(stream);
     if error return false, error;
-    if context.inside_callback return false, INSIDE_CALLBACK;
     mixing.remove_voice(voice);
     return true, "";
 }
