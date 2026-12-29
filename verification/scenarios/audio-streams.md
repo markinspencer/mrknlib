@@ -149,4 +149,5 @@ frames at 44,100 Hz takes the 11.6 ms that the block lasts.
 | 44,100 Hz, pitch 1.5 | 390 | 75 | 1,270 |
 
 An independent measurement with SDL's silent output, which adds the public calls and the thread of the
-output, gave about 11,000, 480 and 380 sounds with `-o`. The guide uses these numbers.
+output, gave about 11,000, 480 and 380 sounds with `-o`. The guide uses these numbers, and for
+another rate the lower ones of files with 48,000 Hz.

@@ -139,6 +139,7 @@ With two channels the samples alternate between left and right, and a frame is o
 | `IsAudioStreamPlaying` | `is_audio_stream_playing(stream)` |
 | `SetAudioStreamVolume` | `set_audio_stream_volume(stream, volume)` |
 | `SetAudioStreamPitch`, `SetAudioStreamPan` | `set_audio_stream_pitch(stream, pitch)`, `set_audio_stream_pan(stream, pan)` |
+| `SetAudioStreamCallback` | `set_audio_stream_callback(stream, callback, user_data)`, see [below](#let-the-sound-ask-for-samples) |
 | `SetAudioStreamBufferSizeDefault` | `set_audio_stream_buffer_size_default(size)` |
 
 `stop_audio_stream` throws away what the buffers still hold. It also ends a paused stream. After that
@@ -281,6 +282,10 @@ too.
 
 Both `attach` calls take `user_data` as another parameter. Several processors run in the order in
 which you attached them. If one is attached twice, it runs twice, and `detach` takes both away.
+A new processor starts with the next block at the latest.
+
+An effect that starts or stops at full strength can click, because the samples jump. If you hear that,
+leave the processor attached and move its strength in small steps, from 0 up or back to 0.
 
 - **A stream processor** runs after the pitch and before the volume and the pan.
 - **A mixed processor** gets the sum of all sounds, for example to record it, to show its volume or to
@@ -303,7 +308,7 @@ frames at a time:
 | | Built with `-o` | Without `-o` | raylib |
 | --- | ---: | ---: | ---: |
 | Rate of the output, pitch 1 | 11,000 | 2,300 | 2,900 |
-| Another rate, pitch 1 | 480 | 95 | 2,900 |
+| Another rate, pitch 1 | 420 | 85 | 2,900 |
 | Pitch 1.5 | 380 | 75 | 1,270 |
 
 raylib changes the rate of a file once, while it loads.
