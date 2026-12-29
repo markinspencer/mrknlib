@@ -73,9 +73,10 @@ seek_music_stream :: (music: Music, position: float32) -> bool, string {
     if !track.source.can_seek return false, "XM and MOD music cannot seek. Use stop_music_stream() to go back to the start.";
     length := get_music_time_length(music);
     if !(position >= 0 && position <= length) return false, tprint("Choose a time from 0 to % seconds.", length);
-    frame := cast(s64) (cast(float64) position * track.source.sample_rate + 0.5);
+    frame := track.source.frame_count;
+    if position < length frame = cast(s64) (cast(float64) position * track.source.sample_rate + 0.5);
     mixing.restart(voice);
-    go_to(track, min(frame, track.source.frame_count));
+    go_to(track, frame);
     return true, "";
 }
 

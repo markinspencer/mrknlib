@@ -264,6 +264,36 @@ check_ends_without_updates :: () {
     print("Ends without updates\n");
 }
 
+check_jump_to_the_length :: () {
+    open_in_steps();
+    defer close_in_steps();
+    set_audio_stream_buffer_size_default(BUFFER);
+    ABOVE_256_SECONDS :: 256 * RATE;
+    for extra: 0..12 {
+        mark := get_temporary_storage_mark();
+        frames := ABOVE_256_SECONDS + extra;
+        samples := NewArray(frames, u8,, temp);
+        memset(samples.data, 192, frames);
+        samples[0] = 64;
+        bytes := encoded(.{frame_count = cast(u32) frames, sample_rate = RATE, sample_size = 8, channels = 1, data = samples}, "long.wav");
+        music := music_of("wav", bytes);
+        label := tprint("a jump to the length of % frames", frames);
+        for looping: bool.[true, false] {
+            music.looping = looping;
+            accept(#code play_music_stream(music));
+            accept(#code seek_music_stream(music, get_music_time_length(music)));
+            require(get_music_time_played(music) == get_music_time_length(music), "%: the time is %", label, get_music_time_played(music));
+            heard := hear(music, 1);
+            if looping expect(label, heard, EXACT, #code ifx index then 0.5 else -0.5);
+            else expect(label, heard, EXACT, #code 0.0);
+        }
+        require_state(label, music, false, 0);
+        accept(#code unload_music_stream(music));
+        set_temporary_storage_mark(mark);
+    }
+    print("Jumps to the length\n");
+}
+
 check_late_updates :: () {
     open_in_steps();
     defer close_in_steps();
@@ -624,6 +654,7 @@ main :: () {
     check_formats();
     check_ends();
     check_ends_without_updates();
+    check_jump_to_the_length();
     check_late_updates();
     check_settings();
     check_short_loops();
