@@ -1,6 +1,7 @@
 #load "adpcm.jai";
 #load "chunks.jai";
 #load "encodings.jai";
+#load "paths.jai";
 
 Reader :: struct {
     Sample :: s16;

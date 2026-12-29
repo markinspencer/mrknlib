@@ -25,27 +25,7 @@ find_samples :: (file: [] u8) -> format: Format, data: [] u8, error: string {
     }
     bytes, wrong_size := chunks_of(file);
     if wrong_size return .{}, .[], wrong_size;
-    format: Format;
-    samples: [] u8;
-    found_samples := false;
-    at := FIRST_CHUNK;
-    while !ends_at(bytes, at) {
-        body, damaged := read_chunk(bytes, at);
-        if damaged return .{}, .[], damaged;
-        if !found_samples && has_tag(bytes, at, "fmt ") {
-            invalid: string;
-            format, invalid = read_format(body);
-            if invalid return .{}, .[], invalid;
-        }
-        if !found_samples && has_tag(bytes, at, "data") {
-            if !format.channels return .{}, .[], "The WAV data has samples before their format.";
-            samples = body;
-            found_samples = true;
-        }
-        at = place_after(bytes, at + CHUNK_HEADER_SIZE, body.count);
-    }
-    if !found_samples return .{}, .[], ifx at < bytes.count then CUT_SHORT else "The WAV data has no samples.";
-    return format, samples, "";
+    return follow_chunks(bytes);
 }
 
 check_format :: (format: Format) -> error: string {
@@ -75,64 +55,6 @@ check_format :: (format: Format) -> error: string {
     return tprint("The WAV data has % samples with % bits.", format.encoding, format.sample_bits);
 }
 
-#scope_file
-
-FIRST_CHUNK :: 12;
-CHUNK_HEADER_SIZE :: 8;
-FORMAT_SIZE :: 16;
-EXTENSIBLE_FORMAT_SIZE :: 40;
-EXTENDED_ENCODING :: 24;
-LEAST_STREAMED_SIZE :: 0x7fff_0000;
-MOST_EXCESS :: CHUNK_HEADER_SIZE;
-MOST_SAMPLE_RATE :: 384000;
-MOST_CHANNELS :: 256;
-CUT_SHORT :: "The WAV data is cut short.";
-
-chunks_of :: (file: [] u8) -> [] u8, error: string {
-    size := little32(file, 4);
-    if !size || is_unknown(size) return file, "";
-    end := CHUNK_HEADER_SIZE + size;
-    if end > file.count + MOST_EXCESS return .[], CUT_SHORT;
-    if end > file.count return file, "";
-    if !blocks.is_tag_or_padding(array_view(file, end)) return .[], "The WAV data goes on after the end that it names.";
-    return array_view(file, 0, end), "";
-}
-
-ends_at :: (bytes: [] u8, at: s64) -> bool {
-    return bytes.count - at < CHUNK_HEADER_SIZE || blocks.is_tag_or_padding(array_view(bytes, at));
-}
-
-read_chunk :: (bytes: [] u8, at: s64) -> body: [] u8, error: string {
-    FIRST_LETTER :: #char " ";
-    LAST_LETTER :: #char "~";
-    for at..at + 3 if bytes[it] < FIRST_LETTER || bytes[it] > LAST_LETTER return .[], "The WAV data has bytes that belong to no chunk.";
-    first := at + CHUNK_HEADER_SIZE;
-    size := little32(bytes, at + 4);
-    available := bytes.count - first;
-    if is_unknown(size) && has_tag(bytes, at, "data") size = available;
-    if size > available return .[], CUT_SHORT;
-    return array_view(bytes, first, size), "";
-}
-
-place_after :: (bytes: [] u8, first: s64, size: s64) -> s64 {
-    end := first + size;
-    size_is_odd := size & 1;
-    if !size_is_odd || end == bytes.count return end;
-    padded := end + 1;
-    if ends_at(bytes, padded) return padded;
-    _, damaged := read_chunk(bytes, padded);
-    return ifx damaged then end else padded;
-}
-
-is_unknown :: (size: s64) -> bool {
-    return size >= LEAST_STREAMED_SIZE;
-}
-
-check_frame_size :: (format: Format, frame_size: s64) -> error: string {
-    if format.block_size == frame_size return "";
-    return tprint("The WAV data has % bytes for a frame that needs %.", format.block_size, frame_size);
-}
-
 read_format :: (chunk: [] u8) -> Format, error: string {
     if chunk.count < FORMAT_SIZE return .{}, "The WAV data has an incomplete format.";
     format := Format.{
@@ -151,6 +73,11 @@ read_format :: (chunk: [] u8) -> Format, error: string {
     return format, "";
 }
 
+is_unknown :: (size: s64) -> bool {
+    LEAST_STREAMED_SIZE :: 0x7fff_0000;
+    return size >= LEAST_STREAMED_SIZE;
+}
+
 has_tag :: (bytes: [] u8, at: s64, tag: string) -> bool {
     return string.{tag.count, bytes.data + at} == tag;
 }
@@ -161,4 +88,32 @@ little16 :: (bytes: [] u8, at: s64) -> s64 {
 
 little32 :: (bytes: [] u8, at: s64) -> s64 {
     return little16(bytes, at) | (little16(bytes, at + 2) << 16);
+}
+
+FIRST_CHUNK :: 12;
+CHUNK_HEADER_SIZE :: 8;
+CUT_SHORT :: "The WAV data is cut short.";
+
+#scope_file
+
+FORMAT_SIZE :: 16;
+EXTENSIBLE_FORMAT_SIZE :: 40;
+EXTENDED_ENCODING :: 24;
+MOST_EXCESS :: CHUNK_HEADER_SIZE;
+MOST_SAMPLE_RATE :: 384000;
+MOST_CHANNELS :: 256;
+
+chunks_of :: (file: [] u8) -> [] u8, error: string {
+    size := little32(file, 4);
+    if !size || is_unknown(size) return file, "";
+    end := CHUNK_HEADER_SIZE + size;
+    if end > file.count + MOST_EXCESS return .[], CUT_SHORT;
+    if end > file.count return file, "";
+    if !blocks.is_tag_or_padding(array_view(file, end)) return .[], "The WAV data goes on after the end that it names.";
+    return array_view(file, 0, end), "";
+}
+
+check_frame_size :: (format: Format, frame_size: s64) -> error: string {
+    if format.block_size == frame_size return "";
+    return tprint("The WAV data has % bytes for a frame that needs %.", format.block_size, frame_size);
 }

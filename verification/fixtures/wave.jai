@@ -153,6 +153,7 @@ check_chunks :: () {
     reject("a sample chunk that ends in a frame", riff(stereo, "data\x03\0\0\0\x00\x80\x00\x40", more_samples), "belong to no chunk");
     reject("a chunk behind the samples that is too long", riff(stereo, data, "JUNK\x05\0\0\0abcd"), "cut short");
     reject("a chunk of 4 GiB behind the samples", riff(stereo, data, "JUNK\xff\xff\xff\xff"), "cut short");
+    reject("a sample chunk that ends inside a tag", riff(stereo, "data\x0e\0\0\0\x00\x80\x00\x40", id3_tag()), "cut short");
     reject("the first bytes of a tag behind the samples", riff(stereo, data, "TAGtitle"), "cut short");
     reject("no sample chunk", riff(stereo), "no samples");
     reject("an empty sample chunk", riff(stereo, chunk("data", "")), "no samples");
@@ -163,6 +164,40 @@ check_chunks :: () {
     reject("384001 Hz", riff(format(PCM, 2, 384001, 4, 16), data), "384001 samples per second");
     reject("257 channels", riff(format(PCM, 257, 8000, 514, 16), data), "257 channels");
     reject("16 bit float", riff(format(FLOAT, 2, 8000, 4, 16), data), "16 bits");
+}
+
+check_missing_fillers :: () {
+    mono := format(PCM, 1, 8000, 2, 16);
+    one_byte := chunk("JUNK", "x");
+    FRAMES :: 50;
+    silence: [FRAMES] s16;
+    quiet_start: [FRAMES] s16;
+    for 1..FRAMES - 1 quiet_start[it] = 0x0201;
+    for samples: [] s16.[silence, quiet_start] {
+        data := chunk("data", string.{samples.count * size_of(s16), cast(*u8) samples.data});
+        check_samples("one byte without its filler", riff(mono, one_byte, data), 8000, 1, ..samples);
+        check_samples("one byte with its filler", riff(mono, one_byte, "\0", data), 8000, 1, ..samples);
+        check_samples("one byte with and one without a filler", riff(mono, one_byte, "\0", one_byte, data), 8000, 1, ..samples);
+        check_samples("one byte without and one with a filler", riff(mono, one_byte, one_byte, "\0", data), 8000, 1, ..samples);
+        check_samples("one byte without its filler and zeros at the end", riff(mono, one_byte, data, "\0\0\0\0\0\0\0\0\0"), 8000, 1, ..samples);
+    }
+
+    LIKE_ANOTHER_CHUNK :: "\0x\0";
+    LIKE_FOUR_CHUNKS :: "DDDD\x01\0\0\0x\0DDDD\x01\0\0\0x\0DDDD\x01\0\0\0x\0DDDD\x01\0\0\0x\0";
+    SIZE_LIKE_A_LETTER :: 0x140;
+    filled := join(LIKE_ANOTHER_CHUNK, LIKE_FOUR_CHUNKS, LIKE_FOUR_CHUNKS, LIKE_FOUR_CHUNKS, LIKE_FOUR_CHUNKS, LIKE_FOUR_CHUNKS);
+    dots := alloc_string(SIZE_LIKE_A_LETTER - filled.count);
+    memset(dots.data, #char ".", dots.count);
+    check_samples("a missing filler before a chunk that looks like twenty others",
+        riff(mono, one_byte, chunk("CCCC", join(filled, dots)), chunk("data", "\x01\x00\x02\x00")), 8000, 1, 1, 2);
+
+    TWO_WAYS :: "AAAA!\0\0\0\0BBBB\x18\0\0\0........................";
+    REPEATS :: 1000;
+    parts := NewArray(REPEATS, string);
+    for * parts it.* = TWO_WAYS;
+    many := join(..parts);
+    check_samples("a thousand chunks that can be read in two ways", riff(mono, many, chunk("data", "\x01\x00\x02\x00")), 8000, 1, 1, 2);
+    reject("a thousand such chunks and no samples", riff(mono, many, "no chunk"), "cut short");
 }
 
 check_file_sizes :: () {
@@ -197,6 +232,7 @@ main :: () {
     check_encodings();
     check_adpcm();
     check_chunks();
+    check_missing_fillers();
     check_file_sizes();
     print("PASS WAV samples and boundaries\n");
 }

@@ -37,6 +37,8 @@ try {
 Expect `PASS WAV samples and boundaries`. Compare the frame counts and
 sample rates below. Stereo samples stay in left, right order. The check also builds small
 files in memory for every encoding, for ADPCM blocks, for unusual chunks and for wrong sizes.
+A chunk with an odd size needs a filler byte, and some programs leave it out. The check mixes
+both kinds, also where the first bytes behind a missing filler look like another chunk.
 The [guide](../../modules/mrknlib/waves.md#load-a-file) lists what must load. Every other wrong
 size and other bytes behind the samples must give an error. The expected samples follow from
 the definition of each encoding. Float samples become 16 bits as in raylib, so 0.5 gives 16383.
