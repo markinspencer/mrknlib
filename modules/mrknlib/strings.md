@@ -156,10 +156,11 @@ reads `1e5`, skips spaces in front and tells you whether there was a number.
 - `load_codepoints` and `load_text_lines` give you a list. Free it with `array_free`.
 - `load_utf8` and the three `_alloc` calls give you a text. Free it with `free`, also
   if it is empty.
-- All other texts and the list of `text_split` are in temporary storage. They stay
-  until `reset_temporary_storage()`. Use `copy_string` to keep a text.
+- The list of `text_split` and the texts of all other calls are in temporary storage. They
+  stay until `reset_temporary_storage()`. Use `copy_string` to keep a text.
 - The lines of `load_text_lines` and the pieces of `text_split` are parts of the text
-  that you gave. Do not free them. They are gone when that text is freed.
+  that you gave. Do not free them. They change when that text changes and are gone when
+  it is freed. Use `copy_string` to keep one.
 
 ## What Jai already has
 
@@ -199,6 +200,7 @@ This prints `Snake - level 3`. For a buffer of a fixed size, keep the position y
 #import "Basic";
 
 append_at :: (buffer: [] u8, position: *s64, text: string) -> bool {
+    if position.* < 0 || position.* > buffer.count return false;
     if text.count > buffer.count - position.* return false;
     memcpy(buffer.data + position.*, text.data, text.count);
     position.* += text.count;
@@ -216,7 +218,8 @@ main :: () {
 ```
 
 This prints `Score 120`. The position moves on by the length of each text, as in raylib.
-`append_at` returns `false` when the text does not fit, and raylib writes past the end.
+`append_at` returns `false` when the text does not fit or the position lies outside the
+buffer. raylib writes there anyway.
 raylib also puts a zero byte behind the text. A Jai string needs none.
 
 ## Differences from raylib
@@ -226,7 +229,11 @@ raylib also puts a zero byte behind the text. A Jai string needs none.
 - raylib stops at the first zero byte. Here a zero byte is a byte like any other, and
   `text_split` can split at it.
 - raylib's results share one buffer for each function, and the next call of the same
-  function overwrites it. Here every result stays until `reset_temporary_storage()`.
+  function overwrites it. Here every text in temporary storage stays until
+  `reset_temporary_storage()`.
+- raylib copies the lines of `LoadTextLines` and the pieces of `TextSplit`. Here they are
+  parts of your text. A program from raylib that frees or changes the text first has to
+  copy them.
 - raylib moves a pointer. Here you pass a position. At the end of a text raylib gives 0
   and 1, here it is 0 and 0.
 - raylib has two readers that differ for damaged texts. `GetCodepoint` is strict and
@@ -238,7 +245,8 @@ raylib also puts a zero byte behind the text. A Jai string needs none.
 - raylib writes bytes that are not valid UTF-8 for negative numbers and for `0xD800` to
   `0xDFFF`. Here these numbers give no bytes.
 - raylib's `TextToInteger` has no fixed result for a number that does not fit into `s32`.
-- raylib returns `NULL` from its `Alloc` functions when a marker or the search text is
-  missing. Here the text is empty.
+- raylib returns `NULL` from `TextReplaceAlloc` when the search text is empty and from
+  `TextReplaceBetweenAlloc` when a marker is not in the text. Here you get an empty text.
+  If the search text does not occur, both give you a copy of the text.
 
 See the [checks](../../verification/scenarios/strings.md) for the expected results.

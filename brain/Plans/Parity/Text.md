@@ -87,7 +87,7 @@ A Jai string carries its length and has no zero byte at its end. Results are in 
 | --- | --- | --- | --- | --- |
 | `LoadTextLines` | `load_text_lines(text)` | Both | R5 | The lines are parts of the text. Free the list with `array_free`. |
 | `UnloadTextLines` | `array_free(lines)` | Jai | R5 | From `Basic`. |
-| `TextCopy` | `copy_string(text)` | Jai | R5 | From `Basic`. The [guide](../../../modules/mrknlib/strings.md#what-jai-already-has) shows it. |
+| `TextCopy` | `copy_string(text)` | Jai | R5 | From `Basic`. Free it with `free`. The [guide](../../../modules/mrknlib/strings.md#what-jai-already-has) shows it. |
 | `TextIsEqual` | `a == b` | Jai | R5 | Compares the contents. |
 | `TextLength` | `text.count` | Jai | R5 | In bytes, as in raylib. |
 | `TextFormat` | `tprint(format, ..args)` | Jai | R5 | From `Basic`. The format uses `%` for every value. The text lives in temporary storage. |
