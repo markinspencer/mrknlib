@@ -412,7 +412,10 @@ A nearest frame must present first. The first smooth presentation must name
 the faulty file and submit no draws. The fixture then draws another nearest
 frame, restores the file and draws the smooth meshes in the same window. All
 three captures must exist. Inspect `nearest-only.bmp`, `nearest-again.bmp`
-and `recovered.bmp`. The older package has neither of the two smooth files. It
+and `recovered.bmp`. The failed frame also holds two copies with a shader at
+(200, 90) and (256, 90). The nearest frame after it draws its own two at (88, 90)
+and (144, 90), so copies left over from the failed frame would show in the wrong
+place. The older package has neither of the two smooth files. It
 must still draw the nearest scene, and the linear scene after a rebuild.
 
 ## Test the checks

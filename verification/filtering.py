@@ -8,6 +8,7 @@ LEFT = (0, 16, 40)
 RIGHT = (240, 16, 40)
 HALF = (120, 16, 40)
 LIT_HALF = (60, 8, 20)
+LIT_RIGHT = (120, 8, 20)
 RECOVERY = {"package": ("nearest-only", "nearest-again"), "upload": ()}
 
 
@@ -122,16 +123,25 @@ def check_captures(folder, workloads=False):
     Frame(folder, "restarted").expect(88, 55, (203, 71, 31), 1)
 
 
+def expect_copies(frame, color, shown, empty):
+    for x in shown:
+        frame.expect(x, 90, color, 1)
+    for x in empty:
+        frame.expect(x, 90, BACKGROUND)
+
+
 def check_recovery(folder, probe):
     for name in RECOVERY[probe]:
         frame = Frame(folder, name)
         frame.expect(84, 55, LEFT)
         frame.expect(88, 55, RIGHT)
         frame.expect(256, 55, BACKGROUND)
+        expect_copies(frame, LIT_RIGHT, (88, 144), (200, 256))
     frame = Frame(folder, "recovered")
     frame.expect(84, 55, LEFT, 1)
     frame.expect(88, 55, HALF, 1)
     frame.expect(256, 55, LIT_HALF, 1)
+    expect_copies(frame, LIT_HALF, (200, 256), (88, 144))
 
 
 if __name__ == "__main__":

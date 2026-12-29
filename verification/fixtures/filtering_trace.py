@@ -761,7 +761,9 @@ SHARED = [mesh(SMOOTH, FULL), mesh(LIT_SMOOTH), mesh(LIT_SMOOTH, FULL), mesh(SMO
 ORDER = [(NEAREST, BASE), (SMOOTH, FULL), (SMOOTH, BASE), (SMOOTH, FULL), (NEAREST, BASE), (SMOOTH, BASE)]
 LIT_ORDER = [(LIT_NEAREST if kind == NEAREST else LIT_SMOOTH, view) for kind, view in ORDER]
 VARIANTS = [mesh(kind, view, instances) for order, rows in ((ORDER, (1, 2, 1)), (LIT_ORDER, (1, 2))) for instances in rows for kind, view in order]
-RECOVERY = ["BEGIN recovered", copy("white x1"), [mesh(SMOOTH), mesh(LIT_SMOOTH, FULL), MARKER], "shutdown"]
+NEAREST_ONLY = [mesh(NEAREST), mesh(LIT_NEAREST, BASE, 2), MARKER]
+RECOVERED = [mesh(SMOOTH), mesh(LIT_SMOOTH, FULL), mesh(LIT_SMOOTH, BASE, 2), MARKER]
+RECOVERY = ["BEGIN recovered", copy("white x1"), RECOVERED, "shutdown"]
 PLANS = {
     "frames": [
         copy("checker x1"), *uploaded(CHECKER), "BEGIN rejected uploads", "END rejected uploads", *uploaded("odd x3"), copy("opaque x3"), copy("one x1"),
@@ -775,8 +777,8 @@ PLANS = {
         copy("restarted x1"), "BEGIN restarted", [mesh(SMOOTH, ("restarted x1", 1)), MARKER], "shutdown",
     ],
     "package": [
-        copy(CHECKER), copy("checker x1"), "BEGIN nearest-only", [mesh(NEAREST), MARKER], "BEGIN failed presentation", "END failed presentation",
-        "BEGIN nearest-again", [mesh(NEAREST), MARKER], *RECOVERY,
+        copy(CHECKER), copy("checker x1"), "BEGIN nearest-only", copy("white x1"), NEAREST_ONLY,
+        "BEGIN failed presentation", "END failed presentation", "BEGIN nearest-again", NEAREST_ONLY, "BEGIN recovered", RECOVERED, "shutdown",
     ],
     "upload": [FAILED_UPLOAD, *uploaded(CHECKER), copy("checker x1"), *RECOVERY],
     "signal": [FAILED_UPLOAD, copy(CHECKER), "signal rejected", "signal retried", "shutdown", *uploaded(CHECKER), copy("checker x1"),

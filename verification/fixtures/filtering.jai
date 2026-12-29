@@ -313,10 +313,11 @@ workload :: (out: string, texture: m.Texture2D, floor: m.Mesh, filter: m.Texture
     present(owner, out, name, 2);
 }
 
-filtered_pair :: (texture: m.Texture2D, plain: m.Texture2D, mesh: m.Mesh) {
+filtered_scene :: (texture: m.Texture2D, plain: m.Texture2D, mesh: m.Mesh) {
     accept(#code m.begin_mode_3d(CAMERA));
     draw_filtered(mesh, plain, .BILINEAR, pose(88.5, 55.5));
     draw_filtered(mesh, texture, .TRILINEAR, pose(256.5, 55.5), lit = true);
+    draw_filtered(mesh, plain, .BILINEAR, Mesh_Copy.[copy_at(200.5, 90.5), copy_at(256.5, 90.5)], lit = true);
     accept(#code m.end_mode_3d());
 }
 
@@ -324,8 +325,9 @@ nearest_frame :: (out: string, name: string, texture: m.Texture2D, mesh: m.Mesh)
     owner := begin();
     accept(#code m.begin_mode_3d(CAMERA));
     draw_filtered(mesh, texture, .POINT, pose(88.5, 55.5));
+    draw_filtered(mesh, texture, .POINT, Mesh_Copy.[copy_at(88.5, 90.5), copy_at(144.5, 90.5)], lit = true);
     accept(#code m.end_mode_3d());
-    present(owner, out, name, 2);
+    present(owner, out, name, 3);
 }
 
 recover_package :: (out: string, diagnostic: string, held: string) {
@@ -336,7 +338,7 @@ recover_package :: (out: string, diagnostic: string, held: string) {
     mesh := quad_from(quad_vertices(0, 2.0 / 64, 0.5 / 64));
     nearest_frame(out, "nearest-only", plain, mesh);
     owner := begin();
-    filtered_pair(image, plain, mesh);
+    filtered_scene(image, plain, mesh);
     print("BEGIN failed presentation\n");
     _, error, ok := m.end_frame(owner);
     print("END failed presentation\n");
@@ -347,8 +349,8 @@ recover_package :: (out: string, diagnostic: string, held: string) {
     check(Win.MoveFileExA(temp_c_string(tprint("%.held", held)), temp_c_string(held), Win.MOVEFILE_REPLACE_EXISTING) != 0,
           "restore the shader package");
     owner = begin();
-    filtered_pair(image, plain, mesh);
-    present(owner, out, "recovered", 3);
+    filtered_scene(image, plain, mesh);
+    present(owner, out, "recovered", 4);
 }
 
 recover_upload :: (out: string, diagnostic: string) {
@@ -370,8 +372,8 @@ recover_upload :: (out: string, diagnostic: string) {
     image := upload(SIZE, SIZE, pixels, true);
     verify_base(image, pixels);
     owner := begin();
-    filtered_pair(image, upload(SIZE, SIZE, pixels, false), mesh);
-    present(owner, out, "recovered", 3);
+    filtered_scene(image, upload(SIZE, SIZE, pixels, false), mesh);
+    present(owner, out, "recovered", 4);
 }
 
 finish :: () {
