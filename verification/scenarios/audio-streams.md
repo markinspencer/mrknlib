@@ -101,8 +101,8 @@ of the output, and the height of a tone if a filter is involved.
 | The height of a tone at pitch 0.5, 1, 1.5 and 2 | 1 percent | 0.2 percent |
 
 On the same day six examples of raylib were translated line by line and mixed in steps of 512 frames
-at 44,100 Hz, together with the C originals. A stream with computed samples took the place of music,
-which mrknlib cannot play yet.
+at 44,100 Hz, together with the C originals. A stream with computed samples took the place of music.
+The [music checks](music.md) compare the examples that play files.
 
 | Example | Difference, after the 0.6875 and raylib's delay of one frame |
 | --- | --- |

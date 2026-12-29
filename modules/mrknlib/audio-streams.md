@@ -2,7 +2,7 @@
 
 This page shows how to pause a sound, change its pitch and its side, play samples that your
 program computes, and change what is heard with your own code. The [sound section](README.md#sound)
-explains how to load and play a sound.
+explains how to load and play a sound. Long pieces are [music](music.md), which knows the same settings.
 
 ## Pause, pitch and pan
 
