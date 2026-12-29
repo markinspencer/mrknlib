@@ -231,7 +231,7 @@ shader. Run it with `unlit` to see the texture without light.
 
 | Uniform | Meaning | Without a call |
 | --- | --- | --- |
-| `direction` | Points from the mesh towards the sun, in the world. Its length does not matter, but `(0, 0, 0)` leaves only `ambient`. | `(0, 0, 1)` |
+| `direction` | Points from the mesh towards the sun, in the world. Any length from about 1e-30 to 1e30 gives the same light. `(0, 0, 0)` leaves only `ambient`. | `(0, 0, 1)` |
 | `intensity` | Strength of the sun, 0 to 1 | `0.8` |
 | `ambient` | Light that is everywhere, 0 to 1 | `0.2` |
 
@@ -242,9 +242,10 @@ direction. The pixels are opaque.
 The light multiplies the colors as they are stored, from 0 to 255. A gray of 203 with `ambient = 0.3`
 shows 61 on the side away from the sun. `lighting.fs` ends with gamma and looks brighter.
 
-The length of a normal does not matter either. Where it is zero, also between two corners whose normals
-cancel each other, only `ambient` counts. With a matrix that makes the mesh flat, the light is not
-defined. At a hard edge give each side corners of its own, with its own normals.
+A normal can have any length in the same range. Bring one outside of it to length 1 before `upload_mesh`.
+Where it is zero, also between two corners whose normals cancel each other, only `ambient` counts. With
+a matrix that makes the mesh flat, the light is not defined. At a hard edge give each side corners
+of its own, with its own normals.
 
 Run the [lighting checks](../../verification/scenarios/lighting.md) to verify
 sample colors, instances and depth of the shader for one sun. The
@@ -353,7 +354,8 @@ draw_mesh(mesh, material, matrix_translate(0, 0.6, 0));
 whose indices are turned around: `0, 2, 1,  0, 3, 2` in place of `0, 1, 2,  0, 2, 3`.
 
 A matrix may stretch a mesh more in one direction than in another, also when it mirrors. The shader turns the
-normals the right way, so nothing changes in your arrays.
+normals the right way, so nothing changes in your arrays. For the copies of `draw_mesh_instanced` this holds
+for scales from about 1e-12 to 1e12.
 
 ### Many copies
 
@@ -399,6 +401,8 @@ Use the size of your mesh in place of 1.
   copies is about as fast as before, and with thousands of copies faster. Use it for equal meshes.
 - **Checks**: the old calls refused a normal without a length, a light outside of 0 to 1, a tint that is
   not opaque and a flat transform. The shader takes what you give it.
+- **Extreme numbers**: the old calls also lit meshes right whose normals, sun direction or scale lie outside of
+  the ranges on this page.
 - **Files**: your program needs `sun.vs`, `sun.fs` and the [files of the shader compiler](shaders.md).
   `tools/build-project.ps1` puts them beside the program.
 - `sun.fs` always writes opaque pixels. For glass, change its last line so that it writes an alpha.
