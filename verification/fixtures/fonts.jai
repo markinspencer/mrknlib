@@ -1,9 +1,11 @@
 #import "Basic"()(MEMORY_DEBUGGER = true);
+#import "Hash_Table";
 #import "Math";
 Temporary :: #import "Extensions/File";
 Library :: #import "mrknlib";
 using Library;
 #load "fonts/exported.jai";
+#load "fonts/exported_bdf.jai";
 
 NOTO_SANS :: "assets/fonts/noto-sans/NotoSans-Regular.ttf";
 TITLE :: "mrknlib fonts";
@@ -130,6 +132,92 @@ check_atlas :: (bytes: [] u8) {
     print("Atlas in rows and packed tightly\n");
 }
 
+check_packing :: () {
+    COUNT :: 64;
+    SIDE :: 8;
+    LINE :: 32;
+    glyphs := NewArray(COUNT, GlyphInfo);
+    defer unload_font_data(glyphs);
+    for * glyphs {
+        it.image = gen_image_color(SIDE, SIDE, PURE_WHITE);
+        image_format(*it.image, .UNCOMPRESSED_GRAYSCALE);
+    }
+    bottoms: [2] float32;
+    for * bottom, pack_method: bottoms {
+        atlas, recs, error := gen_image_font_atlas(glyphs, LINE, 0, pack_method);
+        require(!error && atlas.width < COUNT * SIDE, "method % gives a picture of % pixels width and \"%\"", pack_method, atlas.width, error);
+        for recs bottom.* = max(bottom.*, it.y + it.height);
+        if pack_method == 0 for recs require((cast(s64) it.y) % LINE == 0, "row packing puts character % at %, which is no line of % pixels", it_index, it.y, LINE);
+        array_free(recs);
+        unload_image(atlas);
+    }
+    require(bottoms[0] > LINE, "row packing uses only % pixels of height", bottoms[0]);
+    require(bottoms[1] < LINE, "tight packing uses % pixels of height for squares of % pixels", bottoms[1], SIDE);
+    print("Small glyphs in rows and packed tightly\n");
+}
+
+font_of_letters :: () -> Font {
+    image := picture_of_letters();
+    defer unload_image(image);
+    font, error := load_font_from_image(image, Library.MAGENTA, #char "A");
+    require(!error, error);
+    return font;
+}
+
+LETTERS_BDF :: #string BDF
+STARTFONT 2.1
+FONT letters
+SIZE 7 75 75
+FONTBOUNDINGBOX 4 7 -1 -2
+STARTPROPERTIES 2
+FONT_ASCENT 5
+FONT_DESCENT 2
+ENDPROPERTIES
+CHARS 2
+STARTCHAR A
+ENCODING 65
+SWIDTH 480 0
+DWIDTH 6 0
+BBX 3 4 0 0
+BITMAP
+40
+A0
+E0
+A0
+ENDCHAR
+STARTCHAR g
+ENCODING 103
+SWIDTH 480 0
+DWIDTH 4 0
+BBX 2 5 -1 -2
+BITMAP
+C0
+C0
+40
+40
+C0
+ENDCHAR
+ENDFONT
+BDF
+
+font_of_bdf :: () -> Font {
+    font, error := load_font_from_memory("bdf", cast([] u8) LETTERS_BDF, 7);
+    require(!error, error);
+    return font;
+}
+
+exported_source :: (font: Font, file_name: string) -> string {
+    source: string;
+    keep :: (path: string, text: string, user_data: *void) -> bool {
+        source := cast(*string) user_data;
+        source.* = copy_string(text);
+        return true;
+    }
+    set_save_file_text_callback(keep, *source);
+    export_font_as_code(font, file_name);
+    return source;
+}
+
 picture_of_letters :: () -> Image {
     KEY :: Library.MAGENTA;
     image := gen_image_color(12, 11, KEY);
@@ -141,10 +229,7 @@ picture_of_letters :: () -> Image {
 }
 
 check_picture_font :: () -> Font {
-    image := picture_of_letters();
-    defer unload_image(image);
-    font, error := load_font_from_image(image, Library.MAGENTA, #char "A");
-    require(!error, error);
+    font := font_of_letters();
     RECS :: Rectangle.[.{1, 1, 2, 4}, .{4, 1, 3, 4}, .{1, 6, 4, 4}];
     require(font.base_size == 4 && font.glyphs.count == 3, "the picture gives the size % and % characters", font.base_size, font.glyphs.count);
     for RECS require(same_place(font.recs[it_index], it) && font.glyphs[it_index].value == #char "A" + it_index, "character % of the picture is % at %", it_index, font.glyphs[it_index].value, font.recs[it_index]);
@@ -197,24 +282,37 @@ check_fnt_font :: () -> Font {
     return font;
 }
 
-check_export :: () {
-    source := picture_of_letters();
-    defer unload_image(source);
-    original := load_font_from_image(source, Library.MAGENTA, #char "A");
-    defer unload_font(original);
-    before := live_allocations();
-    copy, error := load_letters_2_font();
-    require(!error && is_font_valid(copy) && !copy.id, "the compiled font gives \"%\"", error);
-    require(copy.base_size == original.base_size && copy.glyphs.count == original.glyphs.count, "the compiled font has the size % and % characters", copy.base_size, copy.glyphs.count);
+expect_same_font :: (copy: Font, original: Font, what: string) {
+    require(is_font_valid(copy) && !copy.id, "% cannot be used", what);
+    require(copy.base_size == original.base_size && copy.glyphs.count == original.glyphs.count, "% has the size % and % characters", what, copy.base_size, copy.glyphs.count);
     for original.glyphs {
         glyph, rec := copy.glyphs[it_index], copy.recs[it_index];
+        same_values := glyph.value == it.value && glyph.offset_x == it.offset_x && glyph.offset_y == it.offset_y && glyph.advance_x == it.advance_x;
         same_picture := cast(string) glyph.image.data == cast(string) it.image.data;
-        require(glyph.value == it.value && same_place(rec, original.recs[it_index]) && same_picture, "character % of the compiled font is % at %", it.value, glyph.value, rec);
+        require(same_values, "character % of % is % with the offsets %, % and the advance %", it.value, what, glyph.value, glyph.offset_x, glyph.offset_y, glyph.advance_x);
+        require(same_place(rec, original.recs[it_index]) && same_picture, "character % of % has another picture at %", it.value, what, rec);
     }
+}
+
+check_export :: () {
+    letters, bdf := font_of_letters(), font_of_bdf();
+    before := live_allocations();
+    copy, error := load_letters_2_font();
+    require(!error, error);
+    expect_same_font(copy, letters, "the compiled picture font");
+    small:, error = load_small_letters_font();
+    require(!error, error);
+    expect_same_font(small, bdf, "the compiled BDF font");
+    a, g := small.glyphs[0], small.glyphs[1];
+    require(a.offset_x == 0 && a.offset_y == 1 && a.advance_x == 6, "A of the compiled BDF font has the offsets %, % and the advance %", a.offset_x, a.offset_y, a.advance_x);
+    require(g.offset_x == -1 && g.offset_y == 2 && g.advance_x == 4, "g of the compiled BDF font has the offsets %, % and the advance %", g.offset_x, g.offset_y, g.advance_x);
     unload_font(copy);
+    unload_font(small);
     after := live_allocations();
-    require(after == before, "the compiled font leaves % allocations", after - before);
-    print("Compiled font\n");
+    require(after == before, "the compiled fonts leave % allocations", after - before);
+    unload_font(letters);
+    unload_font(bdf);
+    print("Compiled fonts\n");
 }
 
 open :: () {
@@ -369,14 +467,30 @@ check_font_without_texture :: (bytes: [] u8) {
     require(measure_text(font, "AV", SIZE, 0).x == xx (font.glyphs[0].advance_x + font.glyphs[1].advance_x), "a font without a texture measures %", measure_text(font, "AV", SIZE, 0));
     unload_once(font, "a font without a texture");
     expect_unloaded(font, "a font without a texture");
+}
 
+check_reused_memory :: () {
+    ROUNDS :: 100;
+    COUNT :: 64;
+    pixel := gen_image_color(1, 1, PURE_WHITE);
+    defer unload_image(pixel);
     before := live_allocations();
-    for 1..3 {
-        made := Font.{base_size = SIZE, glyphs = NewArray(2, GlyphInfo), recs = NewArray(2, Rectangle)};
-        unload_once(made, "a font with glyphs of the program");
+    places: Table(*GlyphInfo, bool);
+    for 1..ROUNDS for textured: bool.[true, false] {
+        font := Font.{base_size = 24, glyphs = NewArray(COUNT, GlyphInfo), recs = NewArray(COUNT, Rectangle)};
+        if textured {
+            error: string;
+            font.texture, error = load_texture_from_image(pixel);
+            require(!error, error);
+        }
+        table_set(*places, font.glyphs.data, true);
+        unload_once(font, "a font with glyphs of the program");
     }
+    require(places.count < ROUNDS, "% fonts never use the same memory", ROUNDS * 2);
+    deinit(*places);
     after := live_allocations();
     require(after == before, "fonts with glyphs of the program leave % allocations", after - before);
+    print("Fonts in memory that was used before\n");
 }
 
 check_own_fonts_after_the_window :: (bytes: [] u8) {
@@ -384,6 +498,7 @@ check_own_fonts_after_the_window :: (bytes: [] u8) {
     open();
     unloaded, left, kept := own_font(bytes, SIZE), own_font(bytes, SIZE), own_font(bytes, SIZE);
     unload_once(unloaded, "an own font in its window");
+    check_reused_memory();
     close_window();
     expect_unloaded(unloaded, "an own font that lost its window");
     unload_once(left, "an own font after its window");
@@ -431,6 +546,7 @@ main :: () {
     check_distance_glyphs(bytes);
     check_bitmap_glyphs(bytes);
     check_atlas(bytes);
+    check_packing();
     check_font_without_texture(bytes);
     fnt := check_fnt_font();
     picture, smooth := check_picture_font(), check_picture_font();
