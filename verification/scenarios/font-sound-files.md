@@ -46,6 +46,6 @@ those of SDL, which reads the file. FreeType's own memory is not counted.
 | That picture cut at every length, and one only in the key color | An error |
 | A TrueType file, an FNT file and a picture without the wanted character | An error about the wanted characters |
 | A WAV file with 4 samples | 4 frames at 8000 Hz |
-| An empty WAV file | An error that names 64 MiB |
+| An empty WAV file | An error that it does not start like a WAV file |
 | That WAV file cut at every length | An error |
-| Each bit of that WAV file flipped | An error or a sound. Observed 352 errors for 416 bits. |
+| Each bit of that WAV file flipped | An error or a sound. Observed 247 errors for 416 bits. |

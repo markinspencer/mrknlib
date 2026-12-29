@@ -354,7 +354,7 @@ check_sounds :: () {
     require(!error && sound.frame_count == 4 && sound.stream.sample_rate == 8000, "a WAV file gives % and \"%\"", sound, error);
     unload_sound(sound);
 
-    expect_refused_sound("an empty WAV file", "", "nonempty WAV file up to 64 MiB");
+    expect_refused_sound("an empty WAV file", "", "does not start like a WAV file");
     for 1..FOUR_SAMPLES.count - 1 {
         expect_refused_sound(tprint("a WAV file cut to % bytes", it), slice(FOUR_SAMPLES, 0, it));
         reset_temporary_storage();

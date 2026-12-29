@@ -1,73 +1,70 @@
-Clip :: struct {
-    samples: [] float32;
-    frames: s64;
+#load "adpcm.jai";
+#load "chunks.jai";
+#load "encodings.jai";
+
+Reader :: struct {
+    Sample :: s16;
+    frame_count: s64;
     channels, sample_rate: s32;
+    position: s64;
+
+    encoding: Encoding;
+    sample_size: s64;
+    data: [] u8;
+    block_size: s64;
+    block: blocks.Block(Sample);
 }
 
-decode :: (bytes: [] u8) -> Clip, string {
-    if !bytes || bytes.count > 64*1024*1024 return .{}, "Expected a nonempty WAV file up to 64 MiB.";
-    file := cast(string) bytes;
-    if file.count < 12 || Str.slice(file, 0, 4) != "RIFF" || Str.slice(file, 8, 4) != "WAVE" {
-        return .{}, "Expected a little-endian RIFF/WAVE file.";
-    }
-    if le32(file.data + 4) != file.count - 8 return .{}, "RIFF size does not match the file length.";
+open :: (bytes: [] u8) -> Reader, error: string {
+    format, data, error := find_samples(bytes);
+    if error return .{}, error;
+    invalid := check_format(format);
+    if invalid return .{}, invalid;
 
-    format, pcm: string;
-    offset := 12;
-    while offset < file.count {
-        if file.count - offset < 8 return .{}, "Incomplete WAV chunk header.";
-        tag := Str.slice(file, offset, 4);
-        size := le32(file.data + offset + 4);
-        offset += 8;
-        padded := size + (size & 1);
-        if padded > file.count - offset return .{}, "Incomplete WAV chunk or missing padding.";
-
-        if tag == "fmt " {
-            if format return .{}, "Duplicate WAV format chunk.";
-            if size != 16 && size != 18 return .{}, "Expected a 16 or 18 byte PCM format chunk.";
-            format = Str.slice(file, offset, size);
-        } else if tag == "data" {
-            if !format return .{}, "Expected a WAV format chunk before the samples.";
-            if pcm return .{}, "Duplicate WAV data chunk.";
-            if !size return .{}, "Expected at least one WAV sample frame.";
-            pcm = Str.slice(file, offset, size);
-        }
-        offset += padded;
+    reader := Reader.{
+        channels = xx format.channels,
+        sample_rate = xx format.sample_rate,
+        encoding = format.encoding,
+        sample_size = format.sample_size,
+        data = data
+    };
+    if is_adpcm(format.encoding) {
+        reader.block_size = format.block_size;
+        reader.frame_count = frames_in_blocks(format.encoding, data.count, format.block_size, format.channels);
+    } else {
+        reader.frame_count = data.count / (format.channels * format.sample_size);
     }
-    if !pcm return .{}, "Missing WAV data chunk.";
+    if !reader.frame_count return .{}, "The WAV data has no samples.";
+    if !is_adpcm(format.encoding) return reader, "";
 
-    if le16(format.data) != 1 || le16(format.data + 14) != 16 ||
-       (format.count == 18 && le16(format.data + 16) != 0) {
-        return .{}, "Expected 16-bit PCM WAV without extensions.";
-    }
-    channels := le16(format.data + 2);
-    if channels != 1 && channels != 2 return .{}, "Expected mono or stereo WAV.";
-    rate := le32(format.data + 4);
-    if rate < 8000 || rate > 192000 return .{}, "Expected a WAV sample rate of 8000 to 192000 Hz.";
-    frame_bytes := channels * 2;
-    if le16(format.data + 12) != frame_bytes || le32(format.data + 8) != rate * frame_bytes {
-        return .{}, "Incorrect WAV frame size or byte rate.";
-    }
-    if pcm.count % frame_bytes return .{}, "Incomplete WAV sample frame.";
-
-    count := pcm.count / 2;
-    output := cast(*float32) alloc(count * size_of(float32));
-    if !output return .{}, "Could not allocate memory for the WAV samples.";
-    samples: [] float32 = .{count, output};
-    input := cast(*s16) pcm.data;
-    for *sample, i: samples sample.* = (cast(float32) input[i]) / 32768.0;
-    return .{samples, pcm.count / frame_bytes, cast(s32) channels, cast(s32) rate}, "";
+    most_frames := frames_in(format.encoding, format.block_size, format.channels);
+    if !blocks.allocate(*reader.block, most_frames, format.channels) return .{}, "There is not enough memory for the WAV data.";
+    return reader, "";
 }
 
-#scope_file
+read :: (reader: *Reader, samples: [] Reader.Sample) -> frames: s64 {
+    if is_adpcm(reader.encoding) return blocks.read(reader, samples, decode_block);
+
+    frames := min(samples.count / reader.channels, reader.frame_count - reader.position);
+    frame_size := reader.channels * reader.sample_size;
+    convert(reader.encoding, reader.sample_size, reader.data.data + reader.position * frame_size,
+        array_view(samples, 0, frames * reader.channels));
+    reader.position += frames;
+    return frames;
+}
+
+seek :: (reader: *Reader, frame: s64) -> bool {
+    if frame < 0 || frame > reader.frame_count return false;
+    reader.position = frame;
+    return true;
+}
+
+close :: (reader: *Reader) {
+    blocks.release(*reader.block);
+    reader.* = .{};
+}
+
+#scope_module
 
 #import "Basic";
-Str :: #import "String";
-
-le16 :: inline (bytes: *u8) -> s64 {
-    return (cast(s64) bytes[0]) | ((cast(s64) bytes[1]) << 8);
-}
-
-le32 :: inline (bytes: *u8) -> s64 {
-    return le16(bytes) | (le16(bytes + 2) << 16);
-}
+blocks :: #import "mrknlib/sound_blocks";

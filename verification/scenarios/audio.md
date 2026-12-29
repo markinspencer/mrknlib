@@ -35,8 +35,10 @@ try {
 ```
 
 Expect `PASS WAV samples and boundaries`. Compare the frame counts and
-sample rates below. The decoder divides each signed sample by 32,768
-and keeps stereo pairs in left, right order.
+sample rates below. Stereo samples stay in left, right order. The check also builds small
+files in memory for every encoding, for ADPCM blocks and for unusual chunks. Their expected
+samples follow from the definition of each encoding. Float samples become 16 bits as in
+raylib, so 0.5 gives 16383.
 
 | File | Frames | Rate | Signed 16-bit input |
 | --- | ---: | ---: | --- |
@@ -81,7 +83,7 @@ Select-String -LiteralPath $log -Pattern '^unavailable|^rejected|^Space|pixels m
    expect the Windows audio driver and default device format. Check the
    mono and stereo metadata against the table. The duplicate open must
    leave the first clip usable. Look for separate errors for invalid text,
-   unsigned 8-bit PCM, the stereo file missing its final byte, and a missing file.
+   a file with GSM samples, the stereo file missing its final byte, and a missing file.
 5. Expect the real output driver again after closing twice and reopening.
    An old clip handle must fail to release the replacement. The replacement
    must survive window shutdown. Expect `PASS optional audio` and exit
