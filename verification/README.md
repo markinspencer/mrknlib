@@ -73,6 +73,7 @@ them shows a window.
 | Playing and blending animations in the window | [Animations](scenarios/animation.md) |
 | Shaders in materials, light, copies with a shader | [Shaders on meshes](scenarios/mesh-shaders.md) |
 | Cubemaps, skies and `samplerCube` | [Cubemaps](scenarios/cubemaps.md) |
+| `swap_screen_buffer` and `CUSTOM_FRAME_CONTROL` | [Pictures in a frame](scenarios/frame-control.md) |
 | Rectangles, collision tests | [Collisions](scenarios/collisions.md) |
 | Rays, boxes and spheres in 3D | [3D collisions](scenarios/collisions-3d.md) |
 | Generated meshes, tangents, rays at a mesh, in a window | [Generated meshes](scenarios/mesh-generators.md) |
