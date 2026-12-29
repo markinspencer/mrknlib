@@ -194,6 +194,7 @@ OUT_OF_RANGE :: "A 3D position must be finite and not too far away to calculate 
 
 Mesh_Look :: struct {
     slot: s64;
+    arrays: u16;
     bounds: [3] float32;
     index_count: u32;
     texture_id: u64;
@@ -217,6 +218,9 @@ prepare_look :: inline (look: *Mesh_Look, mesh: Mesh, material: Material, $call:
     if index_count < 0 || index_count > facts.index_count return "A mesh cannot draw more triangles than it had in upload_mesh().";
 
     shown := ifx material.maps.count then material.maps[MaterialMapIndex.DIFFUSE] else .{color = WHITE};
+    if material.shader.id {
+        for facts.array_bytes if it look.arrays |= backend.array_bit(cast(renderer_types.MeshBuffer) it_index);
+    }
     look.bounds = facts.bounds;
     look.index_count = xx index_count;
     look.color = color_factors(shown.color);
@@ -535,12 +539,10 @@ prepare_surface :: (surface: *Surface_Shader, material: Material, diffuse_id: u6
 }
 
 append_shaded :: (id: u64, look: Mesh_Look, setup: u32, copies: u32 = 0) {
-    arrays: u16;
-    for backend.mesh_facts(id).array_bytes if it arrays |= backend.array_bit(cast(renderer_types.MeshBuffer) it_index);
     backend.queue_mesh(id, look.slot);
     append_inline(*frame.meshes, backend.Mesh_Draw.{id, look.slot, look.index_count, .{}});
     append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
-                sampling = look.sampling, shader_setup = setup, mesh_arrays = arrays});
+                sampling = look.sampling, shader_setup = setup, mesh_arrays = look.arrays});
 }
 
 append_mesh :: inline (id: u64, look: Mesh_Look, data := backend.Mesh_Data.{}, copies: u32 = 0) {
