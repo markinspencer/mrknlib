@@ -86,7 +86,7 @@ If the damage can be found, you get an error and no wave. That depends on the fo
 | --- | --- |
 | WAV and QOA | Sizes that do not fit together. There are no checksums, so a wrong sample or a wrong rate can stay unnoticed. |
 | FLAC | A wrong bit in the sound, because each block has a checksum. The start of the file has none, so a wrong rate can stay unnoticed. |
-| OGG | A wrong bit in the sound, because each page has a checksum. If it is in one of the last two pages, you get the sound before that page instead of an error. |
+| OGG | A wrong bit in the sound, because each page has a checksum. If it is in one of the last two pages, you get the sound before that page instead of an error. The same can happen in a file with several sounds, one behind the other. |
 | MP3 | Very little. The damaged part can sound wrong or be missing. |
 
 A cut file is an error too, except for MP3 and OGG. There you get the whole blocks or pages

@@ -72,6 +72,7 @@ bit in one can go unnoticed.
 | A cut file without a whole block or page of sound | An error | |
 | A wrong checksum on a page with headers or on the first page with sound | An error | |
 | A wrong checksum on one of the last two pages | `frame_count` ends before that page | All of these frames |
+| A wrong checksum on another page, with another stream behind this one | `frame_count` can end before that page | All of these frames |
 | A wrong checksum on another page | `frame_count` still counts to the end of the file | The frames before that page, and then 0 at each further call. A jump behind the page reads on from there. |
 
 So `read` gives fewer frames than `frame_count` only for an OGG file with a page in the middle
