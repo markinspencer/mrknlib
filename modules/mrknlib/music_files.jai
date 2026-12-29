@@ -21,6 +21,12 @@ open_source :: (file_type: string, data: [] u8) -> Source, error: string {
         case .FLAC; return open_recording(data, flac.open, flac.read, flac.seek, flac.close);
         case .MP3;  return open_recording(data, mp3.open, mp3.read, mp3.seek, mp3.close);
         case .OGG;  return open_recording(data, vorbis.open, vorbis.read, vorbis.seek, vorbis.close);
+        case .XM;
+            song, error := xm.open(data, cast(s32) audio.mixer.rate);
+            return open_song(song, error, xm.read, xm.restart, xm.repeat, xm.close);
+        case .MOD;
+            song, error := mod.open(data);
+            return open_song(song, error, mod.read, mod.restart, mod.repeat, mod.close);
     }
     return .{}, "The bytes do not start like a known music file.";
 }
@@ -30,10 +36,12 @@ open_source :: (file_type: string, data: [] u8) -> Source, error: string {
 #import "Basic";
 blocks :: #import "mrknlib/sound_blocks";
 flac :: #import "mrknlib/flac";
+mod :: #import "mrknlib/mod";
 mp3 :: #import "mrknlib/mp3";
 qoa :: #import "mrknlib/qoa";
 vorbis :: #import "mrknlib/vorbis";
 wav :: #import "mrknlib/wave";
+xm :: #import "mrknlib/xm";
 
 open_recording :: (data: [] u8, open: (bytes: [] u8) -> ($Reader, string),
                    $read: (reader: *Reader, samples: [] Reader.Sample) -> s64,
@@ -41,6 +49,46 @@ open_recording :: (data: [] u8, open: (bytes: [] u8) -> ($Reader, string),
                    $close: (reader: *Reader)) -> Source, error: string {
     opened, invalid := open(data);
     if invalid return .{}, invalid;
+    source := describe(opened);
+    source.can_seek = true;
+    source.read = (reader: *void, samples: *void, frames: s64) -> s64, bool {
+        typed := cast(*Reader) reader;
+        given := read(typed, .{frames * typed.channels, xx samples});
+        return given, blocks.stopped_at_damage(typed, frames, given);
+    };
+    source.seek = (reader: *void, frame: s64) { seek(xx reader, frame); };
+    source.repeat = (reader: *void) -> s64 {
+        seek(xx reader, 0);
+        return 0;
+    };
+    source.close = (reader: *void) {
+        close(xx reader);
+        free(reader);
+    };
+    return source, "";
+}
+
+open_song :: (opened: $Song, error: string,
+              $read: (song: *Song, samples: [] Song.Sample) -> s64,
+              $restart: (song: *Song),
+              $repeat: (song: *Song) -> s64,
+              $close: (song: *Song)) -> Source, error: string {
+    if error return .{}, error;
+    source := describe(opened);
+    source.read = (reader: *void, samples: *void, frames: s64) -> s64, bool {
+        song := cast(*Song) reader;
+        return read(song, .{frames * song.channels, xx samples}), false;
+    };
+    source.seek = (reader: *void, frame: s64) { restart(xx reader); };
+    source.repeat = (reader: *void) -> s64 { return repeat(xx reader); };
+    source.close = (reader: *void) {
+        close(xx reader);
+        free(reader);
+    };
+    return source, "";
+}
+
+describe :: (opened: $Reader) -> Source {
     reader := New(Reader);
     reader.* = opened;
     return .{
@@ -48,21 +96,6 @@ open_recording :: (data: [] u8, open: (bytes: [] u8) -> ($Reader, string),
         frame_count = opened.frame_count,
         sample_rate = opened.sample_rate,
         sample_size = size_of(Reader.Sample) * 8,
-        channels = opened.channels,
-        can_seek = true,
-        read = (reader: *void, samples: *void, frames: s64) -> s64, bool {
-            typed := cast(*Reader) reader;
-            given := read(typed, .{frames * typed.channels, xx samples});
-            return given, blocks.stopped_at_damage(typed, frames, given);
-        },
-        seek = (reader: *void, frame: s64) { seek(xx reader, frame); },
-        repeat = (reader: *void) -> s64 {
-            seek(xx reader, 0);
-            return 0;
-        },
-        close = (reader: *void) {
-            close(xx reader);
-            free(reader);
-        }
-    }, "";
+        channels = opened.channels
+    };
 }

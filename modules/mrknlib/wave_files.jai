@@ -11,6 +11,8 @@ load_wave_from_memory :: (file_type: string, file_data: [] u8) -> Wave, string {
         case .FLAC; return decode(file_data, flac.open, flac.read, flac.close);
         case .MP3;  return decode(file_data, mp3.open, mp3.read, mp3.close);
         case .OGG;  return decode(file_data, vorbis.open, vorbis.read, vorbis.close);
+        case .XM;   #through;
+        case .MOD;  return .{}, "XM and MOD files hold music. Use load_music_stream().";
     }
     return .{}, "The bytes do not start like a known sound file.";
 }
@@ -33,6 +35,8 @@ Sound_Type :: enum {
     MP3;
     OGG;
     RAW;
+    XM;
+    MOD;
 }
 
 read_wave :: (file_name: string) -> Wave, error: string {
@@ -65,8 +69,8 @@ Name :: struct {
     type: Sound_Type;
 }
 
-SIGNATURES :: Name.[.{"RIFF", .WAV}, .{"qoaf", .QOA}, .{"fLaC", .FLAC}, .{"OggS", .OGG}];
-EXTENSIONS :: Name.[.{"wav", .WAV}, .{"qoa", .QOA}, .{"flac", .FLAC}, .{"mp3", .MP3}, .{"ogg", .OGG}, .{"raw", .RAW}];
+SIGNATURES :: Name.[.{"RIFF", .WAV}, .{"qoaf", .QOA}, .{"fLaC", .FLAC}, .{"OggS", .OGG}, .{"Extended Module: ", .XM}];
+EXTENSIONS :: Name.[.{"wav", .WAV}, .{"qoa", .QOA}, .{"flac", .FLAC}, .{"mp3", .MP3}, .{"ogg", .OGG}, .{"raw", .RAW}, .{"xm", .XM}, .{"mod", .MOD}];
 
 LEAST_CAPACITY :: 1 << 20;
 LIKELY_EXPANSION :: 16;
