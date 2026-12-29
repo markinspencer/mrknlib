@@ -44,16 +44,18 @@ read_signed16 :: inline (bytes: *u8) -> s32 {
     return cast(s32) cast,trunc(s16) ((cast(s32) bytes[0]) * 256 + bytes[1]);
 }
 
-decode_slice :: inline (state: *State, slice: u64, samples: *s16, count: s64, channels: s64) {
+decode_slice :: inline (shared_state: *State, slice: u64, samples: *s16, count: s64, channels: s64) {
+    state := shared_state.*;
     residuals := RESIDUALS.data + 8 * cast(s64) (slice >> 60);
     codes := slice << 4;
     for 0..count - 1 {
         residual := residuals[codes >> 61];
         codes <<= 3;
-        sample := to_sample(predict(state) + residual);
+        sample := to_sample(predict(*state) + residual);
         samples[it * channels] = cast,trunc(s16) sample;
-        update(state, sample, residual);
+        update(*state, sample, residual);
     }
+    shared_state.* = state;
 }
 
 #import "Basic";

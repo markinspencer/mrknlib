@@ -30,16 +30,20 @@ predict :: inline (state: *State) -> s32 {
 }
 
 update :: inline (state: *State, sample: s32, residual: s32) {
+    using state;
     delta := residual >> 4;
-    for 0..3 state.weights[it] += ifx state.history[it] < 0 then -delta else delta;
-    for 0..2 state.history[it] = state.history[it + 1];
-    state.history[3] = sample;
+    weights[0] += ifx history[0] < 0 then -delta else delta;
+    weights[1] += ifx history[1] < 0 then -delta else delta;
+    weights[2] += ifx history[2] < 0 then -delta else delta;
+    weights[3] += ifx history[3] < 0 then -delta else delta;
+    history[0] = history[1];
+    history[1] = history[2];
+    history[2] = history[3];
+    history[3] = sample;
 }
 
 to_sample :: inline (value: s32) -> s32 {
-    return clamp(value, -32768, 32767);
+    if value < -32768 return -32768;
+    if value > 32767 return 32767;
+    return value;
 }
-
-#scope_file
-
-#import "Basic";
