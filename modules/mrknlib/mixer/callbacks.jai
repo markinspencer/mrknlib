@@ -7,8 +7,8 @@ Callback :: struct {
 
 Processor :: struct {
     using callback: Callback;
+    number: s64;
     next: *Processor;
-    removed: bool;
     next_removed: *Processor;
 }
 
@@ -37,10 +37,10 @@ detach :: (mixer: *Mixer, procedure: Procedure) -> found: bool {
 #scope_module
 
 run_processors :: (mixer: *Mixer, voice: *Voice, samples: *float32, frames: s64) -> complete: bool {
-    processor, complete := begin_first(mixer, voice);
+    processor, complete, newest := begin_first(mixer, voice);
     while processor {
         processor.procedure(samples, cast(u32) frames, processor.user_data);
-        processor, complete = begin_next(mixer, voice, processor);
+        processor, complete = begin_next(mixer, voice, processor.number, newest);
     }
     return complete;
 }
@@ -56,19 +56,23 @@ free_processors :: (first: *Processor, allocator: Allocator) {
 
 #scope_file
 
-begin_first :: (mixer: *Mixer, voice: *Voice) -> *Processor, goes_on: bool {
+begin_first :: (mixer: *Mixer, voice: *Voice) -> *Processor, goes_on: bool, newest: s64 {
     changing(mixer);
-    first := ifx voice then voice.processors else mixer.processors;
-    processor, goes_on := begin(mixer, voice, first);
+    processor, goes_on := begin(mixer, voice, first_processor(mixer, voice));
+    return processor, goes_on, mixer.newest_processor;
+}
+
+begin_next :: (mixer: *Mixer, voice: *Voice, last: s64, newest: s64) -> *Processor, goes_on: bool {
+    changing(mixer);
+    next := first_processor(mixer, voice);
+    while next && next.number <= last next = next.next;
+    if next && next.number > newest next = null;
+    processor, goes_on := begin(mixer, voice, next);
     return processor, goes_on;
 }
 
-begin_next :: (mixer: *Mixer, voice: *Voice, last: *Processor) -> *Processor, goes_on: bool {
-    changing(mixer);
-    next := last.next;
-    while next && next.removed next = next.next;
-    processor, goes_on := begin(mixer, voice, next);
-    return processor, goes_on;
+first_processor :: (mixer: *Mixer, voice: *Voice) -> *Processor {
+    return ifx voice then voice.processors else mixer.processors;
 }
 
 begin :: (mixer: *Mixer, voice: *Voice, processor: *Processor) -> *Processor, goes_on: bool {
@@ -83,6 +87,8 @@ attach :: (mixer: *Mixer, list: **Processor, callback: Callback) -> bool {
     if !processor return false;
     processor.callback = callback;
     changing(mixer);
+    mixer.newest_processor += 1;
+    processor.number = mixer.newest_processor;
     end := list;
     while end.* end = *end.*.next;
     end.* = processor;
@@ -101,7 +107,6 @@ detach :: (mixer: *Mixer, list: **Processor, procedure: Procedure) -> found: boo
                 continue;
             }
             link.* = processor.next;
-            processor.removed = true;
             processor.next_removed = removed;
             removed = processor;
         }

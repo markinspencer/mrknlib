@@ -4,6 +4,7 @@ Mixer :: struct {
     volume: float32 = 1;
     voices: [..] *Voice;
     processors: *Processor;
+    newest_processor: s64;
 
     changes: Mutex;
     progress: Condition_Variable;

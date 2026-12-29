@@ -621,6 +621,31 @@ check_stop_between_processors :: () {
     print("Stop between processors\n");
 }
 
+check_processor_attached_again_during_a_block :: () {
+    attach_again :: (owner: *$Owner) {
+        mixing.detach(owner, halve);
+        mixing.attach(owner, .{halve, null});
+    }
+    attach_again_to_voice :: (buffer: *void, frames: u32, data: *void) {
+        attach_again(cast(*mixing.Voice) data);
+    }
+    attach_again_to_mix :: (buffer: *void, frames: u32, data: *void) {
+        attach_again(cast(*mixing.Mixer) data);
+    }
+    mixer := open();
+    defer mixing.close(mixer);
+    values := NewArray(RATE, float32,, temp);
+    for * values it.* = 0.5;
+    voice := add_sound(mixer, values);
+    mixing.attach(voice, .{halve, null});
+    mixing.attach(voice, .{attach_again_to_voice, voice});
+    mixing.attach(mixer, .{halve, null});
+    mixing.attach(mixer, .{attach_again_to_mix, mixer});
+    mixing.start(voice);
+    for listen(mixer, 512) require_frame(it, 0.125, 0.125, EXACT, "processors that are attached again during a block", it_index);
+    print("Processors attached again during a block\n");
+}
+
 main :: () {
     check_levels_and_order();
     check_restart_and_stop();
@@ -642,5 +667,6 @@ main :: () {
     check_voices_during_a_mix();
     check_volume_before_a_start();
     check_stop_between_processors();
+    check_processor_attached_again_during_a_block();
     print("PASS mixer\n");
 }

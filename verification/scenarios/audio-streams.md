@@ -59,6 +59,7 @@ that went through the filter within 0.002.
 | Processors on a stream, on a sound and on the mix | They run in the order in which they were attached, before volume and pan |
 | A sound that starts right after a change of the master volume | The new volume from its first sample |
 | A sound that stops between two of its processors | Silence, and nothing of a half processed block |
+| A processor that is detached and attached again while a later one runs | It changes each block once |
 | `update_sound` with aliases that play | An alias plays the old samples to their end and the new ones from its next start |
 | A copy of a sound with another length or other channels, and a stream passed as a sound | `update_sound` goes by the sound that was loaded, or gives an error |
 | Outputs with 1, 2 and 6 channels | The average, both sides, or the two front speakers |
