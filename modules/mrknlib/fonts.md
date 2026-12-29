@@ -64,10 +64,11 @@ window. The built-in font has base size 10, so 10, 20, 30 and 40 look even.
 Sizes between them work too. The calls without a font raise a smaller size to
 10, because the letters lose parts below it.
 
-At other sizes than whole multiples of the base size, a pixel of the window can lie
-exactly between two pixels of the font. Which of the two it shows depends on the
-place of the text and can change with a new version of mrknlib. Use the base size or
-a whole multiple of it when every pixel must stay the same.
+At other sizes than whole multiples of the base size, the strokes of a letter can
+differ by one pixel in width. Use the base size or a whole multiple of it when that
+matters. At these sizes each letter starts at a whole pixel, unless the text has a
+[filter](#smooth-text) or is tilted. So text at `.{100.5, 40}` or in a moving camera
+keeps all its strokes. In raylib a letter can lose a row or a column there.
 
 The letters of the built-in font have no space at their sides. If you pass it
 to a call with `spacing`, use a tenth of the size.
@@ -114,16 +115,16 @@ line, as for a text with one letter.
 draw_text_codepoint(font, #char "A", .{20, 200}, 64, MAROON);
 ```
 
-This call knows no spaces and lines. A line break or a tab appears as `?`, as in
-raylib, because fonts have no picture for them.
+This call knows no spaces and lines. It draws the glyph of a line break or a tab, or
+`?` if the font has none, as in raylib. Most fonts have none.
 
 ## Characters
 
 The built-in font has the characters U+0020 to U+00FF, which cover English and
 most western European languages. A character that a font does not have is
 drawn as `?`, or as the first glyph if the font has no `?`. So is each broken
-UTF-8 byte. `TextMetrics.fallback_count` tells how often that happened. A tab
-leaves a gap as wide as `?` in every font.
+UTF-8 byte. `TextMetrics.fallback_count` tells how often that happened. A space
+and a tab in a text only leave a gap, as wide as their glyph or as `?` if the font has none.
 
 For a text with several lines, `measure_text` returns raylib's width, which is
 the widest line without spacing plus the spacing of the line with the most

@@ -135,15 +135,14 @@ that reaches beyond the measured size is cut off, such as the j at the start of 
 in some fonts. If you need all of it, draw into a larger image.
 
 A text covers the same pixels in an image as in the window, also when it has
-[several lines](fonts.md#space-between-lines) or is turned. There are four exceptions:
+[several lines](fonts.md#space-between-lines) or is turned. There are three exceptions:
 
 - An image never filters. Each pixel takes the nearest one of the glyph. In the window
   it is the same with the filter `.POINT`, while `.BILINEAR` and smaller levels make
   the text [smooth](fonts.md#smooth-text). Load the font in the size that you draw.
-- At other sizes than whole multiples of the base size, single pixels can differ, for
-  the [reason in the font guide](fonts.md#font-size).
-- At angles other than quarter turns, single pixels at the edge of a letter can differ,
-  because graphics cards round corners to 1/256 of a pixel.
+- At angles other than quarter turns and at sizes that are no whole multiple of the base
+  size, some pixels at the edges of strokes can differ, because graphics cards round the
+  corners of a letter to 1/256 of a pixel.
 - With [a font of your own](fonts.md#fill-a-font-yourself) the window shows
   `font.texture`, and an image takes `font.glyphs[i].image`. So the font needs no
   texture here, but a picture for each glyph that you draw. A letter without one is an
@@ -158,7 +157,8 @@ A text covers the same pixels in an image as in the window, also when it has
   does not matter.
 - A border lies inside its rectangle.
 - Turned rectangles, turned images, text and circle gradients keep fractions and cover
-  the pixels whose centers are inside.
+  the pixels whose centers are inside. At a whole multiple of the base size, each letter
+  of an upright text or one after a quarter turn starts at a whole pixel instead.
 - `image_draw_rectangle` with a rotation turns around `origin` inside `rec` and
   leaves that point where it is. This is raylib's rule for images. In the window,
   `draw_rectangle` puts `origin` at `rec.x, rec.y` instead.
