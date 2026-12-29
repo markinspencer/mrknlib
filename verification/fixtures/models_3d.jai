@@ -116,25 +116,25 @@ check_files :: () {
     accept(#code unload_model_animations(wave));
 }
 
-Asked_For :: struct {
-    paint, broken: s64;
-}
-
-count_and_supply :: (path: string, user_data: *void) -> data: [] u8, ok: bool {
-    asked := cast(*Asked_For) user_data;
-    if ends_with(path, "paint.png") asked.paint += 1;
-    if ends_with(path, "broken.png") asked.broken += 1;
+supply_once :: (path: string, user_data: *void) -> data: [] u8, ok: bool {
+    supplied := cast(*[..] string) user_data;
+    for supplied.* if it == path return .[], false;
+    array_add(supplied, copy_string(path,, temp));
     content, ok := File.read_entire_file(path);
     return cast([] u8) content, ok;
 }
 
+load_with_files_supplied_once :: (name: string) -> Model {
+    supplied: [..] string;
+    supplied.allocator = temp;
+    set_load_file_data_callback(supply_once, *supplied);
+    defer set_load_file_data_callback(null);
+    return load(tprint("%/%", output, name));
+}
+
 check_shared_pictures :: () {
-    asked: Asked_For;
     before := warnings;
-    set_load_file_data_callback(count_and_supply, *asked);
-    model := load(tprint("%/painted.m3d", output));
-    set_load_file_data_callback(null);
-    check(asked.paint == 1 && asked.broken == 1, tprint("pictures that three materials share are read % and % times", asked.paint, asked.broken));
+    model := load_with_files_supplied_once("painted.m3d");
     check(warnings == before + 1 && contains(last_warning, "The picture \"broken.png\" is left out."), tprint("% warnings, the last is '%'", warnings - before, last_warning));
 
     start_frame();
@@ -147,6 +147,26 @@ check_shared_pictures :: () {
     for s64.[20, 120] expect_arms(it, 60, 10, UNTURNED, Color.[PAINT, PAINT, PAINT]);
     show("shared-pictures");
     for s64.[2, 3] accept(#code unload_material(model.materials[it]));
+    accept(#code unload_model(model));
+}
+
+check_named_pictures :: () {
+    before := warnings;
+    model := load_with_files_supplied_once("pictured.m3d");
+    missing := 0;
+    for NAMED_PICTURES {
+        texture := model.materials[it_index + 1].maps[MaterialMapIndex.DIFFUSE].texture;
+        check((texture.id != 0) == (it.color.a != 0), tprint("the picture '%' gives the texture %. The last warning is '%'", it.name, texture.id, last_warning));
+        if !texture.id {
+            missing += 1;
+            continue;
+        }
+        image, error := load_image_from_texture(texture);
+        check(!error && get_image_color(image, 0, 0) == it.color, tprint("the picture '%' has the color %. %", it.name, get_image_color(image, 0, 0), error));
+        unload_image(image);
+    }
+    check(warnings == before + missing && contains(last_warning, "outside the folder"), tprint("% warnings for % missing pictures, the last is '%'", warnings - before, missing, last_warning));
+    for 1..model.materials.count - 1 accept(#code unload_material(model.materials[it]));
     accept(#code unload_model(model));
 }
 
@@ -830,6 +850,7 @@ check_all :: (name: string) {
     check_quarter_turns();
     check_files();
     check_shared_pictures();
+    check_named_pictures();
     check_animations_of_files();
     check_cabin();
     check_materials();

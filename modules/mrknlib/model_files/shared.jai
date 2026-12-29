@@ -102,13 +102,17 @@ decode_picture :: (allowance: *Allowance, bytes: [] u8, file_type := "") -> Imag
     return image, ifx refused then refused else error;
 }
 
-picture_beside :: (allowance: *Allowance, model_name: string, name: string) -> Image, error: string {
-    path, outside := path_beside(model_name, name);
-    if outside return .{}, outside;
-    bytes, unreadable := read_file_data(path);
-    if unreadable return .{}, unreadable;
+picture_beside :: (allowance: *Allowance, model_name: string, names: .. string) -> Image, error: string {
+    path, error: string;
+    bytes: [] u8;
+    for names {
+        path, error = path_beside(model_name, it);
+        if !error bytes, error = read_file_data(path);
+        if !error break;
+    }
+    if error return .{}, error;
     defer array_free(bytes);
-    image, error := decode_picture(allowance, bytes, String.path_extension(path));
+    image:, error = decode_picture(allowance, bytes, String.path_extension(path));
     if error return .{}, tprint("Could not load %. %", path, error);
     return image, "";
 }

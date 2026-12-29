@@ -734,37 +734,12 @@ check_left_out_parts :: () {
     require(!error && !animations, "a file without animations gives % and the error \"%\"", animations.count, error);
 }
 
-Expected_Picture :: struct {
-    name: string;
-    colors: [] Color;
-    error: string;
-}
-
-check_pictures :: () {
+check_picture_limits :: () {
     push_allocator(counting);
-    save_file_data(in_folder("bark.png"), png(1, GREEN,, allocator = temp));
-    bytes := sample(,, allocator = temp);
     file: mrknlib.M3d_File;
     defer mrknlib.close_m3d(*file);
-    error := open(*file, bytes, in_folder("flag.m3d"));
-    model: Model;
-    if !error model, error = mrknlib.m3d_model(*file);
+    error := open(*file, sample(,, allocator = temp), in_folder("flag.m3d"));
     require(!error, "the sample: %", error);
-    pictures := file.pictures;
-    require(pictures.count == 2 && pictures[0].name == "weave" && pictures[1].name == "bark", "the pictures are %", pictures);
-    for pictures require(it.uses.count == 1 && it.uses[0].material == it_index + 1 && it.uses[0].map == .DIFFUSE, "picture % belongs to %", it_index, it.uses);
-    for Expected_Picture.[
-        .{"weave", .[RED, GREEN], ""},
-        .{"bark", .[GREEN], ""},
-        .{"bark.png", .[GREEN], ""},
-        .{"gone", .[], "gone"},
-        .{"../bark", .[], "outside the folder"},
-    ] {
-        image:, error = mrknlib.m3d_image(*file, it.name);
-        require(ifx it.error then contains(error, it.error) && !image.data else !error, "the picture % gives the error \"%\"", it.name, error);
-        for color, x: it.colors require(get_image_color(image, x, 0) == color, "pixel % of % is %", x, it.name, get_image_color(image, x, 0));
-        unload_image(image);
-    }
 
     long_name := NewArray(60000, u8,, temp);
     for * long_name it.* = #char "x";
@@ -782,7 +757,6 @@ check_pictures :: () {
     file.allowance.picture_bytes = 0;
     image, error = mrknlib.m3d_image(*file, "weave");
     require(contains(error, "4 GiB") && !image.data, "a picture past the limit gives the error \"%\"", error);
-    free_model(model);
 }
 
 Too_Large :: struct {
@@ -795,33 +769,6 @@ png_that_promises :: (side: s64) -> [] u8 {
     MOST_BYTES_FROM_ONE :: 1032;
     header := png_with_header(png(1, RED), side, side, 8, 6);
     return joined(header, NewArray(side * side * size_of(Color) / MOST_BYTES_FROM_ONE + side, u8));
-}
-
-check_shared_pictures :: () {
-    sizes := Sizes.{};
-    file: mrknlib.M3d_File;
-    defer mrknlib.close_m3d(*file);
-    materials: [] u8;
-    for string.["cloth", "wood", "wind"] {
-        content: [..] u8;
-        put_name(*content, it, sizes.name);
-        for string.["weave", "gone"] {
-            put(*content, u8.[128, 130][it_index]);
-            put_name(*content, it, sizes.name);
-        }
-        materials = joined(materials, part("MTRL", content));
-    }
-    bytes := m3d(header_part(sizes), color_part(), vertex_part(sizes), materials, triangle_part(sizes), picture_part(sizes));
-    model: Model;
-    error := open(*file, bytes,, counting);
-    if !error model, error = mrknlib.m3d_model(*file,, counting);
-    require(!error && file.pictures.count == 2, "three materials with the same two pictures give % pictures and the error \"%\"", file.pictures.count, error);
-    for picture, number: file.pictures {
-        map := MaterialMapIndex.[.DIFFUSE, .SPECULAR][number];
-        require(picture.name == string.["weave", "gone"][number] && picture.uses.count == 3, "picture % is % with % uses", number, picture.name, picture.uses.count);
-        for picture.uses require(it.material == it_index + 1 && it.map == map, "use % of % is %", it_index, picture.name, it);
-    }
-    free_model(model);
 }
 
 Damage :: struct {
@@ -1123,9 +1070,8 @@ main :: () {
     check_voxels();
     check_cut_blocks();
     check_left_out_parts();
-    check_shared_pictures();
     make_folder("mrknlib-m3d");
-    check_pictures();
+    check_picture_limits();
     remove_folder();
     before_exit = () {};
     check_damaged_numbers();

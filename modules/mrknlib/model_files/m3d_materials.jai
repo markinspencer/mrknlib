@@ -70,7 +70,8 @@ m3d_image :: (file: *M3d_File, name: string) -> Image, error: string {
     if error return image, error;
     stored, bytes := table_find(*file.stored_pictures, name);
     if stored image, error = decode_picture(*file.allowance, bytes);
-    else image, error = picture_beside(*file.allowance, file.name, file_name_of_picture(file, name));
+    else if has_ending(name) image, error = picture_beside(*file.allowance, file.name, name);
+    else image, error = picture_beside(*file.allowance, file.name, tprint("%.png", name), name);
     return image, error;
 }
 
@@ -152,12 +153,9 @@ use_picture :: (file: *M3d_File, name: string, use: M3d_Picture_Use) {
     array_add(*file.pictures[number.*].uses, use);
 }
 
-file_name_of_picture :: (file: *M3d_File, name: string) -> string {
+has_ending :: (name: string) -> bool {
     SHORTEST_WITH_ENDING :: 5;
-    has_ending := name.count >= SHORTEST_WITH_ENDING && name[name.count - 4] == #char ".";
-    if has_ending return name;
-    with_ending := tprint("%.png", name);
-    return ifx is_file_beside(file.name, with_ending) then with_ending else name;
+    return name.count >= SHORTEST_WITH_ENDING && name[name.count - 4] == #char ".";
 }
 
 show_picture :: (file: *M3d_File, picture: M3d_Picture, materials: [] Material) -> error: string {

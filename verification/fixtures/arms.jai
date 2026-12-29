@@ -13,6 +13,22 @@ ARMS :: Arm.[
 CORNERS_OF_AN_ARM :: 36;
 PAINT :: Color.{150, 60, 210, 255};
 
+Named_Picture :: struct {
+    name: string;
+    color: Color;
+    file: string;
+    type := "png";
+}
+
+NAMED_PICTURES :: Named_Picture.[
+    .{name = "inside",     color = .{250, 120, 10, 255}},
+    .{name = "beside",     color = .{30, 40, 200, 255}, file = "beside.png"},
+    .{name = "beside.tga", color = .{90, 200, 210, 255}, file = "beside.tga", type = "tga"},
+    .{name = "plain",      color = .{220, 20, 160, 255}, file = "plain"},
+    .{name = "gone",       color = BLANK},
+    .{name = "../paint",   color = BLANK},
+];
+
 write_arms :: (folder: string) {
     write_file(tprint("%/arms.obj", folder), arms_as_obj(folder));
     write_file(tprint("%/arms.GLB", folder), arms_as_glb());
@@ -21,7 +37,9 @@ write_arms :: (folder: string) {
     write_file(tprint("%/arms.m3d", folder), arms_as_m3d());
     write_file(tprint("%/painted.m3d", folder), arms_as_m3d(painted = true));
     write_file(tprint("%/broken.png", folder), "This is not a picture.");
-    write_picture(folder, "paint", PAINT);
+    write_file(tprint("%/paint.png", folder), picture_of(PAINT, "png"));
+    write_file(tprint("%/pictured.m3d", folder), pictures_as_m3d());
+    for NAMED_PICTURES if it.file write_file(tprint("%/%", folder, it.file), picture_of(it.color, it.type));
 }
 
 #scope_file
@@ -30,10 +48,13 @@ write_file :: (name: string, text: string) {
     check(File.write_entire_file(name, text), name);
 }
 
-write_picture :: (folder: string, name: string, color: Color) {
+picture_of :: (color: Color, type: string) -> string {
     image := gen_image_color(1, 1, color);
-    accept(#code export_image(image, tprint("%/%.png", folder, name)));
-    unload_image(image);
+    defer unload_image(image);
+    bytes, error := export_image_to_memory(image, type);
+    check(!error, error);
+    defer array_free(bytes);
+    return copy_string(cast(string) bytes,, temp);
 }
 
 corners_of :: (arm: Arm) -> [CORNERS_OF_AN_ARM] Vector3 {
@@ -137,7 +158,7 @@ arms_as_iqm :: (folder: string) -> string {
     meshes.allocator = temp;
     triangles.allocator = temp;
     for ARMS {
-        write_picture(folder, it.name, it.color);
+        write_file(tprint("%/%.png", folder, it.name), picture_of(it.color, "png"));
         array_add(*meshes, name_at(it.name), name_at(tprint("%.png", it.name)), xx corners.count, CORNERS_OF_AN_ARM, xx (it_index * TRIANGLES), TRIANGLES);
         for corners_of(it) array_add(*corners, it);
     }
@@ -179,27 +200,45 @@ arms_as_vox :: () -> string {
     return tprint("VOX %0MAIN%0%0", bytes_of(u32.[150]), bytes_of(u32.[0, xx parts.count]), parts);
 }
 
+FOUR_BYTES_FOR_COORDINATES_AND_COLORS :: 0b1000_0010;
+DIFFUSE_PICTURE :: 128;
+TRIANGLE :: 0x30;
+
+part :: (name: string, content: string) -> string {
+    return tprint("%0%0%0", name, bytes_of(u32.[xx (content.count + 8)]), content);
+}
+
+pictures_as_m3d :: () -> string {
+    names, vertices, materials, pictures: String_Builder;
+    for *String_Builder.[*names, *vertices, *materials, *pictures] it.*.allocator = temp;
+    append(*names, "\0");
+    for NAMED_PICTURES {
+        name := cast(u8) builder_string_length(*names);
+        print_to_builder(*names, "%\0", it.name);
+        append(*materials, part("MTRL", bytes_of(u8.[name, DIFFUSE_PICTURE, name])));
+        if it.color.a && !it.file append(*pictures, part("ASET", tprint("%0%0", bytes_of(u8.[name]), picture_of(it.color, it.type))));
+    }
+    for Vector3.[.{0, 0, 0}, .{1, 0, 0}, .{0, 1, 0}] append(*vertices, tprint("%0%0", bytes_of(float32.[it.x, it.y, it.z, 1, 0]), bytes_of(u8.[255])));
+    header := part("HEAD", tprint("%0%0%0", bytes_of(float32.[1]), bytes_of(u32.[FOUR_BYTES_FOR_COORDINATES_AND_COLORS]), builder_to_string(*names,, temp)));
+    return part("3DMO", tprint("%0%0%0%0%0OMD3", header, part("VRTS", builder_to_string(*vertices,, temp)), builder_to_string(*materials,, temp),
+        part("MESH", bytes_of(u8.[TRIANGLE, 0, 1, 2])), builder_to_string(*pictures,, temp)));
+}
+
 arms_as_m3d :: (painted := false) -> string {
     NAMES :: "\0red\0green\0blue\0bone\0x\0y\0z\0paint.png\0broken.png\0";
-    FOUR_BYTES_FOR_COORDINATES_AND_COLORS :: 0b1000_0010;
     ORIGIN :: #run cast(u8) (ARMS.count * CORNERS_OF_AN_ARM);
     LAST_FRAME :: 17 * 60;
     LENGTH :: 17 * 61;
     name_at :: (name: string) -> u8 {
         return cast(u8) find_index_from_left(NAMES, tprint("\0%\0", name)) + 1;
     }
-    part :: (name: string, content: string) -> string {
-        return tprint("%0%0%0", name, bytes_of(u32.[xx (content.count + 8)]), content);
-    }
 
     vertices, materials, faces, animations: String_Builder;
     for *String_Builder.[*vertices, *materials, *faces, *animations] it.*.allocator = temp;
     for arm, number: ARMS {
         DIFFUSE :: 0;
-        DIFFUSE_PICTURE :: 128;
         AMBIENT_PICTURE :: 129;
         BUMP_PICTURE :: 134;
-        TRIANGLE :: 0x30;
         name := name_at(arm.name);
         color := tprint("%0%0", bytes_of(u8.[DIFFUSE]), bytes_of(Color.[arm.color]));
         paint, broken := name_at("paint.png"), name_at("broken.png");
