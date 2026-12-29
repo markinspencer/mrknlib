@@ -2,6 +2,7 @@
 #import "File";
 #import "String";
 wave :: #import "mrknlib/wave";
+#load "sound_tags.jai";
 
 check :: (ok: bool, format: string, args: ..Any) {
     if ok return;
@@ -129,15 +130,30 @@ check_chunks :: () {
     odd := join(chunk("JUNK", "abc"), "\0");
     expected :: s16.[-32768, 16384];
     check_samples("odd chunk before the format", riff(odd, stereo, data), 192000, 2, ..expected);
-    check_samples("chunks after the samples", riff(stereo, data, odd, "JUNK\xff\xff\xff\xff"), 192000, 2, ..expected);
+    check_samples("chunks after the samples", riff(stereo, data, odd, chunk("cue ", "abcd")), 192000, 2, ..expected);
     check_samples("an incomplete last frame", riff(stereo, chunk("data", "\x00\x80\x00\x40\x01\x02")), 192000, 2, ..expected);
     check_samples("two formats", riff(format(PCM, 1, 8000, 1, 8), stereo, data), 192000, 2, ..expected);
     check_samples("two sample chunks", riff(stereo, data, chunk("data", "\x01\x01\x01\x01")), 192000, 2, ..expected);
+    check_samples("three bytes behind the samples", riff(stereo, data, "\x01\x02\x03"), 192000, 2, ..expected);
+    check_samples("zeros behind the samples", riff(stereo, data, "\0\0\0\0\0\0\0\0\0"), 192000, 2, ..expected);
+    check_samples("a tag behind the samples", riff(stereo, data, id3_tag()), 192000, 2, ..expected);
+    list := chunk("LIST", "INFO");
+    three_bytes := join(format(PCM, 1, 8000, 1, 8), chunk("data", "\x00\x80\xff"));
+    for padding: string.["", "\0", "\x01"] {
+        check_samples("three samples and a chunk", riff(three_bytes, padding, list, odd, list), 8000, 1, -32768, 0, 32512);
+    }
+    check_samples("three samples, their padding and seven bytes", riff(three_bytes, "\0\x01\x02\x03\x04\x05\x06\x07"), 8000, 1, -32768, 0, 32512);
     check_samples("a streamed file", riff(stereo, "data\xff\xff\xff\xff\x00\x80\x00\x40"), 192000, 2, ..expected);
 
     reject("no bytes", .[], "does not start like a WAV file");
     reject("a partial chunk header", riff(stereo, "data\x04"), "cut short");
     reject("missing samples", riff(stereo, "data\x05\0\0\0\x00\x80\x00\x40"), "cut short");
+    more_samples := "\x01\x00\x02\x00\x03\x00\x04\x00";
+    reject("a sample chunk that names too few bytes", riff(stereo, data, more_samples), "belong to no chunk");
+    reject("a sample chunk that ends in a frame", riff(stereo, "data\x03\0\0\0\x00\x80\x00\x40", more_samples), "belong to no chunk");
+    reject("a chunk behind the samples that is too long", riff(stereo, data, "JUNK\x05\0\0\0abcd"), "cut short");
+    reject("a chunk of 4 GiB behind the samples", riff(stereo, data, "JUNK\xff\xff\xff\xff"), "cut short");
+    reject("the first bytes of a tag behind the samples", riff(stereo, data, "TAGtitle"), "cut short");
     reject("no sample chunk", riff(stereo), "no samples");
     reject("an empty sample chunk", riff(stereo, chunk("data", "")), "no samples");
     reject("half a frame", riff(stereo, chunk("data", "\0\0")), "no samples");
@@ -157,11 +173,15 @@ check_file_sizes :: () {
     expected :: s16.[-32768, 16384];
     check_samples("a file without its size", file_with(0, body), 8000, 2, ..expected);
     check_samples("a file of unknown size", file_with(0xffff_ffff, body), 8000, 2, ..expected);
-    check_samples("a tag behind the file", file_with(body.count, join(body, "TAGtitle")), 8000, 2, ..expected);
+    check_samples("a size that is 4 bytes too large", file_with(body.count + 4, body), 8000, 2, ..expected);
+    check_samples("a size that is 8 bytes too large", file_with(body.count + 8, body), 8000, 2, ..expected);
+    check_samples("a tag behind the file", file_with(body.count, join(body, id3_tag())), 8000, 2, ..expected);
     check_samples("zeros behind the file", file_with(body.count, join(body, "\0\0\0")), 8000, 2, ..expected);
 
-    reject("a size beyond the file", file_with(body.count + 1, body), "cut short");
+    reject("a size that is 9 bytes too large", file_with(body.count + 9, body), "cut short");
+    reject("a missing sample", file_with(body.count, slice(body, 0, body.count - 2)), "cut short");
     reject("a size that ends inside the samples", file_with(body.count - 2, body), "goes on after the end");
+    reject("the first bytes of a tag behind the file", file_with(body.count, join(body, "TAGtitle")), "goes on after the end");
     reject("other bytes behind the file", file_with(body.count, join(body, "more")), "goes on after the end");
     reject("a frame of two bytes for two channels", riff(format(PCM, 2, 8000, 2, 16), chunk("data", "\0\0\0\0")), "2 bytes for a frame that needs 4");
     reject("a frame of eight bytes for one float", riff(format(FLOAT, 1, 8000, 8, 32), chunk("data", "\0\0\0\0\0\0\0\0")), "8 bytes for a frame that needs 4");
