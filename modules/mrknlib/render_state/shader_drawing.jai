@@ -261,7 +261,7 @@ rows_of :: (matrix: Matrix4) -> Rows {
 write_automatic_values :: (program: *programs.Program, shader: Active_Shader, surface: Surface, values: *u8) {
     using shader.automatic;
     seen_from, projected := camera_matrices();
-    write_matrix(program, values, mvp, product(projected, product(seen_from, surface.model)));
+    if mvp != programs.NO_LOCATION write_matrix(program, values, mvp, product(projected, product(seen_from, surface.model)));
     write_matrix(program, values, view, seen_from);
     write_matrix(program, values, projection, projected);
     write_matrix(program, values, model, surface.model);
@@ -270,23 +270,29 @@ write_automatic_values :: (program: *programs.Program, shader: Active_Shader, su
     write_vector(program, values, specular_color, surface.specular);
     width: float64 = frame.width;
     height: float64 = frame.height;
-    write_vector(program, values, programs.find_location(program, programs.OUTPUT_AREA),
+    write_vector(program, values, program.output_area,
                  .[xx (width / shader.pixel_width), xx (height / shader.pixel_height), frame.height, 0]);
 }
 
 write_matrix :: (program: *programs.Program, values: *u8, location: s64, rows: Rows) {
-    uniform, element := programs.find_uniform(program, location);
-    if !uniform || uniform.type.base != .FLOAT || uniform.type.rows != 4 || uniform.type.columns != 4 return;
+    if location == programs.NO_LOCATION return;
     columns: [4] [4] float32;
     for * column, x: columns for * column.* it.* = xx rows[it_index][x];
-    programs.write(program, values, uniform, element, 1, columns.data);
+    write_columns(program, values, location, columns);
 }
 
-write_vector :: (program: *programs.Program, values: *u8, location: s64, numbers: [4] float32) {
+write_vector :: inline (program: *programs.Program, values: *u8, location: s64, numbers: [4] float32) {
+    if location == programs.NO_LOCATION return;
+    write_columns(program, values, location, .[numbers]);
+}
+
+write_columns :: inline (program: *programs.Program, values: *u8, location: s64, columns: [$N] [4] float32) {
     uniform, element := programs.find_uniform(program, location);
-    if !uniform || uniform.type.base != .FLOAT || uniform.type.rows != 4 || uniform.type.columns != 1 return;
-    copy := numbers;
-    programs.write(program, values, uniform, element, 1, copy.data);
+    if !uniform || uniform.type.base != .FLOAT || uniform.type.rows != 4 || uniform.type.columns != N return;
+    for start, stage: uniform.offsets if start >= 0 {
+        target := values + program.block_starts[stage] + start + element * uniform.stride;
+        for columns memcpy(target + it_index * uniform.column_stride, *columns[it_index], size_of([4] float32));
+    }
 }
 
 camera_matrices :: () -> view: Rows, projection: Rows {

@@ -44,6 +44,7 @@ Input :: struct {
 Program :: struct {
     id: u64;
     version: u64;
+    output_area: s32;
     uniforms: [..] Uniform;
     samplers: [..] Sampler;
     inputs: [..] Input;
@@ -99,6 +100,7 @@ build :: (stages: [STAGES] Stage_Text, target := Target.VULKAN) -> *Program, err
         program.modules[it_index] = it.words;
         it.words = .[];
     }
+    program.output_area = find_location(program, OUTPUT_AREA);
     return program, "";
 }
 
