@@ -88,10 +88,18 @@ The calls that change something return `ok, error`. Volume, pitch, pan and pause
 `update_music_stream` decodes the next part when one of the two buffers is free. Call it once in
 every pass of your loop. Most calls find nothing to do.
 
-A buffer holds about a quarter of a second, so half a second is ready at most. If your program is
-away for longer, for example while it loads a level, you hear silence. The next call goes on
-exactly where the music stopped, and nothing is left out. For longer breaks call
-`set_audio_stream_buffer_size_default(frames)` before you load the music.
+On an output with 48000 Hz a buffer holds 12,800 frames of the music. How long both last depends on the
+rate of the file:
+
+| Rate of the file | Both buffers |
+| ---: | ---: |
+| 48000 Hz | 0.53 seconds |
+| 44100 Hz | 0.58 seconds |
+| 22050 Hz | 1.16 seconds |
+
+At pitch 2 they last half as long. If your program is away for longer, for example while it loads a
+level, you hear silence. The next call goes on exactly where the music stopped, and nothing is left
+out. For longer breaks call `set_audio_stream_buffer_size_default(frames)` before you load the music.
 
 Play first, then update. `play_music_stream` starts with empty buffers, and the first update after it
 fills both.
@@ -103,8 +111,10 @@ other without a gap. The next `update_music_stream` reads the field, so you can 
 
 With `music.looping = false` the music plays to its last sample. Then
 `is_music_stream_playing` becomes false, the time goes back to 0, and `play_music_stream` starts again.
-The end can already lie in the buffers when you change the field. Set it at least half a second
-before the end to be sure.
+The buffers can already hold the end when you change the field. Then a change to `false` comes too
+late, and you hear one more pass. After a change to `true` a short silence can stay before the next
+pass. To be sure, change it while `get_music_time_length` minus `get_music_time_played` is more
+than [both buffers](#update-it-in-every-pass), for example 0.6 seconds for a file with 44100 Hz.
 
 If you hand `Music` to a procedure, it gets a copy. All copies play the same music, but each has its
 own `looping`. What counts is the copy you give to `update_music_stream`.

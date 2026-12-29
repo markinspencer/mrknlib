@@ -23,9 +23,12 @@ foreach ($backend in 'vulkan', 'd3d12') {
 ```
 
 The last lines are `PASS music`, `PASS modules` and `PASS modules_raylib`, with exit code `0`. A mismatch
-prints `FAIL` and exits with code `1`. `music.jai` finds bugs that depend on the optimizer when you build it
-with `-o` as well. `modules.jai` takes about a minute, because it plays thousands of damaged files with
-bounds checks.
+prints `FAIL` and exits with code `1`.
+
+- `music.jai` finds bugs that depend on the optimizer when you build it with `-o` as well.
+- `modules.jai` takes about 20 seconds, because it plays thousands of damaged files with bounds checks.
+- `modules_raylib.jai` takes about 40 seconds, because raylib plays its songs in real time. It fails if
+  raylib has not played a song after 30 seconds.
 
 The [guide](../../modules/mrknlib/music.md) defines each call.
 
@@ -59,6 +62,8 @@ and OGG. A shift by one frame changes the tones by up to 0.05.
 | Jumps to the first, the last and other frames, while the music plays, during a pause and before the start | The sample at that frame, and the time at once |
 | Jumps to -0.001, 2.001 and no number | An error. The music goes on. |
 | Without `looping`, 1 to 6000 frames with buffers of 2000 to 9000 | The last sample, then silence. The music plays until it was heard, and then the time is 0. |
+| All seven formats with an end exactly at the end of a buffer, and no more updates, at pitch 1 and 1.5 | Without `looping` the music has stopped, the time is 0, and it plays again from its first sample. With `looping` it waits at its end, and the next update goes on. |
+| Jumps to `get_music_time_length` in files of 256 seconds and 0 to 12 frames, which a `float32` rounds | The end. With `looping` the first sample follows. |
 | `looping` changed while the music plays | The next end counts |
 | No update for a while | The samples of both buffers, then silence. The next update goes on with the next sample. |
 | Volume, pan, a processor on `music.stream`, and pitch 1.5 and 2 across the loop | The formula, and the time that belongs to it |
@@ -74,7 +79,7 @@ and OGG. A shift by one frame changes the tones by up to 0.05.
 
 | Check | Expected |
 | --- | --- |
-| Samples with 8 and 16 bits, one and two channels, loops forwards and in both directions, also from an offset | Each frame plays one sample of the file, at the side of its panning |
+| Samples with 8 and 16 bits, one and two channels, also stereo with 16 bits, loops forwards and in both directions, also from an offset | Each frame plays one sample of the file, at the side of its panning |
 | Ways through a song with jumps, breaks, loops and pauses | The rows in the right order, for three passes, and the frame to which the song returns |
 | Songs that change their speed | The number of frames that follows from the ticks |
 | Two readers of one file, read in blocks of 1 to 12800 frames, and after a restart | The same samples |
@@ -142,8 +147,8 @@ frames about four times a second. The first call after a start fills two.
 
 | Program on Vulkan | Before | After | With `-o`, before | With `-o`, after |
 | --- | ---: | ---: | ---: | ---: |
-| Only a window | 3,511,296 | 3,511,296 | | 2,976,256 |
-| `load_sound` and no music | 3,908,608 | 3,913,728 | 3,058,176 | 3,059,712 |
-| Music | | 4,191,744 | | 3,120,128 |
+| Only a window | 3,512,832 | 3,512,832 | 2,976,256 | 2,976,256 |
+| `load_sound` and no music | 3,919,872 | 3,925,504 | 3,066,368 | 3,059,712 |
+| Music | | 4,210,176 | | 3,113,472 |
 
 A program without music holds none of the texts of the XM and MOD players, so they are left out.
