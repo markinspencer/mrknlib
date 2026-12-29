@@ -64,12 +64,17 @@ without_id3_end :: (bytes: [] u8) -> [] u8 {
 }
 
 without_ape_tag :: (bytes: [] u8) -> [] u8 {
-    FOOTER :: 32;
-    end := bytes.count - FOOTER;
-    if end <= 0 || !starts_with(array_view(bytes, end), "APETAGEX") return bytes;
-    content := cast(s64) (cast(*u32) *bytes[end + 24]).*;
-    if content >= end return bytes;
-    return array_view(bytes, 0, end - content);
+    NAME :: "APETAGEX";
+    EDGE_SIZE :: 32;
+    SIZE_PLACE :: 12;
+    footer := bytes.count - EDGE_SIZE;
+    if footer < 0 || !starts_with(array_view(bytes, footer), NAME) return bytes;
+    size_after_header := cast(s64) (cast(*u32) *bytes[footer + SIZE_PLACE]).*;
+    first := bytes.count - size_after_header;
+    if first < 0 || first > footer return bytes;
+    header := first - EDGE_SIZE;
+    if header >= 0 && starts_with(array_view(bytes, header), NAME) first = header;
+    return array_view(bytes, 0, first);
 }
 
 starts_with :: (bytes: [] u8, text: string) -> bool {

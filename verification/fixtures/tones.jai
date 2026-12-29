@@ -154,14 +154,31 @@ check_same :: (label: string, calls: Calls($Reader), bytes: [] u8, expected: [] 
     print("%: the same samples\n", label);
 }
 
+id3_end :: () -> [128] u8 {
+    tag: [128] u8;
+    memcpy(tag.data, "TAG".data, 3);
+    return tag;
+}
+
 check_tags :: (file: Tone_File) {
     BLOCK_SIZE :: 836;
     block := array_view(file.bytes, 0, BLOCK_SIZE);
     size := u8.[0, 0, BLOCK_SIZE >> 7, BLOCK_SIZE & 0x7f];
     front := joined(cast([] u8) "ID3\x04\0\0", size, block);
-    back: [128] u8;
-    memcpy(back.data, "TAG".data, 3);
-    check_same("An MP3 file between two ID3 tags", MP3, joined(front, file.bytes, back), file.bytes);
+    check_same("An MP3 file between two ID3 tags", MP3, joined(front, file.bytes, id3_end()), file.bytes);
+}
+
+check_title :: (label: string, file: Tone_File) {
+    edge := cast([] u8) "APETAGEX\xd0\x07\0\0\x32\0\0\0\x01\0\0\0";
+    title := cast([] u8) "\x04\0\0\0\0\0\0\0Title\0Test";
+    unused: [8] u8;
+    header := joined(edge, u8.[0, 0, 0, 0xa0], unused);
+    footer := joined(edge, u8.[0, 0, 0, 0x80], unused);
+    footer_alone := joined(edge, u8.[0, 0, 0, 0], unused);
+    with_header := joined(file.bytes, header, title, footer);
+    check_same(tprint("% with an APE tag", label), MP3, with_header, file.bytes);
+    check_same(tprint("% with an APE tag that has no header", label), MP3, joined(file.bytes, title, footer_alone), file.bytes);
+    check_same(tprint("% with an APE tag and an ID3 tag", label), MP3, joined(with_header, id3_end()), file.bytes);
 }
 
 check_changed_pages :: (file: Tone_File) {
@@ -261,6 +278,8 @@ main :: () {
     check_seeks("Mono OGG", VORBIS, mono_ogg.bytes);
 
     check_tags(stereo_mp3);
+    check_title("Stereo MP3", stereo_mp3);
+    check_title("Mono MP3", mono_mp3);
     check_cuts("Stereo MP3", MP3, stereo_mp3);
     check_cuts("Stereo OGG", VORBIS, stereo_ogg);
     check_changed_pages(stereo_ogg);

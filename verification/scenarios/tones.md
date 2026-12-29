@@ -42,6 +42,7 @@ decoder another 529.
 | A jump to every seventh frame, from the end to the start | The same samples as in one pass |
 | A frame before the start or behind the end | Refused |
 | `stereo.mp3` between two ID3 tags, the first with an MP3 block inside | The same samples |
+| Both MP3 files with an APE tag that holds a title, with and without the header of the tag, and with an ID3 tag behind it | The same samples |
 | Both stereo files cut at every length | An error, or fewer frames with the same samples |
 | One bit changed in each byte of `stereo.ogg` | An error, or fewer frames with the same samples, because each page has a checksum |
 | `mono.ogg` behind `stereo.ogg` | Only the samples of the first |
