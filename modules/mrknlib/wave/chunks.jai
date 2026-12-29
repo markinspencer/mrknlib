@@ -19,10 +19,12 @@ Format :: struct {
     sample_size: s64;
 }
 
-find_samples :: (bytes: [] u8) -> format: Format, data: [] u8, error: string {
-    if bytes.count < FIRST_CHUNK || !has_tag(bytes, 0, "RIFF") || !has_tag(bytes, 8, "WAVE") {
+find_samples :: (file: [] u8) -> format: Format, data: [] u8, error: string {
+    if file.count < FIRST_CHUNK || !has_tag(file, 0, "RIFF") || !has_tag(file, 8, "WAVE") {
         return .{}, .[], "The data does not start like a WAV file.";
     }
+    bytes, wrong_size := chunks_of(file);
+    if wrong_size return .{}, .[], wrong_size;
     format: Format;
     at := FIRST_CHUNK;
     while bytes.count - at >= CHUNK_HEADER_SIZE {
@@ -30,7 +32,7 @@ find_samples :: (bytes: [] u8) -> format: Format, data: [] u8, error: string {
         size := little32(bytes, at + 4);
         available := bytes.count - body;
         is_data := has_tag(bytes, at, "data");
-        if is_data && size >= LEAST_STREAMED_SIZE size = available;
+        if is_data && is_unknown(size) size = available;
         if size > available return .{}, .[], CUT_SHORT;
 
         chunk := array_view(bytes, body, size);
@@ -55,14 +57,15 @@ check_format :: (format: Format) -> error: string {
     if format.channels > MOST_CHANNELS return tprint("The WAV data has % channels. It can have 1 to %.", format.channels, MOST_CHANNELS);
 
     size := format.sample_size;
+    frame_size := format.channels * size;
     if format.encoding == {
         case .PCM;
-            if size >= 1 && size <= 8 return "";
+            if size <= 8 return check_frame_size(format, frame_size);
         case .FLOAT;
-            if size == 4 || size == 8 return "";
+            if size == 4 || size == 8 return check_frame_size(format, frame_size);
         case .A_LAW;  #through;
         case .MU_LAW;
-            if size == 1 return "";
+            if size == 1 return check_frame_size(format, frame_size);
         case .MS_ADPCM; #through;
         case .IMA_ADPCM;
             if format.channels > 2 return "ADPCM in a WAV file can have one or two channels.";
@@ -86,6 +89,24 @@ MOST_SAMPLE_RATE :: 384000;
 MOST_CHANNELS :: 256;
 CUT_SHORT :: "The WAV data is cut short.";
 
+chunks_of :: (file: [] u8) -> [] u8, error: string {
+    size := little32(file, 4);
+    if !size || is_unknown(size) return file, "";
+    end := CHUNK_HEADER_SIZE + size;
+    if end > file.count return .[], CUT_SHORT;
+    if !blocks.is_tag_or_padding(array_view(file, end)) return .[], "The WAV data goes on after the end that it names.";
+    return array_view(file, 0, end), "";
+}
+
+is_unknown :: (size: s64) -> bool {
+    return size >= LEAST_STREAMED_SIZE;
+}
+
+check_frame_size :: (format: Format, frame_size: s64) -> error: string {
+    if format.block_size == frame_size return "";
+    return tprint("The WAV data has % bytes for a frame that needs %.", format.block_size, frame_size);
+}
+
 read_format :: (chunk: [] u8) -> Format, error: string {
     if chunk.count < FORMAT_SIZE return .{}, "The WAV data has an incomplete format.";
     format := Format.{
@@ -93,15 +114,14 @@ read_format :: (chunk: [] u8) -> Format, error: string {
         channels = little16(chunk, 2),
         sample_rate = little32(chunk, 4),
         block_size = little16(chunk, 12),
-        sample_bits = little16(chunk, 14)
+        sample_bits = little16(chunk, 14),
+        sample_size = (little16(chunk, 14) + 7) / 8
     };
     if !format.channels || !format.block_size || !format.sample_bits return .{}, "The WAV data has an incomplete format.";
     if format.encoding == .EXTENSIBLE {
         if chunk.count < EXTENSIBLE_FORMAT_SIZE return .{}, "The WAV data has an incomplete format.";
         format.encoding = xx little16(chunk, EXTENDED_ENCODING);
     }
-    if format.sample_bits % 8 == 0 format.sample_size = format.sample_bits / 8;
-    else if format.block_size % format.channels == 0 format.sample_size = format.block_size / format.channels;
     return format, "";
 }
 
