@@ -45,6 +45,7 @@ mixing :: #import "mrknlib/mixer";
 Audio_State :: struct {
     device: SDL_AudioDeviceID;
     mixer: *mixing.Mixer;
+    tracks: [..] *Track;
     callback_context: #Context;
     temporary_storage: Temporary_Storage;
     temporary_memory: *void;
@@ -108,6 +109,7 @@ close_device :: (device: SDL_AudioDeviceID) {
     if audio.mixer mixing.halt(audio.mixer);
     if device SDL_CloseAudioDevice(device);
     if audio.mixer mixing.close(audio.mixer);
+    free_tracks();
     if audio.temporary_memory {
         reset_temporary_storage(*audio.temporary_storage);
         free(audio.temporary_memory, context.default_allocator);

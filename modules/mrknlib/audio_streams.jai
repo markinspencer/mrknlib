@@ -110,16 +110,6 @@ change_pan :: (voice: *mixing.Voice, pan: float32) -> error: string {
     return "";
 }
 
-#scope_file
-
-#import "Basic";
-#import "Math";
-
-MOST_PITCH :: 1000;
-MOST_BUFFER_BYTES :: 1 << 30;
-
-default_buffer_frames: s64;
-
 make_stream :: (sample_rate: s64, sample_size: s64, channels: s64) -> AudioStream, error: string {
     if !audio.device return .{}, NO_DEVICE;
     if sample_rate < 1 || sample_rate > S32_MAX return .{}, tprint("An audio stream cannot have % samples per second.", sample_rate);
@@ -137,6 +127,16 @@ make_stream :: (sample_rate: s64, sample_size: s64, channels: s64) -> AudioStrea
         channels = cast(u32) channels
     }, "";
 }
+
+#scope_file
+
+#import "Basic";
+#import "Math";
+
+MOST_PITCH :: 1000;
+MOST_BUFFER_BYTES :: 1 << 30;
+
+default_buffer_frames: s64;
 
 buffer_frames :: () -> s64 {
     BYTES_PER_STEREO_FRAME :: 8;

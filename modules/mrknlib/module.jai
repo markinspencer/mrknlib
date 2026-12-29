@@ -60,6 +60,9 @@ Color :: struct {
 #load "sounds.jai";
 #load "audio_streams.jai";
 #load "audio_callbacks.jai";
+#load "music.jai";
+#load "music_files.jai";
+#load "music_tracks.jai";
 #load "font.jai";
 #load "own_fonts.jai";
 #load "font_atlas.jai";
