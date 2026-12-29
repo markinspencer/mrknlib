@@ -146,8 +146,9 @@ A text covers the same pixels in an image as in the window, also when it has
   because graphics cards round corners to 1/256 of a pixel.
 - With [a font of your own](fonts.md#fill-a-font-yourself) the window shows
   `font.texture`, and an image takes `font.glyphs[i].image`. So the font needs no
-  texture here, but a picture for each glyph that you draw. In gray pictures, such as
-  those from `load_font_data`, white is ink and black is empty.
+  texture here, but a picture for each glyph that you draw. A letter without one is an
+  error, and the letters before it stay in the image. In gray pictures, such as those
+  from `load_font_data`, white is ink and black is empty.
 
 ## Which pixels a shape covers
 
