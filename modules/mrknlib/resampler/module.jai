@@ -25,11 +25,12 @@ open :: (channels: s64, input_rate: float64 = 1, output_rate: float64 = 1) -> Re
 set_rates :: (resampler: *Resampler, input_rate: float64, output_rate: float64) -> ok: bool {
     if !can_convert(input_rate, output_rate) return false;
     if output_rate != resampler.output_rate {
-        resampler.part *= output_rate / resampler.output_rate;
-        if resampler.part >= output_rate {
-            resampler.part = 0;
+        part := near_whole_step(resampler.part * output_rate / resampler.output_rate);
+        if part >= output_rate {
+            part = 0;
             resampler.frame += 1;
         }
+        resampler.part = part;
     }
     resampler.input_rate = input_rate;
     resampler.output_rate = output_rate;
@@ -94,12 +95,18 @@ close :: (resampler: *Resampler) {
 #import "Math";
 
 MOST_STEP :: 2147483648.0;
+SAME_STEP :: 1.0 / (1 << 20);
 MOST_WIDTH :: 8;
 KEPT_BEHIND :: CROSSINGS * MOST_WIDTH;
 MOST_KEPT :: 4 * KEPT_BEHIND;
 
 can_convert :: (input_rate: float64, output_rate: float64) -> bool {
     return input_rate > 0 && output_rate > 0 && input_rate / output_rate > 0 && input_rate / output_rate <= MOST_STEP;
+}
+
+near_whole_step :: (part: float64) -> float64 {
+    whole := floor(part + 0.5);
+    return ifx abs(part - whole) < SAME_STEP then whole else part;
 }
 
 split_step :: (input_rate: float64, output_rate: float64) -> whole: s64, part: float64 {

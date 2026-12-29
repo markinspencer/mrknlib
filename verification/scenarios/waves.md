@@ -79,6 +79,9 @@ grows with the rates. Above that the pitch stays right, but false tones can appe
 | Tones up to 0.9 of the limit between 8000 and 96000 Hz | The same tone. No sample is off by more than a 500th of its height. |
 | Tones from 1.1 times the limit | Silence within the same tolerance |
 | Rates that change with every frame, with 0.5 to 3 input frames for each output frame | The tone at the position that follows from all changes |
+| 480 frames at 16,000 Hz: 958 frames at 48,000 Hz, 320 at 32,000 Hz, the rest at 48,000 Hz | 1280 frames in all |
+| 1 to 5 frames, given at one rate, at a second and again at the first, for all pairs of four usual rates | The number of frames that whole-number arithmetic gives |
+| The same between 384,000 and 383,999 Hz, with the last frame as close to the end as these rates allow | That frame is there |
 | 1000, 16,777,215 and 1,000,000,000 Hz to 1 Hz | The number of frames that follows from the rates |
 | Rates of 0, below 0, and more than 2,147,483,648 to 1 | Refused, and the rates before stay |
 | A restart in the middle of a sound | The first sample of the new input, exactly |
@@ -86,6 +89,15 @@ grows with the rates. Above that the pitch stays right, but false tones can appe
 
 The tolerance leaves room for the filter, which has 256 places between two samples and 24
 samples on each side.
+
+A new output rate can put the place between two of its steps, where it must be rounded. Then a
+place within 2^-20 of a step counts as that step. Rounding moves it by at most 2^-51 times the
+rate, which is less than 2^-32 of a step at 384,000 Hz. So more than 4000 changes in a row fit
+into the limit before the place meets a step again. A real place between the steps is at least
+1 divided by the rate before away from them. Up to 1,048,575 Hz that is more than 2^-20. The
+usual rates from 8000 to 384,000 Hz stay 1/7056 of a step away in every order. Only three or
+more unusual rates in a row can come closer. Then a frame can be lost if it lies less than a
+millionth of a step before the end.
 
 ## Samples of a sound
 

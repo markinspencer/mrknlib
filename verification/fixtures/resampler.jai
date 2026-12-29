@@ -216,6 +216,59 @@ check_changing_rates :: () {
     print("Changing rates\n");
 }
 
+Part :: struct {
+    output_rate, frames: s64;
+}
+
+common_multiple :: (a: s64, b: s64) -> s64 {
+    divisor, rest := a, b;
+    while rest divisor, rest = rest, divisor % rest;
+    return a / divisor * b;
+}
+
+check_order :: (input_rate: s64, input: [] float32, parts: ..Part) {
+    places_in_frame := 1;
+    for parts places_in_frame = common_multiple(places_in_frame, it.output_rate);
+    state, error := resampler.open(1, xx input_rate, xx parts[0].output_rate);
+    require(!error, error);
+    defer resampler.close(*state);
+    first, place := 0, 0;
+    for parts {
+        step := input_rate * (places_in_frame / it.output_rate);
+        left := max((input.count * places_in_frame - place + step - 1) / step, 0);
+        wanted := min(it.frames, left);
+        output := NewArray(it.frames, float32,, temp);
+        require(resampler.set_rates(*state, xx input_rate, xx it.output_rate), "% Hz is refused", it.output_rate);
+        taken, given := convert(*state, array_view(input, first), output, true);
+        require(given == wanted, "% frames at % Hz give % instead of % in part % of %", input.count, input_rate, given, wanted, it_index, parts);
+        first += taken;
+        place += given * step;
+    }
+}
+
+check_orders_of_rates :: () {
+    ENOUGH :: 1000;
+    RATES :: s64.[16000, 32000, 44100, 48000];
+    input := noise(480);
+    defer array_free(input);
+    check_order(16000, input, .{48000, 958}, .{32000, 320}, .{48000, ENOUGH});
+    for input_rate: RATES for a: RATES for b: RATES {
+        if a == b continue;
+        for input_frames: s64.[1, 2, 3, 5] for frames_a: 1..6 for frames_b: 1..6 {
+            check_order(input_rate, array_view(input, 0, input_frames), .{a, frames_a}, .{b, frames_b}, .{a, ENOUGH});
+        }
+        reset_temporary_storage();
+    }
+
+    HIGHEST :: 384000;
+    RATE_WITH_FRAME_IN_LAST_PLACE :: 2633033143;
+    FRAMES_WITH_FRAME_IN_LAST_PLACE :: 102853;
+    long_input := NewArray(FRAMES_WITH_FRAME_IN_LAST_PLACE, float32);
+    defer array_free(long_input);
+    check_order(RATE_WITH_FRAME_IN_LAST_PLACE, long_input, .{HIGHEST, 7}, .{HIGHEST - 1, 9});
+    print("Orders of rates\n");
+}
+
 check_unusual_rates :: () {
     input := noise(100000);
     for rates: Rates.[.{1000, 1}, .{1000000000, 1}, .{16777215, 1}] {
@@ -254,6 +307,7 @@ main :: () {
     check_channels();
     check_tones();
     check_changing_rates();
+    check_orders_of_rates();
     check_unusual_rates();
     print("PASS resampler\n");
 }
