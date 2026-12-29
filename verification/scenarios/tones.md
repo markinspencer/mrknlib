@@ -17,7 +17,8 @@ Expect `PASS tones` and exit code `0`. A mismatch prints `FAIL` and exits with c
 
 Each channel of a file holds one tone that swells and fades. Frame `n` of `N` has the value
 `height * sin(pi * n / N) * sin(2 * pi * frequency * n / rate)`. The fixture compares every
-sample with this formula and never with the output of a decoder.
+sample with this formula and never with the output of a decoder. The small Vorbis file of the
+codebook checks comes from [vorbis_bytes.jai](../fixtures/vorbis_bytes.jai), field by field.
 
 | File | Rate | Frames of the tone | Left | Right | Encoder |
 | --- | ---: | ---: | --- | --- | --- |
@@ -46,6 +47,8 @@ decoder another 529.
 | `mono.ogg` behind `stereo.ogg` | Only the samples of the first |
 | The first page of an Opus stream before `stereo.ogg` | The samples of `stereo.ogg` |
 | That page alone | An error that names Opus |
+| A small Vorbis file with a codebook that has one dimension, 2 entries and a grid or a list of values | 32 frames |
+| The same file with 0 dimensions and 0 entries in that codebook | An error within 10 seconds. A reader without this check never ends or divides by zero. |
 | Text, no bytes, an ID3 tag that is cut short | An error that names the reason |
 | Memory after all checks | None left behind |
 

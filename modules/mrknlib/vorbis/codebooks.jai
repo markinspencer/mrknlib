@@ -177,7 +177,7 @@ read_vectors :: (book: *Codebook, bits: *Bits, entry_count: s64, memory: *Memory
     LIST :: 2;
     kind := take(bits, 4);
     if !kind return true;
-    if kind > LIST return false;
+    if kind > LIST || !book.dimensions return false;
     lowest := unpack_float(take(bits, 32));
     step := unpack_float(take(bits, 32));
     value_size := take(bits, 4) + 1;

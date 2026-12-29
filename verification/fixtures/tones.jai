@@ -2,6 +2,8 @@
 #import "File";
 #import "Math";
 #import "String";
+#import "Thread";
+#load "vorbis_bytes.jai";
 mp3 :: #import "mrknlib/mp3";
 vorbis :: #import "mrknlib/vorbis";
 
@@ -188,6 +190,45 @@ reject :: (label: string, calls: Calls($Reader), bytes: [] u8, reason: string) {
     print("Rejected %: %\n", label, error);
 }
 
+Attempt :: struct {
+    bytes: [] u8;
+    frames: s64;
+    error: string;
+}
+
+try_to_read :: (thread: *Thread) -> s64 {
+    attempt := cast(*Attempt) thread.data;
+    samples: [] s16;
+    samples, _, attempt.error = read_all(VORBIS, attempt.bytes);
+    attempt.frames = samples.count;
+    array_free(samples);
+    return 0;
+}
+
+read_in_time :: (bytes: [] u8) -> Attempt {
+    MOST_WAIT_MS :: 10000;
+    attempt := Attempt.{bytes = bytes};
+    thread: Thread;
+    check(thread_init(*thread, try_to_read), "the fixture could not start a thread");
+    thread.data = *attempt;
+    thread_start(*thread);
+    check(thread_is_done(*thread, MOST_WAIT_MS), "an OGG file with an empty codebook never finishes");
+    thread_deinit(*thread);
+    return attempt;
+}
+
+check_empty_codebooks :: () {
+    for Vectors.[.GRID, .LIST] {
+        filled := read_in_time(vorbis_file(.{1, 2, it}));
+        check(filled.frames == BLOCK_FRAMES && !filled.error, "a codebook with a % gives % frames and \"%\"",
+              it, filled.frames, filled.error);
+        empty := read_in_time(vorbis_file(.{0, 0, it}));
+        check(contains(empty.error, "headers are damaged"), "an empty codebook with a % gives % frames and \"%\"",
+              it, empty.frames, empty.error);
+        print("Rejected an empty codebook with a %: %\n", it, empty.error);
+    }
+}
+
 live_allocations :: () -> s64 {
     report := make_leak_report(.{scan_global_memory_to_remove_leaks = false, scan_leaks_to_combine = false});
     defer deinit(*report);
@@ -226,6 +267,7 @@ main :: () {
     check_same("An OGG file with a second one behind it", VORBIS, joined(stereo_ogg.bytes, mono_ogg.bytes), stereo_ogg.bytes);
     check_same("Vorbis beside Opus", VORBIS, joined(cast([] u8) OPUS_PAGE, stereo_ogg.bytes), stereo_ogg.bytes);
 
+    check_empty_codebooks();
     reject("Opus", VORBIS, cast([] u8) OPUS_PAGE, "Opus");
     reject("text as OGG", VORBIS, cast([] u8) "This is not a sound.", "OGG");
     reject("no bytes as OGG", VORBIS, .[], "OGG");
