@@ -271,7 +271,7 @@ compare_new_images :: (pairs: [] Font_Pair) {
                 continue;
             }
             require(!error, error);
-            expect_same(ours, their_picture(theirs), tprint("image-%-%-%", number, text_index, tint_index), tolerance = 2);
+            expect_same(ours, their_picture(theirs), tprint("image-%-%-%", number, text_index, tint_index));
             unload_image(ours);
         }
     }

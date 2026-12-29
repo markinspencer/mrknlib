@@ -131,6 +131,10 @@ check_places :: () {
     );
     unload_image(image);
 
+    image, error = image_text(font, "A", 3.5, 0);
+    require(!error && image.width == 2 && image.height == 4, "a letter of 2.33x3.5 pixels gives a picture of %x%: %", image.width, image.height, error);
+    unload_image(image);
+
     set_text_line_spacing(-1);
     image, error = image_text(font, "A\r\nC", 3, 0);
     require(!error, error);
