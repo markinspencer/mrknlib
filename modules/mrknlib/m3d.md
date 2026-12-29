@@ -20,7 +20,6 @@ main :: () {
     animations:, error = load_model_animations("walker.m3d");
     if error { print("%\n", error); return; }
     defer unload_model_animations(animations);
-    if !animations { print("walker.m3d has no animation.\n"); return; }
 
     camera := Camera3D.{position = .{2, 1.5, 2}, target = .{0, 0.7, 0}};
     frame: float32;
@@ -103,7 +102,7 @@ The [IQM guide](iqm.md#bones) lists the fields. In M3D
 - What an animation does not move stays as in the bind pose.
 - Bones move and turn evenly from one keyframe of the file to the next. After the last keyframe
   the model is back in its first one, as in raylib.
-- A file without animations gives an empty list and no error.
+- A file without animations gives an error.
 
 The [animation guide](animation.md) explains frames and blending.
 
