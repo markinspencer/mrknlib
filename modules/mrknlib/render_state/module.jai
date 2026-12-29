@@ -519,7 +519,7 @@ use_d3d12 :: () -> bool {
     return choice == "mrkn_backend=d3d12";
 }
 
-same_effect :: (a: *backend.Effect, b: *backend.Effect) -> bool {
+same_effect :: inline (a: *backend.Effect, b: *backend.Effect) -> bool {
     if !a.active return !b.active;
     return b.active && memcmp(*a.parameters, *b.parameters, size_of(a.parameters)) == 0;
 }

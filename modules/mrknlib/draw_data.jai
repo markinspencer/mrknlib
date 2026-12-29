@@ -115,7 +115,7 @@ Clip :: struct {
     left, top, right, bottom: float32;
 }
 
-same_clip :: (a: Clip, b: Clip) -> bool {
+same_clip :: inline (a: Clip, b: Clip) -> bool {
     return a.active == b.active && a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
 
@@ -133,8 +133,11 @@ Blend :: struct {
     alpha := Blend_Rule.{.ONE, .ONE_MINUS_SRC_ALPHA, .ADD};
 }
 
-same_blend :: (a: Blend, b: Blend) -> bool {
-    return memcmp(*a, *b, size_of(Blend)) == 0;
+same_blend :: inline (a: Blend, b: Blend) -> bool {
+    same_rule :: inline (a: Blend_Rule, b: Blend_Rule) -> bool {
+        return a.source == b.source && a.destination == b.destination && a.equation == b.equation;
+    }
+    return same_rule(a.color, b.color) && same_rule(a.alpha, b.alpha);
 }
 
 Sampling :: struct {
