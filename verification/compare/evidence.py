@@ -37,6 +37,7 @@ class Schema:
     equal_check_validation: bool
     d3d12_check_diagnostics: bool
     m12_policy: bool = False
+    queue: bool = False
 
 
 SCHEMAS = {
@@ -44,6 +45,8 @@ SCHEMAS = {
     2: Schema(distinct_meshes=True, equal_check_validation=False, d3d12_check_diagnostics=False),
     3: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True),
     4: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True, m12_policy=True),
+    5: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True, queue=True),
+    6: Schema(distinct_meshes=True, equal_check_validation=True, d3d12_check_diagnostics=True, m12_policy=True, queue=True),
 }
 M12_METRICS = "verification/compare/m12-metrics.tsv"
 M12_METRICS_HASH = "e14c8e339ea50fbbaeee92ff84d5fb1d5a501a3ae4634091ef4b8d4b4d911c1d"
@@ -64,6 +67,24 @@ class Work:
             for value in (self.indices, instances):
                 result = ((result ^ value) * 1099511628211) % 2**64
         return result
+
+
+QUEUE = {
+    "shapes": Work(0, (1,), (("shapes.bmp", "e2ef869ef996062412ccc664a50dbcc1815989e297e59583cd7b865c770a8f95"),),
+                   (800, 600), "240:63:17464923917029666325:11573569732163983077"),
+    "text": Work(0, (1,), (("text.bmp", "10512d16375a83281982e81e94475b1cf88eb5c0be8002302fa9dcacd8af43fe"),),
+                 (800, 600), "44:10:12769848890655271749:11573569732163983077"),
+    "sprites": Work(0, (1,), (("sprites.bmp", "3b9ad06af5ed73ca697f455041de808b0a8e42f614ede79470094313b5646ba9"),),
+                    (800, 600), "100:100:3224605009356350677:11573569732163983077"),
+}
+
+
+def queue_rows(plan):
+    return plan["workloads"] if SCHEMAS[plan.get("schema", 1)].queue else ()
+
+
+def queue_workloads(plan):
+    return [f"{backend}/{name}" for backend in plan["backends"] for name in QUEUE] if SCHEMAS[plan["schema"]].queue else []
 
 
 def ordered(values, reverse):
@@ -145,7 +166,7 @@ class Launch:
 
     @property
     def driver(self):
-        return {"quads": "quad", "distinct": "distinct"}.get(self.selection, "grid")
+        return {"quads": "quad", "distinct": "distinct", "queue": "queue"}.get(self.selection, "grid")
 
 
 def plan_profile(plan):
@@ -171,6 +192,8 @@ def block_sides(block, pair):
 def launches(plan):
     backends = plan["backends"]
     selections = (*SELECTIONS, "distinct") if SCHEMAS[plan.get("schema", 1)].distinct_meshes else SELECTIONS
+    if queue_rows(plan):
+        selections = (*selections, "queue")
     if plan_profile(plan) != "common":
         selections = plan["workloads"]
     modes = MODES
@@ -445,10 +468,16 @@ def read_launch(root, plan, launch, receipt, build, oracle):
     log = LaunchLog(raw_log.decode("utf-8-sig").splitlines(), launch, schema)
     inspecting = log.inspecting
     distinct = launch.selection == "distinct"
-    family = workloads(launch.selection, launch.reverse, inspecting)
+    queue = launch.selection == "queue"
+    if queue:
+        family = {name: QUEUE[name] for name in ordered(tuple(QUEUE), launch.reverse)
+                  if f"{launch.backend}/{name}" in queue_rows(plan)}
+    else:
+        family = workloads(launch.selection, launch.reverse, inspecting)
     device, frequency, timeline = read_device(log, plan, launch, receipt, build, next(iter(family.values())).size)
-    mesh_bytes = {"quads": 104, "distinct": 104, "small": 1071036, "large": 68175780, "upload": 1071036}[launch.selection]
-    setup = read_setup(log, timeline, {"distinct": LIVE_MESHES, "upload": 8}.get(launch.selection, 1), mesh_bytes)
+    mesh_bytes = {"quads": 104, "distinct": 104, "small": 1071036, "large": 68175780, "upload": 1071036, "queue": 0}
+    uploads = {"distinct": LIVE_MESHES, "upload": 8, "queue": 0}
+    setup = read_setup(log, timeline, uploads.get(launch.selection, 1), mesh_bytes[launch.selection])
     cases = {}
     allocated, replacement = [], None
     if distinct and inspecting:
@@ -467,11 +496,13 @@ def read_launch(root, plan, launch, receipt, build, oracle):
             require(work.fingerprint == fingerprint, f"{name}: changed scene inputs or camera")
         if inspecting and not distinct:
             for file, expected in work.images:
-                require(rgb_digest(Path(root, launch.images, file), work.size) == oracle[expected], f"{name}: wrong image {file}")
+                wanted = expected if queue else oracle[expected]
+                require(rgb_digest(Path(root, launch.images, file), work.size) == wanted, f"{name}: wrong image {file}")
 
         if not inspecting:
             timeline.warm_up(launch, plan["warmup"])
-        samples = read_frames(log, launch, name, work, images if inspecting else plan["samples"], camera, timeline)
+        samples = read_frames(log, launch, name, work, images if inspecting else plan["samples"], camera, timeline,
+                              has_view=not queue)
         total, drain = read_end(log, launch, name, samples, timeline)
         if distinct:
             for frame in samples:
@@ -495,7 +526,8 @@ def read_launch(root, plan, launch, receipt, build, oracle):
                     require(rgb_digest(Path(root, launch.images, file), work.size) == oracle.get(expected, expected),
                             f"{name}: wrong image {file}")
         cases[name] = Case(fingerprint, samples, total, drain)
-    memory = read_footer(log, timeline.submitted + TEXTURE_UPLOADS)
+    texture_uploads = TEXTURE_UPLOADS + int(queue and "text" in family)
+    memory = read_footer(log, timeline.submitted + texture_uploads)
     require_log_digest(plan, receipt, raw_log)
     return Measurement(device, frequency, setup, memory, cases)
 

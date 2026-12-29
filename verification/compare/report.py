@@ -355,6 +355,9 @@ def startup_section(report):
 def left_out_rows(report):
     if "left_out" not in report:
         return []
+    if report["plan"].get("profile", "common") == "common":
+        return [f"Left out {row}. At least one revision lacks the matching 2D calls"
+                + (" or the same default font." if row.endswith("/text") else ".") for row in report["left_out"]]
     return [f"Left out {', '.join(report['left_out'])}. Both sides must draw each row, and at least one of the two revisions "
             "has no calls for lit meshes."]
 

@@ -170,6 +170,9 @@ def save_redraw(root, plan):
 
 
 class BenchmarkCommandTest(unittest.TestCase):
+    no_queue = {"workloads": [], "left_out": ["vulkan/shapes", "vulkan/text", "vulkan/sprites",
+                                              "d3d12/shapes", "d3d12/text", "d3d12/sprites"]}
+
     script = Path(__file__).resolve().with_name("benchmark.py")
 
     def setUp(self):
@@ -239,8 +242,14 @@ class BenchmarkCommandTest(unittest.TestCase):
         report = json.loads((self.output / "report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["verdict"], "skipped")
         self.assertEqual(report["reason"], preview["reason"])
-        self.assertEqual(report["plan"]["schema"], 3)
+        self.assertEqual(report["plan"]["schema"], 5)
         self.assertEqual({path.name for path in self.output.iterdir()}, {"report.json", "report.md"})
+
+    def test_the_current_revision_runs_every_queue_row_on_both_renderers(self):
+        result = subprocess.check_output(
+            [sys.executable, "-B", self.script, "compare", "HEAD", "HEAD", self.output, "--smoke", "--dry-run"],
+            cwd=WORKSPACE, text=True)
+        self.assertEqual(json.loads(result)["left_out"], [])
 
     def test_automatic_smoke_checks_benchmark_renderer_build_and_mixed_edits(self):
         baseline = self.baseline
@@ -254,6 +263,7 @@ class BenchmarkCommandTest(unittest.TestCase):
             ("verification/fixtures/mesh_shared.jai",),
             ("verification/fixtures/sunlight.jai",),
             ("verification/fixtures/compare_distinct.jai",),
+            ("verification/fixtures/compare_queue.jai",),
             ("modules/mrknlib/new/nested/module.jai",),
             ("modules/mrknlib/window.jai",),
             ("modules/mrknlib/platform/module.jai",),
@@ -269,7 +279,7 @@ class BenchmarkCommandTest(unittest.TestCase):
                 self.assertEqual(self.preview("--renderer-change", baseline=baseline), {
                     "decision": "smoke", "reason": "Renderer or benchmark input changed.",
                     "baseline": baseline, "candidate": candidate, "backends": ["vulkan", "d3d12"],
-                    "pairs": 5, "warmup": 2, "samples": 3,
+                    "pairs": 5, "warmup": 2, "samples": 3, **self.no_queue,
                 })
             baseline = candidate
 
@@ -311,7 +321,7 @@ class BenchmarkCommandTest(unittest.TestCase):
             with self.subTest(baseline=baseline):
                 self.assertEqual(self.preview("--full-reason", reason, baseline=baseline), {
                     "decision": "full", "reason": reason, "baseline": baseline, "candidate": candidate,
-                    "backends": ["vulkan", "d3d12"], "pairs": 5, "warmup": 15, "samples": 100,
+                    "backends": ["vulkan", "d3d12"], "pairs": 5, "warmup": 15, "samples": 100, **self.no_queue,
                 })
 
     def test_ten_pair_full_runs_use_the_m12_profile_and_identical_revisions_qualify_the_method(self):
@@ -322,6 +332,7 @@ class BenchmarkCommandTest(unittest.TestCase):
                 self.assertEqual(self.preview("--full-reason", reason, "--pairs", "10", baseline=baseline), {
                     "decision": "full", "reason": reason, "baseline": baseline, "candidate": candidate,
                     "backends": ["vulkan", "d3d12"], "pairs": 10, "warmup": 15, "samples": 100, "profile": profile,
+                    **self.no_queue,
                 })
 
     def test_a_startup_run_states_its_approved_and_proposed_limits_before_it_starts(self):
@@ -588,6 +599,17 @@ class BenchmarkAdapterTest(unittest.TestCase):
                     (stage / name).write_bytes(original)
             verify()
 
+    def test_a_new_comparison_cannot_replay_without_available_queue_rows(self):
+        plan = {**M12_PLAN, "schema": 6, "workloads": [],
+                "driver_adapters": {"baseline": "light by shader", "candidate": "light by shader"}}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for side in ("baseline", "candidate"):
+                identity = f"{plan[side]}-{'1' * 32}"
+                save_build(root, side, plan, identity, current_sources(), complete_files("quad", "grid", "distinct"))
+            with self.assertRaisesRegex(ValueError, "queue workloads"):
+                read_builds(root, plan)
+
     def test_an_m12_run_needs_two_independent_builds(self):
         plan = {**M12_PLAN, "baseline": self.revision, "candidate": self.revision,
                 "driver_adapters": {"baseline": "light by shader", "candidate": "light by shader"}}
@@ -704,7 +726,9 @@ class BenchmarkPlanTest(unittest.TestCase):
         for schema in (1, 2, 3):
             validate_plan({**self.plan, "schema": schema})
         validate_plan(M12_PLAN)
-        for schema in (0, 5, "3", 3.0, True, None):
+        validate_plan({**self.plan, "schema": 5, "workloads": []})
+        validate_plan({**M12_PLAN, "schema": 6, "workloads": []})
+        for schema in (0, 7, "3", 3.0, True, None):
             with self.subTest(schema=schema), self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
                 validate_plan({**self.plan, "schema": schema})
         with self.assertRaisesRegex(ValueError, "unrecognized comparison plan"):
@@ -740,7 +764,7 @@ class BenchmarkPlanTest(unittest.TestCase):
         for schema in (1, 2, 3):
             validate_plan({**unmarked, "schema": schema})
             for field, value in (("metrics_sha256", M12_PLAN["metrics_sha256"]), ("confirms", {"mode": "normal"})):
-                with self.subTest(schema=schema, field=field), self.assertRaisesRegex(ValueError, "need schema 4"):
+                with self.subTest(schema=schema, field=field), self.assertRaisesRegex(ValueError, "need schema 4 or 6"):
                     validate_plan({**unmarked, "schema": schema, field: value})
 
     def test_m12_blocks_run_ten_alternating_pairs_with_the_order_reversed_in_the_repeat(self):
@@ -962,6 +986,49 @@ class BenchmarkEvidenceTest(unittest.TestCase):
             log.parent.mkdir(parents=True)
             log.write_bytes(text.encode("utf-8"))
             return read_launch(tmp, plan, launch, receipt, build, {})
+
+    def test_queue_check_rejects_a_changed_picture_fingerprint_or_draw_count(self):
+        launch = Launch("checks", "d3d12", "check", 1, "baseline", "queue")
+        plan = {"schema": 5, "workloads": ["d3d12/sprites"], "warmup": 2, "samples": 1}
+        receipt = {"pid": 42, "nonce": "a9", "started_ns": 700_000, "finished_ns": 1_350_000}
+        text = """RUN\t3\tclean-build\ta9\tcheck\t2\t1\t42
+DEVICE\tDirect3D 12 Test GPU RGBA8_UNORM 800x600\tsync-1\t2\t1\t1000000\t1\t60/1
+SETUP\t0\t20\t35\t10\t0\t0
+CASE\tsprites\t100:100:3224605009356350677:11573569732163983077\t1
+FRAME\t1\t40\t8\t1\t0\t-1\t3\t4\t4\t{draws}\t1\t0\t590682968308805178\t1\t1\t1\tfalse
+CLOCK\t1005\t1007\t1015\t1045\t1046\t1050
+API\t1005\t1007\t0\t0\t1015\t1045\t11573569732163983077
+END\t60\t0\t1\t1\t1\t1000\t1060\t0\t0
+MEMORY\t200\t300
+PASS
+"""
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp, launch.log)
+            image = Path(tmp, launch.images, "sprites.bmp")
+            log.parent.mkdir(parents=True)
+            image.parent.mkdir(parents=True)
+            picture = bytearray(DistinctClockTest.bmp(800, 600, (19, 93, 221)))
+            for y in range(4):
+                sprite = b"".join(bytes((203, 120 + 30 * y, 30 + 35 * x, 255)) for x in range(5))
+                row = (sprite + bytes((221, 93, 19, 255)) * 3) * 100
+                for line in range(y, 600, 6):
+                    start = 54 + line * len(row)
+                    picture[start:start + len(row)] = row
+            image.write_bytes(picture)
+
+            def read(contents=text, draws=1):
+                log.write_bytes(contents.format(draws=draws).encode())
+                return read_launch(tmp, plan, launch, receipt, {"identity": "clean-build"}, {})
+
+            self.assertIn("sprites", read().cases)
+            with self.assertRaisesRegex(ValueError, "changed scene inputs"):
+                read(text.replace("100:100:", "99:100:"))
+            with self.assertRaisesRegex(ValueError, "wrong native"):
+                read(draws=2)
+            picture[54] ^= 1
+            image.write_bytes(picture)
+            with self.assertRaisesRegex(ValueError, "wrong image"):
+                read()
 
     def quad_timing(self, second_start):
         cases = []

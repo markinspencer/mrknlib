@@ -17,7 +17,7 @@ from zipfile import BadZipFile, ZipFile
 
 from .driver import reconstruct
 from .evidence import (BACKENDS, BLOCKS, M12_METRICS, M12_METRICS_HASH, MODES, SCHEMAS, is_confirmation, launches,
-                       pinned_metrics, plan_profile, read_launch, receipt_times, require)
+                       pinned_metrics, plan_profile, queue_rows, queue_workloads, read_launch, receipt_times, require)
 from .focused import (RUNS, focused_bands, focused_fields, focused_report, focused_section, focused_workloads,
                       read_focused_launch, validate_focused_plan)
 from .instrument import MODULE, digest
@@ -137,7 +137,7 @@ def command(args, cwd, log, env=None):
 
 def prepared_sources(archive, plan, side, identity):
     prepared = reconstruct(archive, SUPPORT, plan[side], identity, plan["smoke"], plan["schema"], plan_profile(plan),
-                           plan.get("placement", {}).get(side, "host"))
+                           plan.get("placement", {}).get(side, "host"), queue_rows(plan))
     return inject_control(prepared, plan["control"]) if side == "candidate" and "control" in plan else prepared
 
 
@@ -224,11 +224,11 @@ def compile_build(root, side, plan, record, prepared):
     require(sdl is not None, "Missing SDL3.dll on PATH")
     runtime = stage / "build/SDL3.dll"
     shutil.copyfile(sdl, runtime)
-    for name, args in build_commands(backends, schema, profile).items():
+    for name, args in build_commands(backends, schema, profile, queue_rows(plan)).items():
         command(args, stage, destination / name)
         record["commands"][name] = args
     for backend in backends:
-        names = build_artifacts(backend, schema, shader_manifests, profile)
+        names = build_artifacts(backend, schema, shader_manifests, profile, queue_rows(plan))
         record["artifacts"][backend] = {name: digest(stage / name) for name in names}
     record["build_logs"] = {name: digest(destination / name) for name in record["commands"]}
     dump(destination / "build.json", record)
@@ -254,7 +254,7 @@ def verify_build(root, side, plan, record):
     except (BadZipFile, KeyError, ValueError) as error:
         raise ValueError(f"{side}: {error}") from error
     require(record.get("placement") == plan.get("placement", {}).get(side), f"{side}: the build names a different mesh placement")
-    validate_build_metadata(side, record, backends, plan["schema"], shader_manifests, plan_profile(plan))
+    validate_build_metadata(side, record, backends, plan["schema"], shader_manifests, plan_profile(plan), queue_rows(plan))
     require(prepared.before == record["sources"]["before"], f"{side}: incomplete or stale pre-instrumentation hashes")
     require(set(prepared.patched) == set(record["sources"]["after"]),
             f"{side}: incomplete or stale instrumented hashes")
@@ -340,6 +340,11 @@ def plan_metrics(plan):
     if not SCHEMAS[plan["schema"]].m12_policy:
         return None
     pinned = pinned_metrics(SUPPORT / M12_METRICS)
+    for row in queue_rows(plan):
+        backend, name = row.split("/")
+        reference = "/quad-10000-full-reference/"
+        pinned.update({key.replace(reference, f"/{name}/"): blocks for key, blocks in pinned.items()
+                       if key.startswith(backend + "/") and reference in key})
     if is_confirmation(plan):
         scope = f"{plan['backends'][0]}/{plan['confirms']['mode']}/"
         pinned = {key: blocks for key, blocks in pinned.items() if key.startswith(scope)}
@@ -374,9 +379,29 @@ def left_out(plan):
     return [name for name in PROFILES[plan_profile(plan)].workloads(plan) if name not in plan["workloads"]]
 
 
-def has_lit_calls(archive):
-    with ZipFile(archive) as source:
-        return LIT_MESH_SHADER in source.namelist()
+DEFAULT_FONT = MODULE + "default_font/module.jai"
+QUEUE_INPUTS = (MODULE + "shapes.jai", MODULE + "textures.jai", DEFAULT_FONT)
+DEFAULT_FONT_HASH = "e4a2891b779b38f78e8fcfb0e9c0c38a6dad98ad1d35ac4bde612933bce29e64"
+
+
+def available_rows(profile, rows, sources):
+    if profile != "common":
+        return rows if all(LIT_MESH_SHADER in source for source in sources) else without_lit(rows)
+    if not all(MODULE + "shapes.jai" in source and b"load_texture_from_image ::" in source.get(MODULE + "textures.jai", b"")
+               for source in sources):
+        return []
+    same_font = all(sha256(source.get(DEFAULT_FONT, b"")).hexdigest() == DEFAULT_FONT_HASH for source in sources)
+    return [row for row in rows if same_font or not row.endswith("/text")]
+
+
+def selected_rows(repo, settings, rows):
+    profile = plan_profile(settings)
+    paths = QUEUE_INPUTS if profile == "common" else (LIT_MESH_SHADER,)
+    sources = []
+    for revision in (settings["baseline"], settings["candidate"]):
+        names = git(repo, "ls-tree", "--name-only", revision, "--", *paths).splitlines()
+        sources.append({name: subprocess.check_output(["git", "-C", repo, "show", f"{revision}:{name}"]) for name in names})
+    return available_rows(profile, rows, sources)
 
 
 def read_builds(root, plan):
@@ -387,9 +412,15 @@ def read_builds(root, plan):
     validate_matching_runtime(builds, plan["backends"])
     adapter_labels = plan.get("driver_adapters", adapters if plan["schema"] == 1 else None)
     require(adapter_labels == adapters, "reviewed driver labels differ from the plan")
-    if missing := left_out(plan):
-        require(not all(has_lit_calls(root / side / "source.zip") for side in builds),
-                f"the plan leaves out {', '.join(missing)}, but both revisions have the calls for lit meshes")
+    if SCHEMAS[plan["schema"]].queue or left_out(plan):
+        sources = []
+        for side in builds:
+            with ZipFile(root / side / "source.zip") as archive:
+                sources.append({name: archive.read(name) for name in (*QUEUE_INPUTS, LIT_MESH_SHADER) if name in archive.namelist()})
+        profile = plan_profile(plan)
+        expected = available_rows(profile, PROFILES[profile].workloads(plan), sources)
+        require(plan["workloads"] == expected, "queue workloads differ from the two archived revisions" if profile == "common" else
+                f"the plan leaves out {', '.join(left_out(plan))}, but both revisions have the calls for lit meshes")
     if SCHEMAS[plan["schema"]].m12_policy:
         require(builds["baseline"]["identity"] != builds["candidate"]["identity"],
                 "both sides use one build. The M12 profile needs two independent clean builds")
@@ -557,12 +588,14 @@ def validate_plan(plan):
     require(isinstance(plan.get("smoke"), bool), "invalid smoke profile flag")
     for name, minimum, maximum in (("pairs", 5, 20), ("warmup", 1, 1000), ("samples", 1, 2000)):
         require(positive_int(plan.get(name)) and minimum <= plan[name] <= maximum, f"missing or out-of-range plan {name}")
+    if SCHEMAS[plan["schema"]].queue:
+        require(plan_profile(plan) == "common" and isinstance(plan.get("workloads"), list), "missing queue workloads")
     if plan_profile(plan) != "common":
         return PROFILES[plan["profile"]].validate_plan(plan)
     if SCHEMAS[plan["schema"]].m12_policy:
         validate_m12_plan(plan)
     else:
-        require(not plan.keys() & {"metrics_sha256", "confirms"}, "M12 plan fields need schema 4")
+        require(not plan.keys() & {"metrics_sha256", "confirms"}, "M12 plan fields need schema 4 or 6")
     require(plan["smoke"] or ((plan["backends"] == [*BACKENDS] or is_confirmation(plan))
             and plan["warmup"] >= FULL_SETTINGS["warmup"] and plan["samples"] >= FULL_SETTINGS["samples"]),
             "release comparison needs both backends, at least 15 warmups and at least 100 samples")
@@ -686,8 +719,7 @@ def compared_revisions(repo, args):
 
 def profile_settings(repo, args, fields):
     settings = {**compared_revisions(repo, args), **fields}
-    if not all(git(repo, "ls-tree", "--name-only", settings[side], LIT_MESH_SHADER) for side in ("baseline", "candidate")):
-        settings["workloads"] = without_lit(settings["workloads"])
+    settings["workloads"] = selected_rows(repo, settings, settings["workloads"])
     return settings
 
 
@@ -719,7 +751,8 @@ def common_plan(repo, args):
         value = getattr(args, name)
         settings[name] = default if value is None else value
     m12 = not smoke and settings["pairs"] == M12_SETTINGS["pairs"]
-    plan = {"schema": 4 if m12 else 3, "run_id": uuid4().hex, **settings, "smoke": smoke}
+    plan = {"schema": 6 if m12 else 5, "run_id": uuid4().hex, **settings, "smoke": smoke}
+    plan["workloads"] = selected_rows(repo, plan, queue_workloads(plan))
     if not smoke:
         plan["full_reason"] = args.full_reason
     if m12:
@@ -746,7 +779,7 @@ def common_plan(repo, args):
                 decision, reason = "skip", "No renderer or benchmark input changed."
             elif not args.smoke:
                 reason = "Renderer or benchmark input changed."
-    preview = {"decision": decision, "reason": reason, **settings}
+    preview = {"decision": decision, "reason": reason, **settings, "workloads": plan["workloads"], "left_out": left_out(plan)}
     if SCHEMAS[plan["schema"]].m12_policy:
         preview["profile"] = "M12 " + ("qualification" if plan["baseline"] == plan["candidate"] else "comparison")
     return preview, plan
@@ -768,7 +801,7 @@ class Profile:
 
 
 PROFILES = {
-    "common": Profile(common_plan, read_launch, common_bands, common_report),
+    "common": Profile(common_plan, read_launch, common_bands, common_report, workloads=queue_workloads),
     "startup": Profile(startup_plan, read_startup_launch, startup_bands, startup_report, validate_startup_plan,
                        startup_workloads, startup_launches, require_quiet, modes=(STARTUP_MODE,)),
     "focused": Profile(profile_plan(focused_fields), read_focused_launch, focused_bands, focused_report, validate_focused_plan,

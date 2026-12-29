@@ -14,6 +14,8 @@ LEGACY = "97b622f2bf0337407fbbfe40e251b94f0cf0ba7c"
 LEGACY_SUPPORT = "verification/compare/legacy/"
 PROBE = "verification/compare/probe.jai"
 PROBE_HASH = "5ef4a3bdac780f8d66ac9ad7cadf907c7bb60941bb8778edb0219735f014b2ec"
+QUEUE_DRIVER = FIXTURES + "compare_queue.jai"
+QUEUE_HASH = "ec5f27fbc033360fadcf002782c3a2f22c2d88dfda16308bdb8788907ae6122a"
 DISTINCT_DRIVER = FIXTURES + "compare_distinct.jai"
 DISTINCT_SOURCES = {
     DISTINCT_DRIVER: "7ffdb5528caa270c5e8797604eca2ca6267fc45ab5dfc93c2c8f4416e31b82e8",
@@ -208,7 +210,7 @@ def archived_sources(archive, reviewed):
     return sources
 
 
-def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="common", placement="host"):
+def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="common", placement="host", queue=()):
     names = archive.namelist()
     require(len(names) == len(set(names)), "duplicate paths in the source archive")
     require(archive.comment == revision.encode("ascii"), "source archive revision mismatch")
@@ -266,6 +268,16 @@ def reconstruct(archive, support, revision, identity, smoke, schema=1, profile="
             patched[FIXTURES + old] = files[old]
     files[IDENTITY] = f'BENCH_IDENTITY :: "{identity}";\n'.encode()
     drivers = {FIXTURES + name: data for name, data in files.items()} | distinct
+    if queue:
+        drivers |= runner_sources(archive, support, LIT_CAPTURE | {QUEUE_DRIVER: QUEUE_HASH})
+        text = any(row.endswith("/text") for row in queue)
+        drivers[FIXTURES + IDENTITY] += f"QUEUE_TEXT :: {str(text).lower()};\n".encode()
+        for backend, draw in (
+            ("vulkan", "vkCmdDraw(commands, count, 1, first, 0);"),
+            ("d3d12", "ID3D12GraphicsCommandList_DrawInstanced(commands, batch.count * VERTICES_PER_RECTANGLE, 1, first, 0);"),
+        ):
+            path = MODULE + backend + "/module.jai"
+            patched[path] = patch_source(path, patched[path], [(draw, draw + "\n            bench_indexed(0, 1);")])
     if profile != "common":
         require(adapter in PROFILE_DRIVERS,
                 f"{profile} workloads need the {' or '.join(PROFILE_DRIVERS)} API, found the {adapter} adapter")

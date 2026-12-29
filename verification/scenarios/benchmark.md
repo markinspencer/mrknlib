@@ -25,7 +25,7 @@ The existing defaults and archived verdicts below remain valid for their origina
 Follow sections C and D for the direct comparisons and host. The [startup profile](startup.md) belongs to
 [static mesh storage](../../brain/Plans/Mesh-storage.md#startup-costs).
 Draw the sustained lit grid in the [focused comparisons](focused.md).
-Preserve the 33 common workloads and run them on both APIs.
+Run the 33 original workloads and the compatible queue workloads on both APIs.
 
 Use a clean Windows x64 desktop at 100% scale. Keep the display, refresh
 rate, power plan and graphics driver fixed. Reserve the desktop and GPUs
@@ -89,7 +89,7 @@ the reviewed legacy adapter. It pairs matching original fixture files
 with the runner's [archived comparison drivers](../compare/legacy).
 
 New comparisons include the distinct-handle driver. A full run with ten pairs
-uses schema 4. Smoke runs and full runs with other pair counts use schema 3. The
+uses schema 6. Smoke runs and full runs with other pair counts use schema 5. The
 source receipts identify whether that driver came from the revision or from
 the hash-pinned schema 2 adapter for an older revision. Replay uses the plan
 schema to reconstruct the fixture inventory and exact instrumentation, and to
@@ -103,8 +103,10 @@ fields. Human-readable labels can change without changing that record.
 | 2 | 33 | Invalid | Invalid | Original |
 | 3 | 33 | Accepted | Accepted if complete | Original |
 | 4 | 33 | Accepted | Accepted if complete | [M12 policy](#run-the-m12-profile) |
+| 5 | Up to 36 | Accepted | Accepted if complete | Original |
+| 6 | Up to 36 | Accepted | Accepted if complete | [M12 policy](#run-the-m12-profile) |
 
-Schema 1, 2 and 3 evidence replays with its original verdict. Never change the
+Schemas 1 through 4 replay with the original workload lists and verdicts. Never change the
 schema of archived evidence to clear an invalid verdict. Collect a new run.
 
 The comparison command turns the Direct3D 12 debug layer off. For a separate
@@ -116,7 +118,7 @@ command with `MRKN_D3D12_DEBUG=1`. The renderer adds three records to that log.
 | --- | --- | --- |
 | Directly after `RUN` | `Direct3D 12 debug layer enabled.` | Exact text |
 | Next, before `DEVICE` | `Direct3D 12 <adapter> RGBA8_UNORM <extent> buffers <count>, RTV stride <bytes>, completed fence 0` | The adapter, extent and buffer count in `DEVICE`, and a positive stride |
-| Between `MEMORY` and `PASS` | `Direct3D 12 shutdown fence <n>/<n>, device references 0` | One signal for the texture upload plus one per frame |
+| Between `MEMORY` and `PASS` | `Direct3D 12 shutdown fence <n>/<n>, device references 0` | One signal for the texture upload, one for the font atlas if drawing text, plus one per frame |
 
 Revisions without #62, such as `c93256cb22287727dfbc16cb87446d30de7ccbb4`,
 print `DXGI_FORMAT_R8G8B8A8_UNORM` instead of `RGBA8_UNORM` in the second
@@ -175,11 +177,46 @@ the comparison on separate, clean builds for both revisions.
 
 ### Compare with revisions that have calls for lit meshes
 
-The calls for lit meshes are gone since #123. No common workload has light, so all 33 stay comparable
+The calls for lit meshes are gone since #123. All 33 original workloads stay comparable
 with every older revision. The focused and startup profiles have rows with light. If one side
 has no such calls, the run leaves these rows out on both sides. `report.md` and the console name them
 with the reason. Replay accepts the shorter list only if one of the two archived revisions has no such calls.
 Compare two older revisions to see the cost of the old calls.
+
+### Compare queued draws
+
+The common comparison adds one `queue` launch per side, mode and pair. It measures the
+public calls between opening and presenting the frame. The launch reverses case order
+on even pairs. It checks one complete 800 × 600 RGB capture per case in check mode.
+All three cases issue one non-indexed draw with one instance and zero indices.
+
+| Case | Public calls per frame |
+| --- | --- |
+| `shapes` | 1,680 rectangles, 1,680 lines and 1,680 circles, each band drawn three times (15,120 calls) |
+| `text` | 44 lines of 80 characters at size 10 |
+| `sprites` | 10,000 draws of a 5 × 4 texture |
+
+For a regression, the CPU median must rise by more than 0.05 ms or 5% of the baseline,
+whichever is larger. Calibration noise can raise the limit further. At serialized
+baselines of 0.56 ms for shapes, 0.25 ms for text and 0.55 ms for sprites, the
+0.05 ms floor corresponds to about 9%, 20% and 9% respectively.
+
+These rows also react to where the compiler places code that did not change. On the test
+host, a library function that is compiled but never runs moved `shapes` by up to 0.09 ms,
+`text` by 0.07 ms and `sprites` by 0.20 ms. A harmless edit can therefore count as a
+regression. Before blaming a change, repeat the comparison with such functions of a few
+sizes on both sides, for example behind a condition in `begin_frame` that is never true.
+Blame the change only if the slowdown stays. After editing the queue driver or updating
+the compiler, check that the step from `7e9c52b` to `b3c01d5` still counts as a regression
+of `shapes` in serialized mode on both renderers.
+
+The reviewed raylib driver in v0.6.0 (`4cf4e7f`) supports these cases. The text row
+exercises the built-in font. Its 10-pixel glyphs with one pixel of spacing arrived in
+`e954616`. The comparison requires the same font data and raylib calls on both sides.
+v0.2.1 uses different calls and a 6 × 13 font. Check `workloads` and `left_out` in
+the preview. The report names each omitted row and the reason. Replay checks the list
+against both archives. A wrong fingerprint, missing picture or different count fails
+the run. A smoke run adds 184 launches across both APIs when the queue rows apply.
 
 ### Compare v0.2.1 with the raylib calls
 
@@ -281,7 +318,7 @@ the baseline median, and the nearest-rank 80th percentile of absolute
 paired control differences. The control is unstable when this percentile
 exceeds both 0.25 ms and 20% of the baseline median. The report retains
 the maximum difference and all pairs. The rest of this paragraph describes
-schemas 1 to 3. A slowdown must exceed the frozen
+schemas 1 to 3 and 5. A slowdown must exceed the frozen
 limit in the median and at least four fifths of pairs in both blocks.
 A distinct candidate with a repeated slowdown beyond the frozen limit
 is a regression even if the control is marked unstable. An unconfirmed
@@ -327,16 +364,19 @@ $run = "verification/runs/m12-$(Get-Date -Format yyyyMMdd-HHmmss)"
 python -B verification/benchmark.py compare $baseline $candidate $run --pairs 10 --warmup 15 --samples 100 --full-reason "Compare the reference with the last R2 revision"
 ```
 
-The run makes 1,820 launches. Add `--dry-run` to see the profile first.
-The [key list](../compare/m12-metrics.tsv) names all 1,274 metrics and marks the 342
-whose uncertainty blocks. The runner pins the SHA-256 of the list and stores it in `plan.json`
+The run makes 1,820 launches plus 364 when the queue driver runs on both APIs.
+Add `--dry-run` to see the profile first. The [key list](../compare/m12-metrics.tsv)
+names the original 1,274 metrics and marks the 342 whose uncertainty blocks.
+Schema 6 applies the pinned `quad-10000-full-reference` rules to each additional row
+on each API, adding 16 metrics with 5 blocking uncertainty checks per row and API.
+The runner pins the SHA-256 of the list and stores it in `plan.json`
 before the first launch. It rejects evidence with a missing, added, renamed or repeated key.
 To change the list, add a new schema.
 
 The rules apply from top to bottom. The first match decides the result, so an unstable control
 takes precedence over a gain that varies too much.
 
-| Finding | Any of the 1,274 metrics | One of the 342 metrics |
+| Finding | Any metric | Metric whose uncertainty blocks |
 | --- | --- | --- |
 | The median and at least eight of ten pairs are slower than the limit in both blocks | Regression, blocks | Regression, blocks |
 | The control is unstable, or one block median is above the limit | Inconclusive, reported only | Inconclusive, blocks |
@@ -362,7 +402,7 @@ The cause is not proven. The clock of the GPU drops while the desktop is still, 
 The same alternation also occurs at higher clocks. A changed presentation path or driver queue could
 shift the CPU return times too. Nothing shows that the desktop skipped a composition.
 
-The runner starts [one helper](../compare/redraw_window.py) for each schema 4 run that contains `normal` launches,
+The runner starts [one helper](../compare/redraw_window.py) for each schema 4 or 6 run that contains `normal` launches,
 including focused runs and confirmations of that mode. The helper puts a rectangle of 100 by 100 pixels
 into a corner of the primary display. It draws only while the launch in `normal` mode owns the foreground window.
 Startup and placement runs, the other modes and schemas 1 to 3 do not use it.
@@ -383,7 +423,7 @@ for each launch. It keeps the exit code of the helper and the reason of a failur
 of every redraw. Replay applies the same rules to them. It also checks the place of the rectangle and of each
 benchmark window. It accepts only the helper file of its own runner, so replay a run with the revision that made it.
 A confirmation must redraw the same corner of the same display as its original run.
-A schema 4 run with `normal` launches but without this record is invalid.
+A schema 4 or 6 run with `normal` launches but without this record is invalid.
 
 Compare paced times only within one run. Never compare them with a run that was recorded without the helper.
 A slowdown may stay hidden if it appears only with a still or irregular desktop, at low GPU clocks
@@ -401,8 +441,8 @@ python -B verification/benchmark.py compare $baseline $baseline $qualification -
 Calibration runs one binary twice and sets the limits. Both comparison blocks then run the two builds
 against each other as fresh pairs. The verdict is `rejected` with exit 3 in these cases.
 
-- A difference in either direction repeats beyond the limit on any of the 1,274 metrics.
-- One of the 342 metrics has an unstable control or a block median outside its limit in either direction.
+- A difference in either direction repeats beyond the limit on any metric.
+- A metric whose uncertainty blocks has an unstable control or a block median outside its limit in either direction.
 - One build has more long frames than the other. The same build having more in both blocks is a
   repeated difference. Any other excess is inconclusive.
 
@@ -420,7 +460,7 @@ python -B verification/benchmark.py compare --confirm $run --backend d3d12 --mod
 python -B verification/benchmark.py compare --replay "$run/confirmations/d3d12-serialized"
 ```
 
-The confirmation repeats calibration and both blocks for all 33 workloads, which takes 300 launches.
+The confirmation repeats calibration and both blocks for every matching workload, taking 300 launches plus 60 with the queue driver.
 It runs the binaries of the original run and writes to `confirmations/<backend>-<mode>` inside that run.
 Before launching, the command replays the original and compares the host settings.
 Add `--dry-run` to stop after these checks and list the findings to confirm.
@@ -578,10 +618,10 @@ CPU intervals exclude startup and setup. Inspect the serialized and
 throughput results alongside normal presentation.
 
 Validating one mesh can start and finish on the same performance counter
-tick. Schemas 3 and 4 accept equal validation ticks in `check` launches, where the
-images and native mesh IDs establish the result. In schemas 2 to 4, normal,
+tick. Schemas 3 through 6 accept equal validation ticks in `check` launches, where the
+images and native mesh IDs establish the result. In schemas 2 through 6, normal,
 serialized and throughput launches still require validation to advance the
-clock whenever the frame submits draws. All three schemas reject reversed
+clock whenever the frame submits draws. All five schemas reject reversed
 validation ticks and recording that starts and ends on the same tick.
 
 To check the rule, copy a completed schema 3 run. In the `distinct-replacement`

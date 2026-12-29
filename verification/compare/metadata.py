@@ -28,19 +28,20 @@ def profile_driver(profile):
     return "focused" if profile == "placement" else profile
 
 
-def build_drivers(schema, profile="common"):
+def build_drivers(schema, profile="common", queue=False):
     if profile != "common":
         return (profile_driver(profile),)
-    return ("quad", "grid", "distinct") if SCHEMAS[schema].distinct_meshes else ("quad", "grid")
+    drivers = ("quad", "grid", "distinct") if SCHEMAS[schema].distinct_meshes else ("quad", "grid")
+    return (*drivers, "queue") if queue else drivers
 
 
-def build_commands(backends, schema=1, profile="common"):
+def build_commands(backends, schema=1, profile="common", queue=()):
     commands = {}
     for backend in backends:
         commands[f"shaders-{backend}.log"] = [
             "powershell.exe", "-NoProfile", "-File", "tools/build-shaders.ps1", "-Backend", backend,
         ]
-        for driver in build_drivers(schema, profile):
+        for driver in build_drivers(schema, profile, queue):
             commands[f"{driver}-{backend}.log"] = [
                 "jaic", f"verification/fixtures/compare_{driver}.jai", "-import_dir", "modules",
                 "-o", "-exe", executable(driver, backend), "-", f"mrkn_backend={backend}",
@@ -59,13 +60,13 @@ def shader_artifacts(backend, manifests):
     ]
 
 
-def build_artifacts(backend, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common"):
-    return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema, profile)),
+def build_artifacts(backend, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common", queue=()):
+    return ["build/SDL3.dll", *(executable(driver, backend) for driver in build_drivers(schema, profile, queue)),
             *shader_artifacts(backend, shader_manifests[backend])]
 
 
-def validate_build_metadata(side, record, backends, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common"):
-    commands = build_commands(backends, schema, profile)
+def validate_build_metadata(side, record, backends, schema=1, shader_manifests=SHADER_MANIFESTS, profile="common", queue=()):
+    commands = build_commands(backends, schema, profile, queue)
     actual = record.get("commands")
     require(isinstance(actual, dict) and actual.keys() == commands.keys(),
             f"{side}: missing or extra build commands")
@@ -78,7 +79,7 @@ def validate_build_metadata(side, record, backends, schema=1, shader_manifests=S
     for backend in backends:
         inventory = artifacts[backend]
         require(isinstance(inventory, dict), f"{side} {backend}: missing build artifact inventory")
-        expected = set(build_artifacts(backend, schema, shader_manifests, profile))
+        expected = set(build_artifacts(backend, schema, shader_manifests, profile, queue))
         missing, extra = expected - inventory.keys(), inventory.keys() - expected
         require(not missing, f"{side} {backend}: missing build artifacts: {', '.join(sorted(missing))}")
         require(not extra, f"{side} {backend}: unexpected build artifacts: {', '.join(sorted(extra))}")
