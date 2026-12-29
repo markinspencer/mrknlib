@@ -28,6 +28,7 @@ Color :: struct {
 #load "files.jai";
 #load "paths.jai";
 #load "directories.jai";
+#load "codepoints.jai";
 #load "vectors.jai";
 #load "matrices.jai";
 #load "quaternions.jai";
