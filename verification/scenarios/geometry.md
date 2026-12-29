@@ -58,7 +58,7 @@ with its `.dxil` files and digests for shader failure checks.
 
 | Scenario | Draws per frame | What to inspect |
 | --- | --- | --- |
-| [Camera](camera3.md) | 3, 3, 3, 3 | Orange stays in front in both orders. Check the turquoise near cut, hidden back face, resized marker and second view. |
+| [Camera](camera3.md) | 2, 2, 2, 2 | Orange stays in front in both orders. Check the turquoise near cut, hidden back face, resized marker and second view. |
 | [Mesh](mesh.md) | 3, 1 | Check both cubes, the white triangle, texture orientation and the replacement mesh. |
 | [Instances](instances.md) | 8 | Check the rectangle over the panels, the triangle between mesh draws and the overlap across a split. |
 | [Frustum](frustum.md) | 7, 7, 7, 7, 6, 5, 6, 5 | Each camera pose must match with culling off and on, including single-row slivers. |
