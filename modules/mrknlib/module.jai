@@ -57,6 +57,9 @@ Color :: struct {
 #load "wave_files.jai";
 #load "wave_code.jai";
 #load "audio.jai";
+#load "sounds.jai";
+#load "audio_streams.jai";
+#load "audio_callbacks.jai";
 #load "font.jai";
 #load "own_fonts.jai";
 #load "font_atlas.jai";
