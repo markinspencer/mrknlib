@@ -51,14 +51,24 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 | `colors-and-maps` | `colDiffuse` and the name in `locs[.COLOR_SPECULAR]` hold the colors of the material. Each of the ten maps after `.DIFFUSE` reaches the sampler that `locs` names. A texture from `set_shader_value_texture` stays until a map replaces it. |
 | `elements-of-lists` | `locs` names `palette[0]` and `palette[1]` for the two colors of the material, and `transforms[1]` for the matrix of the draw call. Red and green stand side by side. `transforms[0]` keeps its own matrix, which moves the blue square by 40 pixels. |
 | `shader-mode-and-material` | `begin_shader_mode` changes cubes but no meshes. A shader in a material changes its mesh but no cubes. Depth, blending and the scissor rectangle work as without a shader. |
-| `released`, `after-released` | A mesh, its texture and its shader are released while the drawing waits. The square still shows. A shader that was taken out of the material first stays loaded. |
-| `copies` | 2,000 copies show their number `gl_InstanceID` on the left and their tint on the right. The right ones are drawn 5,000 pixels outside the view with `cull = true`, and the shader moves them back. Clearing the lists after the call changes nothing. |
+| `released`, `after-released` | A mesh, its texture and its shader are released while the drawing waits. The square still shows. A shader that was taken out of the material first stays loaded. The old mesh and the old texture cannot be drawn or released again, and a new mesh with a new texture draws in the same frame. |
+| `copies` | 2,000 copies show their number `gl_InstanceID` on the left and their tint on the right. The right ones are drawn 5,000 pixels outside the view, and the shader moves them back. The upper half is drawn with `cull = true` and the lower half without it. Changing the lists after a call changes nothing. |
 | `numbers-of-vertices` | `gl_VertexID` counts from 0 in each mesh and in each copy, also after a shape with a shader. |
 | `models` | A model with two materials, a model turned by 90 degrees, and a tint. A model with an unloaded shader or texture in its second material draws nothing, also not its first mesh. An unloaded shader in `begin_shader_mode` does not matter for models. |
 | `refused` | Refused draws leave the squares before and after them alone. |
 | `after-canceled` | Nothing from two discarded frames shows. |
 | `bones` | A square whose upper bone turned by 90 degrees and moved shows the same place and normal twice: moved by the shader through `boneMatrices`, and by `update_model_animation` for a shader that does not read them. |
 | `bones-after-a-refused-model` | A model whose second mesh is refused does not change the pose of the next mesh with the same shader. A model with 0 triangles does not change the drawing before it. After a drawn model with two shaders the next mesh has its pose with either of them. |
+
+`filters-of-one-texture` may differ by 3 of 255. One texture with three levels changes its filter
+between the draws of one frame. Each panel reads it at a level of detail of 1.25 and a quarter of
+the way between the two columns of level 1. Magenta in level 0 must not show.
+
+| Filter | Expected RGB |
+| --- | --- |
+| `.POINT`, first and last panel | (0, 0, 240), one texel of level 1 |
+| `.BILINEAR` | (0, 0, 180), blended inside level 1 |
+| `.TRILINEAR` | (60, 0, 135), a quarter of the way from there to level 2 |
 
 ## Light
 
@@ -95,7 +105,8 @@ In a disposable copy of the project, make one of these changes at a time.
 | Write a color or a matrix into the first element of its list | `elements-of-lists` |
 | Give meshes the shader of `begin_shader_mode` | `shader-mode-and-material` |
 | Let `unload_material` keep the shader | The check after `released` |
-| Leave out the tints or skip copies outside the view | `copies` |
+| Leave out the tints, start them again after 1,024 copies or skip copies outside the view | `copies` |
+| Draw a texture with the filter of the draw before | `filters-of-one-texture` |
 | Keep the meshes that were drawn before the refused one | `models` |
 | Give the bone matrices by rows, or move the vertices twice | `bones` |
 | Give the shader the bone matrices before the model is accepted, or not keep them after it | `bones-after-a-refused-model` |

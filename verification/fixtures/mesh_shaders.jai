@@ -15,6 +15,7 @@ PURE_RED :: Color.{255, 0, 0, 255};
 PURE_GREEN :: Color.{0, 255, 0, 255};
 PURE_BLUE :: Color.{0, 0, 255, 255};
 SHADER_UNLOADED :: "The shader of this material is already unloaded.";
+TEXTURE_UNLOADED :: "Provide a live texture. This one is already unloaded.";
 CORNERS :: float32.[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
 SQUARE_INDICES :: u32.[0, 1, 2, 0, 2, 3];
 
@@ -466,10 +467,12 @@ check_shader_mode_and_material :: () {
 }
 
 check_releases_while_draws_wait :: () {
+    everywhere := place(0, 0, 400, 200);
     shader := shader_from("", SWAP);
+    brick := solid_texture(BRICK);
     material := load_material_default();
     material.shader = shader;
-    accept(#code set_material_texture(*material, .DIFFUSE, solid_texture(BRICK)));
+    accept(#code set_material_texture(*material, .DIFFUSE, brick));
     kept := load_material_default();
     kept.shader = swap;
     mesh := square();
@@ -484,9 +487,15 @@ check_releases_while_draws_wait :: () {
     kept.shader = .{};
     accept(#code unload_material(kept));
     check(is_shader_valid(swap), "a shader that was taken out stays");
+    refuse("Provide an uploaded mesh. This one was never uploaded or is already unloaded.", #code draw_mesh(mesh, material_with(swap, HIDDEN), everywhere));
+    refuse(TEXTURE_UNLOADED, #code draw_mesh(quad, material_with(swap, HIDDEN, brick), everywhere));
+    refuse("Provide an uploaded mesh to unload_mesh(). This one was never uploaded or is already unloaded.", #code unload_mesh(mesh));
+    refuse("Provide a live texture. This one is empty or already unloaded.", #code unload_texture(brick));
+    accept(#code draw_mesh(square(), material_with(swap, texture = solid_texture(PURE_RED)), place(70, 10, 20, 20)));
     end_view();
     paint(*expected, 10, 10, 20, 20, SWAPPED_BRICK);
     paint(*expected, 40, 10, 20, 20, WHITE);
+    paint(*expected, 70, 10, 20, 20, PURE_BLUE);
     show("released");
 
     start_frame();
@@ -518,6 +527,7 @@ check_copies :: () {
         tints[it_index] = TINTS[it_index % 3];
         paint(*expected, x, y, 2, 3, .{xx (it_index / 256), xx (it_index % 256), 0, 255});
         paint(*expected, 200 + x, y, 2, 3, TINTED[it_index % 3]);
+        paint(*expected, 200 + x, 100 + y, 2, 3, TINTED[it_index % 3]);
     }
     set(shader, "shown", cast(s32) 1);
     accept(#code draw_mesh_instanced(quad, material, transforms));
@@ -525,6 +535,8 @@ check_copies :: () {
     set(shader, "shift", 5200.0);
     for * transforms it._14 -= 5000;
     accept(#code draw_mesh_instanced(quad, material, transforms, tints, cull = true));
+    for * transforms it._24 -= 100;
+    accept(#code draw_mesh_instanced(quad, material, transforms, tints));
     for * transforms it.* = .{};
     for * tints it.* = HIDDEN;
     set(shader, "shift", 0.0);
@@ -563,6 +575,36 @@ model_of :: (meshes: [] Mesh, materials: [] Material) -> Model {
     materials_of_meshes := NewArray(meshes.count, s64, allocator = temp);
     for * materials_of_meshes it.* = it_index;
     return .{transform = matrix_identity(), meshes = array_copy(meshes,, temp), materials = array_copy(materials,, temp), mesh_material = materials_of_meshes};
+}
+
+check_filters_of_one_texture :: () {
+    LEVEL_OF_DETAIL :: 1.25;
+    COLUMN :: 0.375;
+    HEIGHT_OF_PANEL :: 40;
+    pixels: [4 * 4 + 2 * 2 + 1] Color;
+    for * pixels {
+        if it_index < 16 it.* = HIDDEN;
+        else if it_index == 20 it.* = .{0, 0, 240, 255};
+        else it.* = ifx it_index % 2 then BLACK else Color.{240, 0, 0, 255};
+    }
+    texture, error := load_texture_from_image(.{data = cast([] u8) .{pixels.count * size_of(Color), xx pixels.data}, width = 4, height = 4, mipmaps = 3});
+    check(!error, error);
+    rows := HEIGHT_OF_PANEL * pow(2.0, LEVEL_OF_DETAIL) / 4;
+    panel := square(texcoords = float32.[COLUMN, rows, COLUMN, rows, COLUMN, 0, COLUMN, 0]);
+    start_frame();
+    begin_view();
+    for filter: TextureFilter.[.POINT, .BILINEAR, .TRILINEAR, .POINT] {
+        accept(#code set_texture_filter(texture, filter));
+        accept(#code draw_mesh(panel, material_with(swap, texture = texture), place(xx (10 + 30 * it_index), 10, 20, HEIGHT_OF_PANEL)));
+    }
+    end_view();
+    image := finish_picture("filters-of-one-texture");
+    for Color.[.{0, 0, 240, 255}, .{0, 0, 180, 255}, .{60, 0, 135, 255}, .{0, 0, 240, 255}] {
+        expect_near(image, 20 + 30 * it_index, 30, it, 3, "a texture whose filter changed between two draws");
+    }
+    unload_image(image);
+    accept(#code unload_mesh(panel));
+    accept(#code unload_texture(texture));
 }
 
 check_numbers_of_vertices :: () {
@@ -667,7 +709,7 @@ check_refused_draws :: () {
     draw_square(material_with(swap, BRICK), 10, 10, 20, 20);
     refuse(SHADER_UNLOADED, #code draw_mesh(quad, material_with(dead, HIDDEN), everywhere));
     refuse(SHADER_UNLOADED, #code draw_mesh_instanced(quad, material_with(dead, HIDDEN), .[everywhere]));
-    refuse("Provide a live texture. This one is already unloaded.", #code draw_mesh(quad, in_second_map(textures, gone), everywhere));
+    refuse(TEXTURE_UNLOADED, #code draw_mesh(quad, in_second_map(textures, gone), everywhere));
     refuse("This render texture has no contents. Draw into it after begin_texture_mode() first.", #code draw_mesh(quad, in_second_map(textures, empty.texture), everywhere));
     refuse("The transform of a mesh must be finite.", #code draw_mesh(quad, material_with(swap, HIDDEN), broken));
     refuse("The transform of a mesh must be finite.", #code draw_mesh_instanced(quad, material_with(swap, HIDDEN), .[everywhere, broken]));
@@ -985,6 +1027,7 @@ check_all :: (name: string) {
     check_shader_mode_and_material();
     check_releases_while_draws_wait();
     check_copies();
+    check_filters_of_one_texture();
     check_numbers_of_vertices();
     check_models();
     check_refused_draws();
