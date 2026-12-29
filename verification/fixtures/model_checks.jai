@@ -38,10 +38,15 @@ cost_so_far :: () -> Cost {
 }
 
 expect_small_cost :: (name: string, start: Cost) {
+    seconds := cost_so_far().seconds - start.seconds;
+    expect_little_memory(name, start);
+    require(seconds < 1, "% took % seconds", name, seconds);
+}
+
+expect_little_memory :: (name: string, start: Cost) {
     end := cost_so_far();
     require(end.allocations == start.allocations, "% left % allocations", name, end.allocations - start.allocations);
     require(end.bytes - start.bytes < 200_000_000, "% asked for % bytes", name, end.bytes - start.bytes);
-    require(end.seconds - start.seconds < 1, "% took % seconds", name, end.seconds - start.seconds);
 }
 
 bytes_read_from_files :: () -> s64 {

@@ -960,7 +960,7 @@ check_limits :: () {
         _, error := model_from(m3d(start, block_part(sizes, .[0, 0, 0], size, .{128, .[0]})));
         whole := size[0] == 1024;
         require(contains(error, ifx whole then "part \"VOXD\" is cut off" else "134,217,728 steps"), "a block of % voxels gives the error \"%\"", size, error);
-        expect_small_cost(tprint("a block of % voxels", size), cost);
+        expect_little_memory(tprint("a block of % voxels", size), cost);
     }
     for side: 0..2 {
         empty := s64.[0xffff_ffff, 0xffff_ffff, 0xffff_ffff];
@@ -970,7 +970,7 @@ check_limits :: () {
         require(!error, "a block of % voxels gives the error \"%\"", empty, error);
         require(model.meshes[0].triangle_count == 12, "a voxel beside an empty block has % triangles", model.meshes[0].triangle_count);
         free_model(model);
-        expect_small_cost(tprint("a block of % voxels", empty), cost);
+        expect_little_memory(tprint("a block of % voxels", empty), cost);
     }
 
     ROOM_FOR_MESHES :: 1 << 14;
@@ -985,7 +985,7 @@ check_limits :: () {
         fits := it < ROOM_FOR_MESHES;
         require(ifx fits then !error && model.meshes.count == it else contains(error, "1 GiB"), "% changes of the material give % meshes and the error \"%\"", it, model.meshes.count, error);
         if !error free_model(model);
-        expect_small_cost(tprint("% changes of the material", it), cost);
+        expect_little_memory(tprint("% changes of the material", it), cost);
     }
 
     long_name := NewArray(60000, u8);
@@ -997,7 +997,7 @@ check_limits :: () {
     cost := cost_so_far();
     _, error := model_from(m3d(header, vertex_part(.{color = 0, skin = 0}), part("MESH", faces)));
     require(contains(error, "134,217,728 steps"), "a name of 60000 bytes that is used 50000 times gives the error \"%\"", error);
-    expect_small_cost("a name of 60000 bytes that is used 50000 times", cost);
+    expect_little_memory("a name of 60000 bytes that is used 50000 times", cost);
     forget_messages();
     material := part("MTRL", .[1, 0]);
     crowd, _ := model_from(m3d(header, vertex_part(wide), material, material, triangle_part(wide)));
@@ -1009,7 +1009,7 @@ check_limits :: () {
     cost = cost_so_far();
     _, error = model_from(bomb, .{bytes = 1 << 20});
     require(contains(error, "compressed content is damaged"), "% bytes that unpack to 64 MiB give the error \"%\"", bomb.count, error);
-    expect_small_cost("a file that unpacks to 64 MiB where 1 MiB is allowed", cost);
+    expect_little_memory("a file that unpacks to 64 MiB where 1 MiB is allowed", cost);
 
     ROOM_FOR_SMALL_THINGS :: 1 << 18;
     room := 64;
