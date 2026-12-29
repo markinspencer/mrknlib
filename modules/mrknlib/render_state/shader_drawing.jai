@@ -256,7 +256,7 @@ write_automatic_values :: (program: *programs.Program, shader: Active_Shader, su
                  .[xx (width / shader.pixel_width), xx (height / shader.pixel_height), frame.height, 0]);
 }
 
-write_matrix :: (program: *programs.Program, values: *u8, location: s64, rows: Rows) {
+write_matrix :: inline (program: *programs.Program, values: *u8, location: s64, rows: Rows) {
     if location == programs.NO_LOCATION return;
     columns: [4] [4] float32;
     for * column, x: columns for * column.* it.* = xx rows[it_index][x];
@@ -304,6 +304,6 @@ camera_matrices :: () -> view: Rows, projection: Rows {
 
 product :: (a: Rows, b: Rows) -> Rows {
     result: Rows;
-    for y: 0..3 for x: 0..3 for part: 0..3 result[y][x] += a[y][part] * b[part][x];
+    for y: 0..3 for part: 0..3 for x: 0..3 result[y][x] += a[y][part] * b[part][x];
     return result;
 }

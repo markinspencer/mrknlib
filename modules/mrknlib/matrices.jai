@@ -109,15 +109,15 @@ is_finite :: Math.is_finite;
 
 DETERMINANT_ROUNDING : float64 : 1.0e-15;
 
-minors :: (a: Vector4, b: Vector4) -> [6] float64 {
-    minor :: (a0: float64, a1: float64, b0: float64, b1: float64) -> float64 {
+minors :: inline (a: Vector4, b: Vector4) -> [6] float64 {
+    minor :: inline (a0: float64, a1: float64, b0: float64, b1: float64) -> float64 {
         return a0 * b1 - a1 * b0;
     }
     return .[minor(a.x, a.y, b.x, b.y), minor(a.x, a.z, b.x, b.z), minor(a.x, a.w, b.x, b.w),
              minor(a.y, a.z, b.y, b.z), minor(a.y, a.w, b.y, b.w), minor(a.z, a.w, b.z, b.w)];
 }
 
-wide_determinant :: (first: [6] float64, last: [6] float64) -> float64, invertible: bool {
+wide_determinant :: inline (first: [6] float64, last: [6] float64) -> float64, invertible: bool {
     terms := float64.[first[0] * last[5], -first[1] * last[4], first[2] * last[3],
                       first[3] * last[2], -first[4] * last[1], first[5] * last[0]];
     determinant: float64;
@@ -129,7 +129,7 @@ wide_determinant :: (first: [6] float64, last: [6] float64) -> float64, invertib
     return determinant, Math.abs(determinant) > DETERMINANT_ROUNDING * magnitude;
 }
 
-inverse_or_zero :: (matrix: Matrix) -> [4][4] float64 {
+inverse_or_zero :: inline (matrix: Matrix) -> [4][4] float64 {
     columns := transpose(matrix).v;
     first := minors(columns[0], columns[1]);
     last := minors(columns[2], columns[3]);
@@ -140,14 +140,14 @@ inverse_or_zero :: (matrix: Matrix) -> [4][4] float64 {
              cofactors(columns[3], first, determinant), cofactors(columns[2], first, -determinant)];
 }
 
-cofactors :: (v: Vector4, minors: [6] float64, determinant: float64) -> [4] float64 {
+cofactors :: inline (v: Vector4, minors: [6] float64, determinant: float64) -> [4] float64 {
     return .[(v.y * minors[5] - v.z * minors[4] + v.w * minors[3]) / determinant,
              (-v.x * minors[5] + v.z * minors[2] - v.w * minors[1]) / determinant,
              (v.x * minors[4] - v.y * minors[2] + v.w * minors[0]) / determinant,
              (-v.x * minors[3] + v.y * minors[1] - v.z * minors[0]) / determinant];
 }
 
-narrow :: (v: [4] float64) -> Vector4 {
+narrow :: inline (v: [4] float64) -> Vector4 {
     return .{cast(float32) v[0], cast(float32) v[1], cast(float32) v[2], cast(float32) v[3]};
 }
 
@@ -159,7 +159,7 @@ map :: (rows: [4][4] float64, v: [4] float64) -> [4] float64 {
     return result;
 }
 
-if_invertible :: (matrix: Matrix) -> Matrix, bool {
+if_invertible :: inline (matrix: Matrix) -> Matrix, bool {
     columns := transpose(matrix).v;
     _, invertible := wide_determinant(minors(columns[0], columns[1]), minors(columns[2], columns[3]));
     if !invertible return matrix_identity(), false;
