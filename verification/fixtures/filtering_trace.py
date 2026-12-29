@@ -214,8 +214,6 @@ class Filtering(Trace):
         recording = self.recordings[command_list]
         recording.filled, recording.reads, recording.sets = {}, [], {}
         recording.heap, recording.sampler, recording.layouts = None, None, set()
-        if pipeline not in (None, "null"):
-            self.select(command_list, pipeline)
 
     def use(self, command_list, handle):
         super().use(command_list, handle)
@@ -390,14 +388,6 @@ class Filtering(Trace):
 
     def texture(self, command_list, image):
         pass
-
-    def pipeline(self, handle, *elements):
-        self.create(handle, "PIPELINE")
-        super().pipeline(handle, *elements)
-
-    def select(self, command_list, pipeline):
-        self.use(command_list, pipeline)
-        super().select(command_list, pipeline)
 
     def indexed(self, command_list, *counts):
         super().indexed(command_list, *counts)

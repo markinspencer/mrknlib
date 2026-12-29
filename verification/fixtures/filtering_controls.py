@@ -981,6 +981,8 @@ BROKEN = [
     ("texture destroyed before its frame", lambda log: log.destroy_before_frame("texture"),
      r"(?:draw 0 in restarted \(smooth\) reads a view of a released texture|\w+ was used outside its lifetime)"),
     ("pipeline destroyed before the wait", lambda log: log.destroy_early("pipeline"), pending("PIPELINE")),
+    ("pipeline destroyed before its submission", lambda log: log.move(log.destroyed("pipeline"), log.last(log.SUBMIT, len(log.entries))),
+     pending("PIPELINE")),
     ("pipeline destroyed before its frame", lambda log: log.destroy_before_frame("pipeline"), r"\w+ was used outside its lifetime"),
     ("pipeline never destroyed", lambda log: log.leak("pipeline"), left("PIPELINE")),
     ("upload buffer released before the wait", lambda log: log.release_before_wait("upload"), pending(STAGING)),

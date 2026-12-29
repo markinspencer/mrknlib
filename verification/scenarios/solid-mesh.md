@@ -187,9 +187,9 @@ Each private image uploads once, after the `BEGIN` marker of the first
 frame that draws it. Earlier work can finish and release its resources
 during the canceled frame. Anything new there fails.
 
-Every resource must finish its last use before release and end with zero
-references. The debug layer must be active and silent. Each shutdown must
-match the last fence signaled on its device.
+Every resource and pipeline must finish its last use before release and end
+with zero references. None may remain at shutdown. The debug layer must be active
+and silent. Each shutdown must match the last fence signaled on its device.
 
 The probe holds the GPU queue before each private upload until the
 renderer blocks for it. A renderer that skips the wait resets commands
@@ -227,9 +227,9 @@ if ($LASTEXITCODE) { throw 'The trace check misjudged a log' }
 The [controls](../fixtures/solid_mesh_controls.py) drop, repeat and move
 executions, presentations, uploads, signals, shutdowns and markers. Some
 edits keep every total the same. Others remove or redirect mesh bindings,
-start a draw past its first index, vertex or copy, break the command list or
-damage the index data and log lines. Each edit
-starts from every valid history of its probe.
+start a draw past its first index, vertex or copy, destroy a pipeline before its
+submission or never, break the command list or damage the index data and log lines.
+Each edit starts from every valid history of its probe.
 
 - The original log.
 - An earlier frame retires during the canceled frame, a fence signal

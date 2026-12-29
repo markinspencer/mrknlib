@@ -182,8 +182,8 @@ class Mesh_Data(NamedTuple):
 
 
 class Recording:
-    def __init__(self, pipeline):
-        self.pipeline, self.vertex_buffers, self.repeated, self.index_buffer, self.bound = pipeline, {}, set(), 0, None
+    def __init__(self):
+        self.pipeline, self.vertex_buffers, self.repeated, self.index_buffer, self.bound = None, {}, set(), 0, None
         self.copies, self.draws, self.used, self.closed = [], [], set(), False
         self.fence, self.presented, self.complete = 0, False, False
 
@@ -283,9 +283,11 @@ class Trace:
         self.write_mesh(handle, indices=int(offset), order=tuple(int(index.strip("[,]")) for index in order))
 
     def pipeline(self, handle, *elements):
+        self.create(handle, "PIPELINE")
         self.layouts[handle] = {int(slot): rate for slot, rate in (element.split(":") for element in elements)}
 
     def select(self, command_list, pipeline):
+        self.use(command_list, pipeline)
         self.recording(command_list).pipeline = pipeline
 
     def vertex_buffers(self, command_list, first, *addresses):
@@ -369,7 +371,9 @@ class Trace:
     def begin(self, command_list, status, pipeline):
         require(status == "0", f"opening {command_list} returned {status}")
         self.discard(command_list)
-        self.recordings[command_list] = Recording(pipeline)
+        self.recordings[command_list] = Recording()
+        if pipeline not in (None, "null"):
+            self.select(command_list, pipeline)
 
     def close(self, command_list, status):
         require(status == "0", f"closing {command_list} returned {status}")

@@ -443,7 +443,7 @@ failure, and so is a check that cannot read its input.
   keep the texture or sampler of the one before, bind for compute or through an
   incompatible layout, and write a descriptor while it is in use, before its
   heap exists, beyond the size of the heap or never. They also destroy objects
-  before their draw, frame or wait, or leak them. One early release is a depth
+  before their draw, submission, frame or wait, or leak them. One early release is a depth
   image with the handle of a destroyed swapchain image.
 - `stage` must refuse a copy of the Direct3D 12 module that calls
   `CopyBufferRegion` or `CopyResource`.

@@ -120,9 +120,20 @@ def rename_command_list(log):
     log[lines] = [line.replace(commands, "renamed") for line in log[lines]]
 
 
+def release_of(log, word, *path):
+    return RESTART, f"TRACE release {log[locate(log, path)].split()[word]} "
+
+
 def release_mesh(log):
-    mesh = log[locate(log, ("TRACE mesh_copy",))].split()[4]
-    move((RESTART, f"TRACE release {mesh} "), (LAST, "TRACE reset"))(log)
+    move(release_of(log, 4, "TRACE mesh_copy"), (LAST, "TRACE reset"))(log)
+
+
+def release_pipeline(log):
+    move(release_of(log, 3, LAST, "TRACE select"), (LAST, "TRACE execute"))(log)
+
+
+def leak_pipeline(log):
+    log.pop(locate(log, release_of(log, 3, LAST, "TRACE select")))
 
 
 def rewrite(line, *path):
@@ -232,7 +243,9 @@ BROKEN_DRAWS = [
     ("indices from the upload buffer", bind_address(INDICES, "", UPLOAD_BUFFER), "which holds none"),
     ("indices from the vertex data", bind_address(INDICES, "", (RESIZED, VERTICES)), "starts at byte 0, its data at 80"),
     ("mesh released before its draw", release_mesh, "which no live buffer holds"),
-    ("pipelines never created", combine(*[drop(REFERENCE, "TRACE pipeline")] * 3), "a draw has no live pipeline"),
+    ("pipelines never created", combine(*[drop(REFERENCE, "TRACE pipeline")] * 3), "was used outside its lifetime"),
+    ("pipeline destroyed before its submission", release_pipeline, "released PIPELINE before its last use completed"),
+    ("pipeline never destroyed", leak_pipeline, "shutdown left ['PIPELINE']"),
     ("draw that skips its first index", replace(rf"{DRAW}(?: \S+){{3}} ", 1, RESIZED, DRAW), STARTS_LATE),
     ("draw that skips its first vertex", replace(rf"{DRAW}(?: \S+){{4}} ", 1, RESIZED, DRAW), STARTS_LATE),
     ("draw that starts at its second copy", replace(rf"{DRAW}(?: \S+){{5}} ", 1, RESIZED, DRAW), STARTS_LATE),
