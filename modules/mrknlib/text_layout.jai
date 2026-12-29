@@ -51,23 +51,22 @@ place_character :: (using layout: *Layout, codepoint: s32) -> Placed_Glyph, visi
         if !is_tab fallback_count += 1;
     }
 
-    placed, has_pixels := place_glyph(layout, number);
-    glyph := *font.font.glyphs[number];
-    glyph_width := cast(s64) font.font.recs[number].width;
-    pen += ifx glyph.advance_x then cast(s64) glyph.advance_x else glyph_width;
-    measured += ifx glyph.advance_x then cast(s64) glyph.advance_x else glyph_width + glyph.offset_x;
-    width = max(width, cast(float64) pen * scale + cast(float64) column * spacing);
-    column += 1;
-    longest_line = max(longest_line, column);
-    return placed, has_pixels && !is_tab && glyph.value != #char " ";
+    return place_glyph(layout, number, is_blank = is_tab || font.font.glyphs[number].value == #char " ");
 }
 
-place_glyph :: (using layout: *Layout, number: s64) -> Placed_Glyph, has_pixels: bool {
+place_glyph :: (using layout: *Layout, number: s64, is_blank := false) -> Placed_Glyph, visible: bool {
     glyph, rec := *font.font.glyphs[number], *font.font.recs[number];
-    left := cast(float64) (pen + glyph.offset_x) * scale + cast(float64) column * spacing;
+    glyph_width := cast(s64) rec.width;
+    spaced := cast(float64) column * spacing;
+    left := cast(float64) (pen + glyph.offset_x) * scale + spaced;
     top := cast(float64) line * line_step + cast(float64) glyph.offset_y * scale;
+    pen += ifx glyph.advance_x then cast(s64) glyph.advance_x else glyph_width;
+    measured += ifx glyph.advance_x then cast(s64) glyph.advance_x else glyph_width + glyph.offset_x;
+    width = max(width, cast(float64) pen * scale + spaced);
+    column += 1;
+    longest_line = max(longest_line, column);
     right, bottom := left + cast(float64) rec.width * scale, top + cast(float64) rec.height * scale;
-    return .{number, left, top, right, bottom}, rec.width > 0 && rec.height > 0;
+    return .{number, left, top, right, bottom}, !is_blank && rec.width > 0 && rec.height > 0;
 }
 
 #scope_file
@@ -79,29 +78,21 @@ MALFORMED : s32 : -1;
 
 line_spacing := 2;
 
-next_character :: (remaining: *string) -> s32 {
-    code, size, status := Unicode.character_utf8_to_utf32(remaining.data, remaining.count, true);
-    if status != .CONVERSION_OK {
-        skip(remaining, 1);
-        return MALFORMED;
+next_character :: (remaining: *$Characters) -> s32 {
+    code, size := MALFORMED, 1;
+    #if Characters == string {
+        decoded, length, status := Unicode.character_utf8_to_utf32(remaining.data, remaining.count, true);
+        if status == .CONVERSION_OK code, size = xx decoded, length;
+    } else {
+        code = remaining.*[0];
     }
     skip(remaining, size);
-    return whole_line_end(xx code, remaining);
-}
-
-next_character :: (remaining: *[] s32) -> s32 {
-    code := remaining.*[0];
-    skip(remaining, 1);
-    return whole_line_end(code, remaining);
-}
-
-whole_line_end :: inline (code: s32, remaining: *$Characters) -> s32 {
     if code != #char "\r" return code;
     if remaining.count && remaining.*[0] == #char "\n" skip(remaining, 1);
     return #char "\n";
 }
 
-skip :: inline (characters: *$Characters, count: s64) {
+skip :: (characters: *$Characters, count: s64) #expand {
     characters.data += count;
     characters.count -= count;
 }
