@@ -34,7 +34,7 @@ update_sound :: (sound: Sound, data: [] u8, frame_count: int) -> bool, string {
     values := [] float32.{size / size_of(float32), xx data.data};
     values, error = for_speakers(values, samples.source_channels);
     if error return false, error;
-    defer if samples.source_channels > SPEAKERS array_free(values);
+    defer if values.data != xx data.data array_free(values);
     if !mixing.replace_start(voice, values) return false, NO_MEMORY_FOR_SOUND;
     return true, "";
 }

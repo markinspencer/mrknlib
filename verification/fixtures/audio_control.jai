@@ -190,6 +190,16 @@ check_sounds :: () {
     print("Sounds\n");
 }
 
+update_with_no_frames :: (sound: Sound, data: [] u8) -> bool, string {
+    keep_data :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+        require(mode != .FREE || old_memory != data, "update_sound frees the caller's samples");
+        return context.default_allocator.proc(mode, size, old_size, old_memory, context.default_allocator.data);
+    }
+    push_allocator(.{keep_data, data.data});
+    ok, error := update_sound(sound, data, 0);
+    return ok, error;
+}
+
 check_changed_copies_of_a_sound :: () {
     open_in_steps();
     defer close_in_steps();
@@ -211,6 +221,7 @@ check_changed_copies_of_a_sound :: () {
     six_channels: [6] s16;
     surround, error := load_sound_from_wave(wave_of(six_channels, 6));
     require(!error, error);
+    accept(#code update_with_no_frames(surround, data));
     narrower := surround.stream;
     narrower.channels = 1;
     refuse(#code set_audio_stream_callback(narrower, halve), "1 or 2 channels");
