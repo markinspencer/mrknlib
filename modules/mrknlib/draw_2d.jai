@@ -88,7 +88,7 @@ draw_line :: (start: Vector2, end: Vector2, thick: float32, color: Color) -> boo
     offset := (cast(float64) from.y * to.x - cast(float64) from.x * to.y) / length;
     first, last := x * from.x + y * from.y, x * to.x + y * to.y;
     near, far := offset - half, offset + half;
-    if !shader_moves_vertices() {
+    if !places_change_later() {
         reach_x := Math.abs(y) * half;
         reach_y := Math.abs(x) * half;
         if max(from.x, to.x) <= -reach_x || min(from.x, to.x) >= frame.width + reach_x return true, "";
@@ -132,6 +132,10 @@ draw_circle_lines :: (center_x: int, center_y: int, radius: float32, color: Colo
 draw_circle_lines :: (center: Vector2, radius: float32, color: Color) -> bool, string {
     error := draw_2d_scope_error("draw_circle_lines");
     if error return false, error;
+    if frame.eyes.active {
+        ok:, error = draw_poly_lines(center, CIRCLE_SEGMENTS, radius, 0, color);
+        return ok, error;
+    }
     drawn_radius := to_screen_length(radius);
     if shader_is_active() {
         half_a_pixel := 0.5 / to_screen_length(1);

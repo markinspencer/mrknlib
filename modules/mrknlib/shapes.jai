@@ -25,12 +25,14 @@ draw_line_dashed :: (start: Vector2, end: Vector2, dash_size: int, space_size: i
     length := distance(start, end);
     period := cast(float64) dash_size + space_size;
     shown_period := cast(float64) to_screen_length(1) * period;
-    if dash_size <= 0 || space_size <= 0 || length < period || shown_period < 1 {
+    too_short := !frame.eyes.active && shown_period < 1;
+    too_many := frame.eyes.active && length / period > MOST_MOVED_DASHES;
+    if dash_size <= 0 || space_size <= 0 || length < period || too_short || too_many {
         append_thin_line(to_screen(start), to_screen(end), color);
         return true, "";
     }
     first, last: float64 = 0, 1;
-    if !shader_moves_vertices() || length / period > MOST_MOVED_DASHES first, last = visible_part(to_screen(start), to_screen(end));
+    if !places_change_later() || length / period > MOST_MOVED_DASHES first, last = visible_part(to_screen(start), to_screen(end));
     first_dash := Math.floor(first * length / period);
     dashes := cast(s64) Math.ceil(last * length / period - first_dash);
     for 0..dashes-1 {
@@ -224,9 +226,11 @@ draw_circle_gradient :: (center: Vector2, radius: float32, inner: Color, outer: 
     without_shapes_texture();
     size := Math.abs(radius);
     arc := Arc.{center = center, step = 360.0 / CIRCLE_SEGMENTS, segments = CIRCLE_SEGMENTS, closed = true};
-    rim := arc_rim(arc, ifx shader_is_active() then size else corner_reach(arc, size));
+    keeps_corners := shader_is_active() || frame.eyes.active;
+    rim := arc_rim(arc, ifx keeps_corners then size else corner_reach(arc, size));
     middle, shown := to_screen(center), to_screen_length(size);
-    vertex := backend.Vertex.{texel = .[frame.width, frame.height], bounds = .[middle.x, middle.y, shown, 0]};
+    vertex: backend.Vertex;
+    if !keeps_corners vertex = .{texel = .[frame.width, frame.height], bounds = .[middle.x, middle.y, shown, 0]};
     for 1..rim.count-1 append_colored(.[center, rim[it - 1], rim[it], rim[it]], .[inner, outer, outer, outer], vertex);
     return true, "";
 }
@@ -564,6 +568,11 @@ append_ring_piece :: (arc: Arc, inner: float64, outer: float64, color: Color) {
 }
 
 append_thin_rectangle :: (rec: Rectangle, color: Color) {
+    if frame.eyes.active {
+        scratch();
+        append_traces(color, rounded_rim(rec, 0.5, 0, 0));
+        return;
+    }
     without_shapes_texture();
     pixel := 1 / to_screen_length(1);
     if !Math.is_finite(pixel) return;
@@ -1119,7 +1128,7 @@ point_list :: () -> [..] Vector2 {
 }
 
 append_traces :: (color: Color, paths: ..[] Vector2) {
-    if shader_moves_vertices() || frame.four_samples {
+    if places_change_later() || frame.four_samples {
         for path: paths for 1..path.count-1 append_thin_line(to_screen(path[it - 1]), to_screen(path[it]), color);
         return;
     }

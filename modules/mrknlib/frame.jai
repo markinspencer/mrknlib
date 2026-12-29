@@ -51,6 +51,7 @@ swap_screen_buffer :: () -> bool, string {
     if frame.active && frame.stage == .OWNED return false, "End this frame with end_frame(owner).";
     if frame.output_id return false, "Call end_texture_mode() before swap_screen_buffer().";
     if !frame.active || (frame.stage == .PREPARING && !frame.waits_for_swap) return true, "";
+    show_to_both_eyes();
     drawing, stage := frame.drawing, frame.stage;
     error, presented := show_frame();
     report_frame(error, presented);
@@ -58,6 +59,7 @@ swap_screen_buffer :: () -> bool, string {
         open_frame();
         frame.drawing, frame.stage = drawing, stage;
         frame.already_shown = presented;
+        start_recording();
     }
     return !error, error;
 }
@@ -65,6 +67,8 @@ swap_screen_buffer :: () -> bool, string {
 clear_background :: (color: Color) -> bool, string {
     if !frame_accepts_draws() return false, "Call begin_drawing() before clear_background().";
     if frame.view.active return false, "Call end_mode_3d() before clear_background().";
+    show_to_both_eyes();
+    defer start_recording();
     if frame.output_id {
         append_clear(color_bytes(color));
     } else if window_is_untouched() && !frame.clip.active {
@@ -117,6 +121,7 @@ begin_texture_mode :: (target: RenderTexture2D) -> bool, string {
     if shapes_id && (shapes_id == target.id || shapes_id == renderer_types.depth_id(target.id)) return false, "Choose another texture with set_shapes_texture() before drawing into this one.";
 
     if !frame.active open_frame();
+    show_to_both_eyes();
     width, height, has_contents := backend.texture_size(target.id);
     frame.window_drawing = frame.drawing;
     frame.drawing = .{output_id = target.id, width = xx width, height = xx height};
@@ -133,7 +138,9 @@ end_texture_mode :: () -> bool, string {
     if frame.blending return false, "Call end_blend_mode() before end_texture_mode().";
     if frame.effect.active return false, "Call end_effect() before end_texture_mode().";
     if shader_is_active() return false, "Call end_shader_mode() before end_texture_mode().";
+    if frame.eyes.active return false, "Call end_vr_stereo_mode() before end_texture_mode().";
     frame.drawing = frame.window_drawing;
+    start_recording();
     return true, "";
 }
 
@@ -200,6 +207,7 @@ cancel_frame :: (owner: FrameOwner) -> bool, string {
 #scope_module
 
 fit_drawing_to_window :: () {
+    if !frame.output_id show_to_both_eyes();
     width, height := window_size();
     drawing := ifx frame.output_id then *frame.window_drawing else *frame.drawing;
     drawing.width = xx max(width, 1);
@@ -210,7 +218,7 @@ fit_drawing_to_window :: () {
     if drawing.view.active {
         using drawing.view;
         width, height = pixels_of_window();
-        scale_x = -scale_y * height / width;
+        if !drawing.eyes.active scale_x = -scale_y * height / width;
     }
 }
 
@@ -279,7 +287,10 @@ finish_drawings :: (texture_id: u64, readers: bool) -> error: string {
     if window_shows_an_earlier_picture() {
         return "The window shows an earlier picture of a render texture that was drawn again in this frame. Call end_drawing() first.";
     }
-    return submit_target_drawings();
+    show_to_both_eyes();
+    error := submit_target_drawings();
+    start_recording();
+    return error;
 }
 
 REPLACE :: backend.Blend.{color = .{.ONE, .ZERO, .ADD}, alpha = .{.ONE, .ZERO, .ADD}};
@@ -464,6 +475,7 @@ discarding_error :: () -> string {
     if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.";
     if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.";
     if shader_is_active() return "Frame discarded. Call end_shader_mode() before the frame ends.";
+    if frame.eyes.active return "Frame discarded. Call end_vr_stereo_mode() before the frame ends.";
     return "";
 }
 

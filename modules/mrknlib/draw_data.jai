@@ -169,6 +169,18 @@ Sampling :: struct {
     outside: bool;
 }
 
+Eye :: enum u8 {
+    BOTH;
+    LEFT;
+    RIGHT;
+}
+
+part_of_eye :: (eye: Eye, width: u32) -> left: u32, width: u32 {
+    if eye == .BOTH return 0, width;
+    half := max(width / 2, 1);
+    return ifx eye == .RIGHT then half else 0, half;
+}
+
 Batch :: struct {
     texture_id: u64;
     count: u32;
@@ -182,6 +194,7 @@ Batch :: struct {
     sampling: Sampling;
     closed: bool;
     lines: bool;
+    eye: Eye;
     mesh_arrays: u16;
     shader_setup: u32;
 }

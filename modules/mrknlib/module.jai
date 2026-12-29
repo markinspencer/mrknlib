@@ -47,6 +47,7 @@ Color :: struct {
 #load "shapes.jai";
 #load "regions.jai";
 #load "draw_3d.jai";
+#load "both_eyes.jai";
 #load "textures.jai";
 #load "cubemaps.jai";
 #load "mipmaps.jai";

@@ -29,10 +29,6 @@ shader_is_active :: inline () -> bool {
     return frame.shader.id != 0;
 }
 
-shader_moves_vertices :: inline () -> bool {
-    return frame.shader.moves_vertices;
-}
-
 shader_error :: inline () -> string {
     return ifx shader_is_active() then active_shader_error() else "";
 }
@@ -88,6 +84,16 @@ append_shader_quad :: no_inline (texture_id: u64, corners: [4] backend.Vertex) {
     append_shader_vertices(.[placed[0], placed[1], placed[2], placed[0], placed[2], placed[3]], texture_id);
 }
 
+append_shader_line :: (from: Vector2, to: Vector2, color: Color) {
+    ends: [2] backend.Shader_Vertex;
+    for Vector2.[from, to] {
+        point, exists := from_screen(it.x, it.y);
+        if !exists return;
+        ends[it_index] = .{position = .[xx point[0], xx point[1], DEPTH_OF_PICTURES], normal = TOWARDS_VIEWER, color = color_bytes(color)};
+    }
+    append_shader_vertices(ends, lines = true);
+}
+
 append_shader_triangles :: (corners: [] Vector3, color: Color) {
     for 0..corners.count / 3 - 1 {
         points := array_view(corners, 3 * it, 3);
@@ -120,6 +126,7 @@ append_shader_lines :: (points: [] Vector3, color: Color) {
 
 Math :: #import "Math";
 programs :: #import "mrknlib/shader_programs";
+Vector2 :: Math.Vector2;
 Vector3 :: Math.Vector3;
 Matrix4 :: Math.Matrix4;
 
@@ -187,10 +194,17 @@ prepared_setup :: () -> u32 {
 }
 
 add_setup :: (program: *programs.Program, shader: Active_Shader, textures: [] backend.Shader_Texture, surface: Surface) -> u32 {
+    seen_from, projected := camera_matrices();
+    if !frame.eyes.active return add_setup(program, shader, textures, surface, seen_from, projected);
+    for eye: frame.eyes.seen add_setup(program, shader, textures, surface, product(eye.offset, seen_from), eye.projection);
+    return xx (frame.shaders.setups.count - frame.eyes.seen.count + 1);
+}
+
+add_setup :: (program: *programs.Program, shader: Active_Shader, textures: [] backend.Shader_Texture, surface: Surface, seen_from: Rows, projected: Rows) -> u32 {
     first_byte, first_texture := frame.shaders.values.count, frame.shaders.textures.count;
     array_add(*frame.shaders.values, ..program.values);
     array_add(*frame.shaders.textures, ..textures);
-    write_automatic_values(program, shader, surface, frame.shaders.values.data + first_byte);
+    write_automatic_values(program, shader, surface, seen_from, projected, frame.shaders.values.data + first_byte);
     array_add(*frame.shaders.setups, .{program.id, first_byte, first_texture});
     return xx frame.shaders.setups.count;
 }
@@ -230,9 +244,8 @@ Surface :: struct {
     specular := float32.[1, 1, 1, 1];
 }
 
-write_automatic_values :: (program: *programs.Program, shader: Active_Shader, surface: Surface, values: *u8) {
+write_automatic_values :: (program: *programs.Program, shader: Active_Shader, surface: Surface, seen_from: Rows, projected: Rows, values: *u8) {
     using shader.automatic;
-    seen_from, projected := camera_matrices();
     if mvp != programs.NO_LOCATION write_matrix(program, values, mvp, product(projected, product(seen_from, surface.model)));
     write_matrix(program, values, view, seen_from);
     write_matrix(program, values, projection, projected);

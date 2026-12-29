@@ -7,7 +7,7 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
     view, error := view_through(camera, width, height);
     if !error && frame.output_id error = prepare_depth(renderer_types.depth_id(frame.output_id));
     if error return false, error;
-    frame.view = view;
+    frame.view = ifx frame.eyes.active then as_seen_by_both(view) else view;
     projected_basis_count = 0;
     return true, "";
 }
@@ -72,7 +72,7 @@ draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, t
         tint := ifx tints.count then tints[it_index] else WHITE;
         maximum:, error = project_mesh(draw, look, columns_of(transform.*), tint);
         if error return false, error;
-        if cull && outside_view(draw.clip[3], maximum) continue;
+        if cull && !frame.eyes.active && outside_view(draw.clip[3], maximum) continue;
         if tint.a != 255 look.opaque = false;
         count += 1;
     }
@@ -166,9 +166,10 @@ append_lines_3d :: (points: [] Vector3, color: Color) -> error: string {
             frame.triangles.count = first;
             return OUT_OF_RANGE;
         }
-        append_line(start, end, color);
+        if frame.eyes.active append_triangle(.[start, end, end], color);
+        else append_line(start, end, color);
     }
-    queue_triangles(frame.triangles.count - first);
+    queue_triangles(frame.triangles.count - first, lines = frame.eyes.active);
     return "";
 }
 
@@ -210,17 +211,17 @@ append_line :: (start: [4] float32, end: [4] float32, color: Color) {
     if (to - from) * pixel > 0 append_piece(line, from, to, color);
 }
 
-queue_triangles :: (count: s64) {
+queue_triangles :: (count: s64, lines := false) {
     if !count return;
     if frame.batches.count && (frame.output_id || frame.window_has_depth) {
         last := *frame.batches[frame.batches.count - 1];
-        if last.count && last.depth && !last.mesh && !last.closed && !last.shader_setup && last.output_id == frame.output_id &&
+        if last.count && last.depth && !last.mesh && last.lines == lines && !last.closed && !last.shader_setup && last.output_id == frame.output_id &&
            backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) {
             last.count += xx count;
             return;
         }
     }
-    append_3d(.{count = xx count});
+    append_3d(.{count = xx count, lines = lines});
 }
 
 append_3d :: inline (added: backend.Batch) {

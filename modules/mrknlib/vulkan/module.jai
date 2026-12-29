@@ -546,6 +546,7 @@ Renderer :: struct {
     commands: VkCommandBuffer;
     in_pass: bool;
     pass_extent: VkExtent2D;
+    pass_eye: Eye;
     pass_clip: Clip;
     acquired, ready: VkSemaphore;
     acquisition, finished, presented: VkFence;
@@ -1565,6 +1566,14 @@ set_clip :: (clip: Clip) {
     vkCmdSetScissor(commands, 0, 1, *scissor);
 }
 
+set_viewport :: (eye: Eye) {
+    using renderer;
+    pass_eye = eye;
+    left, width := part_of_eye(eye, pass_extent.width);
+    viewport: VkViewport = .{x = xx left, width = xx width, height = xx pass_extent.height, maxDepth = 1};
+    vkCmdSetViewport(commands, 0, 1, *viewport);
+}
+
 clear_clip :: (clip: Clip, rgba: [4] u8, color: bool, depth: bool) {
     using renderer;
     area := VkClearRect.{rect = clip_area(clip, pass_extent), layerCount = 1};
@@ -1594,12 +1603,11 @@ begin_pass :: (pass: VkRenderPass, framebuffer: VkFramebuffer, extent: VkExtent2
     if renderer.vertex_stage_reads_pictures pictures_reach_vertex_stage();
     vkCmdBeginRenderPass(renderer.commands, *render, .INLINE);
     renderer.in_pass = true;
-    viewport: VkViewport = .{width = xx extent.width, height = xx extent.height, maxDepth = 1};
-    scissor: VkRect2D = .{extent = extent};
-    vkCmdSetViewport(renderer.commands, 0, 1, *viewport);
-    vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
     renderer.pass_extent = extent;
     renderer.pass_clip = .{};
+    set_viewport(.BOTH);
+    scissor: VkRect2D = .{extent = extent};
+    vkCmdSetScissor(renderer.commands, 0, 1, *scissor);
 }
 
 end_pass :: () {
@@ -1803,6 +1811,7 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, places: Up
             continue;
         }
         set_clip(batch.clip);
+        if batch.eye != pass_eye set_viewport(batch.eye);
         if batch.shader_setup {
             error := bind_shader(batch, lists.shaders, *bound);
             if error return wrote_target, error;

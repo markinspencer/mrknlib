@@ -597,6 +597,7 @@ Open_Output :: struct {
     width, height: u32;
     with_depth: bool;
     clip: Clip;
+    eye: Eye;
 }
 
 open_output :: (open: *Open_Output, opened: Open_Output) {
@@ -606,8 +607,7 @@ open_output :: (open: *Open_Output, opened: Open_Output) {
     if open.target move(open.target, .RENDER_TARGET);
     if open.target_depth move(open.target_depth, .DEPTH_WRITE);
     ID3D12GraphicsCommandList_OMSetRenderTargets(commands, 1, *open.view, 0, ifx open.with_depth then *open.depth_view else null);
-    viewport: D3D12_VIEWPORT = .{Width = xx open.width, Height = xx open.height, MaxDepth = 1};
-    ID3D12GraphicsCommandList_RSSetViewports(commands, 1, *viewport);
+    set_viewport(open);
     set_scissor(open);
 }
 
@@ -658,6 +658,18 @@ clip_area :: (clip: Clip, width: u32, height: u32) -> D3D12_RECT {
 
 is_empty :: (area: D3D12_RECT) -> bool {
     return area.right <= area.left || area.bottom <= area.top;
+}
+
+set_viewport :: (open: *Open_Output) {
+    left, width := part_of_eye(open.eye, open.width);
+    viewport: D3D12_VIEWPORT = .{TopLeftX = xx left, Width = xx width, Height = xx open.height, MaxDepth = 1};
+    ID3D12GraphicsCommandList_RSSetViewports(renderer.commands, 1, *viewport);
+}
+
+set_eye :: (open: *Open_Output, eye: Eye) {
+    if open.eye == eye return;
+    open.eye = eye;
+    set_viewport(open);
 }
 
 set_scissor :: (open: *Open_Output) {
@@ -744,6 +756,7 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
         }
         if batch.clear_depth ID3D12GraphicsCommandList_ClearDepthStencilView(commands, depth.view, .DEPTH, 1, 0, 0, null);
         set_clip(open, batch.clip);
+        set_eye(open, batch.eye);
 
         pipeline := ifx batch.shader_setup then shader_pipeline(batch, lists.shaders).* else pipeline_slot(batch).*;
         if bound != pipeline {

@@ -217,7 +217,8 @@ set_bone_matrices :: (shader: Shader, matrices: [] Matrix) {
 
 set_bone_matrices_of_last_draw :: (shader: Shader, matrices: [] Matrix) {
     using frame.shaders;
-    write_bone_matrices(shader, matrices, values.data + setups[setups.count - 1].first_value_byte);
+    setups_of_draw := ifx frame.eyes.active then frame.eyes.seen.count else 1;
+    for 1..setups_of_draw write_bone_matrices(shader, matrices, values.data + setups[setups.count - it].first_value_byte);
 }
 
 reads_input :: (shader: Shader, name: string) -> bool {

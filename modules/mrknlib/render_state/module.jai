@@ -8,6 +8,7 @@ D3D12 :: #run use_d3d12();
 }
 
 #load "rows.jai";
+#load "eyes.jai";
 #load "shader_drawing.jai";
 
 Source_Region :: struct {
@@ -26,6 +27,7 @@ Drawing_State :: struct {
     effect: backend.Effect;
     view: View_3D;
     shader: Active_Shader;
+    eyes: Both_Eyes;
 }
 
 Shapes_Texture :: struct {
@@ -70,6 +72,7 @@ Frame :: struct {
     shaders: backend.Shader_Draws;
     prepared: Prepared_Shader;
     batches: [..] backend.Batch;
+    recorded: Recording_Start;
     batch_limit: u32;
     window_has_depth: bool;
     waits_for_swap, already_shown: bool;
@@ -206,7 +209,7 @@ Placed_Rectangle :: struct {
 }
 
 outside_frame :: (corners: [4] Vector2) -> bool {
-    if shader_is_active() return false;
+    if shader_is_active() || frame.eyes.active return false;
     minimum := corners[0];
     maximum := corners[0];
     for corner: corners {
@@ -237,7 +240,7 @@ clip_position :: (point: Vector2) -> [2] float32 {
 }
 
 append_rectangle :: (corners: [4] Vector2, vertex: backend.Vertex, texture_id: u64 = 0) {
-    if corners[0].y != corners[1].y || corners[0].x != corners[3].x {
+    if corners[0].y != corners[1].y || corners[0].x != corners[3].x || frame.eyes.active {
         append_corners(corners, .[vertex, vertex, vertex, vertex], texture_id);
         return;
     }
@@ -264,6 +267,10 @@ append_placed :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id
 TOWARDS_NEXT_PIXEL :: 1.0 / 64;
 
 append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
+    if frame.eyes.active {
+        record_thin_line(from, to, color);
+        return;
+    }
     start := float64.[from.x, from.y];
     end := float64.[to.x, to.y];
     major := ifx Math.abs(end[1] - start[1]) > Math.abs(end[0] - start[0]) then 1 else 0;
@@ -271,7 +278,7 @@ append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
     if start[major] > end[major] start, end = end, start;
     length := end[major] - start[major];
     first, last := start[major], end[major];
-    if !shader_moves_vertices() {
+    if !places_change_later() {
         first = max(first, 0.0);
         last = min(last, cast(float64) (ifx major == 0 then frame.width else frame.height));
     }
@@ -344,7 +351,11 @@ has_shapes_texture :: () -> bool {
 }
 
 shapes_are_textured :: () -> bool {
-    return has_shapes_texture() || (shader_is_active() && !frame.shapes.plain);
+    return has_shapes_texture() || ((shader_is_active() || frame.eyes.active) && !frame.shapes.plain);
+}
+
+places_change_later :: inline () -> bool {
+    return frame.shader.moves_vertices || frame.eyes.active;
 }
 
 without_shapes_texture :: () #expand {
@@ -467,7 +478,7 @@ append_quad :: (texture_id: u64, corners: [4] backend.Vertex, outside := false) 
 
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if !last.depth && !last.closed && !last.shader_setup && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
+        if !last.depth && !last.lines && !last.closed && !last.shader_setup && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
            last.texture_id == texture_id && backend.same_clip(last.clip, frame.clip) &&
            backend.same_blend(last.blend, frame.blend) && same_effect(*last.effect, *frame.effect) {
             last.count += 1;
@@ -506,6 +517,11 @@ clear_window_depth :: () {
 
 color_bytes :: (color: Color) -> [4] u8 {
     return .[color.r, color.g, color.b, color.a];
+}
+
+same_effect :: inline (a: *backend.Effect, b: *backend.Effect) -> bool {
+    if !a.active return !b.active;
+    return b.active && memcmp(*a.parameters, *b.parameters, size_of(a.parameters)) == 0;
 }
 
 #scope_file
@@ -554,9 +570,4 @@ use_d3d12 :: () -> bool {
         choice = arg;
     }
     return choice == "mrkn_backend=d3d12";
-}
-
-same_effect :: inline (a: *backend.Effect, b: *backend.Effect) -> bool {
-    if !a.active return !b.active;
-    return b.active && memcmp(*a.parameters, *b.parameters, size_of(a.parameters)) == 0;
 }
