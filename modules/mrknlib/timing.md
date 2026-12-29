@@ -26,7 +26,8 @@ close_window();
 | `wait_time(seconds)` | Pauses the program. |
 
 `end_drawing` shows the frame, waits for the frame limit, sets the frame time
-and reads the events. The first frame also contains the time since
+and reads the events. To do these steps yourself, see [other frame
+loops](frames.md#control-every-step-yourself). The first frame also contains the time since
 `init_window`, so loading files before the loop makes it long.
 
 `get_time` is the same procedure as `seconds_since_init` in `Basic`. It counts

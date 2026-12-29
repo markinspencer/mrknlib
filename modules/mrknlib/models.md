@@ -304,9 +304,6 @@ Every call that can fail returns an error text that says what to do. `load_model
 - A scale of 0 draws nothing. That is no error.
 - A position, angle or scale that is not a finite number is an error.
 
-The four calls for stereo views, such as `begin_vr_stereo_mode`, exist, but return an error that
-says that they are not ready yet.
-
 ## Differences from raylib
 
 | Call | raylib | mrknlib |

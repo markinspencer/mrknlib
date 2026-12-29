@@ -130,15 +130,17 @@ The [3D scenario](../../../verification/scenarios/camera3.md) checks that a whit
 
 ## Stereo rendering
 
-A centered near marker must appear at different horizontal positions in the two eye views.
-After stereo ends, a single marker must appear at the window center.
+Guide: [pictures for a headset](../../../modules/mrknlib/stereo.md)
+
+The [checks for both eyes](../../../verification/scenarios/stereo.md) calculate the place of a known point for each eye and
+compare the scenes and all numbers of a config with raylib 6.2. After stereo ends, a single marker must appear at its normal place.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `BeginVrStereoMode` | | Later | R8 | `begin_vr_stereo_mode` returns an error for now. Apply separate eye views and projections to the scene. |
-| `EndVrStereoMode` | | Later | R8 | `end_vr_stereo_mode` returns an error for now. Restore the single viewport and projection. |
-| `LoadVrStereoConfig` | | Later | R8 | `load_vr_stereo_config` returns an error for now. Derive the two eye projections and offsets from headset parameters. |
-| `UnloadVrStereoConfig` | | Later | R8 | `unload_vr_stereo_config` returns an error for now. Release the resources associated with a stereo configuration. |
+| `BeginVrStereoMode` | `begin_vr_stereo_mode(config)` | Both | R8 | |
+| `EndVrStereoMode` | `end_vr_stereo_mode()` | Both | R8 | |
+| `LoadVrStereoConfig` | `load_vr_stereo_config(device)` | Both | R8 | |
+| `UnloadVrStereoConfig` | `unload_vr_stereo_config(config)` | Both | R8 | There is nothing to free. |
 
 ## Shader loading and bindings
 
@@ -185,6 +187,7 @@ Guide: [timing](../../../modules/mrknlib/timing.md) · [waiting](../../../module
 
 With a controlled clock, two successive frame boundaries at 1.00 and 1.02 seconds give a 0.02-second delta.
 On a second poll with no events, a held key must stay down without another press.
+The [checks for pictures in a frame](../../../verification/scenarios/frame-control.md) capture two pictures in one pass.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
@@ -192,7 +195,7 @@ On a second poll with no events, a held key must stay down without another press
 | `GetFrameTime` | `get_frame_time()` | Both | R2 | |
 | `GetTime` | `get_time()` | Jai | R2 | From `Basic`. It counts from the first call, at the latest from `init_window`. |
 | `GetFPS` | `get_fps()` | Both | R2 | |
-| `SwapScreenBuffer` | | Later | R8 | `end_drawing` submits and shows the frame in one step. |
+| `SwapScreenBuffer` | `swap_screen_buffer()` | Both | R8 | [`CUSTOM_FRAME_CONTROL`](../../../modules/mrknlib/frames.md#control-every-step-yourself) is `SUPPORT_CUSTOM_FRAME_CONTROL`. |
 | `PollInputEvents` | `poll_input_events()` | Both | R3 | |
 | `WaitTime` | `wait_time(seconds)` | Both | R3 | |
 

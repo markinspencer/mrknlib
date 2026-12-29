@@ -195,7 +195,8 @@ Guide: [Frame loops](frames.md).
 
 Guide: [Cameras](cameras.md), [drawing modes](drawing-modes.md), [render
 textures](textures.md#render-textures). Each mode ends with its own call. A call that ends a
-mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes).
+mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes), and the calls for
+[both eyes of a headset](stereo.md) have a guide of their own.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
@@ -209,10 +210,10 @@ mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes).
 | `end_blend_mode :: () -> bool, string` | Goes back to `.ALPHA`. | `EndBlendMode` |
 | `begin_scissor_mode :: (x: int, y: int, width: int, height: int) -> bool, string` | Draws only inside a rectangle of the window or the render texture. A camera does not move it. Fails inside another clip and for a negative size. **Frame** | `BeginScissorMode` |
 | `end_scissor_mode :: () -> bool, string` | Ends the clip. | `EndScissorMode` |
-| `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` | Not ready yet. Always returns an empty value and a reason. | `LoadVrStereoConfig` |
-| `unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string` | Not ready yet. Always returns `false` and a reason. | `UnloadVrStereoConfig` |
-| `begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string` | Not ready yet. Always returns `false` and a reason. | `BeginVrStereoMode` |
-| `end_vr_stereo_mode :: () -> bool, string` | Not ready yet. Always returns `false` and a reason. | `EndVrStereoMode` |
+| `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` | Calculates how each eye sees a scene in this headset. Nothing to free. An empty value and a reason for sizes and distances that are not positive. | `LoadVrStereoConfig` |
+| `unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string` | Does nothing and returns `true`. | `UnloadVrStereoConfig` |
+| `begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string` | Draws everything twice, into the left half for the left eye and into the right half for the right eye. Fails inside a 3D view, twice in a row and for a config with numbers that are not finite. A render texture that you open afterwards starts without it. **Frame** | `BeginVrStereoMode` |
+| `end_vr_stereo_mode :: () -> bool, string` | Ends the drawing for both eyes. Fails in an open 3D view. | `EndVrStereoMode` |
 | `set_blend_factors :: (source: BlendFactor, destination: BlendFactor, equation: BlendEquation) -> bool, string` | Chooses the numbers of `.CUSTOM`. They stay until you change them or close the window. Fails for values that the enums do not have. | `rlSetBlendFactors` from rlgl.h |
 | `set_blend_factors_separate :: (source_rgb: BlendFactor, destination_rgb: BlendFactor, source_alpha: BlendFactor, destination_alpha: BlendFactor, equation_rgb: BlendEquation, equation_alpha: BlendEquation) -> bool, string` | Chooses the numbers of `.CUSTOM_SEPARATE`, for the colors and for the alpha. They stay until you change them or close the window. Fails for values that the enums do not have. | `rlSetBlendFactorsSeparate` from rlgl.h |
 
@@ -263,7 +264,8 @@ Guide: [Timing](timing.md), [waiting](wait.md).
 | `get_frame_time :: () -> float32` | Seconds that the last frame took. 0 until the first frame ends. | `GetFrameTime` |
 | `get_time :: () -> float64` | Seconds since the first call of it. `init_window` counts as one. | `GetTime` |
 | `get_fps :: () -> s32` | Frames per second, as an average of the last frames. 0 at the start. | `GetFPS` |
-| `poll_input_events :: ()` | Reads the events. `end_drawing` and `draw_frame` already do. You need it with `begin_frame`. | `PollInputEvents` |
+| `swap_screen_buffer :: () -> bool, string` | Shows at once what the frame has drawn so far and goes on with an empty picture. With [`CUSTOM_FRAME_CONTROL`](frames.md#control-every-step-yourself) it shows the picture instead of `end_drawing`. Fails while you draw into a render texture and in a frame of `begin_frame` or `draw_frame`. Does nothing outside of a frame. | `SwapScreenBuffer` |
+| `poll_input_events :: ()` | Reads the events. `end_drawing` and `draw_frame` already do. You need it with `begin_frame` and with `CUSTOM_FRAME_CONTROL`. | `PollInputEvents` |
 | `wait_time :: (seconds: float64)` | Stops the program for at least this long. 0, a negative number and NaN return at once. Needs no window. | `WaitTime` |
 
 ## Random numbers
@@ -1289,8 +1291,8 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `FrameOwner :: struct { status: FrameStatus; generation: u64; }` | What `begin_frame` gives. It belongs to one frame. | Not in raylib |
 | `FrameStats :: struct { rectangle_calls: s64; native_draws: s64; }` | What `frame_stats` gives. | Not in raylib |
 | `RendererInfo :: struct { backend: RendererBackend; active: bool; format: SwapchainFormat; device_name: string; width, height: u32; }` | What `renderer_info` gives. `width` and `height` are the picture in pixels. | Not in raylib |
-| `VrDeviceInfo :: struct { h_resolution: s32; v_resolution: s32; h_screen_size: float32; v_screen_size: float32; eye_to_screen_distance: float32; lens_separation_distance: float32; interpupillary_distance: float32; lens_distortion_values: [4] float32; chroma_ab_correction: [4] float32; }` | For the calls that are not ready yet. | `VrDeviceInfo` |
-| `VrStereoConfig :: struct { projection: [2] Matrix; view_offset: [2] Matrix; left_lens_center: [2] float32; right_lens_center: [2] float32; left_screen_center: [2] float32; right_screen_center: [2] float32; scale: [2] float32; scale_in: [2] float32; }` | For the calls that are not ready yet. | `VrStereoConfig` |
+| `VrDeviceInfo :: struct { h_resolution: s32; v_resolution: s32; h_screen_size: float32; v_screen_size: float32; eye_to_screen_distance: float32; lens_separation_distance: float32; interpupillary_distance: float32; lens_distortion_values: [4] float32; chroma_ab_correction: [4] float32; }` | The resolution, sizes and lenses of a headset. Lengths are in meters. | `VrDeviceInfo` |
+| `VrStereoConfig :: struct { projection: [2] Matrix; view_offset: [2] Matrix; left_lens_center: [2] float32; right_lens_center: [2] float32; left_screen_center: [2] float32; right_screen_center: [2] float32; scale: [2] float32; scale_in: [2] float32; }` | What `load_vr_stereo_config` calculates. The left eye is the first one. The other numbers are for a shader that bends the picture for the lenses. | `VrStereoConfig` |
 
 ## Callbacks
 

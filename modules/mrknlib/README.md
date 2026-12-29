@@ -125,7 +125,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | Window and loop | [Windows, fullscreen and monitors](windows.md), [Timing](timing.md), [other frame loops](frames.md), [host events](events.md), [waiting](wait.md) |
 | Input | [Keyboard, mouse and clipboard](input.md), [gamepads](gamepads.md), [touch and gestures](gestures.md), [recording and playback](recording.md) |
 | Drawing | [Shapes, outlines and curves](shapes.md), [textures and render textures](textures.md), [text and fonts](fonts.md), [colors](colors.md), [cameras](cameras.md), [clip and blend modes](drawing-modes.md), [own shaders](shaders.md) |
-| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md) |
+| 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md), [pictures for a headset](stereo.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
 | Sound | [Sound](#sound), [music](music.md), [streams, callbacks and effects](audio-streams.md), [waves](waves.md) |
@@ -224,7 +224,8 @@ Every begin call needs its end call. If one is missing, for example
 `end_mode_2d()`, the frame is not shown and the program prints the reason once.
 
 [Other frame loops](frames.md) shows `draw_frame` and the explicit
-`begin_frame`, for programs that must decide themselves when to present.
+`begin_frame`, for programs that must decide themselves when to present,
+and `swap_screen_buffer` for a picture in the middle of a frame.
 
 ## Drawing shapes
 
@@ -517,5 +518,4 @@ To change, save or make a sound, use a [wave](waves.md). It needs no open device
 
 | Part | Not there yet |
 | --- | --- |
-| 3D | Stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |

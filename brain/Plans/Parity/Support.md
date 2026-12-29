@@ -37,7 +37,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `AudioCallback` | `AudioCallback` | Both | R7 | Has `user_data` as a third parameter. [Under load](../../../verification/scenarios/audio-streams.md#threads-under-load) the old callback never runs after a change. |
 | `Music` | | Later | R7 | Check seek position, buffer size and final silence. |
 | `rAudioBuffer`, `rAudioProcessor` | | Both | R7 | Opaque in C. Here they stay inside the library, behind `stream.id`. |
-| `VrDeviceInfo`, `VrStereoConfig` | The same names | Later | R8 | The types exist, their calls return an error for now. Confirm two eye transforms, viewports and distortion parameters with known device inputs. |
+| `VrDeviceInfo`, `VrStereoConfig` | The same names | Both | R8 | The same fields. |
 
 ## Options and flags
 

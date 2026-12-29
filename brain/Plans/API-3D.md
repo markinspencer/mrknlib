@@ -333,9 +333,6 @@ Shader :: struct { id: u64; locs: [] s32; }
 | raylib 6.2 | mrknlib |
 | --- | --- |
 | `LoadTextureCubemap` | `load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string` |
-
-| raylib 6.2 | mrknlib, **not ready** |
-| --- | --- |
 | `LoadVrStereoConfig` | `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` |
 | `UnloadVrStereoConfig` | `unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string` |
 | `BeginVrStereoMode` | `begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string` |
@@ -355,7 +352,7 @@ VrStereoConfig :: struct {
 }
 ```
 
-The [guide to cubemaps](../../modules/mrknlib/cubemaps.md) shows a sky and reflections. Stereo rendering, raylib's VR calls, belongs to [R8](Roadmap.md#release-order).
+The [guide to cubemaps](../../modules/mrknlib/cubemaps.md) shows a sky and reflections. The [guide for headsets](../../modules/mrknlib/stereo.md) explains the four stereo calls.
 
 ## Matrices and rotations
 
@@ -529,5 +526,4 @@ with #123 after `v0.6.0`, once light by shader worked on both renderers.
 
 | What | Where it goes |
 | --- | --- |
-| Stereo rendering | [R8](Roadmap.md#release-order) |
 | Moving bones on the graphics card without a shader of your own | [An idea for later](Roadmap.md#performance-after-3d). The calls stay as they are. |
