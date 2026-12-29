@@ -41,12 +41,12 @@ and a sign that faces you. Drop a file on its window to see another model.
 | `.obj` | [OBJ models with materials](obj.md) |
 | `.gltf`, `.glb` | [glTF models and animations](gltf.md) |
 | `.iqm` | [IQM models and animations](iqm.md) |
-| `.vox`, `.m3d` | Not yet. You get an error. |
+| `.vox` | [VOX models](vox.md) |
+| `.m3d` | [M3D models and animations](m3d.md) |
 
 The case of the letters does not matter, so `CABIN.OBJ` works too.
-`load_model_animations(file_name)` reads the animations of `.gltf`, `.glb` and `.iqm`
-files. For `.m3d` it gives an error until that is supported. The
-[animation guide](animation.md) shows how to play them.
+`load_model_animations(file_name)` reads the animations of `.gltf`, `.glb`, `.iqm` and `.m3d`
+files. The [animation guide](animation.md) shows how to play them.
 
 [`load_materials(file_name)`](obj.md#material-files-without-a-model) reads the materials
 of an `.mtl` file without a model.
@@ -312,8 +312,6 @@ says that they are not ready yet.
 | Call | raylib | mrknlib |
 | --- | --- | --- |
 | `load_model` | Writes a line into the log if something is wrong | Also returns the error |
-| `load_model` | Reads `.vox` and `.m3d` | Not yet |
-| `load_model_animations` | Reads `.m3d` | Not yet |
 | `load_materials` | Writes a line into the log if something is wrong | Also returns the error. A file without materials is one too. |
 | `load_model_from_mesh` | Makes a model with one mesh, even from an empty mesh | An empty or unloaded mesh gives an error and a model without meshes |
 | `load_model`, `load_model_from_mesh` | The white material has a white texture of 1 by 1 pixel and a shader, both with a number | `texture.id` and `shader.id` are 0. The material looks the same. |

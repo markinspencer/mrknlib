@@ -39,10 +39,10 @@ main :: () {
 }
 ```
 
-`load_model_animations` reads `.gltf`, `.glb` and `.iqm` files. A file can have several
+`load_model_animations` reads `.gltf`, `.glb`, `.iqm` and `.m3d` files. A file can have several
 animations. The [animation example](../../examples/animation.jai) also shows how one
-blends into another. The guides for [glTF](gltf.md#bones) and [IQM](iqm.md#bones) list
-what is in a model and an animation.
+blends into another. The guides for [glTF](gltf.md#bones), [IQM](iqm.md#bones) and
+[M3D](m3d.md#bones) list what is in a model and an animation.
 
 This figure is in one color, because its file does not name a picture. Give it its skin after
 loading, and leave out `GOLD` when you draw it:
