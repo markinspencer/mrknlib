@@ -32,7 +32,8 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Ray` | `Ray` | Both | R6 | `position` and `direction`. |
 | `RayCollision`, `BoundingBox` | The same names | Both | R6 | The same fields. |
 | `Sound` | `Sound` | Both | R7 | `stream` and `frame_count`. |
-| `Wave`, `AudioStream`, `Music`, `AudioCallback` | | Later | R7 | `AudioStream` exists as a part of `Sound` and has no calls yet. Check decoded samples, seek position, buffer size, callback lifetime and final silence. |
+| `Wave` | `Wave` | Both | R7 | The same fields. `data` is a `[] u8`. A wave also remembers its allocator. |
+| `AudioStream`, `Music`, `AudioCallback` | | Later | R7 | `AudioStream` exists as a part of `Sound` and has no calls yet. Check seek position, buffer size, callback lifetime and final silence. |
 | `rAudioBuffer`, `rAudioProcessor` | | Later | R7 | These are opaque in C. Verify equivalent lifetimes through public stream operations. |
 | `VrDeviceInfo`, `VrStereoConfig` | The same names | Later | R8 | The types exist, their calls return an error for now. Confirm two eye transforms, viewports and distortion parameters with known device inputs. |
 
@@ -173,10 +174,10 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `GLTF` | On | Both | R6 | [glTF checks](../../../verification/scenarios/gltf.md) cover text and binary files with materials, bones and animations. Morph targets do not move. |
 | `VOX` | On | Later | R8 | Palette index and axis order |
 | `M3D` | On | Later | R8 | Geometry and hierarchy |
-| `WAV` | On | Both | R7 | Signed 16-bit samples, mono or stereo. Other encodings remain. |
+| `WAV` | On | Both | R7 | [WAV checks](../../../verification/scenarios/audio.md#check-the-decoded-samples) cover PCM, float, A-law, mu-law and ADPCM. RIFX, RF64, W64 and AIFF give an error. |
 | `OGG` | On | Later | R7 | Vorbis stream boundary and seek |
 | `MP3` | On | Later | R7 | Frame boundaries and encoder delay |
-| `QOA` | On | Later | R7 | Slice boundaries and final frame |
-| `FLAC` | Off | Later | R7 | Lossless sample values |
+| `QOA` | On | Both | R7 | Read and written. [Wave checks](../../../verification/scenarios/waves.md) cover block ends and exact seeks. |
+| `FLAC` | Off | Both | R7 | [Wave checks](../../../verification/scenarios/waves.md) cover exact samples, checksums and seeks. |
 | `XM` | On | Later | R7 | Tracker pattern order and loop point |
 | `MOD` | On | Later | R7 | Channel mix and pattern transitions |

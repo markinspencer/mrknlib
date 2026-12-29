@@ -1,8 +1,8 @@
 # Audio
 
-[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Sound](../../../modules/mrknlib/README.md#sound)
+[Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#audio) · [Sound](../../../modules/mrknlib/README.md#sound) · [Waves](../../../modules/mrknlib/waves.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Loading and playing short sounds works today and does not depend on the renderer. Everything else comes with R7.
+[What the columns mean](../Parity.md#coverage-rules). Loading and playing short sounds and editing waves works today and does not depend on the renderer. Everything else comes with R7.
 
 ## Playback device and master volume
 
@@ -20,23 +20,23 @@ Check [device recovery](../../../verification/scenarios/audio.md) with an unavai
 
 Check the [stereo fixture](../../../verification/scenarios/audio.md#check-the-decoded-samples). It must yield three frames at 44,100 Hz. Releasing an alias must leave the source playable.
 
-The [decoder fixture](../../../verification/fixtures/wave.jai) imports `mrknlib/wave`, the part that reads WAV files, by itself.
+The [decoder fixture](../../../verification/fixtures/wave.jai) imports `mrknlib/wave`, the part that reads WAV files, by itself. The [wave checks](../../../verification/scenarios/waves.md) load, damage, change and export waves and record a sound with new samples.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadWave` | | Later | R7 | Decode a file to caller-owned samples and format information without opening a device. |
-| `LoadWaveFromMemory` | | Later | R7 | Read wave data from memory using a supplied file type. |
-| `IsWaveValid` | | Later | R7 | Check sample storage and wave format fields for consistency. |
-| `LoadSound` | `load_sound(file_name)` | Both | R7 | WAV files with signed 16-bit samples, mono or stereo. Other files come with R7. |
-| `LoadSoundFromWave` | | Later | R7 | Create a playable clip from decoded wave data. |
+| `LoadWave` | `load_wave(file_name)` | Both | R7 | WAV, QOA and FLAC files. MP3 and OGG come with R7. |
+| `LoadWaveFromMemory` | `load_wave_from_memory(file_type, file_data)` | Both | R7 | The same files as `LoadWave`. |
+| `IsWaveValid` | `is_wave_valid(wave)` | Both | R7 | |
+| `LoadSound` | `load_sound(file_name)` | Both | R7 | WAV, QOA and FLAC files. MP3 and OGG come with R7. |
+| `LoadSoundFromWave` | `load_sound_from_wave(wave)` | Both | R7 | |
 | `LoadSoundAlias` | `load_sound_alias(source)` | Both | R7 | |
 | `IsSoundValid` | `is_sound_valid(sound)` | Both | R7 | |
-| `UpdateSound` | | Later | R7 | Replace sound data by frame count in an existing clip. |
-| `UnloadWave` | | Later | R7 | Release caller-owned wave data independently of sound playback. |
+| `UpdateSound` | `update_sound(sound, data, frame_count)` | Both | R7 | Takes bytes in the format of `sound.stream`. An alias that is playing changes at its next start. |
+| `UnloadWave` | `unload_wave(wave)` | Both | R7 | |
 | `UnloadSound` | `unload_sound(sound)` | Both | R7 | |
 | `UnloadSoundAlias` | `unload_sound_alias(alias)` | Both | R7 | |
-| `ExportWave` | | Later | R7 | Write wave data to a file and report write failures. |
-| `ExportWaveAsCode` | | Later | R7 | Emit sample data and format information in a C header. |
+| `ExportWave` | `export_wave(wave, file_name)` | Both | R7 | WAV, QOA and raw samples. |
+| `ExportWaveAsCode` | `export_wave_as_code(wave, file_name)` | Both | R7 | Writes Jai code. |
 
 ## Short sounds and voice controls
 
@@ -59,11 +59,11 @@ Check a copy of the stereo fixture. Keeping only its final frame must yield the 
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `WaveCopy` | | Later | R7 | Copy the format and samples so edits leave the source intact. |
-| `WaveCrop` | | Later | R7 | Keep a selected range of complete sample frames. |
-| `WaveFormat` | | Later | R7 | Convert sample rate, bit depth, and channel count. |
-| `LoadWaveSamples` | | Later | R7 | Extract wave samples as a separately owned array of 32-bit floats. |
-| `UnloadWaveSamples` | | Later | R7 | Release the extracted array without freeing its source wave. |
+| `WaveCopy` | `wave_copy(wave)` | Both | R7 | |
+| `WaveCrop` | `wave_crop(*wave, init_frame, final_frame)` | Both | R7 | |
+| `WaveFormat` | `wave_format(*wave, sample_rate, sample_size, channels)` | Both | R7 | A filter of its own removes tones that a lower rate cannot hold. |
+| `LoadWaveSamples` | `load_wave_samples(wave)` | Both | R7 | |
+| `UnloadWaveSamples` | `array_free(samples)` | Jai | R7 | From `Basic`. |
 
 ## Streamed music
 
