@@ -126,7 +126,8 @@ the shader calls, the compiler, their values and textures, or how shapes and 3D
 shapes are drawn with a shader. Run the [mesh shader checks](scenarios/mesh-shaders.md)
 as well, and after changes to materials, mesh arrays or the bones of a model.
 Run the [shader translator checks](scenarios/shader-translator.md) after changing how
-GLSL is compiled or translated. They need no window.
+GLSL is compiled or translated. They need no window. To build the two shader DLLs again or
+to change their version, follow [their build](scenarios/shader-compiler.md).
 
 Run the [drawing mode checks](scenarios/drawing-modes.md) on Windows after
 changing the clip, blend modes, clears, kept render textures or the texture for
