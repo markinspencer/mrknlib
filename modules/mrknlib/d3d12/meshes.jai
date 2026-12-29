@@ -292,6 +292,11 @@ draw_shaded_mesh :: (call: Mesh_Draw, batch: Batch, copies: *D3D12_VERTEX_BUFFER
         copies.BufferLocation += bytes;
         copies.SizeInBytes -= bytes;
     }
+    draw_bound_mesh(*call, *batch);
+}
+
+draw_bound_mesh :: inline (call: *Mesh_Draw, batch: *Batch) {
+    commands := renderer.commands;
     ID3D12GraphicsCommandList_DrawIndexedInstanced(commands, call.index_count, batch.count, 0, 0, 0);
 }
 

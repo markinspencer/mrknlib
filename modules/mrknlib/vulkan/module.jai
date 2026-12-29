@@ -1110,7 +1110,11 @@ lost_textures :: (batches: [] Batch) -> error: string {
 prepare_pipelines :: (batches: [] Batch, shaders: Shader_Draws) -> error: string, harmless: bool {
     for *entry, i: batches {
         if !entry.count continue;
-        if entry.mesh && !entry.shader_setup && i && memcmp(entry, entry - 1, size_of(Batch)) == 0 continue;
+        if entry.mesh && i {
+            if entry.shader_setup {
+                if same_mesh_bindings(entry, shaders) continue;
+            } else if memcmp(entry, entry - 1, size_of(Batch)) == 0 continue;
+        }
         batch := entry.*;
         error: string;
         if batch.shader_setup {
@@ -1764,6 +1768,14 @@ record_batches :: (image: *Image, rgba: [4] u8, lists: Drawing_Lists, places: Up
     open := Open_Pass.{};
     wrote_target: bool;
     for *entry, i: batches {
+        if i && same_mesh_bindings(entry, lists.shaders) && mesh_draws[next_mesh].slot == mesh_draws[next_mesh - 1].slot {
+            setup := lists.shaders.setups[entry.shader_setup - 1];
+            bind_shader_values(find_shader(setup.shader_id, queued = true), setup);
+            draw_bound_mesh(*mesh_draws[next_mesh], entry);
+            next_mesh += 1;
+            native_draws.* += 1;
+            continue;
+        }
         batch := entry.*;
         open_pass_for(batch, image, rgba, *open);
         if batch.output_id wrote_target = true;

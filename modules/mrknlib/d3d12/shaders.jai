@@ -99,7 +99,9 @@ prepare_shaders :: (batches: [] Batch, draws: Shader_Draws) -> error: string, ha
     if !shaders.root error = create_shader_root_signature();
     if !error && !images.solid_texture.image error = prepare_solid_texture();
     if error return error, false;
-    for batch: batches if batch.shader_setup {
+    for *entry, i: batches if entry.shader_setup {
+        if i && same_mesh_bindings(entry, draws) continue;
+        batch := entry.*;
         shader := shader_of(batch, draws);
         for textures_of_setup(draws, batch.shader_setup) {
             if !shader.facts.cubes[it_index] || it.picture_id || images.black_cube.image continue;
@@ -135,14 +137,14 @@ use_shader_root :: () {
     for 0..SHADER_TEXTURES - 1 use_shader_picture(it, *renderer.images.solid_texture, .{});
 }
 
+shader_of :: (batch: Batch, draws: Shader_Draws) -> *Native_Shader {
+    return find_shader(draws.setups[batch.shader_setup - 1].shader_id, queued = true);
+}
+
 bind_shader :: (batch: Batch, draws: Shader_Draws, first_vertex: u32) {
     commands := renderer.commands;
     shader := shader_of(batch, draws);
-    address := renderer.shaders.values + cast(u64) draws.setups[batch.shader_setup - 1].first_value_byte;
-    for shader.facts.value_bytes {
-        ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(commands, xx (VALUES + it_index), address);
-        address += xx it;
-    }
+    bind_shader_values(shader, draws.setups[batch.shader_setup - 1]);
     if shader.code.reads_draw_start {
         start := translator.Draw_Start.{first_vertex = xx first_vertex};
         ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(commands, DRAW_START, size_of(translator.Draw_Start) / 4, *start, 0);
@@ -151,6 +153,14 @@ bind_shader :: (batch: Batch, draws: Shader_Draws, first_vertex: u32) {
         texture, sampling := shown_picture(shader, it_index, it, batch);
         if shader.facts.vertex_reads_textures move(texture, READ_BY_EVERY_STAGE);
         use_shader_picture(it_index, texture, sampling);
+    }
+}
+
+bind_shader_values :: (shader: *Native_Shader, setup: Shader_Setup) {
+    address := renderer.shaders.values + cast(u64) setup.first_value_byte;
+    for shader.facts.value_bytes {
+        ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(renderer.commands, xx (VALUES + it_index), address);
+        address += xx it;
     }
 }
 
@@ -206,10 +216,6 @@ find_shader :: (id: u64, queued := false) -> *Native_Shader {
     if !id || renderer.retiring return null;
     for * renderer.shaders.loaded if id == (ifx queued then it.queued_id else it.id) return it;
     return null;
-}
-
-shader_of :: (batch: Batch, draws: Shader_Draws) -> *Native_Shader {
-    return find_shader(draws.setups[batch.shader_setup - 1].shader_id, queued = true);
 }
 
 destroy_shader :: (shader: *Native_Shader) {

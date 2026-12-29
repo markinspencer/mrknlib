@@ -140,13 +140,18 @@ bind_shader :: (batch: Batch, draws: Shader_Draws, bound: *VkPipeline) -> error:
         vkCmdBindPipeline(renderer.commands, .GRAPHICS, pipeline);
         bound.* = pipeline;
     }
-    first_byte := cast(u32) setup.first_value_byte;
-    starts := u32.[first_byte, first_byte + cast(u32) shader.facts.value_bytes[0]];
-    vkCmdBindDescriptorSets(renderer.commands, .GRAPHICS, layout, 0, 1, *values, starts.count, starts.data);
+    bind_shader_values(shader, setup);
     if !shader.facts.texture_count return "";
     set, error := texture_set(shader, batch, draws);
     if !error vkCmdBindDescriptorSets(renderer.commands, .GRAPHICS, layout, 1, 1, *set, 0, null);
     return error;
+}
+
+bind_shader_values :: (shader: *Native_Shader, setup: Shader_Setup) {
+    using renderer.shader_resources;
+    first_byte := cast(u32) setup.first_value_byte;
+    starts := u32.[first_byte, first_byte + cast(u32) shader.facts.value_bytes[0]];
+    vkCmdBindDescriptorSets(renderer.commands, .GRAPHICS, layout, 0, 1, *values, starts.count, starts.data);
 }
 
 draw_shaded_mesh :: (batch: Batch, call: Mesh_Draw, copies: *VkDeviceSize) {
@@ -161,6 +166,10 @@ draw_shaded_mesh :: (batch: Batch, call: Mesh_Draw, copies: *VkDeviceSize) {
         vkCmdBindVertexBuffers(renderer.commands, SHADER_COPIES_PLACE, 1, *renderer.upload.buffer, copies);
         copies.* += cast(VkDeviceSize) batch.count * size_of(Shader_Instance);
     }
+    draw_bound_mesh(*call, *batch);
+}
+
+draw_bound_mesh :: inline (call: *Mesh_Draw, batch: *Batch) {
     vkCmdDrawIndexed(renderer.commands, call.index_count, batch.count, 0, 0, 0);
 }
 

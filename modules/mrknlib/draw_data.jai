@@ -105,6 +105,19 @@ textures_of_setup :: (draws: Shader_Draws, setup: u32) -> [] Shader_Texture {
     return array_view(draws.textures, first, last - first);
 }
 
+same_mesh_bindings :: (entry: *Batch, draws: Shader_Draws) -> bool {
+    if !entry.mesh || !entry.shader_setup || entry.instanced || entry.count != 1 || entry.clear_depth return false;
+    earlier := (entry - 1).*;
+    prior := earlier.shader_setup;
+    if !prior return false;
+    earlier.shader_setup = entry.shader_setup;
+    if memcmp(*earlier, entry, size_of(Batch)) return false;
+    if draws.setups[prior - 1].shader_id != draws.setups[entry.shader_setup - 1].shader_id return false;
+    before := textures_of_setup(draws, prior);
+    after := textures_of_setup(draws, entry.shader_setup);
+    return before.count == after.count && (!before.count || !memcmp(before.data, after.data, before.count * size_of(Shader_Texture)));
+}
+
 Effect :: struct {
     active: bool;
     parameters: [4] float32;

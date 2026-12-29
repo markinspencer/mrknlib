@@ -728,7 +728,15 @@ record_batches :: (lists: Drawing_Lists, views: *Vertex_Views, open: *Open_Outpu
     bound: *ID3D12PipelineState;
     bound_root: *ID3D12RootSignature;
     picture: Picture_Binding;
-    for batch: batches {
+    for *entry, i: batches {
+        if i && same_mesh_bindings(entry, lists.shaders) && mesh_draws[next_mesh].slot == mesh_draws[next_mesh - 1].slot {
+            bind_shader_values(shader_of(entry.*, lists.shaders), lists.shaders.setups[entry.shader_setup - 1]);
+            draw_bound_mesh(*mesh_draws[next_mesh], entry);
+            next_mesh += 1;
+            native_draws.* += 1;
+            continue;
+        }
+        batch := entry.*;
         open_output_for(batch, open);
         if !batch.count {
             clear_output(batch, open);
