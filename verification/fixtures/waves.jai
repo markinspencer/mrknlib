@@ -1,0 +1,301 @@
+#import "Basic"()(MEMORY_DEBUGGER = true);
+#import "Math";
+#import "String";
+Library :: #import "mrknlib";
+using Library;
+#load "wave_bytes.jai";
+
+require :: (condition: bool, format: string, args: ..Any) {
+    if condition return;
+    print("FAIL %\n", tprint(format, ..args));
+    exit(1);
+}
+
+live_allocations :: () -> s64 {
+    report := make_leak_report(.{scan_global_memory_to_remove_leaks = false, scan_leaks_to_combine = false});
+    defer deinit(*report);
+    count: s64;
+    for report.sorted_summaries count += it.count;
+    return count;
+}
+
+wave_of :: (samples: [] $Sample, sample_rate: u32, channels: u32) -> Wave {
+    bytes := [] u8.{samples.count * size_of(Sample), xx samples.data};
+    return .{cast(u32) samples.count / channels, sample_rate, size_of(Sample) * 8, channels, bytes, .{}};
+}
+
+copy_of :: (wave: Wave) -> Wave {
+    copy, error := wave_copy(wave);
+    require(!error, "a wave could not be copied: %", error);
+    return copy;
+}
+
+samples_of :: (wave: Wave, $Sample: Type) -> [] Sample {
+    return .{wave.data.count / size_of(Sample), xx wave.data.data};
+}
+
+require_samples :: (label: string, wave: Wave, sample_rate: s64, channels: s64, expected: [] $Sample) {
+    require(is_wave_valid(wave) && wave.sample_size == size_of(Sample) * 8 && wave.sample_rate == sample_rate && wave.channels == channels,
+        "% gives % bits, % Hz and % channels", label, wave.sample_size, wave.sample_rate, wave.channels);
+    samples := samples_of(wave, Sample);
+    require(samples.count == expected.count && wave.frame_count * channels == expected.count,
+        "% gives % frames and % samples", label, wave.frame_count, samples.count);
+    for expected require(samples[it_index] == it, "% has % instead of % at sample %", label, samples[it_index], it, it_index);
+}
+
+load :: (label: string, file_type: string, bytes: [] u8) -> Wave {
+    wave, error := load_wave_from_memory(file_type, bytes);
+    require(!error, "% gives \"%\"", label, error);
+    return wave;
+}
+
+require_refused :: (label: string, file_type: string, bytes: [] u8, reason := "") {
+    before := live_allocations();
+    wave, error := load_wave_from_memory(file_type, bytes);
+    require(error && (!reason || contains(error, reason)), "% gives \"%\" without \"%\"", label, error, reason);
+    require(!is_wave_valid(wave) && !wave.data, "% gives a wave with % bytes", label, wave.data.count);
+    after := live_allocations();
+    require(after == before, "% leaves % allocations", label, after - before);
+}
+
+check_files :: () {
+    wav := load("a WAV file", "wav", cast([] u8) WAV_FILE);
+    require_samples("a WAV file", wav, 8000, 1, WAV_SAMPLES);
+    unload_wave(wav);
+
+    qoa := load("a QOA file", ".QOA", QOA_FILE);
+    require_samples("a QOA file", qoa, 8000, 1, QOA_SAMPLES);
+    unload_wave(qoa);
+
+    curves: [200] s16;
+    for frame: 0..99 {
+        curves[frame * 2] = xx (frame * frame - 3000);
+        curves[frame * 2 + 1] = xx (500 - 7 * frame);
+    }
+    flac := load("a FLAC file with a wrong name", "wav", FLAC_FILE);
+    require_samples("a FLAC file", flac, 22050, 2, curves);
+    unload_wave(flac);
+
+    require_refused("no bytes", "wav", .[], "no bytes");
+    require_refused("text", "txt", cast([] u8) "This text is no sound.", "known sound file");
+    require_refused("text with the name of a WAV file", "wav", cast([] u8) "This text is no sound.", "WAV");
+    require_refused("an MP3 file", ".mp3", cast([] u8) "\xff\xfb\x90\x64", "MP3");
+    require_refused("an OGG file", ".ogg", cast([] u8) "OggS\0\x02", "OGG");
+    print("Files\n");
+}
+
+check_damage :: () {
+    names :: string.["wav", "qoa", "flac"];
+    files := [] u8.[cast([] u8) WAV_FILE, QOA_FILE, FLAC_FILE];
+    for file, index: files for 0..file.count - 1 {
+        require_refused(tprint("a % file cut to % bytes", names[index], it), names[index], array_view(file, 0, it));
+        reset_temporary_storage();
+    }
+    FIRST_FRAME :: 42;
+    damaged := array_copy(cast([] u8) FLAC_FILE);
+    defer array_free(damaged);
+    for FIRST_FRAME..damaged.count - 1 for bit: 0..7 {
+        damaged[it] ^= cast(u8) (1 << bit);
+        require_refused(tprint("a FLAC file with bit % of byte % changed", bit, it), "flac", damaged);
+        damaged[it] ^= cast(u8) (1 << bit);
+        reset_temporary_storage();
+    }
+    print("Damaged files\n");
+}
+
+check_editing :: () {
+    frames := s16.[1, -1, 2, -2, 3, -3, 4, -4];
+    source := wave_of(frames, 44100, 2);
+    wave := copy_of(source);
+    defer unload_wave(wave);
+    samples_of(wave, s16)[0] = 9;
+    require(frames[0] == 1, "a copy shares its samples");
+    samples_of(wave, s16)[0] = 1;
+
+    ok, error := wave_crop(*source, 0, 1);
+    require(!ok && contains(error, "wave_copy") && source.frame_count == 4, "a borrowed wave was cropped: %", error);
+    for part: [2] s64.[.[-1, 2], .[2, 2], .[3, 1], .[0, 5]] {
+        ok, error = wave_crop(*wave, part[0], part[1]);
+        require(!ok && error && wave.frame_count == 4, "frames % to % were cropped", part[0], part[1]);
+    }
+    ok, error = wave_crop(*wave, 1, 3);
+    require(ok, error);
+    require_samples("a cropped wave", wave, 44100, 2, s16.[2, -2, 3, -3]);
+
+    invalid := source;
+    require(is_wave_valid(source), "a wave with four frames is not valid");
+    invalid.data.count -= 1;
+    require(!is_wave_valid(invalid), "a wave with a missing byte is valid");
+    invalid = source;
+    invalid.sample_size = 24;
+    require(!is_wave_valid(invalid) && !is_wave_valid(.{}), "a wave with 24 bits or an empty wave is valid");
+    print("Editing\n");
+}
+
+check_samples :: () {
+    EXPECTED :: float32.[-1, 0, 0.5];
+    bytes, shorts, floats := u8.[0, 128, 192], s16.[-32768, 0, 16384], EXPECTED;
+    for Wave.[wave_of(bytes, 8000, 1), wave_of(shorts, 8000, 1), wave_of(floats, 8000, 1)] {
+        samples, error := load_wave_samples(it);
+        require(!error && samples.count == EXPECTED.count, "% bits give % samples: %", it.sample_size, samples.count, error);
+        for samples require(it == EXPECTED[it_index], "sample % is % instead of %", it_index, it, EXPECTED[it_index]);
+        array_free(samples);
+    }
+    print("Samples\n");
+}
+
+check_formats :: () {
+    shorts := s16.[-32768, -256, 0, 32512];
+    wave := copy_of(wave_of(shorts, 8000, 1));
+    defer unload_wave(wave);
+    change :: (wave: *Wave, sample_rate: s64, sample_size: s64, channels: s64) {
+        ok, error := wave_format(wave, sample_rate, sample_size, channels);
+        require(ok, "% Hz, % bits and % channels give \"%\"", sample_rate, sample_size, channels, error);
+    }
+    change(*wave, 8000, 8, 1);
+    require_samples("16 to 8 bits", wave, 8000, 1, u8.[0, 127, 128, 255]);
+    change(*wave, 8000, 16, 1);
+    require_samples("8 to 16 bits", wave, 8000, 1, shorts);
+    change(*wave, 8000, 32, 1);
+    require_samples("16 to 32 bits", wave, 8000, 1, float32.[-1, -0.0078125, 0, 0.9921875]);
+    change(*wave, 8000, 32, 2);
+    require_samples("one to two channels", wave, 8000, 2, float32.[-1, -1, -0.0078125, -0.0078125, 0, 0, 0.9921875, 0.9921875]);
+
+    pairs := s16.[100, 300, -100, -300, 32767, 32767, -32768, 32767];
+    stereo := copy_of(wave_of(pairs, 8000, 2));
+    defer unload_wave(stereo);
+    change(*stereo, 8000, 16, 1);
+    require_samples("two channels to one", stereo, 8000, 1, s16.[200, -200, 32767, -1]);
+
+    borrowed := wave_of(shorts, 8000, 1);
+    ok, error := wave_format(*borrowed, 8000, 8, 1);
+    require(!ok && contains(error, "wave_copy") && borrowed.sample_size == 16, "a borrowed wave was changed: %", error);
+    for refused: [3] s64.[.[0, 16, 1], .[8000, 24, 1], .[8000, 16, 0]] {
+        ok, error = wave_format(*stereo, refused[0], refused[1], refused[2]);
+        require(!ok && error && stereo.frame_count == 4, "% gives a wave", refused);
+    }
+    print("Formats\n");
+}
+
+tone :: (frequency: float64, sample_rate: s64, frames: s64) -> [] float32 {
+    samples := NewArray(frames, float32);
+    for * samples it.* = cast(float32) (0.5 * sin(TAU * frequency * it_index / sample_rate));
+    return samples;
+}
+
+check_rate :: (frequency: float64, from: s64, to: s64, remains: bool) {
+    TENTH :: 10;
+    source := tone(frequency, from, from / TENTH);
+    expected := tone(frequency, to, to / TENTH);
+    defer { array_free(source); array_free(expected); }
+    wave := copy_of(wave_of(source, xx from, 1));
+    defer unload_wave(wave);
+    ok, error := wave_format(*wave, to, 32, 1);
+    require(ok && wave.sample_rate == to && wave.frame_count == expected.count, "% to % Hz give % frames: %", from, to, wave.frame_count, error);
+
+    edge := expected.count / 4;
+    samples := samples_of(wave, float32);
+    for edge..expected.count - edge {
+        wanted := ifx remains then expected[it] else 0;
+        require(abs(samples[it] - wanted) < 0.001, "a tone of % Hz from % to % Hz has % instead of % at frame %",
+            frequency, from, to, samples[it], wanted, it);
+    }
+}
+
+check_rates :: () {
+    check_rate(1000, 48000, 8000, true);
+    check_rate(5000, 48000, 8000, false);
+    check_rate(3000, 8000, 48000, true);
+    check_rate(10000, 44100, 48000, true);
+    check_rate(10000, 48000, 44100, true);
+    print("Sample rates\n");
+}
+
+Saved :: struct {
+    path: string;
+    bytes: string;
+    accepts := true;
+}
+
+check_exports :: () {
+    save :: (path: string, bytes: [] u8, user_data: *void) -> bool {
+        saved := cast(*Saved) user_data;
+        saved.path = tprint("%", path);
+        saved.bytes = tprint("%", cast(string) bytes);
+        return saved.accepts;
+    }
+    saved: Saved;
+    set_save_file_data_callback(save, *saved);
+    defer set_save_file_data_callback(null);
+
+    wave := wave_of(WAV_SAMPLES, 8000, 1);
+    ok, error := export_wave(wave, "four.wav");
+    require(ok && saved.path == "four.wav" && saved.bytes == WAV_FILE, "four.wav has % bytes: %", saved.bytes.count, error);
+    ok, error = export_wave(wave, "four.raw");
+    require(ok && saved.bytes == cast(string) wave.data, "four.raw has % bytes: %", saved.bytes.count, error);
+
+    floats := float32.[0.25, -1, 1];
+    ok, error = export_wave(wave_of(floats, 48000, 3), "floats.wav");
+    float_wave := load("the exported floats", "wav", cast([] u8) saved.bytes);
+    require_samples("the exported floats", float_wave, 48000, 3, s16.[8191, -32768, 32767]);
+    unload_wave(float_wave);
+
+    ONE_PERCENT :: 328;
+    curve: [6000] s16;
+    for * curve it.* = cast(s16) (16384 * sin(TAU * 440 * it_index / 44100));
+    ok, error = export_wave(wave_of(curve, 44100, 1), "tone.qoa");
+    qoa_wave := load("the exported QOA file", "qoa", cast([] u8) saved.bytes);
+    require(ok && qoa_wave.frame_count == curve.count && qoa_wave.sample_rate == 44100, "tone.qoa gives % frames", qoa_wave.frame_count);
+    for samples_of(qoa_wave, s16) {
+        require(abs(cast(s64) it - curve[it_index]) < ONE_PERCENT, "tone.qoa has % instead of % at frame %", it, curve[it_index], it_index);
+    }
+    unload_wave(qoa_wave);
+
+    ok, error = export_wave(wave_of(floats, 48000, 1), "floats.qoa");
+    require(!ok && contains(error, "wave_format"), "samples with 32 bits became a QOA file: %", error);
+    ok, error = export_wave(wave, "four.mp3");
+    require(!ok && contains(error, ".wav"), "four.mp3 was written: %", error);
+    ok, error = export_wave(.{}, "empty.wav");
+    require(!ok && error, "an empty wave was written");
+    saved.accepts = false;
+    ok, error = export_wave(wave, "four.wav");
+    require(!ok && error, "a declined write reported success");
+    print("Exports\n");
+}
+
+exported_source :: () -> string {
+    save :: (path: string, text: string, user_data: *void) -> bool {
+        (cast(*string) user_data).* = copy_string(text);
+        return true;
+    }
+    source: string;
+    set_save_file_text_callback(save, *source);
+    defer set_save_file_text_callback(null);
+    export_wave_as_code(wave_of(WAV_SAMPLES, 8000, 1), "art/four steps.jai");
+    return source;
+}
+
+check_compiled_wave :: () {
+    require_samples("the compiled wave", FOUR_STEPS_WAVE, 8000, 1, WAV_SAMPLES);
+    print("Compiled wave\n");
+}
+
+main :: () {
+    set_trace_log_level(.NONE);
+    reset_temporary_storage();
+    before := live_allocations();
+    check_files();
+    check_damage();
+    check_editing();
+    check_samples();
+    check_formats();
+    check_rates();
+    check_exports();
+    check_compiled_wave();
+    reset_temporary_storage();
+    after := live_allocations();
+    require(after == before, "the checks leave % allocations", after - before);
+    print("PASS waves\n");
+}
+
+#insert #run exported_source();
