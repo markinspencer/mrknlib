@@ -1,0 +1,391 @@
+#import "Basic"()(MEMORY_DEBUGGER = true);
+#import "Math";
+Temporary :: #import "Extensions/File";
+Library :: #import "mrknlib";
+using Library;
+#load "fonts/exported.jai";
+
+NOTO_SANS :: "assets/fonts/noto-sans/NotoSans-Regular.ttf";
+TITLE :: "mrknlib fonts";
+WIDTH :: 320;
+HEIGHT :: 200;
+PAPER :: Color.{40, 60, 90, 255};
+PURE_RED :: Color.{255, 0, 0, 255};
+PURE_GREEN :: Color.{0, 255, 0, 255};
+PURE_BLUE :: Color.{0, 0, 255, 255};
+PURE_WHITE :: Color.{255, 255, 255, 255};
+
+folder: Temporary.Temp_Dir;
+
+require :: (condition: bool, format: string, args: ..Any) {
+    if condition return;
+    print("FAIL %\n", tprint(format, ..args));
+    Temporary.remove_temp_dir(*folder);
+    exit(1);
+}
+
+live_allocations :: () -> s64 {
+    report := make_leak_report(.{scan_global_memory_to_remove_leaks = false, scan_leaks_to_combine = false});
+    defer deinit(*report);
+    count: s64;
+    for report.sorted_summaries count += it.count;
+    return count;
+}
+
+same_place :: (a: Rectangle, b: Rectangle) -> bool {
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+}
+
+check_characters :: () {
+    LETTER_A :: 65;
+    LETTER_B :: 66;
+    SNOWMAN :: 0x2603;
+    font, error := load_font(NOTO_SANS, 32, .[LETTER_B, SNOWMAN, LETTER_A, LETTER_B]);
+    require(!error, error);
+    require(font.glyphs.count == 2, "the characters B, snowman, A, B give % glyphs", font.glyphs.count);
+    require(font.glyphs[0].value == LETTER_B && font.glyphs[1].value == LETTER_A, "B, snowman, A, B give % and %", font.glyphs[0].value, font.glyphs[1].value);
+    require(get_glyph_index(font, LETTER_A) == 1, "A has the number %", get_glyph_index(font, LETTER_A));
+    require(get_glyph_info(font, SNOWMAN).value == LETTER_B, "without ? a missing character shows %", get_glyph_info(font, SNOWMAN).value);
+    unload_font(font);
+
+    font, error = load_font(NOTO_SANS, 32, .[SNOWMAN]);
+    require(error.count > 0 && font.id == get_font_default().id, "a font without the wanted characters gives %", font.id);
+    question := get_font_default().glyphs[get_glyph_index(get_font_default(), SNOWMAN)].value;
+    require(question == #char "?", "the built-in font shows % for a missing character", question);
+    print("Wanted characters\n");
+}
+
+check_distance_glyphs :: (bytes: [] u8) {
+    SIZE :: 32;
+    ASCENT_AND_DESCENT :: 1069 + 293;
+    LEFT_EDGE :: 85;
+    RIGHT_EDGE :: 173;
+    PADDING :: 4;
+    EDGE_VALUE :: 128;
+    VALUE_PER_PIXEL :: 64;
+    TOLERANCE :: 1.5;
+    glyphs, error := load_font_data(bytes, SIZE, .[#char "l"], .SDF);
+    require(!error && glyphs.count == 1, "SDF glyphs give %", error);
+    defer unload_font_data(glyphs);
+    glyph := glyphs[0];
+    scale := cast(float32) SIZE / ASCENT_AND_DESCENT;
+    left, right := LEFT_EDGE * scale, RIGHT_EDGE * scale;
+    require(glyph.offset_x == cast(s32) floor(left) - PADDING + 1 || glyph.offset_x == cast(s32) floor(left) - PADDING,
+            "the SDF glyph starts at %", glyph.offset_x);
+    middle := cast(s64) (glyph.image.height / 2 * glyph.image.width);
+    for x: 0..glyph.image.width - 1 {
+        center := cast(float32) (glyph.offset_x + x) + 0.5;
+        distance := min(center - left, right - center);
+        expected := clamp(EDGE_VALUE + VALUE_PER_PIXEL * distance, 0, 255);
+        value := cast(float32) glyph.image.data[middle + x];
+        too_far := abs(distance) >= 2;
+        require(abs(value - expected) <= TOLERANCE || (too_far && value == 0), "SDF column % is % instead of %", x, value, expected);
+    }
+    print("SDF glyphs\n");
+}
+
+check_bitmap_glyphs :: (bytes: [] u8) {
+    THRESHOLD :: 80;
+    smooth, error := load_font_data(bytes, 20, .[], .DEFAULT);
+    require(!error, error);
+    hard: [] GlyphInfo;
+    hard, error = load_font_data(bytes, 20, .[], .BITMAP);
+    require(!error && hard.count == smooth.count, "BITMAP gives % glyphs and \"%\"", hard.count, error);
+    for smooth for value, pixel: it.image.data {
+        expected: u8 = ifx value < THRESHOLD then 0 else 255;
+        actual := hard[it_index].image.data[pixel];
+        require(actual == expected, "coverage % of character % becomes %", value, it.value, actual);
+    }
+    unload_font_data(smooth);
+    unload_font_data(hard);
+    print("BITMAP glyphs\n");
+}
+
+check_atlas :: (bytes: [] u8) {
+    SIZE :: 24;
+    glyphs, error := load_font_data(bytes, SIZE, .[], .DEFAULT);
+    require(!error, error);
+    defer unload_font_data(glyphs);
+    for padding: int.[0, 1, 4] for pack_method: 0..1 {
+        atlas, recs, atlas_error := gen_image_font_atlas(glyphs, SIZE, padding, pack_method);
+        require(!atlas_error && recs.count == glyphs.count, "the atlas gives % places and \"%\"", recs.count, atlas_error);
+        for recs {
+            glyph := glyphs[it_index];
+            require(it.width == xx glyph.image.width && it.height == xx glyph.image.height, "glyph % has the place %", glyph.value, it);
+            if !it.width || !it.height continue;
+            left, top := cast(s64) it.x - padding, cast(s64) it.y - padding;
+            right, bottom := cast(s64) (it.x + it.width) + padding, cast(s64) (it.y + it.height) + padding;
+            require(left >= 0 && top >= 0 && right <= atlas.width && bottom <= atlas.height, "glyph % lies outside at %", glyph.value, it);
+            for y: top..bottom - 1 for x: left..right - 1 {
+                inside := x >= left + padding && x < right - padding && y >= top + padding && y < bottom - padding;
+                expected: u8 = ifx inside then glyph.image.data[(y - top - padding) * glyph.image.width + x - left - padding] else 0;
+                color := get_image_color(atlas, xx x, xx y);
+                corner := x >= atlas.width - 3 && y >= atlas.height - 3;
+                require(color.a == expected || corner, "method % with padding % shows alpha % instead of % around character %", pack_method, padding, color.a, expected, glyph.value);
+            }
+        }
+        array_free(recs);
+        unload_image(atlas);
+    }
+    print("Atlas in rows and packed tightly\n");
+}
+
+picture_of_letters :: () -> Image {
+    KEY :: Library.MAGENTA;
+    image := gen_image_color(12, 11, KEY);
+    image_draw_rectangle(*image, 1, 1, 2, 4, PURE_RED);
+    image_draw_rectangle(*image, 4, 1, 3, 4, PURE_GREEN);
+    image_draw_rectangle(*image, 1, 6, 2, 4, PURE_BLUE);
+    image_draw_rectangle(*image, 3, 6, 2, 4, PURE_WHITE);
+    return image;
+}
+
+check_picture_font :: () -> Font {
+    image := picture_of_letters();
+    defer unload_image(image);
+    font, error := load_font_from_image(image, Library.MAGENTA, #char "A");
+    require(!error, error);
+    RECS :: Rectangle.[.{1, 1, 2, 4}, .{4, 1, 3, 4}, .{1, 6, 4, 4}];
+    require(font.base_size == 4 && font.glyphs.count == 3, "the picture gives the size % and % characters", font.base_size, font.glyphs.count);
+    for RECS require(same_place(font.recs[it_index], it) && font.glyphs[it_index].value == #char "A" + it_index, "character % of the picture is % at %", it_index, font.glyphs[it_index].value, font.recs[it_index]);
+    area := measure_text(font, "ABC", 8, 0);
+    require(area.x == 18 && area.y == 8, "ABC measures %", area);
+    return font;
+}
+
+FNT_WITH_TWO_PAGES :: #string FNT
+info face="Two pages" size=6 bold=0 italic=0
+common lineHeight=6 base=5 scaleW=8 scaleH=8 pages=2 packed=0
+page id=0 file="first.png"
+page id=1 file="second.png"
+chars count=2
+char id=65 x=1 y=2 width=3 height=2 xoffset=0 yoffset=1 xadvance=4 page=0 chnl=15
+char id=66 x=4 y=5 width=2 height=3 xoffset=1 yoffset=2 xadvance=5 page=1 chnl=15
+FNT
+
+in_folder :: (name: string) -> string {
+    return tprint("%/%", folder.path, name);
+}
+
+save_page :: (name: string, x: int, y: int, width: int, height: int, color: Color) {
+    image := gen_image_color(8, 8, BLANK);
+    image_draw_rectangle(*image, x, y, width, height, color);
+    ok, error := export_image(image, in_folder(name));
+    require(ok, error);
+    unload_image(image);
+}
+
+check_fnt_font :: () -> Font {
+    save_page("first.png", 1, 2, 3, 2, PURE_RED);
+    save_page("second.png", 4, 5, 2, 3, PURE_GREEN);
+    saved, unsaved := save_file_text(in_folder("two.fnt"), FNT_WITH_TWO_PAGES);
+    require(saved, unsaved);
+
+    font, error := load_font(in_folder("two.fnt"));
+    require(!error, error);
+    require(font.base_size == 6 && font.glyphs.count == 2, "the FNT file gives the size % and % characters", font.base_size, font.glyphs.count);
+    b := get_glyph_info(font, 66);
+    require(b.offset_x == 1 && b.offset_y == 2 && b.advance_x == 5 && b.image.width == 2 && b.image.height == 3, "B of the FNT file is %", b);
+    require(color_is_equal(get_image_color(b.image, 1, 2), PURE_GREEN), "the picture of B has the color %", get_image_color(b.image, 1, 2));
+    area := measure_text(font, "AB", 6, 0);
+    require(area.x == 9, "AB of the FNT file is % wide", area.x);
+
+    only_b:, error = load_font(in_folder("two.fnt"), 32, .[66]);
+    require(!error && only_b.glyphs.count == 1 && only_b.glyphs[0].value == 66 && only_b.base_size == 6, "only B gives % characters and \"%\"", only_b.glyphs.count, error);
+    unload_font(only_b);
+    print("FNT files with two pages\n");
+    return font;
+}
+
+check_export :: () {
+    source := picture_of_letters();
+    defer unload_image(source);
+    original := load_font_from_image(source, Library.MAGENTA, #char "A");
+    defer unload_font(original);
+    before := live_allocations();
+    copy, error := load_letters_2_font();
+    require(!error && is_font_valid(copy) && !copy.id, "the compiled font gives \"%\"", error);
+    require(copy.base_size == original.base_size && copy.glyphs.count == original.glyphs.count, "the compiled font has the size % and % characters", copy.base_size, copy.glyphs.count);
+    for original.glyphs {
+        glyph, rec := copy.glyphs[it_index], copy.recs[it_index];
+        same_picture := cast(string) glyph.image.data == cast(string) it.image.data;
+        require(glyph.value == it.value && same_place(rec, original.recs[it_index]) && same_picture, "character % of the compiled font is % at %", it.value, glyph.value, rec);
+    }
+    unload_font(copy);
+    after := live_allocations();
+    require(after == before, "the compiled font leaves % allocations", after - before);
+    print("Compiled font\n");
+}
+
+open :: () {
+    ok, error := init_window(WIDTH, HEIGHT, TITLE);
+    require(ok, error);
+}
+
+begin :: () {
+    ok, error := begin_drawing();
+    require(ok, error);
+    clear_background(PAPER);
+}
+
+write :: (font: Font, text: string, x: float32, y: float32, size: float32) {
+    ok, error := draw_text(font, text, .{x, y}, size, 0, PURE_WHITE);
+    require(ok, "\"%\" was not drawn: %", text, error);
+}
+
+finish :: () -> Image {
+    ok, error := end_drawing();
+    require(ok, error);
+    shown:, error = load_image_from_screen();
+    require(shown.width == WIDTH && shown.height == HEIGHT, "the window shows %x%: %", shown.width, shown.height, error);
+    return shown;
+}
+
+expect :: (shown: Image, x: s32, y: s32, expected: Color, what: string, tolerance := 0) {
+    actual := get_image_color(shown, x, y);
+    off := max(abs(cast(s64) actual.r - expected.r), abs(cast(s64) actual.g - expected.g), abs(cast(s64) actual.b - expected.b));
+    require(off <= tolerance, "% at %, % is % instead of %", what, x, y, actual, expected);
+}
+
+expect_letters :: (picture: Font, fnt: Font, smooth: Font) {
+    begin();
+    write(picture, "AB\nC", 10, 10, 8);
+    write(fnt, "AB", 60, 10, 12);
+    write(smooth, "C", 100, 10, 32);
+    shown := finish();
+    defer unload_image(shown);
+    expect(shown, 13, 17, PURE_RED, "A of the picture");
+    expect(shown, 14, 10, PURE_GREEN, "B of the picture");
+    expect(shown, 20, 10, PAPER, "the paper beside B");
+    expect(shown, 13, 20, PURE_BLUE, "the left half of C");
+    expect(shown, 14, 27, PURE_WHITE, "the right half of C");
+    expect(shown, 60, 12, PURE_RED, "A of the FNT file");
+    expect(shown, 60, 11, PAPER, "the paper above A");
+    expect(shown, 70, 14, PURE_GREEN, "B of the FNT file");
+    expect(shown, 73, 19, PURE_GREEN, "the last pixel of B");
+    expect(shown, 74, 19, PAPER, "the paper beside B of the FNT file");
+    MIXED :: Color.{143, 143, 255, 255};
+    expect(shown, 116, 26, MIXED, "the middle of C with .BILINEAR", tolerance = 2);
+    edge := get_image_color(shown, 100, 26);
+    require(edge.r <= PAPER.r, "the key color shows at the edge of C: %", edge);
+}
+
+check_smaller_levels :: () {
+    KEY :: Library.MAGENTA;
+    image := gen_image_color(18, 18, KEY);
+    defer unload_image(image);
+    for y: 0..15 for x: 0..15 {
+        image_draw_pixel(*image, 1 + x, 1 + y, ifx (x + y) & 1 then PURE_WHITE else BLACK);
+    }
+    font, error := load_font_from_image(image, KEY, #char "A");
+    require(!error, error);
+    defer unload_font(font);
+    ok:, error = gen_texture_mipmaps(*font.texture);
+    require(ok && font.texture.mipmaps > 1, "the font has % levels: %", font.texture.mipmaps, error);
+    ok, error = set_texture_filter(font.texture, .TRILINEAR);
+    require(ok, error);
+    begin();
+    write(font, "A", 20, 20, 4);
+    shown := finish();
+    defer unload_image(shown);
+    expect(shown, 21, 21, .{128, 128, 128, 255}, "a small checkerboard with .TRILINEAR", tolerance = 2);
+    expect(shown, 22, 22, .{128, 128, 128, 255}, "a small checkerboard with .TRILINEAR", tolerance = 2);
+}
+
+own_font :: (bytes: [] u8, size: s32) -> Font {
+    glyphs, error := load_font_data(bytes, size, .[], .DEFAULT);
+    require(!error, error);
+    font := Font.{base_size = size, glyphs = glyphs};
+    atlas: Image;
+    atlas, font.recs, error = gen_image_font_atlas(glyphs, size, 2, 1);
+    require(!error, error);
+    font.texture, error = load_texture_from_image(atlas);
+    require(!error, error);
+    unload_image(atlas);
+    return font;
+}
+
+check_own_font :: (bytes: [] u8) {
+    SIZE :: 24;
+    loaded, error := load_font(NOTO_SANS, SIZE);
+    require(!error, error);
+    defer unload_font(loaded);
+    before := live_allocations();
+    own := own_font(bytes, SIZE);
+    require(is_font_valid(own) && measure_text(own, "AVA é", SIZE, 1) == measure_text(loaded, "AVA é", SIZE, 1), "an own font measures %", measure_text(own, "AVA é", SIZE, 1));
+    pictures: [2] Image;
+    for Font.[loaded, own] {
+        begin();
+        write(it, "Own é font\n123", 10, 10, SIZE * 2);
+        pictures[it_index] = finish();
+    }
+    require(cast(string) pictures[0].data == cast(string) pictures[1].data, "an own font draws another picture than load_font");
+    for pictures unload_image(it);
+
+    copy := own;
+    ok:, error = unload_font(own);
+    require(ok, error);
+    after := live_allocations();
+    require(after == before, "unload_font leaves % allocations of an own font", after - before);
+    ok, error = unload_font(copy);
+    require(!ok && error.count > 0 && !is_font_valid(copy), "a second unload_font of an own font gives \"%\"", error);
+    begin();
+    ok, error = draw_text(copy, "x", .{10, 10}, SIZE, 0);
+    require(!ok && error.count > 0, "an unloaded own font was drawn");
+    end_drawing();
+    print("Own font\n");
+}
+
+check_built_in_texture :: () {
+    default := get_font_default();
+    image, error := load_image_from_texture(default.texture);
+    require(!error && image.width == default.texture.width && image.height == default.texture.height, "the built-in texture gives \"%\"", error);
+    defer unload_image(image);
+    rec := get_glyph_atlas_rec(default, #char "A");
+    glyph := get_glyph_info(default, #char "A");
+    for y: 0..glyph.image.height - 1 for x: 0..glyph.image.width - 1 {
+        seen, expected := get_image_color(image, cast(s32) rec.x + x, cast(s32) rec.y + y), get_image_color(glyph.image, x, y);
+        require(seen.a == expected.a, "pixel %, % of A has the alpha % in the texture and % in the glyph", x, y, seen.a, expected.a);
+    }
+    ok:, error = unload_texture(default.texture);
+    require(!ok && error.count > 0 && is_texture_valid(default.texture), "unload_texture freed the built-in font");
+    print("Texture of the built-in font\n");
+}
+
+main :: () {
+    failure: Temporary.Fs_Failure;
+    folder, failure = Temporary.make_temp_dir("mrknlib-more-fonts-");
+    require(!Temporary.failed(failure), "the fixture could not make a folder");
+    bytes, unreadable := load_file_data(NOTO_SANS);
+    require(!unreadable, unreadable);
+
+    check_characters();
+    check_distance_glyphs(bytes);
+    check_bitmap_glyphs(bytes);
+    check_atlas(bytes);
+    fnt := check_fnt_font();
+    picture, smooth := check_picture_font(), check_picture_font();
+    textures := u64.[fnt.texture.id, picture.texture.id, smooth.texture.id];
+    for textures require(it != 0, "a font without a window has no texture");
+
+    open();
+    ok, error := set_texture_filter(smooth.texture, .BILINEAR);
+    require(ok, error);
+    expect_letters(picture, fnt, smooth);
+    check_smaller_levels();
+    check_own_font(bytes);
+    check_built_in_texture();
+    check_export();
+    close_window();
+    open();
+    expect_letters(picture, fnt, smooth);
+    print("Same fonts in two windows\n");
+    for Font.[fnt, picture, smooth] {
+        ok, error = unload_font(it);
+        require(ok, error);
+    }
+    close_window();
+    array_free(bytes);
+    Temporary.remove_temp_dir(*folder);
+    print("PASS fonts\n");
+}

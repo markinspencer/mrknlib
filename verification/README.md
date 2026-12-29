@@ -91,6 +91,7 @@ them shows a window.
 | UTF-8, changing and splitting texts | [Characters and strings](scenarios/strings.md) |
 | File contents | [Files](scenarios/files.md) |
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
+| Font files, pictures as fonts, chosen characters, glyphs, SDF, filters | [Fonts](scenarios/fonts.md) |
 | Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
 | Compression, Base64, checksums, buffers | [Codecs](scenarios/codecs.md) |
 | Own shaders in the form for Direct3D 12 | [Shader translator](scenarios/shader-translator.md) |
