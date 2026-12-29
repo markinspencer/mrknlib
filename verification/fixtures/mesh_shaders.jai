@@ -237,6 +237,45 @@ draw_square :: (material: Material, x: int, y: int, width: int, height: int, dis
     accept(#code draw_mesh(quad, material, place(xx x, xx y, xx width, xx height, distance)));
 }
 
+check_updates_after_release :: () {
+    small := float32.[0, 0, 0, 0.25, 0, 0, 0.25, 0.25, 0, 0, 0.25, 0];
+    kept := square();
+    released := square();
+    material := material_with(swap, PURE_GREEN);
+    start_frame();
+    begin_view();
+    draw_square(material, 10, 10, 100, 100);
+    end_view();
+    accept(#code update_mesh_buffer(quad, .POSITION, small, 0));
+    accept(#code end_drawing());
+
+    replacement := square();
+    start_frame();
+    begin_view();
+    accept(#code draw_mesh(released, material, place(10, 10, 100, 100)));
+    end_view();
+    accept(#code end_drawing());
+    accept(#code unload_mesh(released));
+
+    start_frame();
+    begin_view();
+    draw_square(material, 10, 10, 100, 100);
+    accept(#code update_mesh_buffer(quad, .POSITION, CORNERS, 0));
+    draw_square(material, 120, 10, 100, 100);
+    accept(#code draw_mesh(kept, material, place(230, 10, 20, 20)));
+    accept(#code draw_mesh(replacement, material, place(260, 10, 20, 20)));
+    refuse("Provide an uploaded mesh. This one was never uploaded or is already unloaded.",
+           #code draw_mesh(.{vertex_count = 4, triangle_count = 2}, material, place(300, 10, 20, 20)));
+    end_view();
+    paint(*expected, 10, 85, 25, 25, PURE_GREEN);
+    paint(*expected, 120, 10, 100, 100, PURE_GREEN);
+    paint(*expected, 230, 10, 20, 20, PURE_GREEN);
+    paint(*expected, 260, 10, 20, 20, PURE_GREEN);
+    show("updates-after-release");
+    accept(#code unload_mesh(kept));
+    accept(#code unload_mesh(replacement));
+}
+
 check_inputs :: () {
     texcoords, normals := four_times(float32.[0.2, 0.4]), four_times(float32.[0.4, 0.6, 0.8]);
     colors, tangents := four_times(u8.[51, 102, 204, 255]), four_times(float32.[0.6, 0.2, 0.4, 0.8]);
@@ -1019,6 +1058,7 @@ check_all :: (name: string) {
     round = name;
     quad = square(texcoords = float32.[0, 1, 1, 1, 1, 0, 0, 0]);
     swap = shader_from("", SWAP);
+    check_updates_after_release();
     check_inputs();
     check_tangents_after_the_upload();
     check_matrices();

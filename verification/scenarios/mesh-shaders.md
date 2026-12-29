@@ -32,7 +32,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 On Direct3D 12, check for `Direct3D 12 debug layer enabled.`
 The only allowed Direct3D 12 message is warning 820 about a clear value.
 
-Expect 45 matches and `PASS shaders on meshes` for each renderer.
+Expect 48 matches and `PASS shaders on meshes` for each renderer.
 On Vulkan, check that `VK_LAYER_KHRONOS_validation` loaded and reported no errors or warnings. The
 [fixture](../fixtures/mesh_shaders.jai) runs everything three times: at 400 by 200, after a
 resize to 420 by 240, and at 400 by 200 in a second window. Everything in magenta must stay
@@ -45,6 +45,7 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 
 | Picture | Expected result |
 | --- | --- |
+| `updates-after-release` | Run this scene first with a newly uploaded square. Shrink it, release a different mesh and restore the square between two draws. The queued square stays 25 pixels wide and the next is 100 pixels wide. Two other green squares stay 20 pixels wide. A mesh with no ID is refused. |
 | `inputs` | Each column shows one input as a color. The first row is a mesh with every array. The second row has only positions and shows the [values of missing arrays](../../modules/mrknlib/shaders.md#meshes-and-models). The third row has normals and bone numbers only. In the last row both were changed in the same frame. |
 | `tangents-after-the-upload` | A mesh without tangents shows (1, 0, 0). After `gen_mesh_tangents` it shows (0, -1, 0), which is black, and still has its normals and colors. After a second call with other texture coordinates it shows (0, 1, 0). |
 | `matrices` | `matModel`, `matView` and `matProjection` place a point as `mvp` does. A normal (0.6, 0.8, 0) on a mesh 40 wide and 20 high leans to (0.35, 0.94, 0). The same in a render texture. A second view in the same frame shows a mesh from behind. |
