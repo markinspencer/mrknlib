@@ -1,6 +1,6 @@
 #import "Basic"()(MEMORY_DEBUGGER = true);
-#import "Hash_Table";
 #import "Math";
+#import "Pool";
 Temporary :: #import "Extensions/File";
 Library :: #import "mrknlib";
 using Library;
@@ -467,29 +467,40 @@ check_font_without_texture :: (bytes: [] u8) {
     require(!error, error);
     unload_image(atlas);
     require(measure_text(font, "AV", SIZE, 0).x == xx (font.glyphs[0].advance_x + font.glyphs[1].advance_x), "a font without a texture measures %", measure_text(font, "AV", SIZE, 0));
-    old_place := font.glyphs.data;
     unload_once(font, "a font without a texture");
-
-    ROUNDS :: 100;
-    for 1..ROUNDS {
-        next := Font.{base_size = SIZE, glyphs = NewArray(2, GlyphInfo), recs = NewArray(2, Rectangle)};
-        next.glyphs[0] = .{value = #char "A", advance_x = 12};
-        reused := next.glyphs.data == old_place;
-        width := measure_text(next, "A", SIZE, 0).x;
-        require(width == 12, "a font without a texture that %1 the memory of an unloaded one measures %2", ifx reused then "got" else "did not get", width);
-        unload_once(next, "a font without a texture");
-        if reused return;
-    }
-    require(false, "% fonts never got the memory of an unloaded one", ROUNDS);
 }
 
-check_reused_memory :: () {
+check_place_of_an_unloaded_font :: (bytes: [] u8, textured: bool) {
+    SIZE :: 24;
+    pixel := gen_image_color(1, 1, PURE_WHITE);
+    defer unload_image(pixel);
+    memory: Pool;
+    set_allocators(*memory);
+    defer release(*memory);
+    push_allocator(.{pool_allocator_proc, *memory});
+
+    glyphs, error := load_font_data(bytes, SIZE, .[#char "A"], .DEFAULT);
+    require(!error, error);
+    for 1..4 {
+        if it > 1 glyphs[0] = .{value = #char "A", advance_x = 12};
+        font := Font.{base_size = SIZE, glyphs = glyphs, recs = NewArray(1, Rectangle)};
+        if textured {
+            font.texture, error = load_texture_from_image(pixel);
+            require(!error, error);
+        }
+        width := measure_text(font, "A", SIZE, 0).x;
+        require(width == xx glyphs[0].advance_x, "font % at the same place measures %", it, width);
+        ok:, error = unload_font(font);
+        require(ok, "font % at the same place gives \"%\"", it, error);
+    }
+}
+
+check_many_fonts :: () {
     ROUNDS :: 100;
     COUNT :: 64;
     pixel := gen_image_color(1, 1, PURE_WHITE);
     defer unload_image(pixel);
     before := live_allocations();
-    places: Table(*GlyphInfo, bool);
     for 1..ROUNDS for textured: bool.[true, false] {
         font := Font.{base_size = 24, glyphs = NewArray(COUNT, GlyphInfo), recs = NewArray(COUNT, Rectangle)};
         if textured {
@@ -497,14 +508,11 @@ check_reused_memory :: () {
             font.texture, error = load_texture_from_image(pixel);
             require(!error, error);
         }
-        table_set(*places, font.glyphs.data, true);
         unload_once(font, "a font with glyphs of the program");
     }
-    require(places.count < ROUNDS, "% fonts never use the same memory", ROUNDS * 2);
-    deinit(*places);
     after := live_allocations();
     require(after == before, "fonts with glyphs of the program leave % allocations", after - before);
-    print("Fonts in memory that was used before\n");
+    print("Many fonts\n");
 }
 
 check_own_fonts_after_the_window :: (bytes: [] u8) {
@@ -512,7 +520,8 @@ check_own_fonts_after_the_window :: (bytes: [] u8) {
     open();
     unloaded, left, kept := own_font(bytes, SIZE), own_font(bytes, SIZE), own_font(bytes, SIZE);
     unload_once(unloaded, "an own font in its window");
-    check_reused_memory();
+    check_many_fonts();
+    check_place_of_an_unloaded_font(bytes, textured = true);
     close_window();
     expect_unloaded(unloaded, "an own font that lost its window");
     unload_once(left, "an own font after its window");
@@ -562,6 +571,7 @@ main :: () {
     check_atlas(bytes);
     check_packing();
     check_font_without_texture(bytes);
+    check_place_of_an_unloaded_font(bytes, textured = false);
     fnt := check_fnt_font();
     picture, smooth := check_picture_font(), check_picture_font();
     textures := u64.[fnt.texture.id, picture.texture.id, smooth.texture.id];
