@@ -141,7 +141,7 @@ run :: () -> error: string {
         begin_drawing();
         clear_background(DARKBLUE);
         draw_scene(*exhibit, look, sign);
-        draw_text("Drop an .obj, .gltf, .glb or .iqm file here", 16, 16, 30, WHITE);
+        draw_text("Drop an .obj, .gltf, .glb, .iqm, .vox or .m3d file here", 16, 16, 30, WHITE);
         draw_text("Drag to look around. Left and right turn the model. B shows its box.", 16, 52, 20, SKYBLUE);
         size := ifx measure_text(exhibit.message, 20) < SCREEN_WIDTH - 32 then 20 else 10;
         draw_text(exhibit.message, 16, SCREEN_HEIGHT - 32, size, GOLD);

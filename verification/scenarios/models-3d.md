@@ -156,6 +156,6 @@ Build and run the [models example](../../README.md#load-a-model) on both rendere
 3. Press **B**. The box goes away.
 4. Drag with the left mouse button. The sign always faces you, and the cabin hides it
    when you look from the other side.
-5. Drop a `.glb` or `.iqm` file on the window. It takes the place of the cabin at the
+5. Drop a `.glb`, `.iqm`, `.vox` or `.m3d` file on the window. It takes the place of the cabin at the
    same size. Drop another file, such as a text. The model stays, and the last line shows
    the error.
