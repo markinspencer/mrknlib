@@ -88,6 +88,7 @@ them shows a window.
 | Reading IQM models and animations | [IQM](scenarios/iqm.md) |
 | Reading OBJ models and MTL materials | [OBJ](scenarios/obj.md) |
 | Saving meshes as OBJ and as Jai code | [Mesh files](scenarios/mesh-files.md) |
+| UTF-8, changing and splitting texts | [Characters and strings](scenarios/strings.md) |
 | File contents | [Files](scenarios/files.md) |
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
 | Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
