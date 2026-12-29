@@ -118,12 +118,12 @@ Run a long comparison with another reference only if a slowdown needs an explana
 
 ### 1. #57 · Stage immutable mesh uploads
 
-- [ ] Static vertex and index data of a `Mesh` can pass through the staging buffer on both renderers. A build option forces it.
-- [ ] Checks 1 to 4 pass with forced staging.
-- [ ] The default path keeps its speed. Identical sources show that, or check 6 without a slowdown.
+- [x] Static vertex and index data of a `Mesh` can pass through the staging buffer on both renderers. A build option forces it.
+- [x] Checks 1 to 4 pass with forced staging.
+- [x] The default path keeps its speed. Identical sources show that, or check 6 without a slowdown.
 
 ### 2. #58 · Select GPU-local storage by default
 
-- [ ] Static meshes use device-local memory on Vulkan and a DEFAULT heap on Direct3D 12. Record the actual memory type once for each renderer.
-- [ ] All checks pass with the default build, with the gain that check 6 asks for.
-- [ ] The [final comparison](#revisions-to-compare) is recorded, with every slowdown visible.
+- [x] Static meshes use device-local memory on Vulkan and a DEFAULT heap on Direct3D 12. Record the actual memory type once for each renderer.
+- [x] All checks pass with the default build, with the gain that check 6 asks for.
+- [x] The [final comparison](#revisions-to-compare) is recorded, with every slowdown visible.
