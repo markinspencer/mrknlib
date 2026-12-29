@@ -56,6 +56,9 @@ This prints `{253, 249, 0, 255} {179, 95, 127, 255}`.
 | `ImageDrawImageEx` | `image_draw_image(*image, src, position, rotation, scale, tint);` |
 | `ImageDrawImageRec` | `image_draw_image(*image, src, src_rec, position, tint);` |
 | `ImageDrawImagePro` | `image_draw_image(*image, src, src_rec, dst_rec, origin, rotation, tint);` |
+| `ImageDrawText` | `image_draw_text(*image, text, x, y, font_size, color);` |
+| `ImageDrawTextEx` | `image_draw_text(*image, font, text, position, font_size, spacing, tint);` |
+| `ImageDrawTextPro` | `image_draw_text(*image, font, text, position, origin, rotation, font_size, spacing, tint);` |
 
 `tint` is `WHITE` if you leave it out. Angles are in degrees, clockwise.
 
@@ -68,7 +71,8 @@ a number that is not finite are errors, and then nothing changes.
 A shape replaces the pixels below it, with its alpha. A half transparent
 rectangle makes the image half transparent there.
 
-An image is blended over what is there, after `tint` multiplied each channel.
+An image and a text are blended over what is there, after `tint` multiplied each
+channel.
 
 ## Draw one image into another
 
@@ -100,6 +104,51 @@ of `src` is cut off, and the rest fills all of `dst_rec`.
 
 `src` may be the image itself. The result is as if you drew a copy of it.
 
+## Write text
+
+```jai
+#import "Basic";
+#import "mrknlib";
+
+main :: () {
+    label, error := gen_image_color(220, 60, RAYWHITE);
+    if error { print("%\n", error); return; }
+    defer unload_image(label);
+
+    image_draw_text(*label, "Level 1", 10, 8, 20, DARKBLUE);
+    image_draw_text(*label, get_font_default(), "New!", .{185, 30}, .{25, 10}, -30, 20, 2, RED);
+    export_image(label, "label.png");
+}
+```
+
+The numbers mean the same as in [`draw_text`](fonts.md#calls), and every font works.
+You can load a font without a window too.
+
+| raylib | Jai |
+| --- | --- |
+| `ImageText` | `image, error := image_text(text, font_size, color);` |
+| `ImageTextEx` | `image, error := image_text(font, text, font_size, spacing, tint);` |
+
+`image_text` makes a new transparent image as large as `measure_text` says, rounded
+to whole pixels. Free it with `unload_image`. An empty text gives an error. A letter
+that reaches beyond the measured size is cut off, such as the j at the start of a line
+in some fonts. If you need all of it, draw into a larger image.
+
+A text covers the same pixels in an image as in the window, also when it has
+[several lines](fonts.md#space-between-lines) or is turned. There are four exceptions:
+
+- An image never filters. Each pixel takes the nearest one of the glyph. In the window
+  it is the same with the filter `.POINT`, while `.BILINEAR` and smaller levels make
+  the text [smooth](fonts.md#smooth-text). Load the font in the size that you draw.
+- At other sizes than whole multiples of the base size, single pixels can differ, for
+  the [reason in the font guide](fonts.md#font-size).
+- At angles other than quarter turns, single pixels at the edge of a letter can differ,
+  because graphics cards round corners to 1/256 of a pixel.
+- With [a font of your own](fonts.md#fill-a-font-yourself) the window shows
+  `font.texture`, and an image takes `font.glyphs[i].image`. So the font needs no
+  texture here, but a picture for each glyph that you draw. In gray pictures, such as
+  those from `load_font_data`, white is ink and black is empty.
+
 ## Which pixels a shape covers
 
 - Pixels, circles, outlines and rectangles drop the fractions of their numbers.
@@ -107,7 +156,7 @@ of `src` is cut off, and the rest fills all of `dst_rec`.
 - A triangle covers the pixels inside and on its edges. The order of the corners
   does not matter.
 - A border lies inside its rectangle.
-- Turned rectangles, turned images and circle gradients keep fractions and cover
+- Turned rectangles, turned images, text and circle gradients keep fractions and cover
   the pixels whose centers are inside.
 - `image_draw_rectangle` with a rotation turns around `origin` inside `rec` and
   leaves that point where it is. This is raylib's rule for images. In the window,
@@ -132,6 +181,15 @@ of `src` is cut off, and the rest fills all of `dst_rec`.
   them work.
 - A line with `thick` whose ends are the same point paints one row, `thick` pixels
   wide. raylib paints nothing.
+- `ImageDrawTextPro` does nothing in raylib 6.2. Here it turns the text.
+- Text in raylib's images has other places than in its window: lines are one and a half
+  times the base size apart, and `spacing` grows with the size of the text. Here both
+  are as in `draw_text`. A size below 10 counts as 10 without a font.
+- raylib smooths a loaded font that is drawn at another size into an image. Here it
+  looks as in the window with the filter `.POINT`.
+- raylib paints a gray box for each letter of a font with gray glyph pictures, and
+  black pixels where the soft edges of two white letters overlap. A font without a
+  texture paints nothing there.
 - Every drawing call that works drops the smaller sizes, also when nothing lands
   on the image. raylib keeps the old ones.
 

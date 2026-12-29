@@ -33,6 +33,7 @@ This prints `3 by 4, first pixel {234, 107, 142, 255}`.
 | `GenImageWhiteNoise` | `image, error := gen_image_white_noise(width, height, factor);` |
 | `GenImagePerlinNoise` | `image, error := gen_image_perlin_noise(width, height, offset_x, offset_y, scale);` |
 | `GenImageCellular` | `image, error := gen_image_cellular(width, height, tile_size);` |
+| `GenImageText` | `image, error := gen_image_text(width, height, text);` |
 
 Free each image with `unload_image(image)`.
 
@@ -46,6 +47,8 @@ Free each image with `unload_image(image)`.
   the number of waves along the shorter side. The offsets move the view.
 - **Cellular.** A pixel is brighter the further it is from the nearest point.
   Each field of `tile_size` pixels has one point.
+- **Text as bytes.** Each byte of the text becomes one gray pixel, and the rest stays
+  black. To see letters, use [`image_text`](image-painting.md#write-text).
 
 White noise and cells use `get_random_value`. Call `set_random_seed` first to get
 the same picture again. To use a generator of your own, pass it as the last
