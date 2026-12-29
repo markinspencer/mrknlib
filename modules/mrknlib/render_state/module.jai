@@ -426,8 +426,17 @@ append_quad :: (texture_id: u64, corners: [4] backend.Vertex, outside := false) 
         append_shader_quad(texture_id, corners);
         return;
     }
-    rectangle: backend.Rectangle = .[corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
-    array_add(*frame.rectangles, rectangle);
+    rectangles := *frame.rectangles;
+    if rectangles.count >= rectangles.allocated array_reserve(rectangles, max(8, 2 * rectangles.count));
+    rectangle := rectangles.data + rectangles.count;
+    rectangle.*[0] = corners[0];
+    rectangle.*[1] = corners[1];
+    rectangle.*[2] = corners[2];
+    rectangle.*[3] = corners[0];
+    rectangle.*[4] = corners[2];
+    rectangle.*[5] = corners[3];
+    rectangles.count += 1;
+
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
         if !last.depth && !last.closed && !last.shader_setup && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
