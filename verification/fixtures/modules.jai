@@ -57,7 +57,10 @@ check_xm_samples :: () {
         .{data = data, loop = .PING_PONG, loop_start = 400, loop_end = 433},
         .{data = data, loop = .PING_PONG, loop_start = 0, loop_end = 700, has_16_bits = true},
         .{data = data, loop = .FORWARD, loop_start = 100, loop_end = 290, is_stereo = true},
-        .{data = data, loop = .PING_PONG, loop_start = 100, loop_end = 350, is_stereo = true}
+        .{data = data, loop = .PING_PONG, loop_start = 100, loop_end = 350, is_stereo = true},
+        .{data = data, has_16_bits = true, is_stereo = true},
+        .{data = data, loop = .FORWARD, loop_start = 100, loop_end = 290, has_16_bits = true, is_stereo = true},
+        .{data = data, loop = .PING_PONG, loop_start = 100, loop_end = 350, has_16_bits = true, is_stereo = true}
     ];
     for sample, number: cases for offset: 0..1 {
         skipped := offset * ifx sample.has_16_bits then 128 else 256;

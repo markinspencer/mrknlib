@@ -222,12 +222,15 @@ put_xm_instrument :: (file: *String_Builder, instrument: *Instrument) {
 put_xm_sample_header :: (file: *String_Builder, sample: *Sample) {
     width := ifx sample.has_16_bits then 2 else 1;
     frame_size := width * ifx sample.is_stereo then 2 else 1;
+    flags := cast(s64) sample.loop;
+    if sample.has_16_bits flags |= 0x10;
+    if sample.is_stereo   flags |= 0x20;
     put(file, sample.data.count * width, 4);
     put(file, sample.loop_start * frame_size, 4);
     put(file, (sample.loop_end - sample.loop_start) * frame_size, 4);
     put(file, sample.volume, 1);
     put(file, sample.finetune, 1);
-    put(file, cast(s64) sample.loop | ifx sample.has_16_bits then 0x10 else 0 | ifx sample.is_stereo then 0x20 else 0, 1);
+    put(file, flags, 1);
     put(file, sample.panning, 1);
     put(file, sample.relative_note, 1);
     append_text(file, "", 23);
