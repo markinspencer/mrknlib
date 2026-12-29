@@ -1,13 +1,15 @@
 # Verify waves on Windows
 
 Follow the [Jacket and MSVC setup](../../README.md#build-the-standalone-consumer) and
-[SDL3 setup](../../README.md#set-up-window-and-graphics-tools). Run the two fixtures from the
+[SDL3 setup](../../README.md#set-up-window-and-graphics-tools). Run the three fixtures from the
 project root in PowerShell. They open no window and play nothing aloud.
 
 - [waves.jai](../fixtures/waves.jai) loads, damages, changes and exports waves in memory. Its
   small files are in [wave_bytes.jai](../fixtures/wave_bytes.jai).
 - [sound_samples.jai](../fixtures/sound_samples.jai) records what a sound plays with SDL's
   `disk` driver. The file goes into a new folder below `TEMP`, which the fixture removes.
+- [resampler.jai](../fixtures/resampler.jai) checks the module that changes the rate. It needs
+  no renderer, so one build is enough.
 
 ```powershell
 foreach ($backend in 'vulkan', 'd3d12') {
@@ -18,11 +20,15 @@ foreach ($backend in 'vulkan', 'd3d12') {
         if ($LASTEXITCODE) { throw "The $name check failed for $backend" }
     }
 }
+jaic verification/fixtures/resampler.jai -import_dir modules -exe build/resampler.exe
+if ($LASTEXITCODE) { throw 'The resampler fixture build failed' }
+./build/resampler.exe
+if ($LASTEXITCODE) { throw 'The resampler check failed' }
 ```
 
-Expect `PASS waves` and `PASS sound samples` for each renderer and exit code `0`. A mismatch
-prints `FAIL` and exits with code `1`. The disk driver of SDL announces itself with two lines
-that start with `ERROR`.
+Expect `PASS waves` and `PASS sound samples` for each renderer, then `PASS resampler`, and
+exit code `0`. A mismatch prints `FAIL` and exits with code `1`. The disk driver of SDL
+announces itself with two lines that start with `ERROR`.
 
 The [guide](../../modules/mrknlib/waves.md) defines each call. The
 [audio checks](audio.md#check-the-decoded-samples) cover the encodings of WAV files, and
@@ -36,15 +42,41 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 | A FLAC file with 100 frames of two curves, named `wav` | The values of the curves, exactly |
 | Each of these files cut at every length | An error, and no memory left behind |
 | Every bit after the header of the FLAC file changed | An error, because each block has a checksum |
+| A FLAC file and a QOA file that name too many or too few frames | An error, also from `open` of the reader alone |
+| A tag or zeros behind these files | The same number of frames. Other bytes are an error. |
+| The FLAC file without its length, cut at every length | 32, 64 or 96 frames where a block ends, otherwise an error |
+| That file with a changed last checksum | An error |
 | Text, no bytes, an MP3 file and an OGG file | An error that names the reason |
 | Every seventh frame of a QOA file with two blocks and of the FLAC file, from the end to the start | The same samples as in one pass |
 | Crop, copy and wrong ranges | The chosen frames. The source and a refused wave stay as they were. |
 | 8, 16 and 32 bits, one and two channels | Values that both sizes can hold survive. Two channels become their average. |
 | A tone of 1000, 3000 or 10000 Hz between 8000, 44100 and 48000 Hz | The same tone within 0.001 in the middle half |
 | A tone of 5000 Hz from 48000 to 8000 Hz | Silence within 0.001, because 8000 Hz can only hold tones up to 4000 Hz |
+| One sample at 16,777,215 Hz to 1 Hz, with no more than 1024 bytes at once | One frame |
 | Export as WAV and raw samples | The expected bytes |
 | Export a tone as QOA and load it | Every sample within 1 percent of full volume |
 | Export as Jai code | The compiler reads the constant, and it has the same samples |
+
+## Changing the rate of a stream
+
+The module `mrknlib/resampler` takes samples in pieces and keeps what it needs between them.
+Its step says how many input frames go into one output frame. Up to a step of 8 the filter
+grows with it. Above that the pitch stays right, but false tones can appear.
+
+| Check | Expected |
+| --- | --- |
+| A step of 1 with noise, 1 to 3 channels and pieces of 1 to 5000 frames | The same samples, exactly |
+| Steps from 0.2 to 40 with pieces of 1, 13 and 700 frames | The samples of one pass within 0.00001 |
+| Five channels | Each channel as if it were alone |
+| Tones up to 0.9 of the limit between 8000 and 96000 Hz | The same tone. No sample is off by more than a 500th of its height. |
+| Tones from 1.1 times the limit | Silence within the same tolerance |
+| A step that changes with every frame between 0.5 and 3 | The tone at the position that follows from all steps |
+| Steps of 1000 and 1,000,000,000 | The number of frames that follows from the step |
+| Steps of 0, below 0 and above 2,147,483,648 | No frames taken or given |
+| Any request for memory while it runs | None |
+
+The tolerance leaves room for the filter, which has 256 places between two samples and 24
+samples on each side.
 
 ## Samples of a sound
 

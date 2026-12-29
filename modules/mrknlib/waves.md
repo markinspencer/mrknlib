@@ -78,8 +78,24 @@ samples with 16 bits.
 
 A damaged or cut file gives an error, and you get no wave. FLAC files have a checksum for every
 block, so one wrong bit is found. WAV and QOA files have none. A wrong sample in them stays
-unnoticed. Some programs write a WAV file without knowing its length and put a very large
-number there. Such a file loads up to its end.
+unnoticed.
+
+A file must also end where it says. Only a tag with the title (ID3v1 or APE) or zeros may
+follow. One cut stays unnoticed. If a FLAC file does not say how long it is and ends exactly
+between two blocks, you get the blocks that are there.
+
+Some programs write WAV files that break the rules a little. These load:
+
+| WAV file | What you get |
+| --- | --- |
+| The size of the file is 0 or at least 0x7FFF0000, because the program did not know it yet | The whole file is read |
+| The size of the samples is at least 0x7FFF0000 for the same reason | The samples up to the end of the file |
+| A few bytes behind the last frame, too few for another one | The whole frames |
+| A last ADPCM block that is shorter than the others | The frames in it |
+| Unknown chunks before or after the samples | The samples |
+
+Any other size that does not fit is an error. So is a frame size that does not match the
+channels and the bits.
 
 ## Make a wave
 
@@ -123,7 +139,20 @@ two calls fails, the wave stays as it was.
 - **More channels** from one get a copy each. Other changes, such as 6 channels to 2, share the
   sound by the usual places of the speakers. They work for up to 8 channels.
 - **Another rate** keeps the pitch and the length in seconds. A lower rate cannot hold high
-  tones. At 8000 Hz everything above 4000 Hz is gone.
+  tones, as the next section shows.
+
+### Tones near the limit
+
+A rate can hold tones up to half of its number. At 8000 Hz this limit is 4000 Hz. A filter
+takes out what lies above, but it needs some room around the limit:
+
+| Tone | At 8000 Hz | What remains |
+| --- | --- | --- |
+| Up to nine tenths of the limit | Up to 3600 Hz | The tone as it was |
+| Around the limit | 3600 to 4400 Hz | A weaker tone. From above the limit it comes back as a false tone below it. |
+| From 1.1 times the limit | From 4400 Hz | Less than a thousandth |
+
+For example, a tone of 4100 Hz leaves a quarter of its strength as a false tone of 3900 Hz.
 
 ## Play a wave
 
@@ -172,11 +201,16 @@ It borrows its samples from the program. The file imports `mrknlib` itself.
 
 ## Differences from raylib
 
-- raylib plays the good part of a damaged or cut file. Here such a file is an error.
+- raylib plays the good part of a damaged or cut file. Here such a file is an error. The same
+  goes for a file with a wrong length or other bytes behind its end, and for a FLAC file that
+  changes its channels or bits in the middle.
 - raylib leaves out FLAC unless you build it with its switch.
 - raylib also reads the rare WAV relatives RIFX, RF64, W64 and AIFF.
 - When a lower rate cannot hold a tone, raylib only weakens it, and the rest comes back as a
-  false tone. Here a filter removes it. A change of the rate takes up to 1.4 times as long.
+  false tone. Here that only happens [near the limit](#tones-near-the-limit).
+- A change of the rate takes longer than in raylib. In a program built with `-o` it takes two
+  to four times as long, between half a second and 0.7 seconds for four minutes of stereo.
+  Without `-o` it takes about 8 seconds.
 - For 16-bit waves with 3, 5, 6 or 7 channels, raylib turns negative values into loud noise
   when it makes one channel of them. Here you get the average.
 - raylib turns every sound into stereo with the rate of the device. Here `sound.stream` keeps

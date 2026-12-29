@@ -61,7 +61,7 @@ Check a copy of the stereo fixture. Keeping only its final frame must yield the 
 | --- | --- | --- | --- | --- |
 | `WaveCopy` | `wave_copy(wave)` | Both | R7 | |
 | `WaveCrop` | `wave_crop(*wave, init_frame, final_frame)` | Both | R7 | |
-| `WaveFormat` | `wave_format(*wave, sample_rate, sample_size, channels)` | Both | R7 | A filter of its own removes tones that a lower rate cannot hold. |
+| `WaveFormat` | `wave_format(*wave, sample_rate, sample_size, channels)` | Both | R7 | A filter of its own removes tones from 1.1 times the limit of a lower rate. |
 | `LoadWaveSamples` | `load_wave_samples(wave)` | Both | R7 | |
 | `UnloadWaveSamples` | `array_free(samples)` | Jai | R7 | From `Basic`. |
 
