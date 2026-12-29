@@ -169,7 +169,7 @@ check_ends :: () {
     files := [] u8.[FLAC_FILE, QOA_FILE];
     totals := s64.[FLAC_FRAMES, QOA_SAMPLES.count];
     places := s64.[FLAC_TOTAL_END, QOA_TOTAL_END];
-    id3, ape := id3_tag(,, temp), ape_tag(,, temp);
+    id3, ape, headless_ape := id3_tag(,, temp), ape_tag(,, temp), ape_tag(has_header = false,, temp);
     SIZE_IN_EDGE :: 12;
     footer := ape.count - 32;
     changed :: (tag: string, place: s64) -> string {
@@ -182,13 +182,14 @@ check_ends :: () {
             require_refused(tprint("a % file that names % of % frames", names[index], total, totals[index]), names[index],
                 with_total(file, places[index], xx total));
         }
-        for string.["\0\0\0", id3, ape, tprint("%1%2", ape, id3), tprint("\0%", id3)] {
+        for string.["\0\0\0", id3, ape, headless_ape, tprint("%1%2", ape, id3), tprint("%1%2", headless_ape, id3), tprint("\0%", id3), tprint("\0%", headless_ape)] {
             wave := load(tprint("a % file with % bytes behind it", names[index], it.count), names[index], cast([] u8) tprint("%1%2", cast(string) file, it));
             require(wave.frame_count == totals[index], "a % file with % bytes behind it has % frames", names[index], it.count, wave.frame_count);
             unload_wave(wave);
         }
         for string.["more", "\0\0x", "TAG", slice(id3, 0, id3.count - 1), tprint("%x", id3), tprint("%1%2", id3, ape),
-                    "APETAGEX", slice(ape, 0, ape.count - 1), tprint("%x", ape), changed(ape, SIZE_IN_EDGE), changed(ape, footer), changed(ape, footer + SIZE_IN_EDGE)] {
+                    "APETAGEX", slice(ape, 0, ape.count - 1), tprint("%x", ape), changed(ape, SIZE_IN_EDGE), changed(ape, footer), changed(ape, footer + SIZE_IN_EDGE),
+                    slice(headless_ape, 1, headless_ape.count - 1), slice(headless_ape, 0, headless_ape.count - 1), tprint("x%", headless_ape)] {
             require_refused(tprint("a % file with the % bytes \"%\" behind it", names[index], it.count, it), names[index], cast([] u8) tprint("%1%2", cast(string) file, it));
         }
     }
