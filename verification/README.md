@@ -224,6 +224,9 @@ Run the [frustum checks](scenarios/frustum.md) on Windows after changes
 to mesh bounds, projection, or culling. Compare the same camera path
 with culling off and on. Check objects that touch or cross each plane.
 
+Run the [comparison with raylib 6.2](scenarios/speed.md) for R8. Compare pictures
+before measuring frame times, audio, file loads, startup and memory.
+
 Run the [graphics benchmark](scenarios/benchmark.md) on Windows after
 changes to mesh submission, visibility or the benchmark itself. Compare
 individual draws and both instanced paths against the six reference
