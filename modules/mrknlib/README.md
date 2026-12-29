@@ -506,8 +506,6 @@ To change, save or make a sound, use a [wave](waves.md). It needs no open device
 
 | Part | Not there yet |
 | --- | --- |
-| Images | Text on images |
-| Text | The space between lines, drawing single characters |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, pitch, pan and pause |

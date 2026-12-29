@@ -2,7 +2,7 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#text) · [Text and fonts](../../../modules/mrknlib/fonts.md) · [Bitmap font format](../../../assets/fonts/README.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Fonts, drawing, measuring, characters and strings work today. Single characters and the space between lines come with R5.
+[What the columns mean](../Parity.md#coverage-rules). All of it works today.
 
 ## Font files, glyph data, and atlases
 
@@ -28,7 +28,7 @@ Check the built-in font with no font files beside the program. A label must stil
 
 Guide: [text and fonts](../../../modules/mrknlib/fonts.md)
 
-Check the [text fixture](../../../verification/scenarios/text.md) on both renderers. At scale 1, the accent in `Café` must color pixel `(69, 42)` with RGB `(24, 210, 180)`. Drawing the same codepoints must match.
+Check the [text fixture](../../../verification/scenarios/text.md) on both renderers. At scale 1, the accent in `Café` must color pixel `(69, 42)` with RGB `(24, 210, 180)`. Drawing the same codepoints must match. The [character fixture](../../../verification/scenarios/image-text.md) compares single characters, lists and lines with raylib.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
@@ -36,8 +36,8 @@ Check the [text fixture](../../../verification/scenarios/text.md) on both render
 | `DrawText` | `draw_text(text, x, y, font_size, color)` | Both | R5 | |
 | `DrawTextEx` | `draw_text(font, text, position, font_size, spacing, tint = WHITE)` | Both | R5 | |
 | `DrawTextPro` | `draw_text(font, text, position, origin, rotation, font_size, spacing, tint = WHITE)` | Both | R5 | |
-| `DrawTextCodepoint` | | Later | R5 | Until then `draw_text` takes the character as a UTF-8 text. |
-| `DrawTextCodepoints` | | Later | R5 | Until then `draw_text` takes them as a UTF-8 text. |
+| `DrawTextCodepoint` | `draw_text_codepoint(font, codepoint, position, font_size, tint = WHITE)` | Both | R5 | |
+| `DrawTextCodepoints` | `draw_text_codepoints(font, codepoints, position, font_size, spacing, tint = WHITE)` | Both | R5 | |
 
 ## Measurement and glyph lookup
 
@@ -47,10 +47,10 @@ Check the [measurement fixture](../../../verification/scenarios/measure.md) with
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `SetTextLineSpacing` | | Later | R5 | Allow a vertical gap between lines independent of the font's native metrics. |
+| `SetTextLineSpacing` | `set_text_line_spacing(spacing)` | Both | R5 | |
 | `MeasureText` | `measure_text(text, font_size)` | Both | R5 | |
 | `MeasureTextEx` | `measure_text(font, text, font_size, spacing)` | Both | R5 | |
-| `MeasureTextCodepoints` | | Later | R5 | Until then `measure_text` takes them as a UTF-8 text. |
+| `MeasureTextCodepoints` | `measure_text_codepoints(font, codepoints, font_size, spacing)` | Both | R5 | |
 | `GetGlyphIndex` | `get_glyph_index(font, codepoint)` | Both | R5 | |
 | `GetGlyphInfo` | `get_glyph_info(font, codepoint)` | Both | R5 | |
 | `GetGlyphAtlasRec` | `get_glyph_atlas_rec(font, codepoint)` | Both | R5 | |

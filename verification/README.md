@@ -92,6 +92,7 @@ them shows a window.
 | File contents | [Files](scenarios/files.md) |
 | Paths and directories | [Paths](scenarios/paths.md), [directories](scenarios/directories.md) |
 | Font files, pictures as fonts, chosen characters, glyphs, SDF, filters | [Fonts](scenarios/fonts.md) |
+| Single characters, space between lines, text in images | [Characters and text in images](scenarios/image-text.md) |
 | Damaged font and sound files | [Font and sound files](scenarios/font-sound-files.md) |
 | Loading, changing and exporting waves, samples of a sound | [Waves](scenarios/waves.md) |
 | MP3 and OGG files | [Tones](scenarios/tones.md) |

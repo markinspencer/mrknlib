@@ -3,7 +3,7 @@
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#textures) · [Textures](../../../modules/mrknlib/textures.md) · [Images in memory](../../../modules/mrknlib/pixels.md) · [Colors](../../../modules/mrknlib/colors.md)
 
 [What the columns mean](../Parity.md#coverage-rules). The guides list what a call does differently than in raylib.
-Each table begins with results that the checks expect. Text on images comes with R5, cubemaps with R6.
+Each table begins with results that the checks expect. Text in images is compared with raylib and with the window in the [text checks](../../../verification/scenarios/image-text.md).
 
 An `Image` owns pixels in memory. A `Texture2D` is a picture on the graphics card. The calls that start with
 `image_` change an `Image` and need no window. Calls on images give the same result on both renderers.
@@ -47,7 +47,7 @@ The first row begins with two pixels of the first color, then two of the second.
 | `GenImageWhiteNoise` | `gen_image_white_noise(width, height, factor, next_value = get_random_value)` | Both | R4 | `next_value` can take the place of `get_random_value`. |
 | `GenImagePerlinNoise` | `gen_image_perlin_noise(width, height, offset_x, offset_y, scale)` | Both | R4 | |
 | `GenImageCellular` | `gen_image_cellular(width, height, tile_size, next_value = get_random_value)` | Both | R4 | `next_value` can take the place of `get_random_value`. |
-| `GenImageText` | | Later | R5 | Map text data to grayscale pixels in an image of the requested dimensions. |
+| `GenImageText` | `gen_image_text(width, height, text)` | Both | R5 | |
 
 ## Copies, formats, and alpha
 
@@ -61,8 +61,8 @@ The original still measures 3 by 3. Premultiplying RGBA (255, 0, 0, 85) gives (8
 | `ImageCopy` | `image_copy(image)` | Both | R4 | |
 | `ImageFromImage` | `image_from_image(image, rec)` | Both | R4 | |
 | `ImageFromChannel` | `image_from_channel(image, selected_channel)` | Both | R4 | |
-| `ImageText` | | Later | R5 | Rasterize text in the default font into a new image. |
-| `ImageTextEx` | | Later | R5 | Rasterize a chosen font with size, spacing, and tint into a new image. |
+| `ImageText` | `image_text(text, font_size, color)` | Both | R5 | |
+| `ImageTextEx` | `image_text(font, text, font_size, spacing, tint = WHITE)` | Both | R5 | Lines and spacing as in the window. raylib has other places in images. |
 | `ImageFormat` | `image_format(*image, new_format)` | Both | R4 | |
 | `ImageToPOT` | `image_to_pot(*image, fill = BLANK)` | Both | R4 | |
 | `ImageCrop` | `image_crop(*image, crop)` | Both | R4 | |
@@ -173,9 +173,9 @@ The [painting checks](../../../verification/scenarios/image-painting.md) cover t
 | `ImageDrawImageEx` | `image_draw_image(*dst, src, position, rotation, scale, tint = WHITE)` | Both | R4 | |
 | `ImageDrawImageRec` | `image_draw_image(*dst, src, src_rec, position, tint = WHITE)` | Both | R4 | |
 | `ImageDrawImagePro` | `image_draw_image(*dst, src, src_rec, dst_rec, origin, rotation, tint = WHITE)` | Both | R4 | Turns the image. raylib ignores `rotation`. |
-| `ImageDrawText` | | Later | R5 | Write default-font glyphs into existing pixels at an integer position. |
-| `ImageDrawTextEx` | | Later | R5 | Write glyphs from the selected font with a specified size, spacing, and tint. |
-| `ImageDrawTextPro` | | Later | R5 | Rotate the text around a local origin when blending glyphs into the image. |
+| `ImageDrawText` | `image_draw_text(*dst, text, x, y, font_size, color)` | Both | R5 | |
+| `ImageDrawTextEx` | `image_draw_text(*dst, font, text, position, font_size, spacing, tint = WHITE)` | Both | R5 | |
+| `ImageDrawTextPro` | `image_draw_text(*dst, font, text, position, origin, rotation, font_size, spacing, tint = WHITE)` | Both | R5 | Turns the text. In raylib the function is empty. |
 
 ## GPU textures and render targets
 

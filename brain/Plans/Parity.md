@@ -20,13 +20,13 @@ Open a category and search for the exact raylib name. Each row names the call, i
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Core, input, gestures and cameras](Parity/Core.md) | 221 | 193 | 0 | 23 | 5 |
 | [2D shapes and collisions](Parity/Shapes.md) | 75 | 75 | 0 | 0 | 0 |
-| [Images, textures and colors](Parity/Textures.md) | 125 | 117 | 0 | 2 | 6 |
-| [Fonts, Unicode and strings](Parity/Text.md) | 59 | 47 | 0 | 8 | 4 |
+| [Images, textures and colors](Parity/Textures.md) | 125 | 123 | 0 | 2 | 0 |
+| [Fonts, Unicode and strings](Parity/Text.md) | 59 | 51 | 0 | 8 | 0 |
 | [3D models, animation and collision](Parity/Models.md) | 73 | 73 | 0 | 0 | 0 |
 | [Audio and streaming](Parity/Audio.md) | 66 | 26 | 0 | 1 | 39 |
-| **raylib.h** | **619** | **531** | **0** | **34** | **54** |
+| **raylib.h** | **619** | **541** | **0** | **34** | **44** |
 | [Math](Parity/Math.md) | 146 | 81 | 0 | 65 | 0 |
-| **Combined** | **765** | **612** | **0** | **99** | **54** |
+| **Combined** | **765** | **622** | **0** | **99** | **44** |
 
 The [supporting contracts](Parity/Support.md) track public types, callbacks, enum options, named colors, math constants and 32 format switches separately. They do not count as functions.
 
