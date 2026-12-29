@@ -48,7 +48,7 @@ blue. RGB (200, 100, 50) becomes (50, 100, 200).
 | `updates-after-release` | Run this scene first with a newly uploaded square. Shrink it, release a different mesh and restore the square between two draws. The queued square stays 25 pixels wide and the next is 100 pixels wide. Two other green squares stay 20 pixels wide. A mesh with no ID is refused. |
 | `inputs` | Each column shows one input as a color. The first row is a mesh with every array. The second row has only positions and shows the [values of missing arrays](../../modules/mrknlib/shaders.md#meshes-and-models). The third row has normals and bone numbers only. In the last row both were changed in the same frame. |
 | `tangents-after-the-upload` | A mesh without tangents shows (1, 0, 0). After `gen_mesh_tangents` it shows (0, -1, 0), which is black, and still has its normals and colors. After a second call with other texture coordinates it shows (0, 1, 0). |
-| `matrices` | `matModel`, `matView` and `matProjection` place a point as `mvp` does. A normal (0.6, 0.8, 0) on a mesh 40 wide and 20 high leans to (0.35, 0.94, 0). The same in a render texture. A second view in the same frame shows a mesh from behind. |
+| `matrices` | `matModel`, `matView` and `matProjection` place a point as `mvp` does. A normal (0.6, 0.8, 0) on a mesh 40 wide and 20 high leans to (0.35, 0.94, 0). It leans the same way in a shader that calls the matrix `tilt` and names it in `locs`. The first two squares show again in a render texture. A second view in the same frame shows a mesh from behind. |
 | `colors-and-maps` | `colDiffuse` and the name in `locs[.COLOR_SPECULAR]` hold the colors of the material. Each of the ten maps after `.DIFFUSE` reaches the sampler that `locs` names. A texture from `set_shader_value_texture` stays until a map replaces it. |
 | `elements-of-lists` | `locs` names `palette[0]` and `palette[1]` for the two colors of the material, and `transforms[1]` for the matrix of the draw call. Red and green stand side by side. `transforms[0]` keeps its own matrix, which moves the blue square by 40 pixels. |
 | `shader-mode-and-material` | `begin_shader_mode` changes cubes but no meshes. A shader in a material changes its mesh but no cubes. Depth, blending and the scissor rectangle work as without a shader. |
@@ -108,6 +108,7 @@ In a disposable copy of the project, make one of these changes at a time.
 | Give missing normals or tangents the value 0, or read bone numbers as fractions | `inputs` |
 | Do not send new tangents, or lose the other arrays when they arrive | `tangents-after-the-upload` |
 | Leave out the transpose or the inverse in `matNormal`, or the model in `mvp` | `matrices`, `inputs` |
+| Compute the normal matrix only for shaders that call it `matNormal` | `matrices` |
 | Shift the maps by one place, or leave out the second color | `colors-and-maps` |
 | Write a color or a matrix into the first element of its list | `elements-of-lists` |
 | Give meshes the shader of `begin_shader_mode` | `shader-mode-and-material` |

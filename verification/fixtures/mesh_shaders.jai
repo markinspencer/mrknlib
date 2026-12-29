@@ -76,6 +76,19 @@ void main() {
 }
 GLSL
 
+RENAMED_NORMAL_MATRIX :: #string GLSL
+#version 330
+in vec3 vertexPosition;
+in vec3 vertexNormal;
+uniform mat4 mvp;
+uniform mat4 tilt;
+out vec4 shade;
+void main() {
+    shade = vec4(normalize((tilt*vec4(vertexNormal, 1.0)).xyz), 1.0);
+    gl_Position = mvp*vec4(vertexPosition, 1.0);
+}
+GLSL
+
 TWO_COLORS :: #string GLSL
 #version 330
 in vec2 fragTexCoord;
@@ -238,6 +251,7 @@ draw_square :: (material: Material, x: int, y: int, width: int, height: int, dis
 }
 
 check_updates_after_release :: () {
+    check(round != "first" || quad.id == 1, "the first square needs id 1, or this picture cannot find an update that goes to the wrong mesh");
     small := float32.[0, 0, 0, 0.25, 0, 0, 0.25, 0.25, 0, 0, 0.25, 0];
     kept := square();
     released := square();
@@ -368,6 +382,8 @@ check_matrices :: () {
     normals := four_times(float32.[0.6, 0.8, 0]);
     tilted := square(normals = normals);
     shader := shader_from(EVERY_MATRIX, SHOW_SHADE);
+    renamed := shader_from(RENAMED_NORMAL_MATRIX, SHOW_SHADE);
+    renamed.locs[ShaderLocationIndex.MATRIX_NORMAL] = location(renamed, "tilt");
     draw :: (tilted: Mesh, shader: Shader, x: int, y: int) {
         for 0..1 {
             left: float32 = xx (x + 50 * it);
@@ -385,6 +401,7 @@ check_matrices :: () {
     start_frame();
     begin_view();
     draw(tilted, shader, 10, 10);
+    accept(#code draw_mesh(tilted, material_with(renamed), place(110, 10, 40, 20)));
     end_view();
     accept(#code begin_mode_3d(.{position = .{FAR_AWAY - 100, 0, -FAR_AWAY}, target = .{FAR_AWAY - 100, 0, 0}, fovy = xx get_screen_height(), projection = .ORTHOGRAPHIC}));
     accept(#code draw_mesh(quad, material_with(swap, BRICK), matrix_multiply(matrix_multiply(matrix_scale(20, 10, 1), matrix_rotate_y(PI)), matrix_translate(FAR_AWAY - 90, 20, 0))));
@@ -393,6 +410,7 @@ check_matrices :: () {
     FOLLOWED :: Color.{90, 239, 0, 255};
     paint(*expected, 10, 10, 40, 20, PURE_GREEN);
     paint(*expected, 60, 10, 40, 20, FOLLOWED);
+    paint(*expected, 110, 10, 40, 20, FOLLOWED);
     paint(*expected, get_screen_width() / 2 - 10, get_screen_height() / 2 - 30, 20, 10, SWAPPED_BRICK);
     paint(*expected, 205, 160, 40, 20, PURE_GREEN);
     paint(*expected, 255, 160, 40, 20, FOLLOWED);
@@ -400,6 +418,7 @@ check_matrices :: () {
     accept(#code unload_render_texture(target));
     accept(#code unload_mesh(tilted));
     accept(#code unload_shader(shader));
+    accept(#code unload_shader(renamed));
 }
 
 check_colors_and_maps :: () {
