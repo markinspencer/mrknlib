@@ -10,11 +10,11 @@ measure_text :: (text: string, font_size: int) -> s32 {
 }
 
 measure_text :: (font: Font, text: string, font_size: float32, spacing: float32) -> Vector2 {
-    if !text return .{};
-    layout, error := measured_layout(font, text, font_size, spacing);
-    if error return .{};
-    width := cast(float32) layout.widest_line * cast(float32) layout.scale + cast(float32) (layout.longest_line - 1) * spacing;
-    return .{width, layout_height(layout, font_size)};
+    return text_area(font, text, font_size, spacing);
+}
+
+measure_text_codepoints :: (font: Font, codepoints: [] s32, font_size: float32, spacing: float32) -> Vector2 {
+    return text_area(font, codepoints, font_size, spacing);
 }
 
 measure_text_lines :: (font: Font, text: string, font_size: float32, spacing: float32) -> TextMetrics, string {
@@ -50,17 +50,44 @@ draw_text :: (font: Font, text: string, position: Vector2, font_size: float32, s
 
 draw_text :: (font: Font, text: string, position: Vector2, origin: Vector2, rotation: float32, font_size: float32,
               spacing: float32, tint: Color = WHITE) -> bool, string {
-    drawing, error := begin_text(font, position, origin, rotation, font_size, spacing, tint);
+    return draw_characters("draw_text", font, text, position, origin, rotation, font_size, spacing, tint);
+}
+
+draw_text_codepoint :: (font: Font, codepoint: s32, position: Vector2, font_size: float32, tint: Color = WHITE) -> bool, string {
+    drawing, error := begin_text("draw_text_codepoint", font, position, .{}, 0, font_size, 0, tint);
     if error return false, error;
-    layout := text_layout(drawing.font, font_size, spacing);
-    remaining := text;
-    while true {
-        placed, found := next_glyph(*layout, *remaining);
-        if !found return true, "";
-        error = draw_glyph(*drawing, placed, layout.scale);
-        if error return false, error;
-    }
-    return true, "";
+    layout := text_layout(drawing.font, font_size, 0);
+    placed, has_pixels := place_glyph(*layout, get_glyph_index(font, codepoint));
+    if has_pixels error = draw_glyph(*drawing, placed, layout.scale);
+    return !error, error;
+}
+
+draw_text_codepoints :: (font: Font, codepoints: [] s32, position: Vector2, font_size: float32, spacing: float32,
+                         tint: Color = WHITE) -> bool, string {
+    return draw_characters("draw_text_codepoints", font, codepoints, position, .{}, 0, font_size, spacing, tint);
+}
+
+#scope_module
+
+default_text_size :: (font_size: s64) -> size: float32, spacing: float32 {
+    size := max(font_size, BUILTIN_FONT_SIZE);
+    return cast(float32) size, cast(float32) (size / BUILTIN_FONT_SIZE);
+}
+
+find_text_font :: (font: Font, font_size: float32, spacing: float32) -> *Loaded_Font, string {
+    loaded := find_font(font);
+    if !loaded return null, NO_FONT;
+    if !Math.is_finite(font_size) || font_size <= 0 return null, "The font size must be positive and finite.";
+    if !Math.is_finite(spacing) return null, "The text spacing must be finite.";
+    return loaded, "";
+}
+
+text_area :: (font: Font, characters: $Characters, font_size: float32, spacing: float32) -> Vector2, error: string {
+    if !characters.count return .{}, "";
+    layout, error := measured_layout(font, characters, font_size, spacing);
+    if error return .{}, error;
+    width := cast(float32) layout.widest_line * cast(float32) layout.scale + cast(float32) (layout.longest_line - 1) * spacing;
+    return .{width, layout_height(layout, font_size)}, "";
 }
 
 #scope_file
@@ -85,24 +112,11 @@ Text_Drawing :: struct {
     sharp: bool;
 }
 
-default_text_size :: (font_size: s64) -> size: float32, spacing: float32 {
-    size := max(font_size, BUILTIN_FONT_SIZE);
-    return cast(float32) size, cast(float32) (size / BUILTIN_FONT_SIZE);
-}
-
-find_text_font :: (font: Font, font_size: float32, spacing: float32) -> *Loaded_Font, string {
-    loaded := find_font(font);
-    if !loaded return null, NO_FONT;
-    if !Math.is_finite(font_size) || font_size <= 0 return null, "The font size must be positive and finite.";
-    if !Math.is_finite(spacing) return null, "The text spacing must be finite.";
-    return loaded, "";
-}
-
-measured_layout :: (font: Font, text: string, font_size: float32, spacing: float32) -> Layout, string {
+measured_layout :: (font: Font, characters: $Characters, font_size: float32, spacing: float32) -> Layout, string {
     loaded, error := find_text_font(font, font_size, spacing);
     if error return .{}, error;
     layout := text_layout(loaded, font_size, spacing);
-    remaining := text;
+    remaining := characters;
     while true {
         _, found := next_glyph(*layout, *remaining);
         if !found return layout, "";
@@ -114,9 +128,24 @@ layout_height :: (layout: Layout, font_size: float32) -> float32 {
     return cast(float32) (cast(float64) layout.line * layout.line_step + font_size);
 }
 
-begin_text :: (font: Font, position: Vector2, origin: Vector2, rotation: float32, font_size: float32, spacing: float32,
-               tint: Color) -> Text_Drawing, error: string {
-    scope_error := draw_2d_scope_error("draw_text");
+draw_characters :: ($operation: string, font: Font, characters: $Characters, position: Vector2, origin: Vector2, rotation: float32,
+                    font_size: float32, spacing: float32, tint: Color) -> bool, string {
+    drawing, error := begin_text(operation, font, position, origin, rotation, font_size, spacing, tint);
+    if error return false, error;
+    layout := text_layout(drawing.font, font_size, spacing);
+    remaining := characters;
+    while true {
+        placed, found := next_glyph(*layout, *remaining);
+        if !found return true, "";
+        error = draw_glyph(*drawing, placed, layout.scale);
+        if error return false, error;
+    }
+    return true, "";
+}
+
+begin_text :: ($operation: string, font: Font, position: Vector2, origin: Vector2, rotation: float32, font_size: float32,
+               spacing: float32, tint: Color) -> Text_Drawing, error: string {
+    scope_error := draw_2d_scope_error(operation);
     if scope_error return .{}, scope_error;
     loaded, error := find_text_font(font, font_size, spacing);
     if error return .{}, error;
