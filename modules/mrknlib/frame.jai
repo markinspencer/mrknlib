@@ -32,13 +32,17 @@ end_drawing :: () -> bool, string {
     if window.handle == null return false, NO_WINDOW;
     if frame.active && frame.stage == .OWNED return false, "End this frame with end_frame(owner).";
     error := "Call begin_drawing() before end_drawing().";
-    presented: bool;
-    if frame.active && frame.stage == .DRAWING {
-        error, presented = present_frame();
-        report_frame(error, presented);
+    #if CUSTOM_FRAME_CONTROL {
+        if frame.active && frame.stage == .DRAWING error = keep_for_swap();
+    } else {
+        presented: bool;
+        if frame.active && frame.stage == .DRAWING {
+            error, presented = present_frame();
+            report_frame(error, presented);
+        }
+        timing.record_drawing(*window.clock, presented);
+        if window.reader == .LIBRARY read_events(rest_while_minimized = true);
     }
-    timing.record_drawing(*window.clock, presented);
-    if window.reader == .LIBRARY read_events(rest_while_minimized = true);
     return !error, error;
 }
 
@@ -46,13 +50,15 @@ swap_screen_buffer :: () -> bool, string {
     if window.handle == null return false, NO_WINDOW;
     if frame.active && frame.stage == .OWNED return false, "End this frame with end_frame(owner).";
     if frame.output_id return false, "Call end_texture_mode() before swap_screen_buffer().";
-    if !frame.active || frame.stage == .PREPARING return true, "";
+    if !frame.active || (frame.stage == .PREPARING && !frame.waits_for_swap) return true, "";
     drawing, stage := frame.drawing, frame.stage;
     error, presented := show_frame();
     report_frame(error, presented);
-    open_frame();
-    frame.drawing, frame.stage = drawing, stage;
-    frame.already_shown = presented;
+    if stage == .DRAWING {
+        open_frame();
+        frame.drawing, frame.stage = drawing, stage;
+        frame.already_shown = presented;
+    }
     return !error, error;
 }
 
@@ -298,7 +304,7 @@ open_frame :: () {
     frame.rectangle_calls = 0;
     frame.early_draws = 0;
     frame.window_has_depth = false;
-    frame.already_shown = false;
+    frame.waits_for_swap, frame.already_shown = false, false;
     frame.prepared = .{};
     restart(*frame.rectangles);
     restart(*frame.triangles);
@@ -436,6 +442,18 @@ present_frame :: () -> error: string, presented: bool {
     }
     error, presented := show_frame();
     return error, presented;
+}
+
+keep_for_swap :: () -> error: string {
+    error := discarding_error();
+    if error {
+        finish_frame(0);
+        report_frame(error, false);
+        return error;
+    }
+    frame.stage = .PREPARING;
+    frame.waits_for_swap = true;
+    return "";
 }
 
 discarding_error :: () -> string {

@@ -222,7 +222,7 @@ open_url :: (url: string) -> bool, string {
 }
 
 poll_input_events :: () {
-    if window.handle != null && window.reader == .LIBRARY read_events(rest_while_minimized = false);
+    if window.handle != null && window.reader == .LIBRARY read_events(rest_while_minimized = CUSTOM_FRAME_CONTROL);
 }
 
 enable_event_waiting :: () -> bool, string {

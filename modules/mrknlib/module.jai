@@ -1,3 +1,5 @@
+#module_parameters()(CUSTOM_FRAME_CONTROL := false);
+
 Color :: struct {
     r, g, b: u8;
     a: u8 = 255;
