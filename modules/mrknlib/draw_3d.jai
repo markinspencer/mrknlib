@@ -193,6 +193,7 @@ are_in_range :: (points: [] Vector3) -> bool {
 OUT_OF_RANGE :: "A 3D position must be finite and not too far away to calculate with.";
 
 Mesh_Look :: struct {
+    slot: s64;
     bounds: [3] float32;
     index_count: u32;
     texture_id: u64;
@@ -208,7 +209,7 @@ UNKNOWN_MESH :: "Provide an uploaded mesh. This one was never uploaded or is alr
 prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string, outside := false) -> error: string {
     NO_VIEW :: #run tprint("Call begin_mode_3d() before %().", call);
     if !frame.view.active return NO_VIEW;
-    facts := backend.mesh_facts(mesh.id);
+    facts:, look.slot = backend.mesh_facts(mesh.id);
     if !facts return UNKNOWN_MESH;
     error := material_error(material);
     if error return error;
@@ -224,11 +225,9 @@ prepare_look :: (look: *Mesh_Look, mesh: Mesh, material: Material, $call: string
     if shown.texture.id {
         error = show_texture(look, shown.texture.id);
         if error return error;
-        look.sampling = backend.texture_sampling(shown.texture.id);
         look.sampling.outside = facts.repeats || outside;
         look.smooth = look.sampling.filter != .POINT || look.sampling.smaller_levels;
         if look.smooth error = backend.check_mesh_filter(shown.texture.id);
-        look.opaque &= backend.is_opaque_texture(shown.texture.id);
     }
     return error;
 }
@@ -239,10 +238,12 @@ show_texture :: (look: *Mesh_Look, id: u64) -> error: string {
     if is_drawn_into(id) return DRAWN_INTO_ITSELF;
     error := prepare_depth(id);
     if error return error;
-    width, _, ready := backend.texture_size(id);
+    width, _, ready, sampling, opaque := backend.texture_size(id);
     if width == 0 return not_a_flat_texture(id, "Provide a live texture. This one is already unloaded.");
     if !ready return "This render texture has no contents. Draw into it after begin_texture_mode() first.";
     look.texture_id = id;
+    look.sampling = sampling;
+    look.opaque &= opaque;
     return "";
 }
 
@@ -525,13 +526,15 @@ shader_on :: (material: Material) -> Surface_Shader, error: string {
 append_shaded :: (id: u64, look: Mesh_Look, setup: u32, copies: u32 = 0) {
     arrays: u16;
     for backend.mesh_facts(id).array_bytes if it arrays |= backend.array_bit(cast(renderer_types.MeshBuffer) it_index);
-    append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, .{}});
+    backend.queue_mesh(id, look.slot);
+    append_inline(*frame.meshes, backend.Mesh_Draw.{id, look.slot, look.index_count, .{}});
     append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
                 sampling = look.sampling, shader_setup = setup, mesh_arrays = arrays});
 }
 
 append_mesh :: inline (id: u64, look: Mesh_Look, data := backend.Mesh_Data.{}, copies: u32 = 0) {
-    append_inline(*frame.meshes, backend.Mesh_Draw.{id, backend.queue_mesh(id), look.index_count, data});
+    backend.queue_mesh(id, look.slot);
+    append_inline(*frame.meshes, backend.Mesh_Draw.{id, look.slot, look.index_count, data});
     append_3d(.{count = max(copies, 1), texture_id = backend.queue_texture(look.texture_id), mesh = true, instanced = copies > 0,
                 smooth = look.smooth, opaque = look.opaque, colored = look.colored, sampling = look.sampling});
 }

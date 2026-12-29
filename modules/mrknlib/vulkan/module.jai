@@ -94,15 +94,13 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     return number_mesh(mesh), "";
 }
 
-mesh_facts :: (id: u64) -> *Mesh_Facts {
-    mesh := find_mesh(id);
-    return ifx mesh then *mesh.facts else null;
+mesh_facts :: (id: u64) -> *Mesh_Facts, slot: s64 {
+    mesh, slot := find_mesh(id);
+    return ifx mesh then *mesh.facts else null, slot;
 }
 
-queue_mesh :: (id: u64) -> slot: s64 {
-    mesh, slot := find_mesh(id);
-    if mesh mesh.queued_id = id;
-    return slot;
+queue_mesh :: inline (id: u64, slot: s64) {
+    renderer.meshes[slot].queued_id = id;
 }
 
 update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
@@ -196,10 +194,10 @@ prepare_depth :: (render_target_id: u64) -> error: string {
     return error;
 }
 
-texture_size :: (id: u64) -> s32, s32, bool {
+texture_size :: inline (id: u64) -> s32, s32, bool, Sampling, opaque: bool {
     texture := find_texture(id);
-    if !texture || texture.layers == CUBE_LAYERS return 0, 0, false;
-    return xx texture.extent.width, xx texture.extent.height, texture.initialized || texture.queued_id != 0;
+    if !texture || texture.layers == CUBE_LAYERS return 0, 0, false, .{}, false;
+    return xx texture.extent.width, xx texture.extent.height, texture.initialized || texture.queued_id != 0, texture.sampling, texture.opaque;
 }
 
 check_mesh_filter :: (id: u64) -> string {
@@ -210,10 +208,6 @@ check_mesh_filter :: (id: u64) -> string {
 
 can_draw_edges :: () -> bool {
     return renderer.draws_edges;
-}
-
-is_opaque_texture :: (id: u64) -> bool {
-    return find_texture(id).opaque;
 }
 
 is_cubemap :: (id: u64) -> bool {

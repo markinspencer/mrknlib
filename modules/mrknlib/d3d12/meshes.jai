@@ -8,15 +8,13 @@ create_mesh :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s
     return finish_mesh(mesh, mapped, arrays[renderer_types.MeshBuffer.INDICES]), "";
 }
 
-mesh_facts :: (id: u64) -> *Mesh_Facts {
-    mesh := find_mesh(id);
-    return ifx mesh then *mesh.facts else null;
+mesh_facts :: (id: u64) -> *Mesh_Facts, slot: s64 {
+    mesh, slot := find_mesh(id);
+    return ifx mesh then *mesh.facts else null, slot;
 }
 
-queue_mesh :: (id: u64) -> slot: s64 {
-    mesh, slot := find_mesh(id);
-    if mesh mesh.queued_id = id;
-    return slot;
+queue_mesh :: inline (id: u64, slot: s64) {
+    renderer.meshes[slot].queued_id = id;
 }
 
 update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {

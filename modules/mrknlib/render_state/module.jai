@@ -271,7 +271,7 @@ is_target_depth :: (texture_id: u64) -> bool {
     return texture_id > 1 && backend.is_render_target(texture_id - 1);
 }
 
-prepare_depth :: (texture_id: u64) -> error: string {
+prepare_depth :: inline (texture_id: u64) -> error: string {
     if !is_target_depth(texture_id) return "";
     return backend.prepare_depth(texture_id - 1);
 }

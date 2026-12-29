@@ -29,10 +29,10 @@ prepare_depth :: (render_target_id: u64) -> error: string {
     return error;
 }
 
-texture_size :: (id: u64) -> s32, s32, bool {
+texture_size :: inline (id: u64) -> s32, s32, bool, Sampling, opaque: bool {
     texture := find_texture(id);
-    if !texture || texture.layers == CUBE_LAYERS return 0, 0, false;
-    return xx texture.width, xx texture.height, texture.initialized || texture.queued_id != 0;
+    if !texture || texture.layers == CUBE_LAYERS return 0, 0, false, .{}, false;
+    return xx texture.width, xx texture.height, texture.initialized || texture.queued_id != 0, texture.sampling, texture.opaque;
 }
 
 check_mesh_filter :: (id: u64) -> string {
@@ -42,10 +42,6 @@ check_mesh_filter :: (id: u64) -> string {
 
 can_draw_edges :: () -> bool {
     return true;
-}
-
-is_opaque_texture :: (id: u64) -> bool {
-    return find_texture(id).opaque;
 }
 
 is_cubemap :: (id: u64) -> bool {
