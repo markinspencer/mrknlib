@@ -83,9 +83,9 @@ shader gets the others.
 
 A picture can be inside the file or beside it. For the name `bark` the file `bark.png` is used
 if it exists, otherwise `bark`. Every format of [`load_texture`](images.md) works.
-A picture is read once, also if several materials use it. Each of them gets a texture of its
-own, so you can unload one material and keep the others. `unload_model` keeps the textures.
-The [glTF guide](gltf.md) shows how to free them.
+A picture is read once for each name, also if several materials use the name. Each of them
+gets a texture of its own, so you can unload one material and keep the others.
+`unload_model` keeps the textures. The [glTF guide](gltf.md) shows how to free them.
 
 ## Bones
 
