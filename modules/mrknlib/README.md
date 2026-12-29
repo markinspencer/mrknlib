@@ -363,7 +363,9 @@ draw_text(font, "Title", .{20, 60}, 48, 1, MAROON);
 ```
 
 `measure_text("Score 120", 20)` returns the width, for example to center a text.
-`draw_fps(10, 10)` draws the frame rate. The [font guide](fonts.md) has all calls.
+`draw_fps(10, 10)` draws the frame rate. `set_texture_filter(font.texture, .BILINEAR)`
+makes enlarged text smooth. The [font guide](fonts.md) has all calls. It also shows
+fonts from pictures and FNT files, and how to load only some characters.
 
 ## 2D camera
 
@@ -506,7 +508,7 @@ left and right, starting with the left channel.
 | Part | Not there yet |
 | --- | --- |
 | Images | Text on images |
-| Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs |
+| Text | The space between lines, drawing single characters |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, other files than WAV, pitch, pan and pause |

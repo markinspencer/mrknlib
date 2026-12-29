@@ -23,8 +23,8 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Image` | `Image` | Both | R4 | `data` is a `[] u8`. An image also remembers its allocator. |
 | `Texture`, `Texture2D`, `RenderTexture`, `RenderTexture2D` | `Texture2D`, `RenderTexture2D` | Both | R4 | The two short names do not exist. `RenderTexture2D.depth` holds the depth of a 3D view. |
 | `TextureCubemap` | `TextureCubemap` | Both | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) sample each side along the expected axis. |
-| `Font` | `Font` | Both | R5 | `id` and `base_size`. Its texture and glyphs come with R5. |
-| `GlyphInfo` | | Later | R5 | Images, advances, offsets and atlas regions of the glyphs. |
+| `Font` | `Font` | Both | R5 | `id` comes on top. `glyphs.count` takes the place of `glyphCount`. |
+| `GlyphInfo` | `GlyphInfo` | Both | R5 | The same fields. |
 | `Mesh`, `Model` | The same names | Both | R6 | Slices take the place of pointers and counts. `id` says [who releases them](../../../modules/mrknlib/3d.md). |
 | `Transform` | `Transform` | Both | R6 | Position, rotation and scale of a bone. |
 | `Shader`, `MaterialMap`, `Material` | The same names | Both | R6 | `locs` and `maps` are slices. |
@@ -59,7 +59,7 @@ option. An accepted value that does nothing cannot close a supported option.
 | [`TextureFilter`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L883) | 6 | Both | R4 | A mesh follows the filter of its texture. The driver mixes the anisotropic filters on meshes and in own shaders, so there both renderers can differ. |
 | [`TextureWrap`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L893) | 4 | Both | R4 | A mesh follows the wrap mode of its texture. |
 | [`CubemapLayout`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L901) | 5 | Both | R6 | The [cubemap checks](../../../verification/scenarios/cubemaps.md) compare the order and the direction of the sides for each layout. |
-| [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Later | R5 | Compare ordinary, bitmap and signed-distance glyph coverage. |
+| [`FontType`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L910) | 3 | Both | R5 | `FontType` has all three. The [font checks](../../../verification/scenarios/fonts.md) compare them. |
 | [`BlendMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L917) | 8 | Both | R4 | |
 | [`Gesture`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L930) | 11 | Both | R3 | A real touch screen waits for #102. |
 | [`CameraMode`](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/raylib.h#L945) | 5 | Both | R3 | |
@@ -164,8 +164,8 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `ASTC` | Off | Later | R8 | Block dimensions and edge blocks |
 | `PKM` | Off | Later | R8 | Padded texture extent |
 | `PVR` | Off | Later | R8 | Levels and alpha layout |
-| `TTF` | On | Both | R5 | [TrueType file checks](../../../verification/scenarios/truetype.md) cover a fixed Unicode face at two sizes with grayscale masks, metrics and failure recovery. Memory input, explicit glyph selection and other TrueType variants remain open. |
-| `FNT` | On | Later | R5 | Descriptor and atlas pairing |
+| `TTF` | On | Both | R5 | [TrueType file checks](../../../verification/scenarios/truetype.md) cover a fixed Unicode face at two sizes with grayscale masks, metrics and failure recovery. The [font checks](../../../verification/scenarios/fonts.md) cover chosen characters and SDF glyphs. Collections of fonts remain open. |
+| `FNT` | On | Both | R5 | The text form with up to 8 pictures. [Checks](../../../verification/scenarios/fonts.md) |
 | `BDF` | Off | Both | R5 | A part of BDF. [What a file may contain](../../../modules/mrknlib/fonts.md#bdf-text) |
 | `OBJ` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover parts, faces of any size, normals and damaged files. |
 | `MTL` | On | Both | R6 | [OBJ checks](../../../verification/scenarios/obj.md) cover colors, pictures beside the model and missing files. |

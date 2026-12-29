@@ -56,7 +56,7 @@ print(sha256(subset).hexdigest())
 ## Supported font files
 
 Use trusted horizontal [BDF 2.1](https://www.x.org/docs/BDF/bdf.pdf)
-files up to 4 MiB. The decoder accepts printable ASCII with spaces
+files up to 32 MiB. The decoder accepts printable ASCII with spaces
 between tokens and LF or CRLF after each line, including `ENDFONT`.
 It skips `COMMENT` lines between `STARTFONT 2.1` and `ENDFONT`.
 Numeric fields use decimal integers in the signed 32-bit range.
@@ -67,9 +67,9 @@ Numeric fields use decimal integers in the signed 32-bit range.
   If present, `CHARSET_REGISTRY` and `CHARSET_ENCODING` must be
   `"ISO10646"` and `"1"`. Other metadata, including `DEFAULT_CHAR`,
   has no effect on layout.
-- Include 2 to 8192 glyphs in strictly increasing `ENCODING` order.
-  Each glyph needs one name and one Unicode scalar value.
-  Include space (32) and question mark (63).
+- Include 1 to 65,536 glyphs in strictly increasing `ENCODING` order.
+  Each glyph needs one name and one Unicode scalar value. Without a
+  question mark (63) the first glyph stands for missing characters.
 - Give each glyph a nonnegative horizontal `SWIDTH` and a horizontal
   `DWIDTH` of 1 to 64 pixels. Both vertical components must be zero.
   The decoder uses each `DWIDTH` directly, so advances can vary.

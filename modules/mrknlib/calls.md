@@ -75,11 +75,12 @@ once. After an error there is nothing to free, unless the row says so.
 | `Material` | `unload_material` | Yes |
 | `Model` | `unload_model` | Yes |
 | `[] ModelAnimation` | `unload_model_animations` | Yes |
-| `Font` | `unload_font` | No |
+| `Font` | `unload_font` | No, but the texture of [a font of your own](fonts.md#fill-a-font-yourself) |
 | `Sound` | `unload_sound`, `unload_sound_alias` | No, `close_audio_device` does |
 | `AutomationEventList` | `unload_automation_event_list` | No |
 | A list of paths | `unload_directory_files` | No |
-| Another list, such as `[] u8` or `[] Color` | `array_free` | No |
+| `[] GlyphInfo` | `unload_font_data` | No |
+| Another list, such as `[] u8`, `[] Color` or `[] Rectangle` | `array_free` | No |
 | A text, if the row says so | `free` | No |
 
 - Every other text is in temporary storage, also the reason of an error. Copy it before
@@ -728,10 +729,20 @@ Guide: [Text and fonts](fonts.md). A font stays until `unload_font`, also after
 | Call | What it does | raylib |
 | --- | --- | --- |
 | `get_font_default :: () -> Font` | The built-in font. It belongs to the library. | `GetFontDefault` |
-| `load_font :: (file_name: string) -> Font, string` | Loads a TrueType file in size 32, or a BDF file in its own size. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFont` |
-| `load_font :: (file_name: string, font_size: int) -> Font, string` | Loads a TrueType file in a size from 1 to 64. A BDF file keeps its own size. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFontEx` |
+| `load_font :: (file_name: string) -> Font, string` | Loads a TrueType or OpenType file in size 32, or a BDF file, an FNT file or a picture in its own size. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFont` |
+| `load_font :: (file_name: string, font_size: int) -> Font, string` | Loads a TrueType or OpenType file in a size from 1 to 1024. The other files keep their own size. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFontEx` |
+| `load_font :: (file_name: string, font_size: int, codepoints: [] s32) -> Font, string` | Loads only these characters, in this order. An empty list means all. Characters that the file does not have are left out, and the log says how many. Fails if the file has none of them. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFontEx` |
+| `load_font_from_image :: (image: Image, key: Color, first_char: int) -> Font, string` | Makes a font from a picture. The color `key` surrounds each character, and the first one is `first_char`. The image stays yours. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFontFromImage` |
+| `load_font_from_memory :: (file_type: string, file_data: [] u8, font_size: int, codepoints: [] s32 = .[]) -> Font, string` | Loads the bytes of a TrueType, OpenType or BDF file. `file_type` is `ttf`, `otf` or `bdf`, with or without a dot. An empty list means all characters. The bytes stay yours. Free it with `unload_font`. If it fails, you get the reason and the built-in font. You can draw with that one, but not free it. | `LoadFontFromMemory` |
+| `load_font_data :: (file_data: [] u8, font_size: int, codepoints: [] s32, type: FontType) -> [] GlyphInfo, string` | Draws the glyphs of a TrueType or OpenType file for a font of your own. An empty list means all characters. Free them with `unload_font_data`, or with `unload_font` once they are in a font. | `LoadFontData` |
+| `gen_image_font_atlas :: (glyphs: [] GlyphInfo, font_size: int, padding: int, pack_method: int) -> Image, [] Rectangle, string` | Puts the pictures of all glyphs into one picture and gives the place of each. `padding` is the free space around them. `pack_method` is 0 for rows and 1 for tight packing. The glyphs need the format `.UNCOMPRESSED_GRAYSCALE` or `.UNCOMPRESSED_GRAY_ALPHA`. Free the picture with `unload_image`. Free the places with `array_free`, or with `unload_font` once they are in a font. | `GenImageFontAtlas` |
+| `unload_font_data :: (glyphs: [] GlyphInfo)` | Frees glyphs from `load_font_data`. Not for the glyphs of a font. | `UnloadFontData` |
 | `is_font_valid :: (font: Font) -> bool` | Whether the font can be used. | `IsFontValid` |
-| `unload_font :: (font: Font) -> bool, string` | Frees the font. Fails for the built-in font and one that is not loaded. | `UnloadFont` |
+| `unload_font :: (font: Font) -> bool, string` | Frees the font with its glyphs, places and texture. Fails for the built-in font and one that is not loaded. Unload [a font of your own](fonts.md#fill-a-font-yourself) only once after its window has closed. | `UnloadFont` |
+| `export_font_as_code :: (font: Font, file_name: string) -> bool, string` | Writes a Jai file with a call that gives this font. `title.jai` gets `load_title_font`. raylib writes a C header. Fails for a font that is not loaded, if the file cannot be written, and for a font of your own without a window. | `ExportFontAsCode` |
+| `get_glyph_index :: (font: Font, codepoint: s32) -> s32` | The number of the character in `font.glyphs` and `font.recs`. A character that the font does not have gives the number of `?`, or 0 if that is missing too. | `GetGlyphIndex` |
+| `get_glyph_info :: (font: Font, codepoint: s32) -> GlyphInfo` | Offsets, advance and picture of the character. They belong to the font. A missing character gives `?`, and an unloaded font an empty glyph. | `GetGlyphInfo` |
+| `get_glyph_atlas_rec :: (font: Font, codepoint: s32) -> Rectangle` | The place of the character in `font.texture`. A missing character gives `?`, and an unloaded font an empty rectangle. | `GetGlyphAtlasRec` |
 | `draw_fps :: (x: int, y: int) -> bool, string` | The frames per second in the built-in font: green, orange below 30, red below 15. **2D** | `DrawFPS` |
 | `draw_text :: (text: string, x: int, y: int, font_size: int, color: Color) -> bool, string` | A text in the built-in font. A size below 10 counts as 10. **2D** | `DrawText` |
 | `draw_text :: (font: Font, text: string, position: Vector2, font_size: float32, spacing: float32, tint: Color = WHITE) -> bool, string` | A text in your font. `spacing` is extra space between two characters. Fails for an unloaded font, a size of 0 or less and numbers that are not finite. With your own shader it can also fail in the middle, if a character lies too far away for a `float32`. The ones before it are drawn. **2D** | `DrawTextEx` |
@@ -1160,7 +1171,9 @@ A field with `=` starts with this value, every other one is zero or empty.
 | `TextureCubemap :: Texture2D` | Six pictures around a point. | `TextureCubemap` |
 | `RenderTexture2D :: struct { id: u64; texture: Texture2D; depth: Texture2D; }` | A picture that you can draw into. `texture` is the picture. `depth` shows [how far away things are](textures.md#the-depth-of-a-render-texture). | `RenderTexture2D`, `RenderTexture` |
 | `NPatchInfo :: struct { source: Rectangle; left, top, right, bottom: s32; layout: NPatchLayout; }` | Borders for `draw_texture_npatch`, in pixels. | `NPatchInfo` |
-| `Font :: struct { id: u64; base_size: s32; }` | A loaded font and its size. | `Font` |
+| `Font :: struct { id: u64; base_size: s32; glyph_padding: s32; texture: Texture2D; recs: [] Rectangle; glyphs: [] GlyphInfo; }` | A loaded font: its size, the free space around each glyph, one texture with all glyphs, their places in it, and the glyphs. | `Font` |
+| `FontType :: enum { DEFAULT; BITMAP; SDF; }` | How `load_font_data` draws glyphs: smooth, each pixel on or off, or the distance from the edge. | `FontType` |
+| `GlyphInfo :: struct { value: s32; offset_x, offset_y: s32; advance_x: s32; image: Image; }` | A character: its codepoint, where its picture starts, how far the next one is, and the picture. | `GlyphInfo` |
 | `TextMetrics :: struct { width, height: float32; first_baseline, line_height: float32; line_count, fallback_count: s64; }` | What `measure_text_lines` gives. | Not in raylib |
 | `Camera2D :: struct { offset: Vector2; target: Vector2; rotation: float32; zoom: float32 = 1; }` | `target` in the world is shown at `offset` in the window. | `Camera2D` |
 | `Camera3D :: struct { position: Vector3; target: Vector3; up: Vector3 = .{0, 1, 0}; fovy: float32 = 45; projection: CameraProjection = .PERSPECTIVE; }` | Place, target, direction up and angle of view in degrees. Without perspective, `fovy` is the visible height. | `Camera3D` |

@@ -32,10 +32,20 @@ draw_text("GAME PAUSED", left, 200, 40, GRAY);
 | `measure_text(font, text, font_size, spacing)` | Width and height as a `Vector2`. Zero for an empty text or a font that is not loaded. |
 | `measure_text_lines(font, text, font_size, spacing)` | `TextMetrics` with width, height, first baseline, line height, number of lines and number of replaced characters, then the error. An empty text has one line. |
 | `get_font_default()` | The built-in font for calls that take a font. |
-| `load_font(file_name)` | Loads a BDF or TrueType file. TrueType files get size 32. |
-| `load_font(file_name, font_size)` | Loads a TrueType file at a size from 1 to 64. A BDF file keeps its own size. |
+| `load_font(file_name)` | Loads a [font file](#font-files). TrueType and OpenType files get size 32. |
+| `load_font(file_name, font_size)` | Loads a TrueType or OpenType file at a size from 1 to 1024. The other files keep their own size. |
+| `load_font(file_name, font_size, codepoints)` | Loads only [the characters you choose](#choose-the-characters). |
+| `load_font_from_memory(file_type, file_data, font_size, codepoints)` | The same for a TrueType, OpenType or BDF file that is already in memory. |
+| `load_font_from_image(image, key, first_char)` | Makes a font from [a picture](#fonts-from-a-picture) with a key color. |
 | `is_font_valid(font)` | True while the font can be used. |
 | `unload_font(font)` | Frees a loaded font. |
+| `get_glyph_index(font, codepoint)` | The number of a character in `font.glyphs` and `font.recs`. |
+| `get_glyph_info(font, codepoint)` | Offsets, advance and picture of a character. |
+| `get_glyph_atlas_rec(font, codepoint)` | The place of a character in `font.texture`. |
+| `load_font_data(file_data, font_size, codepoints, type)` | Draws the glyphs of a TrueType or OpenType file for [a font of your own](#fill-a-font-yourself). |
+| `gen_image_font_atlas(glyphs, font_size, padding, pack_method)` | Puts these glyphs into one picture. |
+| `unload_font_data(glyphs)` | Frees glyphs from `load_font_data`. |
+| `export_font_as_code(font, file_name)` | Writes a font [as Jai source](#export-a-font-as-source). |
 
 The drawing calls return whether they worked and a reason. `tint` is `WHITE`
 when you leave it out. Draw between `begin_drawing` and `end_drawing`.
@@ -63,8 +73,9 @@ LF, CR or both together.
 
 The built-in font has the characters U+0020 to U+00FF, which cover English and
 most western European languages. A character that a font does not have is
-drawn as `?`. So is each broken UTF-8 byte. `TextMetrics.fallback_count` tells
-how often that happened. A tab leaves a gap as wide as `?` in every font.
+drawn as `?`, or as the first glyph if the font has no `?`. So is each broken
+UTF-8 byte. `TextMetrics.fallback_count` tells how often that happened. A tab
+leaves a gap as wide as `?` in every font.
 
 For a text with several lines, `measure_text` returns raylib's width, which is
 the widest line without spacing plus the spacing of the line with the most
@@ -96,20 +107,218 @@ Jacket's `native-libs/windows-x64` folder to `LIB`, also for BDF files. The
 [project builder](../../verification/scenarios/truetype.md#build-an-external-project)
 does it for you. A program that only uses the built-in font does not need it.
 
-## TrueType text
+## Font files
+
+`load_font` tells the kind of a file by its contents, and FNT files and pictures
+also by the end of their name.
+
+| Kind | What it can contain |
+| --- | --- |
+| TrueType, `.ttf` | A single font with a `glyf` table, a horizontal header and a Unicode character map |
+| OpenType, `.otf` | The same with CFF outlines |
+| BDF, `.bdf` | [Rows of pixels](#bdf-text) |
+| FNT, `.fnt` | The text form of AngelCode's format with 1 to 8 pictures. The pictures lie in the folder of the file. |
+| A picture, such as `.png` | Characters from space on, separated by [magenta](#fonts-from-a-picture) |
+
+A collection of fonts, `.ttc`, and the binary form of FNT files give an error.
+
+| Limit | TrueType and OpenType | BDF | FNT |
+| --- | --- | --- | --- |
+| File | 64 MiB | 32 MiB | 16 MiB |
+| Characters | 65,536 | 65,536 | 65,536 |
+| Size | 1 to 1024 pixels | Up to 64 pixels | Line height of the file |
+| Texture | 16,384 pixels on each side | The same | The same for all pages together |
+
+The glyphs of a TrueType or OpenType font can have 128 million pixels in all. One
+glyph can be 16 times as wide or high as the font size, but at least 256 and at
+most 4096 pixels.
+
+A font needs time and memory for all its characters. Measured on one PC with a
+GeForce RTX 2060:
+
+| Font | Characters | Size | Loading | Texture |
+| --- | --- | --- | --- | --- |
+| Noto Sans | 2965 | 32 | 46 ms | 2.3 MB |
+| Noto Sans, only 32 to 126 | 95 | 200 | 12 ms | 1.6 MB |
+| Noto Sans TC with Chinese | 20,745 | 32 | 2.2 s | 23 MB |
+
+## Choose the characters
+
+Without a list `load_font` loads every character of the file. raylib loads 95.
+A list of codepoints loads only those. That saves time for a large font.
+
+```jai
+title := load_font("assets/title.ttf", 200, .[#char "P", #char "L", #char "A", #char "Y"]);
+```
+
+raylib programs often pass no list but a number, for example 250. That means the
+250 characters from 32 on. In Jai you fill a list.
+
+```jai
+codepoints: [250] s32;
+for * codepoints it.* = xx (32 + it_index);
+font := load_font("assets/title.ttf", 32, codepoints);
+```
+
+- The order of the list is the order of `font.glyphs`.
+- A character that you name twice counts once.
+- A character that the file does not have is left out. The log tells how many.
+- If the file has none of them, you get an error.
+- Keep `?` in the list. Missing characters are drawn with it.
+
+## Glyphs and texture
+
+| Field of `Font` | Meaning |
+| --- | --- |
+| `base_size` | Height of a line in pixels of the font |
+| `glyph_padding` | Free pixels around each glyph in the texture |
+| `texture` | One picture with all glyphs |
+| `recs[i]` | The place of glyph `i` in the texture |
+| `glyphs[i]` | Its character `value`, `offset_x`, `offset_y`, `advance_x` and `image` |
+
+`font.glyphs.count` is raylib's `glyphCount`. The glyphs, places and pictures of
+a loaded font belong to the library. Read them, but do not change or free them.
+They are valid until `unload_font`.
+
+You can draw and read the texture like any other while a window is open.
+
+```jai
+draw_texture(font.texture, 0, 0, WHITE);
+image := load_image_from_texture(font.texture);
+```
+
+The handle in `font.texture` stays the same from loading to `unload_font`. The
+library fills the texture when it is needed the first time, and again in the next
+window. `unload_texture` and `update_texture` refuse it.
+
+A font from TrueType, OpenType, BDF or a gray FNT picture takes one byte for each
+pixel. `load_image_from_texture` gives white pixels with the alpha of the glyph.
+
+## Smooth text
+
+Text looks sharp at the base size and shows square pixels when it is larger. A
+filter makes it smooth. You can set it right after `load_font` in an open window.
+
+```jai
+font := load_font("assets/title.ttf", 48);
+set_texture_filter(font.texture, .BILINEAR);
+```
+
+For text that is much smaller than the base size, make smaller levels first.
+
+```jai
+gen_texture_mipmaps(*font.texture);
+set_texture_filter(font.texture, .TRILINEAR);
+```
+
+`set_texture_wrap` works too. The filter, the wrap mode and the smaller levels
+stay with the font, also in the next window. The built-in font can have a filter
+as well: `set_texture_filter(get_font_default().texture, .BILINEAR)`.
+
+With the filter `.POINT` a glyph is drawn without the free pixels around it. With
+every other filter these pixels are drawn along, as raylib always does. A
+[shader](shaders.md) that paints outside the letters, for example an outline,
+needs them. Set `.BILINEAR` for it.
+
+Between the letters the texture is white with alpha 0. With your own shader and a
+blend mode that ignores alpha, such as `.MULTIPLIED` or `.ADD_COLORS`, the boxes
+around the letters show, as in raylib. Let the shader return `vec4(0.0)` where the
+alpha is 0.
+
+## Fill a font yourself
+
+A program can fill a `Font` itself. Every call that takes a font takes this one
+too. `id` stays 0. This is how you use SDF glyphs. They stay sharp at every size.
+
+```jai
+bytes := load_file_data("assets/title.ttf");
+font: Font;
+font.base_size = 32;
+font.glyphs = load_font_data(bytes, 32, .[], .SDF);
+atlas: Image;
+atlas, font.recs = gen_image_font_atlas(font.glyphs, 32, 0, 1);
+font.texture = load_texture_from_image(atlas);
+unload_image(atlas);
+array_free(bytes);
+set_texture_filter(font.texture, .BILINEAR);
+shader := load_shader("", "assets/sdf.fs");
+```
+
+```jai
+begin_shader_mode(shader);
+draw_text(font, "Sharp at every size", .{20, 20}, 120, 0, BLACK);
+end_shader_mode();
+```
+
+raylib's shader `sdf.fs` works unchanged.
+
+| `FontType` | Glyphs |
+| --- | --- |
+| `.DEFAULT` | Smooth edges, as in `load_font` |
+| `.BITMAP` | Each pixel is on or off. It is on from 80 of 255. |
+| `.SDF` | Each pixel holds its distance from the edge. 128 is the edge, and one pixel of distance is 64. There are 4 pixels of space on each side. |
+
+`gen_image_font_atlas` takes 0 for rows and 1 for tight packing as `pack_method`.
+`padding` is the space around each glyph. Set `font.glyph_padding` to the same
+number, so that a smooth filter does not cut the edges of the letters.
+
+The glyphs, the places and the texture now belong to the font.
+
+- `unload_font` frees all three. Free the picture of the atlas yourself.
+- Free the places with `array_free` only if they do not go into a font.
+- Free the glyphs with `unload_font_data` only if they do not go into a font.
+- A second `unload_font`, also with a copy, gives `false` and does no harm while the
+  window is open. A copy can then no longer be drawn or measured.
+- The font does not outlive the window, because its texture does not. You can no
+  longer draw or measure it, but `unload_font` still frees its memory. Call it only
+  once then. The library cannot recognize a second call.
+- A font without a texture can be measured. The library cannot recognize a
+  second `unload_font` there either.
+
+## Fonts from a picture
+
+The picture shows the characters in rows, from the character `first_char` on.
+The key color surrounds every character. The border at the left is as wide as
+the gaps between the characters, and the border at the top is as high as the
+gaps between the rows. All characters are equally high. The width of the key
+color in the top row of a character decides where it ends.
+
+```jai
+image := load_image("assets/letters.png");
+font := load_font_from_image(image, MAGENTA, 32);
+unload_image(image);
+```
+
+`load_font("assets/letters.png")` does the same with the key `MAGENTA` and the
+first character 32. The colors of the picture stay. Draw the text with `WHITE` to
+see them unchanged.
+
+## Export a font as source
+
+`export_font_as_code(font, "title.jai")` writes a Jai file with the glyphs and the
+compressed picture. A program that loads this file needs no font file and no
+FreeType.
+
+```jai
+#load "title.jai";
+
+font, error := load_title_font();
+```
+
+The call opens a texture, so it needs a window. The result is
+[a font of your own](#fill-a-font-yourself). Free it with `unload_font`. Check
+the license of the font before you pass the file on. raylib writes a C header
+instead.
+
+## TrueType and OpenType text
 
 Load the file at the size you draw most. Other sizes scale the same glyphs up
 or down. The size means the same as in raylib. The font's ascent plus descent
 fill `font_size` pixels, and each character advances by whole pixels at the
-base size. There is no kerning.
+base size. There is no kerning, as in raylib.
 
-The file must be a single TrueType font with a `glyf` table, a horizontal
-header and a Unicode character map that includes space and `?`. It can have
-up to 16 MiB, 8192 characters and glyphs up to 256 pixels on each side. All
-glyphs together can take 32 MiB, one byte for each pixel. Entries of the map above
-U+10FFFF, the last Unicode character, are ignored.
-OpenType fonts with CFF outlines are not supported yet. Neither are sizes
-above 64. Both return an error.
+Up to size 64 a glyph is drawn four times as large and then shrunk. Entries of the
+character map above U+10FFFF, the last Unicode character, are ignored.
 
 Ship the [FreeType notice](https://freetype.org/license.html) and the license
 of the font with your program. The project builder adds the FreeType notice.
@@ -117,20 +326,21 @@ of the font with your program. The project builder adds the FreeType notice.
 ## BDF text
 
 [Supported font files](../../assets/fonts/README.md#supported-font-files)
-lists what a BDF file must contain. It can have up to 4 MiB. Its base size is
-its ascent plus descent.
+lists what a BDF file must contain. It can have up to 32 MiB. Its base size is
+its ascent plus descent. raylib takes the number after `SIZE` instead.
 
 ## Origin of the built-in font
 
 The built-in font is the default font of [raylib](https://www.raylib.com) 6.2 by
 Ramon Santamaria, from `LoadFontDefault` in `src/rtext.c`. The data in
-[default_font](default_font/module.jai) was converted. raylib stores one
+[builtin_masks.jai](font_files/builtin_masks.jai) was converted. raylib stores one
 picture with all characters, mrknlib stores the rows of each character. The
-shapes and widths are the same. The
-[zlib license of raylib](default_font/raylib-LICENSE.txt) lies beside it. Keep
+shapes, widths and places in the texture are the same. The
+[zlib license of raylib](font_files/raylib-LICENSE.txt) lies beside it. Keep
 that file when you pass on the source. A finished program does not need it.
 
 The [label](../../examples/external/label/main.jai) and
 [TrueType](../../examples/external/truetype/main.jai) examples are complete
-programs. The [TrueType scenario](../../verification/scenarios/truetype.md)
-checks sizes and pictures on both renderers.
+programs. The [TrueType scenario](../../verification/scenarios/truetype.md) and the
+[font scenario](../../verification/scenarios/fonts.md) check sizes and pictures on
+both renderers.

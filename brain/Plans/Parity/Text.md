@@ -2,27 +2,27 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#text) · [Text and fonts](../../../modules/mrknlib/fonts.md) · [Bitmap font format](../../../assets/fonts/README.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Fonts, drawing, measuring, characters and strings work today. Glyph data and more font files come with R5.
+[What the columns mean](../Parity.md#coverage-rules). Fonts, drawing, measuring, characters and strings work today. Single characters and the space between lines come with R5.
 
 ## Font files, glyph data, and atlases
 
 Guide: [load a font](../../../modules/mrknlib/fonts.md#load-and-free-a-font)
 
-Check the built-in font with no font files beside the program. A label must still appear on both renderers. The [TrueType fixture](../../../verification/scenarios/truetype.md) checks both raster sizes and continued default and BDF drawing after rejected TrueType inputs.
+Check the built-in font with no font files beside the program. A label must still appear on both renderers. The [TrueType fixture](../../../verification/scenarios/truetype.md) checks both raster sizes, OpenType outlines and continued default and BDF drawing after rejected TrueType inputs. The [font fixture](../../../verification/scenarios/fonts.md) checks the other calls of this table.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `GetFontDefault` | `get_font_default()` | Both | R2 | raylib's built-in font. Its glyphs and texture come with R5. |
-| `LoadFont` | `load_font(file_name)` | Both | R5 | BDF and TrueType files. TrueType gets size 32. FNT files and images come with R5. |
-| `LoadFontEx` | `load_font(file_name, font_size)` | Both | R5 | Size 1 to 64 for TrueType. A choice of characters comes with R5. |
-| `LoadFontFromImage` | | Later | R5 | Extract glyphs from an image using a key color and the first character value. |
-| `LoadFontFromMemory` | | Later | R5 | Read font bytes with a format hint, requested size, and codepoint selection. |
+| `GetFontDefault` | `get_font_default()` | Both | R2 | raylib's built-in font with the same glyphs, places and texture. |
+| `LoadFont` | `load_font(file_name)` | Both | R5 | TrueType, OpenType, BDF and FNT files and pictures with a magenta key. TrueType and OpenType get size 32 and all characters. |
+| `LoadFontEx` | `load_font(file_name, font_size, codepoints)` | Both | R5 | Size 1 to 1024. An empty list loads all characters, in raylib 95. |
+| `LoadFontFromImage` | `load_font_from_image(image, key, first_char)` | Both | R5 | |
+| `LoadFontFromMemory` | `load_font_from_memory(file_type, file_data, font_size, codepoints)` | Both | R5 | TrueType, OpenType and BDF, as in raylib. |
 | `IsFontValid` | `is_font_valid(font)` | Both | R5 | |
-| `LoadFontData` | | Later | R5 | Return glyph data and count for selected codepoints, size, and rasterization mode. |
-| `GenImageFontAtlas` | | Later | R5 | Return a packed glyph image and rectangles with selectable padding and packing method. |
-| `UnloadFontData` | | Later | R5 | Release a separately loaded array of glyphs. |
+| `LoadFontData` | `load_font_data(file_data, font_size, codepoints, type)` | Both | R5 | FreeType draws the glyphs, in raylib stb_truetype. Edges can differ a little. |
+| `GenImageFontAtlas` | `gen_image_font_atlas(glyphs, font_size, padding, pack_method)` | Both | R5 | Rows lie as in raylib. Tight packing puts the glyphs in other places. |
+| `UnloadFontData` | `unload_font_data(glyphs)` | Both | R5 | |
 | `UnloadFont` | `unload_font(font)` | Both | R5 | |
-| `ExportFontAsCode` | | Later | R5 | Write the font to a C header and report write failures. |
+| `ExportFontAsCode` | `export_font_as_code(font, file_name)` | Both | R5 | Writes Jai. raylib writes a C header. |
 
 ## Drawing and placement
 
@@ -43,7 +43,7 @@ Check the [text fixture](../../../verification/scenarios/text.md) on both render
 
 Guide: [text and fonts](../../../modules/mrknlib/fonts.md#calls)
 
-Check the [measurement fixture](../../../verification/scenarios/measure.md) with the bundled 6 by 13 font. At scale 2, `Café ?\nA B` must measure 72 by 54 pixels. A missing glyph must resolve to the same atlas rectangle as `?`. [TrueType metrics](../../../verification/scenarios/truetype.md#check-metrics-failure-recovery-and-frames) verify integer advances, bearings and baseline placement at 18 and 31 px/em. Shaping, kerning, glyph lookup and public ink bounds remain R5 work.
+Check the [measurement fixture](../../../verification/scenarios/measure.md) with the bundled 6 by 13 font. At scale 2, `Café ?\nA B` must measure 72 by 54 pixels. A missing glyph must resolve to the same atlas rectangle as `?`. [TrueType metrics](../../../verification/scenarios/truetype.md#check-metrics-failure-recovery-and-frames) verify integer advances, bearings and baseline placement at 18 and 31 px/em. raylib has no shaping and no kerning, so neither does mrknlib.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
@@ -51,9 +51,9 @@ Check the [measurement fixture](../../../verification/scenarios/measure.md) with
 | `MeasureText` | `measure_text(text, font_size)` | Both | R5 | |
 | `MeasureTextEx` | `measure_text(font, text, font_size, spacing)` | Both | R5 | |
 | `MeasureTextCodepoints` | | Later | R5 | Until then `measure_text` takes them as a UTF-8 text. |
-| `GetGlyphIndex` | | Later | R5 | Return the font's index for a codepoint, with `?` as the fallback. |
-| `GetGlyphInfo` | | Later | R5 | Expose the selected glyph's advance, offsets, and image, including fallback. |
-| `GetGlyphAtlasRec` | | Later | R5 | Locate the selected glyph or its fallback in the atlas. |
+| `GetGlyphIndex` | `get_glyph_index(font, codepoint)` | Both | R5 | |
+| `GetGlyphInfo` | `get_glyph_info(font, codepoint)` | Both | R5 | |
+| `GetGlyphAtlasRec` | `get_glyph_atlas_rec(font, codepoint)` | Both | R5 | |
 
 ## UTF-8 and codepoints
 
