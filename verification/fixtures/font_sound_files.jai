@@ -249,6 +249,14 @@ place_page :: (name: string, width: int, height: int, draw_letters := false) -> 
     return read(tprint("%/%", folder.path, name));
 }
 
+FNT_FILE_WITH_ONE_PAGE :: #string FNT
+info face="One letter" size=4
+common lineHeight=5 base=4 scaleW=8 scaleH=8 pages=1 packed=0
+page id=0 file="page0.bmp"
+chars count=1
+char id=63 x=0 y=0 width=3 height=4 xoffset=0 yoffset=1 xadvance=4 page=0 chnl=15
+FNT
+
 LARGE_PAGE :: 1024;
 MOST_LARGE_GLYPHS :: 128;
 
@@ -295,6 +303,13 @@ check_fnt_files :: () {
         defer free(changed);
         require(changed != FNT_FILE, "the FNT file has no %", it.old);
         expect_refused_font(tprint("an FNT file with %", it.new), changed, it.reason);
+    }
+    width, error = loaded_width("an FNT file with one page", FNT_FILE_WITH_ONE_PAGE, 18);
+    require(!error && width == TEXT.count * 4, "an FNT file with one page is % wide: %", width, error);
+    for string.["scaleW=4 scaleH=8", "scaleW=8 scaleH=16"] {
+        changed := replace(FNT_FILE_WITH_ONE_PAGE, "scaleW=8 scaleH=8", it);
+        defer free(changed);
+        expect_refused_font(tprint("an FNT file with one page of 8x8 pixels and %", it), changed, "8x8 pixels");
     }
     expect_refused_font("an FNT file without the wanted character", FNT_FILE, "wanted characters", .[0x2603]);
     expect_refused_font("a binary FNT file", "BMF\x03\x01\x0e\0\0\0", "text form");

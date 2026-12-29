@@ -126,6 +126,10 @@ read_pages :: (folder: string, pages: Pages, loaded: *Loaded_Font) -> error: str
         error: string;
         pictures[page], error = decode_image(extension_of(path), bytes);
         if error return tprint("The picture % has an error. %", path, error);
+        width, height := pictures[page].width, pictures[page].height;
+        if width != pages.width || height != pages.height {
+            return tprint("The picture % has %x% pixels. The FNT file says %x%.", path, width, height, pages.width, pages.height);
+        }
         if pictures[page].format != .UNCOMPRESSED_GRAYSCALE only_gray = false;
     }
     for * array_view(pictures, 0, pages.count) {
@@ -143,9 +147,6 @@ join_pages :: (pages: Pages, pictures: [] Image, loaded: *Loaded_Font) -> error:
         loaded.picture = pictures[0];
         pictures[0] = .{};
         return show_whole_picture(loaded);
-    }
-    for array_view(pictures, 0, pages.count) if it.width != pages.width || it.height != pages.height {
-        return tprint("The picture of page % has %x% pixels. The FNT file says %x%.", it_index, it.width, it.height, pages.width, pages.height);
     }
     error: string;
     loaded.picture, error = blank_image(pages.width, pages.count * pages.height, pictures[0].format);

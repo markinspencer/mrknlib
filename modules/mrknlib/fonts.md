@@ -120,6 +120,11 @@ also by the end of their name.
 | FNT, `.fnt` | The text form of AngelCode's format with 1 to 8 pictures. The pictures lie in the folder of the file. |
 | A picture, such as `.png` | Characters from space on, separated by [magenta](#fonts-from-a-picture) |
 
+Each picture of an FNT file must have the size that the file names as `scaleW` and
+`scaleH`. If you resize or crop a picture, export the font again. raylib does not
+look at these numbers when there is only one picture, and may then cut out the wrong
+places.
+
 A collection of fonts, `.ttc`, and the binary form of FNT files give an error.
 
 | Limit | TrueType and OpenType | BDF | FNT |

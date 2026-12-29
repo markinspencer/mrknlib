@@ -39,6 +39,7 @@ those of SDL, which reads the file. FreeType's own memory is not counted.
 | That file cut at every length | An error |
 | That file with one wrong number, such as 9 pages or a character outside its page | An error about that number |
 | That file with its second picture cut at every length | An error that names the picture |
+| An FNT file with one or two pages that names another width or height than its picture has | An error with both sizes |
 | An FNT file with 129 characters that all show one picture of 1024x1024 pixels | An error that names 128 million pixels |
 | A binary FNT file, and one of 16 MiB and 1 byte | An error about the text form, and one that names 16 MiB |
 | A picture with three characters | `A?A ?` is 10 pixels wide |
