@@ -53,6 +53,7 @@ that went through the filter within 0.002.
 | A whole sound through the filter, in blocks of any size | Its sum, within 0.2 percent |
 | Streams with 8, 16 and 32 bits, one and two channels | Every sample of each block, across the two buffers |
 | A short block, and no block | Silence up to the end of the buffer. The stream keeps playing. |
+| A stream whose buffers run out, at pitch 0.5 to 3 | The number of played frames belongs to the sample that you hear. After the last one it counts all of them. |
 | A paused stream that is stopped | Both buffers are free, and `resume_audio_stream` does nothing |
 | Buffer sizes of 3000, 100, 0 and -5 frames | 3000, then the 1024 that the output asks for at once, then twice `44100 / 30 * 8`, which is 11,760 |
 | Callbacks in every format, replaced and removed | Each sample once. No call before the start, during a pause or after removal. |

@@ -9,6 +9,7 @@ Run :: struct {
     pending: [] float32;
     pending_memory: [CHUNK * SPEAKERS] float32;
     fetched: s64;
+    silence: s64;
     ended: bool;
     loudness: s64;
 }
@@ -53,7 +54,7 @@ read :: (run: *Run, voice: *Voice, target: *float32, wanted: s64) -> frames: s64
 
 frames_ahead :: (run: *Run, channels: s64) -> s64 {
     using run.resampler;
-    return max(run.pending.count / channels + kept.count - frame, 0);
+    return max(run.pending.count / channels + kept.count - frame - run.silence, 0);
 }
 
 fade :: (run: *Run, samples: *float32, frames: s64) {
@@ -79,15 +80,12 @@ fetch :: (run: *Run, voice: *Voice, wanted: s64) -> goes_on: bool {
         changing(voice.mixer);
         if !still_plays(voice) return false;
         callback = voice.callback;
-        if callback.procedure {
-            begin_call(voice.mixer, voice);
-            run.fetched += frames;
-        } else if voice.samples {
-            frames, run.ended = read_samples(voice, run.pending_memory.data, frames);
-            run.fetched += frames;
-        } else {
-            run.fetched += read_buffers(voice, run.pending_memory.data, frames);
-        }
+        silent := 0;
+        if callback.procedure begin_call(voice.mixer, voice);
+        else if voice.samples frames, run.ended = read_samples(voice, run.pending_memory.data, frames);
+        else silent = frames - read_buffers(voice, run.pending_memory.data, frames);
+        run.fetched += frames - silent;
+        run.silence = ifx silent == frames then run.silence + frames else silent;
     }
     if callback.procedure {
         call_back(callback, voice, frames);

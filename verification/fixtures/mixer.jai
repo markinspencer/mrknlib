@@ -407,6 +407,40 @@ check_short_and_missing_blocks :: () {
     print("Short and missing blocks\n");
 }
 
+check_clock_of_starved_stream :: () {
+    BUFFER :: 500;
+    REACH :: 24;
+    for pitch: float32.[0.5, 0.9, 1, 2, 3] {
+        mixer := open();
+        defer mixing.close(mixer);
+        voice := mixing.add_stream(mixer, RATE, 32, 1, BUFFER);
+        mixing.set_pitch(voice, pitch);
+        mixing.start(voice);
+        edge := cast(s64) (REACH * max(pitch, 1)) + 2;
+        compared := 0;
+        highest: float64;
+        for block: 0..2 {
+            first := block * BUFFER;
+            mixing.fill(voice, counter(BUFFER, first).data, BUFFER);
+            for 1..80 {
+                heard := listen(mixer, 20);
+                frame := heard[19][0] * 65536.0;
+                is_new := frame > highest;
+                highest = max(highest, frame);
+                if !is_new || frame < first + edge || frame > first + BUFFER - edge continue;
+                compared += 1;
+                played := mixing.frames_played(voice);
+                require(abs(played - frame) <= pitch + 1, "at pitch % frame % is heard and the clock says %", pitch, frame, played);
+            }
+            played := mixing.frames_played(voice);
+            require(played == first + BUFFER, "at pitch % a stream without samples has played % frames instead of %", pitch, played, first + BUFFER);
+        }
+        require(compared > 15, "only % places were compared at pitch %", compared, pitch);
+        reset_temporary_storage();
+    }
+    print("Clock of a starved stream\n");
+}
+
 Source :: struct {
     size: s64;
     channels: s64;
@@ -660,6 +694,7 @@ main :: () {
     check_restart_with_filter();
     check_streams();
     check_short_and_missing_blocks();
+    check_clock_of_starved_stream();
     check_callbacks();
     check_processors();
     check_shared_samples();
