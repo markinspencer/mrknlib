@@ -20,10 +20,10 @@ queue_mesh :: inline (id: u64, slot: s64) {
 update_mesh :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
     error := wait_for_frame();
     if error return shutdown_after_error(error);
-    mesh := find_mesh(id);
+    mesh, slot := find_mesh(id);
     fits := facts.array_bytes[buffer] == mesh.facts.array_bytes[buffer];
     if fits && !mesh.queued_id && !mesh.local error = change_mesh(mesh, buffer, offset, data, facts);
-    else                                      error = change_a_new_version(id, buffer, offset, data, facts);
+    else                                      error = change_a_new_version(slot, buffer, offset, data, facts);
     return ifx error && renderer.retiring then shutdown_after_error(error) else error;
 }
 
@@ -148,10 +148,10 @@ change_mesh :: (mesh: *Mesh_Buffer, buffer: renderer_types.MeshBuffer, offset: s
     return "";
 }
 
-change_a_new_version :: (id: u64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
-    version, target, error := new_mesh(facts, false, id);
+change_a_new_version :: (slot: s64, buffer: renderer_types.MeshBuffer, offset: s64, data: [] u8, facts: Mesh_Facts) -> error: string {
+    version, target, error := new_mesh(facts, false, renderer.meshes[slot].id);
     if error return error;
-    current := find_mesh(id);
+    current := *renderer.meshes[slot];
     from := current.storage;
     if current.local {
         from, error = read_mesh(current);
@@ -207,8 +207,8 @@ mesh_slot :: () -> *Mesh_Buffer {
 
 find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
     if renderer.retiring return null, 0;
-    last := renderer.last_mesh;
-    if id && last < renderer.meshes.count && renderer.meshes[last].id == id return *renderer.meshes[last], last;
+    candidate := slot_in_upload_order(renderer.meshes, renderer.last_mesh, id);
+    if candidate >= 0 return *renderer.meshes[candidate], candidate;
     slot := table_find_pointer(*renderer.mesh_slots, id);
     if !slot return null, 0;
     renderer.last_mesh = slot.*;

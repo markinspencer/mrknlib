@@ -1874,8 +1874,8 @@ find_resource :: (resources: [] $Resource, id: u64, queued := false) -> *Resourc
 
 find_mesh :: (id: u64) -> *Mesh_Buffer, slot: s64 {
     if renderer.retiring return null, 0;
-    last := renderer.last_mesh;
-    if id && last < renderer.meshes.count && renderer.meshes[last].id == id return *renderer.meshes[last], last;
+    candidate := slot_in_upload_order(renderer.meshes, renderer.last_mesh, id);
+    if candidate >= 0 return *renderer.meshes[candidate], candidate;
     slot := table_find_pointer(*renderer.mesh_slots, id);
     if !slot return null, 0;
     renderer.last_mesh = slot.*;

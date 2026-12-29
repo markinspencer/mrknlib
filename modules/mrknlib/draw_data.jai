@@ -21,6 +21,15 @@ Mesh_Data :: struct {
     tint: [4] float32;
 }
 
+slot_in_upload_order :: inline (meshes: [] $Mesh, first: s64, id: u64) -> s64 {
+    if !id || first >= meshes.count return -1;
+    base := meshes[first].id;
+    if id == base return first;
+    if id < base || id - base >= cast(u64) (meshes.count - first) return -1;
+    slot := first + cast(s64) (id - base);
+    return ifx meshes[slot].id == id then slot else -1;
+}
+
 Mesh_Draw :: struct {
     mesh_id: u64;
     slot: s64;
