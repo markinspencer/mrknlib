@@ -264,14 +264,17 @@ image_draw_text :: (dst: *Image, font: Font, text: string, position: Vector2, or
     _, error = open_canvas(dst);
     if error return false, error;
 
-    placement := Placement.{pivot = exact(position)};
+    placement: Placement;
     placement.cosine, placement.sine = turn(rotation);
     layout := text_layout(loaded, font_size, spacing);
+    place := place_text(position.x - origin.x * placement.cosine + origin.y * placement.sine,
+                        position.y - origin.x * placement.sine - origin.y * placement.cosine,
+                        placement.cosine, placement.sine, true, layout.scale);
     remaining := text;
     while true {
         placed, found := next_glyph(*layout, *remaining);
         if !found return true, "";
-        placement.origin = .{origin.x - placed.left, origin.y - placed.top};
+        placement.pivot.x, placement.pivot.y = corner_on(place, placed.left, placed.top);
         placement.width, placement.height = placed.right - placed.left, placed.bottom - placed.top;
         error = paint_glyph(dst, loaded.font.glyphs[placed.number], placement, tint);
         if error return false, error;

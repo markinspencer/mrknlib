@@ -4,6 +4,38 @@ set_text_line_spacing :: (spacing: int) {
 
 #scope_module
 
+CORNER_STEP :: 1.0 / 256;
+WHOLE_SCALE_TOLERANCE :: 0.000001;
+
+Text_Place :: struct {
+    x, y: float64;
+    right_x, right_y: float64;
+    on_pixels: bool;
+}
+
+place_text :: (x: float64, y: float64, right_x: float64, right_y: float64, is_sharp: bool, scale: float64) -> Text_Place {
+    texel_size := max(Math.abs(right_x), Math.abs(right_y)) * scale;
+    skew := min(Math.abs(right_x), Math.abs(right_y)) * scale;
+    whole_size := Math.floor(texel_size + 0.5);
+    tolerance := texel_size * WHOLE_SCALE_TOLERANCE;
+    if is_sharp && whole_size > 0 && skew < tolerance && Math.abs(texel_size - whole_size) < tolerance {
+        return .{nearest_step(x), nearest_step(y), right_x, right_y, true};
+    }
+    return .{x, y, right_x, right_y, false};
+}
+
+nearest_step :: (value: float64) -> float64 {
+    return Math.ceil(value / CORNER_STEP - 0.5) * CORNER_STEP;
+}
+
+corner_on :: (place: Text_Place, left: float64, top: float64) -> x: float64, y: float64 {
+    first_covered_pixel :: (edge: float64) -> float64 { return Math.ceil(edge - 0.5 - CORNER_STEP / 2); }
+    x := place.x + left * place.right_x - top * place.right_y;
+    y := place.y + left * place.right_y + top * place.right_x;
+    if !place.on_pixels return x, y;
+    return first_covered_pixel(x), first_covered_pixel(y);
+}
+
 Placed_Glyph :: struct {
     number: s64;
     left, top, right, bottom: float64;
@@ -70,6 +102,7 @@ place_glyph :: (using layout: *Layout, number: s64, is_blank := false) -> Placed
 #scope_file
 
 #import "Basic";
+Math :: #import "Math";
 Unicode :: #import "Unicode";
 
 MALFORMED : s32 : -1;

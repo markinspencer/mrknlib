@@ -246,10 +246,11 @@ image_shows :: (scene: Scene) -> Image {
 }
 
 on_paper :: (color: Color) -> Vector3 {
-    mix :: (top: u8, paper: u8) -> float32 #expand {
-        return (cast(float32) top * `color.a + cast(float32) paper * (255 - `color.a)) / 255;
+    mix :: (top: u8, paper: u8, opacity: float32) -> float32 {
+        return (top * opacity + paper * (255 - opacity)) / 255;
     }
-    return .{mix(color.r, PAPER.r), mix(color.g, PAPER.g), mix(color.b, PAPER.b)};
+    opacity := cast(float32) color.a;
+    return .{mix(color.r, PAPER.r, opacity), mix(color.g, PAPER.g, opacity), mix(color.b, PAPER.b, opacity)};
 }
 
 expect_same :: (ours: Image, theirs: Image, name: string, tolerance: float32 = 1, allowed := 0) {

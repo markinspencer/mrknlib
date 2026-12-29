@@ -180,6 +180,18 @@ to_screen :: inline (x: float64, y: float64) -> Vector2 {
              cast(float32) (x * x_axis[1] + y * y_axis[1] + offset[1])};
 }
 
+to_screen_direction :: (x: float64, y: float64) -> x: float64, y: float64 {
+    using frame.camera;
+    if !active return x, y;
+    return x * x_axis[0] + y * y_axis[0], x * x_axis[1] + y * y_axis[1];
+}
+
+to_screen_exactly :: (x: float64, y: float64) -> x: float64, y: float64 {
+    right, down := to_screen_direction(x, y);
+    if !frame.camera.active return right, down;
+    return right + frame.camera.offset[0], down + frame.camera.offset[1];
+}
+
 to_screen_length :: (length: float32) -> float32 {
     if !frame.camera.active return length;
     return cast(float32) (length * Math.abs(frame.camera.zoom));

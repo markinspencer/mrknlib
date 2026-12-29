@@ -103,8 +103,7 @@ LARGEST_SCALE_OF_ONE_RECTANGLE :: 256;
 
 Text_Drawing :: struct {
     font: *Loaded_Font;
-    position, origin: Vector2;
-    cosine, sine: float64;
+    place: Text_Place;
     tint: Color;
     picture: u64;
     texture: Texture2D;
@@ -152,14 +151,17 @@ begin_text :: ($operation: string, font: Font, position: Vector2, origin: Vector
     if !finite_point(position) || !finite_point(origin) || !Math.is_finite(rotation) {
         return .{}, "The position, origin and rotation of a text must be finite.";
     }
-    drawing := Text_Drawing.{font = loaded, texture = loaded.font.texture, position = position, origin = origin, tint = tint};
-    drawing.cosine, drawing.sine = turn(rotation);
+    drawing := Text_Drawing.{font = loaded, texture = loaded.font.texture, tint = tint};
     sampling := ifx font.id then loaded.sampling else backend.texture_sampling(drawing.texture.id);
     drawing.sharp = sampling.filter == .POINT;
     if !drawing.sharp {
         drawing.padding = xx loaded.font.glyph_padding;
         drawing.margin = max(drawing.padding, 1);
     }
+    cosine, sine := turn(rotation);
+    x, y := to_screen_exactly(position.x - origin.x * cosine + origin.y * sine, position.y - origin.x * sine - origin.y * cosine);
+    right_x, right_y := to_screen_direction(cosine, sine);
+    drawing.place = place_text(x, y, right_x, right_y, drawing.sharp, cast(float64) font_size / loaded.font.base_size);
     return drawing, "";
 }
 
@@ -211,14 +213,14 @@ ready_picture :: (drawing: *Text_Drawing) -> picture: u64, error: string {
     return backend.queue_texture(texture.id), "";
 }
 
-text_corners :: (drawing: *Text_Drawing, left: float64, top: float64, right: float64, bottom: float64) -> [4] Vector2 {
-    corner :: (x: float64, y: float64) -> Vector2 #expand {
-        across := x - drawing.origin.x;
-        down := y - drawing.origin.y;
-        return to_screen(drawing.position.x + across * drawing.cosine - down * drawing.sine,
-                         drawing.position.y + across * drawing.sine + down * drawing.cosine);
-    }
-    return .[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)];
+text_corners :: inline (drawing: *Text_Drawing, left: float64, top: float64, right: float64, bottom: float64) -> [4] Vector2 {
+    x, y := corner_on(drawing.place, left, top);
+    across_x, across_y := (right - left) * drawing.place.right_x, (right - left) * drawing.place.right_y;
+    down_x, down_y := (top - bottom) * drawing.place.right_y, (bottom - top) * drawing.place.right_x;
+    return .[
+        .{xx x, xx y}, .{xx (x + across_x), xx (y + across_y)},
+        .{xx (x + across_x + down_x), xx (y + across_y + down_y)}, .{xx (x + down_x), xx (y + down_y)}
+    ];
 }
 
 draw_texels :: (drawing: *Text_Drawing, rec: Rectangle, placed: Placed_Glyph, scale: float64) {

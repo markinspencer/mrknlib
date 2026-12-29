@@ -160,6 +160,16 @@ check_places :: () {
     accepted(#code image_draw_text(*image, font, "BB", .{-2, 4}, 3, 6));
     expect_picture("cut at the edges", image, ".......", ".......", ".......", ".......", "G......", "G......");
     unload_image(image);
+    image, error = image_text(font, "A C", 3, 1);
+    require(!error, error);
+    expect_picture("a font without a space", image, "RR....B.", "RR....BW", "RR....BW");
+    unload_image(image);
+    inked := font_from_space();
+    defer unload_font(inked);
+    image, error = image_text(inked, "Z Z", 3, 0);
+    require(!error, error);
+    expect_picture("letters that the font replaces by its space", image, "RR..RR", "RR..RR", "RR..RR");
+    unload_image(image);
     print("Places of text in images\n");
 }
 
@@ -250,13 +260,21 @@ finish :: () -> Image {
     return shown;
 }
 
-expect_same :: (shown: Image, expected: Image, what: string, allowed := 0) {
+same_color :: (a: Color, b: Color) -> bool {
     TOLERANCE :: 1;
+    return max(abs(cast(s64) a.r - b.r), abs(cast(s64) a.g - b.g), abs(cast(s64) a.b - b.b)) <= TOLERANCE;
+}
+
+same_picture :: (a: Image, b: Image) -> bool {
+    for y: 0..HEIGHT - 1 for x: 0..WIDTH - 1 if !same_color(get_image_color(a, x, y), get_image_color(b, x, y)) return false;
+    return true;
+}
+
+expect_same :: (shown: Image, expected: Image, what: string, allowed := 0) {
     count := 0;
     for y: 0..HEIGHT - 1 for x: 0..WIDTH - 1 {
         a, b := get_image_color(shown, x, y), get_image_color(expected, x, y);
-        off := max(abs(cast(s64) a.r - b.r), abs(cast(s64) a.g - b.g), abs(cast(s64) a.b - b.b));
-        if off <= TOLERANCE continue;
+        if same_color(a, b) continue;
         count += 1;
         if count <= allowed continue;
         export_image(shown, "build/image-text-window.png");
@@ -284,6 +302,51 @@ check_same_pixels :: (named: Named_Font) {
         accepted(#code draw_text(font, TEXT, .{260, -7}, base * factor, 0, GLASS));
         accepted(#code image_draw_text(*image, font, TEXT, .{260, -7}, base * factor, 0, GLASS));
         expect_same(finish(), image, tprint("% at size %", name, base * factor));
+    }
+    shift := Vector2.{0.1, 0.1};
+    for spacing: float32.[1, 1.5] {
+        for place: Vector2.[.{10.5, 8.5}, .{10.5, 8}, .{10, 8.5}, .{10.501961, 8.501961}, .{10.501968, 8.501968}, .{10.504, 8.504}, .{10.3, 8.7}] {
+            begin();
+            image := canvas(WIDTH, HEIGHT, PAPER);
+            for angle: float32.[0, 90, 180, 270] {
+                corner := Vector2.{place.x + 160 + 120 * (it_index % 2), place.y + 120 + 100 * (it_index / 2)} + shift;
+                accepted(#code draw_text(font, TEXT, corner, shift, angle, base * 2, spacing, INK));
+                accepted(#code image_draw_text(*image, font, TEXT, corner, shift, angle, base * 2, spacing, INK));
+            }
+            expect_same(finish(), image, tprint("% at % with the spacing %", name, place, spacing));
+        }
+    }
+    for place: float32.[99.51, 99.7, 100.25, 100.49, 100.5] for factor: float32.[1, 2] {
+        begin();
+        whole := canvas(WIDTH, HEIGHT, PAPER);
+        accepted(#code draw_text(font, TEXT, .{place, place}, base * factor, 1, INK));
+        accepted(#code image_draw_text(*whole, font, TEXT, .{100, 100}, base * factor, 1, INK));
+        expect_same(finish(), whole, tprint("% at % instead of 100 in size %", name, place, base * factor));
+    }
+    begin();
+    upright := canvas(WIDTH, HEIGHT, PAPER);
+    accepted(#code begin_mode_2d(.{offset = .{10.5, 8.5}, rotation = 30}));
+    accepted(#code draw_text(font, TEXT, .{}, .{}, -30, base * 2, 1, INK));
+    accepted(#code end_mode_2d());
+    accepted(#code image_draw_text(*upright, font, TEXT, .{10.5, 8.5}, .{}, 0, base * 2, 1, INK));
+    expect_same(finish(), upright, tprint("% upright in a turned camera", name));
+    Turned_Camera :: struct { camera, zoom, text, size: float32; }
+    for Turned_Camera.[.{10, 1, 80, 1}, .{10, 3, 80, 1}, .{-30, 3, 30, 1}, .{0, 1.2, 0, 2.5}] {
+        BETWEEN_TWO_PIXELS :: 257.0 / 512;
+        begin();
+        accepted(#code begin_mode_2d(.{offset = .{200 + BETWEEN_TWO_PIXELS, 30 + BETWEEN_TWO_PIXELS}, rotation = it.camera, zoom = it.zoom}));
+        accepted(#code draw_text(font, "Hello", .{}, .{}, it.text, base * it.size, 0, INK));
+        accepted(#code end_mode_2d());
+        shown := finish();
+        is_complete := false;
+        for x: 200..201 for y: 30..31 {
+            whole := canvas(WIDTH, HEIGHT, PAPER);
+            accepted(#code image_draw_text(*whole, font, "Hello", .{xx x, xx y}, .{}, it.camera + it.text, xx floor(base * it.size * it.zoom + 0.5), 0, INK));
+            if same_picture(shown, whole) is_complete = true;
+            unload_image(whole);
+        }
+        unload_image(shown);
+        require(is_complete, "% loses a stroke with the camera %", name, it);
     }
     origin := Vector2.{base, xx (font.base_size / 2)};
     for angles: [3] float32.[.[90, 180, 270], .[30, -47, 200]] {
@@ -360,6 +423,27 @@ check_refused_drawing :: () {
     unload_image(finish());
 }
 
+check_wide_texture :: () {
+    COLUMN :: 8000;
+    letter := gen_image_color(10, 10, BLANK);
+    accepted(#code image_draw_rectangle(*letter, 2, 1, 2, 7, INK));
+    atlas := gen_image_color(COLUMN + 10, 10, GLASS);
+    defer unload_image(atlas);
+    accepted(#code image_draw_rectangle(*atlas, COLUMN, 0, 10, 10, BLANK));
+    accepted(#code image_draw_image(*atlas, letter, COLUMN, 0));
+    texture, error := load_texture_from_image(atlas);
+    require(!error, error);
+    font := Font.{base_size = 10, texture = texture, glyphs = NewArray(1, GlyphInfo), recs = NewArray(1, Rectangle)};
+    font.glyphs[0] = .{value = #char "A", advance_x = 10, image = letter};
+    font.recs[0] = .{COLUMN, 0, 10, 10};
+    begin();
+    image := canvas(WIDTH, HEIGHT, PAPER);
+    accepted(#code draw_text(font, "A", .{120.5, 90.5}, 80, 1, WHITE));
+    accepted(#code image_draw_text(*image, font, "A", .{120.5, 90.5}, 80, 1, WHITE));
+    expect_same(finish(), image, "a letter at the end of a wide texture");
+    accepted(#code unload_font(font));
+}
+
 own_font :: (size: s32) -> Font {
     bytes, unreadable := load_file_data(NOTO_SANS);
     require(!unreadable, unreadable);
@@ -430,6 +514,7 @@ main :: () {
     check_same_pixels(fonts[1]);
     set_text_line_spacing(2);
     check_space_with_ink();
+    check_wide_texture();
     check_refused_drawing();
     for fonts if it_index accepted(#code unload_font(it.font));
     close_window();
