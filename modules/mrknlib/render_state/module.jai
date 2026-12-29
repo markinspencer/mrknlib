@@ -191,7 +191,7 @@ outside_frame :: (corners: [4] Vector2) -> bool {
     return maximum.x <= 0 || maximum.y <= 0 || minimum.x >= frame.width || minimum.y >= frame.height;
 }
 
-place_corners :: (placed: Placed_Rectangle) -> [4] Vector2 {
+place_corners :: inline (placed: Placed_Rectangle) -> [4] Vector2 {
     cosine, sine := turn(placed.rotation);
     left, top: float64 = -placed.origin.x, -placed.origin.y;
     right, bottom := left + placed.width, top + placed.height;
