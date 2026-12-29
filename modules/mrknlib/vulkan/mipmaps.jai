@@ -19,9 +19,9 @@ texture_copies :: (texture: *Texture_Image, levels: u32, copies: *VkBufferImageC
     return xx offset;
 }
 
-packed_level :: (data: *void, copy: VkBufferImageCopy) -> Mip_Level {
+packed_level :: (data: *void, copy: VkBufferImageCopy, channels: s64) -> Mip_Level {
     width := cast(s64) copy.imageExtent.width;
-    return .{cast(*u8) data + cast(s64) copy.bufferOffset, width, copy.imageExtent.height, width * 4};
+    return .{cast(*u8) data + cast(s64) copy.bufferOffset, width, copy.imageExtent.height, width * channels};
 }
 
 build_float_mip_level :: (data: *void, source: VkBufferImageCopy, target: VkBufferImageCopy) {

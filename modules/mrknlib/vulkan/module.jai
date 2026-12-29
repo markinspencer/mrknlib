@@ -171,6 +171,14 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
     return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, row, supplied_levels);
 }
 
+fill_reserved_texture :: (id: u64, window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                          width: s32, height: s32, pixels: [] u8, only_alpha: bool) -> error: string {
+    format := ifx only_alpha then ALPHA_FORMAT else .R8G8B8A8_UNORM;
+    row := cast(s64) width * (ifx only_alpha then 1 else 4);
+    _, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels, row, format = format, reserved_id = id);
+    return error;
+}
+
 create_cubemap :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, size: s32, sides: [] u8, supplied_levels: s32) -> u64, string {
     id, error := allocate_texture(window, drawable_width, drawable_height, size, size, sides, 0, supplied_levels, layers = CUBE_LAYERS);
     return id, error;
@@ -225,6 +233,11 @@ is_float_texture :: (id: u64) -> bool {
     return texture != null && texture.format == FLOAT_FORMAT;
 }
 
+has_only_alpha :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && texture.format == ALPHA_FORMAT;
+}
+
 texture_sampling :: (id: u64, queued := false) -> Sampling {
     texture := find_texture(id, queued);
     return ifx texture then texture.sampling else .{};
@@ -239,6 +252,10 @@ set_texture_filter :: (id: u64, filter: TextureFilter) -> has_smaller_levels: bo
 
 set_texture_wrap :: (id: u64, wrap: TextureWrap) {
     find_texture(id).sampling.wrap = wrap;
+}
+
+set_texture_sampling :: (id: u64, sampling: Sampling) {
+    find_texture(id).sampling = sampling;
 }
 
 queue_texture :: inline (id: u64) -> picture_id: u64 {
@@ -374,6 +391,7 @@ shutdown :: () -> string {
         for *copy: frame_copies destroy_resource(copy);
         for *texture: textures destroy_resource(texture);
         array_free(textures);
+        renderer_types.lose_textures();
         for *mesh: meshes destroy_resource(mesh);
         array_free(meshes);
         deinit(*mesh_slots);
@@ -407,6 +425,7 @@ Win :: #import "Windows";
 #scope_module
 
 FLOAT_FORMAT :: VkFormat.R16G16B16A16_SFLOAT;
+ALPHA_FORMAT :: VkFormat.R8_UNORM;
 CUBE_LAYERS :: 6;
 EFFECT_BYTES :: size_of([4] float32);
 INSTANCES_PER_DRAW :: 1024;
@@ -457,7 +476,7 @@ Image :: struct {
 
 Output :: enum u8 { WINDOW; BYTE_TEXTURE; FLOAT_TEXTURE; }
 
-Source :: enum u8 { NONE; STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; }
+Source :: enum u8 { NONE; STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; MASK; }
 
 Pipeline_Key :: struct {
     blend: Blend;
@@ -1139,8 +1158,9 @@ prepare_pipelines :: (batches: [] Batch, shaders: Shader_Draws) -> error: string
     return "", false;
 }
 
-source_of :: (texture: *Texture_Image) -> Source {
+source_of :: (texture: *Texture_Image, batch: Batch) -> Source {
     if !texture return .NONE;
+    if texture.format == ALPHA_FORMAT && (batch.effect.active || !same_blend(batch.blend, .{})) return .MASK;
     if !texture.framebuffer return .STRAIGHT;
     return ifx texture.format == FLOAT_FORMAT then .PREMULTIPLIED_FLOAT else .PREMULTIPLIED;
 }
@@ -1154,7 +1174,7 @@ output_of :: (batch: Batch) -> Output {
 pipeline_slot :: (batch: Batch, texture: *Texture_Image) -> *VkPipeline {
     using renderer.target;
     key := Pipeline_Key.{
-        blend = batch.blend, output = output_of(batch), source = source_of(texture),
+        blend = batch.blend, output = output_of(batch), source = source_of(texture, batch),
         effect = batch.effect.active, depth = batch.depth, instanced = batch.instanced,
         smooth = batch.smooth, opaque = batch.opaque, colored = batch.colored, edges = batch.edges, sampling = batch.sampling
     };
@@ -1374,8 +1394,8 @@ create_pipeline :: (pipeline: *VkPipeline, batch: Batch, texture: *Texture_Image
         mapEntryCount = dimensions.count, pMapEntries = dimensions.data, dataSize = size_of(VkExtent2D), pData = *extent
     };
     if !textured && !batch.output_id && !batch.depth stages[0].pSpecializationInfo = *drawable;
-    source := source_of(texture);
-    stored_alpha: u32 = ifx source == .PREMULTIPLIED_FLOAT then 2 else ifx source == .PREMULTIPLIED then 1 else 0;
+    source := source_of(texture, batch);
+    stored_alpha: u32 = ifx source == .NONE then 0 else cast(u32) source - cast(u32) Source.STRAIGHT;
     sampling_constants := u32.[
         stored_alpha, xx batch.sampling.filter, ifx batch.sampling.outside then cast(u32) batch.sampling.wrap + 1 else 0,
         xx batch.sampling.smaller_levels
@@ -2029,7 +2049,7 @@ resource_slot :: (resources: *[..] $Resource) -> *Resource {
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                      width: s32, height: s32, pixels: [] u8, pitch: s64, supplied_levels: s32 = 1,
-                     format := VkFormat.R8G8B8A8_UNORM, layers: u32 = 1) -> u64, string {
+                     format := VkFormat.R8G8B8A8_UNORM, layers: u32 = 1, reserved_id: u64 = 0) -> u64, string {
     error := prepare_resource(window, drawable_width, drawable_height);
     if error return 0, error;
 
@@ -2045,10 +2065,10 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
         destroy_resource(texture);
         return 0, error;
     }
-    texture.id = renderer_types.take_ids(ifx pixels.count then 1 else 2);
+    texture.id = ifx reserved_id then reserved_id else renderer_types.take_ids(ifx pixels.count then 1 else 2);
     texture.picture_id = texture.id;
     texture.initialized = pixels.count != 0;
-    texture.opaque = pixels.count && all_opaque(pixels);
+    texture.opaque = pixels.count && format != ALPHA_FORMAT && all_opaque(pixels);
     return texture.id, "";
 }
 
@@ -2142,7 +2162,7 @@ replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32
     release_resource(previous);
     replacement.id = id;
     replacement.initialized = true;
-    replacement.opaque = !renderable && all_opaque(pixels);
+    replacement.opaque = !renderable && format != ALPHA_FORMAT && all_opaque(pixels);
     return "";
 }
 
@@ -2211,6 +2231,7 @@ create_view :: (image: VkImage, info: *VkImageCreateInfo, aspect: VkImageAspectF
         sType = .IMAGE_VIEW_CREATE_INFO, image = image, viewType = ifx info.arrayLayers == CUBE_LAYERS then .CUBE else ._2D, format = info.format,
         subresourceRange = .{aspectMask = aspect, levelCount = info.mipLevels, layerCount = info.arrayLayers}
     };
+    if info.format == ALPHA_FORMAT view_info.components = .{.ONE, .ONE, .ONE, .R};
     result := vkCreateImageView(renderer.device, *view_info, null, output);
     if result != .SUCCESS return creation_failure("image view creation", result, output);
     return "";
@@ -2221,6 +2242,7 @@ passes_of :: (texture: *Texture_Image) -> *Passes {
 }
 
 pixel_bytes :: (texture: *Texture_Image) -> s64 {
+    if texture.format == ALPHA_FORMAT return 1;
     return ifx texture.format == FLOAT_FORMAT then 8 else 4;
 }
 
@@ -2373,7 +2395,8 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
                 build_float_mip_level(staging.mapped, copies[level - 1], copies[level]);
                 continue;
             }
-            build_mip_level(packed_level(staging.mapped, copies[level - 1]), packed_level(staging.mapped, copies[level]));
+            channels := pixel_bytes(texture);
+            build_mip_level(packed_level(staging.mapped, copies[level - 1], channels), packed_level(staging.mapped, copies[level], channels), channels);
         }
     }
     return copy_levels(texture, direction, array_view(copies, 0, levels));

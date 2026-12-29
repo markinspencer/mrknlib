@@ -79,6 +79,14 @@ take_ids :: (count: u64 = 1) -> first: u64 {
     return first;
 }
 
+lose_textures :: () {
+    last_lost_id = last_id;
+}
+
+is_lost :: (texture_id: u64) -> bool {
+    return texture_id <= last_lost_id;
+}
+
 depth_id :: (render_target_id: u64) -> u64 {
     return render_target_id + 1;
 }
@@ -91,6 +99,6 @@ renderer_description :: (info: RendererInfo) -> string {
 
 #scope_file
 
-last_id: u64;
+last_id, last_lost_id: u64;
 
 #import "Basic";

@@ -11,6 +11,7 @@ cbuffer TextureParameters : register(b1) {
 #endif
 
 float4 straightColor(float4 sampleColor) {
+    if (premultiplied == 3) return sampleColor.a > 0 ? sampleColor : 0;
     if (premultiplied != 0 && sampleColor.a > 0) {
         sampleColor.a = min(sampleColor.a, 1);
         sampleColor.rgb /= sampleColor.a;

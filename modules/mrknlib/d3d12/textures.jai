@@ -6,6 +6,13 @@ create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
     return id, error;
 }
 
+fill_reserved_texture :: (id: u64, window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                          width: s32, height: s32, pixels: [] u8, only_alpha: bool) -> error: string {
+    _, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels,
+                                 format = ifx only_alpha then ALPHA_FORMAT else FORMAT, reserved_id = id);
+    return error;
+}
+
 create_cubemap :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                    size: s32, sides: [] u8, supplied_levels: s32) -> u64, string {
     id, error := allocate_texture(window, drawable_width, drawable_height, size, size, sides, supplied_levels, layers = CUBE_LAYERS);
@@ -59,6 +66,11 @@ is_float_texture :: (id: u64) -> bool {
     return texture != null && texture.format == FLOAT_FORMAT;
 }
 
+has_only_alpha :: (id: u64) -> bool {
+    texture := find_texture(id);
+    return texture != null && texture.format == ALPHA_FORMAT;
+}
+
 texture_sampling :: (id: u64, queued := false) -> Sampling {
     texture := find_texture(id, queued);
     return ifx texture then texture.sampling else .{};
@@ -73,6 +85,10 @@ set_texture_filter :: (id: u64, filter: TextureFilter) -> has_smaller_levels: bo
 
 set_texture_wrap :: (id: u64, wrap: TextureWrap) {
     find_texture(id).sampling.wrap = wrap;
+}
+
+set_texture_sampling :: (id: u64, sampling: Sampling) {
+    find_texture(id).sampling = sampling;
 }
 
 queue_texture :: inline (id: u64) -> picture_id: u64 {
@@ -153,7 +169,9 @@ generate_mipmaps :: (id: u64) -> levels: s32, error: string {
 #scope_module
 
 FLOAT_FORMAT :: DXGI_FORMAT.R16G16B16A16_FLOAT;
+ALPHA_FORMAT :: DXGI_FORMAT.R8_UNORM;
 SHOWN_DEPTH :: DXGI_FORMAT.R32_FLOAT;
+WHITE_WITH_ALPHA :: #run white_with_alpha();
 CUBE_LAYERS :: 6;
 MOST_PICTURES :: D3D12_REQ_MIP_LEVELS * CUBE_LAYERS;
 
@@ -227,8 +245,8 @@ use_picture :: (bound: *Picture_Binding, texture: *Texture_Image, batch: Batch) 
 }
 
 sampling_values :: (texture: *Texture_Image, batch: Batch) -> [4] u32 {
-    Stored_Alpha :: enum u32 { STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; }
-    stored := Stored_Alpha.STRAIGHT;
+    Stored_Alpha :: enum u32 { STRAIGHT; PREMULTIPLIED; PREMULTIPLIED_FLOAT; MASK; }
+    stored := ifx texture.format == ALPHA_FORMAT then Stored_Alpha.MASK else .STRAIGHT;
     if is_drawable(texture) stored = ifx texture.format == FLOAT_FORMAT then .PREMULTIPLIED_FLOAT else .PREMULTIPLIED;
     using batch.sampling;
     return .[xx stored, xx filter, ifx outside then cast(u32) wrap + 1 else 0, xx smaller_levels];
@@ -264,6 +282,7 @@ destroy_images :: () {
     destroy_texture(*black_cube);
     for *texture: textures destroy_texture(texture);
     array_free(textures);
+    renderer_types.lose_textures();
 }
 
 prepare_bindings :: () -> string {
@@ -354,11 +373,18 @@ create_texture_image :: (texture: *Texture_Image, use: Picture_Use) -> string {
 
 #scope_file
 
+white_with_alpha :: () -> u32 {
+    ONE  :: cast(u32) D3D12_SHADER_COMPONENT_MAPPING.FORCE_VALUE_1;
+    BITS :: D3D12_SHADER_COMPONENT_MAPPING_SHIFT;
+    return D3D12_SHADER_COMPONENT_MAPPING_ALWAYS_SET_BIT_AVOIDING_ZEROMEM_MISTAKES | ONE | (ONE << BITS) | (ONE << (2 * BITS));
+}
+
 is_drawable :: (texture: *Texture_Image) -> bool {
     return texture.view.ptr != 0 && texture.format != SHOWN_DEPTH;
 }
 
 pixel_bytes :: (texture: *Texture_Image) -> s64 {
+    if texture.format == ALPHA_FORMAT return 1;
     return ifx texture.format == FLOAT_FORMAT then 8 else 4;
 }
 
@@ -430,6 +456,7 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
     desc: D3D12_SHADER_RESOURCE_VIEW_DESC = .{
         Format = texture.format, ViewDimension = .TEXTURE2D, Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
     };
+    if texture.format == ALPHA_FORMAT desc.Shader4ComponentMapping = WHITE_WITH_ALPHA;
     if texture.layers == CUBE_LAYERS {
         desc.ViewDimension = .TEXTURECUBE;
         desc.TextureCube.MipLevels = texture.levels;
@@ -443,7 +470,7 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
 }
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, width: s32, height: s32,
-                     pixels: [] u8, supplied_levels: s32 = 1, format := FORMAT, layers: u32 = 1) -> u64, string {
+                     pixels: [] u8, supplied_levels: s32 = 1, format := FORMAT, layers: u32 = 1, reserved_id: u64 = 0) -> u64, string {
     if width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION {
         return 0, "The texture dimensions exceed Direct3D 12 device limits.";
     }
@@ -467,9 +494,9 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
         return 0, error;
     }
     TEXTURE_AND_DEPTH :: 2;
-    texture.id = renderer_types.take_ids(ifx pixels.count then 1 else TEXTURE_AND_DEPTH);
+    texture.id = ifx reserved_id then reserved_id else renderer_types.take_ids(ifx pixels.count then 1 else TEXTURE_AND_DEPTH);
     texture.picture_id = texture.id;
-    texture.opaque = pixels.count && all_opaque(pixels);
+    texture.opaque = pixels.count && format != ALPHA_FORMAT && all_opaque(pixels);
     texture.initialized = pixels.count != 0;
     return texture.id, "";
 }
@@ -503,8 +530,10 @@ build_levels :: (texture: *Texture_Image, count: u32) -> string {
     defer free(data);
     error := transfer_texture(texture, .READBACK, .{1, levels.data});
     if error return error;
-    build := ifx texture.format == FLOAT_FORMAT then build_float_mip_level else build_mip_level;
-    for 1..cast(s64) count - 1 build(levels[it - 1], levels[it]);
+    for 1..cast(s64) count - 1 {
+        if texture.format == FLOAT_FORMAT build_float_mip_level(levels[it - 1], levels[it]);
+        else build_mip_level(levels[it - 1], levels[it], pixel_bytes(texture));
+    }
     return replace_picture(texture, .{count, levels.data});
 }
 
@@ -543,7 +572,7 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level) -> string {
     release_picture(find_texture(previous.id));
     replacement.id = previous.id;
     replacement.initialized = true;
-    replacement.opaque = !renderable && all_opaque(levels);
+    replacement.opaque = !renderable && previous.format != ALPHA_FORMAT && all_opaque(levels);
     return "";
 }
 

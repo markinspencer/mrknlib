@@ -15,7 +15,7 @@ mip_level_count :: (width: u32, height: u32) -> u32 {
     return levels;
 }
 
-build_mip_level :: (source: Mip_Level, target: Mip_Level) {
+build_mip_level :: (source: Mip_Level, target: Mip_Level, channels := 4) {
     for y: 0..target.height - 1 {
         top, bottom := y * source.height / target.height, (y + 1) * source.height / target.height;
         for x: 0..target.width - 1 {
@@ -24,12 +24,12 @@ build_mip_level :: (source: Mip_Level, target: Mip_Level) {
             sum: [4] u32;
             for sy: top..bottom - 1 {
                 for sx: left..right - 1 {
-                    pixel := source.pixels + sy * source.stride + sx * 4;
-                    for *channel, c: sum channel.* += pixel[c];
+                    pixel := source.pixels + sy * source.stride + sx * channels;
+                    for c: 0..channels - 1 sum[c] += pixel[c];
                 }
             }
-            output := target.pixels + y * target.stride + x * 4;
-            for channel, c: sum output[c] = cast(u8) ((channel + count / 2) / count);
+            output := target.pixels + y * target.stride + x * channels;
+            for c: 0..channels - 1 output[c] = cast(u8) ((sum[c] + count / 2) / count);
         }
     }
 }
