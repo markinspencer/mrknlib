@@ -5,6 +5,7 @@ Library :: #import "mrknlib";
 flac :: #import "mrknlib/flac";
 qoa :: #import "mrknlib/qoa";
 using Library;
+#load "sound_tags.jai";
 #load "wave_bytes.jai";
 
 require :: (condition: bool, format: string, args: ..Any) {
@@ -129,19 +130,30 @@ check_ends :: () {
     files := [] u8.[FLAC_FILE, QOA_FILE];
     totals := s64.[FLAC_FRAMES, QOA_SAMPLES.count];
     places := s64.[FLAC_TOTAL_END, QOA_TOTAL_END];
+    id3, ape := id3_tag(,, temp), ape_tag(,, temp);
+    SIZE_IN_EDGE :: 12;
+    footer := ape.count - 32;
+    changed :: (tag: string, place: s64) -> string {
+        copy := tprint("%", tag);
+        copy[place] += 1;
+        return copy;
+    }
     for file, index: files {
         for total: s64.[1, totals[index] - 4, totals[index] - 1, totals[index] + 1, totals[index] * 2] {
             require_refused(tprint("a % file that names % of % frames", names[index], total, totals[index]), names[index],
                 with_total(file, places[index], xx total));
         }
-        for string.["TAGtitle", "APETAGEX", "\0\0\0"] {
+        for string.["\0\0\0", id3, ape, tprint("%1%2", ape, id3), tprint("\0%", id3)] {
             wave := load(tprint("a % file with % bytes behind it", names[index], it.count), names[index], cast([] u8) tprint("%1%2", cast(string) file, it));
             require(wave.frame_count == totals[index], "a % file with % bytes behind it has % frames", names[index], it.count, wave.frame_count);
             unload_wave(wave);
         }
-        require_refused(tprint("a % file with other bytes behind it", names[index]), names[index], cast([] u8) tprint("%1%2", cast(string) file, "more"));
-        reset_temporary_storage();
+        for string.["more", "\0\0x", "TAG", slice(id3, 0, id3.count - 1), tprint("%x", id3), tprint("%1%2", id3, ape),
+                    "APETAGEX", slice(ape, 0, ape.count - 1), tprint("%x", ape), changed(ape, SIZE_IN_EDGE), changed(ape, footer), changed(ape, footer + SIZE_IN_EDGE)] {
+            require_refused(tprint("a % file with the % bytes \"%\" behind it", names[index], it.count, it), names[index], cast([] u8) tprint("%1%2", cast(string) file, it));
+        }
     }
+    reset_temporary_storage();
 
     require_total_in_open(FLAC_FILE, FLAC_TOTAL_END, FLAC_FRAMES, flac.open, flac.close);
     require_total_in_open(QOA_FILE, QOA_TOTAL_END, QOA_SAMPLES.count, qoa.open, qoa.close);

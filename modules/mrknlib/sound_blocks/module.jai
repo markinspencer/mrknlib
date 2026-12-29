@@ -42,9 +42,11 @@ stopped_at_damage :: (reader: *$Reader, wanted_frames: s64, given_frames: s64) -
 }
 
 is_tag_or_padding :: (bytes: [] u8) -> bool {
-    for TAGS if String.begins_with(cast(string) bytes, it) return true;
-    for bytes if it return false;
-    return true;
+    zeros := 0;
+    while zeros < bytes.count && !bytes[zeros] zeros += 1;
+    tags := array_view(bytes, zeros);
+    id3_tag := array_view(tags, ape_tag_size(tags));
+    return !id3_tag || (id3_tag.count == ID3_TAG_SIZE && begins_with(id3_tag, "TAG"));
 }
 
 #scope_file
@@ -52,4 +54,25 @@ is_tag_or_padding :: (bytes: [] u8) -> bool {
 #import "Basic";
 String :: #import "String";
 
-TAGS :: string.["TAG", "APETAGEX"];
+ID3_TAG_SIZE :: 128;
+APE_NAME :: "APETAGEX";
+APE_EDGE_SIZE :: 32;
+APE_SIZE_PLACE :: 12;
+
+ape_tag_size :: (bytes: [] u8) -> s64 {
+    if bytes.count < 2 * APE_EDGE_SIZE || !begins_with(bytes, APE_NAME) return 0;
+    size_after_header := size_in_ape_edge(bytes);
+    size := APE_EDGE_SIZE + size_after_header;
+    if size < 2 * APE_EDGE_SIZE || size > bytes.count return 0;
+    footer := array_view(bytes, size - APE_EDGE_SIZE);
+    if !begins_with(footer, APE_NAME) || size_in_ape_edge(footer) != size_after_header return 0;
+    return size;
+}
+
+size_in_ape_edge :: (edge: [] u8) -> s64 {
+    return (cast(*u32) *edge[APE_SIZE_PLACE]).*;
+}
+
+begins_with :: (bytes: [] u8, text: string) -> bool {
+    return String.begins_with(cast(string) bytes, text);
+}
