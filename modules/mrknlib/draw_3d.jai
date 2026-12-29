@@ -182,6 +182,7 @@ Math :: #import "Math";
 graphics :: #import "mrknlib/render_state"(Color, Texture2D, FrameStats);
 using graphics;
 renderer_types :: #import "mrknlib/renderer_types";
+programs :: #import "mrknlib/shader_programs";
 platform :: #import "mrknlib/platform";
 using platform;
 
@@ -494,7 +495,9 @@ append_shaded_mesh :: no_inline (id: u64, look: Mesh_Look, material: Material, t
     error := prepare_surface(*surface, material, look.texture_id);
     if error return error;
     if !is_finite(transform) return NOT_FINITE;
-    append_shaded(id, look, setup_of_mesh(*surface, transform, transpose(matrix_invert(transform))));
+    normal: Matrix;
+    if surface.automatic.normal != programs.NO_LOCATION normal = transpose(matrix_invert(transform));
+    append_shaded(id, look, setup_of_mesh(*surface, transform, normal));
     return "";
 }
 
