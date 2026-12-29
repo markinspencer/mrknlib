@@ -2,7 +2,7 @@
 
 [Parity tracker](../Parity.md) · [Jai reuse audit](Jai.md#text) · [Text and fonts](../../../modules/mrknlib/fonts.md) · [Bitmap font format](../../../assets/fonts/README.md)
 
-[What the columns mean](../Parity.md#coverage-rules). Fonts, drawing and measuring work today. Glyph data, more font files and the text calls come with R5.
+[What the columns mean](../Parity.md#coverage-rules). Fonts, drawing, measuring, characters and strings work today. Glyph data and more font files come with R5.
 
 ## Font files, glyph data, and atlases
 
@@ -57,60 +57,66 @@ Check the [measurement fixture](../../../verification/scenarios/measure.md) with
 
 ## UTF-8 and codepoints
 
+Guide: [characters](../../../modules/mrknlib/strings.md#characters)
+
 Check `Aé🙂` in both directions. It has three codepoints in seven bytes. A forward scan must consume 1, 2, and 4 bytes. A backward scan must consume 4, 2, and 1.
 
-The [bitmap layout code](../../../modules/mrknlib/bitmap_font/layout.jai) decodes text for drawing. The public module does not expose a general decoder.
+The [string fixture](../../../verification/scenarios/strings.md#check-utf-8) checks this text, the first and last number of each length and damaged texts.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadUTF8` | | Later | R5 | Encode an array of codepoints into an owned UTF-8 string. |
-| `UnloadUTF8` | | Later | R5 | Release the encoded string's storage. |
-| `LoadCodepoints` | | Later | R5 | Decode a string into an owned array and report the number of codepoints. |
-| `UnloadCodepoints` | | Later | R5 | Release the array produced by decoding text. |
-| `GetCodepointCount` | | Later | R5 | Count codepoints independently of byte length and font coverage. |
-| `GetCodepoint` | | Later | R5 | Decode the leading codepoint and report bytes consumed, substituting `?` on error. |
-| `GetCodepointNext` | | Later | R5 | Return the next codepoint and byte step, with `?` for malformed input. |
-| `GetCodepointPrevious` | | Later | R5 | Decode the preceding codepoint and report how far to move back. |
-| `CodepointToUTF8` | | Later | R5 | Encode one codepoint and return its UTF-8 bytes and length. |
+| `LoadUTF8` | `load_utf8(codepoints)` | Both | R5 | Free the text with `free`. Numbers that are no character are left out. |
+| `UnloadUTF8` | `free(text)` | Jai | R5 | From `Basic`. |
+| `LoadCodepoints` | `load_codepoints(text)` | Both | R5 | Free the list with `array_free`. |
+| `UnloadCodepoints` | `array_free(codepoints)` | Jai | R5 | From `Basic`. |
+| `GetCodepointCount` | `get_codepoint_count(text)` | Both | R5 | Each broken byte counts as one. |
+| `GetCodepoint` | `get_codepoint(text, position = 0)` | Both | R5 | Returns `codepoint, size`. A broken byte gives `?` and size 1. |
+| `GetCodepointNext` | `get_codepoint_next(text, position = 0)` | Both | R5 | The same as `get_codepoint`. |
+| `GetCodepointPrevious` | `get_codepoint_previous(text, position)` | Both | R5 | The character that ends before `position`. Returns `codepoint, size`. |
+| `CodepointToUTF8` | `codepoint_to_utf8(codepoint)` | Both | R5 | Empty for a number that is no character. |
 
 ## Lines and byte strings
 
+Guide: [cut, join and replace](../../../modules/mrknlib/strings.md#cut-join-and-replace)
+
 Check `éx` encoded as UTF-8. Its length is 3 bytes and `x` starts at byte 2. A search for `z` must return `-1`.
 
-A Jai string carries its length and has no zero byte at its end. R5 decides for each remaining row whether a routine of Jai is enough.
+A Jai string carries its length and has no zero byte at its end. Results are in temporary storage unless the row says that you free them.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadTextLines` | | Later | R5 | Split text at line feeds and return the lines and their count. |
-| `UnloadTextLines` | | Later | R5 | Free an owned collection of text lines. |
-| `TextCopy` | | Later | R5 | Copy bytes to a destination and return the number copied. |
+| `LoadTextLines` | `load_text_lines(text)` | Both | R5 | The lines are parts of the text. Free the list with `array_free`. |
+| `UnloadTextLines` | `array_free(lines)` | Jai | R5 | From `Basic`. |
+| `TextCopy` | `copy_string(text)` | Jai | R5 | From `Basic`. The [guide](../../../modules/mrknlib/strings.md#what-jai-already-has) shows it. |
 | `TextIsEqual` | `a == b` | Jai | R5 | Compares the contents. |
 | `TextLength` | `text.count` | Jai | R5 | In bytes, as in raylib. |
 | `TextFormat` | `tprint(format, ..args)` | Jai | R5 | From `Basic`. The format uses `%` for every value. The text lives in temporary storage. |
-| `TextSubtext` | | Later | R5 | Extract a byte range given its offset and length. |
-| `TextRemoveSpaces` | | Later | R5 | Remove spaces while preserving the order of the remaining bytes. |
-| `GetTextBetween` | | Later | R5 | Extract the text bounded by two marker strings. |
-| `TextReplace` | | Later | R5 | Replace matching substrings in a temporary result. |
-| `TextReplaceAlloc` | | Later | R5 | Return an independently owned string with the matches replaced. |
-| `TextReplaceBetween` | | Later | R5 | Replace text between two markers in a temporary result. |
-| `TextReplaceBetweenAlloc` | | Later | R5 | Return an owned result after replacing text between markers. |
-| `TextInsert` | | Later | R5 | Insert a string at a byte offset in a temporary result. |
-| `TextInsertAlloc` | | Later | R5 | Return an owned string with an insertion at the requested byte offset. |
-| `TextJoin` | | Later | R5 | Place a delimiter between successive strings in a list. |
-| `TextSplit` | | Later | R5 | Split a string on one delimiter byte and return the pieces and their count. |
-| `TextAppend` | | Later | R5 | Write text at the supplied cursor and advance it by the bytes written. |
-| `TextFindIndex` | | Later | R5 | Return the first matching byte offset or `-1` for a miss. |
+| `TextSubtext` | `text_subtext(text, position, length)` | Both | R5 | |
+| `TextRemoveSpaces` | `text_remove_spaces(text)` | Both | R5 | |
+| `GetTextBetween` | `get_text_between(text, begin, end)` | Both | R5 | Empty when a marker is missing. |
+| `TextReplace` | `text_replace(text, search, replacement)` | Both | R5 | Empty when `search` is empty. |
+| `TextReplaceAlloc` | `text_replace_alloc(text, search, replacement)` | Both | R5 | Free the text with `free`. |
+| `TextReplaceBetween` | `text_replace_between(text, begin, end, replacement)` | Both | R5 | Empty when a marker is missing. |
+| `TextReplaceBetweenAlloc` | `text_replace_between_alloc(text, begin, end, replacement)` | Both | R5 | Free the text with `free`. |
+| `TextInsert` | `text_insert(text, insert, position)` | Both | R5 | Empty for a negative position. |
+| `TextInsertAlloc` | `text_insert_alloc(text, insert, position)` | Both | R5 | Free the text with `free`. |
+| `TextJoin` | `text_join(text_list, delimiter)` | Both | R5 | |
+| `TextSplit` | `text_split(text, delimiter)` | Both | R5 | The pieces are parts of the text. The list is in temporary storage. |
+| `TextAppend` | `append(*builder, text)` | Jai | R5 | From `Basic`, with a `String_Builder`. The [guide](../../../modules/mrknlib/strings.md#what-jai-already-has) also shows a buffer of a fixed size. |
+| `TextFindIndex` | `text_find_index(text, search)` | Both | R5 | |
 
 ## Case conversion and numbers
+
+Guide: [upper and lower case](../../../modules/mrknlib/strings.md#upper-and-lower-case), [numbers](../../../modules/mrknlib/strings.md#numbers)
 
 Check [Pascal case](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtext.c#L2183-L2210) with two inputs. `red_apple` becomes `RedApple` and `red apple` becomes `Red apple`. Parsing `-12` as an integer and `0.25` as a float must preserve both values.
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `TextToUpper` | | Later | R5 | Convert letters to uppercase while preserving digits. |
-| `TextToLower` | | Later | R5 | Convert letters to lowercase while preserving digits. |
-| `TextToPascal` | | Later | R5 | Capitalize the first letter and letters after underscores. Check `player_score` against `PlayerScore`. |
-| `TextToSnake` | | Later | R5 | Separate lowercase words with underscores, as in `player_score`. |
-| `TextToCamel` | | Later | R5 | [Lowercase the initial](https://github.com/raysan5/raylib/blob/02566453880e06bec97f5b8160fa6fe1e98397ca/src/rtext.c#L2267-L2294) and capitalize letters after underscores. Check `Player_score` against `playerScore`. |
-| `TextToInteger` | | Later | R5 | Parse a signed integer from a byte string. |
-| `TextToFloat` | | Later | R5 | Parse a floating-point value from a byte string. |
+| `TextToUpper` | `text_to_upper(text)` | Both | R5 | Only the letters A to Z. |
+| `TextToLower` | `text_to_lower(text)` | Both | R5 | Only the letters A to Z. |
+| `TextToPascal` | `text_to_pascal(text)` | Both | R5 | |
+| `TextToSnake` | `text_to_snake(text)` | Both | R5 | |
+| `TextToCamel` | `text_to_camel(text)` | Both | R5 | |
+| `TextToInteger` | `text_to_integer(text)` | Both | R5 | A number that is too large gives the nearest end of `s32`. |
+| `TextToFloat` | `text_to_float(text)` | Both | R5 | |

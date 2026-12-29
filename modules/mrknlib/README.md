@@ -127,7 +127,7 @@ The same program runs on Direct3D 12. Build it into a second folder.
 | 3D | [Cubes, balls and other shapes](shapes-3d.md), [views and meshes](3d.md), [models, boxes and billboards](models.md), [playing animations](animation.md), [generated meshes](generated-meshes.md), [light](lighting.md), [skies and reflections](cubemaps.md) |
 | Math | [Vectors and numbers](vectors.md), [matrices and quaternions](matrices.md), [collisions](collisions.md), [splines](splines.md), [random values](random.md) |
 | Images | [Images in memory](pixels.md), [image files](image-files.md), [generating and editing](image-editing.md), [painting](image-painting.md), [textures from files](images.md) |
-| Files and data | [File contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
+| Files and data | [Characters and strings](strings.md), [file contents](files.md), [paths and directories](paths.md), [compression and checksums](codecs.md), [trace messages](trace.md) |
 | Renderers | [Vulkan, Direct3D 12 and shaders](renderers.md) |
 
 ## Rules for all calls
@@ -506,7 +506,7 @@ left and right, starting with the left channel.
 | Part | Not there yet |
 | --- | --- |
 | Images | Text on images |
-| Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs, calls that change or split a text. Jai's `String` module does much of the last. |
+| Text | Fonts from FNT files and pictures, fonts with chosen characters, the space between lines, single glyphs |
 | 3D | `.vox` and `.m3d` files, stereo views |
 | Shaders | Textures of other kinds than `sampler2D` and `samplerCube` |
 | Sound | Music, other files than WAV, pitch, pan and pause |

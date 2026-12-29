@@ -16,7 +16,8 @@ space](#screen-space) · [Timing](#timing) · [Random numbers](#random-numbers) 
 [Gamepad](#gamepad) · [Mouse](#mouse) · [Touch](#touch) · [Gestures](#gestures) ·
 [Cameras](#cameras) · [Shapes](#shapes) · [2D collisions](#2d-collisions) ·
 [Images](#images) · [Textures](#textures) · [Colors and pixels](#colors-and-pixels) ·
-[Text](#text) · [3D shapes](#3d-shapes) · [Meshes](#meshes) · [Materials](#materials) ·
+[Text](#text) · [Characters and strings](#characters-and-strings) · [3D
+shapes](#3d-shapes) · [Meshes](#meshes) · [Materials](#materials) ·
 [Models](#models) · [Animations](#animations) · [3D collisions](#3d-collisions) ·
 [Sound](#sound) · [Vectors and numbers](#vectors-and-numbers) · [Matrices](#matrices) ·
 [Quaternions](#quaternions) · [2D transforms](#2d-transforms) · [From the Math module of
@@ -739,6 +740,41 @@ Guide: [Text and fonts](fonts.md). A font stays until `unload_font`, also after
 | `measure_text :: (font: Font, text: string, font_size: float32, spacing: float32) -> Vector2` | Width and height in your font. Zero for an empty text, an unloaded font and a size of 0 or less. | `MeasureTextEx` |
 | `measure_text_lines :: (font: Font, text: string, font_size: float32, spacing: float32) -> TextMetrics, string` | Width, height, baseline, lines and replaced characters of a text. Fails for an unloaded font, a size of 0 or less and numbers that are not finite. | Not in raylib |
 
+## Characters and strings
+
+Guide: [Characters and strings](strings.md). Places and lengths count bytes. A text that a
+call returns is in temporary storage, unless the row says that you free it.
+
+| Call | What it does | raylib |
+| --- | --- | --- |
+| `load_codepoints :: (text: string) -> [] s32` | The numbers of all characters. Free the list with `array_free`. | `LoadCodepoints` |
+| `load_utf8 :: (codepoints: [] s32) -> string` | A text from a list of numbers. Free it with `free`. Numbers that are no character are left out. | `LoadUTF8` |
+| `get_codepoint_count :: (text: string) -> s32` | How many characters a text has. Each broken byte counts as one. | `GetCodepointCount` |
+| `get_codepoint :: (text: string, position: int = 0) -> codepoint: s32, size: s32` | The character that starts at this byte, and how many bytes it has. A broken byte gives `?` and 1. At the end and outside of the text you get 0 and 0. | `GetCodepoint` |
+| `get_codepoint_next :: (text: string, position: int = 0) -> codepoint: s32, size: s32` | The same as `get_codepoint`. Add the size to `position` to go on. | `GetCodepointNext` |
+| `get_codepoint_previous :: (text: string, position: int) -> codepoint: s32, size: s32` | The character that ends before this byte. `text.count` gives the last one. Subtract the size from `position` to go on. At 0 and outside of the text you get 0 and 0. | `GetCodepointPrevious` |
+| `codepoint_to_utf8 :: (codepoint: s32) -> string` | The bytes of one character. Empty for a number that is no character. | `CodepointToUTF8` |
+| `load_text_lines :: (text: string) -> [] string` | The lines of a text. They are parts of it, so only free the list with `array_free`. A `\r` at the end of a line stays. | `LoadTextLines` |
+| `text_subtext :: (text: string, position: int, length: int) -> string` | A part of the text. It stops at the end. Empty for a negative position. | `TextSubtext` |
+| `text_remove_spaces :: (text: string) -> string` | The text without its spaces. Tabs and line breaks stay. | `TextRemoveSpaces` |
+| `get_text_between :: (text: string, begin: string, end: string) -> string` | What stands between two markers. Empty if one is missing. | `GetTextBetween` |
+| `text_replace :: (text: string, search: string, replacement: string) -> string` | The text with every match replaced. Empty if `search` is empty. | `TextReplace` |
+| `text_replace_alloc :: (text: string, search: string, replacement: string) -> string` | As `text_replace`. Free the text with `free`. | `TextReplaceAlloc` |
+| `text_replace_between :: (text: string, begin: string, end: string, replacement: string) -> string` | The text with a new part between two markers. The markers stay. Empty if one is missing. | `TextReplaceBetween` |
+| `text_replace_between_alloc :: (text: string, begin: string, end: string, replacement: string) -> string` | As `text_replace_between`. Free the text with `free`. | `TextReplaceBetweenAlloc` |
+| `text_insert :: (text: string, insert: string, position: int) -> string` | The text with another one put in at this byte. A position behind the end counts as the end. Empty for a negative position. | `TextInsert` |
+| `text_insert_alloc :: (text: string, insert: string, position: int) -> string` | As `text_insert`. Free the text with `free`. | `TextInsertAlloc` |
+| `text_join :: (text_list: [] string, delimiter: string) -> string` | All texts of a list, with the delimiter between them. | `TextJoin` |
+| `text_split :: (text: string, delimiter: u8) -> [] string` | The pieces between the delimiters. They are parts of the text. The list is in temporary storage. | `TextSplit` |
+| `text_find_index :: (text: string, search: string) -> s32` | Place of the first match, counted in bytes. -1 if there is none. An empty `search` is found at 0. | `TextFindIndex` |
+| `text_to_upper :: (text: string) -> string` | The text in upper case. This call and the next four change only the letters A to Z. | `TextToUpper` |
+| `text_to_lower :: (text: string) -> string` | The text in lower case. | `TextToLower` |
+| `text_to_pascal :: (text: string) -> string` | `player_score` becomes `PlayerScore`. | `TextToPascal` |
+| `text_to_snake :: (text: string) -> string` | `PlayerScore` becomes `player_score`. | `TextToSnake` |
+| `text_to_camel :: (text: string) -> string` | `player_score` becomes `playerScore`. | `TextToCamel` |
+| `text_to_integer :: (text: string) -> s32` | The whole number at the start of the text. 0 if there is none. A number that is too large gives the nearest end of `s32`. | `TextToInteger` |
+| `text_to_float :: (text: string) -> float32` | The number at the start of the text. 0 if there is none. The [last digit can be off](strings.md#numbers). | `TextToFloat` |
+
 ## 3D shapes
 
 Guide: [3D views](3d.md#3d-view), [shapes in 3D](shapes-3d.md). Angles are in degrees.
@@ -1056,9 +1092,13 @@ paths [shows how to import them](paths.md#what-jai-already-has).
 | `IsPathFile` | `directory, exists := is_directory(path)` | From `File_Utilities`. It is a file if `exists && !directory`. |
 | `UnloadImageColors` | `array_free(colors)` | From `Basic`. |
 | `UnloadImagePalette` | `array_free(palette)` | From `Basic`. |
+| `UnloadUTF8` | `free(text)` | From `Basic`. |
+| `UnloadCodepoints`, `UnloadTextLines` | `array_free(list)` | From `Basic`. |
+| `TextCopy` | `copy_string(text)` | From `Basic`. Free the text with `free`. |
 | `TextIsEqual` | `a == b` | Compares the contents. |
 | `TextLength` | `text.count` | In bytes, as in raylib. |
 | `TextFormat` | `tprint(format, ..args)` | From `Basic`. The format uses `%` for every value. The text lives in temporary storage. |
+| `TextAppend` | `append(*builder, text)` | From `Basic`, with a `String_Builder`. The guide shows it, also [for a buffer of a fixed size](strings.md#what-jai-already-has). |
 | `Clamp` | `clamp(value, low, high)` | From `Basic`. |
 | `Vector2Zero` | `Vector2.{}` |  |
 | `Vector2One` | `Vector2.{1, 1}` |  |
