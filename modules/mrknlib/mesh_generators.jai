@@ -206,8 +206,10 @@ gen_mesh_tangents :: (mesh: *Mesh) -> bool, string {
 #scope_file
 
 send_tangents :: (mesh_id: u64, values: [] float32) -> error: string {
+    current := backend.mesh_facts(mesh_id);
+    if !current return "The renderer had to restart after an error, so this mesh is gone. Create it again.";
     bytes := ([] u8).{values.count * size_of(float32), xx values.data};
-    facts := backend.mesh_facts(mesh_id).*;
+    facts := current.*;
     if facts.vertex_count * size_of(Vector4) != bytes.count return "Mesh.vertex_count has changed since the upload.";
     if facts.array_bytes[MeshBuffer.TANGENT] return backend.update_mesh(mesh_id, .TANGENT, 0, bytes, facts);
     return backend.add_mesh_array(mesh_id, .TANGENT, bytes);

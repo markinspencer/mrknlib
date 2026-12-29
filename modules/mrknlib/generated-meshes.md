@@ -175,6 +175,7 @@ released. If `gen_mesh_tangents` fails, your mesh stays as it was.
 | `Mesh.triangle_count is larger than the arrays of the mesh.` | There are fewer corners than the count says |
 | `A mesh index points past the last vertex.` | A value in `indices` is too large |
 | `This mesh is already unloaded.` | `gen_mesh_tangents` got a mesh after its `unload_mesh` |
+| `The renderer had to restart after an error, so this mesh is gone. Create it again.` | The renderer lost the mesh when it restarted. `gen_mesh_tangents` did not change it. Call `unload_mesh` to release the arrays that [belong to the library](#who-frees-what). |
 
 An image that cannot be read gives the error of `load_image_colors`.
 
