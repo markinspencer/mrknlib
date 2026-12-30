@@ -131,11 +131,16 @@ These files are refused:
 - Bones that come before their parent
 - Places, texture coordinates or material values that are not finite numbers
 - Models or animations that need more than 1 GiB of memory. The finished data counts, and
-  64 KiB for each mesh. For a moment, reading can take two to three times as much.
+  64 KiB for each mesh. For a moment, reading can take two to three times as much, and about
+  five times with millions of tiny parts or materials.
+- More than 5,592,405 triangles in a row with the same material. They become one mesh.
 - More than 1,048,576 frames in all animations together
 - Files that take more than 134,217,728 steps to read. Each voxel is a step, empty ones too.
   Each letter of a name is 2 steps whenever the file uses the name. Each bone is 8 steps in
   every frame.
+
+A file that was damaged by accident does not take long. A file that somebody built to be slow
+can keep the program busy for minutes. Remember that if players can add their own models.
 
 The log shows a warning and the rest of the model loads if
 
