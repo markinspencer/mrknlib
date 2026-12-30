@@ -338,6 +338,31 @@ check_targets :: () {
     accept(#code unload_render_texture(small));
 }
 
+check_one_shader_in_two_places :: () {
+    target := new_target(xx expected.width, xx expected.height);
+    draw_shaded :: (x: s32, y: s32, color: Color) {
+        accept(#code begin_shader_mode(flat_shader));
+        accept(#code draw_rectangle(x, y, 30, 20, color));
+        accept(#code end_shader_mode());
+    }
+    start_frame();
+    begin_eyes_in_window();
+    draw_shaded(-90, 20, GOLD);
+    begin_target(target, GRAY);
+    draw_shaded(10, 10, RED);
+    accept(#code end_texture_mode());
+    draw_shaded(-50, 20, BLUE);
+    accept(#code end_vr_stereo_mode());
+    accept(#code draw_texture(target.texture, Rectangle.{0, 0, 60, 40}, .{0, 100}));
+
+    seen_flat(-90, 20, 30, 20, GOLD);
+    seen_flat(-50, 20, 30, 20, BLUE);
+    paint(*expected, 0, 100, 60, 40, GRAY);
+    paint(*expected, 10, 110, 30, 20, RED);
+    show("one-shader-in-two-places");
+    accept(#code unload_render_texture(target));
+}
+
 check_reading_while_recording :: () {
     target := new_target(120, 60);
     small := new_target(20, 20);
@@ -656,6 +681,7 @@ check_all :: (name: string) {
     check_clips_and_clearing();
     check_edges_of_depth();
     check_targets();
+    check_one_shader_in_two_places();
     check_reading_while_recording();
     check_refusals();
 }

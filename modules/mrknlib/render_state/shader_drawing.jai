@@ -23,6 +23,7 @@ Prepared_Shader :: struct {
     width, height: float32;
     camera: Camera_Placement;
     view: View_3D;
+    eyes: *[2] Eye_View;
 }
 
 use_shader :: (shader: Active_Shader) {
@@ -184,8 +185,9 @@ append_shader_vertices :: (vertices: [] backend.Shader_Vertex, texture_id: u64 =
 prepared_setup :: () -> u32 {
     program := programs.find(frame.shader.id);
     backend.queue_shader(program.id);
+    seen := ifx stereo_is_active() then seen_by_eyes() else null;
     using frame.prepared;
-    same_values := setup && shader.id == program.id && version == program.version && width == frame.width && height == frame.height &&
+    same_values := setup && eyes == seen && shader.id == program.id && version == program.version && width == frame.width && height == frame.height &&
         shader.pixel_width == frame.shader.pixel_width && shader.pixel_height == frame.shader.pixel_height &&
         !memcmp(*shader.automatic, *frame.shader.automatic, size_of(Automatic_Locations)) &&
         same_camera(camera, frame.camera) && same_view(view, frame.view);
@@ -195,7 +197,7 @@ prepared_setup :: () -> u32 {
     if same_values && same_textures(used) return setup;
 
     added := add_setup(program, frame.shader, used, .{});
-    frame.prepared = .{added, program.version, frame.shader, frame.width, frame.height, frame.camera, frame.view};
+    frame.prepared = .{added, program.version, frame.shader, frame.width, frame.height, frame.camera, frame.view, seen};
     return setup;
 }
 

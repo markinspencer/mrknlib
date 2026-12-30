@@ -37,7 +37,7 @@ The only allowed Direct3D 12 message is warning 820 about a clear value.
 
 ## Places and scenes
 
-Expect 20 matches on each renderer and `PASS stereo mode`. The [fixture](../fixtures/stereo.jai)
+Expect 22 matches on each renderer and `PASS stereo mode`. The [fixture](../fixtures/stereo.jai)
 compares every pixel with zero tolerance. Its own config shows one unit of the world as one pixel. The left eye
 sees everything 3 pixels further right, the right eye 5 pixels further left and 4 pixels lower.
 So the place of each square in each half is known. Everything in magenta must stay hidden. It draws the scenes at
@@ -52,6 +52,7 @@ So the place of each square in each half is known. Everything in magenta must st
 | `clips-and-clearing` | `clear_background` clears both halves, inside a clip only its part, and starts the depth there again. A clip across the middle cuts both halves at the same columns of the window. |
 | `edges-of-depth` | The right eye starts to see at 1.5. A square at 1.4 and 2D drawings at 1 show only to the left eye. A square at 3999 shows, one at 4001 does not. |
 | `targets` | A render texture that is opened inside the mode has its own mode. Another one gets a normal picture, and a mesh shows it to both eyes. The mode of the window goes on afterwards. The width of 161 leaves the last column empty. |
+| `one-shader-in-two-places` | One shader draws in the window for both eyes, in a render texture of the same size without the mode, and in the window again. |
 | `reading-while-recording` | Reading another texture in the middle of the mode loses nothing. |
 | `refusals` | Each refused call has one mistake and gives the documented error. What was drawn before and after it is visible. Numbers that become infinite in an eye leave no pixel. |
 | `resized` | The window changes its size inside the open mode. The drawings before it, also a 2D rectangle, and after it fit the new halves. |
@@ -101,6 +102,7 @@ In a disposable copy of `modules`, change one of these at a time. The named pict
 | Draw 2D shapes before the near plane | `edges-of-depth` |
 | Leave out `show_to_both_eyes` in `begin_texture_mode`, or `start_recording` in `end_texture_mode` | `targets` |
 | Keep the eyes of the window and of a render texture in one place | `targets` |
+| Leave out `eyes == seen` in `prepared_setup` | `one-shader-in-two-places` |
 | Leave out `show_to_both_eyes` before a texture is read | `reading-while-recording` |
 | Leave out the refusal of 2D drawings for turned eyes, or of `end_texture_mode` in the open mode | The refused call returns `true` |
 | Leave out `show_to_both_eyes` when the window changes its size | `resized` |
