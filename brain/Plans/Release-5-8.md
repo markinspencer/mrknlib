@@ -106,4 +106,4 @@ Each review ends with the [reflection of the phase](../../tools/workflow.md#refl
 
 ## Versions
 
-R5 is meant for `v0.7.0`, R7 for `v0.8.0` and R8 for `v1.0.0`. R5 cannot be `v0.5.0`, because `v0.6.0` exists. The maintainer approves each tag before it is set.
+R5 is `v0.7.0`, R7 is `v0.8.0` and R8 is `v1.0.0`. R5 could not be `v0.5.0`, because `v0.6.0` existed already. The maintainer approved the three tags on 2026-12-30.

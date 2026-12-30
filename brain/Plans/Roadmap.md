@@ -65,7 +65,7 @@ the script names the files. Without that line there is nothing to install ([#124
 | Everything of R4 and R6 on Direct3D 12, [#110](https://github.com/markinspencer/mrknlib/issues/110) and [#123](https://github.com/markinspencer/mrknlib/issues/123) | Both renderers draw every 2D and 3D call. |
 | Single `draw_mesh` calls, [#130](https://github.com/markinspencer/mrknlib/issues/130) | A frame with 10,000 calls and the shader for one sun went from 8.2 to 4.5 ms on Vulkan and from 6.2 to 4.4 ms on Direct3D 12, in the program that also measured the old calls. |
 | Queueing 2D shapes and text, [#131](https://github.com/markinspencer/mrknlib/issues/131) | Text is faster than with `v0.2.1`. 5,040 shapes take 0.03 to 0.08 ms longer, because they now follow cameras, clipping, blending and shaders. |
-| Games without the Visual C++ runtime, [#124](https://github.com/markinspencer/mrknlib/issues/124) | `tools/build-project.ps1` leaves it out where this is safe. The ticket stays open until the maintainer decides on a test with a PC that lacks the runtime. |
+| Games without the Visual C++ runtime, [#124](https://github.com/markinspencer/mrknlib/issues/124) | `tools/build-project.ps1` leaves it out where this is safe. In the checked packages no file asks for it. The maintainer accepted this check on 2026-12-30. The start on a PC without the runtime moved to [#102](https://github.com/markinspencer/mrknlib/issues/102). |
 | Two gaps in the checks, [#125](https://github.com/markinspencer/mrknlib/issues/125) | The trace check follows each pipeline from its creation to its release. A picture shows draws that stay behind after a failed presentation. |
 
 **The targets for single calls were not reached.** In the same program the old calls for lit meshes took about 3 ms for 10,000 meshes. A call with a shader still computes
@@ -87,7 +87,7 @@ Frame overlap (#79) stays separate. It needs a proven stall and its own authoriz
 
 [GitHub milestones](https://github.com/markinspencer/mrknlib/milestones) track one release each. Open a milestone for the overall issue count and filter by phase for each independent review. The percentage counts tickets, so it cannot predict the time remaining.
 
-| Milestone | Phases | Planned version |
+| Milestone | Phases | Version |
 | --- | --- | --- |
 | [R1 · Windows Foundation](https://github.com/markinspencer/mrknlib/milestone/3?closed=1) | M1 to M9 | v0.1.0 |
 | [R2 · First Project](https://github.com/markinspencer/mrknlib/milestone/12) | M10, M11, M13 | v0.2.0 |
@@ -99,13 +99,13 @@ Frame overlap (#79) stays separate. It needs a proven stall and its own authoriz
 | [R7 · Audio](https://github.com/markinspencer/mrknlib/milestone/20) | M18 | v0.8.0 |
 | [R8 · Full Raylib Parity](https://github.com/markinspencer/mrknlib/milestone/21) | M19 | v1.0.0 |
 
-These are version targets. The maintainer approved the annotated tags `v0.2.1`, `v0.3.0` and `v0.4.0` on 2026-12-26 and `v0.6.0` on 2026-12-27. Set each one after #80, R3, R4 or R6 has passed and the library is usable. `v0.2.1` goes on the commit that #80 reviewed. R3, R4 and R6 passed on one commit, which gets all three tags. Create no GitHub release page. Any other tag needs a new approval.
+The maintainer approved the annotated tags `v0.2.1`, `v0.3.0` and `v0.4.0` on 2026-12-26, `v0.6.0` on 2026-12-27 and `v0.7.0`, `v0.8.0` and `v1.0.0` on 2026-12-30. All of them are set, and `v0.2.0` is too. `v0.1.0` has no tag. `v0.2.1` is on the commit that #80 reviewed. R3, R4 and R6 passed on one commit, which has all three tags. Create no GitHub release page. Any other tag needs a new approval.
 
-Reserve v1.0.0 for verified Windows parity and a stable public API. R4b has no milestone and no version yet. Keep setup, [static mesh storage](Mesh-storage.md) and conditional frame overlap outside the release totals.
+`v1.0.0` stands for parity on Windows and a stable public API. Physical devices are still untested, see [#102](https://github.com/markinspencer/mrknlib/issues/102). R4b has no milestone and no version yet. Keep setup, [static mesh storage](Mesh-storage.md) and conditional frame overlap outside the release totals.
 
 ## Which calls stay stable
 
-The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-path-for-3d) are locked. They only get additions. No exception is left. The old calls for lit meshes [went away](API-3D.md#what-changes-for-a-program-written-for-v021) with #123. R5 only adds to text and R7 only adds to sound, both with raylib's names. A later break needs the maintainer's approval and a serious reason. The whole interface is stable at `v1.0.0`.
+The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-path-for-3d) are locked. They only get additions. No exception is left. The old calls for lit meshes [went away](API-3D.md#what-changes-for-a-program-written-for-v021) with #123. R5 only adds to text and R7 only adds to sound, both with raylib's names. A later break needs the maintainer's approval and a serious reason. The whole interface is stable since `v1.0.0`.
 
 ## How work moves between releases
 
