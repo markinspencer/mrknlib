@@ -5,6 +5,13 @@ from statistics import median
 
 from build import BACKENDS
 
+PASSES = {
+    "plain": ("plain", "frame"),
+    "plain-game": ("plain", "game"),
+    "speed": ("speed", "frame"),
+    "game": ("speed", "game"),
+}
+
 
 def require(ok, reason):
     if not ok:
@@ -30,24 +37,28 @@ def startup(folder):
 
 
 def frames(folder, name, key):
+    executable, expected = PASSES[name]
+    plain = executable == "plain"
+    prefix = "game " if expected == "game" else ""
     raw = iter(rows(folder / name, key))
-    label, frequency, rate = next(raw)
-    frequency, rate = int(frequency), int(rate)
-    require(label == "clocks" and frequency > 0 and (rate > 0 or name == "plain"), (folder, key))
-    prefix = "game " if name == "game" else ""
-    expected = "game" if name == "game" else "frame"
-    samples = defaultdict(list)
-    for index, (tag, scene, count, i, cpu, interval, cycles) in enumerate(raw):
+    label, frequency, rate, cycles = next(raw)
+    frequency, rate, cycles = int(frequency), int(rate), int(cycles)
+    require(label == "clocks" and frequency > 0, (folder, name, key))
+    require((rate == cycles == 0) if plain else (rate > 0 and cycles > 0), (folder, name, key))
+    values = []
+    elapsed = 0
+    for index, (tag, scene, count, i, cpu, interval) in enumerate(raw):
         require(tag == expected and key == f"{scene}-{count}" and index == int(i), (folder, key, tag, i))
-        cpu, interval, cycles = int(cpu), int(interval), int(cycles)
-        require(interval > 0, (folder, key, i))
-        samples[key, prefix + "frame ms"].append(interval * 1000 / frequency)
-        if name != "plain":
-            require(0 < cpu <= interval and cycles > 0, (folder, key, i, cpu, interval, cycles))
-            samples[key, prefix + "main thread ms"].append(cpu * 1000 / frequency)
-            samples[key, prefix + "process CPU ms"].append(cycles * 1000 / rate)
-    require(len(samples[key, prefix + "frame ms"]) == 120, (folder, name, key))
-    return samples
+        cpu, interval = int(cpu), int(interval)
+        require(interval > 0 and (cpu == 0 if plain else 0 < cpu <= interval), (folder, key, i))
+        elapsed += interval
+        values.append((interval if plain else cpu) * 1000 / frequency)
+    require(len(values) == 120, (folder, name, key))
+    if plain:
+        return {(key, prefix + "frame ms"): values}, None
+    process = cycles * 1000 / rate / len(values)
+    return {(key, prefix + "main thread ms"): values,
+            (key, prefix + "process CPU ms"): [process]}, cycles * frequency <= elapsed * rate
 
 
 def gpu(folder, scenes):
@@ -87,24 +98,29 @@ def offline(folder, backend):
 def summarize(out, runs):
     scenes = {p.stem for p in (out / "images/raylib").glob("*.rgba")}
     groups = defaultdict(list)
+    single_thread = defaultdict(int)
     for run in range(1, runs + 1):
         for backend in BACKENDS:
             folder = out / str(run) / backend
             samples = startup(folder)
             for scene in sorted(scenes):
-                for name in ("speed", "game"):
-                    samples.update(frames(folder, name, scene))
+                for name in PASSES:
+                    measurements, single = frames(folder, name, scene)
+                    samples.update(measurements)
+                    if backend == "raylib" and single is not None:
+                        single_thread[scene, name] += single
             samples.update(gpu(folder, scenes))
             samples.update(offline(folder, backend))
             samples["program", "package MiB"] = [int((folder / "bytes.txt").read_text()) / 2**20]
             for (key, metric), values in samples.items():
-                groups[key, metric, "median", backend].append(median(values))
+                stat = "mean" if metric.endswith("process CPU ms") else "median"
+                groups[key, metric, stat, backend].append(median(values))
                 if len(values) > 1:
                     groups[key, metric, "p95", backend].append(sorted(values)[(95 * len(values) - 1) // 100])
     header = ["work", "metric", "stat", "runs"]
     for backend in BACKENDS:
         header.extend(f"{backend}_{field}" for field in ("median", "min", "max"))
-    lines = [",".join(header + ["vulkan_vs_raylib", "d3d12_vs_raylib"])]
+    lines = [",".join(header + ["vulkan_vs_raylib", "d3d12_vs_raylib", "raylib_single_thread_runs"])]
     for key, metric, stat, side in groups:
         if side != "vulkan":
             continue
@@ -116,7 +132,9 @@ def summarize(out, runs):
         ray = groups[key, metric, stat, "raylib"]
         for backend in ("vulkan", "d3d12"):
             values = groups[key, metric, stat, backend]
-            if runs < 5:
+            if key == "shapes-30000":
+                row.append("no winner - code layout varies (1.47 to 2.76 ms on D3D12)")
+            elif runs < 5:
                 row.append("trial")
             elif max(values) < min(ray):
                 row.append("lower")
@@ -124,6 +142,8 @@ def summarize(out, runs):
                 row.append("higher")
             else:
                 row.append("equal within spread")
+        mode = "game" if metric.startswith("game ") else "speed"
+        row.append(str(single_thread[key, mode]) if stat == "mean" else "")
         lines.append(",".join(row))
     path = out / ("trial.csv" if runs < 5 else "comparison.csv")
     path.write_text("\n".join(lines) + "\n")

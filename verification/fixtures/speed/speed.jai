@@ -15,7 +15,6 @@ WARMUP :: 30;
 
 Frame :: struct {
     start, cpu: s64;
-    cycles: u64;
 }
 
 present :: () {
@@ -47,11 +46,12 @@ cycles_per_second :: () -> u64 {
 measure :: (work: Work, game: bool) {
     frames: [SAMPLES] Frame;
     for count: int.[WARMUP, SAMPLES] {
+        cycles, rate: u64;
+        #if CPU if count == SAMPLES cycles = process_cycles();
         for i: 0..count-1 {
             reset_temporary_storage();
             #if CPU && !RAY clock.waited = 0;
             frame := *frames[i];
-            #if CPU frame.cycles = process_cycles();
             frame.start = ticks();
             if game while ticks() - frame.start < frequency / 1000 {}
             draw(work, i);
@@ -63,16 +63,14 @@ measure :: (work: Work, game: bool) {
             #if CPU && !RAY frame.cpu = clock.submitted - frame.start - clock.waited;
         }
         end := ticks();
-        last_cycles, rate: u64;
-        #if CPU last_cycles = process_cycles();
+        #if CPU if count == SAMPLES cycles = process_cycles() - cycles;
         check_window();
         if count == WARMUP continue;
         #if CPU rate = cycles_per_second();
-        print("clocks,%,%\n", frequency, rate);
+        print("clocks,%,%,%\n", frequency, rate, cycles);
         for *frame, i: frames {
             interval := (ifx i + 1 < SAMPLES then frames[i+1].start else end) - frame.start;
-            cycles := (ifx i + 1 < SAMPLES then frames[i+1].cycles else last_cycles) - frame.cycles;
-            print("%,%,%,%,%,%,%\n", ifx game then "game" else "frame", work.scene, work.count, i, frame.cpu, interval, cycles);
+            print("%,%,%,%,%,%\n", ifx game then "game" else "frame", work.scene, work.count, i, frame.cpu, interval);
         }
     }
 }

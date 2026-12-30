@@ -9,7 +9,7 @@ import time
 
 from build import BACKENDS, ROOT
 from pictures import compare
-from report import frames, gpu, startup, summarize
+from report import PASSES, frames, gpu, startup, summarize
 
 
 @contextmanager
@@ -49,10 +49,12 @@ def launch(out, backend, name, folder, locks, debug=False, resume=False, scene=N
     if resume and start_file.exists() and log.exists() and start_file.read_text().isdigit():
         return
     start_file.unlink(missing_ok=True)
-    exe = {"game": "speed", "startup": "plain"}.get(name, name)
+    exe = "plain" if name == "startup" else name
+    if scene:
+        exe, mode = PASSES[name]
     args = [out / backend / f"{exe}.exe"]
     if scene:
-        args += [name, scene]
+        args += [mode, scene]
     if name == "startup":
         args.append("startup")
     env = os.environ.copy()
@@ -88,14 +90,14 @@ def package_bytes(package):
     return sum(file.stat().st_size for file in files)
 
 
-def signature(out, locks, debug, runs, plain):
+def signature(out, locks, debug, runs):
     files = [path for path in (out / "inputs").rglob("*") if path.is_file()]
     for backend in BACKENDS:
         files.extend(path for path in (out / backend).rglob("*")
                      if path.suffix in (".exe", ".dll", ".spv", ".dxil", ".sha256") or path.name == "imports.txt")
     assets = ["fonts/noto-sans/NotoSans-Regular.ttf", "models/guy/guy.iqm", "models/guy/guyanim.iqm"]
     files.extend(ROOT / "assets" / asset for asset in assets)
-    options = [debug, runs, plain, str(locks.resolve()) if locks else None]
+    options = [debug, runs, str(locks.resolve()) if locks else None]
     digest = sha256(json.dumps(options).encode())
     for path in sorted(files):
         digest.update(str(path.resolve()).encode() + b"\0")
@@ -103,9 +105,9 @@ def signature(out, locks, debug, runs, plain):
     return digest.hexdigest()
 
 
-def run(out, evidence, locks, debug, runs, plain, resume):
+def run(out, evidence, locks, debug, runs, resume):
     stamp = evidence / "run.sha256"
-    current = signature(out, locks, debug, runs, plain)
+    current = signature(out, locks, debug, runs)
     if resume:
         if not stamp.is_file() or stamp.read_text() != current:
             raise ValueError("Build, assets or options changed. Start with fresh evidence.")
@@ -126,7 +128,7 @@ def run(out, evidence, locks, debug, runs, plain, resume):
             folder = evidence / str(run) / backend
             launch(out, backend, "startup", folder, locks, resume=resume)
             startup(folder)
-            for name in ("speed", "game", "plain") if plain else ("speed", "game"):
+            for name in PASSES:
                 for scene in sorted(scenes):
                     launch(out, backend, name, folder, locks, resume=resume, scene=scene)
                     frames(folder, name, scene)
@@ -146,9 +148,8 @@ if __name__ == "__main__":
     parser.add_argument("--locks", type=Path)
     parser.add_argument("--resume", action="store_true", help="Continue the same build and round sequence after interruption")
     parser.add_argument("--debug", action="store_true", help="Enable validation for pictures only")
-    parser.add_argument("--plain", action="store_true", help="Also collect frame intervals without the probes")
     parser.add_argument("--runs", type=int, default=1, help="0 for pictures, 1 for a trial, at least 5 for a comparison")
     args = parser.parse_args()
     if args.runs not in (0, 1) and args.runs < 5:
         parser.error("Use 0, 1 or at least 5 runs")
-    run(args.out.resolve(), args.evidence.resolve(), args.locks, args.debug, args.runs, args.plain, args.resume)
+    run(args.out.resolve(), args.evidence.resolve(), args.locks, args.debug, args.runs, args.resume)

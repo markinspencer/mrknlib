@@ -20,13 +20,15 @@ $native = Join-Path (Split-Path (Get-Command jaic.exe).Source) 'native-libs/wind
 $env:LIB = "$root;$native;$env:LIB"
 python -B "$fixture/build.py" "$root/bin" $env:RAYLIB_SRC
 if ($LASTEXITCODE) { throw 'Build failed' }
-python -B "$fixture/run.py" "$root/bin" "$root/trial" --debug --plain
+python -B "$fixture/run.py" "$root/bin" "$root/trial" --debug
 if ($LASTEXITCODE) { throw 'Comparison failed' }
 ```
 
 On a shared desktop, append `--locks $lockDirectory` to each run command.
 Use the existing directory shared by the workers. Each program waits for `desktop.lock`.
 Measurements also need `timing.lock`. The runner releases the locks after each program.
+A hard stop can leave both locks behind. Before resuming, check that your interrupted program
+has stopped. Remove only its own stale locks containing `144`. Never remove another run's locks.
 After an interruption, repeat the same command with `--resume` and the same build, inputs and environment.
 The runner checks `run.sha256` before reusing evidence. The fingerprint covers the programs,
 runtime files, assets, paths and options. The runner then compares the pictures again and skips
@@ -70,7 +72,7 @@ python -B -c "import sys,pathlib; sys.path.insert(0,'$fixture'); import pictures
 
 Open `trial.csv` after the runner prints `All pictures match` and finishes one round.
 The trial checks the instruments and scene sizes. It cannot establish a winner.
-The runner starts a fresh process for each scene in the ordinary, game and optional plain passes.
+The runner starts a fresh process for each scene in each pass.
 Each process presents empty frames for one second before loading the scene assets. This keeps
 the previous scene's driver threads out of the measurement. The driver can still choose different
 threading modes on separate launches of the same scene. The startup check runs once per
@@ -81,23 +83,25 @@ presentation counter, counter frequency and working set in bytes.
 Each pass warms up for 30 frames per scene and records the next 120.
 Compare distributions across passes, since matching indices refer to different frames.
 
-- The ordinary pass runs the drawing code without game logic or GPU probes.
-  Each `frame` row under `speed/` gives the scene, count, index, main thread ticks, frame interval
-  in ticks and process cycles. The `clocks` row gives ticks per second and estimated cycles per second.
-  Compare frame intervals with the optional `plain/` files to check the cost of measurement.
+- Use **frame ms** to decide which library runs a scene faster. For a game with 1 ms of
+  CPU work per frame, use **game frame ms**. Both come from `plain.exe`, which has no
+  renderer probes or process timers. The intervals between frame starts include presentation
+  and events. The logs are in `plain/` and `plain-game/`.
+- `speed.exe` records CPU measurements in `speed/` and `game/`. Its frame intervals
+  help check the cost of the probes. Compare them with the corresponding plain logs.
+  All four passes begin with a `clocks` row giving ticks per second, estimated cycles per
+  second and total process cycles. The last two fields are zero in plain logs.
+  Each `frame` or `game` row gives scene, count, index, main thread ticks (zero in plain
+  logs) and frame interval in ticks. Both game passes add 1 ms of busy work before drawing.
 - `main thread ms` measures elapsed time on the calling thread through submission.
   It excludes explicit fence waits and swapchain acquisition waits and stops before presentation.
   OpenGL flushes raylib's batch before the swap. Driver stalls inside submission still count.
-  Frame time measures consecutive starts, including presentation and events.
-- `process CPU ms` estimates CPU time across all threads over the whole frame, including presentation
-  and event handling. It can exceed frame time when threads run concurrently. The program reads
-  `QueryProcessCycleTime` at frame boundaries. After measurement it estimates the cycle rate
-  from the highest `QueryThreadCycleTime` rate across five 2 ms busy intervals.
-  This assumes a stable cycle counter rate. Check the raw rates on a new machine.
-- The `game` rows under `game/` include 1 ms of busy work before drawing each frame.
-  On the test PC, NVIDIA's OpenGL driver used a second thread even without that work.
-  Overlapping the game work with the driver made raylib faster than both mrknlib renderers
-  in the `textures-8000` frame-time trial.
+- `process CPU ms` estimates the mean CPU time per frame across all threads, including
+  presentation and event handling. The program reads `QueryProcessCycleTime` just before
+  and after the 120 measured frames. Reading it every frame added 0.055 to 0.09 ms in
+  large scenes on the test PC. After measurement it estimates the cycle rate from the highest
+  `QueryThreadCycleTime` rate across five 2 ms busy intervals. This assumes a stable counter
+  rate. Check the raw rates on a new machine.
 - Each `gpu` row in `gpu.txt` gives the scene, count, index and nanoseconds from the GPU clock.
   A separate executable queues work ahead of the timed commands so OpenGL can receive a complete
   frame before it starts executing it. This pass never contributes to CPU or frame times.
@@ -106,6 +110,24 @@ Compare distributions across passes, since matching indices refer to different f
 Package size includes the uninstrumented graphics executable, its imported local DLLs,
 runtime shader tools, compiled shaders, their `defaults.sha256` manifest and the two IQM files.
 It excludes build tools, system libraries and the offline program.
+
+## Read the comparisons
+
+Never pick a winner from raylib's main thread time alone. NVIDIA's OpenGL driver on the test
+PC used a second thread even without game work. Overlapping the game work with that thread
+made raylib faster than both mrknlib renderers in the `textures-8000` game trial.
+
+The driver can switch modes between launches of `textures-500`, `instances-100`, `animated-1`,
+`shapes-500` and `target-20000`. On each process CPU row, `raylib_single_thread_runs` counts
+launches where mean process CPU time did not exceed mean frame time in the same CPU log.
+This suggests one active thread. The plain launch may use a different mode.
+
+**No winner for `shapes-30000`.** The compiler's placement of mrknlib code changes frame
+time on both renderers. Adding 0, 1, 3, 7 and 20 unused print calls gave Direct3D 12 medians
+of 2.76, 1.63, 1.47, 1.80 and 1.63 ms respectively. Raylib took 1.92 to 1.98 ms.
+With game work on Vulkan, the plain and instrumented programs took 2.56 and 3.55 ms in
+one trial. This is why both passes use the plain program for frame time. Repeating one build
+misses this variation. The report keeps the measurements and flags this scene.
 
 ## Check the GPU measurement
 
@@ -163,6 +185,9 @@ python -B "$fixture/report.py" "$root/release" --runs 5
 ```
 
 [The report](../fixtures/speed/report.py) takes the median and nearest-rank 95th percentile
-of the 120 frames per scene. It reports the median and range across rounds for each statistic.
-Overlapping ranges count as equal. Investigate a slower result with a separate profile or controlled
-experiment before attributing a cause. Preserve the evidence and remove the disposable build directory.
+of each set of 120 frame readings. Process CPU time has only a mean per round. The table
+shows the median and range across rounds for each statistic. `lower` means every mrknlib
+value was below every raylib value. `higher` means every mrknlib value was above every raylib
+value. Ranges that touch or overlap count as `equal within spread`.
+Investigate a slower result with a separate profile or controlled experiment before attributing
+a cause. Preserve the evidence and remove the disposable build directory.
