@@ -19,8 +19,8 @@ def png(path, data, width=WIDTH, height=HEIGHT):
 
 def pictures(folder):
     files = sorted(folder.glob("*.rgba"))
-    if len(files) != 19:
-        raise ValueError(f"Expected 19 captures in {folder}, found {len(files)}")
+    if len(files) != 20:
+        raise ValueError(f"Expected 20 captures in {folder}, found {len(files)}")
     for file in files:
         data = file.read_bytes()
         if len(data) != PIXELS * 4:

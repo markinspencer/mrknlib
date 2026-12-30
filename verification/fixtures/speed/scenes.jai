@@ -1,4 +1,4 @@
-Scene :: enum { empty; sprites; textures; shapes; text; single; instances; lit; animated; target; }
+Scene :: enum { empty; sprites; textures; shapes; text; single; instances; lit; animated; target; atlas; }
 
 Work :: struct {
     scene: Scene;
@@ -15,7 +15,8 @@ SCENES :: Work.[
     .{.instances, 100}, .{.instances, 64000},
     .{.lit, 100}, .{.lit, 1500},
     .{.animated, 1}, .{.animated, 96},
-    .{.target, 500}, .{.target, 20000}
+    .{.target, 500}, .{.target, 20000},
+    .{.atlas, 20000}
 ];
 
 WIDTH :: 1280;
@@ -69,6 +70,7 @@ void main() {
 GLSL
 
 textures: [16] Texture2D;
+sheet: Texture2D;
 target: RenderTexture2D;
 cube, lamp: Model;
 actors: [96] Model;
@@ -80,6 +82,7 @@ prepare :: () {
         tint := Color.{xx (72 + i * 11), xx (220 - i * 9), 208, 255};
         texture.* = checks(tint);
     }
+    sheet = checks(.{72, 128, 208, 255}, 64, 5);
     prepare_models();
     for *copy, i: copies {
         x, y := center(i);
@@ -92,6 +95,21 @@ prepare :: () {
 center :: (i: int) -> float32, float32 {
     slot := (i * 1601) % copies.count;
     return xx ((slot % 320) * 4 - 638), xx ((slot / 320) * 3 - 298);
+}
+
+draw_atlas :: (count: int) {
+    camera := Camera2D.{offset = .{4, 6}, zoom = 2};
+    #if RAY BeginMode2D(camera);
+    else accept(#code begin_mode_2d(camera));
+    for i: 0..count - 1 {
+        part := Rectangle.{xx ((i % 4) * 16), xx (((i / 4) % 4) * 16), 16, 16};
+        x := (i * 37) % (WIDTH / 2 - 20);
+        y := (i * 107) % (HEIGHT / 2 - 22);
+        #if RAY DrawTextureRec(sheet, part, .{xx x, xx y}, WHITE);
+        else accept(#code draw_texture(sheet, part, .{xx x, xx y}, WHITE));
+    }
+    #if RAY EndMode2D();
+    else accept(#code end_mode_2d());
 }
 
 draw_2d :: (work: Work) {
@@ -182,6 +200,7 @@ draw :: (work: Work, frame: int) {
         case .instances; #through;
         case .lit; #through;
         case .animated; draw_3d(work, frame);
+        case .atlas; draw_atlas(work.count);
         case .empty;
         case; draw_2d(work);
     }

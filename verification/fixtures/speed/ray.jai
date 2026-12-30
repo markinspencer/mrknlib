@@ -3,8 +3,8 @@
 motion: *ModelAnimation;
 animations: s32;
 
-checks :: (tint: Color) -> Texture2D {
-    image := GenImageChecked(16, 16, 4, 4, tint, INK);
+checks :: (tint: Color, side: s32 = 16, cell: s32 = 4) -> Texture2D {
+    image := GenImageChecked(side, side, cell, cell, tint, INK);
     defer UnloadImage(image);
     texture := LoadTextureFromImage(image);
     require(IsTextureValid(texture), "texture");
@@ -48,6 +48,7 @@ prepare_models :: () {
 
 release_models :: () {
     for textures UnloadTexture(it);
+    UnloadTexture(sheet);
     UnloadRenderTexture(target);
     UnloadMaterial(instances);
     UnloadShader(lamp.materials[0].shader);

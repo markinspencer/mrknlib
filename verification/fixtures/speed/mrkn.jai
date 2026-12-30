@@ -7,8 +7,8 @@ accept :: (call: Code) #expand {
     require(ok && !error, error);
 }
 
-checks :: (tint: Color) -> Texture2D {
-    image, error := gen_image_checked(16, 16, 4, 4, tint, INK);
+checks :: (tint: Color, side: s32 = 16, cell: s32 = 4) -> Texture2D {
+    image, error := gen_image_checked(side, side, cell, cell, tint, INK);
     require(!error, error);
     defer unload_image(image);
     result:, error = load_texture_from_image(image);
@@ -47,6 +47,7 @@ prepare_models :: () {
 
 release_models :: () {
     for textures accept(#code unload_texture(it));
+    accept(#code unload_texture(sheet));
     accept(#code unload_render_texture(target));
     accept(#code unload_material(instances));
     accept(#code unload_shader(lamp.materials[0].shader));

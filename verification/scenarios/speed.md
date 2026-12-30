@@ -44,7 +44,7 @@ Only the JPEG load and FLAC music rows use a separate build with those two forma
 
 ## Check the pictures before timing
 
-The [runner](../fixtures/speed/run.py) compares 19 RGBA captures per backend at 1280 by 720.
+The [runner](../fixtures/speed/run.py) compares 20 RGBA captures per backend at 1280 by 720.
 It checks that vertical sync is off. It resizes raylib's window if the monitor work area
 limited its initial size. With `--debug`, the pictures use Vulkan validation and the Direct3D 12 debug layer.
 Look for the Khronos validation layer in the Vulkan log. Check for validation errors and
@@ -53,7 +53,10 @@ The measured runs turn both layers off.
 
 Use `--runs 0` for pictures alone. Open the PNG files under `images`.
 Check the blank background, one texture, 16 alternating textures, rectangles, text, individual cubes,
-instanced cubes, shaded cubes, animated IQM models, and sprites through a render texture.
+instanced cubes, shaded cubes, animated IQM models, sprites through a render texture and the sprite sheet.
+In `atlas-20000`, all three programs cycle through 16 tiles of a 64 by 64 sheet in row order.
+The camera has an offset of (4, 6) and zoom 2. Each 16 by 16 tile covers 32 by 32 pixels.
+The frame, game and GPU passes draw the same 20,000 sprites in the same order.
 The small and large scenes use the same draw order and inputs on all three builds.
 For example, the 100 individual cubes and the 100 instances cover the same 400 pixels.
 The 64,000 instances cover 256,000 pixels. The render texture and direct sprites should look identical.
