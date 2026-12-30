@@ -24,7 +24,7 @@ draw_text("GAME PAUSED", left, 200, 40, GRAY);
 
 | Call | What it does |
 | --- | --- |
-| `draw_text(text, x, y, font_size, color)` | Draws with the built-in font. `x` and `y` are the top left corner. The space between two characters is a tenth of the size. |
+| `draw_text(text, x, y, font_size, color)` | Draws with the built-in font. `x` and `y` are the top left corner. The space between two characters is a tenth of the size without the fraction, so 1 pixel at size 15. |
 | `draw_text(font, text, position, font_size, spacing, tint)` | Draws with a font of your choice. `spacing` is extra space between two characters in pixels. |
 | `draw_text(font, text, position, origin, rotation, font_size, spacing, tint)` | Places the point `origin` of the text at `position` and turns the text around it. `rotation` is in degrees, clockwise. |
 | `draw_text_codepoint(font, codepoint, position, font_size, tint)` | Draws [one character](#single-characters). |
@@ -314,8 +314,11 @@ raylib's shader `sdf.fs` works unchanged.
 | `.SDF` | Each pixel holds its distance from the edge. 128 is the edge, and one pixel of distance is 64. There are 4 pixels of space on each side. |
 
 `gen_image_font_atlas` takes 0 for rows and 1 for tight packing as `pack_method`.
-`padding` is the space around each glyph. Set `font.glyph_padding` to the same
-number, so that a smooth filter does not cut the edges of the letters.
+`padding` is the space around each glyph. Set `font.glyph_padding` to the same number,
+so that a smooth filter does not cut the edges of the letters. The places and the size
+of the picture can differ from raylib's: a row leaves room for its tallest glyph, so
+that no glyph covers another one, and `load_font` leaves out unused rows. Take both
+from the results instead of writing them into your program.
 
 The glyphs, the places and the texture now belong to the font.
 

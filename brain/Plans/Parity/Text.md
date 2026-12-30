@@ -19,7 +19,7 @@ Check the built-in font with no font files beside the program. A label must stil
 | `LoadFontFromMemory` | `load_font_from_memory(file_type, file_data, font_size, codepoints)` | Both | R5 | TrueType, OpenType and BDF, as in raylib. |
 | `IsFontValid` | `is_font_valid(font)` | Both | R5 | |
 | `LoadFontData` | `load_font_data(file_data, font_size, codepoints, type)` | Both | R5 | FreeType draws the glyphs, in raylib stb_truetype. Edges can differ a little. |
-| `GenImageFontAtlas` | `gen_image_font_atlas(glyphs, font_size, padding, pack_method)` | Both | R5 | Rows lie as in raylib. Tight packing puts the glyphs in other places. |
+| `GenImageFontAtlas` | `gen_image_font_atlas(glyphs, font_size, padding, pack_method)` | Both | R5 | Rows lie as in raylib, with more height where a glyph is taller than the font size. Tight packing puts the glyphs in other places. |
 | `UnloadFontData` | `unload_font_data(glyphs)` | Both | R5 | |
 | `UnloadFont` | `unload_font(font)` | Both | R5 | |
 | `ExportFontAsCode` | `export_font_as_code(font, file_name)` | Both | R5 | Writes Jai. raylib writes a C header. |

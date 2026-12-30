@@ -139,7 +139,8 @@ The same program runs on Direct3D 12. Build it into a second folder.
   [print their error](trace.md#messages-of-the-library).
 - Texts that the library returns are in temporary storage. Call
   `reset_temporary_storage()` once per pass of your loop, as above. Copy a text
-  that you want to keep.
+  that you want to keep. [Some calls](strings.md#who-frees-what) return memory that
+  you free yourself or parts of your own text.
 - Positions and sizes are window units from the top left corner. X grows to the
   right and Y grows down. Whole numbers and `Vector2` both work.
 - Whole numbers are `int`, so you can calculate them, as in `column * 32` or

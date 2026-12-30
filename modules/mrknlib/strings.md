@@ -144,8 +144,8 @@ letter after that one stays as it is, so `_a_b` becomes `_aB`.
 | `text_to_float(text)` | The number at the start of the text, with a dot for the fraction. |
 
 Both take a sign and stop at the first other character, so `12px` gives 12. Without a
-digit at the start the result is 0. A space in front gives 0 too. A whole number that
-is too large gives the nearest end of `s32`.
+number at the start the result is 0. `.5` is a number for `text_to_float`. A space in
+front gives 0 too. A whole number that is too large gives the nearest end of `s32`.
 
 `text_to_float` calculates as raylib does. The last digit can be off, and `1e5` gives 1.
 `Basic` has `value, ok, rest := string_to_float(text)`. It gives the nearest `float32`,
