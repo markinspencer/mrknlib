@@ -38,10 +38,17 @@ def claim(directory, timed):
         time.sleep(0.05)
 
 
-def launch(out, backend, name, folder, locks, debug=False):
+def launch(out, backend, name, folder, locks, debug=False, resume=False):
     folder.mkdir(parents=True, exist_ok=True)
-    exe = out / backend / f"{name}.exe"
-    args = [exe]
+    start_file = folder / f"{name}.start"
+    log = folder / f"{name}.txt"
+    if resume and start_file.exists() and log.exists() and start_file.read_text().isdigit():
+        return
+    start_file.unlink(missing_ok=True)
+    exe = "speed" if name == "game" else name
+    args = [out / backend / f"{exe}.exe"]
+    if name == "game":
+        args.append("game")
     env = os.environ.copy()
     for key in ("MRKN_D3D12_DEBUG", "VK_INSTANCE_LAYERS", "VK_LOADER_DEBUG", "VK_LAYER_VALIDATE_SYNC"):
         env.pop(key, None)
@@ -52,20 +59,22 @@ def launch(out, backend, name, folder, locks, debug=False):
         if debug:
             env.update(MRKN_D3D12_DEBUG="1", VK_ADD_LAYER_PATH=str(Path(env["VULKAN_SDK"]) / "Bin"),
                        VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation", VK_LOADER_DEBUG="layer", VK_LAYER_VALIDATE_SYNC="1")
-    log = folder / f"{name}.txt"
     with claim(locks, name != "pictures"):
         with log.open("wb") as file:
             start = time.perf_counter_ns()
-            result = subprocess.run(args, env=env, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, timeout=120)
+            result = subprocess.run(args, env=env, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT,
+                                    timeout=480 if name == "gpu" else 120)
         if result.returncode or "PASS" not in log.read_text(errors="replace").splitlines():
             raise RuntimeError(f"Inspect {log}, exit {result.returncode}")
-    (folder / f"{name}.start").write_text(str(start))
+    start_file.write_text(str(start))
     print(log, flush=True)
 
 
 def package_bytes(package):
     imports = (package / "imports.txt").read_text(errors="replace").lower().split()
     files = [package / "plain.exe", *package.glob("shaders/*.spv"), *package.glob("dxil/*.dxil")]
+    if package.name != "raylib":
+        files.append(package / ("shaders" if package.name == "vulkan" else "dxil") / "defaults.sha256")
     for dll in package.glob("*.dll"):
         if dll.name.lower() in imports or dll.name in ("shaderc_shared.dll", "spirv-cross-c-shared.dll"):
             files.append(dll)
@@ -73,11 +82,11 @@ def package_bytes(package):
     return sum(file.stat().st_size for file in files)
 
 
-def run(out, evidence, locks, debug, runs, plain):
+def run(out, evidence, locks, debug, runs, plain, resume):
     images = evidence / "images"
-    images.mkdir(parents=True)
+    images.mkdir(parents=True, exist_ok=resume)
     for backend in BACKENDS:
-        launch(out, backend, "pictures", images / backend, locks, debug)
+        launch(out, backend, "pictures", images / backend, locks, debug, resume)
     compare(images)
     print("All pictures match", flush=True)
     if not runs:
@@ -86,14 +95,15 @@ def run(out, evidence, locks, debug, runs, plain):
     for run in range(1, runs + 1):
         for backend in BACKENDS:
             folder = evidence / str(run) / backend
-            launch(out, backend, "speed", folder, locks)
-            graphics(folder, "speed", scenes)
+            for name in ("speed", "game", "gpu"):
+                launch(out, backend, name, folder, locks, resume=resume)
+                graphics(folder, name, scenes)
             (folder / "bytes.txt").write_text(str(package_bytes(out / backend)))
-            launch(out, backend, "offline", folder, locks)
+            launch(out, backend, "offline", folder, locks, resume=resume)
             if backend == "raylib":
-                launch(out, backend, "extra", folder, locks)
+                launch(out, backend, "extra", folder, locks, resume=resume)
             if plain:
-                launch(out, backend, "plain", folder, locks)
+                launch(out, backend, "plain", folder, locks, resume=resume)
                 graphics(folder, "plain", scenes)
     summarize(evidence, runs)
 
@@ -103,10 +113,11 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--locks", type=Path)
+    parser.add_argument("--resume", action="store_true", help="Continue the same build and round sequence after interruption")
     parser.add_argument("--debug", action="store_true", help="Enable validation for pictures only")
     parser.add_argument("--plain", action="store_true", help="Also collect frame intervals without the probes")
     parser.add_argument("--runs", type=int, default=1, help="0 for pictures, 1 for a trial, at least 5 for a comparison")
     args = parser.parse_args()
     if args.runs not in (0, 1) and args.runs < 5:
         parser.error("Use 0, 1 or at least 5 runs")
-    run(args.out.resolve(), args.evidence.resolve(), args.locks, args.debug, args.runs, args.plain)
+    run(args.out.resolve(), args.evidence.resolve(), args.locks, args.debug, args.runs, args.plain, args.resume)

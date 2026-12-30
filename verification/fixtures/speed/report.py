@@ -16,36 +16,46 @@ def rows(folder, name):
     lines = path.read_text(errors="replace").splitlines()
     require("PASS" in lines and not any("FAIL" in line for line in lines), path)
     for line in lines:
-        if line.startswith(("startup,", "frequency,", "frame,", "mix,", "load,", "music,")):
+        if line.startswith(("startup,", "frequency,", "frame,", "game,", "gpu,", "mix,", "load,", "music,")):
             yield line.split(",")
 
 
 def graphics(folder, name, scenes):
     raw = iter(rows(folder, name))
-    label, first, frequency, memory = next(raw)
-    frequency = int(frequency)
-    start_ns = int((folder / f"{name}.start").read_text())
-    launch_ms = (int(first) * 1_000_000_000 // frequency - start_ns) / 1_000_000
-    require(label == "startup" and launch_ms > 0 and int(memory) > 0, folder)
     samples = defaultdict(list)
-    samples["program", "first ms"] = [launch_ms]
-    samples["program", "working MiB"] = [int(memory) / 2**20]
+    if name != "gpu":
+        label, first, frequency, memory = next(raw)
+        frequency = int(frequency)
+        start_ns = int((folder / f"{name}.start").read_text())
+        launch_ms = (int(first) * 1_000_000_000 // frequency - start_ns) / 1_000_000
+        require(label == "startup" and launch_ms > 0 and int(memory) > 0, folder)
+        if name == "speed":
+            samples["program", "first ms"] = [launch_ms]
+            samples["program", "working MiB"] = [int(memory) / 2**20]
     observed = set()
-    for tag, scene, count, i, cpu, gpu, interval in raw:
+    expected = {"game": "game", "gpu": "gpu"}.get(name, "frame")
+    for tag, scene, count, i, *values in raw:
         key = f"{scene}-{count}"
         observed.add(key)
-        times = samples[key, "frame ms"]
-        require(tag == "frame" and len(times) == int(i) and int(interval) > 0, (folder, key, i))
-        times.append(int(interval) * 1000 / frequency)
-        if name == "speed":
-            below_resolution = folder.name == "raylib" and key == "empty-0" and int(gpu) == 0
-            require(0 < int(cpu) <= int(interval) and (int(gpu) > 0 or below_resolution), (folder, key, i, cpu, gpu, interval))
-            samples[key, "cpu ms"].append(int(cpu) * 1000 / frequency)
-            samples[key, "gpu ms"].append(int(gpu) / 1_000_000)
+        require(tag == expected, (folder, key, name, tag))
+        if name == "gpu":
+            ns, = map(int, values)
+            times = samples[key, "gpu ms"]
+            require(len(times) == int(i) and ns >= 0, (folder, key, i, ns))
+            times.append(ns / 1_000_000)
+        else:
+            cpu, interval = map(int, values)
+            prefix = "game " if name == "game" else ""
+            times = samples[key, prefix + "frame ms"]
+            require(len(times) == int(i) and interval > 0, (folder, key, i))
+            times.append(interval * 1000 / frequency)
+            if name != "plain":
+                require(0 < cpu <= interval, (folder, key, i, cpu, interval))
+                samples[key, prefix + "cpu ms"].append(cpu * 1000 / frequency)
     require(observed == scenes, (folder, observed ^ scenes))
     for key, values in samples.items():
         if key[0] != "program":
-            require(len(values) == 120 and median(values) > 0, (key, len(values)))
+            require(len(values) == 120 and median(values) > 0, (folder, key, len(values), median(values)))
             if 0 in values:
                 print(f"{folder} {key} has {values.count(0)} zero readings, kept in the distribution")
     return samples
@@ -76,6 +86,8 @@ def summarize(out, runs):
         for backend in BACKENDS:
             folder = out / str(run) / backend
             samples = graphics(folder, "speed", scenes)
+            samples.update(graphics(folder, "game", scenes))
+            samples.update(graphics(folder, "gpu", scenes))
             samples.update(offline(folder, backend))
             samples["program", "package MiB"] = [int((folder / "bytes.txt").read_text()) / 2**20]
             for (key, metric), values in samples.items():

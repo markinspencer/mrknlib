@@ -18,31 +18,37 @@ def hook(source, anchor, before="", after=""):
     return source.replace(anchor, before + anchor + after)
 
 
-def probe(modules, backend):
+def probe(modules, backend, gpu):
     path = modules / "mrknlib" / backend / "module.jai"
-    source = path.read_text()
-    begin = "    begin_timer();\n"
-    end = "    end_timer();\n"
+    source = (ROOT / "modules/mrknlib" / backend / "module.jai").read_text()
+    fence = '    result := wait_for_frame();\n    if result != .SUCCESS return failure("frame fence wait", result);'
+    idle = "    work = .IDLE;"
+    if gpu:
+        begin = "begin_timer(image.framebuffer)" if backend == "vulkan" else "begin_timer()"
+        source = hook(source, "    if lists.mesh_draws.count record_mesh_copies();", f"    {begin};\n")
+        if backend == "vulkan":
+            source = hook(source, fence, after="\n    read_timer();")
+            source = hook(source, "    wait_stage: VkPipelineStageFlags = .COLOR_ATTACHMENT_OUTPUT_BIT;", "    end_timer();\n")
+            source = hook(source, "        vkDestroyDevice(device, null);", "        if timer vkDestroyQueryPool(device, timer, null);\n")
+        else:
+            source = hook(source, idle, "    read_timer();\n")
+            source = hook(source, "    move(buffer, .PRESENT);", after="\n    end_timer();")
+            source = hook(source, "    release(commands);", "    release(results);\n    release(timer);\n")
+        path.write_text(source + "\n" + (HERE / f"{backend}.jai").read_text())
+        return
     submitted = "    speed.submitted = speed.now();\n"
     wait = "    waiting := speed.now();\n"
     waited = "\n    speed.waited += speed.now() - waiting;"
     if backend == "vulkan":
-        source = hook(source, "    result := wait_for_frame();\n    if result != .SUCCESS return failure(\"frame fence wait\", result);",
-                      wait, waited + "\n    read_timer();")
+        source = hook(source, fence, wait, waited)
         source = hook(source, "    result := vkAcquireNextImageKHR(device, swapchain, 0xffffffffffffffff, acquired, acquisition, *index);",
                       wait, waited)
-        source = hook(source, "    if lists.mesh_draws.count record_mesh_copies();", begin)
-        source = hook(source, "    wait_stage: VkPipelineStageFlags = .COLOR_ATTACHMENT_OUTPUT_BIT;", end)
         source = hook(source, "    result = vkQueuePresentKHR(queue, *presentation);", submitted)
-        source = hook(source, "        vkDestroyDevice(device, null);", "        if timer vkDestroyQueryPool(device, timer, null);\n")
     else:
         source = hook(source, "    completed := ID3D12Fence_GetCompletedValue(fence);", wait)
-        source = hook(source, "    work = .IDLE;", "    speed.waited += speed.now() - waiting;\n    read_timer();\n")
-        source = hook(source, "    if lists.mesh_draws.count record_mesh_copies();", begin)
-        source = hook(source, "    move(buffer, .PRESENT);", after="\n" + end.rstrip())
+        source = hook(source, idle, waited.lstrip("\n") + "\n")
         source = hook(source, "    hr := IDXGISwapChain_Present(", submitted)
-        source = hook(source, "    release(commands);", "    release(results);\n    release(timer);\n")
-    path.write_text(source + "\n" + (HERE / f"{backend}.jai").read_text())
+    path.write_text(source + '\nspeed :: #import "speed_clock";\n')
 
 
 def reference(src, modules, build):
@@ -136,15 +142,14 @@ def build_programs(out, src):
             for folder in ["shader_compiler", "shader_translator"][:1 if backend == "vulkan" else 2]:
                 for file in (ROOT / "modules/mrknlib" / folder).glob("*.dll"):
                     shutil.copy2(file, package)
-        for name in ("pictures", "speed", "plain"):
+        for name in ("pictures", "speed", "gpu", "plain"):
             flags = options.copy()
             if name == "pictures":
                 flags.append("pictures")
-            if name == "speed" and backend != "raylib":
-                probe(modules, backend)
-                flags.append("probe")
-            if name == "speed" and backend == "raylib":
-                flags.append("gl_timer")
+            if name in ("speed", "gpu"):
+                flags.append(name)
+                if backend != "raylib":
+                    probe(modules, backend, name == "gpu")
             imports = ROOT / "modules" if name == "plain" and backend != "raylib" else modules
             subprocess.run(["jaic", HERE / "speed.jai", "-o", "-no_debug_info", "-import_dir", imports,
                             "-exe", f"{name}.exe", "-", *flags], cwd=package, check=True)

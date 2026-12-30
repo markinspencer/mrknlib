@@ -83,7 +83,30 @@ picture :: (path: string) {
 
 GL_TIME_ELAPSED :: 0x88BF;
 GL_QUERY_RESULT :: 0x8866;
-queries: [SAMPLES] u32;
+queries: [SAMPLES + 1] u32;
+finish: () #c_call;
+flush: () #c_call;
+
+begin_gpu_frame :: (index: int) {
+    finish();
+    begin_query(GL_TIME_ELAPSED, queries[SAMPLES]);
+    for 1..2500 DrawRectangle(0, 0, WIDTH, HEIGHT, .{1, 2, 3, 100});
+    rlDrawRenderBatchActive();
+    end_query(GL_TIME_ELAPSED);
+    flush();
+    begin_query(GL_TIME_ELAPSED, queries[index]);
+}
+
+end_gpu_frame :: () {
+    rlDrawRenderBatchActive();
+    end_query(GL_TIME_ELAPSED);
+    flush();
+    GL_QUERY_RESULT_AVAILABLE :: 0x8867;
+    done: u64;
+    read_query(queries[SAMPLES], GL_QUERY_RESULT_AVAILABLE, *done);
+    require(!done, "OpenGL queue drained before the frame was submitted");
+}
+
 generate: (n: s32, ids: *u32) #c_call;
 begin_query: (kind: u32, id: u32) #c_call;
 end_query: (kind: u32) #c_call;
@@ -91,6 +114,9 @@ read_query: (id: u32, what: u32, result: *u64) #c_call;
 delete_queries: (n: s32, ids: *u32) #c_call;
 
 start_queries :: () {
+    finish = xx rlGetProcAddress("glFinish");
+    flush = xx rlGetProcAddress("glFlush");
+    require(finish && flush, "OpenGL queue control");
     generate = xx rlGetProcAddress("glGenQueries");
     begin_query = xx rlGetProcAddress("glBeginQuery");
     end_query = xx rlGetProcAddress("glEndQuery");
@@ -103,5 +129,5 @@ start_queries :: () {
     GL_QUERY_COUNTER_BITS :: 0x8864;
     query_info(GL_TIME_ELAPSED, GL_QUERY_COUNTER_BITS, *bits);
     require(bits > 0, "OpenGL timer disabled");
-    generate(SAMPLES, queries.data);
+    generate(queries.count, queries.data);
 }

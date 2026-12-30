@@ -24,6 +24,11 @@ begin_timer :: () {
             exit(1);
         }
     }
+    ahead := drawn_picture();
+    move(ahead, .RENDER_TARGET);
+    area := D3D12_RECT.{1, 1, xx (width - 1), xx (height - 1)};
+    for 1..500 clear(ahead.view, .[xx (it % 255), 1, 2, 255], false, *area);
+    move(ahead, .PRESENT);
     ID3D12GraphicsCommandList_EndQuery(commands, timer, .TIMESTAMP, 0);
 }
 

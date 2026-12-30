@@ -3,7 +3,7 @@ timer: VkQueryPool;
 period: float64;
 pending_time: bool;
 
-begin_timer :: () {
+begin_timer :: (framebuffer: VkFramebuffer) {
     using renderer;
     if !speed.active return;
     if !timer {
@@ -16,6 +16,10 @@ begin_timer :: () {
             exit(1);
         }
     }
+    begin_pass(target.passes.clear, framebuffer, target.extent, .[0, 0, 0, 255]);
+    for 1..2500 clear_clip(.{}, .[xx (it % 255), 1, 2, 255], true, false);
+    end_pass();
+    vkCmdPipelineBarrier(commands, .ALL_COMMANDS_BIT, .ALL_COMMANDS_BIT, 0, 0, null, 0, null, 0, null);
     vkCmdResetQueryPool(commands, timer, 0, 2);
     vkCmdWriteTimestamp(commands, .TOP_OF_PIPE_BIT, timer, 0);
 }

@@ -171,6 +171,7 @@ draw_3d :: (work: Work, frame: int) {
 draw :: (work: Work, frame: int) {
     #if RAY {
         BeginDrawing();
+        #if GPU begin_gpu_frame(frame);
         ClearBackground(BACKGROUND);
     } else {
         accept(#code begin_drawing());

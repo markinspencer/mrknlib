@@ -12,7 +12,7 @@ now :: inline () -> s64 {
 }
 
 record :: (duration: float64) {
-    if count >= gpu_ns.count || !(duration > 0) {
+    if count >= gpu_ns.count || duration < 0 {
         print("FAIL invalid GPU sample\n");
         exit(1);
     }

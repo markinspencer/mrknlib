@@ -27,6 +27,9 @@ if ($LASTEXITCODE) { throw 'Comparison failed' }
 On a shared desktop, append `--locks $lockDirectory` to each run command.
 Use the existing directory shared by the workers. Each program waits for `desktop.lock`.
 Measurements also need `timing.lock`. The runner releases the locks after each program.
+After an interruption, repeat the same command with `--resume` and the same build, inputs and environment.
+The runner rechecks the pictures and skips programs with both a log and a completed start file.
+Use fresh directories if the build or test conditions change.
 
 [The build](../fixtures/speed/build.py) compiles the [same scenes](../fixtures/speed/scenes.jai)
 with `jaic -o` for Vulkan, Direct3D 12 and raylib. It links the Jai bindings to a fresh
@@ -67,24 +70,55 @@ The trial checks the instruments and scene sizes. It cannot establish a winner.
 The optional `plain.txt` records frame intervals without the renderer probes.
 Compare those intervals with `speed.txt` to check the cost of measurement.
 
-Each scene warms up for 30 frames. Each `frame` row in `speed.txt` gives the scene,
-count, frame index, CPU ticks, GPU nanoseconds and interval ticks.
-The `startup` row gives the first presentation counter, counter frequency and working set in bytes.
+Each pass warms up for 30 frames per scene and records the next 120.
+The three timed passes use the same scenes. Compare distributions across passes, since matching indices
+refer to different frames.
 
-- CPU time covers drawing through command submission. The runner subtracts explicit fence and
-  swapchain acquisition waits and stops before presentation. OpenGL flushes raylib's batch
-  before the swap. Driver stalls inside submission still count.
-- GPU time covers the frame's command buffer between timestamp queries. Probes run only in
-  a disposable copy of each renderer. They read results after the existing fence.
-  OpenGL uses `GL_TIME_ELAPSED` through the batch flush and reads results after the scene.
-  The GPU interval can include idle gaps between commands. A zero reading on an empty
-  OpenGL frame stays in the data and is reported. A zero median fails.
-- Frame time measures consecutive frame starts, including presentation and events.
-  The last sample ends after the last presentation. CPU and GPU work can overlap.
-- Startup measures process launch through the first returned presentation of the background.
-  The working set is sampled one second later while presenting empty frames. Package size
-  includes the uninstrumented graphics executable, its imported local DLLs, runtime shader tools, compiled shaders
-  and the two IQM files. It excludes build tools, system libraries and the offline program.
+- The ordinary pass runs the drawing code without game logic or GPU probes.
+  Each `frame` row in `speed.txt` gives the scene, count, index, CPU ticks and frame interval in ticks.
+  CPU time measures elapsed time on the calling thread through submission. It excludes work on
+  other threads, explicit fence waits and swapchain acquisition waits. It stops before presentation.
+  OpenGL flushes raylib's batch before the swap. Driver stalls
+  inside submission still count. Frame time measures consecutive starts, including presentation and
+  events. The last sample ends after the last presentation.
+- The `game cpu ms` and `game frame ms` rows include 1 ms of busy work before drawing each frame.
+  The `game` rows in `game.txt` have the same fields as `frame`. This extra work can move OpenGL driver
+  work to another thread on NVIDIA and reverse the frame-time comparison for `textures-8000`.
+- Each `gpu` row in `gpu.txt` gives the scene, count, index and nanoseconds from the GPU clock.
+  A separate executable queues work ahead of the timed commands so OpenGL can receive a complete
+  frame before it starts executing it. This pass never contributes to CPU or frame times.
+  Keep and report isolated zero readings on every backend. A zero median fails.
+
+The `startup` row gives the first presentation counter, counter frequency and working set in bytes.
+Startup measures process launch through the first returned presentation of the background.
+The runner reports the working set one second later while presenting empty frames.
+Package size includes the uninstrumented graphics executable, its imported local DLLs,
+runtime shader tools, compiled shaders, their `defaults.sha256` manifest and the two IQM files.
+It excludes build tools, system libraries and the offline program.
+
+## Check the GPU measurement
+
+OpenGL drains the previous frame with `glFinish`, draws 2,500 translucent full-screen rectangles,
+then ends and flushes that batch before starting a separate `GL_TIME_ELAPSED` query for the scene.
+After flushing the scene the program checks the rectangle query. If its result is already available,
+the queue may have emptied too soon and the run fails. Results for the scene are read after all its frames.
+
+The build adds timestamps to disposable copies of both mrknlib renderers. Vulkan records 2,500
+clears in a preceding render pass and inserts a pipeline barrier before the first timestamp.
+Direct3D 12 records 500 partial clears and transitions the back buffer to the presentation state
+before its first timestamp. Both read the previous result after the existing fence.
+
+To check these boundaries on a different GPU, rebuild in separate directories for each change.
+Compare the GPU medians with the original run.
+
+1. Add 1 ms of busy work halfway through the texture loop using the clock in the game pass.
+   It should leave `textures-8000` GPU time nearly unchanged.
+2. Double the preceding rectangle or clear count. The elapsed time of the GPU program should
+   rise while the measured scenes stay about the same.
+3. Change the large instance count from 64,000 to 32,000 in the scene list. The same mesh now
+   draws half the triangles and should take about half the GPU time.
+
+## Check audio and loading
 
 [The offline program](../fixtures/speed/offline.jai) opens no window or audio output.
 The `frequency` row gives ticks per second. Other rows give kind, input, quantity, index and ticks.

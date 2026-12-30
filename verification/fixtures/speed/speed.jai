@@ -1,12 +1,12 @@
 #load "common.jai";
 PICTURES :: #run option("pictures");
-PROBE :: #run option("probe");
-GL_TIMER :: #run option("gl_timer");
+CPU :: #run option("speed");
+GPU :: #run option("gpu");
 #if RAY {
     #load "ray.jai";
 } else {
     #load "mrkn.jai";
-    #if PROBE clock :: #import "speed_clock";
+    #if CPU || GPU clock :: #import "speed_clock";
 }
 #load "scenes.jai";
 
@@ -15,7 +15,6 @@ WARMUP :: 30;
 
 Frame :: struct {
     start, cpu, interval: s64;
-    gpu_ns: u64;
 }
 
 present :: () {
@@ -23,47 +22,62 @@ present :: () {
     else accept(#code end_drawing());
 }
 
-render :: (work: Work, index: int) -> Frame {
-    reset_temporary_storage();
-    #if PROBE clock.waited = 0;
-    frame: Frame;
-    frame.start = ticks();
-    #if GL_TIMER begin_query(GL_TIME_ELAPSED, queries[index]);
-    draw(work, index);
-    #if GL_TIMER {
-        rlDrawRenderBatchActive();
-        end_query(GL_TIME_ELAPSED);
-        frame.cpu = ticks() - frame.start;
-    }
-    present();
-    #if PROBE frame.cpu = clock.submitted - frame.start - clock.waited;
-    return frame;
-}
-
-measure :: (work: Work) {
+measure :: (work: Work, game: bool) {
     frames: [SAMPLES] Frame;
     for count: int.[WARMUP, SAMPLES] {
-        #if PROBE {
-            clock.count = 0;
-            clock.active = true;
-        }
-        for i: 0..count-1 frames[i] = render(work, i);
-        end := ticks();
-        #if PROBE {
-            clock.active = false;
-            draw(work, count);
+        for i: 0..count-1 {
+            reset_temporary_storage();
+            #if CPU && !RAY clock.waited = 0;
+            frame := *frames[i];
+            frame.start = ticks();
+            if game while ticks() - frame.start < frequency / 1000 {}
+            draw(work, i);
+            #if CPU && RAY {
+                rlDrawRenderBatchActive();
+                frame.cpu = ticks() - frame.start;
+            }
             present();
-            require(clock.count == count, "missing GPU timestamps");
+            #if CPU && !RAY frame.cpu = clock.submitted - frame.start - clock.waited;
         }
+        end := ticks();
         check_window();
         if count == WARMUP continue;
         for *frame, i: frames {
             frame.interval = (ifx i + 1 < SAMPLES then frames[i+1].start else end) - frame.start;
-            #if GL_TIMER read_query(queries[i], GL_QUERY_RESULT, *frame.gpu_ns);
-            #if PROBE frame.gpu_ns = clock.gpu_ns[i];
-            print("frame,%,%,%,%,%,%\n", work.scene, work.count, i, frame.cpu, frame.gpu_ns, frame.interval);
+            print("%,%,%,%,%,%\n", ifx game then "game" else "frame", work.scene, work.count, i, frame.cpu, frame.interval);
         }
-        #if GL_TIMER check_window();
+    }
+}
+
+#if GPU {
+    measure_gpu :: (work: Work) {
+        for count: int.[WARMUP, SAMPLES] {
+            #if !RAY {
+                clock.count = 0;
+                clock.active = true;
+            }
+            for i: 0..count-1 {
+                reset_temporary_storage();
+                draw(work, i);
+                #if RAY end_gpu_frame();
+                present();
+            }
+            #if !RAY {
+                clock.active = false;
+                draw(work, count);
+                present();
+                require(clock.count == count, "missing GPU timestamps");
+            }
+            check_window();
+            if count == WARMUP continue;
+            for i: 0..SAMPLES-1 {
+                ns: u64;
+                #if RAY read_query(queries[i], GL_QUERY_RESULT, *ns);
+                else ns = clock.gpu_ns[i];
+                print("gpu,%,%,%,%\n", work.scene, work.count, i, ns);
+            }
+            check_window();
+        }
     }
 }
 
@@ -90,7 +104,7 @@ main :: () {
     require(Win.QueryPerformanceFrequency(*frequency) != 0, "performance counter");
     open_window();
     defer close_window();
-    #if !PICTURES startup();
+    #if !PICTURES && !GPU startup();
     prepare();
     defer release_models();
     #if PICTURES {
@@ -103,10 +117,13 @@ main :: () {
             }
             check_window();
         }
+    } else #if GPU {
+        #if RAY start_queries();
+        for SCENES measure_gpu(it);
+        #if RAY delete_queries(queries.count, queries.data);
     } else {
-        #if GL_TIMER start_queries();
-        for SCENES measure(it);
-        #if GL_TIMER delete_queries(SAMPLES, queries.data);
+        game := args.count == 2 && args[1] == "game";
+        for SCENES measure(it, game);
     }
     print("PASS\n");
 }
