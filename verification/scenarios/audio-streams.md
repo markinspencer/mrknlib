@@ -125,9 +125,12 @@ The filters differ because raylib's is simpler. For 44,100 to 48,000 Hz:
 
 ## Speed
 
-Build `resampler.jai` and `mixer.jai` with `-o` as well as the default settings.
+Build `resampler.jai` and `mixer.jai` with `-o` and `-od` as well as the default settings.
 The [channel check](waves.md#changing-the-rate-of-a-stream) compares each side with the same samples in mono.
-The default build and the ends of a sound use the scalar filter.
+The default build, optimized builds that keep runtime checks and the ends of a sound use
+the scalar filter. Compare `-od` and `-O2` with the same settings on the earlier revision.
+Check both mono and stereo at pitch 1.5 and from 44,100 to 48,000 Hz. Also time 300 blocks
+of 200 stereo sounds at pitch 1.5 with `-od`. At 44,100 Hz, count blocks over 11.61 ms.
 
 For [#146](https://github.com/markinspencer/mrknlib/issues/146), mix a 441 Hz tone in blocks of 512 frames.
 Play one sound and its aliases. Divide the amplitude of 0.4 by the number of voices. In stereo, set the

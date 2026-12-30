@@ -304,7 +304,7 @@ At 44,100 Hz the mixer has 11.61 ms to deliver 512 frames. At 48,000 Hz it has 1
 These [times](../../verification/scenarios/audio-streams.md#speed) are milliseconds per block on one
 processor core during playback. Leave room for slower blocks, especially when many sounds start at once.
 
-| Sounds | File Hz | Output Hz | Pitch | With `-o` | Without `-o` | raylib 6.2 |
+| Sounds | File Hz | Output Hz | Pitch | With `-o` | Default build | raylib 6.2 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 64 stereo | 44,100 | 44,100 | 1 | 0.034 | 0.30 | 0.240 |
 | 64 mono | 22,050 | 44,100 | 1 | 0.260 | 6.58 | 0.243 |
@@ -322,9 +322,12 @@ processor core during playback. Leave room for slower blocks, especially when ma
 At pitch 1, a sound that matches the output rate needs no filter. At half the rate, every other
 frame already has the right sample. With `-o`, the mixer also knows the weights for every position
 it visits between 44,100 and 48,000 Hz in either direction. Other rates can take longer.
-raylib changes the rate of a file once, while it loads.
+raylib changes the rate of a file once, while it loads. In an independent check with `-o`,
+mixing 64 stereo sounds took 2.9 times as long as raylib from 22,050 to 48,000 Hz and
+3.1 times as long from 40,000 to 44,100 Hz.
 
-If your program without `-o` plays dozens of sounds, save them with 48000 Hz or
+Build with `-o` for the fastest mixing. Builds with `-od` or `-O2` keep runtime checks and use
+the scalar filter. If your program without `-o` plays dozens of sounds, save them with 48000 Hz or
 [convert them once](waves.md#change-a-wave) with `wave_format`. If the computer cannot keep up,
 the sound gets gaps. Your calls and `close_audio_device` still return quickly.
 

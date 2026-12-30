@@ -233,9 +233,9 @@ It borrows its samples from the program. The file imports `mrknlib` itself.
 - raylib also reads the rare WAV relatives RIFX, RF64, W64 and AIFF.
 - When a lower rate cannot hold a tone, raylib only weakens it, and the rest comes back as a
   false tone. Here that only happens [near the limit](#tones-near-the-limit).
-- A change of the rate takes longer than in raylib. In a program built with `-o` it takes about
-  three times as long, without `-o` about 16 times. For example, four minutes of stereo from
-  48000 to 44100 Hz took 0.7 and 3.2 seconds.
+- [Converting four minutes of 32-bit stereo](../../verification/scenarios/waves.md#timing-wave-format)
+  from 48,000 to 44,100 Hz took 0.31 seconds with `-o`, 2.70 seconds in the default build and
+  0.23 seconds in raylib 6.2 on the same computer.
 - For 16-bit waves with 3, 5, 6 or 7 channels, raylib turns negative values into loud noise
   when it makes one channel of them. Here you get the average.
 - raylib turns every sound into stereo with the rate of the device. Here `sound.stream` keeps

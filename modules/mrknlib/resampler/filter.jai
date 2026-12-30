@@ -83,7 +83,7 @@ scalar_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, 
 CROSSINGS :: 24;
 PLACES :: 256;
 
-VECTORIZE :: #run Compiler.get_build_options().optimization_level == .RELEASE;
+VECTORIZE :: #run use_vectors();
 
 RATE_UNIT :: 300;
 STEPS_44100 :: 44100 / RATE_UNIT;
@@ -167,6 +167,11 @@ exact_rows :: ($places: s64, $reach: s64) -> [(places + 1) * reach] float32 {
 #import "Math";
 Compiler :: #import "Compiler";
 SIMD :: #import "Extensions/SIMD";
+
+use_vectors :: () -> bool {
+    options := Compiler.get_build_options();
+    return options.optimization_level == .RELEASE && options.array_bounds_check == .OFF && options.null_pointer_check == .OFF;
+}
 
 LANES :: 4;
 PLACES_OF_SHORT_ROWS :: 64;
@@ -277,7 +282,7 @@ sum_frame :: (center: *float32, filter: Filter, row: s64, part: float32, target:
     }
 }
 
-add_side :: (sums: *[$CHANNELS] float32, side: Side, channel: s64) #no_abc {
+add_side :: inline (sums: *[$CHANNELS] float32, side: Side, channel: s64) #no_abc {
     samples1 := side.nearest + channel;
     stride, row, next_row, part := side.stride, side.row, side.next_row, side.part;
     left := sums.data[0];

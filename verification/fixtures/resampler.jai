@@ -145,9 +145,23 @@ check_long_streams :: () {
 }
 
 check_channels :: (channels: s64) {
+    with_nan_prefix :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+        original := cast(*Allocator) data;
+        if old_memory {
+            old_memory = cast(*u8) old_memory - 64;
+            old_size += 64;
+        }
+        if size size += 64;
+        prefix := cast(*u8) original.proc(mode, size, old_size, old_memory, original.data);
+        if !prefix return null;
+        memset(prefix, 255, 64);
+        return prefix + 64;
+    }
+    original := context.allocator;
+    push_allocator(.{with_nan_prefix, *original});
     FRAMES :: 2000;
     input := noise(FRAMES * channels);
-    for rates: Rates.[.{44100, 48000}, .{48000, 44100}, .{1, 2}, .{3, 2}] {
+    for rates: Rates.[.{44100, 48000}, .{48000, 44100}, .{48000, 44101}, .{1, 2}, .{3, 2}] {
         output := converted(input, channels, rates, 480, 480);
         for channel: 0..channels - 1 {
             single := NewArray(FRAMES, float32);
@@ -359,13 +373,13 @@ check_unusual_rates :: () {
 }
 
 main :: () {
+    check_channels(2);
+    check_channels(5);
+    print("Channels\n");
     check_copies();
     check_pieces();
     check_frame_counts();
     check_long_streams();
-    check_channels(2);
-    check_channels(5);
-    print("Channels\n");
     check_tones();
     check_high_ratios();
     check_changing_rates();

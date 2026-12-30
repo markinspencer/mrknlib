@@ -61,6 +61,13 @@ The [guide](../../modules/mrknlib/waves.md) defines each call. The
 | Export a tone as QOA and load it | Every sample within 1 percent of full volume |
 | Export as Jai code | The compiler reads the constant, and it has the same samples |
 
+## Timing wave format
+
+Convert four minutes of 32-bit stereo from 48,000 to 44,100 Hz. Time only `wave_format` or
+raylib 6.2's `WaveFormat`, then check for 10,584,000 frames. Reverse the order of the builds
+on alternate runs. In four runs the median was 306 ms with `-o` (305 to 306), 2701 ms in
+the default build (2693 to 2733) and 226 ms in raylib (225 to 226).
+
 ## Changing the rate of a stream
 
 The module `mrknlib/resampler` takes samples in pieces and keeps what it needs between them.
@@ -80,7 +87,7 @@ those above the limit come back as false tones.
 | 48,000 frames from 48,000 to 44,100 Hz in pieces of any size | 44,100 frames |
 | 441 frames from 44,100 to 48,000 Hz in pieces of any size | 480 frames. One frame more gives 482. |
 | One minute between 44,100 and 48,000 Hz, both ways | One minute of frames, and the tone has not moved at the end |
-| Two and five channels, including 44,100 to 48,000 Hz and back, half rate and pitch 1.5 | Each channel as if it were alone, within 0.00001 |
+| Two and five channels, including 44,100 to 48,000 Hz and back, 48,000 to 44,101 Hz, half rate and pitch 1.5 | Each channel as if it were alone, within 0.00001 |
 | Tones up to 0.9 of the limit between 8000 and 96000 Hz | The same tone. No sample is off by more than a 500th of its height. |
 | Tones from 1.1 times the limit | Silence within the same tolerance |
 | Tones with 8.01, 16, 32, 100 and 1000 input frames for each output frame | The same tone up to a 140th of the input rate below the limit, silence from a 140th above it, and a constant level at any ratio. The same tolerance. |
@@ -93,6 +100,10 @@ those above the limit come back as false tones.
 | Rates of 0, below 0, and more than 2,147,483,648 to 1 | Refused, and the rates before stay |
 | A restart in the middle of a sound | The first sample of the new input, exactly |
 | Any request for memory while it runs | None |
+
+The channel check puts NaNs before the samples so a read before the start spoils the result.
+At 48,000 to 44,101 Hz the filter has 27 weights per side. Swapping channels or weights in
+the last three changes the result even when the first six groups of four are correct.
 
 The filter starts with 256 places between samples and 24 samples on each side. Above 8 input
 frames for each output frame, it has 64 places for each output frame. With `-o`, the streaming
