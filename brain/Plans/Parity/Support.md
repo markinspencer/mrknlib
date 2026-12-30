@@ -35,7 +35,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Wave` | `Wave` | Both | R7 | The same fields. `data` is a `[] u8`. A wave also remembers its allocator. |
 | `AudioStream` | `AudioStream` | Both | R7 | An `id` instead of pointers. Rate, bits and channels as in raylib. |
 | `AudioCallback` | `AudioCallback` | Both | R7 | Has `user_data` as a third parameter. [Under load](../../../verification/scenarios/audio-streams.md#threads-under-load) the old callback never runs after a change. |
-| `Music` | `Music` | Both | R7 | The [music check](../../../verification/scenarios/music.md) covers seek position, buffer size and final silence. |
+| `Music` | `Music` | Both | R7 | The [music check](../../../verification/scenarios/music.md) covers seek position, buffer size and final silence. `ctxType` and `ctxData` stay inside the library. |
 | `rAudioBuffer`, `rAudioProcessor` | | Both | R7 | Opaque in C. Here they stay inside the library, behind `stream.id`. |
 | `VrDeviceInfo`, `VrStereoConfig` | The same names | Both | R8 | The same fields. |
 
@@ -181,5 +181,5 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `MP3` | On | Both | R7 | [Tone checks](../../../verification/scenarios/tones.md) cover samples, encoder delay, tags, cut files and exact seeks. |
 | `QOA` | On | Both | R7 | Read and written. [Wave checks](../../../verification/scenarios/waves.md) cover block ends and exact seeks. |
 | `FLAC` | Off | Both | R7 | [Wave checks](../../../verification/scenarios/waves.md) cover exact samples, checksums and seeks. |
-| `XM` | On | Later | R7 | Tracker pattern order and loop point |
-| `MOD` | On | Later | R7 | Channel mix and pattern transitions |
+| `XM` | On | Both | R7 | [Song checks](../../../verification/scenarios/music.md#xm-and-mod-songs-without-raylib) cover effects, envelopes, loops, the way through the song and damaged files. Seeking is an error. |
+| `MOD` | On | Both | R7 | [Song checks](../../../verification/scenarios/music.md#xm-and-mod-songs-without-raylib) cover up to 32 channels, effects, jumps between patterns and damaged files. Seeking is an error. |

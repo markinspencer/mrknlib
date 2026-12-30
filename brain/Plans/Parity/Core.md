@@ -252,7 +252,7 @@ A text loader for a virtual path must return its supplied text even when that pa
 | `SetSaveFileDataCallback` | `set_save_file_data_callback(callback, user_data = null)` | Both | R3 | |
 | `SetLoadFileTextCallback` | `set_load_file_text_callback(callback, user_data = null)` | Both | R3 | Serves text files, shaders and recordings. Models use the data callback. |
 | `SetSaveFileTextCallback` | `set_save_file_text_callback(callback, user_data = null)` | Both | R3 | |
-| `FileRename` | `file_move(old, new)` | Jai | R3 | From `File`. It fails when `new` exists. |
+| `FileRename` | `File.file_move(old, new)` | Jai | R3 | From `File`. It fails when `new` exists, while the library's own `file_move` replaces it. |
 | `FileRemove` | `file_delete(path)` | Jai | R3 | From `File`. |
 | `FileCopy` | `file_copy(src_path, dst_path)` | Both | R3 | |
 | `FileMove` | `file_move(src_path, dst_path)` | Both | R3 | |
@@ -279,10 +279,10 @@ Changing the working directory must leave the executable directory unchanged.
 | `GetFileNameWithoutExt` | `basename(path)` | Jai | R3 | From `String`. |
 | `GetDirectoryPath` | `path_strip_filename(path)` | Jai | R3 | From `String`. The separator at the end stays. |
 | `GetPrevDirectoryPath` | `get_prev_directory_path(dir_path)` | Both | R3 | |
-| `GetWorkingDirectory` | `get_working_directory()` | Jai | R3 | From `File`. Free the text with `free`. |
+| `GetWorkingDirectory` | `get_working_directory()` | Jai | R3 | From `Basic`. Free the text with `free`. |
 | `GetApplicationDirectory` | `path_strip_filename(get_path_of_running_executable())` | Jai | R3 | From `String` and `System`. |
 | `MakeDirectory` | `make_directory_if_it_does_not_exist(path, recursive = true)` | Jai | R3 | From `File`. |
-| `ChangeDirectory` | `set_working_directory(path)` | Jai | R3 | From `File`. |
+| `ChangeDirectory` | `set_working_directory(path)` | Jai | R3 | From `Basic`. |
 | `IsPathFile` | `directory, exists := is_directory(path)` | Jai | R3 | From `File_Utilities`. It is a file if `exists && !directory`. |
 | `IsPathDirectory` | `is_directory(path)` | Jai | R3 | From `File_Utilities`. |
 | `IsPathAbsolute` | `is_path_absolute(path)` | Both | R3 | |

@@ -281,6 +281,11 @@ font := load_font("assets/title.ttf", 32, codepoints);
 a loaded font belong to the library. Read them, but do not change or free them.
 They are valid until `unload_font`.
 
+The library knows a loaded font by its `id` and uses the values from loading. If you
+change `base_size` in your copy, the text stays as it was, while raylib would draw and
+measure it with the new value. Change `font_size` when you draw, load the file in another
+size, or [fill a font yourself](#fill-a-font-yourself).
+
 You can draw and read the texture like any other while a window is open.
 
 ```jai

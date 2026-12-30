@@ -201,6 +201,8 @@ smaller buffers spread the work over more frames.
 
 ## Differences from raylib
 
+- `Music` has no `ctxType` and `ctxData`. If your program needs the kind of file later, keep the
+  ending of its name.
 - raylib plays centered music at [0.69 of its volume](audio-streams.md#differences-from-raylib).
 - `PlayMusicStream` throws the buffers away and sets the time to 0. A second call, also after a pause,
   leaves out the music that they still held. Here nothing is left out.

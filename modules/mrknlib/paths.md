@@ -60,7 +60,7 @@ Import `File`, `File_Utilities`, `String` and `System` under these names.
 | `FileExists` | `File_Utilities.file_exists(path)` |
 | `DirectoryExists`, `IsPathDirectory` | `File_Utilities.is_directory(path)` |
 | `IsPathFile` | `directory, exists := File_Utilities.is_directory(path)`, then `exists && !directory` |
-| `FileRename` | `File.file_move(old, new)`. It fails when `new` exists. |
+| `FileRename` | `File.file_move(old, new)`. It fails when `new` exists. Without `File.` you call the library's own `file_move`, which replaces the file `new`. |
 | `FileRemove` | `File.file_delete(path)` |
 | `GetFileLength`, `GetFileModTime` | `modified, length, found := File_Utilities.file_modtime_and_size(path)` |
 | `GetFileExtension` | `extension, found := String.path_extension(path)`, without the dot |
@@ -74,6 +74,11 @@ Import `File`, `File_Utilities`, `String` and `System` under these names.
 
 `modified` is Jai's `Apollo_Time`. `to_seconds(modified - APOLLO_TIME_FOR_JAN_1_1970)`
 gives the seconds that raylib returns.
+
+- For `map.png`, a name without a directory, `path_strip_filename` returns an empty text and
+  raylib `./`. Use `"./"` yourself if the text is empty and you list that directory.
+- `path_extension` looks only at the file name and finds nothing in `v1.2/map` and
+  `maps/.png`. raylib returns `.2/map` and `.png`.
 
 ## Differences from raylib
 

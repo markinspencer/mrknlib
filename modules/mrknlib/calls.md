@@ -1176,16 +1176,16 @@ paths [shows how to import them](paths.md#what-jai-already-has).
 | `MemFree` | `free(memory)` | From `Basic`. `array_free` for an array. |
 | `UnloadFileData` | `array_free(data)` | From `Basic`. |
 | `UnloadFileText` | `free(text)` | From `Basic`. |
-| `FileRename` | `file_move(old, new)` | From `File`. It fails when `new` exists. |
+| `FileRename` | `File.file_move(old, new)` | From `File`, imported as `File :: #import "File";`. It fails when `new` exists. The library's own `file_move` would replace it. |
 | `FileRemove` | `file_delete(path)` | From `File`. |
 | `FileExists` | `file_exists(path)` | From `File_Utilities`. |
 | `DirectoryExists`, `IsPathDirectory` | `is_directory(path)` | From `File_Utilities`. |
 | `GetFileLength` | `file_modtime_and_size(path)` | From `File_Utilities`. The length is the second result. |
 | `GetFileModTime` | `file_modtime_and_size(path)` | From `File_Utilities`. The [paths guide](paths.md#what-jai-already-has) turns the time into seconds. |
-| `GetFileExtension` | `path_extension(path)` | From `String`. Without the dot. |
+| `GetFileExtension` | `path_extension(path)` | From `String`. Without the dot, and only [from the file name](paths.md#what-jai-already-has). |
 | `GetFileName` | `path_filename(path)` | From `String`. |
 | `GetFileNameWithoutExt` | `basename(path)` | From `String`. |
-| `GetDirectoryPath` | `path_strip_filename(path)` | From `String`. The separator at the end stays. |
+| `GetDirectoryPath` | `path_strip_filename(path)` | From `String`. The separator at the end stays. It is empty for a name without a directory. |
 | `GetWorkingDirectory` | `get_working_directory()` | From `Basic`. Free the text with `free`. |
 | `GetApplicationDirectory` | `path_strip_filename(get_path_of_running_executable())` | From `String` and `System`. The text lives in temporary storage. |
 | `MakeDirectory` | `make_directory_if_it_does_not_exist(path, recursive = true)` | From `File`. |

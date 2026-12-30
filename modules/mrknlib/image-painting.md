@@ -178,6 +178,9 @@ A text covers the same pixels in an image as in the window, also when it has
 - raylib shifts some lines and rectangles with negative positions by one pixel,
   leaves holes between triangles with fractions, cuts long lines short and draws
   one pixel for an empty rectangle. Here they follow the rules above.
+- `ImageDrawRectangleV` drops the fractions of the position and the size one by one, also
+  left of and above the image. Here a rectangle that starts there ends where position plus
+  size ends. For the pixels of raylib give whole numbers.
 - raylib draws nothing or something wrong for some pairs of formats. Here all of
   them work.
 - A line with `thick` whose ends are the same point paints one row, `thick` pixels
