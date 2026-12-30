@@ -11,9 +11,9 @@ import trace_readers
 from solid_mesh import Trace, after, before, copy, fault_state, frame, read_log, require
 from trace_readers import read_d3d12, read_vulkan
 
-DIGEST = """trace_level :: (staging: *void, level: s64, offset: u64, rows: *u8, width: s64, height: s64, pitch: s64) {
+DIGEST = """trace_level :: (staging: *void, level: s64, offset: u64, rows: *u8, width: s64, height: s64, pitch: s64, row_bytes: s64) {
     digest: u64 = 0xcbf29ce484222325;
-    for y: 0..height - 1 for x: 0..width * 4 - 1 digest = (digest ^ rows[y * pitch + x]) * 0x100000001b3;
+    for y: 0..height - 1 for x: 0..row_bytes - 1 digest = (digest ^ rows[y * pitch + x]) * 0x100000001b3;
     print("TRACE level % % % % % % %\\n", staging, level, offset, width, height, pitch, digest);
 }
 
@@ -24,7 +24,7 @@ D3D12 = [
     before('    return resource, "";\n', """    if desc.Dimension == .TEXTURE2D {
         allocation: D3D12_RESOURCE_ALLOCATION_INFO;
         ID3D12Device_GetResourceAllocationInfo(renderer.device, *allocation, 0, 1, desc);
-        print("TRACE image % % %\\n", resource, desc.MipLevels, allocation.SizeInBytes);
+        print("TRACE image % % % %\\n", resource, desc.MipLevels, allocation.SizeInBytes, desc.Format);
     }
 """),
     before("transfer_texture :: (", DIGEST),
@@ -32,7 +32,7 @@ D3D12 = [
            """        for level, index: levels {
             layout := layouts[index];
             trace_level(buffer, index, layout.Offset, mapped + cast(s64) layout.Offset,
-                        layout.Footprint.Width, layout.Footprint.Height, layout.Footprint.RowPitch);
+                        layout.Footprint.Width, layout.Footprint.Height, layout.Footprint.RowPitch, level.stride);
         }
 """),
     before(solid_mesh.COPY, """            if heap == .UPLOAD {
@@ -60,8 +60,8 @@ VULKAN = [
     before("Transfer :: enum { UPLOAD; READBACK; }\n", DIGEST),
     before("    return copy_levels(texture, direction, array_view(copies, 0, levels));\n",
            """    if uploading for level: 0..levels - 1 {
-        packed := packed_level(staging.mapped, copies[level]);
-        trace_level(*staging.mapped, level, copies[level].bufferOffset, packed.pixels, packed.width, packed.height, packed.stride);
+        packed := packed_level(staging.mapped, copies[level], pixel_bytes(texture));
+        trace_level(*staging.mapped, level, copies[level].bufferOffset, packed.pixels, packed.width, packed.height, packed.stride, packed.stride);
     }
 """),
 ]
@@ -83,7 +83,7 @@ PROBES = {
 }
 ALIGNMENT = {"d3d12": (256, 512), "vulkan": (4, 4)}
 ALL_REMAINING = 4294967295
-TEXEL_BYTES = {"VK_FORMAT_D16_UNORM": 2}
+TEXEL_BYTES = {"R8_UNORM": 1, "D16_UNORM": 2}
 FILTERS = "magFilter", "minFilter"
 SAMPLER = {
     "addressModeU": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE", "addressModeV": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE",
@@ -153,14 +153,20 @@ def known_uploads():
     return names
 
 
-def place(sizes, row_alignment, level_alignment):
+def place(sizes, texel_bytes, row_alignment, level_alignment):
     placed, end = [], 0
     for width, height in sizes:
         offset = -(-end // level_alignment) * level_alignment
-        pitch = -(-width * 4 // row_alignment) * row_alignment
+        pitch = -(-width * texel_bytes // row_alignment) * row_alignment
         placed.append((offset, width, height, pitch))
-        end = offset + pitch * (height - 1) + width * 4
+        end = offset + pitch * (height - 1) + width * texel_bytes
     return placed, end
+
+
+class Storage(NamedTuple):
+    extents: list
+    texel_bytes: int
+    allocated: int
 
 
 class View(NamedTuple):
@@ -235,24 +241,25 @@ class Filtering(Trace):
         self.use(command_list, image)
         self.use(command_list, staging)
 
-    def image(self, handle, levels, allocated, texel_bytes=4):
+    def image(self, handle, levels, allocated, texel_format):
         serial, details, _ = self.resource(handle)
         width, height = map(int, details.split()[1].split("x"))
         extents = [(max(1, width >> level), max(1, height >> level)) for level in range(int(levels))]
+        texel_bytes = TEXEL_BYTES.get(texel_format.removeprefix("VK_FORMAT_"), 4)
         held = texel_bytes * sum(columns * rows for columns, rows in extents)
         require(int(allocated) >= held, f"{details} holds {held} texel bytes in an image of {allocated} bytes")
-        self.mips[serial] = extents, int(allocated)
+        self.mips[serial] = Storage(extents, texel_bytes, int(allocated))
 
-    def extents(self, image):
+    def storage(self, image):
         serial, details, _ = self.resource(image)
         require(serial in self.mips, f"{details} was used before it had memory")
-        return self.mips[serial][0]
+        return self.mips[serial]
 
-    def same_texels(self, found, expected):
+    def same_texels(self, found, expected, texel_bytes):
         (*start, pitch), (*wanted, stride) = found, expected
         _, width, height = wanted
         row_alignment, _ = self.alignment
-        return start == wanted and (pitch == stride or height == 1 and pitch >= width * 4 and pitch % row_alignment == 0)
+        return start == wanted and (pitch == stride or height == 1 and pitch >= width * texel_bytes and pitch % row_alignment == 0)
 
     def level(self, staging, index, *written):
         serial = self.resource(staging).serial
@@ -268,10 +275,10 @@ class Filtering(Trace):
         serial, details, _ = self.live[image]
         written = self.level_writes.get(self.live[staging].serial, [])
         copied = self.copied.setdefault(serial, {})
+        extents, texel_bytes, allocated = self.storage(image)
         level, placed = int(level), tuple(map(int, placed))
-        require(level not in copied and level < len(written) and self.same_texels(placed, written[level][:4]),
+        require(level not in copied and level < len(written) and self.same_texels(placed, written[level][:4], texel_bytes),
                 f"level {level} of {details} was copied from {placed}, but {written} was written")
-        extents = self.extents(image)
         require(placed[1:3] in extents[level:level + 1],
                 f"level {level} of {details} received {placed[1]}x{placed[2]} texels, but its levels measure {extents}")
         copied[level] = written[level]
@@ -279,7 +286,7 @@ class Filtering(Trace):
             received = [copied[number] for number in sorted(copied)]
             require(received == written, f"{details} received {received}, but {written} was written")
             recording = self.recording(command_list)
-            name = self.identify(details, received, self.live[staging].details, self.mips[serial][1])
+            name = self.identify(details, received, self.live[staging].details, texel_bytes, allocated)
             recording.filled[serial] = len(recording.draws), name
             recording.copies.append(name)
 
@@ -288,15 +295,15 @@ class Filtering(Trace):
         require(name and start <= position, f"{resource.details} was read before its upload")
         return name
 
-    def identify(self, details, levels, staging, allocated):
+    def identify(self, details, levels, staging, texel_bytes, allocated):
         contents = tuple((width, height, texels) for _, width, height, _, texels in levels)
-        name = "font" if details == "TEXTURE2D 112x80" else self.known.get(contents)
+        name = f"font x{len(levels)}" if texel_bytes == 1 else self.known.get(contents)
         require(name, f"the {len(levels)} levels of {details} hold unexpected texels")
-        placed, size = place([level[:2] for level in contents], *self.alignment)
-        aligned = all(self.same_texels(level[:4], wanted) for level, wanted in zip(levels, placed))
+        placed, size = place([level[:2] for level in contents], texel_bytes, *self.alignment)
+        aligned = all(self.same_texels(level[:4], wanted, texel_bytes) for level, wanted in zip(levels, placed))
         require(aligned and staging == f"BUFFER {size}x1",
                 f"{name} was staged in {staging} at {levels}, expected {size} bytes at {placed}")
-        logical = sum(width * height * 4 for width, height, _ in contents)
+        logical = sum(width * height * texel_bytes for width, height, _ in contents)
         self.sizes.append(f"{name}: {logical} texel bytes, {size} staging bytes, {allocated} image bytes")
         return name
 
@@ -304,16 +311,17 @@ class Filtering(Trace):
         self.upload(command_list, image, staging)
         require(level == "0", f"a readback copied level {level}")
         recording, details = self.recording(command_list), self.live[image].details
-        (whole,), size = place(self.extents(image)[:1], *self.alignment)
+        extents, texel_bytes, _ = self.storage(image)
+        (whole,), size = place(extents[:1], texel_bytes, *self.alignment)
         require(len(self.live[staging].addresses) >= size,
                 f"a readback of {details} needs {size} bytes, not {self.live[staging].details}")
         placed = tuple(map(int, placed))
-        require(not placed or self.same_texels(placed, whole), f"a readback of {details} was copied to {placed}, expected {whole}")
+        require(not placed or self.same_texels(placed, whole, texel_bytes), f"a readback of {details} was copied to {placed}, expected {whole}")
         recording.copies.append(("readback", self.contents(recording, len(recording.draws), self.live[image])))
 
     def execute(self, *command_lists):
         for serial, copied in self.copied.items():
-            extents, _ = self.mips[serial]
+            extents = self.mips[serial].extents
             require(len(copied) == len(extents), f"an execution fills {len(copied)} of the {len(extents)} levels {extents}")
         for recording in filter(None, map(self.recordings.get, command_lists)):
             if recording.draws:
@@ -354,7 +362,7 @@ class Filtering(Trace):
         return name, levels
 
     def shown(self, image, first, count):
-        extents, first = self.extents(image), int(first)
+        extents, first = self.storage(image).extents, int(first)
         levels = len(extents) - first if int(count) == ALL_REMAINING else int(count)
         require(1 <= levels <= len(extents) - first, f"a texture view shows {levels} levels of an image with {len(extents)}")
         return View(image, self.live[image], first, levels)
@@ -506,7 +514,7 @@ class Vulkan(trace_readers.Vulkan):
         shape = {key: call.one(key) for key in SINGLE_LAYER}
         require(shape == SINGLE_LAYER, f"an image has {dict(shape.items() - SINGLE_LAYER.items())}")
         super().call(*call)
-        self.images[call.one("pImage")] = call.one("mipLevels"), TEXEL_BYTES.get(call.one("format"), 4)
+        self.images[call.one("pImage")] = call.one("mipLevels"), call.one("format")
 
     def query(self, kind, call):
         resource, found = call.one(kind), (int(call.one("size")), int(call.one("alignment")))
@@ -530,8 +538,8 @@ class Vulkan(trace_readers.Vulkan):
         require(not shared, f"{details} overlaps the memory of {shared}")
         self.placed[resource] = offset, offset + size
         if kind == "image":
-            levels, texel_bytes = self.images[resource]
-            self.trace.image(resource, levels, size, texel_bytes)
+            levels, texel_format = self.images[resource]
+            self.trace.image(resource, levels, size, texel_format)
 
     def unbind(self, key, call):
         handle = self.destroy(key, call)
@@ -713,13 +721,14 @@ class Vulkan(trace_readers.Vulkan):
         handles = call.one("commandBuffer"), call.one(image), call.one(buffer)
         for handle in handles[1:]:
             self.use(handles[0], handle)
+        texel_bytes = self.trace.storage(handles[1]).texel_bytes
         for region in call.parts("pRegions", "regionCount"):
             level, offset, width, height = map(region.one, ("mipLevel", "bufferOffset", "width", "height"))
             row_texels, rows = int(region.one("bufferRowLength")), int(region.one("bufferImageHeight"))
             require(rows not in range(1, int(height)), f"a copy of level {level} moves {height} rows with an image height of {rows}")
             part = {key: region.one(key) for key in WHOLE_LEVEL}
             require(part == WHOLE_LEVEL, f"a copy of level {level} has {dict(part.items() - WHOLE_LEVEL.items())}")
-            getattr(self.trace, event)(*handles, level, offset, width, height, (row_texels or int(width)) * 4)
+            getattr(self.trace, event)(*handles, level, offset, width, height, (row_texels or int(width)) * texel_bytes)
 
     def wait_idle(self, call):
         self.trace.complete(str(self.trace.fence))
@@ -743,7 +752,7 @@ CHECKER = "checker x7"
 BASE, FIRST_LEVEL, FULL = ("checker x1", 1), (CHECKER, 1), (CHECKER, 7)
 TARGET, WHITE = ("target", 1), ("white x1", 1)
 PLAIN = (6,)
-SPRITE, TARGET_SPRITE, TEXT = (6, *FIRST_LEVEL), (6, *TARGET), (6, "font", 1)
+SPRITE, TARGET_SPRITE, TEXT = (6, *FIRST_LEVEL), (6, *TARGET), (6, "font x1", 1)
 
 
 def mesh(kind, view=BASE, instances=1):
@@ -767,7 +776,7 @@ RECOVERY = ["BEGIN recovered", copy("white x1"), RECOVERED, "shutdown"]
 PLANS = {
     "frames": [
         copy("checker x1"), *uploaded(CHECKER), "BEGIN rejected uploads", "END rejected uploads", *uploaded("odd x3"), copy("opaque x3"), copy("one x1"),
-        copy("font"), "BEGIN first", copy("white x1"), [MARKER, mesh(NEAREST), mesh(NEAREST), mesh(SMOOTH), *SHARED],
+        copy("font x1"), "BEGIN first", copy("white x1"), [MARKER, mesh(NEAREST), mesh(NEAREST), mesh(SMOOTH), *SHARED],
         "BEGIN alternate", [mesh(NEAREST), mesh(SMOOTH), mesh(NEAREST), *SHARED],
         "BEGIN variants", [*VARIANTS, mesh(NEAREST), mesh(NEAREST, WHITE), mesh(SMOOTH, FULL), ("sprite", (6, "checker x1", 1)), MARKER],
         "BEGIN levels", [*[mesh(SMOOTH, FULL)] * 3, *[mesh(SMOOTH, ("opaque x3", 3))] * 4, mesh(SMOOTH, ("one x1", 1)), mesh(SMOOTH),

@@ -172,8 +172,9 @@ foreach ($probe in 'trace', 'upload', 'signal', 'base') {
 ```
 
 - Every level must hold the texels of a separate Python reduction of the
-  source and must be copied from the place where it was written. The image
-  receives each of its levels once, in any order, before the commands execute.
+  source and must be copied from the place where it was written. The format that
+  the image was created with gives the size of a texel. The image receives each
+  of its levels once, in any order, before the commands execute.
   A staging buffer may be written again after its copy completed, not before.
 - Each copy must cover its whole level. The check derives the size of a level
   from the size that the image was created with. A draw cannot prove this. A
@@ -254,6 +255,7 @@ only that an image has room for all its texels.
 | 64 by 64, seven levels | 21,844 | 21,844 | 32,260 |
 | 5 by 3, three levels | 72 | 72 | 1,540 |
 | 1 by 1, one level | 4 | 4 | 4 |
+| Font, 128 by 128 with one byte per texel | 16,384 | 16,384 | 32,640 |
 
 On Vulkan, each image and buffer must also fit into its memory allocation at
 the offset and alignment that the driver asks for, without overlapping
@@ -318,12 +320,12 @@ On both renderers the trace leaves these questions open.
   Vulkan prints the size of a shader but not its code, and the smooth mesh
   shader and the sprite shader have the same size.
 - Shader constants, vertex offsets, index types, the instance data that a draw
-  reads, image and view formats, and whether the target was drawn before it was
-  read.
+  reads, image and view formats beyond the size of a texel, and whether the
+  target was drawn before it was read.
 - The texels of the font. The Python reduction covers only the mesh textures.
-  The check knows the font by its size of 112 by 80 and still requires its one
-  level, its staging layout and the text draw that reads it. The captures here
-  sample only the edge of one glyph, and the
+  The check knows the font as the only upload with one byte per texel and still
+  requires its one level, its staging layout and the text draw that reads it.
+  The captures here sample only the edge of one glyph, and the
   [default font check](default-font.md) compares two whole glyphs.
 
 The Direct3D 12 trace also does not print these.
@@ -429,7 +431,8 @@ if ($LASTEXITCODE) { throw 'A check misjudged an input' }
 
 The [controls](../fixtures/filtering_controls.py) give a specific reason for
 every input that a check must reject. A rejection for another reason is a
-failure, and so is a check that cannot read its input.
+failure, and so is a check that cannot read its input. The controls stop if the
+trace check does not accept the unedited log that the edits start from.
 
 - For `base`, expect the wrong level count in the first frame and a wrong
   trilinear strip at (312, 154).
@@ -437,7 +440,7 @@ failure, and so is a check that cannot read its input.
   overlap pending ranges and overwrite one before its fence completes.
   Shortening both the mesh and its draw must reach `expected six indices`.
 - Broken traces change view ranges, samplers, sprite textures, image and buffer
-  sizes, levels, written and copied layouts, memory requirements, bound and
+  sizes, texel formats, levels, written and copied layouts, memory requirements, bound and
   mapped offsets, release order, waits, work and cleanup in the failed upload,
   warning 820 and the debug layer. Some also drop or repeat a copy, write a
   staging buffer before its copy completed or write through an unknown pointer.

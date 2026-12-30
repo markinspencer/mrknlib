@@ -249,6 +249,9 @@ class D3d12(Log):
         self.set_image_bytes(8 * TEXELS, image)
         self.write(self.created(*image) + 1, r"^TRACE image \S+ ", levels)
 
+    def set_image_format(self, image, texel_format):
+        self.write(self.created(*image) + 1, r"^TRACE image(?: \S+){3} ", texel_format)
+
     def image(self):
         return self.created(*CHECKER) + 1
 
@@ -706,6 +709,9 @@ class Vulkan(Log):
     def set_image_levels(self, image, levels):
         self.set_image(image, mipLevels=levels)
 
+    def set_image_format(self, image, texel_format):
+        self.set_image(image, format=f"VK_FORMAT_{texel_format}")
+
     def set_view(self, first, levels):
         created = self.created(*CHECKER)
         view = self.call("vkCreateImageView", created, image=field(self.entries[created], "pImage"))
@@ -925,7 +931,6 @@ def cleaned_up(*found):
 
 
 VALID = [
-    ("untouched log", None),
     ("view that shows all remaining levels", lambda log: log.set_view(0, ALL_REMAINING)),
     ("unused binding before the sprite binding", lambda log: log.bind_first(SPRITE_DRAW, "target")),
     ("unused binding before the plain marker", lambda log: log.bind_first(MARKER_DRAW, "target")),
@@ -993,6 +998,8 @@ BROKEN = [
     *((f"{image[0]} image created as {extent}", lambda log, image=image, extent=extent: log.resize_image(image, extent),
        misfit(f"TEXTURE2D {extent}", 0, image[0]))
       for image, extent in ((ONE, "2x1"), (ONE, "1x2"), (ODD, "3x5"), (ODD, "5x4"), (STATIC, "64x32"), (CHECKER, "65x64"))),
+    ("mesh texture stored with one byte per texel", lambda log: log.set_image_format(STATIC, "R8_UNORM"),
+     f"(?:{miscopied(IMAGE, 0, 0, 64, 64, 64)}|{misplaced('font x1')})"),
     ("level 1 written and copied without its last row", lambda log: log.write_and_copy_level(1, "height", 31), misfit(IMAGE, 1, "32x31")),
     ("image and view without the last level", lambda log: log.remove_last_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
     ("last level never copied", lambda log: log.drop_last_copy(), r"an execution fills 6 of the 7 levels \[.*\]"),
@@ -1011,7 +1018,6 @@ BROKEN = [
 ]
 UNUSED_BUFFER, UNUSED_IMAGE = CLEANUP["upload"]
 UPLOAD = [
-    ("untouched log", None, None),
     ("failed image and buffer released in the other order", lambda log: log.swap_failed(), None),
     ("failed buffer released after the retry", lambda log: log.keep_failed("BUFFER", log.SUBMIT), cleaned_up(UNUSED_IMAGE)),
     ("failed image released after the retry", lambda log: log.keep_failed("TEXTURE2D", log.SUBMIT), cleaned_up(UNUSED_BUFFER)),
@@ -1282,13 +1288,15 @@ def edited_traces(run, backend, folder):
     frames = [*((name, edit, None) for name, edit in [*VALID, *valid]), *BROKEN, *broken]
     for probe, source, cases in (("frames", "trace", frames), ("upload", "upload", UPLOAD + upload)):
         path = run / f"{source}-{backend}/fixture.log"
-        original = renderer(path).entries
+        original = renderer(path)
+        verdict = judge_trace(backend, probe, original, folder)
+        if verdict != "PASS":
+            raise SystemExit(f"FAIL the unedited {source} log of {backend} gives {verdict!r}")
         for name, edit, reason in cases:
             log = renderer(path)
-            if edit:
-                edit(log)
-                if log.entries == original:
-                    raise SystemExit(f"FAIL {name} changed nothing on {backend}")
+            edit(log)
+            if log.entries == original.entries:
+                raise SystemExit(f"FAIL {name} changed nothing on {backend}")
             yield f"{source}: {name}", reason, judge_trace(backend, probe, log, folder)
 
 
