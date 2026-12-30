@@ -233,7 +233,9 @@ reason, and frees everything it used.
 A damaged or cut file gives an error and not a crash. The calls that take a file
 name put it into the error. The size in the file is compared with the amount of
 data first, so a few wrong bytes cannot ask for a huge image. A PEP file does not tell how
-much data its pixels need. A damaged one can take about 50 MB before it fails.
+much data its pixels need. A damaged one can take about 50 MB before it fails. The largest
+ones, 4096 by 4096 pixels with 256 colors, load in about 2 seconds with `-o` and in more
+than 10 with `-very_debug`.
 
 A PNM file with its numbers as text (P2 and P3) can still load if it was cut
 inside its last number. The format does not mark its end, so the last value is
