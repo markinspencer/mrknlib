@@ -56,6 +56,14 @@ the pictures of `v0.2.1` found text that had moved. Before a drawing call counts
 compare one ordinary scene and one with extreme numbers with raylib's own picture, and
 the old examples with the last release. Use raylib's commit from the [inventory guide](Plans/Parity/Audit.md).
 
+## Move sharp pictures by fractions of a pixel
+
+On 2026-12-29 text passed its checks at whole pixels, but four reviews in a row found letters that lost a
+row of pixels. They used places such as 0.50195, an origin with a fraction, a camera and a text that are both turned, and
+size 25 at a zoom of 1.2. Each correction had only been tried with the places of the last review. When you change how sharp
+pictures or letters are placed, first draw them at many fractions, angles, zooms and origins and compare each with the
+picture at the whole pixel. The [text checks](../verification/scenarios/image-text.md) now hold these cases.
+
 ## Test the tools after a merge
 
 On 2026-12-27, after two branches came together, 41 of the 302 verification tests failed in the
