@@ -159,7 +159,8 @@ index_pep_colors :: (colors: [] u32, indices: [] u8) -> Pep_Layout, error: strin
     return layout, "";
 }
 
-write_pep_layout :: (using layout: Pep_Layout) -> [] u8, error: string {
+write_pep_layout :: (layout: Pep_Layout) -> [] u8, error: string {
+    using layout;
     header: [MOST_PEP_HEADER] u8;
     at := 0;
     put :: (value: s64) #expand {
