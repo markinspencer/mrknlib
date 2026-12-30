@@ -390,9 +390,16 @@ check_minimized_start :: () {
     print("PASS minimized from the start\n");
 }
 
+user32 :: #library,system "user32";
+AttachThreadInput :: (from: u32, to: u32, attach: s32) -> s32 #foreign user32;
+
 focus_backdrop :: () {
     Win.ShowWindow(backdrop, cast(s32) Win.SW_MINIMIZE);
     Win.ShowWindow(backdrop, cast(s32) Win.SW_RESTORE);
+    owner := Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), null);
+    AttachThreadInput(Win.GetCurrentThreadId(), owner, 1);
+    Win.SetForegroundWindow(backdrop);
+    AttachThreadInput(Win.GetCurrentThreadId(), owner, 0);
     check(Win.GetForegroundWindow() == backdrop, "Windows did not give the backdrop the focus");
 }
 
