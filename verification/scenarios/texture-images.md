@@ -8,8 +8,9 @@ every pixel of it.
 ```powershell
 $output = (New-Item -ItemType Directory "verification/runs/texture-images-$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
 foreach ($backend in 'vulkan', 'd3d12') {
-    jaic verification/fixtures/texture_images.jai -import_dir modules -exe "build/texture_images-$backend.exe" - "mrkn_backend=$backend"
-    & "build/texture_images-$backend.exe" $output
+    powershell.exe -NoProfile -File tools/build-project.ps1 -Source verification/fixtures/texture_images.jai -Backend $backend -OutputDirectory "build/texture_images-$backend"
+    if ($LASTEXITCODE) { throw "The build failed for $backend" }
+    & "build/texture_images-$backend/texture_images.exe" $output
     if ($LASTEXITCODE) { throw "Texture images failed on $backend" }
 }
 ```
