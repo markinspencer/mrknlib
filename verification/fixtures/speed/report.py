@@ -1,5 +1,6 @@
 import argparse
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 from statistics import median
 
@@ -95,6 +96,30 @@ def offline(folder, backend):
     return samples
 
 
+def comparisons(key, metric, runs, results):
+    if runs < 5:
+        return ["trial"] * 2
+    if metric.endswith(("main thread ms", "process CPU ms")):
+        return ["explains frame ms"] * 2
+    if key == "shapes-30000" and metric in ("frame ms", "game frame ms"):
+        return ["no winner - code layout varies (1.47 to 2.76 ms on D3D12)"] * 2
+    if any(high * 4 > low * 5 for _, low, high in results.values()):
+        return ["repeat"] * 2
+
+    margin = {"game frame ms": 5, "working MiB": 0, "package MiB": 0}.get(metric, 10)
+    ray, ray_low, ray_high = results["raylib"]
+    labels = []
+    for backend in ("vulkan", "d3d12"):
+        middle, low, high = results[backend]
+        if high < ray_low and ray * 100 > middle * (100 + margin):
+            labels.append("lower")
+        elif low > ray_high and middle * 100 > ray * (100 + margin):
+            labels.append("higher")
+        else:
+            labels.append("about equal")
+    return labels
+
+
 def summarize(out, runs):
     scenes = {p.stem for p in (out / "images/raylib").glob("*.rgba")}
     groups = defaultdict(list)
@@ -125,23 +150,16 @@ def summarize(out, runs):
         if side != "vulkan":
             continue
         row = [key, metric, stat, str(runs)]
+        results = {}
         for backend in BACKENDS:
             values = groups[key, metric, stat, backend]
             require(len(values) == runs, (backend, key, stat))
-            row.extend(f"{value:.6f}" for value in (median(values), min(values), max(values)))
-        ray = groups[key, metric, stat, "raylib"]
-        for backend in ("vulkan", "d3d12"):
-            values = groups[key, metric, stat, backend]
-            if key == "shapes-30000":
-                row.append("no winner - code layout varies (1.47 to 2.76 ms on D3D12)")
-            elif runs < 5:
-                row.append("trial")
-            elif max(values) < min(ray):
-                row.append("lower")
-            elif min(values) > max(ray):
-                row.append("higher")
-            else:
-                row.append("equal within spread")
+            results[backend] = tuple(Decimal(f"{value:.6f}") for value in (median(values), min(values), max(values)))
+            row.extend(map(str, results[backend]))
+        labels = comparisons(key, metric, runs, results)
+        if "repeat" in labels:
+            print(f"repeat {key} {metric} ({stat})")
+        row.extend(labels)
         mode = "game" if metric.startswith("game ") else "speed"
         row.append(str(single_thread[key, mode]) if stat == "mean" else "")
         lines.append(",".join(row))

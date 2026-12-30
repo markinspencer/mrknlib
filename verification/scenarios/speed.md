@@ -113,21 +113,25 @@ It excludes build tools, system libraries and the offline program.
 
 ## Read the comparisons
 
-Never pick a winner from raylib's main thread time alone. NVIDIA's OpenGL driver on the test
-PC used a second thread even without game work. Overlapping the game work with that thread
-made raylib faster than both mrknlib renderers in the `textures-8000` game trial.
+The main thread and process CPU rows explain frame time and never name a winner, with or
+without game work. On Vulkan the probes change the compiled renderer, so both CPU readings
+are about 20% too low in `sprites-20000` and `target-20000`.
+
+NVIDIA's OpenGL driver on the test PC used a second thread even without game work.
+Overlapping the game work with that thread made raylib faster than both mrknlib renderers
+in the `textures-8000` game trial.
 
 The driver can switch modes between launches of `textures-500`, `instances-100`, `animated-1`,
 `shapes-500` and `target-20000`. On each process CPU row, `raylib_single_thread_runs` counts
 launches where mean process CPU time did not exceed mean frame time in the same CPU log.
 This suggests one active thread. The plain launch may use a different mode.
 
-**No winner for `shapes-30000`.** The compiler's placement of mrknlib code changes frame
+**No frame-time winner for `shapes-30000`.** The compiler's placement of mrknlib code changes frame
 time on both renderers. Adding 0, 1, 3, 7 and 20 unused print calls gave Direct3D 12 medians
 of 2.76, 1.63, 1.47, 1.80 and 1.63 ms respectively. Raylib took 1.92 to 1.98 ms.
 With game work on Vulkan, the plain and instrumented programs took 2.56 and 3.55 ms in
 one trial. This is why both passes use the plain program for frame time. Repeating one build
-misses this variation. The report keeps the measurements and flags this scene.
+misses this variation. The GPU rows still use the usual comparison rule.
 
 ## Check the GPU measurement
 
@@ -186,8 +190,19 @@ python -B "$fixture/report.py" "$root/release" --runs 5
 
 [The report](../fixtures/speed/report.py) takes the median and nearest-rank 95th percentile
 of each set of 120 frame readings. Process CPU time has only a mean per round. The table
-shows the median and range across rounds for each statistic. `lower` means every mrknlib
-value was below every raylib value. `higher` means every mrknlib value was above every raylib
-value. Ranges that touch or overlap count as `equal within spread`.
+shows the median and range across rounds for each statistic.
+
+An eligible row says `repeat` if any program's highest round value exceeds its lowest by more than 25%.
+Otherwise `lower` or `higher` means mrknlib's range lies entirely below or above raylib's
+without touching it, and the larger median exceeds the smaller by more than 10%
+(5% for `game frame ms`, no margin for memory or package size).
+Other eligible comparisons say `about equal`.
+
+For a flagged frame time, save a copy of that scene's logs for every round and all three
+programs. Delete only its `.start` files under `plain/` for `frame ms` or `plain-game/` for
+`game frame ms`. For other measurements, save the full log and remove its matching start file
+(`gpu.start`, `startup.start`, `offline.start` or raylib's `extra.start` for JPEG and FLAC).
+Run the same command once with `--resume`. Record `no winner` if the row still says `repeat`.
+
 Investigate a slower result with a separate profile or controlled experiment before attributing
 a cause. Preserve the evidence and remove the disposable build directory.
