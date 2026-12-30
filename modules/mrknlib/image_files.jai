@@ -85,10 +85,10 @@ export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: str
         memcpy(raw.data, level.data.data, raw.count);
         return raw, "";
     }
-    if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi, ktx or raw.", file_type);
+    if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi, pep, ktx or raw.", file_type);
     if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as ktx files or raw bytes.";
 
-    wanted := byte_format(image.format);
+    wanted := ifx type == .PEP then PixelFormat.UNCOMPRESSED_R8G8B8A8 else byte_format(image.format);
     if type == .JPEG && wanted == .UNCOMPRESSED_GRAY_ALPHA wanted = .UNCOMPRESSED_GRAYSCALE;
     if type == .JPEG && wanted == .UNCOMPRESSED_R8G8B8A8 wanted = .UNCOMPRESSED_R8G8B8;
     if wanted == image.format return encode_bytes(level, type);
@@ -121,6 +121,7 @@ decode_image :: (file_type: string, file_data: [] u8, most_bytes := S64_MAX) -> 
         case .PKM;  return codecs.decode_pkm(file_data, most_bytes);
         case .PVR;  return codecs.decode_pvr(file_data, most_bytes);
         case .ASTC; return codecs.decode_astc(file_data, most_bytes);
+        case .PEP;  return codecs.decode_pep(file_data, most_bytes);
     }
     return codecs.decode_tga(file_data, most_bytes);
 }
@@ -157,6 +158,7 @@ File_Type :: enum {
     PKM;
     PVR;
     ASTC;
+    PEP;
     TGA;
     RAW;
 }
@@ -184,10 +186,10 @@ EXTENSIONS :: Extension.[
     .{"png", .PNG}, .{"jpg", .JPEG}, .{"jpeg", .JPEG}, .{"bmp", .BMP}, .{"qoi", .QOI},
     .{"pnm", .PNM}, .{"pgm", .PNM}, .{"ppm", .PNM}, .{"tga", .TGA}, .{"raw", .RAW},
     .{"gif", .GIF}, .{"psd", .PSD}, .{"pic", .PIC}, .{"hdr", .HDR}, .{"dds", .DDS},
-    .{"ktx", .KTX}, .{"pkm", .PKM}, .{"pvr", .PVR}, .{"astc", .ASTC},
+    .{"ktx", .KTX}, .{"pkm", .PKM}, .{"pvr", .PVR}, .{"astc", .ASTC}, .{"pep", .PEP},
 ];
 
-WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];
+WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI, .PEP];
 
 type_named :: (file_type: string) -> File_Type {
     name := file_type;
@@ -199,7 +201,8 @@ type_named :: (file_type: string) -> File_Type {
 detect_type :: (bytes: [] u8, file_type: string) -> File_Type, error: string {
     if !bytes return .UNKNOWN, "It has no bytes.";
     for SIGNATURES if String.begins_with(cast(string) bytes, it.start) return it.type, "";
-    if type_named(file_type) == .TGA return .TGA, "";
+    named := type_named(file_type);
+    if named == .TGA || named == .PEP return named, "";
     return .UNKNOWN, "The bytes do not start like a known image file.";
 }
 
@@ -223,6 +226,7 @@ encode_bytes :: (image: Image, type: File_Type) -> [] u8, error: string {
         case .BMP; return codecs.encode_bmp(image);
         case .QOI; return codecs.encode_qoi(image);
         case .TGA; return codecs.encode_tga(image);
+        case .PEP; return codecs.encode_pep(image);
     }
     return codecs.encode_jpeg(image);
 }

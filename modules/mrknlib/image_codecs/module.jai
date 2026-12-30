@@ -10,6 +10,8 @@
 #load "jpeg_encoder.jai";
 #load "ktx.jai";
 #load "memory.jai";
+#load "pep.jai";
+#load "pep_model.jai";
 #load "pic.jai";
 #load "pkm.jai";
 #load "psd.jai";

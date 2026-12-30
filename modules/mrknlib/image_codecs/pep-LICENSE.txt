@@ -1,0 +1,14 @@
+Prediction-Encoded Pixels (pep), version 0.6.0
+https://github.com/ENDESGA/pep
+
+pep_model.jai and pep.jai are translated from pep.h as raylib 6.2 contains it.
+
+Author: ENDESGA
+Contributors: Mariusz Dzikowski, Akreson, Alepacho
+
+2026 - CC0 - FOSS forever
+
+The author has dedicated pep.h to the public domain under CC0 1.0 Universal.
+You can copy, modify and distribute it, also for commercial purposes, without
+asking permission. The full text is at
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
