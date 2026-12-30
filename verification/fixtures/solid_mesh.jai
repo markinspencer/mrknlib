@@ -158,8 +158,8 @@ reject_bad_draws :: (mesh: m.Mesh, stale: m.Texture2D) {
     visible := panel(128, 208, 20, MAGENTA);
     bad: [1025] Mesh_Copy;
     for *item: bad item.* = visible;
-    forged := m.Texture2D.{id = stale.id + 1, width = 1, height = 1};
-    values := m.Texture2D.[stale, forged, .{id = 0xffffffffffffffff}];
+    never_loaded := m.Texture2D.{id = stale.id + 1000, width = 1, height = 1};
+    values := m.Texture2D.[stale, never_loaded, .{id = 0xffffffffffffffff}];
     for texture: values {
         ok, error := m.draw_mesh(mesh, showing(texture, visible.tint), matrix_of(visible.transform));
         reject(ok, error, "live texture");
