@@ -370,7 +370,8 @@ The glyphs, the places and the texture now belong to the font.
 
 - `unload_font` frees all three. Free the picture of the atlas yourself.
 - Give each font its own glyphs and places, because `unload_font` frees them. Two
-  fonts may share a texture.
+  fonts may share a texture. Unload both at the same time, because the first
+  `unload_font` takes the texture away from the other font too.
 - Unload the font with the same `context.allocator` that made its glyphs and places.
 - Free the places with `array_free` only if they do not go into a font.
 - Free the glyphs with `unload_font_data` only if they do not go into a font.

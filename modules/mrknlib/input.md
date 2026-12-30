@@ -43,8 +43,8 @@ main :: () {
 
 The name is kept as UTF-8, so a letter can have more than one byte.
 [`get_codepoint_previous`](strings.md#characters) says how many bytes the last letter
-has. The bar behind the name is the cursor. The built-in font has the letters of Western
-Europe. [Load a font](fonts.md#choose-the-characters) for others.
+has. The bar behind the name is the cursor. The built-in font has the characters U+0020 to
+U+00FF, so `é` and `ß` but no `œ`. [Load a font](fonts.md#choose-the-characters) for others.
 
 [Frame loops](frames.md) · [Host events](events.md) · [Gamepads](gamepads.md) ·
 [Touch and gestures](gestures.md)
