@@ -74,7 +74,7 @@ Filters, wrap modes and `load_image_from_texture`, which returns the blocks, wor
 `image_decompress(*image)` before `load_texture_from_image(image)`.
 
 Graphics cards may mix the colors inside a DXT block in slightly different ways. On an
-RTX 2060 a channel is up to 5 of 255 away from the pixels of `image_decompress`.
+RTX 2060 a channel is up to 7 of 255 away from the pixels of `image_decompress`.
 
 raylib showed neither ETC1 nor ASTC on the test computer. It cannot read a compressed
 texture back.
