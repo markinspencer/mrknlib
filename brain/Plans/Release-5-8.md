@@ -4,7 +4,7 @@ Everything that is left of raylib 6.2 on Windows.
 [Interface for text](API-Text.md) · [Interface for audio](API-Audio.md) · [Feature tracker](Parity.md) · [Roadmap](Roadmap.md)
 
 **The maintainer authorized all three releases on 2026-12-29**, one after the other, without a stop between them. The review of R8 also compares the speed with raylib.
-Tags still need an approval of their own. **All three releases were complete by 2026-12-30.** [Speed beside raylib](Speed.md) has the results of the comparison.
+The maintainer approved all three tags on 2026-12-30. **All three releases were complete by 2026-12-30.** [Speed beside raylib](Speed.md) has the results of the comparison.
 
 ## Goal
 
