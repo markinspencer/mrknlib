@@ -124,6 +124,31 @@ check_wrong_values :: () {
     print("Wrong values in headers\n");
 }
 
+check_dds_cubemap :: () {
+    HEADER_SIZE :: 128;
+    BLOCK_SIZE :: 8;
+    header: [HEADER_SIZE / 4] u32;
+    memcpy(*header[0], "DDS ".data, 4);
+    header[1] = 124;
+    header[3] = 4;
+    header[4] = 4;
+    header[19] = 32;
+    header[20] = 0x4;
+    memcpy(*header[21], "DXT1".data, 4);
+    header[27] = 0x1008;
+    header[28] = 0xfe00;
+    bytes: [HEADER_SIZE + 6 * BLOCK_SIZE] u8;
+    memcpy(bytes.data, header.data, HEADER_SIZE);
+    for HEADER_SIZE..bytes.count-1 bytes[it] = xx it;
+
+    image, error := load_image_from_memory("dds", bytes);
+    require(!error, "a DDS cubemap gave %", error);
+    defer unload_image(image);
+    require(image.width == 4 && image.height == 4 && image.format == .COMPRESSED_DXT1_RGB, "the side of a DDS cubemap is %", image);
+    expect_same_bytes("a DDS cubemap", image.data, array_view(bytes, HEADER_SIZE, BLOCK_SIZE));
+    print("First side of a DDS cubemap\n");
+}
+
 check_large_pep_in_few_bytes :: () {
     MOST_BYTES :: 200 << 20;
     BLACK_AND_WHITE_WITHOUT_SMALL_SIZE :: "4c";
@@ -370,6 +395,7 @@ main :: () {
     check_samples();
     check_every_damage();
     check_wrong_values();
+    check_dds_cubemap();
     check_large_pep_in_few_bytes();
     check_budgets();
     check_unpacking();

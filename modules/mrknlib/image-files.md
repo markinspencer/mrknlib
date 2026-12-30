@@ -121,8 +121,9 @@ With a file of 256 by 256 pixels it prints `256 by 256 pixels in COMPRESSED_DXT1
 `On the graphics card it is COMPRESSED_DXT1_RGBA`.
 
 The library cannot make blocks from normal pixels. Use a tool such as `texconv`, `etcpak`
-or `astcenc` for that. KTX 2 files, DDS files with a `DX10` header, cubemaps and textures
-with several layers give an error.
+or `astcenc` for that. These files give an error: KTX 2, KTX with the highest byte first,
+DDS with a `DX10` header, and KTX or PVR with a cubemap or several layers. A DDS file with the
+six sides of a cubemap gives only its first side, as in raylib.
 
 ## Animations
 
@@ -265,9 +266,10 @@ a package.
   image in a BMP and halves the color resolution of a JPEG.
 - `ExportImageAsCode` writes a C header.
 - raylib reads KTX, PKM, PVR, ASTC and PEP only if you build it with their switches. From
-  KTX it reads only ETC1 and ETC2 without the smaller sizes, from PVR only PVRT and
-  uncompressed pixels. It rounds the size of a PKM up to whole blocks. Here the size is
-  the one of the picture.
+  KTX it reads only ETC1 and ETC2, from PVR only PVRT and uncompressed pixels, both without
+  the smaller sizes. It rounds the size of a PKM up to whole blocks. Here the size is the one
+  of the picture. It leaves out the last blocks of an ASTC picture whose width or height is no
+  multiple of the block.
 - The KTX files of raylib lack 4 bytes for each stored size and leave out the byte order. Here
   they load with the largest size, and the missing bytes become zeros. The KTX files of this
   library are complete.

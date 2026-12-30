@@ -52,6 +52,7 @@ opaque black like raylib.
 - `image_decompress` must give the exact colors in every level. ASTC, PVRT, an
   image that borrows its pixels and one without memory must stay unchanged and
   return a reason. An uncompressed image stays as it is.
+- A DDS file with the six sides of a cubemap must give the first side.
 - KTX files of all 24 formats must equal those of the Python script byte for byte.
 - PEP files in the usual channel order must equal those of `pep.h` byte for byte.
   257 colors and 4097 pixels on an edge must give an error.
@@ -61,7 +62,7 @@ opaque black like raylib.
 | --- | --- |
 | Each file cut at every length | An error, no image and no memory left |
 | Each bit of each file flipped | An error or a valid image, no memory left. Observed 26631 errors and 72377 images. |
-| Sizes of 0, sizes above the limit, too many levels, a wrong size of a level, notes past the end, other block shapes, cubemaps, volumes and unknown formats | An error that names the reason after requests below 1 MiB |
+| Sizes of 0, sizes above the limit, too many levels, a wrong size of a level, notes past the end, other block shapes, KTX and PVR cubemaps, volumes and unknown formats | An error that names the reason after requests below 1 MiB |
 | A PEP file of a few bytes that claims 4096 by 4096 pixels | An error after requests below 200 MiB |
 | Allocators limited to every step from 0 bytes up to enough | An error about memory or the image, nothing left |
 
