@@ -1327,7 +1327,7 @@ Values with a dot in front need no name of the enum: `is_key_down(.SPACE)`.
 | `BlendMode :: enum s32 { ALPHA; ADDITIVE; MULTIPLIED; ADD_COLORS; SUBTRACT_COLORS; ALPHA_PREMULTIPLY; CUSTOM; CUSTOM_SEPARATE; }` | The ways in which colors mix. | `BlendMode` |
 | [`BlendFactor`](renderer_types/module.jai) | Numbers for `set_blend_factors`. | `RL_SRC_ALPHA` and others from rlgl.h |
 | `BlendEquation :: enum s32 { ADD :: 0x8006; MIN; MAX; SUBTRACT :: 0x800A; REVERSE_SUBTRACT; }` | How the two parts are joined. | `RL_FUNC_ADD` and others from rlgl.h |
-| [`PixelFormat`](pixels.jai) | How pixels are stored. `.UNCOMPRESSED_R8G8B8A8` is the usual one. | `PixelFormat` |
+| [`PixelFormat`](renderer_types/pixel_formats.jai) | How pixels are stored. `.UNCOMPRESSED_R8G8B8A8` is the usual one. | `PixelFormat` |
 | `TextureFilter :: enum u8 { POINT; BILINEAR; TRILINEAR; ANISOTROPIC_4X; ANISOTROPIC_8X; ANISOTROPIC_16X; }` | How a texture looks when it is larger or smaller. | `TextureFilter` |
 | `TextureWrap :: enum u8 { REPEAT; CLAMP; MIRROR_REPEAT; MIRROR_CLAMP; }` | What is beyond the edge of a texture. | `TextureWrap` |
 | `CubemapLayout :: enum s32 { AUTO_DETECT; LINE_VERTICAL; LINE_HORIZONTAL; CROSS_THREE_BY_FOUR; CROSS_FOUR_BY_THREE; }` | How the six squares lie in an image. | `CubemapLayout` |

@@ -1,29 +1,4 @@
-PixelFormat :: enum s32 {
-    UNCOMPRESSED_GRAYSCALE :: 1;
-    UNCOMPRESSED_GRAY_ALPHA;
-    UNCOMPRESSED_R5G6B5;
-    UNCOMPRESSED_R8G8B8;
-    UNCOMPRESSED_R5G5B5A1;
-    UNCOMPRESSED_R4G4B4A4;
-    UNCOMPRESSED_R8G8B8A8;
-    UNCOMPRESSED_R32;
-    UNCOMPRESSED_R32G32B32;
-    UNCOMPRESSED_R32G32B32A32;
-    UNCOMPRESSED_R16;
-    UNCOMPRESSED_R16G16B16;
-    UNCOMPRESSED_R16G16B16A16;
-    COMPRESSED_DXT1_RGB;
-    COMPRESSED_DXT1_RGBA;
-    COMPRESSED_DXT3_RGBA;
-    COMPRESSED_DXT5_RGBA;
-    COMPRESSED_ETC1_RGB;
-    COMPRESSED_ETC2_RGB;
-    COMPRESSED_ETC2_EAC_RGBA;
-    COMPRESSED_PVRT_RGB;
-    COMPRESSED_PVRT_RGBA;
-    COMPRESSED_ASTC_4x4_RGBA;
-    COMPRESSED_ASTC_8x8_RGBA;
-}
+PixelFormat :: renderer_types.PixelFormat;
 
 MAX_IMAGE_BYTES :: 0x7fff_ffff;
 
@@ -248,52 +223,19 @@ write_pixels :: (bytes: [] u8, format: PixelFormat, values: [] Vector4) -> bool,
 
 #import "Basic";
 Half :: #import "Float16";
+renderer_types :: #import "mrknlib/renderer_types";
+block_of :: renderer_types.block_of;
+blocks_across :: renderer_types.blocks_across;
 
 SPAN :: 256;
 UNKNOWN_FORMAT :: "The pixel format is not one of the PixelFormat values.";
 ONE_BIT_ALPHA_THRESHOLD : float32 : 50.0 / 255.0;
 
-Block :: struct {
-    edge: s64;
-    bytes: s64;
-    least_per_axis: s64 = 1;
-}
-
-block_of :: (format: PixelFormat) -> Block {
-    if format == {
-        case .UNCOMPRESSED_GRAYSCALE;    return .{edge = 1, bytes = 1};
-        case .UNCOMPRESSED_GRAY_ALPHA;   return .{edge = 1, bytes = 2};
-        case .UNCOMPRESSED_R5G6B5;       return .{edge = 1, bytes = 2};
-        case .UNCOMPRESSED_R8G8B8;       return .{edge = 1, bytes = 3};
-        case .UNCOMPRESSED_R5G5B5A1;     return .{edge = 1, bytes = 2};
-        case .UNCOMPRESSED_R4G4B4A4;     return .{edge = 1, bytes = 2};
-        case .UNCOMPRESSED_R8G8B8A8;     return .{edge = 1, bytes = 4};
-        case .UNCOMPRESSED_R32;          return .{edge = 1, bytes = 4};
-        case .UNCOMPRESSED_R32G32B32;    return .{edge = 1, bytes = 12};
-        case .UNCOMPRESSED_R32G32B32A32; return .{edge = 1, bytes = 16};
-        case .UNCOMPRESSED_R16;          return .{edge = 1, bytes = 2};
-        case .UNCOMPRESSED_R16G16B16;    return .{edge = 1, bytes = 6};
-        case .UNCOMPRESSED_R16G16B16A16; return .{edge = 1, bytes = 8};
-        case .COMPRESSED_DXT1_RGB;       return .{edge = 4, bytes = 8};
-        case .COMPRESSED_DXT1_RGBA;      return .{edge = 4, bytes = 8};
-        case .COMPRESSED_DXT3_RGBA;      return .{edge = 4, bytes = 16};
-        case .COMPRESSED_DXT5_RGBA;      return .{edge = 4, bytes = 16};
-        case .COMPRESSED_ETC1_RGB;       return .{edge = 4, bytes = 8};
-        case .COMPRESSED_ETC2_RGB;       return .{edge = 4, bytes = 8};
-        case .COMPRESSED_ETC2_EAC_RGBA;  return .{edge = 4, bytes = 16};
-        case .COMPRESSED_PVRT_RGB;       return .{edge = 4, bytes = 8, least_per_axis = 2};
-        case .COMPRESSED_PVRT_RGBA;      return .{edge = 4, bytes = 8, least_per_axis = 2};
-        case .COMPRESSED_ASTC_4x4_RGBA;  return .{edge = 4, bytes = 16};
-        case .COMPRESSED_ASTC_8x8_RGBA;  return .{edge = 8, bytes = 16};
-    }
-    return .{};
-}
-
 level_size :: (width: s64, height: s64, format: PixelFormat) -> s64 {
     if max(width, height) > MAX_IMAGE_BYTES return MAX_IMAGE_BYTES + 1;
     block := block_of(format);
-    columns := max((width + block.edge - 1) / block.edge, block.least_per_axis);
-    rows := max((height + block.edge - 1) / block.edge, block.least_per_axis);
+    columns := blocks_across(block, width);
+    rows := blocks_across(block, height);
     fits := columns * rows <= MAX_IMAGE_BYTES;
     return ifx fits then columns * rows * block.bytes else MAX_IMAGE_BYTES + 1;
 }

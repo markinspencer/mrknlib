@@ -1,3 +1,5 @@
+#load "pixel_formats.jai";
+
 RendererBackend :: enum {
     VULKAN;
     D3D12;
