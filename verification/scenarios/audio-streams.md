@@ -142,27 +142,27 @@ The [guide](../../modules/mrknlib/audio-streams.md#how-many-sounds-can-play) als
 
 | Sounds and rate | Earlier | Now | raylib |
 | --- | ---: | ---: | ---: |
-| 64 stereo, 44,100 | 0.034 (0.034 to 0.035) | 0.034 (0.034 to 0.035) | 0.238 (0.237 to 0.242) |
-| 64 mono, 22,050 | 1.011 (1.003 to 1.024) | 0.260 (0.258 to 0.261) | 0.240 (0.237 to 0.242) |
-| 64 stereo, 22,050 | 1.440 (1.429 to 1.556) | 0.366 (0.365 to 0.373) | 0.239 (0.237 to 0.243) |
-| 64 mono, 44,100 to 48,000 | 1.057 (1.053 to 1.092) | 0.349 (0.347 to 0.354) | 0.239 (0.238 to 0.243) |
-| 64 stereo, 44,100 to 48,000 | 1.501 (1.496 to 1.514) | 0.449 (0.445 to 0.455) | 0.239 (0.237 to 0.241) |
-| 64 mono, 48,000 | 1.317 (1.216 to 1.364) | 0.395 (0.391 to 0.411) | 0.239 (0.238 to 0.241) |
-| 64 stereo, 48,000 | 1.740 (1.620 to 1.766) | 0.515 (0.510 to 0.545) | 0.240 (0.238 to 0.243) |
-| 64 mono, 40,000 | 1.064 (1.058 to 1.087) | 0.653 (0.649 to 0.688) | 0.238 (0.237 to 0.240) |
-| 64 stereo, 40,000 | 1.519 (1.499 to 1.560) | 0.730 (0.725 to 0.756) | 0.239 (0.238 to 0.241) |
-| 64 mono, 44,100 at pitch 1.5 | 1.370 (1.360 to 1.398) | 0.545 (0.542 to 0.570) | 0.581 (0.577 to 0.587) |
-| 64 stereo, 44,100 at pitch 1.5 | 1.918 (1.895 to 1.930) | 0.813 (0.808 to 0.843) | 0.579 (0.575 to 0.583) |
-| 400 stereo, 44,100 at pitch 1.5 | 12.121 (12.033 to 12.159) | 5.239 (5.140 to 5.354) | 3.637 (3.605 to 3.670) |
+| 64 stereo, 44,100 | 0.034 (0.033 to 0.035) | 0.034 (0.034 to 0.035) | 0.240 (0.239 to 0.254) |
+| 64 mono, 22,050 | 1.021 (1.010 to 1.030) | 0.260 (0.258 to 0.268) | 0.243 (0.239 to 0.245) |
+| 64 stereo, 22,050 | 1.463 (1.435 to 1.494) | 0.366 (0.364 to 0.375) | 0.242 (0.239 to 0.245) |
+| 64 mono, 44,100 to 48,000 | 1.091 (1.060 to 1.111) | 0.290 (0.287 to 0.302) | 0.240 (0.238 to 0.244) |
+| 64 stereo, 44,100 to 48,000 | 1.540 (1.505 to 1.584) | 0.452 (0.445 to 0.469) | 0.241 (0.238 to 0.246) |
+| 64 mono, 48,000 | 1.384 (1.230 to 1.562) | 0.317 (0.316 to 0.335) | 0.240 (0.238 to 0.244) |
+| 64 stereo, 48,000 | 1.809 (1.672 to 1.838) | 0.517 (0.510 to 0.546) | 0.240 (0.238 to 0.245) |
+| 64 mono, 40,000 | 1.085 (1.065 to 1.148) | 0.661 (0.653 to 0.696) | 0.240 (0.238 to 0.248) |
+| 64 stereo, 40,000 | 1.538 (1.504 to 1.553) | 0.739 (0.727 to 0.762) | 0.241 (0.238 to 0.246) |
+| 64 mono, 44,100 at pitch 1.5 | 1.399 (1.367 to 1.437) | 0.547 (0.544 to 0.573) | 0.585 (0.580 to 0.595) |
+| 64 stereo, 44,100 at pitch 1.5 | 1.943 (1.902 to 2.023) | 0.820 (0.809 to 0.852) | 0.584 (0.577 to 0.601) |
+| 400 stereo, 44,100 at pitch 1.5 | 12.260 (12.101 to 12.406) | 5.314 (5.269 to 5.514) | 3.670 (3.627 to 3.761) |
 
 For 400 sounds at pitch 1.5 all eight medians stayed below half a block (5.80 ms). The slowest measured
-block took 5.61 ms and 95 percent took at most 5.45 ms. The first block took 14.79 to 15.73 ms.
+block took 7.60 ms and 95 percent took at most 5.74 ms. The first block took 15.17 to 18.04 ms.
 Starting that many pitched sounds together can miss the 11.61 ms deadline.
 
 The two tables for 44,100 and 48,000 Hz share 32,032 bytes across all sounds. The compiler builds
-them once. For 64 mono and stereo sounds the first block took 0.39 and 0.52 ms going up and
-0.43 and 0.58 ms going down. With the same vector code and interpolation instead, these four cases
-took 1.59 to 2.04 times as long. raylib converts the file when it loads and uses a simpler filter for pitch.
+them once. For 64 mono and stereo sounds the first block took 0.33 and 0.52 ms going up and
+0.36 and 0.59 ms going down. With the same vector code and interpolation instead, these four cases
+took 1.63 to 2.74 times as long. raylib converts the file when it loads and uses a simpler filter for pitch.
 
 Compare all 36 blocks with the earlier build. Across the ten cases at other rates or pitches with
 64 sounds and the case with 400, the largest difference in 405,504 samples was 0.00000394.

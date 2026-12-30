@@ -33,12 +33,12 @@ count_weights :: (width: float64, most_reach: s64) -> s64 {
     return (filter.places + 1) * filter.reach;
 }
 
-filter_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32) {
+filter_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32) #expand {
     #if VECTORIZE {
-        if frames.channels == 1 return vector_frame(frames, frame, fraction, filter, target, 1);
-        if frames.channels == 2 return vector_frame(frames, frame, fraction, filter, target, 2);
-    }
-    scalar_frame(frames, frame, fraction, filter, target);
+        if frames.channels == 1 vector_frame(frames, frame, fraction, filter, target, 1);
+        else if frames.channels == 2 vector_frame(frames, frame, fraction, filter, target, 2);
+        else scalar_frame(frames, frame, fraction, filter, target);
+    } else scalar_frame(frames, frame, fraction, filter, target);
 }
 
 #scope_module
