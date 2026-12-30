@@ -84,9 +84,9 @@ and 4 it gave ten messages each, both on `main` and on the candidate, and all pi
 buffer as written by `vkQueuePresentKHR`, which only touches the pictures of the window. It is probably false, but this is not proven.
 Count such messages on both revisions before blaming a change.
 
-## Set SDL hints before each start
+## Set SDL hints before each opening of the sound
 
-`SDL_Quit` forgets the hints that a program set with `SDL_SetHint`, and `close_audio_device` calls it if no window is open. On 2026-12-29 `audio_threads` chose the silent output once and
-then closed and opened the sound 1000 times. From the second opening on it used the real speakers, although its scenario promised silence. A review found it
-by printing `SDL_GetCurrentAudioDriver()` after each opening: `dummy`, `wasapi`, `wasapi`. Set the hint before each opening and check the
-driver that SDL chose.
+When no other part of SDL is active, `close_audio_device` calls `SDL_Quit`, which clears the hints set with `SDL_SetHint`.
+On 2026-12-29 a review found that `audio_threads` set the hint for the silent output once and then closed and opened the sound 1000 times, although its scenario
+promised silence. A separate program with three openings reported the drivers `dummy`, `wasapi`, `wasapi`. Set the hint before each opening and check which driver
+SDL chose with `SDL_GetCurrentAudioDriver()`.
