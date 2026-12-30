@@ -120,3 +120,17 @@ With `-od`, `-O1`, `-O2` and `-O3`, which keep runtime checks, most stereo cases
 and the checks off, 200 stereo sounds at pitch 1.5 took about 23 instead of 6 ms for a block of 512 frames, which lasts 11.6 ms at 44,100 Hz. The vector code
 is only fast if the compiler puts its small procedures into the loop. When you make a hot loop faster, time it with `-o`, `-od`, `-O2`, the default build and `.OPTIMIZED_SMALL`.
 Code that needs certain settings can ask for them, as `use_vectors` in `modules/mrknlib/resampler/filter.jai` does.
+
+## Judge a change by a dozen pairs of builds and by the calls that games use
+
+On 2026-12-30 a faster path for sprites was first rejected, because one animated scene took 5% longer. The old code alone moved that scene by the same amount
+when unused calls were added. Then the change passed over five pairs of builds, and a review still found sprites from a sheet 7 to 9% slower under a camera.
+No scene of the comparison used a sheet or a camera, and one set of five pairs showed only 2.6%. Compare a change of the renderer over at least twelve pairs of builds that differ only in unused
+calls. Count a scene as slower if the median is more than 3% higher and nine of twelve pairs agree. Include sprites from a sheet, a camera and turned sprites. The
+[results beside raylib](Plans/Speed.md) name the scenes.
+
+## Take the time without probes
+
+On 2026-12-30 the programs that also read processor clocks took up to half again as long as the same scene without them, or up to a fifth less, because the probes changed
+where the compiler placed the renderer. In one process, a scene also changed how the graphics driver treated the next one. Take the frame time from a program without probes,
+with one process for each scene, as the [comparison with raylib](../verification/scenarios/speed.md) does. Use probes only to explain it.
