@@ -65,7 +65,7 @@ are verified.
 | R5 | 64 | 58 text operations and six image text operations. |
 | R6 | 79 | Five core 3D or shader operations, one cubemap loader and 73 model operations. |
 | R7 | 66 | All sound, music, stream and processor operations. |
-| R8 | 5 | Four stereo operations and separate buffer presentation. PEP, KTX, ASTC, PKM and PVR also target R8. They count as format switches only. Recheck the entire inventory at the final review. |
+| R8 | 5 | Four stereo operations and separate buffer presentation. PEP, KTX, ASTC, PKM and PVR also belong to R8. They count as format switches only. Recheck the entire inventory at the final review. |
 
 ## Record a result
 

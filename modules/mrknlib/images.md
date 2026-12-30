@@ -1,8 +1,8 @@
 # Load image files as textures
 
 Open the window first. `load_texture(file_name)` reads PNG, JPEG, BMP, QOI, PNM,
-GIF, TGA, PSD, PIC, HDR and uncompressed DDS, as [`load_image`](image-files.md#load)
-does. It returns a `Texture2D` and an error. It also writes the error to the log.
+GIF, TGA, PSD, PIC, HDR, PEP, DDS, KTX, PVR, PKM and ASTC, as
+[`load_image`](image-files.md#load) does. It returns a `Texture2D` and an error. It also writes the error to the log.
 After an error the texture is empty. You can correct the file and load it again in
 the same window.
 
@@ -23,8 +23,9 @@ A path such as `assets/tile.png` starts at the folder you run the program from.
 program, also after you move it. If you pass a second path that is not empty,
 that one is used. The error names the path that was tried.
 
-The first bytes of the file decide the format. Only a TGA file needs its
-ending `.tga`. The texture gets 8 bits for red, green, blue and alpha. The color
+The first bytes of the file decide the format. Only TGA and PEP files need their
+endings `.tga` and `.pep`. The texture gets 8 bits for red, green, blue and alpha, or
+[stays compressed](textures.md#compressed-textures). The color
 under a fully transparent pixel stays as it is in the file. Gamma metadata and EXIF
 orientation are ignored.
 
@@ -35,7 +36,7 @@ orientation are ignored.
 | JPEG | 8-bit Huffman-coded sequential or progressive images with up to 100 scans. Grayscale is expanded to RGB. RGB, YCbCr, CMYK and YCCK inputs are converted to RGB with alpha 255. The file must reach its end-of-image marker. Data after that is ignored. Damaged blocks in front of it may stay hidden. |
 | GIF | Up to 16777216 pixels, also in each frame. The first frame. [Play all frames](image-files.md#animations) with `load_image_anim`. |
 | HDR | Colors above white are cut off at white. |
-| DDS | Uncompressed files, with the smaller sizes that the file has. DXT files give an error. |
+| DDS, KTX, PVR | With the smaller sizes that the file has. [What happens to compressed files](textures.md#compressed-textures) |
 
 Lossless, arithmetic-coded and 12-bit JPEG encodings are outside the
 supported set. The color conversion uses the encoded components without

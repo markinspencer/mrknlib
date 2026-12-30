@@ -143,7 +143,7 @@ all swatches on both renderers, so the colors are verified. [#93 review](https:/
 
 Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The default column describes the pinned raylib build settings. No row promises that the reference can export every format it reads. Check each supported direction, memory input, encoded variants and animation where applicable. A switch alone is insufficient evidence.
 
-- For images, use an asymmetric pattern with known alpha and orientation. Compare exact lossless pixels. Set tolerances for lossy formats first. The formats marked R8 follow later.
+- For images, use an asymmetric pattern with known alpha and orientation. Compare exact lossless pixels. Set tolerances for lossy formats first.
 - For fonts, compare a measured label, its baseline and fallback glyph. R5 covers the remaining font operations.
 - For models, use known faces, winding, material assignments and animated poses. Include linked and embedded resources where supported.
 - For audio, check decoded channel order, pitch, duration and end-of-stream behavior. State any codec delay and tolerances before comparison.
@@ -157,16 +157,16 @@ Every `SUPPORT_FILEFORMAT_*` switch is listed, including opt-in formats. The def
 | `JPG` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover baseline and progressive gray and color, and export, with bounded loss. A file can have 100 scans. |
 | `GIF` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover frame count, order, disposal, transparency and delays. Cleared and restored frames differ from raylib. A GIF and each of its frames hold at most 16777216 pixels, all frames of an animation at most 1 GiB. |
 | `QOI` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover exact RGB and RGBA pixels and export. |
-| `PEP` | Off | Later | R8 | Match the optional decoder with a known fixture |
+| `PEP` | Off | Both | R8 | [Texture file checks](../../../verification/scenarios/texture-files.md) cover files of `pep.h` with every channel order and depth, export byte for byte and damaged data. More than 256 colors are refused. |
 | `PSD` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover the merged RGB picture with alpha at 8 and 16 bits. |
-| `DDS` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover DXT1, DXT3 and DXT5 blocks, 16, 24 and 32-bit color, and mip levels. Textures from DXT blocks come in R8. |
+| `DDS` | On | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover DXT1, DXT3 and DXT5 blocks, 16, 24 and 32-bit color, and mip levels. [Textures](../../../verification/scenarios/block-textures.md) keep the blocks. |
 | `HDR` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover flat and run-length rows with values up to 3200. |
 | `PIC` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover raw and run-length channel packets. |
 | `PNM` | Off | Both | R4 | [Image file checks](../../../verification/scenarios/image-files.md) cover gray and RGB as text and bytes. |
-| `KTX` | Off | Later | R8 | Orientation and mip layout |
-| `ASTC` | Off | Later | R8 | Block dimensions and edge blocks |
-| `PKM` | Off | Later | R8 | Padded texture extent |
-| `PVR` | Off | Later | R8 | Levels and alpha layout |
+| `KTX` | Off | Both | R8 | [Texture file checks](../../../verification/scenarios/texture-files.md) cover all 24 pixel formats with mip levels, export, damaged files and the files that raylib writes. KTX 2 is refused. The first row is the top one, as in raylib. |
+| `ASTC` | Off | Both | R8 | [Texture file checks](../../../verification/scenarios/texture-files.md) cover blocks of 4 by 4 and 8 by 8 pixels and sizes that do not fill the last block. Other blocks are refused. |
+| `PKM` | Off | Both | R8 | [Texture file checks](../../../verification/scenarios/texture-files.md) cover ETC1, ETC2 RGB and ETC2 RGBA. The size is the one of the picture, not the padded one. |
+| `PVR` | Off | Both | R8 | [Texture file checks](../../../verification/scenarios/texture-files.md) cover 10 block formats and 7 uncompressed ones with mip levels. |
 | `TTF` | On | Both | R5 | [TrueType file checks](../../../verification/scenarios/truetype.md) cover a fixed Unicode face at two sizes with grayscale masks, metrics and failure recovery. The [font checks](../../../verification/scenarios/fonts.md) cover chosen characters and SDF glyphs. Collections of fonts remain open. |
 | `FNT` | On | Both | R5 | The text form with up to 8 pictures. [Checks](../../../verification/scenarios/fonts.md) |
 | `BDF` | Off | Both | R5 | A part of BDF. [What a file may contain](../../../modules/mrknlib/fonts.md#bdf-text) |

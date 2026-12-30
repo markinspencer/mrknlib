@@ -41,15 +41,43 @@ defer unload_texture(tiles);
 
 The texture is a copy. You can change or free the image right after the call.
 
-Every uncompressed `PixelFormat` works. The texture itself always stores
+Every uncompressed `PixelFormat` works. Such a texture always stores
 `UNCOMPRESSED_R8G8B8A8`, and `tiles.format` says so. Values above 1 in a float
-format become 255. Compressed formats return an error. raylib keeps the format of
+format become 255. [Compressed images](#compressed-textures) can stay compressed. raylib keeps the format of
 the image. There `UpdateTexture` takes one byte per pixel for a gray image, here
 `update_texture` takes four for every texture from an image.
 
 An image with `mipmaps` above 1 brings its own smaller levels along, for example
 after [`image_mipmaps`](image-editing.md#size-and-direction). `tiles.mipmaps` has
 the same number.
+
+### Compressed textures
+
+DDS, KTX, PVR, PKM and ASTC files usually hold [blocks](image-files.md#compressed-pictures).
+A texture from such a file or image takes the memory of its blocks if the graphics card can
+read them: 2 MiB instead of 16 MiB for 2048 by 2048 pixels of DXT1. `texture.format` names
+the format that the texture has now.
+
+| Format | Vulkan | Direct3D 12 |
+| --- | --- | --- |
+| DXT1, DXT3, DXT5 | Stays compressed | Stays compressed. If the size is no multiple of 4 and the graphics card cannot take that, it is unpacked. |
+| ETC1, ETC2 | Stays compressed if the graphics card reads ETC2, which few cards in PCs do. Otherwise it is unpacked. | Is unpacked |
+| ASTC | Stays compressed if the graphics card reads it. Otherwise an error. | An error |
+| PVRT | An error | An error |
+
+Unpacked textures look the same and take four bytes per pixel. Cubemaps and the pictures of
+fonts are always unpacked.
+
+You draw a compressed texture like any other, also on models and with your own shaders.
+Filters, wrap modes and `load_image_from_texture`, which returns the blocks, work too.
+`update_texture` and `gen_texture_mipmaps` return an error. For these call
+`image_decompress(*image)` before `load_texture_from_image(image)`.
+
+Graphics cards may mix the colors inside a DXT block in slightly different ways. On an
+RTX 2060 a channel is up to 5 of 255 away from the pixels of `image_decompress`.
+
+raylib showed neither ETC1 nor ASTC on the test computer. It cannot read a compressed
+texture back.
 
 ### Pixels from memory
 

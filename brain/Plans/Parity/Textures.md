@@ -17,7 +17,7 @@ Both file and memory loads preserve dimensions, orientation, and alpha. Truncate
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadImage` | `load_image(file_name)` | Both | R4 | The content decides about the format, only TGA needs the ending `.tga`. PEP, KTX, ASTC, PKM and PVR [come with R8](Support.md#files-and-codecs). |
+| `LoadImage` | `load_image(file_name)` | Both | R4 | The content decides about the format, only TGA and PEP need their ending. [All formats](Support.md#files-and-codecs) are always there. |
 | `LoadImageRaw` | `load_image_raw(file_name, width, height, format, header_size = 0)` | Both | R4 | |
 | `LoadImageAnim` | `load_image_anim(file_name, delays = null)` | Both | R4 | The second result is the number of frames. `delays` gets their times. |
 | `LoadImageAnimFromMemory` | `load_image_anim_from_memory(file_type, file_data, delays = null)` | Both | R4 | The second result is the number of frames. `delays` gets their times. |
@@ -186,7 +186,7 @@ The [target checks](../../../verification/scenarios/targets.md) cover release be
 
 | raylib | mrknlib | State | Release | Note |
 | --- | --- | --- | --- | --- |
-| `LoadTexture` | `load_texture(file_name)` | Both | R4 | Every uncompressed format of `load_image`. |
+| `LoadTexture` | `load_texture(file_name)` | Both | R4 | Every format of `load_image`. DXT stays compressed on the graphics card, ETC and ASTC only if it reads them. [What else happens](../../../modules/mrknlib/textures.md#compressed-textures) |
 | `LoadTextureFromImage` | `load_texture_from_image(image)` | Both | R4 | |
 | `LoadTextureCubemap` | `load_texture_cubemap(image, layout)` | Both | R6 | 8 bits for each channel. The image has to consist of equal squares. A shader shows it. |
 | `LoadRenderTexture` | `load_render_texture(width, height)` | Both | R4 | |

@@ -570,24 +570,24 @@ finite, or a negative radius, width, height or threshold, gives `false` or an em
 Guide: [Images in memory](pixels.md), [load and save](image-files.md),
 [edit](image-editing.md), [draw into an image](image-painting.md). An `Image` is in memory
 and needs no window. Its width and height are at least 1. Compressed pixels can be loaded,
-copied, sent to a file raw or as code, and freed. A call that needs single pixels fails for
-them. A call with `*Image` changes that image. If it fails, the image stays as it was. If it
+copied, sent to a KTX file, to a raw file or into code, and freed. A call that needs single
+pixels fails for them until `image_decompress` unpacks them. A call with `*Image` changes that image. If it fails, the image stays as it was. If it
 works, only the largest size of the picture stays, unless the row says something else. An
 image that borrows its pixels can be drawn on, flipped and recolored. A call that needs new
 pixels fails for it, such as a quarter turn, another size or another format.
 
 | Call | What it does | raylib |
 | --- | --- | --- |
-| `load_image :: (file_name: string) -> Image, error: string` | Loads a PNG, JPEG, BMP, QOI, PNM, GIF, TGA, PSD, PIC, HDR or DDS file. Free it with `unload_image`. | `LoadImage` |
+| `load_image :: (file_name: string) -> Image, error: string` | Loads a PNG, JPEG, BMP, QOI, PNM, GIF, TGA, PSD, PIC, HDR, PEP, DDS, KTX, PVR, PKM or ASTC file. Free it with `unload_image`. | `LoadImage` |
 | `load_image_raw :: (file_name: string, width: int, height: int, format: PixelFormat, header_size: s64 = 0) -> Image, error: string` | Loads pixels without a format of their own, after `header_size` bytes. Fails if the file is too short. Free it with `unload_image`. | `LoadImageRaw` |
 | `load_image_anim :: (file_name: string, delays: *[..] float32 = null) -> Image, frames: s32, error: string` | Loads all pictures of a GIF one after the other, and tells how many there are. Other files give 1. Into `delays` go the seconds of each picture, free that array yourself. Free the image with `unload_image`. | `LoadImageAnim` |
 | `load_image_anim_from_memory :: (file_type: string, file_data: [] u8, delays: *[..] float32 = null) -> Image, frames: s32, error: string` | Loads all pictures from the bytes of a GIF. `file_type` is the ending, such as `".gif"`. Into `delays` go the seconds of each picture, free that array yourself. Free the image with `unload_image`. | `LoadImageAnimFromMemory` |
-| `load_image_from_memory :: (file_type: string, file_data: [] u8) -> Image, error: string` | An image from the bytes of a file. `file_type` is the ending, such as `".png"`. Only TGA needs it. Free it with `unload_image`. | `LoadImageFromMemory` |
+| `load_image_from_memory :: (file_type: string, file_data: [] u8) -> Image, error: string` | An image from the bytes of a file. `file_type` is the ending, such as `".png"`. Only TGA and PEP need it. Free it with `unload_image`. | `LoadImageFromMemory` |
 | `load_image_from_texture :: (texture: Texture2D) -> Image, string` | Reads a texture back from the graphics card. Fails for a render texture without contents or while you draw into it. Free it with `unload_image`. **Window** | `LoadImageFromTexture` |
 | `load_image_from_screen :: () -> Image, string` | The picture that the window shows now. Fails before the first frame. Free it with `unload_image`. **Window** | `LoadImageFromScreen` |
 | `is_image_valid :: (image: Image) -> bool, error: string` | Whether the size, the format and the data fit together, and the reason if not. | `IsImageValid` |
 | `unload_image :: (image: Image)` | Frees the pixels. Does nothing to an image that borrows them. Call it once. | `UnloadImage` |
-| `export_image :: (image: Image, file_name: string) -> bool, error: string` | Saves an image. The ending chooses png, bmp, tga, jpg, qoi or raw. Fails for other endings, and for compressed pixels with every ending but raw. If the write breaks off, for example on a full disk, the old file is lost. | `ExportImage` |
+| `export_image :: (image: Image, file_name: string) -> bool, error: string` | Saves an image. The ending chooses png, bmp, tga, jpg, qoi, pep, ktx or raw. Fails for other endings, for compressed pixels with every ending but ktx and raw, and for more than 256 colors in a pep file. If the write breaks off, for example on a full disk, the old file is lost. | `ExportImage` |
 | `export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: string` | The bytes of such a file. `file_type` is the ending, such as `".png"`. Free them with `array_free`. | `ExportImageToMemory` |
 | `export_image_as_code :: (image: Image, file_name: string) -> bool, error: string` | Writes the pixels as Jai code that you can `#load`. If the write breaks off, for example on a full disk, the old file is lost. | `ExportImageAsCode` |
 | `gen_image_color :: (width: int, height: int, color: Color) -> Image, error: string` | An image in one color. Free it with `unload_image`. | `GenImageColor` |
@@ -605,6 +605,7 @@ pixels fails for it, such as a quarter turn, another size or another format.
 | `image_from_image :: (image: Image, rec: Rectangle) -> Image, error: string` | A part as a new image. Fails if `rec` reaches outside. Free it with `unload_image`. | `ImageFromImage` |
 | `image_from_channel :: (image: Image, selected_channel: int) -> Image, error: string` | One channel as a gray image: 0 red, 1 green, 2 blue, 3 alpha. Free it with `unload_image`. | `ImageFromChannel` |
 | `image_format :: (image: *Image, new_format: PixelFormat) -> bool, error: string` | Changes the format of the pixels. All sizes of the picture stay. | `ImageFormat` |
+| `image_decompress :: (image: *Image) -> bool, error: string` | Unpacks DXT and ETC blocks into `.UNCOMPRESSED_R8G8B8A8`. All sizes of the picture stay. Fails for ASTC and PVRT. Does nothing to other pixels. | Not in raylib |
 | `image_to_pot :: (image: *Image, fill: Color = BLANK) -> bool, error: string` | Makes the width and the height a power of two and fills the new part. | `ImageToPOT` |
 | `image_crop :: (image: *Image, crop: Rectangle) -> bool, error: string` | Cuts the image to a rectangle. The part of it outside the image is ignored. Fails if nothing is left. | `ImageCrop` |
 | `image_alpha_crop :: (image: *Image, threshold: float32 = 0) -> bool, error: string` | Cuts the image to the pixels with an alpha above `threshold`. Without any it stays as it is, with all its sizes. Fails if `threshold` is NaN. | `ImageAlphaCrop` |
@@ -676,7 +677,7 @@ fails, so draw into it first.
 | Call | What it does | raylib |
 | --- | --- | --- |
 | `load_texture :: (file_name: string) -> Texture2D, string` | Loads an image file as a texture. Free it with `unload_texture`. **Window** | `LoadTexture` |
-| `load_texture_from_image :: (image: Image) -> Texture2D, string` | Copies an image to the graphics card. You still own the image. Fails for compressed pixels. Free the texture with `unload_texture`. **Window** | `LoadTextureFromImage` |
+| `load_texture_from_image :: (image: Image) -> Texture2D, string` | Copies an image to the graphics card. You still own the image. Compressed pixels stay compressed if the graphics card reads them. Otherwise DXT and ETC are unpacked, and ASTC and PVRT fail. Free the texture with `unload_texture`. **Window** | `LoadTextureFromImage` |
 | `load_texture_cubemap :: (image: Image, layout: CubemapLayout) -> TextureCubemap, string` | Makes a cubemap from an image with six squares. Fails if its size does not fit `layout`. Free it with `unload_texture`. **Window** | `LoadTextureCubemap` |
 | `load_render_texture :: (width: int, height: int) -> RenderTexture2D, string` | A texture that you can draw into. Free it with `unload_render_texture`. **Window** | `LoadRenderTexture` |
 | `load_render_texture :: (width: int, height: int, format: PixelFormat) -> RenderTexture2D, string` | A texture that you can draw into, with a format: `.UNCOMPRESSED_R8G8B8A8`, or `.UNCOMPRESSED_R16G16B16A16` for colors above white. Free it with `unload_render_texture`. **Window** | `LoadRenderTextureEx` |
@@ -684,9 +685,9 @@ fails, so draw into it first.
 | `unload_texture :: (texture: Texture2D) -> bool, string` | Frees a texture. Fails if it is not loaded, and for a render texture that you draw into. **Window** | `UnloadTexture` |
 | `is_render_texture_valid :: (target: RenderTexture2D) -> bool` | Whether the render texture is loaded. | `IsRenderTextureValid` |
 | `unload_render_texture :: (target: RenderTexture2D) -> bool, string` | Frees a render texture with its depth. Fails if it is not loaded, and while you draw into it. **Window** | `UnloadRenderTexture` |
-| `update_texture :: (texture: Texture2D, pixels: [] u8) -> bool, string` | Replaces all pixels. They need the format of the texture, 4 bytes for each pixel, or 8 for `.UNCOMPRESSED_R16G16B16A16`. Smaller sizes stay as they are. **Window** | `UpdateTexture` |
-| `update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, string` | Replaces the pixels in a rectangle. It must lie inside the texture. They need the format of the texture, 4 bytes for each pixel, or 8 for `.UNCOMPRESSED_R16G16B16A16`. **Window** | `UpdateTextureRec` |
-| `gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string` | Makes the smaller sizes again from the largest and counts them in `texture.mipmaps`. Fails for a cubemap and a render texture without contents. **Window** | `GenTextureMipmaps` |
+| `update_texture :: (texture: Texture2D, pixels: [] u8) -> bool, string` | Replaces all pixels. They need the format of the texture, 4 bytes for each pixel, or 8 for `.UNCOMPRESSED_R16G16B16A16`. Fails for a compressed texture. Smaller sizes stay as they are. **Window** | `UpdateTexture` |
+| `update_texture :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> bool, string` | Replaces the pixels in a rectangle. It must lie inside the texture. They need the format of the texture, 4 bytes for each pixel, or 8 for `.UNCOMPRESSED_R16G16B16A16`. Fails for a compressed texture. **Window** | `UpdateTextureRec` |
+| `gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string` | Makes the smaller sizes again from the largest and counts them in `texture.mipmaps`. Fails for a cubemap, a compressed texture and a render texture without contents. **Window** | `GenTextureMipmaps` |
 | `set_texture_filter :: (texture: Texture2D, filter: TextureFilter) -> bool, string` | Chooses how a texture looks when it is larger or smaller. **Window** | `SetTextureFilter` |
 | `set_texture_wrap :: (texture: Texture2D, wrap: TextureWrap) -> bool, string` | Chooses what is beyond the edge of a texture. Fails for a cubemap. **Window** | `SetTextureWrap` |
 | `draw_texture :: (texture: Texture2D, x: int, y: int) -> bool, string` | A texture in its own size. Fails for an unloaded one. **2D** | `DrawTexture` |

@@ -200,9 +200,9 @@ The roadmap names the [approved tags](Roadmap.md#github-milestones-and-versions)
 
 - **Physical devices.** Controllers, touch screens and horizontal wheels are [#102](https://github.com/markinspencer/mrknlib/issues/102),
   outside R3 and R4. R8 requires the results. Missing hardware or evidence leaves the affected work open.
-- **Five file formats.** PEP, KTX, ASTC, PKM and PVR move to R8. raylib switches them off by default.
-- **Compressed pictures on the graphics card.** `load_image` reads compressed DDS files. Textures from them come with the
-  other compressed formats in R8. The calls stay the same.
+- **Five file formats.** PEP, KTX, ASTC, PKM and PVR moved to R8, where they are [done](Parity/Support.md#files-and-codecs).
+  raylib switches them off by default.
+- **Compressed pictures on the graphics card.** They came with these formats in R8. The calls stayed the same.
 - **The long timing comparison after R4.** It runs with the [static mesh storage](Mesh-storage.md#revisions-to-compare).
   Until then only the quick checks can show a slowdown since R2b.
 - **R4b.** #110 is done. It has no milestone and no version of its own.

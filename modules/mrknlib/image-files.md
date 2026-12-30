@@ -38,12 +38,13 @@ This prints `3 by 2, first pixel {230, 41, 55, 255}`.
 | `ExportImageToMemory` | `file_data, error := export_image_to_memory(image, file_type);` |
 | `ExportImageAsCode` | `ok, error := export_image_as_code(image, file_name);` |
 | `GetClipboardImage` | `image, error := get_clipboard_image();` |
+| Not in raylib | `ok, error := image_decompress(*image);` |
 
 ## Load
 
 The first bytes of a file decide its format, so a PNG named `photo.jpg` loads.
-Only TGA files have no such mark. They need the ending `.tga`, or the file type
-`"tga"` or `".tga"`.
+Only TGA and PEP files have no such mark. They need the ending `.tga` or `.pep`, or
+a file type such as `"tga"` or `".tga"`.
 
 | Format | What you get | What is read |
 | --- | --- | --- |
@@ -57,10 +58,71 @@ Only TGA files have no such mark. They need the ending `.tga`, or the file type
 | PSD | Color with alpha | The merged picture of an RGB file with 8 or 16 bits per channel |
 | PIC | Color, with alpha if the file has it | Softimage files with 8 bits per channel |
 | HDR | `UNCOMPRESSED_R32G32B32` | Radiance files. Values can be above 1. |
-| DDS | Compressed blocks, or color | DXT1, DXT3, DXT5 and uncompressed files, with their smaller sizes |
+| PEP | Color with alpha | Pictures with up to 256 colors and 4096 pixels on an edge |
+| DDS | [Compressed blocks](#compressed-pictures), or color | DXT1, DXT3, DXT5 and uncompressed files, with their smaller sizes |
+| KTX | Compressed blocks, or the stored format | KTX 1 files in every [`PixelFormat`](pixels.md#formats), with their smaller sizes |
+| PVR | Compressed blocks, or the stored format | PVR 3 files with PVRT, ETC, DXT or ASTC blocks or whole numbers per channel, with their smaller sizes |
+| PKM | Compressed blocks | ETC1, ETC2 RGB and ETC2 RGBA |
+| ASTC | Compressed blocks | Blocks of 4 by 4 and 8 by 8 pixels |
 
 `load_image_raw` reads pixels that have no format of their own. It skips
 `header_size` bytes at the start.
+
+## Compressed pictures
+
+DDS, KTX, PVR, PKM and ASTC files usually hold blocks for the graphics card. A block of
+4 by 4 pixels takes 8 or 16 bytes instead of 64. `load_image` returns the blocks as they
+are, and `image.format` names them. You can copy such an image, save it as KTX and make a
+texture from it. [`load_texture`](textures.md#compressed-textures) reads the same files
+and keeps them small on the graphics card.
+
+`image_decompress(*image)` turns the blocks into normal pixels,
+`UNCOMPRESSED_R8G8B8A8`, in every stored size. Then all other image calls work. It
+unpacks DXT and ETC. For ASTC and PVRT it returns an error and the image stays as it is.
+An image that already has normal pixels does not change.
+
+Put a DDS file with DXT blocks beside this program as `rock.dds`. The program saves it in
+two other formats and shows it:
+
+```jai
+#import "Basic";
+#import "mrknlib";
+
+main :: () {
+    image, error := load_image("rock.dds");
+    if error { print("%\n", error); return; }
+    defer unload_image(image);
+    print("% by % pixels in %\n", image.width, image.height, image.format);
+    export_image(image, "rock.ktx");
+
+    unpacked, unpack_error := image_decompress(*image);
+    if !unpacked { print("%\n", unpack_error); return; }
+    export_image(image, "rock.png");
+
+    init_window(800, 450, "Compressed texture");
+    defer close_window();
+    set_target_fps(60);
+    rock, texture_error := load_texture("rock.ktx");
+    if texture_error return;
+    defer unload_texture(rock);
+    print("On the graphics card it is %\n", rock.format);
+
+    while !window_should_close() {
+        begin_drawing();
+        clear_background(RAYWHITE);
+        draw_texture(rock, 20, 20);
+        end_drawing();
+        reset_temporary_storage();
+    }
+}
+```
+
+With a file of 256 by 256 pixels it prints `256 by 256 pixels in COMPRESSED_DXT1_RGBA` and
+`On the graphics card it is COMPRESSED_DXT1_RGBA`.
+
+The library cannot make blocks from normal pixels. Use a tool such as `texconv`, `etcpak`
+or `astcenc` for that. KTX 2 files, DDS files with a `DX10` header, cubemaps and textures
+with several layers give an error.
 
 ## Animations
 
@@ -126,14 +188,18 @@ pixels that no frame has drawn yet are transparent.
 
 `export_image` takes the format from the ending of the file name, and
 `export_image_to_memory` from `file_type`. Both write `png`, `bmp`, `tga`,
-`jpg`, `jpeg`, `qoi` and `raw`.
+`jpg`, `jpeg`, `qoi`, `pep`, `ktx` and `raw`.
 
 - More than 8 bits per channel are rounded to 8.
 - JPEG files have quality 90 and lose the alpha.
 - BMP and QOI files store gray as color.
-- `raw` writes the bytes as they are. It is the only choice for a compressed
-  image.
-- Only the largest size and the first frame are written.
+- PEP files are very small for pixel art. An image with more than 256 colors or 4096
+  pixels on an edge gives an error.
+- KTX files keep the format, also a compressed one, and all stored sizes.
+- `raw` writes the bytes as they are.
+- A compressed image can only become a KTX or a raw file. Call `image_decompress` first
+  for the others.
+- Only the largest size and the first frame are written, except for KTX.
 
 Free the bytes of `export_image_to_memory` with `array_free`.
 
@@ -165,7 +231,8 @@ reason, and frees everything it used.
 
 A damaged or cut file gives an error and not a crash. The calls that take a file
 name put it into the error. The size in the file is compared with the amount of
-data first, so a few wrong bytes cannot ask for a huge image.
+data first, so a few wrong bytes cannot ask for a huge image. A PEP file does not tell how
+much data its pixels need. A damaged one can take about 50 MB before it fails.
 
 A PNM file with its numbers as text (P2 and P3) can still load if it was cut
 inside its last number. The format does not mark its end, so the last value is
@@ -197,7 +264,19 @@ a package.
 - `ExportImageToMemory` writes only PNG. `ExportImage` drops the alpha of a gray
   image in a BMP and halves the color resolution of a JPEG.
 - `ExportImageAsCode` writes a C header.
+- raylib reads KTX, PKM, PVR, ASTC and PEP only if you build it with their switches. From
+  KTX it reads only ETC1 and ETC2 without the smaller sizes, from PVR only PVRT and
+  uncompressed pixels. It rounds the size of a PKM up to whole blocks. Here the size is
+  the one of the picture.
+- The KTX files of raylib lack 4 bytes for each stored size and leave out the byte order. Here
+  they load with the largest size, and the missing bytes become zeros. The KTX files of this
+  library are complete.
+- raylib makes the first color of every PEP transparent, and releases the pixels before
+  it returns them. It saves more than 256 colors with wrong pixels. A picture with
+  only black and white that starts with white comes back inverted from its file. Here the
+  pixels stay as they are.
 - `GetClipboardImage` reads only the bitmap on Windows, without alpha.
 
 [Images in memory](pixels.md) ·
-[Image file scenario](../../verification/scenarios/image-files.md)
+[Image file scenario](../../verification/scenarios/image-files.md) ·
+[Texture file scenario](../../verification/scenarios/texture-files.md)

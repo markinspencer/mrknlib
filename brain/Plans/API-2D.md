@@ -114,6 +114,7 @@ pixel of a very long line can be rounded to its neighbor. A value beyond that ne
       then take up to 4, 8 or 16 smooth samples of the full-size picture along the axis that shrinks more. They print none.
     - `gen_texture_mipmaps` leaves the filter as it is. Set the filter after it.
 12. **Textures.** `load_texture_from_image` copies any uncompressed image and converts it to `UNCOMPRESSED_R8G8B8A8`.
+    Since R8 it keeps [compressed blocks](../../modules/mrknlib/textures.md#compressed-textures) that the graphics card reads.
     `update_texture` keeps the handle and changes the full-size level only. Render textures come in `UNCOMPRESSED_R8G8B8A8`
     and `UNCOMPRESSED_R16G16B16A16`. Other formats stay out.
     - `load_image_from_texture` returns straight colors from the top row down. Free that image with `unload_image`.
@@ -406,6 +407,5 @@ disable_event_waiting :: ();
 
 | Missing | Where it goes |
 | --- | --- |
-| Textures from compressed DDS files | R8, with KTX, ASTC, PKM and PVR. Until then `load_texture` returns an error, and `load_image` reads them. |
 | A filter for text | R5, with the [texture of a font](API-Text.md#rules) |
 | Pausing, pitch and pan of sounds | R7, as [new calls](API-Audio.md) |

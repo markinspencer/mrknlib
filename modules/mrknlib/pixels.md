@@ -149,8 +149,10 @@ memory in the order of the name.
 | `COMPRESSED_ASTC_4x4_RGBA` | 23 | 16 for 4 by 4 pixels |
 | `COMPRESSED_ASTC_8x8_RGBA` | 24 | 16 for 8 by 8 pixels |
 
-You can store, copy and measure compressed images. Calls that read or change
-their pixels return an error.
+You can store, copy and measure compressed images and make textures from them. Calls
+that read or change their pixels return an error.
+[`image_decompress`](image-files.md#compressed-pictures) turns DXT and ETC blocks into
+normal pixels.
 
 `image_format` rounds to the nearest value.
 
