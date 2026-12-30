@@ -3,8 +3,8 @@
 mrknlib is a library for games in Jai on Windows. Its calls follow
 [raylib](https://www.raylib.com/cheatsheet/cheatsheet.html). `DrawText` becomes
 `draw_text`, `KEY_SPACE` becomes `.SPACE` and `Vector2` stays `Vector2`. It
-draws with Vulkan or Direct3D 12. Some parts of raylib are
-[still missing](#what-is-still-missing).
+draws with Vulkan or Direct3D 12. One table shows
+[what is still missing](#what-is-still-missing).
 
 **[Every call on one page](calls.md)** lists the exact signatures, what each call does,
 when it fails, what you free and which raylib function it covers.
@@ -48,13 +48,16 @@ main :: () {
 
 **2.** Open a PowerShell window that knows the MSVC linker. With Visual Studio
 or its Build Tools, open **x64 Native Tools Command Prompt** from the Start menu
-and type `powershell`. With a portable MSVC folder, type this in any PowerShell
-window. Put in the path of your folder. Without this step the build stops with
-`no linker for x86_64-pc-windows-msvc`.
+and type `powershell -ExecutionPolicy Bypass`. With a portable MSVC folder, type this in
+any PowerShell window. Put in the path of your folder. Without this step the build stops
+with `no linker for x86_64-pc-windows-msvc`.
 
 ```powershell
-cmd /k "C:\path\to\msvc\setup_x64.bat && powershell"
+cmd /k "C:\path\to\msvc\setup_x64.bat && powershell -ExecutionPolicy Bypass"
 ```
+
+`-ExecutionPolicy Bypass` lets this one window run the scripts of the library. A new Windows
+answers `running scripts is disabled on this system` without it.
 
 **3.** Go to your folder and build. Put in the path of your mrknlib folder.
 

@@ -1,9 +1,12 @@
 # mrknlib
 
 mrknlib is a Jai library for Windows x64. Use the [public module](modules/mrknlib/README.md)
-to open a window, handle input, draw 2D and 3D scenes, and play short sounds.
-Start with the [scoped game loop](verification/scenarios/first-use.md#run-your-first-loop)
-or [build a terminal program](#build-the-standalone-consumer) without graphics tools.
+to open a window, handle input, draw 2D and 3D scenes, and play sounds and music.
+Start with the [first program](modules/mrknlib/README.md#your-first-program), or
+[build a terminal program](#build-the-standalone-consumer) without graphics tools.
+
+Get the library with `git clone https://github.com/markinspencer/mrknlib.git`, or download
+it as a ZIP file from that page and unpack it.
 
 ## Draw your first frame
 
@@ -37,10 +40,10 @@ as `main.jai`. Set `$library` to the absolute path of the mrknlib checkout.
 
 Launch `build\main.exe` by its path from any working directory. The package
 holds the program and a copy of your `assets` folder if present. It also holds
-what the program needs: the selected renderer's shaders with their manifests if
+what the program needs: the selected renderer's shaders if
 it draws, `SDL3.dll` if it imports SDL, and the shader compiler with its licenses if it
 [loads its own shaders](modules/mrknlib/shaders.md#give-your-program-to-others). If Jacket has FreeType, its notice is
-there too. Move the whole `build` directory to move the package. The library
+there too. The small file `.mrknlib-project` lists what the script has put there, so that the next build can replace it. Move the whole `build` directory to move the package. The library
 checkout can be read-only.
 
 ### What the other computer needs
@@ -651,7 +654,9 @@ and Windows SDK 10.0.26100.0. Keep the tools outside the checkout.
    Keep the standard library and DLLs with `jaic.exe`.
 3. Open the [x64 Native Tools Command Prompt](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line?view=msvc-170).
    For a portable MSVC installation, run its `setup_x64.bat` in Command Prompt instead.
-4. Start `powershell -NoProfile` in that prompt. Change to the repository root.
+4. Start `powershell -NoProfile -ExecutionPolicy Bypass` in that prompt. A new Windows
+   does not run the scripts of the library otherwise. This changes only the one window.
+   Change to the repository root.
 
 Set up this PowerShell session. Enter the full folder path without quotes, even
 if the path contains spaces.
@@ -794,10 +799,9 @@ build toolchain. See the [Jai library audit](brain/Plans/Parity/Jai.md) for reus
 and the [module guide](modules/mrknlib/README.md)
 for calls available today.
 
-[Release 3 and Release 4](brain/Plans/Release-3-4.md) are in progress. They finish window,
-input, files, math and 2D drawing, on Vulkan first, and lock the calls for 2D programs early.
-The last checks of [Release 2b](brain/Plans/Release-2b.md) run beside them.
-The [interface note](brain/Plans/API-2D.md) lists the calls designed for that.
+Every function of raylib 6.2 has a counterpart on Vulkan and Direct3D 12. The calls for 2D
+and 3D programs [stay as they are](brain/Plans/Roadmap.md#which-calls-stay-stable). The last
+part of the [current plan](brain/Plans/Release-5-8.md) reviews the whole library.
 
 ## Release 1
 

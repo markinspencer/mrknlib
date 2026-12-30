@@ -57,7 +57,7 @@ main :: () {
 
 The empty text stands for raylib's own vertex stage. If the shader is in a file, load
 it with `load_shader("", "wave.fs")`. A relative path starts at the working directory.
-[`package_asset_path`](files.md) finds a file in the `assets` folder of your program.
+[`package_asset_path`](renderers.md#locate-packaged-assets) finds a file in the `assets` folder of your program.
 
 ## Calls
 

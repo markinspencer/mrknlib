@@ -1,20 +1,24 @@
 # Frame timing
 
 ```jai
+#import "Basic";
 #import "mrknlib";
 
-init_window(800, 450, "Timing");
-set_target_fps(60);
-x: float32;
-while !window_should_close() {
-    x += 120 * get_frame_time();
-    begin_drawing();
-    clear_background(RAYWHITE);
-    draw_circle(.{x, 200}, 20, MAROON);
-    draw_fps(10, 10);
-    end_drawing();
+main :: () {
+    init_window(800, 450, "Timing");
+    defer close_window();
+    set_target_fps(60);
+    x: float32;
+    while !window_should_close() {
+        x += 120 * get_frame_time();
+        begin_drawing();
+        clear_background(RAYWHITE);
+        draw_circle(.{x, 200}, 20, MAROON);
+        draw_fps(10, 10);
+        end_drawing();
+        reset_temporary_storage();
+    }
 }
-close_window();
 ```
 
 | Call | Result |
