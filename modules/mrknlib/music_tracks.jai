@@ -85,7 +85,8 @@ refill :: (track: *Track, voice: *mixing.Voice, looping: bool) -> error: string 
     forget_places(track, mixing.frames_played(voice));
     track.looping = looping;
     error := "";
-    while !error && mixing.has_room(voice) {
+    for 1..mixing.BUFFERS {
+        if error || !mixing.has_room(voice) break;
         frames: s64;
         frames, error = decode_block(track, voice.buffers.frames);
         conversion := queue_block(track, voice, frames);

@@ -1,3 +1,5 @@
+BUFFERS :: 2;
+
 Buffers :: struct {
     memory: [] float32;
     frames: s64;
@@ -24,8 +26,6 @@ fill :: (voice: *Voice, data: *void, frames: s64) {
 }
 
 #scope_module
-
-BUFFERS :: 2;
 
 allocate_buffers :: (mixer: *Mixer, frames: s64, channels: s64) -> Buffers, ok: bool {
     count := frames * channels * BUFFERS;

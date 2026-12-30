@@ -8,7 +8,8 @@ project root in PowerShell. They open no window and play nothing aloud.
 - [audio_control.jai](../fixtures/audio_control.jai) uses the public calls with SDL's silent
   output. A processor holds the mix after each block of 512 frames, so every sample has a known place.
 - [audio_threads.jai](../fixtures/audio_threads.jai) attaches, detaches, unloads and closes while
-  callbacks run.
+  callbacks run. It also updates music that the output takes faster than it can be read. The update
+  must return.
 - [audio_raylib.jai](../fixtures/audio_raylib.jai) plays the same sounds here and in the raylib 6.2 that
   comes with Jacket. raylib opens the real output with the master volume 0.
 

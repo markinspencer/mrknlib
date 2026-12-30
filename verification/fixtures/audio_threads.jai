@@ -6,6 +6,7 @@
 SDL :: #import "Extensions/SDL3";
 mrknlib :: #import "mrknlib";
 mixing :: #import "mrknlib/mixer";
+#load "module_songs.jai";
 
 ROUNDS :: 2000;
 CLOSINGS :: 1000;
@@ -48,6 +49,15 @@ run :: (name: string, check: ()) {
     atomic_add(*watchdog.rounds, 1);
     check();
     print("%\n", name);
+}
+
+open_silent_device :: () {
+    SDL.SDL_SetHint("SDL_AUDIO_DRIVER", "dummy");
+    SDL.SDL_SetHint("SDL_AUDIO_DUMMY_TIMESCALE", "0");
+    ok, error := mrknlib.init_audio_device();
+    expect(ok, error);
+    driver := to_string(SDL.SDL_GetCurrentAudioDriver());
+    require(driver == "dummy", "the output is % instead of silent", driver);
 }
 
 live_pages: s64;
@@ -362,8 +372,7 @@ check_closing :: () {
         hand_back(processor);
         hand_back(mixed);
         require(!mrknlib.is_audio_stream_valid(stream), "a stream outlives its device");
-        ok, error = mrknlib.init_audio_device();
-        expect(ok, error);
+        open_silent_device();
         reset_temporary_storage();
     }
     left := used_memory() - settled;
@@ -463,6 +472,34 @@ check_forbidden_calls :: () {
     expect(ok, error);
 }
 
+check_fast_music :: () {
+    UPDATES :: 20;
+    BUFFER :: 100_000;
+    FASTEST :: 1000;
+    mrknlib.set_audio_stream_buffer_size_default(BUFFER);
+    defer mrknlib.set_audio_stream_buffer_size_default(0);
+    held := Instrument.{samples = .[.{data = sine_wave(800, 8), loop = .FORWARD, loop_start = 0, loop_end = 800}]};
+    song := Song.{
+        channels = 8,
+        patterns = .["C-3 1 .. ...|E-3 1 .. ...|G-3 1 .. ...|C-4 1 .. ...|E-4 1 .. ...|G-4 1 .. ...|C-5 1 .. ...|E-5 1 .. ..."],
+        instruments = .[held]
+    };
+    music, error := mrknlib.load_music_stream_from_memory(".xm", xm_file(song));
+    expect(!error, error);
+    ok: bool;
+    ok, error = mrknlib.set_music_pitch(music, FASTEST);
+    expect(ok, error);
+    ok, error = mrknlib.play_music_stream(music);
+    expect(ok, error);
+    for 1..UPDATES {
+        ok, error = mrknlib.update_music_stream(music);
+        expect(ok, error);
+        sleep_milliseconds(5);
+    }
+    ok, error = mrknlib.unload_music_stream(music);
+    expect(ok, error);
+}
+
 slow_calls: s64;
 
 too_slow :: (buffer_data: *void, frames: u32, user_data: *void) {
@@ -481,8 +518,7 @@ check_closing_when_overloaded :: () {
         mrknlib.close_audio_device();
         during := slow_calls - before;
         require(during <= MOST_CALLS_WHILE_CLOSING, "% calls begin while an overloaded device closes", during);
-        ok, error = mrknlib.init_audio_device();
-        expect(ok, error);
+        open_silent_device();
     }
 }
 
@@ -491,10 +527,7 @@ main :: () {
     thread_start(*watchdog.thread);
     run("memory of sounds and streams", check_memory_of_voices);
     run("only the running call ends", check_only_the_running_call_ends);
-    SDL.SDL_SetHint("SDL_AUDIO_DRIVER", "dummy");
-    SDL.SDL_SetHint("SDL_AUDIO_DUMMY_TIMESCALE", "0");
-    ok, error := mrknlib.init_audio_device();
-    expect(ok, error);
+    open_silent_device();
     run("mixed processors", check_mixed_processors);
     run("stream processors", check_stream_processors);
     run("stream callbacks", check_stream_callbacks);
@@ -502,6 +535,7 @@ main :: () {
     run("closed devices", check_closing);
     run("calls that do not wait", check_calls_do_not_wait);
     run("refused calls", check_forbidden_calls);
+    run("music that ends faster than it is read", check_fast_music);
     run("an overloaded device closes", check_closing_when_overloaded);
     mrknlib.close_audio_device();
     print("PASS audio threads\n");

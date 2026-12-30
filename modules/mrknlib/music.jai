@@ -19,9 +19,9 @@ is_music_valid :: (music: Music) -> bool {
 }
 
 unload_music_stream :: (music: Music) -> bool, string {
+    if context.inside_callback return false, INSIDE_CALLBACK;
     track, voice, error := live_track(music);
     if error return false, error;
-    if context.inside_callback return false, INSIDE_CALLBACK;
     mixing.remove_voice(voice);
     remove_track(track);
     return true, "";
