@@ -90,16 +90,16 @@ blocks and that every other call releases its own memory, also after errors.
 
 The [loader fixture](../fixtures/loaders.jai) opens a hidden window and SDL's
 silent `dummy` audio device. Its files exist only in a list that the two load
-callbacks read. Put `shaderc_shared.dll` and `spirv-cross-c-shared.dll` from the folders `shader_compiler` and
-`shader_translator` in `modules/mrknlib` beside the program.
+callbacks read. It loads a shader, so build it with the project script, which puts
+the shader libraries beside the program.
 
 ```powershell
 $env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
 $env:MRKN_D3D12_DEBUG = '1'
 foreach ($backend in 'vulkan', 'd3d12') {
-    jaic verification/fixtures/loaders.jai -import_dir modules -exe "build/loaders-$backend.exe" - "mrkn_backend=$backend"
+    powershell.exe -NoProfile -File tools/build-project.ps1 -Source verification/fixtures/loaders.jai -Backend $backend -OutputDirectory "build/loaders-$backend"
     if ($LASTEXITCODE) { throw "Loader fixture build failed for $backend" }
-    & "./build/loaders-$backend.exe"
+    & "./build/loaders-$backend/loaders.exe"
     if ($LASTEXITCODE) { throw "Loader check failed for $backend" }
 }
 ```
