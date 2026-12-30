@@ -215,8 +215,18 @@ Placed_Rectangle :: struct {
     rotation: float32;
 }
 
-untransformed :: inline (placed: Placed_Rectangle) -> bool {
-    return !frame.camera.active && !placed.rotation && !placed.origin.x && !placed.origin.y;
+finite_placement :: inline (placed: Placed_Rectangle) -> bool {
+    return finite_point(.{placed.x, placed.y}) && finite_point(.{placed.width, placed.height}) &&
+        finite_point(placed.origin) && Math.is_finite(placed.rotation);
+}
+
+unrotated :: inline (placed: Placed_Rectangle) -> bool {
+    return !placed.rotation && !placed.origin.x && !placed.origin.y;
+}
+
+opposite_corners :: inline (placed: Placed_Rectangle) -> Vector2, Vector2 {
+    left, top: float64 = placed.x, placed.y;
+    return to_screen(left, top), to_screen(left + placed.width, top + placed.height);
 }
 
 outside_frame :: (corners: [4] Vector2) -> bool {
@@ -255,10 +265,14 @@ append_rectangle :: (corners: [4] Vector2, vertex: backend.Vertex, texture_id: u
         append_corners(corners, .[vertex, vertex, vertex, vertex], texture_id);
         return;
     }
-    left := max(min(corners[0].x, corners[2].x), 0.0);
-    top := max(min(corners[0].y, corners[2].y), 0.0);
-    right := min(max(corners[0].x, corners[2].x), frame.width);
-    bottom := min(max(corners[0].y, corners[2].y), frame.height);
+    append_clipped_box(corners[0], corners[2], vertex, texture_id);
+}
+
+append_clipped_box :: inline (first: Vector2, last: Vector2, vertex: backend.Vertex, texture_id: u64 = 0) {
+    left := max(min(first.x, last.x), 0.0);
+    top := max(min(first.y, last.y), 0.0);
+    right := min(max(first.x, last.x), frame.width);
+    bottom := min(max(first.y, last.y), frame.height);
     if right > left && bottom > top append_box(left, top, right, bottom, vertex, texture_id);
 }
 
@@ -410,13 +424,15 @@ append_shader_shape :: no_inline (corners: [4] Vector2, vertices: [4] backend.Ve
 
 append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rectangle, tint: Color) -> bool, string {
     if !finite_placement(placed) return false, "The position, size, origin and rotation of a texture must be finite.";
-    if untransformed(placed) {
-        left, top := placed.x, placed.y;
-        right, bottom := left + placed.width, top + placed.height;
-        corners := Vector2.[.{left, top}, .{right, top}, .{right, bottom}, .{left, bottom}];
-        return append_texture(texture, source, corners, tint);
-    }
-    return append_texture(texture, source, place_corners(placed), tint);
+    corners: [4] Vector2 = ---;
+    if unrotated(placed) {
+        first, last := opposite_corners(placed);
+        if frame.camera.x_axis[1] {
+            left, top: float64 = placed.x, placed.y;
+            corners = .[first, to_screen(left + placed.width, top), last, to_screen(left, top + placed.height)];
+        } else corners = .[first, .{last.x, first.y}, last, .{first.x, last.y}];
+    } else corners = place_corners(placed);
+    return append_texture(texture, source, corners, tint);
 }
 
 append_texture :: (texture: Texture2D, source: Source_Region, corners: [4] Vector2, tint: Color) -> bool, string {
@@ -470,7 +486,7 @@ append_patches :: (texture: Texture2D, columns: Patch_Axis, rows: Patch_Axis, pl
     return true, "";
 }
 
-append_box :: (left: float32, top: float32, right: float32, bottom: float32, vertex: backend.Vertex,
+append_box :: inline (left: float32, top: float32, right: float32, bottom: float32, vertex: backend.Vertex,
                texture_id: u64 = 0) {
     corners := backend.Vertex.[vertex, vertex, vertex, vertex];
     corners[0].position = clip_position(.{left, top});
@@ -559,11 +575,6 @@ FARTHEST_TEXEL :: 1073741824.0;
 
 finite_region :: (region: Source_Region) -> bool {
     return finite_point(.{region.left, region.top}) && finite_point(.{region.right, region.bottom});
-}
-
-finite_placement :: (placed: Placed_Rectangle) -> bool {
-    return finite_point(.{placed.x, placed.y}) && finite_point(.{placed.width, placed.height}) &&
-        finite_point(placed.origin) && Math.is_finite(placed.rotation);
 }
 
 first_texel :: (edge: float32, size: s32) -> float32 {

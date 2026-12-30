@@ -175,11 +175,9 @@ place_rectangle :: (placed: Placed_Rectangle, color: Color) {
     if !grows && !shrinks return;
     vertex := backend.Vertex.{color = color_bytes(color)};
     textured := shapes_are_textured();
-    if grows && !textured && !stereo_is_active() && untransformed(placed) &&
-       finite_point(.{placed.x, placed.y}) && finite_point(.{placed.width, placed.height}) {
-        left, top := max(placed.x, 0.0), max(placed.y, 0.0);
-        right, bottom := min(placed.x + placed.width, frame.width), min(placed.y + placed.height, frame.height);
-        if right > left && bottom > top append_box(left, top, right, bottom, vertex);
+    if !textured && unrotated(placed) && !frame.camera.x_axis[1] && finite_placement(placed) {
+        first, last := opposite_corners(placed);
+        append_clipped_box(first, last, vertex);
         return;
     }
     corners := place_corners(placed);
