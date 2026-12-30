@@ -18,7 +18,7 @@ Expect one line per group of checks, `PASS texture files` and exit code `0`. The
 first mismatch prints `FAIL` with the values and gives exit code `1`. A read
 outside the file data hits a protected page and ends the program.
 
-The [guide](../../modules/mrknlib/image-files.md#textures-for-graphics-cards)
+The [guide](../../modules/mrknlib/image-files.md#compressed-pictures)
 defines the calls. [Block textures](block-textures.md) covers drawing.
 
 ## Know the sample files
