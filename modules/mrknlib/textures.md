@@ -441,9 +441,9 @@ while !window_should_close() {
   `get_render_width()` returns its width meanwhile.
 - `target.texture` is the picture. It is not upside down. raylib programs draw
   it with a negative height, so leave the minus out when you port one.
-- Where a partly transparent color goes over an opaque one, the target stays opaque. In raylib it
-  becomes partly transparent there, so the background shines through when you draw the target.
-  A fully transparent color changes nothing in both.
+- With normal blending, the target stays opaque where a partly transparent color goes over an opaque
+  one. In raylib it becomes partly transparent there, so the background shines through when you draw
+  the target. A fully transparent color changes nothing in both.
 - You cannot draw a target into itself, or before its first `begin_texture_mode`.
 - If a frame is discarded, the target keeps the picture from before, unless a
   successful change or reading of a texture has already carried out its drawings.

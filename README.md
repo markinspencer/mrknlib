@@ -654,8 +654,8 @@ and Windows SDK 10.0.26100.0. Keep the tools outside the checkout.
    Keep the standard library and DLLs with `jaic.exe`.
 3. Open the [x64 Native Tools Command Prompt](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line?view=msvc-170).
    For a portable MSVC installation, run its `setup_x64.bat` in Command Prompt instead.
-4. Start `powershell -NoProfile -ExecutionPolicy Bypass` in that prompt. Many PCs
-   do not run the scripts of the library otherwise. This changes only the one window.
+4. Start `powershell -NoProfile -ExecutionPolicy Bypass` in that prompt. It lets
+   this one window run the scripts of the library, also where Windows blocks them.
    Change to the repository root.
 
 Set up this PowerShell session. Enter the full folder path without quotes, even
