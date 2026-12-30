@@ -132,8 +132,9 @@ own `looping`. What counts is the copy you give to `update_music_stream`.
 loop, with another pitch and after a pause. At pitch 2 it runs twice as fast.
 
 `seek_music_stream(music, 12.5)` goes to the exact sample in every format except XM and MOD. The time
-follows at once, whether the music plays, is paused or stopped. Times below 0 or behind the end return
-an error and change nothing. A jump to the end is allowed: looping music starts again, other music ends.
+follows at once, whether the music plays, is paused or stopped. After a stop, `play_music_stream` starts
+at the new place. Times below 0 or behind the end return an error and change nothing. A jump to the end
+is allowed: looping music starts again, other music ends.
 
 ## Which files play
 

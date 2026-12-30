@@ -291,6 +291,19 @@ leave the processor attached and move its strength in small steps, from 0 up or 
 - **A mixed processor** gets the sum of all sounds, for example to record it, to show its volume or to
   add an echo to everything. It also runs while nothing plays. The master volume comes after it.
 
+If you write the sum into a file, you need the rate of the output. raylib has no call for it, and neither
+has this library. Ask SDL after `init_audio_device`:
+
+```jai
+SDL :: #import "Extensions/SDL3";
+
+output: SDL.SDL_AudioSpec;
+SDL.SDL_GetAudioDeviceFormat(SDL.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, *output, null);
+wave := Wave.{sample_rate = xx output.freq, sample_size = 32, channels = 2};
+```
+
+The rate can change [when the output changes](#when-the-output-changes).
+
 ## When it gets too loud
 
 All sounds are added up. The output can only play samples from -1 to 1, so what goes beyond is cut

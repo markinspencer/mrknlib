@@ -145,9 +145,11 @@ The same program runs on Direct3D 12. Build it into a second folder.
 - Positions and sizes are window units from the top left corner. X grows to the
   right and Y grows down. Whole numbers and `Vector2` both work.
 - Whole numbers are `int`, so you can calculate them, as in `column * 32` or
-  `it * 40` in a loop. For fractions take the `Vector2` form, as in
+  `it * 40` in a loop. Some results, such as `get_mouse_x()`, are `s32`, which fits
+  into an `int`. For fractions take the `Vector2` form, as in
   `draw_rectangle(.{x, y}, .{10, 10}, RED)`, or cut the fraction off with `xx x`.
-  A radius is a `float32`. A whole number needs `xx` there, as in `xx (cell / 2)`.
+  A radius is a `float32`. A whole number needs `xx` there, as in `xx (cell / 2)`, and in your own
+  `float32` too, as in `pitch = xx get_mouse_x()`.
 - Positions and sizes up to 16,777,216 are exact. Larger ones are rounded to
   `float32` while drawing, as in raylib, so an edge can be off. In images lines
   and rectangles take exact numbers up to 32 bits. A pixel of a very long line can

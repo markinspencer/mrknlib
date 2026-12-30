@@ -107,8 +107,9 @@ Drawing uses Shader Model 6.0. The renderer checks each DXIL container
 and manifest entry when it first needs the corresponding pipeline.
 
 Set `$env:MRKN_D3D12_DEBUG = '1'` before launch to request the debug
-layer and print fence and device lifetime diagnostics. If the debug
-layer is missing, the renderer reports that and continues without it.
+layer and print fence and device lifetime diagnostics. The program prints
+what the layer finds. If the debug layer is missing, the renderer reports
+that and continues without it.
 
 ## Vulkan
 
