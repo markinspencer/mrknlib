@@ -801,7 +801,8 @@ for calls available today.
 
 Every function of raylib 6.2 has a counterpart on Vulkan and Direct3D 12. The calls for 2D
 and 3D programs [stay as they are](brain/Plans/Roadmap.md#which-calls-stay-stable). The last
-part of the [current plan](brain/Plans/Release-5-8.md) reviews the whole library.
+[planned release](brain/Plans/Release-5-8.md) ended with a review of the whole library.
+See [how fast it is beside raylib](brain/Plans/Speed.md).
 
 ## Release 1
 

@@ -22,7 +22,8 @@ Use the [[Plans/Parity/Jai|Jai library audit]] before implementing a capability.
 The [[Plans/API-2D|2D]] and [[Plans/API-3D|3D interfaces]] have the shape of raylib's and are finished on both renderers.
 [[Plans/Release-3-4|Release 3 and Release 4]] and [[Plans/Release-6|Release 6]] record how.
 The [[Plans/Roadmap#Performance after 3D|performance after 3D]] is finished too.
-[[Plans/Release-5-8|Release 5 and Release 7]] added [[Plans/API-Text|text]] and [[Plans/API-Audio|audio]]. Release 8 is authorized and adds the rest.
+[[Plans/Release-5-8|Release 5, 7 and 8]] added [[Plans/API-Text|text]], [[Plans/API-Audio|audio]] and the rest, and ended with a review of the whole library.
+[[Plans/Speed|Speed beside raylib]] compares both renderers with raylib 6.2 and names the causes of slower results.
 Open the [[Plans/Release-2|Vulkan first project]], [[Plans/Release-2b|Direct3D 12 and performance follow-up]],
 [[Plans/Mesh-storage|static mesh storage]] and [[Plans/API-review|API review]].
 Planning does not start implementation.
