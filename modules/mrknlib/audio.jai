@@ -11,7 +11,7 @@ init_audio_device :: () -> bool, string {
 }
 
 close_audio_device :: () {
-    if context.inside_callback {
+    if inside_callback() {
         reported(INSIDE_CALLBACK);
         return;
     }
@@ -52,6 +52,10 @@ Audio_State :: struct {
 }
 
 audio: Audio_State;
+
+inside_callback :: () -> bool {
+    return context.temporary_storage == *audio.temporary_storage;
+}
 
 valid_volume :: (volume: float32) -> bool {
     return volume >= 0 && volume <= 1;

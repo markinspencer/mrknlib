@@ -44,7 +44,7 @@ is_sound_valid :: (sound: Sound) -> bool {
 }
 
 unload_sound :: (sound: Sound) -> bool, string {
-    if context.inside_callback return false, INSIDE_CALLBACK;
+    if inside_callback() return false, INSIDE_CALLBACK;
     voice, error := live_sound(sound);
     if error return false, error;
     mixing.remove_voice(voice);

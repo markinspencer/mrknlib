@@ -1,21 +1,15 @@
-#add_context inside_callback: bool;
-
 mix :: (mixer: *Mixer, output: [] float32, channels: s64, rate: s64) {
     period := output.count / channels;
     set_output_format(mixer, rate, period);
-    during_mix := context;
-    during_mix.inside_callback = true;
-    push_context during_mix {
-        done := 0;
-        while done < period {
-            frames := min(CHUNK, period - done);
-            memset(mixer.sum.data, 0, frames * SPEAKERS * size_of(float32));
-            mix_voices(mixer, frames);
-            complete := run_processors(mixer, null, mixer.sum.data, frames);
-            if !complete memset(mixer.sum.data, 0, frames * SPEAKERS * size_of(float32));
-            send(mixer.sum.data, output.data + done * channels, frames, channels, get_volume(mixer));
-            done += frames;
-        }
+    done := 0;
+    while done < period {
+        frames := min(CHUNK, period - done);
+        memset(mixer.sum.data, 0, frames * SPEAKERS * size_of(float32));
+        mix_voices(mixer, frames);
+        complete := run_processors(mixer, null, mixer.sum.data, frames);
+        if !complete memset(mixer.sum.data, 0, frames * SPEAKERS * size_of(float32));
+        send(mixer.sum.data, output.data + done * channels, frames, channels, get_volume(mixer));
+        done += frames;
     }
 }
 

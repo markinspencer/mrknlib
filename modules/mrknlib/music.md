@@ -103,8 +103,10 @@ At pitch 2 they last half as long. If your program is away for longer, for examp
 level, you hear silence. The next call goes on exactly where the music stopped, and nothing is left
 out. For longer breaks call `set_audio_stream_buffer_size_default(frames)` before you load the music.
 
-Play first, then update. `play_music_stream` starts with empty buffers, and the first update after it
-fills both.
+Play first, then update. After loading and after `stop_music_stream` the buffers are empty, and the
+first update after `play_music_stream` fills both. While the music plays, `play_music_stream` changes
+nothing. After a pause it goes on, like `resume_music_stream`. To hear the music from the start again,
+stop it first and then play it.
 
 ## Loop or play once
 
@@ -199,6 +201,8 @@ smaller buffers spread the work over more frames.
 ## Differences from raylib
 
 - raylib plays centered music at [0.69 of its volume](audio-streams.md#differences-from-raylib).
+- `PlayMusicStream` throws the buffers away and sets the time to 0. A second call, also after a pause,
+  leaves out the music that they still held. Here nothing is left out.
 - `SeekMusicStream` stays silent when XM and MOD do not seek. In QOA files it goes to the
   start of a block with 5120 frames.
 - `GetMusicTimePlayed` counts the decoded buffers of an XM file, so its time jumps and runs about
