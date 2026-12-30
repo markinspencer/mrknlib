@@ -60,9 +60,9 @@ the old examples with the last release. Use raylib's commit from the [inventory 
 
 On 2026-12-29 text passed its checks at whole pixels, but four reviews in a row found letters that lost a
 row of pixels. They used places such as 0.50195, an origin with a fraction, a camera and a text that are both turned, and
-size 25 at a zoom of 1.2. Each correction had only been tried with the places of the last review. When you change how sharp
-pictures or letters are placed, first draw them at many fractions, angles, zooms and origins and compare each with the
-picture at the whole pixel. The [text checks](../verification/scenarios/image-text.md) now hold these cases.
+size 25 at a zoom of 1.2. Each round added the places it knew to the checks and missed another combination. When you change
+how sharp pictures or letters are placed, first draw them at many fractions, angles, zooms and origins together and compare
+each with the picture at the whole pixel. The fifth review passed with the [text checks](../verification/scenarios/image-text.md) that hold these cases.
 
 ## Test the tools after a merge
 

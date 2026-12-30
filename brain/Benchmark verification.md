@@ -108,7 +108,7 @@ those calls had not changed. The compiler had only placed it elsewhere in the pr
 small slowdown, build both revisions with unused functions of a few sizes, as the
 [benchmark guide](../verification/scenarios/benchmark.md#compare-queued-draws) describes.
 
-Look next for a small procedure that the compiler no longer copies into its loop. On 2026-12-29 one more rounding in
-`text_corners` made drawing long texts about 0.06 ms per frame slower on Vulkan. The rounding cost almost nothing. The
-procedure had become too large. Marked `inline`, it was about 0.08 ms faster than before the change. Build a variant with
-`inline` before you take the new calculation out.
+Next, try `inline` on the changed procedure. On 2026-12-29 a change in `text_corners` made submitting long texts about 0.06 ms
+per frame slower on Vulkan. The same code with only `inline` added was about 0.08 ms faster than before the change. Six runs of
+one variant lay within 0.03 to 0.07 ms. The cost of the new calculation alone was not measured. Build this variant before you
+take a calculation out.
