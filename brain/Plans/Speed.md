@@ -158,10 +158,11 @@ A game folder holds the compiled shaders and the libraries that translate shader
 | --- | --- | --- |
 | Small scenes with game work | Handing over and showing the frame takes about 0.1 ms of the game's thread. raylib needs 0.02 ms, because NVIDIA's OpenGL driver does the rest on a second thread. | Not by [frame overlap](https://github.com/markinspencer/mrknlib/issues/79). It would save at most the wait of 0.002 ms. A thread of its own for drawing was not tried. |
 | Many changes of texture with game work | The same reason. For 8,000 sprites mrknlib prepares all draws on the game's thread, about 1.4 ms. raylib needs 0.65 ms there. | As above |
-| Sprites from a sheet | Not proven. mrknlib checks for each sprite that its part lies inside the picture, and it keeps neighboring sprites out of the edges. raylib does neither. The cost of these two steps alone was not measured. | The two steps stay. |
+| Sprites from a sheet | For each sprite, mrknlib looks up the sheet and checks its state. raylib gets the size from the texture passed in. Assuming a ready sheet of 64 by 64 pixels saved 0.21 to 0.22 ms. Skipping just the check for tiles outside the sheet and the calculation of tile edges saved 0.13 to 0.15 ms. | Yes. Try reusing the lookup while the sheet stays the same. A game drawing 20,000 tiles could save about 0.2 ms per frame. Keep the checks and prevent neighboring tiles from showing at the edges. |
 | Rectangles and letters on the graphics card | mrknlib sends six corners for each, raylib four. With four, 800 short texts take 0.24 ms, close to raylib. | Yes, with other work on 2D drawing, [#147](https://github.com/markinspencer/mrknlib/issues/147) |
 | 1,500 lit cubes on Vulkan on the graphics card | Each cube reads its values from an address of its own. In a test with 1,500 draws at 100 repeated places, 200 instead of 1,500 addresses took 0.06 instead of 0.22 ms. | Low, [#148](https://github.com/markinspencer/mrknlib/issues/148). Drawing alone takes 0.69 ms for the whole frame, against 3.14 ms in raylib. |
-| Animated figures and small scenes on the graphics card | Not proven. With all meshes in the memory of the graphics card, 96 figures take 0.014 instead of 0.050 ms on Vulkan. | Not alone. In 2D scenes the processor lost more time in this memory than the graphics card gained. |
+| 96 animated figures on the graphics card | The card reads the moving meshes from system memory. With just those meshes in graphics memory, Vulkan took 0.0145 instead of 0.050 ms. On Direct3D 12, drawing from a copy in graphics memory took 0.024 instead of 0.055 ms. Both Direct3D 12 runs made the copy before timing the draw. | No. With 1 ms of game work, the median frame took 0.29 ms longer on Vulkan and 0.06 ms longer on Direct3D 12. |
+| Small scenes on the graphics card | On Vulkan, putting the data for 500 sprites in graphics memory saved 0.008 ms. On Direct3D 12, starting the timer after the clear cut 0.009 ms from the reading for 100 cubes in one call. | No. The remaining gaps of about 0.004 and 0.008 ms in these tests are unexplained. |
 | Load a TrueType font | Up to size 64 mrknlib draws letters four times as large and shrinks them. That is most of the difference, about 0.4 ms. | No, it happens once per font. |
 | Sounds at another rate | raylib converts a sound once while it loads, mrknlib while it plays. | A game can [convert it first](../../modules/mrknlib/waves.md#change-a-wave) and then needs 0.21 ms for 400 sounds. |
 | Sounds at another pitch | mrknlib uses a [longer filter](../../modules/mrknlib/audio-streams.md#differences-from-raylib), which keeps more of the high tones and weakens false ones. | No |
@@ -169,7 +170,8 @@ A game folder holds the compiled shaders and the libraries that translate shader
 | FLAC | The decoder reads new bits more often than needed. That is about two thirds of the difference, 0.006 ms per tenth of a second of music. | No |
 | MP3 with Direct3D 12 | The place of the code. With unused calls added, the same decoder took 5.5 instead of 6.8 ms. | No |
 
-The numbers in this table come from experiments, and some of them changed several steps together. [#144](https://github.com/markinspencer/mrknlib/issues/144) has the reviews.
+Some experiments changed several steps together. The two sheet results give the median savings in separate tests with 1 ms of game work.
+Both tests saved time in all twelve pairs of builds on each renderer. The tests with 96 figures used five alternating rounds. [#144](https://github.com/markinspencer/mrknlib/issues/144) has the reviews.
 
 ## What the comparison changed
 
