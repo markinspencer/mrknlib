@@ -75,6 +75,8 @@ Only one package at a time edits a renderer. Decoders and strings touch no rende
 
 ## Speed beside raylib
 
+The [results](Speed.md) are there since 2026-12-30.
+
 raylib 6.2 is built from its source in release mode with its usual settings. The same PC, window size, vertical sync setting and content are used for both libraries.
 
 - **Scenes:** many textured sprites, with one and with many textures. Shapes. Text. One mesh drawn many times with single calls and with instances. A lit model with a shader.
