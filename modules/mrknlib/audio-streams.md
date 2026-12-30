@@ -211,10 +211,10 @@ callback returns.
 **It should not** do anything that can take long: read or write files, `print`, wait for the program,
 or ask for a lot of memory.
 
-**It must not** call anything of mrknlib that plays, draws or loads, not even `play_sound`. Leave a
-note in your data instead, and let the main loop act on it. The calls that would wait for the
-callback itself do nothing there and report an error: unloading, `set_audio_stream_callback`, the
-`detach` calls and `close_audio_device`.
+**It must not** use the sounds, the window or the files of mrknlib, not even with `play_sound` or
+`is_sound_valid`. Leave a note in your data instead, and let the main loop act on it. The calls that
+would wait for the callback itself do nothing there and report an error: unloading,
+`set_audio_stream_callback`, the `detach` calls and `close_audio_device`.
 
 **Share data with care.** A single number, such as `tone.frequency` above, always arrives whole. If
 several values belong together, the callback can see the first one new and the second one still old.
@@ -356,7 +356,8 @@ For example, pitch 16 lifts a tone of 1500 Hz in a file with 48000 Hz to the lim
 
 If Windows switches to other speakers or headphones, the sounds play on there, with the right pitch
 also if the new output has another rate. An output with one channel gets the average of both
-sides. With more than two, only the two front speakers play.
+sides. With more than two, only the two front speakers play. While there is no output at all, everything
+goes on without being heard.
 
 ## Differences from raylib
 

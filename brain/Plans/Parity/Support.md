@@ -35,7 +35,7 @@ Compare behavior visible to a caller. For example, a resource handle can replace
 | `Wave` | `Wave` | Both | R7 | The same fields. `data` is a `[] u8`. A wave also remembers its allocator. |
 | `AudioStream` | `AudioStream` | Both | R7 | An `id` instead of pointers. Rate, bits and channels as in raylib. |
 | `AudioCallback` | `AudioCallback` | Both | R7 | Has `user_data` as a third parameter. [Under load](../../../verification/scenarios/audio-streams.md#threads-under-load) the old callback never runs after a change. |
-| `Music` | | Later | R7 | Check seek position, buffer size and final silence. |
+| `Music` | `Music` | Both | R7 | The [music check](../../../verification/scenarios/music.md) covers seek position, buffer size and final silence. |
 | `rAudioBuffer`, `rAudioProcessor` | | Both | R7 | Opaque in C. Here they stay inside the library, behind `stream.id`. |
 | `VrDeviceInfo`, `VrStereoConfig` | The same names | Both | R8 | The same fields. |
 

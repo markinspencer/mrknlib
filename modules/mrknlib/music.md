@@ -82,6 +82,8 @@ main :: () {
 The calls that change something return `ok, error`. Volume, pitch, pan and pause
 [work as for a sound](audio-streams.md#pause-pitch-and-pan). To change the sound with
 [your own code](audio-streams.md#change-a-sound-with-your-own-code), attach a processor to `music.stream`.
+Use `music.stream` for nothing else. After `stop_audio_stream(music.stream)` the time played is wrong, and
+after `unload_audio_stream(music.stream)` the file stays in memory until `close_audio_device`.
 
 ## Update it in every pass
 
@@ -145,8 +147,8 @@ an error and change nothing. A jump to the end is allowed: looping music starts 
 The memory is the size of the file, because the whole file is loaded, but not its decoded samples. For
 stereo with 44100 Hz these would need 1.3 GB as a sound. Each music adds about 0.3 MB for its buffers.
 
-Files can have up to 8 channels and any rate. From more than two channels you hear stereo. The library
-recognizes a file by its first bytes and uses the extension only if they say nothing.
+Files can have up to 8 channels, and WAV files up to 384,000 Hz. From more than two channels you hear
+stereo. The library recognizes a file by its first bytes and uses the extension only if they say nothing.
 
 The bytes for `load_music_stream_from_memory(".ogg", data)` stay yours. The library reads them while
 the music plays, so free them after `unload_music_stream` or `close_audio_device`. `load_music_stream`
