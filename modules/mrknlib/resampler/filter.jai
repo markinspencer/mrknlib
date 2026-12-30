@@ -170,7 +170,10 @@ SIMD :: #import "Extensions/SIMD";
 
 use_vectors :: () -> bool {
     options := Compiler.get_build_options();
-    return options.optimization_level == .RELEASE && options.array_bounds_check == .OFF && options.null_pointer_check == .OFF;
+    has_checks := options.array_bounds_check != .OFF || options.null_pointer_check != .OFF;
+    level := options.llvm_options.bitcode_optimization_setting;
+    inlines_vectors := level == .O2 || (level == .O3 && !options.llvm_options.disable_inlining);
+    return options.optimization_level == .RELEASE && !has_checks && inlines_vectors;
 }
 
 LANES :: 4;

@@ -128,8 +128,9 @@ The filters differ because raylib's is simpler. For 44,100 to 48,000 Hz:
 
 Build `resampler.jai` and `mixer.jai` with `-o` and `-od` as well as the default settings.
 The [channel check](waves.md#changing-the-rate-of-a-stream) compares each side with the same samples in mono.
-The default build, optimized builds that keep runtime checks and the ends of a sound use
-the scalar filter. Compare `-od` and `-O2` with the same settings on the earlier revision.
+The default build, optimized builds with array bounds or null pointer checks and the ends of a sound use
+the scalar filter. So do build programs with `.OPTIMIZED_SMALL`, `.OPTIMIZED_VERY_SMALL` or the levels 1 and 3
+of `set_optimization_level`. Compare `-od`, `-O2` and these settings with the same settings on the earlier revision.
 Check both mono and stereo at pitch 1.5 and from 44,100 to 48,000 Hz. Also time 300 blocks
 of 200 stereo sounds at pitch 1.5 with `-od`. At 44,100 Hz, count blocks over 11.61 ms.
 

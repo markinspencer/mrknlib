@@ -234,7 +234,7 @@ It borrows its samples from the program. The file imports `mrknlib` itself.
 - When a lower rate cannot hold a tone, raylib only weakens it, and the rest comes back as a
   false tone. Here that only happens [near the limit](#tones-near-the-limit).
 - [Converting four minutes of 32-bit stereo](../../verification/scenarios/waves.md#timing-wave-format)
-  from 48,000 to 44,100 Hz took 0.31 seconds with `-o`, 2.70 seconds in the default build and
+  from 48,000 to 44,100 Hz took 0.3 to 0.4 seconds with `-o`, 2.70 seconds in the default build and
   0.23 seconds in raylib 6.2 on the same computer.
 - For 16-bit waves with 3, 5, 6 or 7 channels, raylib turns negative values into loud noise
   when it makes one channel of them. Here you get the average.
