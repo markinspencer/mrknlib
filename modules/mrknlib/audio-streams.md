@@ -339,9 +339,10 @@ raylib changes the rate of a file once, while it loads. In an independent check 
 mixing 64 stereo sounds took 2.9 times as long as raylib from 22,050 to 48,000 Hz and
 3.1 times as long from 40,000 to 44,100 Hz.
 
-Build with `-o` for the fastest mixing, or with `set_optimization(options, .OPTIMIZED)` in a build
-program of your own. Other builds, such as `-od`, `-O2` or `.OPTIMIZED_SMALL`, use the slower scalar
-filter. If such a program plays dozens of sounds, save them with 48000 Hz or
+Build with `-o` for the fastest mixing. In a build program of your own, use
+`set_optimization(*options, .OPTIMIZED)` after `options := get_build_options()`. `.VERY_OPTIMIZED` also
+uses vectors. Builds such as `-od`, `-O2` and `.OPTIMIZED_SMALL` use the slower scalar filter, and so does
+the default build. If such a program plays dozens of sounds, save them with 48000 Hz or
 [convert them once](waves.md#change-a-wave) with `wave_format`. If the computer cannot keep up,
 the sound gets gaps. Your calls and `close_audio_device` still return quickly.
 
