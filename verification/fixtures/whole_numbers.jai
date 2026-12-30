@@ -336,7 +336,7 @@ check_window_past_32_bits :: () {
     target:, error = load_render_texture(PAST + 8, 8);
     check(!target.id && error, "a render texture is larger than 32 bits");
     _, error = load_font("assets/fonts/noto-sans/NotoSans-Regular.ttf", PAST + 20);
-    check_error(error, "Could not load assets/fonts/noto-sans/NotoSans-Regular.ttf. TrueType size must be 1 to 64 pixels.");
+    check_error(error, "Could not load assets/fonts/noto-sans/NotoSans-Regular.ttf. TrueType size must be 1 to 1024 pixels.");
     ok, error = set_window_size(PAST + 100, 100);
     check(get_screen_width() != 100, "a window size past 32 bits starts again at 0");
     set_window_position(PAST + 50, 60);
