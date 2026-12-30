@@ -56,8 +56,8 @@ with `no linker for x86_64-pc-windows-msvc`.
 cmd /k "C:\path\to\msvc\setup_x64.bat && powershell -ExecutionPolicy Bypass"
 ```
 
-`-ExecutionPolicy Bypass` lets this one window run the scripts of the library. A new Windows
-answers `running scripts is disabled on this system` without it.
+`-ExecutionPolicy Bypass` lets this one window run the scripts of the library. Many PCs
+answer `running scripts is disabled on this system` without it.
 
 **3.** Go to your folder and build. Put in the path of your mrknlib folder.
 

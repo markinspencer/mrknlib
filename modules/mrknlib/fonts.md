@@ -1,7 +1,8 @@
 # Text and fonts
 
 `draw_text` draws with the built-in font, which is raylib's. It needs no font
-file. These lines belong into the loop of your [program](README.md#your-first-program).
+file. In your [first program](README.md#your-first-program), put these lines in place of
+the ones from `begin_drawing` to `end_drawing`.
 
 ```jai
 begin_drawing();
