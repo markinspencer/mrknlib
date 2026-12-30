@@ -570,7 +570,9 @@ new_headset :: () -> VrStereoConfig {
 
 ONLY_FOR_STRAIGHT_EYES :: "2D drawings need eyes that look straight ahead, as from load_vr_stereo_config(). Draw them into a render texture and show it with draw_billboard().";
 NOT_A_CONFIG :: "Provide a config from load_vr_stereo_config() to begin_vr_stereo_mode().";
-NOT_A_HEADSET :: "The numbers of this VrDeviceInfo describe no headset. The screen size and the distance to it must be positive.";
+NO_RESOLUTION :: "The resolution of a VrDeviceInfo must be positive.";
+NO_SCREEN :: "The screen size of a VrDeviceInfo and the distance to the screen must be positive.";
+NOT_A_HEADSET :: "The numbers of this VrDeviceInfo describe no headset.";
 
 check_refusals :: () {
     config := new_headset();
@@ -616,10 +618,9 @@ check_refusals :: () {
     begin_eyes_in_window();
     refuse("Frame discarded. Call end_vr_stereo_mode() before the frame ends.", #code end_drawing());
     accept(#code unload_vr_stereo_config(config));
-    for * device: broken_headsets() {
-        empty, error := load_vr_stereo_config(device.*);
-        reason := ifx device.h_resolution > 0 && device.v_resolution > 0 then NOT_A_HEADSET else "The resolution of a VrDeviceInfo must be positive.";
-        check(error == reason && !empty.scale[0], tprint("headset %: '%'", it_index, error));
+    for broken_headsets() {
+        empty, error := load_vr_stereo_config(it.device);
+        check(error == it.reason && !empty.scale[0], tprint("headset %: '%'", it_index, error));
     }
 }
 
@@ -636,15 +637,25 @@ draw_beyond_all_numbers :: () {
     accept(#code end_vr_stereo_mode());
 }
 
-broken_headsets :: () -> [6] VrDeviceInfo {
-    headsets: [6] VrDeviceInfo;
-    for * headsets it.* = HEADSET;
-    headsets[0].h_resolution = 0;
-    headsets[1].v_resolution = -1200;
-    headsets[2].h_screen_size = 0;
-    headsets[3].eye_to_screen_distance = FLOAT32_NAN;
-    headsets[4].v_screen_size = 0;
-    headsets[5].lens_distortion_values = .[0, 0, 0, 0];
+Broken_Headset :: struct {
+    device: VrDeviceInfo;
+    reason: string;
+}
+
+broken_headsets :: () -> [7] Broken_Headset {
+    headsets: [7] Broken_Headset;
+    for * headsets it.* = .{HEADSET, NO_SCREEN};
+    headsets[0].device.h_resolution = 0;
+    headsets[0].reason = NO_RESOLUTION;
+    headsets[1].device.v_resolution = -1200;
+    headsets[1].reason = NO_RESOLUTION;
+    headsets[2].device.h_screen_size = -0.133793;
+    headsets[3].device.v_screen_size = 0;
+    headsets[4].device.eye_to_screen_distance = FLOAT32_NAN;
+    headsets[5].device.lens_distortion_values = .[0, 0, 0, 0];
+    headsets[5].reason = NOT_A_HEADSET;
+    headsets[6].device.lens_separation_distance = FLOAT32_INFINITY;
+    headsets[6].reason = NOT_A_HEADSET;
     return headsets;
 }
 

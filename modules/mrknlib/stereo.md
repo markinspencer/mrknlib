@@ -174,7 +174,8 @@ that look straight ahead.
 
 | Error | What to do |
 | --- | --- |
-| The numbers describe no headset | Every size and distance of the `VrDeviceInfo` must be positive. |
+| The resolution, the screen size or the distance to the screen must be positive | Fill in these five numbers of the `VrDeviceInfo`. |
+| The numbers describe no headset | Give the lens and pupil distances and the distortion of a real headset. The picture would have no size or no end. |
 | Provide a config | `load_vr_stereo_config` failed before, or a number of your own config is not finite. |
 | Call `end_mode_3d` first | Begin and end the mode outside of a 3D view. |
 | Frame discarded | The mode was still open at `end_drawing`. The window keeps its last picture. |

@@ -24,6 +24,9 @@ VrStereoConfig :: struct {
 load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string {
     using device;
     if h_resolution <= 0 || v_resolution <= 0 return .{}, "The resolution of a VrDeviceInfo must be positive.";
+    if !(h_screen_size > 0 && v_screen_size > 0 && eye_to_screen_distance > 0) {
+        return .{}, "The screen size of a VrDeviceInfo and the distance to the screen must be positive.";
+    }
     aspect := h_resolution * cast(float32) 0.5 / v_resolution;
     lens_shift := (h_screen_size * 0.25 - lens_separation_distance * 0.5) / h_screen_size;
     distortion := distortion_at(Math.abs(-1 - 4 * lens_shift), lens_distortion_values);
@@ -44,7 +47,7 @@ load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string {
         scale = .[0.25 / distortion, 0.5 * aspect / distortion],
         scale_in = .[4, 2 / aspect]
     };
-    if !exists || !is_finite(config) return .{}, "The numbers of this VrDeviceInfo describe no headset. The screen size and the distance to it must be positive.";
+    if !exists || !is_finite(config) return .{}, "The numbers of this VrDeviceInfo describe no headset.";
     return config, "";
 }
 

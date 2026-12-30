@@ -210,7 +210,7 @@ mode fails if the mode is not open. The 3D view is in [3D shapes](#3d-shapes), a
 | `end_blend_mode :: () -> bool, string` | Goes back to `.ALPHA`. | `EndBlendMode` |
 | `begin_scissor_mode :: (x: int, y: int, width: int, height: int) -> bool, string` | Draws only inside a rectangle of the window or the render texture. A camera does not move it. Fails inside another clip and for a negative size. **Frame** | `BeginScissorMode` |
 | `end_scissor_mode :: () -> bool, string` | Ends the clip. | `EndScissorMode` |
-| `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` | Calculates how each eye sees a scene in this headset. Nothing to free. An empty value and a reason for sizes and distances that are not positive. | `LoadVrStereoConfig` |
+| `load_vr_stereo_config :: (device: VrDeviceInfo) -> VrStereoConfig, string` | Calculates how each eye sees a scene in this headset. Nothing to free. An empty value and a reason if the resolution, the screen size or the distance to the screen is not positive, or if the other numbers give no picture. | `LoadVrStereoConfig` |
 | `unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string` | Does nothing and returns `true`. | `UnloadVrStereoConfig` |
 | `begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string` | Draws everything twice, into the left half for the left eye and into the right half for the right eye. Fails inside a 3D view, twice in a row and for a config with numbers that are not finite. A render texture that you open afterwards starts without it. **Frame** | `BeginVrStereoMode` |
 | `end_vr_stereo_mode :: () -> bool, string` | Ends the drawing for both eyes. Fails in an open 3D view. | `EndVrStereoMode` |
