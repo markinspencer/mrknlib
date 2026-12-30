@@ -93,7 +93,7 @@ SDL chose with `SDL_GetCurrentAudioDriver()`.
 
 ## Run every documented check before a release
 
-On 2026-12-30 a run of all scenarios found eleven checks that no longer worked as written, although every program compiled and all 312 Python tests passed. A
+On 2026-12-30 the 312 Python tests passed, but a run of the documented checks found eleven that no longer worked as written on both renderers. Some did not even build. A
 fixture had begun to load a shader, a copied list of files had missed a new one, and the trace check for filtering had not run since the font picture changed its format.
 None of them hid a fault of the library, but nobody could have known. When you change a fixture, a file it imports or the format of a texture, search `verification/scenarios`
 for its name and run the printed steps. Before a release, run the steps of all scenarios on both renderers.

@@ -4,12 +4,12 @@ Everything that is left of raylib 6.2 on Windows.
 [Interface for text](API-Text.md) · [Interface for audio](API-Audio.md) · [Feature tracker](Parity.md) · [Roadmap](Roadmap.md)
 
 **The maintainer authorized all three releases on 2026-12-29**, one after the other, without a stop between them. The review of R8 also compares the speed with raylib.
-Tags still need an approval of their own. **All three releases are finished since 2026-12-30.** [Speed beside raylib](Speed.md) has the results of the comparison.
+Tags still need an approval of their own. **All three releases were complete by 2026-12-30.** [Speed beside raylib](Speed.md) has the results of the comparison.
 
 ## Goal
 
 A program for raylib 6.2 on Windows finds a call for each function it uses. When the plan began, 108 of 765 functions had none. Most of them belonged to text and audio.
-Since #141 each function has a counterpart. The file formats and compressed textures followed with #142 and #143, and #145 reviewed all of it on one commit.
+Since #141 each function has a counterpart. #142 and #143 covered the remaining file formats and compressed textures, and #145 reviewed the whole library.
 
 ## Not part of this
 
@@ -99,6 +99,8 @@ on both renderers. The review of R8 repeats this for the whole inventory:
 - A game package that starts on a clean folder on both renderers.
 - The speed comparison and its explanations.
 - Every guide against the source.
+
+**Limits.** All drawing checks ran on one PC with an RTX 2060 and a screen at 100% scale. Higher scales were only simulated.
 
 Each review ends with the [reflection of the phase](../../tools/workflow.md#reflect-at-the-end-of-a-phase).
 

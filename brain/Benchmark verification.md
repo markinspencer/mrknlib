@@ -125,7 +125,7 @@ Code that needs certain settings can ask for them, as `use_vectors` in `modules/
 
 On 2026-12-30 a faster path for sprites was first rejected, because one animated scene took 5% longer. The old code alone moved that scene by the same amount
 when unused calls were added. Then the change passed over five pairs of builds, and a review still found sprites from a sheet 7 to 9% slower under a camera.
-No scene of the comparison used a sheet or a camera, and one set of five pairs showed only 2.6%. Compare a change of the renderer over at least twelve pairs of builds that differ only in unused
+The comparison had no sprites from a sheet under a 2D camera, and one set of five pairs showed only 2.6%. Compare a change of the renderer over at least twelve pairs of builds that differ only in unused
 calls. Count a scene as slower if the median is more than 3% higher and nine of twelve pairs agree. Include sprites from a sheet, a camera and turned sprites. The
 [results beside raylib](Plans/Speed.md) name the scenes.
 

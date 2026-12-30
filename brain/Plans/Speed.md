@@ -3,18 +3,23 @@
 The review of [R8](Release-5-8.md#speed-beside-raylib) ran the same scenes with mrknlib and with raylib 6.2, after a check that all three programs
 draw the same picture.
 
-- **3D scenes with many objects and long texts are faster than in raylib.** 1,500 separate cubes take 1.3 instead of 4.3 ms, with 1 ms of game work in both.
+With 1 ms of game work in each frame:
+
+- **Many 3D objects and 800 short texts are faster than in raylib.** 1,500 separate cubes take 1.3 instead of 4.3 ms.
 - **20,000 sprites that show a whole picture** take the same time.
-- **Small 2D scenes are 0.06 to 0.16 ms slower.** Thousands of sprites from a sheet or with many changes of texture are 0.2 to 0.4 ms slower. At 60 frames per second a frame has 16.7 ms.
+- **Small 2D scenes are 0.06 to 0.16 ms slower.** 20,000 sprites from a sheet and 8,000 sprites with changing textures are 0.2 to 0.4 ms slower. Without game work the changing
+  textures are 0.6 to 0.8 ms faster than in raylib. At 60 frames per second a frame has 16.7 ms.
 
 ## Conditions
 
 Windows 11, i7-9700K, RTX 2060, 1280 by 720, no vertical sync, optimized builds without checks. raylib is built from its source with its usual settings and draws with OpenGL 3.3.
-Measured on 2026-12-30 with commit `53cab6cc`, five rounds, each scene in a program run of its own. The tables show the median of the rounds in milliseconds.
+Only the rows for JPEG and FLAC use a second build of raylib with these two formats switched on.
+Measured on 2026-12-30 with commit `53cab6cc` in five rounds. For the time per frame each scene ran in a program run of its own. For the graphics card all scenes ran one after the
+other in one program. The tables show the median of the rounds in milliseconds.
 
 - **Faster** and **slower** need two things: the five results of both libraries do not overlap, and the medians differ by more than 10%, or 5% for a frame with game work.
-  Everything else is **equal**.
-- **No winner** stands where the rounds of one program were more than 25% apart, also in a second try. Such a row shows the second try, all others the first.
+  Everything else is **equal**. Memory and size only need results that do not overlap.
+- **A second try** replaced each row where the rounds of one program were more than 25% apart. If they still were, there is **no winner**.
 - **The place of the code counts.** The compiler arranges each program in another way, and that alone moves many results of mrknlib by 5 to 10%. For 30,000 rectangles it is more,
   so they have no winner. In 20 builds that differ only in unused code, drawing them took 1.19 to 1.89 ms. raylib took 1.92 to 2.00 ms.
 - Another graphics card, driver or processor can give another order.
@@ -37,8 +42,8 @@ A game also works between two frames, so the first table adds 1 ms of work to ea
 | 8,000 sprites, 16 textures in turn | 2.40 | 2.59 | 2.21 | slower |
 | 500 rectangles | 1.11 | 1.14 | 1.05 | slower |
 | 30,000 rectangles | 2.34 | 2.36 | 2.89 | no winner |
-| 12 lines of text | 1.11 | 1.15 | 1.06 | slower |
-| 800 lines of text | 2.30 | 2.36 | 3.30 | faster |
+| 12 short texts | 1.11 | 1.15 | 1.06 | slower |
+| 800 short texts | 2.30 | 2.36 | 3.30 | faster |
 | 500 sprites in a render texture | 1.12 | 1.15 | 1.05 | slower |
 | 20,000 sprites in a render texture | 2.29 | 2.25 | 2.31 | equal |
 | 100 cubes, one call each | 1.10 | 1.14 | 1.33 | faster |
@@ -62,8 +67,8 @@ A game also works between two frames, so the first table adds 1 ms of work to ea
 | 8,000 sprites, 16 textures in turn | 1.41 | 1.59 | 2.21 | faster |
 | 500 rectangles | 0.13 | 0.19 | 0.13 | no winner |
 | 30,000 rectangles | 1.32 | 1.36 | 1.91 | no winner |
-| 12 lines of text | 0.13 | 0.14 | 0.14 | no winner |
-| 800 lines of text | 1.29 | 1.34 | 2.31 | faster |
+| 12 short texts | 0.13 | 0.14 | 0.14 | no winner |
+| 800 short texts | 1.29 | 1.34 | 2.31 | faster |
 | 500 sprites in a render texture | 0.17 | 0.18 | 0.17 | equal |
 | 20,000 sprites in a render texture | 1.28 | 1.25 | 1.32 | equal |
 | 100 cubes, one call each | 0.14 | 0.20 | 0.35 | faster |
@@ -87,8 +92,8 @@ A game also works between two frames, so the first table adds 1 ms of work to ea
 | 8,000 sprites, 16 textures in turn | 0.190 | 0.172 | 0.549 | faster |
 | 500 rectangles | 0.015 | 0.019 | 0.004 | slower |
 | 30,000 rectangles | 0.515 | 0.517 | 0.447 | slower |
-| 12 lines of text | 0.010 | 0.016 | 0.004 | slower |
-| 800 lines of text | 0.304 | 0.308 | 0.231 | slower |
+| 12 short texts | 0.010 | 0.016 | 0.004 | slower |
+| 800 short texts | 0.304 | 0.308 | 0.231 | slower |
 | 500 sprites in a render texture | 0.038 | 0.043 | 0.034 | slower |
 | 20,000 sprites in a render texture | 0.376 | 0.376 | 0.404 | equal |
 | 100 cubes, one call each | 0.009 | 0.019 | 0.020 | faster on Vulkan, equal on Direct3D 12 |
@@ -151,21 +156,23 @@ A game folder holds the compiled shaders and the libraries that translate shader
 
 | Result | Reason | Worth a change |
 | --- | --- | --- |
-| Small scenes with game work | Handing over and showing the frame takes about 0.1 ms of the game's thread. raylib needs 0.02 ms, because NVIDIA's OpenGL driver does the rest on a second thread. | Only with a second thread for drawing. [Frame overlap](https://github.com/markinspencer/mrknlib/issues/79) does not help here. The wait that it removes is 0.002 ms. |
+| Small scenes with game work | Handing over and showing the frame takes about 0.1 ms of the game's thread. raylib needs 0.02 ms, because NVIDIA's OpenGL driver does the rest on a second thread. | Not by [frame overlap](https://github.com/markinspencer/mrknlib/issues/79). It would save at most the wait of 0.002 ms. A thread of its own for drawing was not tried. |
 | Many changes of texture with game work | The same reason. For 8,000 sprites mrknlib prepares all draws on the game's thread, about 1.4 ms. raylib needs 0.65 ms there. | As above |
-| Sprites from a sheet | mrknlib checks for each sprite that its part lies inside the picture, and it keeps neighboring sprites out of the edges. raylib does neither. For 20,000 sprites these steps take up to 0.3 ms. | The checks stay. |
-| Rectangles and letters on the graphics card | mrknlib sends six corners for each, raylib four. With four, 800 lines of text take 0.24 ms, as in raylib. | Yes, with other work on 2D drawing |
-| 1,500 lit cubes on Vulkan on the graphics card | Each cube reads its values from an address of its own. With 200 addresses the scene takes 0.06 ms. | Low. The whole frame is still 4.6 times faster than in raylib. |
+| Sprites from a sheet | Not proven. mrknlib checks for each sprite that its part lies inside the picture, and it keeps neighboring sprites out of the edges. raylib does neither. The cost of these two steps alone was not measured. | The two steps stay. |
+| Rectangles and letters on the graphics card | mrknlib sends six corners for each, raylib four. With four, 800 short texts take 0.24 ms, close to raylib. | Yes, with other work on 2D drawing, [#147](https://github.com/markinspencer/mrknlib/issues/147) |
+| 1,500 lit cubes on Vulkan on the graphics card | Each cube reads its values from an address of its own. In a test with 1,500 draws at 100 repeated places, 200 instead of 1,500 addresses took 0.06 instead of 0.22 ms. | Low, [#148](https://github.com/markinspencer/mrknlib/issues/148). Drawing alone takes 0.69 ms for the whole frame, against 3.14 ms in raylib. |
 | Animated figures and small scenes on the graphics card | Not proven. With all meshes in the memory of the graphics card, 96 figures take 0.014 instead of 0.050 ms on Vulkan. | Not alone. In 2D scenes the processor lost more time in this memory than the graphics card gained. |
-| Load a font | Up to size 64 mrknlib draws letters four times as large and shrinks them. That is most of the difference, about 0.4 ms. | No, it happens once per font. |
+| Load a TrueType font | Up to size 64 mrknlib draws letters four times as large and shrinks them. That is most of the difference, about 0.4 ms. | No, it happens once per font. |
 | Sounds at another rate | raylib converts a sound once while it loads, mrknlib while it plays. | A game can [convert it first](../../modules/mrknlib/waves.md#change-a-wave) and then needs 0.21 ms for 400 sounds. |
-| Sounds at another pitch | mrknlib uses a [longer filter](../../modules/mrknlib/audio-streams.md#differences-from-raylib), which keeps more of the high tones and adds no false ones. | No |
+| Sounds at another pitch | mrknlib uses a [longer filter](../../modules/mrknlib/audio-streams.md#differences-from-raylib), which keeps more of the high tones and weakens false ones. | No |
+| glTF | Not fully explained. Copying the numbers of the corners directly took 0.126 instead of 0.140 ms in a test. | No |
 | FLAC | The decoder reads new bits more often than needed. That is about two thirds of the difference, 0.006 ms per tenth of a second of music. | No |
-| Rows that are slower on one renderer only, such as MP3 | Both programs run the same code for files and sound. The place of the code makes the difference. | No |
+| MP3 with Direct3D 12 | The place of the code. With unused calls added, the same decoder took 5.5 instead of 6.8 ms. | No |
 
-The numbers in this table come from experiments that changed only the named cause. The [report](https://github.com/markinspencer/mrknlib/issues/144) of the comparison has them.
+The numbers in this table come from experiments, and some of them changed several steps together. [#144](https://github.com/markinspencer/mrknlib/issues/144) has the reviews.
 
 ## What the comparison changed
 
 **2D drawing got faster.** Sprites and rectangles that are not turned skip the general calculation, also under a camera. In twelve pairs of builds, sprites that show a whole picture
-took 10 to 13% less time and rectangles 7 to 12%. Sprites from a sheet took 1 to 5% less. No measured scene got slower, and the pictures are the same.
+took 10 to 13% less time, rectangles 7 to 12% and sprites from a sheet 3 to 5%. For the sheet with a camera in the tables above it was 1 to 3% in twenty pairs. By the rule for this
+test no scene got slower, and the pictures are the same.

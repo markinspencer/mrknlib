@@ -35,7 +35,7 @@ The maintainer chose this order on 2026-12-26. First everything works, with call
 
 **Steps 1 to 3 were finished on 2026-12-27 and step 4 on 2026-12-29.**
 
-Text (R5), audio (R7) and the full review (R8) came after that. The maintainer authorized them on 2026-12-29, and they have [one plan](Release-5-8.md). All three were finished on 2026-12-30.
+Text (R5), audio (R7) and the full review (R8) came after that. The maintainer authorized them on 2026-12-29, and they have [one plan](Release-5-8.md). All three were complete by 2026-12-30.
 The calls a 2D game needs from text and audio are part of step 1. R6 kept its number although it came before R5.
 
 ### The path for 3D
